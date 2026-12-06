@@ -475,6 +475,7 @@ test("rehearses an older installed snapshot behind a rotated external epoch with
 });
 
 test("inbox items restored from a snapshot stay hidden in the new epoch even when visibility counters match", async () => {
+  vi.useFakeTimers();
   const f = await fixture();
   const firstManifest = JSON.stringify(releaseEvidence(f.projectId));
   await configure(firstManifest, firstEpoch);
@@ -484,8 +485,10 @@ test("inbox items restored from a snapshot stay hidden in the new epoch even whe
   let owner = await f.signIn.owner();
   await f.t.run(ctx => ctx.db.insert("projectIntakeStaff", { projectId: f.projectId, staffId: String(f.principals.owner._id) }));
   const staffItems = async (token: string) => (await f.t.query(api.staff_inbox.page, { token, projectId: f.projectId, paginationOpts: paging })).page;
-  const intake = (requestId: string, title: string) =>
-    f.t.mutation(api.tickets.createTextTicket, { token: owner, projectKey: "POS", requestId, title, description: "" });
+  const intake = async (requestId: string, title: string) => {
+    await f.t.mutation(api.tickets.createTextTicket, { token: owner, projectKey: "POS", requestId, title, description: "" });
+    await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  };
   await intake("pre-restore-intake", "Before restore");
   const [before] = await staffItems(owner);
   expect(before).toMatchObject({ category: "intake", title: "Before restore" });
@@ -509,6 +512,45 @@ test("inbox items restored from a snapshot stay hidden in the new epoch even whe
   expect(await f.t.run(async ctx => (await customerInboxReader(ctx, (await ctx.db.get(customerRow.memberId))!))(customerRow))).toBeNull();
   await intake("post-restore-intake", "After restore");
   expect(await staffItems(owner)).toMatchObject([{ title: "After restore" }]);
+});
+
+test("intake alerts scheduled before the pilot closes or rotates its epoch are skipped, not delivered late", async () => {
+  vi.useFakeTimers();
+  const f = await fixture();
+  const manifest = JSON.stringify(releaseEvidence(f.projectId));
+  await configure(manifest, firstEpoch);
+  await f.t.mutation(internal.pilot_release.install, { manifest });
+  vi.stubEnv("TICKET_PILOT_TRAFFIC", "open");
+  await f.reconcile(firstEpoch);
+  const owner = await f.signIn.owner();
+  await f.t.run(ctx => ctx.db.insert("projectIntakeStaff", { projectId: f.projectId, staffId: String(f.principals.owner._id) }));
+  const intakeRows = () => f.t.run(async ctx => (await ctx.db.query("staffInbox").collect()).filter(row => row.category === "intake"));
+  const create = (requestId: string) => f.t.mutation(api.tickets.createTextTicket, { token: owner, projectKey: "POS", requestId, title: requestId, description: "" });
+
+  // Control: delivery runs while the pilot stays open.
+  await create("delivered-while-open");
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  const [delivered] = await intakeRows();
+  expect(delivered).toMatchObject({ category: "intake", pilotEpoch: firstEpoch });
+
+  // Traffic closes after the Ticket commits but before delivery runs.
+  await create("closed-before-delivery");
+  vi.stubEnv("TICKET_PILOT_TRAFFIC", "closed");
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await intakeRows()).toEqual([delivered]);
+  vi.stubEnv("TICKET_PILOT_TRAFFIC", "open");
+
+  // The epoch rotates after the Ticket commits but before delivery runs.
+  await create("rotated-before-delivery");
+  const restored = JSON.stringify({
+    ...releaseEvidence(f.projectId, nextEpoch),
+    recovery: { plan: restorePlan, reconciledIdentityAndProjects: "synthetic/reconciled", revokedAuthoritiesAndReenrollment: "synthetic/revocations" },
+  });
+  await configure(restored, nextEpoch, firstEpoch);
+  await f.t.mutation(internal.pilot_release.install, { manifest: restored });
+  await f.reconcile(nextEpoch, true);
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await intakeRows()).toEqual([delivered]);
 });
 
 test("inbox and identity expiry need the matching approved release, open traffic, no quarantine and no operator hold", async () => {

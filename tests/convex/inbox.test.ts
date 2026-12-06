@@ -4,14 +4,19 @@ import { fixtures, identityTest } from "./identity-harness";
 import { modules } from "./modules";
 
 beforeEach(() => {
+  vi.useFakeTimers();
   vi.stubEnv("LOCAL_FIXTURES_ENABLED", "true");
   vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3212");
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 async function setup() {
   const t = identityTest(modules);
   const seed = await t.mutation(internal.seed.install, {});
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
   const [staff, alice, bob] = seed.sessions;
   const id = seed.tickets[1], projectId = seed.projects[0].id;
   const page = async (token: string) => (await t.query(api.inbox.page, {
@@ -81,6 +86,7 @@ test("the intake team receives one update with creation; replacing membership do
   const args = { token: alice, projectId, uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret, title: "Printer", description: "", media: [], annotations: [], requestId: "inbox-intake-create" };
   await t.mutation(api.tickets.createTicket, args);
   await t.mutation(api.tickets.createTicket, args);
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
   await t.run(async ctx => {
     const rows = await ctx.db.query("staffInbox").collect();
     expect(rows).toMatchObject([{ staffId: primary, category: "intake" }]);
@@ -90,6 +96,64 @@ test("the intake team receives one update with creation; replacing membership do
     await ctx.db.insert("projectIntakeStaff", { projectId, staffId: primary });
     expect(await visibleStaffInboxTicket(ctx, rows[0], primary)).toBeNull();
   });
+});
+
+test("scheduled intake fan-out re-checks eligibility at delivery time and is idempotent", async () => {
+  const { t, alice, projectId } = await setup();
+  const [active, disabled, optedOut] = await Promise.all(["active", "disabled", "optedOut"].map(async name =>
+    await t.mutation(fixtures.staff, { email: `${name}@fixture.test`, name, role: "staff" })));
+  await t.run(async ({ db }) => {
+    for (const member of [active, disabled, optedOut]) {
+      await db.insert("projectIntakeStaff", { projectId, staffId: member.staffId });
+    }
+  });
+  const created = await t.mutation(api.tickets.createTextTicket, {
+    token: alice, projectKey: "POS", title: "Async intake", description: "Check at fan-out", requestId: "async-intake-eligibility",
+  });
+  // Before the scheduled fan-out runs, disable one staff member and opt out another.
+  await t.run(async ({ db }) => {
+    const disabledRow = await db.query("staff").withIndex("by_email", q => q.eq("email", "disabled@fixture.test")).unique();
+    await db.patch(disabledRow!._id, { status: "disabled" });
+    await db.insert("staffInboxPreferences", { projectId, staffId: optedOut.staffId, intake: false, assignment: true, intakeGeneration: 1 });
+  });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await t.run(async ctx => {
+    const rows = await ctx.db.query("staffInbox").withIndex("by_ticket", q => q.eq("ticketId", created.ticket._id)).collect();
+    expect(rows).toMatchObject([{ staffId: active.staffId, category: "intake" }]);
+  });
+  // Re-invoking delivery for the same Ticket inserts no duplicates.
+  await t.mutation(internal.staff_inbox.deliverIntake, {
+    ticketId: created.ticket._id, projectVisibilityVersion: 0, ticketVisibilityVersion: 0,
+  });
+  await t.run(async ctx => {
+    const rows = await ctx.db.query("staffInbox").withIndex("by_ticket", q => q.eq("ticketId", created.ticket._id)).collect();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].staffId).toBe(active.staffId);
+  });
+});
+
+test("scheduled intake fan-out skips Tickets whose Project or Ticket visibility changed before delivery", async () => {
+  const { t, staff, alice, projectId } = await setup();
+  const recipient = await t.mutation(fixtures.staff, { email: "recipient@fixture.test", name: "recipient", role: "staff" });
+  await t.run(({ db }) => db.insert("projectIntakeStaff", { projectId, staffId: recipient.staffId }));
+
+  // Ticket archived & restored before scheduled delivery runs -> visibilityVersion incremented.
+  const first = await t.mutation(api.tickets.createTextTicket, {
+    token: alice, projectKey: "POS", title: "Archived before fan-out", description: "", requestId: "async-ticket-vis",
+  });
+  await t.mutation(api.tickets.archiveTicket, { token: staff, id: first.ticket._id, expectedVersion: 0 });
+  await t.mutation(api.tickets.restoreTicket, { token: staff, id: first.ticket._id, expectedVersion: 1 });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await t.run(ctx => ctx.db.query("staffInbox").withIndex("by_ticket", q => q.eq("ticketId", first.ticket._id)).collect())).toEqual([]);
+
+  // Project archived & restored before scheduled delivery runs -> projectVisibilityVersion incremented.
+  const second = await t.mutation(api.tickets.createTextTicket, {
+    token: alice, projectKey: "POS", title: "Project archived before fan-out", description: "", requestId: "async-project-vis",
+  });
+  await t.mutation(internal.projects.setArchived, { projectId, archived: true });
+  await t.mutation(internal.projects.setArchived, { projectId, archived: false });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await t.run(ctx => ctx.db.query("staffInbox").withIndex("by_ticket", q => q.eq("ticketId", second.ticket._id)).collect())).toEqual([]);
 });
 
 test("Project restore allows new updates and permanently suppresses prior inbox history", async () => {
