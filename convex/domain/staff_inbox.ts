@@ -69,8 +69,10 @@ export async function deliverIntakeAlerts(
       activeDeploymentProject(ctx, ticket.projectId),
       inboxEpoch(ctx),
     ]);
-  } catch {
-    return;
+  } catch (error) {
+    // The pilot closed after the Ticket committed: skip alerts. Anything else is a real failure.
+    if (error instanceof Error && (error.message === "PILOT_UNAVAILABLE" || error.message === "PILOT_CAPABILITY_DISABLED")) return;
+    throw error;
   }
   if (!project || (project.inboxVisibilityVersion ?? 0) !== args.projectVisibilityVersion) return;
   if (currentEpoch !== args.pilotEpoch) return;
