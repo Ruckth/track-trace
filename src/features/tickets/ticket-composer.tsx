@@ -44,7 +44,9 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
   const [preview, setPreview] = useState(false);
   const [issue, setIssue] = useState<ReturnType<typeof ticketDraftIssue>>(null);
   const [receipt, setReceipt] = useState<{ reference: string; projectKey: string } | "loading" | "failed" | null>(null);
-  const [focusRequest, setFocusRequest] = useState<string | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{ id: string; seq: number } | null>(null);
+  const handledFocusSeq = useRef(0);
+  const requestFocus = (id: string) => setFocusRequest(prev => ({ id, seq: (prev?.seq ?? 0) + 1 }));
   const errorSummary = useRef<HTMLDivElement>(null);
   const receiptHeading = useRef<HTMLHeadingElement>(null);
   const busy = owner.isSubmitting();
@@ -74,10 +76,10 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
   const stepNumber = currentStep === 3 && stepTotal === 2 ? 2 : currentStep;
 
   useLayoutEffect(() => {
-    if (!active || !focusRequest) return;
-    const target = document.getElementById(focusRequest);
+    if (!active || !focusRequest || handledFocusSeq.current === focusRequest.seq) return;
+    handledFocusSeq.current = focusRequest.seq;
+    const target = document.getElementById(focusRequest.id);
     (target?.querySelector<HTMLElement>('[data-slot="choose-draft-files"]') ?? target)?.focus();
-    setFocusRequest(null);
   }, [active, currentStep, focusRequest]);
   useLayoutEffect(() => {
     if (active && failed) errorSummary.current?.focus();
@@ -88,14 +90,14 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
 
   function goTo(next: ComposerStep | null, focus = next ? stepHeadingId : titleId) {
     owner.setStep(next);
-    setFocusRequest(focus);
+    requestFocus(focus);
   }
 
   function validateDraft() {
     const nextIssue = ticketDraftIssue({ title, description });
     setIssue(nextIssue);
     if (!nextIssue) return true;
-    setFocusRequest(nextIssue === "DESCRIPTION_TOO_LONG" ? descriptionId : titleId);
+    requestFocus(nextIssue === "DESCRIPTION_TOO_LONG" ? descriptionId : titleId);
     if (guided) owner.setStep(1);
     return false;
   }
@@ -206,6 +208,15 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
     </div>
   </section>;
 
+  const titleDescribedByParts: string[] = [];
+  if (titleInvalid) titleDescribedByParts.push(`${titleId}-error`);
+  if (titleCounter) titleDescribedByParts.push(`${titleId}-length`);
+  const titleDescribedBy = titleDescribedByParts.length ? titleDescribedByParts.join(" ") : undefined;
+  const descriptionDescribedByParts = [`${descriptionId}-guidance`];
+  if (descriptionCounter) descriptionDescribedByParts.push(`${descriptionId}-length`);
+  if (descriptionInvalid) descriptionDescribedByParts.push(`${descriptionId}-error`);
+  const descriptionDescribedBy = descriptionDescribedByParts.join(" ");
+
   return <>
     <form className="space-y-3 sm:space-y-4" onSubmit={submit} noValidate>
       {guided && <h3 id={stepHeadingId} tabIndex={-1} data-composer-step-heading className="text-lg font-semibold">
@@ -220,7 +231,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
             </Button>}
           </div>
           <Input disabled={editsDisabled} id={titleId} value={title} required aria-invalid={titleInvalid || undefined}
-            aria-describedby={[titleInvalid && `${titleId}-error`, titleCounter && `${titleId}-length`].filter(Boolean).join(" ") || undefined} maxLength={TITLE_MAX_LENGTH}
+            aria-describedby={titleDescribedBy} maxLength={TITLE_MAX_LENGTH}
             placeholder={t("topicPlaceholder")} onChange={event => {
               setTitle(event.target.value);
               if (titleInvalid) setIssue(null);
@@ -233,7 +244,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
           <p id={`${descriptionId}-guidance`} className="sr-only sm:not-sr-only sm:text-sm sm:text-muted-foreground">{t("descriptionPlaceholder")}</p>
           <Textarea disabled={editsDisabled} id={descriptionId} rows={3} maxLength={DESCRIPTION_MAX_LENGTH} value={description}
             aria-invalid={descriptionInvalid || undefined}
-            aria-describedby={[`${descriptionId}-guidance`, descriptionCounter && `${descriptionId}-length`, descriptionInvalid && `${descriptionId}-error`].filter(Boolean).join(" ")}
+            aria-describedby={descriptionDescribedBy}
             onChange={event => { setDescription(event.target.value); if (descriptionInvalid) setIssue(null); }} />
           {descriptionInvalid && <p id={`${descriptionId}-error`} className="text-sm text-destructive">{t("descriptionTooLong")}</p>}
           {descriptionCounter && <p id={`${descriptionId}-length`} className="text-sm text-muted-foreground">{local(`${description.length} of ${DESCRIPTION_MAX_LENGTH} characters`, `${description.length} จาก ${DESCRIPTION_MAX_LENGTH} ตัวอักษร`)}</p>}

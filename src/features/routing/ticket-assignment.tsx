@@ -50,7 +50,7 @@ function AssignmentEditor({ ticket, assignment, settings }: {
     setMessage("");
     try { setMessage(await work()); }
     catch (err) { setError(localizeError(err, t)); }
-    finally { setBusy(false); }
+    setBusy(false);
   }
   function save(event: FormEvent) {
     event.preventDefault();

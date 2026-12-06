@@ -22,7 +22,7 @@ export function ArchivedTicketDialog({ item, onClose, onRestore }: {
         : <img key={media.key} src={media.url} alt={media.name} className="max-h-96 w-full rounded-md object-contain" />)}
       {(item.annotations ?? []).filter(isActiveAnnotation).map((note) => <p key={note.id} className="whitespace-pre-wrap break-words text-sm"><span className="font-semibold">[{note.label}]</span> {note.text}</p>)}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <Button disabled={busy} onClick={async () => {setBusy(true);setError("");try {await onRestore();onClose();} catch (error) {setError(localizeError(error,t));} finally {setBusy(false);}}}>{busy ? <Loader2 className="animate-spin" /> : <ArchiveRestore />}{t("restore")}</Button>
+      <Button disabled={busy} onClick={async () => {setBusy(true);setError("");let restored = false;try {await onRestore();restored = true;} catch (error) {setError(localizeError(error,t));} setBusy(false); if (restored) onClose();}}>{busy ? <Loader2 className="animate-spin" /> : <ArchiveRestore />}{t("restore")}</Button>
     </div>
   </Dialog>;
 }

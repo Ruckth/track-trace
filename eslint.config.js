@@ -9,7 +9,7 @@ export default defineConfig([
     languageOptions: { parser: tsParser },
     plugins: { "react-hooks": reactHooks },
     rules: {
-      "react-hooks/rules-of-hooks": "error",
+      ...reactHooks.configs.flat.recommended.rules,
       "react-hooks/exhaustive-deps": "error",
     },
   },

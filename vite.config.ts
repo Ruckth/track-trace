@@ -10,7 +10,11 @@ const uploadApi = `http://localhost:${ports.UPLOAD_API_PORT}`;
 
 export default defineConfig({
   plugins: [
-    react(),
+    react({
+      babel: {
+        plugins: [["babel-plugin-react-compiler", { target: "19" }]],
+      },
+    }),
     {
       name: "pilot-privacy-notices",
       apply: "build",

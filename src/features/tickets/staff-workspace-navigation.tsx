@@ -74,9 +74,14 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
   const s = useStaffCopy();
   const { copy: routingCopy } = useRoutingCopy();
   const copy = useExplorerCopy();
-  const menu = useMenuAction();
+  const { root: menuRoot, setTrigger: setMenuTrigger, run: runMenu } = useMenuAction();
   const desktop = useMediaQuery("(min-width: 1024px)");
   const [phoneSearch, setPhoneSearch] = useState(() => Boolean(searchQuery.trim()));
+  const [lastSearchRestore, setLastSearchRestore] = useState(searchRestore);
+  if (searchRestore !== lastSearchRestore) {
+    setLastSearchRestore(searchRestore);
+    if (searchRestore) setPhoneSearch(true);
+  }
   const searchRow = useId();
   const searchRegion = useRef<HTMLDivElement>(null);
   const searchToggle = useRef<HTMLButtonElement>(null);
@@ -84,10 +89,9 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
   const showPhoneSearch = !desktop && Boolean(search) && phoneSearch;
   const focusTarget = useRef<"input" | "toggle" | null>(null);
   useLayoutEffect(() => {
-    if (!searchRestore) return;
-    if (searchToggle.current === document.activeElement) focusTarget.current = "input";
-    setPhoneSearch(true);
-  }, [searchRestore]);
+    if (!searchRestore || desktop) return;
+    if (searchToggle.current === document.activeElement) searchRegion.current?.querySelector("input")?.focus();
+  }, [searchRestore, desktop]);
   useLayoutEffect(() => {
     if (desktop || !focusTarget.current) return;
     const target = focusTarget.current;
@@ -96,9 +100,9 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
     else searchToggle.current?.focus();
   }, [phoneSearch, desktop]);
   const togglePhoneSearch = (open: boolean) => { focusTarget.current = open ? "input" : "toggle"; setPhoneSearch(open); };
-  const openTool = (tool: ProjectTool) => menu.run(() => onTool(tool));
-  const manage = useMenuAction();
-  const manageTool = (tool: ProjectTool) => manage.run(() => onTool(tool));
+  const openTool = (tool: ProjectTool) => runMenu(() => onTool(tool));
+  const { root: manageRoot, setTrigger: setManageTrigger, run: runManage } = useMenuAction();
+  const manageTool = (tool: ProjectTool) => runManage(() => onTool(tool));
   const pageButtons = [ { archived: false, label: copy.results, Icon: Tickets }, { archived: true, label: t("archive"), Icon: Archive } ];
   const projectTools = current || (owner && legacyToolsEnabled);
   const adminTools = owner || legacyToolsEnabled || t3Available;
@@ -136,8 +140,8 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
           onCreate={desktop && owner && legacyToolsEnabled ? () => onTool("project") : undefined}
           tools={desktop ? undefined : run => projectMenuItems(tool => run(() => onTool(tool)))} />
       </div>}
-      {projectTools && desktop && <DropdownMenu {...manage.root}>
-        <DropdownMenuTrigger ref={manage.triggerRef} render={<Button type="button" variant="ghost" className="min-h-11 min-w-11 shrink-0 gap-1.5 px-2" />}
+      {projectTools && desktop && <DropdownMenu {...manageRoot}>
+        <DropdownMenuTrigger ref={setManageTrigger} render={<Button type="button" variant="ghost" className="min-h-11 min-w-11 shrink-0 gap-1.5 px-2" />}
           aria-label={s.manageProject} title={s.manageProject}>
           <Settings2 aria-hidden className="!size-5" /><span className="hidden xl:inline">{s.manageProject}</span>
         </DropdownMenuTrigger>
@@ -156,8 +160,8 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
         {shop}
         {inbox}
         {newTicket}
-        <DropdownMenu {...menu.root}>
-          <DropdownMenuTrigger ref={menu.triggerRef} render={<Button type="button" variant="ghost" className="min-h-11 min-w-11 gap-2 px-2 xl:px-3" />}
+        <DropdownMenu {...menuRoot}>
+          <DropdownMenuTrigger ref={setMenuTrigger} render={<Button type="button" variant="ghost" className="min-h-11 min-w-11 gap-2 px-2 xl:px-3" />}
             aria-label={t("queueMore")} title={t("queueMore")}>
             <MoreHorizontal aria-hidden className="!size-5" /><span className="hidden xl:inline">{t("queueMore")}</span>
           </DropdownMenuTrigger>
@@ -166,7 +170,7 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
             {current && <>
               <DropdownMenuGroup>
                 <DropdownMenuLabel>{s.menuShow}</DropdownMenuLabel>
-                <DropdownMenuRadioGroup value={archived ? "archive" : "results"} onValueChange={value => menu.run(() => onArchive(value === "archive"))}>
+                <DropdownMenuRadioGroup value={archived ? "archive" : "results"} onValueChange={value => runMenu(() => onArchive(value === "archive"))}>
                   {pageButtons.map(({ archived: isArchive, Icon, label }) => <DropdownMenuRadioItem key={label} value={isArchive ? "archive" : "results"} closeOnClick>
                     <Icon aria-hidden />{label}
                   </DropdownMenuRadioItem>)}
@@ -190,7 +194,7 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
             <DropdownMenuGroup>
               <DropdownMenuLabel>{s.menuAccount}</DropdownMenuLabel>
               <p className="truncate px-2.5 py-1.5 text-xs text-muted-foreground" title={signedInAs}>{signedInAs}</p>
-              <DropdownMenuItem onClick={() => menu.run(() => { void onLogout(); })}><LogOut aria-hidden />{t("signOut")}</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => runMenu(() => { void onLogout(); })}><LogOut aria-hidden />{t("signOut")}</DropdownMenuItem>
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>

@@ -28,6 +28,10 @@ function selectionFrom(list: FileList, folder: boolean): Selection {
  * Hosted pages on one Ticket: publish an HTML file or folder, then open, copy or
  * revoke each link. Anyone with an active link can open the page.
  */
+async function preparePageAssetLazy(file: File, type: Parameters<typeof import("@/lib/optimize-image").preparePageAsset>[1]) {
+  return (await import("@/lib/optimize-image")).preparePageAsset(file, type);
+}
+
 export function TicketPages({ ticket, staff, onPublished, onPublishingChange }: {
   ticket: Ticket; staff: boolean;
   onPublished?: (pageId: Id<"ticketPages">) => void;
@@ -54,25 +58,28 @@ export function TicketPages({ ticket, staff, onPublished, onPublishingChange }: 
     setError("");
     setPublishing(true);
     onPublishingChange?.(true);
+    let published: { url: string; pageId: Id<"ticketPages"> } | null = null;
     try {
       // The request id and image policy stay with this selection, so a retry
       // resends the same bytes and never publishes twice.
-      const { url, pageId } = await publishPageSelection(selection, {
-        prepare: async (file, type) => (await import("@/lib/optimize-image")).preparePageAsset(file, type),
+      published = await publishPageSelection(selection, {
+        prepare: preparePageAssetLazy,
         onPolicy: policy => setSelection(current => current?.requestId === selection.requestId ? { ...current, policy } : current),
         send: (entry, files, prepared) => publishTicketPage(target.siteUrl, accessToken, {
           ticket: formatTicketNumber(ticket.ticketNumber, ticket.projectKey), requestId: selection.requestId, entry, files, prepared,
         }),
       });
-      setSelection(null);
-      onPublished?.(pageId);
-      toast.success(t("pagePublished"), { action: { label: t("copyLink"), onClick: () => void copy(url) } });
     } catch (failed) {
       setError(localizeError(failed, t));
-    } finally {
-      setPublishing(false);
-      onPublishingChange?.(false);
     }
+    if (published) {
+      setSelection(null);
+      onPublished?.(published.pageId);
+      const publishedUrl = published.url;
+      toast.success(t("pagePublished"), { action: { label: t("copyLink"), onClick: () => void copy(publishedUrl) } });
+    }
+    setPublishing(false);
+    onPublishingChange?.(false);
   }
 
   async function copy(url: string) {

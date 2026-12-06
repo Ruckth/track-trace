@@ -60,11 +60,11 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
 
   function addFiles(files: FileList) {
     if (!canEdit || !mediaEnabled || !files.length) return;
+    const next = Array.from(files);
+    if (next.some(file => /\.html?$/i.test(file.name))) { owner.setError(new Error("IMAGE_VIDEO_ONLY")); return; }
+    const pending = [...state.items.map(item => item.file), ...next];
+    if (pending.some(file => file.type.startsWith("image/") && file.size > IMAGE_SOURCE_BYTES)) { owner.setError(new Error("IMAGE_SOURCE_TOO_LARGE")); return; }
     try {
-      const next = Array.from(files);
-      if (next.some(file => /\.html?$/i.test(file.name))) throw new Error("IMAGE_VIDEO_ONLY");
-      const pending = [...state.items.map(item => item.file), ...next];
-      if (pending.some(file => file.type.startsWith("image/") && file.size > IMAGE_SOURCE_BYTES)) throw new Error("IMAGE_SOURCE_TOO_LARGE");
       // The draft optimizes source images before applying the stored-byte limit.
       validateFiles([...ticket.media, ...pending.map(({ name, type, size }) => ({
         name, type, size: type.startsWith("image/") ? Math.min(size, MEDIA_POLICY.image.maxBytes) : size,

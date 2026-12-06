@@ -35,7 +35,7 @@ export function useLeave() {
   return useCallback(async (path: string) => {
     leavingIntentionally = true;
     dismissNotices(toast);
-    try { await signOut(); } finally { window.location.replace(path); }
+    await signOut().finally(() => { window.location.replace(path); });
   }, [signOut]);
 }
 

@@ -79,7 +79,9 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
   const { t, language } = useI18n();
   const [initialHighest] = useState(() => highestTicketNumber(items));
   const [pending, setPending] = useState<PendingMoves<TicketSummary>>({});
-  const columns = useMemo(() => reconcileColumns(projectId, items, constrained ? {} : pending), [projectId, items, pending, constrained]);
+  const settledPending = settlePendingMoves(projectId, items, pending);
+  if (settledPending !== pending) setPending(settledPending);
+  const columns = useMemo(() => reconcileColumns(projectId, items, constrained ? {} : settledPending), [projectId, items, settledPending, constrained]);
   const phone = useMediaQuery("(max-width: 639px)");
   const standardShortcuts = useMediaQuery("(min-width: 768px)");
   const c = useExplorerCopy();
@@ -89,7 +91,7 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
   const [laneSort, setLaneSort] = useState<LaneSort>("newest");
   const [dragFrom, setDragFrom] = useState<TicketStatus | null>(null);
   const [, setOpenedRevision] = useState(0);
-  const [arrivalNotice, setArrivalNotice] = useState("");
+  const arrivalRegionRef = useRef<HTMLParagraphElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   // Below 1280px only the chosen lane renders, full width; the others leave the tab order.
   const wide = useMediaQuery("(min-width: 1280px)");
@@ -97,17 +99,22 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
   const chooser = !wide && visibleStatuses.length > 1;
   const preferredStatus = visibleStatuses.includes(chosenStatus) ? chosenStatus : visibleStatuses[0];
   const [currentStatus, setCurrentStatus] = useState(preferredStatus);
-  useEffect(() => { setCurrentStatus(preferredStatus); }, [preferredStatus]);
+  const [lastPreferredStatus, setLastPreferredStatus] = useState(preferredStatus);
+  if (preferredStatus !== lastPreferredStatus) {
+    setLastPreferredStatus(preferredStatus);
+    setCurrentStatus(preferredStatus);
+  }
   const shownStatuses = chooser ? [visibleStatuses.includes(currentStatus) ? currentStatus : preferredStatus] : visibleStatuses;
   const laneCount = (status: TicketStatus) => shownByLane?.[status] ?? totals[status] ?? columns[status].length;
   const swipe = useRef<{ x: number; y: number } | null>(null);
 
   const draggedRef = useRef<TicketSummary | null>(null);
-  const pendingRef = useRef(pending);
-  pendingRef.current = pending;
-  useEffect(() => {
-    setPending(current => settlePendingMoves(projectId, items, current));
-  }, [items, projectId, pending]);
+  const pendingRef = useRef(settledPending);
+  const columnsRef = useRef(columns);
+  useLayoutEffect(() => {
+    pendingRef.current = settledPending;
+    columnsRef.current = columns;
+  });
 
   // Announce each newly observed arrival once per Project session; opened arrivals lose their marker.
   // Opening an arrival re-renders (setOpenedRevision) so its marker clears from the session-scoped set.
@@ -115,14 +122,12 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
   const arrivalKey = arrivals.join(",");
   useEffect(() => {
     const count = takeUnannouncedArrivals(projectId, arrivalKey ? arrivalKey.split(",") : []);
-    if (count > 0) setArrivalNotice(s.arrivals(count));
+    if (count > 0 && arrivalRegionRef.current) arrivalRegionRef.current.textContent = s.arrivals(count);
   }, [arrivalKey, projectId, s]);
   const openTicket: OpenTicket = (id, section) => {
     if (arrivals.includes(id)) { markArrivalOpened(projectId, id); setOpenedRevision(value => value + 1); }
     onSelect(id, section);
   };
-  const columnsRef = useRef(columns);
-  columnsRef.current = columns;
   const statusOf = (id: UniqueIdentifier | undefined): TicketStatus | null => {
     if (id === undefined) return null;
     const key = String(id);
@@ -218,8 +223,8 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
         if (item && status) void move(item, status);
       }}
     >
-      <p role="status" aria-live="polite" className="sr-only">{arrivalNotice}</p>
-      {Object.values(pending).map(entry => <MoveObservation key={entry.operationId} entry={entry} onObserve={observe} />)}
+      <p ref={arrivalRegionRef} role="status" aria-live="polite" className="sr-only" />
+      {Object.values(settledPending).map(entry => <MoveObservation key={entry.operationId} entry={entry} onObserve={observe} />)}
       <div className={cn("mb-3 flex flex-wrap items-center gap-2", chooser && "sticky top-0 z-10 -mx-1 bg-background/95 px-1 py-1 backdrop-blur supports-[backdrop-filter]:bg-background/80")} ref={tabsRef}>
       {chooser && <div className="flex min-w-0 flex-[1_1_100%] flex-wrap gap-0.5 md:flex-[1_1_auto] md:gap-1.5" role="group" aria-label={t("boardStatusTabs")} onKeyDown={onTabKey}>
         {visibleStatuses.map(status => {

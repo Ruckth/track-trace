@@ -10,13 +10,17 @@ export function useFreshTicketStatus() {
   return useCallback(async (projectId: Id<"projects">, id: Id<"tickets">) => (await read(projectId, id))?.status ?? null, [read]);
 }
 
+async function loadConvexHttpClient() {
+  return (await import("convex/browser")).ConvexHttpClient;
+}
+
 /** The authorized current status and lifecycle by ID, or null when the Ticket is unavailable to this session. */
 export function useFreshTicket() {
   const client = useConvex();
   // The one-off client carries the live session's access token as its auth header.
   const accessToken = useAccessToken();
   return useCallback(async (projectId: Id<"projects">, id: Id<"tickets">) => {
-    const { ConvexHttpClient } = await import("convex/browser");
+    const ConvexHttpClient = await loadConvexHttpClient();
     const reader = new ConvexHttpClient(client.url, {
       fetch: (input, options) => fetch(input, { ...options, cache: "no-store", signal: AbortSignal.timeout(15_000) }),
     });

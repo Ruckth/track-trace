@@ -82,7 +82,7 @@ export function ProjectSwitcher({
 }) {
   const { t } = useI18n();
   const s = useStaffCopy();
-  const menu = useMenuAction();
+  const { root: menuRoot, setTrigger, run: runMenu } = useMenuAction();
   const wideHeader = useMediaQuery("(min-width: 480px)");
   const visibleName = compact && !wideHeader ? current.key : projectLabel(current);
   const visibleLabel = <span className="truncate">{visibleName}</span>;
@@ -96,8 +96,8 @@ export function ProjectSwitcher({
     );
   }
   return (
-    <DropdownMenu {...menu.root}>
-      <DropdownMenuTrigger ref={menu.triggerRef} render={<Button type="button" variant="outline" className={cn("h-auto min-h-11 min-w-0 max-w-full justify-start gap-2 rounded-lg px-3 text-left", compact && "max-[479px]:gap-1 max-[479px]:px-2")} />}
+    <DropdownMenu {...menuRoot}>
+      <DropdownMenuTrigger ref={setTrigger} render={<Button type="button" variant="outline" className={cn("h-auto min-h-11 min-w-0 max-w-full justify-start gap-2 rounded-lg px-3 text-left", compact && "max-[479px]:gap-1 max-[479px]:px-2")} />}
         aria-label={`${single ? s.manageProject : t("chooseProject")}: ${visibleName}`} title={projectLabel(current)}>
         <FolderKanban className={cn("text-muted-foreground", compact && "max-[479px]:hidden")} aria-hidden="true" />
         {visibleLabel}
@@ -113,11 +113,11 @@ export function ProjectSwitcher({
         </DropdownMenuRadioGroup>}
         {tools ? <>
           {single ? null : <DropdownMenuSeparator />}
-          {tools(menu.run)}
+          {tools(runMenu)}
         </> : null}
         {onCreate ? <>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => menu.run(onCreate)}><Plus aria-hidden="true" />{t("newProject")}…</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => runMenu(onCreate)}><Plus aria-hidden="true" />{t("newProject")}…</DropdownMenuItem>
         </> : null}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -157,27 +157,33 @@ export function NewProjectDialog({
   const [keyError, setKeyError] = useState("");
   const example = projectKeyExample(key);
 
-  useEffect(() => {
-    if (open) return;
-    setName("");
-    setKey("");
-    setKeyEdited(false);
-    setKeyError("");
-  }, [open]);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (!open) {
+      setName("");
+      setKey("");
+      setKeyEdited(false);
+      setKeyError("");
+    }
+  }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
+    let createdKey: string | null = null;
     try {
       const project = await createProject({ name, key });
       toast.success(t("projectCreated", { key: project.key }));
-      onCreated(project.key);
-      onOpenChange(false);
+      createdKey = project.key;
     } catch (error) {
       // Key errors, including a duplicate key, stay beside the field being corrected.
       setKeyError(localizeError(error, t));
-    } finally {
-      setBusy(false);
+    }
+    setBusy(false);
+    if (createdKey !== null) {
+      onCreated(createdKey);
+      onOpenChange(false);
     }
   }
 
@@ -251,7 +257,8 @@ export function ProjectMembersDialog({
 
   async function run(work: () => Promise<void>) {
     setBusy(true);
-    try { await work(); } catch (error) { toast.error(localizeError(error, t)); } finally { setBusy(false); }
+    try { await work(); } catch (error) { toast.error(localizeError(error, t)); }
+    setBusy(false);
   }
   const onInvite = () => run(async () => {
     if (!eligible) return;
@@ -268,7 +275,8 @@ export function ProjectMembersDialog({
       toast.success(t("memberRemoved", { name: member.displayName }));
     } catch (error) {
       setRemoveResult({ customerId: member.customerId, message: localizeError(error, t), failed: true });
-    } finally { setBusy(false); }
+    }
+    setBusy(false);
   };
 
   return (

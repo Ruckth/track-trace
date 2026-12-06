@@ -42,7 +42,7 @@ function CustomerInboxItems({ projectId, projectKey, openTicket, onClose }: Prop
             setSaving(true);
             try { await setPreference({ projectId, enabled: event.target.checked }); }
             catch (error) { toast.error(localizeError(error, t)); }
-            finally { setSaving(false); }
+            setSaving(false);
           }} />{t("statusInboxPreference")}
       </label>
     </InboxSettings>
@@ -63,7 +63,7 @@ function StaffInboxItems({ projectId, projectKey, openTicket, onClose }: Props &
             setSaving(true);
             try { await setPreference({ projectId, category, enabled: event.target.checked }); }
             catch (error) { toast.error(localizeError(error, t)); }
-            finally { setSaving(false); }
+            setSaving(false);
           }} />{t(category === "intake" ? "inboxIntake" : "inboxAssignments")}
       </label>)}
     </InboxSettings>
@@ -89,6 +89,7 @@ function InboxList<Row extends InboxRow>({ projectKey, items, openTicket, onClos
   markRead: (id: Row["id"]) => Promise<boolean>;
 }) {
   const { t, language } = useI18n();
+  const [renderedAt] = useState(() => Date.now());
   const canLoadMore = items.status === "CanLoadMore";
   const loadingMore = items.status === "LoadingMore";
   const empty = <p className="py-3 text-sm text-muted-foreground">{t("emptyInbox")}</p>;
@@ -109,7 +110,7 @@ function InboxList<Row extends InboxRow>({ projectKey, items, openTicket, onClos
         <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
           {!item.read && <span className="inline-flex items-center gap-1.5 font-medium text-foreground"><span className="size-1.5 rounded-full bg-primary" aria-hidden />{t("inboxUnread")}</span>}
           <time dateTime={new Date(item.date).toISOString()} title={new Date(item.date).toLocaleString(language)}>
-            {formatRelativeTime(item.date, Date.now(), language)}
+            {formatRelativeTime(item.date, renderedAt, language)}
           </time>
         </span>
       </button>
