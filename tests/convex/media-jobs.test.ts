@@ -205,7 +205,7 @@ test("disabled destructive sweeps leave archived Tickets restorable while expiry
   expect((await f.assets())[1].jobId).toBe(job._id);
   expect(await f.t.run(ctx => ctx.db.get(expired.intentId))).toMatchObject({ status: "expiring" });
   expect(await f.t.mutation(internal.retention.recover, {})).toBe(0);
-  expect(await f.t.run(ctx => ctx.db.system.query("_scheduled_functions").collect())).toEqual([]);
+  expect((await f.t.run(ctx => ctx.db.system.query("_scheduled_functions").collect())).filter(job => job.name !== "staff_inbox:deliverIntake")).toEqual([]);
   expect(vi.mocked(console.info).mock.calls).toEqual([]);
   await f.drain();
   expect(provider.factory).not.toHaveBeenCalled();
@@ -246,7 +246,7 @@ test("disabled cancellation queues reservations and defers execution without con
   expect(await f.t.run(ctx => ctx.db.get(handle.intentId))).toMatchObject({ status: "cancelled" });
   expect(await f.t.query(api.retention.progress, { token: f.alice, intentId: handle.intentId, secret: handle.secret, jobId: id }))
     .toMatchObject({ state: "pending", attempt: 0, completedCount: 0, totalCount: 1 });
-  expect(await f.t.run(ctx => ctx.db.system.query("_scheduled_functions").collect())).toEqual([]);
+  expect((await f.t.run(ctx => ctx.db.system.query("_scheduled_functions").collect())).filter(job => job.name !== "staff_inbox:deliverIntake")).toEqual([]);
   await f.t.action(internal.media_job_actions.run, { jobId: id });
   const deferredJob = (await f.job(id))!;
   expect(deferredJob).toMatchObject({ state: "pending", attempt: 0 });
@@ -359,7 +359,7 @@ test("disabled rejected callbacks queue reserved receipts without scheduling del
   const [id] = (await f.t.run(ctx => ctx.db.query("mediaJobs").collect())).map(job => job._id);
   expect(asset.jobId).toBe(id);
   expect(await f.job(id)).toMatchObject({ state: "pending", attempt: 0 });
-  expect(await f.t.run(ctx => ctx.db.system.query("_scheduled_functions").collect())).toEqual([]);
+  expect((await f.t.run(ctx => ctx.db.system.query("_scheduled_functions").collect())).filter(job => job.name !== "staff_inbox:deliverIntake")).toEqual([]);
   await f.drain();
   expect(provider.factory).not.toHaveBeenCalled();
   await expect(f.t.mutation(api.tickets.createTicket, { token: f.alice, projectId: f.seed.projects[0].id,
