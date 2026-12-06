@@ -54,12 +54,16 @@ test("successful commands keep versioned audit, workflow totals and archive remo
   const { t, seed, staff, alice } = await fixture();
   const id = seed.tickets[1];
   const status = await t.mutation(api.tickets.updateTicketStatus, { token: staff, id, expectedVersion: 0, status: "done" });
+  const sumTotals = (rows: { status: string; count: number }[]) => rows.reduce<Record<string, number>>((acc, row) => {
+    acc[row.status] = (acc[row.status] ?? 0) + row.count;
+    return acc;
+  }, {});
   const state = await t.run(async ctx => ({ row: await ctx.db.get(id), event: await ctx.db.get(status.eventId!), totals: await ctx.db.query("ticketTotals").collect() }));
   expect(state.row).toMatchObject({ version: 1, status: "done" });
   expect(state.event).toMatchObject({ before: { version: 0, status: "new" }, after: { version: 1, status: "done" } });
-  expect(state.totals.map(({ status, count }) => ({ status, count }))).toEqual([{ status: "new", count: 2 }, { status: "done", count: 1 }]);
+  expect(sumTotals(state.totals)).toEqual({ new: 2, done: 1 });
   await t.mutation(api.tickets.archiveTicket, { token: alice, id, expectedVersion: 1 });
-  expect(await t.run(ctx => ctx.db.query("ticketTotals").collect())).toMatchObject([{ count: 2 }, { count: 0 }]);
+  expect(sumTotals(await t.run(ctx => ctx.db.query("ticketTotals").collect()))).toEqual({ new: 2, done: 0 });
   const restored = await t.mutation(api.tickets.restoreTicket, { token: staff, id, expectedVersion: 2 });
   const row = await t.query(api.tickets.getTicket, { token: alice, id });
   expect(row).toMatchObject({ lifecycle: "active", version: 3, status: "done" });
@@ -67,7 +71,7 @@ test("successful commands keep versioned audit, workflow totals and archive remo
   const event = await t.run(ctx => ctx.db.get(restored.eventId));
   expect(event?.before?.archivedAt).toBeTypeOf("number");
   expect(event?.after).not.toHaveProperty("archivedAt");
-  expect(await t.run(ctx => ctx.db.query("ticketTotals").collect())).toMatchObject([{ count: 2 }, { count: 1 }]);
+  expect(sumTotals(await t.run(ctx => ctx.db.query("ticketTotals").collect()))).toEqual({ new: 2, done: 1 });
 });
 
 test("create → edit → original retry uses an immutable SHA-256 receipt across sessions", async () => {
@@ -100,7 +104,8 @@ test("simultaneous identical requests allocate one Ticket, number, audit and tot
   expect(after.events).toHaveLength(before.events.length + 1);
   expect(after.receipts).toHaveLength(before.receipts.length + 1);
   expect(after.counters[0].nextNumber).toBe(before.counters[0].nextNumber + 1);
-  expect(after.totals[0].count).toBe(before.totals[0].count + 1);
+  const sumNew = (rows: { status: string; count: number }[]) => rows.filter(r => r.status === "new").reduce((sum, r) => sum + r.count, 0);
+  expect(sumNew(after.totals)).toBe(sumNew(before.totals) + 1);
 });
 
 test("different content or Project under the same operation/requestId conflicts without writes", async () => {

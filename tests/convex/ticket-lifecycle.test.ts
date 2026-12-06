@@ -90,7 +90,14 @@ async function verify(model: Model, real: Real) {
   expect(snapshot.tickets).toHaveLength(model.tickets.size);
   expect(snapshot.receipts).toHaveLength(model.tickets.size);
   expect(snapshot.events).toHaveLength([...model.tickets.values()].reduce((count, ticket) => count + ticket.titles.length, 0));
-  expect(snapshot.totals.map(({ projectId, status, count }) => ({ projectId, status, count }))).toEqual(
+  const summedTotals = Array.from(snapshot.totals.reduce((acc, { projectId, status, count }) => {
+    const key = `${projectId}:${status}`;
+    const current = acc.get(key) ?? { projectId, status, count: 0 };
+    current.count += count;
+    acc.set(key, current);
+    return acc;
+  }, new Map<string, { projectId: Id<"projects">; status: string; count: number }>()).values());
+  expect(summedTotals).toEqual(
     model.tickets.size ? [{ projectId: real.projectId, status: "new", count: model.tickets.size }] : [],
   );
   expect(snapshot.counters.map(({ nextNumber }) => nextNumber)).toEqual(model.tickets.size ? [model.tickets.size + 1] : []);

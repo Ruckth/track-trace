@@ -139,7 +139,7 @@ test("both roles create and edit text-only Tickets; workflow, urgency and restor
   expect(await t.query(api.tickets.listTicketActivity, { token: staff, id })).toHaveLength(7);
   const totals = await t.run(ctx => ctx.db.query("ticketTotals").collect());
   expect(totals.reduce((count, total) => count + total.count, 0)).toBe(5);
-  expect(totals.find(total => total.status === "acknowledged")?.count).toBe(1);
+  expect(totals.filter(total => total.status === "acknowledged").reduce((count, total) => count + total.count, 0)).toBe(1);
 });
 
 test("annotations enforce ownership and media validity; both roles can annotate owned Tickets", async () => {
@@ -173,7 +173,8 @@ test("seed is repeatable and final model numbering, totals and purging reads agr
   const { page: rows } = await t.query(api.tickets.pageTickets, { token: staff, projectId: seed.projects[0].id, lifecycle: "active", paginationOpts: { numItems: 50, cursor: null } });
   expect(rows.map(row => row.ticketNumber).sort()).toEqual([1, 2, 3]);
   const totals = await t.run(ctx => ctx.db.query("ticketTotals").collect());
-  expect(totals).toMatchObject([{ status: "new", count: 3 }]);
+  expect(totals.every(total => total.status === "new")).toBe(true);
+  expect(totals.reduce((count, total) => count + total.count, 0)).toBe(3);
   const id = seed.tickets[1];
   await t.run(ctx => ctx.db.patch(id, { lifecycle: "purging" }));
   expect(await t.query(api.tickets.getTicket, { token: staff, id })).toBeNull();

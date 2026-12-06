@@ -2,7 +2,8 @@
 
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { notifyIntake } from "./staff_inbox";
+import { internal } from "../_generated/api";
+import { inboxEpoch } from "./inbox";
 import { openForStaff, recordStatusEdge } from "./shop_rewards";
 import { recordCustomerUpdate } from "./inbox";
 import { validateAnnotationBudget, type AnnotationRecord } from "../annotation_state";
@@ -137,11 +138,18 @@ export function planTicketChange<Changes extends TicketChanges>(input: {
   };
 }
 
+export const TICKET_TOTAL_SHARDS = 16;
+
+function pickTotalShard() {
+  return Math.floor(Math.random() * TICKET_TOTAL_SHARDS);
+}
+
 async function changeTotal(ctx: MutationCtx, projectId: Id<"projects">, status: Doc<"tickets">["status"], delta: number) {
+  const shard = pickTotalShard();
   const total = await ctx.db.query("ticketTotals")
-    .withIndex("by_project_status", q => q.eq("projectId", projectId).eq("status", status)).unique();
+    .withIndex("by_project_status_shard", q => q.eq("projectId", projectId).eq("status", status).eq("shard", shard)).unique();
   if (total) await ctx.db.patch(total._id, { count: total.count + delta });
-  else await ctx.db.insert("ticketTotals", { projectId, status, count: delta });
+  else await ctx.db.insert("ticketTotals", { projectId, status, shard, count: delta });
 }
 
 /** Applies one versioned Ticket patch and records its matching audit event. */
@@ -221,7 +229,7 @@ export async function recordAnnotationEvent(
 
 type NewTicket = {
   /** Checked by the caller with `canUseProject`. */
-  project: Pick<Doc<"projects">, "_id" | "key">;
+  project: Pick<Doc<"projects">, "_id" | "key" | "inboxVisibilityVersion">;
   title: string;
   description: string;
   media: MediaItem[];
@@ -276,7 +284,13 @@ export async function createTicketRecord(ctx: MutationCtx, input: NewTicket) {
     createdAt: input.now,
   });
   if (input.author.actorRole === "staff" && input.author.actorStaffId) await openForStaff(ctx, input.author.actorStaffId, input.now, ticketId);
-  await notifyIntake(ctx, created);
+  const pilotEpoch = await inboxEpoch(ctx);
+  await ctx.scheduler.runAfter(0, internal.staff_inbox.deliverIntake, {
+    ticketId,
+    projectVisibilityVersion: input.project.inboxVisibilityVersion ?? 0,
+    ticketVisibilityVersion: created.inboxVisibilityVersion ?? 0,
+    ...(pilotEpoch === undefined ? {} : { pilotEpoch }),
+  });
   for (const annotation of annotations) {
     await recordAnnotationEvent(ctx, {
       ticketId,

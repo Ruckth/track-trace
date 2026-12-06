@@ -176,8 +176,14 @@ export const laneTotals = queryOperation({
   args: { projectId: v.id("projects") },
   handler: async (ctx, args) => {
     await requireUsableProject(ctx, ctx.actor, args.projectId);
-    const rows = await ctx.db.query("ticketTotals").withIndex("by_project_status", q => q.eq("projectId", args.projectId)).take(5);
-    return Object.fromEntries(rows.map(row => [row.status, row.count]));
+    const rows = await ctx.db.query("ticketTotals")
+      .withIndex("by_project_status_shard", q => q.eq("projectId", args.projectId))
+      .collect();
+    const totals: Record<string, number> = {};
+    for (const row of rows) {
+      totals[row.status] = (totals[row.status] ?? 0) + row.count;
+    }
+    return totals;
   },
 });
 

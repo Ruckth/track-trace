@@ -60,8 +60,10 @@ export async function routingFixture() {
   const create = async (title = "Fixture Ticket", token = TOKEN.owner, routingClassification?: { product?: string; symptom?: string; restricted: boolean }) => {
     const requestId = `test-routing-intent-${++sequence}`;
     const { intentId, secret } = await t.mutation(api.uploads.createUploadIntent, { token, idempotencyKey: requestId, files: [] });
-    return await t.mutation(api.tickets.createTicket, { token, requestId, title, description: "synthetic-canary.txt", projectId,
+    const ticketId = await t.mutation(api.tickets.createTicket, { token, requestId, title, description: "synthetic-canary.txt", projectId,
       media: [], uploadIntentId: intentId, uploadIntentSecret: secret, routingClassification });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    return ticketId;
   };
   const snapshot = () => t.run(async ({ db }) => ({
     tickets: await db.query("tickets").collect(),
