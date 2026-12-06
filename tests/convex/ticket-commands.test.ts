@@ -74,6 +74,22 @@ test("successful commands keep versioned audit, workflow totals and archive remo
   expect(sumTotals(await t.run(ctx => ctx.db.query("ticketTotals").collect()))).toEqual({ new: 2, done: 1 });
 });
 
+test("totals written before sharding stay counted and untouched while new changes go to shards", async () => {
+  const { t, seed, staff, alice } = await fixture();
+  const id = seed.tickets[1];
+  const projectId = (await t.run(ctx => ctx.db.get(id)))!.projectId;
+  const lanes = () => t.query(api.tickets.laneTotals, { token: staff, projectId });
+  const before = await lanes();
+  // A row from before sharding has no shard field.
+  const legacy = await t.run(ctx => ctx.db.insert("ticketTotals", { projectId, status: "done", count: 4 }));
+  await t.mutation(api.tickets.updateTicketStatus, { token: staff, id, expectedVersion: 0, status: "done" });
+  expect(await lanes()).toEqual({ ...before, new: before.new - 1, done: (before.done ?? 0) + 5 });
+  await t.mutation(api.tickets.archiveTicket, { token: alice, id, expectedVersion: 1 });
+  expect(await lanes()).toEqual({ ...before, new: before.new - 1, done: (before.done ?? 0) + 4 });
+  expect(await t.run(ctx => ctx.db.get(legacy))).toMatchObject({ count: 4 });
+  expect((await t.run(ctx => ctx.db.get(legacy)))).not.toHaveProperty("shard");
+});
+
 test("create → edit → original retry uses an immutable SHA-256 receipt across sessions", async () => {
   const { t, create, alice, seed, snapshot } = await fixture();
   const first = await t.mutation(api.tickets.createTextTicket, create);
