@@ -88,7 +88,7 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
   const tabsRef = useRef<HTMLDivElement>(null);
   const [laneSort, setLaneSort] = useState<LaneSort>("newest");
   const [dragFrom, setDragFrom] = useState<TicketStatus | null>(null);
-  const [, setOpenedRevision] = useState(0);
+  const [openedRevision, setOpenedRevision] = useState(0);
   const [arrivalNotice, setArrivalNotice] = useState("");
   const viewportRef = useRef<HTMLDivElement>(null);
   // Below 1280px only the chosen lane renders, full width; the others leave the tab order.
@@ -114,8 +114,8 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
   }, [items, projectId, pending]);
 
   // Announce each newly observed arrival once per Project session; opened arrivals lose their marker.
-  // Opening an arrival re-renders (setOpenedRevision) so its marker clears from the session-scoped set.
-  const arrivals = items.filter(item => isNewArrival(item, initialHighest) && !isArrivalOpened(projectId, item._id)).map(item => item._id);
+  // Opening an arrival bumps openedRevision; reading it here makes the compiler recompute against the session-scoped set.
+  const arrivals = items.filter(item => openedRevision >= 0 && isNewArrival(item, initialHighest) && !isArrivalOpened(projectId, item._id)).map(item => item._id);
   const arrivalKey = arrivals.join(",");
   useEffect(() => {
     const count = takeUnannouncedArrivals(projectId, arrivalKey ? arrivalKey.split(",") : []);

@@ -35,7 +35,9 @@ function enclosingFunctionName(code: string, line: number): string {
 }
 
 /**
- * Known remaining React Compiler skips outside the core Ticket workspace:
+ * Known remaining React Compiler skips:
+ * - Core workspace shells kept uncompiled after browser regressions (StaffWorkspace, CustomerPortal,
+ *   CustomerTicketDialog, CustomerArchive, useWorkspaceNavigation)
  * - Vendored ReUI primitives (src/components/reui/**)
  * - Deliberate render-time focus capture (src/components/ui/dialog.tsx::useReturnFocus)
  * - Ref-heavy canvas/media internals (image-markup-*, media-slides)

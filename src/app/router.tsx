@@ -117,6 +117,7 @@ declare module "@tanstack/react-router" {
 }
 
 function CustomerLogin() {
+  "use no memo"; // currentInvitation() reads a module variable that beforeLoad replaces.
   const username = useLocation({ select: location => location.state.customerUsername });
   const navigate = customerLoginRoute.useNavigate();
   return <CustomerSignInPage initialUsername={username} onForgotPassword={() => void navigate({ to: APP_PATHS.customerRecover, search: true })}
@@ -129,6 +130,7 @@ function CustomerRecover() {
 }
 
 function CustomerJoin() {
+  "use no memo"; // currentInvitation() reads a module variable that beforeLoad replaces.
   const username = useLocation({ select: location => location.state.customerUsername });
   const navigate = customerJoinRoute.useNavigate();
   const { auth } = customerJoinRoute.useRouteContext();
