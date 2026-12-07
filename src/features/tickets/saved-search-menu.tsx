@@ -16,15 +16,15 @@ export function SavedSearchMenu({ staffId, projectId, projectKey, query, archive
   onRestore: (search: SavedSearch) => void;
 }) {
   const s = useStaffCopy();
-  const menu = useMenuAction();
+  const { root: menuRoot, setTrigger, run: runMenu } = useMenuAction();
   const [saved, setSaved] = useState(() => loadSavedSearches(staffId, projectId));
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
   useEffect(() => { setSaved(loadSavedSearches(staffId, projectId)); }, [staffId, projectId]);
   const canSave = query.trim().length > 0;
   return <>
-    <DropdownMenu {...menu.root}>
-      <DropdownMenuTrigger ref={menu.triggerRef} render={<Button type="button" variant="ghost" size="icon" className="size-11 shrink-0" />}
+    <DropdownMenu {...menuRoot}>
+      <DropdownMenuTrigger ref={setTrigger} render={<Button type="button" variant="ghost" size="icon" className="size-11 shrink-0" />}
         aria-label={s.savedSearches} title={s.savedSearches}>
         <Bookmark aria-hidden />
       </DropdownMenuTrigger>
@@ -33,7 +33,7 @@ export function SavedSearchMenu({ staffId, projectId, projectKey, query, archive
           <DropdownMenuLabel>{s.savedSearches}</DropdownMenuLabel>
           {saved.length === 0 && <p className="px-2.5 py-1.5 text-sm text-muted-foreground">{s.savedNone}</p>}
           {saved.map(item => <div key={item.name} className="flex items-center gap-1">
-            <DropdownMenuItem className="min-w-0 flex-1" onClick={() => menu.run(() => onRestore(item))}>
+            <DropdownMenuItem className="min-w-0 flex-1" onClick={() => runMenu(() => onRestore(item))}>
               <span className="min-w-0 truncate">{item.name}</span>
               <span className="ms-auto shrink-0 truncate text-xs text-muted-foreground">{item.archived ? `${s.savedArchive} · ` : ""}{item.query}</span>
             </DropdownMenuItem>
@@ -42,10 +42,10 @@ export function SavedSearchMenu({ staffId, projectId, projectKey, query, archive
           </div>)}
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={!canSave} onClick={() => menu.run(() => { setName(query.trim().slice(0, 60)); setNaming(true); })}>{s.saveSearch}</DropdownMenuItem>
+        <DropdownMenuItem disabled={!canSave} onClick={() => runMenu(() => { setName(query.trim().slice(0, 60)); setNaming(true); })}>{s.saveSearch}</DropdownMenuItem>
         <p className="px-2.5 py-1.5 text-xs text-muted-foreground">{s.savedHint}</p>
         <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={!canSave} onClick={() => menu.run(() => {
+        <DropdownMenuItem disabled={!canSave} onClick={() => runMenu(() => {
           // Sharing is explicit: the link carries the Project, query and archive scope; access is checked when opened.
           const link = `${window.location.origin}${APP_PATHS.staffHome}${stringifyWorkspaceSearch({ project: projectKey, q: query.trim(), ...(archived ? { filter: "archive" } : {}) })}`;
           void navigator.clipboard.writeText(link).then(() => toast.success(s.searchLinkCopied), () => toast.error(link));

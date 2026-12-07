@@ -13,7 +13,10 @@ import { cn } from "@/lib/utils"
  */
 function useMenuAction() {
   const [open, setOpen] = React.useState(false)
-  const triggerRef = React.useRef<HTMLButtonElement>(null)
+  const triggerNode = React.useRef<HTMLButtonElement | null>(null)
+  const setTrigger = React.useCallback((node: HTMLButtonElement | null) => {
+    triggerNode.current = node
+  }, [])
   const pending = React.useRef<(() => void) | null>(null)
   const run = React.useCallback((action: () => void) => {
     if (open) pending.current = action
@@ -26,11 +29,11 @@ function useMenuAction() {
     if (action) {
       // Touch dismissal can leave focus on the document. Give a new dialog
       // the same opener that a keyboard selection would have.
-      triggerRef.current?.focus({ preventScroll: true })
+      triggerNode.current?.focus({ preventScroll: true })
       action()
     }
   }, [])
-  return { triggerRef, root: { open, onOpenChange: setOpen, onOpenChangeComplete }, run }
+  return { setTrigger, root: { open, onOpenChange: setOpen, onOpenChangeComplete }, run }
 }
 
 function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {

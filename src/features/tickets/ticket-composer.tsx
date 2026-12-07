@@ -31,7 +31,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
 }) {
   const { t, language } = useI18n();
   const local = (en: string, th: string) => language === "th" ? th : en;
-  const { owner, mediaEnabled, title, description, items, annotations, error, progress, stage, canceled, confirmedId, step, readTicket, retryLocked, setTitle, setDescription,
+  const { owner, busy, hasContent, mediaEnabled, title, description, items, annotations, error, progress, stage, canceled, confirmedId, step, readTicket, retryLocked, setTitle, setDescription,
     setItems, routingClassification, viewerMedia, viewerAnnotations, annotationCounts,
     createPendingAnnotation, updatePendingAnnotation, deletePendingAnnotation, submit: submitDraft } = useTicketDraft(draftOwner);
   const [editingItem, setEditingItem] = useState<PendingMedia | null>(null);
@@ -47,7 +47,6 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
   const [focusRequest, setFocusRequest] = useState<string | null>(null);
   const errorSummary = useRef<HTMLDivElement>(null);
   const receiptHeading = useRef<HTMLHeadingElement>(null);
-  const busy = owner.isSubmitting();
   const guided = role === "customer" && step !== null;
   const failed = !busy && (Boolean(error) || canceled);
   const titleInvalid = issue === "REQUIRED_TITLE" || issue === "TITLE_TOO_LONG";
@@ -206,6 +205,15 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
     </div>
   </section>;
 
+  const titleDescribedByParts: string[] = [];
+  if (titleInvalid) titleDescribedByParts.push(`${titleId}-error`);
+  if (titleCounter) titleDescribedByParts.push(`${titleId}-length`);
+  const titleDescribedBy = titleDescribedByParts.length ? titleDescribedByParts.join(" ") : undefined;
+  const descriptionDescribedByParts = [`${descriptionId}-guidance`];
+  if (descriptionCounter) descriptionDescribedByParts.push(`${descriptionId}-length`);
+  if (descriptionInvalid) descriptionDescribedByParts.push(`${descriptionId}-error`);
+  const descriptionDescribedBy = descriptionDescribedByParts.join(" ");
+
   return <>
     <form className="space-y-3 sm:space-y-4" onSubmit={submit} noValidate>
       {guided && <h3 id={stepHeadingId} tabIndex={-1} data-composer-step-heading className="text-lg font-semibold">
@@ -220,7 +228,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
             </Button>}
           </div>
           <Input disabled={editsDisabled} id={titleId} value={title} required aria-invalid={titleInvalid || undefined}
-            aria-describedby={[titleInvalid && `${titleId}-error`, titleCounter && `${titleId}-length`].filter(Boolean).join(" ") || undefined} maxLength={TITLE_MAX_LENGTH}
+            aria-describedby={titleDescribedBy} maxLength={TITLE_MAX_LENGTH}
             placeholder={t("topicPlaceholder")} onChange={event => {
               setTitle(event.target.value);
               if (titleInvalid) setIssue(null);
@@ -233,7 +241,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
           <p id={`${descriptionId}-guidance`} className="sr-only sm:not-sr-only sm:text-sm sm:text-muted-foreground">{t("descriptionPlaceholder")}</p>
           <Textarea disabled={editsDisabled} id={descriptionId} rows={3} maxLength={DESCRIPTION_MAX_LENGTH} value={description}
             aria-invalid={descriptionInvalid || undefined}
-            aria-describedby={[`${descriptionId}-guidance`, descriptionCounter && `${descriptionId}-length`, descriptionInvalid && `${descriptionId}-error`].filter(Boolean).join(" ")}
+            aria-describedby={descriptionDescribedBy}
             onChange={event => { setDescription(event.target.value); if (descriptionInvalid) setIssue(null); }} />
           {descriptionInvalid && <p id={`${descriptionId}-error`} className="text-sm text-destructive">{t("descriptionTooLong")}</p>}
           {descriptionCounter && <p id={`${descriptionId}-length`} className="text-sm text-muted-foreground">{local(`${description.length} of ${DESCRIPTION_MAX_LENGTH} characters`, `${description.length} จาก ${DESCRIPTION_MAX_LENGTH} ตัวอักษร`)}</p>}
@@ -298,7 +306,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
           </>}
         </section>
       </div>}
-      {owner.hasContent() && <p className="text-xs text-muted-foreground">{t("draftSessionHint")}</p>}
+      {hasContent && <p className="text-xs text-muted-foreground">{t("draftSessionHint")}</p>}
       {failed && <div ref={errorSummary} tabIndex={-1} role="group" aria-labelledby={`${titleId}-submit-result`}
         className="rounded-md bg-destructive/10 px-3 py-2 text-sm">
         <div id={`${titleId}-submit-result`}>

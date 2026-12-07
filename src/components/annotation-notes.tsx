@@ -138,9 +138,8 @@ export function AnnotationList({
       }
     } catch (deleteError) {
       setError(localizeError(deleteError, t));
-    } finally {
-      setDeletingId(null);
     }
+    setDeletingId(null);
   }
 
   return (
@@ -226,9 +225,8 @@ export function AnnotationList({
                             setEditText("");
                           } catch (updateError) {
                             setError(localizeError(updateError, t));
-                          } finally {
-                            setSavingEdit(false);
                           }
+                          setSavingEdit(false);
                         }}
                       >
                         {savingEdit ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
@@ -341,9 +339,8 @@ export function AnnotationList({
                       await onRestore(annotation.id);
                     } catch (restoreError) {
                       setError(localizeError(restoreError, t));
-                    } finally {
-                      setRestoringId(null);
                     }
+                    setRestoringId(null);
                   }}
                 >
                   {restoringId === annotation.id ? (

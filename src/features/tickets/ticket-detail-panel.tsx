@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Maximize2, Minimize2, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, LockKeyhole, Paperclip, Pencil, RotateCcw } from "lucide-react";
-import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import { AnnotationList, DescriptionWithTags } from "@/components/annotation-notes";
 import type { MediaViewerHandle } from "@/components/media-viewer";
@@ -87,7 +87,7 @@ export function TicketDetailPanel(props: PanelProps) {
   const content = <>
     {navigation}
     {ticket && <TicketListNotice key={ticketId} inResults={props.inResults} archived={ticket.lifecycle === "archived"} />}
-    {ticket ? <DetailContent key={ticket._id} {...props} ticket={ticket} viewer={viewer} heading={heading} />
+    {ticket ? <DetailContent key={ticket._id} {...props} ticket={ticket} onViewerChange={handle => { viewer.current = handle; }} heading={heading} />
       : <p className="py-6 text-sm text-muted-foreground" role={ticket === undefined ? "status" : "alert"}>{t(ticket === undefined ? "syncing" : "ticketMissing")}</p>}
   </>;
   if (inline) return <section id={props.role === "customer" ? "customer-ticket-detail" : "staff-ticket-detail"} tabIndex={-1} ref={panel} onKeyDown={event => {
@@ -122,9 +122,10 @@ function Disclosure({ title, children, icon }: { title: string; children: ReactN
   </section>;
 }
 
-function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; viewer: RefObject<MediaViewerHandle | null> }) {
+function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; onViewerChange: (handle: MediaViewerHandle | null) => void }) {
   const { t, formatDate } = useI18n();
-  const { ticket, initialSection, onClose, viewer } = props;
+  const { ticket, initialSection, onClose, onViewerChange } = props;
+  const viewer = useRef<MediaViewerHandle | null>(null);
   const operations = useTicketOperations();
   const staffCopy = useStaffCopy();
   const staff = props.role === "staff";
@@ -203,17 +204,22 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; vi
     if (props.role !== "staff" || busy) return;
     setBusy(true);
     setError("");
+    let done = false;
     try {
       if (archived) {
         if (props.onRestore) {
-          if (await props.onRestore(ticket._id) === false) return;
+          if (await props.onRestore(ticket._id) !== false) done = true;
         } else {
           await operations.restore(ticket);
+          done = true;
         }
-      } else await props.onArchive(ticket._id);
-      if (!props.inline) onClose();
+      } else {
+        await props.onArchive(ticket._id);
+        done = true;
+      }
     } catch (err) { setError(localizeError(err, t)); }
-    finally { setBusy(false); }
+    setBusy(false);
+    if (done && !props.inline) onClose();
   }
 
   const description = <>
@@ -285,6 +291,7 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; vi
         <div id={mediaId} className={mediaOpen ? "pb-3" : undefined}>{mediaOpen && <Suspense fallback={<p role="status">{t("syncing")}</p>}>
           <MediaViewer ref={handle => {
             viewer.current = handle;
+            onViewerChange(handle);
             if (handle && pendingPin.current) { handle.focusAnnotation(pendingPin.current); pendingPin.current = null; }
           }} media={ticket.media} initialIndex={mediaIndex} annotations={annotations} readOnly={archived}
             onQuoteMedia={canQuoteEvidence ? index => { const file = ticket.media[index]; if (file) quoteEvidence({ kind: "media", mediaKey: file.key }); } : undefined}

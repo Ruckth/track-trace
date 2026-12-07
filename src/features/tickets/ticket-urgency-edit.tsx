@@ -32,13 +32,16 @@ export function TicketUrgencyEdit({ item, operations, onClose }: {
     if (busy || !changed || !draft.valid) return;
     setBusy(true);
     setError("");
+    let saved = false;
     try {
       await operations.urgency({ _id: item._id, version, ticketNumber: item.ticketNumber, projectKey: item.projectKey }, draft.score);
-      onClose();
+      saved = true;
     } catch (err) {
       setError(localizeError(err, t));
       setConflict(errorCode(err) === "VERSION_CONFLICT");
-    } finally { setBusy(false); }
+    }
+    setBusy(false);
+    if (saved) onClose();
   }
 
   return <form className="space-y-3 rounded-lg border border-transparent bg-muted/40 p-3" onSubmit={event => { event.preventDefault(); void save(); }}

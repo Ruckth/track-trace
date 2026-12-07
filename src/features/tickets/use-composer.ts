@@ -5,7 +5,7 @@ import { pendingAnnotationsForViewer, pendingMediaForViewer } from "@/lib/pendin
 import { toast } from "sonner";
 import { useDraftAdapter, useTicketCapabilities } from "./adapter";
 import { useAccessToken } from "@/app/adapter";
-import { DisposableTicketDraft } from "./draft";
+import { DisposableTicketDraft, draftHasContent, isDraftSubmitting } from "./draft";
 import { useDraftGuard } from "./use-draft-guard";
 
 const subscribeIdle = () => () => {};
@@ -76,7 +76,7 @@ export function useTicketDraft(owner: DisposableTicketDraft) {
     counts[annotation.mediaId] = (counts[annotation.mediaId] ?? 0) + 1;
     return counts;
   }, {}), [annotations]);
-  return { ...state, owner, mediaEnabled, readTicket: adapter.readTicket, viewerMedia, viewerAnnotations, annotationCounts,
+  return { ...state, owner, busy: isDraftSubmitting(state), hasContent: draftHasContent(state), mediaEnabled, readTicket: adapter.readTicket, viewerMedia, viewerAnnotations, annotationCounts,
     error: state.error ? localizeError(state.error, t) : "",
     setTitle: owner.setTitle, setDescription: owner.setDescription, setItems: owner.reorder,
     // The viewer confirms a saved note inline; a locked draft keeps the note text open with an error.

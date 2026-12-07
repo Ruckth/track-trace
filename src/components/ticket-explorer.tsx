@@ -112,7 +112,7 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [revision, setRevision] = useState(0);
-  const priorOrder = useRef<{ key: string; ids: string[] }>({ key: "", ids: [] });
+  const [priorOrder, setPriorOrder] = useState<{ key: string; ids: string[] }>({ key: "", ids: [] });
   const orderKey = JSON.stringify([workspace?.orderKey, search, revision]);
   const active = useMemo(() => filterTickets(items, "", effectiveQuery), [items, effectiveQuery]);
   const archived = useMemo(() => filterTickets(archivedItems, "", effectiveQuery), [archivedItems, effectiveQuery]);
@@ -120,15 +120,19 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
   const ordered = useMemo(() => {
     if (view === "table") return sortTickets(combined, sort, tags, language);
     if (search || showArchived || view === "board") return combined;
-    return stableQueue(combined, priorOrder.current.key === orderKey ? priorOrder.current.ids : []);
-  }, [view, combined, search, showArchived, orderKey, sort, tags, language]);
+    return stableQueue(combined, priorOrder.key === orderKey ? priorOrder.ids : []);
+  }, [view, combined, search, showArchived, priorOrder, orderKey, sort, tags, language]);
+  if (!loading && !search && !showArchived && (view === "queue" || view === "focus")) {
+    const ids = ordered.map(item => item._id);
+    if (priorOrder.key !== orderKey || priorOrder.ids.length !== ids.length || priorOrder.ids.some((id, i) => id !== ids[i])) {
+      setPriorOrder({ key: orderKey, ids });
+    }
+  }
   const onOrder = workspace?.onOrder;
   useLayoutEffect(() => {
     if (loading) return;
-    const ids = ordered.map(item => item._id);
-    if (!search && !showArchived && (view === "queue" || view === "focus")) priorOrder.current = { key: orderKey, ids };
-    onOrder?.(ids);
-  }, [ordered, loading, onOrder, orderKey, view, search, showArchived]);
+    onOrder?.(ordered.map(item => item._id));
+  }, [ordered, loading, onOrder]);
   useEffect(() => { setPage(1); }, [search, effectiveQuery, sort, showArchived, pageSize, workspace?.orderKey]);
   const first = ordered[0]?._id;
   const focusFirst = workspace?.onFocusFirst;

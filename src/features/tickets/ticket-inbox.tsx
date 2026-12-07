@@ -42,7 +42,7 @@ function CustomerInboxItems({ projectId, projectKey, openTicket, onClose }: Prop
             setSaving(true);
             try { await setPreference({ projectId, enabled: event.target.checked }); }
             catch (error) { toast.error(localizeError(error, t)); }
-            finally { setSaving(false); }
+            setSaving(false);
           }} />{t("statusInboxPreference")}
       </label>
     </InboxSettings>
@@ -63,7 +63,7 @@ function StaffInboxItems({ projectId, projectKey, openTicket, onClose }: Props &
             setSaving(true);
             try { await setPreference({ projectId, category, enabled: event.target.checked }); }
             catch (error) { toast.error(localizeError(error, t)); }
-            finally { setSaving(false); }
+            setSaving(false);
           }} />{t(category === "intake" ? "inboxIntake" : "inboxAssignments")}
       </label>)}
     </InboxSettings>

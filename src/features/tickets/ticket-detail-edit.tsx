@@ -62,16 +62,20 @@ export function DetailEdit({ item, mode, staff, operations, onClose }: {
     }
     working.current = true;
     setBusy(true);
+    let saved = false;
     try {
       const target = { _id: item._id, ticketNumber: item.ticketNumber, projectKey: item.projectKey, version };
       if (mode === "content") await operations.edit(target, title, description);
       else await operations.urgency(target, score);
-      onClose();
+      saved = true;
     } catch (err) {
       setError(localizeError(err, t));
       setConflict(errorCode(err) === "VERSION_CONFLICT");
       setChoices(undefined);
-    } finally { working.current = false; setBusy(false); }
+    }
+    working.current = false;
+    setBusy(false);
+    if (saved) onClose();
   }
 
   function review(useLatest: boolean) {

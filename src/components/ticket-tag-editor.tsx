@@ -31,7 +31,8 @@ export function TicketTagEditor({ item }: { item: Ticket }) {
     setNotice("");
     try { await action(); setNotice(message); }
     catch (err) { setError(localizeError(err, t)); }
-    finally { inFlight.current = false; setBusy(false); }
+    inFlight.current = false;
+    setBusy(false);
   }
 
   return (

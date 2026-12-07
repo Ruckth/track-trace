@@ -1538,7 +1538,8 @@ export function FiltersAdvancedPanel<V, O>({
       // CUSTOM ONLY. The built-in reasons describe a row as HALF BUILT,
       // so every Add filter produced a red row on the happy path.
       if (issue.reason !== "custom") continue
-      if (rowStateStore.has(issue.nodeId)) visible.set(issue.nodeId, issue)
+      // rowStateStore mutates in place; reading the version makes the compiler recompute this map.
+      if (rowStateVersion >= 0 && rowStateStore.has(issue.nodeId)) visible.set(issue.nodeId, issue)
     }
     return visible
   }, [issues, rowStateStore, rowStateVersion])

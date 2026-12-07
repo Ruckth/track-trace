@@ -535,6 +535,8 @@ test("offscreen thumbnails are inert and excluded from keyboard while visible th
     const thumbnailButtons = page.locator('button[aria-label^="Show media "]');
     let thumbnailTabs = 0;
     for (let tab = 0; tab < 8; tab++) {
+      // Allow Embla SlideFocus scrolls and IntersectionObserver updates from the previous Tab to commit.
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const visibleBefore = await thumbnailButtons.evaluateAll(buttons => buttons
         .filter(button => !button.closest("[inert]"))
         .map(button => button.getAttribute("aria-label")));

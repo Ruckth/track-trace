@@ -17,7 +17,7 @@ import { MAX_TICKET_REPLY_LINK_LENGTH, normalizeTicketReplyUrl } from "../../../
 import { useDraftAdapter, useTicketCapabilities } from "./adapter";
 import type { useConversation, TicketMessage as Message } from "./adapters/conversation";
 import { useConversationPages } from "./adapters/pages";
-import type { DraftSnapshot } from "./draft";
+import { isDraftSubmitting, type DraftSnapshot } from "./draft";
 import type { ReplyLink, TicketAnswer, TicketReplyDraft } from "./reply-drafts";
 
 const TicketPages = lazy(() => import("./ticket-pages").then(module => ({ default: module.TicketPages })));
@@ -51,7 +51,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
   const pages = useConversationPages(ticket._id, role === "staff" && mediaEnabled && (pickingPage || link?.kind === "page"));
   const activeAnnotations = (ticket.annotations ?? []).filter(isActiveAnnotation);
   const progress = state.progress;
-  const busy = owner.isSubmitting();
+  const busy = isDraftSubmitting(state);
   const locked = busy || state.retryLocked;
   const canEdit = writable && !locked && (!needsAnswer || Boolean(answer ?? currentAnswer));
   const canSubmit = state.retryLocked || (writable && (!needsAnswer || (answer !== null && Boolean(answer ?? currentAnswer))));
@@ -60,11 +60,11 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
 
   function addFiles(files: FileList) {
     if (!canEdit || !mediaEnabled || !files.length) return;
+    const next = Array.from(files);
+    if (next.some(file => /\.html?$/i.test(file.name))) { owner.setError(new Error("IMAGE_VIDEO_ONLY")); return; }
+    const pending = [...state.items.map(item => item.file), ...next];
+    if (pending.some(file => file.type.startsWith("image/") && file.size > IMAGE_SOURCE_BYTES)) { owner.setError(new Error("IMAGE_SOURCE_TOO_LARGE")); return; }
     try {
-      const next = Array.from(files);
-      if (next.some(file => /\.html?$/i.test(file.name))) throw new Error("IMAGE_VIDEO_ONLY");
-      const pending = [...state.items.map(item => item.file), ...next];
-      if (pending.some(file => file.type.startsWith("image/") && file.size > IMAGE_SOURCE_BYTES)) throw new Error("IMAGE_SOURCE_TOO_LARGE");
       // The draft optimizes source images before applying the stored-byte limit.
       validateFiles([...ticket.media, ...pending.map(({ name, type, size }) => ({
         name, type, size: type.startsWith("image/") ? Math.min(size, MEDIA_POLICY.image.maxBytes) : size,

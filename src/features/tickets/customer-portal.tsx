@@ -45,7 +45,7 @@ export function CustomerPortal({ viewer, onLogout }: {
   }, [requestedProject, selectWorkspaceProject, ticket]);
   const { projects, current: project, select: selectProject } = useCurrentProject(navigation.project, canonicalizeProject);
   const composer = useComposer(project, onLogout);
-  const toolsMenu = useMenuAction();
+  const { root: toolsMenuRoot, setTrigger: setToolsMenuTrigger, run: runToolsMenu } = useMenuAction();
   const projectId = project?._id;
   const matchesProject = Boolean(project && (!navigation.project || navigation.project === project.key));
   const workspaceTicket = useWorkspaceTicket(matchesProject ? ticket : null, projectId);
@@ -116,18 +116,18 @@ export function CustomerPortal({ viewer, onLogout }: {
           {composer.hasDraft ? <PenLine aria-hidden="true" /> : <Plus aria-hidden="true" />}{composerLabel}
         </Button>}
         {project && <TicketInbox role="customer" compact key={project._id} projectId={project._id} projectKey={project.key} openTicket={openTicket} />}
-        <DropdownMenu {...toolsMenu.root}>
-          <DropdownMenuTrigger ref={toolsMenu.triggerRef} render={<Button type="button" variant="outline" className="min-h-11 min-w-11 shrink-0 gap-1.5 rounded-lg px-2" />}
+        <DropdownMenu {...toolsMenuRoot}>
+          <DropdownMenuTrigger ref={setToolsMenuTrigger} render={<Button type="button" variant="outline" className="min-h-11 min-w-11 shrink-0 gap-1.5 rounded-lg px-2" />}
             aria-label={t("customerQueueMore")} title={t("customerQueueMore")}>
             <UserRound aria-hidden="true" /><span className="hidden sm:inline">{t("accountTitle")}</span><ChevronDown className="hidden text-muted-foreground sm:block" aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-64 max-w-[var(--available-width)]">
             <p className="break-all px-2.5 py-1.5 text-xs text-muted-foreground">{viewer.displayName} · {viewer.email ?? viewer.username}</p>
-            <DropdownMenuItem onClick={() => toolsMenu.run(() => setAccountOpen(true))}><UserRound aria-hidden="true" />{t("accountTitle")}</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => runToolsMenu(() => setAccountOpen(true))}><UserRound aria-hidden="true" />{t("accountTitle")}</DropdownMenuItem>
             <DropdownMenuSeparator />
             <LanguageMenuGroup />
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => toolsMenu.run(() => { void composer.signOut(); })}><LogOut aria-hidden="true" />{t("signOut")}</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => runToolsMenu(() => { void composer.signOut(); })}><LogOut aria-hidden="true" />{t("signOut")}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -272,14 +272,16 @@ function CustomerTickets({ project, email, composerLabel, onNewTicket, onSelect,
     requestAnimationFrame(() => results.current?.focus());
   }
 
+  const emailCopiedMsg = language === "th" ? "คัดลอกอีเมลแล้ว" : "Email copied";
+  const emailCopyFailedMsg = language === "th" ? "คัดลอกอีเมลไม่สำเร็จ" : "Unable to copy email";
   if (project === null) return <NoProjects account={email ? <div className="space-y-2">
     <p className="break-all text-sm">{email}</p>
     <Button className="min-h-11" variant="outline" onClick={async () => {
       try {
         await navigator.clipboard.writeText(email);
-        toast.success(language === "th" ? "คัดลอกอีเมลแล้ว" : "Email copied");
+        toast.success(emailCopiedMsg);
       } catch {
-        toast.error(language === "th" ? "คัดลอกอีเมลไม่สำเร็จ" : "Unable to copy email");
+        toast.error(emailCopyFailedMsg);
       }
     }}><Copy aria-hidden />{language === "th" ? "คัดลอกอีเมล" : "Copy email"}</Button>
   </div> : undefined} />;
