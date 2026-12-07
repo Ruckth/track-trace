@@ -111,6 +111,7 @@ test("legacy purge drains Ticket inbox items and reduces routing requests to rep
   const neighbourCreate = createArgs("purge-neighbour-create");
   const { ticket: { _id: target } } = await t.mutation(api.tickets.createTextTicket, targetCreate);
   const { ticket: { _id: neighbour } } = await t.mutation(api.tickets.createTextTicket, neighbourCreate);
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
   const routeArgs = (ticketId: Id<"tickets">, requestId: string) => ({ token: TOKEN.primary, ticketId, requestId, expectedVersion: 2 });
   for (const id of [target, neighbour]) {
     expect((await label(f, id)).status).toBe("pending");

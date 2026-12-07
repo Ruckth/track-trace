@@ -47,14 +47,41 @@ export async function notifyAssignee(ctx: MutationCtx, ticket: Doc<"tickets">, s
   });
 }
 
-export async function notifyIntake(ctx: MutationCtx, ticket: Doc<"tickets">) {
+export async function deliverIntakeAlerts(
+  ctx: MutationCtx,
+  args: {
+    ticketId: Id<"tickets">;
+    projectVisibilityVersion: number;
+    ticketVisibilityVersion: number;
+    pilotEpoch?: string;
+  },
+) {
+  const ticket = await ctx.db.get(args.ticketId);
+  if (!ticket || ticket.lifecycle !== "active") return;
+  if ((ticket.inboxVisibilityVersion ?? 0) !== args.ticketVisibilityVersion) return;
   const intake = await ctx.db.query("projectIntakeStaff").withIndex("by_project_staff",
     q => q.eq("projectId", ticket.projectId)).collect();
   if (!intake.length) return;
-  const project = await activeDeploymentProject(ctx, ticket.projectId);
-  if (!project) return;
-  const epoch = epochStamp(await inboxEpoch(ctx));
+  let project: Doc<"projects"> | null;
+  let currentEpoch: string | undefined;
+  try {
+    [project, currentEpoch] = await Promise.all([
+      activeDeploymentProject(ctx, ticket.projectId),
+      inboxEpoch(ctx),
+    ]);
+  } catch (error) {
+    // The pilot closed after the Ticket committed: skip alerts. Anything else is a real failure.
+    if (error instanceof Error && (error.message === "PILOT_UNAVAILABLE" || error.message === "PILOT_CAPABILITY_DISABLED")) return;
+    throw error;
+  }
+  if (!project || (project.inboxVisibilityVersion ?? 0) !== args.projectVisibilityVersion) return;
+  if (currentEpoch !== args.pilotEpoch) return;
+  const existing = await ctx.db.query("staffInbox").withIndex("by_ticket",
+    q => q.eq("ticketId", ticket._id)).collect();
+  const delivered = new Set(existing.filter(row => row.category === "intake").map(row => row.staffId));
+  const epoch = epochStamp(currentEpoch);
   for (const member of intake) {
+    if (delivered.has(member.staffId)) continue;
     if (!(await routingStaffById(ctx, member.staffId))?.active) continue;
     const preference = await staffPreferences(ctx, ticket.projectId, member.staffId);
     if (!categoryEnabled(preference, "intake")) continue;
@@ -63,6 +90,7 @@ export async function notifyIntake(ctx: MutationCtx, ticket: Doc<"tickets">) {
       staffId: member.staffId, intakeMembership: member._id,
       visibilityVersion: ticket.inboxVisibilityVersion ?? 0, preferenceGeneration: generation(preference, "intake"), ...epoch,
     });
+    delivered.add(member.staffId);
   }
 }
 

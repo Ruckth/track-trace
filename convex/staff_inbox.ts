@@ -3,8 +3,8 @@ import { routingStaffForSession, type RoutingDb } from "./domain/routing_identit
 import type { Doc } from "./_generated/dataModel";
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
-import { staffQuery, staffMutation } from "./functions";
-import { categoryEnabled, setStaffPreference, staffInboxReader, staffPreferences } from "./domain/staff_inbox";
+import { internalJobMutation, staffQuery, staffMutation } from "./functions";
+import { categoryEnabled, deliverIntakeAlerts, setStaffPreference, staffInboxReader, staffPreferences } from "./domain/staff_inbox";
 import { requireUsableProject } from "./domain/projects";
 
 // The admitted session's named staff member is the inbox recipient.
@@ -65,5 +65,18 @@ export const markRead = staffMutation({
     if (!item || !staffId || !await (await staffInboxReader(ctx, item.projectId, staffId))(item)) return false;
     if (item.readAt === undefined) await ctx.db.patch(item._id, { readAt: Date.now() });
     return true;
+  },
+});
+
+export const deliverIntake = internalJobMutation({
+  name: "staff_inbox:deliverIntake",
+  args: {
+    ticketId: v.id("tickets"),
+    projectVisibilityVersion: v.number(),
+    ticketVisibilityVersion: v.number(),
+    pilotEpoch: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await deliverIntakeAlerts(ctx, args);
   },
 });

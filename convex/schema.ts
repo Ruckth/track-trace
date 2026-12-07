@@ -422,8 +422,10 @@ export default defineSchema({
   ticketTotals: defineTable({
     projectId: v.id("projects"),
     status: ticketStatus,
+    // Optional so rows written before sharding still validate; readers sum them, writers never touch them.
+    shard: v.optional(v.number()),
     count: v.number(),
-  }).index("by_project_status", ["projectId", "status"]),
+  }).index("by_project_status_shard", ["projectId", "status", "shard"]),
   ticketCounters: defineTable({
     name: v.string(),
     nextNumber: v.number(),
