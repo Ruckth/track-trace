@@ -17,7 +17,7 @@ import { MAX_TICKET_REPLY_LINK_LENGTH, normalizeTicketReplyUrl } from "../../../
 import { useDraftAdapter, useTicketCapabilities } from "./adapter";
 import type { useConversation, TicketMessage as Message } from "./adapters/conversation";
 import { useConversationPages } from "./adapters/pages";
-import type { DraftSnapshot } from "./draft";
+import { isDraftSubmitting, type DraftSnapshot } from "./draft";
 import type { ReplyLink, TicketAnswer, TicketReplyDraft } from "./reply-drafts";
 
 const TicketPages = lazy(() => import("./ticket-pages").then(module => ({ default: module.TicketPages })));
@@ -51,7 +51,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
   const pages = useConversationPages(ticket._id, role === "staff" && mediaEnabled && (pickingPage || link?.kind === "page"));
   const activeAnnotations = (ticket.annotations ?? []).filter(isActiveAnnotation);
   const progress = state.progress;
-  const busy = owner.isSubmitting();
+  const busy = isDraftSubmitting(state);
   const locked = busy || state.retryLocked;
   const canEdit = writable && !locked && (!needsAnswer || Boolean(answer ?? currentAnswer));
   const canSubmit = state.retryLocked || (writable && (!needsAnswer || (answer !== null && Boolean(answer ?? currentAnswer))));

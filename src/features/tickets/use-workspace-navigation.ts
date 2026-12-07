@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef } from "react";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import type { HistoryState } from "@tanstack/react-router";
 import type { Id } from "@convex/_generated/dataModel";
@@ -30,13 +30,12 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
   const search = workspaceSearch(role, location.search);
   // History retains only a key. The mounted staff workspace owns the query text,
   // so reload, sign-out or a different principal cannot recover private searches.
-  const [privateSearches, setPrivateSearches] = useState(() => new Map<string, { project: string; query: string }>());
-  const privateSearchesRef = useRef(privateSearches);
-  const readPrivateQueryFrom = (map: ReadonlyMap<string, { project: string; query: string }>, project: string | undefined, id: string | undefined) => {
-    const saved = id ? map.get(id) : undefined;
+  const privateSearches = useRef(new Map<string, { project: string; query: string }>());
+  const readPrivateQuery = (project: string | undefined, id: string | undefined) => {
+    const saved = id ? privateSearches.current.get(id) : undefined;
     return saved?.project === project ? saved?.query ?? "" : "";
   };
-  const query = search.q ?? (role === "staff" ? readPrivateQueryFrom(privateSearches, search.project, location.state.workspaceStaffQueryId) : "");
+  const query = search.q ?? (role === "staff" ? readPrivateQuery(search.project, location.state.workspaceStaffQueryId) : "");
   // Preserve a nonempty invalid address long enough for the Project chooser to
   // explain its fallback. Only validated Projects can select a backend scope.
   const requestedProject = search.project ?? new URLSearchParams(location.searchStr).get("project")?.trim().slice(0, 64);
@@ -65,10 +64,7 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
       privateQueryId = undefined;
       if (next.project && options.privateQuery) {
         privateQueryId = crypto.randomUUID();
-        const updated = new Map(privateSearchesRef.current);
-        updated.set(privateQueryId, { project: next.project, query: options.privateQuery });
-        privateSearchesRef.current = updated;
-        setPrivateSearches(updated);
+        privateSearches.current.set(privateQueryId, { project: next.project, query: options.privateQuery });
       }
     }
     const state = (previous: HistoryState) => ({
@@ -80,7 +76,7 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
     });
     return router.navigate({ to, search: to === APP_PATHS.staffLineSettings && previous.project === next.project
       ? { ...next, bot: current.search.bot } : next, state, replace: options?.replace, resetScroll: false });
-  }, [role, router, setPrivateSearches]);
+  }, [role, router]);
 
   const selectProject = useCallback((key: string, replace: boolean, nextView?: ListView) => {
     update(search => {
@@ -123,7 +119,7 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
       const currentSearch = new URLSearchParams(current.search);
       if (current.pathname === pathname && current.state.__TSR_index === state.__TSR_index &&
           (currentSearch.get("project") ?? undefined) === project &&
-          (role === "staff" ? readPrivateQueryFrom(privateSearchesRef.current, project, current.state.workspaceStaffQueryId) : (currentSearch.get("q") ?? "")) === value) action();
+          (role === "staff" ? readPrivateQuery(project, current.state.workspaceStaffQueryId) : (currentSearch.get("q") ?? "")) === value) action();
     });
   };
 

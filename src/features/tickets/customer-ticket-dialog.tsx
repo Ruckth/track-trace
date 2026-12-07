@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { statusMeta } from "@/components/ticket-status";
@@ -14,29 +14,21 @@ export function CustomerTicketDialog(props: DetailNavigation & {
   ticketId: string | null;
 }) {
   const [target, setTarget] = useState<Ticket>();
-  const [unresolved, setUnresolved] = useState<Record<string, number>>({});
   const navigation = useRef(props);
-  useLayoutEffect(() => {
-    navigation.current = props;
-  });
-  const activeTarget = target && props.ticketId === target._id ? target : undefined;
-  if (target && !activeTarget) setTarget(undefined);
+  navigation.current = props;
+  const unresolved = useRef(new Map<Ticket["_id"], number>());
+  useEffect(() => {
+    setTarget(current => current?._id === props.ticketId ? current : undefined);
+  }, [props.ticketId]);
   return <>
     <TicketDetailPanel {...props} role="customer" onArchiveRequest={setTarget} />
-    {activeTarget && <CustomerArchive key={activeTarget._id} ticket={activeTarget}
-      unresolvedVersion={unresolved[activeTarget._id]} onUncertain={version => {
-        setUnresolved(current => {
-          if (version === undefined) {
-            if (!(activeTarget._id in current)) return current;
-            const next = { ...current };
-            delete next[activeTarget._id];
-            return next;
-          }
-          return { ...current, [activeTarget._id]: version };
-        });
+    {target && props.ticketId === target._id && <CustomerArchive key={target._id} ticket={target}
+      unresolvedVersion={unresolved.current.get(target._id)} onUncertain={version => {
+        if (version === undefined) unresolved.current.delete(target._id);
+        else unresolved.current.set(target._id, version);
       }} onCancel={() => setTarget(undefined)} onArchived={() => {
       setTarget(undefined);
-      if (navigation.current.ticketId === activeTarget._id) navigation.current.onClose();
+      if (navigation.current.ticketId === target._id) navigation.current.onClose();
     }} />}
   </>;
 }
@@ -70,25 +62,19 @@ function CustomerArchive({ ticket, unresolvedVersion, onUncertain, onCancel, onA
   }
 
   async function refresh(state: "unknown" | "conflict", version: number) {
-    let latest: Awaited<ReturnType<typeof read>> | undefined;
-    let failed = false;
     try {
-      latest = await read(ticket._id, ticket.projectId);
+      const latest = await read(ticket._id, ticket.projectId);
+      const outcome = archiveReadDisposition(latest, version);
+      if (outcome === "archived" && latest) {
+        onUncertain(undefined);
+        setPrompt({ state: "archived", version: latest.version });
+      } else if ((outcome === "review" || outcome === "retry") && latest?.lifecycle === "active") {
+        onUncertain(undefined);
+        setPrompt({ state: "ready", version: latest.version, title: latest.title, status: latest.status, updatedAt: latest.updatedAt, reviewed: outcome });
+      } else {
+        setPrompt({ state, version });
+      }
     } catch {
-      failed = true;
-    }
-    if (failed) {
-      setPrompt({ state, version });
-      return;
-    }
-    const outcome = archiveReadDisposition(latest ?? null, version);
-    if (outcome === "archived" && latest) {
-      onUncertain(undefined);
-      setPrompt({ state: "archived", version: latest.version });
-    } else if ((outcome === "review" || outcome === "retry") && latest?.lifecycle === "active") {
-      onUncertain(undefined);
-      setPrompt({ state: "ready", version: latest.version, title: latest.title, status: latest.status, updatedAt: latest.updatedAt, reviewed: outcome });
-    } else {
       setPrompt({ state, version });
     }
   }
@@ -105,10 +91,10 @@ function CustomerArchive({ ticket, unresolvedVersion, onUncertain, onCancel, onA
     try {
       if (prompt.state !== "ready") {
         await refresh(prompt.state, prompt.version);
-      } else {
-        await archive({ id: ticket._id, expectedVersion: prompt.version });
-        done();
+        return;
       }
+      await archive({ id: ticket._id, expectedVersion: prompt.version });
+      done();
     } catch (error) {
       const disposition = archiveFailureDisposition(error);
       if (disposition === "conflict") await refresh("conflict", prompt.version);
@@ -120,9 +106,10 @@ function CustomerArchive({ ticket, unresolvedVersion, onUncertain, onCancel, onA
         onUncertain(prompt.version);
         await refresh("unknown", prompt.version);
       }
+    } finally {
+      working.current = false;
+      setBusy(false);
     }
-    working.current = false;
-    setBusy(false);
   }
 
   const checkAgain = prompt.state === "unknown" || prompt.state === "conflict";

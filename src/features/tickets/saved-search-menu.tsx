@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Bookmark, Link2, X } from "lucide-react";
 import { toast } from "sonner";
 import { stringifyWorkspaceSearch } from "@/app/workspace-search";
@@ -18,13 +18,9 @@ export function SavedSearchMenu({ staffId, projectId, projectKey, query, archive
   const s = useStaffCopy();
   const { root: menuRoot, setTrigger, run: runMenu } = useMenuAction();
   const [saved, setSaved] = useState(() => loadSavedSearches(staffId, projectId));
-  const [scope, setScope] = useState({ staffId, projectId });
-  if (scope.staffId !== staffId || scope.projectId !== projectId) {
-    setScope({ staffId, projectId });
-    setSaved(loadSavedSearches(staffId, projectId));
-  }
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
+  useEffect(() => { setSaved(loadSavedSearches(staffId, projectId)); }, [staffId, projectId]);
   const canSave = query.trim().length > 0;
   return <>
     <DropdownMenu {...menuRoot}>

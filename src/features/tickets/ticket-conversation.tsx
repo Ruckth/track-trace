@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";
 import { TicketReplyForm } from "./ticket-reply-form";
 import { useConversation, useOpenReplyRequest, type TicketMessage as Message } from "./adapters/conversation";
+import { isDraftSubmitting } from "./draft";
 import { useTicketReplyDraft, type QuotedTicketMessage } from "./reply-drafts";
 
 export type AvailableMessageEvidence = Extract<NonNullable<Message["evidence"]>, { available: true }>;
@@ -64,7 +65,7 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
   const draft = useSyncExternalStore(owner.subscribe, owner.getSnapshot);
   const loading = messages.status === "LoadingFirstPage";
   const writable = ticket.status !== "done";
-  const canQuote = writable && replyDraft.canQuote();
+  const canQuote = writable && !isDraftSubmitting(draft) && !draft.retryLocked;
   const mediaFromReplies = new Set(ticket.replyMediaKeys ?? []);
   const openingMedia = role === "customer" ? ticket.media.filter(file => !mediaFromReplies.has(file.key)) : [];
   const visibleIds = new Set(messages.results.map(message => message._id));

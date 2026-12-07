@@ -77,11 +77,6 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
   const { root: menuRoot, setTrigger: setMenuTrigger, run: runMenu } = useMenuAction();
   const desktop = useMediaQuery("(min-width: 1024px)");
   const [phoneSearch, setPhoneSearch] = useState(() => Boolean(searchQuery.trim()));
-  const [lastSearchRestore, setLastSearchRestore] = useState(searchRestore);
-  if (searchRestore !== lastSearchRestore) {
-    setLastSearchRestore(searchRestore);
-    if (searchRestore) setPhoneSearch(true);
-  }
   const searchRow = useId();
   const searchRegion = useRef<HTMLDivElement>(null);
   const searchToggle = useRef<HTMLButtonElement>(null);
@@ -89,9 +84,10 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
   const showPhoneSearch = !desktop && Boolean(search) && phoneSearch;
   const focusTarget = useRef<"input" | "toggle" | null>(null);
   useLayoutEffect(() => {
-    if (!searchRestore || desktop) return;
-    if (searchToggle.current === document.activeElement) searchRegion.current?.querySelector("input")?.focus();
-  }, [searchRestore, desktop]);
+    if (!searchRestore) return;
+    if (searchToggle.current === document.activeElement) focusTarget.current = "input";
+    setPhoneSearch(true);
+  }, [searchRestore]);
   useLayoutEffect(() => {
     if (desktop || !focusTarget.current) return;
     const target = focusTarget.current;

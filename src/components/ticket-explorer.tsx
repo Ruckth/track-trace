@@ -111,20 +111,6 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
   const [sort, setSort] = useState<ExplorerSort>({ field: "createdAt", direction: "desc" });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [pageResetDeps, setPageResetDeps] = useState(() => ({
-    search, effectiveQuery, sort, showArchived, pageSize, orderKey: workspace?.orderKey,
-  }));
-  if (
-    pageResetDeps.search !== search ||
-    pageResetDeps.effectiveQuery !== effectiveQuery ||
-    pageResetDeps.sort !== sort ||
-    pageResetDeps.showArchived !== showArchived ||
-    pageResetDeps.pageSize !== pageSize ||
-    pageResetDeps.orderKey !== workspace?.orderKey
-  ) {
-    setPageResetDeps({ search, effectiveQuery, sort, showArchived, pageSize, orderKey: workspace?.orderKey });
-    setPage(1);
-  }
   const [revision, setRevision] = useState(0);
   const [priorOrder, setPriorOrder] = useState<{ key: string; ids: string[] }>({ key: "", ids: [] });
   const orderKey = JSON.stringify([workspace?.orderKey, search, revision]);
@@ -147,6 +133,7 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
     if (loading) return;
     onOrder?.(ordered.map(item => item._id));
   }, [ordered, loading, onOrder]);
+  useEffect(() => { setPage(1); }, [search, effectiveQuery, sort, showArchived, pageSize, workspace?.orderKey]);
   const first = ordered[0]?._id;
   const focusFirst = workspace?.onFocusFirst;
   const selectedId = workspace?.selectedId;

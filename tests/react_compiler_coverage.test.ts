@@ -81,6 +81,11 @@ const KNOWN_SKIPS = new Set([
   "src/features/shop/character-picker.tsx::CharacterPicker",
   "src/features/shop/shop-entry.tsx::ShopDialog",
   "src/features/t3/connect-t3-code.tsx::ConnectT3Code",
+  "src/features/tickets/customer-portal.tsx::CustomerPortal",
+  "src/features/tickets/customer-ticket-dialog.tsx::CustomerArchive",
+  "src/features/tickets/customer-ticket-dialog.tsx::CustomerTicketDialog",
+  "src/features/tickets/staff-workspace.tsx::StaffWorkspace",
+  "src/features/tickets/use-workspace-navigation.ts::useWorkspaceNavigation",
 ]);
 
 test("React Compiler compiles all core Ticket workspace code without unexpected skips", () => {

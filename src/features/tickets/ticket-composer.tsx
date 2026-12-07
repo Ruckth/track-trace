@@ -31,7 +31,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
 }) {
   const { t, language } = useI18n();
   const local = (en: string, th: string) => language === "th" ? th : en;
-  const { owner, mediaEnabled, title, description, items, annotations, error, progress, stage, canceled, confirmedId, step, readTicket, retryLocked, setTitle, setDescription,
+  const { owner, busy, hasContent, mediaEnabled, title, description, items, annotations, error, progress, stage, canceled, confirmedId, step, readTicket, retryLocked, setTitle, setDescription,
     setItems, routingClassification, viewerMedia, viewerAnnotations, annotationCounts,
     createPendingAnnotation, updatePendingAnnotation, deletePendingAnnotation, submit: submitDraft } = useTicketDraft(draftOwner);
   const [editingItem, setEditingItem] = useState<PendingMedia | null>(null);
@@ -44,12 +44,9 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
   const [preview, setPreview] = useState(false);
   const [issue, setIssue] = useState<ReturnType<typeof ticketDraftIssue>>(null);
   const [receipt, setReceipt] = useState<{ reference: string; projectKey: string } | "loading" | "failed" | null>(null);
-  const [focusRequest, setFocusRequest] = useState<{ id: string; seq: number } | null>(null);
-  const handledFocusSeq = useRef(0);
-  const requestFocus = (id: string) => setFocusRequest(prev => ({ id, seq: (prev?.seq ?? 0) + 1 }));
+  const [focusRequest, setFocusRequest] = useState<string | null>(null);
   const errorSummary = useRef<HTMLDivElement>(null);
   const receiptHeading = useRef<HTMLHeadingElement>(null);
-  const busy = owner.isSubmitting();
   const guided = role === "customer" && step !== null;
   const failed = !busy && (Boolean(error) || canceled);
   const titleInvalid = issue === "REQUIRED_TITLE" || issue === "TITLE_TOO_LONG";
@@ -76,10 +73,10 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
   const stepNumber = currentStep === 3 && stepTotal === 2 ? 2 : currentStep;
 
   useLayoutEffect(() => {
-    if (!active || !focusRequest || handledFocusSeq.current === focusRequest.seq) return;
-    handledFocusSeq.current = focusRequest.seq;
-    const target = document.getElementById(focusRequest.id);
+    if (!active || !focusRequest) return;
+    const target = document.getElementById(focusRequest);
     (target?.querySelector<HTMLElement>('[data-slot="choose-draft-files"]') ?? target)?.focus();
+    setFocusRequest(null);
   }, [active, currentStep, focusRequest]);
   useLayoutEffect(() => {
     if (active && failed) errorSummary.current?.focus();
@@ -90,14 +87,14 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
 
   function goTo(next: ComposerStep | null, focus = next ? stepHeadingId : titleId) {
     owner.setStep(next);
-    requestFocus(focus);
+    setFocusRequest(focus);
   }
 
   function validateDraft() {
     const nextIssue = ticketDraftIssue({ title, description });
     setIssue(nextIssue);
     if (!nextIssue) return true;
-    requestFocus(nextIssue === "DESCRIPTION_TOO_LONG" ? descriptionId : titleId);
+    setFocusRequest(nextIssue === "DESCRIPTION_TOO_LONG" ? descriptionId : titleId);
     if (guided) owner.setStep(1);
     return false;
   }
@@ -309,7 +306,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
           </>}
         </section>
       </div>}
-      {owner.hasContent() && <p className="text-xs text-muted-foreground">{t("draftSessionHint")}</p>}
+      {hasContent && <p className="text-xs text-muted-foreground">{t("draftSessionHint")}</p>}
       {failed && <div ref={errorSummary} tabIndex={-1} role="group" aria-labelledby={`${titleId}-submit-result`}
         className="rounded-md bg-destructive/10 px-3 py-2 text-sm">
         <div id={`${titleId}-submit-result`}>

@@ -19,6 +19,17 @@ type DraftSubmitDeps = Omit<SubmitTicketDeps, "signal" | "onSaving" | "onProgres
 type ImageCrop = { x: number; y: number; width: number; height: number };
 type Resources = { prepareImage?: (file: File) => Promise<File>; createURL: (file: File) => string; revokeURL: (url: string) => void; requestKey: () => string; now: () => number };
 
+export function draftHasContent(
+  snapshot: Pick<DraftSnapshot, "title" | "description" | "routingClassification" | "items" | "annotations">,
+): boolean {
+  const { title, description, routingClassification, items, annotations } = snapshot;
+  return Boolean(title || description || routingClassification || items.length || annotations.length);
+}
+
+export function isDraftSubmitting(snapshot: Pick<DraftSnapshot, "stage">): boolean {
+  return snapshot.stage !== null && snapshot.stage !== "confirmed";
+}
+
 /** A component-scoped, Project-bound owner. Disposal never deletes provider files. */
 export class DisposableTicketDraft {
   private state: DraftSnapshot;
@@ -40,11 +51,8 @@ export class DisposableTicketDraft {
     return { title: "", description: "", routingClassification: undefined, items: [], annotations: [], idempotencyKey: this.resources.requestKey(), progress: null, error: null, retryLocked: false, stage: null, step: null, canceled: false, confirmedId: undefined };
   }
   getSnapshot = () => this.state;
-  hasContent = () => {
-    const { title, description, routingClassification, items, annotations } = this.state;
-    return Boolean(title || description || routingClassification || items.length || annotations.length);
-  };
-  isSubmitting = () => this.state.stage !== null && this.state.stage !== "confirmed";
+  hasContent = () => draftHasContent(this.state);
+  isSubmitting = () => isDraftSubmitting(this.state);
   setStep = (step: ComposerStep | null) => this.change({ step });
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private change(patch: Partial<DraftSnapshot>) {

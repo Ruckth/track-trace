@@ -157,16 +157,13 @@ export function NewProjectDialog({
   const [keyError, setKeyError] = useState("");
   const example = projectKeyExample(key);
 
-  const [wasOpen, setWasOpen] = useState(open);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (!open) {
-      setName("");
-      setKey("");
-      setKeyEdited(false);
-      setKeyError("");
-    }
-  }
+  useEffect(() => {
+    if (open) return;
+    setName("");
+    setKey("");
+    setKeyEdited(false);
+    setKeyError("");
+  }, [open]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

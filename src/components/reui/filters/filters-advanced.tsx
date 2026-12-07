@@ -1534,6 +1534,8 @@ export function FiltersAdvancedPanel<V, O>({
   /** The issues a row may DRAW: the ones on a value committed once. */
   const visibleIssueMap = React.useMemo(() => {
     const visible = new Map<string, FilterIssue>()
+    // rowStateStore mutates in place; reading the version makes the compiler re-run this memo.
+    void rowStateVersion
     for (const issue of issues) {
       // CUSTOM ONLY. The built-in reasons describe a row as HALF BUILT,
       // so every Add filter produced a red row on the happy path.

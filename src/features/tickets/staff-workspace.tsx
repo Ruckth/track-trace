@@ -116,26 +116,19 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const scopedQuery = exactProject ? nav.query : "";
   const [searchInput, setSearchInput] = useState(scopedQuery);
   const [searchRestore, setSearchRestore] = useState(0);
-  const [lastSearchSync, setLastSearchSync] = useState(() => ({ locationKey: nav.locationKey, scopedQuery, projectId: project?._id }));
   const searchInputValue = useRef(scopedQuery);
   const updateSearchInput = useCallback((value: string) => {
     searchInputValue.current = value;
     setSearchInput(value);
   }, []);
-  if (lastSearchSync.locationKey !== nav.locationKey || lastSearchSync.scopedQuery !== scopedQuery || lastSearchSync.projectId !== project?._id) {
-    // A route can restore a different query. A local debounce committing the
-    // current input should leave a phone search the user closed collapsed.
-    if (scopedQuery.trim() && scopedQuery !== searchInput) setSearchRestore(version => version + 1);
-    setLastSearchSync({ locationKey: nav.locationKey, scopedQuery, projectId: project?._id });
-    setSearchInput(scopedQuery);
-  }
   const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useLayoutEffect(() => {
-    searchInputValue.current = searchInput;
-  }, [searchInput]);
-  useLayoutEffect(() => {
+    // A route can restore a different query. A local debounce committing the
+    // current input should leave a phone search the user closed collapsed.
+    if (scopedQuery.trim() && scopedQuery !== searchInputValue.current) setSearchRestore(version => version + 1);
+    updateSearchInput(scopedQuery);
     return () => clearTimeout(searchTimer.current);
-  }, [nav.locationKey, scopedQuery, project?._id]);
+  }, [nav.locationKey, scopedQuery, project?._id, updateSearchInput]);
   const commitSearch = nav.setQuery;
   const typeSearch = (value: string) => {
     updateSearchInput(value);
@@ -170,32 +163,24 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const selected = useWorkspaceTicket(ticket, project?._id);
   const selectedId = selected?._id ?? null;
   const [order, setOrder] = useState<TicketId[]>([]);
-  const [snapshotState, setSnapshotState] = useState<TicketId[]>([]);
   const snapshot = useRef<TicketId[]>([]);
   const currentOrder = useRef<TicketId[]>([]);
-  const updateSnapshot = useCallback((ids: TicketId[]) => {
-    snapshot.current = ids;
-    setSnapshotState(ids);
-  }, []);
   const orderChanged = useCallback((ids: TicketId[]) => {
     currentOrder.current = ids;
     setOrder(last => last.length === ids.length && last.every((id, i) => id === ids[i]) ? last : ids);
   }, []);
-  if (selectedId && !snapshotState.includes(selectedId) && order.includes(selectedId)) {
-    setSnapshotState(order);
-  }
   useEffect(() => {
-    snapshot.current = snapshotState;
-  }, [snapshotState]);
-  const { previous, next } = queueNeighbors(selectedId, order, snapshotState);
+    if (selectedId && !snapshot.current.includes(selectedId) && order.includes(selectedId)) snapshot.current = order;
+  }, [selectedId, order]);
+  const { previous, next } = queueNeighbors(selectedId, order, snapshot.current);
   const onSelect = (id: TicketId, section?: "media") => {
     focusSource.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (project) returnPoint.current = { project: project.key, id, scroll: window.scrollY };
-    updateSnapshot(currentOrder.current);
+    snapshot.current = currentOrder.current;
     withSearch(() => { void nav.openTicket(id, section); });
   };
   const focusFirst = (id: TicketId) => {
-    updateSnapshot(currentOrder.current);
+    snapshot.current = currentOrder.current;
     nav.changeTicket(id);
   };
   const lastSelection = useRef(ticket);
@@ -241,33 +226,21 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     setRestoring(new Set(inFlight.current));
     // The fallback below toasts directly, so it needs the same check as the operation's own notice.
     const live = currentNotices();
-    let restored = false;
-    let unhandled: { error: unknown } | undefined;
-    try {
-      await operations.restore(item);
-      restored = true;
-    } catch (error) {
+    try { await operations.restore(item); return true; }
+    catch (error) {
       // A conflict or rejection is reported; the row's live subscription carries the latest version.
-      if (!(error instanceof TicketOperationFailure) || error.disposition !== "unknown") {
-        unhandled = { error };
-      } else {
-        // Absence from the archive cannot tell restore, purge claim and lost access apart, so read the Ticket by ID.
-        const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
-        const current = await readTicket(item.projectId, item._id).catch(() => undefined);
-        const quiet = !live();
-        if (current?.lifecycle === "active") {
-          if (!quiet) toast.success(staffCopy.restoreConfirmed(reference));
-          restored = true;
-        } else if (!quiet) {
-          if (current?.lifecycle === "archived") toast.info(staffCopy.restoreStillArchived(reference));
-          else toast.error(staffCopy.restoreUnresolved(reference));
-        }
-      }
+      if (!(error instanceof TicketOperationFailure) || error.disposition !== "unknown") throw error;
+      // Absence from the archive cannot tell restore, purge claim and lost access apart, so read the Ticket by ID.
+      const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
+      const current = await readTicket(item.projectId, item._id).catch(() => undefined);
+      const quiet = !live();
+      if (current?.lifecycle === "active") { if (!quiet) toast.success(staffCopy.restoreConfirmed(reference)); return true; }
+      if (quiet) return false;
+      if (current?.lifecycle === "archived") toast.info(staffCopy.restoreStillArchived(reference));
+      else toast.error(staffCopy.restoreUnresolved(reference));
+      return false;
     }
-    inFlight.current.delete(id);
-    setRestoring(new Set(inFlight.current));
-    if (unhandled) throw unhandled.error;
-    return restored;
+    finally { inFlight.current.delete(id); setRestoring(new Set(inFlight.current)); }
   }
   async function archiveItem(id: TicketId) {
     if (!selected || selected._id !== id) return;

@@ -103,7 +103,7 @@ export function TicketDetailPanel(props: PanelProps) {
 function TicketListNotice({ inResults, archived }: { inResults?: boolean; archived: boolean }) {
   const { t } = useI18n();
   const [wasListed, setWasListed] = useState(inResults === true);
-  if (inResults && !wasListed) setWasListed(true);
+  useEffect(() => { if (inResults) setWasListed(true); }, [inResults]);
   const leftResults = wasListed && inResults === false;
   return <p role="status" aria-live="polite" className={leftResults ? "rounded-lg bg-muted px-3 py-2 text-sm" : "sr-only"}>
     {leftResults && t(archived ? "detailArchivedOutsideResults" : "detailLeftResults")}
@@ -138,11 +138,6 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(initialSection === "media");
-  const [lastInitialSection, setLastInitialSection] = useState(initialSection);
-  if (initialSection !== lastInitialSection) {
-    setLastInitialSection(initialSection);
-    if (initialSection === "media") setMediaOpen(true);
-  }
   const [mediaIndex, setMediaIndex] = useState(0);
   const [evidenceRequest, setEvidenceRequest] = useState<{ item: MessageEvidenceInput; nonce: number } | null>(null);
   const mediaButton = useRef<HTMLButtonElement>(null);
@@ -158,6 +153,7 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
 
   useEffect(() => {
     if (initialSection === "media") {
+      setMediaOpen(true);
       mediaButton.current?.focus({ preventScroll: true });
       mediaButton.current?.scrollIntoView({ block: "start" });
     }

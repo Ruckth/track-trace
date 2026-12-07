@@ -56,9 +56,7 @@ export function CustomerPortal({ viewer, onLogout }: {
   const setVisibleIds = useCallback((ids: Id<"tickets">[] | undefined) => setVisible({ projectId, ids }), [projectId]);
   const previousSelection = useRef(ticket);
   const focusTicket = useRef<Id<"tickets"> | null>(null);
-  useEffect(() => {
-    if (selectedId) focusTicket.current = selectedId;
-  }, [selectedId]);
+  if (selectedId) focusTicket.current = selectedId;
   const scrollOrigin = useRef<number | null>(null);
   useEffect(() => {
     const previous = previousSelection.current;
@@ -76,18 +74,19 @@ export function CustomerPortal({ viewer, onLogout }: {
     });
     return () => cancelAnimationFrame(frame);
   }, [ticket]);
-  const [sequenceState, setSequenceState] = useState<{ projectId?: Id<"projects">; ids: Id<"tickets">[] }>({ projectId: project?._id, ids: [] });
-  const activeSequence = sequenceState.projectId === project?._id ? sequenceState.ids : [];
-  const effectiveSequence = selectedId && activeSequence.length === 0 && visibleIds.includes(selectedId) ? visibleIds : activeSequence;
-  if (sequenceState.projectId !== project?._id || effectiveSequence !== activeSequence) {
-    setSequenceState({ projectId: project?._id, ids: effectiveSequence });
+  const sequence = useRef<Id<"tickets">[]>([]);
+  const previousProject = useRef(project?._id);
+  if (previousProject.current !== project?._id) {
+    previousProject.current = project?._id;
+    sequence.current = [];
   }
   function openTicket(id: Id<"tickets">) {
-    setSequenceState({ projectId: project?._id, ids: visibleIds });
+    sequence.current = visibleIds;
     scrollOrigin.current = window.scrollY;
     navigation.openTicket(id);
   }
-  const { previous: previousId, next: nextId } = queueNeighbors(selectedId, visibleIds, effectiveSequence);
+  if (selectedId && sequence.current.length === 0 && visibleIds.includes(selectedId)) sequence.current = visibleIds;
+  const { previous: previousId, next: nextId } = queueNeighbors(selectedId, visibleIds, sequence.current);
   const foreignDraft = composer.foreignDraft;
   const composerLabel = foreignDraft
     ? (language === "th" ? "ทำฉบับร่างต่อ" : "Continue draft")
@@ -165,10 +164,7 @@ export function CustomerPortal({ viewer, onLogout }: {
           const createdProject = composer.project;
           composer.complete();
           if (id) {
-            setSequenceState({
-              projectId: createdProject?._id,
-              ids: createdProject?._id === projectId ? [id, ...visibleIds.filter(item => item !== id)] : [],
-            });
+            sequence.current = createdProject?._id === projectId ? [id, ...visibleIds.filter(item => item !== id)] : [];
             navigation.openTicket(id, undefined, createdProject && createdProject._id !== project?._id ? { key: createdProject.key } : undefined);
           }
         }} /> : null}
