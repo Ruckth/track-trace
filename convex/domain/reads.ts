@@ -32,6 +32,8 @@ export function resolveTicketTags(ctx: QueryCtx | MutationCtx, row: Doc<"tickets
   return ticketTagResolver(ctx)(row);
 }
 
+export const LIST_EXCERPT_LIMIT = 120;
+
 export function ticketExcerpt(description: string, limit = 200) {
   if (description.length <= limit) return description;
   let end = 0;
@@ -51,8 +53,10 @@ export function ticketSummary(row: Doc<"tickets">, tags: PublicTag[], role: Read
   return {
     _id: row._id, projectId: row.projectId, projectKey: row.projectKey,
     ticketNumber: row.ticketNumber, version: row.version, title: row.title,
-    excerpt: ticketExcerpt(row.description), status: row.status,
-    ...(row.latestReply ? { latestReply: row.latestReply } : {}),
+    excerpt: ticketExcerpt(row.description, LIST_EXCERPT_LIMIT), status: row.status,
+    ...(row.latestReply ? {
+      latestReply: { ...row.latestReply, excerpt: ticketExcerpt(row.latestReply.excerpt, LIST_EXCERPT_LIMIT) },
+    } : {}),
     ...(row.origin === "staff" ? { openedByStaff: true } : {}),
     ...(role === "staff" ? { urgencyScore: row.urgencyScore } : {}),
     // Staff-only: a blocked purge keeps an eligible archived Ticket restorable.
