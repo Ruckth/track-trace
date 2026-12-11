@@ -57,7 +57,7 @@ test("page size is bounded and the summary projection excludes heavy and private
   for (const numItems of [0, -1, 51, 1.5]) await expect(page({ paginationOpts: { numItems, cursor: null } })).rejects.toThrow("INVALID_INPUT");
   const result = await page({ paginationOpts: { numItems: 50, cursor: null } });
   const row = result.page.find(row => row._id === seed.tickets[0])!;
-  expect(row).toMatchObject({ excerpt: "x".repeat(200), mediaCount: 1, annotationCount: 25, openedByStaff: true });
+  expect(row).toMatchObject({ excerpt: "x".repeat(120), mediaCount: 1, annotationCount: 25, openedByStaff: true });
   expect(Object.keys(row).sort()).toEqual(["_id", "annotationCount", "createdAt", "excerpt", "lifecycle", "mediaCount", "openedByStaff", "projectId", "projectKey", "status", "tagIds", "tags", "ticketNumber", "title", "updatedAt", "version"].sort());
   expect(JSON.stringify(row).length).toBeLessThan(800);
   expect(JSON.stringify(result)).not.toMatch(/ownerCustomerId|actorCustomerId|sessionId|fake-private-key|fixture.invalid|annotations|searchText/);
@@ -146,11 +146,20 @@ test("reference-shaped text falls back to scoped search when no exact visible Ti
 });
 
 test("summary excerpts truncate by code point without splitting an emoji at the boundary", async () => {
-  const { t, seed, page } = await fixture();
-  await t.run(ctx => ctx.db.patch(seed.tickets[0], { description: "x".repeat(199) + "😀tail" }));
-  const summary = (await page()).page.find(row => row._id === seed.tickets[0])!;
-  expect(summary.excerpt).toBe("x".repeat(199) + "😀");
-  expect(Array.from(summary.excerpt)).toHaveLength(200);
+  const { t, seed, staff, page } = await fixture();
+  const id = seed.tickets[0];
+  const prefix = "x".repeat(119) + "😀";
+  const storedReplyExcerpt = prefix + "y".repeat(80);
+  await t.run(ctx => ctx.db.patch(id, {
+    description: prefix + "tail",
+    latestReply: { role: "staff", at: 1, excerpt: storedReplyExcerpt, awaitingCustomer: false },
+  }));
+  const summary = (await page()).page.find(row => row._id === id)!;
+  expect(summary.excerpt).toBe(prefix);
+  expect(Array.from(summary.excerpt)).toHaveLength(120);
+  expect(summary.latestReply?.excerpt).toBe(prefix);
+  const detail = await t.query(api.tickets.getTicket, { token: staff, id });
+  expect(detail?.latestReply?.excerpt).toBe(storedReplyExcerpt);
 });
 
 test("detail projection excludes ownership and internal purge/search fields", async () => {
