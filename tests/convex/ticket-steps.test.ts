@@ -308,3 +308,53 @@ test("the server refuses code that is private, wrong, too long or for many steps
   expect((await f.step("receipt", "test")).state).toBe("todo");
   expect(await f.t.run(ctx => ctx.db.query("ticketStepLinks").collect())).toEqual([]);
 });
+
+test("adding to a waiting step keeps its words, and one call names a step once", async () => {
+  const f = await fixture();
+  await f.send("receipt.test", "check", { say: "Each guest gets a total." });
+  await f.send("receipt.test", "check", { links: [CODE] });
+  expect(await f.step("receipt", "test")).toMatchObject({ say: "Each guest gets a total.", links: 1 });
+  await f.send("receipt.build", "stuck", { question: "Is tax inside?", choices: ["Yes", "No"] });
+  await f.send("receipt.build", "stuck", { links: [CODE] });
+  expect(await f.step("receipt", "build")).toMatchObject({ question: "Is tax inside?", choices: ["Yes", "No"], links: 1 });
+  await f.send("receipt.build", "stuck", { question: "Which tax?" });
+  expect((await f.step("receipt", "build")).choices).toBeUndefined();
+  await expect(f.send("receipt.thai", "stuck", { links: [CODE] })).rejects.toThrow("STEP_QUESTION_REQUIRED");
+  // Back and done in one call would jump over the staff check.
+  const twice = [{ target: "receipt.test", state: "in_progress" as const }, { target: "receipt.test", state: "done" as const }];
+  await expect(f.t.mutation(api.steps.update, { token: f.staff, ticket: f.ticket, updates: twice })).rejects.toThrow("STEP_UPDATE_INVALID");
+  expect((await f.step("receipt", "test")).state).toBe("check");
+});
+
+test("a part staff removed stays removed, and an old Undo never lands on a newer part", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const f = await fixture();
+    const save = (parts: object) => f.t.mutation(api.steps.savePlan, { token: f.staff, ticket: f.ticket, ...parsePlanFile({ screens: { parts } }) });
+    const names = async () => (await f.read()).parts.map(part => part.name);
+    await f.send("receipt.test", "check");
+    const { eventId } = await f.decide("receipt", "test", { kind: "ok" });
+    const removed = await f.t.mutation(api.steps.edit, { token: f.staff, id: f.id, edit: { kind: "remove", part: "receipt" } });
+    expect(await save({ Receipt: [], Refund: [] })).toEqual({ added: 1, replayed: false, removedByStaff: ["Receipt"] });
+    expect(await names()).not.toContain("Receipt");
+    vi.setSystemTime(Date.now() + 1_000);
+    await f.t.mutation(api.steps.edit, { token: f.staff, id: f.id, edit: { kind: "add", name: "Receipt", of: "screens" } });
+    await f.send("receipt.test", "check");
+    await f.send("receipt.test", "in_progress");
+    for (const old of [eventId!, removed.eventId!]) await expect(f.t.mutation(api.steps.undo, { token: f.staff, eventId: old })).rejects.toThrow("STEP_CHANGED");
+    expect((await f.step("receipt", "test")).state).toBe("in_progress");
+    // Staff brought it back, so the agent's file may name it again.
+    expect(await save({ Receipt: [] })).toEqual({ added: 0, replayed: false });
+    await f.consistent();
+  } finally { vi.useRealTimers(); }
+});
+
+test("undoing a removal is refused once the plan gave that kind other steps", async () => {
+  const f = await fixture({ approve: false });
+  const { eventId } = await f.t.mutation(api.steps.edit, { token: f.staff, id: f.id, edit: { kind: "remove", part: "receipt" } });
+  await f.t.mutation(api.steps.savePlan, { token: f.staff, ticket: f.ticket, ...parsePlanFile({ screens: { steps: ["Draw", "Ship"], parts: ["Refund"] } }) });
+  await expect(f.t.mutation(api.steps.undo, { token: f.staff, eventId: eventId! })).rejects.toThrow("STEP_CHANGED");
+  await f.t.mutation(api.steps.approve, { token: f.staff, id: f.id, revision: (await f.read()).revision });
+  expect(await f.send("all", "done")).toMatchObject({ changed: 2 });
+  await f.consistent();
+});

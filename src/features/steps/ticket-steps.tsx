@@ -22,7 +22,7 @@ import { cellKey, findStep, StepMap, type CellId } from "./step-map";
 import { StepPanel } from "./step-panel";
 
 /** The last change that can still be taken back. */
-type Last = { eventId: Id<"ticketStepEvents">; text: string; part: string; step?: string; revision?: number };
+type Last = { eventId: Id<"ticketStepEvents">; text: string; part: string; step?: string; revision?: number; waited?: boolean };
 
 /** Undo goes away as soon as anything else happened to that step. */
 function canUndo(plan: StepPlan, last: Last) {
@@ -49,8 +49,11 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
   const [filter, setFilter] = useState<StepState | null>(null);
   const [view, setView] = useState<"needs" | "all">("needs");
   const [later, setLater] = useState<string[]>([]);
-  // Opening the Ticket leaves the focus alone; after a decision it follows the next step.
-  const [follow, setFollow] = useState(false);
+  // The step on screen stays until staff decide it or put it off, whatever the agent sends meanwhile.
+  const [held, setHeld] = useState("");
+  // Each move staff make takes the focus once. Opening the Ticket and live updates never do.
+  const [move, setMove] = useState(0);
+  const follow = () => setMove(count => count + 1);
   const [last, setLast] = useState<Last | null>(null);
   const [error, setError] = useState("");
   // Quick taps on squares overlap, so count them: approval waits for the last one.
@@ -70,6 +73,11 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
     left.current = null;
     if (from) section.current?.querySelector<HTMLElement>(`[data-cell="${CSS.escape(cellKey(from))}"]`)?.focus({ preventScroll: true });
   }, [open]);
+
+  // The next step to look at, or the title when nothing is left.
+  useEffect(() => {
+    if (move) (section.current?.querySelector<HTMLElement>("[data-step-heading]") ?? heading.current)?.focus({ preventScroll: true });
+  }, [move]);
 
   async function run<T>(action: Promise<T>) {
     setError("");
@@ -102,32 +110,33 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
     if (!result?.value.eventId) return;
     const text = decision.kind === "back" ? s.sentBackNow(title) : decision.kind === "answer" ? s.answeredNow(title, decision.answer)
       : s.cell(part.name, name(label), s.state[decision.kind === "ok" ? "done" : decision.state]);
-    setLast({ eventId: result.value.eventId, text, part: part.key, step: step.key, revision: step.revision + 1 });
+    setLast({ eventId: result.value.eventId, text, part: part.key, step: step.key, revision: step.revision + 1, waited: step.state === "check" || step.state === "stuck" });
     setLater(keys => keys.filter(key => key !== cellKey({ part: part.key, step: step.key })));
-    if (open) return;
-    setFollow(true);
-    // The last decision leaves the map; its heading keeps the focus on the page.
-    if (needs.length === 1) heading.current?.focus({ preventScroll: true });
+    // A state picked by hand keeps the focus on its button.
+    if (decision.kind !== "set") follow();
   }
   async function takeBack() {
     if (busy || !last) return;
     if (!await run(undo({ eventId: last.eventId }))) return;
     setLast(null);
-    // The step that came back is the one to look at.
-    if (last.step !== undefined && !open) {
-      const back = cellKey({ part: last.part, step: last.step });
-      setLater(needs.map(item => item.key).filter(key => key !== back));
+    // A step that waits again is the one to look at.
+    if (last.waited && !open) {
+      setHeld(cellKey({ part: last.part, step: last.step! }));
       setView("needs");
-      setFollow(true);
+      follow();
     } else heading.current?.focus({ preventScroll: true });
   }
 
   const approved = plan ? plan.approvedAt !== null : false;
   const needs = plan && approved && writable ? waiting(plan, later) : [];
-  const first = plan && needs.length ? findStep(plan, needs[0]) : null;
+  const current = needs.find(item => item.key === held) ?? needs[0];
+  if (view === "needs" && current && current.key !== held) setHeld(current.key);
+  // Nothing waits, so staff look at the map. Something new lights up its tab and leaves the map in place.
+  if (plan && !current && view === "needs") setView("all");
+  const first = plan && current ? findStep(plan, current) : null;
   const answering = !open && !editing && view === "needs" && first;
   const shown = writable && plan && last && canUndo(plan, last) ? last : null;
-  const map = plan && plan.parts.length > 0 && <StepMap plan={plan} mode="view" filter={filter} onOpen={setOpen} />;
+  const map = plan && plan.parts.length > 0 && <StepMap plan={plan} mode="view" filter={filter} onOpen={cell => { setOpen(cell); follow(); }} />;
 
   return <Surface as="section" ref={section} aria-labelledby={headingId} data-slot="ticket-steps">
     <div className="step-box grid gap-3">
@@ -138,7 +147,7 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
           <span className="text-xs tabular-nums text-muted-foreground">{s.of(plan.counts.done, plan.total)}</span>
         </>}
       </div>
-      {needs.length > 0 && !editing && !open && <Segmented className="justify-self-start max-sm:w-full" fill label={s.steps} value={view} onChange={next => { setView(next); setFilter(null); }}
+      {needs.length > 0 && !editing && !open && <Segmented className="justify-self-start max-sm:w-full" fill label={s.steps} value={view} onChange={next => { setView(next); setHeld(""); setFilter(null); }}
         options={[{ value: "needs", label: s.needsYou, icon: <><span className="min-w-5 rounded-full bg-primary px-1.5 text-center text-xs font-semibold leading-5 tabular-nums text-primary-foreground">{needs.length}</span>{" "}</> },
           { value: "all", label: s.all }]} />}
       {plan === undefined ? <Loading rows={2} />
@@ -151,8 +160,8 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
           : !plan ? null
             : found ? <StepDetail key={cellKey({ part: found.part.key, step: found.step.key })} ticketId={ticket._id} found={found} writable={writable && approved} busy={busy}
               onBack={() => setOpen(null)} onDecide={decision => { void decideStep(found, decision); }} />
-            : answering ? <StepPanel key={`${needs[0].key}:${first.step.revision}`} ticketId={ticket._id} found={first} writable busy={busy} focus={follow}
-              extra={needs.length > 1 && <Button type="button" variant="ghost" className="ms-auto" onClick={() => { setLast(null); setFollow(true); setLater(keys => [...keys.filter(key => key !== needs[0].key), needs[0].key]); }}><Clock aria-hidden />{s.later}</Button>}
+            : answering ? <StepPanel key={`${current.key}:${current.state}`} ticketId={ticket._id} found={first} writable busy={busy}
+              extra={needs.length > 1 && <Button type="button" variant="ghost" className="ms-auto" onClick={() => { setLast(null); setHeld(""); setLater(keys => [...keys.filter(key => key !== current.key), current.key]); follow(); }}><Clock aria-hidden />{s.later}</Button>}
               onDecide={decision => { void decideStep(first, decision); }} />
               : !writable ? <Disclosure title={s.all}>{map}</Disclosure>
                 : <>

@@ -84,12 +84,13 @@ function openStep(target: string, step: Step) {
 }
 
 export function stepsOutput(deployment: Deployment, { ticket, title, plan }: TicketSteps,
-  run: { open: boolean; requestId?: string; added?: number; changed?: number; replayed?: boolean }) {
+  run: { open: boolean; requestId?: string; added?: number; removedByStaff?: string[]; changed?: number; replayed?: boolean }) {
   const hint = next(plan);
   return {
     ok: true as const, deployment, ticket, title,
     ...(run.requestId === undefined ? {} : { requestId: run.requestId }),
     ...(run.added === undefined ? {} : { added: run.added }),
+    ...(run.removedByStaff ? { removedByStaff: run.removedByStaff } : {}),
     ...(run.changed === undefined ? {} : { changed: run.changed }),
     ...(run.replayed ? { replayed: true as const } : {}),
     ...(plan ? { approved: plan.approvedAt !== null, done: plan.counts.done, total: plan.total, check: plan.counts.check, stuck: plan.counts.stuck } : {}),

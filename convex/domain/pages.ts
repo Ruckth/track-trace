@@ -191,6 +191,8 @@ export const authorizePublish = mutationOperation({
     const row = await ctx.db.query("ticketPages").withIndex("by_request", q => q.eq("requestId", requestId)).unique();
     if (row && !sameActor(row, ctx.actor)) throw new Error("TICKET_UNAVAILABLE");
     if (row && row.ticketId !== ticket._id) throw new Error("PAGE_REQUEST_CONFLICT");
+    // A repeated command found this page again: it is about to be linked, so it is not an old one.
+    if (row?.audience && row.state === "published") await ctx.db.patch(row._id, { updatedAt: Date.now() });
     return {
       ticketId: ticket._id, digest: row?.inputDigest,
       manifest: row?.manifest ?? null,
@@ -212,6 +214,16 @@ export const reservePage = mutationOperation({
     const manifest: PageManifestEntry[] = bundle.files.map(({ path, size, sha256, rasterType }) => ({ path, size, sha256, rasterType }));
     const inputDigest = args.sourceDigest ?? await sha256Hex(new TextEncoder().encode(pageFingerprintInput({ ticketId: ticket._id, entry: bundle.entry, files: manifest, audience: args.audience })));
     const now = Date.now();
+    const requireRoom = async () => {
+      const limit = args.audience ? PAGE_LIMITS.maxStaffPagesPerTicket : PAGE_LIMITS.maxPagesPerTicket;
+      const inState = (state: "published" | "staging") => ctx.db.query("ticketPages")
+        .withIndex("by_ticket_audience", q => q.eq("ticketId", ticket._id).eq("audience", args.audience).eq("state", state)).take(limit);
+      const published = await inState("published");
+      const staging = await inState("staging");
+      // Pages whose step was never saved make room first; a newer one may still be about to be linked.
+      const retired = args.audience ? await retireUnlinkedPages(ctx, published.filter(row => row.updatedAt <= now - STAGING_TTL_MS)) : 0;
+      if (published.length - retired + staging.length >= limit) throw new Error(args.audience ? "PAGE_STEP_LIMIT_REACHED" : "PAGE_LIMIT_REACHED");
+    };
     const existing = await ctx.db.query("ticketPages").withIndex("by_request", q => q.eq("requestId", requestId)).unique();
     if (existing) {
       // No content comparison or result is exposed to another actor.
@@ -219,7 +231,10 @@ export const reservePage = mutationOperation({
       if (existing.ticketId !== ticket._id || existing.inputDigest !== inputDigest) throw new Error("PAGE_REQUEST_CONFLICT");
       if (existing.state === "published") return { state: "published" as const, pageId: existing._id, page: publishedPage(ticket, existing) };
       // Revoking a shared link is final. A staff-only page retired with its step may be linked again.
-      if (existing.state === "revoked" && !existing.audience) throw new Error("PAGE_REVOKED");
+      if (existing.state === "revoked") {
+        if (!existing.audience) throw new Error("PAGE_REVOKED");
+        await requireRoom();
+      }
       // Retry of an interrupted or abandoned upload: keep recorded blobs, extend staging,
       // then adopt any blob an interrupted run stored but never recorded.
       await ctx.db.patch(existing._id, { state: "staging", revokedAt: undefined, sessionId: session._id, expiresAt: now + STAGING_TTL_MS,
@@ -227,14 +242,7 @@ export const reservePage = mutationOperation({
       const current = (await reconcilePageWrites(ctx, existing._id))!;
       return { state: "staging" as const, pageId: existing._id, manifest: current.manifest, staged: stagedView(current), writes: await claimWrites(ctx, current, now) };
     }
-    const limit = args.audience ? PAGE_LIMITS.maxStaffPagesPerTicket : PAGE_LIMITS.maxPagesPerTicket;
-    const inState = (state: "published" | "staging") => ctx.db.query("ticketPages")
-      .withIndex("by_ticket_audience", q => q.eq("ticketId", ticket._id).eq("audience", args.audience).eq("state", state)).take(limit);
-    const published = await inState("published");
-    const staging = await inState("staging");
-    // Pages whose step was never saved make room first; a newer one may still be about to be linked.
-    const retired = args.audience ? await retireUnlinkedPages(ctx, published.filter(row => row.updatedAt <= now - STAGING_TTL_MS)) : 0;
-    if (published.length - retired + staging.length >= limit) throw new Error(args.audience ? "PAGE_STEP_LIMIT_REACHED" : "PAGE_LIMIT_REACHED");
+    await requireRoom();
     const pageId = await ctx.db.insert("ticketPages", {
       ticketId: ticket._id, projectId: ticket.projectId, requestId, ...actorFields(actor), sessionId: session._id,
       ...(args.audience ? { audience: args.audience } : {}), inputDigest, entryPath: bundle.entry, manifest, files: [], discarded: [], totalBytes: bundle.totalBytes,
@@ -328,12 +336,23 @@ async function revoke(ctx: MutationCtx, row: Doc<"ticketPages">) {
   await ctx.db.patch(row._id, { state: "revoked", revokedAt: now, reclaimAfter: row.reclaimAfter ?? now, updatedAt: now });
 }
 
+/** A removed part keeps its links for Undo, but it no longer keeps a page. */
+async function isLinked(ctx: MutationCtx, pageId: Id<"ticketPages">) {
+  const seen = new Set<string>();
+  for await (const { ticketId, part } of ctx.db.query("ticketStepLinks").withIndex("by_page", q => q.eq("pageId", pageId))) {
+    if (seen.has(part)) continue;
+    seen.add(part);
+    if (await ctx.db.query("ticketParts").withIndex("by_ticket_key", q => q.eq("ticketId", ticketId).eq("key", part)).first()) return true;
+  }
+  return false;
+}
+
 /** Staff-only pages live as long as a step links to them. */
 export async function retireUnlinkedPages(ctx: MutationCtx, rows: Array<Doc<"ticketPages"> | null>) {
   let retired = 0;
   for (const row of rows) {
     if (row?.audience !== "staff" || row.state !== "published") continue;
-    if (await ctx.db.query("ticketStepLinks").withIndex("by_page", q => q.eq("pageId", row._id)).first()) continue;
+    if (await isLinked(ctx, row._id)) continue;
     await revoke(ctx, row);
     retired++;
   }

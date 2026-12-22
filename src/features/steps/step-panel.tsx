@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { Check, CornerUpLeft, PenLine, Send, X } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
 import { StepMark } from "@/components/step-mark";
@@ -15,13 +15,11 @@ import type { findStep } from "./step-map";
  * One step on its own: what to know, what to look at, and the decision it waits for.
  * One tap decides. Sending back or a free answer opens a single line to type.
  */
-export function StepPanel({ ticketId, found, writable, busy, focus, extra, onDecide }: {
+export function StepPanel({ ticketId, found, writable, busy, extra, onDecide }: {
   ticketId: Id<"tickets">;
   found: NonNullable<ReturnType<typeof findStep>>;
   writable: boolean;
   busy: boolean;
-  /** Staff asked for this step, so its heading takes the focus. */
-  focus: boolean;
   /** One more button beside the decision. */
   extra?: ReactNode;
   onDecide: (decision: StepDecision) => void;
@@ -31,8 +29,6 @@ export function StepPanel({ ticketId, found, writable, busy, focus, extra, onDec
   const heading = useRef<HTMLHeadingElement>(null);
   const [writing, setWriting] = useState(false);
   const [words, setWords] = useState("");
-  const [takeFocus] = useState(focus);
-  useEffect(() => { if (takeFocus) heading.current?.focus({ preventScroll: true }); }, [takeFocus]);
   const title = `${part.name}, ${name(label)}`;
   const stuck = step.state === "stuck";
   const waits = writable && (stuck || step.state === "check");
@@ -63,7 +59,7 @@ export function StepPanel({ ticketId, found, writable, busy, focus, extra, onDec
           return other && <span key={key} data-state={other.state} className={cn("step-dot", key === step.key && "ring-2 ring-foreground ring-offset-2 ring-offset-background")} />;
         })}</span>
       </div>
-      <h4 ref={heading} tabIndex={-1} className="text-lg font-semibold leading-snug outline-none [text-wrap:balance]">{main ?? (waits ? s.look : title)}</h4>
+      <h4 ref={heading} data-step-heading tabIndex={-1} className="text-lg font-semibold leading-snug outline-none [text-wrap:balance]">{main ?? (waits ? s.look : title)}</h4>
       {fixed && <p className="text-control text-muted-foreground">{step.note ? s.fixed(step.note) : s.fixedPlain}</p>}
       {!fixed && step.note && <p className="text-control text-muted-foreground">{s.youSaid(step.note)}</p>}
       {step.answer && <p className="text-control text-muted-foreground">{step.question && !stuck ? `${step.question} ` : ""}{s.youSaid(step.answer)}</p>}
