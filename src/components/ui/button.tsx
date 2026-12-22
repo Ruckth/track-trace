@@ -53,7 +53,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       onClick: busy ? (event: React.MouseEvent<HTMLButtonElement>) => event.preventDefault() : onClick,
     };
     if (asChild) return <Slot {...shared}>{children}</Slot>;
-    const button = <button {...shared}>{busy && <Spinner data-spinner="" aria-hidden role={undefined} aria-label={undefined} />}{children}</button>;
+    const button = <button {...shared}>{busy && <Spinner data-spinner="" aria-hidden />}{children}</button>;
     return hint ? <HintTrigger hint={hint} render={button} /> : button;
   },
 );

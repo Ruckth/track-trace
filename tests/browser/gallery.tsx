@@ -1,14 +1,19 @@
 // Every shared component in its states, rendered from the production source.
 // Open /tests/browser/gallery.html on a running dev server; add ?theme=dark,
 // ?lang=th or ?only=buttons. gallery.test.ts checks size, overflow and axe.
-import { useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowRight, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ArrowRight, Paperclip, Pencil, Plus, SearchX, Trash2, X } from "lucide-react";
 import { Button, IconButton } from "../../src/components/ui/button";
 import { Choice } from "../../src/components/ui/choice";
+import { Disclosure } from "../../src/components/ui/disclosure";
+import { EmptyState } from "../../src/components/ui/empty-state";
 import { Field } from "../../src/components/ui/field";
 import { HintHost } from "../../src/components/ui/hint";
 import { Input } from "../../src/components/ui/input";
+import { Loading } from "../../src/components/ui/loading";
+import { Notice } from "../../src/components/ui/notice";
+import { Progress } from "../../src/components/ui/progress";
 import { Select } from "../../src/components/ui/select";
 import { Textarea } from "../../src/components/ui/textarea";
 import { LanguageProvider, useI18n } from "../../src/lib/i18n";
@@ -100,12 +105,58 @@ function Fields() {
   </Section>;
 }
 
+function Messages() {
+  const { t } = useI18n();
+  const [failed, setFailed] = useState(false);
+  return <Section id="messages" title="Notice, Loading, Empty state and Progress">
+    <div className="grid gap-2">
+      <Notice>{t("genericError")}</Notice>
+      <Notice tone="warning" action={<Button size="sm" variant="outline">{t("statusCheckAgain")}</Button>}>POS-0142 · {t("statusNeedsConnection")}</Notice>
+      <Notice tone="success">{t("recoverSuccess")}</Notice>
+      <Notice tone="info">{t("detailLeftResults")}</Notice>
+      <Row><Button size="sm" variant="outline" onClick={() => setFailed(true)}>Fail</Button></Row>
+      {failed && <Notice focus data-testid="focused">{t("genericError")}</Notice>}
+    </div>
+    <Loading />
+    <Loading rows={2} label={t("syncingTickets")} />
+    <EmptyState heading={3} title={t("myTicketsEmpty")} hint={t("myTicketsEmptyHint")} action={<Button variant="outline"><Plus aria-hidden />{t("newTicket")}</Button>} />
+    <EmptyState icon={SearchX} title={t("customerQueueSearchEmpty")} />
+    <EmptyState page heading={2} title={t("noProjectsTitle")} hint={t("noProjectsStaff")} action={<Button>{t("newProject")}</Button>} />
+    <Progress value={42} label={t("submitting")} />
+  </Section>;
+}
+
+function Disclosures() {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [asked, setAsked] = useState(0);
+  const [mounts, setMounts] = useState(0);
+  return <Section id="disclosures" title="Disclosure">
+    <div className="aurora-inset divide-y divide-border/60 rounded-xl px-3">
+      <Disclosure lazy title={t("detailHistory")}><Mounted onMount={() => setMounts(count => count + 1)} /></Disclosure>
+      <Disclosure icon={<Paperclip aria-hidden />} title={t("detailMedia", { count: 2 })} open={open} onOpenChange={next => {
+        if (next) setOpen(true);
+        else setAsked(count => count + 1);
+      }}><Button size="sm" variant="outline" onClick={() => setOpen(false)}>{t("closeNote")}</Button></Disclosure>
+    </div>
+    <Disclosure boxed defaultOpen title={t("inboxSettings")} detail={t("inboxIntake")}><Choice defaultChecked>{t("inboxIntake")}</Choice></Disclosure>
+    <output data-testid="disclosure-log" className="text-sm tabular-nums">{mounts}/{asked}</output>
+  </Section>;
+}
+function Mounted({ onMount }: { onMount: () => void }) {
+  const mount = useEffectEvent(onMount);
+  useEffect(() => { mount(); }, []);
+  return <p className="text-control">POS-0142</p>;
+}
+
 createRoot(document.getElementById("root")!).render(<LanguageProvider>
   <main className="mx-auto grid max-w-4xl gap-3 p-3">
     <h1 className="text-lg font-semibold">Component gallery</h1>
     <Buttons />
     <Inputs />
     <Fields />
+    <Messages />
+    <Disclosures />
   </main>
   <HintHost />
 </LanguageProvider>);

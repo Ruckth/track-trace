@@ -476,8 +476,8 @@ const flows = {
     await hit(byRef(reference));
     await page.getByRole("heading", { name: fixture.waiting.title, exact: true }).waitFor();
     await shot("detail-top");
-    const media = page.getByRole("button", { name: t("detailMedia", { count: 1 }), exact: true }).last();
-    if (await media.getAttribute("aria-expanded") === "false") await hit(media);
+    const media = page.locator("summary").filter({ hasText: t("detailMedia", { count: 1 }) }).last();
+    if (!await media.evaluate(summary => summary.parentElement.open)) await hit(media);
     const fileNote = page.getByText("This message appears after tapping Pay.", { exact: true }).last();
     if (!(await fileNote.isVisible())) {
       const notes = page.getByRole("button", { name: new RegExp("^" + t("commentsOnMedia")) }).last();
@@ -668,7 +668,7 @@ const flows = {
     const reference = ref(fixture);
     await hit(byRef(reference));
     await shot("ticket-open");
-    await hit(b("detailActions"));
+    await hit(page.locator("summary").filter({ hasText: t("detailActions") }).last());
     const archive = b("archive");
     const confirm = page.getByRole("alertdialog");
     await hit(archive);

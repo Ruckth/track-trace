@@ -5,6 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Loading } from "@/components/ui/loading";
+import { Notice } from "@/components/ui/notice";
+import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/lib/i18n";
 import { canMarkupImage, type PendingMedia } from "@/lib/types";
@@ -163,7 +166,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
 
   const markupDialog = <Dialog open={active && editingItem !== null} onOpenChange={open => { if (!open) requestCloseEditor(); }}
       title={t("editDraftImage")} placement="fullscreen" mobileWorkspace workspace>
-      {active && editingItem && <Suspense fallback={<p role="status">{t("syncing")}</p>}>
+      {active && editingItem && <Suspense fallback={<Loading />}>
         <ImageMarkupEditor key={editingItem.previewUrl} item={editingItem}
           pins={viewerAnnotations.filter(pin => items[pin.mediaIndex]?.id === editingItem.id)}
           onCancel={requestCloseEditor}
@@ -195,8 +198,8 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
     <h3 id={`${titleId}-receipt`} ref={receiptHeading} tabIndex={-1} className="text-lg font-semibold">
       {t("ticketSubmitted")}{receipt && typeof receipt === "object" ? ` · ${receipt.reference}` : ""}
     </h3>
-    {(!receipt || receipt === "loading") && <p role="status">{t("syncing")}</p>}
-    {receipt === "failed" && <p role="status">{local("Your Ticket was saved. Its number could not be loaded.", "บันทึก Ticket แล้ว แต่โหลดเลข Ticket ไม่สำเร็จ")}</p>}
+    {(!receipt || receipt === "loading") && <Loading />}
+    {receipt === "failed" && <Notice tone="warning">{local("Your Ticket was saved. Its number could not be loaded.", "บันทึก Ticket แล้ว แต่โหลดเลข Ticket ไม่สำเร็จ")}</Notice>}
     <div className="flex flex-wrap gap-2">
       <Button type="button" onClick={() => onSubmitted(confirmedId)}>{local("View Ticket", "ดู Ticket")}</Button>
       {receipt === "failed" && <Button type="button" variant="outline" onClick={() => void loadReceipt(confirmedId)}>
@@ -236,7 +239,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
       </div>}
       {mediaEnabled && (!guided || currentStep === 2) && <div id={mediaId} role="group" aria-label={t("stepMedia")} tabIndex={-1} className="space-y-2">
         {!guided && <p className="text-sm font-medium">{t("media")}</p>}
-        <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{t("syncing")}</p>}><MediaUploadField items={items} ticketTitle={title} onRenameAttachment={owner.renameAttachment} onItemsChange={setItems} onFilesAdded={owner.addFiles}
+        <Suspense fallback={<Loading />}><MediaUploadField items={items} ticketTitle={title} onRenameAttachment={owner.renameAttachment} onItemsChange={setItems} onFilesAdded={owner.addFiles}
           onEditImage={setEditingItem} onPreviewItem={openMedia} onRequestRemove={requestPendingItemRemoval}
           annotationCounts={annotationCounts} disabled={!active || editsDisabled} /></Suspense>
         {items.length ? <p className="text-sm leading-5 text-muted-foreground">{annotations.length ? t("pinSummary", { count: annotations.length }) : t("pinHint")}</p> : null}
@@ -292,24 +295,21 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
         </section>
       </div>}
       {hasContent && <p className="text-xs text-muted-foreground">{t("draftSessionHint")}</p>}
-      {failed && <div ref={errorSummary} tabIndex={-1} role="group" aria-labelledby={`${titleId}-submit-result`}
-        className="rounded-md bg-destructive/10 px-3 py-2 text-sm">
+      {failed && <Notice ref={errorSummary} tabIndex={-1} role="group" aria-labelledby={`${titleId}-submit-result`}>
         <div id={`${titleId}-submit-result`}>
-          {error && !canceled && <p className="text-destructive">{error}</p>}
+          {error && !canceled && <p className="font-medium">{error}</p>}
           <p>{retryLocked ? t("retryFrozenTicket") : canceled
             ? local("Upload canceled. Your draft is ready to retry.", "ยกเลิกอัปโหลดแล้ว ฉบับร่างพร้อมให้ลองอีกครั้ง")
             : local("Your draft is still here. You can try again.", "ฉบับร่างยังอยู่ คุณลองอีกครั้งได้")}</p>
         </div>
-      </div>}
+      </Notice>}
       <div className="aurora-composer-footer aurora-dialog-edge sticky bottom-0 z-10 -mx-4 flex flex-wrap gap-2 border-t border-border/60 px-4 py-1.5 sm:static sm:mx-0 sm:mb-0 sm:border-t-0 sm:bg-transparent sm:px-0 sm:pb-0">
         {busy && <p role="status" className="basis-full text-sm font-medium">
           {stage === "upload" ? local("Uploading attachments…", "กำลังอัปโหลดไฟล์แนบ…")
             : stage === "canceling" ? local("Canceling upload. The draft stays here while cancellation settles.", "กำลังยกเลิกอัปโหลด ฉบับร่างจะยังอยู่ระหว่างรอผล")
             : local("Saving Ticket…", "กำลังบันทึก Ticket…")}
         </p>}
-        {stage === "upload" && progress !== null && <div role="progressbar" aria-label={local("Uploading attachments", "กำลังอัปโหลดไฟล์แนบ")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="h-2 basis-full overflow-hidden rounded-full bg-muted">
-          <div className="h-full bg-primary transition-all" style={{ width: `${progress}%` }} />
-        </div>}
+        {stage === "upload" && progress !== null && <Progress className="basis-full" value={progress} label={local("Uploading attachments", "กำลังอัปโหลดไฟล์แนบ")} />}
         {guided && !busy && <Button type="button" variant="outline"
           onClick={() => goTo(currentStep === 1 ? null : currentStep === 2 || !mediaEnabled ? 1 : 2)}>
           {t("back")}
@@ -322,7 +322,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
     </form>
     {mediaEnabled && <><Dialog open={active && selectedMediaId !== null} onOpenChange={open => { if (!open) requestCloseViewer(); }}
       title={mediaTitle} description={t("annotateDescription")} mobileFullScreen mobileWorkspace>
-      <Suspense fallback={<p role="status">{t("syncing")}</p>}><MediaViewer ref={viewerRef} key={selectedMediaId ?? "pending-media"} media={viewerMedia} annotations={viewerAnnotations}
+      <Suspense fallback={<Loading />}><MediaViewer ref={viewerRef} key={selectedMediaId ?? "pending-media"} media={viewerMedia} annotations={viewerAnnotations}
         initialIndex={selectedMediaIndex} disabled={editsDisabled} workspace onMediaChange={setViewIndex}
         renderImageAction={index => {
           const item = items[index];

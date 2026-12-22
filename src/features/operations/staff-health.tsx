@@ -1,8 +1,11 @@
 import { useId, useRef, useState } from "react";
-import { ChevronDown, CircleCheck, CircleMinus, CircleSlash, Clock3, LoaderCircle, RotateCcw, ShieldAlert } from "lucide-react";
+import { CircleCheck, CircleMinus, CircleSlash, Clock3, RotateCcw, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Loading } from "@/components/ui/loading";
 import { APP_PATHS } from "@/lib/app-routes";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { useStaffCopy } from "@/lib/staff-copy";
@@ -29,7 +32,7 @@ export function StaffHealth() {
   const [view, setView] = useState<"failed" | "pending" | "expired">("failed");
   const currentView = diagnosticViews.find(option => option.value === view) ?? diagnosticViews[0];
   const counts = useId();
-  if (!health) return <p role="status" className="text-sm text-muted-foreground">{t("syncing")}</p>;
+  if (!health) return <Loading />;
   const totals = stateTotals(health.counts);
   const { uploadThingToken, callbackSecret, mediaCleanupEnabled } = health.configuration;
   // Credentials are Configured or Missing; cleanup is an intentional switch, Enabled or Disabled.
@@ -53,15 +56,12 @@ export function StaffHealth() {
     </div>
     <h3 className="sr-only">{view === "expired" ? t(currentView.labelKey) : s.viewCount(t(currentView.labelKey), totals[view])}</h3>
     <JobDiagnostics key={view} view={view} />
-    <details className="group border-t border-border/60">
-      <summary className="flex min-h-control cursor-pointer items-center justify-between gap-2 rounded text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
-        {t("healthConfiguration")}<ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground group-open:rotate-180" />
-      </summary>
+    <Disclosure className="border-t border-border/60" title={t("healthConfiguration")}>
       <dl className="aurora-inset divide-y divide-border/60 rounded-xl px-3 text-sm">
         {rows.map(row =>
           <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 py-1.5" key={row.label}>
             <dt className="min-w-0 leading-5">{row.label}</dt>
-            <dd className={cn("ticket-chip shrink-0 text-xs font-semibold", row.ok ? "text-emerald-700 dark:text-emerald-300" : row.intentional ? "text-muted-foreground" : "text-amber-800 dark:text-amber-300")}>
+            <dd className={cn("ticket-chip shrink-0 text-xs font-semibold", row.ok ? "text-tone-emerald" : row.intentional ? "text-muted-foreground" : "text-tone-amber")}>
               <row.Icon aria-hidden className="size-3.5" />{row.state}
             </dd>
             <dd className="basis-full text-xs leading-4 text-muted-foreground">{row.effect}</dd>
@@ -72,12 +72,9 @@ export function StaffHealth() {
             {health.oldestPendingAt === null ? t("healthNone") : formatDate(health.oldestPendingAt)}</dd>
         </div>
       </dl>
-      <p className="text-xs text-muted-foreground">{s.configurationOnly}</p>
-    </details>
-    <details className="group border-t border-border/60">
-      <summary className="flex min-h-control cursor-pointer items-center justify-between gap-2 rounded text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
-        {t("healthCounts")}<ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground group-open:rotate-180" />
-      </summary>
+      <p className="mt-1.5 text-xs text-muted-foreground">{s.configurationOnly}</p>
+    </Disclosure>
+    <Disclosure className="border-t border-border/60" title={t("healthCounts")}>
       {/* A table from `md` (enough width for six columns in EN and TH); below it each kind
           becomes a compact row of labelled counts inside one inset container. Explicit roles
           keep table semantics through the display change. */}
@@ -129,7 +126,7 @@ export function StaffHealth() {
           </tbody>
         </table>
       </div>
-    </details>
+    </Disclosure>
   </section>;
 }
 
@@ -156,8 +153,8 @@ function JobDiagnostics({ view }: { view: "failed" | "pending" | "expired" }) {
   }
   return <div className="space-y-2.5" aria-live="polite">
     <p className="text-xs leading-4 text-muted-foreground">{t("healthPageHint")}</p>
-    {jobs.status === "LoadingFirstPage" ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle aria-hidden className="size-4 animate-spin" />{s.loadingJobs}</p>
-      : jobs.results.length === 0 ? <p className="py-2 text-sm text-muted-foreground">{s.emptyJobs[view]}</p>
+    {jobs.status === "LoadingFirstPage" ? <Loading label={s.loadingJobs} />
+      : jobs.results.length === 0 ? <EmptyState icon={CircleCheck} title={s.emptyJobs[view]} />
       : <ul className="space-y-2">
       {jobs.results.map(job => <li key={job.jobId} className={cn("aurora-inset flex flex-col gap-2.5 rounded-xl p-3 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-3", job.state === "failed" && "border-destructive/40")}>
         <div className="min-w-0 flex-1 space-y-1">

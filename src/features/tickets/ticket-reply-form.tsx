@@ -7,6 +7,9 @@ import { Choice } from "@/components/ui/choice";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Loading } from "@/components/ui/loading";
+import { Notice } from "@/components/ui/notice";
+import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { localizeError, useI18n } from "@/lib/i18n";
@@ -228,7 +231,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
     {role === "staff" && publishingPage && <Dialog open title={t("publishPage")} onOpenChange={open => {
       if (!open && !pageUploadBusy) setPublishingPage(false);
     }}>
-      <Suspense fallback={<p role="status">{t("syncing")}</p>}>
+      <Suspense fallback={<Loading />}>
         <TicketPages ticket={ticket} staff onPublishingChange={setPageUploadBusy} onPublished={pageId => {
           setLink({ kind: "page", pageId });
           setPublishingPage(false);
@@ -266,8 +269,8 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
       owner.discard();
       draft.clear();
     }}>{t("discardDraft")}</Button>}
-    {state.error != null && <p role="alert" className="text-sm text-destructive">{localizeError(state.error, t)}</p>}
-    {state.stage === "upload" && progress !== null && <progress className="w-full" aria-label={t("submitting")} value={progress} max={100} />}
+    {state.error != null && <Notice>{localizeError(state.error, t)}</Notice>}
+    {state.stage === "upload" && progress !== null && <Progress value={progress} label={t("submitting")} />}
     <p role="status" className="text-sm text-muted-foreground">
       {state.retryLocked ? t("threadRetry") : !writable ? t("threadClosed") : sent ? t(sent) : null}
     </p>

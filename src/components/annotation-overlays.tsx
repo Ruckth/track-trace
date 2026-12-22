@@ -1,6 +1,7 @@
 import type { AnnotationUpdateInput } from "@/lib/types";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button, IconButton } from "@/components/ui/button";
+import { Notice } from "@/components/ui/notice";
 import { Textarea } from "@/components/ui/textarea";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { MEDIA_ANNOTATION_MAX_LENGTH, mediaUxCopy, pinAnchorPercent } from "@/lib/media-ux-copy";
@@ -248,9 +249,7 @@ export function PinDetails({
         </>
       )}
       {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
+        <Notice>{error}</Notice>
       )}
       <AlertDialog
         open={confirmDelete}

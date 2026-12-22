@@ -8,12 +8,15 @@ import { LanguageMenuGroup } from "@/components/language-menu";
 import { NoProjects, ProjectSwitcher, useCurrentProject } from "@/components/project-controls";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Loading } from "@/components/ui/loading";
+import { Notice } from "@/components/ui/notice";
 import { CustomerTicketWizard } from "./customer-ticket-wizard";
 import { useI18n } from "@/lib/i18n";
 import { type ProjectSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type { Id } from "@convex/_generated/dataModel";
-import { ChevronDown, ChevronRight, Copy, KeyRound, Loader2, LogOut, PenLine, Plus, UserRound } from "lucide-react";
+import { ChevronDown, ChevronRight, Copy, Inbox, KeyRound, LogOut, PenLine, Plus, SearchX, UserRound } from "lucide-react";
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
 import { useCustomerTickets, useCustomerTicketSearch, useWorkspaceTicket } from "./adapter";
@@ -133,7 +136,7 @@ export function CustomerPortal({ viewer, onLogout }: {
       </div>
     </header>
     <Dialog open={accountOpen} onOpenChange={setAccountOpen} title={t("accountTitle")} description={t("accountSignedInAs", { username: viewer.username })}>
-      <Suspense fallback={<p role="status">{t("syncing")}</p>}>
+      <Suspense fallback={<Loading />}>
         <CustomerAccount clerkManaged={viewer.clerkManaged} hasRecoveryCode={!viewer.needsRecoveryCode} />
       </Suspense>
     </Dialog>
@@ -188,7 +191,7 @@ function RecoveryReminder({ onOpen, className }: { onOpen: () => void; className
   return <div role="status" className={cn("aurora-inset mb-3 rounded-xl px-3 sm:mb-4 sm:pb-2", className)}>
     <button type="button" onClick={onOpen} aria-describedby="customer-recovery-hint"
       className="flex min-h-control w-full items-center gap-3 rounded-xl text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-      <KeyRound aria-hidden className="size-5 shrink-0 text-amber-800 dark:text-amber-200" />
+      <KeyRound aria-hidden className="size-5 shrink-0 text-tone-amber" />
       <span className="min-w-0 flex-1 text-sm font-semibold">{t("recoveryCodeCreate")}</span>
       <ChevronRight aria-hidden className="size-4 shrink-0" />
     </button>
@@ -221,7 +224,7 @@ function DraftStrip({ owner, project, foreign, busy, onDiscard, onStartCurrent }
 
 function ProjectUnavailable() {
   const { t } = useI18n();
-  return <p role="alert" className="aurora-panel p-4 text-sm text-foreground">{t("projectMissing")}</p>;
+  return <Notice>{t("projectMissing")}</Notice>;
 }
 
 function CustomerTickets({ project, email, composerLabel, onNewTicket, onSelect, selectedId, ticketOpen, filter, query, onFilter, onQuery, onVisibleIds }: {
@@ -317,12 +320,14 @@ function CustomerTickets({ project, email, composerLabel, onNewTicket, onSelect,
         {invalidSearch ? "" : pending ? t("syncingTickets") : page.status === "LoadingMore" && !searching ? loadingOlder : countLabel}
       </p>
     </div>
-    {invalidSearch ? <p role="alert" className="ticket-surface p-5 text-sm text-destructive">{t("searchLimit")}</p>
-      : pending ? <div className="ticket-surface grid min-h-24 place-items-center" aria-hidden="true"><Loader2 className="size-5 animate-spin text-primary" /></div>
+    {invalidSearch ? <Notice>{t("searchLimit")}</Notice>
+      : pending ? <Loading aria-hidden rows={3} />
       : !searching && all.status === "Exhausted" && all.results.length === 0
-        ? <div className="aurora-panel space-y-3 p-6"><h3 className="font-semibold text-foreground">{t("myTicketsEmpty")}</h3><p className="text-sm text-muted-foreground">{t("myTicketsEmptyHint")}</p><Button variant="outline" onClick={onNewTicket}><Plus aria-hidden />{composerLabel}</Button></div>
+        ? <EmptyState heading={3} title={t("myTicketsEmpty")} hint={t("myTicketsEmptyHint")}
+          action={<Button variant="outline" onClick={onNewTicket}><Plus aria-hidden />{composerLabel}</Button>} />
       : visibleTickets.length ? <ul className="max-sm:border-t max-sm:border-border/70 sm:space-y-2">{visibleTickets.map(ticket => <li key={ticket._id}><CustomerTicketRow item={ticket} selected={ticket._id === selectedId} onSelect={onSelect} /></li>)}</ul>
-      : <div className="ticket-surface space-y-3 p-5 text-sm"><p className="text-foreground">{t(searching ? "customerQueueSearchEmpty" : "customerQueueEmpty")}</p>{statusScope !== "all" && <Button variant="outline" onClick={() => selectFilter("all")}>{t(searching ? "customerQueueSearchAllStatuses" : "showAllTickets")}</Button>}</div>}
+      : <EmptyState icon={searching ? SearchX : Inbox} title={t(searching ? "customerQueueSearchEmpty" : "customerQueueEmpty")}
+          action={statusScope !== "all" && <Button variant="outline" onClick={() => selectFilter("all")}>{t(searching ? "customerQueueSearchAllStatuses" : "showAllTickets")}</Button>} />}
     {!searching && loaded && (page.status !== "Exhausted" || page.results.length > 20) ? <Button busy={page.status === "LoadingMore"} className="mt-4"
       aria-disabled={page.status !== "CanLoadMore"} onClick={() => { if (page.status === "CanLoadMore") page.loadMore(20); }}>
       {page.status === "LoadingMore" ? loadingOlder : page.status === "Exhausted" ? (language === "th" ? "โหลดครบแล้ว" : "All Tickets loaded") : t("loadOlder")}

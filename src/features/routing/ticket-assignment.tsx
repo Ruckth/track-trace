@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from "react";
-import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Field } from "@/components/ui/field";
+import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { Ticket } from "@/lib/types";
@@ -71,11 +72,8 @@ function AssignmentEditor({ ticket, assignment, settings }: {
         {currentArea && ` · ${currentArea[language]}`}{assignment.value?.held && ` · ${copy.held}`}
       </p>
     </div>
-    {assignment.needsReview && <p role="status" className="text-sm font-medium text-destructive">{copy.needsReview}</p>}
-    {ticket.lifecycle === "active" && <details className="group/assignment space-y-2">
-      <summary className="flex min-h-control cursor-pointer items-center justify-between gap-2 rounded text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
-        {copy.editAssignment}<ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground group-open/assignment:rotate-180" />
-      </summary>
+    {assignment.needsReview && <Notice role="status">{copy.needsReview}</Notice>}
+    {ticket.lifecycle === "active" && <Disclosure title={copy.editAssignment} bodyClassName="space-y-2 pb-1">
       <form className="grid gap-2 sm:grid-cols-2" onSubmit={save}>
         <Field label={copy.area}>
           <Select value={area} disabled={busy} onChange={event => update({ area: event.target.value, assignee: "" })}>
@@ -97,9 +95,8 @@ function AssignmentEditor({ ticket, assignment, settings }: {
         <Button variant="outline" disabled={busy || (area === (assignment.value?.area ?? "") && assignee === (assignment.value?.assignee ?? "")
           && held === (assignment.value?.held ?? false))}>{copy.saveAssignment}</Button>
       </form>
-      <details className="rounded-md border border-transparent bg-muted/40 p-3">
-          <summary className="cursor-pointer text-sm font-medium">{copy.reviewClassification}</summary>
-          <form className="mt-3 space-y-2" onSubmit={event => {
+      <Disclosure boxed title={copy.reviewClassification}>
+          <form className="space-y-2" onSubmit={event => {
             event.preventDefault();
             void run(async () => {
               const result = await actions.classify({ ...args, value: {
@@ -121,13 +118,12 @@ function AssignmentEditor({ ticket, assignment, settings }: {
               }}>{copy.checkRule}</Button>}
             </div>
           </form>
-      </details>
-    </details>}
-    {message && <p role="status" className="text-sm">{message}</p>}
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    {assignment.events.length > 0 && <details className="text-sm">
-      <summary className="cursor-pointer py-2 font-medium">{copy.history}</summary>
-      <ul className="space-y-2 text-muted-foreground">
+      </Disclosure>
+    </Disclosure>}
+    {message && <Notice tone="info">{message}</Notice>}
+    {error && <Notice>{error}</Notice>}
+    {assignment.events.length > 0 && <Disclosure title={copy.history}>
+      <ul className="space-y-2 text-sm text-muted-foreground">
         {assignment.events.map(event => <li key={event.id} className="rounded-md border border-transparent bg-muted/40 p-2">
           <span className="font-medium text-foreground">{event.assignee ?? copy.unassigned}</span>
           {event.area && ` · ${settings.policy.areas.find(item => item.code === event.area)?.[language] ?? event.area}`}
@@ -135,6 +131,6 @@ function AssignmentEditor({ ticket, assignment, settings }: {
           <div>{[event.reviewer, formatDate(event.date)].filter(Boolean).join(" · ")}</div>
         </li>)}
       </ul>
-    </details>}
+    </Disclosure>}
   </section>;
 }

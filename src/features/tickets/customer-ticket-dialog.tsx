@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AlertDialog } from "@/components/ui/alert-dialog";
+import { Notice } from "@/components/ui/notice";
 import { statusMeta } from "@/components/ticket-status";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { Ticket } from "@/lib/types";
@@ -126,19 +127,19 @@ function CustomerArchive({ ticket, unresolvedVersion, onUncertain, onCancel, onA
       <p className="break-words font-medium">{number} · {prompt.title}</p>
       <p>{t(statusMeta(prompt.status).labelKey)} · {t("updatedOn", { date: formatDate(prompt.updatedAt) })}</p>
     </div>}
-    {prompt.state === "ready" && prompt.error && <p role="alert" className="mt-3 text-sm text-destructive">{prompt.error}</p>}
-    {prompt.state === "archived" && <p role="status" className="mt-3 text-sm">{translate(
+    {prompt.state === "ready" && prompt.error && <Notice className="mt-3">{prompt.error}</Notice>}
+    {prompt.state === "archived" && <Notice tone="success" className="mt-3">{translate(
       "This Ticket is currently archived and has left your active list.",
       "ขณะนี้ Ticket อยู่ในคลังและไม่อยู่ในรายการที่ใช้งานแล้ว",
-    )}</p>}
-    {prompt.state === "unknown" && <p role="status" className="mt-3 text-sm">{translate(
+    )}</Notice>}
+    {prompt.state === "unknown" && <Notice tone="warning" className="mt-3">{translate(
       "The archive result is unconfirmed. Check the Ticket again before taking another action.",
       "ยังยืนยันผลการเก็บเข้าคลังไม่ได้ โปรดตรวจสอบ Ticket อีกครั้งก่อนดำเนินการต่อ",
-    )}</p>}
-    {prompt.state === "conflict" && <p role="status" className="mt-3 text-sm">{translate(
+    )}</Notice>}
+    {prompt.state === "conflict" && <Notice tone="warning" className="mt-3">{translate(
       "The Ticket changed. Check again to review its latest details.",
       "Ticket นี้มีการเปลี่ยนแปลง โปรดตรวจสอบอีกครั้งเพื่อดูรายละเอียดล่าสุด",
-    )}</p>}
-    {prompt.state === "unavailable" && <p role="alert" className="mt-3 text-sm">{t("ticketMissing")}</p>}
+    )}</Notice>}
+    {prompt.state === "unavailable" && <Notice className="mt-3">{t("ticketMissing")}</Notice>}
   </AlertDialog>;
 }

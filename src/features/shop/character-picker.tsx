@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { Notice } from "@/components/ui/notice";
 import { useShopCopy } from "./shop-copy";
 import { CHARACTER_PRESETS, characterId, parseCharacter, SKIN_TONES, type Character, type CharacterPreset } from "./shop-view";
 
@@ -68,7 +69,7 @@ export function CharacterPicker({ open, onOpenChange, current, onSave, children,
           </label>)}
         </div>
       </fieldset>
-      {failed && <p role="alert" className="text-sm text-destructive">{copy.saveFailed}</p>}
+      {failed && <Notice>{copy.saveFailed}</Notice>}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button type="submit" disabled={busy}>{copy.thisIsMe}</Button>
         <p className="text-sm text-muted-foreground">{copy.pickerNote}</p>

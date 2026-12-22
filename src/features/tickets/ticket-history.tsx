@@ -1,25 +1,17 @@
-import { useMemo, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { useMemo } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import { AnnotationActivityEntry } from "@/components/annotation-activity";
 import { TicketActivityEntry } from "@/components/ticket-activity";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
+import { Loading } from "@/components/ui/loading";
 import { useI18n } from "@/lib/i18n";
 import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
 import { useTicketActivity, useTicketTags } from "./adapter";
 
 export function TicketHistory({ id, staff }: { id: Id<"tickets">; staff: boolean }) {
   const { t } = useI18n();
-  const [loaded, setLoaded] = useState(false);
-  return <details className="group/history" onToggle={event => {
-    if (event.currentTarget.open) setLoaded(true);
-  }}>
-    <summary className="flex min-h-control cursor-pointer list-none items-center gap-2 rounded text-sm font-medium marker:content-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-      {t("detailHistory")}
-      <ChevronDown aria-hidden="true" className="ml-auto size-4 text-muted-foreground transition-transform group-open/history:rotate-180" />
-    </summary>
-    {loaded && <div className="pb-3"><HistoryEntries id={id} staff={staff} /></div>}
-  </details>;
+  return <Disclosure lazy title={t("detailHistory")}><HistoryEntries id={id} staff={staff} /></Disclosure>;
 }
 
 function HistoryEntries({ id, staff }: { id: Id<"tickets">; staff: boolean }) {
@@ -37,7 +29,7 @@ function HistoryEntries({ id, staff }: { id: Id<"tickets">; staff: boolean }) {
     };
   }, [language]);
   if (ticketActivity.status === "LoadingFirstPage" || (mediaEnabled && annotationActivity.status === "LoadingFirstPage")) {
-    return <p role="status">{t("syncing")}</p>;
+    return <Loading />;
   }
 
   const ticketEventsById = new Map(ticketActivity.results.map(event => [event._id, event]));

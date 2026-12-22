@@ -1,4 +1,6 @@
 import { Button, IconButton } from "@/components/ui/button";
+import { Loading } from "@/components/ui/loading";
+import { Notice } from "@/components/ui/notice";
 import { useI18n } from "@/lib/i18n";
 import { exportMarkupImage, imageMarkupErrorCode, loadMarkupImage, type MarkupMark, type MarkupRect } from "@/lib/image-markup";
 import { markupLabels, type ImageMarkupErrorCode } from "@/lib/markup-labels";
@@ -6,7 +8,7 @@ import { nextSizeStep, scaleLimits, scaleRect, SIZE_STEP, stepLimits } from "@/l
 import type { PendingMedia } from "@/lib/types";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
-import { AlertTriangle, ArrowLeft, Check, Loader2, Maximize2, SlidersHorizontal, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Maximize2, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { adjustRect, clamp, ImageMarkupCanvas, ImageMarkupPreview, type MarkupPin, type MarkupPoint, type MarkupTool } from "./image-markup-canvas";
 import { CircleSize, CircleSizeHint, CompactViewBar, EXPANDED, HistoryControls, ImageMarkupFineTune, ImageMarkupToolbar, type CircleSizing, type MarkupField, type StrokeChoice } from "./image-markup-controls";
@@ -327,14 +329,11 @@ export function ImageMarkupEditor({ item, pins, onApply, onCancel, onDirtyChange
 
   if (loadError) {
     return (
-      <div className="grid gap-3" role="alert">
-        <p className="flex items-center gap-2 text-sm"><AlertTriangle aria-hidden="true" className="size-4 text-destructive" />{labels.loadError(loadError)}</p>
-        <div><Button type="button" variant="outline" onClick={onCancel}>{labels.cancel}</Button></div>
-      </div>
+      <Notice action={<Button type="button" size="sm" variant="outline" onClick={onCancel}>{labels.cancel}</Button>}>{labels.loadError(loadError)}</Notice>
     );
   }
   if (!image) {
-    return <p className="flex items-center gap-2 py-8 text-sm text-muted-foreground" role="status"><Loader2 aria-hidden="true" className="size-4 animate-spin" />{labels.loading}</p>;
+    return <Loading className="py-8" label={labels.loading} />;
   }
 
   if (reviewed && (phase === "review" || phase === "applying")) {
@@ -350,7 +349,7 @@ export function ImageMarkupEditor({ item, pins, onApply, onCancel, onDirtyChange
         {reviewed.width > 0 && (
           <p className="hidden text-sm tabular-nums text-muted-foreground sm:block">{labels.outputMeta(reviewed.width, reviewed.height, formatBytes(reviewed.file.size), reviewed.file.type.replace("image/", "").toUpperCase())}</p>
         )}
-        {error && <p role="alert" className="shrink-0 text-sm text-destructive">{error}</p>}
+        {error && <Notice className="shrink-0">{error}</Notice>}
         <div className="flex shrink-0 items-center justify-end gap-2 border-t pt-2 sm:pt-3">
           <Button type="button" variant="outline" className="px-3" onClick={backToEdit} disabled={phase === "applying"}><ArrowLeft aria-hidden="true" />{labels.backToEdit}</Button>
           <Button busy={phase === "applying"} type="button" className="px-5 max-sm:flex-1" onClick={apply} disabled={reviewed.failed || !reviewed.width}>
@@ -421,11 +420,9 @@ export function ImageMarkupEditor({ item, pins, onApply, onCancel, onDirtyChange
           />
           <p className={needsAction ? "shrink-0 text-sm" : "sr-only"} role="status">{notice}</p>
           {excluded.length > 0 && (
-            <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
-              <AlertTriangle aria-hidden="true" className="size-4 shrink-0 text-destructive" />
-              <span className="min-w-0 flex-1">{labels.pinsOutside(excluded.map((p) => `[${p.label}]`).join(", "))}</span>
-              <Button type="button" variant="outline" onClick={expandCrop}><Maximize2 aria-hidden="true" />{labels.expandCrop}</Button>
-            </div>
+            <Notice className="shrink-0" action={<Button type="button" size="sm" variant="outline" onClick={expandCrop}><Maximize2 aria-hidden="true" />{labels.expandCrop}</Button>}>
+              {labels.pinsOutside(excluded.map((p) => `[${p.label}]`).join(", "))}
+            </Notice>
           )}
         </div>
         {tuneOpen && (
@@ -441,7 +438,7 @@ export function ImageMarkupEditor({ item, pins, onApply, onCancel, onDirtyChange
           />
         )}
       </div>
-      {error && <p role="alert" className="shrink-0 text-sm text-destructive">{error}</p>}
+      {error && <Notice className="shrink-0">{error}</Notice>}
       <div className="flex shrink-0 items-center gap-2 border-t pt-1.5 sm:pt-3">
         <Button
           type="button" variant="outline" className={cn("px-3", EXPANDED)} disabled={busy || !canTune}

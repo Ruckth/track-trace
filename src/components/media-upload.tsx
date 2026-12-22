@@ -4,6 +4,7 @@ import { canMarkupImage, type PendingMedia } from "@/lib/types";
 import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
 import { Sortable, SortableItem, SortableItemHandle } from "@/components/reui/sortable";
 import { Button } from "@/components/ui/button";
+import { Notice } from "@/components/ui/notice";
 import { supportsCamera } from "@/lib/camera";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -314,42 +315,32 @@ export function MediaUploadField({
       </div>
 
       {selectionSummary ? (
-        <div
+        <Notice
           key={selectionSummary.nonce}
-          role={selectionSummary.skipped > 0 ? "alert" : "status"}
-          className={cn(
-            "space-y-1.5 rounded-xl border px-3 py-2 text-sm",
-            selectionSummary.skipped > 0
-              ? "border-destructive/20 bg-destructive/10 text-destructive"
-              : "border-border/60 bg-muted/40 text-foreground",
-          )}
+          tone={selectionSummary.skipped > 0 ? "error" : "info"}
+          action={selectionSummary.reasons.length > 0 ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="px-2 hover:bg-destructive/10"
+              aria-expanded={reasonsExpanded}
+              aria-controls={reasonsId}
+              onClick={() => setReasonsExpanded((open) => !open)}
+            >
+              {reasonsExpanded
+                ? copy.hideReasons
+                : copy.showReasons(selectionSummary.reasons.length)}
+              <ChevronDown
+                aria-hidden="true"
+                className={cn("transition-transform", reasonsExpanded && "rotate-180")}
+              />
+            </Button>
+          ) : null}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-medium">
-              {copy.selectionSummary(selectionSummary.added, selectionSummary.skipped)}
-            </p>
-            {selectionSummary.reasons.length > 0 ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="px-2 text-xs text-current hover:bg-destructive/10"
-                aria-expanded={reasonsExpanded}
-                aria-controls={reasonsId}
-                onClick={() => setReasonsExpanded((open) => !open)}
-              >
-                {reasonsExpanded
-                  ? copy.hideReasons
-                  : copy.showReasons(selectionSummary.reasons.length)}
-                <ChevronDown
-                  aria-hidden="true"
-                  className={cn("size-3.5 transition-transform", reasonsExpanded && "rotate-180")}
-                />
-              </Button>
-            ) : null}
-          </div>
+          <p className="font-medium">{copy.selectionSummary(selectionSummary.added, selectionSummary.skipped)}</p>
           {selectionSummary.reasons.length > 0 && reasonsExpanded ? (
-            <ul id={reasonsId} className="list-disc space-y-1 pl-5 text-xs leading-5">
+            <ul id={reasonsId} className="mt-1 list-disc space-y-1 pl-5 text-xs leading-5">
               {selectionSummary.reasons.map((message, reasonIndex) => (
                 <li key={`${reasonIndex}-${message}`} className="[overflow-wrap:anywhere]">
                   {message}
@@ -357,7 +348,7 @@ export function MediaUploadField({
               ))}
             </ul>
           ) : null}
-        </div>
+        </Notice>
       ) : null}
 
       {pasteNotice ? (
