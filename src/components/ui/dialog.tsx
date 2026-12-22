@@ -3,6 +3,7 @@ import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { keepInnerFocus } from "@/components/ui/dialog-focus";
 import { useI18n } from "@/lib/i18n";
 
 type DialogProps = {
@@ -70,6 +71,10 @@ export function Dialog({ open, onOpenChange, title, description, dismissible = t
   const stickyEdge = useStickyEdge(clearHeader);
   const side = placement === "side";
   const [popup, setPopup] = React.useState<HTMLDivElement | null>(null);
+  const popupRef = React.useCallback((node: HTMLDivElement | null) => {
+    keepInnerFocus(node);
+    if (mobileWorkspace) setPopup(node);
+  }, [mobileWorkspace]);
   React.useEffect(() => {
     const element = popup;
     const viewport = window.visualViewport;
@@ -92,7 +97,7 @@ export function Dialog({ open, onOpenChange, title, description, dismissible = t
     <BaseDialog.Root open={open} onOpenChange={(next, event) => { if (next || dismissible) onOpenChange(next); else event.cancel(); }}>
       <BaseDialog.Portal keepMounted={keepMounted}>
         <BaseDialog.Backdrop className="fixed inset-0 z-50 min-h-dvh aurora-scrim transition-opacity data-ending-style:opacity-0 data-starting-style:opacity-0" />
-        <BaseDialog.Popup ref={mobileWorkspace ? setPopup : undefined} initialFocus={initialFocus} finalFocus={finalFocus} className={cn(
+        <BaseDialog.Popup ref={popupRef} initialFocus={initialFocus} finalFocus={finalFocus} className={cn(
           "aurora-dialog fixed z-50 overflow-auto outline-none",
           (side || placement === "fullscreen")
             ? "inset-0 max-h-dvh rounded-none"
