@@ -164,10 +164,6 @@
   select option { color: hsl(var(--foreground)); background: hsl(var(--card)); }
   input[type="checkbox"] { accent-color: hsl(var(--primary)); }
 
-  .ticket-surface-selected {
-    border-color: hsl(var(--primary));
-    box-shadow: inset 0 0 0 1px hsl(var(--primary));
-  }
   .ticket-chip {
     display: inline-flex;
     align-items: center;
@@ -222,7 +218,6 @@
     .ticket-surface {
       background: linear-gradient(125deg, rgb(var(--glass-fill) / .93), rgb(var(--glass-fill) / .71));
     }
-    .ticket-surface-selected { background-color: hsl(var(--primary) / .25); }
     .glass-field {
       background: linear-gradient(118deg, rgb(var(--glass-fill) / .67), rgb(var(--glass-fill) / .34));
       box-shadow: inset 0 1px 3px var(--glass-outline), inset 0 -1px var(--glass-rim);
@@ -267,22 +262,14 @@
   }
 
   @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-    .ticket-surface:has([data-ticket-id]), button.ticket-surface {
+    article.ticket-surface {
       transition: border-color 140ms ease, background-color 140ms ease;
     }
   }
 
   @media (hover: hover) {
-    .ticket-surface:has([data-ticket-id]):hover, button.ticket-surface:hover {
+    article.ticket-surface:hover {
       border-color: hsl(var(--primary) / 0.45);
-    }
-  }
-
-
-  @media (forced-colors: active) {
-    .ticket-surface-selected {
-      border-color: Highlight;
-      border-width: 2px;
     }
   }
 

@@ -91,7 +91,7 @@ test("named staff use rules, review, Mine and manual holds while the customer se
       await inbox.locator("[data-ticket-row]").filter({ hasText: title }).filter({ hasText: "New Ticket for intake" }).click();
       await staff.page.waitForURL(url => url.searchParams.get("ticket") === ticket);
       const assignment = staff.page.getByRole("region", { name: "Assignment" });
-      await assignment.getByText("Unassigned", { exact: true }).first().waitFor();
+      await staff.page.getByRole("definition").getByText("Unassigned", { exact: true }).waitFor();
       await assignment.locator("summary").filter({ hasText: "Edit assignment" }).click();
       await assignment.getByText("Review routing classification", { exact: true }).click();
       assert.equal(await assignment.getByRole("combobox", { name: "Product", exact: true }).inputValue(), "printer");
@@ -102,7 +102,8 @@ test("named staff use rules, review, Mine and manual holds while the customer se
       await queue.getByRole("button", { name: "Accept", exact: true }).click();
       await queue.getByText("Assignment saved.", { exact: true }).waitFor();
       await staff.page.keyboard.press("Escape");
-      await assignment.getByText("Local Owner · Hardware", { exact: true }).waitFor();
+      await staff.page.getByRole("definition").getByText("Local Owner", { exact: true }).waitFor();
+      await staff.page.getByRole("definition").getByText("Hardware", { exact: true }).waitFor();
       await staff.page.getByRole("button", { name: "Filters", exact: true }).click();
       await staff.page.getByRole("combobox", { name: "Assignment", exact: true }).selectOption("mine");
       await staff.page.keyboard.press("Escape");

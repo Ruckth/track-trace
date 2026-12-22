@@ -205,9 +205,14 @@ test("a draft file moves by dragging or from the keyboard, and its handle keeps 
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
     await page.mouse.down();
     await page.mouse.move(from.x + from.width / 2, from.y - 20, { steps: 5 });
+    await page.locator("[data-slot=sortable][data-dragging=true]").waitFor();
     await page.mouse.move(from.x + from.width / 2, to.y + 4, { steps: 10 });
+    // Drop only once the first row has made room, or a slow computer drops the file on itself.
+    await page.waitForFunction(() => /^translate3d\(0px, [1-9]/.test(document.querySelector<HTMLElement>("[data-attachment-row]")!.style.transform));
     await page.mouse.up();
     await page.waitForFunction(() => document.querySelector<HTMLImageElement>("[data-attachment-row] img")?.alt === "till.jpg");
+    // The drag library swallows clicks for 50 ms after a drop.
+    await page.waitForTimeout(100);
     const handle = page.getByRole("button", { name: copy("en", "reorderFile", { name: "counter.png" }), exact: true });
     await handle.press("Enter");
     const positions = page.getByRole("group", { name: copy("en", "filePosition", { name: "counter.png" }), exact: true });

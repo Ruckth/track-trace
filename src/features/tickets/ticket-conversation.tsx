@@ -122,7 +122,7 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
     {role === "customer" && ticket.status === "waiting" && ticket.latestReply?.answeredCustomerRequest && !needsReply &&
       <p className="text-sm font-medium text-muted-foreground">{t("customerQueueYouReplied")}</p>}
     <section aria-labelledby={id} className="space-y-2">
-      <h3 id={id} className="text-sm font-semibold">{t("threadReplies")}</h3>
+      <h3 id={id} className={cn("text-sm font-semibold", role === "staff" && "sr-only")}>{t("threadReplies")}</h3>
       {loading ? <Loading /> : <>
         {(messages.status === "CanLoadMore" || messages.status === "LoadingMore") &&
           <Button type="button" size="sm" variant="outline" disabled={messages.status === "LoadingMore"}
@@ -148,11 +148,14 @@ function Post({ label, role, time, action, children }: { label: string; role: Me
   return <div className="grid min-w-0 grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2 gap-y-1">
     <span aria-hidden className={cn("grid size-6 place-items-center rounded-full text-xs font-semibold",
       role === "staff" ? "bg-primary/10 text-primary" : "bg-muted text-foreground")}>{[...label][0]}</span>
-    <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-      <span className="text-control font-semibold text-foreground">{label}</span>
-      {role === "staff" && <span>{t("threadStaff")}</span>}
-      <span>{time}</span>
-      {action}
+    <div className="flex min-w-0 items-start gap-2">
+      <div className="flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+        <span className="text-control font-semibold text-foreground">{label}</span>
+        {role === "staff" && <span>{t("threadStaff")}</span>}
+        <span>{time}</span>
+      </div>
+      {/* A 44 px button overlaps the space around this 24 px line instead of stretching it. */}
+      {action && <div className="flex h-6 shrink-0 items-center">{action}</div>}
     </div>
     <div className="col-start-2 min-w-0 space-y-1.5">{children}</div>
   </div>;
@@ -176,7 +179,7 @@ function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOp
   return <li data-message-id={message._id} tabIndex={-1}
     className="min-w-0 py-2 focus-visible:rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
     <Post label={author(message.role)} role={message.role} time={formatDate(message._creationTime)}
-      action={onReply && <IconButton size="sm" className="-my-1 ms-auto text-muted-foreground" hint={t("threadReply")} onClick={onReply}
+      action={onReply && <IconButton size="sm" className="text-muted-foreground" hint={t("threadReply")} onClick={onReply}
         label={t("threadReplyTo", { name: author(message.role), date: formatDate(message._creationTime) })}>
         <Reply aria-hidden />
       </IconButton>}>
