@@ -192,7 +192,8 @@ function YourTurn({ rows, headingId, headingClass, selectedId, unread, onSelect,
         <TurnRow ticketId={row._id} kind={kind} example={ask?.example} questionCount={ask?.questionCount} title={title} label={label} selected={row._id === selectedId} onOpen={open}
           meta={<>
             {kind === "fixed" ? <span className="font-semibold text-tone-emerald">{copy.isItFixed}</span>
-              : kind !== "questions" && <span className="line-clamp-1 min-w-0">{row.title}</span>}
+              // Leaves room for the unread dot, which would otherwise drop to a line of its own.
+              : kind !== "questions" && <span className="line-clamp-1 min-w-0 max-w-[calc(100%-1rem)]">{row.title}</span>}
             {ask?.neededBy !== undefined && <NeededBy at={ask.neededBy} />}
             {others > 0 && <span className="font-semibold"><span aria-hidden>{fill(copy.more, { n: others })}</span><span className="sr-only">{fill(copy.moreName, { n: others })}</span></span>}
             {/* A question hides the messages behind it, so a new one is named. The other rows say it themselves. */}

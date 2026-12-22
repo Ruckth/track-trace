@@ -548,7 +548,8 @@ const flows = {
     obs.notes = { reference, staffActivations, customerActivations, finalStatus: persisted.status };
     usePage(customerPage);
     await hit(detailBack());
-    await customerPage.locator("[data-ticket-row]").filter({ hasText: reference }).getByText(t("customerQueueYouReplied"), { exact: true }).waitFor();
+    // Out of "Your turn", and the row begins with the customer's own words.
+    await customerPage.locator("[data-ticket-row]").filter({ hasText: reference }).getByText(t("feedLatestReply", { name: t("threadYou"), reply }), { exact: true }).waitFor();
     await shot("answered-ticket-status");
     const fallback = byRef(ref(fixture.noQuestion));
     await fallback.waitFor();

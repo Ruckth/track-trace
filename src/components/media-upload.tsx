@@ -321,10 +321,13 @@ export function MediaUploadField({
         </>}
       </p>
 
-      {selectionSummary ? (
+      {/* The new files and the count above already show what was added; only skipped files need a notice. */}
+      {selectionSummary && !selectionSummary.skipped ? (
+        <p key={selectionSummary.nonce} role="status" className="sr-only">{copy.selectionSummary(selectionSummary.added, 0)}</p>
+      ) : selectionSummary ? (
         <Notice
           key={selectionSummary.nonce}
-          tone={selectionSummary.skipped > 0 ? "error" : "info"}
+          tone="error"
           action={selectionSummary.reasons.length > 0 ? (
             <Button
               type="button"
@@ -399,10 +402,7 @@ export function MediaUploadField({
 
       {items.length > 0 && (
         <>
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
-            <p className="text-control font-medium text-foreground">{t("filesReady", { count: items.length })}</p>
-            <p id={orderHint} className={cn(items.length < 2 && "sr-only")}>{t("reorderHint")}</p>
-          </div>
+          <p id={orderHint} className="sr-only">{t("reorderHint")}</p>
           {positionIndex >= 0 && (
             <Surface
               as="fieldset"
