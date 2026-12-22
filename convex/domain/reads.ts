@@ -9,6 +9,7 @@ import { queryOperation } from "./operation";
 import { requireRoutingStaff } from "./routing_identity";
 import { legacyMediaEnabled } from "../pilot_access";
 import { requireUsableProject } from "./projects";
+import { stepSummary, type StepSummary } from "./step_summary";
 
 type PublicTag = Pick<Doc<"ticketTags">, "_id" | "name" | "color">;
 
@@ -47,7 +48,7 @@ export function ticketExcerpt(description: string, limit = 200) {
 
 type ReadRole = "staff" | "customer";
 
-export function ticketSummary(row: Doc<"tickets">, tags: PublicTag[], role: ReadRole) {
+export function ticketSummary(row: Doc<"tickets">, tags: PublicTag[], role: ReadRole, steps?: StepSummary) {
   if (row.lifecycle === "purging") throw new Error("TICKET_UNAVAILABLE");
   const mediaEnabled = legacyMediaEnabled();
   return {
@@ -63,6 +64,7 @@ export function ticketSummary(row: Doc<"tickets">, tags: PublicTag[], role: Read
     ...(role === "staff" ? { urgencyScore: row.urgencyScore } : {}),
     // Staff-only: a blocked purge keeps an eligible archived Ticket restorable.
     ...(role === "staff" && row.lifecycle === "archived" && row.purgeBlocked ? { purgeBlocked: true as const } : {}),
+    ...(role === "staff" && steps ? { steps } : {}),
     lifecycle: row.lifecycle,
     tagIds: row.tagIds ?? [], tags,
     archivedAt: row.archivedAt, createdAt: row.createdAt, updatedAt: row.updatedAt,
@@ -71,7 +73,7 @@ export function ticketSummary(row: Doc<"tickets">, tags: PublicTag[], role: Read
   };
 }
 
-export function ticketDetail(row: Doc<"tickets">, tags: PublicTag[], role: ReadRole) {
+export function ticketDetail(row: Doc<"tickets">, tags: PublicTag[], role: ReadRole, steps?: StepSummary) {
   if (row.lifecycle === "purging") throw new Error("TICKET_UNAVAILABLE");
   const mediaEnabled = legacyMediaEnabled();
   return {
@@ -82,6 +84,7 @@ export function ticketDetail(row: Doc<"tickets">, tags: PublicTag[], role: ReadR
     ...(row.openAsks ? { openAsks: row.openAsks } : {}),
     ...(row.customerCheck ? { customerCheck: row.customerCheck } : {}),
     ...(role === "staff" && row.urgencyScore !== undefined ? { urgencyScore: row.urgencyScore } : {}),
+    ...(role === "staff" && steps ? { steps } : {}),
     tagIds: row.tagIds ?? [], tags,
     ...(row.createdVia === undefined ? {} : { createdVia: row.createdVia }),
     ...(row.archivedAt === undefined ? {} : { archivedAt: row.archivedAt }),
@@ -175,7 +178,7 @@ export const pageTickets = {
   handler: async (ctx: Parameters<typeof pageTicketRows.handler>[0], args: Parameters<typeof pageTicketRows.handler>[1]) => {
     const result = await pageTicketRows.handler(ctx, args);
     const resolveTags = ticketTagResolver(ctx);
-    return { ...result, page: await Promise.all(result.page.map(async row => ticketSummary(row, await resolveTags(row), ctx.actor.role))) };
+    return { ...result, page: await Promise.all(result.page.map(async row => ticketSummary(row, await resolveTags(row), ctx.actor.role, await stepSummary(ctx, row, ctx.actor.role)))) };
   },
 };
 
@@ -267,7 +270,7 @@ export const searchTickets = queryOperation({
         && (args.status === undefined || row.status === args.status)
         && (!args.assignmentFilter || row.assigneeStaffId === assignee)
         && (ctx.actor.role === "staff" || row.ownerCustomerId === ctx.actor.customerId);
-      if (visible) return { matches: [ticketSummary(row, await resolveTicketTags(ctx, row), ctx.actor.role)], hasMore: false };
+      if (visible) return { matches: [ticketSummary(row, await resolveTicketTags(ctx, row), ctx.actor.role, await stepSummary(ctx, row, ctx.actor.role))], hasMore: false };
     }
     const searchLane = (status?: Doc<"tickets">["status"]) => ctx.db.query("tickets").withSearchIndex("search_text", q => {
       const scoped = q.search("searchText", search).eq("projectId", project._id).eq("lifecycle", args.lifecycle);
@@ -279,7 +282,7 @@ export const searchTickets = queryOperation({
       ? await mergeRankedLanes((ctx.actor.role === "customer" ? CUSTOMER_ACTIVE_STATUSES : OPEN_STATUSES).map(searchLane))
       : await searchLane(args.status).take(SEARCH_LIMIT + 1);
     const resolveTags = ticketTagResolver(ctx);
-    const matches = await Promise.all(rows.slice(0, SEARCH_LIMIT).map(async row => ticketSummary(row, await resolveTags(row), ctx.actor.role)));
+    const matches = await Promise.all(rows.slice(0, SEARCH_LIMIT).map(async row => ticketSummary(row, await resolveTags(row), ctx.actor.role, await stepSummary(ctx, row, ctx.actor.role))));
     return { matches, hasMore: rows.length > SEARCH_LIMIT };
   },
 });

@@ -1,4 +1,4 @@
-import { Archive, ArrowLeft, ArrowRight, Maximize2, Minimize2, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, FileCode2, Flag, History, MessageCircleQuestion, Paperclip, Pencil, RotateCcw } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, Maximize2, Minimize2, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, FileCode2, Flag, History, ListPlus, MessageCircleQuestion, Paperclip, Pencil, RotateCcw } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import { AnnotationList, DescriptionWithTags } from "@/components/annotation-notes";
@@ -35,6 +35,7 @@ import { useTicketOperations } from "./use-ticket-operations";
 import { TicketReferenceCopy } from "./ticket-reference-copy";
 import { TicketUrgencyEdit } from "./ticket-urgency-edit";
 import { useExplorerCopy } from "@/lib/explorer-copy";
+import { useStepCopy } from "@/lib/step-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { IssueAsks } from "@/features/questions/issue-asks";
 import { customerStateKeys, customerStateMark } from "./customer-ticket-row";
@@ -44,6 +45,7 @@ import { StaffTicketRead } from "./ticket-inbox";
 import { urgencyBand } from "@/lib/urgency-score";
 
 const MediaViewer = lazy(() => import("@/components/media-viewer").then(module => ({ default: module.MediaViewer })));
+const TicketSteps = lazy(() => import("@/features/steps/ticket-steps").then(module => ({ default: module.TicketSteps })));
 const TicketPages = lazy(() => import("./ticket-pages").then(module => ({ default: module.TicketPages })));
 
 export type DetailNavigation = {
@@ -148,6 +150,8 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
   const operations = useTicketOperations();
   const staffCopy = useStaffCopy();
   const explorerCopy = useExplorerCopy();
+  const { s: stepCopy } = useStepCopy();
+  const [planning, setPlanning] = useState(false);
   const staff = props.role === "staff";
   const archived = ticket.lifecycle === "archived";
   const number = formatTicketNumber(ticket.ticketNumber, ticket.projectKey);
@@ -254,17 +258,21 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
     hint={t("detailUrgency")} aria-expanded={edit === "urgency"} disabled={edit === "content"} onClick={() => setEdit(edit === "urgency" ? null : "urgency")}>
     {ticket.urgencyScore === undefined ? <><Flag aria-hidden />{explorerCopy.bands.unscored}</> : <TicketUrgency score={ticket.urgencyScore} />}
   </Button>;
+  const planWaits = Boolean(ticket.steps && !ticket.steps.approved && ticket.steps.total) && ticket.status !== "done";
   const facts = props.role === "staff" && (archived ? <TicketStatusMark status={ticket.status} className="min-h-control-sm" /> : <>
     {/* On phones the two status controls keep their own line. */}
     <div className="flex min-w-0 items-center justify-between gap-1.5 max-sm:w-full">
       <StatusMenu status={ticket.status} busy={props.statusBusy} number={number} onSelect={status => props.onMove(ticket._id, status)} />
-      {/* While the customer has the next step, moving on is possible but not the obvious thing to do. */}
-      <Button variant={ticket.status === "waiting" && !customerReplied(ticket) ? "outline" : "default"} aria-disabled={props.statusBusy || undefined} className={busyControl} aria-label={t(primary.label) + " · " + number} onClick={() => {
+      {/* A plan that waits has its own "Approve and start", so the page never shows two ways to begin.
+          While the customer has the next step, moving on is possible but not the obvious thing to do. */}
+      {!planWaits && <Button variant={ticket.status === "waiting" && !customerReplied(ticket) ? "outline" : "default"} aria-disabled={props.statusBusy || undefined} className={busyControl} aria-label={t(primary.label) + " · " + number} onClick={() => {
         if (!props.statusBusy) props.onMove(ticket._id, primary.status);
-      }}>{t(primary.label)}<ArrowRight aria-hidden className="max-sm:hidden" /></Button>
+      }}>{t(primary.label)}<ArrowRight aria-hidden className="max-sm:hidden" /></Button>}
     </div>
     {urgencyControl}
     <TicketAssignmentButton ticket={ticket} open={assigning} onToggle={() => setAssigning(!assigning)} />
+    {!ticket.steps && !planning && ticket.status !== "done" && <Button type="button" size="sm" variant="ghost" className="px-1.5 text-primary" aria-label={stepCopy.addSteps}
+      onClick={() => setPlanning(true)}><ListPlus aria-hidden />{stepCopy.steps}</Button>}
   </>);
 
   return <div className="min-w-0 space-y-2.5 [overflow-wrap:anywhere]">
@@ -284,6 +292,7 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
         <TicketAssignment ticket={ticket} open={assigning} />
         <div className="space-y-1.5">{description}</div>
       </StaffAsks>
+      {(ticket.steps || planning) && <Suspense fallback={<Loading rows={1} />}><TicketSteps ticket={ticket} /></Suspense>}
       {archived ? <div className="space-y-1">
         <Button disabled={busy} onClick={changeLifecycle}><RotateCcw />{busy ? staffCopy.restoring : t("restore")}</Button>
         {error && <Notice>{error}</Notice>}

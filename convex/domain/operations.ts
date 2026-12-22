@@ -27,6 +27,7 @@ import { ticketRequestFingerprintInput, ticketMediaRequestFingerprintInput } fro
 import { commitTicketRequest, replayTicketRequest, type RequestScope } from "./requests";
 import { normalizeProjectKey } from "../../shared/ticket-numbers";
 import { isMember, requireUsableProject, resolveStaffProject } from "./projects";
+import { stepSummary } from "./step_summary";
 import { legacyMediaEnabled, projectInDeployment, requireLegacyMedia } from "../pilot_access";
 import { validateMediaItems } from "../../shared/media-policy";
 import { requireOwnedUploadIntent, verifyPendingUploadIntent, verifyAssetReceipts, attachIntentAssets } from "./media";
@@ -130,7 +131,7 @@ export const getTicket = queryOperation({
   handler: async (ctx, args) => {
     const { actor } = ctx;
     const row = await readableTicketInput(ctx, actor, args.id);
-    return row ? ticketDetail(row, await resolveTicketTags(ctx, row), actor.role) : null;
+    return row ? ticketDetail(row, await resolveTicketTags(ctx, row), actor.role, await stepSummary(ctx, row, actor.role)) : null;
   },
 });
 
@@ -142,7 +143,7 @@ export const getWorkspaceTicket = queryOperation({
     if (!row || row.projectId !== args.projectId) return null;
     const project = await ctx.db.get(row.projectId);
     if (!project || project.archivedAt !== undefined) return null;
-    return ticketDetail(row, await resolveTicketTags(ctx, row), ctx.actor.role);
+    return ticketDetail(row, await resolveTicketTags(ctx, row), ctx.actor.role, await stepSummary(ctx, row, ctx.actor.role));
   },
 });
 

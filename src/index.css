@@ -42,6 +42,11 @@
     --tone-blue: 224 76% 44%;
     --tone-indigo: 245 58% 48%;
     --tone-violet: 263 70% 46%;
+    /* Fills of the step map and its bars. Marks and words on top keep them readable without color. */
+    --step-done: 165 82% 35%;
+    --step-in-progress: 41 100% 47%;
+    --step-check: 252 72% 59%;
+    --step-stuck: 0 70% 55%;
     color-scheme: light;
     --glass-fill: 248 252 255;
     --glass-rim: rgb(255 255 255 / .83);
@@ -80,6 +85,9 @@
     --tone-blue: 212 96% 78%;
     --tone-indigo: 230 94% 82%;
     --tone-violet: 252 95% 85%;
+    --step-done: 166 81% 38%;
+    --step-in-progress: 40 95% 42%;
+    --step-check: 249 76% 72%;
     --background: 222 42% 10%;
     --foreground: 210 37% 96%;
     --card: 218 32% 17%;
