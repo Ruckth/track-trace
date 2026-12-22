@@ -7,6 +7,7 @@
  * exactly once.
  */
 
+import { errorCode } from "../../shared/errors";
 import { MAX_DESCRIPTION_LENGTH, MAX_TITLE_LENGTH } from "../../shared/ticket-state";
 import { MAX_REQUEST_ID_LENGTH } from "../../convex/ticket_requests";
 import { PAGE_FILE_EXTENSIONS, PAGE_LIMITS } from "../../shared/ticket-pages";
@@ -103,7 +104,25 @@ const INPUT_ERRORS: Record<string, { code: string; message: string }> = {
 /** The validation codes a remote call can also report, for error classification. */
 export const SERVER_INPUT_ERROR_CODES = Object.keys(INPUT_ERRORS);
 
+/** Step codes carry their own sentence, because only the plan knows the nearest valid word. */
+const STEP_ERRORS: Record<string, string> = {
+  STEP_PLAN_MISSING: "This Ticket has no steps yet. Send a plan with --plan steps.json.",
+  STEP_PLAN_NOT_APPROVED: "Staff have not approved this plan yet, so no step can start.",
+  TICKET_RESOLVED: "This Ticket is resolved. Its steps can be read but not changed.",
+};
+
+export function stepInputError(error: unknown) {
+  const code = errorCode(error);
+  if (!code) return undefined;
+  if (STEP_ERRORS[code]) return inputError(code, STEP_ERRORS[code]);
+  const data = error && typeof error === "object" && "data" in error ? error.data : undefined;
+  const detail = data && typeof data === "object" && "detail" in data && typeof data.detail === "string" ? data.detail : undefined;
+  return code.startsWith("STEP_") && detail ? inputError(code, detail) : undefined;
+}
+
 export function mapInputError(error: unknown) {
+  const step = stepInputError(error);
+  if (step) return step;
   const serverCode = error instanceof Error ? error.message : String(error);
   const known = INPUT_ERRORS[serverCode];
   return known
