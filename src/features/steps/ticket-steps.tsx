@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { CircleCheck, Pencil, Undo2 } from "lucide-react";
+import { Clock, CircleCheck, Pencil, Undo2 } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
 import { StepBar, StepMark, stepOrder } from "@/components/step-mark";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
+import { Segmented } from "@/components/ui/segmented";
 import { Surface } from "@/components/ui/surface";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { useStepCopy } from "@/lib/step-copy";
@@ -13,11 +14,12 @@ import type { Ticket } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import type { StepState } from "../../../shared/ticket-steps";
-import { settled, useTicketSteps, type StepPart, type StepPlan } from "./adapters/steps";
+import { settled, useTicketSteps, type StepDecision, type StepPart, type StepPlan } from "./adapters/steps";
 import { StepDetail } from "./step-detail";
 import { StepEditor } from "./step-editor";
 import { StepHistory } from "./step-history";
 import { cellKey, findStep, StepMap, type CellId } from "./step-map";
+import { StepPanel } from "./step-panel";
 
 /** The last change that can still be taken back. */
 type Last = { eventId: Id<"ticketStepEvents">; text: string; part: string; step?: string; revision?: number };
@@ -28,7 +30,15 @@ function canUndo(plan: StepPlan, last: Last) {
   return findStep(plan, { part: last.part, step: last.step })?.step.revision === last.revision;
 }
 
-/** Steps of a big Ticket: approve the plan, watch the map fill, change a step. Staff only. */
+/** What waits for staff: questions first, then checks, in plan order. Steps put off come last. */
+function waiting(plan: StepPlan, later: readonly string[]) {
+  const rank = ({ key, state }: { key: string; state: StepState }) => (later.indexOf(key) + 1) * 2 + Number(state === "check");
+  return plan.parts.flatMap(part => part.steps.filter(step => step.state === "stuck" || step.state === "check")
+    .map(step => ({ part: part.key, step: step.key, key: cellKey({ part: part.key, step: step.key }), state: step.state })))
+    .sort((a, b) => rank(a) - rank(b));
+}
+
+/** Steps of a big Ticket: approve the plan, answer what waits, watch the map fill. Staff only. */
 export function TicketSteps({ ticket }: { ticket: Ticket }) {
   const { t } = useI18n();
   const { s, name } = useStepCopy();
@@ -37,6 +47,10 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState<CellId | null>(null);
   const [filter, setFilter] = useState<StepState | null>(null);
+  const [view, setView] = useState<"needs" | "all">("needs");
+  const [later, setLater] = useState<string[]>([]);
+  // Opening the Ticket leaves the focus alone; after a decision it follows the next step.
+  const [follow, setFollow] = useState(false);
   const [last, setLast] = useState<Last | null>(null);
   const [error, setError] = useState("");
   // Quick taps on squares overlap, so count them: approval waits for the last one.
@@ -46,6 +60,7 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const headingId = useId();
   const left = useRef<CellId | null>(null);
+  const removing = useRef("");
   const found = plan ? findStep(plan, open) : null;
 
   // Closing a step returns to the square it was opened from.
@@ -70,26 +85,47 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
     if (await run(approve({ id: ticket._id, revision: plan.revision }))) heading.current?.focus({ preventScroll: true });
   }
   async function removePart(part: StepPart) {
-    if (busy) return;
+    // A square may still be saving; only a second tap on the same part is ignored.
+    if (removing.current === part.key) return;
+    removing.current = part.key;
     const result = await run(edit({ id: ticket._id, edit: { kind: "remove", part: part.key } }));
+    removing.current = "";
     if (!result) return;
     if (result.value.eventId) setLast({ eventId: result.value.eventId, text: s.removed(part.name), part: part.key });
     heading.current?.focus({ preventScroll: true });
   }
-  async function setState(state: StepState) {
-    if (busy || !found || found.step.state === state) return;
-    const { part, step, label } = found;
-    const result = await run(decide({ id: ticket._id, part: part.key, step: step.key, revision: step.revision, decision: { kind: "set", state } }));
-    if (result?.value.eventId) setLast({ eventId: result.value.eventId, text: s.cell(part.name, name(label), s.state[state]), part: part.key, step: step.key, revision: step.revision + 1 });
+  async function decideStep(target: NonNullable<ReturnType<typeof findStep>>, decision: StepDecision) {
+    if (busy) return;
+    const { part, step, label } = target;
+    const title = `${part.name}, ${name(label)}`;
+    const result = await run(decide({ id: ticket._id, part: part.key, step: step.key, revision: step.revision, decision }));
+    if (!result?.value.eventId) return;
+    const text = decision.kind === "back" ? s.sentBackNow(title) : decision.kind === "answer" ? s.answeredNow(title, decision.answer)
+      : s.cell(part.name, name(label), s.state[decision.kind === "ok" ? "done" : decision.state]);
+    setLast({ eventId: result.value.eventId, text, part: part.key, step: step.key, revision: step.revision + 1 });
+    setLater(keys => keys.filter(key => key !== cellKey({ part: part.key, step: step.key })));
+    if (open) return;
+    setFollow(true);
+    // The last decision leaves the map; its heading keeps the focus on the page.
+    if (needs.length === 1) heading.current?.focus({ preventScroll: true });
   }
   async function takeBack() {
     if (busy || !last) return;
     if (!await run(undo({ eventId: last.eventId }))) return;
     setLast(null);
-    heading.current?.focus({ preventScroll: true });
+    // The step that came back is the one to look at.
+    if (last.step !== undefined && !open) {
+      const back = cellKey({ part: last.part, step: last.step });
+      setLater(needs.map(item => item.key).filter(key => key !== back));
+      setView("needs");
+      setFollow(true);
+    } else heading.current?.focus({ preventScroll: true });
   }
 
   const approved = plan ? plan.approvedAt !== null : false;
+  const needs = plan && approved && writable ? waiting(plan, later) : [];
+  const first = plan && needs.length ? findStep(plan, needs[0]) : null;
+  const answering = !open && !editing && view === "needs" && first;
   const shown = writable && plan && last && canUndo(plan, last) ? last : null;
   const map = plan && plan.parts.length > 0 && <StepMap plan={plan} mode="view" filter={filter} onOpen={setOpen} />;
 
@@ -102,6 +138,9 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
           <span className="text-xs tabular-nums text-muted-foreground">{s.of(plan.counts.done, plan.total)}</span>
         </>}
       </div>
+      {needs.length > 0 && !editing && !open && <Segmented className="justify-self-start max-sm:w-full" fill label={s.steps} value={view} onChange={next => { setView(next); setFilter(null); }}
+        options={[{ value: "needs", label: s.needsYou, icon: <><span className="min-w-5 rounded-full bg-primary px-1.5 text-center text-xs font-semibold leading-5 tabular-nums text-primary-foreground">{needs.length}</span>{" "}</> },
+          { value: "all", label: s.all }]} />}
       {plan === undefined ? <Loading rows={2} />
         : writable && (!plan?.parts.length || !approved || editing)
           ? <StepEditor plan={plan} first={!approved} busy={busy} reference={formatTicketNumber(ticket.ticketNumber, ticket.projectKey)}
@@ -110,7 +149,11 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
               onAdd={async (part, of) => Boolean(await run(edit({ id: ticket._id, edit: { kind: "add", name: part, of } })))}
               onFinish={() => { if (!approved) { void approvePlan(); return; } setEditing(false); heading.current?.focus({ preventScroll: true }); }} />
           : !plan ? null
-            : found ? <StepDetail key={cellKey({ part: found.part.key, step: found.step.key })} found={found} writable={writable && approved} onBack={() => setOpen(null)} onSet={state => { void setState(state); }} />
+            : found ? <StepDetail key={cellKey({ part: found.part.key, step: found.step.key })} ticketId={ticket._id} found={found} writable={writable && approved} busy={busy}
+              onBack={() => setOpen(null)} onDecide={decision => { void decideStep(found, decision); }} />
+            : answering ? <StepPanel key={`${needs[0].key}:${first.step.revision}`} ticketId={ticket._id} found={first} writable busy={busy} focus={follow}
+              extra={needs.length > 1 && <Button type="button" variant="ghost" className="ms-auto" onClick={() => { setLast(null); setFollow(true); setLater(keys => [...keys.filter(key => key !== needs[0].key), needs[0].key]); }}><Clock aria-hidden />{s.later}</Button>}
+              onDecide={decision => { void decideStep(first, decision); }} />
               : !writable ? <Disclosure title={s.all}>{map}</Disclosure>
                 : <>
                   {plan.total > 0 && plan.counts.done === plan.total && <p className="flex items-center gap-1.5 text-sm font-medium"><CircleCheck aria-hidden className="size-4 text-tone-emerald" />{s.allDone(plan.total)}</p>}
@@ -118,10 +161,10 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
                   {map}
                 </>}
       {error && <Notice>{error}</Notice>}
-      {(shown || (writable && approved && !editing && !found)) && <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {(shown || (writable && approved && !editing && !found && !answering)) && <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span role="status" className="min-w-0 text-control text-muted-foreground">{shown?.text}</span>
         {shown && <Button type="button" size="sm" variant="ghost" aria-disabled={busy || undefined} onClick={() => { void takeBack(); }}><Undo2 aria-hidden />{s.undo}</Button>}
-        {writable && approved && !editing && !found && <Button type="button" size="sm" variant="ghost" className="-me-2 ms-auto" onClick={() => { setFilter(null); setEditing(true); }}><Pencil aria-hidden />{s.edit}</Button>}
+        {writable && approved && !editing && !found && !answering && <Button type="button" size="sm" variant="ghost" className="-me-2 ms-auto" onClick={() => { setFilter(null); setEditing(true); }}><Pencil aria-hidden />{s.edit}</Button>}
       </div>}
       {plan && <Disclosure lazy title={s.history} className="-mb-1 border-t border-border/60" bodyClassName="pb-1"><StepHistory id={ticket._id} /></Disclosure>}
     </div>

@@ -238,6 +238,7 @@ export const PUBLIC_REGISTRATIONS: Record<string, string> = {
   "steps.ts:edit": "staffMutation",
   "steps.ts:forTicket": "staffQuery",
   "steps.ts:history": "staffQuery",
+  "steps.ts:links": "staffQuery",
   "steps.ts:read": "staffQuery",
   "steps.ts:savePlan": "staffMutation",
   "steps.ts:undo": "staffMutation",

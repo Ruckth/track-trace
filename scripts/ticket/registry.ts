@@ -197,6 +197,7 @@ export const COMMAND_REGISTRY = [
       { name: "--say", value: "text", description: "One sentence about the single step being changed." },
       { name: "--ask", value: "question", description: "The question a stuck step needs answered." },
       { name: "--choices", value: "a,b", description: "Two to four short answers to --ask, separated by commas." },
+      { name: "--code", value: "file:from-to", description: "Show staff these lines beside the single step, for example src/receipt.tsx:7-12; repeat freely.", repeatable: true },
       { name: "--open", description: "Only list what is left for the agent, with staff answers and notes." },
       { name: "--request-id", value: "id", description: "Retry key; generated when omitted." },
       PROD,

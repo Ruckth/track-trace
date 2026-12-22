@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "convex/react";
-import type { FunctionReturnType } from "convex/server";
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { countSteps, stepTotal } from "../../../../shared/ticket-steps";
@@ -7,6 +7,8 @@ import { countSteps, stepTotal } from "../../../../shared/ticket-steps";
 export type StepPlan = NonNullable<FunctionReturnType<typeof api.steps.forTicket>>;
 export type StepPart = StepPlan["parts"][number];
 export type TicketStep = StepPart["steps"][number];
+export type StepDecision = FunctionArgs<typeof api.steps.decide>["decision"];
+export type StepLink = FunctionReturnType<typeof api.steps.links>[number];
 export type StepEvent = FunctionReturnType<typeof api.steps.history>[number];
 
 export function useTicketSteps(id: Id<"tickets">) {
@@ -27,6 +29,8 @@ export function useTicketSteps(id: Id<"tickets">) {
     undo: useMutation(api.steps.undo),
   };
 }
+
+export const useStepLinks = (id: Id<"tickets">, cell: { part: string; step: string }) => useQuery(api.steps.links, { id, ...cell });
 
 export const useStepHistory = (id: Id<"tickets">) => useQuery(api.steps.history, { id });
 

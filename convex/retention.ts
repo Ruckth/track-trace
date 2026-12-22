@@ -154,8 +154,9 @@ export const advance = internalJobMutation({
       const stepPlans = await ctx.db.query("ticketStepPlans").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const stepParts = await ctx.db.query("ticketParts").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const stepEvents = await ctx.db.query("ticketStepEvents").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
+      const stepLinks = await ctx.db.query("ticketStepLinks").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const suggestionRequests = await ctx.db.query("ticketRoutingSuggestionRequests").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
-      const batches = [events, annotations, messages, assignments, suggestions, customerInbox, staffInbox, lineReplies, stepPlans, stepParts, stepEvents];
+      const batches = [events, annotations, messages, assignments, suggestions, customerInbox, staffInbox, lineReplies, stepPlans, stepParts, stepLinks, stepEvents];
       for (const row of batches.flat()) await ctx.db.delete(row._id);
       // Keep caller-scoped request IDs reserved while clearing every result and Ticket reference.
       // Replacing the row also removes it from the next Ticket-scoped batch.

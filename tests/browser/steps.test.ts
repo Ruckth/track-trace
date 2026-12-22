@@ -52,6 +52,9 @@ test("staff approve an agent's plan, change a step, take it back and resolve wit
     await convex.mutation(api.steps.update, { token, ticket: ticket.reference, updates: [{ target: "screens.design", state: "done" }, { target: "screens.build", state: "in_progress" }] });
     await convex.mutation(api.steps.update, { token, ticket: ticket.reference, updates: [{ target: "receipt.test", state: "check" }], say: "Each guest gets a total." });
     await steps(page).getByText("1 of 11 done").waitFor();
+    // What waits comes first; the map is one tap away.
+    await steps(page).getByRole("heading", { name: "Each guest gets a total." }).waitFor();
+    await steps(page).getByRole("button", { name: "All steps" }).click();
     await expectAccessible(page, "steps map");
     await steps(page).getByRole("button", { name: "To check 1" }).click();
     assert.equal(await steps(page).locator("[data-hit]").count(), 1);
@@ -63,8 +66,8 @@ test("staff approve an agent's plan, change a step, take it back and resolve wit
     await page.keyboard.press("ArrowRight");
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-cell")), "receipt.test");
     await page.keyboard.press("Enter");
-    await steps(page).getByText("Each guest gets a total.").waitFor();
-    assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ""), /Receipt, Test/);
+    await steps(page).getByRole("heading", { name: "Each guest gets a total." }).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Each guest gets a total.");
     await expectAccessible(page, "one step");
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => document.activeElement?.getAttribute("data-cell") === "receipt.test");
@@ -72,7 +75,7 @@ test("staff approve an agent's plan, change a step, take it back and resolve wit
     await cell(page, "receipt.test").click();
     await steps(page).getByRole("group", { name: "Receipt, Test" }).getByRole("button", { name: "Done" }).click();
     await steps(page).getByText("2 of 11 done").waitFor();
-    await steps(page).getByText("Receipt, Test: Done").waitFor();
+    await steps(page).getByRole("status").getByText("Receipt, Test: Done").waitFor();
     await steps(page).getByRole("button", { name: "Undo" }).click();
     await steps(page).getByText("1 of 11 done").waitFor();
     // Undo leaves as soon as the agent moves that step on.
@@ -97,6 +100,72 @@ test("staff approve an agent's plan, change a step, take it back and resolve wit
     await disclosure(steps(page), "All steps").click();
     await cell(page, "receipt.test").click();
     assert.equal(await steps(page).getByRole("group", { name: "Receipt, Test" }).count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("staff clear what waits one tap at a time, with the code beside it", async () => {
+  const { page, context, token, errors } = await openWith(await browsers.get(), "staff");
+  try {
+    const ticket = await bigTicket(token, "Decide one step at a time");
+    const send = (target: string, state: "check" | "stuck" | "in_progress", more: object = {}) => convex.mutation(api.steps.update, { token, ticket: ticket.reference, updates: [{ target, state }], ...more });
+    await convex.mutation(api.steps.savePlan, { token, ticket: ticket.reference, ...plan });
+    const saved = (await convex.query(api.steps.forTicket, { token, id: ticket.id }))!;
+    await convex.mutation(api.steps.approve, { token, id: ticket.id, revision: saved.revision });
+    const code = { kind: "code" as const, repo: "pos", path: "src/receipt.tsx", start: 4, from: 5, to: 6, text: "const rows = guests;\nconst total = sum(rows);\nreturn total;\n}" };
+    await send("receipt.test", "check", { say: "Each guest gets a total.", links: [code, { ...code, path: "src/tax.ts", from: 7, to: 7 }] });
+    await send("receipt.build", "stuck", { question: "Is tax inside the price?", choices: ["Inside", "On top"] });
+    await send("printer.order", "stuck", { question: "Which printer first?" });
+    await openTicket(page, ticket.id);
+
+    const panel = steps(page);
+    const heading = (name: string) => panel.getByRole("heading", { name });
+    const active = () => page.evaluate(() => document.activeElement?.textContent);
+    // Questions first. Opening the Ticket does not take the focus.
+    await heading("Is tax inside the price?").waitFor();
+    assert.notEqual(await active(), "Is tax inside the price?");
+    await panel.getByRole("button", { name: "3 Needs you" }).waitFor();
+    await expectAccessible(page, "steps question");
+    // A double tap answers once and leaves the next question alone.
+    await panel.getByRole("button", { name: "Inside", exact: true }).dblclick();
+    await heading("Which printer first?").waitFor();
+    await panel.getByRole("status").getByText("Receipt, Build: Inside").waitFor();
+    assert.equal(await active(), "Which printer first?");
+    await panel.getByRole("button", { name: "Undo" }).click();
+    await heading("Is tax inside the price?").waitFor();
+    await panel.getByRole("button", { name: "Write another answer" }).click();
+    await page.waitForFunction(() => document.activeElement?.tagName === "INPUT");
+    await page.keyboard.press("Escape");
+    await panel.getByRole("button", { name: "On top" }).click();
+    await heading("Which printer first?").waitFor();
+    await panel.getByRole("button", { name: "Later" }).click();
+
+    await heading("Each guest gets a total.").waitFor();
+    await panel.locator("[data-line][data-on]").first().waitFor();
+    assert.equal(await panel.locator("[data-line][data-on]").count(), 2);
+    await panel.getByRole("button", { name: "tax.ts" }).click();
+    assert.deepEqual(await panel.locator("[data-line][data-on]").evaluateAll(lines => lines.map(line => line.getAttribute("data-line"))), ["7"]);
+    await expectAccessible(page, "steps check with code");
+    await panel.getByRole("button", { name: "Send back" }).click();
+    await panel.getByRole("textbox", { name: "What is wrong?" }).fill("Total is too small");
+    await page.keyboard.press("Enter");
+
+    // The step put off comes back last, and a free answer is one line.
+    await heading("Which printer first?").waitFor();
+    await panel.getByRole("textbox", { name: "Your answer" }).fill("Kitchen");
+    await panel.getByRole("button", { name: "Send", exact: true }).click();
+    await panel.locator("[data-cell]").first().waitFor();
+    assert.equal(await active(), "Steps");
+    const open = (await convex.query(api.steps.read, { token, ticket: ticket.reference })).plan!.parts.flatMap(part => part.steps.filter(step => step.state === "in_progress").map(step => [part.key, step.key, step.answer ?? step.note]));
+    assert.deepEqual(open.sort(), [["printer", "order", "Kitchen"], ["receipt", "build", "On top"], ["receipt", "test", "Total is too small"]]);
+
+    // The fix comes back with the words staff wrote; the last one leaves the map.
+    await send("receipt.test", "check", { say: "Bigger total." });
+    await heading("Bigger total.").waitFor();
+    await panel.getByText("Fixed. You said: “Total is too small”").waitFor();
+    await panel.getByRole("button", { name: "Looks good" }).click();
+    await panel.locator("[data-cell]").first().waitFor();
+    await panel.getByText("1 of 12 done").waitFor();
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
