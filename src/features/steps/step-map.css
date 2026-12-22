@@ -57,7 +57,7 @@
   .step-cell[data-state="in_progress"] > [data-step-mark] { color: #161616; }
   .step-cell:is([data-state="todo"], [data-state="skip"]) > [data-step-mark] { color: hsl(var(--muted-foreground)); }
 }
-@container (min-width: 600px) {
+@container (min-width: 700px) {
   .step-map[data-solid="pairs"] { grid-template-columns: 1fr 1fr; gap: .875rem 1.5rem; }
 }
 /* A phone gives the squares enough width for short step names such as "Design". */

@@ -54,6 +54,8 @@ export const stepTables = {
     revision: v.number(),
     approvedAt: v.optional(v.number()),
     approvedByStaffId: v.optional(v.id("staff")),
+    // Parts staff removed after approval. The agent re-sending its file does not bring them back.
+    removed: v.optional(v.array(v.string())),
     counts: v.object({ done: v.number(), in_progress: v.number(), check: v.number(), stuck: v.number(), todo: v.number() }),
     createdAt: v.number(),
     updatedAt: v.number(),

@@ -57,9 +57,15 @@ test("staff approve an agent's plan, change a step, take it back and resolve wit
     await convex.mutation(api.steps.update, { token, ticket: ticket.reference, updates: [{ target: "screens.design", state: "done" }, { target: "screens.build", state: "in_progress" }] });
     await convex.mutation(api.steps.update, { token, ticket: ticket.reference, updates: [{ target: "receipt.test", state: "check" }], say: "Each guest gets a total." });
     await steps(page).getByText("1 of 11 done").waitFor();
-    // What waits comes first; the map is one tap away.
+    // Something new to decide lights up its tab; the map staff are looking at stays.
+    await convex.mutation(api.steps.update, { token, ticket: ticket.reference, updates: [{ target: "receipt.live", state: "stuck" }], question: "Which day?" });
+    await steps(page).getByRole("button", { name: "2 Needs you" }).click();
+    await steps(page).getByRole("heading", { name: "Which day?" }).waitFor();
+    await convex.mutation(api.steps.update, { token, ticket: ticket.reference, updates: [{ target: "receipt.live", state: "todo" }] });
     await steps(page).getByRole("heading", { name: "Each guest gets a total." }).waitFor();
     await steps(page).getByRole("button", { name: "All steps" }).click();
+    await steps(page).getByRole("button", { name: "1 Needs you" }).waitFor();
+    assert.equal(await steps(page).getByRole("heading", { name: "Each guest gets a total." }).count(), 0);
     await expectAccessible(page, "steps map");
     await steps(page).getByRole("button", { name: "To check 1" }).click();
     assert.equal(await steps(page).locator("[data-hit]").count(), 1);
@@ -145,6 +151,22 @@ test("staff clear what waits one tap at a time, with the code beside it", async 
     await heading("Which printer first?").waitFor();
     await panel.getByRole("button", { name: "Later" }).click();
 
+    // Live updates never swap the step being read, and never take the focus from somewhere else.
+    await heading("Each guest gets a total.").waitFor();
+    const search = page.locator("#staff-ticket-detail").getByRole("button").first();
+    await search.focus();
+    await send("receipt.thai", "stuck", { question: "Is this Thai right?" });
+    await panel.getByRole("button", { name: "3 Needs you" }).waitFor();
+    assert.ok(await search.evaluate(element => element === document.activeElement));
+    await panel.getByRole("button", { name: "Send back" }).click();
+    await panel.getByRole("textbox", { name: "What is wrong?" }).fill("Half a note");
+    await send("receipt.test", "check", { say: "Each guest gets a clear total." });
+    await heading("Each guest gets a clear total.").waitFor();
+    assert.equal(await panel.getByRole("textbox", { name: "What is wrong?" }).inputValue(), "Half a note");
+    await panel.getByRole("button", { name: "Cancel" }).click();
+    await send("receipt.thai", "in_progress");
+    await send("receipt.test", "check", { say: "Each guest gets a total." });
+
     await heading("Each guest gets a total.").waitFor();
     await panel.locator("[data-line][data-on]").first().waitFor();
     assert.equal(await panel.locator("[data-line][data-on]").count(), 2);
@@ -162,10 +184,11 @@ test("staff clear what waits one tap at a time, with the code beside it", async 
     await panel.locator("[data-cell]").first().waitFor();
     assert.equal(await active(), "Steps");
     const open = (await convex.query(api.steps.read, { token, ticket: ticket.reference })).plan!.parts.flatMap(part => part.steps.filter(step => step.state === "in_progress").map(step => [part.key, step.key, step.answer ?? step.note]));
-    assert.deepEqual(open.sort(), [["printer", "order", "Kitchen"], ["receipt", "build", "On top"], ["receipt", "test", "Total is too small"]]);
+    assert.deepEqual(open.sort(), [["printer", "order", "Kitchen"], ["receipt", "build", "On top"], ["receipt", "test", "Total is too small"], ["receipt", "thai", undefined]]);
 
     // The fix comes back with the words staff wrote; the last one leaves the map.
     await send("receipt.test", "check", { say: "Bigger total." });
+    await panel.getByRole("button", { name: "1 Needs you" }).click();
     await heading("Bigger total.").waitFor();
     await panel.getByText("Fixed. You said: “Total is too small”").waitFor();
     await panel.getByRole("button", { name: "Looks good" }).click();

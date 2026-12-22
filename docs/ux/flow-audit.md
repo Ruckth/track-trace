@@ -26,7 +26,7 @@ reaches shared development or production.
 - `AUDIT_OUTPUT=<dir>` writes somewhere else.
 - `AUDIT_HOLD_MS=<ms>` changes the pause between steps (default 600).
 
-## The 9 flows
+## The 10 flows
 
 | ID | Role | Flow | Success means |
 |---|---|---|---|
@@ -39,8 +39,9 @@ reaches shared development or production.
 | F7 | Staff | Archive a Ticket, find it in Archive, restore it | Confirmation or undo; Archive separate from active counts |
 | F8 | Staff | Switch Project, create a Project, invite a customer and remove access | Settings labelled and discoverable, errors inline |
 | F9 | Staff and customer | Ask with questions: write a two-question set with examples, send; the customer answers; staff see the answers | Customer answers one question per tap, sees what was sent; staff see the choice without opening anything |
+| F10 | Staff | Work a big Ticket: approve the agent's plan, answer its question, check its page, resolve | ≤6 activations, one decision at a time, the map one tap away, nothing moves by itself |
 
-Every flow runs at desktop (1440×900) and phone (390×844); F1, F3 and F5 also run in Thai.
+Every flow runs at desktop (1440×900) and phone (390×844); F1, F3, F5, F9 and F10 also run in Thai.
 
 ## Scoring (each flow, 1–10)
 
@@ -67,9 +68,9 @@ looked for the "Reply sent" chip, which is gone from the customer's list; with
 that check updated both ran through. F2 and F4 on the phone were recorded once
 more after the New issue form got shorter.
 
-| F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | F9 |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 9.5 | 9.0 | 9.3 | 9.4 | 9.1 | 9.1 | 8.7 | 8.5 | 9.0 |
+| F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | F9 | F10 |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 9.5 | 9.0 | 9.3 | 9.4 | 9.1 | 9.1 | 8.7 | 8.5 | 9.0 | 9.0 |
 
 Changes since 22 December:
 - F1: sending opens the new issue; there is no "sent" screen or separate Preview.
@@ -78,6 +79,7 @@ Changes since 22 December:
 - F4: the customer's reply box is one row: files, link, words, send.
 - F5: a Ticket opens without empty boxes, and one menu choice hands it over.
 - F9: the staff Ticket shows the answers as one line per question.
+- F10 is new: six activations from the list to Resolved, in both languages.
 
 Open polish items:
 - F5: the Thai "in progress" label takes two lines in the phone status tabs, so that bar is slightly taller than in English.
@@ -85,3 +87,5 @@ Open polish items:
 - F6: while the text is edited, the old description still shows below the editor.
 - F8: customers join through single-use invitation links; there is no direct add by email.
 - F9: staff write the set by hand or paste JSON; there are no saved sets to start from.
+- F10: on a small phone "Later" may take a line of its own.
+- Thai wording for steps has not been read by a native speaker.

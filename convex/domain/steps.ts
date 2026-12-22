@@ -73,7 +73,10 @@ async function replayed(ctx: MutationCtx, ticketId: Id<"tickets">, requestId: st
   return { request: { requestId: id, inputDigest }, done: Boolean(before), changed: before?.changes.length ?? 0 };
 }
 
-const fresh = (key: string, state: StepState, now: number): Step => ({ key, state, revision: 0, updatedAt: now });
+/** Revisions start at the clock, so a part removed and added again never repeats one an old Undo remembers. */
+const fresh = (key: string, state: StepState, now: number): Step => ({ key, state, revision: now, updatedAt: now });
+
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 function labelOf(plan: Pick<Plan, "kinds">, part: Pick<Part, "name" | "kind">, step?: string) {
   const name = plan.kinds.find(item => item.key === part.kind)?.steps.find(item => item.key === step)?.name;
@@ -195,7 +198,9 @@ export const savePlan = mutationOperation({
       validateKinds(kinds);
     }
     const known = new Set(kept.map(part => part.name.toLowerCase()));
-    const added = input.parts.filter(part => !known.has(part.name.toLowerCase()));
+    const wanted = input.parts.filter(part => !known.has(part.name.toLowerCase()));
+    const isRemoved = (part: { name: string }) => approved && Boolean(plan.removed?.some(name => sameName(name, part.name)));
+    const added = wanted.filter(part => !isRemoved(part));
     if (kept.length + added.length > STEP_LIMITS.parts) throw stepError("STEP_PLAN_INVALID", `A plan has at most ${STEP_LIMITS.parts} parts.`);
     const taken = [...kinds.map(item => item.key), ...kept.map(part => part.key)];
     let order = kept.reduce((last, part) => Math.max(last, part.order + 1), 0);
@@ -214,7 +219,8 @@ export const savePlan = mutationOperation({
       action: "planned", agent: true, changes: added.map(part => ({ part: part.name })), ...request,
       ...(added.length === 1 ? { label: added[0].name } : {}),
     });
-    return { added: added.length, replayed: false };
+    const left = wanted.filter(isRemoved).map(part => part.name);
+    return { added: added.length, replayed: false, ...(left.length ? { removedByStaff: left } : {}) };
   },
 });
 
@@ -249,9 +255,13 @@ export const update = mutationOperation({
     if ((say || question || choices || linked) && (targets.length !== 1 || !targets[0].single)) {
       throw stepError("STEP_UPDATE_INVALID", "--say, --ask, --choices, --page and --code describe one step, for example receipt.test=check.");
     }
+    const single = targets.filter(item => item.single).map(item => item.target);
+    // Two changes of one step in a call would jump over the staff check between them.
+    if (new Set(single).size !== single.length) throw stepError("STEP_UPDATE_INVALID", "Name each step once in a call.");
     if (question && targets[0].state !== "stuck") throw stepError("STEP_UPDATE_INVALID", "--ask goes with stuck, for example totals.build=stuck.");
     if (choices && !question) throw stepError("STEP_UPDATE_INVALID", "--choices needs --ask.");
-    if (!question && targets.some(item => item.state === "stuck")) throw stepError("STEP_QUESTION_REQUIRED", 'A stuck step needs a question: --ask "What should happen?"');
+    const asked = (at: { part: string; step: string }) => parts.find(part => part.key === at.part)?.steps.find(step => step.key === at.step)?.question;
+    if (!question && targets.some(item => item.state === "stuck" && !(linked && asked(item.steps[0])))) throw stepError("STEP_QUESTION_REQUIRED", 'A stuck step needs a question: --ask "What should happen?"');
     const now = Date.now();
     const steps = new Map(parts.map(part => [part.key, [...part.steps]]));
     const changes: Event["changes"] = [];
@@ -263,6 +273,9 @@ export const update = mutationOperation({
         const again = single && current.state === state && (say !== undefined || question !== undefined || linked !== undefined);
         if (!again && !agentMayChange(current.state, state, single)) continue;
         row[index] = moved(current, state, now, {
+          // Adding a page or better words to a waiting step keeps the rest of what it says.
+          ...(again && current.say !== undefined ? { say: current.say } : {}),
+          ...(again && current.question !== undefined && question === undefined ? { question: current.question, ...(current.choices ? { choices: current.choices } : {}) } : {}),
           ...(say === undefined ? {} : { say }), ...(question === undefined ? {} : { question }), ...(choices === undefined ? {} : { choices }),
           // Staff see their own words beside the fix; the agent keeps the answer while it works.
           ...(state !== "done" && current.note !== undefined ? { note: current.note } : {}),
@@ -334,7 +347,7 @@ export const edit = mutationOperation({
     const parts = await partsOf(ctx, ticket._id);
     const event: Event = { action: "edited", agent: false, changes: [] };
     let counts = plan.counts;
-    let { kinds } = plan;
+    let { kinds, removed: removedNames = [] } = plan;
     if (change.kind === "add") {
       const name = stepName(change.name);
       if (parts.some(part => part.name.toLowerCase() === name.toLowerCase())) throw new Error("STEP_PART_EXISTS");
@@ -350,6 +363,7 @@ export const edit = mutationOperation({
       const steps = of.steps.map(step => fresh(step.key, "todo", now));
       counts = countSteps(steps, counts);
       await ctx.db.insert("ticketParts", { ticketId: ticket._id, key, name, kind: of.key, order: parts.reduce((last, part) => Math.max(last, part.order + 1), 0), steps });
+      removedNames = removedNames.filter(item => !sameName(item, name));
       event.changes.push({ part: key });
       event.label = name;
     } else {
@@ -359,6 +373,7 @@ export const edit = mutationOperation({
         const { _id, _creationTime, ticketId: _ticket, ...removed } = part;
         counts = countSteps(part.steps, counts, -1);
         await ctx.db.delete(_id);
+        if (plan.approvedAt !== undefined) removedNames = [...removedNames, part.name].slice(-STEP_LIMITS.parts);
         Object.assign(event, { changes: [{ part: part.key }], label: part.name, undo: { removed } });
       } else {
         const index = part.steps.findIndex(step => step.key === change.step);
@@ -374,7 +389,7 @@ export const edit = mutationOperation({
         Object.assign(event, { changes: [{ part: part.key, step: current.key, from: current.state, to }], label: labelOf(plan, part, current.key) });
       }
     }
-    await ctx.db.patch(plan._id, { kinds, counts, revision: plan.revision + 1, updatedAt: now });
+    await ctx.db.patch(plan._id, { kinds, counts, removed: removedNames.length ? removedNames : undefined, revision: plan.revision + 1, updatedAt: now });
     return { eventId: await record(ctx, ticket._id, ctx.actor, event) };
   },
 });
@@ -441,10 +456,13 @@ export const undo = mutationOperation({
     if ("removed" in event.undo) {
       const { removed } = event.undo;
       const parts = await partsOf(ctx, ticket._id);
-      if (parts.length >= STEP_LIMITS.parts || !plan.kinds.some(item => item.key === removed.kind)
+      // A newer plan may give this kind other steps; the old part would not fit in it.
+      const fits = plan.kinds.find(item => item.key === removed.kind)?.steps.map(step => step.key).join() === removed.steps.map(step => step.key).join();
+      if (parts.length >= STEP_LIMITS.parts || !fits || plan.kinds.some(item => item.key === removed.key)
         || parts.some(part => part.key === removed.key || part.name.toLowerCase() === removed.name.toLowerCase())) throw new Error("STEP_CHANGED");
       await ctx.db.insert("ticketParts", { ticketId: ticket._id, ...removed });
-      await ctx.db.patch(plan._id, { counts: countSteps(removed.steps, plan.counts), revision: plan.revision + 1, updatedAt: now });
+      const names = plan.removed?.filter(name => !sameName(name, removed.name));
+      await ctx.db.patch(plan._id, { counts: countSteps(removed.steps, plan.counts), removed: names?.length ? names : undefined, revision: plan.revision + 1, updatedAt: now });
     } else {
       const { part: key, step, revision } = event.undo;
       const part = await ctx.db.query("ticketParts").withIndex("by_ticket_key", q => q.eq("ticketId", ticket._id).eq("key", key)).unique();

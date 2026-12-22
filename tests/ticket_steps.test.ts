@@ -193,6 +193,14 @@ test("--code copies the named lines with a little around them, never private or 
 test("private files and keys are recognised, ordinary code is not", () => {
   for (const path of [".env", "app/.env.production", "certs/site.pem", ".git/config", "id_ed25519", "config/credentials.json"]) assert.ok(isPrivateCodePath(path), path);
   for (const path of ["src/env.ts", "src/key-map.ts", "docs/secret-santa.md", "src/tokens/list.tsx"]) assert.ok(!isPrivateCodePath(path), path);
+  for (const path of ["docker/prod.env", "service-account.json", "infra/prod.tfvars", ".git-credentials"]) assert.ok(isPrivateCodePath(path), path);
+  // Made up, and joined here so no scanner takes them for real ones.
+  const key = "a1b2c3d4e5f6";
+  for (const [text, path] of [[`new Stripe("sk_${"live"}_${key}")`, "a.ts"], [`POSTGRES_PASSWORD=${key}`, "compose.txt"], [`  export CLERK_SECRET_KEY=${key}`, "run.sh"],
+    [`AWS_SECRET_ACCESS_KEY = "${key}"`, "a.ts"], [`"clientSecretValue": "${key}"`, "a.json"], [`postgres://user:${key}@db.local/x`, "a.ts"],
+    [`prod:happy-otter-1|${key.repeat(2)}`, "a.ts"], [`password: ${key}`, "app.yml"], [`db.password=${key}`, "app.properties"]] as const) assert.ok(hasSecret(text, path), text);
+  for (const [text, path] of [["const token = useAccessToken();", "a.ts"], ["PASSWORD=$DB_PASSWORD", "run.sh"], ["password: ${{ secrets.DB_PASSWORD }}", "ci.yml"], ["tokenCount: 12", "a.ts"],
+    ['type TokenState = "expired" | "active";', "a.ts"], ["<Input type=\"password\" value={password} />", "a.tsx"], ["https://example.com:8080/a@b", "a.md"], ["keyboard: arrows", "a.yml"], ['passwordLabel: "Password"', "a.ts"]] as const) assert.ok(!hasSecret(text, path), text);
   assert.ok(hasSecret("-----BEGIN PRIVATE KEY-----") && hasSecret(`password: "${"x9".repeat(10)}"`));
   assert.ok(!hasSecret('const token = await readToken();') && !hasSecret('label: "Password"') && !hasSecret('token: "short"'));
 });

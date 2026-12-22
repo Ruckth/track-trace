@@ -9,6 +9,8 @@ import { chromium } from "playwright";
 import { ConvexHttpClient } from "convex/browser";
 import { anyApi as api } from "convex/server";
 import { readPortsFile } from "../worktree-ports.mjs";
+import { pageFormData } from "../../shared/ticket-pages.ts";
+import { parsePlanFile } from "../../shared/ticket-steps.ts";
 import * as i18n from "../../src/lib/i18n.tsx";
 import * as questionWords from "../../src/features/questions/question-copy.ts";
 import * as staffWords from "../../src/features/questions/staff-question-copy.ts";
@@ -219,7 +221,29 @@ async function fixtureFor(flow, key) {
   if (flow === "F9") return newCustomerFixture("Receipt prints twice " + key + " " + short, "in_progress", false);
   if (flow === "F5") return [await newStaffTicket("Next queue Ticket " + key + " " + short), await newStaffTicket("Checkout printer stalled " + key + " " + short)];
   if (flow === "F6" || flow === "F7") return newStaffTicket((flow === "F6" ? "Receipt printer needs triage " : "Archive rehearsal ") + key + " " + short);
+  if (flow === "F10") {
+    const ticket = await newStaffTicket("Split bills in the browser " + key + " " + short);
+    await convex.mutation(api.steps.savePlan, { token: staff.token, ticket: ref(ticket),
+      ...parsePlanFile({ screens: { parts: { Receipt: ["Design"], "Split bill": [] } }, server: { parts: ["Tax totals"] } }) });
+    return ticket;
+  }
   return null;
+}
+
+/** What an agent sends with `pnpm ticket steps`: progress, a question, and a page to check. */
+async function agentWorks(ticket) {
+  const send = (target, state, more = {}) => convex.mutation(api.steps.update, { token: staff.token, ticket: ref(ticket), updates: [{ target, state }], ...more });
+  const html = `<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0;font:15px/1.5 system-ui;background:#eef1f5;color:#1c2430}main{max-width:320px;margin:20px auto;background:#fff;border-radius:12px;padding:20px}p{display:flex;justify-content:space-between;margin:0;padding:6px 8px}#total{font-size:24px;font-weight:700}</style>
+    <main><p>Pad thai<span>80</span></p><p>Iced tea<span>35</span></p><p id="tax">Tax 7%<span>8.05</span></p><p id="total">Total<span>123.05</span></p></main>`;
+  const response = await fetch(`http://127.0.0.1:${ports.CONVEX_SITE_PORT}/v1/tickets/${ref(ticket)}/pages`, { method: "POST", body: pageFormData("receipt.html", [{ path: "receipt.html", blob: new Blob([html]) }]),
+    headers: { Authorization: "Bearer " + staff.token, "Idempotency-Key": crypto.randomUUID(), "X-Ticket-Image-Policy": "v1", "X-Ticket-Page-Audience": "staff" } });
+  const { pageId } = await response.json();
+  assert.ok(pageId, "The step page was not saved");
+  const spot = name => ({ kind: "page", pageId, path: "receipt.html", spot: name });
+  await send("screens.design", "done");
+  await send("receipt.build", "done");
+  await send("receipt.test", "check", { say: "Each guest gets their own total and tax.", links: [spot("total"), spot("tax")] });
+  await send("tax-totals.build", "stuck", { question: "Is tax already inside the price?", choices: ["Inside", "On top"] });
 }
 
 async function record(flow, device, language, run) {
@@ -374,6 +398,11 @@ async function record(flow, device, language, run) {
     if (obs.failure) process.exitCode = 1;
   }
 }
+
+const stepWords = {
+  en: { approve: "Approve and start", needs: "Needs you", good: "Looks good", done: total => `All ${total} steps are done` },
+  th: { approve: "อนุมัติและเริ่ม", needs: "รอคุณ", good: "ถูกต้อง", done: total => `เสร็จครบ ${total} ขั้นตอน` },
+};
 
 const flows = {
   async F1({ page, language, t, b, hit, field, shot, dialog, obs, finish, inspectFocus, key }) {
@@ -840,11 +869,41 @@ const flows = {
     assert.ok((await read(fixture._id)).latestReply?.answeredCustomerRequest);
     obs.notes = { reference, staffActivations, customerActivations };
   },
+
+  async F10({ page, t, byRef, language, fixture, hit, shot, obs, finish }) {
+    const words = stepWords[language];
+    const steps = page.locator('[data-slot="ticket-steps"]');
+    await byRef(ref(fixture)).waitFor();
+    await shot("list-shows-the-plan");
+    await hit(byRef(ref(fixture)));
+    await steps.getByRole("button", { name: words.approve }).waitFor();
+    await shot("plan-to-approve");
+    await hit(steps.getByRole("button", { name: words.approve }));
+    await agentWorks(fixture);
+    const tab = steps.getByRole("button", { name: `2 ${words.needs}` });
+    await tab.waitFor();
+    await shot("map-and-two-things-wait");
+    await hit(tab);
+    await shot("question");
+    await hit(steps.getByRole("button", { name: "On top", exact: true }));
+    await steps.frameLocator("iframe").locator("#total:target").waitFor();
+    await shot("page-to-check");
+    await hit(steps.getByRole("button", { name: words.good }));
+    await steps.locator("[data-cell]").first().waitFor();
+    await shot("map-after-both");
+    for (const target of ["screens", "server"]) await convex.mutation(api.steps.update, { token: staff.token, ticket: ref(fixture), updates: [{ target, state: "done" }] });
+    await steps.getByText(words.done(14)).waitFor();
+    await hit(page.getByRole("button", { name: `${t("queueResolve")} · ${ref(fixture)}` }).last());
+    await page.getByRole("button", { name: `${t("detailStatus")} · ${t("done")} · ` }).first().waitFor();
+    finish();
+    await shot("resolved");
+    obs.notes = { status: (await read(fixture._id)).status };
+  },
 };
 
 try {
   for (const [flow, run] of Object.entries(flows)) {
-    for (const language of (["F1", "F3", "F5"].includes(flow) ? ["en", "th"] : ["en"])) {
+    for (const language of (["F1", "F3", "F5", "F9", "F10"].includes(flow) ? ["en", "th"] : ["en"])) {
       for (const device of ["desktop", "phone"]) {
         try { await record(flow, device, language, run); }
         catch (error) {

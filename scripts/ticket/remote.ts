@@ -91,7 +91,7 @@ export interface TicketRemote {
   listPages(url: string, token: string, id: TicketDocument["_id"]): Promise<TicketPage[]>;
   revokePage(url: string, token: string, pageId: string): Promise<boolean>;
   readSteps(url: string, token: string, ticket: string): Promise<TicketSteps>;
-  saveSteps(url: string, token: string, input: PlanInput & { ticket: string; requestId: string }): Promise<{ added: number; replayed: boolean }>;
+  saveSteps(url: string, token: string, input: PlanInput & { ticket: string; requestId: string }): Promise<FunctionReturnType<typeof api.steps.savePlan>>;
   updateSteps(url: string, token: string, input: StepChange & { ticket: string; requestId: string }): Promise<{ changed: number; replayed: boolean }>;
 }
 

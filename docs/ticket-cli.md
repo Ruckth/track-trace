@@ -288,9 +288,11 @@ States are `todo`, `in_progress`, `check`, `stuck` and `done`. The rules:
   Approval moves a New or Acknowledged Ticket to In progress.
 - A change to a kind, a part or `all` moves only steps that are to do or in progress.
 - Only staff turn `check` into `done`, skip a step after approval, or remove a part.
+  A part staff removed stays removed when you send your file again; the output names it
+  in `removedByStaff`. Name each step once in a call.
   A `stuck` step needs an answer, or your own move back to `in_progress`.
 - `--say`, `--ask`, `--choices`, `--page` and `--code` describe one step. The words leave with
-  the state they explain; a staff note stays until the step is done, and pages and
+  the state they explain, and adding a page to a waiting step keeps them; a staff note stays until the step is done, and pages and
   code stay until you link something newer. One step takes up to 6 of them.
 - `--page` sends an HTML file that **only staff** can open. It has no share link, is not
   listed with the hosted pages below, and a customer reply cannot attach it. Name the
@@ -302,7 +304,8 @@ States are `todo`, `in_progress`, `check`, `stuck` and `done`. The rules:
 - `--code` copies the named lines, at most 60, and three lines around them, so staff
   read what you saw even after the file changes. The file must be in a Git
   repository. Git-ignored files, key files such as `.env*`, and lines that look like
-  a password or token are refused (`STEP_CODE_PRIVATE`), also by the server.
+  a password or token are refused (`STEP_CODE_PRIVATE`), also by the server. No check
+  finds every secret, so look at the lines before you send them.
 - Steps of a resolved Ticket can be read but not changed. Reopen it first.
 - One call saves everything or nothing, and never changes the Ticket version.
   Repeating a `--request-id` returns the first result with `"replayed": true`.

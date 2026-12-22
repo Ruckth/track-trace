@@ -136,3 +136,27 @@ test("pages nobody linked make room; linked ones never do", async () => {
   expect((await f.publish("<p>new</p>")).status).toBe(201);
   expect(await f.state(linked.pageId)).toBe("published");
 });
+
+test("repeating a command keeps the page it found; a removed part keeps none; a retired page needs room to return", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const f = await fixture();
+  const later = () => vi.setSystemTime(Date.now() + 16 * 60_000);
+  const first = await f.publish();
+  later();
+  // Two pages in one command, tried again: the first is found, the second is new.
+  expect(await f.publish()).toMatchObject({ status: 200, pageId: first.pageId });
+  await f.publish("<p>second</p>");
+  await f.link("receipt.test", first.pageId);
+  expect(await f.state(first.pageId)).toBe("published");
+
+  await f.t.mutation(api.steps.edit, { token: f.staff, id: f.id, edit: { kind: "remove", part: "receipt" } });
+  later();
+  await f.publish("<p>third</p>");
+  expect(await f.state(first.pageId)).toBe("revoked");
+
+  await f.t.run(async ctx => {
+    const { _id, _creationTime, ...copy } = (await ctx.db.query("ticketPages").withIndex("by_ticket_audience", q => q.eq("ticketId", f.id).eq("audience", "staff").eq("state", "published")).first())!;
+    for (let index = 0; index < PAGE_LIMITS.maxStaffPagesPerTicket; index++) await ctx.db.insert("ticketPages", { ...copy, requestId: `copy-${index}`, updatedAt: Date.now() });
+  });
+  expect((await f.publish()).code).toBe("PAGE_STEP_LIMIT_REACHED");
+});
