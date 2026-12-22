@@ -13,6 +13,7 @@ import { Button, IconButton } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { HintTrigger } from "@/components/ui/hint";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Spinner } from "@/components/ui/spinner";
@@ -350,11 +351,11 @@ function StatusMenu({ status, busy, number, onSelect }: { status: TicketStatus; 
   const { t } = useI18n();
   const label = t(statusMeta(status).labelKey);
   return <DropdownMenu onOpenChange={(open, details) => { if (open && busy) details.cancel(); }}>
-    <DropdownMenuTrigger aria-disabled={busy || undefined} aria-label={`${t("detailStatus")} · ${label} · ${number}`} title={t("detailStatus")}
+    <HintTrigger hint={t("detailStatus")} render={<DropdownMenuTrigger aria-disabled={busy || undefined} aria-label={`${t("detailStatus")} · ${label} · ${number}`}
       className={cn("aurora-control inline-flex min-h-control items-center gap-1.5 rounded-full ps-3 pe-2.5 transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[popup-open]:border-primary/60", busyControl)}>
       <TicketStatusMark status={status} />
       {busy ? <Spinner aria-hidden className="text-muted-foreground" /> : <ChevronDown aria-hidden className="size-4 text-muted-foreground" />}
-    </DropdownMenuTrigger>
+    </DropdownMenuTrigger>} />
     <DropdownMenuContent align="end" className="w-60">
       <DropdownMenuRadioGroup value={status} onValueChange={value => {
         const next = statuses.find(option => option.value === value);

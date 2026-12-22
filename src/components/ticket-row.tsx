@@ -48,7 +48,7 @@ export function TicketRow({ as: Element = "div", id, status, statusLabel, title,
   onSelect: (id: Id<"tickets">) => void;
 }) {
   return <Element data-ticket-row={id} className={cn("relative grid grid-cols-[minmax(8rem,1fr)_auto] items-center gap-x-2 px-1 py-2 transition-colors hover:bg-field/70 sm:grid-cols-[minmax(0,1fr)_auto] sm:px-3",
-    selected && "bg-primary/10 shadow-[inset_3px_0_0_hsl(var(--primary))] hover:bg-primary/15")}>
+    selected && "bg-primary/10 shadow-[inset_3px_0_0_hsl(var(--primary))] hover:bg-primary/15 forced-colors:outline forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight]")}>
     <div className={cn("col-span-2 flex min-w-0 items-start gap-2", action && "sm:col-span-1")}>
       {status && <TicketStatusDot status={status} className="mt-1" />}
       <div className="min-w-0 flex-1">

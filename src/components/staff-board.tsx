@@ -377,7 +377,7 @@ function BoardColumn({
           })
         )}
         {page && (page.status === "CanLoadMore" || loadingMore) ? <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" className="flex-1" disabled={loadingMore} aria-busy={loadingMore || undefined} onClick={() => page.loadMore(20)}>{loadingMore ? s.loadingOlder : t("loadOlder")}</Button>
+          <Button type="button" variant="outline" className="flex-1" busy={loadingMore} onClick={() => page.loadMore(20)}>{loadingMore ? s.loadingOlder : t("loadOlder")}</Button>
           {total !== undefined && <span className="text-xs tabular-nums text-muted-foreground">{s.laneLoaded(items.length, total)}</span>}
         </div> : null}
       </KanbanColumnContent>

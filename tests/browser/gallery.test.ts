@@ -92,6 +92,10 @@ test("icon buttons show their name on hover and keyboard focus, and Escape hides
     await edit.hover();
     await hint.waitFor();
     assert.equal(await hint.textContent(), copy("en", "edit"));
+    assert.equal(await hint.evaluate(element => {
+      const box = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    }), false, "a click on the hint reaches what is under it");
     await page.mouse.move(0, 0);
     await hint.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Reset" }).focus();

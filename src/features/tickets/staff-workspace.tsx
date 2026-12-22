@@ -372,7 +372,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
               </div>
               {inlineDetail && <div className="min-w-0 space-y-2">
                 {detail}
-                {selected && !next && data.hasMore && <Button variant="outline" disabled={data.loadingMore} onClick={data.loadMore}>{t("loadOlder")}</Button>}
+                {selected && !next && data.hasMore && <Button variant="outline" busy={data.loadingMore} onClick={data.loadMore}>{t("loadOlder")}</Button>}
               </div>}
             </div>
           </>}

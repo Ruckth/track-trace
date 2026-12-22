@@ -1192,6 +1192,40 @@ test("staff keeps typed search private and runs shared queries only for the requ
   }
 });
 
+test("Back pressed twice while the discard question is open is undone once", async () => {
+  const { page, context, errors } = await open("staff");
+  const view = (name: string) => page.getByRole("group", { name: "Ticket view" }).getByRole("button", { name, exact: true });
+  try {
+    await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+    // Two more entries behind the Ticket, so a second Back stays inside the app.
+    await view("Table").click();
+    await view("Queue").click();
+    await page.waitForURL(url => url.searchParams.get("view") === "queue");
+    await page.locator("button[data-ticket-id]:visible").first().click();
+    await page.waitForURL(url => url.searchParams.has("ticket"));
+    const address = page.url();
+    await page.getByRole("button", { name: copy("en", "edit"), exact: true }).click();
+    const title = page.getByRole("textbox", { name: copy("en", "topic"), exact: true });
+    await title.fill("Not saved yet");
+    const question = page.getByRole("alertdialog", { name: copy("en", "discardChanges"), exact: true });
+    await page.evaluate(() => history.back());
+    await question.waitFor();
+    await page.evaluate(() => history.back());
+    await page.waitForURL(url => url.searchParams.get("view") === "table");
+    await answer(page, copy("en", "discardChanges"), "cancel");
+    await page.waitForURL(address);
+    await page.waitForTimeout(300);
+    assert.equal(page.url(), address);
+    assert.equal(await title.inputValue(), "Not saved yet");
+    // The address and the screen still agree, so one Back leads to the list the Ticket was opened from.
+    await page.evaluate(() => history.back());
+    await answer(page, copy("en", "discardChanges"), "confirm");
+    await page.waitForURL(url => !url.searchParams.has("ticket") && url.searchParams.get("view") === "queue");
+    await title.waitFor({ state: "hidden" });
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test("staff restores each Project’s view and returns to the Ticket trigger", async () => {
   const { page, context } = await open("staff");
   const views = page.getByRole("group", { name: "Ticket view" });

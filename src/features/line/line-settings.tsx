@@ -179,7 +179,7 @@ function BotDetail({ bot, back, assistantReady }: { bot: LineBot; back: () => vo
     </Surface>
     <section className="space-y-2">
       <h3 className="font-semibold">Chats</h3>
-      {!chats?.length ? <p className="text-sm text-muted-foreground">{chats ? "No chats yet." : "Loading chats…"}</p> :
+      {!chats ? <Loading label="Loading chats…" /> : !chats.length ? <EmptyState title="No chats yet." /> :
         <Table><TableHeader><TableRow><TableHead>Chat</TableHead><TableHead>State</TableHead><TableHead>Actions</TableHead></TableRow></TableHeader>
           <TableBody>{chats.map(chat => <TableRow key={chat._id}>
             <TableCell><span className="font-medium">{chat.displayNameOverride ?? chat.name}</span>

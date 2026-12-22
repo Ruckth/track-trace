@@ -228,7 +228,7 @@ export function LineAiReviews({ projectId }: { projectId: ProjectSummary["_id"] 
     </Notice>}
     {(status === "CanLoadMore" || status === "LoadingMore") &&
       <Button type="button" size="sm" variant="outline" className="justify-self-start"
-        disabled={status === "LoadingMore"} onClick={() => loadMore(25)}>
+        busy={status === "LoadingMore"} onClick={() => loadMore(25)}>
         {status === "LoadingMore" ? "Loading…" : "Load more suggestions"}
       </Button>}
     {!!replies.results.length && <Disclosure className="border-t" title="Recent replies">
@@ -240,7 +240,7 @@ export function LineAiReviews({ projectId }: { projectId: ProjectSummary["_id"] 
       </li>)}</ul>
       {(replies.status === "CanLoadMore" || replies.status === "LoadingMore") &&
         <Button type="button" size="sm" variant="outline" className="mt-2"
-          disabled={replies.status === "LoadingMore"} onClick={() => replies.loadMore(20)}>
+          busy={replies.status === "LoadingMore"} onClick={() => replies.loadMore(20)}>
           {replies.status === "LoadingMore" ? "Loading…" : "Load more replies"}
         </Button>}
     </Disclosure>}

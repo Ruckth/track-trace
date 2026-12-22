@@ -16,7 +16,7 @@ const rules: { name: string; pattern: RegExp; limit: number; instead: string }[]
   { name: "text under 12 px", pattern: /text-\[(?:0\.\d+rem|[0-9](?:\.\d+)?px|1[01](?:\.\d+)?px)\]/g, limit: 0, instead: "text-xs" },
   { name: "browser confirm", pattern: /window\.confirm\(/g, limit: 0, instead: "AlertDialog or useConfirm" },
   // The two left are the picture pickers in the Shop.
-  { name: "raw checkbox or radio", pattern: /<input\b[^>]*?type="(?:checkbox|radio)"/g, limit: 2, instead: "Choice" },
+  { name: "raw checkbox or radio", pattern: /<input\b(?:[^>"{]|"[^"]*"|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*?\stype="(?:checkbox|radio)"/g, limit: 2, instead: "Choice" },
   { name: "hand-built surface", pattern: /(?<![\w-])aurora-(?:panel|inset)(?![\w-])/g, limit: 0, instead: "Surface" },
   { name: "raw details", pattern: /<details\b/g, limit: 0, instead: "Disclosure" },
 ];

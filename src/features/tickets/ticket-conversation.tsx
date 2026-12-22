@@ -125,7 +125,7 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
       <h3 id={id} className={cn("text-sm font-semibold", role === "staff" && "sr-only")}>{t("threadReplies")}</h3>
       {loading ? <Loading /> : <>
         {(messages.status === "CanLoadMore" || messages.status === "LoadingMore") &&
-          <Button type="button" size="sm" variant="outline" disabled={messages.status === "LoadingMore"}
+          <Button type="button" size="sm" variant="outline" busy={messages.status === "LoadingMore"}
             onClick={() => messages.loadMore(10)}>{t("loadOlderMessages")}</Button>}
         {messages.results.length
           ? <ol ref={list} className="divide-y divide-border/70">

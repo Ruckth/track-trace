@@ -2,7 +2,7 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { HintTrigger } from "@/components/ui/hint";
 import { cn } from "@/lib/utils";
 
-export type Segment<Value extends string> = {
+type Segment<Value extends string> = {
   value: Value;
   label: string;
   /** A shorter visible word on phones. The full label stays the accessible name. */
