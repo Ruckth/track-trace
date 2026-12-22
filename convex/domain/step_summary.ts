@@ -11,6 +11,8 @@ export async function stepSummary(ctx: QueryCtx | MutationCtx, row: Doc<"tickets
   const plan = await ctx.db.query("ticketStepPlans").withIndex("by_ticket", q => q.eq("ticketId", row._id)).unique();
   if (!plan) return undefined;
   const approved = plan.approvedAt !== undefined;
-  return { done: plan.counts.done, total: stepTotal(plan.counts), needs: approved ? plan.counts.check + plan.counts.stuck : 0, approved };
+  // A question the customer still has to answer does not wait for staff.
+  const withCustomer = plan.asks?.filter(id => row.openAsks?.some(ask => ask.id === id)).length ?? 0;
+  return { done: plan.counts.done, total: stepTotal(plan.counts), needs: approved ? plan.counts.check + plan.counts.stuck - withCustomer : 0, approved };
 }
 export type StepSummary = NonNullable<Awaited<ReturnType<typeof stepSummary>>>;

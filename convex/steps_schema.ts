@@ -21,6 +21,8 @@ export const stepValue = v.object({
   answer: v.optional(v.string()),
   // Why staff sent it back; an empty note still marks a sent-back step.
   note: v.optional(v.string()),
+  // Staff passed this question on to the customer. What became of it is read from the question itself.
+  askId: v.optional(v.id("customerAsks")),
   // How many pages or pieces of code are linked. They load only when the step is opened.
   links: v.optional(v.number()),
 });
@@ -40,7 +42,7 @@ const partFields = {
 };
 
 export const stepAction = v.union(v.literal("planned"), v.literal("approved"), v.literal("edited"), v.literal("updated"),
-  v.literal("checked"), v.literal("sent_back"), v.literal("answered"), v.literal("set"), v.literal("undone"));
+  v.literal("checked"), v.literal("sent_back"), v.literal("asked"), v.literal("answered"), v.literal("set"), v.literal("undone"));
 
 /**
  * Steps of a big Ticket. Customer code never reads these tables; Tickets only
@@ -56,6 +58,8 @@ export const stepTables = {
     approvedByStaffId: v.optional(v.id("staff")),
     // Parts staff removed after approval. The agent re-sending its file does not bring them back.
     removed: v.optional(v.array(v.string())),
+    // Questions its stuck steps passed on, so lists tell what waits for staff without reading the parts.
+    asks: v.optional(v.array(v.id("customerAsks"))),
     counts: v.object({ done: v.number(), in_progress: v.number(), check: v.number(), stuck: v.number(), todo: v.number() }),
     createdAt: v.number(),
     updatedAt: v.number(),

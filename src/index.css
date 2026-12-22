@@ -47,6 +47,7 @@
     --step-in-progress: 41 100% 47%;
     --step-check: 252 72% 59%;
     --step-stuck: 0 70% 55%;
+    --step-asked: 203 84% 40%;
     color-scheme: light;
     --glass-fill: 248 252 255;
     --glass-rim: rgb(255 255 255 / .83);

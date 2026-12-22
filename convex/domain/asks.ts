@@ -10,7 +10,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { actorFields, assertCustomerActor, assertStaffActor, type Actor } from "../authz";
 import { askAnswerValidator, askQuestionValidator } from "../ask_schema";
 import {
-  ASK_LIMITS, normalizeAnswers, normalizeQuestions, questionProblems, yesNoQuestions,
+  answerText, ASK_LIMITS, ASK_UNSURE, normalizeAnswers, normalizeQuestions, questionProblems, STORED_ANSWER_WORDS, yesNoQuestions,
   type AskAnswer, type AskQuestion,
 } from "../../shared/customer-asks";
 import { requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
@@ -98,7 +98,7 @@ async function createReplay(ctx: MutationCtx, ticketId: Id<"tickets">, requestId
 const digest = async (input: unknown) => (await hashTicketRequest(JSON.stringify(input))).inputDigest;
 
 async function insertAsk(ctx: MutationCtx, ticket: Ticket, input: {
-  kind: Ask["kind"]; title: string; questions: AskQuestion[]; neededBy?: number; requestId: string; inputDigest: string;
+  kind: Ask["kind"]; title: string; questions: AskQuestion[]; neededBy?: number; requestId: string; inputDigest: string; fromStep?: true;
   createdByStaffId?: Id<"staff">;
 }) {
   const now = Date.now();
@@ -111,7 +111,7 @@ async function insertAsk(ctx: MutationCtx, ticket: Ticket, input: {
   return (await ctx.db.get(askId))!;
 }
 
-type StaffWrite = MutationCtx & { actor: Caller; session: Doc<"sessionAdmissions"> };
+export type StaffWrite = MutationCtx & { actor: Caller; session: Doc<"sessionAdmissions"> };
 
 /** Sends a draft: the Ticket waits, the conversation gains one post and the customer hears about it. */
 async function deliver(ctx: StaffWrite, ticket: Ticket, ask: Ask, questions: AskQuestion[]) {
@@ -230,6 +230,21 @@ export const sendYesNo = mutationOperation({
   },
 });
 
+async function withdrawOpen(ctx: StaffWrite, ticketId: Id<"tickets">, askId: Id<"customerAsks">) {
+  const now = Date.now();
+  await ctx.db.patch(askId, { state: "withdrawn", withdrawnReason: "staff", withdrawnAt: now, updatedAt: now });
+  await dropUnreadAskAlerts(ctx, ticketId, [askId]);
+  await syncTurn(ctx, ticketId);
+  const doc = (await ctx.db.get(ticketId))!;
+  if (doc.status !== "waiting" || doc.openAsks || doc.latestReply?.awaitingCustomer || doc.latestReply?.answeredCustomerRequest) return;
+  // Only the questions made the Ticket wait, and the customer has said nothing since: put it back.
+  const start = await waitingStart(ctx, doc._id);
+  if (start?.before && (await ticketAsks(ctx, doc._id)).some(row => row.sentAt === start.createdAt)) await applyTicketChange(ctx, {
+    doc, expectedVersion: doc.version, changes: { status: start.before.status }, action: "status_changed",
+    author: { sessionId: ctx.session._id, ...actorFields(ctx.actor) }, now,
+  });
+}
+
 export const withdraw = mutationOperation({
   args: { id: v.id("customerAsks") },
   handler: async (ctx, args) => {
@@ -237,21 +252,53 @@ export const withdraw = mutationOperation({
     const { ask, ticket } = await requireAsk(ctx, ctx.actor, args.id);
     if (ask.state === "withdrawn") return null;
     if (ask.state !== "open") throw new Error("ASK_CONFLICT");
-    const now = Date.now();
-    await ctx.db.patch(ask._id, { state: "withdrawn", withdrawnReason: "staff", withdrawnAt: now, updatedAt: now });
-    await dropUnreadAskAlerts(ctx, ticket._id, [ask._id]);
-    await syncTurn(ctx, ticket._id);
-    const doc = (await ctx.db.get(ticket._id))!;
-    if (doc.status !== "waiting" || doc.openAsks || doc.latestReply?.awaitingCustomer || doc.latestReply?.answeredCustomerRequest) return null;
-    // Only the questions made the Ticket wait, and the customer has said nothing since: put it back.
-    const start = await waitingStart(ctx, doc._id);
-    if (start?.before && (await ticketAsks(ctx, doc._id)).some(row => row.sentAt === start.createdAt)) await applyTicketChange(ctx, {
-      doc, expectedVersion: doc.version, changes: { status: start.before.status }, action: "status_changed",
-      author: { sessionId: ctx.session._id, ...actorFields(ctx.actor) }, now,
-    });
+    await withdrawOpen(ctx, ticket._id, ask._id);
     return null;
   },
 });
+
+/**
+ * A step of a big Ticket passes its question on. The customer gets the question
+ * and its ready answers, and nothing that says it came from a step.
+ */
+export async function askForStep(ctx: StaffWrite, ticketId: Id<"tickets">, input: { prompt: string; choices?: string[]; requestId: string }) {
+  assertStaffActor(ctx.actor);
+  const ticket = await requireTicket(ctx, ctx.actor, ticketId);
+  const questions = normalizeQuestions([{ id: "q1", prompt: input.prompt, answer: input.choices ? "one" : "text", required: true,
+    options: (input.choices ?? []).map((label, index) => ({ id: `o${index + 1}`, label })) }]);
+  requireRoom(await ticketAsks(ctx, ticketId), false);
+  const ask = await insertAsk(ctx, ticket, {
+    kind: "questions", title: "", questions, requestId: input.requestId, inputDigest: await digest(questions), createdByStaffId: ctx.actor.staffId, fromStep: true,
+  });
+  return (await deliver(ctx, ticket, ask, questions)).id;
+}
+
+/** What became of a step's question; nothing once it was withdrawn. */
+export async function stepAskState(ctx: QueryCtx | MutationCtx, askId: Id<"customerAsks">) {
+  const ask = await ctx.db.get(askId);
+  if (ask?.state === "open") return { state: "open" as const, seen: ask.firstOpenedAt !== undefined };
+  if (ask?.state !== "answered") return undefined;
+  const [question] = await askQuestions(ctx, askId);
+  const answer = (await answersRow(ctx, askId))?.answers[0];
+  const unsure = answer?.choices?.includes(ASK_UNSURE) ?? false;
+  const said = [...(unsure ? [] : [answerText(question, answer, STORED_ANSWER_WORDS)]), ...(answer?.note ? [answer.note] : [])].join(" · ");
+  return { state: "answered" as const, at: ask.changedAt ?? ask.answeredAt!, unsure, said };
+}
+
+/**
+ * The step no longer needs its question. One still open is withdrawn. After an
+ * answer, the Ticket goes back to work unless the customer still owes something.
+ */
+export async function endStepAsk(ctx: StaffWrite, ticketId: Id<"tickets">, askId: Id<"customerAsks">) {
+  const ask = await ctx.db.get(askId);
+  if (ask?.state === "open") return await withdrawOpen(ctx, ticketId, askId);
+  const doc = (await ctx.db.get(ticketId))!;
+  if (ask?.state !== "answered" || doc.status !== "waiting" || doc.openAsks || doc.latestReply?.awaitingCustomer) return;
+  await applyTicketChange(ctx, {
+    doc, expectedVersion: doc.version, changes: { status: "in_progress" }, action: "status_changed",
+    author: { sessionId: ctx.session._id, ...actorFields(ctx.actor) }, now: Date.now(),
+  });
+}
 
 export const remind = mutationOperation({
   args: { id: v.id("customerAsks") },
@@ -402,6 +449,7 @@ function publicAsk(ask: Ask, role: Caller["role"]) {
     ...(ask.changedAt === undefined ? {} : { changedAt: ask.changedAt }),
     ...(role === "staff" ? {
       revision: ask.revision,
+      ...(ask.fromStep ? { fromStep: true as const } : {}),
       ...(ask.firstOpenedAt === undefined ? {} : { seenAt: ask.firstOpenedAt }),
       ...(ask.remindedAt === undefined ? {} : { remindedAt: ask.remindedAt }),
     } : {}),

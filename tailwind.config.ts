@@ -12,7 +12,7 @@ export default {
       colors: {
         tone: Object.fromEntries(["slate", "red", "orange", "amber", "green", "emerald", "sky", "blue", "indigo", "violet"]
           .map(name => [name, `hsl(var(--tone-${name}))`])),
-        step: Object.fromEntries(["done", "in-progress", "check", "stuck"].map(name => [name, `hsl(var(--step-${name}))`])),
+        step: Object.fromEntries(["done", "in-progress", "check", "stuck", "asked"].map(name => [name, `hsl(var(--step-${name}))`])),
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         field: "hsl(var(--field))",

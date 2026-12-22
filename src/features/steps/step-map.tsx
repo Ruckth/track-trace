@@ -1,10 +1,10 @@
 import { useState, type CSSProperties, type KeyboardEvent } from "react";
 import { X } from "lucide-react";
-import { StepMark } from "@/components/step-mark";
+import { StepMark, type ShownState } from "@/components/step-mark";
 import { IconButton } from "@/components/ui/button";
 import { useStepCopy } from "@/lib/step-copy";
-import type { StepKind, StepState } from "../../../shared/ticket-steps";
-import type { StepPart, StepPlan, TicketStep } from "./adapters/steps";
+import type { StepKind } from "../../../shared/ticket-steps";
+import { shownState, type StepPart, type StepPlan, type TicketStep } from "./adapters/steps";
 import "./step-map.css";
 
 export type CellId = { part: string; step: string };
@@ -21,7 +21,7 @@ const locked = (step: TicketStep) => step.state !== "todo" && step.state !== "sk
 /** Beyond this many steps a word no longer fits its square. */
 const WORDS = 6;
 
-type Actions = { mode: "view"; filter: StepState | null; onOpen: (cell: CellId) => void }
+type Actions = { mode: "view"; filter: ShownState | null; onOpen: (cell: CellId) => void }
   | { mode: "edit"; onSkip: (cell: CellId, skip: boolean) => void; onRemove: (part: StepPart) => void };
 
 /** One table per kind of work: parts down the side, their steps across, one colored square each. */
@@ -76,12 +76,13 @@ function KindTable({ kind, parts, most, actions }: { kind: StepKind; parts: Step
           const cell = { part: part.key, step: key };
           const id = cellKey(cell);
           const fixed = editing && locked(step);
-          const word = editing && !fixed ? (step.state === "skip" ? s.skipped : s.needed) : s.state[step.state];
-          return <td key={key}><button type="button" className="step-cell text-xs" data-cell={id} data-state={step.state} aria-disabled={fixed || undefined}
-            data-hit={actions.mode === "view" && actions.filter === step.state ? "" : undefined} aria-label={s.cell(part.name, name(label), word)}
+          const state = shownState(step);
+          const word = editing && !fixed ? (step.state === "skip" ? s.skipped : s.needed) : s.state[state];
+          return <td key={key}><button type="button" className="step-cell text-xs" data-cell={id} data-state={state} aria-disabled={fixed || undefined}
+            data-hit={actions.mode === "view" && actions.filter === state ? "" : undefined} aria-label={s.cell(part.name, name(label), word)}
             tabIndex={stop === id ? 0 : -1} onFocus={() => setCurrent(id)}
             onClick={() => { if (actions.mode === "view") actions.onOpen(cell); else if (!fixed) actions.onSkip(cell, step.state !== "skip"); }}>
-            <StepMark state={step.state} /><span aria-hidden className="step-word">{s.state[step.state]}</span>
+            <StepMark state={state} /><span aria-hidden className="step-word">{state === "asked" ? s.askedShort : s.state[state]}</span>
           </button></td>;
         })}
       </tr>)}</tbody>

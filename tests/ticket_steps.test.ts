@@ -145,13 +145,13 @@ test("a plan file that cannot be read or parsed is an input error", async () => 
 
 test("output stays short and puts what staff said first", () => {
   const step = (key: string, state: StepState, words = {}) => ({ key, state, revision: 0, updatedAt: 0, ...words });
-  const steps = [step("design", "done"), step("build", "todo"), step("thai", "in_progress"), step("test", "in_progress", { note: "Bigger total" }), step("live", "stuck", { question: "When?" })];
+  const steps = [step("design", "done"), step("build", "todo"), step("thai", "in_progress"), step("test", "in_progress", { note: "Bigger total" }), step("live", "stuck", { question: "When?", withCustomer: true })];
   const read = (approvedAt: number | null, rows = steps): TicketSteps => ({ ticket: "TKT-0007", title: "T", status: "in_progress", plan: {
     revision: 1, approvedAt, kinds: [], counts: countSteps(rows), total: rows.length, parts: [{ key: "receipt", name: "Receipt", kind: "screens", steps: rows }] } });
   assert.deepEqual(stepsOutput("dev", read(1), { open: true }), {
     ok: true, deployment: "dev", ticket: "TKT-0007", title: "T", approved: true, done: 1, total: 5, check: 0, stuck: 1,
     open: [{ step: "receipt.test", state: "in_progress", sentBack: "Bigger total" }, { step: "receipt.thai", state: "in_progress" },
-      { step: "receipt.build", state: "todo" }, { step: "receipt.live", state: "stuck", question: "When?" }],
+      { step: "receipt.build", state: "todo" }, { step: "receipt.live", state: "stuck", question: "When?", waitingFor: "customer" }],
   });
   const all = stepsOutput("dev", read(null), { open: false });
   assert.equal(all.next, "Waiting for staff to approve the plan.");

@@ -45,6 +45,8 @@ export const askTables = {
   customerAsks: defineTable({
     ticketId: v.id("tickets"), projectId: v.id("projects"), kind: askKind, state: askState,
     title: v.string(), questionCount: v.number(), revision: v.number(), requestId: v.string(),
+    // A step of a big Ticket passed this question on. Only staff learn that.
+    fromStep: v.optional(v.literal(true)),
     // Digest of the input that created the row, so a retry survives later edits.
     inputDigest: v.string(),
     messageId: v.optional(v.id("ticketMessages")), neededBy: v.optional(v.number()),

@@ -13,6 +13,7 @@ function describe(event: StepEvent, s: StepCopy, name: (stored: string) => strin
   if (event.action === "approved") return s.approved;
   if (event.action === "checked") return s.checked(label);
   if (event.action === "sent_back") return s.sentBack(label);
+  if (event.action === "asked") return s.asked(label);
   if (event.action === "answered") return s.answered(label);
   if (event.action === "undone") return s.tookBack(label);
   if (event.to && label) return s.set(label, s.state[event.to]);

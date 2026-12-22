@@ -294,6 +294,9 @@ States are `todo`, `in_progress`, `check`, `stuck` and `done`. The rules:
 - `--say`, `--ask`, `--choices`, `--page` and `--code` describe one step. The words leave with
   the state they explain, and adding a page to a waiting step keeps them; a staff note stays until the step is done, and pages and
   code stay until you link something newer. One step takes up to 6 of them.
+- Staff may pass a `stuck` question on to the customer. `--open` then shows
+  `"waitingFor": "customer"`, and what the customer says reaches you as `answer` once staff
+  use it. Moving the step, or asking something else, withdraws the question.
 - `--page` sends an HTML file that **only staff** can open. It has no share link, is not
   listed with the hosted pages below, and a customer reply cannot attach it. Name the
   same file twice with different places to give staff a button for each. The rules of

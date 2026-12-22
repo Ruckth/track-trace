@@ -57,6 +57,20 @@ to In Progress (the shop reward is reversed). Undoing that reopen restores
 Resolved and the reward, while the reopen is still the latest Ticket event.
 Tickets resolved earlier have no check but can still be reopened this way.
 
+## Questions from a step
+
+"Ask customer" on a stuck step of a big Ticket sends its question and ready answers as a set of
+one. It follows every rule above. The customer gets the question alone, with nothing about steps.
+
+- While it is open, the step shows "With customer" and does not count as "needs you". Undo takes
+  it back until the customer answers.
+- The answer returns to the step. Staff use it with one tap or write another; only then does the
+  agent read it, so nothing a customer writes reaches an agent unseen.
+- Using an answer moves a waiting Ticket to In progress, unless the customer still owes something
+  else. That locks the answer, as any move out of Waiting does.
+- Staff answering first, the agent moving the step or asking something else, and removing the part
+  withdraw an open question. Withdrawing it under Questions gives the step back to staff.
+
 ## Alerts
 
 - Customer: every ask, staff message and reminder, plus status changes. The status
