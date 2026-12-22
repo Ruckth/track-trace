@@ -181,6 +181,8 @@ export function projectSwitcher(page: Page, language: Language = "en") {
 /** Opens the Project menu and selects the Project with this key as a radio choice. */
 export async function chooseProject(page: Page, key: string, language: Language = "en") {
   await projectSwitcher(page, language).click();
+  // While the menu is still opening, Playwright retries by scrolling the page. That moves the menu away mid-click.
+  await page.getByRole("menu").evaluate(menu => Promise.all(menu.getAnimations({ subtree: true }).map(animation => animation.finished)));
   await page.getByRole("menuitemradio", { name: new RegExp(`\\(${key}\\)$`) }).click();
   await page.getByRole("menu").waitFor({ state: "hidden" });
 }
