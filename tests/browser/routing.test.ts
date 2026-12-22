@@ -36,7 +36,8 @@ test("staff board loads full routing settings only when routing is opened", asyn
       await page.keyboard.press("Escape");
       assert.equal(settingsSubscriptions, 0);
       const routing = await routingDialog(page);
-      await routing.getByRole("button", { name: "Availability", exact: true }).waitFor();
+      // This is the first test here, so the development server may still be compiling the routing workspace.
+      await routing.getByRole("button", { name: "Availability", exact: true }).waitFor({ timeout: 30_000 });
       assert.equal(settingsSubscriptions, 1);
     } finally { await context.close(); }
   });
