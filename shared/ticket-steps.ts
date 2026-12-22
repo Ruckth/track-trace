@@ -9,7 +9,7 @@ export type StepState = (typeof STEP_STATES)[number];
 
 export const STEP_LIMITS = {
   kinds: 8, stepsPerKind: 8, parts: 60, updates: 100,
-  name: 40, stepName: 24, say: 280, question: 200, choices: 4, choice: 40, note: 500, answer: 500,
+  name: 40, stepName: 24, say: 280, question: 200, choices: 4, choice: 40, note: 500, answer: 500, links: 6,
 } as const;
 
 export type StepKind = { key: string; name: string; steps: Array<{ key: string; name: string }> };

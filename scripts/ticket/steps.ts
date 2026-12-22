@@ -10,11 +10,12 @@ import type { Deployment } from "./deployment";
 import { inputError, usageError, validated } from "./errors";
 import type { StepChange, TicketSteps } from "./remote";
 
-export type StepsCommand = { kind: "steps"; plan?: string; change?: StepChange; open: boolean; requestId?: string };
+export type StepsCommand = { kind: "steps"; plan?: string; change?: StepChange; code?: string[]; open: boolean; requestId?: string };
 
 type Flags = {
   rest(index: number): string[];
   text(name: `--${string}`): string | undefined;
+  texts(name: `--${string}`): string[];
   flag(name: `--${string}`): boolean;
 };
 
@@ -24,13 +25,15 @@ export function stepsCommand(input: Flags): StepsCommand {
   const say = input.text("--say");
   const question = input.text("--ask");
   const choices = input.text("--choices")?.split(",").map(choice => choice.trim()).filter(Boolean);
+  const code = input.texts("--code");
   const requestId = input.text("--request-id");
   if (plan !== undefined && words.length) throw usageError("STEPS_ONE_CHANGE", "Send a plan or updates, not both at once.");
-  if (!words.length && (say ?? question ?? choices) !== undefined) {
-    throw usageError("STEPS_TARGET_REQUIRED", "--say, --ask and --choices need a step, for example receipt.test=check.");
+  if (!words.length && (code.length || (say ?? question ?? choices) !== undefined)) {
+    throw usageError("STEPS_TARGET_REQUIRED", "--say, --ask, --choices and --code need a step, for example receipt.test=check.");
   }
   return {
     kind: "steps", open: input.flag("--open"),
+    ...(code.length ? { code } : {}),
     ...(plan === undefined ? {} : { plan }),
     ...(words.length ? { change: {
       updates: validated(() => parseStepUpdates(words)),

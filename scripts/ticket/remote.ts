@@ -15,6 +15,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import type { TicketRef } from "./cli";
 import type { TicketMediaItem } from "./images";
 import type { PageBundle } from "./pages";
+import type { StepCode } from "../../shared/step-code";
 import type { PlanInput, StepUpdate } from "../../shared/ticket-steps";
 import { pageFormData } from "../../shared/ticket-pages";
 import type { AskQuestion } from "../../shared/customer-asks";
@@ -57,7 +58,7 @@ export type TicketPagePublishInput = { ticket: string; requestId: string; bundle
 export type TicketPagePublishResult = TicketPage & { created: boolean; requestId: string };
 
 export type TicketSteps = FunctionReturnType<typeof api.steps.read>;
-export type StepChange = { updates: StepUpdate[]; say?: string; question?: string; choices?: string[] };
+export type StepChange = { updates: StepUpdate[]; say?: string; question?: string; choices?: string[]; links?: StepCode[] };
 
 export interface TicketRemote {
   /** Named staff sign-in: Google start/complete through the same guarded adapter as the browser. */

@@ -1126,6 +1126,14 @@ test("ticket steps sends one change, reports its request id and explains a typo"
   assert.deepEqual(remote.calls.find(call => call.method === "updateSteps")!.args[2],
     { ticket: "TKT-0007", requestId: "r1", updates: [{ target: "receipt.test", state: "check" }], say: "Look" });
 
+  assert.equal((await run("receipt.test=check", "--code", "package.json:2", "--request-id", "r2")).exitCode, EXIT.ok);
+  const { links } = remote.calls.filter(call => call.method === "updateSteps").at(-1)!.args[2] as { links: Array<{ path: string; start: number; from: number }> };
+  assert.deepEqual(links.map(({ path, start, from }) => [path, start, from]), [["package.json", 1, 2]]);
+  // A file that must stay private is refused before anything is sent.
+  const sent = remote.calls.length;
+  const secret = await run("receipt.test=check", "--code", ".env.local:1");
+  assert.deepEqual([secret.exitCode, JSON.parse(secret.stderr).code, remote.calls.length], [EXIT.invalidInput, "STEP_CODE_PRIVATE", sent]);
+
   remote.stepError = new ConvexError({ code: "STEP_NOT_FOUND", detail: '"recipt.test" is not in this plan. Did you mean "receipt.test"?' });
   const typo = await run("recipt.test=done");
   assert.equal(typo.exitCode, EXIT.invalidInput);
