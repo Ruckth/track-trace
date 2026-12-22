@@ -251,7 +251,9 @@ pnpm ticket answers POS-0007
 
 `answers` prints every ask on an active Ticket, newest first, with `state`,
 `answeredAt`, `changedAt`, `locked` and, per question, `question`, `choices`
-(`id` and `label`), `other`, `text` and `note`.
+(`id` and `label`), `other`, `text` and `note`. A question asked from a step has
+`fromStep: true` and prints no reply: `pnpm ticket steps` gives the answer once
+staff have used it.
 
 ## Steps of a big Ticket
 

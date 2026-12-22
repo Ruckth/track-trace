@@ -14,7 +14,7 @@ import { isPageHtml, isPageSpot } from "../../shared/ticket-pages";
 import { formatTicketNumber, parseTicketReference } from "../../shared/ticket-numbers";
 import { agentMayChange, countSteps, NO_STEPS, resolveStepTarget, STARTER_KINDS, STEP_LIMITS, stepError, stepKey, stepName,
   stepTotal, stepWords, uniqueStepKey, validateKinds, validatePlan, type StepState } from "../../shared/ticket-steps";
-import { askForStep, endStepAsk, stepAskState, type StaffWrite } from "./asks";
+import { askForStep, endStepAsk, resumeStepAsk, stepAskState, type StaffWrite } from "./asks";
 import { mutationOperation, queryOperation } from "./operation";
 import { readableTicket, requireWritableTicket } from "./operations";
 import { retireUnlinkedPages } from "./pages";
@@ -98,6 +98,7 @@ async function saveSteps(ctx: StaffWrite, plan: Plan, changed: Array<{ part: Par
   const asks = [...(plan.asks ?? []).filter(id => !before.includes(id)), ...after];
   await ctx.db.patch(plan._id, { counts, asks: asks.length ? asks : undefined, updatedAt: now });
   for (const id of before) if (!after.includes(id)) await endStepAsk(ctx, plan.ticketId, id);
+  for (const id of after) if (!before.includes(id)) await resumeStepAsk(ctx, plan.ticketId, id);
 }
 
 /** The next value of a step. Words, and a question passed on, never outlive the state they explain; links stay. */
@@ -120,7 +121,7 @@ async function readSteps(ctx: Ctx, ticketId: Id<"tickets">) {
   };
 }
 
-/** The agent learns that the customer was asked. What they said reaches it once staff use it. */
+/** The agent learns that the customer was asked. The step gets an answer once staff give or use one. */
 const forAgent = (plan: NonNullable<Awaited<ReturnType<typeof readSteps>>>) => ({ ...plan, parts: plan.parts.map(part => ({ ...part, steps: part.steps.map(({ ask, ...step }) =>
   ({ ...step, ...(ask?.state === "open" ? { withCustomer: true as const } : {}) })) })) });
 
@@ -276,7 +277,7 @@ export const update = mutationOperation({
     if (question && targets[0].state !== "stuck") throw stepError("STEP_UPDATE_INVALID", "--ask goes with stuck, for example totals.build=stuck.");
     if (choices && !question) throw stepError("STEP_UPDATE_INVALID", "--choices needs --ask.");
     const asked = (at: { part: string; step: string }) => parts.find(part => part.key === at.part)?.steps.find(step => step.key === at.step)?.question;
-    if (!question && targets.some(item => item.state === "stuck" && !(linked && asked(item.steps[0])))) throw stepError("STEP_QUESTION_REQUIRED", 'A stuck step needs a question: --ask "What should happen?"');
+    if (!question && targets.some(item => item.state === "stuck" && !((linked || say) && asked(item.steps[0])))) throw stepError("STEP_QUESTION_REQUIRED", 'A stuck step needs a question: --ask "What should happen?"');
     const now = Date.now();
     const steps = new Map(parts.map(part => [part.key, [...part.steps]]));
     const changes: Event["changes"] = [];
@@ -290,12 +291,13 @@ export const update = mutationOperation({
         row[index] = moved(current, state, now, {
           // Adding a page or better words to a waiting step keeps the rest of what it says.
           ...(again && current.say !== undefined ? { say: current.say } : {}),
-          ...(again && current.question !== undefined && question === undefined ? { question: current.question, ...(current.choices ? { choices: current.choices } : {}),
-            ...(current.askId ? { askId: current.askId } : {}) } : {}),
+          ...(again && current.question !== undefined && question === undefined ? { question: current.question, ...(current.choices ? { choices: current.choices } : {}) } : {}),
+          // The same question again, or better words around it, leaves it with the customer.
+          ...(again && current.askId && (question === undefined || (question === current.question && String(choices) === String(current.choices))) ? { askId: current.askId } : {}),
           ...(say === undefined ? {} : { say }), ...(question === undefined ? {} : { question }), ...(choices === undefined ? {} : { choices }),
           // Staff see their own words beside the fix; the agent keeps the answer while it works.
           ...(state !== "done" && current.note !== undefined ? { note: current.note } : {}),
-          ...(state !== "done" && current.answer !== undefined ? { answer: current.answer } : {}),
+          ...(state !== "done" && current.answer !== undefined ? { answer: current.answer, ...(current.answerFrom ? { answerFrom: current.answerFrom } : {}) } : {}),
           ...(linked ? { links: linked.length } : {}),
         });
         if (linked) {
@@ -461,9 +463,9 @@ export const decide = mutationOperation({
       action = "asked";
     } else if (decision.kind === "customer") {
       const asked = current.state === "stuck" && current.askId ? await stepAskState(ctx, current.askId) : undefined;
-      if (asked?.state !== "answered" || asked.at !== decision.at || !asked.said) throw new Error("STEP_CHANGED");
+      if (asked?.state !== "answered" || asked.at !== decision.at || asked.unsure) throw new Error("STEP_CHANGED");
       said = asked.said;
-      next = moved(current, "in_progress", now, { question: current.question, answer: said });
+      next = moved(current, "in_progress", now, { question: current.question, answer: said, answerFrom: "customer" });
       action = "answered";
     } else {
       if (current.state === decision.state) return { eventId: null };
@@ -473,7 +475,7 @@ export const decide = mutationOperation({
     await saveSteps(ctx, plan, [{ part, steps: withStep(part.steps, index, next) }], now);
     return { eventId: await record(ctx, ticket._id, ctx.actor, {
       action, agent: false, changes: [{ part: part.key, step: current.key, from: current.state, to: next.state }],
-      label: labelOf(plan, part, current.key), ...(said ? { text: said } : {}),
+      label: labelOf(plan, part, current.key), ...(said ? { text: Array.from(said).slice(0, STEP_LIMITS.answer).join("") } : {}),
       undo: { part: part.key, step: current, revision: next.revision },
     }) };
   },
@@ -498,7 +500,9 @@ export const undo = mutationOperation({
         || parts.some(part => part.key === removed.key || part.name.toLowerCase() === removed.name.toLowerCase())) throw new Error("STEP_CHANGED");
       await ctx.db.insert("ticketParts", { ticketId: ticket._id, ...removed });
       const names = plan.removed?.filter(name => !sameName(name, removed.name));
-      await ctx.db.patch(plan._id, { counts: countSteps(removed.steps, plan.counts), removed: names?.length ? names : undefined, revision: plan.revision + 1, updatedAt: now });
+      const back = asksOf(removed.steps);
+      await ctx.db.patch(plan._id, { counts: countSteps(removed.steps, plan.counts), ...(back.length ? { asks: [...plan.asks ?? [], ...back] } : {}), removed: names?.length ? names : undefined, revision: plan.revision + 1, updatedAt: now });
+      for (const id of back) await resumeStepAsk(ctx, ticket._id, id);
     } else {
       const { part: key, step, revision } = event.undo;
       const part = await ctx.db.query("ticketParts").withIndex("by_ticket_key", q => q.eq("ticketId", ticket._id).eq("key", key)).unique();

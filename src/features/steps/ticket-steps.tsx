@@ -24,6 +24,9 @@ import { StepPanel } from "./step-panel";
 /** The last change that can still be taken back. */
 type Last = { eventId: Id<"ticketStepEvents">; text: string; part: string; step?: string; revision?: number; waited?: boolean; asked?: boolean };
 
+/** The line beside Undo names an answer; it does not repeat a long one. */
+const brief = (words: string) => words.length > 60 ? `${Array.from(words).slice(0, 59).join("")}…` : words;
+
 /** Undo goes away as soon as anything else happened to that step. */
 function canUndo(plan: StepPlan, last: Last) {
   if (last.step === undefined) return !plan.parts.some(part => part.key === last.part);
@@ -110,8 +113,8 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
     const title = `${part.name}, ${name(label)}`;
     const result = await run(decide({ id: ticket._id, part: part.key, step: step.key, revision: step.revision, decision }));
     if (!result?.value.eventId) return;
-    const text = decision.kind === "back" ? s.sentBackNow(title) : decision.kind === "answer" ? s.answeredNow(title, decision.answer)
-      : decision.kind === "ask" ? s.askedNow(title) : decision.kind === "customer" ? s.answeredNow(title, step.ask?.state === "answered" ? step.ask.said : "")
+    const text = decision.kind === "back" ? s.sentBackNow(title) : decision.kind === "answer" ? s.answeredNow(title, brief(decision.answer))
+      : decision.kind === "ask" ? s.askedNow(title) : decision.kind === "customer" ? s.answeredNow(title, brief(step.ask?.state === "answered" ? step.ask.said : ""))
       : s.cell(part.name, name(label), s.state[decision.kind === "ok" ? "done" : decision.state]);
     setLast({ eventId: result.value.eventId, text, part: part.key, step: step.key, revision: step.revision + 1, waited: step.state === "check" || (step.state === "stuck" && !withCustomer(step)), asked: decision.kind === "ask" });
     setLater(keys => keys.filter(key => key !== cellKey({ part: part.key, step: step.key })));

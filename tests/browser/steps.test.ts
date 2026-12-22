@@ -262,15 +262,16 @@ test("one tap asks the customer, and their answer comes back to the step", async
     await panel.getByRole("button", { name: "Ask customer" }).click();
     await panel.getByRole("button", { name: "With customer 1" }).waitFor();
     assert.equal(await panel.getByRole("button", { name: /Needs you/ }).count(), 0);
-    await statusIs(page, "waiting").waitFor();
+    await statusIs(page, "waiting");
     await expectAccessible(page, "map with the customer");
     // Opened from the map, staff may still answer first.
     await cell(page, "receipt.build").click();
     await panel.getByText("Waiting for the customer · Not seen").waitFor();
-    await panel.getByRole("button", { name: "Inside", exact: true }).waitFor();
+    // Words staff are typing outlive the customer's reply.
+    await panel.getByRole("button", { name: "Write another answer" }).click();
+    await panel.getByRole("textbox", { name: "Your answer" }).fill("Ask the bookkeeper");
     assert.equal(await panel.getByRole("button", { name: "Ask customer" }).count(), 0);
     await expectAccessible(page, "step with the customer");
-    await panel.getByRole("button", { name: "All steps" }).click();
 
     await customer.page.goto(`${baseURL}/customer?project=POS&ticket=${id}`);
     const answers = customer.page.locator("[data-answer-view]");
@@ -280,14 +281,16 @@ test("one tap asks the customer, and their answer comes back to the step", async
     await answers.getByText(questionCopy.en.sent, { exact: true }).waitFor();
     assert.equal(await customer.page.getByText(/Receipt, Build|All steps/).count(), 0);
 
-    await panel.getByRole("button", { name: "1 Needs you" }).click();
     await panel.getByText("Customer: “On top”").waitFor();
+    assert.equal(await panel.getByRole("textbox", { name: "Your answer" }).inputValue(), "Ask the bookkeeper");
+    await panel.getByRole("button", { name: "Cancel" }).click();
     await expectAccessible(page, "answer from the customer");
     await panel.getByRole("button", { name: "Use this answer" }).click();
     await panel.getByRole("status").getByText("Receipt, Build: On top").waitFor();
-    await statusIs(page, "inProgress").waitFor();
+    await statusIs(page, "inProgress");
     const step = (await convex.query(api.steps.read, { token, ticket })).plan!.parts.find(part => part.key === "receipt")!.steps.find(item => item.key === "build");
-    assert.deepEqual([step?.state, step?.answer], ["in_progress", "On top"]);
+    assert.deepEqual([step?.state, step?.answer, step?.answerFrom], ["in_progress", "On top", "customer"]);
+    await panel.getByText("Is tax inside the price? Customer: “On top”").waitFor();
     assert.deepEqual([...errors, ...customer.errors], []);
   } finally { await context.close(); await customer.context.close(); }
 });

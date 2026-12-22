@@ -234,10 +234,15 @@ async function withdrawOpen(ctx: StaffWrite, ticketId: Id<"tickets">, askId: Id<
   const now = Date.now();
   await ctx.db.patch(askId, { state: "withdrawn", withdrawnReason: "staff", withdrawnAt: now, updatedAt: now });
   await dropUnreadAskAlerts(ctx, ticketId, [askId]);
+  await settleTurn(ctx, ticketId, now);
+}
+
+/** After a question ends, the Ticket's copies follow, and a Ticket that waited only for questions goes back to work. */
+async function settleTurn(ctx: StaffWrite, ticketId: Id<"tickets">, now: number) {
   await syncTurn(ctx, ticketId);
   const doc = (await ctx.db.get(ticketId))!;
   if (doc.status !== "waiting" || doc.openAsks || doc.latestReply?.awaitingCustomer || doc.latestReply?.answeredCustomerRequest) return;
-  // Only the questions made the Ticket wait, and the customer has said nothing since: put it back.
+  // Only the questions made the Ticket wait, and nothing the customer said since is still to be read: put it back.
   const start = await waitingStart(ctx, doc._id);
   if (start?.before && (await ticketAsks(ctx, doc._id)).some(row => row.sentAt === start.createdAt)) await applyTicketChange(ctx, {
     doc, expectedVersion: doc.version, changes: { status: start.before.status }, action: "status_changed",
@@ -280,25 +285,29 @@ export async function stepAskState(ctx: QueryCtx | MutationCtx, askId: Id<"custo
   if (ask?.state !== "answered") return undefined;
   const [question] = await askQuestions(ctx, askId);
   const answer = (await answersRow(ctx, askId))?.answers[0];
-  const unsure = answer?.choices?.includes(ASK_UNSURE) ?? false;
-  const said = [...(unsure ? [] : [answerText(question, answer, STORED_ANSWER_WORDS)]), ...(answer?.note ? [answer.note] : [])].join(" · ");
-  return { state: "answered" as const, at: ask.changedAt ?? ask.answeredAt!, unsure, said };
+  const said = [answerText(question, answer, STORED_ANSWER_WORDS), ...(answer?.note ? [answer.note] : [])].join(" · ");
+  // "Not sure" decides nothing, so staff read it and answer themselves.
+  return { state: "answered" as const, at: ask.changedAt ?? ask.answeredAt!, unsure: answer?.choices?.includes(ASK_UNSURE) ?? false, said };
 }
 
-/**
- * The step no longer needs its question. One still open is withdrawn. After an
- * answer, the Ticket goes back to work unless the customer still owes something.
- */
+/** The step is done with its question: one still open is withdrawn, and an answer can no longer change. */
 export async function endStepAsk(ctx: StaffWrite, ticketId: Id<"tickets">, askId: Id<"customerAsks">) {
   const ask = await ctx.db.get(askId);
   if (ask?.state === "open") return await withdrawOpen(ctx, ticketId, askId);
-  const doc = (await ctx.db.get(ticketId))!;
-  if (ask?.state !== "answered" || doc.status !== "waiting" || doc.openAsks || doc.latestReply?.awaitingCustomer) return;
-  await applyTicketChange(ctx, {
-    doc, expectedVersion: doc.version, changes: { status: "in_progress" }, action: "status_changed",
-    author: { sessionId: ctx.session._id, ...actorFields(ctx.actor) }, now: Date.now(),
-  });
+  if (ask?.state !== "answered") return;
+  const now = Date.now();
+  await ctx.db.patch(askId, { usedAt: now, updatedAt: now });
+  await settleTurn(ctx, ticketId, now);
 }
+
+/** Undo gives the step its question back. An answer is news again; a withdrawn question stays withdrawn. */
+export async function resumeStepAsk(ctx: MutationCtx, ticketId: Id<"tickets">, askId: Id<"customerAsks">) {
+  if ((await ctx.db.get(askId))?.usedAt === undefined) return;
+  await ctx.db.patch(askId, { usedAt: undefined, updatedAt: Date.now() });
+  await syncTurn(ctx, ticketId);
+}
+
+const isLocked = (ask: Ask) => ask.lockedAt !== undefined || ask.usedAt !== undefined;
 
 export const remind = mutationOperation({
   args: { id: v.id("customerAsks") },
@@ -349,7 +358,7 @@ export const answer = mutationOperation({
       if (!same) throw new Error("REQUEST_ID_CONFLICT");
       return result(row.submittedAt, row.changedAt);
     }
-    if (ask.lockedAt !== undefined) throw new Error("ASK_LOCKED");
+    if (isLocked(ask)) throw new Error("ASK_LOCKED");
     if (row && same) return result(row.submittedAt, row.changedAt);
     const now = Date.now();
     if (row) await ctx.db.patch(row._id, { answers, requestId, sessionId: ctx.session._id, changedAt: now });
@@ -374,7 +383,7 @@ export const retract = mutationOperation({
     const { ask, ticket } = await requireAsk(ctx, ctx.actor, args.id);
     if (ask.state === "withdrawn") throw new Error("ASK_WITHDRAWN");
     if (ask.state === "open") return null;
-    if (ask.lockedAt !== undefined) throw new Error("ASK_LOCKED");
+    if (isLocked(ask)) throw new Error("ASK_LOCKED");
     if ((ticket.openAsks?.length ?? 0) >= ASK_LIMITS.openPerTicket) throw new Error("ASK_LIMIT");
     await ctx.db.delete((await answersRow(ctx, ask._id))!._id);
     await ctx.db.patch(ask._id, { state: "open", answeredAt: undefined, changedAt: undefined, updatedAt: Date.now() });
@@ -442,7 +451,7 @@ function publicAsk(ask: Ask, role: Caller["role"]) {
     id: ask._id, kind: ask.kind, state: ask.state,
     // A withdrawn question's wording is not repeated to the customer.
     title: role === "customer" && ask.state === "withdrawn" ? "" : ask.title,
-    questionCount: ask.questionCount, locked: ask.lockedAt !== undefined,
+    questionCount: ask.questionCount, locked: isLocked(ask),
     ...(ask.neededBy === undefined ? {} : { neededBy: ask.neededBy }),
     ...(ask.sentAt === undefined ? {} : { sentAt: ask.sentAt }),
     ...(ask.answeredAt === undefined ? {} : { answeredAt: ask.answeredAt }),

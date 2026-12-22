@@ -151,7 +151,9 @@ export function answersOutput(deployment: Deployment, ticket: string, asks: Tick
   return { ok: true as const, deployment, ticket, count: asks.length, asks: asks.map(ask => ({
     ask: ask.id, kind: ask.kind, state: ask.state, title: ask.title, neededBy: ask.neededBy ?? null,
     sentAt: ask.sentAt ?? null, answeredAt: ask.answeredAt ?? null, changedAt: ask.changedAt ?? null, locked: ask.locked,
-    questions: answersData(ask.questions ?? [], ask.answers),
+    // Staff read the reply to a step's question first; what they use is the answer of the step.
+    ...(ask.fromStep ? { fromStep: true as const } : {}),
+    questions: answersData(ask.questions ?? [], ask.fromStep ? [] : ask.answers),
   })) };
 }
 

@@ -19,6 +19,8 @@ export const stepValue = v.object({
   question: v.optional(v.string()),
   choices: v.optional(v.array(v.string())),
   answer: v.optional(v.string()),
+  // Absent when staff wrote the answer.
+  answerFrom: v.optional(v.literal("customer")),
   // Why staff sent it back; an empty note still marks a sent-back step.
   note: v.optional(v.string()),
   // Staff passed this question on to the customer. What became of it is read from the question itself.

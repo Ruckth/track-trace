@@ -27,7 +27,7 @@ const en = {
   /** Fits a square of the map. */
   askedShort: "Customer",
   askCustomer: "Ask customer", askedNow: (step: string) => `${step}: sent to the customer`, waitsForCustomer: "Waiting for the customer", seen: "Seen", notSeen: "Not seen",
-  customerSaid: (words: string) => `Customer: “${words}”`, customerUnsure: "The customer is not sure.", useAnswer: "Use this answer",
+  customerSaid: (words: string) => `Customer: “${words}”`, useAnswer: "Use this answer",
   lookAt: "What to look at", line: (line: number) => `line ${line}`, lines: (from: number, to: number) => `lines ${from} to ${to}`,
   openPage: (page: string) => `Open ${page} in a new tab`, spots: "Places to look at", pageGone: "This page cannot be shown now. Ask your agent to send it again.",
   // Resolve with work left
@@ -62,7 +62,7 @@ const th: StepCopy = {
   fixed: note => `แก้แล้ว คุณบอกว่า “${note}”`, fixedPlain: "แก้แล้ว ลองดูอีกครั้ง", youSaid: words => `คุณบอกว่า “${words}”`,
   sentBackNow: step => `${step}: ส่งกลับแก้แล้ว`, answeredNow: (step, words) => `${step}: ${words}`,
   askedShort: "รอลูกค้า", askCustomer: "ถามลูกค้า", askedNow: step => `${step}: ส่งให้ลูกค้าแล้ว`, waitsForCustomer: "กำลังรอลูกค้าตอบ", seen: "เปิดดูแล้ว", notSeen: "ยังไม่เปิดดู",
-  customerSaid: words => `ลูกค้า: “${words}”`, customerUnsure: "ลูกค้าไม่แน่ใจ", useAnswer: "ใช้คำตอบนี้",
+  customerSaid: words => `ลูกค้า: “${words}”`, useAnswer: "ใช้คำตอบนี้",
   lookAt: "สิ่งที่ต้องดู", line: line => `บรรทัด ${line}`, lines: (from, to) => `บรรทัด ${from} ถึง ${to}`,
   openPage: page => `เปิด ${page} ในแท็บใหม่`, spots: "จุดที่ต้องดู", pageGone: "เปิดหน้านี้ไม่ได้ตอนนี้ ให้เอเจนต์ส่งมาอีกครั้ง",
   leftTitle: left => `ยังเหลือ ${left} ขั้นตอน`,

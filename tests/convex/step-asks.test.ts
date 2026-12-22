@@ -80,7 +80,7 @@ test("the customer's reply comes back to the step, and one tap gives it to the a
   await f.reply({ choices: ["o1"] });
   await expect(f.decide({ kind: "customer", at })).rejects.toThrow("STEP_CHANGED");
   const eventId = await f.decide({ kind: "customer", at: await f.saidAt() });
-  expect(await f.step()).toMatchObject({ state: "in_progress", question: QUESTION, answer: "Inside" });
+  expect(await f.step()).toMatchObject({ state: "in_progress", question: QUESTION, answer: "Inside", answerFrom: "customer" });
   expect(await f.step()).not.toHaveProperty("ask");
   // Work goes on, so the answer can no longer change.
   expect(await f.row()).toMatchObject({ status: "in_progress" });
@@ -94,10 +94,13 @@ test("a customer who is not sure leaves the decision with staff", async () => {
   const f = await setup();
   await f.decide({ kind: "ask" });
   await f.reply({ choices: ["unsure"] });
-  expect((await f.step()).ask).toMatchObject({ state: "answered", unsure: true, said: "" });
+  expect((await f.step()).ask).toMatchObject({ state: "answered", unsure: true, said: "Not sure" });
   await expect(f.decide({ kind: "customer", at: await f.saidAt() })).rejects.toThrow("STEP_CHANGED");
+  await f.reply({ choices: ["unsure"], note: "Ask my sister" });
+  expect((await f.step()).ask).toMatchObject({ said: "Not sure · Ask my sister" });
   await f.decide({ kind: "answer", answer: "Inside" });
   expect(await f.step()).toMatchObject({ state: "in_progress", answer: "Inside" });
+  expect(await f.step()).not.toHaveProperty("answerFrom");
   expect(await f.row()).toMatchObject({ status: "in_progress" });
 });
 
@@ -176,4 +179,82 @@ test("two questions: the Ticket keeps waiting until the last one is settled", as
   expect((await f.asks(TOKEN.customer)).filter(ask => ask.state === "open")).toHaveLength(1);
   await f.decide({ kind: "answer", answer: "Inside" });
   expect(await f.row()).toMatchObject({ status: "in_progress" });
+});
+
+test("a used answer stays as it is while another question is open, and Undo opens it again", async () => {
+  const f = await setup();
+  await f.send("receipt.design", "stuck", { question: "Which logo?" });
+  await f.decide({ kind: "ask" });
+  const [first] = await f.asks(TOKEN.customer);
+  await f.reply({ choices: ["o1"] });
+  await f.decide({ kind: "ask" }, "receipt", "design");
+  const used = await f.decide({ kind: "customer", at: await f.saidAt() });
+  expect(await f.row()).toMatchObject({ status: "waiting" });
+  const change = () => f.t.mutation(api.asks.answer, { token: TOKEN.customer, id: first.id, answers: [{ questionId: "q1", choices: ["o2"] }], requestId: crypto.randomUUID() });
+  await expect(change()).rejects.toThrow("ASK_LOCKED");
+  await expect(f.t.mutation(api.asks.retract, { token: TOKEN.customer, id: first.id })).rejects.toThrow("ASK_LOCKED");
+  expect((await f.asks(TOKEN.customer)).find(ask => ask.id === first.id)).toMatchObject({ state: "answered", locked: true });
+  await f.undo(used);
+  await change();
+  expect((await f.step()).ask).toMatchObject({ state: "answered", said: "On top" });
+});
+
+test("a used answer is no reason to keep waiting once staff answer the last question themselves", async () => {
+  const f = await setup();
+  await f.send("receipt.design", "stuck", { question: "Which logo?" });
+  await f.decide({ kind: "ask" });
+  await f.reply({ choices: ["o1"] });
+  await f.decide({ kind: "ask" }, "receipt", "design");
+  await f.decide({ kind: "customer", at: await f.saidAt() });
+  await f.decide({ kind: "answer", answer: "The new one" }, "receipt", "design");
+  expect(await f.row()).toMatchObject({ status: "in_progress" });
+
+  // The agent moving both at once ends them the same way.
+  const both = await setup();
+  await both.send("receipt.build", "stuck", { question: "Which logo?" });
+  await both.decide({ kind: "ask" });
+  await both.reply({ choices: ["o1"] });
+  await both.decide({ kind: "ask" }, "receipt", "build");
+  both.tick();
+  await both.t.mutation(api.steps.update, { token: TOKEN.owner, ticket: both.ticket, updates: [{ target: "totals.build", state: "in_progress" }, { target: "receipt.build", state: "in_progress" }] });
+  expect(await both.row()).toMatchObject({ status: "in_progress" });
+});
+
+test("something the customer wrote besides keeps the Ticket waiting to be read", async () => {
+  const f = await setup();
+  await f.decide({ kind: "ask" });
+  f.tick();
+  await f.t.mutation(api.conversations.send, { token: TOKEN.customer, id: f.id, body: "The printer is new too.", requestId: crypto.randomUUID() });
+  await f.reply({ choices: ["o1"] });
+  await f.decide({ kind: "customer", at: await f.saidAt() });
+  expect(await f.row()).toMatchObject({ status: "waiting", latestReply: { answeredCustomerRequest: true } });
+});
+
+test("the agent sending the same question again leaves it, and its reply, where they are", async () => {
+  const f = await setup();
+  await f.decide({ kind: "ask" });
+  await f.send("totals.build", "stuck", { question: QUESTION, choices: ["Inside", "On top"] });
+  expect(await f.step()).toMatchObject({ ask: { state: "open" } });
+  await f.reply({ choices: ["o1"] });
+  await f.send("totals.build", "stuck", { question: QUESTION, choices: ["Inside", "On top"], say: "The total depends on it." });
+  await f.send("totals.build", "stuck", { say: "Look at the total." });
+  expect(await f.step()).toMatchObject({ say: "Look at the total.", question: QUESTION, choices: ["Inside", "On top"], ask: { state: "answered", said: "Inside" } });
+  // Other choices are another question.
+  await f.send("totals.build", "stuck", { question: QUESTION, choices: ["Inside", "Both"] });
+  expect(await f.step()).not.toHaveProperty("ask");
+  expect(await f.needs()).toBe(1);
+});
+
+test("bringing a removed part back brings its reply back too", async () => {
+  const f = await setup();
+  await f.decide({ kind: "ask" });
+  await f.reply({ choices: ["o1"] });
+  f.tick();
+  const { eventId } = await f.t.mutation(api.steps.edit, { token: TOKEN.owner, id: f.id, edit: { kind: "remove", part: "totals" } });
+  expect(await f.needs()).toBe(0);
+  await f.undo(eventId!);
+  expect(await f.step()).toMatchObject({ state: "stuck", ask: { state: "answered", said: "Inside" } });
+  expect(await f.needs()).toBe(1);
+  const plan = await f.t.run(ctx => ctx.db.query("ticketStepPlans").first());
+  expect(plan!.asks).toHaveLength(1);
 });

@@ -54,7 +54,7 @@ async function turnFlags(ctx: Ctx, ticketId: Id<"tickets">, asks: Ask[], undoing
     return { awaitingCustomer: true };
   }
   const answered = (customerMessage && customerMessage._creationTime >= since)
-    || asks.some(ask => ask.state === "answered" && saidAt(ask) >= (start?.createdAt ?? 0));
+    || asks.some(ask => ask.state === "answered" && ask.usedAt === undefined && saidAt(ask) >= (start?.createdAt ?? 0));
   return { awaitingCustomer: false, ...(answered ? { answeredCustomerRequest: true } : {}) };
 }
 

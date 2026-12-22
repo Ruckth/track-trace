@@ -22,7 +22,7 @@ export function StepDetail({ onBack, ...panel }: { onBack: () => void } & Pick<C
     onBack();
   }}>
     <Button type="button" size="sm" variant="ghost" className="-ms-2.5 justify-self-start" onClick={onBack}><ChevronLeft aria-hidden />{s.all}</Button>
-    <StepPanel key={`${step.state}:${step.ask?.state}`} {...panel} />
+    <StepPanel key={step.state} {...panel} />
     {panel.writable ? <div role="group" aria-label={`${part.name}, ${name(label)}`} className="grid w-full grid-cols-3 gap-1.5 border-t border-border/60 pt-3 sm:flex sm:flex-wrap">
       {STEP_STATES.map(state => <Button key={state} type="button" variant="outline" aria-pressed={step.state === state} onClick={() => set(state)}
         className={cn("max-sm:gap-1 max-sm:px-1 max-sm:text-xs sm:px-2.5", step.state === state && "border-primary/70 bg-primary/20 hover:bg-primary/20")}><StepMark state={state} />{s.state[state]}</Button>)}
