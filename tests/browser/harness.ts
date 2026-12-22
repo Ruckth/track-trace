@@ -81,8 +81,11 @@ export function disclosure(scope: Page | Locator, title: string, { open = false 
 export async function answer(page: Page, question: string | RegExp, choice: "confirm" | "cancel" | "Escape") {
   const prompt = page.getByRole("alertdialog").filter({ hasText: question });
   await prompt.waitFor();
-  if (choice === "Escape") await page.keyboard.press("Escape");
-  else await prompt.getByRole("button").nth(choice === "confirm" ? 1 : 0).click();
+  if (choice === "Escape") {
+    // The question takes focus just after it appears. Until then Escape belongs to the form behind it.
+    await page.waitForFunction(() => document.activeElement?.closest("[role=alertdialog]"));
+    await page.keyboard.press("Escape");
+  } else await prompt.getByRole("button").nth(choice === "confirm" ? 1 : 0).click();
   await prompt.waitFor({ state: "hidden" });
 }
 export function copy(language: Language, key: keyof typeof translations.en, values?: Record<string, string | number>) { return translate(language, key, values); }
