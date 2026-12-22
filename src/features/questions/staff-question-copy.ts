@@ -8,7 +8,7 @@ const en = {
   withdraw: "Withdraw", withdrawTitle: "Withdraw these questions?", withdrawBody: "The customer will not need to answer them.",
   draft: "Draft", showAnswers: "Show answers", copyJson: "Copy JSON", copied: "Copied",
   copyFailed: "Could not copy", noAnswer: "No answer", notSure: "Not sure", other: "Other", yes: "Yes", no: "No",
-  confirmedFix: "Customer confirmed the fix", chosen: "chosen",
+  confirmedFix: "Customer confirmed the fix",
   late: "Late", today: "Today", tomorrow: "Tomorrow",
   questionCount: (count: number) => count === 1 ? "1 question" : `${count} questions`,
   // Editor
@@ -58,7 +58,7 @@ const th: typeof en = {
   withdraw: "ยกเลิกคำถาม", withdrawTitle: "ยกเลิกคำถามชุดนี้?", withdrawBody: "ลูกค้าจะไม่ต้องตอบคำถามชุดนี้",
   draft: "ฉบับร่าง", showAnswers: "ดูคำตอบ", copyJson: "คัดลอก JSON", copied: "คัดลอกแล้ว",
   copyFailed: "คัดลอกไม่สำเร็จ", noAnswer: "ไม่ได้ตอบ", notSure: "ไม่แน่ใจ", other: "อื่น ๆ", yes: "ใช่", no: "ไม่ใช่",
-  confirmedFix: "ลูกค้ายืนยันว่าใช้ได้แล้ว", chosen: "เลือกแล้ว",
+  confirmedFix: "ลูกค้ายืนยันว่าใช้ได้แล้ว",
   late: "เลยกำหนด", today: "วันนี้", tomorrow: "พรุ่งนี้",
   questionCount: count => `${count} ข้อ`,
   editorTitle: reference => `คำถาม · ${reference}`,

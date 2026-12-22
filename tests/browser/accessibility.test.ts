@@ -130,15 +130,12 @@ for (const [role, language] of [["staff", "en"], ["customer", "th"]] as const) {
       await page.keyboard.type(name);
       assert.equal(await title.getAttribute("aria-invalid"), null, "Typing clears the invalid state");
       await page.keyboard.press("Enter");
-      const receipt = composer.getByRole("heading", { name: /POS-\d+/ });
-      await receipt.waitFor();
-      assert.equal(await isFocused(receipt), true, "Confirmation focuses the Ticket receipt");
-      await page.keyboard.press("Tab");
-      const view = composer.getByRole("button", { name: copy(language, "viewSavedTicket", {}, role), exact: true });
-      assert.equal(await isFocused(view), true);
-      await page.keyboard.press("Enter");
       await composer.waitFor({ state: "hidden" });
       await page.waitForFunction(() => new URL(location.href).searchParams.has("ticket"));
+      // The new Ticket opens at once and takes the focus; a notice says that it was sent.
+      await page.getByText(copy(language, "ticketSubmitted", {}, role), { exact: true }).waitFor();
+      await page.getByRole("heading", { name, exact: true }).waitFor();
+      await page.waitForFunction(() => document.activeElement?.closest("#customer-ticket-detail, #staff-ticket-detail, [role=dialog]"));
       const id = new URL(page.url()).searchParams.get("ticket") as Id<"tickets">;
       assert.equal((await convex.query(api.tickets.getTicket, { token, id }))?.title, name);
       assert.equal(uploads(), 0);

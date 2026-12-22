@@ -100,7 +100,8 @@ export function CustomerHome({ project, email, composerLabel, onNewTicket, selec
   const rows = (items: TicketSummary[], heading?: "working" | "fixed") => <TicketList>{items.map(row => {
     const reason = unread.get(row._id);
     return <li key={row._id}>
-      <CustomerTicketRow item={row} selected={row._id === selectedId} unread={reason && copy[reason]} stateShown={heading === customerTicketState(row)} onSelect={actions.onSelect} />
+      <CustomerTicketRow item={row} selected={row._id === selectedId} unread={reason && copy[reason]} stateShown={heading === customerTicketState(row)}
+        unreadShown={heading !== "fixed" || reason !== "fixedNews"} onSelect={actions.onSelect} />
     </li>;
   })}</TicketList>;
   const total = sections.yourTurn.length + sections.working.length + sections.fixed.length;
@@ -181,22 +182,22 @@ function YourTurn({ rows, headingId, headingClass, selectedId, unread, onSelect,
       const others = asks.length - 1;
       const kind: TurnKind = ask?.kind ?? (row.status === "done" ? "fixed" : "reply");
       const reply = row.latestReply;
+      const reason = unread.get(row._id);
       const title = kind === "yesno" && ask ? ask.title
         : kind === "reply" ? (reply?.role === "staff" && reply.excerpt ? reply.excerpt : copy.sendUpdate) : row.title;
       const open = () => ask ? onOpenAsk(row._id, ask.id) : kind === "reply" ? onReply(row._id) : onSelect(row._id);
       const label = ask ? fill(copy.answerNamed, { x: title })
         : [t("viewTicket", { ticket: formatTicketNumber(row.ticketNumber, row.projectKey) }), row.title, t("customerStateYourTurn")].join(", ");
       return <li key={row._id}>
-        <TurnRow ticketId={row._id} kind={kind} example={ask?.example} title={title} label={label} selected={row._id === selectedId} onOpen={open}
+        <TurnRow ticketId={row._id} kind={kind} example={ask?.example} questionCount={ask?.questionCount} title={title} label={label} selected={row._id === selectedId} onOpen={open}
           meta={<>
             {kind === "fixed" ? <span className="font-semibold text-tone-emerald">{copy.isItFixed}</span>
-              : kind === "questions" && ask ? <span>{ask.questionCount === 1 ? copy.oneQuestion : fill(copy.manyQuestions, { n: ask.questionCount })}</span>
-              : <span className="line-clamp-1 min-w-0">{row.title}</span>}
+              : kind !== "questions" && <span className="line-clamp-1 min-w-0">{row.title}</span>}
             {ask?.neededBy !== undefined && <NeededBy at={ask.neededBy} />}
             {others > 0 && <span className="font-semibold"><span aria-hidden>{fill(copy.more, { n: others })}</span><span className="sr-only">{fill(copy.moreName, { n: others })}</span></span>}
-            {/* An answered question hides the messages behind it, so a new one is named here. */}
-            {ask && unread.get(row._id) === "newReply" && <span data-unread className="inline-flex items-center gap-1 font-semibold text-primary">
-              <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" />{copy.newReply}
+            {/* A question hides the messages behind it, so a new one is named. The other rows say it themselves. */}
+            {reason && (!ask || reason === "newReply") && <span data-unread className="inline-flex items-center gap-1 font-semibold text-primary">
+              <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" /><span className={cn(!ask && "sr-only")}>{copy[reason]}</span>
             </span>}
             {ask?.remindedAt !== undefined && <span className="font-semibold text-primary">{copy.reminder}</span>}
           </>}

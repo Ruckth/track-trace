@@ -33,11 +33,9 @@ export function useTicketCapabilities() {
 }
 
 export function useDraftAdapter() {
-  const client = useConvex();
   return {
     createTicket: useMutation(api.tickets.createTicket),
     createUploadIntent: useMutation(api.uploads.createUploadIntent),
-    readTicket: (id: Id<"tickets">) => client.query(api.tickets.getTicket, { id }),
   };
 }
 

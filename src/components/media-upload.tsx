@@ -145,20 +145,23 @@ export function MediaUploadField({
     [items, onFilesAdded, t, disabled],
   );
 
-  function handleRegionPaste(event: React.ClipboardEvent<HTMLDivElement>) {
-    if (disabled) return;
-    const target = event.target as Element | null;
-    if (target?.closest('input, textarea, [contenteditable=""], [contenteditable="true"]')) {
-      return;
-    }
-    const files = Array.from(event.clipboardData?.files ?? []).filter(
-      (file) => file.type.startsWith("image/") || file.type.startsWith("video/"),
-    );
-    if (files.length > 0) {
+  // A screenshot pasted anywhere in the form lands here, also while typing. Text that brings a picture along stays text.
+  useEffect(() => {
+    const form = field.current?.closest("form") ?? field.current;
+    if (!form || disabled) return;
+    const paste = (event: Event) => {
+      const { clipboardData, target } = event as ClipboardEvent;
+      const files = Array.from(clipboardData?.files ?? []).filter(
+        (file) => file.type.startsWith("image/") || file.type.startsWith("video/"),
+      );
+      if (!files.length) return;
+      if (target instanceof Element && target.closest("input, textarea") && clipboardData?.types.includes("text/plain")) return;
       event.preventDefault();
       addFiles(files);
-    }
-  }
+    };
+    form.addEventListener("paste", paste);
+    return () => form.removeEventListener("paste", paste);
+  }, [addFiles, disabled]);
 
   async function handleClipboardPasteAction() {
     if (disabled || !supportsClipboardRead) return;
@@ -252,7 +255,6 @@ export function MediaUploadField({
       ref={field}
       data-slot="media-upload-dropzone"
       data-dragging={isDragging || undefined}
-      onPaste={handleRegionPaste}
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}

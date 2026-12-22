@@ -51,8 +51,10 @@ export function Disclosure({ title, detail, icon, aside, boxed = false, lazy = f
  * Folded parts that share one line: a row of titles, and the open one below it. Each part
  * mounts on first open and is kept, so a half-filled form survives a look at another part.
  */
-export function DisclosureRow({ parts, className }: {
+export function DisclosureRow({ parts, className, children }: {
   parts: { id: string; title: string; icon?: ReactNode; content: ReactNode }[]; className?: string;
+  /** At the end of the line, for one action that needs no part of its own. */
+  children?: ReactNode;
 }) {
   const id = useId();
   const [open, setOpen] = useState<string>();
@@ -64,6 +66,7 @@ export function DisclosureRow({ parts, className }: {
           setOpen(open === part.id ? undefined : part.id);
           if (!visited.includes(part.id)) setVisited([...visited, part.id]);
         }}>{part.icon}{part.title}</Button>)}
+      {children}
     </div>
     {parts.map(part => <div key={part.id} id={`${id}-${part.id}`} hidden={open !== part.id} className="pt-2">
       {visited.includes(part.id) && part.content}

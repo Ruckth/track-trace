@@ -22,6 +22,8 @@ import { answerWords, fill, useQuestionCopy, type QuestionCopy } from "./questio
 import { ExamplePreview, previewText, QuestionView } from "./question-view";
 
 const ADVANCE_PAUSE = 350;
+/** High-contrast modes drop backgrounds, and these bars are nothing else. */
+const forcedBar = "forced-colors:[forced-color-adjust:none]";
 
 type Props = {
   customerId: string; projectId: Id<"projects">; ticket: Ticket; askId: string;
@@ -241,6 +243,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
   if (!question) return <Shell title={title} onBack={onBack}><Loading /></Shell>;
 
   const toFill = recommendable(questions, answers);
+  const noteOpen = noteFor === question.id || Boolean(answers[question.id]?.note);
   return <Shell title={title} onBack={onBack} onConversation={onConversation} bodyRef={body}
     sub={<>
       {due && <span className={cn("font-semibold", due.late ? "text-tone-red" : "text-tone-amber")}>{due.text}</span>}
@@ -257,7 +260,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
               aria-current={current ? "step" : undefined}
               aria-label={fill(copy.questionNumber, { n: position + 1 }) + (done ? `, ${copy.answeredMark}` : "")}
               onClick={() => { setError(undefined); goTo(position); }}>
-              <span aria-hidden className={cn("w-full rounded-full transition-colors", current ? "h-2 bg-primary" : cn("h-1", done ? "bg-tone-emerald" : "bg-muted-foreground/30"))} />
+              <span aria-hidden className={cn("w-full rounded-full transition-colors", forcedBar, current ? "h-2 bg-primary forced-colors:bg-[Highlight]" : cn("h-1", done ? "bg-tone-emerald forced-colors:bg-[CanvasText]" : "bg-muted-foreground/30 forced-colors:bg-[GrayText]"))} />
             </Button>
           </li>;
         })}
@@ -269,12 +272,13 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
         <Button type="button" variant="ghost" onClick={() => { keep(filled.before, filled.index); setFilled(undefined); goTo(filled.index); }}>{t("undo")}</Button>
       </div>}
       {failure && <Notice className="w-full">{failure}</Notice>}
-      <IconButton label={copy.addNote} aria-pressed={noteFor === question.id || Boolean(answers[question.id]?.note)} onClick={() => {
+      {/* A written answer already has room for everything. */}
+      {!noteOpen && question.answer !== "text" && <Button type="button" variant="ghost" className="px-2 text-muted-foreground" onClick={() => {
         window.clearTimeout(timer.current);
         setNoteFor(question.id);
         requestAnimationFrame(() => body.current?.querySelector<HTMLElement>("[data-answer-note]")?.focus());
-      }}><NotebookPen aria-hidden /></IconButton>
-      {toFill >= 2 && <Button type="button" variant="ghost" className="whitespace-normal px-2 leading-tight text-primary" onClick={takeRecommended}>
+      }}><NotebookPen aria-hidden /><span className="max-[359px]:sr-only">{copy.addNote}</span></Button>}
+      {toFill >= 2 && recommendable([question], answers) > 0 && <Button type="button" variant="ghost" className="whitespace-normal px-2 leading-tight text-primary" onClick={takeRecommended}>
         <Star aria-hidden />{copy.useRecommended}
       </Button>}
       {last

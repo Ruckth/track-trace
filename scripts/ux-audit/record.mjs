@@ -386,15 +386,15 @@ const flows = {
       : "No receipt prints after restarting the counter this morning.");
     await shot("details-entered", "Topic and description entered. Record the continuation controls.");
     await hit(b("submitTicket"));
-    const receipt = page.getByRole("heading", { name: /POS-\d{4,}/ }).last();
-    await receipt.waitFor();
-    const reference = (await receipt.innerText()).match(/POS-\d+/)[0];
-    finish();
-    await shot("confirmation", "The created Ticket opens with its number in the confirmation.");
-    obs.notes = { reference, decisionActivations: 2 };
-    await hit(b("closeDialog"));
     await dialog().waitFor({ state: "hidden" });
-    await shot("return-to-list", "Close the confirmation and inspect the returned focus.");
+    await page.getByRole("heading", { name: title, exact: true }).waitFor();
+    const reference = (await page.locator("#customer-ticket-detail nav").innerText()).match(/POS-\d+/)[0];
+    finish();
+    await shot("confirmation", "The created Ticket opens at once, and a notice says that it was sent.");
+    obs.notes = { reference, decisionActivations: 2 };
+    await hit(b("detailBack"));
+    await page.locator("#customer-ticket-detail").waitFor({ state: "hidden" });
+    await shot("return-to-list", "Back to the list, with focus on the new line.");
     obs.notes.focusAfterClose = (await scan(page)).focus;
   },
 
@@ -451,10 +451,8 @@ const flows = {
     await shot("note-saved");
     await hit(dialog().getByRole("button", { name: t("closeDialog"), exact: true }));
     await shot("returned-to-draft", "The media thumbnails return with the note count.");
-    await hit(b("composerPreview"));
-    await shot("review");
     await hit(b("submitTicket"));
-    await page.getByRole("heading", { name: /POS-\d{4,}/ }).last().waitFor();
+    await page.getByRole("heading", { name: title, exact: true }).waitFor();
     const created = await searchTitle(customer.token, title);
     assert.ok(created);
     finish();

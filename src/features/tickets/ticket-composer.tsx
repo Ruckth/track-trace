@@ -13,11 +13,10 @@ import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/lib/i18n";
 import { canMarkupImage, type PendingMedia } from "@/lib/types";
-import { Eye, Pencil, SlidersHorizontal } from "lucide-react";
+import { Pencil, SlidersHorizontal } from "lucide-react";
 import { lazy, Suspense, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import type { MediaViewerHandle } from "@/components/media-viewer";
-import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import type { ComposerStep, DisposableTicketDraft } from "./draft";
 import { useTicketDraft } from "./use-composer";
 import type { Id } from "@convex/_generated/dataModel";
@@ -38,7 +37,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
   const { t, language } = useI18n();
   const { copy: routing } = useRoutingCopy();
   const local = (en: string, th: string) => language === "th" ? th : en;
-  const { owner, busy, hasContent, mediaEnabled, title, description, items, annotations, error, progress, stage, canceled, confirmedId, step, readTicket, retryLocked, setTitle, setDescription,
+  const { owner, busy, hasContent, mediaEnabled, title, description, items, annotations, error, progress, stage, canceled, step, retryLocked, setTitle, setDescription,
     setItems, routingClassification, viewerMedia, viewerAnnotations, annotationCounts,
     createPendingAnnotation, updatePendingAnnotation, deletePendingAnnotation, submit: submitDraft } = useTicketDraft(draftOwner);
   const [editingItem, setEditingItem] = useState<PendingMedia | null>(null);
@@ -49,10 +48,8 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
   const viewerRef = useRef<MediaViewerHandle>(null);
   const [pendingRemoval, setPendingRemoval] = useState<PendingMedia | null>(null);
   const [issue, setIssue] = useState<ReturnType<typeof ticketDraftIssue>>(null);
-  const [receipt, setReceipt] = useState<{ reference: string; projectKey: string } | "loading" | "failed" | null>(null);
   const [focusRequest, setFocusRequest] = useState<string | null>(null);
   const errorSummary = useRef<HTMLDivElement>(null);
-  const receiptHeading = useRef<HTMLHeadingElement>(null);
   const guided = role === "customer" && step !== null;
   const failed = !busy && (Boolean(error) || canceled);
   const titleInvalid = issue === "REQUIRED_TITLE" || issue === "TITLE_TOO_LONG";
@@ -87,10 +84,6 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
   useLayoutEffect(() => {
     if (active && failed) errorSummary.current?.focus();
   }, [active, failed]);
-  useLayoutEffect(() => {
-    if (active && confirmedId) receiptHeading.current?.focus();
-  }, [active, confirmedId]);
-
   function goTo(next: ComposerStep | null, focus = next ? stepHeadingId : titleId) {
     owner.setStep(next);
     setFocusRequest(focus);
@@ -105,17 +98,6 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
     return false;
   }
 
-  async function loadReceipt(id: Id<"tickets">) {
-    setReceipt("loading");
-    try {
-      const ticket = await readTicket(id);
-      if (!ticket) { setReceipt("failed"); return; }
-      setReceipt({ reference: formatTicketNumber(ticket.ticketNumber, ticket.projectKey), projectKey: ticket.projectKey });
-    } catch {
-      setReceipt("failed");
-    }
-  }
-
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (guided && currentStep !== 3) {
@@ -124,23 +106,13 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
     }
     if (!validateDraft() || mediaEnabled === undefined) return;
     if (!(await submitDraft())) return;
-    const id = owner.lastSubmittedId;
-    setSelectedMediaId(null);
-    setPendingRemoval(null);
-    if (id) void loadReceipt(id);
+    toast.success(t("ticketSubmitted"));
+    onSubmitted(owner.lastSubmittedId);
   }
 
   function advanceGuide() {
     if (currentStep === 1 && validateDraft()) goTo(mediaEnabled ? 2 : 3);
     else if (currentStep === 2) goTo(3);
-  }
-
-  async function copyReceipt(id: Id<"tickets">, projectKey: string) {
-    const link = new URL(window.location.pathname, window.location.origin);
-    link.searchParams.set("project", projectKey);
-    link.searchParams.set("ticket", id);
-    try { await navigator.clipboard.writeText(link.href); }
-    catch { toast.error(t("ticketCopyFailed")); }
   }
 
   function openMedia(item: PendingMedia) {
@@ -195,31 +167,16 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
   const descriptionCounter = description.length >= DESCRIPTION_MAX_LENGTH * 0.8;
   const titleError = titleInvalid ? t(issue === "TITLE_TOO_LONG" ? "titleTooLong" : "requiredTitle") : null;
 
-  if (confirmedId) return <section className="space-y-3" aria-labelledby={`${titleId}-receipt`}>
-    <h3 id={`${titleId}-receipt`} ref={receiptHeading} tabIndex={-1} className="text-lg font-semibold">
-      {t("ticketSubmitted")}{receipt && typeof receipt === "object" ? ` · ${receipt.reference}` : ""}
-    </h3>
-    {(!receipt || receipt === "loading") && <Loading />}
-    {receipt === "failed" && <Notice tone="warning">{t("receiptNumberFailed")}</Notice>}
-    <div className="flex flex-wrap gap-2">
-      <Button type="button" onClick={() => onSubmitted(confirmedId)}>{t("viewSavedTicket")}</Button>
-      {receipt === "failed" && <Button type="button" variant="outline" onClick={() => void loadReceipt(confirmedId)}>
-        {t("retryTicketNumber")}
-      </Button>}
-      {receipt && typeof receipt === "object" && <Button type="button" variant="outline" onClick={() => void copyReceipt(confirmedId, receipt.projectKey)}>{t("copyTicketLink")}</Button>}
-    </div>
-  </section>;
-
   const chosen = [routingClassification?.product, routingClassification?.symptom, routingClassification?.restricted].filter(Boolean).length;
   const options = { id: "options", title: routing.options + (chosen ? ` (${chosen})` : ""), icon: <SlidersHorizontal aria-hidden />, content: <div className="px-2">
     <TicketRoutingFields projectId={owner.projectId} value={routingClassification} onChange={owner.setRoutingClassification} disabled={editsDisabled} />
   </div> };
-  const review = <section id={`${titleId}-preview`} aria-label={t(guided ? "reviewTicket" : "composerPreview")} className="space-y-3">
+  const review = <section aria-label={t("reviewTicket")} className="space-y-3">
     <div>
       <div className="flex flex-wrap items-center gap-2">
         <h4 className="font-semibold">{t("reviewTopic")}</h4>
         <Button type="button" variant="ghost" size="sm" disabled={editsDisabled}
-          onClick={() => goTo(guided ? 1 : null, titleId)}>{local("Edit Topic", "แก้ไขหัวข้อ")}</Button>
+          onClick={() => goTo(1, titleId)}>{local("Edit Topic", "แก้ไขหัวข้อ")}</Button>
       </div>
       <p className="break-words">{title.trim() || t("composerUntitled")}</p>
     </div>
@@ -227,7 +184,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
       <div className="flex flex-wrap items-center gap-2">
         <h4 className="font-semibold">{t("reviewDescription")}</h4>
         <Button type="button" variant="ghost" size="sm" disabled={editsDisabled}
-          onClick={() => goTo(guided ? 1 : null, descriptionId)}>{local("Edit description", "แก้ไขรายละเอียด")}</Button>
+          onClick={() => goTo(1, descriptionId)}>{local("Edit description", "แก้ไขรายละเอียด")}</Button>
       </div>
       <p className="whitespace-pre-wrap break-words text-sm">{description.trim() || t("noDescription")}</p>
     </div>
@@ -235,7 +192,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
       <div className="flex flex-wrap items-center gap-2">
         <h4 className="font-semibold">{t("reviewMedia", { count: items.length })}</h4>
         <Button type="button" variant="ghost" size="sm" disabled={editsDisabled}
-          onClick={() => goTo(guided ? 2 : null, mediaId)}>{local("Edit photos & videos", "แก้ไขรูปและวิดีโอ")}</Button>
+          onClick={() => goTo(2, mediaId)}>{local("Edit photos & videos", "แก้ไขรูปและวิดีโอ")}</Button>
       </div>
       {items.length > 0 && <ul className="space-y-2">
         {items.map((item, index) => <li key={item.id}>
@@ -292,7 +249,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
           annotationCounts={annotationCounts} disabled={!active || editsDisabled} /></Suspense> : pickerLoading}
         {items.length ? <p className="text-sm leading-5 text-muted-foreground">{annotations.length ? t("pinSummary", { count: annotations.length }) : t("pinHint")}</p> : null}
       </div>}
-      {!guided && <DisclosureRow className="-mx-2" parts={[options, { id: "preview", title: t("composerPreview"), icon: <Eye aria-hidden />, content: <div className="px-2">{review}</div> }]} />}
+      {!guided && <DisclosureRow className="-mx-2" parts={[options]} />}
       {guided && currentStep === 3 && review}
       {failed && <Notice ref={errorSummary} tabIndex={-1} role="group" aria-labelledby={`${titleId}-submit-result`}>
         <div id={`${titleId}-submit-result`}>

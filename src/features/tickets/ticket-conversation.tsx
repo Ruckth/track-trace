@@ -48,7 +48,10 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
   const canQuote = writable && !isDraftSubmitting(draft) && !draft.retryLocked;
   const mediaFromReplies = new Set(ticket.replyMediaKeys ?? []);
   const openingMedia = role === "customer" ? ticket.media.filter(file => !mediaFromReplies.has(file.key)) : [];
-  const visibleIds = new Set(messages.results.map(message => message._id));
+  // A question that still waits stands at the top of the page, so the thread does not repeat it.
+  const waitingAsks = new Set(ticket.openAsks?.map(ask => ask.id));
+  const shown = messages.results.filter(message => !message.ask || !waitingAsks.has(message.ask.id));
+  const visibleIds = new Set(shown.map(message => message._id));
   const needsReply = role === "customer" && expectsPlainAnswer(ticket);
   const hasQuestion = needsReply && ticket.latestReply?.awaitingCustomer === true;
   const question = useOpenReplyRequest(ticket._id, hasQuestion);
@@ -99,14 +102,14 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
       {(messages.status === "CanLoadMore" || messages.status === "LoadingMore") &&
         <Button type="button" size="sm" variant="ghost" busy={messages.status === "LoadingMore"}
           onClick={() => messages.loadMore(10)}>{t("loadOlderMessages")}</Button>}
-      {messages.results.length > 0 && <ol ref={list} className={cn("divide-y divide-border/60", role === "customer" && "border-t border-border/60")}>
-        {[...messages.results].reverse().map(message => <ThreadMessage key={message._id}
+      {shown.length > 0 && <ol ref={list} className={cn("divide-y divide-border/60", role === "customer" && "border-t border-border/60")}>
+        {[...shown].reverse().map(message => <ThreadMessage key={message._id}
           message={message} viewerRole={role} onOpenAsk={onOpenAsk} onReply={canQuote ? () => focusReply(message) : undefined}
           onJump={message.inReplyTo && visibleIds.has(message.inReplyTo) ? () => focusMessage(message.inReplyTo!) : undefined}
           onOpenMedia={onOpenMedia} onOpenEvidence={onOpenEvidence} />)}
       </ol>}
-      <TicketReplyForm draft={replyDraft} state={draft} ticket={ticket} role={role} writable={writable} divided={role === "customer" || messages.results.length > 0}
-        textarea={textarea} send={send} needsAnswer={needsReply} currentAnswer={currentAnswer} question={question}
+      <TicketReplyForm draft={replyDraft} state={draft} ticket={ticket} role={role} writable={writable} divided={role === "customer" || shown.length > 0}
+        textarea={textarea} send={send} needsAnswer={needsReply} currentAnswer={currentAnswer} question={question} questionLast={Boolean(question) && shown[0]?._id === question?._id}
         onAnswer={() => {
           replyDraft.update({ answer: currentAnswer });
           if (question) focusReply(question);
@@ -123,7 +126,7 @@ function Post({ label, role, at, action, children }: { label: string; role: Mess
     <div className="flex min-w-0 items-start gap-2">
       <div className="flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
         <span className="text-control font-semibold text-foreground">{label}</span>
-        <ShortTime at={at} />
+        <ShortTime at={at} clock />
       </div>
       {/* A 44 px button overlaps the space around this 24 px line instead of stretching it. */}
       {action && <div className="flex h-6 shrink-0 items-center">{action}</div>}

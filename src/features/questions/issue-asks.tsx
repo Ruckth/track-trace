@@ -16,10 +16,9 @@ export function IssueAsks({ ticket, onOpenAsk }: { ticket: Ticket; onOpenAsk: (a
   const checking = ticket.status === "done" && ticket.customerCheck === "asked";
   if (!asks.length && ticket.status !== "done") return null;
   return <section aria-label={copy.questions} className={cn(asks.length > 0 && "-mx-1 divide-y divide-border/60 overflow-hidden rounded-lg bg-primary/5")}>
-    {asks.map(ask => <TurnRow key={ask.id} ticketId={ticket._id} kind={ask.kind} example={ask.example}
+    {asks.map(ask => <TurnRow key={ask.id} ticketId={ticket._id} kind={ask.kind} example={ask.example} questionCount={ask.questionCount}
       title={ask.title} label={fill(copy.answerNamed, { x: ask.title })} onOpen={() => onOpenAsk(ask.id)}
       meta={<>
-        {ask.kind === "questions" && <span>{ask.questionCount === 1 ? copy.oneQuestion : fill(copy.manyQuestions, { n: ask.questionCount })}</span>}
         {ask.neededBy !== undefined && <NeededBy at={ask.neededBy} />}
         {ask.remindedAt !== undefined && <span className="font-medium text-foreground">{copy.reminder}</span>}
       </>}

@@ -299,8 +299,8 @@ test("staff phone menu returns focus after Team and detail actions have touch ta
     await page.locator("button[data-ticket-id]:visible").first().tap();
     const edit = page.getByRole("button", { name: copy("en", "edit"), exact: true });
     await edit.waitFor();
-    const detail = page.locator("header").filter({ has: edit });
-    for (const button of [edit, detail.getByRole("button", { name: / · [A-Z]+-\d+$/ }).last()]) {
+    const detail = page.locator("#staff-ticket-detail");
+    for (const button of [edit, detail.getByRole("button", { name: new RegExp(`^${copy("en", "detailStatus")} · .* · [A-Z]+-\\d+$`) })]) {
       const bounds = await button.boundingBox();
       assert.ok(bounds && bounds.width >= 44 && bounds.height >= 44, "detail action has a 44 px touch target");
     }

@@ -303,7 +303,7 @@ test("customer questions: two lines answer side by side, a reply stays unread, a
     await page.goto(`${baseURL}/customer?project=${project.key}&ticket=${third}&ask=nonsense`);
     await view(page).getByText(words.unavailable).waitFor();
     await button(view(page), words.done).tap();
-    await page.locator("#customer-ticket-detail [data-ask-message]").waitFor();
+    await page.locator("#customer-ticket-detail").getByRole("region", { name: words.questions }).waitFor();
   } finally { await context.close(); }
 });
 
@@ -362,22 +362,32 @@ test("customer questions: unsent answers survive reload, Back returns, a withdra
     await turn(page, ticket).locator(`[data-ticket-id="${ticket}"]`).tap();
     await button(view(page), words.conversation).tap();
     const detail = page.locator("#customer-ticket-detail");
-    await detail.locator("[data-ask-message]").waitFor();
+    const waiting = detail.getByRole("region", { name: words.questions });
+    await waiting.waitFor();
+    // The set stands at the top, so the conversation does not list it again.
+    assert.equal(await detail.locator("[data-ask-message]").count(), 0);
     await shot(page, "en-390-issue");
     await assertFits(page, "issue");
     await expectAccessible(page, "customer issue with an open set");
-    await button(detail.getByRole("region", { name: words.questions }), words.answerNamed.replace("{x}", "Receipt printing")).tap();
+    await button(waiting, words.answerNamed.replace("{x}", "Receipt printing")).tap();
     await prompt(page, questions[0].prompt);
     await page.goBack();
-    await detail.locator("[data-ask-message]").waitFor();
+    await waiting.waitFor();
     assert.equal(param(page, "ask"), null);
     assert.equal(param(page, "ticket"), ticket);
+
+    // Leaving the questions through their conversation button adds no second step for the same issue.
+    await button(waiting, words.answerNamed.replace("{x}", "Receipt printing")).tap();
+    await button(view(page), words.conversation).tap();
+    await waiting.waitFor();
+    await page.goBack();
+    await page.waitForURL(url => !url.searchParams.has("ticket"));
 
     // A direct link lands on the issue when closed.
     await page.goto(`${baseURL}/customer?project=${project.key}&ticket=${ticket}&ask=${askId}`);
     await prompt(page, questions[0].prompt);
     await button(view(page), words.back).tap();
-    await detail.locator("[data-ask-message]").waitFor();
+    await waiting.waitFor();
 
     await page.goto(`${baseURL}/customer?project=${project.key}&ticket=${ticket}&ask=${askId}`);
     await prompt(page, questions[0].prompt);
@@ -467,7 +477,7 @@ test("customer questions: Thai screens fit, read and pass accessibility checks",
     await shot(page, "th-1440-issue");
     await turn(page, drawer).locator(`[data-ticket-id="${drawer}"]`).click();
     await button(view(page), thai.conversation).click();
-    await page.locator("#customer-ticket-detail [data-ask-message]").waitFor();
+    await page.locator("#customer-ticket-detail").getByRole("region", { name: thai.questions }).waitFor();
     await shot(page, "th-1440-issue-asked");
     await page.setViewportSize(phone.viewport);
     await assertFits(page, "issue");

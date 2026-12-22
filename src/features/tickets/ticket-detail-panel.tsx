@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Maximize2, Minimize2, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, FileCode2, Flag, History, Paperclip, Pencil, RotateCcw } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, Maximize2, Minimize2, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, FileCode2, Flag, History, MessageCircleQuestion, Paperclip, Pencil, RotateCcw } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import { AnnotationList, DescriptionWithTags } from "@/components/annotation-notes";
@@ -10,7 +10,9 @@ import { TicketTagEditor } from "@/components/ticket-tag-editor";
 import { TicketTagList } from "@/components/ticket-tags";
 import { TicketUrgency } from "@/components/ticket-urgency";
 import { AlertDialog } from "@/components/ui/alert-dialog";
+import { customerReplied } from "@/components/ticket-customer-reply";
 import { Button, IconButton } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { Dialog } from "@/components/ui/dialog";
 import { Disclosure, DisclosureRow } from "@/components/ui/disclosure";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -108,8 +110,9 @@ export function TicketDetailPanel(props: PanelProps) {
       close();
     }
   }} aria-label={ticket ? undefined : t("ticket")} aria-labelledby={ticket ? heading : undefined}
-    className="aurora-ticket min-w-0 space-y-2 p-3 pt-1.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-sm:-mx-3 max-sm:-mt-3 max-sm:rounded-none max-sm:border-x-0 max-sm:border-t-0 sm:px-5 sm:pb-5 sm:pt-3">
-    <nav aria-label={t("ticket")} className="flex min-w-0 flex-wrap items-center gap-x-1">
+    className="aurora-ticket min-w-0 space-y-2 p-3 pt-1.5 outline-none focus-visible:ring-inset focus-visible:ring-ring sm:focus-visible:ring-2 max-sm:-mx-3 max-sm:-mt-3 max-sm:rounded-none max-sm:border-x-0 max-sm:border-t-0 max-sm:pt-0 sm:px-5 sm:pb-5 sm:pt-3">
+    {/* On phones this is the page's only bar, so it stays in reach. */}
+    <nav aria-label={t("ticket")} className="flex min-w-0 flex-wrap items-center gap-x-1 max-sm:sticky max-sm:top-0 max-sm:z-10 max-sm:-mx-3 max-sm:border-b max-sm:border-border/60 max-sm:bg-card max-sm:px-3">
       <IconButton className="-ms-2" onClick={close} label={t("detailBack")}><ArrowLeft /></IconButton>
       {reference && <TicketReferenceCopy reference={reference} />}
       <div className="ms-auto flex items-center">{tools}</div>
@@ -124,6 +127,7 @@ export function TicketDetailPanel(props: PanelProps) {
 function CustomerStatus({ ticket }: { ticket: Ticket }) {
   const { t } = useI18n();
   const state = customerTicketState(ticket);
+  if (state === "your_turn") return <Chip tone="primary" icon={MessageCircleQuestion}>{t(customerStateKeys[state])}</Chip>;
   return <TicketStatusMark status={customerStateMark(state, ticket.status)} label={t(customerStateKeys[state])} />;
 }
 
@@ -153,7 +157,6 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [assigning, setAssigning] = useState(false);
-  const assignmentId = useId();
   const [mediaOpen, setMediaOpen] = useState(initialSection === "media");
   const [mediaIndex, setMediaIndex] = useState(0);
   const [evidenceRequest, setEvidenceRequest] = useState<{ item: MessageEvidenceInput; nonce: number } | null>(null);
@@ -255,12 +258,13 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
     {/* On phones the two status controls keep their own line. */}
     <div className="flex min-w-0 items-center justify-between gap-1.5 max-sm:w-full">
       <StatusMenu status={ticket.status} busy={props.statusBusy} number={number} onSelect={status => props.onMove(ticket._id, status)} />
-      <Button aria-disabled={props.statusBusy || undefined} className={busyControl} aria-label={t(primary.label) + " · " + number} onClick={() => {
+      {/* While the customer has the next step, moving on is possible but not the obvious thing to do. */}
+      <Button variant={ticket.status === "waiting" && !customerReplied(ticket) ? "outline" : "default"} aria-disabled={props.statusBusy || undefined} className={busyControl} aria-label={t(primary.label) + " · " + number} onClick={() => {
         if (!props.statusBusy) props.onMove(ticket._id, primary.status);
       }}>{t(primary.label)}<ArrowRight aria-hidden className="max-sm:hidden" /></Button>
     </div>
     {urgencyControl}
-    <TicketAssignmentButton ticket={ticket} open={assigning} controls={assignmentId} onToggle={() => setAssigning(!assigning)} />
+    <TicketAssignmentButton ticket={ticket} open={assigning} onToggle={() => setAssigning(!assigning)} />
   </>);
 
   return <div className="min-w-0 space-y-2.5 [overflow-wrap:anywhere]">
@@ -277,7 +281,7 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
       <StaffAsks ticket={ticket} facts={facts}>
         {!archived && props.statusRecovery}
         {!archived && edit === "urgency" && <TicketUrgencyEdit item={ticket} operations={operations} onClose={finishEdit} />}
-        <TicketAssignment id={assignmentId} ticket={ticket} open={assigning} />
+        <TicketAssignment ticket={ticket} open={assigning} />
         <div className="space-y-1.5">{description}</div>
       </StaffAsks>
       {archived ? <div className="space-y-1">
@@ -288,7 +292,6 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
       {!archived && props.onOpenAsk && <IssueAsks ticket={ticket} onOpenAsk={props.onOpenAsk} />}
       <TicketConversation ticket={ticket} role="customer" onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest}
         onOpenAsk={props.onOpenAsk} focusReply={props.focusReply} onReplyFocused={props.onReplyFocused}>{description}</TicketConversation>
-      {error && <Notice>{error}</Notice>}
     </>}
     <div className="border-t border-border/60 pt-1.5">
       {ticket.media.length > 0 && <Disclosure summaryRef={mediaButton} icon={<Paperclip aria-hidden />} title={t("detailMedia", { count: ticket.media.length })}
@@ -324,19 +327,18 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
           </p>
           <TicketHistory key={ticket._id} id={ticket._id} staff={staff} />
         </div> },
-        ...(archived ? [] : [{ id: "more", title: t("detailActions"), icon: <Ellipsis aria-hidden />, content: <div className="space-y-3 px-2">
-          {props.role === "staff" && <Disclosure lazy title={t("ticketTags")}><TicketTagEditor item={ticket} /></Disclosure>}
-          <Button type="button" variant="outline" disabled={busy || (!staff && edit === "content")} className="text-destructive" onClick={() => {
-            if (props.role === "staff") setConfirming(true);
-            else {
-              const request = () => props.onArchiveRequest(ticket);
-              if (viewer.current) viewer.current.requestClose(request);
-              else request();
-            }
-          }}>{t("archive")}</Button>
-          {staff && error && <Notice>{error}</Notice>}
+        ...(archived || !staff ? [] : [{ id: "more", title: t("detailActions"), icon: <Ellipsis aria-hidden />, content: <div className="space-y-3 px-2">
+          <Disclosure lazy title={t("ticketTags")}><TicketTagEditor item={ticket} /></Disclosure>
+          <Button type="button" variant="outline" disabled={busy} className="text-destructive" onClick={() => setConfirming(true)}>{t("archive")}</Button>
+          {error && <Notice>{error}</Notice>}
         </div> }]),
-      ]} />
+      ]}>
+        {props.role === "customer" && !archived && <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" disabled={edit === "content"} onClick={() => {
+          const request = () => props.onArchiveRequest(ticket);
+          if (viewer.current) viewer.current.requestClose(request);
+          else request();
+        }}><Archive aria-hidden />{t("archive")}</Button>}
+      </DisclosureRow>
     </div>
     {staff && <AlertDialog open={confirming} onOpenChange={setConfirming} title={staffCopy.archiveTitle(number)}
       description={t("archiveConfirm")} confirmLabel={t("archive")}

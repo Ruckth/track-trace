@@ -41,8 +41,10 @@ async function staffAt(id: Id<"tickets">, { language = "en" as Language, device 
   await f.page.goto(`${baseURL}/staff?project=POS&view=${view}&ticket=${id}`);
   const words = staffQuestionCopy[language];
   const block = f.page.getByRole("region", { name: words.questions, exact: true });
-  await block.waitFor();
-  return { ...f, words, block };
+  // The part under the facts appears with the first question; asking starts among the facts.
+  const ask = f.page.locator("#staff-ticket-detail").or(f.page.getByRole("dialog")).getByRole("button", { name: words.questions, exact: true });
+  await ask.or(block).first().waitFor();
+  return { ...f, words, block, ask };
 }
 
 const editorFor = (page: Page, words: (typeof staffQuestionCopy)[Language]) => page.getByRole("dialog").filter({ has: page.getByRole("button", { name: words.send, exact: true }) });
@@ -96,7 +98,7 @@ for (const [name, device] of [["desktop", desktop], ["phone", phone]] as const) 
     const { page, words, block } = f;
     try {
       await shot(page, `en-${name}-block-empty`);
-      await block.getByRole("button", { name: words.questions, exact: true }).click();
+      await f.ask.click();
       const editor = editorFor(page, words);
       const prompt = editor.getByRole("textbox", { name: words.questionN(1), exact: true });
       await prompt.and(page.locator(":focus")).waitFor();
@@ -169,7 +171,7 @@ test("staff questions: drafts save themselves, reopen, name the first problem an
   const f = await staffAt(id);
   const { page, words, block } = f;
   try {
-    const create = block.getByRole("button", { name: words.questions, exact: true });
+    const create = f.ask;
     await create.click();
     let editor = editorFor(page, words);
     // Closing an untouched editor keeps nothing.
@@ -219,7 +221,7 @@ test("staff questions: pasted JSON explains what is wrong and then fills the set
   const f = await staffAt(id);
   const { page, words, block } = f;
   try {
-    await block.getByRole("button", { name: words.questions, exact: true }).click();
+    await f.ask.click();
     const editor = editorFor(page, words);
     await editor.getByRole("button", { name: words.json, exact: true }).click();
     const box = page.getByRole("textbox", { name: words.jsonLabel, exact: true });
@@ -434,7 +436,7 @@ test("staff questions: a Resolved Ticket shows the customer's confirmation and o
   const f = await staffAt(id);
   try {
     await f.block.getByText(f.words.confirmedFix, { exact: true }).waitFor();
-    assert.equal(await f.block.getByRole("button", { name: f.words.questions, exact: true }).count(), 0);
+    assert.equal(await f.ask.count(), 0);
     await shot(f.page, "en-desktop-block-fixed");
     assert.deepEqual(f.errors, []);
   } finally { await f.context.close(); }
@@ -445,7 +447,7 @@ test("staff questions: a draft changed elsewhere keeps the writer's text and off
   const f = await staffAt(id);
   const { page, words, block } = f;
   try {
-    await block.getByRole("button", { name: words.questions, exact: true }).click();
+    await f.ask.click();
     const editor = editorFor(page, words);
     const prompt = editor.getByRole("textbox", { name: words.questionN(1), exact: true });
     await prompt.fill("Mine");
@@ -484,7 +486,7 @@ for (const [name, device] of [["desktop", desktop], ["phone", phone]] as const) 
     const { page, words, block } = f;
     try {
       await shot(page, `th-${name}-block-open`);
-      await block.getByRole("button", { name: words.questions, exact: true }).click();
+      await f.ask.click();
       const editor = editorFor(page, words);
       await editor.getByRole("textbox", { name: words.questionN(1), exact: true }).and(page.locator(":focus")).waitFor();
       await page.keyboard.type("ตอนอินเทอร์เน็ตล่ม ให้ระบบทำอย่างไร");

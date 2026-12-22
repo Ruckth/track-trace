@@ -8,6 +8,7 @@ import { Check, Images, MapPin, MessageCircleQuestion } from "lucide-react";
 import type { TicketSummary } from "../../../shared/ticket-contracts";
 import { answerWords, useQuestionCopy } from "@/features/questions/question-copy";
 import { localizeAnswerSummary } from "../../../shared/customer-asks";
+import { cn } from "@/lib/utils";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { customerTicketState, expectsPlainAnswer } from "../../../shared/ticket-state";
 
@@ -24,10 +25,12 @@ export const customerStateKeys = {
  * One customer Ticket in the private feed: title, one line of the latest
  * message, its state in words, then who owes the next step and when it last moved.
  */
-export function CustomerTicketRow({ item, selected, unread, stateShown = false, onSelect }: {
+export function CustomerTicketRow({ item, selected, unread, unreadShown = true, stateShown = false, onSelect }: {
   item: TicketSummary;
   /** Why it is unread, in words. */
   unread?: string;
+  /** Off where the heading says the same: the dot stays. */
+  unreadShown?: boolean;
   /** The heading above already names the state. */
   stateShown?: boolean;
   selected: boolean;
@@ -50,7 +53,8 @@ export function CustomerTicketRow({ item, selected, unread, stateShown = false, 
   const updatedAt = Math.max(item.updatedAt, reply?.at ?? 0);
   const activity = t("updatedOn", { date: formatDate(updatedAt) });
   const needsReply = expectsPlainAnswer(item);
-  const youReplied = waiting && !needsReply && !item.openAsks?.length && (reply?.answeredCustomerRequest || reply?.role === "customer");
+  // The customer's own last message already starts with "You".
+  const youReplied = waiting && !needsReply && !item.openAsks?.length && reply?.role !== "customer" && reply?.answeredCustomerRequest;
   const unreadId = `${excerptId}-unread`;
   const description = [unread ? unreadId : "", excerpt ? excerptId : "", needsReply || youReplied ? replyStateId : "", activityId].filter(Boolean).join(" ");
 
@@ -61,7 +65,7 @@ export function CustomerTicketRow({ item, selected, unread, stateShown = false, 
     </Chip> : youReplied && <Chip id={replyStateId} tone="emerald" icon={Check} className="shrink-0">{t("customerQueueYouReplied")}</Chip>}
     facts={<>
       {unread && <span id={unreadId} data-unread className="inline-flex items-center gap-1 font-semibold text-primary">
-        <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" />{unread}
+        <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" /><span className={cn(!unreadShown && "sr-only")}>{unread}</span>
       </span>}
       {item.openedByStaff && <span>{t("threadTeam")}</span>}
       {item.mediaCount > 0 && <span className="inline-flex items-center gap-1 tabular-nums">

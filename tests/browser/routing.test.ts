@@ -83,7 +83,6 @@ test("named staff use rules, review, Mine and manual holds while the customer se
       await options.getByText("ตัวเลือก (2)", { exact: true }).waitFor();
       assert.equal(await product.isVisible(), false);
       await customer.page.getByRole("button", { name: copy("th", "submitTicket", {}, "customer"), exact: true }).click();
-      await customer.page.getByRole("button", { name: copy("th", "viewSavedTicket", {}, "customer"), exact: true }).click();
       await customer.page.waitForURL(/ticket=/);
       await customer.page.getByRole("heading", { name: title }).waitFor();
       const ticket = new URL(customer.page.url()).searchParams.get("ticket");
@@ -95,8 +94,9 @@ test("named staff use rules, review, Mine and manual holds while the customer se
       await inbox.locator("[data-ticket-row]").filter({ hasText: title }).filter({ hasText: "New Ticket for intake" }).click();
       await staff.page.waitForURL(url => url.searchParams.get("ticket") === ticket);
       const assignment = staff.page.getByRole("region", { name: "Assignment" });
-      const assignee = (text: string) => staff.page.getByRole("button", { name: `Edit assignment · ${text}`, exact: true });
+      const assignee = (text: string) => staff.page.getByRole("button", { name: `Assignee · ${text}`, exact: true });
       await assignee("Unassigned").click();
+      await staff.page.getByRole("menuitem", { name: "Edit assignment", exact: true }).click();
       await assignment.getByText("Review routing classification", { exact: true }).click();
       assert.equal(await assignment.getByRole("combobox", { name: "Product", exact: true }).inputValue(), "printer");
       await assignment.getByRole("button", { name: "Save classification" }).click();
@@ -116,6 +116,26 @@ test("named staff use rules, review, Mine and manual holds while the customer se
       await assignment.getByLabel("Hold routing", { exact: true }).check();
       await assignment.getByRole("button", { name: "Save assignment" }).click();
       await assignee("Local Staff · Routing held · Hardware").waitFor();
+
+      // Closing the editor keeps a choice that is not saved yet, and the control opens its menu again.
+      await assignment.getByLabel("Hold routing", { exact: true }).uncheck();
+      await assignee("Local Staff · Routing held · Hardware").click();
+      await assignment.waitFor({ state: "hidden" });
+      await assignee("Local Staff · Routing held · Hardware").click();
+      await staff.page.getByRole("menuitem", { name: "Edit assignment", exact: true }).click();
+      assert.equal(await assignment.getByLabel("Hold routing", { exact: true }).isChecked(), false);
+      await assignee("Local Staff · Routing held · Hardware").click();
+
+      // One choice from the menu hands the Ticket over and keeps its area and hold. You come first.
+      await assignee("Local Staff · Routing held · Hardware").click();
+      const people = staff.page.getByRole("menuitemradio");
+      await people.first().waitFor();
+      assert.match(await people.first().innerText(), /^Local Owner\s*\(you\)$/);
+      await people.first().click();
+      await assignee("Local Owner · Routing held · Hardware").waitFor();
+      await assignee("Local Owner · Routing held · Hardware").click();
+      await staff.page.getByRole("menuitemradio", { name: "Unassigned", exact: true }).click();
+      await assignee("Unassigned · Routing held · Hardware").waitFor();
 
       assert.equal(await customer.page.getByText(/Local Owner|Local Staff|ฮาร์ดแวร์/).count(), 0);
       assert.equal(await customer.page.getByRole("region", { name: "การมอบหมาย" }).count(), 0);

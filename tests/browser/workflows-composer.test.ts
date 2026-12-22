@@ -964,8 +964,6 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       assert.equal(await composer.getByRole("button", { name: copy(language, "next"), exact: true }).count(), 0);
       await title.fill(name);
       await composer.getByRole("button", { name: copy(language, "submitTicket", {}, role), exact: true }).click();
-      await composer.getByRole("heading", { name: /POS-\d+/ }).waitFor();
-      await composer.getByRole("button", { name: copy(language, "viewSavedTicket", {}, role), exact: true }).click();
       await composer.waitFor({ state: "hidden" });
       await page.waitForFunction(() => new URL(location.href).searchParams.has("ticket"));
       const id = new URL(page.url()).searchParams.get("ticket") as Id<"tickets">;
@@ -1071,8 +1069,6 @@ for (const role of ["staff", "customer"] as const) test(`${role}: Project switch
     assert.equal(await title.inputValue(), name);
     await page.getByRole("dialog").getByText("Point of Sale (POS)", { exact: true }).waitFor();
     await page.getByRole("button", { name: copy("en", "submitTicket", {}, role), exact: true }).click();
-    await page.getByRole("heading", { name: /POS-\d+/ }).waitFor();
-    await page.getByRole("button", { name: copy("en", "viewSavedTicket", {}, role), exact: true }).click();
     await page.getByRole("dialog", { name: copy("en", "newTicket", {}, role), exact: true }).waitFor({ state: "hidden" });
     const matches = await convex.query(api.tickets.searchTickets, { token: seed.sessions[role === "staff" ? 0 : 1], projectId: seed.projects.find(p => p.key === "POS")!.id, search: name, lifecycle: "active" });
     const created = matches.matches.find(item => item.title === name);
@@ -1220,8 +1216,6 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       assert.equal(await title.inputValue(), name);
       assert.equal(await description.inputValue(), "Keep this description");
       await retry.click();
-      await page.getByRole("heading", { name: /POS-\d+/ }).waitFor();
-      await page.getByRole("button", { name: copy(language, "viewSavedTicket", {}, role), exact: true }).click();
       await page.getByRole("dialog", { name: copy(language, "newTicket", {}, role), exact: true }).waitFor({ state: "hidden" });
       if (role === "staff") await page.getByRole("dialog").getByRole("button", { name: copy(language, "closeDialog"), exact: true }).click();
       assert.equal(requests.length, 3);

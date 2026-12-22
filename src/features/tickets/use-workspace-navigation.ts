@@ -15,6 +15,8 @@ declare module "@tanstack/react-router" {
     workspaceFocusOrigin?: ListView;
     workspaceTicketFromList?: string;
     workspaceAskPushed?: boolean;
+    /** The issue whose page is one step back, when a question was opened from it. */
+    workspaceAskFromTicket?: string;
     workspaceStaffQueryId?: string;
   }
 }
@@ -51,6 +53,7 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
     focusOrigin?: ListView;
     openedFromList?: boolean;
     askPushed?: boolean;
+    askFromTicket?: string;
     privateQuery?: string;
   }) => {
     const current = router.state.location;
@@ -76,6 +79,7 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
       workspaceTicketFromList: next.ticket ? options?.openedFromList ? to :
         options?.replace ? previous.workspaceTicketFromList : undefined : undefined,
       workspaceAskPushed: next.ask ? options?.askPushed || (options?.replace ? previous.workspaceAskPushed : undefined) : undefined,
+      workspaceAskFromTicket: next.ask ? options?.askFromTicket ?? (options?.replace ? previous.workspaceAskFromTicket : undefined) : undefined,
     });
     return router.navigate({ to, search: to === APP_PATHS.staffLineSettings && previous.project === next.project
       ? { ...next, bot: current.search.bot } : next, state, replace: options?.replace, resetScroll: false });
@@ -153,7 +157,12 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
     /** Opens one question set; `replace` moves on to the next one without a new history entry. */
     openAsk: (id: Id<"tickets">, ask: string, options?: { replace?: boolean }) =>
       update(search => ({ ...search, ticket: id, section: undefined, ask }),
-        { replace: options?.replace, askPushed: !options?.replace, openedFromList: !ticket }),
+        { replace: options?.replace, askPushed: !options?.replace, openedFromList: !ticket, askFromTicket: !options?.replace && ticket === id ? id : undefined }),
+    /** From a question to the messages of its issue, without a second history entry for that issue. */
+    openConversation: (id: Id<"tickets">) => {
+      if (location.state.workspaceAskFromTicket === id) router.history.back();
+      else update(search => ({ ...search, ticket: id, section: undefined, ask: undefined }), { replace: true });
+    },
     /** Back to where the answering started; a direct link lands on the issue. */
     closeAsk: () => {
       if (location.state.workspaceAskPushed) router.history.back();

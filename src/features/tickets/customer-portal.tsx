@@ -107,9 +107,9 @@ export function CustomerPortal({ viewer, onLogout }: {
       event.preventDefault();
       heading.focus();
     }} className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-background focus:p-3 focus:ring-2 focus:ring-ring">{t("skipToTickets")}</a>
-    {/* Solid surface, not glass. Phones get one flat, full-bleed 44px bar: Project key, labeled create and account. */}
+    {/* Solid surface, not glass. Phones get one flat, full-bleed 44px bar: Project key, labeled create and account. An open issue has its own bar there. */}
     <header className={cn("sticky top-0 z-30 mx-auto max-w-6xl rounded-2xl border border-border bg-card shadow-sm max-sm:-mx-3 max-sm:rounded-none max-sm:border-x-0 max-sm:border-t-0 max-sm:shadow-none max-sm:[&_button:focus-visible]:ring-inset",
-      answering && "max-lg:hidden")}>
+      answering ? "max-lg:hidden" : ticket && "max-sm:hidden")}>
       <div className="flex min-h-control min-w-0 items-center gap-1 px-1 sm:flex-wrap sm:gap-3 sm:px-4 sm:py-1">
         <div className="min-w-[4.25rem] flex-1 sm:min-w-0">
           {projects && project ? <ProjectSwitcher compact projects={projects} current={project} onSelect={selectProject} />
@@ -159,7 +159,7 @@ export function CustomerPortal({ viewer, onLogout }: {
           inResults={selectedId && visible.projectId === projectId ? visible.ids?.includes(selectedId) : undefined}
           inline initialSection={navigation.section}
           answer={selected && projectId && navigation.ask ? { customerId: viewer.customerId, projectId, askId: navigation.ask,
-            onBack: navigation.closeAsk, onConversation: () => navigation.openTicket(selected._id), onNext: (ticketId, askId) => navigation.openAsk(ticketId, askId, { replace: true }) } : undefined}
+            onBack: navigation.closeAsk, onConversation: () => navigation.openConversation(selected._id), onNext: (ticketId, askId) => navigation.openAsk(ticketId, askId, { replace: true }) } : undefined}
           onOpenAsk={askId => { if (selectedId) navigation.openAsk(selectedId, askId); }}
           focusReply={Boolean(selectedId) && replyTo === selectedId} onReplyFocused={() => setReplyTo(undefined)} />
       </div>
