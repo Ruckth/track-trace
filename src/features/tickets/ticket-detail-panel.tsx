@@ -94,7 +94,7 @@ export function TicketDetailPanel(props: PanelProps) {
   </nav>;
   const content = <>
     {navigation}
-    {ticket && <TicketListNotice key={ticketId} inResults={props.inResults} archived={ticket.lifecycle === "archived"} />}
+    {ticket && <TicketListNotice key={`notice-${ticketId}`} inResults={props.inResults} archived={ticket.lifecycle === "archived"} />}
     {ticket ? <DetailContent key={ticket._id} {...props} ticket={ticket} onViewerChange={handle => { viewer.current = handle; }} heading={heading} />
       : ticket === undefined ? <Loading rows={2} /> : <Notice>{t("ticketMissing")}</Notice>}
   </>;
