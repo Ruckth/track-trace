@@ -214,6 +214,6 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
       </div> : <EmptyState role="status" icon={search || filtering ? SearchX : Inbox} title={emptyText} />}
     </Suspense>
     {board && !workspace && showArchived && <section className="space-y-2"><h2>{t("archivedTicket")}</h2>{archived.length > 0 && list(archived)}</section>}
-    {!loading && !board && morePages && <Button variant="outline" disabled={loadingMore} onClick={loadMore}>{t("loadOlder")}</Button>}
+    {!loading && !board && morePages && <Button variant="outline" busy={loadingMore} onClick={loadMore}>{t("loadOlder")}</Button>}
   </section>;
 }

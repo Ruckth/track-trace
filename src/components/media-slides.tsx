@@ -126,7 +126,7 @@ function MediaLoadFallback({ name, onRetry }: { name: string; onRetry: () => voi
       role="alert"
       className="flex max-w-sm flex-col items-center justify-center gap-3 px-6 py-8 text-center text-white"
     >
-      <AlertCircle className="size-7 text-amber-300" aria-hidden="true" />
+      <AlertCircle className="size-7 text-media-mark" aria-hidden="true" />
       <div className="space-y-1">
         <p className="text-sm font-medium [overflow-wrap:anywhere]">{name}</p>
         <p className="text-xs text-white/80">{copy.mediaLoadFailed}</p>
@@ -434,7 +434,7 @@ export function VideoSlide({
               {t("pinAtTime", { time: formatClock(currentTime) })}
               <input
                 type="range"
-                className="min-h-11 min-w-0 flex-1"
+                className="min-h-control min-w-0 flex-1"
                 min={0}
                 max={duration}
                 step={0.1}
@@ -607,7 +607,7 @@ function MarkerBar({
         }
       }}
     >
-      <div className="relative h-11">
+      <div className="relative h-control min-h-9">
         <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-white/25" />
         <div
           className="absolute top-1/2 h-1 -translate-y-1/2 rounded-full bg-white/60"
@@ -650,7 +650,7 @@ function MarkerBar({
               onClick={() => setOpenClusterId((current) => (current === cluster.id ? null : cluster.id))}
               className={cn(
                 "absolute top-1/2 flex h-9 min-w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white bg-primary px-2 text-xs font-bold text-primary-foreground shadow transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-1",
-                expanded && "ring-2 ring-amber-400",
+                expanded && "ring-2 ring-media-mark",
               )}
               style={{ left: `${cluster.percent}%` }}
             >
@@ -664,7 +664,7 @@ function MarkerBar({
         <div
           role="region"
           aria-label={copy.groupedNotesHeading(openCluster.marks.length, formatClock(openCluster.time))}
-          className="rounded-lg border border-white/20 bg-zinc-900/95 p-2 text-white shadow-lg"
+          className="rounded-lg border border-white/20 bg-media-panel/95 p-2 text-white shadow-lg"
         >
           <div className="mb-1 flex items-center justify-between gap-2 px-1">
             <span className="text-xs font-medium text-white/80">
@@ -674,7 +674,7 @@ function MarkerBar({
               type="button"
               aria-label={copy.closeGroup}
               onClick={() => closeCluster(openCluster.id)}
-              className="inline-flex size-8 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              className="inline-flex size-control-sm shrink-0 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
             >
               <X className="size-3.5" aria-hidden="true" />
             </button>
@@ -690,7 +690,7 @@ function MarkerBar({
                     setOpenClusterId(null);
                     onJump(mark, { source: "group", clusterId });
                   }}
-                  className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  className="flex min-h-control w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                 >
                   <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-primary font-bold text-primary-foreground">
                     {mark.label}

@@ -1,6 +1,6 @@
 import * as React from "react";
 import { AlertDialog as BaseAlertDialog } from "@base-ui/react/alert-dialog";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { keepInnerFocus } from "@/components/ui/dialog-focus";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -52,8 +52,8 @@ export function AlertDialog({
               {t("cancel")}
             </BaseAlertDialog.Close>
             {keepOpen
-              ? <button type="button" aria-disabled={busy || confirmDisabled || undefined} className={buttonVariants({ variant: confirmVariant })}
-                  onClick={() => { if (!busy && !confirmDisabled) onConfirm(); }}>{confirmLabel}</button>
+              ? <Button type="button" variant={confirmVariant} busy={busy} aria-disabled={confirmDisabled || undefined}
+                  onClick={() => { if (!confirmDisabled) onConfirm(); }}>{confirmLabel}</Button>
               : <BaseAlertDialog.Close className={buttonVariants({ variant: confirmVariant })} onClick={onConfirm}>
                   {confirmLabel}
                 </BaseAlertDialog.Close>}

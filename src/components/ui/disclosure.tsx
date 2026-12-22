@@ -34,7 +34,7 @@ export function Disclosure({ title, detail, icon, boxed = false, lazy = false, d
     }}
     className={cn("min-w-0 [&[open]>summary>[data-chevron]]:rotate-180", boxed && "rounded-xl border border-border/60", className)}>
     <summary ref={summaryRef} onClick={controlled ? event => { event.preventDefault(); onOpenChange?.(!open); } : undefined}
-      className={cn("flex min-h-control cursor-pointer list-none items-center gap-2 rounded-lg py-1 text-control font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground", boxed && "px-3")}>
+      className={cn("flex min-h-control cursor-pointer list-none items-center gap-2 rounded-lg py-1 text-control font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground", boxed && "px-3")}>
       {icon}
       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{title}{detail && <span className="block text-xs font-normal text-muted-foreground">{detail}</span>}</span>
       <ChevronDown data-chevron aria-hidden className="transition-transform motion-reduce:transition-none" />

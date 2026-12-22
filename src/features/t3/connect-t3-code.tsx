@@ -193,7 +193,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
         })}
       </ul>
       {(keys.status === "CanLoadMore" || keys.status === "LoadingMore") && <Button variant="outline" type="button"
-        disabled={keys.status === "LoadingMore"} onClick={() => keys.loadMore(10)}>{copy.showMore}</Button>}
+        busy={keys.status === "LoadingMore"} onClick={() => keys.loadMore(10)}>{copy.showMore}</Button>}
     </div>}
 
     <Dialog open={Boolean(intent)} onOpenChange={open => { if (!open && !busy) resetProof(); }}

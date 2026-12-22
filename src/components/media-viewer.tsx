@@ -825,7 +825,7 @@ export const MediaViewer = forwardRef<
               role={nearCharLimit ? "status" : undefined}
               className={cn(
                 "ml-auto tabular-nums",
-                nearCharLimit && "font-medium text-amber-600 dark:text-amber-400",
+                nearCharLimit && "font-medium text-tone-amber",
                 draftText.length >= MEDIA_ANNOTATION_MAX_LENGTH && "text-destructive",
               )}
             >

@@ -1,11 +1,12 @@
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { attachmentName, attachmentStem, editedAttachmentName, splitAttachmentName, suggestedAttachmentName } from "@/lib/attachment-names";
 import { useI18n } from "@/lib/i18n";
 import type { PendingMedia } from "@/lib/types";
 import { Pencil } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 export function AttachmentFilename({ item, ticketTitle, position, onRename, disabled }: {
   item: PendingMedia;
@@ -15,7 +16,6 @@ export function AttachmentFilename({ item, ticketTitle, position, onRename, disa
   disabled: boolean;
 }) {
   const { t } = useI18n();
-  const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
@@ -56,26 +56,24 @@ export function AttachmentFilename({ item, ticketTitle, position, onRename, disa
         <Pencil aria-hidden="true" className="!size-3.5 text-muted-foreground" />
       </PopoverTrigger>
       <PopoverContent align="start" aria-label={renameLabel} initialFocus={inputRef} className="w-80 gap-2">
-        <label htmlFor={inputId} className="block text-xs font-medium">{t("attachmentName")}</label>
-        <div className="flex items-center gap-2">
-          <Input
-            ref={inputRef}
-            id={inputId}
-            value={draft ?? ""}
-            autoComplete="off"
-            aria-invalid={invalid}
-            aria-describedby={invalid ? inputId + "-error" : undefined} className="min-w-0 bg-background text-base"
-            onFocus={event => event.currentTarget.select()}
-            onChange={event => { setDraft(event.target.value); setInvalid(false); }}
-            onKeyDown={event => {
-              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              save();
-            }}
-          />
-          {extension ? <span className="text-sm text-muted-foreground">{extension}</span> : null}
-        </div>
-        {invalid ? <p id={inputId + "-error"} role="alert" className="text-xs text-destructive">{t("invalidAttachmentName")}</p> : null}
+        <Field label={t("attachmentName")} error={invalid && <span role="alert">{t("invalidAttachmentName")}</span>}>
+          <div className="flex items-center gap-2">
+            <Input
+              ref={inputRef}
+              value={draft ?? ""}
+              autoComplete="off"
+              className="min-w-0 bg-background text-base"
+              onFocus={event => event.currentTarget.select()}
+              onChange={event => { setDraft(event.target.value); setInvalid(false); }}
+              onKeyDown={event => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                save();
+              }}
+            />
+            {extension ? <span className="text-sm text-muted-foreground">{extension}</span> : null}
+          </div>
+        </Field>
         {name !== originalName ? (
           <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{t("originalAttachmentName", { name: originalName })}</p>
         ) : null}

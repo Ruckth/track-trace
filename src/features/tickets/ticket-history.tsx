@@ -69,11 +69,11 @@ function HistoryEntries({ id, staff }: { id: Id<"tickets">; staff: boolean }) {
     </ol> : <p>{t("detailNoHistory")}</p>}
     <div className="flex flex-wrap gap-2">
       {(ticketActivity.status === "CanLoadMore" || ticketActivity.status === "LoadingMore") &&
-        <Button variant="outline" disabled={ticketActivity.isLoading} onClick={() => ticketActivity.loadMore(30)}>
+        <Button variant="outline" busy={ticketActivity.isLoading} onClick={() => ticketActivity.loadMore(30)}>
           {ticketActivity.isLoading ? t("syncing") : copy.olderTicket}
         </Button>}
       {mediaEnabled && (annotationActivity.status === "CanLoadMore" || annotationActivity.status === "LoadingMore") &&
-        <Button variant="outline" disabled={annotationActivity.isLoading} onClick={() => annotationActivity.loadMore(30)}>
+        <Button variant="outline" busy={annotationActivity.isLoading} onClick={() => annotationActivity.loadMore(30)}>
           {annotationActivity.isLoading ? t("syncing") : copy.olderNotes}
         </Button>}
     </div>

@@ -7,14 +7,27 @@ The gallery is a visual reference: routed forms keep their own labels, choices,
 validation and server contracts, and nothing here adds counts, capabilities or
 provider integrations that the product does not have.
 
-Design base: flat, low-border surfaces in the customer light and staff dark
-themes (`src/index.css`). Surfaces group content with fills and soft elevation;
-their borders are transparent so forced-colors mode still draws them. Table and
-list dividers, focus rings, errors and media/drop-zone boundaries keep visible
-lines. The glass recipe survives only as the unused `.surface-glass` class and
-the annotation marker/popover, for a later explicit appearance choice.
+## Shared rules
 
-Check keys: **C** `tests/browser/components.test.ts` (mounted harness,
+Every state of every shared component is on one page: run the web app and open
+`/tests/browser/gallery.html` (`?theme=dark`, `?lang=th`, `?only=tickets`).
+
+- **Size.** Controls are 44 px on phones and touch screens and 32 px with a
+  mouse (`--control` in `src/index.css`). Use `min-h-control` or `size-control`,
+  never a fixed height.
+- **Corners.** 8 px controls, 12 px surfaces, 16 px dialogs.
+- **Text.** 12 px facts, 13 px controls and secondary lines, 14 px body, 16 px
+  dialog titles, 18 px Ticket titles. Phone inputs are 16 px so iOS does not zoom.
+- **Color.** Status, tags and urgency use the tones in `ui/chip`. Marks over
+  photos use `media-mark` and `media-panel`, which do not change with the theme.
+- **Background.** `ui/surface` holds the three glass levels: `panel`, `inset`
+  and `list`. Screens do not write the glass classes.
+
+`tests/ui_usage.test.ts` fails when a screen goes around these components.
+
+Check keys: **G** `tests/browser/gallery.test.ts` (sizes, overflow and axe for
+every shared component on desktop, phone, 320 px and touch tablet, in light,
+dark, English and Thai), **C** `tests/browser/components.test.ts` (mounted harness,
 `tests/browser/components.html`), **W** `tests/browser/workflows.test.ts` or
 `tests/browser/workflows-composer.test.ts`,
 **A** `tests/browser/accessibility.test.ts`, **R** `tests/browser/routing.test.ts`,
@@ -26,41 +39,42 @@ Check keys: **C** `tests/browser/components.test.ts` (mounted harness,
 
 | Example | Owner | Disposition | Check |
 | --- | --- | --- | --- |
-| Buttons | `ui/button` | Live. Compact 32 px (`sm`), standard 36 px, `touch`/`icon-touch` 44 px; fills replace outlines | W staff/customer compose submit, A keyboard creation |
-| Icon buttons & tooltip | `ui/button` + `ui/tooltip` | Live (detail copy/edit, media controls) | A media dialog, W detail actions |
-| Button group | `ui/button-group`, ReUI filter chips, `StaffViewSwitcher` | Live | W view restore, X filter chips |
+| Buttons | `ui/button` | Live. `busy` shows the spinner and blocks repeat clicks; `hint` shows a visible hint | G, W staff/customer compose submit, A keyboard creation |
+| Icon buttons & hint | `IconButton` in `ui/button`, `ui/hint` | Live. The label is both the accessible name and the hint | G, A media dialog, W detail actions |
+| Switcher | `ui/segmented` (views, filters, Board lanes, language) | Live. Arrow keys move, Tab stops once. `ui/button-group` is used only by the ReUI filter chips | G, W view restore, X filter chips |
 | Wordmark & header | `product-wordmark`, `staff-workspace-navigation`, customer header | Live | W phone surfaces 320/390, S queue |
 | Project switcher | `project-controls` `ProjectSwitcher` | Live. Single-choice Base UI menu (radio items, Create Project separate); plain label for one Project | C three→two, keyboard, 8 px bounds at 320–1280 from both edges; W real two→one revocation and draft retention |
 | Account & language | customer account menu, staff overflow, `language-menu` | Live. Base UI menus; language is a labelled radio group | W sign-out with draft, account dialog; S menu |
 | Action dropdown | `ui/dropdown-menu`, `ticket-row-action` | Live | X table row action, status menu |
-| Popover | `ui/popover` | Live (explorer filters); 8 px collision inset | X filter builder, W explorer filters |
-| Badges, tags & status dots | `ui/badge`, `ticket-tags`, `ticket-status-dot` | Live | C five shaped marks, forced colors, grayscale |
-| Surface, separator & scroll area | `ui/card`, `ui/separator`, `ui/scroll-area` | Live | W phone surfaces, A axe scans |
+| Popover | `ui/popover` | Live (explorer filters, attachment rename); 8 px collision inset | X filter builder, W explorer filters |
+| Chips, tags & status marks | `ui/chip`, `ticket-tags`, `ticket-urgency`, `ticket-status-mark` | Live. One 20 px chip; status is a shaped mark plus its written name | G, C five shaped marks, forced colors, grayscale |
+| Surface, separator & scroll area | `ui/surface`, `ui/separator`, `ui/scroll-area` | Live | G, W phone surfaces, A axe scans |
+| Expandable section | `ui/disclosure` | Live. Loads on first open; the owner can refuse to close it | G, W detail sections |
 
 ## Inputs, filters & forms
 
 | Example | Owner | Disposition | Check |
 | --- | --- | --- | --- |
-| Text input & search | `ui/input`, customer search | Live. Filled field, full row on phones | W customer search and detail return |
+| Text input & search | `ui/field` + `ui/input`, customer search | Live. `Field` connects the label, hint and error. Full row on phones | W customer search and detail return |
 | Textarea & validation | `ui/textarea`, `composer-validation` | Live; `aria-invalid` draws the error boundary. The gallery's required-description message is illustrative | A keyboard validation recovery |
 | Password & visibility | `auth-screens` | Live | W customer sign-in, account password change |
-| Select & checkbox | `ticket-routing-fields` | Live (native selects kept for real choices) | R classification |
+| Select, checkbox & radio | `ui/select`, `ui/choice` | Live (native controls with the shared look) | G, R classification |
 | Numeric & range inputs | explorer `UrgencyEditor`, `ticket-detail-edit` | Live; generic unmounted number/range variants are gallery-only | X urgency range, W detail edit |
 | Filter chips & status picker | `customer-portal` status filter, explorer chips | Live | W customer filters, X chips |
 | Cascading picker | `reui/cascader`, filter builder | Live | X filter builder |
 | Advanced filter builder | `reui/filters` | Live | X advanced rules |
 | Tag editor | `ticket-tag-editor` | Live | W tag assignment |
-| Ticket wizard & stepper | `reui/stepper` | **Gallery-only** three-step illustration. Live entry stays the single-form `customer-ticket-wizard` + `TicketComposer` | W create/resume/discard |
+| Ticket wizard | none | **Gallery-only** three-step illustration. Live entry stays the single-form `customer-ticket-wizard` + `TicketComposer` | W create/resume/discard |
 
 ## Ticket views & workflow
 
 | Example | Owner | Disposition | Check |
 | --- | --- | --- | --- |
-| Mobile Ticket row | `customer-ticket-row` | Live. Below 640 px one shaped status mark, title, number and facts; from 640 px written status and excerpt | C 320/390/639/640 light+dark, accessible name, focus; S queue |
-| Staff board & sortable lane | `staff-board`, `reui/kanban`, `reui/sortable` | Live | W board moves, V board |
+| Ticket row | `ticket-row`, used by `staff-ticket-row`, `customer-ticket-row` and `ticket-inbox` | Live. Status mark and title, one line of context, then number, written status and facts at every width. The whole row opens the Ticket; its next step is a separate button | G, C 320/390/639/640 light+dark, accessible name, focus; S queue |
+| Staff board & sortable lane | `staff-board`, `ticket-card`, `reui/kanban`, `reui/sortable` | Live. Cards leave out the description and created date | W board moves, V board |
 | Ticket table & row action | `ticket-table`, `ticket-row-action` | Live | X table, V table |
 | Ticket explorer | `ticket-explorer` | Live | X explorer |
-| Ticket detail & metadata | `ticket-detail-panel`, `ticket-created-date` | Live | W detail, S detail |
+| Ticket detail & metadata | `ticket-detail-panel` | Live | W detail, S detail |
 | Composer & draft recovery | `use-composer`, staff composer | Live | W Project switch keeps draft, E draft exploration |
 | Conversation & reply | `ticket-conversation` | Live | W customer reply / staff question |
 | Status history & activity | `ticket-history`, `ticket-activity` | Live | W history |
@@ -72,24 +86,24 @@ Check keys: **C** `tests/browser/components.test.ts` (mounted harness,
 | Example | Owner | Disposition | Check |
 | --- | --- | --- | --- |
 | Upload field & file picker | `media-upload` | Live | W draft media, E |
-| Upload progress & completion | `ui/progress`, `media-upload` | Live | W upload cancel/sign-out |
+| Upload progress & completion | `ui/progress`, `ticket-composer`, `ticket-reply-form` | Live | W upload cancel/sign-out |
 | Camera capture | `camera-capture-dialog` | Live | W camera teardown and focus |
 | Image viewer & carousel | `media-viewer`, `media-slides`, `ui/carousel` | Live | A media dialog |
 | Video viewer | `media-slides` `VideoSlide` | Live | W video pin |
 | Annotation marker & popover | `annotation-overlays` | Live (keeps the glass recipe as an elevated surface) | W pointer pin removal |
 | Annotation editor & activity | `annotation-notes`, `annotation-activity` | Live | W annotation edit |
-| Attachment list & removal | `media-upload` | Live | E remove with pins |
+| Attachment list & removal | `media-upload`, `attachment-filename` | Live. One row per file: move, preview, rename, edit, remove | G drag and keyboard order, E remove with pins |
 
 ## Dialogs, notifications & states
 
 | Example | Owner | Disposition | Check |
 | --- | --- | --- | --- |
 | Edit dialog | `ticket-detail-edit`, `ui/dialog` | Live; dialogs return focus to a mounted opener or `[data-dialog-return-focus]` | W edit undo, A focus |
-| Destructive confirmation | `discard-ticket-draft`, `ui/alert-dialog` | Live | W discard after revocation |
+| Confirmation | `ui/confirm`, `ui/alert-dialog` | Live. No browser confirm boxes | W discard after revocation |
 | Success notification & Undo | `ui/sonner` `AppToaster`, `operationNotices` | Live. Neutral surface, coloured icon; each Undo bound to its own change; `useCurrentProject` dismisses on Project change | C two independent Undo actions (light, dark); S toast |
-| Information, warning & error | `AppToaster` + localized callers | Live | W status announcements |
-| Spinner & loading | `ui/spinner`, loading states | Live | W pending states |
-| Empty results & search reset | `customer-portal`, `ticket-explorer` | Live | W unmatched search / show all |
+| Information, warning & error | `ui/notice`, `AppToaster` + localized callers | Live. Only errors interrupt a screen reader | G, W status announcements |
+| Spinner & loading | `ui/loading`, `ui/spinner` | Live | W pending states |
+| Empty results & search reset | `ui/empty-state` | Live | W unmatched search / show all |
 | Unavailable Project & error recovery | `error-boundary`, `ProjectUnavailable` | Live | W revoked Project |
 | Retained draft & retry | `use-composer` | Live | W sign-out waits for cancel |
 

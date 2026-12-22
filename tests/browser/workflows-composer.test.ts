@@ -979,26 +979,34 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
   });
 }
 
-for (const [device, language, viewport] of [["desktop", "th", { width: 1280, height: 900 }], ["phone", "en", { width: 390, height: 844 }]] as const) for (const lists of [true, false]) {
+for (const [device, language, viewport] of [["desktop", "th", { width: 1280, height: 900 }], ["phone", "en", { width: 390, height: 844 }], ["small phone", "th", { width: 320, height: 1000 }]] as const) for (const lists of [true, false]) {
   test(`${device} ${language}: the New Ticket window keeps its height while it loads in a Project ${lists ? "with" : "without"} product lists`, async () => {
     const labels = (code: string) => lists ? [{ code, en: code, th: code }] : [];
+    // The two answers that add rows to the form, once the page has received them.
+    const formSettings = ["ticket_routing:getVocabulary", "pilot_release:ticketCapabilities"], known = new Set<string>();
     const { context, page } = await openWith(await browsers.get(), "customer", language, async context => {
       const later = (run: () => void) => setTimeout(run, 400);
       await context.routeWebSocket(url => url.pathname.endsWith("/sync"), socket => {
         const server = socket.connectToServer();
         // The lists are answered here, so the result does not depend on what other tests saved for the Project.
-        const vocabulary = new Set<number>();
+        const asked = new Map<number, string>();
+        known.clear();
         socket.onMessage(message => {
           const { type, modifications } = JSON.parse(String(message));
-          if (type === "ModifyQuerySet") for (const change of modifications) if (change.udfPath === "ticket_routing:getVocabulary") vocabulary.add(change.queryId);
+          if (type === "ModifyQuerySet") for (const change of modifications) if (formSettings.includes(change.udfPath)) asked.set(change.queryId, change.udfPath);
           server.send(message);
         });
         server.onMessage(message => {
-          const answer = JSON.parse(String(message));
+          const answer = JSON.parse(String(message)), settings: string[] = [];
           if (answer.type === "Transition") for (const change of answer.modifications) {
-            if (change.type === "QueryUpdated" && vocabulary.has(change.queryId)) change.value = { products: labels("printer"), symptoms: labels("blank") };
+            const name = change.type === "QueryUpdated" ? asked.get(change.queryId) : undefined;
+            if (name) settings.push(name);
+            if (name === "ticket_routing:getVocabulary") change.value = { products: labels("printer"), symptoms: labels("blank") };
           }
-          later(() => { try { socket.send(JSON.stringify(answer)); } catch { /* The page has closed. */ } });
+          later(() => {
+            try { socket.send(JSON.stringify(answer)); } catch { return; /* The page has closed. */ }
+            settings.forEach(name => known.add(name));
+          });
         });
       });
       await context.route(/\/media-upload\.tsx/, async route => { await new Promise<void>(resolve => later(resolve)); await route.continue(); });
@@ -1028,9 +1036,12 @@ for (const [device, language, viewport] of [["desktop", "th", { width: 1280, hei
       await settled("media", "when opened at once");
       // Opened once the page has loaded, the whole window keeps its height, with or without Product and symptom lists.
       await page.reload();
-      await page.getByRole("button", { name: copy(language, "newTicket"), exact: true }).first().waitFor();
-      await page.waitForTimeout(1500);
-      await page.getByRole("button", { name: copy(language, "newTicket"), exact: true }).first().click();
+      const newTicket = page.getByRole("button", { name: copy(language, "newTicket"), exact: true }).first();
+      await newTicket.waitFor();
+      for (const deadline = Date.now() + 15_000; known.size < formSettings.length && Date.now() < deadline;) await page.waitForTimeout(50);
+      assert.deepEqual([...known].sort(), [...formSettings].sort(), "the page asks for the form's settings before the window opens");
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      await newTicket.click();
       await settled("dialog", "after the page has loaded");
       assert.equal(await page.getByRole("dialog").locator("summary").filter({ hasText: language === "th" ? "ผลิตภัณฑ์และอาการ" : "Product and symptom" }).count(), lists ? 1 : 0);
     } finally { await context.close(); }

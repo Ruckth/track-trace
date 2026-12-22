@@ -164,14 +164,6 @@
   select option { color: hsl(var(--foreground)); background: hsl(var(--card)); }
   input[type="checkbox"] { accent-color: hsl(var(--primary)); }
 
-  .ticket-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: .35rem;
-    border-radius: .375rem;
-    padding: .125rem .5rem;
-    background-color: color-mix(in srgb, currentColor 8%, transparent);
-  }
 
   /* Repeated rows and controls reuse their parent's material without another blur. */
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {

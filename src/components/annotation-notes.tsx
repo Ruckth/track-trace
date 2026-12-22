@@ -12,8 +12,8 @@ import { MEDIA_ANNOTATION_MAX_LENGTH, mediaUxCopy } from "@/lib/media-ux-copy";
 function labelChipClass(active = false, touchTarget = false) {
   return cn(
     "inline-flex shrink-0 items-center justify-center rounded-full bg-primary font-bold text-primary-foreground transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-    touchTarget ? "size-control text-xs" : "size-5 text-[11px]",
-    active && "ring-2 ring-amber-400/80",
+    touchTarget ? "size-control text-xs" : "size-5 text-xs",
+    active && "ring-2 ring-media-mark/80",
   );
 }
 
@@ -176,7 +176,7 @@ export function AnnotationList({
                         role={nearCharLimit ? "status" : undefined}
                         className={cn(
                           "tabular-nums",
-                          nearCharLimit && "font-medium text-amber-600 dark:text-amber-400",
+                          nearCharLimit && "font-medium text-tone-amber",
                           editText.length >= MEDIA_ANNOTATION_MAX_LENGTH && "text-destructive",
                         )}
                       >

@@ -25,21 +25,32 @@ export function TicketAssignment({ ticket }: { ticket: Ticket }) {
   return <AssignmentEditor ticket={ticket} assignment={assignment} settings={settings} />;
 }
 
+/** Area and assignee as text, for the facts under the title and the line on an archived Ticket. */
+function assignmentSummary(assignment: Assignment, settings: RoutingSettings, { copy, language }: ReturnType<typeof useRoutingCopy>) {
+  const { value, assigneeName } = assignment;
+  const assignee = assigneeName ?? (value?.assignee ? copy.unknown : copy.unassigned);
+  return {
+    area: settings.policy.areas.find(item => item.code === value?.area)?.[language],
+    assignee: value?.held ? `${assignee} · ${copy.held}` : assignee,
+  };
+}
+
 /** The current area and assignee, for the facts under the Ticket title. */
 export function TicketAssignmentFacts({ ticket }: { ticket: Ticket }) {
   const settings = useRoutingSettings(ticket.projectId);
   const assignment = useRoutingAssignment(ticket._id);
-  const { copy, language } = useRoutingCopy();
+  const routing = useRoutingCopy();
+  const { copy } = routing;
   if (!settings || !assignment) return null;
-  const area = settings.policy.areas.find(item => item.code === assignment.value?.area);
+  const { area, assignee } = assignmentSummary(assignment, settings, routing);
   return <>
     {area && <div>
       <dt className="text-xs text-muted-foreground">{copy.area}</dt>
-      <dd className="flex min-h-control-sm items-center">{area[language]}</dd>
+      <dd className="flex min-h-control-sm items-center">{area}</dd>
     </div>}
     <div>
       <dt className="text-xs text-muted-foreground">{copy.assignee}</dt>
-      <dd className="flex min-h-control-sm items-center">{assignment.assigneeName ?? (assignment.value?.assignee ? copy.assignee : copy.unassigned)}{assignment.value?.held && ` · ${copy.held}`}</dd>
+      <dd className="flex min-h-control-sm items-center">{assignee}</dd>
     </div>
   </>;
 }
@@ -48,7 +59,8 @@ function AssignmentEditor({ ticket, assignment, settings }: {
   ticket: Ticket; assignment: Assignment; settings: RoutingSettings;
 }) {
   const { t, formatDate } = useI18n();
-  const { copy, language } = useRoutingCopy();
+  const routing = useRoutingCopy();
+  const { copy, language } = routing;
   const actions = useRoutingActions();
   const current: AssignmentDraft = {
     version: assignment.version, area: assignment.value?.area ?? "", assignee: assignment.value?.assignee ?? "",
@@ -63,7 +75,7 @@ function AssignmentEditor({ ticket, assignment, settings }: {
   const [busy, setBusy] = useState(false);
   const availableArea = settings.policy.areas.find(item => item.code === area && item.active);
   const roster = availableArea && [...availableArea.primary, ...availableArea.fallback];
-  const currentArea = settings.policy.areas.find(item => item.code === assignment.value?.area);
+  const summary = assignmentSummary(assignment, settings, routing);
   const eligible = settings.people.filter(person => person.available && (!area || roster?.includes(person.staffId)));
   const args = { ticketId: ticket._id, expectedVersion: assignment.version };
 
@@ -89,8 +101,7 @@ function AssignmentEditor({ ticket, assignment, settings }: {
     {!active && <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h3 className="text-sm font-semibold">{copy.assignment}</h3>
       <p className="text-sm text-muted-foreground">
-        {assignment.assigneeName ?? (assignment.value?.assignee ? copy.assignee : copy.unassigned)}
-        {currentArea && ` · ${currentArea[language]}`}{assignment.value?.held && ` · ${copy.held}`}
+        {[summary.assignee, summary.area].filter(Boolean).join(" · ")}
       </p>
     </div>}
     {assignment.needsReview && <Notice role="status">{copy.needsReview}</Notice>}

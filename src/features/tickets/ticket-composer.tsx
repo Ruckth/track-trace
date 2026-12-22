@@ -210,7 +210,8 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
   </section>;
 
   // Holds the empty picker's height while the upload setting and the picker load, so the dialog and its close button stay still.
-  const pickerLoading = <Loading className="min-h-24 sm:min-h-[9.75rem]" />;
+  // It is taller on small phones, where the picker's buttons wrap.
+  const pickerLoading = <Loading className="min-h-24 max-[374px]:min-h-[7.25rem] max-[329px]:min-h-[10.25rem] sm:min-h-[9.75rem]" />;
   return <>
     <form className="space-y-3 sm:space-y-4" onSubmit={submit} noValidate>
       {guided && <h3 id={stepHeadingId} tabIndex={-1} data-composer-step-heading className="text-lg font-semibold">

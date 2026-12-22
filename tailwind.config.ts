@@ -46,6 +46,8 @@ export default {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        // Drawn over photos and video, so they stay the same in both themes.
+        media: { mark: "#fbbf24", panel: "#18181b" },
       },
       borderRadius: {
         lg: "var(--radius)",

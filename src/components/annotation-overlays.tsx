@@ -40,7 +40,7 @@ export function PinMarker({
       className={cn(
         "absolute z-10 flex size-9 items-center justify-center rounded-full annotation-glass-marker border border-white/70 text-xs font-bold text-primary-foreground shadow-md transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80",
         "[@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-1",
-        highlighted && "scale-125 ring-4 ring-amber-400/80",
+        highlighted && "scale-125 ring-4 ring-media-mark/80",
         passive && "pointer-events-none opacity-70",
       )}
       style={{
@@ -60,7 +60,7 @@ export function DraftPin({ x, y }: { x: number; y: number }) {
   const anchorY = pinAnchorPercent(y);
   return (
     <span
-      className="pointer-events-none absolute z-10 flex size-6 motion-safe:animate-pulse items-center justify-center rounded-full border-2 border-dashed border-white bg-primary/70 text-[11px] font-bold text-primary-foreground shadow-md"
+      className="pointer-events-none absolute z-10 flex size-6 motion-safe:animate-pulse items-center justify-center rounded-full border-2 border-dashed border-white bg-primary/70 text-xs font-bold text-primary-foreground shadow-md"
       style={{
         left: `${x * 100}%`,
         top: `${y * 100}%`,
@@ -197,7 +197,7 @@ export function PinDetails({
               role={nearLimit ? "status" : undefined}
               className={cn(
                 "tabular-nums",
-                nearLimit && "font-medium text-amber-600 dark:text-amber-400",
+                nearLimit && "font-medium text-tone-amber",
                 editText.length >= MEDIA_ANNOTATION_MAX_LENGTH && "text-destructive",
               )}
             >

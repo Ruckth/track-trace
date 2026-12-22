@@ -229,6 +229,9 @@ test("Ticket rows: forced colors and grayscale keep every mark visible and focus
     await page.keyboard.press("Enter");
     assert.equal(await row.getAttribute("aria-current"), "true");
     assert.equal(await row.evaluate(element => element === document.activeElement), true);
+    await page.emulateMedia({ forcedColors: "active" });
+    const outlines = await page.locator("[data-ticket-row]").evaluateAll(rows => rows.map(row => getComputedStyle(row).outlineStyle));
+    assert.deepEqual(outlines.map(style => style !== "none"), [false, false, false, true, false], "only the open Ticket is outlined in forced colors");
   } finally { await context.close(); }
 });
 

@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { ConvexError } from "convex/values";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { Disclosure } from "@/components/ui/disclosure";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
@@ -97,7 +97,7 @@ export function LineAiSetup({ projectId, settings, owner }: {
   return <Surface as="section" className="grid gap-3">
     <div className="flex flex-wrap items-center gap-2">
       <h3 className="font-semibold">Project AI connection</h3>
-      <Badge variant="outline">{connection?.enabled ? "Active" : connection?.keyHint ? "Paused" : "Disconnected"}</Badge>
+      <Chip>{connection?.enabled ? "Active" : connection?.keyHint ? "Paused" : "Disconnected"}</Chip>
     </div>
     {connection?.keyHint && <p className="text-sm">
       {providerNames[connection.provider]} · {connection.model} · ••••{connection.keyHint}
@@ -228,7 +228,7 @@ export function LineAiReviews({ projectId }: { projectId: ProjectSummary["_id"] 
     </Notice>}
     {(status === "CanLoadMore" || status === "LoadingMore") &&
       <Button type="button" size="sm" variant="outline" className="justify-self-start"
-        disabled={status === "LoadingMore"} onClick={() => loadMore(25)}>
+        busy={status === "LoadingMore"} onClick={() => loadMore(25)}>
         {status === "LoadingMore" ? "Loading…" : "Load more suggestions"}
       </Button>}
     {!!replies.results.length && <Disclosure className="border-t" title="Recent replies">
@@ -240,7 +240,7 @@ export function LineAiReviews({ projectId }: { projectId: ProjectSummary["_id"] 
       </li>)}</ul>
       {(replies.status === "CanLoadMore" || replies.status === "LoadingMore") &&
         <Button type="button" size="sm" variant="outline" className="mt-2"
-          disabled={replies.status === "LoadingMore"} onClick={() => replies.loadMore(20)}>
+          busy={replies.status === "LoadingMore"} onClick={() => replies.loadMore(20)}>
           {replies.status === "LoadingMore" ? "Loading…" : "Load more replies"}
         </Button>}
     </Disclosure>}

@@ -11,24 +11,21 @@ type Question = { title: string; description: string; confirmLabel: string };
 export function useConfirm() {
   const [question, setQuestion] = useState<Question | null>(null);
   const [open, setOpen] = useState(false);
-  const pending = useRef<{ answer: Promise<boolean>; resolve: (yes: boolean) => void } | null>(null);
+  const pending = useRef<((yes: boolean) => void) | null>(null);
   const settle = useCallback((yes: boolean) => {
-    pending.current?.resolve(yes);
+    pending.current?.(yes);
     pending.current = null;
     setOpen(false);
   }, []);
   // Leaving the screen without an answer keeps the work.
-  useEffect(() => () => { pending.current?.resolve(false); pending.current = null; }, []);
-  const ask = useCallback((next: Question) => {
-    // A second request while the question is open waits for the same answer.
-    if (pending.current) return pending.current.answer;
-    let resolve: (yes: boolean) => void = () => {};
-    const answer = new Promise<boolean>(done => { resolve = done; });
-    pending.current = { answer, resolve };
+  useEffect(() => () => { pending.current?.(false); pending.current = null; }, []);
+  // The newest request takes over and the one it replaces never continues. Answering both would
+  // approve something nobody asked about, and would undo a Back pressed twice one step too far.
+  const ask = useCallback((next: Question) => new Promise<boolean>(resolve => {
+    pending.current = resolve;
     setQuestion(next);
     setOpen(true);
-    return answer;
-  }, []);
+  }), []);
   const prompt = question && <AlertDialog open={open} onOpenChange={next => { if (!next) settle(false); }}
     {...question} keepOpen onConfirm={() => settle(true)} />;
   return { ask, prompt };
