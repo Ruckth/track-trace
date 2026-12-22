@@ -3,6 +3,7 @@ import { CalendarDays, Tags, CircleDot, Gauge } from "lucide-react";
 import { Filters } from "@/components/reui/filters/filters";
 import type { FilterEditorProps, FilterField, FilterQuery } from "@/components/reui/filters/filters-types";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { statuses } from "@/components/ticket-status";
 import { useI18n } from "@/lib/i18n";
@@ -18,8 +19,8 @@ function DateRangeEditor({ value, onValueChange, commit, cancel, autoFocusProps,
   const start = dateBoundary(from); const end = dateBoundary(to);
   const valid = start !== null && end !== null && end >= start;
   return <form className="flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-3 p-3" onSubmit={(event) => { event.preventDefault(); if (valid) commit([from, to]); }}>
-    <label className="space-y-1 text-sm">{field.label} · {c.from}<Input {...autoFocusProps} type="date" value={from} max={to || undefined} onChange={(e) => onValueChange([e.target.value, to])} /></label>
-    <label className="space-y-1 text-sm">{field.label} · {c.to}<Input type="date" value={to} min={from || undefined} onChange={(e) => onValueChange([from, e.target.value])} /></label>
+    <Field label={`${field.label} · ${c.from}`}><Input {...autoFocusProps} type="date" value={from} max={to || undefined} onChange={(e) => onValueChange([e.target.value, to])} /></Field>
+    <Field label={`${field.label} · ${c.to}`}><Input type="date" value={to} min={from || undefined} onChange={(e) => onValueChange([from, e.target.value])} /></Field>
     <p className="text-xs text-muted-foreground">{c.dateHint}</p>
     {from && to && !valid && <p role="alert" className="text-xs text-destructive">{c.invalidDate}</p>}
     <div className="flex justify-end gap-2"><Button type="button" size="sm" variant="ghost" onClick={cancel}>{c.cancel}</Button><Button size="sm" disabled={!valid}>{c.apply}</Button></div>

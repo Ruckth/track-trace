@@ -3,8 +3,11 @@ import { lazy, Suspense, useId, useRef, useState, useSyncExternalStore, type For
 import { toast } from "sonner";
 import { useAccessToken } from "@/app/adapter";
 import { Button, IconButton } from "@/components/ui/button";
+import { Choice } from "@/components/ui/choice";
 import { Dialog } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { formatClock, isActiveAnnotation, type Ticket } from "@/lib/types";
@@ -133,7 +136,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
     owner.setError(null);
     textarea.current?.focus();
   }} className="aurora-inset min-w-0 space-y-2 border-t border-border/60 pt-2 max-sm:bg-none max-sm:shadow-none sm:rounded-xl sm:border sm:p-3">
-    <label htmlFor={messageId} className="block text-sm font-medium">{t("replyLabel")}</label>
+    <label htmlFor={messageId} className="block text-control font-medium">{t("replyLabel")}</label>
     {quoteLabel && <div className="flex min-w-0 items-center gap-2 rounded-md border-l-2 border-primary/50 bg-muted/60 px-2">
       <p className="line-clamp-2 flex-1 text-xs">{t("threadQuoting", { quote: quoteLabel })}</p>
       <IconButton disabled={!canEdit} onClick={() => draft.update({ replyTo: undefined })} label={t("threadRemoveQuote")}><X aria-hidden /></IconButton>
@@ -160,21 +163,19 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
           onClick={() => owner.remove(file)}><X aria-hidden /></IconButton>
       </li>)}
     </ul>}
-    {linkField !== undefined && <div className="space-y-1">
-      <label htmlFor={messageId + "-link"} className="text-xs font-medium">{t("threadLinkAddress")}</label>
+    {linkField !== undefined && <Field id={messageId + "-link"} label={t("threadLinkAddress")}>
       <div className="flex flex-wrap gap-1.5">
-        <Input id={messageId + "-link"} value={linkField} type="url" maxLength={MAX_TICKET_REPLY_LINK_LENGTH} placeholder="https://" className="min-w-32 flex-1"
+        <Input value={linkField} type="url" maxLength={MAX_TICKET_REPLY_LINK_LENGTH} placeholder="https://" className="min-w-32 flex-1"
           onChange={event => setLinkField(event.target.value)} onKeyDown={event => {
             if (event.key === "Enter") { event.preventDefault(); addLink(linkField); }
           }} />
         <Button type="button" variant="outline" onClick={() => addLink(linkField)}>{t("threadAddLink")}</Button>
         <Button type="button" variant="ghost" onClick={() => { setLinkField(undefined); owner.setError(null); }}>{t("cancel")}</Button>
       </div>
-    </div>}
-    {pickingPage && <div className="flex flex-wrap items-center gap-2">
-      <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium">
-        {t("threadAttachPage")}
-        <select className="min-h-control min-w-0 rounded-md border bg-background px-2 text-sm" value=""
+    </Field>}
+    {pickingPage && <div className="flex flex-wrap items-end gap-2">
+      <Field className="flex-1" label={t("threadAttachPage")}>
+        <Select value=""
           onChange={event => {
             const page = pages?.find(item => item._id === event.target.value);
             if (!page) return;
@@ -185,15 +186,14 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
           }}>
           <option value="">{t(!pages ? "syncing" : pages.length ? "threadSelectPage" : "threadPublishFirst")}</option>
           {pages?.map(page => <option key={page._id} value={page._id}>{page.entryPath} · {formatDate(page.publishedAt)}</option>)}
-        </select>
-      </label>
+        </Select>
+      </Field>
       <Button type="button" variant="outline" onClick={() => setPublishingPage(true)}>{t("publishPage")}</Button>
       <Button type="button" variant="ghost" onClick={() => setPickingPage(false)}>{t("cancel")}</Button>
     </div>}
-    {pickingEvidence && <div className="flex flex-wrap items-center gap-2">
-      <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium">
-        {t("threadCiteEvidence")}
-        <select autoFocus className="min-h-control min-w-0 rounded-md border bg-background px-2 text-sm" value=""
+    {pickingEvidence && <div className="flex flex-wrap items-end gap-2">
+      <Field className="flex-1" label={t("threadCiteEvidence")}>
+        <Select autoFocus value=""
           onChange={event => {
             const value = event.target.value;
             if (!value) return;
@@ -221,8 +221,8 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
           {ticket.media.length > 0 && <optgroup label={t("threadEvidenceFilesGroup")}>
             {ticket.media.map(file => <option key={file.key} value={`media:${file.key}`}>{file.name}</option>)}
           </optgroup>}
-        </select>
-      </label>
+        </Select>
+      </Field>
       <Button type="button" variant="ghost" onClick={() => { setPickingEvidence(false); textarea.current?.focus(); }}>{t("cancel")}</Button>
     </div>}
     {role === "staff" && publishingPage && <Dialog open title={t("publishPage")} onOpenChange={open => {
@@ -237,10 +237,8 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
         }} />
       </Suspense>
     </Dialog>}
-    {role === "staff" && <label className="flex min-h-control items-center gap-2 text-sm text-muted-foreground">
-      <input type="checkbox" className="size-4 accent-primary" checked={requestReply} disabled={!canEdit}
-        onChange={event => draft.update({ requestReply: event.target.checked })} />{t("threadRequestReply")}
-    </label>}
+    {role === "staff" && <Choice className="text-muted-foreground" checked={requestReply} disabled={!canEdit}
+      onChange={event => draft.update({ requestReply: event.target.checked })}>{t("threadRequestReply")}</Choice>}
     <div className="flex flex-wrap items-center gap-1">
       {mediaEnabled && <><input ref={fileInput} data-slot="ticket-reply-files" type="file" accept="image/*,video/*" hidden multiple
         onChange={event => { if (event.target.files) addFiles(event.target.files); event.target.value = ""; }} />

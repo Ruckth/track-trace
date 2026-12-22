@@ -1,5 +1,6 @@
 import { Popover } from "@base-ui/react/popover";
 import { Button, IconButton } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import type { MarkupMark } from "@/lib/image-markup";
 import type { MarkupLabels } from "@/lib/markup-labels";
 import { cn } from "@/lib/utils";
@@ -268,15 +269,15 @@ export function ImageMarkupFineTune({ id, className, marks, selected, labels, na
       {marks.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           <label htmlFor="image-markup-marks" className="w-16 shrink-0 text-sm text-muted-foreground lg:w-full">{labels.marks}</label>
-          <select
+          <Select
             id="image-markup-marks"
-            className="aurora-control h-control min-w-0 flex-1 rounded-lg border bg-background px-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-56 md:text-sm lg:max-w-none"
+            className="flex-1 sm:max-w-56 lg:max-w-none"
             value={selected?.id ?? ""}
             onChange={(event) => onSelect(Number(event.target.value) || null)}
           >
             <option value="">{labels.chooseMark}</option>
             {marks.map((m) => <option key={m.id} value={m.id}>{nameOf(m)}</option>)}
-          </select>
+          </Select>
         </div>
       )}
       {showStroke && <StrokePicker value={strokeChoice} labels={labels} onChange={onStroke} />}

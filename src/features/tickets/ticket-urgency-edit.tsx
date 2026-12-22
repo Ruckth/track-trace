@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { localizeError, useI18n } from "@/lib/i18n";
@@ -26,7 +27,6 @@ export function TicketUrgencyEdit({ item, operations, onClose }: {
   const [conflict, setConflict] = useState(false);
   const draft = parseUrgencyDraft(value);
   const changed = draft.valid && draft.score !== item.urgencyScore;
-  const describedBy = [`${id}-hint`, `${id}-band`, error || !draft.valid ? `${id}-error` : ""].filter(Boolean).join(" ");
 
   async function save() {
     if (busy || !changed || !draft.valid) return;
@@ -51,15 +51,14 @@ export function TicketUrgencyEdit({ item, operations, onClose }: {
       event.stopPropagation();
       if (!busy) onClose();
     }}>
-    <label htmlFor={id} className="block text-sm font-medium">{t("urgencyScore")}</label>
-    <Input id={id} autoFocus inputMode="numeric" type="number" min={1} max={100} step={1} value={value}
-      aria-invalid={!draft.valid || undefined} aria-describedby={describedBy} onChange={event => { setValue(event.target.value); setError(""); }} />
-    <p id={`${id}-band`} aria-live="polite" className="text-sm font-medium">
-      {s.urgencyBand(draft.valid ? c.bands[urgencyBand(draft.score)] : "—")}
-    </p>
-    <p id={`${id}-hint`} className="text-xs text-muted-foreground">{t("urgencyScoreHint")} {s.urgencyRule}</p>
-    {!draft.valid && <p id={`${id}-error`} className="text-sm text-destructive">{s.urgencyInvalid}</p>}
-    {error && <p id={`${id}-error`} role="alert" className="text-sm text-destructive">{error}</p>}
+    <Field label={t("urgencyScore")} hint={`${t("urgencyScoreHint")} ${s.urgencyRule}`}
+      error={draft.valid ? error && <span role="alert">{error}</span> : s.urgencyInvalid}>
+      <Input autoFocus inputMode="numeric" type="number" min={1} max={100} step={1} value={value}
+        aria-invalid={!draft.valid || undefined} aria-describedby={`${id}-band`} onChange={event => { setValue(event.target.value); setError(""); }} />
+      <p id={`${id}-band`} aria-live="polite" className="text-control font-medium">
+        {s.urgencyBand(draft.valid ? c.bands[urgencyBand(draft.score)] : "—")}
+      </p>
+    </Field>
     {conflict && <div className="space-y-2 text-sm">
       <p>{t("detailRetryHint")}</p>
       <p>{t("detailCurrent")}: {item.urgencyScore ?? t("urgencyUnscored")}</p>

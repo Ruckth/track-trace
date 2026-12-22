@@ -14,6 +14,8 @@ import { TicketFilterPopover } from "@/components/ticket-filter-popover";
 import { statuses } from "@/components/ticket-status";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
+import { Select } from "@/components/ui/select";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
@@ -43,7 +45,6 @@ const RoutingWorkspace = lazy(() => import("@/features/routing/routing-workspace
 const StaffHealth = lazy(() => import("@/features/operations/staff-health").then(module => ({ default: module.StaffHealth })));
 const TeamAdministration = lazy(() => import("@/components/account-dialogs").then(module => ({ default: module.TeamAdministration })));
 
-const selectClass = "aurora-control min-h-control w-full rounded-lg px-2.5 text-sm";
 type TicketId = Id<"tickets">;
 const emptyTickets: TicketSummary[] = [];
 
@@ -331,24 +332,24 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
                 {!single && (!split || desktop) && <TicketFilterPopover key={project._id} activeCount={filterCount} onClear={clearFilters}>
                   <StaffFilterFields rules={rules} tags={tags}>
                     {!showArchived && <>
-                      <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">{t("ticketStatus")}
-                        <select className={selectClass} value={filter} onChange={event => {
+                      <Field label={t("ticketStatus")}>
+                        <Select value={filter} onChange={event => {
                           const status = event.target.value;
                           withSearch(() => { void nav.setFilter(status); });
                         }}>
                           <option value="active">{t("activeTickets")}</option><option value="all">{t("allTickets")}</option>
                           {statuses.map(status => <option key={status.value} value={status.value}>{t(status.labelKey)}</option>)}
-                        </select>
-                      </label>
-                      <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">{routingCopy.assignment}
-                        <select className={selectClass} value={nav.assignment ?? ""} onChange={event => {
+                        </Select>
+                      </Field>
+                      <Field label={routingCopy.assignment}>
+                        <Select value={nav.assignment ?? ""} onChange={event => {
                           const scope = event.target.value;
                           withSearch(() => { void nav.setAssignment(scope === "mine" || scope === "unassigned" ? scope : undefined); });
                         }}>
                           <option value="">{routingCopy.all}</option><option value="mine">{routingCopy.mine}</option>
                           <option value="unassigned">{routingCopy.unassigned}</option>
-                        </select>
-                      </label>
+                        </Select>
+                      </Field>
                     </>}
                   </StaffFilterFields>
                 </TicketFilterPopover>}

@@ -5,7 +5,9 @@ import { useChangePassword, useConfirmRecoveryEnrollment, useCreateRecoveryCode,
 import { PrivacyNoticeLink } from "@/components/privacy-notice-link";
 import { PasswordInput } from "@/components/auth-screens";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { staffGoogleChangeIntent } from "../../shared/staff-google-change";
 import { staffInvitationIntent } from "../../shared/staff-invitation-intent";
@@ -66,10 +68,9 @@ export function RecoveryCodePanel({ hasCode, requireConfirmation = false }: { ha
   return <form className="space-y-3" onSubmit={onSubmit} aria-labelledby="recovery-heading">
     <h3 id="recovery-heading" className="font-medium">{t("recoveryCodeTitle")}</h3>
     <p className="text-sm text-muted-foreground">{hasCode ? t("recoveryCodeReplaceHint") : t("recoveryCodeNeeded")}</p>
-    {hasCode ? <div className="space-y-2">
-      <label className="text-sm font-medium" htmlFor="recovery-current-password">{t("currentPassword")}</label>
-      <PasswordInput id="recovery-current-password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />
-    </div> : null}
+    {hasCode ? <Field label={t("currentPassword")}>
+      <PasswordInput autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />
+    </Field> : null}
     {error ? <p role="alert" tabIndex={-1} ref={focusMessage} className="text-sm text-destructive">{error}</p> : null}
     <Button busy={busy} disabled={hasCode && !password}>{t(hasCode ? "recoveryCodeReplace" : "recoveryCodeCreate")}</Button>
   </form>;
@@ -97,13 +98,9 @@ function ChangePasswordForm() {
   }
   return <form className="space-y-3" onSubmit={onSubmit} aria-labelledby="change-password-heading">
     <h3 id="change-password-heading" className="font-medium">{t("changePassword")}</h3>
-    <label className="block text-sm font-medium" htmlFor="change-current">{t("currentPassword")}</label>
-    <PasswordInput id="change-current" autoComplete="current-password" value={current} onChange={event => setCurrent(event.target.value)} />
-    <label className="block text-sm font-medium" htmlFor="change-next">{t("newPassword")}</label>
-    <PasswordInput id="change-next" autoComplete="new-password" aria-describedby="change-next-hint" value={next} onChange={event => setNext(event.target.value)} />
-    <p id="change-next-hint" className="text-sm text-muted-foreground">{t("passwordRules")}</p>
-    <label className="block text-sm font-medium" htmlFor="change-confirm">{t("confirmPassword")}</label>
-    <PasswordInput id="change-confirm" autoComplete="new-password" value={confirmation} onChange={event => setConfirmation(event.target.value)} />
+    <Field label={t("currentPassword")}><PasswordInput autoComplete="current-password" value={current} onChange={event => setCurrent(event.target.value)} /></Field>
+    <Field label={t("newPassword")} hint={t("passwordRules")}><PasswordInput autoComplete="new-password" value={next} onChange={event => setNext(event.target.value)} /></Field>
+    <Field label={t("confirmPassword")}><PasswordInput autoComplete="new-password" value={confirmation} onChange={event => setConfirmation(event.target.value)} /></Field>
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     <Button busy={busy} disabled={!current || !next}>{t("changePassword")}</Button>
   </form>;
@@ -156,23 +153,22 @@ function GoogleBindingForm({ member, ownAccount, onRequest, onCancel }: {
       {t("staffGoogleAccountFor", { email: member.email })}
     </h3>
     {ownAccount ? <p className="text-sm">{t("googleIndependentOwner")}</p> : null}
-    <label className="block text-sm font-medium" htmlFor="google-binding-action">{t("googleBindingAction")}</label>
-    <select id="google-binding-action" className="h-control rounded-md glass-field px-2 text-sm"
+    <Field label={t("googleBindingAction")}><Select
       value={kind} onChange={event => setKind(event.target.value === "replace" ? "replace" : "revoke")}>
       {!ownAccount ? <option value="replace">{t("googleBindingReplace")}</option> : null}
       {!member.googleBindingRevoked ? <option value="revoke">{t("googleBindingRevoke")}</option> : null}
-    </select>
+    </Select></Field>
     {kind === "replace" ? <div className="space-y-2">
-      <p id="google-binding-pending-hint" className="text-sm text-muted-foreground">{t("googleVerifyPending")}</p>
-      <label className="block text-sm font-medium" htmlFor="google-binding-email">{t("googleVerifiedEmail")}</label>
-      <Input id="google-binding-email" type="email" required maxLength={254} aria-describedby="google-binding-pending-hint" value={verifiedEmail} onChange={event => setVerifiedEmail(event.target.value)} />
-      <label className="block text-sm font-medium" htmlFor="google-binding-subject">{t("googleSubject")}</label>
-      <Input id="google-binding-subject" required maxLength={200} spellCheck={false} className="font-mono" value={googleSubject} onChange={event => setGoogleSubject(event.target.value)} />
+      <Field label={t("googleVerifiedEmail")} hint={t("googleVerifyPending")}>
+        <Input type="email" required maxLength={254} value={verifiedEmail} onChange={event => setVerifiedEmail(event.target.value)} />
+      </Field>
+      <Field label={t("googleSubject")}>
+        <Input required maxLength={200} spellCheck={false} className="font-mono" value={googleSubject} onChange={event => setGoogleSubject(event.target.value)} />
+      </Field>
     </div> : <p className="text-sm">{t("googleRevokeEffect")}</p>}
-    <label className="block text-sm font-medium" htmlFor="google-binding-evidence">{t("googleEvidenceRef")}</label>
-    <Input id="google-binding-evidence" required minLength={3} maxLength={160} spellCheck={false}
-      aria-describedby="google-binding-evidence-hint" value={evidenceRef} onChange={event => setEvidenceRef(event.target.value)} />
-    <p id="google-binding-evidence-hint" className="text-sm text-muted-foreground">{t("googleEvidenceHint")}</p>
+    <Field label={t("googleEvidenceRef")} hint={t("googleEvidenceHint")}>
+      <Input required minLength={3} maxLength={160} spellCheck={false} value={evidenceRef} onChange={event => setEvidenceRef(event.target.value)} />
+    </Field>
     <div className="flex flex-wrap gap-2">
       <Button disabled={!evidenceRef.trim() || (kind === "replace" && (!verifiedEmail.trim() || !googleSubject.trim()))}>{t("sendCode")}</Button>
       <Button type="button" variant="outline" onClick={onCancel}>{t("cancel")}</Button>
@@ -262,14 +258,14 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
     <div className="space-y-6">
       <form className="space-y-2" onSubmit={onInvite} aria-labelledby="invite-staff-heading">
         <h3 id="invite-staff-heading" className="font-medium">{t("inviteStaff")}</h3>
-        <label className="sr-only" htmlFor="invite-staff-email">{t("inviteEmail")}</label>
         <div className="flex flex-wrap gap-2">
-          <Input id="invite-staff-email" type="email" autoComplete="off" required maxLength={254} placeholder={t("inviteEmail")} className="min-w-0 flex-1" value={email} onChange={event => setEmail(event.target.value)} />
-          <label className="sr-only" htmlFor="invite-staff-role">{t("staffInviteRole", { role: "" })}</label>
-          <select id="invite-staff-role" className="h-control rounded-md glass-field px-2 text-sm" value={role} onChange={event => setRole(event.target.value as "staff" | "owner")}>
+          <Field className="flex-1" label={t("inviteEmail")} labelHidden>
+            <Input type="email" autoComplete="off" required maxLength={254} placeholder={t("inviteEmail")} value={email} onChange={event => setEmail(event.target.value)} />
+          </Field>
+          <Field label={t("staffInviteRole", { role: "" })} labelHidden><Select value={role} onChange={event => setRole(event.target.value as "staff" | "owner")}>
             <option value="staff">{t("roleStaff")}</option>
             <option value="owner">{t("roleOwner")}</option>
-          </select>
+          </Select></Field>
           <Button disabled={busy || !email.trim()}>{t("inviteStaff")}</Button>
         </div>
       </form>
@@ -288,8 +284,9 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
         </dl> : null}
         {proofReady ? <div className="space-y-2">
           <p className="text-sm" role="status">{t("teamProofSent")}</p>
-          <label className="block text-sm font-medium" htmlFor="team-confirm-code">{t("verificationCode")}</label>
-          <Input id="team-confirm-code" className="font-mono" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={event => setCode(event.target.value)} autoFocus />
+          <Field label={t("verificationCode")}>
+            <Input className="font-mono" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={event => setCode(event.target.value)} autoFocus />
+          </Field>
         </div> : null}
         <div className="flex flex-wrap gap-2">
           {proofReady ? <Button disabled={busy || !/^\d{8}$/.test(code.replace(/\s/g, ""))}>{t("confirm")}</Button> : null}

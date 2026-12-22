@@ -20,6 +20,7 @@ import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { TicketCard, type OpenTicket } from "@/components/ticket-card";
 import { statusMeta } from "@/components/ticket-status";
 import { cn } from "@/lib/utils";
@@ -247,9 +248,9 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
         })}
       </div>}
       <label className="ml-auto flex items-center gap-1.5 text-xs font-medium text-muted-foreground">{s.sort}
-        <select className="aurora-control min-h-control rounded-lg px-2 text-sm text-foreground" value={laneSort} onChange={event => setLaneSort(event.target.value === "urgency" ? "urgency" : "newest")}>
+        <Select className="w-auto" value={laneSort} onChange={event => setLaneSort(event.target.value === "urgency" ? "urgency" : "newest")}>
           <option value="newest">{s.sortNewest}</option><option value="urgency">{s.sortUrgency}</option>
-        </select>
+        </Select>
       </label>
       </div>
       <div ref={viewportRef} id={`${boardId}-lanes`} className="min-w-0 max-w-full rounded-xl pb-3"

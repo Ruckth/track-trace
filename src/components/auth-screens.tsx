@@ -9,6 +9,7 @@ import { PrivacyNoticeLink } from "@/components/privacy-notice-link";
 import { ProductWordmark } from "@/components/product-wordmark";
 import { Button, IconButton } from "@/components/ui/button";
 import { CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import { Field, useFieldControl } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { APP_PATHS } from "@/lib/app-routes";
 import { errorMessageKey, localizeError, useI18n, type TranslationKey } from "@/lib/i18n";
@@ -16,7 +17,6 @@ import { checkNewPassword } from "../../shared/password-policy";
 import { readFragmentSecret } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
-const authFieldClass = "h-control rounded-lg";
 const authLinkClass = "flex min-h-control items-center justify-center rounded-lg text-sm font-medium text-primary underline underline-offset-4 hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /** Errors returned as data (not thrown) use the same localized codes. */
@@ -87,21 +87,14 @@ function Alert({ children, tone = "error", focus = false }: { children: ReactNod
 
 function focusMessage(node: HTMLElement | null) { node?.focus(); }
 
-function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: ReactNode }) {
-  return <div className="space-y-2">
-    <label className="text-sm font-medium text-foreground" htmlFor={id}>{label}</label>
-    {children}
-    {hint ? <p id={`${id}-hint`} className="text-sm leading-5 text-muted-foreground">{hint}</p> : null}
-  </div>;
-}
-
 export function PasswordInput(props: ComponentProps<typeof Input>) {
   const { t } = useI18n();
+  const { id } = useFieldControl({ id: props.id });
   const [shown, setShown] = useState(false);
   return <div className="relative">
-    <Input {...props} className={cn(authFieldClass, "pr-12", props.className)} type={shown ? "text" : "password"} />
-    <IconButton className="absolute inset-y-0 right-0 text-muted-foreground" label={t(shown ? "hidePassword" : "showPassword")} aria-pressed={shown} aria-controls={props.id}
-      onMouseDown={event => { if (document.activeElement?.id === props.id) event.preventDefault(); }} onClick={() => setShown(!shown)}>
+    <Input {...props} className={cn("pr-12", props.className)} type={shown ? "text" : "password"} />
+    <IconButton className="absolute inset-y-0 right-0 text-muted-foreground" label={t(shown ? "hidePassword" : "showPassword")} aria-pressed={shown} aria-controls={id}
+      onMouseDown={event => { if (document.activeElement?.id === id) event.preventDefault(); }} onClick={() => setShown(!shown)}>
       {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
     </IconButton>
   </div>;
@@ -213,7 +206,7 @@ function FixtureCustomerSignIn({ onForgotPassword, onReturnToJoin, initialUserna
   return <AuthLayout title={t("customerSignIn")} description={t("customerSignInDescription")}>
     <form className="space-y-4" onSubmit={onSubmit}>
       <Field id="customer-username" label={t("username")}>
-        <Input id="customer-username" className={authFieldClass} autoComplete="username" autoCapitalize="none" spellCheck={false}
+        <Input id="customer-username" autoComplete="username" autoCapitalize="none" spellCheck={false}
           value={username} onChange={event => setUsername(event.target.value)} />
       </Field>
       <Field id="customer-password" label={t("password")}>
@@ -239,14 +232,12 @@ function NewPasswordFields({ password, confirmation, onPassword, onConfirmation,
   const mismatch = checked && Boolean(confirmation) && password !== confirmation;
   return <>
     <Field id="new-password" label={label} hint={t("passwordRules")}>
-      <PasswordInput id="new-password" autoComplete="new-password" aria-invalid={Boolean(password) && "problem" in policy || undefined} aria-describedby="new-password-hint new-password-status" value={password} onChange={event => onPassword(event.target.value)} />
+      <PasswordInput id="new-password" autoComplete="new-password" aria-invalid={Boolean(password) && "problem" in policy || undefined} aria-describedby="new-password-status" value={password} onChange={event => onPassword(event.target.value)} />
       <p id="new-password-status" aria-live="polite" className="text-sm text-muted-foreground">{password && ("problem" in policy ? userErrorMessage(policy.problem, t) : t("validPasswordLength"))}</p>
     </Field>
-    <Field id="new-password-confirm" label={t("confirmPassword")}>
+    <Field id="new-password-confirm" label={t("confirmPassword")} error={mismatch && t("passwordMismatch")}>
       <PasswordInput id="new-password-confirm" autoComplete="new-password" required
-        aria-invalid={mismatch || undefined} aria-describedby={mismatch ? "new-password-mismatch" : undefined}
         value={confirmation} onBlur={() => setChecked(true)} onInvalid={() => setChecked(true)} onKeyDown={event => { if (event.key === "Enter") setChecked(true); }} onChange={event => onConfirmation(event.target.value)} />
-      {mismatch && <p id="new-password-mismatch" className="text-sm text-destructive">{t("passwordMismatch")}</p>}
     </Field>
   </>;
 }
@@ -353,12 +344,12 @@ export function CustomerJoinPage({ invitation, signedInAs, onSignOut, onExisting
   return <AuthLayout title={t("joinTitle", { project })} description={t("joinDescription")}>
     <form className="space-y-4" onSubmit={onSubmit}>
       <Field id="join-username" label={t("username")} hint={t("usernameRules")}>
-        <Input id="join-username" className={authFieldClass} autoComplete="username" autoCapitalize="none" spellCheck={false} aria-describedby={shown ? "join-username-hint join-username-preview" : "join-username-hint"}
+        <Input id="join-username" autoComplete="username" autoCapitalize="none" spellCheck={false} aria-describedby={shown ? "join-username-preview" : undefined}
           value={username} onChange={event => setUsername(event.target.value)} />
       </Field>
       {shown ? <p id="join-username-preview" className="text-sm" aria-live="polite">{t("usernamePreview", { username: shown })}</p> : null}
       <Field id="join-display-name" label={t("displayName")}>
-        <Input id="join-display-name" className={authFieldClass} autoComplete="name" value={displayName} onChange={event => setDisplayName(event.target.value)} />
+        <Input id="join-display-name" autoComplete="name" value={displayName} onChange={event => setDisplayName(event.target.value)} />
       </Field>
       <NewPasswordFields label={t("newPassword")} password={password} confirmation={confirmation} onPassword={setPassword} onConfirmation={setConfirmation} />
       <p className="text-sm text-muted-foreground">{t("recoverLostBoth")}</p>
@@ -411,10 +402,10 @@ function FixtureRecovery({ onSignIn }: { onSignIn: () => void }) {
         href={APP_PATHS.customerLogin} onClick={event => followAuthLink(event, onSignIn)}>{t("signIn")}</a>
     </> : <form className="space-y-4" onSubmit={onSubmit}>
       <Field id="recover-username" label={t("username")}>
-        <Input id="recover-username" className={authFieldClass} autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={event => setUsername(event.target.value)} />
+        <Input id="recover-username" autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={event => setUsername(event.target.value)} />
       </Field>
       <Field id="recover-code" label={t("recoveryCode")}>
-        <Input id="recover-code" className={cn(authFieldClass, "font-mono uppercase")} autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} value={code} onChange={event => setCode(event.target.value)} />
+        <Input id="recover-code" className="font-mono uppercase" autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} value={code} onChange={event => setCode(event.target.value)} />
       </Field>
       <NewPasswordFields label={t("newPassword")} password={password} confirmation={confirmation} onPassword={setPassword} onConfirmation={setConfirmation} />
       {error ? <Alert focus>{t(error)}</Alert> : null}

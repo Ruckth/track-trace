@@ -1,3 +1,4 @@
+import { Choice } from "@/components/ui/choice";
 import { toast } from "sonner";
 import type { ShopProgress } from "../../../shared/shop-contracts";
 import { useShopCopy } from "./shop-copy";
@@ -18,12 +19,11 @@ function OutSwitch({ row, version, pending, onSetOut }: { row: RoomItem; version
       toast.error(failureText(copy, storeFailure(error)));
     }
   };
-  return <label className="flex min-h-control shrink-0 cursor-pointer items-center gap-2 text-sm">
-    {/* Not `disabled` while saving: that would drop keyboard focus. Changes wait for the save instead. */}
-    <input type="checkbox" role="switch" className="size-5 accent-primary" checked={out} aria-disabled={pending !== undefined || undefined}
-      aria-label={text.name} onChange={event => { if (pending === undefined) void change(event.target.checked); }} />
+  // Not `disabled` while saving: that would drop keyboard focus. Changes wait for the save instead.
+  return <Choice role="switch" className="shrink-0" checked={out} aria-disabled={pending !== undefined || undefined}
+    aria-label={text.name} onChange={event => { if (pending === undefined) void change(event.target.checked); }}>
     <span aria-hidden className={out ? "font-medium text-primary" : "text-muted-foreground"}>{text.visible}</span>
-  </label>;
+  </Choice>;
 }
 
 const versionOf = (progress: ShopProgress, itemId: string) => progress.inventory.find(entry => entry.itemId === itemId)?.version ?? 0;

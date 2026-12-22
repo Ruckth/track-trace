@@ -4,6 +4,8 @@ import { TAG_COLORS, MAX_TAG_NAME_LENGTH } from "../../shared/tag-rules";
 import type { Ticket, TicketTag } from "@/lib/types";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
+import { Choice } from "@/components/ui/choice";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { tagTones } from "@/components/ticket-tags";
 
@@ -54,15 +56,13 @@ export function TicketTagEditor({ item }: { item: Ticket }) {
         event.preventDefault();
         void run(async () => { await create({ name, color }); setName(""); }, t("tagCreated"));
       }}>
-        <label htmlFor={`${id}-name`} className="text-sm font-medium">{t("tagName")}</label>
-        <Input id={`${id}-name`} value={name} maxLength={MAX_TAG_NAME_LENGTH} disabled={busy} onChange={(event) => setName(event.target.value)} />
+        <Field label={t("tagName")}><Input value={name} maxLength={MAX_TAG_NAME_LENGTH} disabled={busy} onChange={(event) => setName(event.target.value)} /></Field>
         <fieldset disabled={busy} className="space-y-2">
           <legend className="text-sm font-medium">{t("tagColor")}</legend>
           <div className="flex flex-wrap gap-2">{TAG_COLORS.map((value) => (
-            <label key={value} className={`flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-sm ${tagTones[value]}`}>
-              <input type="radio" name={`${id}-color`} value={value} checked={color === value} onChange={() => setColor(value)} />
+            <Choice key={value} type="radio" className={`border px-2 ${tagTones[value]}`} name={`${id}-color`} value={value} checked={color === value} onChange={() => setColor(value)}>
               {t(colorKeys[value])}
-            </label>
+            </Choice>
           ))}</div>
         </fieldset>
         <Button type="submit" size="sm" disabled={busy || !name.trim()}>{t("createTag")}</Button>

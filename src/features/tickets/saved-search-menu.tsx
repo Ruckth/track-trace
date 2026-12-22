@@ -6,6 +6,7 @@ import { APP_PATHS } from "@/lib/app-routes";
 import { Button, IconButton } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, useMenuAction } from "@/components/ui/dropdown-menu";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { loadSavedSearches, removeSavedSearch, saveSearch, type SavedSearch } from "./saved-searches";
@@ -58,9 +59,9 @@ export function SavedSearchMenu({ staffId, projectId, projectKey, query, archive
         setSaved(saveSearch(staffId, projectId, { name, query, archived }));
         setNaming(false);
       }}>
-        <label className="block space-y-1.5 text-sm font-medium">{s.saveName}
+        <Field label={s.saveName}>
           <Input autoFocus required maxLength={60} value={name} onChange={event => setName(event.target.value)} />
-        </label>
+        </Field>
         <div className="flex justify-end"><Button type="submit" disabled={!name.trim()}>{s.saveConfirm}</Button></div>
       </form>
     </Dialog>

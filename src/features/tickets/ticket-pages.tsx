@@ -1,5 +1,7 @@
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { Select } from "@/components/ui/select";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { Id } from "@convex/_generated/dataModel";
 import type { Ticket } from "@/lib/types";
@@ -143,15 +145,13 @@ export function TicketPages({ ticket, staff, onPublished, onPublishingChange }: 
                 </Button>
               </div>
               {htmlPaths.length > 1 || !selection.entry ? (
-                <div className="space-y-1.5">
-                  <label htmlFor={entryId} className="text-sm font-medium">{t("pageEntry")}</label>
-                  <select id={entryId} value={selection.entry} disabled={publishing}
-                    onChange={event => setSelection({ ...selection, entry: event.target.value })}
-                    className="h-9 w-full rounded-md border border-input bg-background px-3 font-mono text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <Field id={entryId} label={t("pageEntry")}>
+                  <Select className="font-mono" value={selection.entry} disabled={publishing}
+                    onChange={event => setSelection({ ...selection, entry: event.target.value })}>
                     <option value="" disabled>{t("pageEntryChoose")}</option>
                     {htmlPaths.map(path => <option key={path} value={path}>{path}</option>)}
-                  </select>
-                </div>
+                  </Select>
+                </Field>
               ) : selection.entry ? <p className="truncate font-mono text-sm text-muted-foreground">{selection.entry}</p> : null}
               <Button busy={publishing} type="button" disabled={!selection.entry || !target} onClick={() => void publish()}>
                 <Upload /> {publishing ? t("pagePublishing") : t("publishPage")}

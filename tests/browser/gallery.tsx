@@ -5,8 +5,11 @@ import { useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { ArrowRight, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button, IconButton } from "../../src/components/ui/button";
+import { Choice } from "../../src/components/ui/choice";
+import { Field } from "../../src/components/ui/field";
 import { HintHost } from "../../src/components/ui/hint";
 import { Input } from "../../src/components/ui/input";
+import { Select } from "../../src/components/ui/select";
 import { Textarea } from "../../src/components/ui/textarea";
 import { LanguageProvider, useI18n } from "../../src/lib/i18n";
 import "../../src/index.css";
@@ -72,11 +75,37 @@ function Inputs() {
   </Section>;
 }
 
+function Fields() {
+  const { t } = useI18n();
+  const [status, setStatus] = useState("all");
+  return <Section id="fields" title="Field, Select and Choice">
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label={t("topic")} error={t("requiredTitle")}><Input data-testid="invalid" /></Field>
+      <Field label={t("password")} hint={t("passwordRules")}><Input data-testid="hinted" type="password" /></Field>
+      <Field label={t("ticketStatus")}><Select value={status} onChange={event => setStatus(event.target.value)}>
+        <option value="all">{t("allTickets")}</option><option value="active">{t("activeTickets")}</option>
+      </Select></Field>
+      <Field label={t("ticketStatus")} hint={t("urgencyScoreHint")}><Select disabled><option>{t("allTickets")}</option></Select></Field>
+    </div>
+    <Row>
+      <Choice defaultChecked>{t("inboxIntake")}</Choice>
+      <Choice role="switch">{t("inboxAssignments")}</Choice>
+      <Choice disabled>{t("inboxAssignments")}</Choice>
+    </Row>
+    <fieldset className="grid sm:grid-cols-2"><legend className="text-control font-medium">{t("ticketStatus")}</legend>
+      {["all", "active"].map(value => <Choice key={value} type="radio" name="gallery-status" value={value} checked={status === value} onChange={() => setStatus(value)} detail="(12)">
+        {t(value === "all" ? "allTickets" : "activeTickets")}
+      </Choice>)}
+    </fieldset>
+  </Section>;
+}
+
 createRoot(document.getElementById("root")!).render(<LanguageProvider>
   <main className="mx-auto grid max-w-4xl gap-3 p-3">
     <h1 className="text-lg font-semibold">Component gallery</h1>
     <Buttons />
     <Inputs />
+    <Fields />
   </main>
   <HintHost />
 </LanguageProvider>);
