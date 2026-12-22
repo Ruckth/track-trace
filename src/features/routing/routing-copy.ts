@@ -46,5 +46,3 @@ export function useRoutingCopy() {
   const { language } = useI18n();
   return { copy: language === "th" ? th : en, language };
 }
-
-export const routingSelect = "min-h-control w-full rounded-md glass-field px-2 text-sm";

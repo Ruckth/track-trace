@@ -1,8 +1,11 @@
 import { ChevronDown } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
+import { Choice } from "@/components/ui/choice";
+import { Field } from "@/components/ui/field";
+import { Select } from "@/components/ui/select";
 import type { TicketRoutingClassification } from "../../../shared/ticket-routing";
 import { useRoutingVocabulary } from "./adapters/convex";
-import { routingSelect, useRoutingCopy } from "./routing-copy";
+import { useRoutingCopy } from "./routing-copy";
 
 type Vocabulary = { code: string; en: string; th: string }[];
 export function RoutingClassificationFields({ products, symptoms, value, onChange, disabled, discloseCodes = false }: {
@@ -14,16 +17,16 @@ export function RoutingClassificationFields({ products, symptoms, value, onChang
   const availableFields = ([{ field: "product", values: products }, { field: "symptom", values: symptoms }] as const)
     .filter(({ field, values }) => values.length > 0 || classification[field]);
   const codeFields = availableFields.map(({ field, values }) =>
-    <label key={field} className="grid gap-1 text-sm">{copy[field]}
-      <select className={routingSelect} disabled={disabled} value={classification[field] ?? ""} onChange={event => {
+    <Field key={field} label={copy[field]}>
+      <Select disabled={disabled} value={classification[field] ?? ""} onChange={event => {
         onChange({ ...classification, [field]: event.target.value || undefined });
       }}>
         <option value="">{copy.unknown}</option>
         {values.map(item => <option key={item.code} value={item.code}>{item[language]}</option>)}
         {classification[field] && !values.some(item => item.code === classification[field]) &&
           <option value={classification[field]} disabled>{copy.unknown} ({classification[field]})</option>}
-      </select>
-    </label>
+      </Select>
+    </Field>
   );
   const selectedLabels = availableFields.flatMap(({ field, values }) => {
     const code = classification[field];
@@ -40,11 +43,8 @@ export function RoutingClassificationFields({ products, symptoms, value, onChang
       </summary>
       <div className="grid gap-2 px-3 pb-3 sm:grid-cols-2">{codeFields}</div>
     </details> : codeFields}
-    <label className="flex min-h-control items-center gap-2 text-sm sm:col-span-2">
-      <input type="checkbox" className="size-4" disabled={disabled} checked={classification.restricted}
-        onChange={event => onChange({ ...classification, restricted: event.target.checked })} />
-      {copy.restricted}
-    </label>
+    <Choice className="sm:col-span-2" disabled={disabled} checked={classification.restricted}
+      onChange={event => onChange({ ...classification, restricted: event.target.checked })}>{copy.restricted}</Choice>
   </div>;
 }
 

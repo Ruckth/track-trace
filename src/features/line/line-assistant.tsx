@@ -3,7 +3,9 @@ import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { ProjectSummary } from "@/lib/types";
 import {
@@ -96,18 +98,16 @@ export function LineAiSetup({ projectId, settings, owner }: {
       {providerNames[connection.provider]} · {connection.model} · ••••{connection.keyHint}
     </p>}
     {owner && <form className="grid gap-3" onSubmit={submit}>
-      <label className="grid gap-1 text-sm font-medium">
-        Provider
-        <select className="h-9 rounded-md glass-field px-2 text-sm" value={provider}
+      <Field label="Provider">
+        <Select value={provider}
           onChange={event => setProvider(event.target.value as Provider)} disabled={busy}>
           {Object.entries(providerNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-      </label>
+        </Select>
+      </Field>
       <p className="text-sm text-muted-foreground">Model · {settings.models[provider]}</p>
-      <label className="grid gap-1 text-sm font-medium">
-        API key
+      <Field label="API key">
         <Input name="key" type="password" autoComplete="off" required disabled={busy} maxLength={512} />
-      </label>
+      </Field>
       {provider === "gemini" && <p className="text-sm text-muted-foreground">Gemini 4 Neon requires paid Gemini API access.</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={busy}>{busy ? "Checking…" : "Test and save"}</Button>
@@ -161,30 +161,28 @@ function ReviewSuggestion({ draft, onClose }: { draft: LineAiDraft; onClose: () 
     {!!draft.suggestion.evidence.length && <ul className="list-disc space-y-1 break-words pl-5 text-sm text-muted-foreground">
       {draft.suggestion.evidence.map((item, index) => <li key={index}>{item}</li>)}
     </ul>}
-    <label className="grid gap-1 text-sm font-medium">
-      Action
-      <select className="h-9 rounded-md glass-field px-2 text-sm" value={mode}
+    <Field label="Action">
+      <Select value={mode}
         onChange={event => setMode(event.target.value as typeof mode)} disabled={busy}>
         {draft.canCreate && <option value="create">Create Ticket</option>}
         {draft.target && <option value="close">Close {draft.target.number}</option>}
         <option value="clarify">Ask for clarification</option>
-      </select>
-    </label>
+      </Select>
+    </Field>
     {mode === "close" && draft.target && <p className="text-sm">{draft.target.title} · Move to Done</p>}
     {mode === "create" && <>
-      <label className="grid gap-1 text-sm font-medium">
-        Ticket title<Input name="title" defaultValue={draft.suggestion.title ?? ""} maxLength={100} required disabled={busy} />
-      </label>
-      <label className="grid gap-1 text-sm font-medium">
-        Ticket description<Textarea name="description" defaultValue={draft.suggestion.description ?? draft.text} maxLength={10000}
+      <Field label="Ticket title">
+        <Input name="title" defaultValue={draft.suggestion.title ?? ""} maxLength={100} required disabled={busy} />
+      </Field>
+      <Field label="Ticket description">
+        <Textarea name="description" defaultValue={draft.suggestion.description ?? draft.text} maxLength={10000}
           required disabled={busy} />
-      </label>
+      </Field>
     </>}
-    <label className="grid gap-1 text-sm font-medium">
-      Reply to {draft.chatName}
+    <Field label={`Reply to ${draft.chatName}`}>
       <Textarea key={mode} name="reply" defaultValue={mode === "clarify" ? draft.suggestion.reply ?? draft.replies.clarify : draft.replies[mode]}
         maxLength={1800} required disabled={busy} />
-    </label>
+    </Field>
     <div className="flex flex-wrap gap-2">
       <Button type="submit" disabled={busy || (mode === "close" && !draft.target)}>
         {mode === "create" ? "Create and send" : mode === "close" ? "Close and send" : "Send reply"}

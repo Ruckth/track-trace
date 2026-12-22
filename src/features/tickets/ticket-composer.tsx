@@ -3,6 +3,7 @@ import { TicketRoutingFields } from "@/features/routing/ticket-routing-fields";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/lib/i18n";
@@ -205,47 +206,31 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
     </div>
   </section>;
 
-  const titleDescribedByParts: string[] = [];
-  if (titleInvalid) titleDescribedByParts.push(`${titleId}-error`);
-  if (titleCounter) titleDescribedByParts.push(`${titleId}-length`);
-  const titleDescribedBy = titleDescribedByParts.length ? titleDescribedByParts.join(" ") : undefined;
-  const descriptionDescribedByParts = [`${descriptionId}-guidance`];
-  if (descriptionCounter) descriptionDescribedByParts.push(`${descriptionId}-length`);
-  if (descriptionInvalid) descriptionDescribedByParts.push(`${descriptionId}-error`);
-  const descriptionDescribedBy = descriptionDescribedByParts.join(" ");
-
   return <>
     <form className="space-y-3 sm:space-y-4" onSubmit={submit} noValidate>
       {guided && <h3 id={stepHeadingId} tabIndex={-1} data-composer-step-heading className="text-lg font-semibold">
         {local(`Step ${stepNumber} of ${stepTotal}`, `ขั้นที่ ${stepNumber} จาก ${stepTotal}`)} · {t(currentStep === 1 ? "stepDetails" : currentStep === 2 ? "stepMedia" : "stepReview")}
       </h3>}
       {(!guided || currentStep === 1) && <div className="space-y-3 sm:space-y-4">
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-x-2">
-            <label className="text-sm font-medium" htmlFor={titleId}>{t("topic")} <span aria-hidden="true" className="text-muted-foreground">{t("composerRequired")}</span></label>
-            {role === "customer" && !guided && !busy && <Button type="button" variant="ghost" className="px-2 text-sm text-primary" onClick={() => goTo(1)}>
-              {local("Use step-by-step guide", "ใช้ตัวช่วยแบบทีละขั้นตอน")}
-            </Button>}
-          </div>
-          <Input disabled={editsDisabled} id={titleId} value={title} required aria-invalid={titleInvalid || undefined}
-            aria-describedby={titleDescribedBy} maxLength={TITLE_MAX_LENGTH}
+        <Field id={titleId} label={<>{t("topic")} <span aria-hidden="true" className="text-muted-foreground">{t("composerRequired")}</span></>} error={titleError}
+          action={role === "customer" && !guided && !busy && <Button type="button" size="sm" variant="ghost" className="text-primary" onClick={() => goTo(1)}>
+            {local("Use step-by-step guide", "ใช้ตัวช่วยแบบทีละขั้นตอน")}
+          </Button>}>
+          <Input disabled={editsDisabled} value={title} required aria-invalid={titleInvalid || undefined}
+            aria-describedby={titleCounter ? `${titleId}-length` : undefined} maxLength={TITLE_MAX_LENGTH}
             placeholder={t("topicPlaceholder")} onChange={event => {
               setTitle(event.target.value);
               if (titleInvalid) setIssue(null);
             }} />
-          {titleError && <p id={`${titleId}-error`} className="text-sm text-destructive">{titleError}</p>}
-          {titleCounter && <p id={`${titleId}-length`} className="text-sm text-muted-foreground">{local(`${title.length} of ${TITLE_MAX_LENGTH} characters`, `${title.length} จาก ${TITLE_MAX_LENGTH} ตัวอักษร`)}</p>}
-        </div>
-        <div className="space-y-2">
-          <label className="text-sm font-medium" htmlFor={descriptionId}>{t("description")}</label>
-          <p id={`${descriptionId}-guidance`} className="sr-only sm:not-sr-only sm:text-sm sm:text-muted-foreground">{t("descriptionPlaceholder")}</p>
-          <Textarea disabled={editsDisabled} id={descriptionId} rows={3} maxLength={DESCRIPTION_MAX_LENGTH} value={description}
-            aria-invalid={descriptionInvalid || undefined}
-            aria-describedby={descriptionDescribedBy}
+          {titleCounter && <p id={`${titleId}-length`} className="text-xs text-muted-foreground">{local(`${title.length} of ${TITLE_MAX_LENGTH} characters`, `${title.length} จาก ${TITLE_MAX_LENGTH} ตัวอักษร`)}</p>}
+        </Field>
+        <Field id={descriptionId} label={t("description")} error={descriptionInvalid && t("descriptionTooLong")}
+          hint={<span className="sr-only sm:not-sr-only">{t("descriptionPlaceholder")}</span>}>
+          <Textarea disabled={editsDisabled} rows={3} maxLength={DESCRIPTION_MAX_LENGTH} value={description}
+            aria-describedby={descriptionCounter ? `${descriptionId}-length` : undefined}
             onChange={event => { setDescription(event.target.value); if (descriptionInvalid) setIssue(null); }} />
-          {descriptionInvalid && <p id={`${descriptionId}-error`} className="text-sm text-destructive">{t("descriptionTooLong")}</p>}
-          {descriptionCounter && <p id={`${descriptionId}-length`} className="text-sm text-muted-foreground">{local(`${description.length} of ${DESCRIPTION_MAX_LENGTH} characters`, `${description.length} จาก ${DESCRIPTION_MAX_LENGTH} ตัวอักษร`)}</p>}
-        </div>
+          {descriptionCounter && <p id={`${descriptionId}-length`} className="text-xs text-muted-foreground">{local(`${description.length} of ${DESCRIPTION_MAX_LENGTH} characters`, `${description.length} จาก ${DESCRIPTION_MAX_LENGTH} ตัวอักษร`)}</p>}
+        </Field>
         <TicketRoutingFields projectId={owner.projectId} value={routingClassification}
           onChange={owner.setRoutingClassification} disabled={editsDisabled} />
       </div>}

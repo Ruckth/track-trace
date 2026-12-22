@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { Choice } from "@/components/ui/choice";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/lib/i18n";
 import type { ProjectSummary } from "@/lib/types";
@@ -39,24 +42,22 @@ function IntakeDecision({ intake, project, saved }: { intake: CaptureIntake; pro
     finally { setBusy(false); }
   }
   return <form className="grid gap-3" onSubmit={submit}>
-    <label className="grid gap-1 text-sm font-medium">{t("captureReview")}
-      <select className="glass-field min-h-9 rounded-md px-2" value={mode} disabled={busy}
+    <Field label={t("captureReview")}>
+      <Select value={mode} disabled={busy}
         onChange={e => { setMode(e.target.value as Mode); setError(false); }}>
         {intake.canCreate && <option value="create">{t("captureCreate")}</option>}
         <option value="link">{t("captureLink")}</option><option value="dismiss">{t("captureDismiss")}</option>
-      </select>
-    </label>
+      </Select>
+    </Field>
     {mode === "create" && <>
-      <label className="grid gap-1 text-sm">{t("topic")}<Input required maxLength={MAX_TITLE_LENGTH}
-        value={title} onChange={e => setTitle(e.target.value)} /></label>
-      <label className="grid gap-1 text-sm">{t("description")}<Textarea maxLength={MAX_DESCRIPTION_LENGTH}
-        value={description} onChange={e => setDescription(e.target.value)} /></label>
+      <Field label={t("topic")}><Input required maxLength={MAX_TITLE_LENGTH}
+        value={title} onChange={e => setTitle(e.target.value)} /></Field>
+      <Field label={t("description")}><Textarea maxLength={MAX_DESCRIPTION_LENGTH}
+        value={description} onChange={e => setDescription(e.target.value)} /></Field>
     </>}
-    {mode === "link" && <label className="grid gap-1 text-sm">{t("captureReference")}
+    {mode === "link" && <Field label={t("captureReference")} hint={target ? `${formatTicketNumber(target.ticketNumber, project.key)} · ${target.title}` : reference && t("captureTargetMissing")}>
       <Input placeholder={formatTicketNumber(1, project.key)} required autoComplete="off" value={reference} onChange={e => setReference(e.target.value)} />
-      {target ? <span>{formatTicketNumber(target.ticketNumber, project.key)} · {target.title}</span> :
-        reference && <span>{t("captureTargetMissing")}</span>}
-    </label>}
+    </Field>}
     {changed && <div role="status"><p>{t("captureChanged")}</p>
       <Button type="button" variant="outline" onClick={() => setRevision(intake.revision)}>{t("captureReviewLatest")}</Button></div>}
     {error && <p role="alert" className="text-sm text-destructive">{t("captureFailed")}</p>}
@@ -131,12 +132,10 @@ function CaptureSwitch({ enabled, change, label }: { enabled: boolean; change: (
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   return <div>
-    <label className="flex min-h-9 items-center gap-2 text-sm">
-      <input type="checkbox" role="switch" checked={enabled} disabled={busy} onChange={async () => {
-        setBusy(true); setError(false);
-        try { await change(); } catch { setError(true); } finally { setBusy(false); }
-      }} />{label}
-    </label>
+    <Choice role="switch" checked={enabled} disabled={busy} onChange={async () => {
+      setBusy(true); setError(false);
+      try { await change(); } catch { setError(true); } finally { setBusy(false); }
+    }}>{label}</Choice>
     {error && <p role="alert" className="text-sm text-destructive">{t("captureSwitchFailed")}</p>}
   </div>;
 }

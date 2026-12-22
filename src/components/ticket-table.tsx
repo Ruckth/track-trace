@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ChevronsLef
 import type { Id } from "@convex/_generated/dataModel";
 import { Badge } from "@/components/ui/badge";
 import { Button, IconButton } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TicketCustomerReply } from "./ticket-customer-reply";
 import { TicketCard, type OpenTicket } from "./ticket-card";
@@ -43,7 +44,7 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
   const visiblePages = [...new Set([1, result.page - 1, result.page, result.page + 1, result.pages])].filter((n) => n > 0 && n <= result.pages).sort((a,b) => a-b);
   return <section className="min-w-0 space-y-3" aria-label={c.table}>
       <label className="flex min-w-0 items-center gap-2 text-sm font-medium md:max-w-xs 2xl:hidden">{c.sort}
-        <select className="aurora-control min-h-control min-w-0 flex-1 rounded-lg px-2" value={`${sort.field}:${sort.direction}`}
+        <Select className="flex-1" value={`${sort.field}:${sort.direction}`}
           onChange={event => {
             const [field, direction] = event.target.value.split(":") as [SortField, ExplorerSort["direction"]];
             onSort({ field, direction });
@@ -53,7 +54,7 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
               {column.label} · {direction === "asc" ? c.ascending : c.descending}
             </option>)}
           </optgroup>)}
-        </select>
+        </Select>
       </label>
     {desktop ? <div className="aurora-panel overflow-hidden rounded-xl">
       <Table aria-label={c.table}>
@@ -87,7 +88,7 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
         <IconButton size="sm" disabled={result.page === result.pages} label={c.next} onClick={() => onPage(result.page + 1)}><ChevronRight /></IconButton>
         <IconButton size="sm" disabled={result.page === result.pages} label={c.last} onClick={() => onPage(result.pages)}><ChevronsRight /></IconButton>
       </div>
-      <label className="flex items-center gap-2 text-sm text-muted-foreground">{c.perPage}<select className="aurora-control min-h-control rounded-lg px-2 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))}>{[10,25,50].map((size) => <option key={size} value={size}>{size}</option>)}</select></label>
+      <label className="flex items-center gap-2 text-sm text-muted-foreground">{c.perPage}<Select className="w-auto" value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))}>{[10,25,50].map((size) => <option key={size} value={size}>{size}</option>)}</Select></label>
     </nav>
   </section>;
 }

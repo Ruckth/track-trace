@@ -2,6 +2,7 @@ import { useId, type ReactNode, type Ref } from "react";
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { Filter } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Choice } from "@/components/ui/choice";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -63,14 +64,11 @@ export function FilterChoices<Value extends string>({ label, options, value, onC
   const name = useId();
   return (
     <fieldset className="min-w-0">
-      <legend className="mb-1 text-sm font-medium">{label}</legend>
+      <legend className="mb-1 text-control font-medium">{label}</legend>
       {options.map(option => (
-        <label key={option.value} className="flex min-h-control cursor-pointer items-center gap-3 rounded-lg px-3 text-sm hover:bg-field has-[:checked]:bg-primary/10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
-          <input type="radio" name={name} value={option.value} checked={value === option.value}
-            onChange={() => onChange(option.value)} className="size-4 shrink-0 accent-primary" />
-          <span className="flex-1">{option.label}</span>
-          {option.count !== undefined && <span className="tabular-nums text-muted-foreground">({option.count})</span>}
-        </label>
+        <Choice key={option.value} type="radio" className="px-2 hover:bg-field has-[:checked]:bg-primary/10" name={name} value={option.value}
+          checked={value === option.value} onChange={() => onChange(option.value)}
+          detail={option.count === undefined ? undefined : `(${option.count})`}>{option.label}</Choice>
       ))}
     </fieldset>
   );

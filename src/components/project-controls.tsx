@@ -8,11 +8,13 @@ import { projectKeyExample, suggestProjectKey } from "../../shared/ticket-number
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { Button, IconButton } from "@/components/ui/button";
+import { Choice } from "@/components/ui/choice";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuTrigger, useMenuAction,
 } from "@/components/ui/dropdown-menu";
 import { Dialog } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { pickProject } from "@/lib/projects";
@@ -187,8 +189,7 @@ export function NewProjectDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)} title={t("newProject")} description={t("newProjectDescription")}>
       <form className="space-y-4" onSubmit={(event) => void onSubmit(event)}>
-        <label className="block space-y-1.5">
-          <span className="text-sm font-medium">{t("projectName")}</span>
+        <Field label={t("projectName")}>
           <Input
             value={name}
             maxLength={80}
@@ -199,14 +200,12 @@ export function NewProjectDialog({
               if (!keyEdited) setKey(suggestProjectKey(event.target.value));
             }}
           />
-        </label>
-        <label className="block space-y-1.5">
-          <span className="text-sm font-medium">{t("projectKey")}</span>
+        </Field>
+        <Field label={t("projectKey")} hint={s.keyRule} error={keyError && <span role="alert">{keyError}</span>}>
           <Input className="font-mono uppercase"
             value={key}
             maxLength={10}
-            aria-invalid={Boolean(keyError) || undefined}
-            aria-describedby="project-key-preview project-key-rule project-key-error"
+            aria-describedby="project-key-preview"
             onChange={(event) => {
               setKey(event.target.value.toUpperCase());
               setKeyEdited(true);
@@ -216,9 +215,7 @@ export function NewProjectDialog({
           <span id="project-key-preview" aria-live="polite" className="block text-sm font-medium">
             {example ? s.keyPreview(example) : s.keyInvalid}
           </span>
-          <span id="project-key-rule" className="block text-xs text-muted-foreground">{s.keyRule}</span>
-          <span id="project-key-error" role={keyError ? "alert" : undefined} className="block text-sm text-destructive">{keyError}</span>
-        </label>
+        </Field>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>{t("cancel")}</Button>
           <Button busy={busy} type="submit" disabled={!name.trim() || !example}>
@@ -284,10 +281,9 @@ export function ProjectMembersDialog({
     >
       {owner ? <section className="space-y-2" aria-labelledby="customer-invite-heading">
         <p id="customer-invite-heading" className="text-sm text-muted-foreground">{t("customerInviteDescription")}</p>
-        <label className="flex min-h-control items-start gap-2 py-2 text-sm">
-          <input type="checkbox" checked={eligible} disabled={busy} onChange={event => setEligible(event.target.checked)} className="mt-1" />
+        <Choice className="items-start py-2" checked={eligible} disabled={busy} onChange={event => setEligible(event.target.checked)}>
           {t("confirmCustomerEligibility")}
-        </label>
+        </Choice>
         <Button busy={busy} type="button" disabled={!eligible} onClick={() => void onInvite()}>
           <Plus />{t("createInviteLink")}
         </Button>
