@@ -2407,7 +2407,7 @@ for (const role of ["staff", "customer"] as const) {
       await rename.click();
       const field = page.getByRole("textbox", { name: "File name", exact: true });
       await button("Use suggestion").click();
-      assert.equal(await field.inputValue(), "Payment screen freezes - Photo 1");
+      await page.waitForFunction(input => (input as HTMLInputElement).value === "Payment screen freezes - Photo 1", await field.elementHandle());
       await field.fill("Checkout error.png");
       await field.press("Enter");
       await button("Rename Checkout error.png").waitFor();

@@ -48,6 +48,9 @@ function useReturnFocus(open: boolean, fallback?: () => HTMLElement | null) {
     // A closing popup can finish after the user has entered another dialog.
     const activeDialog = document.activeElement?.closest('[role="dialog"][data-open], [role="alertdialog"][data-open]');
     if (activeDialog && !activeDialog.contains(element)) return false;
+    // The page has already moved on, for example to the Ticket that this dialog just sent.
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== element && !active.closest('[role="dialog"], [role="alertdialog"]')) return false;
     if (element?.isConnected && element.getClientRects().length) return element;
     const target = fallback?.();
     // Base UI restores focus with preventScroll, so bring a fallback into view first.

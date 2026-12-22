@@ -19,7 +19,9 @@ turn it is). CLI: [ticket-cli.md](ticket-cli.md#customer-questions).
 | `answered` | Answered; editable until locked | The questions and answers |
 | `withdrawn` | Withdrawn by staff, or by resolving the Ticket | That it was withdrawn, without its wording |
 
-Sending moves the Ticket to Waiting and adds one post to the conversation.
+Sending moves the Ticket to Waiting and adds one post to the conversation. While an
+ask is open it stands at the top of the Ticket, and the screens leave its post out of
+the conversation; it appears there once answered or withdrawn.
 Withdrawing the last open ask returns the Ticket to the status it had when a
 question is what made it wait, unless a written reply is still requested or the
 customer has written or answered something since.
