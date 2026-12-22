@@ -10,11 +10,13 @@ import { actorFields, type Actor } from "../authz";
 import { hashTicketRequest, normalizeRequestId } from "../ticket_requests";
 import { stepKind, stepLink, stepState } from "../steps_schema";
 import { validateStepCode } from "../../shared/step-code";
+import { isPageHtml, isPageSpot } from "../../shared/ticket-pages";
 import { formatTicketNumber, parseTicketReference } from "../../shared/ticket-numbers";
 import { agentMayChange, countSteps, NO_STEPS, resolveStepTarget, STARTER_KINDS, STEP_LIMITS, stepError, stepKey, stepName,
   stepTotal, stepWords, uniqueStepKey, validateKinds, validatePlan, type StepState } from "../../shared/ticket-steps";
 import { mutationOperation, queryOperation } from "./operation";
 import { readableTicket, requireWritableTicket } from "./operations";
+import { retireUnlinkedPages } from "./pages";
 import { applyTicketChange } from "./tickets";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -127,6 +129,18 @@ export const history = queryOperation({
 const linksOf = (ctx: Ctx, ticketId: Id<"tickets">, part: string, step: string) =>
   ctx.db.query("ticketStepLinks").withIndex("by_ticket", q => q.eq("ticketId", ticketId).eq("part", part).eq("step", step)).take(STEP_LIMITS.links);
 
+type Link = Doc<"ticketStepLinks">["link"];
+
+/** Code is checked for secrets; a page must be a staff-only page of this Ticket. */
+async function checkedLink(ctx: MutationCtx, ticketId: Id<"tickets">, link: Link): Promise<Link> {
+  if (link.kind === "code") return validateStepCode(link);
+  const page = await ctx.db.get(link.pageId);
+  if (page?.ticketId !== ticketId || page.audience !== "staff" || page.state !== "published"
+    || !isPageHtml(link.path) || !page.files.some(file => file.path === link.path)) throw stepError("STEP_PAGE_INVALID", `"${link.path}" is not a page sent with this step.`);
+  if (link.spot !== undefined && !isPageSpot(link.spot)) throw stepError("STEP_PAGE_INVALID", `"#${link.spot}" is not a place in a page.`);
+  return link;
+}
+
 /** What to look at for one step, read only when somebody opens it. */
 export const links = queryOperation({
   args: { id: v.id("tickets"), part: v.string(), step: v.string() },
@@ -230,9 +244,10 @@ export const update = mutationOperation({
     }
     const targets = args.updates.map(item => ({ ...item, ...resolveStepTarget({ kinds: plan.kinds, parts }, item.target) }));
     if (args.links && (!args.links.length || args.links.length > STEP_LIMITS.links)) throw stepError("STEP_UPDATE_INVALID", `Link at most ${STEP_LIMITS.links} things to one step.`);
-    const linked = args.links?.map(validateStepCode);
+    const linked: Link[] | undefined = args.links && [];
+    for (const link of args.links ?? []) linked!.push(await checkedLink(ctx, ticket._id, link));
     if ((say || question || choices || linked) && (targets.length !== 1 || !targets[0].single)) {
-      throw stepError("STEP_UPDATE_INVALID", "--say, --ask, --choices and --code describe one step, for example receipt.test=check.");
+      throw stepError("STEP_UPDATE_INVALID", "--say, --ask, --choices, --page and --code describe one step, for example receipt.test=check.");
     }
     if (question && targets[0].state !== "stuck") throw stepError("STEP_UPDATE_INVALID", "--ask goes with stuck, for example totals.build=stuck.");
     if (choices && !question) throw stepError("STEP_UPDATE_INVALID", "--choices needs --ask.");
@@ -255,8 +270,13 @@ export const update = mutationOperation({
           ...(linked ? { links: linked.length } : {}),
         });
         if (linked) {
-          for (const old of await linksOf(ctx, ticket._id, at.part, at.step)) await ctx.db.delete(old._id);
-          for (const [order, link] of linked.entries()) await ctx.db.insert("ticketStepLinks", { ticketId: ticket._id, ...at, order, link, createdAt: now });
+          const before = await linksOf(ctx, ticket._id, at.part, at.step);
+          for (const old of before) await ctx.db.delete(old._id);
+          for (const [order, link] of linked.entries()) {
+            await ctx.db.insert("ticketStepLinks", { ticketId: ticket._id, ...at, order, link, ...(link.kind === "page" ? { pageId: link.pageId } : {}), createdAt: now });
+          }
+          const replaced = [...new Set(before.flatMap(old => old.pageId ?? []))];
+          await retireUnlinkedPages(ctx, await Promise.all(replaced.map(pageId => ctx.db.get(pageId))));
         }
         changes.push({ part: at.part, step: at.step, from: current.state, to: state });
       }

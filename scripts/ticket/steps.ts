@@ -5,12 +5,20 @@
  */
 import { readFile } from "node:fs/promises";
 import { normalizeRequestId } from "../../convex/ticket_requests";
-import { parsePlanFile, parseStepUpdates, type PlanInput } from "../../shared/ticket-steps";
+import { parsePlanFile, parseStepUpdates, resolveStepTarget, STEP_LIMITS, type PlanInput } from "../../shared/ticket-steps";
 import type { Deployment } from "./deployment";
-import { inputError, usageError, validated } from "./errors";
+import { inputError, mapInputError, usageError, validated } from "./errors";
 import type { StepChange, TicketSteps } from "./remote";
 
-export type StepsCommand = { kind: "steps"; plan?: string; change?: StepChange; code?: string[]; open: boolean; requestId?: string };
+/** The checks the server makes on the step itself, made early so nothing is uploaded for a step that cannot take it. */
+export function checkStepTarget({ plan, status }: TicketSteps, { updates }: StepChange) {
+  const refused = status === "done" ? "TICKET_RESOLVED" : !plan ? "STEP_PLAN_MISSING" : plan.approvedAt === null ? "STEP_PLAN_NOT_APPROVED" : undefined;
+  if (refused || !plan) throw mapInputError(new Error(refused));
+  const named = validated(() => updates.map(item => resolveStepTarget(plan, item.target)));
+  if (named.length !== 1 || !named[0].single) throw inputError("STEP_UPDATE_INVALID", "--page describes one step, for example receipt.test=check.");
+}
+
+export type StepsCommand = { kind: "steps"; plan?: string; change?: StepChange; code?: string[]; pages?: string[]; folder?: string; open: boolean; requestId?: string };
 
 type Flags = {
   rest(index: number): string[];
@@ -26,14 +34,20 @@ export function stepsCommand(input: Flags): StepsCommand {
   const question = input.text("--ask");
   const choices = input.text("--choices")?.split(",").map(choice => choice.trim()).filter(Boolean);
   const code = input.texts("--code");
+  const pages = input.texts("--page");
+  const folder = input.text("--pages");
   const requestId = input.text("--request-id");
   if (plan !== undefined && words.length) throw usageError("STEPS_ONE_CHANGE", "Send a plan or updates, not both at once.");
-  if (!words.length && (code.length || (say ?? question ?? choices) !== undefined)) {
-    throw usageError("STEPS_TARGET_REQUIRED", "--say, --ask, --choices and --code need a step, for example receipt.test=check.");
+  if (!words.length && (code.length || pages.length || (say ?? question ?? choices) !== undefined)) {
+    throw usageError("STEPS_TARGET_REQUIRED", "--say, --ask, --choices, --page and --code need a step, for example receipt.test=check.");
   }
+  if (folder !== undefined && !pages.length) throw usageError("STEPS_PAGE_REQUIRED", "--pages needs --page, for example --pages out --page receipt.html#total.");
+  if (code.length + pages.length > STEP_LIMITS.links) throw usageError("STEPS_TOO_MANY_LINKS", `Link at most ${STEP_LIMITS.links} pages and pieces of code to one step.`);
   return {
     kind: "steps", open: input.flag("--open"),
     ...(code.length ? { code } : {}),
+    ...(pages.length ? { pages } : {}),
+    ...(folder === undefined ? {} : { folder }),
     ...(plan === undefined ? {} : { plan }),
     ...(words.length ? { change: {
       updates: validated(() => parseStepUpdates(words)),

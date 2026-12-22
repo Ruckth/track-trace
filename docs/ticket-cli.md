@@ -215,6 +215,8 @@ Ticket. Customers never see steps, and no customer function reads them.
 | `steps POS-0042 totals.build=stuck --ask "…" --choices "A,B"` | Asks staff a question about one step |
 | `steps POS-0042 receipt.test=check --say "…"` | Asks staff to look at one step |
 | `steps POS-0042 receipt.test=check --code src/receipt.tsx:7-12` | Shows those lines beside the step. Repeat for up to 6 pieces |
+| `steps POS-0042 receipt.test=check --page out/receipt.html#total` | Shows that page inside the step, opened at `id="total"` with a ring around it |
+| `steps POS-0042 receipt.test=check --pages out --page receipt.html#total` | The same for pages that share styles, pictures or scripts in one folder |
 
 ```json
 {
@@ -235,9 +237,16 @@ States are `todo`, `in_progress`, `check`, `stuck` and `done`. The rules:
 - A change to a kind, a part or `all` moves only steps that are to do or in progress.
 - Only staff turn `check` into `done`, skip a step after approval, or remove a part.
   A `stuck` step needs an answer, or your own move back to `in_progress`.
-- `--say`, `--ask`, `--choices` and `--code` describe one step. The words leave with
-  the state they explain; a staff note stays until the step is done, and code stays
-  until you link something newer.
+- `--say`, `--ask`, `--choices`, `--page` and `--code` describe one step. The words leave with
+  the state they explain; a staff note stays until the step is done, and pages and
+  code stay until you link something newer. One step takes up to 6 of them.
+- `--page` sends an HTML file that **only staff** can open. It has no share link, is not
+  listed with the hosted pages below, and a customer reply cannot attach it. Name the
+  same file twice with different places to give staff a button for each. The rules of
+  hosted pages apply: no external resources, 10 MiB, 50 files.
+- Staff see the page in a frame that cannot reach the app. Its address belongs to one
+  staff member and stops after an hour. An unchanged file is not sent again, and a page
+  leaves when no step links to it any more. Steps of one Ticket show at most 60 pages.
 - `--code` copies the named lines, at most 60, and three lines around them, so staff
   read what you saw even after the file changes. The file must be in a Git
   repository. Git-ignored files, key files such as `.env*`, and lines that look like
@@ -326,6 +335,12 @@ variable `TICKET_APP_ORIGINS` (comma-separated, exact). Clients without an
 `pnpm test:browser` set it on this checkout's local backend to exactly this
 checkout's Vite origins (`localhost` and `127.0.0.1` on its `VITE_PORT`); no
 manual step is needed. Shared deployments are configured separately.
+
+`X-Ticket-Page-Audience: staff` makes a page for a step (see
+[Steps of a big Ticket](#steps-of-a-big-ticket)). The answer has no `url`. Browsers
+cannot send this header. The staff mutation `pages:openStaffPage` gives the signed-in
+staff member a viewing address for an hour, and only that address may be framed, by
+the origins in `TICKET_APP_ORIGINS`.
 
 `GET /p/{key}/{path}` serves committed files only, rechecking publication,
 revocation and Ticket lifecycle on every request. HTML and unavailable responses carry `no-store`. Served files carry

@@ -66,3 +66,6 @@
   .step-cell[data-state] > [data-step-mark] { --step-knock: Canvas; color: CanvasText !important; }
 }
 @media (prefers-reduced-motion: reduce) { .step-cell { transition: none; } }
+
+/* A page a step links to. Pages without a background are written for white paper. */
+.step-page { display: block; width: 100%; height: clamp(16rem, 44vh, 32rem); border: 1px solid hsl(var(--border) / .6); border-radius: .75rem; background: #fff; color-scheme: light; }

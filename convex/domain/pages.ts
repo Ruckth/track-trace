@@ -41,10 +41,9 @@ export function siteUrl() {
   return url.replace(/\/+$/, "");
 }
 
-function publicPage(ticket: Doc<"tickets"> | null, row: Doc<"ticketPages">) {
+function pageFacts(ticket: Doc<"tickets"> | null, row: Doc<"ticketPages">) {
   return {
     _id: row._id,
-    url: pageUrl(siteUrl(), row.shareKey!, row.entryPath),
     entryPath: row.entryPath,
     fileCount: row.files.length,
     totalBytes: row.totalBytes,
@@ -52,6 +51,14 @@ function publicPage(ticket: Doc<"tickets"> | null, row: Doc<"ticketPages">) {
     ...(ticket ? { ticket: formatTicketNumber(ticket.ticketNumber, ticket.projectKey) } : {}),
   };
 }
+
+function publicPage(ticket: Doc<"tickets"> | null, row: Doc<"ticketPages">) {
+  return { ...pageFacts(ticket, row), url: pageUrl(siteUrl(), row.shareKey!, row.entryPath) };
+}
+
+/** What the publisher gets back. A staff-only page has no address of its own. */
+const publishedPage = (ticket: Doc<"tickets">, row: Doc<"ticketPages">): ReturnType<typeof pageFacts> & { url?: string } =>
+  row.audience ? pageFacts(ticket, row) : publicPage(ticket, row);
 
 /** Private per-write marker carried in the stored blob's content type. Never served. */
 export function pageWriteType(marker: string) {
@@ -71,7 +78,7 @@ function makeWriteMarker() {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function makeShareKey() {
+export function makeShareKey() {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
   let binary = "";
@@ -187,13 +194,14 @@ export const authorizePublish = mutationOperation({
     return {
       ticketId: ticket._id, digest: row?.inputDigest,
       manifest: row?.manifest ?? null,
-      published: row?.state === "published" ? publicPage(ticket, row) : null,
+      published: row?.state === "published" ? publishedPage(ticket, row) : null,
     };
   },
 });
 
 export const reservePage = mutationOperation({
-  args: { ticket: v.string(), requestId: v.string(), entry: v.string(), manifest: manifestValidator, sourceDigest:v.optional(v.string()) },
+  args: { ticket: v.string(), requestId: v.string(), entry: v.string(), manifest: manifestValidator, sourceDigest:v.optional(v.string()),
+    audience: v.optional(v.literal("staff")) },
   handler: async (ctx, args) => {
     const { actor, session } = ctx;
     const requestId = normalizeRequestId(args.requestId);
@@ -202,28 +210,34 @@ export const reservePage = mutationOperation({
     const bundle = validatePageBundle(args.entry, args.manifest);
     if (bundle.files.some(file => !/^[0-9a-f]{64}$/.test(file.sha256))) throw new Error("PAGE_FILE_INVALID");
     const manifest: PageManifestEntry[] = bundle.files.map(({ path, size, sha256, rasterType }) => ({ path, size, sha256, rasterType }));
-    const inputDigest = args.sourceDigest ?? await sha256Hex(new TextEncoder().encode(pageFingerprintInput({ ticketId: ticket._id, entry: bundle.entry, files: manifest })));
+    const inputDigest = args.sourceDigest ?? await sha256Hex(new TextEncoder().encode(pageFingerprintInput({ ticketId: ticket._id, entry: bundle.entry, files: manifest, audience: args.audience })));
     const now = Date.now();
     const existing = await ctx.db.query("ticketPages").withIndex("by_request", q => q.eq("requestId", requestId)).unique();
     if (existing) {
       // No content comparison or result is exposed to another actor.
       if (!sameActor(existing, actor)) throw new Error("TICKET_UNAVAILABLE");
       if (existing.ticketId !== ticket._id || existing.inputDigest !== inputDigest) throw new Error("PAGE_REQUEST_CONFLICT");
-      if (existing.state === "published") return { state: "published" as const, pageId: existing._id, page: publicPage(ticket, existing) };
-      if (existing.state === "revoked") throw new Error("PAGE_REVOKED");
+      if (existing.state === "published") return { state: "published" as const, pageId: existing._id, page: publishedPage(ticket, existing) };
+      // Revoking a shared link is final. A staff-only page retired with its step may be linked again.
+      if (existing.state === "revoked" && !existing.audience) throw new Error("PAGE_REVOKED");
       // Retry of an interrupted or abandoned upload: keep recorded blobs, extend staging,
       // then adopt any blob an interrupted run stored but never recorded.
-      await ctx.db.patch(existing._id, { state: "staging", sessionId: session._id, expiresAt: now + STAGING_TTL_MS,
+      await ctx.db.patch(existing._id, { state: "staging", revokedAt: undefined, sessionId: session._id, expiresAt: now + STAGING_TTL_MS,
         reclaimAfter: existing.discarded.length ? existing.reclaimAfter ?? now : undefined, updatedAt: now });
       const current = (await reconcilePageWrites(ctx, existing._id))!;
       return { state: "staging" as const, pageId: existing._id, manifest: current.manifest, staged: stagedView(current), writes: await claimWrites(ctx, current, now) };
     }
-    const published = await ctx.db.query("ticketPages").withIndex("by_ticket", q => q.eq("ticketId", ticket._id).eq("state", "published")).take(PAGE_LIMITS.maxPagesPerTicket);
-    const staging = await ctx.db.query("ticketPages").withIndex("by_ticket", q => q.eq("ticketId", ticket._id).eq("state", "staging")).take(PAGE_LIMITS.maxPagesPerTicket);
-    if (published.length + staging.length >= PAGE_LIMITS.maxPagesPerTicket) throw new Error("PAGE_LIMIT_REACHED");
+    const limit = args.audience ? PAGE_LIMITS.maxStaffPagesPerTicket : PAGE_LIMITS.maxPagesPerTicket;
+    const inState = (state: "published" | "staging") => ctx.db.query("ticketPages")
+      .withIndex("by_ticket_audience", q => q.eq("ticketId", ticket._id).eq("audience", args.audience).eq("state", state)).take(limit);
+    const published = await inState("published");
+    const staging = await inState("staging");
+    // Pages whose step was never saved make room first; a newer one may still be about to be linked.
+    const retired = args.audience ? await retireUnlinkedPages(ctx, published.filter(row => row.updatedAt <= now - STAGING_TTL_MS)) : 0;
+    if (published.length - retired + staging.length >= limit) throw new Error(args.audience ? "PAGE_STEP_LIMIT_REACHED" : "PAGE_LIMIT_REACHED");
     const pageId = await ctx.db.insert("ticketPages", {
       ticketId: ticket._id, projectId: ticket.projectId, requestId, ...actorFields(actor), sessionId: session._id,
-      inputDigest, entryPath: bundle.entry, manifest, files: [], discarded: [], totalBytes: bundle.totalBytes,
+      ...(args.audience ? { audience: args.audience } : {}), inputDigest, entryPath: bundle.entry, manifest, files: [], discarded: [], totalBytes: bundle.totalBytes,
       state: "staging", expiresAt: now + STAGING_TTL_MS, createdAt: now, updatedAt: now,
     });
     return { state: "staging" as const, pageId, manifest, staged: [], writes: await claimWrites(ctx, (await ctx.db.get(pageId))!, now) };
@@ -262,15 +276,15 @@ export const commitPage = mutationOperation({
     const row = await ctx.db.get(args.pageId);
     if (!row || !sameActor(row, ctx.actor)) throw new Error("TICKET_UNAVAILABLE");
     const ticket = await requirePublishableTicket(ctx, ctx.actor, row.ticketId);
-    if (row.state === "published") return publicPage(ticket, row);
+    if (row.state === "published") return publishedPage(ticket, row);
     if (row.state !== "staging") throw new Error(row.state === "revoked" ? "PAGE_REVOKED" : "PAGE_UPLOAD_EXPIRED");
     const complete = row.files.length === row.manifest.length && row.manifest.every(expected =>
       row.files.some(file => file.path === expected.path && file.sha256 === expected.sha256 && file.size === expected.size));
     if (!complete) throw new Error("PAGE_UPLOAD_INCOMPLETE");
     const now = Date.now();
-    const shareKey = makeShareKey();
-    await ctx.db.patch(row._id, { state: "published", shareKey, publishedAt: now, updatedAt: now });
-    return publicPage(ticket, { ...row, shareKey, publishedAt: now });
+    const change = { publishedAt: now, updatedAt: now, ...(row.audience ? {} : { shareKey: makeShareKey() }) };
+    await ctx.db.patch(row._id, { state: "published", ...change });
+    return publishedPage(ticket, { ...row, ...change });
   },
 });
 
@@ -288,7 +302,8 @@ export const listTicketPages = queryOperation({
   handler: async (ctx, args) => {
     const ticket = await readableTicket(ctx, ctx.actor, args.id);
     if (!ticket) return [];
-    const rows = await ctx.db.query("ticketPages").withIndex("by_ticket", q => q.eq("ticketId", ticket._id).eq("state", "published"))
+    // Staff-only pages belong to steps and are never listed here, for staff or customers.
+    const rows = await ctx.db.query("ticketPages").withIndex("by_ticket_audience", q => q.eq("ticketId", ticket._id).eq("audience", undefined).eq("state", "published"))
       .order("desc").take(PAGE_LIMITS.maxPagesPerTicket);
     return rows.map(row => publicPage(null, row));
   },
@@ -299,25 +314,78 @@ export const revokeTicketPage = mutationOperation({
   handler: async (ctx, args) => {
     const row = await ctx.db.get(args.pageId);
     const ticket = row ? await readableTicket(ctx, ctx.actor, row.ticketId) : null;
-    if (!row || !ticket) throw new Error("PAGE_UNAVAILABLE");
+    if (!row || !ticket || (row.audience && ctx.actor.role !== "staff")) throw new Error("PAGE_UNAVAILABLE");
     assertCanWriteTicket(ctx.actor, ticket);
     if (row.state === "revoked") return { revoked: false };
     if (row.state !== "published") throw new Error("PAGE_UNAVAILABLE");
-    const now = Date.now();
-    await ctx.db.patch(row._id, { state: "revoked", revokedAt: now, reclaimAfter: row.reclaimAfter ?? now, updatedAt: now });
+    await revoke(ctx, row);
     return { revoked: true };
   },
 });
 
+async function revoke(ctx: MutationCtx, row: Doc<"ticketPages">) {
+  const now = Date.now();
+  await ctx.db.patch(row._id, { state: "revoked", revokedAt: now, reclaimAfter: row.reclaimAfter ?? now, updatedAt: now });
+}
+
+/** Staff-only pages live as long as a step links to them. */
+export async function retireUnlinkedPages(ctx: MutationCtx, rows: Array<Doc<"ticketPages"> | null>) {
+  let retired = 0;
+  for (const row of rows) {
+    if (row?.audience !== "staff" || row.state !== "published") continue;
+    if (await ctx.db.query("ticketStepLinks").withIndex("by_page", q => q.eq("pageId", row._id)).first()) continue;
+    await revoke(ctx, row);
+    retired++;
+  }
+  return retired;
+}
+
+export const VIEW_TTL_MS = 60 * 60 * 1000;
+
+/**
+ * A viewing address for one staff member and one staff-only page. It works for up
+ * to an hour, so a copied address stops on its own; opening again reuses a fresh one.
+ */
+export const openStaffPage = mutationOperation({
+  args: { id: v.id("tickets"), pageId: v.id("ticketPages"), path: v.string() },
+  handler: async (ctx, args) => {
+    const { actorStaffId: staffId } = actorFields(ctx.actor) as { actorStaffId?: Id<"staff"> };
+    const ticket = ctx.actor.role === "staff" ? await readableTicket(ctx, ctx.actor, args.id) : null;
+    const page = ticket ? await ctx.db.get(args.pageId) : null;
+    if (!ticket || ticket.lifecycle !== "active" || page?.ticketId !== ticket._id || page.audience !== "staff" || page.state !== "published"
+      || !page.files.some(file => file.path === args.path)) return null;
+    const now = Date.now();
+    const mine = await ctx.db.query("ticketPageViews").withIndex("by_viewer", q => q.eq("pageId", page._id).eq("staffId", staffId)).take(10);
+    for (const view of mine) if (view.expiresAt <= now) await ctx.db.delete(view._id);
+    const fresh = mine.find(view => view.expiresAt > now + VIEW_TTL_MS / 2);
+    const key = fresh?.key ?? makeShareKey();
+    if (!fresh) await ctx.db.insert("ticketPageViews", { ticketId: ticket._id, pageId: page._id, ...(staffId ? { staffId } : {}), key, expiresAt: now + VIEW_TTL_MS });
+    return pageUrl(siteUrl(), key, args.path);
+  },
+});
+
+/** The page behind a share link, or behind a staff member's viewing address. */
+async function servedPage(ctx: QueryCtx, key: string) {
+  const shared = await ctx.db.query("ticketPages").withIndex("by_share_key", q => q.eq("shareKey", key)).unique();
+  if (shared) return { row: shared, framed: false };
+  const view = await ctx.db.query("ticketPageViews").withIndex("by_key", q => q.eq("key", key)).unique();
+  if (!view || view.expiresAt <= Date.now()) return null;
+  // Access that ended since then ends here too.
+  if (view.staffId && (await ctx.db.get(view.staffId))?.status !== "active") return null;
+  const row = await ctx.db.get(view.pageId);
+  return row && { row, framed: true };
+}
+
 /** Every HTML and asset read rechecks publication, revocation and Ticket lifecycle. */
 export async function resolveServedFile(ctx: QueryCtx, shareKey: string, path: string | undefined) {
-  const row = await ctx.db.query("ticketPages").withIndex("by_share_key", q => q.eq("shareKey", shareKey)).unique();
-  if (!row || row.state !== "published") return null;
+  const served = await servedPage(ctx, shareKey);
+  if (served?.row.state !== "published") return null;
+  const { row, framed } = served;
   const ticket = await ctx.db.get(row.ticketId);
   if (!ticket || ticket.lifecycle !== "active") return null;
-  if (path === undefined) return { redirect: row.entryPath };
+  if (path === undefined) return { redirect: row.entryPath, framed };
   const file = row.files.find(item => item.path === path);
-  return file ? { storageId: file.storageId, contentType: file.contentType, sha256: file.sha256 } : null;
+  return file ? { storageId: file.storageId, contentType: file.contentType, sha256: file.sha256, framed } : null;
 }
 
 /** Expiry only records the reservation as abandoned; it never deletes bytes. */
