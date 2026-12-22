@@ -5,6 +5,7 @@ import { TicketCounts, TicketUpdated } from "@/components/ticket-facts";
 import { TicketPurgeEligibility } from "@/components/ticket-purge-eligibility";
 import { TicketRow } from "@/components/ticket-row";
 import { TicketRowAction } from "@/components/ticket-row-action";
+import { TicketStepFacts } from "@/components/ticket-step-facts";
 import { TicketTagList } from "@/components/ticket-tags";
 import { TicketUrgency } from "@/components/ticket-urgency";
 import { useI18n } from "@/lib/i18n";
@@ -31,7 +32,7 @@ export function StaffTicketRow({ item, onSelect, onMove, onRestore, showUnscored
     title={item.title} label={`${t("viewTicket", { ticket: reference })} · ${item.title}`} reference={reference} excerpt={item.excerpt}
     trailing={(showUnscored || item.urgencyScore !== undefined) && <TicketUrgency score={item.urgencyScore} />}
     note={archived && <TicketPurgeEligibility archivedAt={item.archivedAt} blocked={"purgeBlocked" in item && item.purgeBlocked === true} />}
-    facts={<><TicketCustomerReply item={item} /><TicketCounts item={item} /></>}
+    facts={<><TicketStepFacts item={item} /><TicketCustomerReply item={item} /><TicketCounts item={item} /></>}
     tags={item.tags?.length ? <TicketTagList tags={item.tags} /> : undefined}
     time={<TicketUpdated item={item} />}
     action={<TicketRowAction item={item} busy={busy} onMove={onMove} onRestore={onRestore} />}

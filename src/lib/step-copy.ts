@@ -1,0 +1,73 @@
+import type { StepState } from "../../shared/ticket-steps";
+import { useI18n } from "./i18n";
+
+/** Steps of a big Ticket. Staff only; customers never see these words. */
+const en = {
+  steps: "Steps", all: "All steps", addSteps: "Add steps",
+  state: { todo: "To do", in_progress: "In progress", check: "To check", stuck: "Stuck", done: "Done", skip: "Skip" } as Record<StepState, string>,
+  of: (done: number, total: number) => `${done} of ${total} done`,
+  needYou: (count: number): string => count === 1 ? "1 needs you" : `${count} need you`,
+  planWaiting: "Plan to approve",
+  // Plan
+  hello: "Big Ticket? Break it into steps.", tell: (ticket: string) => `Or tell your agent: “Plan ${ticket}”`,
+  planSay: "Does this plan look right?", planSize: (parts: number, steps: number) => `${parts === 1 ? "1 part" : `${parts} parts`}, ${steps === 1 ? "1 step" : `${steps} steps`}`,
+  needed: "Needed", skipped: "Skipped", tap: "Tap a square to skip it.",
+  approve: "Approve and start", edit: "Edit steps", endEdit: "Finish editing",
+  part: "New part", kind: "Kind", add: "Add", remove: (part: string) => `Remove ${part}`, removed: (part: string) => `Removed ${part}`,
+  // Map and one step
+  cell: (part: string, step: string, state: string) => `${part}, ${step}: ${state}`,
+  show: "Find by state",
+  allDone: (total: number): string => total === 1 ? "The only step is done" : `All ${total} steps are done`,
+  undo: "Undo", undone: "Undone", question: "Question", answer: "Answer", note: "Sent back",
+  // Resolve with work left
+  leftTitle: (left: number): string => left === 1 ? "1 step is not done" : `${left} steps are not done`,
+  leftHint: (ticket: string) => `Resolve ${ticket} anyway? You can reopen it later.`, leftConfirm: "Resolve anyway",
+  // History
+  history: "Step history", noHistory: "Nothing yet", agent: "Agent", staff: "Staff",
+  planned: (parts: number) => `planned ${parts === 1 ? "1 part" : `${parts} parts`}`, plannedOne: (part: string) => `planned ${part}`,
+  approved: "approved the plan", addedPart: (part: string) => `added ${part}`, removedPart: (part: string) => `removed ${part}`,
+  updated: (steps: number) => `changed ${steps === 1 ? "1 step" : `${steps} steps`}`,
+  set: (step: string, state: string) => `set ${step} to ${state}`, checked: (step: string) => `said ${step} is good`,
+  sentBack: (step: string) => `sent back ${step}`, answered: (step: string) => `answered ${step}`, tookBack: (step: string) => `took back ${step}`,
+};
+export type StepCopy = typeof en;
+const th: StepCopy = {
+  steps: "ขั้นตอน", all: "ทุกขั้นตอน", addSteps: "เพิ่มขั้นตอน",
+  state: { todo: "ยังไม่เริ่ม", in_progress: "กำลังทำ", check: "รอตรวจ", stuck: "ติดปัญหา", done: "เสร็จแล้ว", skip: "ข้าม" },
+  of: (done, total) => `เสร็จ ${done} จาก ${total}`,
+  needYou: count => `${count} รายการรอคุณ`,
+  planWaiting: "แผนรออนุมัติ",
+  hello: "งานใหญ่? แบ่งเป็นขั้นตอน", tell: ticket => `หรือบอกเอเจนต์ว่า “วางแผน ${ticket}”`,
+  planSay: "แผนนี้ถูกต้องไหม?", planSize: (parts, steps) => `${parts} งาน ${steps} ขั้นตอน`,
+  needed: "ต้องทำ", skipped: "ข้าม", tap: "แตะช่องเพื่อข้าม",
+  approve: "อนุมัติและเริ่ม", edit: "แก้ไขขั้นตอน", endEdit: "แก้เสร็จแล้ว",
+  part: "ชื่องานใหม่", kind: "ประเภท", add: "เพิ่ม", remove: part => `ลบ ${part}`, removed: part => `ลบ ${part} แล้ว`,
+  cell: (part, step, state) => `${part}, ${step}: ${state}`,
+  show: "หาตามสถานะ",
+  allDone: total => `เสร็จครบ ${total} ขั้นตอน`,
+  undo: "เลิกทำ", undone: "เลิกทำแล้ว", question: "คำถาม", answer: "คำตอบ", note: "ส่งกลับแก้",
+  leftTitle: left => `ยังเหลือ ${left} ขั้นตอน`,
+  leftHint: ticket => `ปิด ${ticket} เลยไหม? เปิดใหม่ภายหลังได้`, leftConfirm: "ปิดงานเลย",
+  history: "ประวัติขั้นตอน", noHistory: "ยังไม่มี", agent: "เอเจนต์", staff: "ทีมงาน",
+  planned: parts => `วางแผน ${parts} งาน`, plannedOne: part => `วางแผน ${part}`,
+  approved: "อนุมัติแผน", addedPart: part => `เพิ่ม ${part}`, removedPart: part => `ลบ ${part}`,
+  updated: steps => `เปลี่ยน ${steps} ขั้นตอน`,
+  set: (step, state) => `เปลี่ยน ${step} เป็น ${state}`, checked: step => `บอกว่า ${step} ถูกต้อง`,
+  sentBack: step => `ส่งกลับ ${step}`, answered: step => `ตอบ ${step}`, tookBack: step => `ย้อน ${step}`,
+};
+
+/** The starter kinds and steps are stored in English. Names an agent or staff wrote stay as written. */
+const starterThai: Record<string, string> = {
+  Screens: "หน้าจอ", Server: "เซิร์ฟเวอร์", Devices: "อุปกรณ์", Guides: "คู่มือ",
+  Design: "แบบ", Build: "สร้าง", Thai: "ไทย", Test: "ทดสอบ", Live: "ใช้จริง", Plan: "วางแผน", Move: "ย้าย",
+  Order: "สั่งซื้อ", "Set up": "ติดตั้ง", Write: "เขียน", Photos: "รูป", Share: "แจก",
+};
+const readName = {
+  en: (name: string) => name,
+  th: (name: string) => Object.prototype.hasOwnProperty.call(starterThai, name) ? starterThai[name] : name,
+};
+
+export function useStepCopy() {
+  const { language } = useI18n();
+  return { s: language === "th" ? th : en, name: readName[language] };
+}

@@ -68,7 +68,7 @@ async function main() {
           "tests/browser/gallery.test.ts",
           "tests/browser/encoders.test.ts",
         ] : []),
-        ...(suite !== "composer" ? ["tests/browser/workflows.test.ts", customerQueue] : []),
+        ...(suite !== "composer" ? ["tests/browser/workflows.test.ts", "tests/browser/steps.test.ts", customerQueue] : []),
         // Before/after screenshots of real routes run only when a label is given.
         ...(suite !== "workspace" && process.env.EVIDENCE_LABEL ? ["tests/browser/evidence.test.ts"] : []),
       ];
