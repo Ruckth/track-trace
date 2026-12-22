@@ -173,7 +173,7 @@ test("staff clear what waits one tap at a time, with the code beside it", async 
   } finally { await context.close(); }
 });
 
-for (const [language, words] of [["en", { add: "Add steps", part: "New part", save: "Add", size: "1 part, 5 steps", undo: "Undo" }], ["th", { add: "เพิ่มขั้นตอน", part: "ชื่องานใหม่", save: "เพิ่ม", size: "1 งาน 5 ขั้นตอน", undo: "เลิกทำ" }]] as const) {
+for (const [language, words] of [["en", { add: "Steps", part: "New part", save: "Add", size: "1 part, 5 steps", undo: "Undo" }], ["th", { add: "ขั้นตอน", part: "ชื่องานใหม่", save: "เพิ่ม", size: "1 งาน 5 ขั้นตอน", undo: "เลิกทำ" }]] as const) {
   test(`phone staff ${language}: steps added by hand fit and keep 44 px squares`, async () => {
     const { page, context, token } = await openWith(await browsers.get(), "staff", language as Language, undefined, { hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 } });
     try {
