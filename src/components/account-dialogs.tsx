@@ -262,7 +262,7 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
           <Field className="flex-1" label={t("inviteEmail")} labelHidden>
             <Input type="email" autoComplete="off" required maxLength={254} placeholder={t("inviteEmail")} value={email} onChange={event => setEmail(event.target.value)} />
           </Field>
-          <Field label={t("staffInviteRole", { role: "" })} labelHidden><Select value={role} onChange={event => setRole(event.target.value as "staff" | "owner")}>
+          <Field id="invite-staff-role" label={t("staffInviteRole", { role: "" })} labelHidden><Select value={role} onChange={event => setRole(event.target.value as "staff" | "owner")}>
             <option value="staff">{t("roleStaff")}</option>
             <option value="owner">{t("roleOwner")}</option>
           </Select></Field>
