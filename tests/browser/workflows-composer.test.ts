@@ -979,31 +979,60 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
   });
 }
 
-for (const [device, language, viewport] of [["desktop", "th", { width: 1280, height: 900 }], ["phone", "en", { width: 390, height: 844 }]] as const) {
-  test(`${device} ${language}: the New Ticket window keeps its height while the upload setting and the file picker load`, async () => {
+for (const [device, language, viewport] of [["desktop", "th", { width: 1280, height: 900 }], ["phone", "en", { width: 390, height: 844 }]] as const) for (const lists of [true, false]) {
+  test(`${device} ${language}: the New Ticket window keeps its height while it loads in a Project ${lists ? "with" : "without"} product lists`, async () => {
+    const labels = (code: string) => lists ? [{ code, en: code, th: code }] : [];
     const { context, page } = await openWith(await browsers.get(), "customer", language, async context => {
       const later = (run: () => void) => setTimeout(run, 400);
       await context.routeWebSocket(url => url.pathname.endsWith("/sync"), socket => {
         const server = socket.connectToServer();
-        server.onMessage(message => { later(() => { try { socket.send(message); } catch { /* The page has closed. */ } }); });
+        // The lists are answered here, so the result does not depend on what other tests saved for the Project.
+        const vocabulary = new Set<number>();
+        socket.onMessage(message => {
+          const { type, modifications } = JSON.parse(String(message));
+          if (type === "ModifyQuerySet") for (const change of modifications) if (change.udfPath === "ticket_routing:getVocabulary") vocabulary.add(change.queryId);
+          server.send(message);
+        });
+        server.onMessage(message => {
+          const answer = JSON.parse(String(message));
+          if (answer.type === "Transition") for (const change of answer.modifications) {
+            if (change.type === "QueryUpdated" && vocabulary.has(change.queryId)) change.value = { products: labels("printer"), symptoms: labels("blank") };
+          }
+          later(() => { try { socket.send(JSON.stringify(answer)); } catch { /* The page has closed. */ } });
+        });
       });
       await context.route(/\/media-upload\.tsx/, async route => { await new Promise<void>(resolve => later(resolve)); await route.continue(); });
       await context.addInitScript(() => {
-        const heights = new Set<number>();
-        Object.assign(window, { dialogHeights: heights });
+        const heights = { dialog: [] as number[], media: [] as number[] };
+        Object.assign(window, { loadingHeights: heights });
         const watch = () => {
-          const dialog = document.querySelector<HTMLElement>("[role=dialog]");
-          if (dialog) heights.add(dialog.offsetHeight);
+          const form = document.querySelector<HTMLElement>("[role=dialog] form");
+          if (form) {
+            heights.dialog.push(form.closest<HTMLElement>("[role=dialog]")!.offsetHeight);
+            heights.media.push(form.querySelector<HTMLElement>("[role=group]:has([data-slot=media-upload-dropzone], [role=status])")?.offsetHeight ?? 0);
+          }
           requestAnimationFrame(watch);
         };
         requestAnimationFrame(watch);
       });
     }, { viewport });
-    try {
-      await page.locator('[data-slot="ticket-draft-files"]').waitFor({ state: "attached" });
+    const picker = page.locator('[data-slot="ticket-draft-files"]');
+    const settled = async (part: "dialog" | "media", when: string) => {
+      await picker.waitFor({ state: "attached" });
       await page.waitForTimeout(200);
-      const heights = await page.evaluate(() => [...(window as unknown as { dialogHeights: Set<number> }).dialogHeights]);
-      assert.ok(heights.length && Math.max(...heights) - Math.min(...heights) <= 2, `Window heights while loading: ${heights.join(", ")}`);
+      const heights = await page.evaluate(part => [...new Set((window as unknown as { loadingHeights: Record<string, number[]> }).loadingHeights[part])], part);
+      assert.ok(heights.length && Math.max(...heights) - Math.min(...heights) <= 2, `${part} heights ${when}: ${heights.join(", ")}`);
+    };
+    try {
+      // Opened at once, nothing is known yet: the file section still holds its place.
+      await settled("media", "when opened at once");
+      // Opened once the page has loaded, the whole window keeps its height, with or without Product and symptom lists.
+      await page.reload();
+      await page.getByRole("button", { name: copy(language, "newTicket"), exact: true }).first().waitFor();
+      await page.waitForTimeout(1500);
+      await page.getByRole("button", { name: copy(language, "newTicket"), exact: true }).first().click();
+      await settled("dialog", "after the page has loaded");
+      assert.equal(await page.getByRole("dialog").locator("summary").filter({ hasText: language === "th" ? "ผลิตภัณฑ์และอาการ" : "Product and symptom" }).count(), lists ? 1 : 0);
     } finally { await context.close(); }
   });
 }

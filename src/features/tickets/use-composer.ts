@@ -5,6 +5,7 @@ import { pendingAnnotationsForViewer, pendingMediaForViewer } from "@/lib/pendin
 import { toast } from "sonner";
 import { useDraftAdapter, useTicketCapabilities } from "./adapter";
 import { useAccessToken } from "@/app/adapter";
+import { useRoutingVocabulary } from "@/features/routing/adapters/convex";
 import { DisposableTicketDraft, draftHasContent, isDraftSubmitting } from "./draft";
 import { useDraftGuard } from "./use-draft-guard";
 
@@ -15,6 +16,9 @@ const getFalse = () => false;
 export function useComposer(project: ProjectSummary | null | undefined, logout: () => Promise<void>) {
   const [entry, setEntry] = useState<{ project: ProjectSummary; owner: DisposableTicketDraft } | null>(null);
   const [open, setOpen] = useState(false);
+  // Both answers add rows to the form. Asking before it opens keeps the window from growing under the pointer.
+  useTicketCapabilities();
+  useRoutingVocabulary(project?._id);
   const lifetime = useRef({ generation: 0, entry });
   useEffect(() => {
     const ownerLifetime = lifetime.current;
