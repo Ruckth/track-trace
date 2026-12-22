@@ -1,0 +1,39 @@
+import type { Id } from "@convex/_generated/dataModel";
+import { statusMeta } from "@/components/ticket-status";
+import { TicketCustomerReply } from "@/components/ticket-customer-reply";
+import { TicketCounts, TicketUpdated } from "@/components/ticket-facts";
+import { TicketPurgeEligibility } from "@/components/ticket-purge-eligibility";
+import { TicketRow } from "@/components/ticket-row";
+import { TicketRowAction } from "@/components/ticket-row-action";
+import { TicketTagList } from "@/components/ticket-tags";
+import { TicketUrgency } from "@/components/ticket-urgency";
+import { useI18n } from "@/lib/i18n";
+import type { TicketStatus } from "@/lib/types";
+import type { TicketSummary } from "../../shared/ticket-contracts";
+import { formatTicketNumber } from "../../shared/ticket-numbers";
+
+export type OpenTicket = (id: Id<"tickets">, section?: "media") => void;
+
+/** A Ticket in the staff queue, the archive and the phone table, with its next step beside it. */
+export function StaffTicketRow({ item, onSelect, onMove, onRestore, showUnscored = false, selected, busy }: {
+  item: TicketSummary;
+  onSelect: OpenTicket;
+  onMove: (id: Id<"tickets">, status: TicketStatus) => void;
+  onRestore: (id: Id<"tickets">) => void;
+  showUnscored?: boolean;
+  selected?: boolean;
+  busy?: boolean;
+}) {
+  const { t } = useI18n();
+  const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
+  const archived = item.lifecycle === "archived";
+  return <TicketRow as="article" id={item._id} status={item.status} statusLabel={archived ? t("archive") : t(statusMeta(item.status).labelKey)}
+    title={item.title} label={`${t("viewTicket", { ticket: reference })} · ${item.title}`} reference={reference} excerpt={item.excerpt}
+    trailing={(showUnscored || item.urgencyScore !== undefined) && <TicketUrgency score={item.urgencyScore} />}
+    note={archived && <TicketPurgeEligibility archivedAt={item.archivedAt} blocked={"purgeBlocked" in item && item.purgeBlocked === true} />}
+    facts={<><TicketCustomerReply item={item} /><TicketCounts item={item} /></>}
+    tags={item.tags?.length ? <TicketTagList tags={item.tags} /> : undefined}
+    time={<TicketUpdated item={item} />}
+    action={<TicketRowAction item={item} busy={busy} onMove={onMove} onRestore={onRestore} />}
+    selected={selected} onSelect={onSelect} />;
+}

@@ -25,6 +25,25 @@ export function TicketAssignment({ ticket }: { ticket: Ticket }) {
   return <AssignmentEditor ticket={ticket} assignment={assignment} settings={settings} />;
 }
 
+/** The current area and assignee, for the facts under the Ticket title. */
+export function TicketAssignmentFacts({ ticket }: { ticket: Ticket }) {
+  const settings = useRoutingSettings(ticket.projectId);
+  const assignment = useRoutingAssignment(ticket._id);
+  const { copy, language } = useRoutingCopy();
+  if (!settings || !assignment) return null;
+  const area = settings.policy.areas.find(item => item.code === assignment.value?.area);
+  return <>
+    {area && <div>
+      <dt className="text-xs text-muted-foreground">{copy.area}</dt>
+      <dd className="flex min-h-control-sm items-center">{area[language]}</dd>
+    </div>}
+    <div>
+      <dt className="text-xs text-muted-foreground">{copy.assignee}</dt>
+      <dd className="flex min-h-control-sm items-center">{assignment.assigneeName ?? (assignment.value?.assignee ? copy.assignee : copy.unassigned)}{assignment.value?.held && ` · ${copy.held}`}</dd>
+    </div>
+  </>;
+}
+
 function AssignmentEditor({ ticket, assignment, settings }: {
   ticket: Ticket; assignment: Assignment; settings: RoutingSettings;
 }) {

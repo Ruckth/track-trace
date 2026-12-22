@@ -10,13 +10,7 @@ export const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
 /** `match` is tested against each failing node's selector and opening HTML. */
 export type Exclusion = { rule: string; match: RegExp; reason: string; owner: string; review: string };
 /** Known, reviewed findings. Keep this list short and dated; remove entries once fixed. */
-export const EXCLUSIONS: Exclusion[] = [{
-  rule: "label-content-name-mismatch",
-  match: /<button[^>]*data-ticket-id=/,
-  reason: "Ticket row buttons show the status (or Archive) between the number and title, but aria-label is \"View POS-n · title\" without it (WCAG 2.5.3). Speech users saying the visible text may not match. Found by this scan on 2026-11-19.",
-  owner: "frontend maintainer (src/components/ticket-card.tsx)",
-  review: "2026-12-19",
-}];
+export const EXCLUSIONS: Exclusion[] = [];
 
 export type Finding = { rule: string; impact: string | null | undefined; help: string; targets: string[] };
 

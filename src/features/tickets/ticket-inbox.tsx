@@ -8,9 +8,11 @@ import { Dialog } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Loading } from "@/components/ui/loading";
+import { TicketList, TicketRow } from "@/components/ticket-row";
 import { statusMeta } from "@/components/ticket-status";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { formatRelativeTime } from "@/lib/relative-time";
+import type { TicketStatus } from "@/lib/types";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { useCustomerInbox, useStaffInbox } from "./adapters/inbox";
 
@@ -75,7 +77,7 @@ function InboxSettings({ children }: { children: ReactNode }) {
   return <Disclosure boxed icon={<Settings2 aria-hidden />} title={t("inboxSettings")} bodyClassName="border-t border-border/60 py-1">{children}</Disclosure>;
 }
 
-type InboxRow = { id: string; title: string; ticketId: Id<"tickets">; number: number; read: boolean; date: number };
+type InboxRow = { id: string; title: string; ticketId: Id<"tickets">; number: number; read: boolean; date: number; status?: TicketStatus };
 function InboxList<Row extends InboxRow>({ projectKey, items, openTicket, onClose, label, markRead }: {
   projectKey: string; items: { results: Row[]; status: string; loadMore: (numItems: number) => void };
   openTicket: Props["openTicket"]; onClose: () => void; label: (row: Row) => string;
@@ -88,26 +90,24 @@ function InboxList<Row extends InboxRow>({ projectKey, items, openTicket, onClos
   if (items.status === "LoadingFirstPage") return <section aria-label={t("inboxUpdates")}><Loading rows={3} /></section>;
   if (!items.results.length && !canLoadMore && !loadingMore) return <section aria-label={t("inboxUpdates")}>{empty}</section>;
 
-  return <section aria-label={t("inboxUpdates")} tabIndex={0} className="rounded-lg border border-border/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-h-[min(28rem,50dvh)] sm:overflow-auto sm:overscroll-contain">
-    {items.results.length ? <ul role="list" className="divide-y divide-border/60">{items.results.map(item => <li key={item.id}>
-      <button className="grid w-full gap-1 px-3 py-3 text-start hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" type="button" onClick={async () => {
-        try {
-          if (!await markRead(item.id)) { toast.info(t("inboxUnavailable")); return; }
-          onClose();
-          openTicket(item.ticketId);
-        } catch (error) { toast.error(localizeError(error, t)); }
-      }}>
-        <span className={item.read ? "font-medium [overflow-wrap:anywhere]" : "font-semibold [overflow-wrap:anywhere]"}>{formatTicketNumber(item.number, projectKey)} · {item.title}</span>
-        <span className="text-sm">{label(item)}</span>
-        <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-          {!item.read && <span className="inline-flex items-center gap-1.5 font-medium text-foreground"><span className="size-1.5 rounded-full bg-primary" aria-hidden />{t("inboxUnread")}</span>}
-          <time dateTime={new Date(item.date).toISOString()} title={new Date(item.date).toLocaleString(language)}>
-            {formatRelativeTime(item.date, Date.now(), language)}
-          </time>
-        </span>
-      </button>
-    </li>)}</ul> : <div className="p-3">{empty}</div>}
-    {(canLoadMore || loadingMore) && <div className="border-t border-border/60 p-3">
+  return <section aria-label={t("inboxUpdates")} tabIndex={0} className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-h-[min(28rem,50dvh)] sm:overflow-auto sm:overscroll-contain">
+    {items.results.length ? <TicketList>{items.results.map(item => <li key={item.id}>
+      <TicketRow id={item.ticketId} status={item.status} statusLabel={label(item)} title={item.title} emphasis={!item.read} reference={formatTicketNumber(item.number, projectKey)}
+        label={[formatTicketNumber(item.number, projectKey), item.title, label(item), !item.read && t("inboxUnread")].filter(Boolean).join(" · ")}
+        trailing={<span className="flex h-5 items-center gap-1.5 text-xs text-muted-foreground">
+          <time dateTime={new Date(item.date).toISOString()} title={new Date(item.date).toLocaleString(language)}>{formatRelativeTime(item.date, Date.now(), language)}</time>
+          {!item.read && <span className="size-2 rounded-full bg-primary" aria-hidden />}
+        </span>}
+        facts={!item.read && <span className="font-medium text-foreground">{t("inboxUnread")}</span>}
+        onSelect={async ticketId => {
+          try {
+            if (!await markRead(item.id)) { toast.info(t("inboxUnavailable")); return; }
+            onClose();
+            openTicket(ticketId);
+          } catch (error) { toast.error(localizeError(error, t)); }
+        }} />
+    </li>)}</TicketList> : empty}
+    {(canLoadMore || loadingMore) && <div className="pt-2">
       <Button busy={loadingMore} variant="outline" onClick={() => {
         if (canLoadMore) items.loadMore(20);
       }}>{loadingMore ? t("syncing") : t("inboxMore")}</Button>

@@ -26,6 +26,7 @@ import { TicketSearchInput } from "./ticket-search-input";
 import { CustomerTicketDialog } from "./customer-ticket-dialog";
 import { customerQueue, customerQueueCounts, type CustomerQueueFilter } from "./customer-queue";
 import { useComposer } from "./use-composer";
+import { TicketList } from "@/components/ticket-row";
 import { CustomerTicketRow } from "./customer-ticket-row";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, useMenuAction,
@@ -319,7 +320,7 @@ function CustomerTickets({ project, email, composerLabel, onNewTicket, onSelect,
       : !searching && all.status === "Exhausted" && all.results.length === 0
         ? <EmptyState heading={3} title={t("myTicketsEmpty")} hint={t("myTicketsEmptyHint")}
           action={<Button variant="outline" onClick={onNewTicket}><Plus aria-hidden />{composerLabel}</Button>} />
-      : visibleTickets.length ? <ul className="max-sm:border-t max-sm:border-border/70 sm:space-y-2">{visibleTickets.map(ticket => <li key={ticket._id}><CustomerTicketRow item={ticket} selected={ticket._id === selectedId} onSelect={onSelect} /></li>)}</ul>
+      : visibleTickets.length ? <TicketList>{visibleTickets.map(ticket => <li key={ticket._id}><CustomerTicketRow item={ticket} selected={ticket._id === selectedId} onSelect={onSelect} /></li>)}</TicketList>
       : <EmptyState icon={searching ? SearchX : Inbox} title={t(searching ? "customerQueueSearchEmpty" : "customerQueueEmpty")}
           action={statusScope !== "all" && <Button variant="outline" onClick={() => selectFilter("all")}>{t(searching ? "customerQueueSearchAllStatuses" : "showAllTickets")}</Button>} />}
     {!searching && loaded && (page.status !== "Exhausted" || page.results.length > 20) ? <Button busy={page.status === "LoadingMore"} className="mt-4"

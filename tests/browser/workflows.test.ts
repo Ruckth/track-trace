@@ -180,8 +180,8 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     assert.ok(id);
 
     await customer.page.getByRole("button", { name: copy(language, "detailBack"), exact: true }).click();
-    const customerRow = customer.page.locator(`button[data-ticket-id="${id}"]`);
-    assert.ok((await customerRow.getAttribute("aria-label"))?.includes(name));
+    const customerRow = customer.page.locator(`[data-ticket-row="${id}"]`);
+    assert.ok((await customerRow.locator("button[data-ticket-id]").getAttribute("aria-label"))?.includes(name));
     await customerRow.click();
     await customer.page.getByRole("heading", { name, exact: true }).waitFor();
     await customer.page.goBack();
@@ -314,7 +314,7 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     assert.equal(await external.getAttribute("href"), "https://example.com/device");
     assert.equal(await external.getAttribute("rel"), "noopener noreferrer");
 
-    await staff.page.locator("[data-message-id]").filter({ hasText: reply }).getByRole("button").last().click();
+    await staff.page.locator("[data-message-id]").filter({ hasText: reply }).getByRole("button", { name: new RegExp("^" + copy(language, "threadReply")) }).click();
     await staff.page.getByText(copy(language, "threadQuoting", { quote: reply }), { exact: true }).waitFor();
     await staffReply.fill("Thanks. I can reproduce this now.");
     await staff.page.getByRole("button", { name: copy(language, "sendReply"), exact: true }).click();
@@ -689,7 +689,7 @@ test("a Waiting Ticket without a specific question explains how to send an updat
     await page.getByRole("button", { name: copy("en", "closeDialog"), exact: true }).click();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("group", { name: copy("en", "filterTickets") }).getByRole("button", { name: /^Waiting/ }).click();
-    const row = page.locator(`button[data-ticket-id="${id}"]`);
+    const row = page.locator(`[data-ticket-row="${id}"]`);
     await row.getByText(copy("en", "feedWaitingUpdate"), { exact: true }).waitFor();
     await row.click();
     const prompt = page.getByRole("complementary", { name: copy("en", "feedWaitingUpdate"), exact: true });

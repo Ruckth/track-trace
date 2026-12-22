@@ -1,6 +1,6 @@
-import { ExternalLink, FileCode2, Link2, MessageCircle, Paperclip, PlayCircle } from "lucide-react";
+import { ExternalLink, FileCode2, Link2, MessageCircle, Paperclip, PlayCircle, Reply } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button, IconButton, buttonVariants } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
 import { Surface } from "@/components/ui/surface";
 import { useI18n } from "@/lib/i18n";
@@ -100,15 +100,14 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
   }
 
   return <div className="min-w-0 space-y-4">
-    {role === "customer" && <Surface as="article" className="min-w-0 space-y-3">
-      <PostAuthor label={t(ticket.origin === "staff" ? "threadTeam" : "threadYou")} role={ticket.origin} time={formatDate(ticket.createdAt)} />
+    {role === "customer" && <Surface as="article" className="min-w-0"><Post label={t(ticket.origin === "staff" ? "threadTeam" : "threadYou")} role={ticket.origin} time={formatDate(ticket.createdAt)}>
       {children}
       {openingMedia.length > 0 && <Button type="button" variant="outline" className="whitespace-normal"
         onClick={() => onOpenMedia(openingMedia[0].key)}>
         <Paperclip aria-hidden />{t("detailMedia", { count: openingMedia.length })}
       </Button>}
-    </Surface>}
-    {needsReply && <aside aria-label={promptTitle} className="flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3 sm:p-4">
+    </Post></Surface>}
+    {needsReply && <Surface as="aside" aria-label={promptTitle} className="flex min-w-0 flex-wrap items-center gap-2 border-primary/40 bg-primary/10">
       <div className="min-w-0 flex-1 basis-52 space-y-1">
         <p className="text-sm font-semibold">{promptTitle}</p>
         {!hasQuestion && <p className="text-sm text-foreground">{t("threadWaitingUpdateHint")}</p>}
@@ -119,7 +118,7 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
         if (question) focusReply(question);
         else textarea.current?.focus();
       }}>{t(hasQuestion ? "threadAnswerQuestion" : "threadWriteUpdate")}</Button>
-    </aside>}
+    </Surface>}
     {role === "customer" && ticket.status === "waiting" && ticket.latestReply?.answeredCustomerRequest && !needsReply &&
       <p className="text-sm font-medium text-muted-foreground">{t("customerQueueYouReplied")}</p>}
     <section aria-labelledby={id} className="space-y-2">
@@ -143,16 +142,25 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
   </div>;
 }
 
-function PostAuthor({ label, role, time }: { label: string; role: Message["role"]; time: string }) {
+/** Avatar, author line and content share one grid, so text lines up under the name. */
+function Post({ label, role, time, action, children }: { label: string; role: Message["role"]; time: string; action?: ReactNode; children: ReactNode }) {
   const { t } = useI18n();
-  return <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-    <span aria-hidden className={cn("grid size-8 shrink-0 place-items-center rounded-full font-semibold",
+  return <div className="grid min-w-0 grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2 gap-y-1">
+    <span aria-hidden className={cn("grid size-6 place-items-center rounded-full text-xs font-semibold",
       role === "staff" ? "bg-primary/10 text-primary" : "bg-muted text-foreground")}>{[...label][0]}</span>
-    <span className="font-semibold">{label}</span>
-    {role === "staff" && <span className="text-xs text-muted-foreground">{t("threadStaff")}</span>}
-    <span className="ml-auto text-xs text-muted-foreground">{time}</span>
+    <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+      <span className="text-control font-semibold text-foreground">{label}</span>
+      {role === "staff" && <span>{t("threadStaff")}</span>}
+      <span>{time}</span>
+      {action}
+    </div>
+    <div className="col-start-2 min-w-0 space-y-1.5">{children}</div>
   </div>;
 }
+
+/** One quote look for replies, files and notes. */
+const quoteStyle = "block w-full rounded-r-md border-l-2 border-primary/50 bg-primary/5 px-2 py-1 text-start text-xs text-muted-foreground";
+const quoteButton = "transition-colors hover:bg-primary/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-control";
 
 function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOpenEvidence }: {
   message: Message; viewerRole: Message["role"]; onReply?: () => void;
@@ -166,27 +174,24 @@ function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOp
     quote.link?.kind === "page" ? quote.link.title : quote.body || quote.link?.url || (quote.hasMedia && t("feedAttachmentReply")),
   ].filter(Boolean).join(" · ");
   return <li data-message-id={message._id} tabIndex={-1}
-    className="min-w-0 space-y-2 py-3 focus-visible:rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
-    <PostAuthor label={author(message.role)} role={message.role} time={formatDate(message._creationTime)} />
-    <div className="min-w-0 space-y-2 pl-2 sm:pl-10">
+    className="min-w-0 py-2 focus-visible:rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+    <Post label={author(message.role)} role={message.role} time={formatDate(message._creationTime)}
+      action={onReply && <IconButton size="sm" className="-my-1 ms-auto text-muted-foreground" hint={t("threadReply")} onClick={onReply}
+        label={t("threadReplyTo", { name: author(message.role), date: formatDate(message._creationTime) })}>
+        <Reply aria-hidden />
+      </IconButton>}>
       {quoteText && (onJump
-        ? <button type="button" onClick={onJump} className="block w-full rounded-md border-l-2 border-primary/40 bg-muted/60 px-2 py-1 text-start text-xs text-muted-foreground hover:text-foreground">
-          <span className="line-clamp-2">{quoteText}</span>
-        </button>
-        : <p className="line-clamp-2 rounded-md border-l-2 border-primary/40 bg-muted/60 px-2 py-1 text-xs text-muted-foreground">{quoteText}</p>)}
+        ? <button type="button" onClick={onJump} className={cn(quoteStyle, quoteButton)}><span className="line-clamp-2">{quoteText}</span></button>
+        : <p className={quoteStyle}><span className="line-clamp-2">{quoteText}</span></p>)}
       {message.evidence && <MessageEvidence evidence={message.evidence} onOpen={onOpenEvidence} />}
-      {message.body && <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.body}</p>}
+      {message.body && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.body}</p>}
       {message.link && <MessageLink link={message.link} onQuote={onReply} />}
       {message.media.length > 0 && <ul className="flex flex-wrap gap-2" aria-label={t("detailMedia", { count: message.media.length })}>
         {message.media.map(file => <li key={file.key} className="min-w-0 max-w-full">
           <ReplyMedia file={file} open={() => onOpenMedia(file.key)} />
         </li>)}
       </ul>}
-      {onReply && <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={onReply}
-        aria-label={t("threadReplyTo", { name: author(message.role), date: formatDate(message._creationTime) })}>
-        <MessageCircle aria-hidden />{t("threadReply")}
-      </Button>}
-    </div>
+    </Post>
   </li>;
 }
 
@@ -195,7 +200,7 @@ function MessageLink({ link, onQuote }: { link: NonNullable<Message["link"]>; on
   const hosted = link.kind === "page";
   const external = link.kind === "external" ? new URL(link.url) : undefined;
   const title = external?.hostname || (link.kind === "page" && link.title) || t("threadHostedPage");
-  return <div className={cn("min-w-0 rounded-lg border p-2.5", hosted ? "border-primary/20 bg-primary/5" : "bg-muted/40")}>
+  return <div className={cn("min-w-0 rounded-lg border p-2", hosted ? "border-primary/20 bg-primary/5" : "bg-muted/40")}>
     <div className="flex min-w-0 items-start gap-2">
       {hosted ? <FileCode2 className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden /> : <Link2 className="mt-0.5 size-4 shrink-0" aria-hidden />}
       <div className="min-w-0">
@@ -221,13 +226,13 @@ function MessageEvidence({ evidence, onOpen }: {
 }) {
   const { t } = useI18n();
   if (!evidence.available) {
-    return <p className="rounded-md border-l-2 border-border bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground">
+    return <p className={quoteStyle}>
       {t(evidence.kind === "annotation" ? "threadQuotedNoteUnavailable" : "threadQuotedFileUnavailable")}
     </p>;
   }
   if (evidence.kind === "media") {
     return <button type="button" onClick={() => onOpen(evidence)}
-      className="block w-full rounded-r-md border-l-2 border-primary bg-primary/10 px-2.5 py-1.5 text-start text-xs transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      className={cn(quoteStyle, quoteButton)}>
       <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
         {evidence.mediaType.startsWith("video/")
           ? <PlayCircle className="size-3.5 shrink-0 text-primary" aria-hidden />
@@ -243,11 +248,11 @@ function MessageEvidence({ evidence, onOpen }: {
     ? t("threadAboutMoment", { file: evidence.mediaName, time })
     : t("threadAboutNote", { file: evidence.mediaName, label: evidence.label });
   return <button type="button" onClick={() => onOpen(evidence)}
-    className="block w-full space-y-1 rounded-r-md border-l-2 border-primary bg-primary/10 px-2.5 py-1.5 text-start text-xs transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    className={cn(quoteStyle, quoteButton, "space-y-0.5")}>
     <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
       {isMoment
-        ? <span className="inline-flex shrink-0 items-center rounded bg-primary px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary-foreground">{time}</span>
-        : <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground">{evidence.label}</span>}
+        ? <span className="inline-flex shrink-0 items-center rounded bg-primary px-1.5 font-mono font-semibold text-primary-foreground">{time}</span>
+        : <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">{evidence.label}</span>}
       <span className="min-w-0 [overflow-wrap:anywhere]">{heading}</span>
       <span className="ml-auto shrink-0 font-semibold text-primary">{t("threadShowSource")}<span aria-hidden> →</span></span>
     </span>

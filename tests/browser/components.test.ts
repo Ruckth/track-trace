@@ -178,14 +178,14 @@ for (const width of [320, 375, 390, 768, 1280]) for (const align of ["left", "ri
 }
 
 for (const theme of ["light", "dark"] as const) for (const width of [320, 390, 639, 640]) {
-  test(`Ticket rows ${theme} ${width} px: one status mark per row below 640 px and a written status from 640 px`, async () => {
+  test(`Ticket rows ${theme} ${width} px: every row shows its status mark, written status and one excerpt`, async () => {
     const { context, page, errors } = await harness(`case=rows&theme=${theme}`, { width, height: 900 });
     try {
-      const rows = page.locator("button[data-ticket-id]");
+      const rows = page.locator("[data-ticket-row]");
       assert.equal(await rows.count(), 5);
       for (const [index, status] of (["new", "acknowledged", "inProgress", "waiting", "done"] as const).entries()) {
         const row = rows.nth(index);
-        const name = await row.getAttribute("aria-label");
+        const name = await row.locator("button[data-ticket-id]").getAttribute("aria-label");
         const written = status === "waiting" ? copy("en", "customerQueueWaiting") : copy("en", status);
         assert.ok(name?.endsWith(`, ${written}`), `accessible name carries the status: ${name}`);
         const dots = await row.locator("[data-status-dot]").evaluateAll(marks => marks.filter(mark => mark.getClientRects().length > 0).length);
@@ -195,8 +195,7 @@ for (const theme of ["light", "dark"] as const) for (const width of [320, 390, 6
         assert.equal(activity, 1, `row ${index} shows when it last moved at ${width}`);
         const request = await row.getByText(copy("en", "feedNeedsReply"), { exact: true }).count();
         assert.equal(request, status === "waiting" ? 1 : 0, `only the open question asks for a reply (row ${index})`);
-        if (width < 640) assert.deepEqual({ dots, label, excerpt }, { dots: 1, label: 0, excerpt: 1 }, `row ${index} at ${width}`);
-        else assert.deepEqual({ dots, label, excerpt }, { dots: 0, label: 1, excerpt: 1 }, `row ${index} at ${width}`);
+        assert.deepEqual({ dots, label, excerpt }, { dots: 1, label: 1, excerpt: 1 }, `row ${index} at ${width}`);
       }
       // Five distinct shapes: each mark's drawing differs from the others.
       const shapes = await page.locator("svg[data-status-dot]").evaluateAll(marks => [...new Set(marks.map(mark => mark.innerHTML))].length);
@@ -295,8 +294,8 @@ test("staff phone menu returns focus after Team and detail actions have touch ta
     await page.locator("button[data-ticket-id]:visible").first().tap();
     const edit = page.getByRole("button", { name: copy("en", "edit"), exact: true });
     await edit.waitFor();
-    const detail = edit.locator("..");
-    for (const button of [edit, detail.getByRole("button", { name: / · [A-Z]+-\d+$/ })]) {
+    const detail = page.locator("header").filter({ has: edit });
+    for (const button of [edit, detail.getByRole("button", { name: / · [A-Z]+-\d+$/ }).last()]) {
       const bounds = await button.boundingBox();
       assert.ok(bounds && bounds.width >= 44 && bounds.height >= 44, "detail action has a 44 px touch target");
     }

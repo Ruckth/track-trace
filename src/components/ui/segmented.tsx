@@ -1,5 +1,4 @@
 import type { KeyboardEvent, ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
 import { HintTrigger } from "@/components/ui/hint";
 import { cn } from "@/lib/utils";
 
@@ -11,7 +10,7 @@ export type Segment<Value extends string> = {
   /** Replaces the accessible name, for a label that is shortened everywhere. */
   name?: string;
   hint?: string;
-  icon?: LucideIcon;
+  icon?: ReactNode;
   /** Shown after the label. Phones show it only in a stacked group. */
   count?: ReactNode;
   lang?: string;
@@ -56,14 +55,14 @@ export function Segmented<Value extends string>({ label, value, onChange, option
   }
   return <div role="group" aria-label={label} onKeyDown={onKeyDown} {...props}
     className={cn("aurora-control max-w-full rounded-lg p-px", fill ? "flex" : "inline-flex", className)}>
-    {options.map(({ value: option, label: text, short, name, hint, icon: Icon, count, lang }) => {
+    {options.map(({ value: option, label: text, short, name, hint, icon, count, lang }) => {
       const active = option === value;
       const button = <button key={option} type="button" lang={lang} data-value={option} aria-label={name} aria-pressed={active} aria-controls={controls}
         tabIndex={followFocus && !active ? -1 : undefined} onClick={() => onChange(option)}
         className={cn("inline-flex min-h-control-sm min-w-control-sm items-center justify-center gap-1.5 rounded-md px-1.5 py-0.5 text-control font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-2.5 [&_svg]:size-4 [&_svg]:shrink-0",
           fill && "min-w-0 flex-[1_1_0] sm:flex-auto", stacked && "max-md:flex-col max-md:gap-0.5 max-md:px-0.5 max-md:text-xs max-md:leading-tight",
           active ? "bg-primary/15 text-primary" : "text-muted-foreground hover:bg-field hover:text-foreground")}>
-        {Icon && <Icon aria-hidden />}
+        {icon}
         {short && <span aria-hidden className="sm:hidden">{short}</span>}
         <span className={cn("min-w-0", stacked && "[overflow-wrap:anywhere]", (short || iconsOnPhone) && "max-sm:sr-only")}>{text}</span>
         {count !== undefined && <span className={cn("text-xs tabular-nums", stacked ? "font-semibold" : "max-sm:hidden")}>{count}</span>}

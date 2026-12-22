@@ -18,11 +18,12 @@ import {
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
-import { TicketCard, type OpenTicket } from "@/components/ticket-card";
+import type { OpenTicket } from "@/components/staff-ticket-row";
+import { TicketCard } from "@/components/ticket-card";
+import { TicketStatusDot, TicketStatusMark } from "@/components/ticket-status-mark";
 import { statusMeta } from "@/components/ticket-status";
 import { cn } from "@/lib/utils";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
@@ -223,7 +224,7 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
           const visibleLabel = (!standardShortcuts && compactStatusLabels[status]?.[language]) || label;
           const accessibleLabel = label === visibleLabel || label.startsWith(`${visibleLabel} `) ? label : `${visibleLabel} (${label})`;
           const count = laneCount(status);
-          return { value: status, label: visibleLabel, name: `${accessibleLabel}, ${t("boardColumnCards", { count, status: label })}`, hint: label, icon: meta.icon, count };
+          return { value: status, label: visibleLabel, name: `${accessibleLabel}, ${t("boardColumnCards", { count, status: label })}`, hint: label, icon: <TicketStatusDot status={status} />, count };
         })} />}
       <label className="ml-auto flex items-center gap-1.5 text-xs font-medium text-muted-foreground">{s.sort}
         <Select className="w-auto" value={laneSort} onChange={event => setLaneSort(event.target.value === "urgency" ? "urgency" : "newest")}>
@@ -245,7 +246,7 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
           if (index >= 0 && index < visibleStatuses.length) chooseStatus(visibleStatuses[index]);
         } : undefined}>
         <KanbanBoard
-          className="items-start gap-3 grid-cols-[repeat(var(--lane-count),minmax(0,1fr))]"
+          className="items-start gap-2 grid-cols-[repeat(var(--lane-count),minmax(0,1fr))]"
           style={{ "--lane-count": shownStatuses.length } as CSSProperties}
         >
           {shownStatuses.map(status => (
@@ -277,7 +278,7 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
           if (!dragged) return null;
           return (
             <div className="w-72 max-w-[90vw] rotate-1 opacity-95">
-              <TicketCard item={dragged} inLane onSelect={() => undefined} />
+              <TicketCard item={dragged} onSelect={() => undefined} />
             </div>
           );
         }}
@@ -322,7 +323,6 @@ function BoardColumn({
 }) {
   const { t } = useI18n();
   const meta = statusMeta(status);
-  const Icon = meta.icon;
   const label = t(meta.labelKey);
   const count = shown ?? total ?? items.length;
   const c = useExplorerCopy();
@@ -331,21 +331,16 @@ function BoardColumn({
 
   return (
     <KanbanColumn id={id} value={status} draggable={false} className="ticket-lane relative min-w-0 snap-start overflow-hidden">
-      <div className="flex min-h-12 items-center justify-between gap-2 px-3.5 pb-1 pt-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <Icon className={cn("size-[1.125rem] shrink-0", meta.text)} aria-hidden="true" />
-          <h2 className="text-xs font-semibold uppercase leading-5 tracking-wide [overflow-wrap:anywhere]">{label}</h2>
-        </div>
-        <Badge variant="outline" className="shrink-0 rounded-full border-border/50 bg-card/50 px-1.5 font-medium tabular-nums text-muted-foreground" aria-label={t("boardColumnCards", { count, status: label })}>
-          {count}
-        </Badge>
+      <div className="flex min-h-9 items-center gap-2 px-3 pt-1.5">
+        <h2 className="min-w-0 [overflow-wrap:anywhere]"><TicketStatusMark status={status} label={label} className="font-semibold" /></h2>
+        <span role="img" className="text-xs tabular-nums text-muted-foreground" aria-label={t("boardColumnCards", { count, status: label })}>{count}</span>
       </div>
-      <KanbanColumnContent value={status} className="min-h-40 space-y-2.5 p-2.5">
+      <KanbanColumnContent value={status} className="min-h-32 space-y-2 p-2">
         {shown !== undefined && loaded !== undefined && <p className="text-xs text-muted-foreground">
           {c.matching(shown, loaded)}{total !== undefined && ` · ${c.laneTotal(total)}`}
         </p>}
         {items.length === 0 ? (
-          <div className={cn("grid min-h-32 place-items-center rounded-xl border border-dashed px-3 py-4 text-center text-sm text-muted-foreground",
+          <div className={cn("grid min-h-24 place-items-center rounded-xl border border-dashed p-3 text-center text-control text-muted-foreground",
             draggable && dropTarget && "border-primary bg-primary/5 font-medium text-primary")}>
             {draggable && dropTarget ? s.dropHere(label) : shown === undefined ? s.emptyLane(label) : c.loadedEmpty}
           </div>
@@ -356,8 +351,6 @@ function BoardColumn({
               {arrivals.includes(item._id) ? <p className="mb-1 text-xs text-muted-foreground">{t("liveArrival")}</p> : null}
               <TicketCard
                 item={item}
-                inLane
-                showUnscored
                 directMoves={directMoves}
                 onSelect={onSelect}
                 busy={itemBusy}
@@ -366,17 +359,15 @@ function BoardColumn({
                   draggable ? (
                     <KanbanItemHandle
                       render={(props) => (
-                        <Button
+                        <IconButton
                           {...props}
-                          type="button"
-                          variant="ghost"
-                          size="icon"
+                          size="sm"
                           aria-disabled={itemBusy || undefined}
-                          className="-mr-2 -mt-2 shrink-0 cursor-grab touch-none text-muted-foreground hover:bg-transparent hover:text-foreground active:cursor-grabbing aria-disabled:cursor-progress"
-                          aria-label={t("dragTicket", { ticket: formatTicketNumber(item.ticketNumber, item.projectKey) })}
+                          className="cursor-grab touch-none text-muted-foreground hover:bg-transparent hover:text-foreground active:cursor-grabbing aria-disabled:cursor-progress"
+                          label={t("dragTicket", { ticket: formatTicketNumber(item.ticketNumber, item.projectKey) })}
                         >
-                          <GripVertical />
-                        </Button>
+                          <GripVertical aria-hidden />
+                        </IconButton>
                       )}
                     />
                   ) : undefined

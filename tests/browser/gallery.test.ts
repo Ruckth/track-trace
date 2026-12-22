@@ -40,7 +40,8 @@ for (const [device, options, min] of [["desktop", desktop, 28], ["phone", phone,
         const report = await page.evaluate(() => ({
           overflow: document.documentElement.scrollWidth - window.innerWidth,
           controls: [...document.querySelectorAll<HTMLElement>("[data-gallery] :is(button, input:not([type=checkbox]):not([type=radio]), select, textarea, summary, [data-slot=choice])")]
-            .map(element => { const box = element.getBoundingClientRect(); return { name: element.getAttribute("aria-label") || element.textContent?.trim() || element.tagName, width: box.width, height: box.height, tag: element.tagName }; })
+            // A Ticket's button covers its whole row or card, so that is the target people hit.
+            .map(element => { const box = (element.closest("[data-ticket-id]")?.closest("[data-ticket-row]") ?? element).getBoundingClientRect(); return { name: element.getAttribute("aria-label") || element.textContent?.trim() || element.tagName, width: box.width, height: box.height, tag: element.tagName }; })
             .filter(control => control.width > 0),
         }));
         assert.ok(report.overflow <= 0, `page overflows by ${report.overflow}px`);
@@ -176,6 +177,47 @@ test("a switcher moves with arrow keys and chooses with Enter, or as it moves wh
     await page.keyboard.press("End");
     assert.equal(await pressed(lanes), "done");
     assert.equal(await page.getByRole("group", { name: lanes }).locator("[tabindex='-1']").count(), 4, "Tab stops once");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("a row or card opens its Ticket from anywhere except its own actions", async () => {
+  const { context, page, errors } = await gallery("only=tickets", desktop);
+  try {
+    const row = page.locator("[data-example=staff-row] [data-ticket-row]").nth(2);
+    const box = (await row.boundingBox())!;
+    assert.equal(await row.locator("[data-ticket-id]").getAttribute("aria-current"), null);
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 4);
+    assert.equal(await row.locator("[data-ticket-id]").getAttribute("aria-current"), "true", "the bottom edge of the row opens it");
+    await page.locator("[data-example=staff-row]").first().getByRole("button", { name: /^Acknowledge · POS-/ }).click();
+    assert.equal(await page.getByTestId("ticket-log").innerText(), "gallery-new:acknowledged");
+    assert.equal(await row.locator("[data-ticket-id]").getAttribute("aria-current"), "true", "the next step does not open the Ticket");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("a draft file moves by dragging or from the keyboard, and its handle keeps focus", async () => {
+  const { context, page, errors } = await gallery("only=attachments", desktop);
+  try {
+    const names = () => page.locator("[data-attachment-row] img").evaluateAll(images => images.map(image => (image as HTMLImageElement).alt));
+    const from = (await page.locator("[data-attachment-row]").nth(2).locator("[data-order-handle]").boundingBox())!;
+    const to = (await page.locator("[data-attachment-row]").first().boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2, from.y - 20, { steps: 5 });
+    await page.mouse.move(from.x + from.width / 2, to.y + 4, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForFunction(() => document.querySelector<HTMLImageElement>("[data-attachment-row] img")?.alt === "till.jpg");
+    const handle = page.getByRole("button", { name: copy("en", "reorderFile", { name: "counter.png" }), exact: true });
+    await handle.press("Enter");
+    const positions = page.getByRole("group", { name: copy("en", "filePosition", { name: "counter.png" }), exact: true });
+    await positions.getByRole("button", { name: "2", exact: true }).and(page.locator(":focus")).waitFor();
+    await page.keyboard.press("Escape");
+    await handle.and(page.locator(":focus")).waitFor();
+    await handle.press("Enter");
+    await positions.getByRole("button", { name: "1", exact: true }).click();
+    assert.equal((await names())[0], "counter.png");
+    await handle.and(page.locator(":focus")).waitFor();
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

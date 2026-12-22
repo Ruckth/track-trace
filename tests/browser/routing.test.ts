@@ -88,7 +88,7 @@ test("named staff use rules, review, Mine and manual holds while the customer se
       await staff.page.goto(`${baseURL}/staff?project=POS&view=queue`);
       await staff.page.getByRole("button", { name: "Ticket inbox", exact: true }).click();
       const inbox = staff.page.getByRole("dialog", { name: "Ticket inbox" });
-      await inbox.getByRole("button").filter({ hasText: title }).filter({ hasText: "New Ticket for intake" }).click();
+      await inbox.locator("[data-ticket-row]").filter({ hasText: title }).filter({ hasText: "New Ticket for intake" }).click();
       await staff.page.waitForURL(url => url.searchParams.get("ticket") === ticket);
       const assignment = staff.page.getByRole("region", { name: "Assignment" });
       await assignment.getByText("Unassigned", { exact: true }).first().waitFor();

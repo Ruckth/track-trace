@@ -21,8 +21,8 @@ const buttonVariants = cva(
       size: {
         default: "min-h-control min-w-control px-3 py-1",
         sm: "min-h-control-sm min-w-control-sm px-2.5 py-0.5",
-        icon: "size-control p-0",
-        "icon-sm": "size-control-sm p-0",
+        icon: "size-control shrink-0 p-0",
+        "icon-sm": "size-control-sm shrink-0 p-0",
       },
     },
     defaultVariants: {
