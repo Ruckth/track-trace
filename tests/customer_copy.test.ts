@@ -102,6 +102,8 @@ const STAFF_ONLY_FILES: readonly string[] = [
   // Copy for staff screens. Customer screens take only words without "Ticket" from them.
   "src/lib/staff-copy.ts",
   "src/lib/explorer-copy.ts",
+  // Steps of a big Ticket show in the shared panel, for staff only.
+  "src/lib/step-copy.ts",
   // Customers see only the product and symptom fields of the composer, none of which say "Ticket".
   "src/features/routing/routing-copy.ts",
 ];
