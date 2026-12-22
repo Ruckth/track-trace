@@ -3,8 +3,7 @@
  * per Ticket with the title last, so nothing needs quoting. Customer text is
  * always indented: it can never look like the tool's own output.
  */
-import type { Deployment } from "./deployment";
-import type { ChangedTicket, FoundTickets, Overview, Ticket, TicketRow } from "./sdk";
+import type { ChangedTicket, CreatedTicket, FoundTickets, Overview, Ticket, TicketPreview, TicketRow } from "./ticket-agent";
 
 const DAY = 86_400_000;
 
@@ -26,7 +25,7 @@ function rowLine(row: TicketRow, now: number) {
 }
 export const table = (rows: TicketRow[], now = Date.now()) => [COLUMNS, ...rows.map(row => rowLine(row, now))].join("\n");
 
-export function overviewText(result: Overview, deployment: Deployment, now = Date.now()) {
+export function overviewText(result: Overview, deployment: string, now = Date.now()) {
   const mine = result.mine.length
     ? [`Open and assigned to you${result.mineHasMore ? " (latest 10; `find --assignee me --status open` lists all)" : ""}:`, table(result.mine, now)]
     : ["No open Tickets are assigned to you."];
@@ -69,7 +68,7 @@ function detail(ticket: Ticket, descriptionChars: number) {
   } else if (!ticket.canReply && !ticket.archived) lines.push("No customer is linked, so this Ticket takes no replies.");
   if (ticket.pages.length) lines.push(`Pages (${ticket.pages.length}):`, ...ticket.pages.map(page => `  ${page.url} (${page.pageId})`));
   if (ticket.history.length) lines.push("History (newest first):", ...ticket.history.map(event =>
-    `  ${stamp(event.at)} ${event.by} ${event.action}${event.from ? ` ${event.from} -> ${event.to}` : ""}`));
+    `  ${stamp(event.at)} ${event.by}${event.key ? ` through key "${oneLine(event.key)}"` : ""} ${event.action}${event.from ? ` ${event.from} -> ${event.to}` : ""}`));
   return lines.join("\n");
 }
 export const ticketsText = (tickets: Ticket[], descriptionChars = Infinity) => tickets.map(ticket => detail(ticket, descriptionChars)).join("\n\n");
@@ -91,9 +90,9 @@ export function errorText({ code, message, hint, requestId, cleanupUnknown }: Er
 
 /** Text for the existing create, image, page and session commands. */
 export const commandText = {
-  created: (value: { ticket: string; created: boolean; status: string; version: number; requestId: string }) =>
+  created: (value: CreatedTicket) =>
     value.created ? `created ${value.ticket}, ${value.status}, version ${value.version}` : `${value.ticket} already existed for request ${value.requestId}; nothing was created`,
-  preview: ({ ticket }: { ticket: { project: string | null; title: string; description: string; media: unknown[] } }) =>
+  preview: ({ ticket }: TicketPreview) =>
     [`valid, not created: project ${ticket.project ?? "(only one)"}, ${ticket.media.length} images`, `Title: ${oneLine(ticket.title)}`, ...(ticket.description ? ["Description:", indented(ticket.description)] : [])].join("\n"),
   attached: ({ ticket }: { ticket: { ticket: string; version: number; mediaCount: number } }) => `${ticket.ticket} now has ${ticket.mediaCount} files, version ${ticket.version}`,
   published: (page: { ticket: string; url: string; pageId: string; created: boolean; fileCount: number }) =>

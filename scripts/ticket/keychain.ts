@@ -137,7 +137,7 @@ export class MacOsKeychainCredentialStore implements CredentialStore {
       throw authError(
         "KEYCHAIN_UNAVAILABLE",
         "Persistent Ticket sessions require macOS Keychain.",
-        "Use macOS, or `--local` for this checkout's own backend, which needs no sign-in.",
+        "Set TICKET_KEY to a Ticket key (in the app: More, Connect an agent). `--local` needs no sign-in.",
       );
     }
   }

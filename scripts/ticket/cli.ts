@@ -14,7 +14,7 @@ import { normalizeProjectKey, parseTicketReference } from "../../shared/ticket-n
 import type { Deployment } from "./deployment";
 import { inputError, usageError, validated } from "./errors";
 import { commandDefinition, type CommandOption, type TicketCommandDefinition } from "./registry";
-import { isTicketStatus, type TicketStatus } from "./status";
+import { isTicketStatus, type TicketStatus } from "../../shared/ticket-status-words";
 import { stepsCommand, type StepsCommand } from "./steps";
 
 type TicketRequest = TicketContent & { requestId?: string; projectKey?: string };

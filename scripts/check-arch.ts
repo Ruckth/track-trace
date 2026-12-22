@@ -270,6 +270,12 @@ export const PUBLIC_REGISTRATIONS: Record<string, string> = {
   "steps.ts:savePlan": "staffMutation",
   "steps.ts:undo": "staffMutation",
   "steps.ts:update": "staffMutation",
+  "ticket_keys.ts:access": "ticketKeyQuery",
+  "ticket_keys.ts:change": "ticketKeyMutation",
+  "ticket_keys.ts:create": "ticketKeyMutation",
+  "ticket_keys.ts:find": "ticketKeyQuery",
+  "ticket_keys.ts:overview": "ticketKeyQuery",
+  "ticket_keys.ts:read": "ticketKeyQuery",
   "t3_doctor.ts:verify": "internalGatewayQuery",
   "t3_keys.ts:change": "namedStaffMutation",
   "t3_keys.ts:keys": "namedStaffQuery",
@@ -317,7 +323,7 @@ export const PUBLIC_REGISTRATIONS: Record<string, string> = {
 };
 
 /** Purpose-labelled policies may appear only where the manifest pins them. */
-const PURPOSE_POLICY = /^(publicIdentity|authCore|authMethod|authPackage|identityAction|pendingIdentity|customerRecoveryMutation|trustedCallbackMutation|legacyUploadTransportQuery|internalGatewayQuery|namedStaff)/;
+const PURPOSE_POLICY = /^(publicIdentity|authCore|authMethod|authPackage|identityAction|pendingIdentity|customerRecoveryMutation|trustedCallbackMutation|legacyUploadTransportQuery|internalGatewayQuery|namedStaff|ticketKey)/;
 
 export function violations(module: string, exports: Record<string, unknown>) {
   return Object.entries(exports).flatMap(([name, value]) => {

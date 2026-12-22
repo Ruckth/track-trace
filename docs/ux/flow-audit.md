@@ -72,6 +72,9 @@ more after the New issue form got shorter.
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 9.5 | 9.0 | 9.3 | 9.4 | 9.1 | 9.1 | 8.7 | 8.5 | 9.0 | 9.0 |
 
+Recorded again the same day after **Connect an agent** joined the staff menu: all
+30 cases ran through and the screens in these flows are the same, so the scores stand.
+
 Changes since 22 December:
 - F1: sending opens the new issue; there is no "sent" screen or separate Preview.
 - F2: one file count instead of three. The form with three photos fits a phone screen.

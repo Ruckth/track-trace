@@ -4,10 +4,13 @@ import type { FunctionArgs } from "convex/server";
 import type { t3ProofIntent } from "../../../../shared/t3-doctor";
 
 export type ConnectionChange = FunctionArgs<typeof api.t3_keys.change>["change"];
+export type KeyProject = NonNullable<ReturnType<typeof useT3Connection>["settings"]>["projects"][number];
 export type RequestT3Proof = (intent: ReturnType<typeof t3ProofIntent>) => Promise<{ challengeId: string }>;
 
-export function useT3ReleaseAvailable() {
-  return Boolean(useQuery(api.t3_keys.settings, {})?.release);
+/** Whether staff can connect anything: an agent with a Ticket key, or T3 Code from a signed release. */
+export function useConnectionsAvailable() {
+  const settings = useQuery(api.t3_keys.settings, {});
+  return Boolean(settings?.release || settings?.ticketKeys);
 }
 
 export function useT3Connection(team: boolean) {

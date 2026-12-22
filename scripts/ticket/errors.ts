@@ -8,6 +8,7 @@
  */
 
 import { errorCode } from "../../shared/errors";
+import { EXIT, inputError, TicketCliError } from "../../shared/ticket-errors";
 import { MAX_DESCRIPTION_LENGTH, MAX_TITLE_LENGTH, MAX_URGENCY_SCORE, MIN_URGENCY_SCORE } from "../../shared/ticket-state";
 import { MAX_REQUEST_ID_LENGTH } from "../../convex/ticket_requests";
 import { PAGE_FILE_EXTENSIONS, PAGE_LIMITS } from "../../shared/ticket-pages";
@@ -15,35 +16,13 @@ import { ASK_LIMITS } from "../../shared/customer-asks";
 
 const MIB = 1024 * 1024;
 
-export const EXIT = {
-  ok: 0,
-  internal: 1,
-  usage: 2,
-  invalidInput: 3,
-  auth: 4,
-  conflict: 5,
-  remote: 6,
-} as const;
-
-type ExitCode = (typeof EXIT)[keyof typeof EXIT];
-
-export class TicketCliError extends Error {
-  constructor(readonly code: string, message: string, readonly exitCode: number, readonly hint?: string) {
-    super(message);
-    this.name = "TicketCliError";
-  }
-}
+export { EXIT, inputError, TicketCliError };
 
 const DISCOVERY_HINT = "Run `./ticket --help` or `./ticket commands`.";
 
 /** The caller phrased the command wrong: exit 2. */
 export function usageError(code: string, message: string) {
   return new TicketCliError(code, message, EXIT.usage, DISCOVERY_HINT);
-}
-
-/** The command was well formed but the Ticket input was not: exit 3. */
-export function inputError(code: string, message: string) {
-  return new TicketCliError(code, message, EXIT.invalidInput);
 }
 
 /** Configuration, session, or authorization failure: exit 4. */

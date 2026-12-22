@@ -6,11 +6,11 @@ import { readFile } from "node:fs/promises";
 import type { Deployment } from "./deployment";
 import { EXIT, inputError, internalError, TicketCliError, usageError } from "./errors";
 import { defaultDeps } from "./environment";
-import { operationNamed, OPERATIONS, type Operation } from "./operations";
+import { operationNamed, OPERATIONS, type Operation } from "../../shared/ticket-tools";
 import { runTicketCli } from "./run";
 import { runScript } from "./script";
 import { TicketClient, TicketError } from "./sdk";
-import { commandText, errorText } from "./text";
+import { commandText, errorText } from "../../shared/ticket-text";
 
 const PROGRAM = "./ticket";
 type Outcome = { exitCode: number; stdout: string; stderr: string };

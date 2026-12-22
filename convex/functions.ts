@@ -1,6 +1,7 @@
 /** The only module allowed to register Convex functions. */
 import type { RoutableMethod } from "convex/server";
-import { T3_DOCTOR_PATH } from "../shared/t3-doctor";
+import { T3_DOCTOR_PATH, TICKET_KEY_PATH, TICKET_MCP_PATH } from "../shared/t3-doctor";
+import { requireTicketKey } from "./domain/t3_keys";
 import { t3Identity, type T3Admission } from "./t3_identity";
 import { v, ConvexError, type ObjectType, type PropertyValidators } from "convex/values";
 import { query, mutation, action, internalQuery, internalMutation, internalAction, httpAction } from "./_generated/server";
@@ -392,6 +393,45 @@ export const t3DoctorRoute = {
  * deployment JWKS are component- and platform-owned, mounted from
  * convex.config.ts, and never registered here.
  */
+/**
+ * Ticket keys arrive only through these two HTTP paths. The functions below are
+ * internal, take the key's selector and digest, and check them in the same
+ * transaction as the work, so a revoked key or disabled person stops at once.
+ */
+export const ticketKeyRoutes = {
+  call: { path: TICKET_KEY_PATH, method: "POST" satisfies RoutableMethod, credentialClass: "ticket-key", operation: "ticket_keys:call" },
+  mcp: { path: TICKET_MCP_PATH, method: "POST" satisfies RoutableMethod, credentialClass: "ticket-key", operation: "ticket_keys:mcp" },
+  // MCP clients probe for a stream and end sessions with these; this server has neither.
+  mcpStream: { path: TICKET_MCP_PATH, method: "GET" satisfies RoutableMethod, credentialClass: "none", operation: "ticket_keys:mcpStream" },
+  mcpEnd: { path: TICKET_MCP_PATH, method: "DELETE" satisfies RoutableMethod, credentialClass: "none", operation: "ticket_keys:mcpEnd" },
+} as const;
+
+export function ticketKeyHttp(route: keyof typeof ticketKeyRoutes, handler: (ctx: ActionCtx, request: Request) => Promise<Response>) {
+  const { path, method, credentialClass, operation } = ticketKeyRoutes[route];
+  return { path, method, handler: tagged(httpAction(handler), `http:${credentialClass}:${operation}`) };
+}
+
+const ticketKeyValidator = v.object({ selector: v.string(), digest: v.string() });
+type KeyAccess = Awaited<ReturnType<typeof requireTicketKey>>;
+
+/** Reading, for a key of either permission. */
+export function ticketKeyQuery<A extends PropertyValidators, R>(definition: Definition<QueryCtx & KeyAccess, A, R>) {
+  return tagged(internalQuery({
+    args: { key: ticketKeyValidator, input: v.object(definition.args) },
+    handler: (ctx, { key, input }) => guarded(definition.name, async () =>
+      await definition.handler(Object.assign(ctx, await requireTicketKey(ctx, key, "read")), input)),
+  }), "ticketKeyQuery");
+}
+
+/** Changing, for a key that may. */
+export function ticketKeyMutation<A extends PropertyValidators, R>(definition: Definition<MutationCtx & KeyAccess, A, R>) {
+  return tagged(internalMutation({
+    args: { key: ticketKeyValidator, input: v.object(definition.args) },
+    handler: (ctx, { key, input }) => guarded(definition.name, async () =>
+      await definition.handler(Object.assign(ctx, await requireTicketKey(ctx, key, "change")), input)),
+  }), "ticketKeyMutation");
+}
+
 /** Hosted Ticket pages: publishing checks the forwarded JWT; serving is the capability-URL reader. */
 export const pageRoutes = {
   publish: { pathPrefix: "/v1/tickets/", method: "POST" satisfies RoutableMethod, credentialClass: "convex-auth", operation: "pages:publish" },
@@ -433,6 +473,7 @@ export function lineStaffAction<A extends PropertyValidators, R>(definition: Def
 
 export const httpRouteManifest = [
   t3DoctorRoute,
+  ...Object.values(ticketKeyRoutes),
   lineWebhookRoute,
   ...Object.values(lineCaptureMediaRoutes),
   ...Object.values(pageRoutes),

@@ -27,6 +27,8 @@ Nothing needs building. The first run after a source change bundles the CLI into
 | On a new Mac | Clone, `pnpm install`, `./ticket login`. The deployment is already known. |
 | An agent on that Mac | Nothing. It uses the saved session, in every checkout and worktree. |
 | In a new worktree | `pnpm agent:setup`. `./ticket --local` then works on sample data while `pnpm dev` runs. |
+| On Linux, in CI or in a cloud agent | Set `TICKET_KEY` to a [Ticket key](#ticket-keys). |
+| Using an app with MCP (Claude, Claude Code, Codex) | Give it the deployment's `/mcp` address and a [Ticket key](#ticket-keys). |
 | In another folder or repository | Call it by path, or link it once: `ln -s "$PWD/ticket" ~/.local/bin/ticket`. |
 
 `./ticket` always tells you where you stand: totals and your Tickets when you are
@@ -41,7 +43,54 @@ and waits up to 5 minutes, so an agent that sees `NOT_LOGGED_IN` runs
 | `SIGN_IN_BUSY` | Another sign-in is open on this computer. Finish that one. |
 | `SIGN_IN_NOT_ENABLED` | The deployment's operator adds `http://127.0.0.1:4271` to `AUTH_REDIRECT_ORIGINS`. |
 | `DEPLOYMENT_OUTDATED` | The current Convex functions are not deployed there yet. |
-| `KEYCHAIN_UNAVAILABLE` | Shared deployments need macOS. `--local` works everywhere. |
+| `KEYCHAIN_UNAVAILABLE` | A saved sign-in needs macOS. Set `TICKET_KEY`, or use `--local`. |
+| `KEY_INVALID`, `KEY_REJECTED` | The key is mistyped, expired, revoked, or its holder lost access. Make a new one. |
+| `KEY_READ_ONLY` | The key may only read. Ask its holder for one that may change Tickets. |
+| `KEY_UNSUPPORTED` | This command needs a person's sign-in. |
+| `KEYS_UNAVAILABLE` | The operator has not deployed or switched on Ticket keys there. |
+
+### Ticket keys
+
+A Ticket key lets an agent work without a browser or a Keychain. Staff make one in
+the app under **More → Connect an agent**: Project, name, *Read* or *Read and
+change*, and 7, 30 or 90 days. A code sent to their email confirms it. The key is
+shown once.
+
+```bash
+export TICKET_KEY=...            # from your CI or cloud agent's secret store
+./ticket find printer --status open
+```
+
+- It works for `./ticket`, `find`, `get`, `update`, `reply`, `create` without
+  images, `run` and the SDK. Images, pages, steps and customer questions need a
+  person's sign-in.
+- It reaches one Project. Anything else answers as if it did not exist.
+- *Read and change* also creates Tickets and replies to customers. Everything is
+  done in the holder's name, and the history shows staff which key did it.
+- It stops at once when it is revoked or replaced, when it expires, and when its
+  holder is disabled. Each person can have three active keys.
+- The CLI reads it from the environment for each call, sends it only over HTTPS in
+  the `Authorization` header, follows no redirect with it, and never prints or
+  saves it. While it is set, a saved sign-in is not used.
+
+The same operations are MCP tools at `https://<deployment>.convex.site/mcp`. The
+app shows the exact address with the new key. A *Read* key is offered only the
+reading tools.
+
+| App | Set up |
+| --- | --- |
+| Claude Code | `.mcp.json`: `{ "mcpServers": { "tickets": { "type": "http", "url": "https://<deployment>.convex.site/mcp", "headers": { "Authorization": "Bearer ${TICKET_KEY}" } } } }` |
+| Codex | `config.toml`: `[mcp_servers.tickets]` with `url = "https://<deployment>.convex.site/mcp"` and `bearer_token_env_var = "TICKET_KEY"` |
+| Claude (web, desktop, phone) | Add a [custom connector](https://claude.com/docs/connectors/custom/remote-mcp) with the address and the request header `Authorization: Bearer <key>`. Only on a personal plan: on Team and Enterprise one header is [shared by everyone](https://claude.com/docs/connectors/building/authentication), so they would all act as you. |
+| ChatGPT | Not supported. It accepts [OAuth or no sign-in](https://developers.openai.com/api/docs/guides/developer-mode), never a key, and this app has no OAuth sign-in for other apps. |
+
+In a terminal, prefer `./ticket`: it costs an agent fewer turns than the tools.
+
+An operator switches keys on per deployment with `TICKET_KEYS_ENABLED=true` and
+`T3_DOCTOR_EPOCH` (32 random bytes as 64 lowercase hex characters, for example
+from `openssl rand -hex 32`). Changing `T3_DOCTOR_EPOCH` ends every key at once.
+Removing either setting closes both addresses. Rules and storage are in
+[identity.md](identity.md#ticket-keys).
 
 ## How it stays fast
 
@@ -109,7 +158,7 @@ JS
 The script runs with your own shell authority; it is not a sandbox.
 
 To give the operations to another agent framework, `ticketTools()` in
-`scripts/ticket/operations.ts` returns JSON Schema tool definitions
+`shared/ticket-tools.ts` returns JSON Schema tool definitions
 (`input_schema`) and `runTicketTool(tt, name, input)` runs one call.
 
 ## Sign in and session storage
@@ -556,8 +605,9 @@ syntax.
 ## Security and platform limits
 
 - Persistent credentials currently require macOS and `/usr/bin/security`.
-  Non-macOS runs fail closed with `KEYCHAIN_UNAVAILABLE`; they do not fall back
-  to a plaintext token file.
+  Other systems use a [Ticket key](#ticket-keys) from the environment. Without one
+  they fail closed with `KEYCHAIN_UNAVAILABLE`; they do not fall back to a
+  plaintext token file.
 - Session material is sent to the Keychain process over stdin, not command-line
   arguments. The non-secret config file never contains a token or password.
 - A session is deployment-specific. If the configured URL no longer matches the
@@ -584,17 +634,21 @@ syntax.
 | File | Role |
 | --- | --- |
 | `ticket`, `scripts/ticket.mjs` | Launcher: bundles the CLI when a source changed, then runs it. |
-| `scripts/ticket/sdk.ts` | `connectTickets` and `TicketClient`: every operation, one round trip each. |
-| `scripts/ticket/operations.ts` | Operations declared once for flags, help and tool definitions. |
+| `scripts/ticket/sdk.ts` | `connectTickets` and `TicketClient`: the client with a saved sign-in or a Ticket key. |
+| `scripts/ticket/key.ts` | `TICKET_KEY`: one HTTPS call per operation, and its error codes. |
+| `shared/ticket-agent.ts` | Types and methods of the client, shared by the CLI and the deployment's MCP server. |
+| `shared/ticket-tools.ts` | Operations declared once for flags, help, tool definitions and MCP. |
 | `scripts/ticket/main.ts` | Text command line, `run`, and the switch to the JSON contract. |
-| `scripts/ticket/text.ts` | Compact text output. |
+| `shared/ticket-text.ts` | Compact text output. |
 | `scripts/ticket/script.ts` | Runs `ticket run` scripts. |
 | `scripts/ticket/environment.ts` | Real adapters: settings, Keychain or local session, image tools loaded on use. |
 | `convex/agent.ts`, `convex/domain/agent.ts` | `overview`, `find`, `read` and `change` over the shared Ticket operations. |
+| `convex/ticket_keys.ts`, `convex/ticket_key_http.ts` | The same operations for a Ticket key, over `/v1/agent` and `/mcp`. |
+| `convex/mcp_protocol.ts` | The MCP messages this server answers, current and earlier revisions. |
 | `scripts/ticket/registry.ts` | JSON contract: parser, help and discovery. |
 | `scripts/ticket/cli.ts` | JSON contract: argument parsing and local Ticket validation. |
-| `scripts/ticket/errors.ts` | Error codes, exit codes, and Convex validation-code mapping. |
-| `scripts/ticket/status.ts` | Public Ticket statuses and their existing storage mappings. |
+| `shared/ticket-errors.ts`, `scripts/ticket/errors.ts` | Error codes, exit codes, and Convex validation-code mapping. |
+| `shared/ticket-status-words.ts` | Public Ticket statuses and their existing storage mappings. |
 | `scripts/ticket/deployment.ts` | Development, production or local selection, URL rules and hints. |
 | `scripts/ticket/config.ts` | Restrictive non-secret configuration file. |
 | `scripts/ticket/keychain.ts` | Injectable macOS Keychain credential adapter. |
@@ -656,6 +710,8 @@ pnpm convex:local
 pnpm convex:local env set LOCAL_FIXTURES_ENABLED true
 pnpm convex:local env set IDENTITY_SENDER local
 pnpm convex:local env set IDENTITY_CODE_KEY local-only-identity-code-key-0123456789abcdef
+pnpm convex:local env set TICKET_KEYS_ENABLED true
+pnpm convex:local env set T3_DOCTOR_EPOCH 10ca110ca110ca110ca110ca110ca110ca110ca110ca110ca110ca110ca110ca
 pnpm convex:local env set UPLOAD_CALLBACK_SECRET local-only-callback-fixture
 pnpm convex:local env remove MEDIA_CLEANUP_ENABLED
 pnpm convex:local env list

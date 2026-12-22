@@ -25,7 +25,7 @@ import { COMMAND_REGISTRY, commandDiscoveryOutput, humanHelp } from "../scripts/
 import type { TicketRef } from "../scripts/ticket/cli";
 import type { SessionTokens, TicketAttachInput, TicketDocument, TicketPagePublishInput, TicketRemote, TicketSteps } from "../scripts/ticket/remote";
 import { classifyRemoteError, runTicketCli, type TicketCliDeps } from "../scripts/ticket/run";
-import { toStoredTicketStatus, type TicketStatus } from "../scripts/ticket/status";
+import { toStoredTicketStatus, type TicketStatus } from "../shared/ticket-status-words";
 
 const HELP = humanHelp();
 

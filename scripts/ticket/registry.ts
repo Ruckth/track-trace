@@ -205,6 +205,7 @@ export const COMMAND_REGISTRY = [
       { name: "--needed-by", value: "YYYY-MM-DD", description: "Day the answers are needed by (end of that day, local time)." },
       { name: "--request-id", value: "id", description: "Retry key; generated when omitted. Reuse it to retry the same questions." },
       PROD,
+      LOCAL,
     ],
   },
   {
@@ -213,7 +214,7 @@ export const COMMAND_REGISTRY = [
     authentication: "staff",
     interactive: false,
     arguments: [TICKET_ARGUMENT],
-    options: [PROD],
+    options: [PROD, LOCAL],
   },
   {
     name: "steps",
@@ -235,6 +236,7 @@ export const COMMAND_REGISTRY = [
       { name: "--open", description: "Only list what is left for the agent, with staff answers and notes." },
       { name: "--request-id", value: "id", description: "Retry key; generated when omitted." },
       PROD,
+      LOCAL,
     ],
   },
   {

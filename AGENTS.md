@@ -80,6 +80,9 @@ one or two.
 
 - If it answers `NOT_LOGGED_IN`, run `./ticket login` with a 5-minute timeout and
   ask the user to finish signing in in the browser. Then carry on.
+- On Linux, in CI or in the cloud there is no saved sign-in. Set `TICKET_KEY` to a
+  Ticket key the user made in the app under **More → Connect an agent**. Never
+  print it, commit it or put it in a URL.
 - Create a Ticket, reply to a customer or publish a page only when the user asks
   for it. Tell them the reference or link it prints.
 - Change many Tickets by listing them in one `update`: all change or none do. No

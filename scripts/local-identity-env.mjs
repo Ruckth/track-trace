@@ -36,8 +36,11 @@ export function pushLocalWithIdentityEnv(cwd = process.cwd()) {
   return spawnSync("pnpm", ["convex:local"], { cwd, stdio: "inherit" }).status ?? 1;
 }
 
-/** What the local test provider and invitation codes need; the same values as docs/ticket-cli.md. */
-const FIXTURE_ENV = { LOCAL_FIXTURES_ENABLED: "true", IDENTITY_SENDER: "local", IDENTITY_CODE_KEY: "local-only-identity-code-key-0123456789abcdef" };
+/** What the local test provider, invitation codes and Ticket keys need; the same values as docs/ticket-cli.md. */
+export const FIXTURE_ENV = {
+  LOCAL_FIXTURES_ENABLED: "true", IDENTITY_SENDER: "local", IDENTITY_CODE_KEY: "local-only-identity-code-key-0123456789abcdef",
+  TICKET_KEYS_ENABLED: "true", T3_DOCTOR_EPOCH: "10ca1".repeat(12) + "10ca",
+};
 
 /**
  * Adds the sample Projects, people and Tickets, so `./ticket --local` and the

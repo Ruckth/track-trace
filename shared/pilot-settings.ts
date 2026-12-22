@@ -17,6 +17,7 @@ export const pilotEnvironmentKeys = [
   "APP_PASSWORD",
   "T3_DOCTOR_ENABLED",
   "T3_DOCTOR_ISSUANCE_ENABLED",
+  "TICKET_KEYS_ENABLED",
   "LOCAL_FIXTURES_ENABLED",
 ] as const;
 

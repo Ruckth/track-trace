@@ -12,7 +12,7 @@ import type { TicketContent } from "../../convex/ticket_requests";
 import type { Deployment } from "./deployment";
 import type { TicketCliError } from "./errors";
 import type { CurrentSession, TicketAsk, TicketDocument } from "./remote";
-import { toPublicTicketStatus } from "./status";
+import { toPublicTicketStatus } from "../../shared/ticket-status-words";
 
 /** One compact JSON object plus the trailing newline. */
 export function jsonLine(payload: unknown) {

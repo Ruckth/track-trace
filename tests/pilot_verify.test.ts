@@ -55,7 +55,7 @@ test("opening requires complete release evidence and independent invitation and 
     { ...observed.webNotices, en: "https://unexpected.example.test/en" }]) {
     await assert.rejects(verifyPilotEvidence("open", raw, { ...observed, webNotices }));
   }
-  for (const key of ["T3_DOCTOR_ENABLED", "T3_DOCTOR_ISSUANCE_ENABLED"]) {
+  for (const key of ["T3_DOCTOR_ENABLED", "T3_DOCTOR_ISSUANCE_ENABLED", "TICKET_KEYS_ENABLED"]) {
     await assert.rejects(verifyPilotEvidence("open", raw, { ...observed, convex: { ...observed.convex, [key]: "true" } }));
   }
   await assert.rejects(verifyPilotEvidence("install", raw, observed));

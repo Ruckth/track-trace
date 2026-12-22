@@ -22,7 +22,7 @@ import {
   transitionCustomer, transitionStaff, viewerFor, type ChallengePurpose,
 } from "./domain/identity";
 import { activeDeploymentProject, epochStamp, namedIdentityEpoch, requireClosedPilot, requireCurrentPilotEpoch, requireNamedEpoch } from "./pilot_access";
-import { t3Runtime } from "./t3_config";
+import { keyIssuanceAvailable } from "./t3_config";
 import { staffInvitationIntent } from "../shared/staff-invitation-intent";
 
 // ------------------------------------------------------------------ Convex Auth user callbacks
@@ -340,7 +340,7 @@ export const issueChallenge = internalJobMutation({
     if (T3_PURPOSES.includes(purpose)) {
       // Personal T3 key changes: the holder's own mailbox, bound to this session and generation.
       if (actor.role !== "staff" || !actor.staffId || args.target === undefined || args.target.length > 1024) throw new Error("INVALID_INPUT");
-      if (purpose !== "t3-key-revoke" && !t3Runtime()?.issuing) throw new Error("DOCTOR_ISSUANCE_UNAVAILABLE");
+      if (purpose !== "t3-key-revoke" && !keyIssuanceAvailable()) throw new Error("DOCTOR_ISSUANCE_UNAVAILABLE");
       const holder = (await ctx.db.get(actor.staffId))!;
       return await deliver(holder.email, t3ChallengeIntent(admission, args.target));
     }
@@ -378,9 +378,9 @@ const COPY: Record<ChallengePurpose, string> = {
   "staff-role": "confirm a team role change / ยืนยันการเปลี่ยนบทบาททีม",
   "staff-disable": "confirm disabling a team member / ยืนยันการปิดการเข้าถึงของสมาชิกทีม",
   "staff-enable": "confirm restoring a team member / ยืนยันการคืนสิทธิ์สมาชิกทีม",
-  "t3-key-issue": "confirm a new T3 Code connection key / ยืนยันการออกคีย์เชื่อมต่อ T3 Code",
-  "t3-key-rotate": "confirm replacing a T3 Code connection key / ยืนยันการเปลี่ยนคีย์เชื่อมต่อ T3 Code",
-  "t3-key-revoke": "confirm revoking a T3 Code connection key / ยืนยันการเพิกถอนคีย์เชื่อมต่อ T3 Code",
+  "t3-key-issue": "confirm a new personal key for an agent / ยืนยันการสร้างคีย์ส่วนตัวสำหรับเอเจนต์",
+  "t3-key-rotate": "confirm replacing a personal key / ยืนยันการเปลี่ยนคีย์ส่วนตัว",
+  "t3-key-revoke": "confirm revoking a personal key / ยืนยันการเพิกถอนคีย์ส่วนตัว",
   "staff-google-binding": "confirm a team member’s Google account change / ยืนยันการเปลี่ยนบัญชี Google ของสมาชิกทีม",
 };
 

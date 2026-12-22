@@ -1,12 +1,12 @@
 /**
- * What agents can do with Tickets, declared once. The CLI flags, its help, and
- * the JSON-Schema tool definitions are all derived from this list, so they
- * cannot drift apart.
+ * What agents can do with Tickets, declared once. The CLI flags, its help, the
+ * JSON-Schema tool definitions and the remote MCP tools are all derived from
+ * this list, so they cannot drift apart.
  */
-import { validateUrgencyScore } from "../../shared/ticket-state";
-import { inputError, validated } from "./errors";
-import type { CreateInput, FindInput, TicketClient, UpdateInput } from "./sdk";
-import { changedText, commandText, foundText, overviewText, ticketsText } from "./text";
+import type { AgentTickets, CreateInput, FindInput, UpdateInput } from "./ticket-agent";
+import { inputError } from "./ticket-errors";
+import { MAX_URGENCY_SCORE, MIN_URGENCY_SCORE } from "./ticket-state";
+import { changedText, commandText, foundText, overviewText, ticketsText } from "./ticket-text";
 
 type Field = {
   type: "string" | "strings" | "integer" | "boolean";
@@ -15,6 +15,8 @@ type Field = {
   required?: true;
   /** Given without a flag on the command line; the last one takes every remaining word. */
   positional?: true;
+  /** Reads a file on the caller's machine, so remote tools leave it out. */
+  local?: true;
 };
 type Input = Record<string, string | string[] | number | boolean | undefined>;
 export type Operation = {
@@ -23,7 +25,7 @@ export type Operation = {
   fields: Record<string, Field>;
   /** Changes stored data. */
   writes: boolean;
-  run(tickets: TicketClient, input: Input): Promise<string>;
+  run(tickets: AgentTickets, input: Input): Promise<string>;
 };
 
 /** Up to this many search matches are printed in full. */
@@ -35,7 +37,15 @@ const TICKET: Field = { type: "string", required: true, positional: true, descri
 const TICKETS: Field = { type: "strings", required: true, positional: true, description: "Ticket references, for example POS-0007 APP-0012." };
 const REQUEST_ID: Field = { type: "string", description: "Only when retrying a failed call: the id from its error." };
 
-function operation<const F extends Record<string, Field>>(definition: Omit<Operation, "fields" | "run"> & { fields: F; run(tickets: TicketClient, input: Input): Promise<string> }): Operation {
+/** Checked before sending: JSON turns a number that did not parse into null, which would clear the score. */
+function urgencyScore(value: string) {
+  if (value === "none") return null;
+  const score = Number(value);
+  if (Number.isInteger(score) && score >= MIN_URGENCY_SCORE && score <= MAX_URGENCY_SCORE) return score;
+  throw inputError("INVALID_URGENCY", `urgency is a whole number from ${MIN_URGENCY_SCORE} to ${MAX_URGENCY_SCORE}, or none.`);
+}
+
+function operation<const F extends Record<string, Field>>(definition: Omit<Operation, "fields" | "run"> & { fields: F; run(tickets: AgentTickets, input: Input): Promise<string> }): Operation {
   return definition;
 }
 
@@ -78,7 +88,7 @@ export const OPERATIONS: readonly Operation[] = [
       title: { type: "string", required: true, description: "1-100 characters." },
       description: { type: "string", description: "Up to 10000 characters." },
       project: { type: "string", description: "Project key; needed when several Projects exist." },
-      image: { type: "strings", description: "Local path or HTTPS URL; up to 10." },
+      image: { type: "strings", local: true, description: "Local path or HTTPS URL; up to 10." },
       "dry-run": { type: "boolean", description: "Validate and show the Ticket without creating it." },
       "request-id": REQUEST_ID,
     },
@@ -103,7 +113,7 @@ export const OPERATIONS: readonly Operation[] = [
     },
     run: async (tickets, { tickets: refs, archive, restore, urgency, "expected-version": expectedVersion, ...input }) => {
       if (archive && restore) throw inputError("INVALID_INPUT", "Use archive or restore, not both.");
-      const score = urgency === undefined ? undefined : urgency === "none" ? null : validated(() => validateUrgencyScore(Number(urgency)));
+      const score = urgency === undefined ? undefined : urgencyScore(urgency as string);
       return changedText(await tickets.update(refs as string[], { ...input, urgency: score, expectedVersion, archived: archive ? true : restore ? false : undefined } as UpdateInput));
     },
   }),
@@ -126,35 +136,72 @@ export const operationNamed = (name: string) => OPERATIONS.find(item => item.nam
 
 const JSON_TYPE = { string: { type: "string" }, strings: { type: "array", items: { type: "string" } }, integer: { type: "integer" }, boolean: { type: "boolean" } } as const;
 
+/** Which tools to offer: everything here, or what a remote caller with this permission can use. */
+export type ToolAccess = { remote?: boolean; readOnly?: boolean };
+const offered = (item: Operation, { readOnly }: ToolAccess) => !(readOnly && item.writes);
+const offeredFields = (item: Operation, { remote }: ToolAccess) => Object.entries(item.fields).filter(([, field]) => !(remote && field.local));
+
 /** Tool definitions for any agent framework that takes JSON Schema (Messages API, Agent SDK, MCP). */
-export function ticketTools() {
-  return OPERATIONS.map(({ name, summary, fields }) => ({
-    name: `ticket_${name}`,
-    description: summary,
-    input_schema: {
-      type: "object" as const,
-      properties: Object.fromEntries(Object.entries(fields).map(([key, field]) => {
-        const type = JSON_TYPE[field.type];
-        const property = field.values ? ("items" in type ? { ...type, items: { type: "string", enum: field.values } } : { ...type, enum: field.values }) : type;
-        return [key.replace(/-/g, "_"), { ...property, description: field.description }];
-      })),
-      required: Object.entries(fields).filter(([, field]) => field.required).map(([key]) => key),
-      additionalProperties: false,
-    },
-  }));
+export function ticketTools(access: ToolAccess = {}) {
+  return OPERATIONS.filter(item => offered(item, access)).map(item => {
+    const fields = offeredFields(item, access);
+    return {
+      name: `ticket_${item.name}`,
+      description: item.summary,
+      input_schema: {
+        type: "object" as const,
+        properties: Object.fromEntries(fields.map(([key, field]) => {
+          const type = JSON_TYPE[field.type];
+          const property = field.values ? ("items" in type ? { ...type, items: { type: "string", enum: field.values } } : { ...type, enum: field.values }) : type;
+          return [key.replace(/-/g, "_"), { ...property, description: field.description }];
+        })),
+        required: fields.filter(([, field]) => field.required).map(([key]) => key),
+        additionalProperties: false,
+      },
+    };
+  });
+}
+
+/** The same tools as MCP describes them. The hints let an app ask its user before a change. */
+export function mcpTools(access: ToolAccess) {
+  return ticketTools(access).map(({ name, description, input_schema }) => {
+    const { writes } = operationNamed(name.replace(/^ticket_/, ""))!;
+    return { name, description, inputSchema: input_schema, annotations: {
+      readOnlyHint: !writes,
+      // Creating only adds; changes can replace text, and a reply reaches a customer.
+      ...(writes ? { destructiveHint: name !== "ticket_create", openWorldHint: name === "ticket_reply" } : {}),
+    } };
+  });
+}
+
+const TYPE_NAME = { string: "text", strings: "a list of text", integer: "a whole number", boolean: "true or false" } as const;
+function accepted(field: Field, value: unknown) {
+  switch (field.type) {
+    case "string": return typeof value === "string";
+    case "strings": return Array.isArray(value) && value.every(item => typeof item === "string");
+    case "integer": return Number.isInteger(value);
+    case "boolean": return typeof value === "boolean";
+  }
 }
 
 /** Runs one tool call and returns its text. Failures throw a `TicketCliError`. */
-export async function runTicketTool(tickets: TicketClient, name: string, input: Record<string, unknown>): Promise<string> {
+export async function runTicketTool(tickets: AgentTickets, name: string, input: Record<string, unknown>, access: ToolAccess = {}): Promise<string> {
   const found = operationNamed(name.replace(/^ticket_/, ""));
-  if (!found) throw inputError("UNKNOWN_TOOL", `No tool named ${name}.`);
+  if (!found || !offered(found, access)) throw inputError("UNKNOWN_TOOL", `No tool named ${name}.`);
+  const fields = new Map(offeredFields(found, access));
   const known: Input = {};
   for (const [key, value] of Object.entries(input)) {
-    const field = key.replace(/_/g, "-");
-    if (!(field in found.fields)) throw inputError("INVALID_INPUT", `${name} has no field ${key}.`);
-    known[field] = value as Input[string];
+    const field = fields.get(key.replace(/_/g, "-"));
+    if (!field) throw inputError("INVALID_INPUT", `${name} has no field ${key}.`);
+    // Models often send null for a field they leave out, and one value for a list.
+    if (value === null) continue;
+    const given = field.type === "strings" && typeof value === "string" ? [value] : value;
+    if (!accepted(field, given)) throw inputError("INVALID_INPUT", `${key} must be ${TYPE_NAME[field.type]}.`);
+    const wrong = field.values && [given].flat().find(item => !field.values!.includes(String(item)));
+    if (wrong !== undefined) throw inputError("INVALID_INPUT", `${key} is one of: ${field.values!.join(", ")}.`);
+    known[key.replace(/_/g, "-")] = given as Input[string];
   }
-  const absent = Object.entries(found.fields).find(([key, field]) => field.required && known[key] === undefined);
+  const absent = Array.from(fields).find(([key, field]) => field.required && known[key] === undefined);
   if (absent) throw inputError("INVALID_INPUT", `${name} needs ${absent[0]}.`);
   return await found.run(tickets, known);
 }

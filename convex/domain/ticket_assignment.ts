@@ -4,6 +4,7 @@ import { v } from "convex/values";
 import { requireCurrentVersion } from "../../shared/ticket-state";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { keyNameReader } from "./key_audit";
 import { mutationOperation, queryOperation } from "./operation";
 import { findUsableProject, requireUsableProject } from "./projects";
 import { requireRoutingStaff, routingStaffById, routingStaffForSession, type RoutingDb } from "./routing_identity";
@@ -20,7 +21,7 @@ type WriteAssignment = {
 };
 
 /** Shared by direct human edits and human acceptance of a routing suggestion. */
-export async function assignManually(ctx: MutationCtx, ticket: Doc<"tickets">, policy: Policy, expectedVersion: number, input: WriteAssignment, now: number) {
+export async function assignManually(ctx: MutationCtx & { session: Doc<"sessionAdmissions"> }, ticket: Doc<"tickets">, policy: Policy, expectedVersion: number, input: WriteAssignment, now: number) {
   const version = requireCurrentVersion(ticket, expectedVersion) + 1;
   const roster = rosterFor(policy, input.area);
   const retainingAssignee = input.area === ticket.assignment?.area && input.assignee === ticket.assigneeStaffId;
@@ -35,7 +36,7 @@ export async function assignManually(ctx: MutationCtx, ticket: Doc<"tickets">, p
   const after = { ...input, manualOverride, source: "manual" as const, version };
   const eventId = await ctx.db.insert("ticketAssignmentEvents", {
     projectId: ticket.projectId, ticketId: ticket._id, before: ticket.assignment, after,
-    staffId: input.staffId, source: after.source, version, createdAt: now,
+    staffId: input.staffId, sessionId: ctx.session._id, source: after.source, version, createdAt: now,
   });
   // A changed assignee begins a new interval; items from an earlier one (A to B to A) stay hidden.
   const assigneeChanged = input.assignee !== ticket.assigneeStaffId;
@@ -77,6 +78,7 @@ export const getAssignment = queryOperation({
       ticket.assigneeStaffId ? routingStaffById(ctx, ticket.assigneeStaffId) : null,
       currentRoutingPolicy(ctx, ticket.projectId),
     ]);
+    const keyName = keyNameReader(ctx);
     return {
       version: ticket.version, value: ticket.assignment, classification: ticket.routingClassification,
       assigneeName: person?.name,
@@ -87,6 +89,7 @@ export const getAssignment = queryOperation({
       events: await Promise.all(events.map(async event => ({
         id: event._id, date: event.createdAt, source: event.source, area: event.after.area,
         held: event.after.held, reviewer: (await routingStaffById(ctx, event.staffId))?.name,
+        keyName: event.sessionId && await keyName(event.sessionId),
         assignee: event.after.assignee ? (await routingStaffById(ctx, event.after.assignee))?.name : undefined,
       }))),
     };

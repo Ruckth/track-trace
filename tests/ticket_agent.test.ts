@@ -7,7 +7,7 @@ import type { TicketConfig } from "../scripts/ticket/config";
 import { EXIT } from "../scripts/ticket/errors";
 import type { CredentialStore, StoredCredential } from "../scripts/ticket/keychain";
 import { ticketMain } from "../scripts/ticket/main";
-import { OPERATIONS, runTicketTool, ticketTools } from "../scripts/ticket/operations";
+import { OPERATIONS, runTicketTool, ticketTools } from "../shared/ticket-tools";
 import { ConvexTicketRemote } from "../scripts/ticket/remote";
 import type { TicketCliDeps } from "../scripts/ticket/run";
 import { TicketClient } from "../scripts/ticket/sdk";

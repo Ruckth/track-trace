@@ -1,8 +1,12 @@
 import type { PropertyValidators, ObjectType } from "convex/values";
+import type { Id } from "../_generated/dataModel";
 import type { QueryCtx, MutationCtx } from "../_generated/server";
 import type { requireActor } from "../session_auth";
 
-type Access = Awaited<ReturnType<typeof requireActor>>;
+type Access = Awaited<ReturnType<typeof requireActor>> & {
+  /** Set only for a Ticket key: agent operations must not reach any other Project. */
+  onlyProjectId?: Id<"projects">;
+};
 type Operation<C, A extends PropertyValidators, R> = {
   args: A;
   handler: (ctx: C & Access, args: ObjectType<A>) => R;

@@ -1,5 +1,7 @@
 # Connect T3 Code
 
+This page covers the T3 Code connection key, which opens no Tickets. For agents that read and change Tickets, see [Ticket keys](ticket-cli.md#ticket-keys).
+
 Connections are limited to the read-only doctor for one active Project. A successful doctor response confirms the named staff account, Project, expiry and approved compatibility for the Mac running the command. The Settings list shows key availability. A signed or installed kit alone gives no connection status.
 
 Phase 2 ships in the Phases 1–3 change as a separately activated capability. Pilot staff handle customer Tickets manually with both doctor switches off. A team can keep using that workflow indefinitely. Enable the kit only when staff need to verify their T3 connection and the installed host passes the checks below. CI runs the signing and Keychain fixtures on macOS.
@@ -13,7 +15,7 @@ Phase 2 ships in the Phases 1–3 change as a separately activated capability. P
 - `project(ctx, staff, projectId)` follows the launch policy: active named staff use every active Project, limited to the pilot Project allowlist when a pilot is installed.
 - `consume(ctx, admission, proof)` consumes the shared identity challenge for that exact admission. The challenge purpose is the T3 action (`t3-key-issue`, `t3-key-rotate`, `t3-key-revoke`). Its intent binds the deployment URL, staff ID, admission generation and the exact `intendedChange` from [t3ProofIntent](../shared/t3-doctor.ts). Issue and rotation proof requests require an enabled release and issuance switch before spending the mailbox budget. A holder can request revocation proof while issuance is closed. A wrong code commits a failed attempt. Requesting a new challenge replaces the session's outstanding one for the same action.
 
-Staff reach `ConnectT3Code` from **More → Connect T3 Code**, which opens the route `/staff/settings/t3` (`APP_PATHS.staffT3Settings`). Set the signed kit's `settingsUrl` to `<app origin>/staff/settings/t3`. The page is keyed by the signed-in staff member, and sign-out reloads the app, so a revealed key is dropped. `requestProof` calls `identity:sendChallengeCode` with the action as `purpose` and `intendedChange` as `target`, and the code goes to the holder's own mailbox. `convex/http.ts` mounts only the doctor route. The Google callback and JWKS are component-owned routes (`httpRouteManifest` in [convex/functions.ts](../convex/functions.ts)).
+Staff reach `ConnectT3Code` from **More → Connect an agent**, which opens the route `/staff/settings/t3` (`APP_PATHS.staffT3Settings`). Set the signed kit's `settingsUrl` to `<app origin>/staff/settings/t3`. The page is keyed by the signed-in staff member, and sign-out reloads the app, so a revealed key is dropped. `requestProof` calls `identity:sendChallengeCode` with the action as `purpose` and `intendedChange` as `target`, and the code goes to the holder's own mailbox. `convex/http.ts` mounts the doctor route. The Google callback and JWKS are component-owned routes (`httpRouteManifest` in [convex/functions.ts](../convex/functions.ts)).
 
 ## Sign and publish a release
 
@@ -52,7 +54,7 @@ Use a public JSON spec per verified combination. The following is a shape with i
 ## Deployment gates
 
 - Leave `T3_DOCTOR_ENABLED` and `T3_DOCTOR_ISSUANCE_ENABLED` unset until the named identity and Settings hooks, release evidence and operator enablement are complete. Each gate requires exactly `true`. The first enables the doctor route. The second enables issue and rotate. Revocation still uses the live named browser session and shared proof when either gate is off.
-- Set `T3_DOCTOR_EPOCH` to 32 random bytes encoded as 64 lowercase hex characters in the deployment secret store. Keep it outside database snapshots and restore inputs. Replace it before reopening the gateway after a restore or incident. Previously issued keys then fail even against a restored snapshot.
+- Set `T3_DOCTOR_EPOCH` to 32 random bytes encoded as 64 lowercase hex characters in the deployment secret store. Keep it outside database snapshots and restore inputs. Replace it before reopening the gateway after a restore or incident. Previously issued keys, Ticket keys included, then fail even against a restored snapshot.
 - Set `T3_DOCTOR_RELEASE` to JSON with `id`, `publicationUrl`, `releaseOrigin`, `gatewayOrigin`, `deployment` and `combinations`. The first four metadata values and `deployment` come from the approved release record and public spec. Each combination is the exact spec compatibility object plus `bootstrapSha256` from seal and HTTPS `downloadUrl` on `releaseOrigin`. Use unique combination IDs. Changing the release ID or removing a combination retires its old keys, so coordinate revocation and re-enrollment. Never reassign a release or combination ID to different bytes.
 - The gateway accepts an empty HTTPS POST to `/integrations/t3/doctor` on the configured origin with one personal bearer. Browser credentials, query parameters, request bodies and other operations fail. Its only private read returns connection metadata. The manifest lives in [convex/functions.ts](../convex/functions.ts).
 

@@ -15,7 +15,8 @@ import { projectInDeployment } from "../pilot_access";
 import { ticketStatus } from "../schema";
 import { recentMessages, sendMessage } from "./conversation";
 import { mutationOperation, queryOperation } from "./operation";
-import { archiveTicket, editTicket, restoreTicket, updateTicketStatus, updateUrgencyScore } from "./operations";
+import { keyNameReader } from "./key_audit";
+import { archiveTicket, createTextTicket, editTicket, restoreTicket, updateTicketStatus, updateUrgencyScore } from "./operations";
 import { listTicketPages } from "./pages";
 import { activeProjects } from "./projects";
 import { OPEN_STATUSES, projectTotals, ticketDetail, ticketTagResolver } from "./reads";
@@ -25,6 +26,8 @@ import { assign } from "./ticket_assignment";
 
 type Ticket = Doc<"tickets">;
 type Reader = QueryCtx | MutationCtx;
+/** A Ticket key sees one Project; everything else answers as if it did not exist. */
+type Scoped = { onlyProjectId?: Id<"projects"> };
 
 const MAX_ROWS = 50;
 const MAX_READ = 10;
@@ -65,11 +68,22 @@ function rowReader(ctx: Reader) {
   };
 }
 
-async function ticketByRef(ctx: Reader, value: string) {
+async function visibleProjects(ctx: Reader & Scoped) {
+  const projects = (await activeProjects(ctx)).sort(byKey);
+  return ctx.onlyProjectId ? projects.filter(project => project._id === ctx.onlyProjectId) : projects;
+}
+
+function requireVisibleProject(projects: { key: string }[], key: string) {
+  if (projects.some(project => project.key === key)) return;
+  throw refused("PROJECT_NOT_FOUND", `No active Project "${key}". Projects: ${projects.map(project => project.key).join(", ")}.`);
+}
+
+async function ticketByRef(ctx: Reader & Scoped, value: string) {
   const ref = parseTicketReference(value);
   if (!ref) throw refused("INVALID_TICKET", `"${value}" is not a Ticket reference.`);
   const row = await ctx.db.query("tickets").withIndex("by_project_ticket", q =>
     q.eq("projectKey", ref.projectKey).eq("ticketNumber", ref.ticketNumber)).unique();
+  if (ctx.onlyProjectId && row?.projectId !== ctx.onlyProjectId) return null;
   return row && row.lifecycle !== "purging" && await projectInDeployment(ctx, row.projectId) ? row : null;
 }
 
@@ -89,7 +103,7 @@ export const overview = queryOperation({
   args: {},
   handler: async ctx => {
     const staff = await requireRoutingStaff(ctx, ctx.session);
-    const projects = (await activeProjects(ctx)).sort(byKey);
+    const projects = await visibleProjects(ctx);
     const toRow = rowReader(ctx);
     const mine = (await Promise.all(projects.flatMap(project => OPEN_STATUSES.map(status =>
       ctx.db.query("tickets").withIndex("by_project_assignee_lane", q => q.eq("projectId", project._id)
@@ -158,11 +172,12 @@ export const find = queryOperation({
   handler: async (ctx, args): Promise<Found> => {
     const limit = args.limit ?? 20;
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_ROWS) throw refused("INVALID_LIMIT", `limit must be 1-${MAX_ROWS}.`);
-    const active = (await activeProjects(ctx)).sort(byKey);
-    const wanted = args.projectKeys?.map(normalizeProjectKey);
-    const unknown = wanted?.find(key => !active.some(project => project.key === key));
-    if (unknown) throw refused("PROJECT_NOT_FOUND", `No active Project "${unknown}". Projects: ${active.map(project => project.key).join(", ")}.`);
+    const active = await visibleProjects(ctx);
+    // An empty list filters nothing. Taken literally it would leave the text search below without a Project.
+    const wanted = args.projectKeys?.length ? args.projectKeys.map(normalizeProjectKey) : undefined;
+    wanted?.forEach(key => requireVisibleProject(active, key));
     const projects = wanted ? active.filter(project => wanted.includes(project.key)) : active;
+    if (!projects.length) return { tickets: [], hasMore: false };
     const lifecycle = args.archived ? "archived" as const : "active" as const;
     const statuses = args.statuses?.length ? [...new Set(args.statuses)] : [undefined];
     const assigned = args.assignee === undefined ? null : { id: await assigneeId(ctx, args.assignee) };
@@ -247,6 +262,7 @@ export const read = queryOperation({
     const messageLimit = threadLimit(args.messages, 5);
     const historyLimit = threadLimit(args.history, 0);
     const toRow = rowReader(ctx);
+    const keyName = keyNameReader(ctx);
     return await Promise.all(args.refs.map(async ref => {
       const doc = await ticketByRef(ctx, ref);
       if (!doc) return { ref, missing: true as const };
@@ -265,12 +281,23 @@ export const read = queryOperation({
           ...(note.kind === "time" ? { time: note.time } : { x: note.x, y: note.y }),
         })),
         pages: pages.map(page => ({ pageId: page._id, url: page.url, entry: page.entryPath })),
-        history: events.map(event => ({
-          at: event.createdAt, action: event.action, by: event.actorRole,
+        history: await Promise.all(events.map(async event => ({
+          at: event.createdAt, action: event.action, by: event.actorRole, key: await keyName(event.sessionId),
           ...(event.before && event.after && event.before.status !== event.after.status ? { from: event.before.status, to: event.after.status } : {}),
-        })),
+        }))),
       };
     }));
+  },
+});
+
+/** `tickets:createTextTicket` for a Ticket key: same receipts and rules, inside the key's Project. */
+export const create = mutationOperation({
+  args: createTextTicket.args,
+  handler: async (ctx, args) => {
+    const projects = await visibleProjects(ctx);
+    const projectKey = args.projectKey === undefined && projects.length === 1 ? projects[0].key : args.projectKey;
+    if (projectKey !== undefined) requireVisibleProject(projects, normalizeProjectKey(projectKey));
+    return await createTextTicket.handler(ctx, { ...args, projectKey });
   },
 });
 

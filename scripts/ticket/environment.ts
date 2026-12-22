@@ -61,6 +61,7 @@ export function defaultDeps(target: Deployment): TicketCliDeps {
   loadEnvironment({ path: [join(root, ".env.local"), join(root, ".env")], quiet: true });
   const local = target === "local";
   const remote = new ConvexTicketRemote();
+  const ports = loadPorts(root);
   return {
     remote,
     config: new FileConfigStore(),
@@ -74,7 +75,8 @@ export function defaultDeps(target: Deployment): TicketCliDeps {
     env: {
       ...process.env,
       TICKET_CONVEX_URL: process.env.TICKET_CONVEX_URL || recordedDevelopmentUrl(root),
-      TICKET_LOCAL_CONVEX_URL: `http://127.0.0.1:${loadPorts(root).CONVEX_CLOUD_PORT}`,
+      TICKET_LOCAL_CONVEX_URL: `http://127.0.0.1:${ports.CONVEX_CLOUD_PORT}`,
+      TICKET_LOCAL_CONVEX_SITE_URL: `http://127.0.0.1:${ports.CONVEX_SITE_PORT}`,
     },
     images: new LazyImages(),
   };

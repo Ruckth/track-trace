@@ -1,4 +1,4 @@
-import { useT3Proof, useT3ReleaseAvailable } from "@/features/t3/adapters/connection";
+import { useConnectionsAvailable, useT3Proof } from "@/features/t3/adapters/connection";
 import { TicketInbox } from "./ticket-inbox";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { Archive, ArrowLeft, Plus } from "lucide-react";
@@ -95,7 +95,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const legacyToolsEnabled = capabilities?.mediaEnabled === true;
   const lineEnabled = capabilities?.lineEnabled === true;
   const requestT3Proof = useT3Proof();
-  const t3Available = useT3ReleaseAvailable();
+  const t3Available = useConnectionsAvailable();
   const [tool, setTool] = useState<ProjectTool | null>(null);
   const desktop = useMediaQuery("(min-width: 1024px)");
   const [restoring, setRestoring] = useState<Set<string>>(() => new Set());

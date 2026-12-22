@@ -48,6 +48,7 @@ import {
 import { commandDiscoveryOutput, humanHelp } from "./registry";
 import type { SessionTokens, StepLink, TicketRemote } from "./remote";
 import type { TicketImages } from "./images";
+import { callWithKey, keyUnsupported, ticketKey } from "./key";
 import { LOCAL_SETUP_HINT, TicketSessions, credentialError, type StaffAccess } from "./session";
 import { readAskFile } from "./asks";
 import { readStepCode } from "./step-code";
@@ -349,6 +350,9 @@ export type RunTrace = { requestId?: string; cleanupUnknown?: boolean };
 export async function executeTicketCommand(command: LiveTicketCommand, deps: TicketCliDeps, trace: RunTrace = {}, sessions = new TicketSessions(deps)): Promise<object> {
   const target = command.deployment;
   const onCleanupUnknown = () => { trace.cleanupUnknown = true; };
+  // Signing in and out still manages the saved session while a key is set.
+  const key = command.kind === "login" || command.kind === "logout" ? undefined : ticketKey(deps.env);
+  if (key && (command.kind !== "create" || command.images.length)) throw keyUnsupported(command.kind === "create" ? "create --image" : command.kind);
   switch (command.kind) {
     case "login":
       return loginOutput(target, await sessions.login(target, command.url));
@@ -364,6 +368,7 @@ export async function executeTicketCommand(command: LiveTicketCommand, deps: Tic
         const files = command.images.length ? await deps.images.prepare(command.images) : [];
         return dryRunOutput(target, command.request, requestId, files);
       }
+      if (key) return createOutput(target, await callWithKey(deps, target, key, "create", { ...command.request, requestId }));
       const access = await sessions.access(target);
       const created = await deps.remote.create(access.url, access.token, { ...command.request, requestId });
       if (command.images.length > 0) {
