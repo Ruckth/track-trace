@@ -277,7 +277,11 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     assert.equal(await replyBox.evaluate(input => input === document.activeElement), true);
     const sharedPage = customer.page.getByRole("link", { name: copy(language, "openPageNamed", { name: "details.html" }), exact: true });
     assert.equal(await sharedPage.getAttribute("href"), hostedUrl);
-    if (language === "en") await expectAccessible(customer.page, "Customer Ticket thread");
+    if (language === "en") {
+      // From the top, no control is half scrolled under the sticky header, which axe reports as a small target.
+      await customer.page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+      await expectAccessible(customer.page, "Customer Ticket thread");
+    }
     const [popup] = await Promise.all([customer.context.waitForEvent("page"), sharedPage.click()]);
     await popup.getByRole("heading", { name: "Fixture details", exact: true }).waitFor();
     await popup.close();

@@ -643,6 +643,9 @@ const flows = {
     const desc = page.getByRole("textbox", { name: t("description"), exact: true });
     await field(desc, "Discard this test edit.");
     await hit(b("cancel"));
+    await shot("discard-question");
+    await hit(page.getByRole("alertdialog").getByRole("button", { name: t("discardChanges"), exact: true }));
+    await desc.waitFor({ state: "hidden" });
     await shot("description-cancelled");
     assert.equal((await read(fixture._id)).description, fixture.description);
     await hit(b("edit"));

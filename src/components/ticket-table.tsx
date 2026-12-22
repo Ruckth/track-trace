@@ -70,7 +70,7 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
             {item.lifecycle === "archived" && <TicketPurgeEligibility archivedAt={item.archivedAt} blocked={"purgeBlocked" in item && item.purgeBlocked === true} />}</TableCell>
           <TableCell className="hidden xl:table-cell"><div className="min-w-24"><TicketTagList tags={item.tags ?? []} /></div></TableCell>
           <TableCell><div className="flex flex-wrap items-center gap-x-2 gap-y-0.5"><TicketStatusMark status={item.status} className="whitespace-nowrap" /><TicketCustomerReply item={item} /></div></TableCell>
-          <TableCell><TicketUrgency score={item.urgencyScore} /></TableCell>
+          <TableCell><TicketUrgency labelled score={item.urgencyScore} /></TableCell>
           <TableCell className="hidden whitespace-nowrap text-muted-foreground lg:table-cell">{formatDate(item.createdAt)}</TableCell>
           <TableCell className="hidden whitespace-nowrap text-muted-foreground 2xl:table-cell">{formatDate(item.updatedAt)}</TableCell>
           <TableCell><TicketRowAction item={item} busy={busy?.has(item._id)}

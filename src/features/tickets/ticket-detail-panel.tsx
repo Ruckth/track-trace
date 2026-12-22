@@ -225,7 +225,7 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
       : <p className="text-sm text-muted-foreground">{t("noDescription")}</p>}
   </>;
 
-  const urgencyText = ticket.urgencyScore === undefined ? t("urgencyUnscoredShort")
+  const urgencyText = ticket.urgencyScore === undefined ? explorerCopy.bands.unscored
     : `${explorerCopy.bands[urgencyBand(ticket.urgencyScore)]} · ${ticket.urgencyScore}`;
   const statusLabel = t(!staff && ticket.status === "waiting" ? "customerQueueWaiting" : meta.labelKey);
   const statusBadge = <TicketStatusMark status={ticket.status} label={statusLabel} className="min-h-control-sm" />;
@@ -234,7 +234,9 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
     <header className="space-y-2">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <TicketReferenceCopy reference={number} />
-        <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+        {/* On phones staff actions keep their own line, so a longer status name never moves the title. */}
+        <div className={cn("flex min-w-0 flex-wrap items-center gap-1.5", props.role === "staff" && !archived
+          ? "w-full justify-between sm:ms-auto sm:w-auto sm:justify-end" : "ms-auto justify-end")}>
           {props.role === "staff" && !archived ? <>
             <StatusMenu status={ticket.status} busy={props.statusBusy} number={number} onSelect={status => props.onMove(ticket._id, status)} />
             <Button aria-disabled={props.statusBusy || undefined} className={busyControl} aria-label={t(primary.label) + " · " + number} onClick={() => {
@@ -258,7 +260,7 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
               <dt className="text-xs text-muted-foreground">{explorerCopy.urgency}</dt>
               <dd><Button type="button" ref={urgencyButton} size="sm" variant="ghost" className="-ms-1.5 gap-1.5 px-1.5" aria-label={`${t("detailUrgency")} · ${urgencyText}`}
                 onClick={() => setEdit("urgency")}>
-                <TicketUrgency score={ticket.urgencyScore} /><Pencil aria-hidden className="text-muted-foreground" />
+                <TicketUrgency labelled score={ticket.urgencyScore} /><Pencil aria-hidden className="text-muted-foreground" />
               </Button></dd>
             </div>
             <TicketAssignmentFacts ticket={ticket} />
