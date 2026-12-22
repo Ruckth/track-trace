@@ -5,6 +5,7 @@ import { TicketCustomerReply } from "@/components/ticket-customer-reply";
 import { TicketCounts, TicketUpdated } from "@/components/ticket-facts";
 import { stretchedTarget } from "@/components/ticket-row";
 import { TicketRowAction } from "@/components/ticket-row-action";
+import { TicketStepFacts } from "@/components/ticket-step-facts";
 import { TicketTagList } from "@/components/ticket-tags";
 import { TicketUrgency } from "@/components/ticket-urgency";
 import { useI18n } from "@/lib/i18n";
@@ -39,6 +40,7 @@ export function TicketCard({ item, onSelect, onMove, handle, busy = false, direc
     </button>
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
       <TicketUrgency score={item.urgencyScore} />
+      <TicketStepFacts item={item} />
       <TicketCustomerReply item={item} />
       <TicketCounts item={item} />
       <div className={cn("relative z-[1] ms-auto flex min-w-0 justify-end empty:hidden", directMoves && "w-full")}>

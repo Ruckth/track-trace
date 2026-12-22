@@ -118,7 +118,7 @@ export const history = queryOperation({
     const names = new Map(await Promise.all(ids.map(async id => [id, (await ctx.db.get(id))?.name ?? null] as const)));
     return events.map(event => ({
       _id: event._id, action: event.action, agent: event.agent, by: (event.actorStaffId && names.get(event.actorStaffId)) ?? null,
-      changed: event.changes.length, to: event.changes[0]?.to ?? null, label: event.label ?? null, text: event.text ?? null, createdAt: event.createdAt,
+      changed: event.changes.length, to: event.changes[0]?.to ?? null, removed: event.undo !== undefined && "removed" in event.undo, label: event.label ?? null, text: event.text ?? null, createdAt: event.createdAt,
     }));
   },
 });

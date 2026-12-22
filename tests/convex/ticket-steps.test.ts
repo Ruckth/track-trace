@@ -245,3 +245,33 @@ test("the CLI read finds the Ticket by its reference", async () => {
   expect(await f.t.query(api.steps.read, { token: f.staff, ticket: f.ticket.toLowerCase() })).toMatchObject({ ticket: f.ticket, status: "in_progress", plan: { total: 13 } });
   for (const ticket of ["POS-9999", "nonsense"]) await expect(f.t.query(api.steps.read, { token: f.staff, ticket })).rejects.toThrow("TICKET_UNAVAILABLE");
 });
+
+test("staff lists and the open Ticket carry step totals; customers and plain Tickets carry none", async () => {
+  const f = await fixture({ approve: false });
+  const page = { projectId: f.seed.projects[0].id, lifecycle: "active" as const, paginationOpts: { cursor: null, numItems: 20 } };
+  const summary = async () => {
+    const list = await f.t.query(api.tickets.pageTickets, { token: f.staff, ...page });
+    const detail = await f.t.query(api.tickets.getWorkspaceTicket, { token: f.staff, projectId: page.projectId, ticket: f.id });
+    const found = await f.t.query(api.tickets.searchTickets, { token: f.staff, projectId: page.projectId, lifecycle: "active", search: f.ticket });
+    const row = list.page.find(item => item._id === f.id)!;
+    expect(row.steps).toEqual(detail!.steps);
+    expect(found.matches[0].steps).toEqual(row.steps);
+    expect(list.page.filter(item => item._id !== f.id).some(item => "steps" in item)).toBe(false);
+    return row.steps;
+  };
+  expect(await summary()).toEqual({ done: 0, total: 13, needs: 0, approved: false });
+  await f.t.mutation(api.steps.approve, { token: f.staff, id: f.id, revision: (await f.read()).revision });
+  await f.send("screens.design", "done");
+  await f.send("receipt.test", "check");
+  await f.send("payments.build", "stuck", { question: "Which bank?" });
+  expect(await summary()).toEqual({ done: 1, total: 13, needs: 2, approved: true });
+
+  await f.t.run(async ctx => {
+    const owner = (await ctx.db.query("customers").first())!._id;
+    await ctx.db.patch(f.id, { ownerCustomerId: owner });
+  });
+  const theirs = await f.t.query(api.tickets.pageTickets, { token: f.customer, ...page });
+  expect(theirs.page.some(item => item._id === f.id)).toBe(true);
+  expect(theirs.page.some(item => "steps" in item)).toBe(false);
+  expect(await f.t.query(api.tickets.getWorkspaceTicket, { token: f.customer, projectId: page.projectId, ticket: f.id })).not.toHaveProperty("steps");
+});

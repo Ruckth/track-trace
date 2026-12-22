@@ -13,6 +13,7 @@ import { TicketExplorer, TicketFilterFields, useTicketFilterRules } from "@/comp
 import { TicketFilterPopover } from "@/components/ticket-filter-popover";
 import { statuses } from "@/components/ticket-status";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Loading } from "@/components/ui/loading";
@@ -22,7 +23,9 @@ import { Surface } from "@/components/ui/surface";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
+import { useStepCopy } from "@/lib/step-copy";
 import { openAndDone } from "@/lib/kanban-board";
+import type { TicketStatus } from "@/lib/types";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { TicketSearchInput } from "./ticket-search-input";
 import { queueNeighbors } from "@/lib/staff-ticket-queue";
@@ -98,6 +101,15 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const [restoring, setRestoring] = useState<Set<string>>(() => new Set());
   const inFlight = useRef(new Set<string>());
   const moves = useTicketStatusMoves(project?._id, operations.status);
+  const { s: stepCopy } = useStepCopy();
+  const { ask, prompt: resolvePrompt } = useConfirm();
+  /** Every way to resolve a Ticket passes here, so work that is left is never closed by accident. */
+  async function moveItem(item: Parameters<typeof moves.moveItem>[0] & Pick<TicketSummary, "steps">, status: TicketStatus) {
+    const left = item.steps ? item.steps.total - item.steps.done : 0;
+    if (status === "done" && left > 0 && !await ask({ title: stepCopy.leftTitle(left),
+      description: stepCopy.leftHint(formatTicketNumber(item.ticketNumber, item.projectKey)), confirmLabel: stepCopy.leftConfirm })) return null;
+    return moves.moveItem(item, status);
+  }
   const busy = useMemo(() => new Set([...moves.busy, ...restoring]), [moves.busy, restoring]);
   // The signed-in staff viewer and active Project list already gate routing navigation.
   // The routing panel and assignment editor subscribe to the full settings when used.
@@ -270,7 +282,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     onToggleFocus={nav.view === "focus" ? nav.leaveFocus : nav.enterFocus}
     statusRecovery={selectedId ? moves.recoveryFor(selectedId) : null} statusBusy={Boolean(selected && busy.has(selected._id))}
     onPrevious={previous ? () => nav.changeTicket(previous) : undefined} onNext={next ? () => nav.changeTicket(next) : undefined}
-    initialSection={nav.section} onMove={(_id, status) => { if (selected) void moves.moveItem(selected, status); }} onArchive={archiveItem} onRestore={restoreItem} />;
+    initialSection={nav.section} onMove={(_id, status) => { if (selected) void moveItem(selected, status); }} onArchive={archiveItem} onRestore={restoreItem} />;
 
   return <main className="aurora-canvas min-h-screen">
     <a href={`#${skipTarget}`} className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-background focus:p-3 focus:ring-2" onClick={event => {
@@ -366,7 +378,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
               tags={tags} search={query} showArchived={showArchived} filters={rules}
               totals={data.totals ?? {}} pages={data.lanes} loading={data.loading}
               searchHasMore={data.searchHasMore} archiveSearchHasMore={data.searchHasMore}
-              onSelect={onSelect} onMove={moves.moveItem} onRestore={id => { void restoreItem(id).catch(error => toast.error(localizeError(error, t))); }}
+              onSelect={onSelect} onMove={moveItem} onRestore={id => { void restoreItem(id).catch(error => toast.error(localizeError(error, t))); }}
               workspace={{ view: nav.view === "focus" && inlineDetail ? "focus" : listView, lane: nav.lane, onLaneChange: lane => withSearch(() => { void nav.setLane(lane); }), ticketOpen: Boolean(ticket), visibleStatuses: data.visibleStatuses, selectedId: selectedId, orderKey: `${project.key}/${filter}/${assignmentFilter ?? ""}`, onOrder: orderChanged,
                 onFocusFirst: focusFirst, hasMore: data.hasMore, loadingMore: data.loadingMore, loadMore: data.loadMore, busy }} />}
               </div>
@@ -413,6 +425,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     </Dialog>}
     {!inlineDetail && detail}
     {composer.prompt}
+    {resolvePrompt}
 
   </main>;
 }
