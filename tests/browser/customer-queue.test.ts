@@ -22,6 +22,16 @@ for (const language of ["en", "th"] as const) test(`customer ${language}: Ticket
     const create = header.getByRole("button", { name: copy(language, "newTicket", {}, "customer"), exact: true });
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
+      // An open issue brings its own bar, which stays at the top while its page scrolls.
+      const back = page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true });
+      const bar = page.locator("#customer-ticket-detail > nav");
+      assert.equal(await header.isVisible(), false);
+      assert.ok((await bar.boundingBox())!.height <= 56);
+      await page.locator("#customer-ticket-detail").evaluate(el => { (el as HTMLElement).style.minHeight = "2000px"; });
+      await page.evaluate(() => scrollTo({ top: 600, behavior: "instant" }));
+      assert.equal(Math.round((await bar.boundingBox())!.y), 0);
+      await back.click();
+      await header.waitFor();
       assert.equal(await wordmark.isVisible(), false);
       const projectKey = project.getByText("POS", { exact: true });
       await projectKey.waitFor();
@@ -34,6 +44,8 @@ for (const language of ["en", "th"] as const) test(`customer ${language}: Ticket
         assert.ok(box && box.height >= 44 && box.width >= 44 && box.x >= 0 && box.x + box.width <= width);
         assert.ok(Math.abs(box.y + box.height / 2 - (toolbar.y + toolbar.height / 2)) <= 1);
       }
+      await page.goto(`${baseURL}/customer?project=POS&ticket=${seed.tickets[1]}`);
+      await back.waitFor();
     }
     await page.setViewportSize({ width: 1280, height: 900 });
     assert.equal(await wordmark.count(), 0);

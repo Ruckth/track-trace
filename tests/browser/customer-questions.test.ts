@@ -411,7 +411,9 @@ test("customer questions: signing out leaves no answers on the device", async ()
     await view(page).getByText(words.saved).waitFor();
     const stored = () => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("track-ease.answers.")).length);
     assert.equal(await stored(), 1);
+    // On a phone the account menu is on the list, one step behind the issue.
     await button(view(page), words.back).tap();
+    await button(page, copy("en", "detailBack", {}, "customer")).tap();
     await button(page.locator("main > header"), copy("en", "customerQueueMore")).tap();
     await page.getByRole("menuitem", { name: copy("en", "signOut"), exact: true }).tap();
     await page.waitForURL(url => url.pathname.includes("login"), { timeout: 30_000 });
