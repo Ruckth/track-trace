@@ -23,6 +23,7 @@ import {
   mapInputError,
   remoteError,
   SERVER_INPUT_ERROR_CODES,
+  stepInputError,
   TicketCliError,
 } from "./errors";
 import type { CredentialStore } from "./keychain";
@@ -46,6 +47,7 @@ import type { SessionTokens, TicketRemote } from "./remote";
 import type { TicketImages } from "./images";
 import { TicketSessions, credentialError, type StaffAccess } from "./session";
 import { readPageBundle } from "./pages";
+import { readPlanFile, stepsOutput } from "./steps";
 
 export type TicketCliDeps = {
   remote: TicketRemote;
@@ -68,7 +70,7 @@ type SessionCommand = Extract<TicketCommand, { kind: "login" | "logout" }>;
  * separately because its idempotency key must exist before authentication, so a
  * failed run can still report which key was in play.
  */
-type StaffCommand = Exclude<TicketCommand, { kind: "help" | "commands" | "login" | "logout" | "create" | "attach" | "pagePublish" }>;
+type StaffCommand = Exclude<TicketCommand, { kind: "help" | "commands" | "login" | "logout" | "create" | "attach" | "pagePublish" | "steps" }>;
 
 function uploadRequestId(requestId: string) {
   return createHash("sha256").update(`ticket-images\0${requestId}`).digest("hex");
@@ -200,6 +202,8 @@ const REMOTE_ERROR_RULES: ReadonlyArray<{ codes: string[]; toError: (target: Dep
 
 export function classifyRemoteError(error: unknown, target: Deployment) {
   if (error instanceof TicketCliError) return error;
+  const step = stepInputError(error);
+  if (step) return step;
   const code = errorCode(error);
   for (const rule of REMOTE_ERROR_RULES) {
     if (code && rule.codes.includes(code)) return rule.toError(target);
@@ -306,6 +310,15 @@ export async function runTicketCli(argv: string[], deps: TicketCliDeps): Promise
       const access = await sessions.requireStaff(target);
       const attached = await attachTicketImages({ ...command, requestId }, access, deps, onCleanupUnknown);
       return succeed(jsonLine(attachmentOutput(target, attached, requestId)));
+    }
+    if (command.kind === "steps") {
+      const ticket = formatTicketNumber(command.ref.ticketNumber, command.ref.projectKey);
+      const plan = command.plan === undefined ? undefined : await readPlanFile(command.plan);
+      if (plan || command.change) requestId = command.requestId ?? deps.newRequestId();
+      const { url, token } = await sessions.requireStaff(target);
+      const saved = plan ? await deps.remote.saveSteps(url, token, { ticket, ...plan, requestId: requestId! }) : undefined;
+      const updated = command.change ? await deps.remote.updateSteps(url, token, { ticket, ...command.change, requestId: requestId! }) : undefined;
+      return succeed(jsonLine(stepsOutput(target, await deps.remote.readSteps(url, token, ticket), { open: command.open, requestId, ...saved, ...updated })));
     }
     if (command.kind === "pagePublish") {
       requestId = command.requestId ?? deps.newRequestId();

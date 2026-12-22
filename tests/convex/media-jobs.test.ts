@@ -597,8 +597,15 @@ test("large audit histories renew leases and finish after lease expiry with an e
         actorRole: "staff", createdAt: Date.now() });
       await ctx.db.insert("annotationEvents", { ticketId: handle.ticketId, annotationId: `${index}`, action: "created",
         sessionId: (await ctx.db.query("sessionAdmissions").first())!._id, actorRole: "staff", createdAt: Date.now() });
+      await ctx.db.insert("ticketStepEvents", { ticketId: handle.ticketId, action: "updated", agent: true, changes: [], createdAt: Date.now() });
     }
+    const counts = { done: 0, in_progress: 0, check: 0, stuck: 0, todo: 0 };
+    await ctx.db.insert("ticketStepPlans", { ticketId: handle.ticketId, kinds: [], revision: 1, counts, createdAt: 0, updatedAt: 0 });
+    await ctx.db.insert("ticketParts", { ticketId: handle.ticketId, key: "receipt", name: "Receipt", kind: "screens", order: 0, steps: [] });
   });
+  const stepRows = () => f.t.run(async ctx => (await Promise.all([ctx.db.query("ticketStepPlans").collect(),
+    ctx.db.query("ticketParts").collect(), ctx.db.query("ticketStepEvents").collect()])).flat().length);
+  expect(await stepRows()).toBe(AUDIT_BATCH * 2 + 9);
   const counts = () => f.t.run(async ctx => ({
     events: (await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", handle.ticketId)).collect()).length,
     annotations: (await ctx.db.query("annotationEvents").withIndex("by_ticket", q => q.eq("ticketId", handle.ticketId)).collect()).length,
@@ -629,6 +636,7 @@ test("large audit histories renew leases and finish after lease expiry with an e
   await f.t.mutation(internal.retention.recover, {});
   await f.drain();
   expect(await counts()).toEqual({ events: 0, annotations: 0 });
+  expect(await stepRows()).toBe(0);
   expect(await f.job(pending._id)).toMatchObject({ state: "completed", phase: "complete", attempt: JOB_POLICY.maxAttempts });
   expect(f.storage.deleteFiles).not.toHaveBeenCalled();
   await expect(f.t.mutation(api.tickets.createTicket, {

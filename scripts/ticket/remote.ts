@@ -15,6 +15,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import type { TicketRef } from "./cli";
 import type { TicketMediaItem } from "./images";
 import type { PageBundle } from "./pages";
+import type { PlanInput, StepUpdate } from "../../shared/ticket-steps";
 import { pageFormData } from "../../shared/ticket-pages";
 import { toStoredTicketStatus, type TicketStatus } from "./status";
 
@@ -51,6 +52,9 @@ export type TicketPage = { pageId: string; url: string; entry: string; fileCount
 export type TicketPagePublishInput = { ticket: string; requestId: string; bundle: PageBundle };
 export type TicketPagePublishResult = TicketPage & { created: boolean; requestId: string };
 
+export type TicketSteps = FunctionReturnType<typeof api.steps.read>;
+export type StepChange = { updates: StepUpdate[]; say?: string; question?: string; choices?: string[] };
+
 export interface TicketRemote {
   /** Named staff sign-in: Google start/complete through the same guarded adapter as the browser. */
   startGoogle(url: string, redirectTo: string): Promise<{ redirect: string; state: string }>;
@@ -75,6 +79,9 @@ export interface TicketRemote {
   publishPage(url: string, token: string, input: TicketPagePublishInput): Promise<TicketPagePublishResult>;
   listPages(url: string, token: string, id: TicketDocument["_id"]): Promise<TicketPage[]>;
   revokePage(url: string, token: string, pageId: string): Promise<boolean>;
+  readSteps(url: string, token: string, ticket: string): Promise<TicketSteps>;
+  saveSteps(url: string, token: string, input: PlanInput & { ticket: string; requestId: string }): Promise<{ added: number; replayed: boolean }>;
+  updateSteps(url: string, token: string, input: StepChange & { ticket: string; requestId: string }): Promise<{ changed: number; replayed: boolean }>;
 }
 
 /**
@@ -240,6 +247,18 @@ export class ConvexTicketRemote implements TicketRemote {
   async revokePage(url: string, token: string, pageId: string) {
     const result = await this.client(url, token).mutation(api.pages.revokeTicketPage, { pageId: pageId as Id<"ticketPages"> });
     return result.revoked;
+  }
+
+  async readSteps(url: string, token: string, ticket: string) {
+    return await this.client(url, token).query(api.steps.read, { ticket });
+  }
+
+  async saveSteps(url: string, token: string, input: PlanInput & { ticket: string; requestId: string }) {
+    return await this.client(url, token).mutation(api.steps.savePlan, input);
+  }
+
+  async updateSteps(url: string, token: string, input: StepChange & { ticket: string; requestId: string }) {
+    return await this.client(url, token).mutation(api.steps.update, input);
   }
 
   /**
