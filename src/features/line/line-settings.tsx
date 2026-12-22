@@ -1,18 +1,20 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 import { useProjectMembers } from "@/app/adapter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Choice } from "@/components/ui/choice";
 import { Dialog } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ProjectSummary } from "@/lib/types";
 import { useCaptureSettings, useLineActions, useLineAiSettings, useLineBots, useLineChats, type LineBot, type LineChat } from "./adapters/convex";
 import { ChatCaptureSwitch, LineCapture } from "./line-capture";
 import { LineAiReviews, LineAiSetup } from "./line-assistant";
 
-const selectClass = "h-9 w-full rounded-md glass-field px-2 text-sm";
 const errors: Record<string, string> = {
   LINE_WEBHOOK_HTTPS_REQUIRED: "LINE requires an HTTPS webhook URL.",
   LINE_API_RATE_LIMITED: "LINE is rate-limiting requests. Try again later.",
@@ -45,10 +47,6 @@ function useTask(onError?: (code: string | undefined) => void) {
     } finally { setBusy(false); }
   };
   return { busy, run };
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label className="grid gap-1 text-sm font-medium">{label}{children}</label>;
 }
 
 type Result = Awaited<ReturnType<ReturnType<typeof useLineActions>["add"]>>;
@@ -88,7 +86,7 @@ function AddBot({ project, close, openBot }: {
       <Field label="Bot name (optional)"><Input name="name" maxLength={120} placeholder="Use the LINE display name" /></Field>
       <Field label="Channel secret"><Input name="secret" type="password" autoComplete="off" required /></Field>
       <Field label="Channel access token"><Input name="token" type="password" autoComplete="off" required /></Field>
-      <Field label="Bot language"><select name="locale" className={selectClass}><option value="th">ไทย</option><option value="en">English</option></select></Field>
+      <Field label="Bot language"><Select name="locale"><option value="th">ไทย</option><option value="en">English</option></Select></Field>
       <Button type="submit" disabled={busy} className="justify-self-start">{busy ? "Connecting…" : "Verify and connect"}</Button>
     </form>}
   </Dialog>;
@@ -116,10 +114,10 @@ function ChatSettings({ chat, projectId, close }: { chat: LineChat; projectId: P
   return <Dialog open onOpenChange={close} title={approve ? "Approve chat" : "Edit chat"} description={chat.displayNameOverride ?? chat.name}>
     <form onSubmit={submit} className="grid gap-3">
       <Field label="Display name override"><Input name="name" defaultValue={chat.displayNameOverride} maxLength={120} placeholder={chat.name} /></Field>
-      <Field label="Ticket owner"><select value={owner} onChange={event => setOwner(event.target.value)} className={selectClass}>
+      <Field label="Ticket owner"><Select value={owner} onChange={event => setOwner(event.target.value)}>
         <option value="">Staff only</option>
         {members?.map(member => <option key={member.customerId} value={member.customerId}>{member.displayName ?? member.username}</option>)}
-      </select></Field>
+      </Select></Field>
       <Button type="submit" disabled={busy || !members} className="justify-self-start">{approve ? "Approve" : "Save"}</Button>
     </form>
   </Dialog>;
@@ -166,12 +164,12 @@ function BotDetail({ bot, back, assistantReady }: { bot: LineBot; back: () => vo
         <Button variant="outline" disabled={busy || bot.state === "setup"} onClick={() => run(() => actions.updateBot({ botId, enabled: bot.state === "disabled" }))}>{bot.state === "disabled" ? "Enable" : "Disable"}</Button>
       </div>
       <div className="flex flex-wrap items-end gap-4">
-        <label className="flex min-h-9 items-center gap-2 text-sm"><input role="switch" type="checkbox" disabled={busy} checked={bot.allowDirectChats}
-          onChange={event => { const allowDirectChats = event.target.checked; void run(() => actions.updateBot({ botId, allowDirectChats })); }} />Auto-approve new 1:1 chats</label>
-        <Field label="Bot language"><select className={selectClass} value={bot.locale} disabled={busy}
+        <Choice role="switch" disabled={busy} checked={bot.allowDirectChats}
+          onChange={event => { const allowDirectChats = event.target.checked; void run(() => actions.updateBot({ botId, allowDirectChats })); }}>Auto-approve new 1:1 chats</Choice>
+        <Field label="Bot language"><Select value={bot.locale} disabled={busy}
           onChange={event => { const locale = event.target.value === "en" ? "en" : "th"; void run(() => actions.updateBot({ botId, locale })); }}>
           <option value="th">ไทย</option><option value="en">English</option>
-        </select></Field>
+        </Select></Field>
       </div>
     </section>
     <section className="space-y-2">

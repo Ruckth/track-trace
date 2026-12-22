@@ -1,11 +1,14 @@
 import { useState, type FormEvent } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import { Choice } from "@/components/ui/choice";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { ROUTING_LIMITS } from "../../../shared/ticket-routing";
 import { useRoutingActions, type RoutingSettings } from "./adapters/convex";
-import { routingSelect, useRoutingCopy } from "./routing-copy";
+import { useRoutingCopy } from "./routing-copy";
 
 type Person = RoutingSettings["people"][number];
 type Policy = RoutingSettings["policy"];
@@ -22,14 +25,14 @@ function StaffChoice({ label, people, value, onChange, exclude }: {
   label: string; people: Person[]; value: string; onChange: (id: string) => void; exclude?: string[];
 }) {
   const { copy } = useRoutingCopy();
-  return <label className="grid min-w-0 gap-1 text-sm">{label}
-    <select className={routingSelect} value={value} onChange={event => onChange(event.target.value)}>
+  return <Field label={label}>
+    <Select value={value} onChange={event => onChange(event.target.value)}>
       <option value="">{copy.select}</option>
       {people.filter(person => (person.active && !exclude?.includes(person.staffId)) || person.staffId === value).map(person =>
         <option key={person.staffId} value={person.staffId} disabled={!person.active}>{person.name}</option>)}
       {value && !people.some(person => person.staffId === value) && <option value={value} disabled>{value}</option>}
-    </select>
-  </label>;
+    </Select>
+  </Field>;
 }
 
 function Roster({ label, people, value, onChange, exclude = [] }: {
@@ -92,13 +95,11 @@ export function RoutingAvailability({ projectId, settings }: {
         setAwayUntil(localDate(id ? settings.people.find(person => person.staffId === id)?.awayUntil : settings.availability.awayUntil));
         setReason("");
       }} />}
-    <label className="flex min-h-control items-center gap-2 text-sm">
-      <input type="checkbox" className="size-4" checked={available} onChange={event => setAvailable(event.target.checked)} />{copy.available}
-    </label>
-    <label className="grid gap-1 text-sm">{copy.awayUntil}<Input type="datetime-local"
-      value={awayUntil} onChange={event => setAwayUntil(event.target.value)} /></label>
-    {staffId && <label className="grid gap-1 text-sm">{copy.reason}<Input maxLength={240} required
-      value={reason} onChange={event => setReason(event.target.value)} /></label>}
+    <Choice checked={available} onChange={event => setAvailable(event.target.checked)}>{copy.available}</Choice>
+    <Field label={copy.awayUntil}><Input type="datetime-local"
+      value={awayUntil} onChange={event => setAwayUntil(event.target.value)} /></Field>
+    {staffId && <Field label={copy.reason}><Input maxLength={240} required
+      value={reason} onChange={event => setReason(event.target.value)} /></Field>}
     <Button variant="outline" disabled={busy}>{copy.setAvailability}</Button>
     {message && <p role="status" className="text-sm">{message}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -112,9 +113,9 @@ function CodeFields<T extends Pick<Vocabulary, "code" | "en" | "th">>({ value, o
   const fields = [{ key: "code", label: copy.code, max: 32 }, { key: "en", label: copy.english, max: 80 },
     { key: "th", label: copy.thai, max: 80 }] as const;
   return <div className="grid gap-2 sm:grid-cols-2">
-    {fields.map(({ key, label, max }) => <label className="grid gap-1 text-sm" key={key}>{label}
+    {fields.map(({ key, label, max }) => <Field label={label} key={key}>
       <Input maxLength={max} required value={value[key]} onChange={event => onChange({ ...value, [key]: event.target.value })} />
-    </label>)}
+    </Field>)}
     {extra}
   </div>;
 }
@@ -126,10 +127,10 @@ function VocabularyEditor({ title, value, onChange }: { title: string; value: Vo
     {value.map((item, index) => {
       const change = (next: Vocabulary) => onChange(value.map((current, i) => i === index ? next : current));
       return <div className="space-y-2 pb-1" key={index}>
-        <CodeFields value={item} onChange={change} extra={<label className="grid gap-1 text-sm">{copy.meaning}
+        <CodeFields value={item} onChange={change} extra={<Field label={copy.meaning}>
           <Input required maxLength={140} value={item.meaning}
             onChange={event => change({ ...item, meaning: event.target.value })} />
-        </label>} />
+        </Field>} />
         <Button type="button" variant="ghost" onClick={() => onChange(value.filter((_, i) => i !== index))}>{copy.remove}</Button>
       </div>;
     })}
@@ -145,13 +146,11 @@ function AreaEditor({ value, people, onChange }: { value: Area[]; people: Person
     {value.map((item, index) => {
       const change = (next: Area) => onChange(value.map((current, i) => i === index ? next : current));
       return <div className="space-y-2 pb-1" key={index}>
-        <CodeFields value={item} onChange={change} extra={<><label className="grid gap-1 text-sm">{copy.meaning}
+        <CodeFields value={item} onChange={change} extra={<><Field label={copy.meaning}>
           <Input maxLength={140} value={item.meaning ?? ""}
             onChange={event => change({ ...item, meaning: event.target.value || undefined })} />
-        </label><label className="flex min-h-control items-end gap-2 pb-3 text-sm">
-          <input type="checkbox" className="size-4" checked={item.active}
-            onChange={event => change({ ...item, active: event.target.checked })} />{copy.active}
-        </label></>} />
+        </Field><Choice className="self-end" checked={item.active}
+          onChange={event => change({ ...item, active: event.target.checked })}>{copy.active}</Choice></>} />
         <div className="grid gap-3 sm:grid-cols-2">
           <Roster label={copy.primary} people={people} value={item.primary} exclude={item.fallback} onChange={primary => change({ ...item, primary })} />
           <Roster label={copy.fallback} people={people} value={item.fallback} exclude={item.primary} onChange={fallback => change({ ...item, fallback })} />
@@ -173,15 +172,15 @@ function RulesEditor({ policy, onChange }: { policy: Policy; onChange: (rules: P
         {([
           { field: "product", choices: policy.products }, { field: "symptom", choices: policy.symptoms },
           { field: "area", choices: policy.areas },
-        ] as const).map(({ field, choices }) => <label className="grid gap-1 text-sm" key={field}>{copy[field]}
-          <select className={routingSelect} value={item[field]} required onChange={event => {
+        ] as const).map(({ field, choices }) => <Field label={copy[field]} key={field}>
+          <Select value={item[field]} required onChange={event => {
             onChange(policy.rules.map((rule, i) => i === index ? { ...rule, [field]: event.target.value } : rule));
           }}>
             <option value="">{copy.select}</option>
             {choices.filter(choice => choice.code).map((choice, i) => <option key={i} value={choice.code}>{choice[language] || choice.code}</option>)}
             {item[field] && !choices.some(choice => choice.code === item[field]) && <option value={item[field]} disabled>{item[field]}</option>}
-          </select>
-        </label>)}
+          </Select>
+        </Field>)}
       </div>
       <Button type="button" variant="ghost" onClick={() => onChange(policy.rules.filter((_, i) => i !== index))}>{copy.remove}</Button>
     </div>)}

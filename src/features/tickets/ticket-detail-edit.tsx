@@ -1,6 +1,8 @@
 import { useBlocker } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Choice } from "@/components/ui/choice";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { localizeError, useI18n } from "@/lib/i18n";
@@ -116,19 +118,17 @@ export function DetailEdit({ item, mode, staff, operations, onClose }: {
     }
   }} className="space-y-3 rounded-lg border border-transparent bg-muted/40 p-3" onSubmit={event => { event.preventDefault(); void save(); }}>
     {mode === "content" ? <>
-      <label className="block space-y-1.5 text-sm font-medium" htmlFor={titleId}><span>{t("topic")}</span>
-        <Input id={titleId} autoFocus required readOnly={busy || compareFields && conflict} maxLength={100} value={title} onChange={event => setTitle(event.target.value)}
+      <Field id={titleId} label={t("topic")}>
+        <Input autoFocus required readOnly={busy || compareFields && conflict} maxLength={100} value={title} onChange={event => setTitle(event.target.value)}
           aria-invalid={Boolean(error) || undefined} aria-describedby={error ? `${id}-error` : undefined} />
-      </label>
-      <label className="block space-y-1.5 text-sm font-medium" htmlFor={id}><span>{t("description")}</span>
-        <Textarea id={id} rows={4} readOnly={busy || compareFields && conflict} maxLength={10000} value={description} onChange={event => setDescription(event.target.value)}
+      </Field>
+      <Field id={id} label={t("description")}>
+        <Textarea rows={4} readOnly={busy || compareFields && conflict} maxLength={10000} value={description} onChange={event => setDescription(event.target.value)}
           aria-describedby={error ? `${id}-error` : undefined} />
-      </label>
+      </Field>
     </> : <>
-      <label htmlFor={id} className="block text-sm font-medium">{t("urgencyScore")}</label>
-      <Input id={id} autoFocus readOnly={busy} type="number" min={MIN_URGENCY_SCORE} max={MAX_URGENCY_SCORE} step={1} value={urgency}
-        aria-describedby={`${id}-hint`} onChange={event => setUrgency(event.target.value)} />
-      <p id={`${id}-hint`} className="text-sm text-muted-foreground">{t("urgencyScoreHint")}</p>
+      <Field id={id} label={t("urgencyScore")} hint={t("urgencyScoreHint")}><Input autoFocus readOnly={busy} type="number" min={MIN_URGENCY_SCORE} max={MAX_URGENCY_SCORE} step={1} value={urgency}
+        onChange={event => setUrgency(event.target.value)} /></Field>
     </>}
     {error && <p id={`${id}-error`} role="alert" className="text-sm text-destructive">{error}</p>}
     {conflict && compareFields && <div className="space-y-3 rounded-md border border-transparent bg-muted/40 p-3 text-sm">
@@ -139,13 +139,11 @@ export function DetailEdit({ item, mode, staff, operations, onClose }: {
         <div className="grid grid-cols-2 gap-2">
           {([{ value: "saved", text: field.saved, label: copy("Latest saved", "ค่าที่บันทึกล่าสุด") },
             { value: "draft", text: field.draft, label: copy("My draft", "ฉบับร่างของฉัน") }] as const).map(option =>
-            <label key={option.value} className="min-w-0 rounded-md border p-2">
-              <span className="flex items-center gap-2 font-medium">
-                <input type="radio" name={`${id}-${field.name}`} checked={selection?.[field.name] === option.value}
-                  onChange={() => setChoices({ ...selection, version: item.version, [field.name]: option.value })} />{option.label}
-              </span>
+            <Choice key={option.value} type="radio" className="items-start border p-2" name={`${id}-${field.name}`} checked={selection?.[field.name] === option.value}
+              onChange={() => setChoices({ ...selection, version: item.version, [field.name]: option.value })}>
+              <span className="block font-medium">{option.label}</span>
               <span className="mt-1 block whitespace-pre-wrap break-words">{option.text || "—"}</span>
-            </label>)}
+            </Choice>)}
         </div>
       </fieldset>)}
       <Button type="button" variant="outline" disabled={item.version === version || !fields.every(field => selection?.[field.name])} onClick={applyMerge}>

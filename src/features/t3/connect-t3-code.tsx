@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { useI18n } from "@/lib/i18n";
 import { T3_DAY_MS, T3_MAX_KEY_DAYS, t3HostPattern, t3ProofIntent, t3ProviderNames } from "../../../shared/t3-doctor";
 import { useT3Connection, type ConnectionChange, type RequestT3Proof } from "./adapters/connection";
 import { connectionCopy } from "./connection-copy";
 
-const selectClass = "min-h-10 w-full rounded-md glass-field px-3 text-sm";
 
 function errorCode(error: unknown) {
   if (typeof error !== "object" || error === null || !("data" in error)) return "";
@@ -115,20 +116,20 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
         setIntent({ kind: "issue", projectId: project._id, hostId, machineLabel, days: Number(days), releaseId: release.id, combinationId: combination.id });
       }}>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="grid gap-1.5 text-sm font-medium">{copy.project}
-            <select className={selectClass} required value={projectId} onChange={event => setProjectId(event.target.value)}>
+          <Field label={copy.project}>
+            <Select required value={projectId} onChange={event => setProjectId(event.target.value)}>
               <option value="">{copy.selectProject}</option>
               {settings.projects.map(item => <option key={item._id} value={item._id}>{item.name} · {item.key}</option>)}
-            </select>
-          </label>
-          <label className="grid gap-1.5 text-sm font-medium">{copy.host}
-            <select className={selectClass} required value={combinationId} onChange={event => setCombinationId(event.target.value)}>
+            </Select>
+          </Field>
+          <Field label={copy.host}>
+            <Select required value={combinationId} onChange={event => setCombinationId(event.target.value)}>
               <option value="">{copy.selectHost}</option>
               {release.combinations.map(item => <option key={item.id} value={item.id}>
                 {t3ProviderNames[item.provider]} · T3 {item.t3} · macOS {item.macOS} · {item.architecture}
               </option>)}
-            </select>
-          </label>
+            </Select>
+          </Field>
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
           <a className="underline" href={release.publicationUrl} target="_blank" rel="noreferrer">{copy.instructions}</a>
@@ -136,18 +137,18 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
         </div>
         {combination && <p className="break-all text-sm text-muted-foreground">SHA-256 <code>{combination.bootstrapSha256}</code></p>}
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="grid gap-1.5 text-sm font-medium">{copy.hostId}
+          <Field label={copy.hostId}>
             <Input value={hostId} required pattern="[a-f0-9]{64}" maxLength={64} spellCheck={false} autoComplete="off"
               aria-describedby="t3-host-hint" onChange={event => setHostId(event.target.value.trim())} />
-          </label>
-          <label className="grid gap-1.5 text-sm font-medium">{copy.label}
+          </Field>
+          <Field label={copy.label}>
             <Input value={machineLabel} required maxLength={64} onChange={event => setMachineLabel(event.target.value)} />
-          </label>
+          </Field>
         </div>
         <p className="text-sm text-muted-foreground" id="t3-host-hint">{copy.hostHint}</p>
-        <label className="grid max-w-44 gap-1.5 text-sm font-medium">{copy.days}
+        <Field className="max-w-44" label={copy.days}>
           <Input type="number" required min={1} max={T3_MAX_KEY_DAYS} value={days} onChange={event => setDays(event.target.value)} />
-        </label>
+        </Field>
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={busy}>{copy.issue}</Button>
           <Button type="button" variant="outline" disabled={!project || !combination} onClick={() => void copySetup()}>{copy.copyPrompt}</Button>
@@ -195,9 +196,9 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
       title={intent?.kind === "revoke" ? copy.revoke : intent?.kind === "rotate" ? copy.rotate : copy.issue}>
       {pending ? <form className="grid gap-3" onSubmit={apply}>
         <p>{copy.proof}</p>
-        <label className="grid gap-1.5 text-sm font-medium">{copy.code}
+        <Field label={copy.code}>
           <Input type="password" value={code} required maxLength={128} autoComplete="off" onChange={event => setCode(event.target.value)} />
-        </label>
+        </Field>
         {problem && <p role="alert" className="text-destructive">{problem}</p>}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={busy}>{intent?.kind === "revoke" ? copy.revoke : intent?.kind === "rotate" ? copy.rotate : copy.issue}</Button>
@@ -208,9 +209,9 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
         if (!busy) void challenge(intent.kind === "rotate" && rotationDays ? { ...intent, days: Number(rotationDays) } : intent);
       }}>
         <p>{intent.kind === "revoke" ? copy.confirmRevoke : intent.kind === "rotate" ? copy.confirmRotate : copy.proofInstructions}</p>
-        {intent.kind === "rotate" && rotationMax >= 1 && <label className="grid max-w-44 gap-1.5 text-sm font-medium">{copy.days}
+        {intent.kind === "rotate" && rotationMax >= 1 && <Field className="max-w-44" label={copy.days}>
           <Input type="number" min={1} max={rotationMax} placeholder={copy.sameExpiry} value={rotationDays} onChange={event => setRotationDays(event.target.value)} />
-        </label>}
+        </Field>}
         {problem && <p role="alert" className="text-destructive">{problem}</p>}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={busy}>{copy.request}</Button>

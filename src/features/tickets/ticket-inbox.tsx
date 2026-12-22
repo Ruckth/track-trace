@@ -3,6 +3,7 @@ import { ChevronDown, Inbox, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import { Choice } from "@/components/ui/choice";
 import { Dialog } from "@/components/ui/dialog";
 import { statusMeta } from "@/components/ticket-status";
 import { localizeError, useI18n } from "@/lib/i18n";
@@ -36,15 +37,13 @@ function CustomerInboxItems({ projectId, projectKey, openTicket, onClose }: Prop
     <InboxList projectKey={projectKey} items={items} openTicket={openTicket} onClose={onClose}
       markRead={id => markRead({ id })} label={item => (item.restored ? t("inboxRestored") + " · " : "") + t(statusMeta(item.status).labelKey)} />
     <InboxSettings>
-      <label className="flex min-h-control items-center gap-3 text-sm">
-        <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={enabled === true} disabled={enabled == null || saving}
-          onChange={async event => {
-            setSaving(true);
-            try { await setPreference({ projectId, enabled: event.target.checked }); }
-            catch (error) { toast.error(localizeError(error, t)); }
-            setSaving(false);
-          }} />{t("statusInboxPreference")}
-      </label>
+      <Choice checked={enabled === true} disabled={enabled == null || saving}
+        onChange={async event => {
+          setSaving(true);
+          try { await setPreference({ projectId, enabled: event.target.checked }); }
+          catch (error) { toast.error(localizeError(error, t)); }
+          setSaving(false);
+        }}>{t("statusInboxPreference")}</Choice>
     </InboxSettings>
   </div>;
 }
@@ -57,15 +56,13 @@ function StaffInboxItems({ projectId, projectKey, openTicket, onClose }: Props &
     <InboxList projectKey={projectKey} items={items} openTicket={openTicket} onClose={onClose}
       markRead={id => markRead({ id })} label={item => t(item.category === "intake" ? "inboxNew" : "inboxAssigned")} />
     <InboxSettings>
-      {(["intake", "assignment"] as const).map(category => <label key={category} className="flex min-h-control items-center gap-3 text-sm">
-        <input type="checkbox" className="size-4 shrink-0 accent-primary" disabled={!settings || saving} checked={settings?.[category] ?? false}
-          onChange={async event => {
-            setSaving(true);
-            try { await setPreference({ projectId, category, enabled: event.target.checked }); }
-            catch (error) { toast.error(localizeError(error, t)); }
-            setSaving(false);
-          }} />{t(category === "intake" ? "inboxIntake" : "inboxAssignments")}
-      </label>)}
+      {(["intake", "assignment"] as const).map(category => <Choice key={category} disabled={!settings || saving} checked={settings?.[category] ?? false}
+        onChange={async event => {
+          setSaving(true);
+          try { await setPreference({ projectId, category, enabled: event.target.checked }); }
+          catch (error) { toast.error(localizeError(error, t)); }
+          setSaving(false);
+        }}>{t(category === "intake" ? "inboxIntake" : "inboxAssignments")}</Choice>)}
     </InboxSettings>
   </div>;
 }

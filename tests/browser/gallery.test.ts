@@ -39,7 +39,7 @@ for (const [device, options, min] of [["desktop", desktop, 28], ["phone", phone,
       try {
         const report = await page.evaluate(() => ({
           overflow: document.documentElement.scrollWidth - window.innerWidth,
-          controls: [...document.querySelectorAll<HTMLElement>("[data-gallery] :is(button, input:not([type=checkbox]):not([type=radio]), select, textarea, summary)")]
+          controls: [...document.querySelectorAll<HTMLElement>("[data-gallery] :is(button, input:not([type=checkbox]):not([type=radio]), select, textarea, summary, [data-slot=choice])")]
             .map(element => { const box = element.getBoundingClientRect(); return { name: element.getAttribute("aria-label") || element.textContent?.trim() || element.tagName, width: box.width, height: box.height, tag: element.tagName }; })
             .filter(control => control.width > 0),
         }));
@@ -98,6 +98,24 @@ test("icon buttons show their name on hover and keyboard focus, and Escape hides
     await hint.waitFor();
     await page.keyboard.press("Escape");
     await hint.waitFor({ state: "hidden" });
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("a field connects its label, hint and error to the control inside", async () => {
+  const { context, page, errors } = await gallery("only=fields", desktop);
+  try {
+    const invalid = page.getByTestId("invalid");
+    assert.equal(await invalid.getAttribute("aria-invalid"), "true");
+    assert.equal(await page.locator(`[id="${await invalid.getAttribute("aria-describedby")}"]`).textContent(), copy("en", "requiredTitle"));
+    const hinted = page.getByLabel(copy("en", "password"), { exact: true });
+    assert.equal(await hinted.getAttribute("aria-invalid"), null);
+    assert.equal(await page.locator(`[id="${await hinted.getAttribute("aria-describedby")}"]`).textContent(), copy("en", "passwordRules"));
+    await page.getByLabel(copy("en", "ticketStatus"), { exact: true }).first().selectOption("active");
+    assert.ok(await page.getByRole("radio", { name: new RegExp(copy("en", "activeTickets")) }).isChecked());
+    // The whole row is the target, not only the box.
+    await page.locator("[data-slot=choice]", { hasText: copy("en", "inboxAssignments") }).first().click();
+    assert.ok(await page.getByRole("switch").isChecked());
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

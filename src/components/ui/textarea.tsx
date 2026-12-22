@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useFieldControl } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
 
 const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(
@@ -9,7 +10,7 @@ const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttribu
         className,
       )}
       ref={ref}
-      {...props}
+      {...useFieldControl(props)}
     />
   ),
 );

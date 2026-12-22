@@ -1,11 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Choice } from "@/components/ui/choice";
+import { Field } from "@/components/ui/field";
+import { Select } from "@/components/ui/select";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { Ticket } from "@/lib/types";
 import type { TicketRoutingClassification } from "../../../shared/ticket-routing";
 import { type RoutingSettings, useRoutingActions, useRoutingAssignment, useRoutingSettings } from "./adapters/convex";
-import { routingSelect, useRoutingCopy } from "./routing-copy";
+import { useRoutingCopy } from "./routing-copy";
 import { RoutingClassificationFields } from "./ticket-routing-fields";
 
 type Assignment = NonNullable<ReturnType<typeof useRoutingAssignment>>;
@@ -74,25 +77,23 @@ function AssignmentEditor({ ticket, assignment, settings }: {
         {copy.editAssignment}<ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground group-open/assignment:rotate-180" />
       </summary>
       <form className="grid gap-2 sm:grid-cols-2" onSubmit={save}>
-        <label className="grid gap-1 text-sm">{copy.area}
-          <select className={routingSelect} value={area} disabled={busy} onChange={event => update({ area: event.target.value, assignee: "" })}>
+        <Field label={copy.area}>
+          <Select value={area} disabled={busy} onChange={event => update({ area: event.target.value, assignee: "" })}>
             <option value="">{copy.noArea}</option>
             {settings.policy.areas.filter(item => item.active || item.code === area).map(item =>
               <option key={item.code} value={item.code} disabled={!item.active}>{item[language]}</option>)}
             {area && !settings.policy.areas.some(item => item.code === area) && <option value={area} disabled>{area}</option>}
-          </select>
-        </label>
-        <label className="grid gap-1 text-sm">{copy.assignee}
-          <select className={routingSelect} value={assignee} disabled={busy} onChange={event => update({ assignee: event.target.value })}>
+          </Select>
+        </Field>
+        <Field label={copy.assignee}>
+          <Select value={assignee} disabled={busy} onChange={event => update({ assignee: event.target.value })}>
             <option value="">{copy.unassigned}</option>
             {eligible.map(person => <option key={person.staffId} value={person.staffId}>{person.name}</option>)}
             {assignee && !eligible.some(person => person.staffId === assignee) &&
               <option value={assignee} disabled>{assignment.assigneeName ?? assignee}</option>}
-          </select>
-        </label>
-        <label className="flex min-h-control items-center gap-2 text-sm">
-          <input type="checkbox" className="size-4" checked={held} disabled={busy} onChange={event => update({ held: event.target.checked })} />{copy.hold}
-        </label>
+          </Select>
+        </Field>
+        <Choice checked={held} disabled={busy} onChange={event => update({ held: event.target.checked })}>{copy.hold}</Choice>
         <Button variant="outline" disabled={busy || (area === (assignment.value?.area ?? "") && assignee === (assignment.value?.assignee ?? "")
           && held === (assignment.value?.held ?? false))}>{copy.saveAssignment}</Button>
       </form>

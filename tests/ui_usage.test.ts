@@ -10,12 +10,13 @@ const root = path.resolve(import.meta.dirname, "..");
 const rules: { name: string; pattern: RegExp; limit: number; instead: string }[] = [
   { name: "fixed touch heights", pattern: /(?<![\w-])(?:min-h|h|size|min-w)-11(?![\w-])/g, limit: 3, instead: "min-h-control or size-control, which are 44 px on phones and touch and compact with a mouse" },
   { name: "native title on Button", pattern: /<(?:Icon)?Button\b(?:[^>"{]|"[^"]*"|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*?\stitle=/g, limit: 0, instead: "the hint prop or IconButton" },
-  { name: "raw select", pattern: /<select\b/g, limit: 24, instead: "Select" },
+  { name: "raw select", pattern: /<select\b/g, limit: 0, instead: "Select" },
   { name: "hand-placed spinner", pattern: /animate-spin/g, limit: 15, instead: "Button busy, Spinner or Loading" },
   { name: "raw palette color", pattern: /(?<![\w-])(?:text|bg|border|ring|fill|stroke|from|to|via)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}/g, limit: 153, instead: "a tone token such as text-tone-amber" },
   { name: "text under 12 px", pattern: /text-\[(?:0\.\d+rem|[0-9](?:\.\d+)?px|1[01](?:\.\d+)?px)\]/g, limit: 12, instead: "text-xs" },
   { name: "browser confirm", pattern: /window\.confirm\(/g, limit: 4, instead: "AlertDialog" },
-  { name: "raw checkbox or radio", pattern: /<input\b[^>]*?type="(?:checkbox|radio)"/g, limit: 16, instead: "Choice" },
+  // The two left are the picture pickers in the Shop.
+  { name: "raw checkbox or radio", pattern: /<input\b[^>]*?type="(?:checkbox|radio)"/g, limit: 2, instead: "Choice" },
   { name: "raw details", pattern: /<details\b/g, limit: 12, instead: "Disclosure" },
 ];
 
