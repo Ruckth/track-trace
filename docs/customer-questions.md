@@ -57,6 +57,24 @@ to In Progress (the shop reward is reversed). Undoing that reopen restores
 Resolved and the reward, while the reopen is still the latest Ticket event.
 Tickets resolved earlier have no check but can still be reopened this way.
 
+## Questions from a step
+
+"Ask customer" on a stuck step of a big Ticket sends its question and ready answers as a set of
+one. It follows every rule above. The customer gets the question alone, with nothing about steps.
+
+- While it is open, the step shows "With customer" and does not count as "needs you". Undo takes
+  it back until the customer answers.
+- The answer returns to the step. Staff use it with one tap or write another; only then does the
+  step give it to the agent. `pnpm ticket answers` marks these questions `fromStep` and prints no
+  reply for them.
+- Using an answer, or answering in its place, locks it. Undo opens it again, unless the Ticket has
+  moved on. "Not sure" cannot be used; staff write the answer.
+- A Ticket that waited only for its questions goes back to the status it had, once none is open and
+  nothing the customer wrote is still to be read.
+- Staff answering first, the agent moving the step or asking something else, and removing the part
+  withdraw an open question. The same question sent again leaves it with the customer. Withdrawing
+  it under Questions gives the step back to staff.
+
 ## Alerts
 
 - Customer: every ask, staff message and reminder, plus status changes. The status

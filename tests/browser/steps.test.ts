@@ -7,6 +7,7 @@ import { api } from "../../convex/_generated/api";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { pageFormData } from "../../shared/ticket-pages";
 import { parsePlanFile } from "../../shared/ticket-steps";
+import { questionCopy } from "../../src/features/questions/question-copy";
 import { expectAccessible } from "./a11y";
 import { answer, baseURL, convex, copy, disclosure, open as openWith, suiteBrowser, workflowTest as test, type Language } from "./harness";
 
@@ -232,6 +233,66 @@ test("a page opens inside the step at the place that matters, and a tap moves it
     // The test browser's own start-up script trips over the sandbox inside the frame; that is the sandbox working.
     assert.deepEqual(errors.filter(error => !error.includes("the document is sandboxed") && !error.includes("because the context is sandboxed")), []);
   } finally { await context.close(); }
+});
+
+test("one tap asks the customer, and their answer comes back to the step", async () => {
+  const browser = await browsers.get();
+  const { page, context, token, errors } = await openWith(browser, "staff");
+  const customer = await openWith(browser, "customer");
+  try {
+    const project = (await convex.query(api.projects.listProjects, { token: customer.token })).find(item => item.key === "POS")!;
+    const id = await convex.mutation(api.tickets.createTicket, { token: customer.token, projectId: project._id, title: "Split the bill", description: "Two guests, one bill.", media: [], requestId: crypto.randomUUID() });
+    const { ticketNumber, projectKey } = (await convex.query(api.tickets.getTicket, { token, id }))!;
+    const ticket = formatTicketNumber(ticketNumber, projectKey);
+    await convex.mutation(api.steps.savePlan, { token, ticket, ...plan });
+    await convex.mutation(api.steps.approve, { token, id, revision: (await convex.query(api.steps.forTicket, { token, id }))!.revision });
+    await convex.mutation(api.steps.update, { token, ticket, updates: [{ target: "receipt.build", state: "stuck" }], question: "Is tax inside the price?", choices: ["Inside", "On top"] });
+    await openTicket(page, id);
+
+    const panel = steps(page);
+    const heading = panel.getByRole("heading", { name: "Is tax inside the price?" });
+    await heading.waitFor();
+    await expectAccessible(page, "step to ask");
+    // Sent by one tap, and taken back by one tap while nobody has answered.
+    await panel.getByRole("button", { name: "Ask customer" }).click();
+    await panel.getByRole("status").getByText("Receipt, Build: sent to the customer").waitFor();
+    await panel.getByRole("button", { name: "Undo" }).click();
+    await heading.waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Is tax inside the price?");
+    await panel.getByRole("button", { name: "Ask customer" }).click();
+    await panel.getByRole("button", { name: "With customer 1" }).waitFor();
+    assert.equal(await panel.getByRole("button", { name: /Needs you/ }).count(), 0);
+    await statusIs(page, "waiting");
+    await expectAccessible(page, "map with the customer");
+    // Opened from the map, staff may still answer first.
+    await cell(page, "receipt.build").click();
+    await panel.getByText("Waiting for the customer · Not seen").waitFor();
+    // Words staff are typing outlive the customer's reply.
+    await panel.getByRole("button", { name: "Write another answer" }).click();
+    await panel.getByRole("textbox", { name: "Your answer" }).fill("Ask the bookkeeper");
+    assert.equal(await panel.getByRole("button", { name: "Ask customer" }).count(), 0);
+    await expectAccessible(page, "step with the customer");
+
+    await customer.page.goto(`${baseURL}/customer?project=POS&ticket=${id}`);
+    const answers = customer.page.locator("[data-answer-view]");
+    await customer.page.getByText("Is tax inside the price?").first().click();
+    await answers.locator("label[data-slot=choice]").filter({ hasText: "On top" }).click();
+    await answers.getByRole("button", { name: questionCopy.en.send, exact: true }).click();
+    await answers.getByText(questionCopy.en.sent, { exact: true }).waitFor();
+    assert.equal(await customer.page.getByText(/Receipt, Build|All steps/).count(), 0);
+
+    await panel.getByText("Customer: “On top”").waitFor();
+    assert.equal(await panel.getByRole("textbox", { name: "Your answer" }).inputValue(), "Ask the bookkeeper");
+    await panel.getByRole("button", { name: "Cancel" }).click();
+    await expectAccessible(page, "answer from the customer");
+    await panel.getByRole("button", { name: "Use this answer" }).click();
+    await panel.getByRole("status").getByText("Receipt, Build: On top").waitFor();
+    await statusIs(page, "inProgress");
+    const step = (await convex.query(api.steps.read, { token, ticket })).plan!.parts.find(part => part.key === "receipt")!.steps.find(item => item.key === "build");
+    assert.deepEqual([step?.state, step?.answer, step?.answerFrom], ["in_progress", "On top", "customer"]);
+    await panel.getByText("Is tax inside the price? Customer: “On top”").waitFor();
+    assert.deepEqual([...errors, ...customer.errors], []);
+  } finally { await context.close(); await customer.context.close(); }
 });
 
 for (const [language, words] of [["en", { add: "Steps", part: "New part", save: "Add", size: "1 part, 5 steps", undo: "Undo" }], ["th", { add: "ขั้นตอน", part: "ชื่องานใหม่", save: "เพิ่ม", size: "1 งาน 5 ขั้นตอน", undo: "เลิกทำ" }]] as const) {

@@ -8,6 +8,9 @@ import { countSteps, stepTotal } from "../../../../shared/ticket-steps";
 export type StepPlan = NonNullable<FunctionReturnType<typeof api.steps.forTicket>>;
 export type StepPart = StepPlan["parts"][number];
 export type TicketStep = StepPart["steps"][number];
+/** The customer still has this step's question, so it waits for them and not for staff. */
+export const withCustomer = (step: TicketStep) => step.ask?.state === "open";
+export const shownState = (step: TicketStep) => withCustomer(step) ? "asked" as const : step.state;
 export type StepDecision = FunctionArgs<typeof api.steps.decide>["decision"];
 export type StepLink = FunctionReturnType<typeof api.steps.links>[number];
 export type StepEvent = FunctionReturnType<typeof api.steps.history>[number];

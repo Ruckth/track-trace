@@ -94,7 +94,8 @@ function AskBlock({ ticket, facts, children }: { ticket: Ticket; facts: ReactNod
         <Chip>{copy.draft}</Chip>
         <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       </button>)}
-      {answered.map((ask, at) => <AnsweredAsk key={ask.id} ask={ask} collapsed={at > 0} />)}
+      {/* The step that asked shows its answer in full, so here it takes one line. */}
+      {answered.map((ask, at) => <AnsweredAsk key={ask.id} ask={ask} collapsed={at > 0 || Boolean(ask.fromStep)} />)}
     </section>}
     {editor && <Suspense fallback={null}>
       <QuestionEditor ticketId={ticket._id} reference={formatTicketNumber(ticket.ticketNumber, ticket.projectKey)} initial={editor}

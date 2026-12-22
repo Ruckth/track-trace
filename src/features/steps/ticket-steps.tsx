@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Clock, CircleCheck, Pencil, Undo2 } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
-import { StepBar, StepMark, stepOrder } from "@/components/step-mark";
+import { StepBar, StepMark, stepOrder, type ShownState } from "@/components/step-mark";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Loading } from "@/components/ui/loading";
@@ -14,7 +14,7 @@ import type { Ticket } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import type { StepState } from "../../../shared/ticket-steps";
-import { settled, useTicketSteps, type StepDecision, type StepPart, type StepPlan } from "./adapters/steps";
+import { settled, shownState, useTicketSteps, withCustomer, type StepDecision, type StepPart, type StepPlan } from "./adapters/steps";
 import { StepDetail } from "./step-detail";
 import { StepEditor } from "./step-editor";
 import { StepHistory } from "./step-history";
@@ -22,18 +22,23 @@ import { cellKey, findStep, StepMap, type CellId } from "./step-map";
 import { StepPanel } from "./step-panel";
 
 /** The last change that can still be taken back. */
-type Last = { eventId: Id<"ticketStepEvents">; text: string; part: string; step?: string; revision?: number; waited?: boolean };
+type Last = { eventId: Id<"ticketStepEvents">; text: string; part: string; step?: string; revision?: number; waited?: boolean; asked?: boolean };
+
+/** The line beside Undo names an answer; it does not repeat a long one. */
+const brief = (words: string) => words.length > 60 ? `${Array.from(words).slice(0, 59).join("")}…` : words;
 
 /** Undo goes away as soon as anything else happened to that step. */
 function canUndo(plan: StepPlan, last: Last) {
   if (last.step === undefined) return !plan.parts.some(part => part.key === last.part);
-  return findStep(plan, { part: last.part, step: last.step })?.step.revision === last.revision;
+  const step = findStep(plan, { part: last.part, step: last.step })?.step;
+  // A question can be taken back until the customer answers it.
+  return step?.revision === last.revision && (!last.asked || withCustomer(step!));
 }
 
 /** What waits for staff: questions first, then checks, in plan order. Steps put off come last. */
 function waiting(plan: StepPlan, later: readonly string[]) {
   const rank = ({ key, state }: { key: string; state: StepState }) => (later.indexOf(key) + 1) * 2 + Number(state === "check");
-  return plan.parts.flatMap(part => part.steps.filter(step => step.state === "stuck" || step.state === "check")
+  return plan.parts.flatMap(part => part.steps.filter(step => (step.state === "stuck" && !withCustomer(step)) || step.state === "check")
     .map(step => ({ part: part.key, step: step.key, key: cellKey({ part: part.key, step: step.key }), state: step.state })))
     .sort((a, b) => rank(a) - rank(b));
 }
@@ -46,7 +51,7 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
   const writable = ticket.lifecycle === "active" && ticket.status !== "done";
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState<CellId | null>(null);
-  const [filter, setFilter] = useState<StepState | null>(null);
+  const [filter, setFilter] = useState<ShownState | null>(null);
   const [view, setView] = useState<"needs" | "all">("needs");
   const [later, setLater] = useState<string[]>([]);
   // The step on screen stays until staff decide it or put it off, whatever the agent sends meanwhile.
@@ -108,9 +113,10 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
     const title = `${part.name}, ${name(label)}`;
     const result = await run(decide({ id: ticket._id, part: part.key, step: step.key, revision: step.revision, decision }));
     if (!result?.value.eventId) return;
-    const text = decision.kind === "back" ? s.sentBackNow(title) : decision.kind === "answer" ? s.answeredNow(title, decision.answer)
+    const text = decision.kind === "back" ? s.sentBackNow(title) : decision.kind === "answer" ? s.answeredNow(title, brief(decision.answer))
+      : decision.kind === "ask" ? s.askedNow(title) : decision.kind === "customer" ? s.answeredNow(title, brief(step.ask?.state === "answered" ? step.ask.said : ""))
       : s.cell(part.name, name(label), s.state[decision.kind === "ok" ? "done" : decision.state]);
-    setLast({ eventId: result.value.eventId, text, part: part.key, step: step.key, revision: step.revision + 1, waited: step.state === "check" || step.state === "stuck" });
+    setLast({ eventId: result.value.eventId, text, part: part.key, step: step.key, revision: step.revision + 1, waited: step.state === "check" || (step.state === "stuck" && !withCustomer(step)), asked: decision.kind === "ask" });
     setLater(keys => keys.filter(key => key !== cellKey({ part: part.key, step: step.key })));
     // A state picked by hand keeps the focus on its button.
     if (decision.kind !== "set") follow();
@@ -136,6 +142,8 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
   const first = plan && current ? findStep(plan, current) : null;
   const answering = !open && !editing && view === "needs" && first;
   const shown = writable && plan && last && canUndo(plan, last) ? last : null;
+  const askable = Boolean(ticket.hasCustomerOwner);
+  const asked = plan ? plan.parts.reduce((sum, part) => sum + part.steps.filter(withCustomer).length, 0) : 0;
   const map = plan && plan.parts.length > 0 && <StepMap plan={plan} mode="view" filter={filter} onOpen={cell => { setOpen(cell); follow(); }} />;
 
   return <Surface as="section" ref={section} aria-labelledby={headingId} data-slot="ticket-steps">
@@ -143,7 +151,7 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h3 ref={heading} id={headingId} tabIndex={-1} className="text-sm font-semibold outline-none">{s.steps}</h3>
         {plan && plan.total > 0 && approved && <>
-          <StepBar counts={plan.counts} className="flex-1" />
+          <StepBar counts={{ ...plan.counts, stuck: plan.counts.stuck - asked, asked }} className="flex-1" />
           <span className="text-xs tabular-nums text-muted-foreground">{s.of(plan.counts.done, plan.total)}</span>
         </>}
       </div>
@@ -158,9 +166,9 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
               onAdd={async (part, of) => Boolean(await run(edit({ id: ticket._id, edit: { kind: "add", name: part, of } })))}
               onFinish={() => { if (!approved) { void approvePlan(); return; } setEditing(false); heading.current?.focus({ preventScroll: true }); }} />
           : !plan ? null
-            : found ? <StepDetail key={cellKey({ part: found.part.key, step: found.step.key })} ticketId={ticket._id} found={found} writable={writable && approved} busy={busy}
+            : found ? <StepDetail key={cellKey({ part: found.part.key, step: found.step.key })} ticketId={ticket._id} found={found} writable={writable && approved} askable={askable} busy={busy}
               onBack={() => setOpen(null)} onDecide={decision => { void decideStep(found, decision); }} />
-            : answering ? <StepPanel key={`${current.key}:${current.state}`} ticketId={ticket._id} found={first} writable busy={busy}
+            : answering ? <StepPanel key={`${current.key}:${current.state}`} ticketId={ticket._id} found={first} writable askable={askable} busy={busy}
               extra={needs.length > 1 && <Button type="button" variant="ghost" className="ms-auto" onClick={() => { setLast(null); setHeld(""); setLater(keys => [...keys.filter(key => key !== current.key), current.key]); follow(); }}><Clock aria-hidden />{s.later}</Button>}
               onDecide={decision => { void decideStep(first, decision); }} />
               : !writable ? <Disclosure title={s.all}>{map}</Disclosure>
@@ -181,10 +189,10 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
 }
 
 /** What each color means, how many there are, and one tap to find them. */
-function Legend({ plan, filter, onFilter }: { plan: StepPlan; filter: StepState | null; onFilter: (state: StepState | null) => void }) {
+function Legend({ plan, filter, onFilter }: { plan: StepPlan; filter: ShownState | null; onFilter: (state: ShownState | null) => void }) {
   const { s } = useStepCopy();
-  const skipped = plan.parts.reduce((sum, part) => sum + part.steps.filter(step => step.state === "skip").length, 0);
-  const states = stepOrder.map(state => ({ state, count: state === "skip" ? skipped : plan.counts[state] })).filter(item => item.count > 0);
+  const shown = plan.parts.flatMap(part => part.steps.map(shownState));
+  const states = stepOrder.map(state => ({ state, count: shown.filter(item => item === state).length })).filter(item => item.count > 0);
   return <div role="group" aria-label={s.show} className="-mx-2 -my-1 flex flex-wrap">
     {states.map(({ state, count }) => <button key={state} type="button" aria-pressed={filter === state}
       onClick={() => onFilter(filter === state ? null : state)}

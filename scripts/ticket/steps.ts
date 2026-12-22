@@ -78,7 +78,9 @@ function openStep(target: string, step: Step) {
   return {
     step: target, state: step.state,
     ...(step.question === undefined ? {} : { question: step.question }),
+    ...(step.withCustomer ? { waitingFor: "customer" as const } : {}),
     ...(step.answer === undefined ? {} : { answer: step.answer }),
+    ...(step.answerFrom ? { answerFrom: step.answerFrom } : {}),
     ...(step.note === undefined ? {} : { sentBack: step.note || true }),
   };
 }

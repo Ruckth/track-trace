@@ -5,6 +5,7 @@
 .step-dot[data-state="in_progress"] { background: hsl(var(--step-in-progress)); }
 .step-dot[data-state="check"] { background: hsl(var(--step-check)); }
 .step-dot[data-state="stuck"] { background: hsl(var(--step-stuck)); }
+.step-dot[data-state="asked"] { background: hsl(var(--step-asked)); }
 .step-dot[data-state="skip"] { background: repeating-linear-gradient(135deg, hsl(var(--foreground) / .3) 0 1px, transparent 1px 4px); }
 .step-map { display: grid; gap: .625rem; align-items: start; --step-name: 7rem; }
 .step-scroll { min-width: 0; overflow-x: auto; }
@@ -30,6 +31,7 @@
 .step-cell[data-state="in_progress"] { --step-fill: hsl(var(--step-in-progress)); }
 .step-cell[data-state="check"] { --step-fill: hsl(var(--step-check)); }
 .step-cell[data-state="stuck"] { --step-fill: hsl(var(--step-stuck)); }
+.step-cell[data-state="asked"] { --step-fill: hsl(var(--step-asked)); }
 .step-cell[data-state="todo"] { border-color: hsl(var(--border)); }
 .step-cell[data-state="skip"] {
   background-image: repeating-linear-gradient(135deg, hsl(var(--foreground) / .14) 0 2px, transparent 2px 6px);
