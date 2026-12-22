@@ -1,12 +1,15 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, MoreHorizontal } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
-import { Badge } from "@/components/ui/badge";
 import { Button, IconButton } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Select } from "@/components/ui/select";
 import { Surface } from "@/components/ui/surface";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TicketCustomerReply } from "./ticket-customer-reply";
-import { TicketCard, type OpenTicket } from "./ticket-card";
+import { StaffTicketRow, type OpenTicket } from "./staff-ticket-row";
+import { TicketList } from "./ticket-row";
+import { TicketStatusMark } from "./ticket-status-mark";
 import { TicketUrgency } from "./ticket-urgency";
 import { TicketRowAction } from "./ticket-row-action";
 import { TicketPurgeEligibility } from "./ticket-purge-eligibility";
@@ -14,7 +17,6 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 import type { TicketStatus } from "@/lib/types";
 import { TicketTagList } from "@/components/ticket-tags";
-import { statusMeta } from "@/components/ticket-status";
 import { useI18n } from "@/lib/i18n";
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
@@ -30,7 +32,7 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
   busy?: ReadonlySet<string>;
   emptyText: string;
 }) {
-  const { t, formatDate } = useI18n(); const c = useExplorerCopy();
+  const { formatDate } = useI18n(); const c = useExplorerCopy();
   const desktop = useMediaQuery("(min-width: 768px)");
   const result = paginateTickets(items, page, pageSize);
   const columns: { field: SortField; label: string; className?: string }[] = [
@@ -57,29 +59,28 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
           </optgroup>)}
         </Select>
       </label>
-    {desktop ? <Surface level="panel" className="overflow-hidden rounded-xl p-0 sm:p-0">
+    {desktop ? <Surface level="panel" className="overflow-hidden p-0 sm:p-0">
       <Table aria-label={c.table}>
         <TableHeader className="aurora-toolbar"><TableRow className="hover:bg-transparent">{columns.map(({field,label,className}) => <TableHead key={field} scope="col" className={cn("h-9", className)} aria-sort={sort.field === field ? sort.direction === "asc" ? "ascending" : "descending" : undefined}>
-          <Button size="sm" variant="ghost" className="-ml-2 text-xs text-muted-foreground" onClick={() => onSort({field,direction: sort.field === field && sort.direction === "asc" ? "desc" : "asc"})}>{label}{sort.field === field ? sort.direction === "asc" ? <ArrowUp aria-hidden /> : <ArrowDown aria-hidden /> : <ArrowUpDown aria-hidden />}</Button>
-        </TableHead>)}<TableHead scope="col" className="h-9 text-xs">{c.action}</TableHead></TableRow></TableHeader>
-        <TableBody className="[&_td]:py-1">{result.rows.map((item) => <TableRow key={item._id} className="hover:bg-primary/5">
+          <Button size="sm" variant="ghost" className="-ms-2.5 text-xs text-muted-foreground" onClick={() => onSort({field,direction: sort.field === field && sort.direction === "asc" ? "desc" : "asc"})}>{label}{sort.field === field ? sort.direction === "asc" ? <ArrowUp aria-hidden /> : <ArrowDown aria-hidden /> : <ArrowUpDown aria-hidden />}</Button>
+        </TableHead>)}<TableHead scope="col" className="h-9 ps-4 text-xs">{c.action}</TableHead></TableRow></TableHeader>
+        <TableBody className="text-control [&_td]:h-10 [&_td]:py-0.5">{result.rows.map((item) => <TableRow key={item._id} className="hover:bg-primary/5">
           <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">{formatTicketNumber(item.ticketNumber, item.projectKey)}</TableCell>
-          <TableCell><button type="button" data-ticket-id={item._id} className="min-h-9 min-w-28 max-w-xs break-words rounded text-left font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => onSelect(item._id)} aria-label={`${c.open} ${formatTicketNumber(item.ticketNumber, item.projectKey)}: ${item.title}`}>{item.title}</button>{item.archivedAt !== undefined && <Badge className="ml-2">{c.archived}</Badge>}
+          <TableCell><button type="button" data-ticket-id={item._id} className="min-h-control-sm min-w-28 max-w-xs break-words rounded text-left text-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => onSelect(item._id)} aria-label={`${c.open} ${formatTicketNumber(item.ticketNumber, item.projectKey)}: ${item.title}`}>{item.title}</button>{item.archivedAt !== undefined && <Chip className="ml-2">{c.archived}</Chip>}
             {item.lifecycle === "archived" && <TicketPurgeEligibility archivedAt={item.archivedAt} blocked={"purgeBlocked" in item && item.purgeBlocked === true} />}</TableCell>
           <TableCell className="hidden xl:table-cell"><div className="min-w-24"><TicketTagList tags={item.tags ?? []} /></div></TableCell>
-          <TableCell><Badge className={`${statusMeta(item.status).tone} whitespace-nowrap`}>{t(statusMeta(item.status).labelKey)}</Badge><TicketCustomerReply item={item} /></TableCell>
-          <TableCell><TicketUrgency score={item.urgencyScore} /></TableCell>
+          <TableCell><div className="flex flex-wrap items-center gap-x-2 gap-y-0.5"><TicketStatusMark status={item.status} className="whitespace-nowrap" /><TicketCustomerReply item={item} /></div></TableCell>
+          <TableCell><TicketUrgency labelled score={item.urgencyScore} /></TableCell>
           <TableCell className="hidden whitespace-nowrap text-muted-foreground lg:table-cell">{formatDate(item.createdAt)}</TableCell>
           <TableCell className="hidden whitespace-nowrap text-muted-foreground 2xl:table-cell">{formatDate(item.updatedAt)}</TableCell>
           <TableCell><TicketRowAction item={item} busy={busy?.has(item._id)}
             onMove={(_id, status) => onMove(item, status)} onRestore={onRestore} /></TableCell>
         </TableRow>)}{!result.rows.length && <TableRow><TableCell colSpan={columns.length + 1} className="h-32 text-center text-muted-foreground">{emptyText}</TableCell></TableRow>}</TableBody>
       </Table>
-    </Surface> : <div className="space-y-2">
-      {result.rows.map(item => <TicketCard key={item._id} item={item} onSelect={onSelect} showUnscored
-        onMove={(_id, status) => onMove(item, status)} onRestore={onRestore} busy={busy?.has(item._id)} />)}
-      {!result.rows.length && <Surface level="panel" className="text-center text-sm text-muted-foreground">{emptyText}</Surface>}
-    </div>}
+    </Surface> : result.rows.length ? <TicketList>
+      {result.rows.map(item => <li key={item._id}><StaffTicketRow item={item} onSelect={onSelect} showUnscored
+        onMove={(_id, status) => onMove(item, status)} onRestore={onRestore} busy={busy?.has(item._id)} /></li>)}
+    </TicketList> : <EmptyState title={emptyText} />}
     <nav aria-label={c.page} className="flex flex-wrap items-center justify-between gap-3">
       <p aria-live="polite" className="text-sm text-muted-foreground">{c.page} <span className="font-medium text-foreground">{result.page}</span> {c.of} {result.pages} · {items.length} {c.results}</p>
       <div className="aurora-control flex flex-wrap items-center gap-0.5 rounded-lg p-0.5">

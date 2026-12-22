@@ -4,7 +4,9 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { ArrowRight, Columns3, List, MoreHorizontal, Paperclip, Pencil, Plus, SearchX, Table2, Trash2, X } from "lucide-react";
+import { AttachmentsExample, TicketsExample } from "./gallery-tickets";
 import { TicketFilterPopover } from "../../src/components/ticket-filter-popover";
+import { TicketStatusDot } from "../../src/components/ticket-status-mark";
 import { statuses } from "../../src/components/ticket-status";
 import type { TicketStatus } from "../../src/lib/types";
 import { Button, IconButton } from "../../src/components/ui/button";
@@ -164,13 +166,13 @@ function Surfaces() {
   const [lane, setLane] = useState<TicketStatus>("new");
   return <Section id="surfaces" title="Surface and Segmented">
     <Row><Segmented label="View" value={view} onChange={setView} iconsOnPhone options={[
-      { value: "queue", label: t("queueLabel"), icon: List }, { value: "board", label: "Board", icon: Columns3 }, { value: "table", label: "Table", icon: Table2 },
+      { value: "queue", label: t("queueLabel"), icon: <List aria-hidden /> }, { value: "board", label: "Board", icon: <Columns3 aria-hidden /> }, { value: "table", label: "Table", icon: <Table2 aria-hidden /> },
     ]} /></Row>
     <Segmented fill label={t("filterTickets")} value={filter} onChange={setFilter} options={[
       { value: "all", label: t("allTickets"), count: 12 }, { value: "active", label: t("activeTickets"), count: 7 }, { value: "archive", label: t("archive"), count: "–" },
     ]} />
     <Segmented fill stacked followFocus label={t("boardStatusTabs")} value={lane} onChange={setLane}
-      options={statuses.map(({ value, labelKey, icon }, index) => ({ value, icon, label: t(labelKey), count: index * 7 }))} />
+      options={statuses.map(({ value, labelKey }, index) => ({ value, icon: <TicketStatusDot status={value} />, label: t(labelKey), count: index * 7 }))} />
     <Surface className="text-control">{t("myTicketsEmptyHint")}</Surface>
     <Surface as="ul" level="list">{statuses.slice(0, 3).map(status => <li key={status.value} className="px-3 py-2 text-control">{t(status.labelKey)}</li>)}</Surface>
   </Section>;
@@ -229,6 +231,8 @@ createRoot(document.getElementById("root")!).render(<LanguageProvider>
     <Disclosures />
     <Surfaces />
     <Overlays />
+    <Section id="tickets" title="Ticket status, chips, rows and card"><TicketsExample /></Section>
+    <Section id="attachments" title="Draft attachments"><AttachmentsExample /></Section>
   </main>
   <HintHost />
 </LanguageProvider>);

@@ -23,9 +23,9 @@ export function StaffViewSwitcher({ view, archived, onSelect }: { view: ListView
   const { t } = useI18n();
   const copy = useExplorerCopy();
   const options = [
-    { value: "queue", label: t("queueLabel"), icon: List },
-    { value: "board", label: copy.board, icon: Columns3 },
-    { value: "table", label: copy.table, icon: Table2 },
+    { value: "queue", label: t("queueLabel"), icon: <List aria-hidden /> },
+    { value: "board", label: copy.board, icon: <Columns3 aria-hidden /> },
+    { value: "table", label: copy.table, icon: <Table2 aria-hidden /> },
   ] as const;
   return <Segmented id="staff-ticket-layout" label={copy.view} value={view} onChange={onSelect} iconsOnPhone
     options={options.filter(option => !archived || option.value !== "board")} />;
@@ -120,11 +120,11 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
         <div className="min-w-0 flex-1">{search}</div>
         <IconButton className="shrink-0" label={s.searchClose}
           aria-expanded aria-controls={searchRow} onClick={() => togglePhoneSearch(false)}>
-          <X aria-hidden className="!size-5" />
+          <X aria-hidden className="max-lg:!size-5" />
         </IconButton>
       </>}
     </div>
-    <div className={cn("flex min-h-control min-w-0 items-center gap-1 px-1 sm:px-3 lg:min-h-[52px] lg:flex-wrap lg:gap-1.5 lg:py-1", showPhoneSearch && "hidden")}>
+    <div className={cn("flex min-h-control min-w-0 items-center gap-1 px-1 sm:px-3 lg:min-h-12 lg:flex-wrap lg:gap-1.5 lg:py-1", showPhoneSearch && "hidden")}>
       {projects && current && <div className="min-w-[66px] flex-1 lg:max-w-xs lg:flex-none">
         <ProjectSwitcher compact projects={projects} current={current} onSelect={onSelectProject}
           onCreate={desktop && owner && legacyToolsEnabled ? () => onTool("project") : undefined}
@@ -133,7 +133,7 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
       {projectTools && desktop && <DropdownMenu {...manageRoot}>
         <DropdownMenuTrigger ref={setManageTrigger} render={<Button type="button" variant="ghost" className="shrink-0 px-2" hint={s.manageProject} />}
           aria-label={s.manageProject}>
-          <Settings2 aria-hidden className="!size-5" /><span className="hidden xl:inline">{s.manageProject}</span>
+          <Settings2 aria-hidden className="max-lg:!size-5" /><span className="hidden xl:inline">{s.manageProject}</span>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-64">
           {projectMenuItems(manageTool)}
@@ -144,7 +144,7 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
         {!desktop && search && <IconButton ref={searchToggle} className="relative"
           label={searchLabel} aria-expanded={false} aria-controls={searchRow}
           onClick={() => togglePhoneSearch(true)}>
-          <Search aria-hidden className="!size-5" />
+          <Search aria-hidden className="max-lg:!size-5" />
           {searchActive && <span aria-hidden className="absolute right-2 top-2 size-2 rounded-full bg-primary ring-2 ring-background" />}
         </IconButton>}
         {shop}
@@ -153,7 +153,7 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
         <DropdownMenu {...menuRoot}>
           <DropdownMenuTrigger ref={setMenuTrigger} render={<Button type="button" variant="ghost" className="px-2 xl:px-3" hint={t("queueMore")} />}
             aria-label={t("queueMore")}>
-            <MoreHorizontal aria-hidden className="!size-5" /><span className="hidden xl:inline">{t("queueMore")}</span>
+            <MoreHorizontal aria-hidden className="max-lg:!size-5" /><span className="hidden xl:inline">{t("queueMore")}</span>
           </DropdownMenuTrigger>
           {/* Kept mounted so sign-out stays wired while a modal owns pointer input. */}
           <DropdownMenuContent keepMounted align="end" className="w-64">

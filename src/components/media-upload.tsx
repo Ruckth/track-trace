@@ -3,8 +3,10 @@ import { attachmentName } from "@/lib/attachment-names";
 import { canMarkupImage, type PendingMedia } from "@/lib/types";
 import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
 import { Sortable, SortableItem, SortableItemHandle } from "@/components/reui/sortable";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { Notice } from "@/components/ui/notice";
+import { Surface } from "@/components/ui/surface";
 import { supportsCamera } from "@/lib/camera";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -18,13 +20,13 @@ import {
 } from "@/lib/media-ux-copy";
 import { cn } from "@/lib/utils";
 import {
+  Brush,
   Camera,
   ChevronDown,
   ClipboardPaste,
   FileImage,
   GripVertical,
   MapPin,
-  Pencil,
   PlayCircle,
   Star,
   Upload,
@@ -244,7 +246,7 @@ export function MediaUploadField({
   return (
     <div
       className={cn(
-        "relative space-y-3 rounded-xl transition-colors",
+        "relative space-y-2 rounded-xl transition-colors",
         isDragging && "bg-primary/5 ring-2 ring-primary/60",
       )}
       ref={field}
@@ -306,10 +308,10 @@ export function MediaUploadField({
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        <span data-slot="photo-capacity" className="rounded-md bg-muted/60 px-2 py-0.5 font-medium">
+        <span data-slot="photo-capacity">
           {copy.photoSlots(capacity.imageUsed, capacity.imageLimit, capacity.imageRemaining)}
         </span>
-        <span data-slot="video-capacity" className="rounded-md bg-muted/60 px-2 py-0.5 font-medium">
+        <span data-slot="video-capacity">
           {copy.videoSlots(capacity.videoUsed, capacity.videoLimit, capacity.videoRemaining)}
         </span>
       </div>
@@ -400,18 +402,16 @@ export function MediaUploadField({
         </div>
       ) : (
         <>
-          <div className="flex items-center justify-between gap-3 rounded-xl bg-muted/45 px-3 py-2.5">
-            <div className="min-w-0">
-              <p className="text-sm font-medium">{t("filesReady", { count: items.length })}</p>
-              <p id={orderHint} className="text-xs leading-4 text-muted-foreground">
-                {t("reorderHint")}
-              </p>
-            </div>
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+            <p className="text-control font-medium text-foreground">{t("filesReady", { count: items.length })}</p>
+            <p id={orderHint} className={cn(items.length < 2 && "sr-only")}>{t("reorderHint")}</p>
           </div>
           {positionIndex >= 0 && (
-            <fieldset
+            <Surface
+              as="fieldset"
+              level="inset"
               id={positionId}
-              className="flex flex-wrap items-center gap-1.5 rounded-md border border-transparent bg-muted/40 p-2"
+              className="flex flex-wrap items-center gap-1.5"
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
                   event.preventDefault();
@@ -420,7 +420,7 @@ export function MediaUploadField({
                 }
               }}
             >
-              <legend className="px-1 text-sm">
+              <legend className="float-left mb-1 w-full text-xs font-medium [overflow-wrap:anywhere]">
                 {t("filePosition", { name: attachmentName(items[positionIndex]) })}
               </legend>
               {positionIndex > 0 && (
@@ -435,126 +435,110 @@ export function MediaUploadField({
                 </Button>
               )}
               {items.map((file, index) => (
-                <button
+                <Button
                   type="button"
+                  size="icon-sm"
+                  variant={index === positionIndex ? "secondary" : "ghost"}
                   key={file.id}
                   autoFocus={index === positionIndex}
                   aria-pressed={index === positionIndex}
-                  className="min-h-control min-w-control rounded-md border border-transparent bg-muted/40 px-2 aria-pressed:bg-muted focus-visible:ring-2"
                   onClick={() => placeFile(positionIndex, index)}
                 >
                   {index + 1}
-                </button>
+                </Button>
               ))}
-            </fieldset>
+            </Surface>
           )}
           <Sortable
             value={items}
             onValueChange={onItemsChange}
             getItemValue={(item) => item.id}
-            strategy="grid"
-            className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4"
+            strategy="vertical"
+            className="divide-y divide-border/60 rounded-xl border border-border/60"
           >
             {items.map((item, index) => {
+              const name = attachmentName(item);
               const noteCount = annotationCounts[item.id] ?? 0;
               const noteBadgeId = `${noteBadgePrefix}-${item.id}`;
               return (
-                <SortableItem key={item.id} value={item.id} disabled={disabled}>
-                  <div className="group relative aspect-square overflow-hidden rounded-xl border bg-black shadow-sm">
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => onPreviewItem?.(item)}
-                      aria-label={t("openMedia", { name: attachmentName(item) })}
-                      aria-describedby={noteCount > 0 ? noteBadgeId : undefined}
-                      className="absolute inset-0 block h-full w-full disabled:cursor-not-allowed"
+                <SortableItem key={item.id} value={item.id} disabled={disabled} data-attachment-row
+                  className="flex min-w-0 flex-wrap items-center gap-1 bg-card p-1 first:rounded-t-xl last:rounded-b-xl">
+                  {items.length > 1 && (
+                    <SortableItemHandle
+                      render={<IconButton size="sm" label={t("reorderFile", { name })} disabled={disabled} />}
+                      data-order-handle={item.id}
+                      aria-describedby={orderHint}
+                      aria-expanded={positioning === item.id}
+                      aria-controls={positionId}
+                      onClick={() => setPositioning((current) => (current === item.id ? null : item.id))}
+                      onKeyDownCapture={(event) => {
+                        // Enter and Space activate the position chooser; pointer dragging uses the same handle.
+                        if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+                      }}
+                      className="shrink-0 text-muted-foreground"
                     >
-                      {item.isVideo ? (
-                        <>
-                          <video
-                            className="h-full w-full object-cover opacity-80"
-                            src={item.previewUrl}
-                            muted
-                            playsInline
-                            preload="metadata"
-                          />
-                          <PlayCircle
-                            aria-hidden="true"
-                            className="pointer-events-none absolute left-1/2 top-1/2 size-6 -translate-x-1/2 -translate-y-1/2 text-white"
-                          />
-                        </>
-                      ) : (
-                        <img
-                          className="h-full w-full object-cover"
-                          src={item.previewUrl}
-                          alt={attachmentName(item)}
-                        />
-                      )}
-                    </button>
-                    {index === 0 ? (
-                      <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-black/75 px-1.5 py-0.5 text-xs font-medium text-white">
-                        {t("cover")}
-                      </span>
-                    ) : null}
-                    {noteCount > 0 ? (
-                      <span
-                        id={noteBadgeId}
-                        className="pointer-events-none absolute bottom-1 right-1 flex items-center gap-1 rounded bg-black/75 px-1.5 py-0.5 text-xs font-medium text-white"
-                      >
-                        <MapPin className="size-3" aria-hidden="true" />
-                        {copy.noteCount(noteCount)}
-                      </span>
-                    ) : null}
-                    {items.length > 1 && (
-                      <SortableItemHandle
-                        render={<button type="button" disabled={disabled} />}
-                        data-order-handle={item.id}
-                        aria-label={t("reorderFile", { name: attachmentName(item) })}
-                        aria-describedby={orderHint}
-                        aria-expanded={positioning === item.id}
-                        aria-controls={positionId}
-                        onClick={() => setPositioning((current) => (current === item.id ? null : item.id))}
-                        onKeyDownCapture={(event) => {
-                          // Enter and Space activate the position chooser; pointer dragging uses the same handle.
-                          if (event.key === "Enter" || event.key === " ") event.stopPropagation();
-                        }}
-                        className="absolute left-1 top-1 z-10"
-                      >
-                        <span className="flex size-control items-center justify-center rounded-full border bg-background/90 shadow-sm">
-                          <GripVertical className="size-4" aria-hidden="true" />
-                        </span>
-                      </SortableItemHandle>
-                    )}
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => removeItem(item.id)}
-                      aria-label={t("removeFile", { name: attachmentName(item) })}
-                      className="absolute right-1 top-1 z-10 flex size-control items-center justify-center rounded-full border bg-background/90 shadow-sm hover:bg-destructive hover:text-destructive-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <X className="size-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                  <AttachmentFilename
-                    item={item}
-                    ticketTitle={ticketTitle}
-                    position={index + 1}
-                    onRename={onRenameAttachment}
-                    disabled={disabled}
-                  />
-                  {onEditImage && canMarkupImage(item.file) && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="w-full"
-                      disabled={disabled}
-                      aria-label={t("editImageNamed", { name: attachmentName(item) })}
-                      onClick={() => onEditImage(item)}
-                    >
-                      <Pencil aria-hidden="true" /> {t("editDraftImage")}
-                    </Button>
+                      <GripVertical aria-hidden="true" />
+                    </SortableItemHandle>
                   )}
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => onPreviewItem?.(item)}
+                    aria-label={t("openMedia", { name })}
+                    aria-describedby={noteCount > 0 ? noteBadgeId : undefined}
+                    className="relative size-12 shrink-0 overflow-hidden rounded-md bg-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:cursor-not-allowed"
+                  >
+                    {item.isVideo ? (
+                      <>
+                        <video
+                          className="size-full object-cover opacity-80"
+                          src={item.previewUrl}
+                          muted
+                          playsInline
+                          preload="metadata"
+                        />
+                        <PlayCircle
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 m-auto size-5 text-white"
+                        />
+                      </>
+                    ) : (
+                      <img className="size-full object-cover" src={item.previewUrl} alt={name} />
+                    )}
+                  </button>
+                  {/* Below this width the actions move to a second line instead of squeezing the name. */}
+                  <div className="min-w-0 flex-[1_1_7rem]">
+                    <AttachmentFilename
+                      item={item}
+                      ticketTitle={ticketTitle}
+                      position={index + 1}
+                      onRename={onRenameAttachment}
+                      disabled={disabled}
+                    />
+                    {(index === 0 || noteCount > 0) && (
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1.5 text-xs text-muted-foreground">
+                        {index === 0 && <Chip>{t("cover")}</Chip>}
+                        {noteCount > 0 && (
+                          <span id={noteBadgeId} className="flex items-center gap-1">
+                            <MapPin className="size-3.5" aria-hidden="true" />
+                            {copy.noteCount(noteCount)}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="ms-auto flex shrink-0 items-center">
+                    {onEditImage && canMarkupImage(item.file) && (
+                      <Button type="button" size="sm" variant="ghost" className="max-sm:px-0" aria-label={t("editImageNamed", { name })}
+                        disabled={disabled} onClick={() => onEditImage(item)}>
+                        <Brush aria-hidden="true" /><span className="max-sm:hidden">{t("editDraftImage")}</span>
+                      </Button>
+                    )}
+                    <IconButton size="sm" className="text-muted-foreground hover:text-destructive" label={t("removeFile", { name })}
+                      disabled={disabled} onClick={() => removeItem(item.id)}>
+                      <X aria-hidden="true" />
+                    </IconButton>
+                  </div>
                 </SortableItem>
               );
             })}

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { Columns3, Inbox, RotateCw, SearchX, Table2 } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Loading } from "@/components/ui/loading";
 import { Segmented } from "@/components/ui/segmented";
 import { TicketFilterPopover } from "@/components/ticket-filter-popover";
-import { TicketCard, type OpenTicket } from "@/components/ticket-card";
+import { StaffTicketRow, type OpenTicket } from "@/components/staff-ticket-row";
+import { TicketList } from "@/components/ticket-row";
 import { createFilterQuery, createFilterRule } from "@/components/reui/filters/filters-query";
 import type { FilterQuery } from "@/components/reui/filters/filters-types";
 import { countCommittedRules, filterTickets, sortTickets, type ExplorerSort, type ExplorerTag } from "@/lib/ticket-explorer";
@@ -173,8 +174,10 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
     else setBoardLane(lane);
   };
   const fallback = <Loading rows={4} />;
-  const summary = (item: TicketSummary) => <TicketCard key={item._id} item={item} onSelect={onSelect} selected={item._id === selectedId}
-    busy={workspace?.busy.has(item._id)} onMove={(_id, status) => { void onMove(item, status); }} onRestore={onRestore} />;
+  const list = (rows: TicketSummary[]) => <TicketList>{rows.map(item => <li key={item._id}>
+    <StaffTicketRow item={item} onSelect={onSelect} selected={item._id === selectedId} busy={workspace?.busy.has(item._id)}
+      onMove={(_id, status) => { void onMove(item, status); }} onRestore={onRestore} />
+  </li>)}</TicketList>;
 
   const showQueueRefresh = workspace && view === "queue" && !search && !showArchived;
   return <section className="min-w-0 space-y-2 sm:space-y-3">
@@ -182,7 +185,7 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
       {!filters && <TicketFilterPopover activeCount={rules.count} onClear={rules.reset}><TicketFilterFields rules={rules} tags={tags} /></TicketFilterPopover>}
       {!workspace && search && onSearch && <Button variant="ghost" size="sm" onClick={() => onSearch("")}>{t("clearSearch")}</Button>}
       {!workspace && <Segmented label={c.view} value={view === "board" ? "board" : "table"} onChange={setLocalView}
-        options={[{ value: "board", label: c.board, icon: Columns3 }, { value: "table", label: c.table, icon: Table2 }]} />}
+        options={[{ value: "board", label: c.board, icon: <Columns3 aria-hidden /> }, { value: "table", label: c.table, icon: <Table2 aria-hidden /> }]} />}
       {showQueueRefresh && <>
         {!loading && !filtering && ordered.length > 0 && <p className="min-w-0 flex-1 text-xs text-muted-foreground">
           {t("loadedTickets", { count: ordered.length })} · {t("queuePriority")}
@@ -207,10 +210,10 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
           onSelect={onSelect} onMoveCard={onMove} />
       : ordered.length ? <div className="space-y-2">
         {!showQueueRefresh && !search && !filtering && <p className="text-xs text-muted-foreground">{t("loadedTickets", { count: ordered.length })}{!showArchived ? ` · ${t("queuePriority")}` : ""}</p>}
-        {ordered.map(summary)}
+        {list(ordered)}
       </div> : <EmptyState role="status" icon={search || filtering ? SearchX : Inbox} title={emptyText} />}
     </Suspense>
-    {board && !workspace && showArchived && <section className="space-y-2"><h2>{t("archivedTicket")}</h2>{archived.map(summary)}</section>}
+    {board && !workspace && showArchived && <section className="space-y-2"><h2>{t("archivedTicket")}</h2>{archived.length > 0 && list(archived)}</section>}
     {!loading && !board && morePages && <Button variant="outline" disabled={loadingMore} onClick={loadMore}>{t("loadOlder")}</Button>}
   </section>;
 }

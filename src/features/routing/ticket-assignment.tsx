@@ -25,6 +25,25 @@ export function TicketAssignment({ ticket }: { ticket: Ticket }) {
   return <AssignmentEditor ticket={ticket} assignment={assignment} settings={settings} />;
 }
 
+/** The current area and assignee, for the facts under the Ticket title. */
+export function TicketAssignmentFacts({ ticket }: { ticket: Ticket }) {
+  const settings = useRoutingSettings(ticket.projectId);
+  const assignment = useRoutingAssignment(ticket._id);
+  const { copy, language } = useRoutingCopy();
+  if (!settings || !assignment) return null;
+  const area = settings.policy.areas.find(item => item.code === assignment.value?.area);
+  return <>
+    {area && <div>
+      <dt className="text-xs text-muted-foreground">{copy.area}</dt>
+      <dd className="flex min-h-control-sm items-center">{area[language]}</dd>
+    </div>}
+    <div>
+      <dt className="text-xs text-muted-foreground">{copy.assignee}</dt>
+      <dd className="flex min-h-control-sm items-center">{assignment.assigneeName ?? (assignment.value?.assignee ? copy.assignee : copy.unassigned)}{assignment.value?.held && ` · ${copy.held}`}</dd>
+    </div>
+  </>;
+}
+
 function AssignmentEditor({ ticket, assignment, settings }: {
   ticket: Ticket; assignment: Assignment; settings: RoutingSettings;
 }) {
@@ -64,16 +83,18 @@ function AssignmentEditor({ ticket, assignment, settings }: {
     });
   }
 
-  return <section aria-label={copy.assignment} className="space-y-3 border-t pt-3">
-    <div className="flex flex-wrap items-baseline justify-between gap-2">
+  const active = ticket.lifecycle === "active";
+  return <section aria-label={copy.assignment} className="space-y-2 border-t pt-2">
+    {/* An active Ticket shows its area and assignee under the title. */}
+    {!active && <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h3 className="text-sm font-semibold">{copy.assignment}</h3>
       <p className="text-sm text-muted-foreground">
         {assignment.assigneeName ?? (assignment.value?.assignee ? copy.assignee : copy.unassigned)}
         {currentArea && ` · ${currentArea[language]}`}{assignment.value?.held && ` · ${copy.held}`}
       </p>
-    </div>
+    </div>}
     {assignment.needsReview && <Notice role="status">{copy.needsReview}</Notice>}
-    {ticket.lifecycle === "active" && <Disclosure title={copy.editAssignment} bodyClassName="space-y-2 pb-1">
+    {active && <Disclosure title={copy.editAssignment} bodyClassName="space-y-2 pb-1">
       <form className="grid gap-2 sm:grid-cols-2" onSubmit={save}>
         <Field label={copy.area}>
           <Select value={area} disabled={busy} onChange={event => update({ area: event.target.value, assignee: "" })}>

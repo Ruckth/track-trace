@@ -180,8 +180,8 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     assert.ok(id);
 
     await customer.page.getByRole("button", { name: copy(language, "detailBack"), exact: true }).click();
-    const customerRow = customer.page.locator(`button[data-ticket-id="${id}"]`);
-    assert.ok((await customerRow.getAttribute("aria-label"))?.includes(name));
+    const customerRow = customer.page.locator(`[data-ticket-row="${id}"]`);
+    assert.ok((await customerRow.locator("button[data-ticket-id]").getAttribute("aria-label"))?.includes(name));
     await customerRow.click();
     await customer.page.getByRole("heading", { name, exact: true }).waitFor();
     await customer.page.goBack();
@@ -277,7 +277,11 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     assert.equal(await replyBox.evaluate(input => input === document.activeElement), true);
     const sharedPage = customer.page.getByRole("link", { name: copy(language, "openPageNamed", { name: "details.html" }), exact: true });
     assert.equal(await sharedPage.getAttribute("href"), hostedUrl);
-    if (language === "en") await expectAccessible(customer.page, "Customer Ticket thread");
+    if (language === "en") {
+      // From the top, no control is half scrolled under the sticky header, which axe reports as a small target.
+      await customer.page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+      await expectAccessible(customer.page, "Customer Ticket thread");
+    }
     const [popup] = await Promise.all([customer.context.waitForEvent("page"), sharedPage.click()]);
     await popup.getByRole("heading", { name: "Fixture details", exact: true }).waitFor();
     await popup.close();
@@ -314,7 +318,7 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     assert.equal(await external.getAttribute("href"), "https://example.com/device");
     assert.equal(await external.getAttribute("rel"), "noopener noreferrer");
 
-    await staff.page.locator("[data-message-id]").filter({ hasText: reply }).getByRole("button").last().click();
+    await staff.page.locator("[data-message-id]").filter({ hasText: reply }).getByRole("button", { name: new RegExp("^" + copy(language, "threadReply")) }).click();
     await staff.page.getByText(copy(language, "threadQuoting", { quote: reply }), { exact: true }).waitFor();
     await staffReply.fill("Thanks. I can reproduce this now.");
     await staff.page.getByRole("button", { name: copy(language, "sendReply"), exact: true }).click();
@@ -689,7 +693,7 @@ test("a Waiting Ticket without a specific question explains how to send an updat
     await page.getByRole("button", { name: copy("en", "closeDialog"), exact: true }).click();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("group", { name: copy("en", "filterTickets") }).getByRole("button", { name: /^Waiting/ }).click();
-    const row = page.locator(`button[data-ticket-id="${id}"]`);
+    const row = page.locator(`[data-ticket-row="${id}"]`);
     await row.getByText(copy("en", "feedWaitingUpdate"), { exact: true }).waitFor();
     await row.click();
     const prompt = page.getByRole("complementary", { name: copy("en", "feedWaitingUpdate"), exact: true });
@@ -1407,9 +1411,9 @@ test("staff explorer keeps table and filters across indexed search, tag assignme
     await disclosure(dialog, copy("en", "ticketTags")).click();
     await dialog.getByLabel(copy("en", "tagName"), { exact: true }).fill(tagName);
     await dialog.getByRole("button", { name: copy("en", "createTag"), exact: true }).click();
-    const tag = dialog.getByRole("button", { name: `+ ${tagName}`, exact: true });
+    const tag = dialog.getByRole("button", { name: tagName, exact: true });
     await tag.click();
-    await dialog.getByRole("button", { name: `✓ ${tagName}`, exact: true }).waitFor();
+    await tag.and(dialog.locator("[aria-pressed=true]")).waitFor();
     const assigned = await convex.query(api.tickets.getTicket, { token: f.token, id });
     assert.deepEqual(assigned?.tags.map(t => t.name), [tagName]);
     await dialog.getByRole("button", { name: "Close dialog", exact: true }).click();
@@ -1533,6 +1537,8 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       for (const width of [320, 390]) {
         await page.setViewportSize({ width, height: 740 });
         await surface.waitFor({ state: "visible" });
+        // Measure what is painted: the resize event itself runs before the app lays out for the new width.
+        await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
         const dimensions = await surface.evaluate(element => ({
           page: document.documentElement.scrollWidth,
           viewport: document.documentElement.clientWidth,
@@ -2342,7 +2348,7 @@ test("staff: the real sample page publishes, renders every screenshot and opens 
 });
 
 for (const role of ["staff", "customer"] as const) {
-  test(`${role}: thumbnail pencil renames the attachment beside its filename`, async () => {
+  test(`${role}: the filename button renames the attachment`, async () => {
     const device = role === "customer" ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : {};
     const { context, page, title, errors, uploads } = await openWith(await browsers.get(), role, "en", undefined, device);
     const button = (name: string) => page.getByRole("button", { name, exact: true });
@@ -2350,7 +2356,7 @@ for (const role of ["staff", "customer"] as const) {
       await title.fill("Payment screen freezes");
       await files(page, "checkout.png");
       const rename = button("Rename checkout.png");
-      assert.equal(await rename.textContent(), "");
+      assert.equal(await rename.textContent(), "checkout.png");
       assert.equal(await rename.locator("svg.lucide-pencil").count(), 1);
       assert.equal(await button("Use suggestion").count(), 0);
       await rename.click();

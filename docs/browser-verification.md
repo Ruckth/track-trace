@@ -103,7 +103,7 @@ in `tests/browser/accessibility.test.ts`.
 | **Keyboard-only creation** (staff en, customer th) | Escape, Enter, Tab ×25, Shift+Tab ×25, implicit submit | Escape returns focus to New Ticket; Tab stays in the modal; empty submit keeps focus on the title with `aria-invalid` and `aria-describedby` → required message; typing clears it; Enter creates | `getTicket` title | axe on composer and validation state |
 | **Media dialog** (staff en, customer th) | `openMedia`, Escape | Tab stays in the nested modal; Escape returns focus to the file | — | axe on media dialog |
 | **Archived details and Operations health** (staff en/th) | archive list, `restore`, `detailBack` | archived details have no Edit; Back returns focus to the row | backend-archived Ticket | axe on both |
-| **Component harness** (`tests/browser/components.test.ts`) | `tests/browser/components.html`: real `ProjectSwitcher`, `CustomerTicketRow`, `AppToaster` + `ticketOperations` | three→two Projects keeps exact choices, checked state and keyboard selection; Create Project is separate; menus stay 8 px inside the viewport at 320/375/390/768/1280 from both edges with a long Thai name; rows show one shaped status mark below 640 px and written status + excerpt from 640 px (light/dark), forced colors and grayscale keep every mark; two status updates keep independently bound Undo actions | in-memory only | screenshots `components-*.png` |
+| **Component harness** (`tests/browser/components.test.ts`) | `tests/browser/components.html`: real `ProjectSwitcher`, `CustomerTicketRow`, `AppToaster` + `ticketOperations` | three→two Projects keeps exact choices, checked state and keyboard selection; Create Project is separate; menus stay 8 px inside the viewport at 320/375/390/768/1280 from both edges with a long Thai name; rows show one shaped status mark, the written status and one excerpt at every width (light/dark), forced colors and grayscale keep every mark; two status updates keep independently bound Undo actions | in-memory only | screenshots `components-*.png` |
 | **Image encoders** (`tests/browser/encoders.test.ts`) | `tests/browser/encoders.html`: the app's `optimizeBrowserImage` (worker) and `prepareRaster` (main thread) with Chromium's canvas encoders | a resized photographic JPEG becomes a lossy image under half its size with the same result in the worker and on the main thread; a wide screenshot with small coloured text keeps the strict pixel comparison; translucent pixels keep exact alpha; stored bytes carry no EXIF, XMP or colour profile; a single-frame GIF is a still; a small animated GIF keeps its three frames; an animation over Full HD reports `IMAGE_ANIMATION_UNSUPPORTED` | generated fixtures only | failure screenshots |
 | Before/after route evidence (`EVIDENCE_LABEL=<label> pnpm test:browser --grep evidence`) | `tests/browser/evidence.test.ts` | composer, queue, header menu, Project menu, detail and toast for customer/staff in en/th at 1280 and 390 px | synthetic seed only | screenshots `evidence-<label>-*.png` |
 | Ticket Explorer harness | `tests/browser/explorer.html` | table/board, filters, dates, urgency, pagination, archives, Thai, phone overflow | in-memory only | screenshots in `public/screenshots/explorer-*.png` |
@@ -115,11 +115,7 @@ Scans use axe-core 4.14.0 (pinned in `pnpm-workspace.yaml`) with tags
 `wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa` over the whole document, so
 content a modal fails to hide is reported too. Exclusions live in
 `tests/browser/a11y.ts`; each names one rule, a node matcher, a reason, an owner
-and a review date. Current entry:
-
-- `label-content-name-mismatch` on Ticket row buttons (`data-ticket-id`): the
-  visible status/Archive text is missing from `aria-label` (WCAG 2.5.3). Owner:
-  frontend maintainer for `src/components/ticket-card.tsx`. Review 2026-12-19.
+and a review date. There are no entries now.
 
 Manual screen reader passes are not automated. Before promoting the scans,
 run VoiceOver (macOS) on keyboard-only creation with a validation error in

@@ -3,11 +3,12 @@ import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStor
 import type { Id } from "@convex/_generated/dataModel";
 import { AnnotationList, DescriptionWithTags } from "@/components/annotation-notes";
 import type { MediaViewerHandle } from "@/components/media-viewer";
+import { TicketStatusDot, TicketStatusMark } from "@/components/ticket-status-mark";
 import { statuses, statusMeta } from "@/components/ticket-status";
 import { TicketTagEditor } from "@/components/ticket-tag-editor";
 import { TicketTagList } from "@/components/ticket-tags";
+import { TicketUrgency } from "@/components/ticket-urgency";
 import { AlertDialog } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button, IconButton } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -22,7 +23,7 @@ import { type Annotation, isActiveAnnotation, type Ticket, type TicketStatus } f
 import { cn } from "@/lib/utils";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";
-import { TicketAssignment } from "@/features/routing/ticket-assignment";
+import { TicketAssignment, TicketAssignmentFacts } from "@/features/routing/ticket-assignment";
 import { TicketConversation, type AvailableMessageEvidence } from "./ticket-conversation";
 import { DetailEdit } from "./ticket-detail-edit";
 import { useTicketReplyDraft } from "./reply-drafts";
@@ -30,7 +31,9 @@ import { TicketHistory } from "./ticket-history";
 import { useTicketOperations } from "./use-ticket-operations";
 import { TicketReferenceCopy } from "./ticket-reference-copy";
 import { TicketUrgencyEdit } from "./ticket-urgency-edit";
+import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
+import { urgencyBand } from "@/lib/urgency-score";
 
 const MediaViewer = lazy(() => import("@/components/media-viewer").then(module => ({ default: module.MediaViewer })));
 const TicketPages = lazy(() => import("./ticket-pages").then(module => ({ default: module.TicketPages })));
@@ -91,7 +94,7 @@ export function TicketDetailPanel(props: PanelProps) {
   </nav>;
   const content = <>
     {navigation}
-    {ticket && <TicketListNotice key={ticketId} inResults={props.inResults} archived={ticket.lifecycle === "archived"} />}
+    {ticket && <TicketListNotice key={`notice-${ticketId}`} inResults={props.inResults} archived={ticket.lifecycle === "archived"} />}
     {ticket ? <DetailContent key={ticket._id} {...props} ticket={ticket} onViewerChange={handle => { viewer.current = handle; }} heading={heading} />
       : ticket === undefined ? <Loading rows={2} /> : <Notice>{t("ticketMissing")}</Notice>}
   </>;
@@ -121,6 +124,7 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
   const viewer = useRef<MediaViewerHandle | null>(null);
   const operations = useTicketOperations();
   const staffCopy = useStaffCopy();
+  const explorerCopy = useExplorerCopy();
   const staff = props.role === "staff";
   const archived = ticket.lifecycle === "archived";
   const number = formatTicketNumber(ticket.ticketNumber, ticket.projectKey);
@@ -221,28 +225,51 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
       : <p className="text-sm text-muted-foreground">{t("noDescription")}</p>}
   </>;
 
-  const urgencyText = ticket.urgencyScore === undefined ? t("urgencyUnscored") : t("urgencyScoreValue", { score: ticket.urgencyScore });
-  const StatusIcon = meta.icon;
+  const urgencyText = ticket.urgencyScore === undefined ? explorerCopy.bands.unscored
+    : `${explorerCopy.bands[urgencyBand(ticket.urgencyScore)]} · ${ticket.urgencyScore}`;
   const statusLabel = t(!staff && ticket.status === "waiting" ? "customerQueueWaiting" : meta.labelKey);
-  const statusBadge = <Badge variant="outline" className={cn("min-h-8 gap-1.5 rounded-full px-2.5 text-sm font-medium", meta.tone)}>
-    <StatusIcon aria-hidden className="size-3.5" />{statusLabel}
-  </Badge>;
+  const statusBadge = <TicketStatusMark status={ticket.status} label={statusLabel} className="min-h-control-sm" />;
 
   return <div className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
     <header className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <TicketReferenceCopy reference={number} />
-        {props.role === "staff" && !archived
-          ? <StatusMenu status={ticket.status} busy={props.statusBusy} number={number} onSelect={status => props.onMove(ticket._id, status)} />
-          : statusBadge}
+        {/* On phones staff actions keep their own line, so a longer status name never moves the title. */}
+        <div className={cn("flex min-w-0 flex-wrap items-center gap-1.5", props.role === "staff" && !archived
+          ? "w-full justify-between sm:ms-auto sm:w-auto sm:justify-end" : "ms-auto justify-end")}>
+          {props.role === "staff" && !archived ? <>
+            <StatusMenu status={ticket.status} busy={props.statusBusy} number={number} onSelect={status => props.onMove(ticket._id, status)} />
+            <Button aria-disabled={props.statusBusy || undefined} className={busyControl} aria-label={t(primary.label) + " · " + number} onClick={() => {
+              if (!props.statusBusy) props.onMove(ticket._id, primary.status);
+            }}>{t(primary.label)}<ArrowRight aria-hidden className="max-sm:hidden" /></Button>
+          </> : statusBadge}
+        </div>
       </div>
-      <h2 id={props.heading} tabIndex={-1} className="text-xl font-semibold leading-tight tracking-tight">{ticket.title}</h2>
+      <h2 id={props.heading} tabIndex={-1} className="text-lg font-semibold leading-snug tracking-tight">{ticket.title}</h2>
       {!staff && !archived && <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-muted-foreground">
         <p className="text-sm">{t(ticket.status === "waiting" && ticket.latestReply?.answeredCustomerRequest && !ticket.latestReply.awaitingCustomer
           ? "detailCustomerWaiting" : customerProgress[ticket.status])}</p>
         <span className="inline-flex items-center gap-1 text-xs"><LockKeyhole className="size-3" aria-hidden />{t("threadPrivate")}</span>
       </div>}
       {staff && description}
+      {props.role === "staff" && !archived && <>
+        {props.statusRecovery}
+        <div className="flex flex-wrap items-end gap-x-5 gap-y-1">
+          <dl className="contents text-control">
+            <div>
+              <dt className="text-xs text-muted-foreground">{explorerCopy.urgency}</dt>
+              <dd><Button type="button" ref={urgencyButton} size="sm" variant="ghost" className="-ms-1.5 gap-1.5 px-1.5" aria-label={`${t("detailUrgency")} · ${urgencyText}`}
+                onClick={() => setEdit("urgency")}>
+                <TicketUrgency labelled score={ticket.urgencyScore} /><Pencil aria-hidden className="text-muted-foreground" />
+              </Button></dd>
+            </div>
+            <TicketAssignmentFacts ticket={ticket} />
+          </dl>
+          <Button type="button" size="sm" variant="ghost" className="ms-auto" ref={editButton} onClick={() => setEdit("content")}><Pencil aria-hidden />{t("edit")}</Button>
+        </div>
+        {edit === "content" && <DetailEdit item={ticket} mode={edit} staff operations={operations} onClose={finishEdit} />}
+        {edit === "urgency" && <TicketUrgencyEdit item={ticket} operations={operations} onClose={finishEdit} />}
+      </>}
     </header>
     {!staff && <TicketConversation ticket={ticket} role="customer" onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest}>{description}</TicketConversation>}
     {error && !staff && <Notice>{error}</Notice>}
@@ -250,24 +277,11 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
       <Button disabled={busy} onClick={changeLifecycle}><RotateCcw />{busy ? staffCopy.restoring : t("restore")}</Button>
       {error && <Notice>{error}</Notice>}
     </div> : <>
-      <div className="flex flex-wrap items-center gap-2">
-        {props.role === "staff" && <Button aria-disabled={props.statusBusy || undefined} className={busyControl} aria-label={t(primary.label) + " · " + number} onClick={() => {
-          if (!props.statusBusy) props.onMove(ticket._id, primary.status);
-        }}>{t(primary.label)}<ArrowRight /></Button>}
-        {edit === "content" && !staff
-          ? <h3 className="text-sm font-semibold">{t("editTicket")}</h3>
-          : <Button type="button" variant="outline" ref={editButton} onClick={() => setEdit("content")}><Pencil />{t(staff ? "edit" : "editTicket")}</Button>}
-      </div>
-      {props.role === "staff" && props.statusRecovery}
-      {edit === "content" && <DetailEdit item={ticket} mode={edit} staff={staff} operations={operations} onClose={finishEdit} />}
-      {staff && <>
-        <Button type="button" ref={urgencyButton} variant="outline" aria-label={`${t("detailUrgency")} · ${urgencyText}`}
-          onClick={() => setEdit("urgency")}>
-          <Pencil aria-hidden />{urgencyText}
-        </Button>
-        {edit === "urgency" && <TicketUrgencyEdit item={ticket} operations={operations} onClose={finishEdit} />}
-        <TicketAssignment ticket={ticket} />
-      </>}
+      {!staff && (edit === "content"
+        ? <><h3 className="text-sm font-semibold">{t("editTicket")}</h3>
+          <DetailEdit item={ticket} mode={edit} staff={false} operations={operations} onClose={finishEdit} /></>
+        : <Button type="button" variant="outline" ref={editButton} onClick={() => setEdit("content")}><Pencil aria-hidden />{t("editTicket")}</Button>)}
+      {staff && <TicketAssignment ticket={ticket} />}
       {staff && <TicketConversation ticket={ticket} role="staff" onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest} />}
     </>}
     {staff && archived && <TicketAssignment ticket={ticket} />}
@@ -334,13 +348,11 @@ const busyControl = "aria-disabled:cursor-progress aria-disabled:opacity-60";
  * through the caller so busy, conflict and undo rules stay shared. */
 function StatusMenu({ status, busy, number, onSelect }: { status: TicketStatus; busy?: boolean; number: string; onSelect: (status: TicketStatus) => void }) {
   const { t } = useI18n();
-  const meta = statusMeta(status);
-  const Icon = meta.icon;
-  const label = t(meta.labelKey);
+  const label = t(statusMeta(status).labelKey);
   return <DropdownMenu onOpenChange={(open, details) => { if (open && busy) details.cancel(); }}>
     <DropdownMenuTrigger aria-disabled={busy || undefined} aria-label={`${t("detailStatus")} · ${label} · ${number}`} title={t("detailStatus")}
-      className={cn("aurora-control inline-flex min-h-control items-center gap-1.5 rounded-full ps-3 pe-2.5 text-sm font-medium transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[popup-open]:border-primary/60", busyControl, meta.text)}>
-      <Icon aria-hidden className="size-4 shrink-0" />{label}
+      className={cn("aurora-control inline-flex min-h-control items-center gap-1.5 rounded-full ps-3 pe-2.5 transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[popup-open]:border-primary/60", busyControl)}>
+      <TicketStatusMark status={status} />
       {busy ? <Spinner aria-hidden className="text-muted-foreground" /> : <ChevronDown aria-hidden className="size-4 text-muted-foreground" />}
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" className="w-60">
@@ -349,12 +361,9 @@ function StatusMenu({ status, busy, number, onSelect }: { status: TicketStatus; 
         if (next && next.value !== status && !busy) onSelect(next.value);
       }}>
         <DropdownMenuLabel>{t("detailStatus")}</DropdownMenuLabel>
-        {statuses.map(option => {
-          const OptionIcon = option.icon;
-          return <DropdownMenuRadioItem key={option.value} value={option.value} closeOnClick>
-            <OptionIcon aria-hidden className={option.text} />{t(option.labelKey)}
-          </DropdownMenuRadioItem>;
-        })}
+        {statuses.map(option => <DropdownMenuRadioItem key={option.value} value={option.value} closeOnClick>
+          <TicketStatusDot status={option.value} />{t(option.labelKey)}
+        </DropdownMenuRadioItem>)}
       </DropdownMenuRadioGroup>
     </DropdownMenuContent>
   </DropdownMenu>;

@@ -89,10 +89,10 @@ test("named staff use rules, review, Mine and manual holds while the customer se
       await staff.page.goto(`${baseURL}/staff?project=POS&view=queue`);
       await staff.page.getByRole("button", { name: "Ticket inbox", exact: true }).click();
       const inbox = staff.page.getByRole("dialog", { name: "Ticket inbox" });
-      await inbox.getByRole("button").filter({ hasText: title }).filter({ hasText: "New Ticket for intake" }).click();
+      await inbox.locator("[data-ticket-row]").filter({ hasText: title }).filter({ hasText: "New Ticket for intake" }).click();
       await staff.page.waitForURL(url => url.searchParams.get("ticket") === ticket);
       const assignment = staff.page.getByRole("region", { name: "Assignment" });
-      await assignment.getByText("Unassigned", { exact: true }).first().waitFor();
+      await staff.page.getByRole("definition").getByText("Unassigned", { exact: true }).waitFor();
       await assignment.locator("summary").filter({ hasText: "Edit assignment" }).click();
       await assignment.getByText("Review routing classification", { exact: true }).click();
       assert.equal(await assignment.getByRole("combobox", { name: "Product", exact: true }).inputValue(), "printer");
@@ -103,7 +103,8 @@ test("named staff use rules, review, Mine and manual holds while the customer se
       await queue.getByRole("button", { name: "Accept", exact: true }).click();
       await queue.getByText("Assignment saved.", { exact: true }).waitFor();
       await staff.page.keyboard.press("Escape");
-      await assignment.getByText("Local Owner · Hardware", { exact: true }).waitFor();
+      await staff.page.getByRole("definition").getByText("Local Owner", { exact: true }).waitFor();
+      await staff.page.getByRole("definition").getByText("Hardware", { exact: true }).waitFor();
       await staff.page.getByRole("button", { name: "Filters", exact: true }).click();
       await staff.page.getByRole("combobox", { name: "Assignment", exact: true }).selectOption("mine");
       await staff.page.keyboard.press("Escape");
@@ -112,7 +113,8 @@ test("named staff use rules, review, Mine and manual holds while the customer se
       await assignment.getByRole("combobox", { name: "Assignee", exact: true }).selectOption({ label: "Local Staff" });
       await assignment.getByLabel("Hold routing", { exact: true }).check();
       await assignment.getByRole("button", { name: "Save assignment" }).click();
-      await assignment.getByText("Local Staff · Hardware · Routing held", { exact: true }).waitFor();
+      await staff.page.getByRole("definition").getByText("Local Staff · Routing held", { exact: true }).waitFor();
+      await staff.page.getByRole("definition").getByText("Hardware", { exact: true }).waitFor();
 
       assert.equal(await customer.page.getByText(/Local Owner|Local Staff|ฮาร์ดแวร์/).count(), 0);
       assert.equal(await customer.page.getByRole("region", { name: "การมอบหมาย" }).count(), 0);
