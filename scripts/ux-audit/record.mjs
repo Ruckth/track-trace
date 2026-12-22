@@ -549,7 +549,7 @@ const flows = {
     obs.notes = { reference, staffActivations, customerActivations, finalStatus: persisted.status };
     usePage(customerPage);
     await hit(detailBack());
-    await byRef(reference).getByText(t("customerQueueYouReplied"), { exact: true }).waitFor();
+    await customerPage.locator("[data-ticket-row]").filter({ hasText: reference }).getByText(t("customerQueueYouReplied"), { exact: true }).waitFor();
     await shot("answered-ticket-status");
     const fallback = byRef(ref(fixture.noQuestion));
     await fallback.waitFor();
@@ -591,8 +591,7 @@ const flows = {
     obs.notes.focusAfterClose = (await scan(page)).focus;
     const grip = b("dragTicket", { ticket: reference });
     if (!phone && await grip.count()) {
-      const heading = page.getByRole("heading", { name: t("inProgress"), exact: true });
-      const lane = heading.locator("xpath=../../..");
+      const lane = page.locator("[data-slot=kanban-column]").filter({ has: page.getByRole("heading", { name: t("inProgress"), exact: true }) });
       await drag(grip, lane, false, false);
       await undo().waitFor();
       assert.equal((await read(ticket._id)).status, "in_progress");
