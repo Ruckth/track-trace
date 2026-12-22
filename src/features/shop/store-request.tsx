@@ -32,6 +32,6 @@ export function FailureNote({ failure }: { failure: StoreFailure | null }) {
   if (!failure) return null;
   return <div role="alert" className="mt-3 flex flex-col items-start gap-2 text-sm text-destructive">
     <p>{failureText(copy, failure)}</p>
-    {failure.reload && <Button type="button" size="touch" variant="outline" onClick={() => window.location.reload()}>{copy.reload}</Button>}
+    {failure.reload && <Button type="button" variant="outline" onClick={() => window.location.reload()}>{copy.reload}</Button>}
   </div>;
 }

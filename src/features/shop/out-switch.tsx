@@ -18,7 +18,7 @@ function OutSwitch({ row, version, pending, onSetOut }: { row: RoomItem; version
       toast.error(failureText(copy, storeFailure(error)));
     }
   };
-  return <label className="flex min-h-11 shrink-0 cursor-pointer items-center gap-2 text-sm">
+  return <label className="flex min-h-control shrink-0 cursor-pointer items-center gap-2 text-sm">
     {/* Not `disabled` while saving: that would drop keyboard focus. Changes wait for the save instead. */}
     <input type="checkbox" role="switch" className="size-5 accent-primary" checked={out} aria-disabled={pending !== undefined || undefined}
       aria-label={text.name} onChange={event => { if (pending === undefined) void change(event.target.checked); }} />
@@ -44,7 +44,7 @@ export function Wardrobe({ progress, pending, onSetOut }: { progress: ShopProgre
   return <section aria-labelledby="shop-wardrobe" className="mt-5 space-y-2 border-t pt-4">
     <h3 id="shop-wardrobe" className="text-sm font-medium">{copy.outfit}</h3>
     <ul className="divide-y divide-border/60 rounded-lg border">
-      {rows.map(row => <li key={row.item.itemId} className="flex min-h-11 items-center justify-between gap-3 px-3 py-1">
+      {rows.map(row => <li key={row.item.itemId} className="flex min-h-control items-center justify-between gap-3 px-3 py-1">
         <span className="min-w-0 break-words">{copy.itemName(row.item.itemId)}</span>
         <OutSwitch row={row} version={versionOf(progress, row.item.itemId)} pending={pending.get(row.item.itemId)} onSetOut={onSetOut} />
       </li>)}

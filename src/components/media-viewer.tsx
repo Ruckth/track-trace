@@ -1,5 +1,5 @@
 import { AlertDialog } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import {
   Carousel,
   CarouselContent,
@@ -21,7 +21,7 @@ import {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type { EmblaCarouselType } from "embla-carousel";
-import { Loader2, MapPin, MessageCircle, MessageSquareText, PlayCircle, ZoomIn } from "lucide-react";
+import { MapPin, MessageCircle, MessageSquareText, PlayCircle, ZoomIn } from "lucide-react";
 import {
   forwardRef,
   useCallback,
@@ -566,7 +566,6 @@ export const MediaViewer = forwardRef<
         {!mediaLocked && activeItem && !activeIsVideo && !activeMediaFailed && (
           <Button
             type="button"
-            size="touch"
             variant="outline"
             onClick={() => setInspectOpen(true)}
           >
@@ -578,7 +577,6 @@ export const MediaViewer = forwardRef<
         {repositioning && (
           <Button
             type="button"
-            size="touch"
             variant="ghost"
             className="shrink-0"
             onClick={endRepositioning}
@@ -589,7 +587,6 @@ export const MediaViewer = forwardRef<
         {!readOnly && (movingId || annotateMode) && !draft && (
           <Button
             type="button"
-            size="touch"
             variant="ghost"
             className="shrink-0"
             onClick={() => requestNoteChange(finishPlacement)}
@@ -601,9 +598,8 @@ export const MediaViewer = forwardRef<
         {!readOnly && !mediaLocked && onQuoteMedia && activeItem && (
           <Button
             type="button"
-            size="touch"
             variant="outline"
-            title={activeItem.name}
+            hint={activeItem.name}
             onClick={() => onQuoteMedia(selectedIndex)}
           >
             <MessageCircle aria-hidden="true" />
@@ -613,7 +609,6 @@ export const MediaViewer = forwardRef<
         {!readOnly && !mediaLocked && (
           <Button
             type="button"
-            size="touch"
             ref={addButton}
             variant="outline"
             onClick={() => {
@@ -630,18 +625,15 @@ export const MediaViewer = forwardRef<
           </Button>
         )}
         {workspace && !annotateMode && !movingId && !noteUnavailableWhileEditing && currentNotes.length > 0 && (
-          <Button
-            type="button"
-            size="icon-touch"
+          <IconButton
             ref={noteListButton}
             variant="outline"
             aria-expanded={listOpen}
-            aria-label={t("noteListCount", { count: currentNotes.length })}
-            title={t("noteListCount", { count: currentNotes.length })}
+            label={t("noteListCount", { count: currentNotes.length })}
             onClick={() => setListOpen((open) => !open)}
           >
             <MessageSquareText aria-hidden="true" />
-          </Button>
+          </IconButton>
         )}
       </div>
 
@@ -737,7 +729,7 @@ export const MediaViewer = forwardRef<
                   aria-label={t("mediaNumber", { number: index + 1 })}
                   className={cn(
                     "relative block aspect-square w-full overflow-hidden rounded-md border-2 bg-black transition-all",
-                    workspace && "max-sm:aspect-auto max-sm:h-11",
+                    workspace && "max-sm:aspect-auto max-sm:h-control",
                     index === selectedIndex
                       ? "border-primary opacity-100"
                       : "border-transparent opacity-50 hover:opacity-80",
@@ -775,10 +767,9 @@ export const MediaViewer = forwardRef<
             rows={2}
             readOnly
             value={editText}
-            aria-label={t("unsavedNoteText")}
-            className="min-h-16"
+            aria-label={t("unsavedNoteText")} className="min-h-16"
           />
-          <Button type="button" size="touch" variant="outline" onClick={() => requestNoteChange(closeNote)}>
+          <Button type="button" variant="outline" onClick={() => requestNoteChange(closeNote)}>
             {t("closeNote")}
           </Button>
         </div>
@@ -791,7 +782,6 @@ export const MediaViewer = forwardRef<
                 <li key={note.id}>
                   <Button
                     type="button"
-                    size="touch"
                     variant={openId === note.id ? "default" : "outline"}
                     aria-pressed={openId === note.id}
                     onClick={() => selectNote(note.id, true)}
@@ -849,8 +839,7 @@ export const MediaViewer = forwardRef<
             ref={noteInput}
             autoFocus
             aria-label={t("describeIssue")}
-            disabled={saving}
-            className="min-h-16"
+            disabled={saving} className="min-h-16"
             maxLength={MEDIA_ANNOTATION_MAX_LENGTH}
             rows={2}
             value={draftText}
@@ -868,7 +857,6 @@ export const MediaViewer = forwardRef<
           <div className="flex flex-wrap justify-between gap-1">
             <Button
               type="button"
-              size="touch"
               variant="ghost"
               disabled={saving}
               onClick={() => {
@@ -882,14 +870,12 @@ export const MediaViewer = forwardRef<
               <Button
                 type="button"
                 variant="ghost"
-                size="touch"
                 disabled={saving}
                 onClick={() => requestNoteChange(finishPlacement)}
               >
                 {t("cancel")}
               </Button>
-              <Button type="button" size="touch" disabled={!draftText.trim() || saving} onClick={saveDraft}>
-                {saving && <Loader2 aria-hidden="true" className="animate-spin" />}
+              <Button busy={saving} type="button" disabled={!draftText.trim()} onClick={saveDraft}>
                 {t("savePin")}
               </Button>
             </div>

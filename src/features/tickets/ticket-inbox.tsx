@@ -17,7 +17,7 @@ export function TicketInbox(props: Props & { role: "customer" | "staff"; compact
   const { t } = useI18n();
   const labelClass = props.role === "staff" ? "hidden lg:inline" : "hidden sm:inline";
   return <>
-    <Button variant="outline" className={props.compact ? "min-h-11 min-w-11 px-3 sm:px-4" : "min-h-11"} aria-haspopup="dialog" title={props.compact ? t("ticketInbox") : undefined} aria-label={props.compact ? t("ticketInbox") : undefined} onClick={() => setOpen(true)}>
+    <Button variant="outline" className={props.compact ? "px-3 sm:px-4" : ""} aria-haspopup="dialog" hint={props.compact ? t("ticketInbox") : undefined} aria-label={props.compact ? t("ticketInbox") : undefined} onClick={() => setOpen(true)}>
       <Inbox aria-hidden /><span className={props.compact ? labelClass : undefined}>{t("ticketInbox")}</span>
     </Button>
     <Dialog open={open} onOpenChange={setOpen} title={t("ticketInbox")} description={props.projectKey} mobileFullScreen>
@@ -36,7 +36,7 @@ function CustomerInboxItems({ projectId, projectKey, openTicket, onClose }: Prop
     <InboxList projectKey={projectKey} items={items} openTicket={openTicket} onClose={onClose}
       markRead={id => markRead({ id })} label={item => (item.restored ? t("inboxRestored") + " · " : "") + t(statusMeta(item.status).labelKey)} />
     <InboxSettings>
-      <label className="flex min-h-11 items-center gap-3 text-sm">
+      <label className="flex min-h-control items-center gap-3 text-sm">
         <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={enabled === true} disabled={enabled == null || saving}
           onChange={async event => {
             setSaving(true);
@@ -57,7 +57,7 @@ function StaffInboxItems({ projectId, projectKey, openTicket, onClose }: Props &
     <InboxList projectKey={projectKey} items={items} openTicket={openTicket} onClose={onClose}
       markRead={id => markRead({ id })} label={item => t(item.category === "intake" ? "inboxNew" : "inboxAssigned")} />
     <InboxSettings>
-      {(["intake", "assignment"] as const).map(category => <label key={category} className="flex min-h-11 items-center gap-3 text-sm">
+      {(["intake", "assignment"] as const).map(category => <label key={category} className="flex min-h-control items-center gap-3 text-sm">
         <input type="checkbox" className="size-4 shrink-0 accent-primary" disabled={!settings || saving} checked={settings?.[category] ?? false}
           onChange={async event => {
             setSaving(true);
@@ -73,7 +73,7 @@ function StaffInboxItems({ projectId, projectKey, openTicket, onClose }: Props &
 function InboxSettings({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   return <details className="group rounded-lg border border-border/60">
-    <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg px-3 text-sm font-medium hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+    <summary className="flex min-h-control cursor-pointer list-none items-center gap-2 rounded-lg px-3 text-sm font-medium hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
       <Settings2 className="size-4 text-muted-foreground" aria-hidden />
       <span className="flex-1">{t("inboxSettings")}</span>
       <ChevronDown className="size-4 text-muted-foreground group-open:rotate-180" aria-hidden />
@@ -115,7 +115,7 @@ function InboxList<Row extends InboxRow>({ projectKey, items, openTicket, onClos
       </button>
     </li>)}</ul> : <div className="px-3">{empty}</div>}
     {(canLoadMore || loadingMore) && <div className="border-t border-border/60 p-3">
-      <Button variant="outline" className="min-h-11" aria-disabled={loadingMore} onClick={() => {
+      <Button variant="outline" aria-disabled={loadingMore} onClick={() => {
         if (canLoadMore) items.loadMore(20);
       }}>{loadingMore ? t("syncing") : t("inboxMore")}</Button>
     </div>}

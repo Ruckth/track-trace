@@ -232,13 +232,13 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
           const accessibleLabel = label === visibleLabel || label.startsWith(`${visibleLabel} `) ? label : `${visibleLabel} (${label})`;
           const count = laneCount(status);
           return <Button key={status} type="button" variant={status === currentStatus ? "secondary" : "outline"} size="sm"
-            className="h-auto min-h-11 min-w-11 flex-[1_1_0] flex-col gap-0.5 whitespace-normal px-px py-1.5 text-center text-[0.6875rem] leading-tight md:flex-none md:flex-row md:gap-2 md:whitespace-nowrap md:px-3 md:text-xs"
+            className="flex-[1_1_0] flex-col gap-0.5 whitespace-normal px-px py-1.5 text-center text-[0.6875rem] leading-tight md:flex-none md:flex-row md:gap-2 md:whitespace-nowrap md:px-3 md:text-xs"
             aria-label={`${accessibleLabel}, ${t("boardColumnCards", { count, status: label })}`}
             aria-pressed={status === currentStatus}
             aria-controls={`${boardId}-lanes`}
             data-status={status}
             tabIndex={status === currentStatus ? 0 : -1}
-            title={label}
+            hint={label}
             onClick={() => chooseStatus(status)}>
             <Icon aria-hidden="true" />
             <span className="[overflow-wrap:anywhere]">{visibleLabel}</span>
@@ -247,7 +247,7 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
         })}
       </div>}
       <label className="ml-auto flex items-center gap-1.5 text-xs font-medium text-muted-foreground">{s.sort}
-        <select className="aurora-control min-h-11 rounded-lg px-2 text-sm text-foreground md:min-h-8" value={laneSort} onChange={event => setLaneSort(event.target.value === "urgency" ? "urgency" : "newest")}>
+        <select className="aurora-control min-h-control rounded-lg px-2 text-sm text-foreground" value={laneSort} onChange={event => setLaneSort(event.target.value === "urgency" ? "urgency" : "newest")}>
           <option value="newest">{s.sortNewest}</option><option value="urgency">{s.sortUrgency}</option>
         </select>
       </label>
@@ -393,7 +393,7 @@ function BoardColumn({
                           variant="ghost"
                           size="icon"
                           aria-disabled={itemBusy || undefined}
-                          className="-mr-2 -mt-2 size-11 shrink-0 cursor-grab touch-none text-muted-foreground hover:bg-transparent hover:text-foreground active:cursor-grabbing aria-disabled:cursor-progress"
+                          className="-mr-2 -mt-2 shrink-0 cursor-grab touch-none text-muted-foreground hover:bg-transparent hover:text-foreground active:cursor-grabbing aria-disabled:cursor-progress"
                           aria-label={t("dragTicket", { ticket: formatTicketNumber(item.ticketNumber, item.projectKey) })}
                         >
                           <GripVertical />
@@ -407,7 +407,7 @@ function BoardColumn({
           })
         )}
         {page && (page.status === "CanLoadMore" || loadingMore) ? <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" className="min-h-11 flex-1" disabled={loadingMore} aria-busy={loadingMore || undefined} onClick={() => page.loadMore(20)}>{loadingMore ? s.loadingOlder : t("loadOlder")}</Button>
+          <Button type="button" variant="outline" className="flex-1" disabled={loadingMore} aria-busy={loadingMore || undefined} onClick={() => page.loadMore(20)}>{loadingMore ? s.loadingOlder : t("loadOlder")}</Button>
           {total !== undefined && <span className="text-xs tabular-nums text-muted-foreground">{s.laneLoaded(items.length, total)}</span>}
         </div> : null}
       </KanbanColumnContent>

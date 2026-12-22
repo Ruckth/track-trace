@@ -18,10 +18,10 @@ export function LevelUpBanner({ moment, index, total, onNext, onSkipAll }: {
         {total > 1 && <p className="text-xs text-[#b3abd6]">{copy.momentCount(index + 1, total)}</p>}
         <h2 className="font-mono text-lg font-bold text-[#ffb454]">{copy.levelHeading(moment.level)}</h2>
       </div>
-      {index < total - 1 && <Button type="button" variant="ghost" className="min-h-11 shrink-0 text-[#f1ecfc] hover:bg-white/10 hover:text-[#f1ecfc]" onClick={onSkipAll}>{copy.skipAll}</Button>}
+      {index < total - 1 && <Button type="button" variant="ghost" className="shrink-0 text-[#f1ecfc] hover:bg-white/10 hover:text-[#f1ecfc]" onClick={onSkipAll}>{copy.skipAll}</Button>}
     </div>
     {lines.map(line => line && <p key={line}>{line}</p>)}
     <p className="text-sm text-[#b3abd6]">{copy.gift(copy.giftName(moment.gift))}</p>
-    <Button type="button" className="min-h-11 self-start" onClick={onNext}>{copy.nice}</Button>
+    <Button type="button" className="self-start" onClick={onNext}>{copy.nice}</Button>
   </div>;
 }

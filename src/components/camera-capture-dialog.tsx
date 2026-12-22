@@ -229,7 +229,7 @@ export function CameraCaptureDialog({
         ) : null}
 
         {errorKey ? (
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 sm:gap-2 [&>button]:min-h-11 [&>button]:px-3">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 sm:gap-2">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               {t("cancel")}
             </Button>
@@ -243,7 +243,7 @@ export function CameraCaptureDialog({
             </Button>
           </div>
         ) : captured ? (
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 sm:gap-2 [&>button]:min-h-11 [&>button]:px-3">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 sm:gap-2">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               {t("cancel")}
             </Button>
@@ -257,7 +257,7 @@ export function CameraCaptureDialog({
             </Button>
           </div>
         ) : (
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 sm:gap-2 [&>button]:min-h-11 [&>button]:px-3">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 sm:gap-2">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               {t("cancel")}
             </Button>
@@ -267,12 +267,8 @@ export function CameraCaptureDialog({
                 {t("usePhotoPicker")}
               </Button>
             ) : null}
-            <Button type="button" disabled={!ready || capturing} onClick={() => void capturePhoto()}>
-              {capturing ? (
-                <LoaderCircle className="animate-spin" aria-hidden="true" />
-              ) : (
-                <Camera aria-hidden="true" />
-              )}
+            <Button busy={capturing} type="button" disabled={!ready} onClick={() => void capturePhoto()}>
+              <Camera aria-hidden="true" />
               {capturing ? copy.capturingPhoto : t("takePhoto")}
             </Button>
           </div>

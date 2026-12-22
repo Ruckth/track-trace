@@ -2,6 +2,7 @@ import * as React from "react";
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { keepInnerFocus } from "@/components/ui/dialog-focus";
 import { useI18n } from "@/lib/i18n";
 
 type DialogProps = {
@@ -69,6 +70,10 @@ export function Dialog({ open, onOpenChange, title, description, dismissible = t
   const stickyEdge = useStickyEdge(clearHeader);
   const side = placement === "side";
   const [popup, setPopup] = React.useState<HTMLDivElement | null>(null);
+  const popupRef = React.useCallback((node: HTMLDivElement | null) => {
+    keepInnerFocus(node);
+    if (mobileWorkspace) setPopup(node);
+  }, [mobileWorkspace]);
   React.useEffect(() => {
     const element = popup;
     const viewport = window.visualViewport;
@@ -91,7 +96,7 @@ export function Dialog({ open, onOpenChange, title, description, dismissible = t
     <BaseDialog.Root open={open} onOpenChange={(next, event) => { if (next || dismissible) onOpenChange(next); else event.cancel(); }}>
       <BaseDialog.Portal keepMounted={keepMounted}>
         <BaseDialog.Backdrop className="fixed inset-0 z-50 min-h-dvh aurora-scrim transition-opacity data-ending-style:opacity-0 data-starting-style:opacity-0" />
-        <BaseDialog.Popup ref={mobileWorkspace ? setPopup : undefined} initialFocus={initialFocus} finalFocus={finalFocus} className={cn(
+        <BaseDialog.Popup ref={popupRef} initialFocus={initialFocus} finalFocus={finalFocus} className={cn(
           "aurora-dialog fixed z-50 overflow-auto outline-none",
           (side || placement === "fullscreen")
             ? "inset-0 max-h-dvh rounded-none"
@@ -110,7 +115,7 @@ export function Dialog({ open, onOpenChange, title, description, dismissible = t
               <BaseDialog.Title className={cn("break-words text-xl font-semibold leading-6 tracking-tight", mobileWorkspace && "max-sm:truncate max-sm:text-lg")}>{title}</BaseDialog.Title>
               {description ? <BaseDialog.Description className={cn("mt-1 text-sm text-muted-foreground", mobileWorkspace && "max-sm:sr-only")}>{description}</BaseDialog.Description> : null}
             </div>
-            <BaseDialog.Close disabled={!dismissible} className="aurora-control inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground disabled:opacity-50 hover:bg-field hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={t("closeDialog")}>
+            <BaseDialog.Close disabled={!dismissible} className="aurora-control inline-flex size-control shrink-0 items-center justify-center rounded-full text-muted-foreground disabled:opacity-50 hover:bg-field hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={t("closeDialog")}>
               <X className="size-4" />
             </BaseDialog.Close>
           </div>

@@ -56,9 +56,9 @@ export function RecoveryCodePanel({ hasCode, requireConfirmation = false }: { ha
       <p className="text-sm text-muted-foreground">{t("recoveryCodeDescription")}</p>
       <output className="block select-all rounded-md border bg-muted px-3 py-3 text-center font-mono text-lg tracking-wider" aria-live="polite">{code}</output>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" className="min-h-11" onClick={() => void copy(code, t("recoveryCodeCopied"))}><Copy aria-hidden="true" />{t("recoveryCodeCopy")}</Button>
-        <Button type="button" variant="outline" className="min-h-11" onClick={() => window.print()}><Printer aria-hidden="true" />{t("recoveryCodePrint")}</Button>
-        <Button type="button" className="min-h-11" disabled={busy} onClick={() => void confirmSaved()}>{t("recoveryCodeSaved")}</Button>
+        <Button type="button" variant="outline" onClick={() => void copy(code, t("recoveryCodeCopied"))}><Copy aria-hidden="true" />{t("recoveryCodeCopy")}</Button>
+        <Button type="button" variant="outline" onClick={() => window.print()}><Printer aria-hidden="true" />{t("recoveryCodePrint")}</Button>
+        <Button type="button" disabled={busy} onClick={() => void confirmSaved()}>{t("recoveryCodeSaved")}</Button>
       </div>
       {error ? <p role="alert" tabIndex={-1} ref={focusMessage} className="text-sm text-destructive">{error}</p> : null}
     </section>;
@@ -71,7 +71,7 @@ export function RecoveryCodePanel({ hasCode, requireConfirmation = false }: { ha
       <PasswordInput id="recovery-current-password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />
     </div> : null}
     {error ? <p role="alert" tabIndex={-1} ref={focusMessage} className="text-sm text-destructive">{error}</p> : null}
-    <Button className="min-h-11" disabled={busy || (hasCode && !password)}>{busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}{t(hasCode ? "recoveryCodeReplace" : "recoveryCodeCreate")}</Button>
+    <Button busy={busy} disabled={hasCode && !password}>{t(hasCode ? "recoveryCodeReplace" : "recoveryCodeCreate")}</Button>
   </form>;
 }
 
@@ -105,7 +105,7 @@ function ChangePasswordForm() {
     <label className="block text-sm font-medium" htmlFor="change-confirm">{t("confirmPassword")}</label>
     <PasswordInput id="change-confirm" autoComplete="new-password" value={confirmation} onChange={event => setConfirmation(event.target.value)} />
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-    <Button className="min-h-11" disabled={busy || !current || !next}>{busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}{t("changePassword")}</Button>
+    <Button busy={busy} disabled={!current || !next}>{t("changePassword")}</Button>
   </form>;
 }
 
@@ -157,7 +157,7 @@ function GoogleBindingForm({ member, ownAccount, onRequest, onCancel }: {
     </h3>
     {ownAccount ? <p className="text-sm">{t("googleIndependentOwner")}</p> : null}
     <label className="block text-sm font-medium" htmlFor="google-binding-action">{t("googleBindingAction")}</label>
-    <select id="google-binding-action" className="h-11 rounded-md glass-field px-2 text-sm"
+    <select id="google-binding-action" className="h-control rounded-md glass-field px-2 text-sm"
       value={kind} onChange={event => setKind(event.target.value === "replace" ? "replace" : "revoke")}>
       {!ownAccount ? <option value="replace">{t("googleBindingReplace")}</option> : null}
       {!member.googleBindingRevoked ? <option value="revoke">{t("googleBindingRevoke")}</option> : null}
@@ -165,19 +165,17 @@ function GoogleBindingForm({ member, ownAccount, onRequest, onCancel }: {
     {kind === "replace" ? <div className="space-y-2">
       <p id="google-binding-pending-hint" className="text-sm text-muted-foreground">{t("googleVerifyPending")}</p>
       <label className="block text-sm font-medium" htmlFor="google-binding-email">{t("googleVerifiedEmail")}</label>
-      <Input id="google-binding-email" type="email" required maxLength={254} aria-describedby="google-binding-pending-hint"
-        className="h-11" value={verifiedEmail} onChange={event => setVerifiedEmail(event.target.value)} />
+      <Input id="google-binding-email" type="email" required maxLength={254} aria-describedby="google-binding-pending-hint" value={verifiedEmail} onChange={event => setVerifiedEmail(event.target.value)} />
       <label className="block text-sm font-medium" htmlFor="google-binding-subject">{t("googleSubject")}</label>
-      <Input id="google-binding-subject" required maxLength={200} spellCheck={false}
-        className="h-11 font-mono" value={googleSubject} onChange={event => setGoogleSubject(event.target.value)} />
+      <Input id="google-binding-subject" required maxLength={200} spellCheck={false} className="font-mono" value={googleSubject} onChange={event => setGoogleSubject(event.target.value)} />
     </div> : <p className="text-sm">{t("googleRevokeEffect")}</p>}
     <label className="block text-sm font-medium" htmlFor="google-binding-evidence">{t("googleEvidenceRef")}</label>
     <Input id="google-binding-evidence" required minLength={3} maxLength={160} spellCheck={false}
-      aria-describedby="google-binding-evidence-hint" className="h-11" value={evidenceRef} onChange={event => setEvidenceRef(event.target.value)} />
+      aria-describedby="google-binding-evidence-hint" value={evidenceRef} onChange={event => setEvidenceRef(event.target.value)} />
     <p id="google-binding-evidence-hint" className="text-sm text-muted-foreground">{t("googleEvidenceHint")}</p>
     <div className="flex flex-wrap gap-2">
-      <Button className="min-h-11" disabled={!evidenceRef.trim() || (kind === "replace" && (!verifiedEmail.trim() || !googleSubject.trim()))}>{t("sendCode")}</Button>
-      <Button type="button" variant="outline" className="min-h-11" onClick={onCancel}>{t("cancel")}</Button>
+      <Button disabled={!evidenceRef.trim() || (kind === "replace" && (!verifiedEmail.trim() || !googleSubject.trim()))}>{t("sendCode")}</Button>
+      <Button type="button" variant="outline" onClick={onCancel}>{t("cancel")}</Button>
     </div>
   </form>;
 }
@@ -266,19 +264,19 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
         <h3 id="invite-staff-heading" className="font-medium">{t("inviteStaff")}</h3>
         <label className="sr-only" htmlFor="invite-staff-email">{t("inviteEmail")}</label>
         <div className="flex flex-wrap gap-2">
-          <Input id="invite-staff-email" type="email" autoComplete="off" required maxLength={254} placeholder={t("inviteEmail")} className="h-11 min-w-0 flex-1" value={email} onChange={event => setEmail(event.target.value)} />
+          <Input id="invite-staff-email" type="email" autoComplete="off" required maxLength={254} placeholder={t("inviteEmail")} className="min-w-0 flex-1" value={email} onChange={event => setEmail(event.target.value)} />
           <label className="sr-only" htmlFor="invite-staff-role">{t("staffInviteRole", { role: "" })}</label>
-          <select id="invite-staff-role" className="h-11 rounded-md glass-field px-2 text-sm" value={role} onChange={event => setRole(event.target.value as "staff" | "owner")}>
+          <select id="invite-staff-role" className="h-control rounded-md glass-field px-2 text-sm" value={role} onChange={event => setRole(event.target.value as "staff" | "owner")}>
             <option value="staff">{t("roleStaff")}</option>
             <option value="owner">{t("roleOwner")}</option>
           </select>
-          <Button className="min-h-11" disabled={busy || !email.trim()}>{t("inviteStaff")}</Button>
+          <Button disabled={busy || !email.trim()}>{t("inviteStaff")}</Button>
         </div>
       </form>
       {link ? <div className="space-y-2 rounded-md border border-transparent bg-muted/40 p-3" role="status" tabIndex={-1} ref={focusMessage}>
         <p className="text-sm">{t("inviteCreated", { email: link.email })}</p>
         <output className="block break-all rounded bg-muted p-2 font-mono text-xs">{link.url}</output>
-        <Button type="button" variant="outline" className="min-h-11" onClick={() => void copy(link.url, t("linkCopied"))}><Copy aria-hidden="true" />{t("copyLink")}</Button>
+        <Button type="button" variant="outline" onClick={() => void copy(link.url, t("linkCopied"))}><Copy aria-hidden="true" />{t("copyLink")}</Button>
       </div> : null}
       {bindingMember ? <GoogleBindingForm key={bindingMember.staffId} member={bindingMember}
         ownAccount={bindingMember.staffId === ownerStaffId} onRequest={input => requestBindingChange(bindingMember, input)}
@@ -291,12 +289,12 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
         {proofReady ? <div className="space-y-2">
           <p className="text-sm" role="status">{t("teamProofSent")}</p>
           <label className="block text-sm font-medium" htmlFor="team-confirm-code">{t("verificationCode")}</label>
-          <Input id="team-confirm-code" className="h-11 font-mono" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={event => setCode(event.target.value)} autoFocus />
+          <Input id="team-confirm-code" className="font-mono" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={event => setCode(event.target.value)} autoFocus />
         </div> : null}
         <div className="flex flex-wrap gap-2">
-          {proofReady ? <Button className="min-h-11" disabled={busy || !/^\d{8}$/.test(code.replace(/\s/g, ""))}>{t("confirm")}</Button> : null}
-          <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => sendProof(pending)}>{t(proofReady ? "resendCode" : "sendCode")}</Button>
-          <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={() => {
+          {proofReady ? <Button disabled={busy || !/^\d{8}$/.test(code.replace(/\s/g, ""))}>{t("confirm")}</Button> : null}
+          <Button type="button" variant="outline" disabled={busy} onClick={() => sendProof(pending)}>{t(proofReady ? "resendCode" : "sendCode")}</Button>
+          <Button type="button" variant="ghost" disabled={busy} onClick={() => {
             setPending(null); setCode(""); setError(""); returnFocus.current?.focus();
           }}>{t("cancel")}</Button>
         </div>
@@ -311,20 +309,20 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
               <span className="ml-2 text-xs">{t(member.role === "owner" ? "roleOwner" : "roleStaff")}{member.status === "disabled" ? ` · ${t("statusDisabled")}` : ""}</span>
             </span>
             <span className="flex flex-wrap gap-1">
-              <Button type="button" size="sm" variant="ghost" className="min-h-11" disabled={busy} onClick={() => {
+              <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => {
                 const next = member.role === "owner" ? "staff" : "owner";
                 requestChange({ action: `${member.name}: ${t(next === "owner" ? "makeOwner" : "makeStaff")}`, purpose: "staff-role", target: `${member.staffId}:${next}`,
                   apply: proofCode => admin.setRole({ staffId: member.staffId, role: next, proof: { code: proofCode } }),
                   success: t("roleUpdated") });
               }}>{t(member.role === "owner" ? "makeStaff" : "makeOwner")}</Button>
-              <Button type="button" size="sm" variant="ghost" className="min-h-11" disabled={busy} onClick={() => {
+              <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => {
                 const status = member.status === "active" ? "disabled" : "active";
                 requestChange({ action: `${member.name}: ${t(status === "disabled" ? "disableAccess" : "enableAccess")}`,
                   purpose: status === "disabled" ? "staff-disable" : "staff-enable", target: member.staffId,
                   apply: proofCode => admin.setAccess({ staffId: member.staffId, status, proof: { code: proofCode } }),
                   success: t("accessUpdated") });
               }}>{t(member.status === "active" ? "disableAccess" : "enableAccess")}</Button>
-              <Button type="button" size="sm" variant="ghost" className="min-h-11" disabled={busy}
+              <Button type="button" size="sm" variant="ghost" disabled={busy}
                 aria-label={t("staffGoogleAccountFor", { email: member.email })} onClick={event => {
                   returnFocus.current = event.currentTarget;
                   setBindingMember(member); setPending(null); setLink(null); setCode(""); setError("");
@@ -339,7 +337,7 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
           {admin.team.invitations.map(invite => <li key={invite.invitationId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
             <span>{invite.email} · {t(invite.role === "owner" ? "roleOwner" : "roleStaff")}{invite.expired ? ` · ${t("expired")}` : ""}</span>
             <span className="flex gap-1">
-              <Button type="button" size="sm" variant="ghost" className="min-h-11" disabled={busy} onClick={() => {
+              <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => {
                 setLink(null);
                 requestChange({
                   action: t("teamActionReview", { action: t("reissue"), email: invite.email, role: t(invite.role === "owner" ? "roleOwner" : "roleStaff") }),
@@ -351,7 +349,7 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
                   },
                 });
               }}>{t("reissue")}</Button>
-              <Button type="button" size="sm" variant="ghost" className="min-h-11" disabled={busy} onClick={() => void run(async () => { await admin.revoke({ invitationId: invite.invitationId }); })}>{t("revoke")}</Button>
+              <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => { await admin.revoke({ invitationId: invite.invitationId }); })}>{t("revoke")}</Button>
             </span>
           </li>)}
         </ul>

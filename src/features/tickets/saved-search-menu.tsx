@@ -3,7 +3,7 @@ import { Bookmark, Link2, X } from "lucide-react";
 import { toast } from "sonner";
 import { stringifyWorkspaceSearch } from "@/app/workspace-search";
 import { APP_PATHS } from "@/lib/app-routes";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, useMenuAction } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -24,8 +24,7 @@ export function SavedSearchMenu({ staffId, projectId, projectKey, query, archive
   const canSave = query.trim().length > 0;
   return <>
     <DropdownMenu {...menuRoot}>
-      <DropdownMenuTrigger ref={setTrigger} render={<Button type="button" variant="ghost" size="icon" className="size-11 shrink-0" />}
-        aria-label={s.savedSearches} title={s.savedSearches}>
+      <DropdownMenuTrigger ref={setTrigger} render={<IconButton className="shrink-0" label={s.savedSearches} />}>
         <Bookmark aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72">
@@ -37,8 +36,8 @@ export function SavedSearchMenu({ staffId, projectId, projectKey, query, archive
               <span className="min-w-0 truncate">{item.name}</span>
               <span className="ms-auto shrink-0 truncate text-xs text-muted-foreground">{item.archived ? `${s.savedArchive} · ` : ""}{item.query}</span>
             </DropdownMenuItem>
-            <Button type="button" variant="ghost" size="icon" className="size-9 shrink-0" aria-label={s.removeSaved(item.name)}
-              onClick={() => setSaved(removeSavedSearch(staffId, projectId, item.name))}><X aria-hidden /></Button>
+            <IconButton className="shrink-0" label={s.removeSaved(item.name)}
+              onClick={() => setSaved(removeSavedSearch(staffId, projectId, item.name))}><X aria-hidden /></IconButton>
           </div>)}
         </DropdownMenuGroup>
         <DropdownMenuSeparator />

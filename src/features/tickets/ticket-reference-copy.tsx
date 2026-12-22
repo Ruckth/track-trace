@@ -27,7 +27,7 @@ export function TicketReferenceCopy({ reference }: { reference: string }) {
   const shortcut = typeof navigator !== "undefined" && /Mac/.test(navigator.platform) ? "⌘C" : "Ctrl+C";
   return <span className="inline-flex min-w-0 flex-col gap-1">
     <span className="inline-flex flex-wrap items-center gap-x-2">
-      <button type="button" className="-ms-1 inline-flex min-h-11 items-center gap-1.5 rounded-md px-1 font-mono text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${t("copy")} ${reference}`} onClick={async () => {
+      <button type="button" className="-ms-1 inline-flex min-h-control items-center gap-1.5 rounded-md px-1 font-mono text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${t("copy")} ${reference}`} onClick={async () => {
         setCopied(false);
         try { await navigator.clipboard.writeText(reference); setManual(false); setCopied(true); }
         catch {
@@ -40,7 +40,7 @@ export function TicketReferenceCopy({ reference }: { reference: string }) {
     {manual && <span className="flex flex-col gap-1">
       <label className="sr-only" htmlFor="ticket-reference-manual">{s.reference}</label>
       <input id="ticket-reference-manual" ref={field} readOnly value={reference} aria-describedby="ticket-reference-manual-hint"
-        className="aurora-control min-h-11 w-40 rounded-md px-2 font-mono text-sm" onFocus={event => event.currentTarget.select()} />
+        className="aurora-control min-h-control w-40 rounded-md px-2 font-mono text-sm" onFocus={event => event.currentTarget.select()} />
       <span id="ticket-reference-manual-hint" role="status" className="max-w-xs text-xs text-muted-foreground">{touch ? s.copyManualTouch : s.copyManual(shortcut)}</span>
     </span>}
   </span>;

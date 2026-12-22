@@ -54,7 +54,7 @@ export function TicketFilterFields({ rules, tags, children }: { rules: TicketFil
   const c = useExplorerCopy();
   return <div className="flex min-w-0 flex-col gap-2.5">
     {children}
-    <Button type="button" variant="ghost" size="sm" className={cn("aurora-control min-h-11 w-fit rounded-lg md:min-h-8", rules.highUrgency && "bg-primary/15 text-primary")}
+    <Button type="button" variant="ghost" size="sm" className={cn("aurora-control w-fit", rules.highUrgency && "bg-primary/15 text-primary")}
       aria-pressed={rules.highUrgency} onClick={rules.toggleHighUrgency}>{c.highOrCritical}</Button>
     <Suspense fallback={<p role="status" className="py-3 text-sm text-muted-foreground">{t("syncing")}</p>}>
       <TicketExplorerFilters query={rules.query} onChange={rules.setQuery} tags={tags} />
@@ -177,7 +177,7 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
   return <section className="min-w-0 space-y-2 sm:space-y-3">
     <div className={cn("flex flex-wrap items-center gap-1.5", workspace && "empty:hidden")}>
       {!filters && <TicketFilterPopover activeCount={rules.count} onClear={rules.reset}><TicketFilterFields rules={rules} tags={tags} /></TicketFilterPopover>}
-      {!workspace && search && onSearch && <Button variant="ghost" size="sm" className="min-h-11 md:min-h-8" onClick={() => onSearch("")}>{t("clearSearch")}</Button>}
+      {!workspace && search && onSearch && <Button variant="ghost" size="sm" onClick={() => onSearch("")}>{t("clearSearch")}</Button>}
       {!workspace && <div className="flex rounded-md border border-transparent bg-field p-1" role="group" aria-label={c.view}>
         <Button size="sm" variant={view === "board" ? "secondary" : "ghost"} aria-pressed={view === "board"} onClick={() => setLocalView("board")}><Columns3 />{c.board}</Button>
         <Button size="sm" variant={view === "table" ? "secondary" : "ghost"} aria-pressed={view === "table"} onClick={() => setLocalView("table")}><Table2 />{c.table}</Button>
@@ -186,7 +186,7 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
         {!loading && !filtering && ordered.length > 0 && <p className="min-w-0 flex-1 text-xs text-muted-foreground">
           {t("loadedTickets", { count: ordered.length })} · {t("queuePriority")}
         </p>}
-        <Button size="sm" variant="ghost" className="min-h-11 min-w-11 max-sm:px-0 md:min-h-8" title={t("queueRefresh")} onClick={() => setRevision(current => current + 1)}>
+        <Button size="sm" variant="ghost" className="max-sm:px-0" hint={t("queueRefresh")} onClick={() => setRevision(current => current + 1)}>
           <RotateCw aria-hidden /><span className="max-sm:sr-only">{t("queueRefresh")}</span>
         </Button>
       </>}
@@ -194,7 +194,7 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
     {!loading && resultSummary && <p role="status" className="text-sm text-muted-foreground">{resultSummary}</p>}
     {/* Counts come first; the rules stay folded unless the search found nothing. */}
     {workspace && search && !loading && <details key={String(combined.length === 0)} open={combined.length === 0} className="text-sm text-muted-foreground">
-      <summary className="min-h-11 w-fit cursor-pointer content-center font-medium text-foreground md:min-h-8">{staffCopy.searchTips}</summary>
+      <summary className="min-h-control w-fit cursor-pointer content-center font-medium text-foreground">{staffCopy.searchTips}</summary>
       <ul className="mt-1 list-disc space-y-0.5 ps-5">{staffCopy.searchRules.map(rule => <li key={rule}>{rule}</li>)}</ul>
     </details>}
     <Suspense fallback={fallback}>
@@ -211,6 +211,6 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
       </div> : <div role="status" className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">{emptyText}</div>}
     </Suspense>
     {board && !workspace && showArchived && <section className="space-y-2"><h2>{t("archivedTicket")}</h2>{archived.map(summary)}</section>}
-    {!loading && !board && morePages && <Button variant="outline" className="min-h-11" disabled={loadingMore} onClick={loadMore}>{t("loadOlder")}</Button>}
+    {!loading && !board && morePages && <Button variant="outline" disabled={loadingMore} onClick={loadMore}>{t("loadOlder")}</Button>}
   </section>;
 }

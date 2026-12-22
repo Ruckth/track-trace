@@ -8,7 +8,7 @@ import { TicketTagEditor } from "@/components/ticket-tag-editor";
 import { TicketTagList } from "@/components/ticket-tags";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { localizeError, useI18n } from "@/lib/i18n";
@@ -75,13 +75,13 @@ export function TicketDetailPanel(props: PanelProps) {
   if (!ticketId) return null;
   const title = ticket ? formatTicketNumber(ticket.ticketNumber, ticket.projectKey) : t("ticket");
   const navigation = <nav aria-label={t("ticket")} className="flex flex-wrap items-center justify-between gap-1 border-b border-border/50 pb-2">
-    {inline && <Button type="button" variant="ghost" className="min-h-11 px-2" onClick={close}><ArrowLeft />{t("detailBack")}</Button>}
+    {inline && <Button type="button" variant="ghost" className="px-2" onClick={close}><ArrowLeft />{t("detailBack")}</Button>}
     <div className="ml-auto flex flex-wrap gap-1">
-      {onToggleFocus && <Button type="button" variant="ghost" className="hidden min-h-11 px-2 lg:inline-flex" aria-pressed={props.focusMode} onClick={() => navigate(onToggleFocus)}>
+      {onToggleFocus && <Button type="button" variant="ghost" className="hidden px-2 lg:inline-flex" aria-pressed={props.focusMode} onClick={() => navigate(onToggleFocus)}>
         {props.focusMode ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}{t("queueFocus")}
       </Button>}
-      <Button type="button" variant="ghost" size="icon" className="size-11" disabled={!onPrevious} onClick={onPrevious && (() => navigate(onPrevious))} aria-label={t("detailPrevious")} title={t("detailPrevious")}><ChevronLeft /></Button>
-      <Button type="button" variant="ghost" size="icon" className="size-11" disabled={!onNext} onClick={onNext && (() => navigate(onNext))} aria-label={t("detailNext")} title={t("detailNext")}><ChevronRight /></Button>
+      <IconButton disabled={!onPrevious} onClick={onPrevious && (() => navigate(onPrevious))} label={t("detailPrevious")}><ChevronLeft /></IconButton>
+      <IconButton disabled={!onNext} onClick={onNext && (() => navigate(onNext))} label={t("detailNext")}><ChevronRight /></IconButton>
     </div>
   </nav>;
   const content = <>
@@ -115,7 +115,7 @@ function Disclosure({ title, children, icon }: { title: string; children: ReactN
   const id = useId();
   return <section>
     <Button variant="ghost" type="button" aria-expanded={open} aria-controls={id}
-      className="h-auto min-h-11 w-full justify-start whitespace-normal px-0 text-left font-medium hover:bg-transparent" onClick={() => setOpen(!open)}>
+      className="w-full justify-start whitespace-normal px-0 text-left font-medium hover:bg-transparent" onClick={() => setOpen(!open)}>
       {icon}{title}<ChevronDown className={cn("ml-auto text-muted-foreground transition-transform", open && "rotate-180")} />
     </Button>
     <div id={id} className={open ? "pb-3" : undefined}>{open && children}</div>
@@ -236,7 +236,7 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
     <StatusIcon aria-hidden className="size-3.5" />{statusLabel}
   </Badge>;
 
-  return <div className="min-w-0 space-y-3 [overflow-wrap:anywhere] [&_button:not(.absolute)]:min-h-11">
+  return <div className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
     <header className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <TicketReferenceCopy reference={number} />
@@ -282,7 +282,7 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
     <div className="aurora-inset rounded-xl px-3 [&>section+section]:border-t [&>section+section]:border-border/60">
       {ticket.media.length > 0 && <section>
         <Button ref={mediaButton} type="button" variant="ghost" aria-expanded={mediaOpen} aria-controls={mediaId}
-          className="min-h-11 w-full justify-start px-0 font-medium hover:bg-transparent" onClick={() => {
+          className="w-full justify-start px-0 font-medium hover:bg-transparent" onClick={() => {
             if (mediaOpen && viewer.current) viewer.current.requestClose(() => setMediaOpen(false));
             else setMediaOpen(!mediaOpen);
           }}>
@@ -349,7 +349,7 @@ function StatusMenu({ status, busy, number, onSelect }: { status: TicketStatus; 
   const label = t(meta.labelKey);
   return <DropdownMenu onOpenChange={(open, details) => { if (open && busy) details.cancel(); }}>
     <DropdownMenuTrigger aria-disabled={busy || undefined} aria-label={`${t("detailStatus")} · ${label} · ${number}`} title={t("detailStatus")}
-      className={cn("aurora-control inline-flex min-h-11 items-center gap-1.5 rounded-full ps-3 pe-2.5 text-sm font-medium transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[popup-open]:border-primary/60", busyControl, meta.text)}>
+      className={cn("aurora-control inline-flex min-h-control items-center gap-1.5 rounded-full ps-3 pe-2.5 text-sm font-medium transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[popup-open]:border-primary/60", busyControl, meta.text)}>
       <Icon aria-hidden className="size-4 shrink-0" />{label}
       {busy ? <LoaderCircle aria-hidden className="size-4 animate-spin text-muted-foreground" /> : <ChevronDown aria-hidden className="size-4 text-muted-foreground" />}
     </DropdownMenuTrigger>

@@ -1,5 +1,5 @@
 import { Popover } from "@base-ui/react/popover";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import type { MarkupMark } from "@/lib/image-markup";
 import type { MarkupLabels } from "@/lib/markup-labels";
 import { cn } from "@/lib/utils";
@@ -39,10 +39,10 @@ export function ImageMarkupToolbar({ tool, labels, onTool, disabled }: {
     <div role="group" aria-label={labels.tools} className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(2.75rem,1fr))] gap-1 sm:flex sm:flex-wrap sm:gap-1.5">
       {tools.map(([value, label, short]) => (
         <Button
-          key={value} type="button" size="touch" variant="outline" disabled={disabled}
+          key={value} type="button" variant="outline" disabled={disabled}
           aria-label={label} aria-pressed={tool === value}
           className={cn(
-            "min-w-0 sm:px-3 max-sm:h-11 max-sm:border-transparent max-sm:bg-none max-sm:shadow-none max-sm:flex-col max-sm:gap-0.5 max-sm:px-0.5 max-sm:text-[11px] max-sm:font-normal max-sm:leading-tight max-sm:[&_svg]:size-5 max-sm:aria-pressed:font-semibold [@media(pointer:coarse)]:min-w-0",
+            "min-w-0 sm:px-3 max-sm:border-transparent max-sm:bg-none max-sm:shadow-none max-sm:flex-col max-sm:gap-0.5 max-sm:px-0.5 max-sm:text-[11px] max-sm:font-normal max-sm:leading-tight max-sm:[&_svg]:size-5 max-sm:aria-pressed:font-semibold [@media(pointer:coarse)]:min-w-0",
             PRESSED,
           )}
           onClick={() => onTool(value)}
@@ -61,8 +61,8 @@ export function HistoryControls({ labels, canUndo, canRedo, onUndo, onRedo }: {
 }) {
   return (
     <div className="ms-auto flex gap-1 sm:gap-1.5">
-      <Button type="button" size="icon-touch" variant="outline" aria-label={labels.undo} title={labels.undo} disabled={!canUndo} onClick={onUndo}><Undo2 aria-hidden="true" /></Button>
-      <Button type="button" size="icon-touch" variant="outline" aria-label={labels.redo} title={labels.redo} disabled={!canRedo} onClick={onRedo}><Redo2 aria-hidden="true" /></Button>
+      <IconButton variant="outline" label={labels.undo} disabled={!canUndo} onClick={onUndo}><Undo2 aria-hidden="true" /></IconButton>
+      <IconButton variant="outline" label={labels.redo} disabled={!canRedo} onClick={onRedo}><Redo2 aria-hidden="true" /></IconButton>
     </div>
   );
 }
@@ -78,14 +78,14 @@ export function ZoomControls({ zoom, labels, actions, onFit }: {
   return (
     <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-1 sm:gap-1.5">
       <div role="group" aria-label={labels.view} className="flex min-w-0 flex-wrap items-center gap-1 sm:gap-1.5">
-        <div className="aurora-control flex h-11 min-w-0 items-center overflow-hidden rounded-lg">
-          <Button type="button" size="icon-touch" variant="ghost" className="rounded-none border-0 focus-visible:ring-inset focus-visible:ring-offset-0" aria-label={labels.zoomOut} disabled={!zoom.canZoomOut} onClick={zoom.zoomOut}><Minus aria-hidden="true" /></Button>
+        <div className="aurora-control flex h-control min-w-0 items-center overflow-hidden rounded-lg">
+          <IconButton className="rounded-none border-0 focus-visible:ring-inset focus-visible:ring-offset-0" label={labels.zoomOut} disabled={!zoom.canZoomOut} onClick={zoom.zoomOut}><Minus aria-hidden="true" /></IconButton>
           <output className="w-12 shrink-0 border-x border-border/70 text-center text-sm leading-6 tabular-nums" aria-label={labels.zoomLevel}>{zoom.percent}%</output>
-          <Button type="button" size="icon-touch" variant="ghost" className="rounded-none border-0 focus-visible:ring-inset focus-visible:ring-offset-0" aria-label={labels.zoomIn} disabled={!zoom.canZoomIn} onClick={zoom.zoomIn}><Plus aria-hidden="true" /></Button>
+          <IconButton className="rounded-none border-0 focus-visible:ring-inset focus-visible:ring-offset-0" label={labels.zoomIn} disabled={!zoom.canZoomIn} onClick={zoom.zoomIn}><Plus aria-hidden="true" /></IconButton>
         </div>
         {fits.map(([view, label, icon, onClick]) => (
           <Button
-            key={view} type="button" size="touch" variant="outline" aria-pressed={zoom.view === view} title={label}
+            key={view} type="button" variant="outline" aria-pressed={zoom.view === view} hint={label}
             className={cn("px-0 sm:px-3", PRESSED)} onClick={() => { onClick(); onFit?.(); }}
           >
             {icon}<span className="max-sm:sr-only">{label}</span>
@@ -103,19 +103,19 @@ export function CompactViewBar({ zoom, labels, actions, children, disabled }: {
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="flex min-h-11 items-center gap-1">
+    <div className="flex min-h-control items-center gap-1">
       <div className="min-w-0 flex-1 text-xs leading-4 text-muted-foreground">{children}</div>
       <Popover.Root modal open={open && !disabled} onOpenChange={setOpen}>
         <Popover.Trigger
-          render={<Button type="button" size="touch" variant="outline" className={cn("min-w-11 shrink-0 px-1.5 tabular-nums", EXPANDED)} />}
-          data-markup-view-trigger="" disabled={disabled} aria-label={`${labels.zoomLevel} ${zoom.percent}%`} title={labels.zoomLevel}
+          render={<Button type="button" variant="outline" className={cn("shrink-0 px-1.5 tabular-nums", EXPANDED)} hint={labels.zoomLevel} />}
+          data-markup-view-trigger="" disabled={disabled} aria-label={`${labels.zoomLevel} ${zoom.percent}%`}
         >{zoom.percent}%</Popover.Trigger>
         <Popover.Portal className="relative z-[60]">
           <Popover.Positioner side="top" sideOffset={6} collisionPadding={12} className="z-[60]">
             <Popover.Popup data-markup-view-popup="" aria-label={labels.view}
               className="flex max-w-[var(--available-width)] flex-wrap items-center justify-end gap-1 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg">
               <ZoomControls zoom={zoom} labels={labels} onFit={() => setOpen(false)} />
-              <Popover.Close render={<Button type="button" variant="ghost" size="icon-touch" />} aria-label={labels.closeZoom}>
+              <Popover.Close render={<IconButton label={labels.closeZoom} />}>
                 <X aria-hidden="true" />
               </Popover.Close>
             </Popover.Popup>
@@ -147,7 +147,7 @@ function PixelField({ label, value, min, max, onCommit }: { label: string; value
       <input
         type="number" inputMode="numeric" step={1} min={min} max={max}
         aria-label={`${label} (px)`}
-        className="aurora-control h-11 w-20 rounded-lg border bg-background px-2 text-center text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="aurora-control h-control w-20 rounded-lg border bg-background px-2 text-center text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         value={draft ?? value}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
@@ -172,9 +172,9 @@ function Stepper({ label, value, min, max, less, more, onLess, onMore, onSet }: 
   return (
     <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={label}>
       <span className="w-16 shrink-0 text-sm text-muted-foreground lg:w-full">{label}</span>
-      <Button type="button" size="icon-touch" variant="outline" aria-label={`${label}: ${less}`} onClick={onLess}><Minus aria-hidden="true" /></Button>
+      <IconButton variant="outline" label={`${label}: ${less}`} onClick={onLess}><Minus aria-hidden="true" /></IconButton>
       <PixelField label={label} value={value} min={min} max={max} onCommit={onSet} />
-      <Button type="button" size="icon-touch" variant="outline" aria-label={`${label}: ${more}`} onClick={onMore}><Plus aria-hidden="true" /></Button>
+      <IconButton variant="outline" label={`${label}: ${more}`} onClick={onMore}><Plus aria-hidden="true" /></IconButton>
     </div>
   );
 }
@@ -185,7 +185,7 @@ function StrokePicker({ value, labels, onChange }: { value: StrokeChoice | null;
     <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={labels.outline}>
       <span className="w-16 shrink-0 text-sm text-muted-foreground lg:w-full">{labels.outline}</span>
       {choices.map(([choice, label, line]) => (
-        <Button key={choice} type="button" size="touch" className={cn("px-2.5", PRESSED)} variant="outline" aria-pressed={value === choice} onClick={() => onChange(choice)}>
+        <Button key={choice} type="button" className={cn("px-2.5", PRESSED)} variant="outline" aria-pressed={value === choice} onClick={() => onChange(choice)}>
           <span aria-hidden="true" className={cn("w-4 border-current", line)} />{label}
         </Button>
       ))}
@@ -238,16 +238,16 @@ export function CircleSize({ sizing, labels, header = true }: { sizing: CircleSi
         </div>
       ) : <label htmlFor="image-markup-circle-size" className="sr-only">{labels.circleSize}</label>}
       <div className="flex min-w-0 items-center gap-2">
-        <Button type="button" size="icon-touch" variant="outline" aria-label={labels.smaller} title={labels.smaller} disabled={sizing.value <= sizing.min} onClick={() => sizing.onStep(-2, null)}><Minus aria-hidden="true" /></Button>
+        <IconButton variant="outline" label={labels.smaller} disabled={sizing.value <= sizing.min} onClick={() => sizing.onStep(-2, null)}><Minus aria-hidden="true" /></IconButton>
         <input
           ref={slider} id="image-markup-circle-size" type="range" min={sizing.min} max={sizing.max} step={1} value={sizing.value}
           aria-valuetext={labels.sizeValue(sizing.value, sizing.height)}
-          className="h-11 w-full min-w-0 flex-1 cursor-pointer accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-control w-full min-w-0 flex-1 cursor-pointer accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onChange={(event) => sizing.onSet(Number(event.target.value))}
           onPointerDown={event => event.currentTarget.setPointerCapture(event.pointerId)}
           onKeyDown={key} onKeyUp={end} onPointerUp={end} onPointerCancel={end} onBlur={end}
         />
-        <Button type="button" size="icon-touch" variant="outline" aria-label={labels.larger} title={labels.larger} disabled={sizing.value >= sizing.max} onClick={() => sizing.onStep(2, null)}><Plus aria-hidden="true" /></Button>
+        <IconButton variant="outline" label={labels.larger} disabled={sizing.value >= sizing.max} onClick={() => sizing.onStep(2, null)}><Plus aria-hidden="true" /></IconButton>
       </div>
     </div>
   );
@@ -270,7 +270,7 @@ export function ImageMarkupFineTune({ id, className, marks, selected, labels, na
           <label htmlFor="image-markup-marks" className="w-16 shrink-0 text-sm text-muted-foreground lg:w-full">{labels.marks}</label>
           <select
             id="image-markup-marks"
-            className="aurora-control h-11 min-w-0 flex-1 rounded-lg border bg-background px-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-56 md:text-sm lg:max-w-none"
+            className="aurora-control h-control min-w-0 flex-1 rounded-lg border bg-background px-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-56 md:text-sm lg:max-w-none"
             value={selected?.id ?? ""}
             onChange={(event) => onSelect(Number(event.target.value) || null)}
           >
@@ -282,7 +282,7 @@ export function ImageMarkupFineTune({ id, className, marks, selected, labels, na
       {showStroke && <StrokePicker value={strokeChoice} labels={labels} onChange={onStroke} />}
       {selected && <div key={selected.id} className="grid min-w-0 gap-2">
         <div>
-          <Button type="button" size="touch" className={cn("px-3", PRESSED)} variant="outline" aria-pressed={fine} onClick={() => setFine(!fine)}>{labels.fineSteps}</Button>
+          <Button type="button" className={cn("px-3", PRESSED)} variant="outline" aria-pressed={fine} onClick={() => setFine(!fine)}>{labels.fineSteps}</Button>
         </div>
         <Stepper
           label={labels.width} value={selected.width} min={minSize} max={imageWidth - selected.x} less={labels.narrower} more={labels.wider}
@@ -294,10 +294,10 @@ export function ImageMarkupFineTune({ id, className, marks, selected, labels, na
         />
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={labels.move}>
           <span className="w-16 shrink-0 text-sm text-muted-foreground lg:w-full">{labels.move}</span>
-          <Button type="button" size="icon-touch" variant="outline" aria-label={labels.moveLeft} onClick={() => onMove(-d, 0)}><ArrowLeft aria-hidden="true" /></Button>
-          <Button type="button" size="icon-touch" variant="outline" aria-label={labels.moveUp} onClick={() => onMove(0, -d)}><ArrowUp aria-hidden="true" /></Button>
-          <Button type="button" size="icon-touch" variant="outline" aria-label={labels.moveDown} onClick={() => onMove(0, d)}><ArrowDown aria-hidden="true" /></Button>
-          <Button type="button" size="icon-touch" variant="outline" aria-label={labels.moveRight} onClick={() => onMove(d, 0)}><ArrowRight aria-hidden="true" /></Button>
+          <IconButton variant="outline" label={labels.moveLeft} onClick={() => onMove(-d, 0)}><ArrowLeft aria-hidden="true" /></IconButton>
+          <IconButton variant="outline" label={labels.moveUp} onClick={() => onMove(0, -d)}><ArrowUp aria-hidden="true" /></IconButton>
+          <IconButton variant="outline" label={labels.moveDown} onClick={() => onMove(0, d)}><ArrowDown aria-hidden="true" /></IconButton>
+          <IconButton variant="outline" label={labels.moveRight} onClick={() => onMove(d, 0)}><ArrowRight aria-hidden="true" /></IconButton>
         </div>
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={labels.position}>
           <span className="w-16 shrink-0 text-sm text-muted-foreground lg:w-full">{labels.position}</span>

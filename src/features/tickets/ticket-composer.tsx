@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/lib/i18n";
 import { canMarkupImage, type PendingMedia } from "@/lib/types";
-import { ChevronDown, Loader2, Pencil } from "lucide-react";
+import { ChevronDown, Pencil } from "lucide-react";
 import { lazy, Suspense, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import type { MediaViewerHandle } from "@/components/media-viewer";
@@ -223,7 +223,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-x-2">
             <label className="text-sm font-medium" htmlFor={titleId}>{t("topic")} <span aria-hidden="true" className="text-muted-foreground">{t("composerRequired")}</span></label>
-            {role === "customer" && !guided && !busy && <Button type="button" variant="ghost" className="min-h-11 px-2 text-sm text-primary" onClick={() => goTo(1)}>
+            {role === "customer" && !guided && !busy && <Button type="button" variant="ghost" className="px-2 text-sm text-primary" onClick={() => goTo(1)}>
               {local("Use step-by-step guide", "ใช้ตัวช่วยแบบทีละขั้นตอน")}
             </Button>}
           </div>
@@ -257,7 +257,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
         {items.length ? <p className="text-sm leading-5 text-muted-foreground">{annotations.length ? t("pinSummary", { count: annotations.length }) : t("pinHint")}</p> : null}
       </div>}
       {(!guided || currentStep === 3) && <div className={guided ? "space-y-3" : "border-t border-border/60 sm:rounded-md sm:border"}>
-        {!guided && <Button type="button" className="group h-auto min-h-11 w-full justify-between gap-2 whitespace-normal px-3 py-2 text-left" variant="ghost"
+        {!guided && <Button type="button" className="group w-full justify-between gap-2 whitespace-normal px-3 py-2 text-left" variant="ghost"
           disabled={busy} aria-expanded={preview} aria-controls={`${titleId}-preview`} onClick={() => setPreview(value => !value)}>
           {t(preview ? "composerHidePreview" : "composerPreview")}
           <ChevronDown aria-hidden="true" className="group-aria-expanded:rotate-180" />
@@ -288,7 +288,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
             </div>
             {items.length > 0 && <ul className="space-y-2">
               {items.map((item, index) => <li key={item.id}>
-                <button type="button" disabled={busy} className="flex min-h-11 w-full items-center gap-3 text-left text-sm"
+                <button type="button" disabled={busy} className="flex min-h-control w-full items-center gap-3 text-left text-sm"
                   onClick={() => openMedia(item)}>
                   {item.isVideo
                     ? <video aria-hidden="true" src={item.previewUrl} className="size-12 shrink-0 rounded object-cover" preload="metadata" muted />
@@ -325,14 +325,14 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
         {stage === "upload" && progress !== null && <div role="progressbar" aria-label={local("Uploading attachments", "กำลังอัปโหลดไฟล์แนบ")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="h-2 basis-full overflow-hidden rounded-full bg-muted">
           <div className="h-full bg-primary transition-all" style={{ width: `${progress}%` }} />
         </div>}
-        {guided && !busy && <Button type="button" variant="outline" className="min-h-11"
+        {guided && !busy && <Button type="button" variant="outline"
           onClick={() => goTo(currentStep === 1 ? null : currentStep === 2 || !mediaEnabled ? 1 : 2)}>
           {t("back")}
         </Button>}
-        <Button className="min-h-11 flex-1" disabled={busy || mediaEnabled === undefined}>{busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
+        <Button busy={busy} className="flex-1" disabled={mediaEnabled === undefined}>
           {busy ? t("submitting") : guided && currentStep !== 3 ? t("next") : failed ? local("Retry submission", "ลองส่งอีกครั้ง") : t("submitTicket")}
         </Button>
-        {stage === "upload" && <Button type="button" variant="outline" className="min-h-11" onClick={owner.cancel}>{t("cancelUpload")}</Button>}
+        {stage === "upload" && <Button type="button" variant="outline" onClick={owner.cancel}>{t("cancelUpload")}</Button>}
       </div>
     </form>
     {mediaEnabled && <><Dialog open={active && selectedMediaId !== null} onOpenChange={open => { if (!open) requestCloseViewer(); }}
@@ -342,7 +342,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
         renderImageAction={index => {
           const item = items[index];
           return item && canMarkupImage(item.file)
-            ? <Button type="button" size="touch" variant="outline" onClick={() => setEditingItem(item)}>
+            ? <Button type="button" variant="outline" onClick={() => setEditingItem(item)}>
                 <Pencil aria-hidden="true" />{t("editDraftImage")}
               </Button>
             : null;

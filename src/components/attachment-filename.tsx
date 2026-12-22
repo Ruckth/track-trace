@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { attachmentName, attachmentStem, editedAttachmentName, splitAttachmentName, suggestedAttachmentName } from "@/lib/attachment-names";
 import { useI18n } from "@/lib/i18n";
@@ -49,9 +49,7 @@ export function AttachmentFilename({ item, ticketTitle, position, onRename, disa
       <div className="flex min-w-0 items-start gap-0.5 pl-0.5 pt-1">
         <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-xs font-medium leading-4" title={name}>{name}</span>
         <Popover.Trigger
-          render={<Button type="button" variant="ghost" size="icon" className="size-8 shrink-0 text-primary [&_svg]:size-3.5" />}
-          aria-label={renameLabel}
-          title={renameLabel}
+          render={<IconButton size="sm" className="shrink-0 text-primary [&_svg]:size-3.5" label={renameLabel} />}
           disabled={disabled}
         >
           <Pencil aria-hidden="true" />
@@ -72,8 +70,7 @@ export function AttachmentFilename({ item, ticketTitle, position, onRename, disa
                 value={draft ?? ""}
                 autoComplete="off"
                 aria-invalid={invalid}
-                aria-describedby={invalid ? inputId + "-error" : undefined}
-                className="min-w-0 bg-background text-base"
+                aria-describedby={invalid ? inputId + "-error" : undefined} className="min-w-0 bg-background text-base"
                 onFocus={event => event.currentTarget.select()}
                 onChange={event => { setDraft(event.target.value); setInvalid(false); }}
                 onKeyDown={event => {

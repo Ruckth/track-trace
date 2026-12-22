@@ -4,6 +4,7 @@ import { BackendProvider } from "./app/convex-provider";
 import { AppRouter } from "./app/router";
 import { Button } from "./components/ui/button";
 import { ErrorBoundary } from "./components/error-boundary";
+import { HintHost } from "./components/ui/hint";
 import { LanguageProvider, useI18n } from "./lib/i18n";
 import "./index.css";
 
@@ -29,6 +30,6 @@ createRoot(document.getElementById("root")!).render(
       </BackendProvider>
     ) : (
       <UnavailableWorkspace />
-    )}</LanguageProvider>
+    )}<HintHost /></LanguageProvider>
   </StrictMode>,
 );

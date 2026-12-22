@@ -40,15 +40,15 @@ export function RoutingSuggestions({ projectId, settings, openTicket }: {
       : suggestions.length === 0 && <p className="text-sm text-muted-foreground">{copy.noSuggestions}</p>}
     <ul className="space-y-2">
       {suggestions.map(suggestion => <li key={suggestion.id} className="space-y-1 rounded-lg border border-transparent bg-muted/40 p-3">
-        <Button type="button" variant="ghost" className="h-auto min-h-11 max-w-full whitespace-normal px-2 text-left text-primary underline-offset-4 hover:underline"
+        <Button type="button" variant="ghost" className="max-w-full whitespace-normal px-2 text-left text-primary underline-offset-4 hover:underline"
           onClick={() => openTicket(suggestion.ticketId)}>
           {formatTicketNumber(suggestion.ticketNumber, suggestion.projectKey)} · {suggestion.title}
         </Button>
         <p className="text-sm">{settings.policy.areas.find(item => item.code === suggestion.area)?.[language] ?? suggestion.area}</p>
         <p className="text-xs text-muted-foreground">{copy[suggestion.source]} · {formatDate(suggestion.expiresAt)}</p>
         <div className="flex flex-wrap gap-2">
-          <Button className="min-h-11" disabled={busy !== undefined} onClick={() => void review(suggestion.id, "accept")}>{copy.accept}</Button>
-          <Button className="min-h-11" variant="outline" disabled={busy !== undefined} onClick={() => void review(suggestion.id, "dismiss")}>{copy.dismiss}</Button>
+          <Button disabled={busy !== undefined} onClick={() => void review(suggestion.id, "accept")}>{copy.accept}</Button>
+          <Button variant="outline" disabled={busy !== undefined} onClick={() => void review(suggestion.id, "dismiss")}>{copy.dismiss}</Button>
         </div>
       </li>)}
     </ul>

@@ -30,7 +30,7 @@ export function TicketRowAction({ item, busy, onMove, onRestore, directMoves }: 
     const label = t("restore");
     return <span className="ml-auto inline-flex items-center gap-2">
       {pending}
-      <Button type="button" variant="outline" size="sm" className="min-h-11 px-2.5 text-xs md:h-8 md:min-h-8" disabled={busy}
+      <Button type="button" variant="outline" size="sm" className="text-xs" disabled={busy}
         aria-label={`${label} · ${reference}`} onClick={() => onRestore?.(item._id)}>{label}</Button>
     </span>;
   }
@@ -44,7 +44,7 @@ export function TicketRowAction({ item, busy, onMove, onRestore, directMoves }: 
       {statuses.filter(option => option.value !== item.status).map(option => {
         const status = t(option.labelKey);
         return <Button key={option.value} type="button" size="sm" variant={option.value === advance?.status ? "secondary" : "outline"}
-          className="h-auto min-h-11 min-w-0 whitespace-normal px-1 py-1 text-center text-xs leading-tight [overflow-wrap:anywhere]"
+          className="min-w-0 whitespace-normal px-1 py-1 text-center text-xs leading-tight [overflow-wrap:anywhere]"
           aria-label={t("movedTo", { ticket: reference, status })} disabled={busy} onClick={() => onMove?.(item._id, option.value)}>
           {option.value === "waiting" ? t("boardMoveWaiting") : status}
         </Button>;
@@ -58,14 +58,14 @@ export function TicketRowAction({ item, busy, onMove, onRestore, directMoves }: 
     {pending}
     {!advance && <span className="text-xs text-muted-foreground">{t(statusMeta(item.status).labelKey)}</span>}
     <span className={advance ? "inline-grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)_auto]" : "inline-flex"}>
-      {advance && <Button type="button" variant="outline" size="sm" className="h-auto min-h-11 min-w-0 rounded-e-none whitespace-normal px-2 py-1.5 text-xs md:min-h-8" disabled={busy}
+      {advance && <Button type="button" variant="outline" size="sm" className="min-w-0 rounded-e-none whitespace-normal px-2 py-1.5 text-xs" disabled={busy}
         aria-label={`${label} · ${reference} (${destination})`} onClick={() => onMove?.(item._id, advance.status)}>
         <span className="[overflow-wrap:anywhere]">{label}</span><ArrowRight aria-hidden className="size-3 shrink-0" /><span className="font-normal text-muted-foreground [overflow-wrap:anywhere] max-sm:hidden">{destination}</span>
       </Button>}
       <DropdownMenu>
-        <DropdownMenuTrigger disabled={busy} render={<Button type="button" variant="outline" size={advance ? "icon" : "sm"} className={advance
-          ? "-ms-px h-auto min-h-11 min-w-11 self-stretch rounded-s-none md:min-h-8 md:min-w-8" : "min-h-11 gap-1 px-2.5 text-xs md:h-8 md:min-h-8"} />}
-          aria-label={s.moveToLabel(reference)} title={s.moveTo}>
+        <DropdownMenuTrigger disabled={busy} render={<Button type="button" variant="outline" size="sm" hint={s.moveTo} className={advance
+          ? "-ms-px self-stretch rounded-s-none px-0" : "gap-1 text-xs"} />}
+          aria-label={s.moveToLabel(reference)}>
           {!advance && s.moveTo}<ChevronDown aria-hidden />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">

@@ -43,7 +43,7 @@ export function TicketTagEditor({ item }: { item: Ticket }) {
       ) : <div className="flex flex-wrap gap-2">{tags.map((tag) => (
         <Button key={tag._id} type="button" variant="outline" size="sm" disabled={busy || item.archivedAt !== undefined}
           aria-pressed={selected.includes(tag._id)}
-          className={`${tagTones[tag.color]} h-auto min-h-9 max-w-full whitespace-normal break-words [overflow-wrap:anywhere] ${selected.includes(tag._id) ? "ring-2 ring-foreground ring-offset-1" : "opacity-70"}`}
+          className={`${tagTones[tag.color]} max-w-full whitespace-normal break-words [overflow-wrap:anywhere] ${selected.includes(tag._id) ? "ring-2 ring-foreground ring-offset-1" : "opacity-70"}`}
           onClick={() => void run(() => assign({ id: item._id, expectedVersion: item.version ?? 0,
             tagIds: selected.includes(tag._id) ? selected.filter((tagId) => tagId !== tag._id) : [...selected, tag._id],
           }), t("tagsUpdated"))}>

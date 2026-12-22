@@ -1,20 +1,17 @@
 import { Fragment, useEffect, useId, useRef, useState } from "react";
-import { Clock3, Loader2, MapPin, MessageCircle, Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { Clock3, MapPin, MessageCircle, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { AlertDialog } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { formatClock, type Annotation, type MediaItem } from "@/lib/types";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { MEDIA_ANNOTATION_MAX_LENGTH, mediaUxCopy } from "@/lib/media-ux-copy";
 
-/** Note list controls grow to 44 px on touch screens, like Button. */
-const touchSize = "size-9 [@media(pointer:coarse)]:size-11";
-
 function labelChipClass(active = false, touchTarget = false) {
   return cn(
     "inline-flex shrink-0 items-center justify-center rounded-full bg-primary font-bold text-primary-foreground transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-    touchTarget ? `${touchSize} text-xs` : "size-5 text-[11px]",
+    touchTarget ? "size-control text-xs" : "size-5 text-[11px]",
     active && "ring-2 ring-amber-400/80",
   );
 }
@@ -213,9 +210,10 @@ export function AnnotationList({
                         {t("cancel")}
                       </Button>
                       <Button
+                        busy={savingEdit}
                         type="button"
                         size="sm"
-                        disabled={!editText.trim() || savingEdit}
+                        disabled={!editText.trim()}
                         onClick={async () => {
                           setSavingEdit(true);
                           setError("");
@@ -229,7 +227,6 @@ export function AnnotationList({
                           setSavingEdit(false);
                         }}
                       >
-                        {savingEdit ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
                         {t("save")}
                       </Button>
                     </div>
@@ -258,9 +255,8 @@ export function AnnotationList({
               </div>
               {!readOnly && (
                 <>
-                  <button
-                    type="button"
-                    aria-label={t("editComment", { label: annotation.label })}
+                  <IconButton
+                    label={t("editComment", { label: annotation.label })}
                     onClick={() => {
                       if (editingId === annotation.id) {
                         editInputRef.current?.focus({ preventScroll: true });
@@ -272,23 +268,18 @@ export function AnnotationList({
                         setError("");
                       });
                     }}
-                    className={`inline-flex ${touchSize} shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+                    className="shrink-0 text-muted-foreground hover:text-primary"
                   >
-                    <Pencil className="size-4" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={t("deleteComment", { label: annotation.label })}
-                    disabled={deletingId === annotation.id}
+                    <Pencil aria-hidden="true" />
+                  </IconButton>
+                  <IconButton
+                    label={t("deleteComment", { label: annotation.label })}
+                    busy={deletingId === annotation.id}
                     onClick={() => setConfirmDeleteNote(annotation)}
-                    className={`inline-flex ${touchSize} shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50`}
+                    className="shrink-0 text-muted-foreground hover:text-destructive"
                   >
-                    {deletingId === annotation.id ? (
-                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Trash2 className="size-4" aria-hidden="true" />
-                    )}
-                  </button>
+                    <Trash2 aria-hidden="true" />
+                  </IconButton>
                 </>
               )}
             </li>
@@ -328,10 +319,10 @@ export function AnnotationList({
                   </p>
                 </div>
                 <Button
+                  busy={restoringId === annotation.id}
                   type="button"
                   variant="ghost"
                   size="sm"
-                  disabled={restoringId === annotation.id}
                   onClick={async () => {
                     setRestoringId(annotation.id);
                     setError("");
@@ -343,11 +334,7 @@ export function AnnotationList({
                     setRestoringId(null);
                   }}
                 >
-                  {restoringId === annotation.id ? (
-                    <Loader2 aria-hidden="true" className="animate-spin" />
-                  ) : (
-                    <RotateCcw aria-hidden="true" />
-                  )}
+                  <RotateCcw aria-hidden="true" />
                   {t("restore")}
                 </Button>
               </li>

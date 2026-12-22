@@ -2,7 +2,7 @@ import { FileCode2, Link2, MapPin, Paperclip, PlayCircle, Send, X } from "lucide
 import { lazy, Suspense, useId, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from "react";
 import { toast } from "sonner";
 import { useAccessToken } from "@/app/adapter";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -26,7 +26,7 @@ const replyNoReceiptErrors = new Set([
   "COMMENT_NOT_FOUND", "INVALID_INPUT", "MEDIA_UNAVAILABLE", "PAGE_UNAVAILABLE", "TICKET_RESOLVED", "VERSION_CONFLICT",
 ]);
 
-const replyAction = "max-sm:size-11 max-sm:min-w-11 max-sm:p-0";
+const replyAction = "max-sm:size-control max-sm:min-w-control max-sm:p-0";
 
 export function TicketReplyForm({ draft, state, ticket, role, writable, textarea, send, needsAnswer, currentAnswer }: {
   needsAnswer: boolean; currentAnswer?: TicketAnswer; draft: TicketReplyDraft; state: DraftSnapshot; ticket: Ticket; role: Message["role"]; writable: boolean;
@@ -136,7 +136,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
     <label htmlFor={messageId} className="block text-sm font-medium">{t("replyLabel")}</label>
     {quoteLabel && <div className="flex min-w-0 items-center gap-2 rounded-md border-l-2 border-primary/50 bg-muted/60 px-2">
       <p className="line-clamp-2 flex-1 text-xs">{t("threadQuoting", { quote: quoteLabel })}</p>
-      <Button type="button" variant="ghost" size="icon" disabled={!canEdit} onClick={() => draft.update({ replyTo: undefined })} aria-label={t("threadRemoveQuote")}><X aria-hidden /></Button>
+      <IconButton disabled={!canEdit} onClick={() => draft.update({ replyTo: undefined })} label={t("threadRemoveQuote")}><X aria-hidden /></IconButton>
     </div>}
     {evidence && <ComposerEvidenceQuote ticket={ticket} evidence={evidence} canEdit={canEdit} onRemove={() => setEvidence(undefined)} />}
     <Textarea id={messageId} ref={textarea} className="min-h-14 resize-y sm:min-h-16" maxLength={2000} placeholder={t("threadWriteReply")} readOnly={!canEdit}
@@ -151,13 +151,13 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
     {(link || state.items.length > 0) && <ul className="flex flex-wrap gap-2">
       {link && <li className="flex max-w-full min-w-0 items-center gap-1 rounded-md border bg-background/60 pl-2 text-xs">
         <span className="min-w-0 [overflow-wrap:anywhere]">{link.kind === "external" ? link.url : pages?.find(page => page._id === link.pageId)?.entryPath ?? t("threadHostedPage")}</span>
-        <Button type="button" size="icon" variant="ghost" disabled={!canEdit} onClick={() => setLink(undefined)} aria-label={t("threadRemoveLink")}><X aria-hidden /></Button>
+        <IconButton disabled={!canEdit} onClick={() => setLink(undefined)} label={t("threadRemoveLink")}><X aria-hidden /></IconButton>
       </li>}
       {state.items.map(file => <li key={file.id} className="flex max-w-full min-w-0 items-center gap-1 rounded-md border bg-background/60 pl-2 text-xs">
         {!file.isVideo && <img src={file.previewUrl} width={28} height={28} alt="" className="size-7 rounded object-cover" />}
         <span className="min-w-0 [overflow-wrap:anywhere]">{file.file.name}</span>
-        <Button type="button" size="icon" variant="ghost" disabled={!canEdit} aria-label={t("removeFile", { name: file.file.name })}
-          onClick={() => owner.remove(file)}><X aria-hidden /></Button>
+        <IconButton disabled={!canEdit} label={t("removeFile", { name: file.file.name })}
+          onClick={() => owner.remove(file)}><X aria-hidden /></IconButton>
       </li>)}
     </ul>}
     {linkField !== undefined && <div className="space-y-1">
@@ -174,7 +174,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
     {pickingPage && <div className="flex flex-wrap items-center gap-2">
       <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium">
         {t("threadAttachPage")}
-        <select className="min-h-11 min-w-0 rounded-md border bg-background px-2 text-sm" value=""
+        <select className="min-h-control min-w-0 rounded-md border bg-background px-2 text-sm" value=""
           onChange={event => {
             const page = pages?.find(item => item._id === event.target.value);
             if (!page) return;
@@ -193,7 +193,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
     {pickingEvidence && <div className="flex flex-wrap items-center gap-2">
       <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium">
         {t("threadCiteEvidence")}
-        <select autoFocus className="min-h-11 min-w-0 rounded-md border bg-background px-2 text-sm" value=""
+        <select autoFocus className="min-h-control min-w-0 rounded-md border bg-background px-2 text-sm" value=""
           onChange={event => {
             const value = event.target.value;
             if (!value) return;
@@ -237,28 +237,28 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
         }} />
       </Suspense>
     </Dialog>}
-    {role === "staff" && <label className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground">
+    {role === "staff" && <label className="flex min-h-control items-center gap-2 text-sm text-muted-foreground">
       <input type="checkbox" className="size-4 accent-primary" checked={requestReply} disabled={!canEdit}
         onChange={event => draft.update({ requestReply: event.target.checked })} />{t("threadRequestReply")}
     </label>}
     <div className="flex flex-wrap items-center gap-1">
       {mediaEnabled && <><input ref={fileInput} data-slot="ticket-reply-files" type="file" accept="image/*,video/*" hidden multiple
         onChange={event => { if (event.target.files) addFiles(event.target.files); event.target.value = ""; }} />
-        <Button type="button" size="sm" variant="ghost" className={replyAction} disabled={!canEdit} title={t("threadAddMedia")} onClick={() => fileInput.current?.click()}>
+        <Button type="button" size="sm" variant="ghost" className={replyAction} disabled={!canEdit} hint={t("threadAddMedia")} onClick={() => fileInput.current?.click()}>
           <Paperclip aria-hidden /><span className="max-sm:sr-only">{t("threadAddMedia")}</span>
         </Button></>}
       {linkField === undefined && !pickingPage && !pickingEvidence && <>
-        {mediaEnabled && ticket.media.length > 0 && <Button type="button" size="sm" variant="ghost" className={replyAction} disabled={!canEdit} title={t("threadCiteEvidence")} onClick={() => setPickingEvidence(true)}>
+        {mediaEnabled && ticket.media.length > 0 && <Button type="button" size="sm" variant="ghost" className={replyAction} disabled={!canEdit} hint={t("threadCiteEvidence")} onClick={() => setPickingEvidence(true)}>
           <MapPin aria-hidden /><span className="max-sm:sr-only">{t("threadCiteEvidence")}</span>
         </Button>}
-        <Button type="button" size="sm" variant="ghost" className={replyAction} disabled={!canEdit} title={t("threadLink")} onClick={() => setLinkField(link?.kind === "external" ? link.url : "")}>
+        <Button type="button" size="sm" variant="ghost" className={replyAction} disabled={!canEdit} hint={t("threadLink")} onClick={() => setLinkField(link?.kind === "external" ? link.url : "")}>
           <Link2 aria-hidden /><span className="max-sm:sr-only">{t("threadLink")}</span>
         </Button>
-        {role === "staff" && mediaEnabled && <Button type="button" size="sm" variant="ghost" className={replyAction} disabled={!canEdit} title={t("threadAttachPage")} onClick={() => setPickingPage(true)}>
+        {role === "staff" && mediaEnabled && <Button type="button" size="sm" variant="ghost" className={replyAction} disabled={!canEdit} hint={t("threadAttachPage")} onClick={() => setPickingPage(true)}>
           <FileCode2 aria-hidden /><span className="max-sm:sr-only">{t("threadAttachPage")}</span>
         </Button>}
       </>}
-      <Button type="submit" size="sm" className="ml-auto max-sm:min-h-11 max-sm:px-2" disabled={!canSubmit || busy || !hasReply || linkField !== undefined || pickingPage || pickingEvidence}>
+      <Button type="submit" size="sm" className="ml-auto max-sm:px-2" disabled={!canSubmit || busy || !hasReply || linkField !== undefined || pickingPage || pickingEvidence}>
         <Send aria-hidden className="max-sm:hidden" />{t(requestReply ? "sendQuestion" : "sendReply")}
       </Button>
       {state.stage === "upload" && <Button type="button" variant="ghost" size="sm" onClick={owner.cancel}>{t("cancelUpload")}</Button>}
@@ -314,6 +314,6 @@ function ComposerEvidenceQuote({ ticket, evidence, canEdit, onRemove }: {
   }
   return <div className="flex min-w-0 items-center gap-2 rounded-r-md border-l-2 border-primary bg-primary/10 px-2.5 py-1">
     {content}
-    <Button type="button" variant="ghost" size="icon" disabled={!canEdit} onClick={onRemove} aria-label={t("threadRemoveEvidence")}><X aria-hidden /></Button>
+    <IconButton disabled={!canEdit} onClick={onRemove} label={t("threadRemoveEvidence")}><X aria-hidden /></IconButton>
   </div>;
 }

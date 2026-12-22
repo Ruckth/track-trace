@@ -101,7 +101,7 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
     {role === "customer" && <article className="aurora-inset min-w-0 space-y-3 rounded-xl p-3 sm:p-4">
       <PostAuthor label={t(ticket.origin === "staff" ? "threadTeam" : "threadYou")} role={ticket.origin} time={formatDate(ticket.createdAt)} />
       {children}
-      {openingMedia.length > 0 && <Button type="button" variant="outline" className="h-auto whitespace-normal"
+      {openingMedia.length > 0 && <Button type="button" variant="outline" className="whitespace-normal"
         onClick={() => onOpenMedia(openingMedia[0].key)}>
         <Paperclip aria-hidden />{t("detailMedia", { count: openingMedia.length })}
       </Button>}
@@ -112,7 +112,7 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
         {!hasQuestion && <p className="text-sm text-foreground">{t("threadWaitingUpdateHint")}</p>}
         {question?.body && <p className="line-clamp-3 whitespace-pre-wrap text-sm text-foreground">{question.body}</p>}
       </div>
-      <Button type="button" className="min-h-11" disabled={loading || !canQuote || !currentAnswer} onClick={() => {
+      <Button type="button" disabled={loading || !canQuote || !currentAnswer} onClick={() => {
         replyDraft.update({ answer: currentAnswer });
         if (question) focusReply(question);
         else textarea.current?.focus();
@@ -203,7 +203,7 @@ function MessageLink({ link, onQuote }: { link: NonNullable<Message["link"]>; on
       </div>
     </div>
     <div className="flex flex-wrap items-center gap-1">
-      {link.url ? <a className={buttonVariants({ variant: "ghost", size: "sm" }) + " min-h-11 max-w-full"}
+      {link.url ? <a className={buttonVariants({ variant: "ghost", size: "sm" }) + " min-h-control max-w-full"}
         href={link.url} target="_blank" rel="noopener noreferrer"
         aria-label={t(hosted ? "openPageNamed" : "threadOpenLinkNamed", { name: title })}>
         {t(hosted ? "openPage" : "threadOpenLink")}<ExternalLink aria-hidden />
@@ -255,7 +255,7 @@ function MessageEvidence({ evidence, onOpen }: {
 
 function ReplyMedia({ file, open }: { file: MediaItem; open: () => void }) {
   const { t } = useI18n();
-  return <Button type="button" variant="outline" className="h-auto max-w-full justify-start whitespace-normal text-start" onClick={open} aria-label={t("threadOpenAttachment", { name: file.name })}>
+  return <Button type="button" variant="outline" className="max-w-full justify-start whitespace-normal text-start" onClick={open} aria-label={t("threadOpenAttachment", { name: file.name })}>
     {file.type.startsWith("image/") ? <img src={file.url} width={56} height={40} loading="lazy" alt="" className="h-10 w-14 shrink-0 rounded object-cover" />
       : <PlayCircle aria-hidden />}
     <span className="min-w-0 [overflow-wrap:anywhere]">{file.name}</span>

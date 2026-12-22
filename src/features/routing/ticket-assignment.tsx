@@ -70,7 +70,7 @@ function AssignmentEditor({ ticket, assignment, settings }: {
     </div>
     {assignment.needsReview && <p role="status" className="text-sm font-medium text-destructive">{copy.needsReview}</p>}
     {ticket.lifecycle === "active" && <details className="group/assignment space-y-2">
-      <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+      <summary className="flex min-h-control cursor-pointer items-center justify-between gap-2 rounded text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
         {copy.editAssignment}<ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground group-open/assignment:rotate-180" />
       </summary>
       <form className="grid gap-2 sm:grid-cols-2" onSubmit={save}>
@@ -90,7 +90,7 @@ function AssignmentEditor({ ticket, assignment, settings }: {
               <option value={assignee} disabled>{assignment.assigneeName ?? assignee}</option>}
           </select>
         </label>
-        <label className="flex min-h-11 items-center gap-2 text-sm">
+        <label className="flex min-h-control items-center gap-2 text-sm">
           <input type="checkbox" className="size-4" checked={held} disabled={busy} onChange={event => update({ held: event.target.checked })} />{copy.hold}
         </label>
         <Button variant="outline" disabled={busy || (area === (assignment.value?.area ?? "") && assignee === (assignment.value?.assignee ?? "")
