@@ -10,7 +10,7 @@ import type { BrowserContext, Locator, Page } from "playwright";
 import { api } from "../../convex/_generated/api";
 import { EVIDENCE_DIR } from "../../scripts/browser-evidence";
 import type { Id } from "../../convex/_generated/dataModel";
-import { answer, chooseProject, convex, copy, files, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language } from "./harness";
+import { answer, chooseProject, convex, copy, files, openPart, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language } from "./harness";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -1034,7 +1034,7 @@ for (const [device, language, viewport] of [["desktop", "th", { width: 1280, hei
     try {
       // Opened at once, nothing is known yet: the file section still holds its place.
       await settled("media", "when opened at once");
-      // Opened once the page has loaded, the whole window keeps its height, with or without Product and symptom lists.
+      // Opened once the page has loaded, the whole window keeps its height, with or without product lists.
       await page.reload();
       const newTicket = page.getByRole("button", { name: copy(language, "newTicket", {}, "customer"), exact: true }).first();
       await newTicket.waitFor();
@@ -1043,7 +1043,9 @@ for (const [device, language, viewport] of [["desktop", "th", { width: 1280, hei
       await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       await newTicket.click();
       await settled("dialog", "after the page has loaded");
-      assert.equal(await page.getByRole("dialog").locator("summary").filter({ hasText: language === "th" ? "ผลิตภัณฑ์และอาการ" : "Product and symptom" }).count(), lists ? 1 : 0);
+      const options = await openPart(page.getByRole("dialog"), language === "th" ? "ตัวเลือก" : "Options");
+      await options.getByRole("checkbox").waitFor();
+      assert.equal(await options.getByRole("combobox").count(), lists ? 2 : 0);
     } finally { await context.close(); }
   });
 }
@@ -1292,7 +1294,7 @@ test("losing captured Project access leaves the customer draft discardable", asy
 test("optional customer guide focuses steps, resumes Review and edits the description directly", async () => {
   const { context, page, title } = await open("customer", "en");
   try {
-    await page.getByRole("button", { name: "Use step-by-step guide" }).click();
+    await page.getByRole("button", { name: "Step by step", exact: true }).click();
     await page.getByRole("button", { name: "Next", exact: true }).click();
     assert.equal(await title.evaluate(el => el === document.activeElement), true);
     const validation = await title.getAttribute("aria-describedby");
@@ -1300,8 +1302,7 @@ test("optional customer guide focuses steps, resumes Review and edits the descri
     await title.fill("Guided ticket");
     const description = page.locator("#customer-ticket-description");
     await description.fill("The description stays in this draft");
-    const guidance = await description.getAttribute("aria-describedby");
-    assert.equal(await page.locator(`#${guidance}`).innerText(), copy("en", "descriptionPlaceholder"));
+    assert.equal(await description.getAttribute("placeholder"), copy("en", "descriptionPlaceholder"));
     await page.getByRole("button", { name: "Next", exact: true }).press("Enter");
     const media = page.getByRole("heading", { name: "Step 2 of 3 · Photos & videos" });
     assert.equal(await media.evaluate(el => el === document.activeElement), true);

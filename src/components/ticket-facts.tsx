@@ -21,8 +21,9 @@ export function TicketCounts({ item }: { item: TicketSummary }) {
 export function TicketUpdated({ item }: { item: TicketSummary }) {
   const { language } = useI18n();
   const s = useStaffCopy();
-  const updated = formatRelativeTime(item.updatedAt, Date.now(), language);
+  const now = Date.now();
   return <time className="whitespace-nowrap" dateTime={new Date(item.updatedAt).toISOString()}>
-    <span aria-hidden>{updated}</span><span className="sr-only">{s.updated(updated)}</span>
+    <span aria-hidden>{formatRelativeTime(item.updatedAt, now, language, "narrow")}</span>
+    <span className="sr-only">{s.updated(formatRelativeTime(item.updatedAt, now, language))}</span>
   </time>;
 }

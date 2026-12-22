@@ -182,7 +182,7 @@ test("staff questions: drafts save themselves, reopen, name the first problem an
     await page.keyboard.type("Which printer?");
     await page.keyboard.press("Escape");
     await editor.waitFor({ state: "hidden" });
-    const draft = block.getByRole("button", { name: new RegExp(words.continueDraft) });
+    const draft = block.getByRole("button", { name: new RegExp(words.draft) });
     await draft.waitFor();
     assert.equal(await statusOf(id), "new");
     await shot(page, "en-desktop-block-draft");
@@ -276,14 +276,13 @@ test("staff questions: the reply box asks yes or no, and a lost response does no
   } });
   const { page, words, block } = f;
   try {
-    await page.getByRole("button", { name: copy("en", "ticketConversation"), exact: true }).click();
     const box = page.getByLabel(copy("en", "replyLabel"), { exact: true });
     await page.getByLabel(copy("en", "threadRequestReply"), { exact: true }).check();
     const yesNo = page.getByRole("button", { name: words.yesNoButtons, exact: true });
     await yesNo.click();
     await box.and(page.locator(":focus")).waitFor();
     assert.equal(await page.getByRole("button", { name: copy("en", "threadLink"), exact: true }).count(), 0);
-    const send = page.getByRole("button", { name: copy("en", "sendQuestion"), exact: true });
+    const send = page.getByRole("button", { name: copy("en", "sendReply"), exact: true });
     await box.fill("x".repeat(301));
     await page.getByText(words.yesNoLimit(301, 300), { exact: true }).waitFor();
     assert.equal(await send.isDisabled(), true);
@@ -375,8 +374,7 @@ for (const [language, name, device] of [["en", "desktop", desktop], ["th", "phon
       await answerAs(askId, "o2");
       await block.getByText(words.answered, { exact: true }).waitFor();
       assert.equal(await alerts(), 1);
-      const chosen = block.locator("li[data-chosen]");
-      assert.deepEqual((await chosen.allInnerTexts()).map(text => text.split("\n")[0].trim()), ["Temporary slip", words.notSure]);
+      assert.deepEqual((await block.locator("[data-chosen]").allInnerTexts()).map(text => text.trim()), ["Temporary slip", words.notSure, "Add the tax ID."]);
       await block.getByText("Keep it short", { exact: true }).waitFor();
       await block.getByText("Add the tax ID.", { exact: true }).waitFor();
       await answerAs(askId, "o1");

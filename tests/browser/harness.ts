@@ -77,6 +77,12 @@ declare global { interface Window { draftStats: DraftStats } }
 export function disclosure(scope: Page | Locator, title: string, { open = false } = {}) {
   return scope.locator(open ? "details[open] > summary" : "summary").filter({ hasText: new RegExp(`^\\s*${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) });
 }
+/** Opens a part of a shared DisclosureRow by its title and returns what it shows. */
+export async function openPart(scope: Page | Locator, title: string) {
+  const button = scope.getByRole("button", { name: title, exact: true });
+  await button.click();
+  return scope.locator(`[id="${await button.getAttribute("aria-controls")}"]`);
+}
 /** Answers the app's own question. Cancel keeps the work; confirming presses the second button. */
 export async function answer(page: Page, question: string | RegExp, choice: "confirm" | "cancel" | "Escape") {
   const prompt = page.getByRole("alertdialog").filter({ hasText: question });

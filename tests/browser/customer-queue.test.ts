@@ -137,8 +137,7 @@ test("customer search finds older and resolved Tickets", async () => {
     await query.fill("Printer queue fixture");
     await rows.nth(1).waitFor();
     const nextId = await rows.nth(1).getAttribute("data-ticket-id");
-    await rows.first().click();
-    await page.getByRole("button", { name: copy("en", "detailNext", {}, "customer"), exact: true }).click();
+    await rows.nth(1).click();
     await page.waitForFunction(id => new URL(location.href).searchParams.get("ticket") === id, nextId);
     await page.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).click();
 

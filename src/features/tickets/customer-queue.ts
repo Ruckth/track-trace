@@ -51,7 +51,7 @@ export function nextAsk(rows: TicketSummary[], currentAskId: string): { ticketId
 }
 
 /** A short list needs no search field. */
-export function showSearch(total: number, query: string) { return total >= 6 || query !== ""; }
+export function showSearch(total: number, query: string) { return total >= 10 || query !== ""; }
 
 export type UnreadItem = { ticketId: Id<"tickets">; kind: "status" | "ask" | "reply" | "reminder"; status?: TicketSummary["status"]; date: number };
 export type UnreadReason = "newReply" | "newQuestions" | "reminder" | "fixedNews" | "updated";
@@ -67,7 +67,7 @@ export function unreadReasons(items: UnreadItem[]) {
   return reasons;
 }
 
-/** Where focus goes when a card leaves a list: the one after it, else the one before. */
+/** Where focus goes when a row leaves a list: the one after it, else the one before. */
 export function neighbor<T>(ids: T[], leaving: T): T | undefined {
   const index = ids.indexOf(leaving);
   return index < 0 ? undefined : ids[index + 1] ?? ids[index - 1];

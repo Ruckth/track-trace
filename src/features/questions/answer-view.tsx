@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, NotebookPen, Star, Undo2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, MessageCircle, NotebookPen, Star, Undo2 } from "lucide-react";
 import { Component, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
@@ -26,6 +26,8 @@ const ADVANCE_PAUSE = 350;
 type Props = {
   customerId: string; projectId: Id<"projects">; ticket: Ticket; askId: string;
   onBack: () => void;
+  /** Leaves the questions for the messages of the same issue. */
+  onConversation: () => void;
   onNext: (ticketId: Id<"tickets">, askId: string) => void;
 };
 type Ask = NonNullable<ReturnType<typeof useAsk>>;
@@ -66,9 +68,11 @@ function AnswerLoader(props: Props) {
   return <AnswerForm key={ask.id} {...props} ask={ask} />;
 }
 
-/** Header, a scrolling body and a bottom bar that stays in reach. */
-function Shell({ title, sub, onBack, progress, footer, bodyRef, children }: {
+/** One line of controls, a scrolling body that starts with what this is about, and a bottom bar that stays in reach. */
+function Shell({ title, sub, onBack, onConversation, progress, footer, bodyRef, children }: {
   title: string; sub?: ReactNode; onBack: () => void; progress?: ReactNode; footer?: ReactNode;
+  /** The messages behind the questions. */
+  onConversation?: () => void;
   bodyRef?: React.Ref<HTMLDivElement>; children: ReactNode;
 }) {
   const copy = useQuestionCopy();
@@ -79,17 +83,18 @@ function Shell({ title, sub, onBack, progress, footer, bodyRef, children }: {
   }
   return <section id="customer-ticket-detail" data-answer-view tabIndex={-1} onKeyDown={onKeyDown} aria-label={title}
     className="aurora-ticket flex min-w-0 flex-col outline-none [overflow-wrap:anywhere] max-lg:fixed max-lg:inset-0 max-lg:z-40 max-lg:rounded-none max-lg:border-0 max-lg:bg-background lg:sticky lg:top-[4.75rem] lg:max-h-[calc(100dvh-6rem)]">
-    <header className="shrink-0 space-y-1.5 border-b border-border/60 px-2 pb-2 pt-[max(.375rem,env(safe-area-inset-top))] sm:px-3">
-      <div className="flex items-center gap-1">
-        <IconButton label={copy.back} onClick={onBack}><ArrowLeft aria-hidden /></IconButton>
-        <div className="min-w-0 flex-1">
-          <h2 data-answer-title tabIndex={-1} className="line-clamp-2 text-base font-semibold leading-snug outline-none focus-visible:ring-2 focus-visible:ring-ring">{title}</h2>
-          {sub}
-        </div>
-      </div>
-      {progress}
+    <header className="flex shrink-0 items-start gap-1 px-1 pt-[max(.25rem,env(safe-area-inset-top))] sm:px-2">
+      <IconButton label={copy.back} onClick={onBack}><ArrowLeft aria-hidden /></IconButton>
+      <div className="min-w-0 flex-1">{progress}</div>
+      {onConversation && <IconButton data-conversation label={copy.conversation} onClick={onConversation}><MessageCircle aria-hidden /></IconButton>}
     </header>
-    <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4">{children}</div>
+    <div ref={bodyRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-3 pb-3 pt-1 sm:px-4 sm:pb-4">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+        <h2 data-answer-title tabIndex={-1} className="line-clamp-1 min-w-0 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">{title}</h2>
+        {sub}
+      </div>
+      {children}
+    </div>
     {footer && <footer className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-border/60 px-2 pt-2 pb-[max(.5rem,env(safe-area-inset-bottom))] sm:px-3">{footer}</footer>}
   </section>;
 }
@@ -103,7 +108,7 @@ function problemText(problem: AskAnswerProblem, question: AskQuestion, copy: Que
 /** Once on screen, so a screen reader starts at the top of the new view. */
 function focusOnMount(node: HTMLElement | null) { node?.focus({ preventScroll: true }); }
 
-function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onNext }: Props & { ask: Ask }) {
+function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConversation, onNext }: Props & { ask: Ask }) {
   const { t, language } = useI18n();
   const copy = useQuestionCopy();
   const actions = useCustomerAskActions();
@@ -218,12 +223,12 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onNext 
     {copy.next}<ArrowRight aria-hidden />
   </Button> : <Button type="button" className="ml-auto" onClick={onBack}><Check aria-hidden />{copy.done}</Button>;
 
-  if (ask.state === "withdrawn") return <Shell title={copy.questions} onBack={onBack} footer={onward}>
+  if (ask.state === "withdrawn") return <Shell title={ticket.title} onBack={onBack} onConversation={onConversation} footer={onward}>
     <Notice tone="info" focus>{copy.withdrawnLine}</Notice>
   </Shell>;
 
   if (!form) {
-    return <Shell title={title} onBack={onBack} footer={<>
+    return <Shell title={title} onBack={onBack} onConversation={onConversation} footer={<>
       {ask.state === "answered" && !ask.locked && <Button type="button" variant="ghost" onClick={startChange}><Undo2 aria-hidden />{copy.change}</Button>}
       {onward}
     </>}>
@@ -236,21 +241,23 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onNext 
   if (!question) return <Shell title={title} onBack={onBack}><Loading /></Shell>;
 
   const toFill = recommendable(questions, answers);
-  return <Shell title={title} onBack={onBack} bodyRef={body}
-    sub={(due || saved) && <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+  return <Shell title={title} onBack={onBack} onConversation={onConversation} bodyRef={body}
+    sub={<>
       {due && <span className={cn("font-semibold", due.late ? "text-tone-red" : "text-tone-amber")}>{due.text}</span>}
       {saved && <span role="status" className="inline-flex items-center gap-0.5"><Check aria-hidden className="size-3" />{copy.saved}</span>}
-    </p>}
+    </>}
     progress={questions.length > 1 && <nav aria-label={copy.questions}>
-      <ol className="flex flex-wrap gap-1">
+      <ol className="flex flex-wrap gap-x-1">
         {questions.map((item, position) => {
           const done = hasAnswer(answers[item.id]);
+          const current = position === index;
           return <li key={item.id} className="min-w-control flex-1">
-            <Button type="button" variant="outline" className={cn("w-full gap-0.5 px-0 tabular-nums", position === index && "border-primary text-primary ring-1 ring-primary")}
-              aria-current={position === index ? "step" : undefined}
+            {/* The bar is thin; the button around it is a full control. */}
+            <Button type="button" variant="ghost" className="w-full px-0 hover:bg-transparent"
+              aria-current={current ? "step" : undefined}
               aria-label={fill(copy.questionNumber, { n: position + 1 }) + (done ? `, ${copy.answeredMark}` : "")}
               onClick={() => { setError(undefined); goTo(position); }}>
-              {position + 1}{done && <Check aria-hidden className="text-tone-emerald" />}
+              <span aria-hidden className={cn("w-full rounded-full transition-colors", current ? "h-2 bg-primary" : cn("h-1", done ? "bg-tone-emerald" : "bg-muted-foreground/30"))} />
             </Button>
           </li>;
         })}
@@ -288,11 +295,11 @@ function Summary({ questions, answers }: { questions: AskQuestion[]; answers: An
     <p tabIndex={-1} ref={focusOnMount} className="flex items-center justify-center gap-2 text-lg font-semibold text-tone-emerald outline-none">
       <Check aria-hidden className="size-6 rounded-full border-2 border-current p-0.5" />{copy.sent}
     </p>
-    <ul className="divide-y divide-border rounded-xl border border-border bg-card">{questions.map(question => {
+    <ul className="divide-y divide-border/60">{questions.map(question => {
       const answer = answers[question.id];
       // Code is worth seeing again; a flow would only repeat the answer's own words.
       const example = question.options.find(option => answer?.choices?.includes(option.id) && option.example?.kind === "code")?.example;
-      return <li key={question.id} className="flex min-w-0 items-center gap-3 px-3 py-2">
+      return <li key={question.id} className="flex min-w-0 items-center gap-3 py-2">
         <div className="min-w-0 flex-1">
           <p className="line-clamp-2 text-xs text-muted-foreground">{question.prompt}</p>
           <p className="whitespace-pre-wrap text-sm font-semibold">{answerText(question, answer, words)}</p>

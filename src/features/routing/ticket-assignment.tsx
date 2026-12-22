@@ -1,3 +1,4 @@
+import { UserRound } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
@@ -5,8 +6,10 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { Field } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
+import { Surface } from "@/components/ui/surface";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { Ticket } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import type { TicketRoutingClassification } from "../../../shared/ticket-routing";
 import { type RoutingSettings, useRoutingActions, useRoutingAssignment, useRoutingSettings } from "./adapters/convex";
 import { useRoutingCopy } from "./routing-copy";
@@ -18,11 +21,17 @@ type AssignmentDraft = {
   classification: TicketRoutingClassification;
 };
 
-export function TicketAssignment({ ticket }: { ticket: Ticket }) {
+/** The editor that the assignment control opens, what needs a look, and an archived Ticket's assignment. */
+export function TicketAssignment({ ticket, id, open }: { ticket: Ticket; id: string; open: boolean }) {
   const settings = useRoutingSettings(ticket.projectId);
   const assignment = useRoutingAssignment(ticket._id);
   if (!settings || !assignment) return null;
-  return <AssignmentEditor ticket={ticket} assignment={assignment} settings={settings} />;
+  if (ticket.lifecycle === "active" && !open) return assignment.needsReview ? <ReviewNotice /> : null;
+  return <AssignmentEditor id={id} ticket={ticket} assignment={assignment} settings={settings} />;
+}
+
+function ReviewNotice() {
+  return <Notice role="status">{useRoutingCopy().copy.needsReview}</Notice>;
 }
 
 /** Area and assignee as text, for the facts under the title and the line on an archived Ticket. */
@@ -35,28 +44,22 @@ function assignmentSummary(assignment: Assignment, settings: RoutingSettings, { 
   };
 }
 
-/** The current area and assignee, for the facts under the Ticket title. */
-export function TicketAssignmentFacts({ ticket }: { ticket: Ticket }) {
+/** Who has the Ticket, as the control that changes it. */
+export function TicketAssignmentButton({ ticket, open, controls, onToggle }: { ticket: Ticket; open: boolean; controls: string; onToggle: () => void }) {
   const settings = useRoutingSettings(ticket.projectId);
   const assignment = useRoutingAssignment(ticket._id);
   const routing = useRoutingCopy();
-  const { copy } = routing;
   if (!settings || !assignment) return null;
   const { area, assignee } = assignmentSummary(assignment, settings, routing);
-  return <>
-    {area && <div>
-      <dt className="text-xs text-muted-foreground">{copy.area}</dt>
-      <dd className="flex min-h-control-sm items-center">{area}</dd>
-    </div>}
-    <div>
-      <dt className="text-xs text-muted-foreground">{copy.assignee}</dt>
-      <dd className="flex min-h-control-sm items-center">{assignee}</dd>
-    </div>
-  </>;
+  const text = [assignee, area].filter(Boolean).join(" · ");
+  return <Button type="button" size="sm" variant="ghost" className={cn("min-w-0 whitespace-normal px-1.5 text-start", !assignment.value?.assignee && "text-muted-foreground")} aria-label={`${routing.copy.editAssignment} · ${text}`}
+    hint={routing.copy.editAssignment} aria-expanded={open} aria-controls={open ? controls : undefined} onClick={onToggle}>
+    <UserRound aria-hidden className="text-muted-foreground" /><span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
+  </Button>;
 }
 
-function AssignmentEditor({ ticket, assignment, settings }: {
-  ticket: Ticket; assignment: Assignment; settings: RoutingSettings;
+function AssignmentEditor({ id, ticket, assignment, settings }: {
+  id: string; ticket: Ticket; assignment: Assignment; settings: RoutingSettings;
 }) {
   const { t, formatDate } = useI18n();
   const routing = useRoutingCopy();
@@ -96,16 +99,16 @@ function AssignmentEditor({ ticket, assignment, settings }: {
   }
 
   const active = ticket.lifecycle === "active";
-  return <section aria-label={copy.assignment} className="space-y-2 border-t pt-2">
-    {/* An active Ticket shows its area and assignee under the title. */}
+  return <Surface as="section" id={id} aria-label={copy.assignment} className="space-y-2">
+    {/* An active Ticket shows its area and assignee on the control that opened this. */}
     {!active && <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h3 className="text-sm font-semibold">{copy.assignment}</h3>
       <p className="text-sm text-muted-foreground">
         {[summary.assignee, summary.area].filter(Boolean).join(" · ")}
       </p>
     </div>}
-    {assignment.needsReview && <Notice role="status">{copy.needsReview}</Notice>}
-    {active && <Disclosure title={copy.editAssignment} bodyClassName="space-y-2 pb-1">
+    {assignment.needsReview && <ReviewNotice />}
+    {active && <>
       <form className="grid gap-2 sm:grid-cols-2" onSubmit={save}>
         <Field label={copy.area}>
           <Select value={area} disabled={busy} onChange={event => update({ area: event.target.value, assignee: "" })}>
@@ -127,7 +130,7 @@ function AssignmentEditor({ ticket, assignment, settings }: {
         <Button variant="outline" disabled={busy || (area === (assignment.value?.area ?? "") && assignee === (assignment.value?.assignee ?? "")
           && held === (assignment.value?.held ?? false))}>{copy.saveAssignment}</Button>
       </form>
-      <Disclosure boxed title={copy.reviewClassification}>
+      <Disclosure title={copy.reviewClassification}>
           <form className="space-y-2" onSubmit={event => {
             event.preventDefault();
             void run(async () => {
@@ -151,7 +154,7 @@ function AssignmentEditor({ ticket, assignment, settings }: {
             </div>
           </form>
       </Disclosure>
-    </Disclosure>}
+    </>}
     {message && <Notice tone="info">{message}</Notice>}
     {error && <Notice>{error}</Notice>}
     {assignment.events.length > 0 && <Disclosure title={copy.history}>
@@ -164,5 +167,5 @@ function AssignmentEditor({ ticket, assignment, settings }: {
         </li>)}
       </ul>
     </Disclosure>}
-  </section>;
+  </Surface>;
 }

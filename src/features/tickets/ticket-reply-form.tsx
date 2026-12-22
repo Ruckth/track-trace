@@ -1,7 +1,8 @@
-import { Check, FileCode2, Link2, MapPin, PenLine, Paperclip, PlayCircle, Send, X } from "lucide-react";
+import { Check, FileCode2, Link2, MapPin, MessageCircleQuestion, PenLine, Paperclip, PlayCircle, Send, X } from "lucide-react";
 import { lazy, Suspense, useId, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from "react";
 import { toast } from "sonner";
 import { useAccessToken } from "@/app/adapter";
+import { stretchedTarget } from "@/components/ticket-row";
 import { Button, IconButton } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
 import { useConfirm } from "@/components/ui/confirm";
@@ -13,7 +14,6 @@ import { Notice } from "@/components/ui/notice";
 import { Progress } from "@/components/ui/progress";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
-import { Surface } from "@/components/ui/surface";
 import { Textarea } from "@/components/ui/textarea";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { useStaffAskActions } from "@/features/questions/adapters/staff-asks";
@@ -31,7 +31,7 @@ import { useDraftAdapter, useTicketCapabilities } from "./adapter";
 import type { useConversation, TicketMessage as Message } from "./adapters/conversation";
 import { useConversationPages } from "./adapters/pages";
 import { isDraftSubmitting, type DraftSnapshot } from "./draft";
-import type { ReplyLink, TicketAnswer, TicketReplyDraft } from "./reply-drafts";
+import type { QuotedTicketMessage, ReplyLink, TicketAnswer, TicketReplyDraft } from "./reply-drafts";
 
 const TicketPages = lazy(() => import("./ticket-pages").then(module => ({ default: module.TicketPages })));
 
@@ -45,8 +45,10 @@ const yesNoNoReceiptErrors = new Set([
 
 const replyAction = "max-sm:size-control max-sm:min-w-control max-sm:p-0";
 
-export function TicketReplyForm({ draft, state, ticket, role, writable, textarea, send, needsAnswer, currentAnswer }: {
-  needsAnswer: boolean; currentAnswer?: TicketAnswer; draft: TicketReplyDraft; state: DraftSnapshot; ticket: Ticket; role: Message["role"]; writable: boolean;
+export function TicketReplyForm({ draft, state, ticket, role, writable, divided, textarea, send, needsAnswer, currentAnswer, question, onAnswer }: {
+  /** A line above, when something stands over the form. */
+  divided: boolean;
+  needsAnswer: boolean; currentAnswer?: TicketAnswer; question?: QuotedTicketMessage | null; onAnswer: () => void; draft: TicketReplyDraft; state: DraftSnapshot; ticket: Ticket; role: Message["role"]; writable: boolean;
   textarea: RefObject<HTMLTextAreaElement | null>; send: ReturnType<typeof useConversation>["send"];
 }) {
   const { t, formatDate } = useI18n();
@@ -144,8 +146,9 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
     }
   }
 
-  if (!writable && !hasReply && !state.retryLocked) return <p className="text-sm text-muted-foreground">{t("threadResolved")}</p>;
-  return <><Surface as="form" onSubmit={submit} onFocusCapture={() => {
+  // The customer's own page already says "Fixed" at the top.
+  if (!writable && !hasReply && !state.retryLocked) return role === "staff" ? <p className="py-2 text-sm text-muted-foreground">{t("threadResolved")}</p> : null;
+  return <><form onSubmit={submit} onFocusCapture={() => {
     if (role === "customer" && !locked && draft.getSelection().answer === undefined && (!needsAnswer || currentAnswer)) {
       draft.update({ answer: currentAnswer ?? null });
     }
@@ -158,14 +161,20 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
     setPickingEvidence(false);
     owner.setError(null);
     textarea.current?.focus();
-  }} className="min-w-0 space-y-2 max-sm:rounded-none max-sm:border-0 max-sm:border-t max-sm:border-border/60 max-sm:bg-transparent max-sm:bg-none max-sm:p-0 max-sm:pt-2 max-sm:shadow-none">
-    <label htmlFor={messageId} className="block text-control font-medium">{t("replyLabel")}</label>
+  }} className={cn("min-w-0 space-y-1.5 pt-2", divided && "border-t border-border/60")}>
+    <label htmlFor={messageId} className="sr-only">{t("replyLabel")}</label>
+    {needsAnswer && (question ? replyTo?._id !== question._id : currentAnswer?.request === null) && <div className="relative flex min-h-control min-w-0 items-center gap-2 rounded-r-md border-l-2 border-primary bg-primary/10 px-2.5 text-control">
+      <MessageCircleQuestion aria-hidden className="size-4 shrink-0 text-primary" />
+      <button type="button" className={cn("shrink-0 font-semibold text-primary disabled:opacity-60", stretchedTarget)} disabled={locked || !currentAnswer}
+        onClick={() => { onAnswer(); textarea.current?.focus(); }}>{t(question ? "threadAnswerQuestion" : "threadWriteUpdate")}</button>
+      {question?.body && <span className="min-w-0 truncate text-muted-foreground">{question.body}</span>}
+    </div>}
     {quoteLabel && <div className="flex min-w-0 items-center gap-2 rounded-md border-l-2 border-primary/50 bg-muted/60 px-2">
       <p className="line-clamp-2 flex-1 text-xs">{t("threadQuoting", { quote: quoteLabel })}</p>
       <IconButton disabled={!canEdit} onClick={() => draft.update({ replyTo: undefined })} label={t("threadRemoveQuote")}><X aria-hidden /></IconButton>
     </div>}
     {evidence && <ComposerEvidenceQuote ticket={ticket} evidence={evidence} canEdit={canEdit} onRemove={() => setEvidence(undefined)} />}
-    <Textarea id={messageId} ref={textarea} className="min-h-14 resize-y sm:min-h-16" maxLength={2000} placeholder={yesNo ? staffCopy.yesNoPlaceholder : t("threadWriteReply")} readOnly={!canEdit}
+    <Textarea grow id={messageId} ref={textarea} maxLength={2000} placeholder={yesNo ? staffCopy.yesNoPlaceholder : t("threadWriteReply")} readOnly={!canEdit}
       value={state.description} onChange={event => { owner.setDescription(event.target.value); setSent(undefined); }}
       onPaste={event => {
         if (!canEdit) return;
@@ -261,8 +270,6 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
         }} />
       </Suspense>
     </Dialog>}
-    {role === "staff" && <Choice className="text-muted-foreground" checked={requestReply} disabled={!canEdit}
-      onChange={event => draft.update({ requestReply: event.target.checked })}>{t("threadRequestReply")}</Choice>}
     {role === "staff" && requestReply && <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <Segmented label={staffCopy.replyKind} value={yesNo ? "yesno" : "written"} aria-describedby={extras || yesNo ? messageId + "-kind" : undefined}
         onChange={value => {
@@ -295,8 +302,10 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
           <FileCode2 aria-hidden /><span className="max-sm:sr-only">{t("threadAttachPage")}</span>
         </Button>}
       </>}
-      <Button type="submit" size="sm" className="ml-auto max-sm:px-2" disabled={!canSubmit || busy || !hasReply || tooLong || linkField !== undefined || pickingPage || pickingEvidence}>
-        <Send aria-hidden className="max-sm:hidden" />{t(requestReply ? "sendQuestion" : "sendReply")}
+      {role === "staff" && <Choice className="px-1.5 text-muted-foreground" checked={requestReply} disabled={!canEdit}
+        onChange={event => draft.update({ requestReply: event.target.checked })}>{t("threadRequestReply")}</Choice>}
+      <Button type="submit" size="sm" className="ml-auto" disabled={!canSubmit || busy || !hasReply || tooLong || linkField !== undefined || pickingPage || pickingEvidence}>
+        <Send aria-hidden className="max-sm:hidden" />{t("sendReply")}
       </Button>
       {state.stage === "upload" && <Button type="button" variant="ghost" size="sm" onClick={owner.cancel}>{t("cancelUpload")}</Button>}
     </div>
@@ -310,7 +319,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
     <p role="status" className="text-sm text-muted-foreground">
       {state.retryLocked ? t("threadRetry") : !writable ? t("threadClosed") : sent ? t(sent) : null}
     </p>
-  </Surface>{prompt}</>;
+  </form>{prompt}</>;
 }
 
 function ComposerEvidenceQuote({ ticket, evidence, canEdit, onRemove }: {

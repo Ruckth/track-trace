@@ -1,6 +1,7 @@
-import { ListChecks, MessageCircleQuestion } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ChevronRight, ListChecks, MessageCircleQuestion } from "lucide-react";
+import { stretchedTarget } from "@/components/ticket-row";
 import { useI18n } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 import { ASK_OTHER, ASK_UNSURE } from "../../../shared/customer-asks";
 import { fill, useQuestionCopy, type QuestionCopy } from "./question-copy";
 
@@ -17,7 +18,7 @@ function replyText(reply: NonNullable<MessageAsk["reply"]>, copy: QuestionCopy) 
   return reply.text;
 }
 
-/** An ask inside the conversation: one compact block, for both readers. */
+/** An ask inside the conversation: one line, for both readers. A customer opens it from anywhere on the line. */
 export function AskMessage({ ask, onOpen }: { ask: MessageAsk; onOpen?: (askId: string) => void }) {
   const { audience } = useI18n();
   const copy = useQuestionCopy();
@@ -27,15 +28,15 @@ export function AskMessage({ ask, onOpen }: { ask: MessageAsk; onOpen?: (askId: 
   const count = ask.kind === "yesno" ? undefined
     : ask.questionCount === 1 ? copy.oneQuestion : fill(copy.manyQuestions, { n: ask.questionCount });
   const reply = ask.reply && replyText(ask.reply, copy);
-  const action = ask.state === "answered" ? copy.view : copy.open;
-  return <div data-ask-message className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border bg-card px-2 py-1.5">
-    <Icon aria-hidden className="size-5 shrink-0 text-primary" />
-    <div className="min-w-0 flex-1 basis-40">
-      <p className="text-sm font-medium [overflow-wrap:anywhere]">{ask.title}</p>
-      <p className="text-xs text-muted-foreground">{[count, state].filter(Boolean).join(" · ")}
-        {reply && <span className="font-semibold text-foreground"> · {reply}</span>}</p>
-    </div>
-    {onOpen && ask.state !== "withdrawn" && <Button type="button" size="sm" variant="outline"
-      aria-label={`${action}: ${ask.title}`} onClick={() => onOpen(ask.id)}>{action}</Button>}
+  const canOpen = onOpen && ask.state !== "withdrawn";
+  return <div data-ask-message className={cn("relative flex min-w-0 items-start gap-2 text-sm", canOpen && "min-h-control items-center rounded-lg hover:bg-field")}>
+    <Icon aria-hidden className={cn("size-4 shrink-0 text-primary", !canOpen && "mt-0.5")} />
+    <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+      {canOpen ? <button type="button" className={cn("font-medium", stretchedTarget)} aria-label={`${ask.state === "answered" ? copy.view : copy.open}: ${ask.title}`}
+        onClick={() => onOpen(ask.id)}>{ask.title}</button> : <span className="font-medium">{ask.title}</span>}
+      <span className="text-xs text-muted-foreground"> · {[count, state].filter(Boolean).join(" · ")}</span>
+      {reply && <span className="font-semibold"> · {reply}</span>}
+    </p>
+    {canOpen && <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
   </div>;
 }

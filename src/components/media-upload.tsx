@@ -307,14 +307,17 @@ export function MediaUploadField({
         ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        <span data-slot="photo-capacity">
-          {copy.photoSlots(capacity.imageUsed, capacity.imageLimit, capacity.imageRemaining)}
-        </span>
-        <span data-slot="video-capacity">
-          {copy.videoSlots(capacity.videoUsed, capacity.videoLimit, capacity.videoRemaining)}
-        </span>
-      </div>
+      {/* One line: what fits while it is empty, what is left once something is in. */}
+      <p className="flex flex-wrap items-center gap-x-3 text-xs leading-5 text-muted-foreground">
+        {items.length === 0 ? <span>{t("uploadLimits")}<span className="max-sm:hidden"> {t("dropMedia")}</span></span> : <>
+          <span data-slot="photo-capacity">
+            {copy.photoSlots(capacity.imageUsed, capacity.imageLimit, capacity.imageRemaining)}
+          </span>
+          <span data-slot="video-capacity">
+            {copy.videoSlots(capacity.videoUsed, capacity.videoLimit, capacity.videoRemaining)}
+          </span>
+        </>}
+      </p>
 
       {selectionSummary ? (
         <Notice
@@ -392,15 +395,7 @@ export function MediaUploadField({
         }}
       />
 
-      {items.length === 0 ? (
-        <div
-          tabIndex={disabled ? undefined : 0}
-          className="hidden min-h-16 w-full items-center justify-center gap-3 rounded-xl border border-dashed bg-muted/30 px-4 py-3 text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex"
-        >
-          <FileImage className="size-5 shrink-0" aria-hidden="true" />
-          <span>{t("dropMedia")}</span>
-        </div>
-      ) : (
+      {items.length > 0 && (
         <>
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
             <p className="text-control font-medium text-foreground">{t("filesReady", { count: items.length })}</p>
@@ -545,8 +540,6 @@ export function MediaUploadField({
           </Sortable>
         </>
       )}
-
-      <p className="text-xs leading-5 text-muted-foreground">{t("uploadLimits")}</p>
     </div>
   );
 }

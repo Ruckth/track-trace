@@ -54,7 +54,7 @@ export function ExamplePreview({ kind, text, thumbnail = false, className }: {
   return <span aria-hidden className={cn("block overflow-hidden bg-primary/5 p-2", className)}>
     {kind === "code" ? <span className="block whitespace-pre font-mono text-xs leading-4">{text}</span>
       : parts.length > 1 ? <span className="flex h-full flex-col items-center justify-center">
-        {thumbnail ? <span className={cn(stepBox, "line-clamp-2 border-border bg-card px-1 [overflow-wrap:anywhere]")}>{parts.at(-1)}</span>
+        {thumbnail ? <span className="line-clamp-3 text-center text-xs font-semibold leading-4 [overflow-wrap:anywhere]">{parts.at(-1)}</span>
           : shown.map((part, index) => <Fragment key={index}>
             {index > 0 && <ChevronDown className="size-2.5 shrink-0 text-muted-foreground" />}
             <span className={cn(stepBox, "truncate", index === shown.length - 1 ? "border-primary/40 bg-primary/10 text-primary" : "border-border bg-card font-medium")}>{part}</span>
@@ -66,9 +66,11 @@ export function ExamplePreview({ kind, text, thumbnail = false, className }: {
 
 export const previewText = (example: AskExample) => example.kind === "code" ? example.body : example.text;
 
-/** Choosing is one touch anywhere on the card: the label's hit area covers it. */
+/** Choosing is one touch anywhere on the option: the label's hit area covers it. */
 const cover = "after:absolute after:inset-0 after:content-[''] [&>input]:relative [&>input]:z-[1]";
-const card = "relative min-w-0 rounded-xl border border-border bg-card has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:checked]:ring-1 has-[:checked]:ring-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring";
+const tile = "relative min-w-0 rounded-xl border border-border bg-card has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:checked]:ring-1 has-[:checked]:ring-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring";
+/** An option in words is a line in a list; the chosen one is tinted from edge to edge. */
+const line = "relative flex min-w-0 items-center px-2 has-[:checked]:bg-primary/10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ring";
 
 /**
  * One question: its case, the prompt, the options with their examples, Not sure,
@@ -108,7 +110,7 @@ export function QuestionView({ question, answer, onChange, onPick, error, noteOp
     onChange: (event: { target: { checked: boolean } }) => choose(value, event.target.checked),
   });
 
-  const plain = (value: string, label: ReactNode) => <div key={value} className={cn(card, "flex items-center px-3")}>
+  const plain = (value: string, label: ReactNode) => <div key={value} className={line}>
     <Choice {...input(value)} className={cn("min-h-control w-full gap-3 py-1.5 text-sm font-medium has-[:focus-visible]:ring-0", cover)}>{label}</Choice>
   </div>;
   const extras = [
@@ -131,7 +133,7 @@ export function QuestionView({ question, answer, onChange, onPick, error, noteOp
           className="min-h-28" maxLength={ASK_LIMITS.answer} placeholder={copy.yourAnswer} value={current.text ?? ""}
           onChange={event => onChange({ ...current, text: event.target.value })} />
       : <div role={many ? "group" : "radiogroup"} aria-labelledby={`${id}-prompt`} aria-describedby={error ? `${id}-error` : undefined}
-          className={cn("grid gap-2", pictured && "grid-cols-2")}>
+          className={pictured ? "grid grid-cols-2 gap-2" : "divide-y divide-border/60 border-y border-border/60"}>
           {question.options.map(option => {
             const label = optionLabel(option, copy);
             const text = <span className="min-w-0">
@@ -141,7 +143,7 @@ export function QuestionView({ question, answer, onChange, onPick, error, noteOp
             </span>;
             const badge = option.recommended && <Chip aria-hidden tone="emerald" icon={Star}>{copy.recommended}</Chip>;
             if (!pictured) return plain(option.id, <span className="flex flex-wrap items-center gap-x-2">{text}{badge}</span>);
-            return <div key={option.id} data-option className={cn(card, "flex flex-col overflow-hidden")}>
+            return <div key={option.id} data-option className={cn(tile, "flex flex-col overflow-hidden")}>
               {option.example && <ExamplePreview kind={option.example.kind} text={previewText(option.example)} className="h-24" />}
               {/* The touch target is a full control; what is drawn stays small, so the picture shows. */}
               {option.example && <IconButton label={fill(copy.seeExample, { x: label })} className="absolute right-0 top-0 z-10 hover:bg-transparent"
@@ -151,9 +153,7 @@ export function QuestionView({ question, answer, onChange, onPick, error, noteOp
                 <span className="flex min-w-0 flex-col items-start gap-1">{text}{badge}</span></Choice>
             </div>;
           })}
-          {pictured
-            ? <div className={cn("grid gap-2", question.options.length % 2 === 0 && "col-span-2 grid-cols-2")}>{extras}</div>
-            : <div className="grid grid-cols-2 gap-2">{extras}</div>}
+          <div className={cn("grid", (!pictured || question.options.length % 2 === 0) && "grid-cols-2", pictured && question.options.length % 2 === 0 && "col-span-2")}>{extras}</div>
         </div>}
     {choices.includes(ASK_OTHER) && <Field label={copy.otherAnswer} labelHidden>
       <Input ref={other} maxLength={ASK_LIMITS.other} placeholder={copy.otherAnswer} value={current.other ?? ""}

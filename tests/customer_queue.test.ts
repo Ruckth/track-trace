@@ -52,8 +52,8 @@ test("an issue opens its most pressing ask and Next moves on to another one", ()
 });
 
 test("search appears from six issues or while a query exists", () => {
-  assert.equal(showSearch(5, ""), false);
-  assert.equal(showSearch(6, ""), true);
+  assert.equal(showSearch(9, ""), false);
+  assert.equal(showSearch(10, ""), true);
   assert.equal(showSearch(0, "printer"), true);
 });
 

@@ -1,4 +1,4 @@
-// The customer side of questions: the home cards, the answering view and "Is it
+// The customer side of questions: the "Your turn" list, the answering view and "Is it
 // fixed?". Every check gets a Project of its own, so no other suite's issues show.
 import assert from "node:assert/strict";
 import { after } from "node:test";
@@ -83,14 +83,14 @@ async function open(project: Project, device: typeof phone | typeof desktop = ph
   await app.page.locator("#customer-results-heading").waitFor({ state: "attached" });
   return app;
 }
-const card = (page: Page, id: Id<"tickets">) => page.locator(`[data-turn-card][data-ticket-row="${id}"]`);
+const turn = (page: Page, id: Id<"tickets">) => page.locator(`[data-turn-row][data-ticket-row="${id}"]`);
 const view = (page: Page) => page.locator("[data-answer-view]");
 const prompt = (page: Page, text: string) => view(page).getByRole("heading", { name: text, exact: true }).waitFor();
 const param = (page: Page, name: string) => new URL(page.url()).searchParams.get(name);
 const button = (scope: Page | Locator, name: string) => scope.getByRole("button", { name, exact: true });
 const choice = (page: Page, label: string) => view(page).getByRole("radio", { name: new RegExp(`^${label}`) })
   .or(view(page).getByRole("checkbox", { name: new RegExp(`^${label}`) }));
-/** What a finger or mouse presses: the choice's label, which covers its card. */
+/** What a finger or mouse presses: the choice's label, which covers its row. */
 const row = (page: Page, label: string) => view(page).locator("label[data-slot=choice]").filter({ hasText: new RegExp(`^${label}`) });
 
 /** No sideways scrolling, and every control is at least 44 px in both directions. */
@@ -102,9 +102,9 @@ async function assertFits(page: Page, label: string) {
 }
 async function assertTargets(page: Page, scope: string, label: string) {
   const small = await page.locator(scope).evaluate(root => [...root.querySelectorAll<HTMLElement>("button, textarea, input, a[href]")].flatMap(node => {
-    // A choice is pressed anywhere on its card.
+    // A choice is pressed anywhere on its row.
     const target = node.matches("input[type=radio], input[type=checkbox]") ? node.closest("label")!.parentElement! : node;
-    // A stretched button covers its card.
+    // A stretched button covers its row.
     const stretched = getComputedStyle(node, "::after").position === "absolute" ? node.closest<HTMLElement>(".relative") : null;
     const box = (stretched ?? target).getBoundingClientRect();
     return box.width > 1 && (box.width < 43.5 || box.height < 43.5) ? [`${node.getAttribute("aria-label") ?? node.textContent}: ${box.width}x${box.height}`] : [];
@@ -120,11 +120,11 @@ test("customer questions: a set is answered by touch in seven taps", async () =>
   let taps = 0;
   const tap = async (target: Locator) => { await target.tap(); taps++; };
   try {
-    await card(page, ticket).waitFor();
+    await turn(page, ticket).waitFor();
     await shot(page, "en-390-home-one");
     await assertTargets(page, "main", "home");
     await expectAccessible(page, "customer home with a question set");
-    await tap(card(page, ticket).locator(`[data-ticket-id="${ticket}"]`));
+    await tap(turn(page, ticket).locator(`[data-ticket-id="${ticket}"]`));
     await prompt(page, questions[0].prompt);
     assert.equal(param(page, "ask"), askId);
     assert.equal(await view(page).getByRole("radio", { checked: true }).count(), 0, "nothing is preselected");
@@ -161,7 +161,7 @@ test("customer questions: a set is answered by touch in seven taps", async () =>
     assert.equal((await readAsk(askId)).state, "answered");
     await button(view(page), words.done).tap();
     await page.waitForURL(url => !url.searchParams.has("ticket") && !url.searchParams.has("ask"));
-    await card(page, ticket).waitFor({ state: "detached" });
+    await turn(page, ticket).waitFor({ state: "detached" });
     assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("track-ease.answers.")).length), 0);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
@@ -173,9 +173,9 @@ test("customer questions: the keyboard never moves by itself, answers can change
   const askId = await sendQuestions(ticket);
   const { page, context, errors } = await open(project, desktop);
   try {
-    await card(page, ticket).waitFor();
+    await turn(page, ticket).waitFor();
     await shot(page, "en-1440-home");
-    await card(page, ticket).locator(`[data-ticket-id="${ticket}"]`).press("Enter");
+    await turn(page, ticket).locator(`[data-ticket-id="${ticket}"]`).press("Enter");
     await prompt(page, questions[0].prompt);
     await shot(page, "en-1440-answer");
     await assertFits(page, "answering");
@@ -219,7 +219,7 @@ test("customer questions: Use recommended fills and undoes, Send names what is m
   await sendQuestions(ticket);
   const { page, context, errors } = await open(project);
   try {
-    await card(page, ticket).locator(`[data-ticket-id="${ticket}"]`).tap();
+    await turn(page, ticket).locator(`[data-ticket-id="${ticket}"]`).tap();
     await prompt(page, questions[0].prompt);
     await button(view(page), words.useRecommended).tap();
     await prompt(page, questions[2].prompt);
@@ -243,7 +243,7 @@ test("customer questions: Use recommended fills and undoes, Send names what is m
   } finally { await context.close(); }
 });
 
-test("customer questions: yes or no is answered on the card and can be undone", async () => {
+test("customer questions: yes or no is answered in the list and can be undone", async () => {
   const project = await createProject();
   const first = await createIssue(project, "Card reader is slow");
   const second = await createIssue(project, "Drawer does not open");
@@ -251,25 +251,25 @@ test("customer questions: yes or no is answered on the card and can be undone", 
   await sendYesNo(second, "Is the drawer cable plugged in?");
   const { page, context, errors } = await open(project);
   try {
-    await card(page, first).waitFor();
+    await turn(page, first).waitFor();
     await shot(page, "en-390-home-yesno");
-    await button(card(page, first), words.yes).tap();
-    await card(page, first).waitFor({ state: "detached" });
+    await button(turn(page, first), words.yes).tap();
+    await turn(page, first).waitFor({ state: "detached" });
     await page.getByText(words.answerSent).waitFor();
     await page.waitForFunction(id => document.activeElement?.getAttribute("data-ticket-id") === id, second);
     assert.equal((await readAsk(firstAsk)).state, "answered");
     await shot(page, "en-390-toast");
     await button(page, copy("en", "undo")).tap();
-    await card(page, first).waitFor();
+    await turn(page, first).waitFor();
     assert.equal((await readAsk(firstAsk)).state, "open");
-    await button(card(page, first), words.no).tap();
-    await card(page, first).waitFor({ state: "detached" });
+    await button(turn(page, first), words.no).tap();
+    await turn(page, first).waitFor({ state: "detached" });
     assert.deepEqual((await readAsk(firstAsk)).answers?.[0].choices, ["no"]);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
 
-test("customer questions: two cards answer side by side, a reply stays unread, a broken link says so", async () => {
+test("customer questions: two lines answer side by side, a reply stays unread, a broken link says so", async () => {
   const project = await createProject();
   const [first, second, third] = [await createIssue(project, "Card reader is slow"), await createIssue(project, "Drawer does not open"), await createIssue(project, "Receipt prints twice")];
   const asks = [await sendYesNo(first, "Did you restart the card reader?"), await sendYesNo(second, "Is the drawer cable plugged in?")];
@@ -277,26 +277,28 @@ test("customer questions: two cards answer side by side, a reply stays unread, a
   await sendQuestions(third);
   const { page, context } = await open(project);
   try {
-    await card(page, third).waitFor();
+    await turn(page, third).waitFor();
     // The second is pressed while the first is still being saved.
     await page.evaluate(async ([ids, yes]) => {
       for (const id of ids) {
-        [...document.querySelectorAll<HTMLButtonElement>(`[data-turn-card][data-ticket-row="${id}"] button`)].find(node => node.textContent === yes)!.click();
+        [...document.querySelectorAll<HTMLButtonElement>(`[data-turn-row][data-ticket-row="${id}"] button`)].find(node => node.textContent === yes)!.click();
         await new Promise(resolve => requestAnimationFrame(resolve));
       }
     }, [[first, second], words.yes] as const);
-    for (const id of [first, second]) await card(page, id).waitFor({ state: "detached" });
+    for (const id of [first, second]) await turn(page, id).waitFor({ state: "detached" });
     assert.deepEqual(await Promise.all(asks.map(async id => (await readAsk(id)).state)), ["answered", "answered"]);
 
     // Opening the questions shows none of the reply, so the dot stays until the conversation opens.
-    await card(page, third).locator(`[data-ticket-id="${third}"]`).tap();
+    await turn(page, third).locator(`[data-ticket-id="${third}"]`).tap();
     await prompt(page, questions[0].prompt);
     await button(view(page), words.back).tap();
-    const conversation = words.conversation.replace("{x}", "Receipt prints twice");
-    await button(card(page, third), `${conversation}, ${words.newReply}`).tap();
+    await turn(page, third).locator("[data-unread]").getByText(words.newReply, { exact: true }).waitFor();
+    await turn(page, third).locator(`[data-ticket-id="${third}"]`).tap();
+    await button(view(page), words.conversation).tap();
     await page.locator("#customer-ticket-detail").getByText("We found the cause.").first().waitFor();
     await page.goto(`${baseURL}/customer?project=${project.key}`);
-    await button(card(page, third), conversation).waitFor();
+    await turn(page, third).waitFor();
+    await turn(page, third).locator("[data-unread]").waitFor({ state: "detached" });
 
     await page.goto(`${baseURL}/customer?project=${project.key}&ticket=${third}&ask=nonsense`);
     await view(page).getByText(words.unavailable).waitFor();
@@ -311,20 +313,20 @@ test("customer questions: Is it fixed is answered both ways, and it can happen a
   await move(ticket, "done");
   const { page, context, errors } = await open(project);
   try {
-    await card(page, ticket).getByText(words.isItFixed).waitFor();
+    await turn(page, ticket).getByText(words.isItFixed).waitFor();
     await shot(page, "en-390-home-fixed-check");
-    await button(card(page, ticket), words.fixedYes).tap();
-    await card(page, ticket).waitFor({ state: "detached" });
+    await button(turn(page, ticket), words.fixedYes).tap();
+    await turn(page, ticket).waitFor({ state: "detached" });
     await page.locator(`[data-home-section="fixed"] [data-ticket-id="${ticket}"]`).waitFor();
     await button(page, copy("en", "undo")).tap();
-    await card(page, ticket).waitFor();
-    await button(card(page, ticket), words.fixedNo).tap();
+    await turn(page, ticket).waitFor();
+    await button(turn(page, ticket), words.fixedNo).tap();
     await page.locator(`[data-home-section="working"] [data-ticket-id="${ticket}"]`).waitFor();
     assert.notEqual((await readTicket(ticket)).status, "done");
     await button(page, copy("en", "undo")).last().tap();
-    await card(page, ticket).waitFor();
+    await turn(page, ticket).waitFor();
     assert.equal((await readTicket(ticket)).status, "done");
-    await button(card(page, ticket), words.fixedYes).tap();
+    await button(turn(page, ticket), words.fixedYes).tap();
     await page.locator(`[data-home-section="fixed"] [data-ticket-id="${ticket}"]`).tap();
     const detail = page.locator("#customer-ticket-detail");
     await button(detail, words.happenedAgain).waitFor();
@@ -342,7 +344,7 @@ test("customer questions: unsent answers survive reload, Back returns, a withdra
   const askId = await sendQuestions(ticket);
   const { page, context, errors } = await open(project);
   try {
-    await card(page, ticket).locator(`[data-ticket-id="${ticket}"]`).tap();
+    await turn(page, ticket).locator(`[data-ticket-id="${ticket}"]`).tap();
     await row(page, "Ask first").tap();
     await prompt(page, questions[1].prompt);
     await view(page).getByText(words.saved).waitFor();
@@ -356,9 +358,9 @@ test("customer questions: unsent answers survive reload, Back returns, a withdra
     await page.waitForURL(url => !url.searchParams.has("ticket"));
     await page.waitForFunction(id => document.activeElement?.getAttribute("data-ticket-id") === id, ticket);
 
-    // From the issue, the browser's Back returns to the issue.
-    await button(card(page, ticket), words.conversation.replace("{x}", "Receipt prints twice") + `, ${words.newQuestions}`)
-      .or(button(card(page, ticket), words.conversation.replace("{x}", "Receipt prints twice"))).tap();
+    // The questions lead to the issue's messages. From there, the browser's Back returns to the issue.
+    await turn(page, ticket).locator(`[data-ticket-id="${ticket}"]`).tap();
+    await button(view(page), words.conversation).tap();
     const detail = page.locator("#customer-ticket-detail");
     await detail.locator("[data-ask-message]").waitFor();
     await shot(page, "en-390-issue");
@@ -421,7 +423,7 @@ test("customer questions: Thai screens fit, read and pass accessibility checks",
   await move(working, "in_progress");
   const { page, context, errors } = await open(project, phone, "th");
   try {
-    await card(page, receipts).waitFor();
+    await turn(page, receipts).waitFor();
     await page.locator(`[data-home-section="working"] [data-ticket-id="${working}"]`).waitFor();
     await shot(page, "th-390-home");
     for (const width of [320, 390]) {
@@ -430,7 +432,7 @@ test("customer questions: Thai screens fit, read and pass accessibility checks",
       await assertTargets(page, "main", `home ${width}`);
     }
     await expectAccessible(page, "customer home in Thai");
-    await card(page, receipts).locator(`[data-ticket-id="${receipts}"]`).tap();
+    await turn(page, receipts).locator(`[data-ticket-id="${receipts}"]`).tap();
     await prompt(page, questions[0].prompt);
     await shot(page, "th-390-answer");
     for (const width of [320, 390]) {
@@ -456,22 +458,22 @@ test("customer questions: Thai screens fit, read and pass accessibility checks",
     await view(page).getByRole("heading", { name: "เสียบสายลิ้นชักแล้วใช่ไหมคะ", exact: true }).waitFor();
     await shot(page, "th-1440-yesno");
     await page.goto(`${baseURL}/customer?project=${project.key}`);
-    await card(page, drawer).waitFor();
+    await turn(page, drawer).waitFor();
     await shot(page, "th-1440-home");
     await assertFits(page, "home");
     await expectAccessible(page, "customer desktop home in Thai");
     await page.locator(`[data-ticket-id="${working}"]`).click();
     await page.getByRole("heading", { name: "หน้าจอค้างตอนปิดยอด" }).waitFor();
     await shot(page, "th-1440-issue");
-    await button(card(page, drawer), thai.conversation.replace("{x}", "เสียบสายลิ้นชักแล้วใช่ไหมคะ") + `, ${thai.newQuestions}`)
-      .or(button(card(page, drawer), thai.conversation.replace("{x}", "เสียบสายลิ้นชักแล้วใช่ไหมคะ"))).click();
+    await turn(page, drawer).locator(`[data-ticket-id="${drawer}"]`).click();
+    await button(view(page), thai.conversation).click();
     await page.locator("#customer-ticket-detail [data-ask-message]").waitFor();
     await shot(page, "th-1440-issue-asked");
     await page.setViewportSize(phone.viewport);
     await assertFits(page, "issue");
     await shot(page, "th-390-issue-asked");
     await page.goto(`${baseURL}/customer?project=${project.key}`);
-    await card(page, drawer).waitFor();
+    await turn(page, drawer).waitFor();
     await button(page.locator("main > header"), copy("th", "customerQueueMore")).tap();
     await page.getByRole("menuitem", { name: copy("th", "accountTitle"), exact: true }).tap();
     const preference = page.getByRole("dialog").getByRole("checkbox", { name: copy("th", "statusInboxPreference"), exact: true });

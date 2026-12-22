@@ -1,6 +1,7 @@
 import { TicketRow } from "@/components/ticket-row";
 import { Chip } from "@/components/ui/chip";
-import { useI18n, type Language } from "@/lib/i18n";
+import { activityLabel } from "@/lib/activity-time";
+import { useI18n } from "@/lib/i18n";
 import type { Id } from "@convex/_generated/dataModel";
 import { useId } from "react";
 import { Check, Images, MapPin, MessageCircleQuestion } from "lucide-react";
@@ -10,7 +11,6 @@ import { localizeAnswerSummary } from "../../../shared/customer-asks";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { customerTicketState, expectsPlainAnswer } from "../../../shared/ticket-state";
 
-const DAY = 86_400_000;
 /** The mark that goes with each state in words, so colour and text never disagree. */
 export function customerStateMark(state: ReturnType<typeof customerTicketState>, status: TicketSummary["status"]) {
   return state === "your_turn" ? "waiting" as const : state === "fixed" ? "done" as const
@@ -19,31 +19,17 @@ export function customerStateMark(state: ReturnType<typeof customerTicketState>,
 export const customerStateKeys = {
   sent: "customerStateSent", working: "customerStateWorking", your_turn: "customerStateYourTurn", fixed: "customerStateFixed",
 } as const;
-const formatters: Partial<Record<string, Intl.DateTimeFormat>> = {};
-function format(language: Language, kind: "time" | "day" | "year", timestamp: number) {
-  const options: Intl.DateTimeFormatOptions = kind === "time" ? { hour: "2-digit", minute: "2-digit" }
-    : kind === "day" ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" };
-  return (formatters[`${language}-${kind}`] ??= new Intl.DateTimeFormat(language === "th" ? "th-TH" : "en-US", options)).format(timestamp);
-}
-
-/** Today shows the time, yesterday a word, this year the day, older the full date. */
-function activityLabel(language: Language, timestamp: number, yesterday: string) {
-  const now = Date.now();
-  const day = (value: number) => { const date = new Date(value); date.setHours(0, 0, 0, 0); return date.getTime(); };
-  const days = Math.round((day(now) - day(timestamp)) / DAY);
-  if (days <= 0) return format(language, "time", timestamp);
-  if (days === 1) return yesterday;
-  return format(language, new Date(timestamp).getFullYear() === new Date(now).getFullYear() ? "day" : "year", timestamp);
-}
 
 /**
  * One customer Ticket in the private feed: title, one line of the latest
  * message, its state in words, then who owes the next step and when it last moved.
  */
-export function CustomerTicketRow({ item, selected, unread, onSelect }: {
+export function CustomerTicketRow({ item, selected, unread, stateShown = false, onSelect }: {
   item: TicketSummary;
   /** Why it is unread, in words. */
   unread?: string;
+  /** The heading above already names the state. */
+  stateShown?: boolean;
   selected: boolean;
   onSelect: (id: Id<"tickets">) => void;
 }) {
@@ -68,7 +54,7 @@ export function CustomerTicketRow({ item, selected, unread, onSelect }: {
   const unreadId = `${excerptId}-unread`;
   const description = [unread ? unreadId : "", excerpt ? excerptId : "", needsReply || youReplied ? replyStateId : "", activityId].filter(Boolean).join(" ");
 
-  return <TicketRow id={item._id} status={customerStateMark(state, item.status)} statusLabel={status} title={item.title} reference={label}
+  return <TicketRow id={item._id} status={customerStateMark(state, item.status)} statusLabel={status} statusHidden={stateShown} title={item.title} reference={label}
     label={[t("viewTicket", { ticket: label }), item.title, status].join(", ")} describedBy={description} excerpt={excerpt} excerptId={excerptId}
     trailing={needsReply ? <Chip id={replyStateId} tone="violet" icon={MessageCircleQuestion} className="shrink-0 bg-tone-violet text-card">
       {t(reply?.awaitingCustomer ? "feedNeedsReply" : "feedWaitingUpdate")}

@@ -491,9 +491,9 @@ const flows = {
     }
     await scrollTo(fileNote);
     await shot("description-and-file-note");
-    const history = page.locator("summary").filter({ hasText: t("detailHistory") }).last();
+    const history = b("detailHistory");
     await hit(history);
-    await scrollTo(history.locator("..").locator("li").last());
+    await scrollTo(page.locator(`[id="${await history.getAttribute("aria-controls")}"] li`).last());
     await shot("expanded-history");
     finish();
     await hit(detailBack());
@@ -509,13 +509,11 @@ const flows = {
     const reply = "The terminal shows E104 after I tap Pay. Restarting it did not help.";
     await hit(byRef(reference));
     await shot("staff-ticket-open");
-    const conversation = b("ticketConversation");
-    if (await conversation.getAttribute("aria-expanded") === "false") await hit(conversation);
     const requestField = page.getByLabel(t("replyLabel"), { exact: true });
     await field(requestField, question);
     await hit(page.getByLabel(t("threadRequestReply"), { exact: true }));
     await shot("staff-request-written");
-    await hit(b("sendQuestion"));
+    await hit(b("sendReply"));
     await page.getByText(t("questionSent"), { exact: true }).waitFor();
     await shot("staff-request-sent");
     assert.equal((await read(fixture.ticket._id)).status, "waiting");
@@ -530,7 +528,7 @@ const flows = {
     await hit(byRef(reference));
     await customerPage.locator("[data-message-id]").getByText(question, { exact: true }).first().waitFor();
     await shot("customer-request-visible");
-    // The card opens the issue with the reply box ready.
+    // The line opens the issue with the reply box ready.
     const replyField = customerPage.getByLabel(t("replyLabel"), { exact: true });
     await replyField.and(customerPage.locator(":focus")).waitFor();
     await field(replyField, reply);
@@ -672,7 +670,7 @@ const flows = {
     const reference = ref(fixture);
     await hit(byRef(reference));
     await shot("ticket-open");
-    await hit(page.locator("summary").filter({ hasText: t("detailActions") }).last());
+    await hit(b("detailActions"));
     const archive = b("archive");
     const confirm = page.getByRole("alertdialog");
     await hit(archive);
@@ -816,11 +814,11 @@ const flows = {
     videos.push([customerPage.video(), "flow.webm"]);
     usePage(customerPage);
     await customerPage.goto(baseURL + "/customer?project=POS");
-    const card = customerPage.locator(`[data-turn-card][data-ticket-row="${fixture._id}"]`);
-    await card.waitFor();
-    await scrollTo(card);
+    const turn = customerPage.locator(`[data-turn-row][data-ticket-row="${fixture._id}"]`);
+    await turn.waitFor();
+    await scrollTo(turn);
     await shot("customer-your-turn");
-    await hit(card.locator(`[data-ticket-id="${fixture._id}"]`));
+    await hit(turn.locator(`[data-ticket-id="${fixture._id}"]`));
     const view = customerPage.locator("[data-answer-view]");
     await view.getByRole("heading", { name: "What should the till print?", exact: true }).waitFor();
     await shot("customer-question");
@@ -835,7 +833,7 @@ const flows = {
 
     usePage(page);
     await page.bringToFront();
-    const answer = page.locator("li[data-chosen]").first();
+    const answer = page.locator("[data-chosen]").first();
     await answer.waitFor();
     await scrollTo(answer);
     await shot("staff-answer-arrived");

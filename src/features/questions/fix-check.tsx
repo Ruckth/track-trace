@@ -12,14 +12,14 @@ const UNDO_TIME = 6_000;
 const YES_NO_ID = yesNoQuestions("")[0].id;
 
 /**
- * The answers given straight from a card: yes/no and "Is it fixed?". Each
+ * The answers given straight from the list: yes/no and "Is it fixed?". Each
  * shows a toast whose Undo puts the question back for six seconds.
  */
 export function useQuickAnswers() {
   const { t } = useI18n();
   const copy = useQuestionCopy();
   const actions = useCustomerAskActions();
-  // Each card is busy on its own: a second answer does not wait for the first.
+  // Each line is busy on its own: a second answer does not wait for the first.
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 
   async function run(key: string, message: string, act: () => Promise<() => Promise<unknown>>) {

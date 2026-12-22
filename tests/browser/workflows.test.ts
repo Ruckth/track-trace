@@ -9,7 +9,7 @@ import { api, internal } from "../../convex/_generated/api";
 import { questionCopy } from "../../src/features/questions/question-copy";
 import type { Id } from "../../convex/_generated/dataModel";
 import { newContext, redact } from "../../scripts/browser-evidence";
-import { answer, authStorageKeys, baseURL, hostedPageErrors, chooseProject, convex, copy, disclosure, files, localIdentityAdmin, openHeaderMenu, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language, LOCAL_CUSTOMER_PASSWORD } from "./harness";
+import { answer, authStorageKeys, baseURL, hostedPageErrors, chooseProject, convex, copy, disclosure, files, localIdentityAdmin, openHeaderMenu, openPart, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language, LOCAL_CUSTOMER_PASSWORD } from "./harness";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -132,7 +132,7 @@ test("customer merges a stale edit and reconfirms archive against the reviewed v
     await page.getByRole("heading", { name: "Local draft title", exact: true }).waitFor();
     assert.equal((await convex.query(api.tickets.getTicket, { token, id }))?.description, "Latest saved details again");
 
-    await disclosure(page, copy("en", "detailActions")).click();
+    await openPart(page, copy("en", "detailActions"));
     await page.getByRole("button", { name: copy("en", "archive"), exact: true }).click();
     const confirm = page.getByRole("alertdialog", { name: "Archive issue", exact: true });
     await confirm.getByText(/permanent deletion, possible after 30 days/).waitFor();
@@ -188,7 +188,8 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     await customer.page.goBack();
     await customer.page.waitForFunction(ticket => !new URL(location.href).searchParams.has("ticket") && document.activeElement?.getAttribute("data-ticket-id") === ticket, id);
     await customerRow.click();
-    await customer.page.getByText(copy(language, "noTicketMessages"), { exact: true }).waitFor();
+    await replyBox.waitFor();
+    assert.equal(await customer.page.locator("[data-message-id]").count(), 0);
     assert.equal(await customer.page.getByRole("button", { name: copy(language, "threadAttachPage"), exact: true }).count(), 0);
     const picker = customer.page.locator('[data-slot="ticket-reply-files"]');
     assert.equal(await picker.getAttribute("accept"), "image/*,video/*");
@@ -214,13 +215,11 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     const file = path.join(pageFixture, "reports/details.html");
     const publishName = copy(language, "publishPage");
     if (language === "th") {
-      const pagesButton = disclosure(staff.page, copy(language, "pagesTitle"));
-      await pagesButton.click();
+      const pages = await openPart(staff.page, copy(language, "pagesTitle"));
       await publishFrom(staff.page.locator("body"), language, "chooseHtmlFile", file);
-      await pagesButton.click();
+      await staff.page.getByRole("button", { name: copy(language, "pagesTitle"), exact: true }).click();
+      await pages.waitFor({ state: "hidden" });
     }
-    const conversation = staff.page.getByRole("button", { name: copy(language, "ticketConversation"), exact: true });
-    if (await conversation.getAttribute("aria-expanded") === "false") await conversation.click();
     await staff.page.getByText("It also happens on our second register.", { exact: true }).waitFor();
     const staffReply = staff.page.getByLabel(copy(language, "replyLabel"), { exact: true });
     const attach = staff.page.getByRole("button", { name: copy(language, "threadAttachPage"), exact: true });
@@ -242,7 +241,7 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     }
     await replyBox.fill("An ordinary note started before the question.");
     await staff.page.getByLabel(copy(language, "threadRequestReply"), { exact: true }).check();
-    await staff.page.getByRole("button", { name: copy(language, "sendQuestion"), exact: true }).click();
+    await staff.page.getByRole("button", { name: copy(language, "sendReply"), exact: true }).click();
     await staff.page.getByText(copy(language, "questionSent"), { exact: true }).waitFor();
     assert.equal((await convex.query(api.tickets.getTicket, { token: staff.token, id }))?.status, "waiting");
 
@@ -250,8 +249,8 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     assert.equal(await customerSend.isDisabled(), true);
     assert.equal(await replyBox.inputValue(), "An ordinary note started before the question.");
     await customer.page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true }).click();
-    // The question itself is the card under "Your turn".
-    await customer.page.locator(`[data-turn-card][data-ticket-row="${id}"]`).getByText(question).waitFor();
+    // The question itself is the line under "Your turn".
+    await customer.page.locator(`[data-turn-row][data-ticket-row="${id}"]`).getByText(question).waitFor();
     if (language === "en") {
       for (let index = 0; index < 12; index++) {
         await convex.mutation(api.conversations.send, {
@@ -362,7 +361,7 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     assert.ok(current);
     assert.equal(current.status, "waiting");
     await convex.mutation(api.tickets.updateTicketStatus, { token: staff.token, id, status: "done", expectedVersion: current.version });
-    await customer.page.getByText(copy(language, "threadResolved", {}, "customer"), { exact: true }).waitFor();
+    await customer.page.locator("#customer-ticket-detail").getByRole("button", { name: questionCopy[language].fixedYes, exact: true }).waitFor();
     assert.equal(await customerSend.count(), 0);
     assert.equal(customer.uploads() + staff.uploads(), 0);
     assert.deepEqual(customer.errors, []);
@@ -509,9 +508,7 @@ test("customer thread quotes exact files, notes and saved video moments via keyb
     assert.equal(await noteQuoteButton.count(), 0);
 
     // 5. Customer Recent history excludes internal urgency changes.
-    const history = customer.page.locator("summary").filter({ hasText: copy("en", "detailHistory") });
-    await history.click();
-    const historyEntries = history.locator("..");
+    const historyEntries = await openPart(customer.page, copy("en", "detailHistory"));
     await historyEntries.getByText(copy("en", "actionCreated"), { exact: true }).waitFor();
     assert.equal(await historyEntries.getByText(copy("en", "actionUrgencyChanged"), { exact: true }).count(), 0);
     assert.equal(await historyEntries.getByText(copy("en", "actionAnnotationChanged"), { exact: true }).count(), 0);
@@ -523,7 +520,7 @@ test("customer thread quotes exact files, notes and saved video moments via keyb
   }
 });
 
-test("staff history uses native disclosure, dates, edit excerpts and independent activity paging", async () => {
+test("staff history opens on demand and shows dates, edit excerpts and independent activity paging", async () => {
   const staff = await open("staff", "en");
   const startingTitle = `History ${crypto.randomUUID()}`;
   const originalDescription = "Original description";
@@ -543,13 +540,13 @@ test("staff history uses native disclosure, dates, edit excerpts and independent
     }
     await staff.page.goto(`${baseURL}/staff?project=POS&view=table&ticket=${ticket._id}`);
     await staff.page.getByRole("heading", { name: latestTitle, exact: true }).waitFor();
-    const summary = staff.page.locator("summary").filter({ hasText: copy("en", "detailHistory") });
-    const details = summary.locator("..");
+    const history = staff.page.getByRole("button", { name: copy("en", "detailHistory"), exact: true });
+    const details = staff.page.locator(`[id="${await history.getAttribute("aria-controls")}"]`);
     const older = details.getByRole("button", { name: "Show older Ticket events" });
-    assert.equal(await details.getAttribute("open"), null);
-    await summary.press("Enter");
+    assert.equal(await history.getAttribute("aria-expanded"), "false");
+    await history.press("Enter");
     await older.waitFor();
-    assert.equal(await details.getAttribute("open"), "");
+    assert.equal(await history.getAttribute("aria-expanded"), "true");
     const stamps = details.locator("ol time");
     assert.equal(await stamps.count(), 30);
     const dates = await stamps.evaluateAll(times => new Set(times.map(time => new Date(time.getAttribute("datetime")!).toDateString())).size);
@@ -662,7 +659,7 @@ test("phone staff Archive confirms the Ticket location and offers Back to Ticket
     const number = (await reference.getAttribute("aria-label"))!.slice(copy("en", "copy").length + 1);
     await page.waitForFunction(async expected => await navigator.clipboard.readText() === expected, number);
     assert.equal(await page.locator("[data-sonner-toast]").count(), 0);
-    await disclosure(detail, copy("en", "detailActions")).click();
+    await openPart(detail, copy("en", "detailActions"));
     await detail.getByRole("button", { name: copy("en", "archive"), exact: true }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: copy("en", "archive"), exact: true }).click();
     await detail.getByRole("status").getByText(copy("en", "detailArchivedOutsideResults"), { exact: true }).waitFor();
@@ -694,11 +691,9 @@ test("a Waiting Ticket without a specific question explains how to send an updat
     const row = page.locator(`[data-ticket-row="${id}"]`);
     await row.getByText(questionCopy.en.sendUpdate, { exact: true }).waitFor();
     await row.click();
-    // The card opens the Ticket ready to write.
+    // The line opens the Ticket ready to write.
     await page.getByLabel(copy("en", "replyLabel"), { exact: true }).and(page.locator(":focus")).waitFor();
-    const prompt = page.getByRole("complementary", { name: copy("en", "feedWaitingUpdate"), exact: true });
-    await prompt.getByText(copy("en", "threadWaitingUpdateHint"), { exact: true }).waitFor();
-    const writeUpdate = prompt.getByRole("button", { name: copy("en", "threadWriteUpdate"), exact: true });
+    const writeUpdate = page.getByRole("button", { name: copy("en", "threadWriteUpdate"), exact: true });
     await writeUpdate.and(page.locator(":enabled")).press("Enter");
     const reply = page.getByLabel(copy("en", "replyLabel"), { exact: true });
     await reply.and(page.locator(":focus")).waitFor();
@@ -838,9 +833,7 @@ test("older note history reaches event 31 without advancing the Ticket history c
     const media = disclosure(staff.page, copy("en", "detailMedia", { count: 1 }));
     await media.click();
     await staff.page.getByText("Note change 30", { exact: true }).first().waitFor();
-    const summary = staff.page.locator("summary").filter({ hasText: copy("en", "detailHistory") });
-    await summary.click();
-    const history = summary.locator("..");
+    const history = await openPart(staff.page, copy("en", "detailHistory"));
     const olderNotes = history.getByRole("button", { name: "Show older note changes", exact: true });
     const olderTicket = history.getByRole("button", { name: "Show older Ticket events", exact: true });
     const noteCreated = history.getByText(`${copy("en", "comment", { label: 1 })} ${copy("en", "actionCreated")}`, { exact: true });
@@ -1449,7 +1442,7 @@ test("staff explorer keeps table and filters across indexed search, tag assignme
     await f.page.getByRole("group", { name: "Ticket view" }).getByRole("button", { name: "Table", exact: true }).click();
     await f.page.getByRole("button", { name: new RegExp(`Open Ticket .*${name}`) }).click();
     const dialog = f.page.getByRole("dialog").last();
-    await disclosure(dialog, copy("en", "detailActions")).click();
+    await openPart(dialog, copy("en", "detailActions"));
     await disclosure(dialog, copy("en", "ticketTags")).click();
     await dialog.getByLabel(copy("en", "tagName"), { exact: true }).fill(tagName);
     await dialog.getByRole("button", { name: copy("en", "createTag"), exact: true }).click();
@@ -1479,7 +1472,7 @@ test("staff explorer keeps table and filters across indexed search, tag assignme
     await search.fill(name);
     const row = f.page.getByRole("button", { name: new RegExp(`Open Ticket .*${name}`) });
     await row.click();
-    await disclosure(dialog, copy("en", "detailActions")).click();
+    await openPart(dialog, copy("en", "detailActions"));
     // Staff archive goes through the real confirmation. Cancel and Escape both
     // dismiss it without a write; focus returns to the Archive trigger.
     const archiveTrigger = dialog.getByRole("button", { name: copy("en", "archive"), exact: true });
@@ -1620,14 +1613,17 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
         assert.equal(new URL(page.url()).searchParams.has("ticket"), false, "A single queue action advanced the Ticket in place");
       }
 
-      // A customer's "Your turn" cards open their question, not the issue.
+      // A customer's "Your turn" lines open their question, not the issue.
       const rows = page.locator(`${role === "customer" ? '[data-home-section="working"] ' : ""}button[data-ticket-id]:visible`);
       await rows.nth(2).waitFor();
       const ids = await rows.evaluateAll(buttons => buttons.slice(0, 3).map(button => button.getAttribute("data-ticket-id")));
       assert.equal(new Set(ids).size, 3);
+      const back = page.getByRole("button", { name: copy(language, "detailBack", {}, role), exact: true });
       await rows.first().click();
       for (let index = 0; index < ids.length; index++) {
-        if (index) await page.getByRole("button", { name: copy(language, "detailNext", {}, role), exact: true }).click();
+        // Staff walk through their queue; a customer picks the next one from the list.
+        if (index && role === "staff") await page.getByRole("button", { name: copy(language, "detailNext"), exact: true }).click();
+        else if (index) { await back.click(); await rows.nth(index).click(); }
         await page.waitForURL(url => url.searchParams.get("ticket") === ids[index]);
         const detail = page.locator("section[tabindex='-1'][aria-labelledby]");
         await detail.getByRole("heading", { level: 2 }).waitFor();
@@ -1635,7 +1631,7 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
         assert.equal(await rows.count(), 0, "Only the selected Ticket is visible");
         assert.equal(await queueHeading.count(), 0);
       }
-      await page.getByRole("button", { name: copy(language, "detailBack", {}, role), exact: true }).click();
+      await back.click();
       await queueHeading.waitFor();
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
@@ -2166,7 +2162,7 @@ async function openNewTicket(f: Awaited<ReturnType<typeof open>>, role: "staff" 
   });
   await f.page.goto(`${baseURL}/${role}?project=POS${role === "staff" ? "&view=table" : ""}&ticket=${created.ticket._id}`);
   await f.page.getByRole("heading", { name, exact: true }).waitFor();
-  await disclosure(f.page, copy(language, "pagesTitle")).click();
+  await openPart(f.page, copy(language, "pagesTitle"));
   const dialog = f.page.locator("body");
   await dialog.getByText(copy(language, role === "staff" ? "pagesHint" : "customerPagesHint"), { exact: true }).waitFor();
   return { dialog, ref: created.ticket.ticketNumber };

@@ -1,7 +1,6 @@
 import { errorCode } from "../../../shared/errors";
 import { DiscardTicketDraft } from "./discard-ticket-draft";
 import type { DisposableTicketDraft } from "./draft";
-import { queueNeighbors } from "@/lib/staff-ticket-queue";
 import { LanguageMenuGroup } from "@/components/language-menu";
 import { ProjectSwitcher, useCurrentProject } from "@/components/project-controls";
 import { Button } from "@/components/ui/button";
@@ -53,7 +52,6 @@ export function CustomerPortal({ viewer, onLogout }: {
   useMarkRead(projectId, navigation.ask ? null : selectedId);
   const [replyTo, setReplyTo] = useState<Id<"tickets">>();
   const [visible, setVisible] = useState<{ projectId?: Id<"projects">; ids?: Id<"tickets">[] }>({});
-  const visibleIds = visible.projectId === projectId ? visible.ids ?? [] : [];
   const setVisibleIds = useCallback((ids: Id<"tickets">[] | undefined) => setVisible({ projectId, ids }), [projectId]);
   const previousSelection = useRef(ticket);
   const focusTicket = useRef<Id<"tickets"> | null>(null);
@@ -75,14 +73,7 @@ export function CustomerPortal({ viewer, onLogout }: {
     });
     return () => cancelAnimationFrame(frame);
   }, [ticket]);
-  const sequence = useRef<Id<"tickets">[]>([]);
-  const previousProject = useRef(project?._id);
-  if (previousProject.current !== project?._id) {
-    previousProject.current = project?._id;
-    sequence.current = [];
-  }
   function leaveList() {
-    sequence.current = visibleIds;
     scrollOrigin.current = window.scrollY;
     setReplyTo(undefined);
   }
@@ -99,8 +90,6 @@ export function CustomerPortal({ viewer, onLogout }: {
     setReplyTo(id);
   }
   const answering = Boolean(ticket && navigation.ask);
-  if (selectedId && sequence.current.length === 0 && visibleIds.includes(selectedId)) sequence.current = visibleIds;
-  const { previous: previousId, next: nextId } = queueNeighbors(selectedId, visibleIds, sequence.current);
   const foreignDraft = composer.foreignDraft;
   const composerLabel = foreignDraft
     ? (language === "th" ? "ทำฉบับร่างต่อ" : "Continue draft")
@@ -131,7 +120,7 @@ export function CustomerPortal({ viewer, onLogout }: {
           {composer.hasDraft ? <PenLine aria-hidden="true" /> : <Plus aria-hidden="true" />}{composerLabel}
         </Button>}
         <DropdownMenu {...toolsMenuRoot}>
-          <DropdownMenuTrigger ref={setToolsMenuTrigger} render={<Button type="button" variant="outline" className="shrink-0 px-2" hint={t("customerQueueMore")} />}
+          <DropdownMenuTrigger ref={setToolsMenuTrigger} render={<Button type="button" variant="ghost" className="shrink-0 px-2" hint={t("customerQueueMore")} />}
             aria-label={t("customerQueueMore")}>
             <UserRound aria-hidden="true" /><span className="hidden sm:inline">{t("customerQueueMore")}</span><ChevronDown className="hidden text-muted-foreground sm:block" aria-hidden="true" />
           </DropdownMenuTrigger>
@@ -154,7 +143,7 @@ export function CustomerPortal({ viewer, onLogout }: {
       </Suspense>
     </Dialog>
     <div className={cn("mx-auto py-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:py-5", ticket ? "max-w-6xl" : "max-w-3xl")}>
-      <h1 id="customer-tickets-heading" data-dialog-return-focus tabIndex={-1} className={cn("mb-2 scroll-mt-20 text-xl font-semibold sm:mb-3 tracking-tight text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-3xl", ticket && "hidden lg:block")}>{t("yourTickets")}</h1>
+      <h1 id="customer-tickets-heading" data-dialog-return-focus tabIndex={-1} className={cn("mb-2 scroll-mt-20 text-xl font-semibold tracking-tight text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:[&:not(:focus-visible)]:sr-only", ticket && "hidden lg:block")}>{t("yourTickets")}</h1>
       {draftStrip && composer.owner && composer.project
         ? <DraftStrip owner={composer.owner} project={composer.project} foreign={foreignDraft} busy={composer.busy}
             onDiscard={discardDraft} onStartCurrent={composer.startCurrentProject} /> : null}
@@ -170,13 +159,10 @@ export function CustomerPortal({ viewer, onLogout }: {
           inResults={selectedId && visible.projectId === projectId ? visible.ids?.includes(selectedId) : undefined}
           inline initialSection={navigation.section}
           answer={selected && projectId && navigation.ask ? { customerId: viewer.customerId, projectId, askId: navigation.ask,
-            onBack: navigation.closeAsk, onNext: (ticketId, askId) => navigation.openAsk(ticketId, askId, { replace: true }) } : undefined}
+            onBack: navigation.closeAsk, onConversation: () => navigation.openTicket(selected._id), onNext: (ticketId, askId) => navigation.openAsk(ticketId, askId, { replace: true }) } : undefined}
           onOpenAsk={askId => { if (selectedId) navigation.openAsk(selectedId, askId); }}
-          focusReply={Boolean(selectedId) && replyTo === selectedId} onReplyFocused={() => setReplyTo(undefined)}
-          onPrevious={previousId ? () => navigation.changeTicket(previousId) : undefined}
-          onNext={nextId ? () => navigation.changeTicket(nextId) : undefined} />
+          focusReply={Boolean(selectedId) && replyTo === selectedId} onReplyFocused={() => setReplyTo(undefined)} />
       </div>
-      {viewer.needsRecoveryCode && ticket && !answering && <RecoveryReminder className="mt-4" onOpen={() => setAccountOpen(true)} />}
     </div>
     <Dialog open={composer.open} mobileFullScreen dismissible={!composer.busy} initialFocus={() => document.querySelector<HTMLElement>("[data-composer-step-heading]") ?? document.getElementById("customer-ticket-title")} onOpenChange={composer.setOpen}
       title={t("newTicket")} description={composer.project ? `${composer.project.name} (${composer.project.key})` : t("customerPortalSubtitle")}>
@@ -185,10 +171,7 @@ export function CustomerPortal({ viewer, onLogout }: {
         active={composer.open} onSubmitted={id => {
           const createdProject = composer.project;
           composer.complete();
-          if (id) {
-            sequence.current = createdProject?._id === projectId ? [id, ...visibleIds.filter(item => item !== id)] : [];
-            navigation.openTicket(id, undefined, createdProject && createdProject._id !== project?._id ? { key: createdProject.key } : undefined);
-          }
+          if (id) navigation.openTicket(id, undefined, createdProject && createdProject._id !== project?._id ? { key: createdProject.key } : undefined);
         }} /> : null}
       {composer.hasDraft && composer.owner && <div className="mt-3"><DiscardTicketDraft busy={composer.busy} owner={composer.owner} onDiscard={composer.discard} /></div>}
     </Dialog>
@@ -206,17 +189,16 @@ class ProjectTicketsBoundary extends Component<{ children: ReactNode }, { denied
   render() { return this.state.denied ? <ProjectUnavailable /> : this.props.children; }
 }
 
-function RecoveryReminder({ onOpen, className }: { onOpen: () => void; className?: string }) {
+/** Account upkeep in one quiet line; the hint is for whoever asks why. */
+function RecoveryReminder({ onOpen }: { onOpen: () => void }) {
   const { t } = useI18n();
-  return <Surface role="status" className={cn("py-0 sm:pb-2", className)}>
-    <button type="button" onClick={onOpen} aria-describedby="customer-recovery-hint"
-      className="flex min-h-control w-full items-center gap-3 rounded-xl text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-      <KeyRound aria-hidden className="size-5 shrink-0 text-tone-amber" />
-      <span className="min-w-0 flex-1 text-sm font-semibold">{t("recoveryCodeCreate")}</span>
-      <ChevronRight aria-hidden className="size-4 shrink-0" />
-    </button>
-    <p id="customer-recovery-hint" className="pl-8 text-xs leading-5 text-muted-foreground max-sm:sr-only">{t("recoveryCodeNeeded")}</p>
-  </Surface>;
+  return <div role="status">
+    <Button type="button" variant="ghost" className="w-full justify-start px-1 sm:px-3" onClick={onOpen} aria-describedby="customer-recovery-hint">
+      <KeyRound aria-hidden className="text-tone-amber" />{t("recoveryCodeCreate")}
+      <span id="customer-recovery-hint" className="min-w-0 truncate font-normal text-muted-foreground max-sm:sr-only">{t("recoveryCodeNeeded")}</span>
+      <ChevronRight aria-hidden className="ms-auto text-muted-foreground" />
+    </Button>
+  </div>;
 }
 
 /** Names the unsent draft beside the list; the header button continues it. */
@@ -225,15 +207,14 @@ function DraftStrip({ owner, project, foreign, busy, onDiscard, onStartCurrent }
 }) {
   const { t } = useI18n();
   const title = useSyncExternalStore(owner.subscribe, () => owner.getSnapshot().title).trim();
-  return <Surface role="status" className="mb-4 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm sm:items-center py-2">
-    <PenLine aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary sm:mt-0" />
-    <p id="customer-draft-project" className="min-w-0 flex-1 basis-56">
+  return <Surface role="status" className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 py-1 text-sm">
+    <PenLine aria-hidden="true" className="size-4 shrink-0 text-primary" />
+    <p id="customer-draft-project" className="min-w-0 flex-1 basis-56 py-1">
       <span className="font-semibold text-foreground">{t("customerQueueDraftLabel")}: </span>
       <span className="break-words text-foreground [overflow-wrap:anywhere]">{title || t("composerUntitled")}</span>
       <span className="block text-xs text-muted-foreground">
-        {foreign ? t("customerQueueDraftProject", { project: project.name }) : `${project.name} (${project.key}) · ${t("customerQueueDraftHint")}`}
+        {foreign ? t("customerQueueDraftProject", { project: project.name }) : t("draftSessionHint")}
       </span>
-      <span className="block text-xs text-muted-foreground">{t("draftSessionHint")}</span>
     </p>
     <div className="-my-1 ml-auto flex flex-wrap">
       {foreign && <DiscardTicketDraft busy={busy} owner={owner} startCurrent onDiscard={onStartCurrent} />}

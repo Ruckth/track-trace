@@ -1,8 +1,9 @@
-import { ExternalLink, FileCode2, Link2, MessageCircle, Paperclip, PlayCircle, Reply } from "lucide-react";
+import { ExternalLink, FileCode2, Link2, Paperclip, PlayCircle, Reply } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Button, IconButton, buttonVariants } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
-import { Surface } from "@/components/ui/surface";
+import { MediaThumbs } from "@/components/media-thumbs";
+import { ShortTime } from "@/components/short-time";
 import { useI18n } from "@/lib/i18n";
 import type { Id } from "@convex/_generated/dataModel";
 import { formatClock, type MediaItem, type Ticket } from "@/lib/types";
@@ -29,37 +30,11 @@ type Props = {
 
 export function TicketConversation(props: Props) {
   if (!props.ticket.hasCustomerOwner || props.ticket.lifecycle !== "active") return props.children;
-  return props.role === "customer"
-    ? <ConversationThread key={props.ticket._id} {...props} />
-    : <ConversationDisclosure key={props.ticket._id} {...props} />;
-}
-
-function ConversationDisclosure(props: Extract<Props, { role: "staff" }>) {
-  const { t } = useI18n();
-  const customerReplied = props.ticket.status !== "done" && (props.ticket.latestReply?.role === "customer"
-    || props.ticket.status === "waiting" && !props.ticket.openAsks?.length && props.ticket.latestReply?.answeredCustomerRequest === true);
-  const [open, setOpen] = useState(props.ticket.status === "waiting" || customerReplied);
-  const [visited, setVisited] = useState(open);
-  const id = useId();
-  useEffect(() => {
-    if (!props.evidenceRequest) return;
-    setVisited(true);
-    setOpen(true);
-  }, [props.evidenceRequest]);
-  return <Surface as="section" className="py-0">
-    <Button type="button" variant="ghost" className="w-full justify-start px-0" aria-controls={id}
-      aria-expanded={open} onClick={() => { setVisited(true); setOpen(!open); }}>
-      <MessageCircle aria-hidden />{t("ticketConversation")}
-      {customerReplied && !open && <span className="ml-auto text-xs text-primary">{t("threadCustomerReplied")}</span>}
-    </Button>
-    <div id={id} hidden={!open} className="pb-3">
-      {visited && <ConversationThread {...props} evidenceRequest={open ? props.evidenceRequest : null} />}
-    </div>
-  </Surface>;
+  return <ConversationThread key={props.ticket._id} {...props} />;
 }
 
 function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidence, evidenceRequest, onOpenAsk, focusReply: replyWanted, onReplyFocused }: Props) {
-  const { t, formatDate } = useI18n();
+  const { t } = useI18n();
   const id = useId();
   const textarea = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLOListElement>(null);
@@ -76,7 +51,6 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
   const visibleIds = new Set(messages.results.map(message => message._id));
   const needsReply = role === "customer" && expectsPlainAnswer(ticket);
   const hasQuestion = needsReply && ticket.latestReply?.awaitingCustomer === true;
-  const promptTitle = t(hasQuestion ? "feedNeedsReply" : "feedWaitingUpdate");
   const question = useOpenReplyRequest(ticket._id, hasQuestion);
   const currentAnswer = needsReply && (question || !hasQuestion)
     ? { version: ticket.version, request: question?._id ?? null }
@@ -112,58 +86,44 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
     target?.focus();
   }
 
-  return <div className="min-w-0 space-y-4">
-    {role === "customer" && <Surface as="article" className="min-w-0"><Post label={t(ticket.origin === "staff" ? "threadTeam" : "threadYou")} role={ticket.origin} time={formatDate(ticket.createdAt)}>
+  return <section aria-labelledby={id} className={cn("min-w-0", role === "staff" && "border-t border-border/60 pt-1")}>
+    <h3 id={id} className="sr-only">{t("ticketConversation")}</h3>
+    {role === "customer" && <div className="pb-2"><Post label={t(ticket.origin === "staff" ? "threadTeam" : "threadYou")} role={ticket.origin} at={ticket.createdAt}>
       {children}
-      {openingMedia.length > 0 && <Button type="button" variant="outline" className="whitespace-normal"
+      {openingMedia.length > 0 && <Button type="button" variant="ghost" className="-ms-2 h-auto whitespace-normal px-2" aria-label={t("detailMedia", { count: openingMedia.length })}
         onClick={() => onOpenMedia(openingMedia[0].key)}>
-        <Paperclip aria-hidden />{t("detailMedia", { count: openingMedia.length })}
+        <MediaThumbs media={openingMedia} />{openingMedia.length > 1 && openingMedia.length}
       </Button>}
-    </Post></Surface>}
-    {needsReply && <Surface as="aside" aria-label={promptTitle} className="flex min-w-0 flex-wrap items-center gap-2 border-primary/40 bg-primary/10">
-      <div className="min-w-0 flex-1 basis-52 space-y-1">
-        <p className="text-sm font-semibold">{promptTitle}</p>
-        {!hasQuestion && <p className="text-sm text-foreground">{t("threadWaitingUpdateHint")}</p>}
-        {question?.body && <p className="line-clamp-3 whitespace-pre-wrap text-sm text-foreground">{question.body}</p>}
-      </div>
-      <Button type="button" disabled={loading || !canQuote || !currentAnswer} onClick={() => {
-        replyDraft.update({ answer: currentAnswer });
-        if (question) focusReply(question);
-        else textarea.current?.focus();
-      }}>{t(hasQuestion ? "threadAnswerQuestion" : "threadWriteUpdate")}</Button>
-    </Surface>}
-    <section aria-labelledby={id} className="space-y-2">
-      <h3 id={id} className={cn("text-sm font-semibold", role === "staff" && "sr-only")}>{t("threadReplies")}</h3>
-      {loading ? <Loading /> : <>
-        {(messages.status === "CanLoadMore" || messages.status === "LoadingMore") &&
-          <Button type="button" size="sm" variant="outline" busy={messages.status === "LoadingMore"}
-            onClick={() => messages.loadMore(10)}>{t("loadOlderMessages")}</Button>}
-        {messages.results.length
-          ? <ol ref={list} className="divide-y divide-border/70">
-            {[...messages.results].reverse().map(message => <ThreadMessage key={message._id}
-              message={message} viewerRole={role} onOpenAsk={onOpenAsk} onReply={canQuote ? () => focusReply(message) : undefined}
-              onJump={message.inReplyTo && visibleIds.has(message.inReplyTo) ? () => focusMessage(message.inReplyTo!) : undefined}
-              onOpenMedia={onOpenMedia} onOpenEvidence={onOpenEvidence} />)}
-          </ol>
-          : <p className="text-sm text-muted-foreground">{t("noTicketMessages")}</p>}
-      </>}
-      {!loading && <TicketReplyForm draft={replyDraft} state={draft} ticket={ticket} role={role} writable={writable}
-        textarea={textarea} send={send} needsAnswer={needsReply} currentAnswer={currentAnswer} />}
-    </section>
-  </div>;
+    </Post></div>}
+    {loading ? <Loading /> : <>
+      {(messages.status === "CanLoadMore" || messages.status === "LoadingMore") &&
+        <Button type="button" size="sm" variant="ghost" busy={messages.status === "LoadingMore"}
+          onClick={() => messages.loadMore(10)}>{t("loadOlderMessages")}</Button>}
+      {messages.results.length > 0 && <ol ref={list} className={cn("divide-y divide-border/60", role === "customer" && "border-t border-border/60")}>
+        {[...messages.results].reverse().map(message => <ThreadMessage key={message._id}
+          message={message} viewerRole={role} onOpenAsk={onOpenAsk} onReply={canQuote ? () => focusReply(message) : undefined}
+          onJump={message.inReplyTo && visibleIds.has(message.inReplyTo) ? () => focusMessage(message.inReplyTo!) : undefined}
+          onOpenMedia={onOpenMedia} onOpenEvidence={onOpenEvidence} />)}
+      </ol>}
+      <TicketReplyForm draft={replyDraft} state={draft} ticket={ticket} role={role} writable={writable} divided={role === "customer" || messages.results.length > 0}
+        textarea={textarea} send={send} needsAnswer={needsReply} currentAnswer={currentAnswer} question={question}
+        onAnswer={() => {
+          replyDraft.update({ answer: currentAnswer });
+          if (question) focusReply(question);
+        }} />
+    </>}
+  </section>;
 }
 
 /** Avatar, author line and content share one grid, so text lines up under the name. */
-function Post({ label, role, time, action, children }: { label: string; role: Message["role"]; time: string; action?: ReactNode; children: ReactNode }) {
-  const { t } = useI18n();
+function Post({ label, role, at, action, children }: { label: string; role: Message["role"]; at: number; action?: ReactNode; children: ReactNode }) {
   return <div className="grid min-w-0 grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2 gap-y-1">
     <span aria-hidden className={cn("grid size-6 place-items-center rounded-full text-xs font-semibold",
       role === "staff" ? "bg-primary/10 text-primary" : "bg-muted text-foreground")}>{[...label][0]}</span>
     <div className="flex min-w-0 items-start gap-2">
       <div className="flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
         <span className="text-control font-semibold text-foreground">{label}</span>
-        {role === "staff" && <span>{t("threadStaff")}</span>}
-        <span>{time}</span>
+        <ShortTime at={at} />
       </div>
       {/* A 44 px button overlaps the space around this 24 px line instead of stretching it. */}
       {action && <div className="flex h-6 shrink-0 items-center">{action}</div>}
@@ -189,7 +149,7 @@ function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOp
   ].filter(Boolean).join(" · ");
   return <li data-message-id={message._id} tabIndex={-1}
     className="min-w-0 py-2 focus-visible:rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
-    <Post label={author(message.role)} role={message.role} time={formatDate(message._creationTime)}
+    <Post label={author(message.role)} role={message.role} at={message._creationTime}
       action={onReply && <IconButton size="sm" className="text-muted-foreground" hint={t("threadReply")} onClick={onReply}
         label={t("threadReplyTo", { name: author(message.role), date: formatDate(message._creationTime) })}>
         <Reply aria-hidden />

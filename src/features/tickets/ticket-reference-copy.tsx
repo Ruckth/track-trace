@@ -7,7 +7,11 @@ import { useStaffCopy } from "@/lib/staff-copy";
  * The reference with its Copy action. A successful copy is confirmed beside the reference; when clipboard
  * writes fail, the full reference is shown selected for a manual copy.
  */
-export function TicketReferenceCopy({ reference }: { reference: string }) {
+export function TicketReferenceCopy({ reference, iconOnly = false }: {
+  reference: string;
+  /** Where the reference is already written beside it. */
+  iconOnly?: boolean;
+}) {
   const { t } = useI18n();
   const s = useStaffCopy();
   const [manual, setManual] = useState(false);
@@ -27,14 +31,14 @@ export function TicketReferenceCopy({ reference }: { reference: string }) {
   const shortcut = typeof navigator !== "undefined" && /Mac/.test(navigator.platform) ? "⌘C" : "Ctrl+C";
   return <span className="inline-flex min-w-0 flex-col gap-1">
     <span className="inline-flex flex-wrap items-center gap-x-2">
-      <button type="button" className="-ms-1 inline-flex min-h-control items-center gap-1.5 rounded-md px-1 font-mono text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${t("copy")} ${reference}`} onClick={async () => {
+      <button type="button" className="inline-flex min-h-control min-w-control-sm items-center justify-center gap-1.5 rounded-md px-1 font-mono text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${t("copy")} ${reference}`} onClick={async () => {
         setCopied(false);
         try { await navigator.clipboard.writeText(reference); setManual(false); setCopied(true); }
         catch {
           if (manual) { field.current?.focus(); field.current?.select(); }
           setManual(true);
         }
-      }}>{reference}{copied ? <Check aria-hidden className="size-3.5 text-primary" /> : <Copy aria-hidden className="size-3.5" />}</button>
+      }}>{!iconOnly && reference}{copied ? <Check aria-hidden className="size-3.5 text-primary" /> : <Copy aria-hidden className="size-3.5" />}</button>
       <span role="status" className="text-xs font-medium text-primary">{copied ? t("ticketCopied") : ""}</span>
     </span>
     {manual && <span className="flex flex-col gap-1">

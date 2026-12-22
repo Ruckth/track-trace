@@ -162,6 +162,27 @@ test("a disclosure opens with the keyboard, loads once and lets its owner refuse
   } finally { await context.close(); }
 });
 
+test("folded parts on one line show one at a time and keep what was typed", async () => {
+  const { context, page, errors } = await gallery("only=disclosures", desktop);
+  try {
+    const part = (name: "pagesTitle" | "detailActions") => page.getByRole("button", { name: copy("en", name), exact: true });
+    const field = page.getByRole("textbox", { name: copy("en", "tagName"), exact: true });
+    const other = page.getByText("POS-0143", { exact: true });
+    assert.equal(await field.count() + await other.count(), 0, "folded content is not mounted");
+    await part("pagesTitle").press("Enter");
+    await field.fill("Printer");
+    await part("detailActions").press("Enter");
+    await other.waitFor();
+    assert.equal(await field.isVisible(), false);
+    assert.deepEqual([await part("pagesTitle").getAttribute("aria-expanded"), await part("detailActions").getAttribute("aria-expanded")], ["false", "true"]);
+    await part("pagesTitle").press("Enter");
+    assert.equal(await field.inputValue(), "Printer");
+    await part("pagesTitle").press("Enter");
+    assert.equal(await field.isVisible(), false);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test("a switcher moves with arrow keys and chooses with Enter, or as it moves when it acts like tabs", async () => {
   const { context, page, errors } = await gallery("only=surfaces", desktop);
   try {

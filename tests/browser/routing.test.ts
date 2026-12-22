@@ -66,18 +66,21 @@ test("named staff use rules, review, Mine and manual holds while the customer se
     const staff = await open(await browser.get(), "staff", "en");
     try {
       await customer.title.fill(title);
-      const classification = customer.page.locator("summary").filter({ hasText: "ผลิตภัณฑ์และอาการ (ไม่บังคับ)" });
+      const options = customer.page.getByRole("button", { name: /^ตัวเลือก/ });
       const product = customer.page.getByRole("combobox", { name: "ผลิตภัณฑ์", exact: true });
       const symptom = customer.page.getByRole("combobox", { name: "อาการ", exact: true });
-      await classification.waitFor();
+      const restricted = customer.page.getByRole("checkbox", { name: "ให้เจ้าหน้าที่เลือกผู้รับผิดชอบเอง" });
+      await options.waitFor();
       assert.equal(await product.isVisible(), false);
       assert.equal(await symptom.isVisible(), false);
-      assert.equal(await customer.page.getByRole("checkbox", { name: "ให้เจ้าหน้าที่เลือกผู้รับผิดชอบเอง" }).isVisible(), true);
-      await classification.press("Enter");
+      assert.equal(await restricted.isVisible(), false);
+      await options.press("Enter");
+      await restricted.waitFor();
       await product.selectOption({ label: "เครื่องพิมพ์" });
       await symptom.selectOption({ label: "ใบเสร็จว่าง" });
-      await classification.press("Enter");
-      await classification.getByText("เครื่องพิมพ์ · ใบเสร็จว่าง", { exact: true }).waitFor();
+      await options.press("Enter");
+      // Folded, the row still says how much was chosen.
+      await options.getByText("ตัวเลือก (2)", { exact: true }).waitFor();
       assert.equal(await product.isVisible(), false);
       await customer.page.getByRole("button", { name: copy("th", "submitTicket", {}, "customer"), exact: true }).click();
       await customer.page.getByRole("button", { name: copy("th", "viewSavedTicket", {}, "customer"), exact: true }).click();
@@ -92,8 +95,8 @@ test("named staff use rules, review, Mine and manual holds while the customer se
       await inbox.locator("[data-ticket-row]").filter({ hasText: title }).filter({ hasText: "New Ticket for intake" }).click();
       await staff.page.waitForURL(url => url.searchParams.get("ticket") === ticket);
       const assignment = staff.page.getByRole("region", { name: "Assignment" });
-      await staff.page.getByRole("definition").getByText("Unassigned", { exact: true }).waitFor();
-      await assignment.locator("summary").filter({ hasText: "Edit assignment" }).click();
+      const assignee = (text: string) => staff.page.getByRole("button", { name: `Edit assignment · ${text}`, exact: true });
+      await assignee("Unassigned").click();
       await assignment.getByText("Review routing classification", { exact: true }).click();
       assert.equal(await assignment.getByRole("combobox", { name: "Product", exact: true }).inputValue(), "printer");
       await assignment.getByRole("button", { name: "Save classification" }).click();
@@ -103,8 +106,7 @@ test("named staff use rules, review, Mine and manual holds while the customer se
       await queue.getByRole("button", { name: "Accept", exact: true }).click();
       await queue.getByText("Assignment saved.", { exact: true }).waitFor();
       await staff.page.keyboard.press("Escape");
-      await staff.page.getByRole("definition").getByText("Local Owner", { exact: true }).waitFor();
-      await staff.page.getByRole("definition").getByText("Hardware", { exact: true }).waitFor();
+      await assignee("Local Owner · Hardware").waitFor();
       await staff.page.getByRole("button", { name: "Filters", exact: true }).click();
       await staff.page.getByRole("combobox", { name: "Assignment", exact: true }).selectOption("mine");
       await staff.page.keyboard.press("Escape");
@@ -113,8 +115,7 @@ test("named staff use rules, review, Mine and manual holds while the customer se
       await assignment.getByRole("combobox", { name: "Assignee", exact: true }).selectOption({ label: "Local Staff" });
       await assignment.getByLabel("Hold routing", { exact: true }).check();
       await assignment.getByRole("button", { name: "Save assignment" }).click();
-      await staff.page.getByRole("definition").getByText("Local Staff · Routing held", { exact: true }).waitFor();
-      await staff.page.getByRole("definition").getByText("Hardware", { exact: true }).waitFor();
+      await assignee("Local Staff · Routing held · Hardware").waitFor();
 
       assert.equal(await customer.page.getByText(/Local Owner|Local Staff|ฮาร์ดแวร์/).count(), 0);
       assert.equal(await customer.page.getByRole("region", { name: "การมอบหมาย" }).count(), 0);

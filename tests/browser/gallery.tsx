@@ -13,7 +13,7 @@ import { Button, IconButton } from "../../src/components/ui/button";
 import { Choice } from "../../src/components/ui/choice";
 import { useConfirm } from "../../src/components/ui/confirm";
 import { Dialog, DialogFooter } from "../../src/components/ui/dialog";
-import { Disclosure } from "../../src/components/ui/disclosure";
+import { Disclosure, DisclosureRow } from "../../src/components/ui/disclosure";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../../src/components/ui/dropdown-menu";
 import { EmptyState } from "../../src/components/ui/empty-state";
 import { Field } from "../../src/components/ui/field";
@@ -150,6 +150,10 @@ function Disclosures() {
       }}><Button size="sm" variant="outline" onClick={() => setOpen(false)}>{t("closeNote")}</Button></Disclosure>
     </Surface>
     <Disclosure boxed defaultOpen title={t("inboxSettings")} detail={t("inboxIntake")}><Choice defaultChecked>{t("inboxIntake")}</Choice></Disclosure>
+    <DisclosureRow parts={[
+      { id: "pages", title: t("pagesTitle"), content: <Input aria-label={t("tagName")} /> },
+      { id: "more", title: t("detailActions"), icon: <MoreHorizontal aria-hidden />, content: <p className="text-control">POS-0143</p> },
+    ]} />
     <output data-testid="disclosure-log" className="text-sm tabular-nums">{mounts}/{asked}</output>
   </Section>;
 }
