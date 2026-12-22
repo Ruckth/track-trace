@@ -47,7 +47,7 @@ async function staffAt(id: Id<"tickets">, { language = "en" as Language, device 
   return { ...f, words, block, ask };
 }
 
-const editorFor = (page: Page, words: (typeof staffQuestionCopy)[Language]) => page.getByRole("dialog").filter({ has: page.getByRole("button", { name: words.send, exact: true }) });
+const editorFor = (page: Page, words: (typeof staffQuestionCopy)[Language]) => page.getByRole("dialog").filter({ has: page.getByRole("button", { name: words.addQuestion, exact: true }) });
 const asksOf = (id: Id<"tickets">) => convex.query(api.asks.forTicket, { token: staffToken(), ticketId: id });
 const statusOf = async (id: Id<"tickets">) => (await convex.query(api.tickets.getTicket, { token: staffToken(), id }))!.status;
 const focusedName = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));

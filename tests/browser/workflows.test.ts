@@ -697,12 +697,11 @@ test("a Waiting Ticket without a specific question explains how to send an updat
     const row = page.locator(`[data-ticket-row="${id}"]`);
     await row.getByText(questionCopy.en.sendUpdate, { exact: true }).waitFor();
     await row.click();
-    // The line opens the Ticket ready to write.
-    await page.getByLabel(copy("en", "replyLabel"), { exact: true }).and(page.locator(":focus")).waitFor();
-    const writeUpdate = page.getByRole("button", { name: copy("en", "threadWriteUpdate"), exact: true });
-    await writeUpdate.and(page.locator(":enabled")).press("Enter");
+    // The line opens the Ticket ready to write, and the empty box says what to write.
     const reply = page.getByLabel(copy("en", "replyLabel"), { exact: true });
     await reply.and(page.locator(":focus")).waitFor();
+    assert.equal(await reply.getAttribute("placeholder"), copy("en", "threadWriteUpdate"));
+    assert.equal(await page.getByRole("button", { name: copy("en", "threadWriteUpdate"), exact: true }).count(), 0);
     await reply.fill("The terminal still restarts after the update.");
     await page.getByRole("button", { name: copy("en", "sendReply"), exact: true }).click();
     await page.getByText(copy("en", "replySent"), { exact: true }).waitFor();
@@ -1343,7 +1342,7 @@ for (const [language, view] of [["en", "queue"], ["th", "table"]] as const) test
     const detail = view === "queue"
       ? page.getByRole("region", { name: title, exact: true })
       : page.getByRole("dialog", { name: number, exact: true });
-    const status = detail.locator('[data-slot="dropdown-menu-trigger"]');
+    const status = detail.locator(`[data-slot="dropdown-menu-trigger"][aria-label^="${copy(language, "detailStatus")}"]`);
     const label = (key: "new" | "inProgress" | "done") => `${copy(language, "detailStatus")} · ${copy(language, key)} · ${number}`;
     const focused = (control: Locator) => control.evaluate(element => element === document.activeElement);
     const saving = detail.getByRole("status").filter({ hasText: copy(language, "statusWriting") });
