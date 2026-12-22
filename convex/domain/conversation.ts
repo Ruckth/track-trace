@@ -89,7 +89,7 @@ async function hydrateLink(ctx: QueryCtx, ticketId: Id<"tickets">, link: StoredL
   if (!hostedPagesEnabled) return undefined;
   const page = await ctx.db.get(link.pageId);
   // Only this Ticket's own pages are hydrated; anything else reads as unavailable.
-  if (!page || page.ticketId !== ticketId) return { kind: "page", pageId: link.pageId, title: "" };
+  if (!page || page.ticketId !== ticketId || page.audience) return { kind: "page", pageId: link.pageId, title: "" };
   let url: string | undefined;
   if (page.state === "published" && page.shareKey) {
     try { url = pageUrl(siteUrl(), page.shareKey, page.entryPath); } catch { url = undefined; }
@@ -237,7 +237,7 @@ export const sendMessage = mutationOperation({
     if (link?.kind === "page") {
       if (!await hasLegacyAccess(ctx)) throw new Error("PAGE_UNAVAILABLE");
       const page = await ctx.db.get(link.pageId);
-      if (!page || page.ticketId !== ticket._id || page.state !== "published") throw new Error("PAGE_UNAVAILABLE");
+      if (!page || page.ticketId !== ticket._id || page.audience || page.state !== "published") throw new Error("PAGE_UNAVAILABLE");
     }
     if (evidence?.kind === "media") {
       if (!ticket.media.some(item => item.key === evidence.mediaKey)) throw new Error("MEDIA_UNAVAILABLE");

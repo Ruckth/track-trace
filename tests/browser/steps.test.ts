@@ -2,8 +2,10 @@
 import assert from "node:assert/strict";
 import { after } from "node:test";
 import type { Page } from "playwright";
+import type { Id } from "../../convex/_generated/dataModel";
 import { api } from "../../convex/_generated/api";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
+import { pageFormData } from "../../shared/ticket-pages";
 import { parsePlanFile } from "../../shared/ticket-steps";
 import { expectAccessible } from "./a11y";
 import { answer, baseURL, convex, copy, disclosure, open as openWith, suiteBrowser, workflowTest as test, type Language } from "./harness";
@@ -167,6 +169,42 @@ test("staff clear what waits one tap at a time, with the code beside it", async 
     await panel.locator("[data-cell]").first().waitFor();
     await panel.getByText("1 of 12 done").waitFor();
     assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("a page opens inside the step at the place that matters, and a tap moves it", async () => {
+  const { page, context, token, errors } = await openWith(await browsers.get(), "staff");
+  try {
+    const ticket = await bigTicket(token, "Look at the receipt");
+    await convex.mutation(api.steps.savePlan, { token, ticket: ticket.reference, ...plan });
+    await convex.mutation(api.steps.approve, { token, id: ticket.id, revision: (await convex.query(api.steps.forTicket, { token, id: ticket.id }))!.revision });
+    const { siteUrl } = await convex.query(api.pages.publishTarget, { token });
+    const html = '<!doctype html><h1 id="total">Total 120</h1><div style="height:2000px"></div><p id="tax">Tax 8</p><script>document.body.dataset.ran = "yes"; try { parent.document.title = "taken"; } catch {}</script>';
+    const response = await fetch(`${siteUrl}/v1/tickets/${ticket.reference}/pages`, { method: "POST", body: pageFormData("receipt.html", [{ path: "receipt.html", blob: new Blob([html]) }]),
+      headers: { Authorization: `Bearer ${token}`, "Idempotency-Key": crypto.randomUUID(), "X-Ticket-Image-Policy": "v1", "X-Ticket-Page-Audience": "staff" } });
+    const { pageId } = await response.json() as { pageId: Id<"ticketPages"> };
+    const link = (spot: string) => ({ kind: "page" as const, pageId, path: "receipt.html", spot });
+    await convex.mutation(api.steps.update, { token, ticket: ticket.reference, updates: [{ target: "receipt.test", state: "check" }], say: "Is the total big enough?", links: [link("total"), link("tax")] });
+    await openTicket(page, ticket.id);
+
+    const frame = steps(page).frameLocator("iframe");
+    await frame.locator("body[data-ran=yes]").waitFor();
+    assert.equal(await frame.locator(":target").textContent(), "Total 120");
+    const address = await steps(page).locator("iframe").getAttribute("src");
+    await steps(page).getByRole("group", { name: "Places to look at" }).getByRole("button", { name: "Tax" }).click();
+    await frame.locator("#tax:target").waitFor();
+    assert.ok(await frame.locator("#tax").evaluate(element => element.getBoundingClientRect().top < innerHeight));
+    // Moving inside the page does not load it again, and it cannot reach the app around it.
+    assert.equal((await steps(page).locator("iframe").getAttribute("src"))?.split("#")[0], address?.split("#")[0]);
+    assert.notEqual(await page.title(), "taken");
+    const elsewhere = await steps(page).getByRole("link", { name: "Open receipt in a new tab" }).getAttribute("href");
+    assert.match(elsewhere ?? "", /receipt\.html#tax$/);
+    // The page has rules of its own; the app around it is what we check.
+    await expectAccessible(page, "step page");
+    await steps(page).getByRole("button", { name: "Looks good" }).click();
+    await steps(page).getByText("1 of 12 done").waitFor();
+    // The test browser's own start-up script trips over the sandbox inside the frame; that is the sandbox working.
+    assert.deepEqual(errors.filter(error => !error.includes("the document is sandboxed") && !error.includes("because the context is sandboxed")), []);
   } finally { await context.close(); }
 });
 

@@ -1,9 +1,11 @@
 import { v } from "convex/values";
-import { actorMutation, actorQuery, internalActorMutation, internalJobMutation, internalJobQuery } from "./functions";
+import { actorMutation, actorQuery, internalActorMutation, internalJobMutation, internalJobQuery, staffMutation } from "./functions";
 import * as pages from "./domain/pages";
 
 export const listTicketPages = actorQuery({ name: "pages:listTicketPages", ...pages.listTicketPages });
 export const revokeTicketPage = actorMutation({ name: "pages:revokeTicketPage", ...pages.revokeTicketPage });
+/** Staff-only pages behind a step: a short-lived address for the signed-in staff member. */
+export const openStaffPage = staffMutation({ name: "pages:openStaffPage", ...pages.openStaffPage });
 /** The page host for clients that publish through the HTTP route. */
 export const publishTarget = actorQuery({ name: "pages:publishTarget", args: {}, handler: () => ({ siteUrl: pages.siteUrl() }) });
 

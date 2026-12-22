@@ -6,7 +6,7 @@
  * behavior can be tested without a deployment.
  */
 
-import type { FunctionReturnType } from "convex/server";
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { ConvexHttpClient } from "convex/browser";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
@@ -15,7 +15,6 @@ import type { Id } from "../../convex/_generated/dataModel";
 import type { TicketRef } from "./cli";
 import type { TicketMediaItem } from "./images";
 import type { PageBundle } from "./pages";
-import type { StepCode } from "../../shared/step-code";
 import type { PlanInput, StepUpdate } from "../../shared/ticket-steps";
 import { pageFormData } from "../../shared/ticket-pages";
 import { toStoredTicketStatus, type TicketStatus } from "./status";
@@ -54,7 +53,8 @@ export type TicketPagePublishInput = { ticket: string; requestId: string; bundle
 export type TicketPagePublishResult = TicketPage & { created: boolean; requestId: string };
 
 export type TicketSteps = FunctionReturnType<typeof api.steps.read>;
-export type StepChange = { updates: StepUpdate[]; say?: string; question?: string; choices?: string[]; links?: StepCode[] };
+export type StepLink = NonNullable<FunctionArgs<typeof api.steps.update>["links"]>[number];
+export type StepChange = { updates: StepUpdate[]; say?: string; question?: string; choices?: string[]; links?: StepLink[] };
 
 export interface TicketRemote {
   /** Named staff sign-in: Google start/complete through the same guarded adapter as the browser. */
@@ -78,6 +78,8 @@ export interface TicketRemote {
   archive(url: string, token: string, ref: TicketRef, expectedVersion: number): Promise<TicketDocument>;
   restore(url: string, token: string, ref: TicketRef, expectedVersion: number): Promise<TicketDocument>;
   publishPage(url: string, token: string, input: TicketPagePublishInput): Promise<TicketPagePublishResult>;
+  /** A page only staff can open, for a step to link to. */
+  publishStepPage(url: string, token: string, input: TicketPagePublishInput): Promise<Id<"ticketPages">>;
   listPages(url: string, token: string, id: TicketDocument["_id"]): Promise<TicketPage[]>;
   revokePage(url: string, token: string, pageId: string): Promise<boolean>;
   readSteps(url: string, token: string, ticket: string): Promise<TicketSteps>;
@@ -229,15 +231,23 @@ export class ConvexTicketRemote implements TicketRemote {
    * read from the deployment, so local and hosted backends need no extra setting.
    */
   async publishPage(url: string, token: string, input: TicketPagePublishInput) {
+    return await this.sendPage<TicketPagePublishResult>(url, token, input);
+  }
+
+  async publishStepPage(url: string, token: string, input: TicketPagePublishInput) {
+    return (await this.sendPage<{ pageId: string }>(url, token, input, { "X-Ticket-Page-Audience": "staff" })).pageId as Id<"ticketPages">;
+  }
+
+  private async sendPage<Result>(url: string, token: string, input: TicketPagePublishInput, extra: Record<string, string> = {}): Promise<Result> {
     const { siteUrl } = await this.client(url, token).query(api.pages.publishTarget, {});
     const form = pageFormData(input.bundle.entry, input.bundle.files.map(file => ({ path: file.path, blob: new Blob([file.bytes as BlobPart]) })));
     const response = await fetch(`${siteUrl}/v1/tickets/${encodeURIComponent(input.ticket)}/pages`, {
-      method: "POST", headers: { Authorization: `Bearer ${token}`, "X-Ticket-Image-Policy": "v1", "Idempotency-Key": input.requestId }, body: form,
+      method: "POST", headers: { Authorization: `Bearer ${token}`, "X-Ticket-Image-Policy": "v1", "Idempotency-Key": input.requestId, ...extra }, body: form,
     });
-    const body = await response.json().catch(() => null) as ({ ok: true } & TicketPagePublishResult) | { ok: false; code?: string } | null;
+    const body = await response.json().catch(() => null) as ({ ok: true } & Result) | { ok: false; code?: string } | null;
     if (!response.ok || !body?.ok) throw new ConvexError({ code: body && !body.ok && body.code ? body.code : "PAGE_PUBLISH_UNKNOWN" });
     const { ok: _ok, ...page } = body;
-    return page;
+    return page as Result;
   }
 
   async listPages(url: string, token: string, id: TicketDocument["_id"]) {

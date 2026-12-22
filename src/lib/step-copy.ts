@@ -25,6 +25,7 @@ const en = {
   fixed: (note: string) => `Fixed. You said: “${note}”`, fixedPlain: "Fixed. Please look again.", youSaid: (words: string) => `You said: “${words}”`,
   sentBackNow: (step: string) => `${step}: sent back`, answeredNow: (step: string, words: string) => `${step}: ${words}`,
   lookAt: "What to look at", line: (line: number) => `line ${line}`, lines: (from: number, to: number) => `lines ${from} to ${to}`,
+  openPage: (page: string) => `Open ${page} in a new tab`, spots: "Places to look at", pageGone: "This page cannot be shown now. Ask your agent to send it again.",
   // Resolve with work left
   leftTitle: (left: number): string => left === 1 ? "1 step is not done" : `${left} steps are not done`,
   leftHint: (ticket: string) => `Resolve ${ticket} anyway? You can reopen it later.`, leftConfirm: "Resolve anyway",
@@ -57,6 +58,7 @@ const th: StepCopy = {
   fixed: note => `แก้แล้ว คุณบอกว่า “${note}”`, fixedPlain: "แก้แล้ว ลองดูอีกครั้ง", youSaid: words => `คุณบอกว่า “${words}”`,
   sentBackNow: step => `${step}: ส่งกลับแก้แล้ว`, answeredNow: (step, words) => `${step}: ${words}`,
   lookAt: "สิ่งที่ต้องดู", line: line => `บรรทัด ${line}`, lines: (from, to) => `บรรทัด ${from} ถึง ${to}`,
+  openPage: page => `เปิด ${page} ในแท็บใหม่`, spots: "จุดที่ต้องดู", pageGone: "เปิดหน้านี้ไม่ได้ตอนนี้ ให้เอเจนต์ส่งมาอีกครั้ง",
   leftTitle: left => `ยังเหลือ ${left} ขั้นตอน`,
   leftHint: ticket => `ปิด ${ticket} เลยไหม? เปิดใหม่ภายหลังได้`, leftConfirm: "ปิดงานเลย",
   history: "ประวัติขั้นตอน", noHistory: "ยังไม่มี", agent: "เอเจนต์", staff: "ทีมงาน",
