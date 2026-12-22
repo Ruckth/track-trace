@@ -1,10 +1,13 @@
 import { useState, type ReactNode } from "react";
-import { ChevronDown, Inbox, Settings2 } from "lucide-react";
+import { BellOff, Inbox, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
 import { Dialog } from "@/components/ui/dialog";
+import { Disclosure } from "@/components/ui/disclosure";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Loading } from "@/components/ui/loading";
 import { statusMeta } from "@/components/ticket-status";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { formatRelativeTime } from "@/lib/relative-time";
@@ -69,14 +72,7 @@ function StaffInboxItems({ projectId, projectKey, openTicket, onClose }: Props &
 
 function InboxSettings({ children }: { children: ReactNode }) {
   const { t } = useI18n();
-  return <details className="group rounded-lg border border-border/60">
-    <summary className="flex min-h-control cursor-pointer list-none items-center gap-2 rounded-lg px-3 text-sm font-medium hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-      <Settings2 className="size-4 text-muted-foreground" aria-hidden />
-      <span className="flex-1">{t("inboxSettings")}</span>
-      <ChevronDown className="size-4 text-muted-foreground group-open:rotate-180" aria-hidden />
-    </summary>
-    <div className="border-t border-border/60 px-3 py-1">{children}</div>
-  </details>;
+  return <Disclosure boxed icon={<Settings2 aria-hidden />} title={t("inboxSettings")} bodyClassName="border-t border-border/60 py-1">{children}</Disclosure>;
 }
 
 type InboxRow = { id: string; title: string; ticketId: Id<"tickets">; number: number; read: boolean; date: number };
@@ -88,8 +84,8 @@ function InboxList<Row extends InboxRow>({ projectKey, items, openTicket, onClos
   const { t, language } = useI18n();
   const canLoadMore = items.status === "CanLoadMore";
   const loadingMore = items.status === "LoadingMore";
-  const empty = <p className="py-3 text-sm text-muted-foreground">{t("emptyInbox")}</p>;
-  if (items.status === "LoadingFirstPage") return <section aria-label={t("inboxUpdates")}><p role="status" className="py-3 text-sm text-muted-foreground">{t("syncing")}</p></section>;
+  const empty = <EmptyState icon={BellOff} title={t("emptyInbox")} />;
+  if (items.status === "LoadingFirstPage") return <section aria-label={t("inboxUpdates")}><Loading rows={3} /></section>;
   if (!items.results.length && !canLoadMore && !loadingMore) return <section aria-label={t("inboxUpdates")}>{empty}</section>;
 
   return <section aria-label={t("inboxUpdates")} tabIndex={0} className="rounded-lg border border-border/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-h-[min(28rem,50dvh)] sm:overflow-auto sm:overscroll-contain">
@@ -110,9 +106,9 @@ function InboxList<Row extends InboxRow>({ projectKey, items, openTicket, onClos
           </time>
         </span>
       </button>
-    </li>)}</ul> : <div className="px-3">{empty}</div>}
+    </li>)}</ul> : <div className="p-3">{empty}</div>}
     {(canLoadMore || loadingMore) && <div className="border-t border-border/60 p-3">
-      <Button variant="outline" aria-disabled={loadingMore} onClick={() => {
+      <Button busy={loadingMore} variant="outline" onClick={() => {
         if (canLoadMore) items.loadMore(20);
       }}>{loadingMore ? t("syncing") : t("inboxMore")}</Button>
     </div>}

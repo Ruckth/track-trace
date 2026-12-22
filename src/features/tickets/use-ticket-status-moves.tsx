@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { Button } from "@/components/ui/button";
+import { Notice } from "@/components/ui/notice";
 import { statusMeta } from "@/components/ticket-status";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { TicketStatus } from "@/lib/types";
@@ -45,12 +46,12 @@ export function useTicketStatusMoves(
   }, [moves, read]);
 
   const notice = (items: typeof pending) => items.length ? <div className="space-y-1" role="status">
-    {items.map(({ item, phase }) => <div key={item._id} className="flex flex-wrap items-center gap-2 text-sm">
-      <span>{formatTicketNumber(item.ticketNumber, item.projectKey)} · {t(phaseLabels[phase])}</span>
-      {phase === "retry" && <Button variant="outline" onClick={() => void moves.retry(item._id, { read })}>
+    {items.map(({ item, phase }) => <Notice key={item._id} role={undefined} tone={phase === "retry" ? "warning" : "info"}
+      action={phase === "retry" && <Button size="sm" variant="outline" onClick={() => void moves.retry(item._id, { read })}>
         {t("statusCheckAgain")}
-      </Button>}
-    </div>)}
+      </Button>}>
+      {formatTicketNumber(item.ticketNumber, item.projectKey)} · {t(phaseLabels[phase])}
+    </Notice>)}
   </div> : null;
   return {
     busy,

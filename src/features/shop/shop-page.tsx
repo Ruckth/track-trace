@@ -3,7 +3,7 @@ import { ChevronRight } from "lucide-react";
 import type { ShopProgress } from "../../../shared/shop-contracts";
 import type { CatalogueItem } from "../../../shared/shop-rules";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
+import { ProgressBar } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import { CharacterPicker } from "./character-picker";
 import { LevelUpBanner } from "./level-up-banner";
@@ -106,7 +106,7 @@ export function ShopPage({ progress, onSetCharacter, onMarkSeen, onCreateTicket,
         <span className="shrink-0 rounded bg-[#ffb454] px-2 py-1 font-mono text-sm font-bold text-[#2a1a00]">
           {progress.opened ? copy.levelShort(progress.level) : copy.closed}
         </span>
-        <Progress value={progress.opened ? levelPercent(progress) : 0} aria-label={copy.expBar} aria-valuetext={copy.expOf(progress.exp, progress.opened ? progress.nextLevelAt : null)}
+        <ProgressBar value={progress.opened ? levelPercent(progress) : 0} aria-label={copy.expBar} aria-valuetext={copy.expOf(progress.exp, progress.opened ? progress.nextLevelAt : null)}
           className="h-2.5 min-w-16 flex-1 rounded-sm bg-white/10 [&>div]:bg-[#ffb454]" />
         <span className="shrink-0 font-mono text-sm tabular-nums">{copy.expOf(progress.exp, progress.opened ? progress.nextLevelAt : null)}</span>
       </div>

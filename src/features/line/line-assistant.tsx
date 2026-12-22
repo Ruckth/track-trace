@@ -3,8 +3,12 @@ import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Loading } from "@/components/ui/loading";
+import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { ProjectSummary } from "@/lib/types";
@@ -118,7 +122,7 @@ export function LineAiSetup({ projectId, settings, owner }: {
           onClick={() => void run(async () => { await disable({ projectId }); })}>Disconnect provider</Button>}
       </div>
     </form>}
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {error && <Notice>{error}</Notice>}
   </section>;
 }
 
@@ -190,7 +194,7 @@ function ReviewSuggestion({ draft, onClose }: { draft: LineAiDraft; onClose: () 
       <Button type="button" variant="outline" disabled={busy}
         onClick={() => void run(async () => { await dismiss({ draftId: draft._id }); onClose(); })}>Dismiss</Button>
     </div>
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {error && <Notice>{error}</Notice>}
   </form>;
 }
 
@@ -204,8 +208,8 @@ export function LineAiReviews({ projectId }: { projectId: ProjectSummary["_id"] 
   const [openId, setOpenId] = useState<LineAiDraft["_id"]>();
   return <section className="grid gap-3 rounded-lg border p-4">
     <h3 className="font-semibold">LINE Ticket suggestions</h3>
-    {status === "LoadingFirstPage" && <p className="text-sm text-muted-foreground">Loading suggestions…</p>}
-    {status === "Exhausted" && !results.length && <p className="text-sm text-muted-foreground">No suggestions to review.</p>}
+    {status === "LoadingFirstPage" && <Loading label="Loading suggestions…" />}
+    {status === "Exhausted" && !results.length && <EmptyState title="No suggestions to review." />}
     {drafts.map(draft => (
       <div key={draft._id} className="grid gap-3 border-t pt-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -218,17 +222,16 @@ export function LineAiReviews({ projectId }: { projectId: ProjectSummary["_id"] 
         {openId === draft._id && <ReviewSuggestion key={draft.target?.version ?? "new"} draft={draft} onClose={() => setOpenId(undefined)} />}
       </div>
     ))}
-    {unavailableCount > 0 && <p className="text-sm text-muted-foreground" role="status">
+    {unavailableCount > 0 && <Notice tone="info">
       {unavailableCount === 1 ? "One suggestion is" : `${unavailableCount} suggestions are`} unavailable because access changed or the request expired.
-    </p>}
+    </Notice>}
     {(status === "CanLoadMore" || status === "LoadingMore") &&
       <Button type="button" size="sm" variant="outline" className="justify-self-start"
         disabled={status === "LoadingMore"} onClick={() => loadMore(25)}>
         {status === "LoadingMore" ? "Loading…" : "Load more suggestions"}
       </Button>}
-    {!!replies.results.length && <details className="border-t pt-3">
-      <summary className="cursor-pointer text-sm font-medium">Recent replies</summary>
-      <ul className="mt-2 grid gap-2">{replies.results.map(reply => <li key={reply._id}
+    {!!replies.results.length && <Disclosure className="border-t" title="Recent replies">
+      <ul className="grid gap-2">{replies.results.map(reply => <li key={reply._id}
         className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <span>{reply.number ? `${reply.number} · ` : ""}{replyStates[reply.state]}</span>
         {reply.canRetry && <Button type="button" size="sm" variant="outline" disabled={busy}
@@ -239,7 +242,7 @@ export function LineAiReviews({ projectId }: { projectId: ProjectSummary["_id"] 
           disabled={replies.status === "LoadingMore"} onClick={() => replies.loadMore(20)}>
           {replies.status === "LoadingMore" ? "Loading…" : "Load more replies"}
         </Button>}
-    </details>}
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    </Disclosure>}
+    {error && <Notice>{error}</Notice>}
   </section>;
 }

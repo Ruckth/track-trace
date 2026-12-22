@@ -1,6 +1,6 @@
 // Shared browser fixtures: local-only sessions, instrumented draft resources
 // and blocked provider traffic. Used by the workflow suite and exploration.
-import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "playwright";
+import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type Locator, type Page } from "playwright";
 import { readFileSync } from "node:fs";
 import { test as nodeTest } from "node:test";
 import { ConvexHttpClient } from "convex/browser";
@@ -73,6 +73,10 @@ export function suiteBrowser() {
 export type Language = "en" | "th";
 export type DraftStats = { created: string[]; revoked: string[]; streams: string[]; stops: string[]; aborts: number };
 declare global { interface Window { draftStats: DraftStats } }
+/** The heading of a shared Disclosure. Pass open: true to match only while it is unfolded. */
+export function disclosure(scope: Page | Locator, title: string, { open = false } = {}) {
+  return scope.locator(open ? "details[open] > summary" : "summary").filter({ hasText: new RegExp(`^\\s*${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) });
+}
 export function copy(language: Language, key: keyof typeof translations.en, values?: Record<string, string | number>) { return translate(language, key, values); }
 export async function open(browser: Browser, role: "staff" | "customer", language: Language = "en", configure?: (context: BrowserContext) => Promise<void>, device: Pick<BrowserContextOptions, "hasTouch" | "isMobile" | "viewport"> = {}) {
   const context = await newContext(browser, { permissions: ["camera"], viewport: { width: 1280, height: 900 }, ...device });

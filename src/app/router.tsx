@@ -9,12 +9,12 @@ import {
   useLocation,
   useRouteContext,
 } from "@tanstack/react-router";
-import { Loader2 } from "lucide-react";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { WorkspaceError } from "@/components/error-boundary";
 import { AppToaster } from "@/components/ui/sonner";
+import { Spinner } from "@/components/ui/spinner";
 import { CustomerJoinPage, CustomerRecoverPage, CustomerSignInPage, PendingIdentityPage, StaffInvitePage, StaffSignInPage } from "@/components/auth-screens";
 import { APP_PATHS, homePathForRole, loginPathForRole, normalizePathname } from "@/lib/app-routes";
 import { useI18n } from "@/lib/i18n";
@@ -33,7 +33,7 @@ const RecoveryCodePanel = lazy(() => import("@/components/account-dialogs").then
 function Pending({ session = false }: { session?: boolean }) {
   const { t } = useI18n();
   return <main className="aurora-canvas flex min-h-screen flex-col items-center justify-center gap-3" role="status">
-    <Loader2 aria-hidden="true" className="size-7 motion-safe:animate-spin text-muted-foreground" /><span>{t(session ? "checkingSession" : "loadingWorkspace")}</span>
+    <Spinner aria-hidden className="size-7 text-muted-foreground" /><span>{t(session ? "checkingSession" : "loadingWorkspace")}</span>
   </main>;
 }
 

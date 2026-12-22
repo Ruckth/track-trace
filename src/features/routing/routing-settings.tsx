@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { ROUTING_LIMITS } from "../../../shared/ticket-routing";
@@ -101,8 +102,8 @@ export function RoutingAvailability({ projectId, settings }: {
     {staffId && <Field label={copy.reason}><Input maxLength={240} required
       value={reason} onChange={event => setReason(event.target.value)} /></Field>}
     <Button variant="outline" disabled={busy}>{copy.setAvailability}</Button>
-    {message && <p role="status" className="text-sm">{message}</p>}
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {message && <Notice tone="info">{message}</Notice>}
+    {error && <Notice>{error}</Notice>}
   </form>;
 }
 
@@ -233,7 +234,7 @@ export function RoutingSettingsForm({ projectId, settings }: {
       <RulesEditor policy={draft} onChange={rules => setDraft({ ...draft, rules })} />
       <Button disabled={busy || !draft.intake.length || !draft.backup}>{copy.saveSettings}</Button>
     </form>
-    {message && <p role="status" className="text-sm">{message}</p>}
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {message && <Notice tone="info">{message}</Notice>}
+    {error && <Notice>{error}</Notice>}
   </div>;
 }

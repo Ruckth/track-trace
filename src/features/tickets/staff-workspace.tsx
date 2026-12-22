@@ -1,7 +1,7 @@
 import { useT3Proof, useT3ReleaseAvailable } from "@/features/t3/adapters/connection";
 import { TicketInbox } from "./ticket-inbox";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
-import { Archive, ArrowLeft, Loader2, Plus } from "lucide-react";
+import { Archive, ArrowLeft, Plus } from "lucide-react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
 import type { TicketSummary } from "../../../shared/ticket-contracts";
@@ -15,6 +15,8 @@ import { statuses } from "@/components/ticket-status";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
+import { Loading } from "@/components/ui/loading";
+import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useExplorerCopy } from "@/lib/explorer-copy";
@@ -261,7 +263,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const split = inlineDetail && Boolean(ticket);
   const single = nav.view === "focus" && split;
   const skipTarget = split && (!desktop || single) ? "staff-ticket-detail" : project ? "staff-results-heading" : "staff-ticket-results";
-  const toolLoading = <p role="status" className="text-sm text-muted-foreground">{t("syncing")}</p>;
+  const toolLoading = <Loading />;
   const detail = <StaffTicketDialog ticket={selected} ticketId={ticket} onClose={nav.closeTicket} inline={inlineDetail} focusMode={nav.view === "focus"}
     inResults={selectedId && !data.loading ? order.includes(selectedId) : undefined}
     onToggleFocus={nav.view === "focus" ? nav.leaveFocus : nav.enterFocus}
@@ -307,7 +309,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
           </aside>}
         {!ticket && moves.recovery}
         {project === null ? <NoProjects headingId="staff-ticket-results" action={owner && legacyToolsEnabled ? <Button onClick={() => setTool("project")}>{t("newProject")}</Button> : undefined} /> :
-          project === undefined ? <div id="staff-ticket-results" tabIndex={-1} role="status" aria-label={t("syncing")} className="grid min-h-32 place-items-center"><Loader2 className="size-6 animate-spin" /></div> : <>
+          project === undefined ? <Loading id="staff-ticket-results" tabIndex={-1} rows={4} className="outline-none focus-visible:ring-2 focus-visible:ring-ring" /> : <>
             <div className={`mb-2 flex-wrap items-center gap-x-3 gap-y-1 sm:mb-3 sm:gap-y-2 ${single ? "hidden" : split ? "hidden lg:flex" : "flex"}`}>
               <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 sm:block">
                 <h1 id="staff-results-heading" tabIndex={-1} className="text-lg font-semibold leading-tight tracking-tight sm:text-2xl">{showArchived ? t("archive") : nav.listView === "queue" ? t("queueTitle") : copy.results}</h1>
@@ -358,7 +360,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
             </div>
             <div id="staff-ticket-results" data-dialog-return-focus tabIndex={-1} className={split && !single ? "lg:grid lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:items-start lg:gap-4" : undefined}>
               <div className={single ? "hidden" : split ? "hidden lg:block" : "min-w-0"}>
-            {data.invalidSearch ? <p role="alert" className="text-sm text-destructive">{t("searchLimit")}</p> : <TicketExplorer
+            {data.invalidSearch ? <Notice>{t("searchLimit")}</Notice> : <TicketExplorer
               key={project._id} projectId={project._id} items={showArchived ? emptyTickets : data.items} archivedItems={showArchived ? data.items : emptyTickets}
               tags={tags} search={query} showArchived={showArchived} filters={rules}
               totals={data.totals ?? {}} pages={data.lanes} loading={data.loading}

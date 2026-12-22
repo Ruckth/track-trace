@@ -1,12 +1,14 @@
 import { FormEvent, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Copy, Loader2, Printer } from "lucide-react";
+import { Copy, Printer } from "lucide-react";
 import { useChangePassword, useConfirmRecoveryEnrollment, useCreateRecoveryCode, useTeamAdministration } from "@/app/adapter";
 import { PrivacyNoticeLink } from "@/components/privacy-notice-link";
 import { PasswordInput } from "@/components/auth-screens";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Loading } from "@/components/ui/loading";
+import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { staffGoogleChangeIntent } from "../../shared/staff-google-change";
@@ -62,7 +64,7 @@ export function RecoveryCodePanel({ hasCode, requireConfirmation = false }: { ha
         <Button type="button" variant="outline" onClick={() => window.print()}><Printer aria-hidden="true" />{t("recoveryCodePrint")}</Button>
         <Button type="button" disabled={busy} onClick={() => void confirmSaved()}>{t("recoveryCodeSaved")}</Button>
       </div>
-      {error ? <p role="alert" tabIndex={-1} ref={focusMessage} className="text-sm text-destructive">{error}</p> : null}
+      {error ? <Notice focus>{error}</Notice> : null}
     </section>;
   }
   return <form className="space-y-3" onSubmit={onSubmit} aria-labelledby="recovery-heading">
@@ -71,7 +73,7 @@ export function RecoveryCodePanel({ hasCode, requireConfirmation = false }: { ha
     {hasCode ? <Field label={t("currentPassword")}>
       <PasswordInput autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />
     </Field> : null}
-    {error ? <p role="alert" tabIndex={-1} ref={focusMessage} className="text-sm text-destructive">{error}</p> : null}
+    {error ? <Notice focus>{error}</Notice> : null}
     <Button busy={busy} disabled={hasCode && !password}>{t(hasCode ? "recoveryCodeReplace" : "recoveryCodeCreate")}</Button>
   </form>;
 }
@@ -101,7 +103,7 @@ function ChangePasswordForm() {
     <Field label={t("currentPassword")}><PasswordInput autoComplete="current-password" value={current} onChange={event => setCurrent(event.target.value)} /></Field>
     <Field label={t("newPassword")} hint={t("passwordRules")}><PasswordInput autoComplete="new-password" value={next} onChange={event => setNext(event.target.value)} /></Field>
     <Field label={t("confirmPassword")}><PasswordInput autoComplete="new-password" value={confirmation} onChange={event => setConfirmation(event.target.value)} /></Field>
-    {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+    {error ? <Notice>{error}</Notice> : null}
     <Button busy={busy} disabled={!current || !next}>{t("changePassword")}</Button>
   </form>;
 }
@@ -283,7 +285,7 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
           {pending.review.map(({ label, value }) => <div key={label}><dt className="font-medium">{label}</dt><dd>{value}</dd></div>)}
         </dl> : null}
         {proofReady ? <div className="space-y-2">
-          <p className="text-sm" role="status">{t("teamProofSent")}</p>
+          <Notice tone="info">{t("teamProofSent")}</Notice>
           <Field label={t("verificationCode")}>
             <Input className="font-mono" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={event => setCode(event.target.value)} autoFocus />
           </Field>
@@ -296,10 +298,10 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
           }}>{t("cancel")}</Button>
         </div>
       </form> : null}
-      {error ? <p role="alert" tabIndex={-1} ref={focusMessage} className="text-sm text-destructive">{error}</p> : null}
+      {error ? <Notice focus>{error}</Notice> : null}
       <section aria-labelledby="team-heading">
         <h3 id="team-heading" className="mb-2 font-medium">{t("teamTitle")}</h3>
-        {admin.team === undefined ? <Loader2 className="mx-auto animate-spin" aria-label={t("loadingWorkspace")} /> : <ul className="divide-y divide-border/60 overflow-hidden rounded-md border border-transparent bg-muted/40">
+        {admin.team === undefined ? <Loading label={t("loadingWorkspace")} /> : <ul className="divide-y divide-border/60 overflow-hidden rounded-md border border-transparent bg-muted/40">
           {staff.map(member => <li key={member.staffId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
             <span className="min-w-0 text-sm">
               <span className="font-medium">{member.name}</span> <span className="text-muted-foreground">{member.email}</span>

@@ -1,6 +1,8 @@
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
+import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { Id } from "@convex/_generated/dataModel";
@@ -132,7 +134,7 @@ export function TicketPages({ ticket, staff, onPublished, onPublishingChange }: 
             </li>
           ))}
         </ul>
-      ) : pages ? <p className="text-sm text-muted-foreground">{t("pagesEmpty")}</p> : null}
+      ) : pages ? <EmptyState icon={FileCode2} title={t("pagesEmpty")} /> : null}
 
       {canPublish ? (
         <div className="space-y-3">
@@ -174,7 +176,7 @@ export function TicketPages({ ticket, staff, onPublished, onPublishingChange }: 
         </div>
       ) : null}
 
-      {error ? <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p> : null}
+      {error ? <Notice>{error}</Notice> : null}
 
       <AlertDialog
         open={revoking !== null}

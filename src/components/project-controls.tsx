@@ -2,7 +2,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState, type ReactNode } f
 import { useProjects, useCreateProject, useProjectMembers } from "@/app/adapter";
 import { toast } from "sonner";
 import { dismissNotices } from "@/features/tickets/operation-notices";
-import { ChevronDown, FolderKanban, Loader2, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, FolderKanban, Plus, Trash2, UsersRound } from "lucide-react";
 import type { Id } from "../../convex/_generated/dataModel";
 import { projectKeyExample, suggestProjectKey } from "../../shared/ticket-numbers";
 import { AlertDialog } from "@/components/ui/alert-dialog";
@@ -14,8 +14,11 @@ import {
   DropdownMenuSeparator, DropdownMenuTrigger, useMenuAction,
 } from "@/components/ui/dropdown-menu";
 import { Dialog } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Loading } from "@/components/ui/loading";
+import { Notice } from "@/components/ui/notice";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { pickProject } from "@/lib/projects";
 import { cn } from "@/lib/utils";
@@ -129,14 +132,8 @@ export function ProjectSwitcher({
 export function NoProjects({ action, account, headingId }: { action?: ReactNode; account?: ReactNode; headingId?: string }) {
   const { t } = useI18n();
   return (
-    <div className="aurora-panel grid min-h-72 place-items-center p-8 text-center">
-      <div className="max-w-sm">
-        <FolderKanban className="mx-auto mb-3 size-8 text-muted-foreground" aria-hidden="true" />
-        <h2 id={headingId} tabIndex={headingId ? -1 : undefined} className="text-base font-semibold">{t("noProjectsTitle")}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">{action ? t("noProjectsStaff") : t("noProjectsCustomer")}</p>
-        {action || account ? <div className="mt-4">{action ?? account}</div> : null}
-      </div>
-    </div>
+    <EmptyState page icon={FolderKanban} heading={2} headingId={headingId} title={t("noProjectsTitle")}
+      hint={action ? t("noProjectsStaff") : t("noProjectsCustomer")} action={action ?? account} />
   );
 }
 
@@ -301,9 +298,9 @@ export function ProjectMembersDialog({
       </section> : null}
       <div className="mt-4">
         {members === undefined ? (
-          <Loader2 className="mx-auto size-5 animate-spin text-muted-foreground" />
+          <Loading />
         ) : members.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("noMembers")}</p>
+          <EmptyState icon={UsersRound} title={t("noMembers")} />
         ) : (
           <ul className="divide-y divide-border/60 overflow-hidden rounded-lg bg-muted/40">
             {members.map((member) => (
@@ -326,7 +323,7 @@ export function ProjectMembersDialog({
                     <Trash2 />
                   </IconButton>
                 </span> : null}
-                {removeResult?.customerId === member.customerId ? <p role="alert" className="basis-full text-sm text-destructive">{removeResult.message}</p> : null}
+                {removeResult?.customerId === member.customerId ? <Notice className="basis-full">{removeResult.message}</Notice> : null}
               </li>
             ))}
           </ul>

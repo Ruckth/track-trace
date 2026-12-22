@@ -1,7 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Columns3, Loader2, RotateCw, Table2 } from "lucide-react";
+import { Columns3, Inbox, RotateCw, SearchX, Table2 } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Loading } from "@/components/ui/loading";
 import { TicketFilterPopover } from "@/components/ticket-filter-popover";
 import { TicketCard, type OpenTicket } from "@/components/ticket-card";
 import { createFilterQuery, createFilterRule } from "@/components/reui/filters/filters-query";
@@ -50,13 +53,12 @@ export type TicketFilterRules = ReturnType<typeof useTicketFilterRules>;
 
 /** The panel body shared by the staff toolbar and the standalone Explorer. */
 export function TicketFilterFields({ rules, tags, children }: { rules: TicketFilterRules; tags: ExplorerTag[]; children?: ReactNode }) {
-  const { t } = useI18n();
   const c = useExplorerCopy();
   return <div className="flex min-w-0 flex-col gap-2.5">
     {children}
     <Button type="button" variant="ghost" size="sm" className={cn("aurora-control w-fit", rules.highUrgency && "bg-primary/15 text-primary")}
       aria-pressed={rules.highUrgency} onClick={rules.toggleHighUrgency}>{c.highOrCritical}</Button>
-    <Suspense fallback={<p role="status" className="py-3 text-sm text-muted-foreground">{t("syncing")}</p>}>
+    <Suspense fallback={<Loading />}>
       <TicketExplorerFilters query={rules.query} onChange={rules.setQuery} tags={tags} />
     </Suspense>
     <p className="text-xs text-muted-foreground">{c.loadedScope}</p>
@@ -169,7 +171,7 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
     else if (search) setSearchLane({ query: search, lane });
     else setBoardLane(lane);
   };
-  const fallback = <p role="status" className="py-3 text-sm text-muted-foreground">{t("syncing")}</p>;
+  const fallback = <Loading rows={4} />;
   const summary = (item: TicketSummary) => <TicketCard key={item._id} item={item} onSelect={onSelect} selected={item._id === selectedId}
     busy={workspace?.busy.has(item._id)} onMove={(_id, status) => { void onMove(item, status); }} onRestore={onRestore} />;
 
@@ -193,12 +195,11 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
     </div>
     {!loading && resultSummary && <p role="status" className="text-sm text-muted-foreground">{resultSummary}</p>}
     {/* Counts come first; the rules stay folded unless the search found nothing. */}
-    {workspace && search && !loading && <details key={String(combined.length === 0)} open={combined.length === 0} className="text-sm text-muted-foreground">
-      <summary className="min-h-control w-fit cursor-pointer content-center font-medium text-foreground">{staffCopy.searchTips}</summary>
-      <ul className="mt-1 list-disc space-y-0.5 ps-5">{staffCopy.searchRules.map(rule => <li key={rule}>{rule}</li>)}</ul>
-    </details>}
+    {workspace && search && !loading && <Disclosure key={String(combined.length === 0)} defaultOpen={combined.length === 0} title={staffCopy.searchTips} bodyClassName="pb-1">
+      <ul className="list-disc space-y-0.5 ps-5 text-control text-muted-foreground">{staffCopy.searchRules.map(rule => <li key={rule}>{rule}</li>)}</ul>
+    </Disclosure>}
     <Suspense fallback={fallback}>
-    {loading ? <div role="status" aria-label={t("syncing")} className="grid min-h-32 place-items-center"><Loader2 aria-hidden className="size-6 animate-spin text-muted-foreground" /></div>
+    {loading ? <Loading rows={4} />
       : view === "table" ? <TicketTable items={ordered} sort={sort} onSort={setSort} page={page} onPage={setPage} pageSize={pageSize} onPageSize={setPageSize} onSelect={onSelect}
           onMove={onMove} onRestore={onRestore} busy={workspace?.busy} emptyText={emptyText} />
       : board ? <StaffBoard projectId={projectId} items={active} totals={totals} shownByLane={shownByLane} loadedByLane={filtering && !search ? loadedByLane : undefined}
@@ -208,7 +209,7 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
       : ordered.length ? <div className="space-y-2">
         {!showQueueRefresh && !search && !filtering && <p className="text-xs text-muted-foreground">{t("loadedTickets", { count: ordered.length })}{!showArchived ? ` · ${t("queuePriority")}` : ""}</p>}
         {ordered.map(summary)}
-      </div> : <div role="status" className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">{emptyText}</div>}
+      </div> : <EmptyState role="status" icon={search || filtering ? SearchX : Inbox} title={emptyText} />}
     </Suspense>
     {board && !workspace && showArchived && <section className="space-y-2"><h2>{t("archivedTicket")}</h2>{archived.map(summary)}</section>}
     {!loading && !board && morePages && <Button variant="outline" disabled={loadingMore} onClick={loadMore}>{t("loadOlder")}</Button>}

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ArchiveRestore } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Notice } from "@/components/ui/notice";
 import { TicketTagList } from "@/components/ticket-tags";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { useI18n, localizeError } from "@/lib/i18n";
@@ -21,7 +22,7 @@ export function ArchivedTicketDialog({ item, onClose, onRestore }: {
         ? <video key={media.key} src={media.url} controls className="max-h-96 w-full rounded-md" aria-label={media.name} />
         : <img key={media.key} src={media.url} alt={media.name} className="max-h-96 w-full rounded-md object-contain" />)}
       {(item.annotations ?? []).filter(isActiveAnnotation).map((note) => <p key={note.id} className="whitespace-pre-wrap break-words text-sm"><span className="font-semibold">[{note.label}]</span> {note.text}</p>)}
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {error && <Notice>{error}</Notice>}
       <Button busy={busy} onClick={async () => {setBusy(true);setError("");let restored = false;try {await onRestore();restored = true;} catch (error) {setError(localizeError(error,t));} setBusy(false); if (restored) onClose();}}><ArchiveRestore />{t("restore")}</Button>
     </div>
   </Dialog>;

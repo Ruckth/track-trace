@@ -1,5 +1,6 @@
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button, IconButton } from "@/components/ui/button";
+import { Notice } from "@/components/ui/notice";
 import {
   Carousel,
   CarouselContent,
@@ -638,9 +639,7 @@ export const MediaViewer = forwardRef<
       </div>
 
       {actionError ? (
-        <p role="alert" className="shrink-0 text-sm text-destructive">
-          {actionError}
-        </p>
+        <Notice className="shrink-0">{actionError}</Notice>
       ) : null}
 
       <Carousel
@@ -760,9 +759,7 @@ export const MediaViewer = forwardRef<
             workspace && "max-sm:max-h-[calc(100%-4rem)] max-sm:overflow-y-auto",
           )}
         >
-          <p role="status" className="text-sm">
-            {t(readOnly ? "readOnlyNoteDraft" : "removedNoteDraft")}
-          </p>
+          <Notice tone="warning">{t(readOnly ? "readOnlyNoteDraft" : "removedNoteDraft")}</Notice>
           <Textarea
             rows={2}
             readOnly
@@ -850,9 +847,7 @@ export const MediaViewer = forwardRef<
             placeholder={t("describeIssue")}
           />
           {draftError ? (
-            <p role="alert" className="text-sm text-destructive">
-              {draftError}
-            </p>
+            <Notice>{draftError}</Notice>
           ) : null}
           <div className="flex flex-wrap justify-between gap-1">
             <Button

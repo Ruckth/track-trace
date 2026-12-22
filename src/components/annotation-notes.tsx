@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { Clock3, MapPin, MessageCircle, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button, IconButton } from "@/components/ui/button";
+import { Notice } from "@/components/ui/notice";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { formatClock, type Annotation, type MediaItem } from "@/lib/types";
@@ -145,9 +146,7 @@ export function AnnotationList({
         {t("commentsOnMedia")}
       </p>
       {error ? (
-        <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </p>
+        <Notice>{error}</Notice>
       ) : null}
       <ul className="space-y-1.5">
         {sorted.map((annotation) => {

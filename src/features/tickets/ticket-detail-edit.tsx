@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Loading } from "@/components/ui/loading";
+import { Notice } from "@/components/ui/notice";
 import { Textarea } from "@/components/ui/textarea";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { Ticket } from "@/lib/types";
@@ -130,10 +132,10 @@ export function DetailEdit({ item, mode, staff, operations, onClose }: {
       <Field id={id} label={t("urgencyScore")} hint={t("urgencyScoreHint")}><Input autoFocus readOnly={busy} type="number" min={MIN_URGENCY_SCORE} max={MAX_URGENCY_SCORE} step={1} value={urgency}
         onChange={event => setUrgency(event.target.value)} /></Field>
     </>}
-    {error && <p id={`${id}-error`} role="alert" className="text-sm text-destructive">{error}</p>}
+    {error && <Notice id={`${id}-error`}>{error}</Notice>}
     {conflict && compareFields && <div className="space-y-3 rounded-md border border-transparent bg-muted/40 p-3 text-sm">
       <p>{copy("Compare the original, latest saved, and draft values. Choose what to keep for each field.", "เปรียบเทียบค่าเดิม ค่าที่บันทึกล่าสุด และฉบับร่าง แล้วเลือกค่าที่ต้องการเก็บในแต่ละช่อง")}</p>
-      {item.version === version ? <p role="status">{t("syncing")}</p> : fields.map(field => <fieldset key={field.name} className="space-y-2">
+      {item.version === version ? <Loading /> : fields.map(field => <fieldset key={field.name} className="space-y-2">
         <legend className="font-semibold">{field.label}</legend>
         <p className="whitespace-pre-wrap break-words text-muted-foreground">{copy("Original value", "ค่าเดิม")} · {base[field.name] || "—"}</p>
         <div className="grid grid-cols-2 gap-2">

@@ -6,8 +6,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
 import { Dialog } from "@/components/ui/dialog";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ProjectSummary } from "@/lib/types";
@@ -143,14 +145,13 @@ function BotDetail({ bot, back, assistantReady }: { bot: LineBot; back: () => vo
         <span>{bot.signatureFailures} signature failures</span>
       </div>
       {bot.state === "setup" && <p className="text-sm">Use Add LINE bot with credentials for this bot to resume setup.</p>}
-      {bot.lastError && <p className="text-sm text-destructive">{errors[bot.lastError] ?? bot.lastError}</p>}
+      {bot.lastError && <Notice role={undefined}>{errors[bot.lastError] ?? bot.lastError}</Notice>}
       <div className="flex gap-2"><Input readOnly value={bot.webhookUrl} aria-label="Webhook URL" />
         <Button variant="outline" onClick={() => run(async () => { await navigator.clipboard.writeText(bot.webhookUrl); toast.success("Webhook URL copied"); })}>Copy</Button>
       </div>
       <p className="text-sm text-muted-foreground">Secret ••••{bot.secretHint} · Token ••••{bot.tokenHint}</p>
-      <details>
-        <summary className="cursor-pointer text-sm font-medium">LINE console checklist</summary>
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+      <Disclosure title="LINE console checklist">
+        <ul className="list-disc space-y-1 pl-5 text-sm">
           <li>{bot.webhookActive === undefined ? "Check that Use webhook is enabled."
             : bot.webhookActive ? "Use webhook was enabled when last verified." : "Enable Use webhook."}</li>
           <li>Enable webhook redelivery and allow the bot to join groups.</li>
@@ -158,7 +159,7 @@ function BotDetail({ bot, back, assistantReady }: { bot: LineBot; back: () => vo
         </ul>
         <a href="https://developers.line.biz/en/docs/messaging-api/getting-started/" target="_blank" rel="noreferrer"
           className="mt-2 inline-block text-sm underline">LINE setup instructions</a>
-      </details>
+      </Disclosure>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={busy || bot.state === "setup"} onClick={() => setEditingCredentials(true)}>Update credentials</Button>
         <Button variant="outline" disabled={busy || bot.state === "setup"} onClick={() => run(() => actions.updateBot({ botId, enabled: bot.state === "disabled" }))}>{bot.state === "disabled" ? "Enable" : "Disable"}</Button>

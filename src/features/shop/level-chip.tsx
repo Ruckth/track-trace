@@ -1,6 +1,6 @@
 import type { ShopChipProgress } from "../../../shared/shop-contracts";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
+import { ProgressBar } from "@/components/ui/progress";
 import { useShopCopy } from "./shop-copy";
 import { chipState } from "./shop-view";
 
@@ -22,7 +22,7 @@ export function LevelChip({ progress, onOpen }: { progress: ShopChipProgress; on
       <ShutterIcon className="!size-5" /><span className="max-sm:sr-only">{copy.shop}</span>
     </> : <span className="flex w-9 flex-col gap-1">
       <span className="text-xs font-semibold leading-none tabular-nums">{copy.levelShort(chip.level)}</span>
-      <Progress value={chip.percent} className="h-1" aria-hidden />
+      <ProgressBar value={chip.percent} className="h-1" aria-hidden />
     </span>}
     <span className="sr-only">{detail}</span>
     {chip.kind === "open" && chip.fresh && <span aria-hidden className="absolute right-1 top-1.5 size-2 rounded-full bg-primary ring-2 ring-background" />}

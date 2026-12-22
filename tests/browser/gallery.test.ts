@@ -9,7 +9,7 @@ import { after, test as nodeTest } from "node:test";
 import type { BrowserContextOptions } from "playwright";
 import { capture, EVIDENCE_DIR, newContext } from "../../scripts/browser-evidence";
 import { expectAccessible } from "./a11y";
-import { baseURL, copy, suiteBrowser, type Language } from "./harness";
+import { baseURL, copy, disclosure, suiteBrowser, type Language } from "./harness";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -116,6 +116,43 @@ test("a field connects its label, hint and error to the control inside", async (
     // The whole row is the target, not only the box.
     await page.locator("[data-slot=choice]", { hasText: copy("en", "inboxAssignments") }).first().click();
     assert.ok(await page.getByRole("switch").isChecked());
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("a notice announces by tone and can take focus when it appears", async () => {
+  const { context, page, errors } = await gallery("only=messages", desktop);
+  try {
+    assert.equal(await page.getByRole("alert").count(), 1, "only the error interrupts");
+    await page.getByRole("status").filter({ hasText: copy("en", "recoverSuccess") }).waitFor();
+    await page.getByRole("button", { name: "Fail" }).click();
+    assert.ok(await page.getByTestId("focused").evaluate(element => element === document.activeElement));
+    assert.equal(await page.getByRole("progressbar", { name: copy("en", "submitting") }).getAttribute("aria-valuenow"), "42");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("a disclosure opens with the keyboard, loads once and lets its owner refuse to close", async () => {
+  const { context, page, errors } = await gallery("only=disclosures", desktop);
+  try {
+    const log = page.getByTestId("disclosure-log");
+    const history = disclosure(page, copy("en", "detailHistory"));
+    assert.equal(await log.textContent(), "0/0", "folded content is not mounted");
+    await history.press("Enter");
+    await page.getByText("POS-0142", { exact: true }).waitFor();
+    await history.press("Enter");
+    await page.getByText("POS-0142", { exact: true }).waitFor({ state: "hidden" });
+    await history.press("Space");
+    await page.getByText("POS-0142", { exact: true }).waitFor();
+    assert.equal(await log.textContent(), "1/0", "content stays mounted between openings");
+    const media = copy("en", "detailMedia", { count: 2 });
+    await disclosure(page, media).press("Enter");
+    await disclosure(page, media, { open: true }).waitFor();
+    await disclosure(page, media).press("Enter");
+    assert.equal(await log.textContent(), "1/1");
+    assert.equal(await disclosure(page, media, { open: true }).count(), 1, "the owner kept it open");
+    await page.getByRole("button", { name: copy("en", "closeNote"), exact: true }).click();
+    assert.equal(await disclosure(page, media, { open: true }).count(), 0);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

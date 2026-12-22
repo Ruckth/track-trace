@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Notice } from "@/components/ui/notice";
 import { useShopCopy } from "./shop-copy";
 import { failureText, newRequestId, requestBook, type StoreFailure } from "./store-view";
 
@@ -30,8 +31,7 @@ export function useConfirmRequest(staffId: string, onFailure: (failure: StoreFai
 export function FailureNote({ failure }: { failure: StoreFailure | null }) {
   const { copy } = useShopCopy();
   if (!failure) return null;
-  return <div role="alert" className="mt-3 flex flex-col items-start gap-2 text-sm text-destructive">
-    <p>{failureText(copy, failure)}</p>
-    {failure.reload && <Button type="button" variant="outline" onClick={() => window.location.reload()}>{copy.reload}</Button>}
-  </div>;
+  return <Notice className="mt-3" action={failure.reload && <Button type="button" size="sm" variant="outline" onClick={() => window.location.reload()}>{copy.reload}</Button>}>
+    {failureText(copy, failure)}
+  </Notice>;
 }

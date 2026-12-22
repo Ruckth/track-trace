@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Maximize2, Minimize2, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, LockKeyhole, Paperclip, Pencil, RotateCcw } from "lucide-react";
+import { ArrowLeft, ArrowRight, Maximize2, Minimize2, ChevronDown, ChevronLeft, ChevronRight, LockKeyhole, Paperclip, Pencil, RotateCcw } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import { AnnotationList, DescriptionWithTags } from "@/components/annotation-notes";
@@ -10,7 +10,11 @@ import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button, IconButton } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { Disclosure } from "@/components/ui/disclosure";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Loading } from "@/components/ui/loading";
+import { Notice } from "@/components/ui/notice";
+import { Spinner } from "@/components/ui/spinner";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { staffTicketActions } from "@/lib/staff-ticket-queue";
 import { type Annotation, isActiveAnnotation, type Ticket, type TicketStatus } from "@/lib/types";
@@ -88,7 +92,7 @@ export function TicketDetailPanel(props: PanelProps) {
     {navigation}
     {ticket && <TicketListNotice key={ticketId} inResults={props.inResults} archived={ticket.lifecycle === "archived"} />}
     {ticket ? <DetailContent key={ticket._id} {...props} ticket={ticket} onViewerChange={handle => { viewer.current = handle; }} heading={heading} />
-      : <p className="py-6 text-sm text-muted-foreground" role={ticket === undefined ? "status" : "alert"}>{t(ticket === undefined ? "syncing" : "ticketMissing")}</p>}
+      : ticket === undefined ? <Loading rows={2} /> : <Notice>{t("ticketMissing")}</Notice>}
   </>;
   if (inline) return <section id={props.role === "customer" ? "customer-ticket-detail" : "staff-ticket-detail"} tabIndex={-1} ref={panel} onKeyDown={event => {
     if (event.key === "Escape" && !event.defaultPrevented && !(event.target as Element).closest("[role=dialog], [role=alertdialog]")) {
@@ -105,21 +109,9 @@ function TicketListNotice({ inResults, archived }: { inResults?: boolean; archiv
   const [wasListed, setWasListed] = useState(inResults === true);
   useEffect(() => { if (inResults) setWasListed(true); }, [inResults]);
   const leftResults = wasListed && inResults === false;
-  return <p role="status" aria-live="polite" className={leftResults ? "rounded-lg bg-muted px-3 py-2 text-sm" : "sr-only"}>
-    {leftResults && t(archived ? "detailArchivedOutsideResults" : "detailLeftResults")}
-  </p>;
-}
-
-function Disclosure({ title, children, icon }: { title: string; children: ReactNode; icon?: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  return <section>
-    <Button variant="ghost" type="button" aria-expanded={open} aria-controls={id}
-      className="w-full justify-start whitespace-normal px-0 text-left font-medium hover:bg-transparent" onClick={() => setOpen(!open)}>
-      {icon}{title}<ChevronDown className={cn("ml-auto text-muted-foreground transition-transform", open && "rotate-180")} />
-    </Button>
-    <div id={id} className={open ? "pb-3" : undefined}>{open && children}</div>
-  </section>;
+  return <div role="status" aria-live="polite" className={leftResults ? undefined : "sr-only"}>
+    {leftResults && <Notice tone="info" role={undefined}>{t(archived ? "detailArchivedOutsideResults" : "detailLeftResults")}</Notice>}
+  </div>;
 }
 
 function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; onViewerChange: (handle: MediaViewerHandle | null) => void }) {
@@ -141,7 +133,6 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
   const [mediaIndex, setMediaIndex] = useState(0);
   const [evidenceRequest, setEvidenceRequest] = useState<{ item: MessageEvidenceInput; nonce: number } | null>(null);
   const mediaButton = useRef<HTMLButtonElement>(null);
-  const mediaId = useId();
   const pendingPin = useRef<Annotation | null>(null);
   const annotations = (ticket.annotations ?? []).filter(isActiveAnnotation);
   const deleted = (ticket.annotations ?? []).filter(note => !isActiveAnnotation(note));
@@ -253,10 +244,10 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
       {staff && description}
     </header>
     {!staff && <TicketConversation ticket={ticket} role="customer" onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest}>{description}</TicketConversation>}
-    {error && !staff && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {error && !staff && <Notice>{error}</Notice>}
     {archived ? staff && <div className="space-y-1">
       <Button disabled={busy} onClick={changeLifecycle}><RotateCcw />{busy ? staffCopy.restoring : t("restore")}</Button>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {error && <Notice>{error}</Notice>}
     </div> : <>
       <div className="flex flex-wrap items-center gap-2">
         {props.role === "staff" && <Button aria-disabled={props.statusBusy || undefined} className={busyControl} aria-label={t(primary.label) + " · " + number} onClick={() => {
@@ -279,16 +270,14 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
       {staff && <TicketConversation ticket={ticket} role="staff" onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest} />}
     </>}
     {staff && archived && <TicketAssignment ticket={ticket} />}
-    <div className="aurora-inset rounded-xl px-3 [&>section+section]:border-t [&>section+section]:border-border/60">
-      {ticket.media.length > 0 && <section>
-        <Button ref={mediaButton} type="button" variant="ghost" aria-expanded={mediaOpen} aria-controls={mediaId}
-          className="w-full justify-start px-0 font-medium hover:bg-transparent" onClick={() => {
-            if (mediaOpen && viewer.current) viewer.current.requestClose(() => setMediaOpen(false));
-            else setMediaOpen(!mediaOpen);
-          }}>
-          <Paperclip />{t("detailMedia", { count: ticket.media.length })}<ChevronDown className={cn("ml-auto text-muted-foreground transition-transform", mediaOpen && "rotate-180")} />
-        </Button>
-        <div id={mediaId} className={mediaOpen ? "pb-3" : undefined}>{mediaOpen && <Suspense fallback={<p role="status">{t("syncing")}</p>}>
+    <div className="aurora-inset divide-y divide-border/60 rounded-xl px-3">
+      {ticket.media.length > 0 && <Disclosure summaryRef={mediaButton} icon={<Paperclip aria-hidden />} title={t("detailMedia", { count: ticket.media.length })}
+        open={mediaOpen} onOpenChange={open => {
+          // The viewer may still hold an unsaved note, so it decides whether the section can close.
+          if (!open && viewer.current) viewer.current.requestClose(() => setMediaOpen(false));
+          else setMediaOpen(open);
+        }}>
+        {mediaOpen && <Suspense fallback={<Loading />}>
           <MediaViewer ref={handle => {
             viewer.current = handle;
             onViewerChange(handle);
@@ -303,15 +292,15 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
             onQuote={canQuoteEvidence ? note => quoteEvidence({ kind: "annotation", annotationId: note.id }) : undefined}
             onUpdate={async (annotationId, text) => { await operations.updateAnnotation(ticket, { annotationId, text }); }}
             onDelete={id => operations.removeAnnotation(ticket, id)} onRestore={id => operations.restoreAnnotation(ticket, id)} />
-        </Suspense>}</div>
-      </section>}
-      <Disclosure title={t("pagesTitle")}><Suspense fallback={<p role="status">{t("syncing")}</p>}>
+        </Suspense>}
+      </Disclosure>}
+      <Disclosure lazy title={t("pagesTitle")}><Suspense fallback={<Loading />}>
         <TicketPages ticket={ticket} staff={staff} />
       </Suspense></Disclosure>
       <TicketHistory key={ticket._id} id={ticket._id} staff={staff} />
-      {!archived && <Disclosure title={t("detailActions")}>
+      {!archived && <Disclosure lazy title={t("detailActions")}>
         <div className="space-y-4">
-          {props.role === "staff" && <Disclosure title={t("ticketTags")}><TicketTagEditor item={ticket} /></Disclosure>}
+          {props.role === "staff" && <Disclosure lazy title={t("ticketTags")}><TicketTagEditor item={ticket} /></Disclosure>}
           <Button type="button" variant="outline" disabled={busy || (!staff && edit === "content")} className="text-destructive" onClick={() => {
             if (props.role === "staff") setConfirming(true);
             else {
@@ -320,7 +309,7 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
               else request();
             }
           }}>{t("archive")}</Button>
-          {staff && error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          {staff && error && <Notice>{error}</Notice>}
         </div>
       </Disclosure>}
     </div>
@@ -351,7 +340,7 @@ function StatusMenu({ status, busy, number, onSelect }: { status: TicketStatus; 
     <DropdownMenuTrigger aria-disabled={busy || undefined} aria-label={`${t("detailStatus")} · ${label} · ${number}`} title={t("detailStatus")}
       className={cn("aurora-control inline-flex min-h-control items-center gap-1.5 rounded-full ps-3 pe-2.5 text-sm font-medium transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[popup-open]:border-primary/60", busyControl, meta.text)}>
       <Icon aria-hidden className="size-4 shrink-0" />{label}
-      {busy ? <LoaderCircle aria-hidden className="size-4 animate-spin text-muted-foreground" /> : <ChevronDown aria-hidden className="size-4 text-muted-foreground" />}
+      {busy ? <Spinner aria-hidden className="text-muted-foreground" /> : <ChevronDown aria-hidden className="size-4 text-muted-foreground" />}
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" className="w-60">
       <DropdownMenuRadioGroup value={status} onValueChange={value => {

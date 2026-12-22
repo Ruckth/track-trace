@@ -1,6 +1,6 @@
-import { ChevronDown } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
 import { Choice } from "@/components/ui/choice";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import type { TicketRoutingClassification } from "../../../shared/ticket-routing";
@@ -33,16 +33,8 @@ export function RoutingClassificationFields({ products, symptoms, value, onChang
     return code ? [values.find(item => item.code === code)?.[language] ?? `${copy.unknown} (${code})`] : [];
   });
   return <div className="grid gap-2 sm:grid-cols-2">
-    {discloseCodes ? codeFields.length > 0 && <details className="group rounded-md border border-border/60 sm:col-span-2">
-      <summary className="flex min-h-control cursor-pointer list-none items-center justify-between gap-2 rounded-md px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-        <span className="min-w-0 break-words">
-          {copy.classificationDetails}
-          {selectedLabels.length > 0 && <span className="block font-normal text-muted-foreground">{selectedLabels.join(" · ")}</span>}
-        </span>
-        <ChevronDown aria-hidden="true" className="size-4 shrink-0 group-open:rotate-180" />
-      </summary>
-      <div className="grid gap-2 px-3 pb-3 sm:grid-cols-2">{codeFields}</div>
-    </details> : codeFields}
+    {discloseCodes ? codeFields.length > 0 && <Disclosure boxed className="sm:col-span-2" title={copy.classificationDetails}
+      detail={selectedLabels.join(" · ") || undefined} bodyClassName="grid gap-2 sm:grid-cols-2">{codeFields}</Disclosure> : codeFields}
     <Choice className="sm:col-span-2" disabled={disabled} checked={classification.restricted}
       onChange={event => onChange({ ...classification, restricted: event.target.checked })}>{copy.restricted}</Choice>
   </div>;
