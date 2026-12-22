@@ -2,8 +2,8 @@ import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 
-export function useRoutingVocabulary(projectId: Id<"projects">) {
-  return useQuery(api.ticket_routing.getVocabulary, { projectId });
+export function useRoutingVocabulary(projectId: Id<"projects"> | undefined) {
+  return useQuery(api.ticket_routing.getVocabulary, projectId ? { projectId } : "skip");
 }
 export function useRoutingSettings(projectId?: Id<"projects">) {
   return useQuery(api.ticket_routing.getSettings, projectId ? { projectId } : "skip");
