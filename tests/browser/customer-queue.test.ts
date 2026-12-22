@@ -158,8 +158,12 @@ test("customer search finds older Tickets and can include resolved Tickets", asy
     assert.equal(await query.inputValue(), reference);
 
     const clear = page.getByRole("button", { name: copy("en", "clearSearch"), exact: true });
-    const clearSize = await clear.boundingBox();
-    assert.ok(clearSize && clearSize.width >= 44 && clearSize.height >= 44);
+    // Compact with a mouse, 44 px on phones.
+    for (const [width, min] of [[390, 44], [1280, 32]] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      const clearSize = await clear.boundingBox();
+      assert.ok(clearSize && clearSize.width >= min && clearSize.height >= min, `${width}px: ${JSON.stringify(clearSize)}`);
+    }
     await clear.press("Enter");
     await page.waitForURL(url => !url.searchParams.has("q"));
     assert.equal(await query.inputValue(), "");
