@@ -21,8 +21,7 @@ Assignment writes use `applyTicketChange`: one version increment and a `tags_cha
 
 - `TicketTag` from `src/lib/types.ts`: public `{ _id, name, color }` shape.
 - `Ticket` extends the persisted document with optional hydrated `tags`.
-- `TicketTagList({ tags: TicketTag[] })` from `src/components/ticket-tags.tsx`: wrapping, named color badges; renders nothing for an empty set.
-- `tagTones` exports the shared accessible light-background color classes.
+- `TicketTagList({ tags: TicketTag[] })` from `src/components/ticket-tags.tsx`: wrapping, named chips; renders nothing for an empty set. A tag's color is a tone in `src/components/ui/chip.tsx`, with one value per theme.
 - `TicketTagEditor({ item: Ticket, token: string })`: staff-only detail section. Creating a reusable tag and assigning it are separate explicit actions. Selected tag buttons have `aria-pressed` and a check mark. Names/colors/errors have Thai and English copy.
 
 ## Validation

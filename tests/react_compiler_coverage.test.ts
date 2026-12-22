@@ -67,8 +67,6 @@ const KNOWN_SKIPS = new Set([
   "src/components/reui/cascader/cascader.tsx::Cascader",
   "src/components/reui/filters/filters-editors.tsx::useFilterOptions",
   "src/components/reui/filters/filters.tsx::Filters",
-  "src/components/reui/stepper.tsx::Stepper",
-  "src/components/reui/stepper.tsx::StepperTrigger",
   "src/components/ui/dialog.tsx::useReturnFocus",
   "src/features/line/capture-screenshot.tsx::CaptureScreenshot",
   "src/features/line/line-assistant.tsx::useLineAiTask",

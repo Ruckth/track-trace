@@ -3,8 +3,8 @@ import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 import { useProjectMembers } from "@/app/adapter";
 import { AlertDialog } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { Choice } from "@/components/ui/choice";
 import { Dialog, DialogFooter } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -142,7 +142,7 @@ function BotDetail({ bot, back, assistantReady }: { bot: LineBot; back: () => vo
   const botId = bot._id;
   return <div className="space-y-5">
     <Button variant="ghost" onClick={back}>← LINE bots</Button>
-    <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{bot.name}</h2><Badge variant="outline">{bot.state}</Badge><span className="text-sm text-muted-foreground">{bot.basicId}</span></div>
+    <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{bot.name}</h2><Chip>{bot.state}</Chip><span className="text-sm text-muted-foreground">{bot.basicId}</span></div>
     <Surface as="section" className="grid gap-3">
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
         <span>Last webhook {bot.lastWebhookAt ? new Date(bot.lastWebhookAt).toLocaleString() : "Never"}</span>
@@ -184,7 +184,7 @@ function BotDetail({ bot, back, assistantReady }: { bot: LineBot; back: () => vo
           <TableBody>{chats.map(chat => <TableRow key={chat._id}>
             <TableCell><span className="font-medium">{chat.displayNameOverride ?? chat.name}</span>
               <div className="text-xs text-muted-foreground">{chat.kind}{chat.memberCount !== undefined && ` · ${chat.memberCount} members`}</div></TableCell>
-            <TableCell><Badge variant="outline">{chat.state}</Badge></TableCell>
+            <TableCell><Chip>{chat.state}</Chip></TableCell>
             <TableCell><div className="flex flex-wrap gap-1">
               {["pending", "active", "muted"].includes(chat.state) &&
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(chat)}>{chat.state === "pending" ? "Approve" : "Edit"}</Button>}
@@ -246,7 +246,7 @@ export function LineSettings({ project, selected, onSelect, owner }: {
     {!bots ? <Loading label="Loading LINE bots…" /> : !bots.length && <EmptyState title="No LINE bots connected." />}
     {!!bots?.length && <Surface as="ul" level="list">{bots.map(bot => <li key={bot._id}>
       <button type="button" onClick={() => onSelect(bot._id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-muted">
-        <span>{bot.name} <span className="text-sm text-muted-foreground">{bot.basicId}</span></span><Badge variant="outline">{bot.state}</Badge>
+        <span>{bot.name} <span className="text-sm text-muted-foreground">{bot.basicId}</span></span><Chip>{bot.state}</Chip>
       </button>
     </li>)}</Surface>}
     <LineCapture project={project} owner={owner} />

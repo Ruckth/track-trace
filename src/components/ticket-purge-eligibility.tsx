@@ -7,7 +7,7 @@ import { useStaffCopy } from "@/lib/staff-copy";
 export function TicketPurgeEligibility({ archivedAt, blocked, now = Date.now() }: { archivedAt?: number; blocked?: boolean; now?: number }) {
   const { formatDate } = useI18n();
   const s = useStaffCopy();
-  if (blocked) return <p className="flex items-start gap-1 text-xs font-medium text-amber-800 dark:text-amber-300">
+  if (blocked) return <p className="flex items-start gap-1 text-xs font-medium text-tone-amber">
     <ShieldAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />{s.purgeBlocked}
   </p>;
   const eligibility = purgeEligibility(archivedAt, now);

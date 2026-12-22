@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { ConvexError } from "convex/values";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { Disclosure } from "@/components/ui/disclosure";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
@@ -97,7 +97,7 @@ export function LineAiSetup({ projectId, settings, owner }: {
   return <Surface as="section" className="grid gap-3">
     <div className="flex flex-wrap items-center gap-2">
       <h3 className="font-semibold">Project AI connection</h3>
-      <Badge variant="outline">{connection?.enabled ? "Active" : connection?.keyHint ? "Paused" : "Disconnected"}</Badge>
+      <Chip>{connection?.enabled ? "Active" : connection?.keyHint ? "Paused" : "Disconnected"}</Chip>
     </div>
     {connection?.keyHint && <p className="text-sm">
       {providerNames[connection.provider]} · {connection.model} · ••••{connection.keyHint}

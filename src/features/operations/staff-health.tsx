@@ -3,6 +3,7 @@ import { CircleCheck, CircleMinus, CircleSlash, Clock3, RotateCcw, ShieldAlert }
 import { toast } from "sonner";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { Disclosure } from "@/components/ui/disclosure";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Loading } from "@/components/ui/loading";
@@ -58,9 +59,7 @@ export function StaffHealth() {
         {rows.map(row =>
           <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 py-1.5" key={row.label}>
             <dt className="min-w-0 leading-5">{row.label}</dt>
-            <dd className={cn("ticket-chip shrink-0 text-xs font-semibold", row.ok ? "text-tone-emerald" : row.intentional ? "text-muted-foreground" : "text-tone-amber")}>
-              <row.Icon aria-hidden className="size-3.5" />{row.state}
-            </dd>
+            <dd className="shrink-0"><Chip tone={row.ok ? "emerald" : row.intentional ? "neutral" : "amber"} icon={row.Icon}>{row.state}</Chip></dd>
             <dd className="basis-full text-xs leading-4 text-muted-foreground">{row.effect}</dd>
           </div>)}
         <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 py-1.5">
@@ -93,9 +92,9 @@ export function StaffHealth() {
                 const value = health.counts[`${kind}:${state}`] ?? 0;
                 const alert = state === "failed" && value > 0;
                 const cell = cn(
-                  "ticket-chip py-0.5 text-xs leading-4 text-muted-foreground md:table-cell md:rounded-none md:border-t md:border-border/60 md:bg-transparent md:py-2.5 md:text-end md:text-sm md:leading-5",
+                  "text-xs leading-4 text-muted-foreground max-md:inline-flex max-md:items-center max-md:gap-1.5 max-md:rounded-md max-md:px-1.5 max-md:py-0.5 md:table-cell md:border-t md:border-border/60 md:py-2.5 md:text-end md:text-sm md:leading-5",
                   index === all.length - 1 ? "md:ps-2 md:pe-3" : "md:px-2",
-                  alert && "bg-destructive/10 font-semibold text-destructive md:bg-destructive/10",
+                  alert ? "bg-destructive/10 font-semibold text-destructive" : "max-md:bg-muted-foreground/10",
                 );
                 return <td role="cell" key={state} className={cell}>
                   <span aria-hidden className="md:hidden">{t(stateLabel)}</span>
@@ -111,9 +110,9 @@ export function StaffHealth() {
                 const value = totals[state as keyof typeof states];
                 const alert = state === "failed" && value > 0;
                 return <td role="cell" key={state} className={cn(
-                  "ticket-chip py-0.5 text-xs font-semibold leading-4 md:table-cell md:rounded-none md:border-t-2 md:border-border md:bg-transparent md:py-2.5 md:text-end md:text-sm md:leading-5",
+                  "text-xs font-semibold leading-4 max-md:inline-flex max-md:items-center max-md:gap-1.5 max-md:rounded-md max-md:px-1.5 max-md:py-0.5 md:table-cell md:border-t-2 md:border-border md:py-2.5 md:text-end md:text-sm md:leading-5",
                   index === all.length - 1 ? "md:ps-2 md:pe-3" : "md:px-2",
-                  alert ? "bg-destructive/10 text-destructive md:bg-destructive/10" : "text-foreground",
+                  alert ? "bg-destructive/10 text-destructive" : "text-foreground max-md:bg-muted-foreground/10",
                 )}>
                   <span aria-hidden className="md:hidden">{t(stateLabel)}</span>
                   <span className="tabular-nums">{value}</span>{alert && <span className="ms-1 text-xs font-medium">{s.failedMark}</span>}
@@ -157,9 +156,7 @@ function JobDiagnostics({ view }: { view: "failed" | "pending" | "expired" }) {
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <p className="font-semibold leading-5 text-foreground">{t(kinds[job.kind])}</p>
-            <span className={cn("ticket-chip py-0 text-xs font-medium leading-5", job.state === "failed" ? "text-destructive" : "text-muted-foreground")}>
-              {t(states[job.state])}
-            </span>
+            <Chip tone={job.state === "failed" ? "red" : "neutral"}>{t(states[job.state])}</Chip>
           </div>
           {job.ticket ? <p className="flex flex-wrap items-center gap-x-2 text-[13px] leading-5">
             <span className="font-mono">{s.purgeTicket(formatTicketNumber(job.ticket.ticketNumber, job.ticket.projectKey))}</span>
