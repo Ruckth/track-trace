@@ -241,7 +241,7 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
             <StatusMenu status={ticket.status} busy={props.statusBusy} number={number} onSelect={status => props.onMove(ticket._id, status)} />
             <Button aria-disabled={props.statusBusy || undefined} className={busyControl} aria-label={t(primary.label) + " · " + number} onClick={() => {
               if (!props.statusBusy) props.onMove(ticket._id, primary.status);
-            }}>{t(primary.label)}<ArrowRight aria-hidden /></Button>
+            }}>{t(primary.label)}<ArrowRight aria-hidden className="max-sm:hidden" /></Button>
           </> : statusBadge}
         </div>
       </div>
