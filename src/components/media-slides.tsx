@@ -674,7 +674,7 @@ function MarkerBar({
               type="button"
               aria-label={copy.closeGroup}
               onClick={() => closeCluster(openCluster.id)}
-              className="inline-flex size-8 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              className="inline-flex size-control-sm shrink-0 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
             >
               <X className="size-3.5" aria-hidden="true" />
             </button>
