@@ -22,29 +22,17 @@ export function TicketFilterPopover({ activeCount, children, triggerRef, onClear
     <Popover>
       <PopoverTrigger
         data-slot="ticket-filter-trigger"
-        render={<Button ref={triggerRef} type="button" variant="outline" size="icon" className="group relative shrink-0" />}
+        render={<Button ref={triggerRef} type="button" variant="outline" size={activeCount > 0 ? "default" : "icon"}
+          className={cn("shrink-0", activeCount > 0 && "gap-1 px-2 text-primary")} />}
         aria-label={label}
       >
         <Filter aria-hidden="true" />
-        {activeCount > 0 && (
-          <span
-            aria-hidden="true"
-            data-slot="ticket-filter-indicator"
-            className={cn(
-              "pointer-events-none absolute rounded-full group-data-[popup-open]:hidden",
-              activeCount === 1
-                ? "end-1.5 top-1.5 size-2 bg-orange-700 dark:bg-orange-400"
-                : "end-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center bg-orange-700 px-0.5 text-[10px] font-semibold leading-none text-white",
-            )}
-          >
-            {activeCount > 1 && activeCount}
-          </span>
-        )}
+        {activeCount > 0 && <span aria-hidden="true" data-slot="ticket-filter-indicator" className="text-xs font-semibold tabular-nums">{activeCount}</span>}
       </PopoverTrigger>
-      <PopoverContent data-slot="ticket-filter-panel" align="end" sideOffset={8} className="w-[28rem] gap-3 overflow-hidden p-3 sm:p-4">
-        <PopoverTitle className="shrink-0 text-base font-semibold">{t("ticketFilters")}</PopoverTitle>
-        <div className="min-h-0 min-w-0 space-y-3 overflow-y-auto overscroll-contain px-1 py-1">{children}</div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t pt-3">
+      <PopoverContent data-slot="ticket-filter-panel" align="end" sideOffset={8} className="w-[28rem] overflow-hidden">
+        <PopoverTitle className="shrink-0">{t("ticketFilters")}</PopoverTitle>
+        <div className="min-h-0 min-w-0 space-y-2 overflow-y-auto overscroll-contain p-0.5">{children}</div>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t pt-2">
           <Button type="button" size="sm" variant="ghost" onClick={onClear}>{t("ticketFiltersClear")}</Button>
           <PopoverPrimitive.Close render={<Button type="button" size="sm" />}>
             {t("ticketFiltersDone")}

@@ -10,7 +10,7 @@ import type { BrowserContext, Locator, Page } from "playwright";
 import { api } from "../../convex/_generated/api";
 import { EVIDENCE_DIR } from "../../scripts/browser-evidence";
 import type { Id } from "../../convex/_generated/dataModel";
-import { chooseProject, convex, copy, files, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language } from "./harness";
+import { answer, chooseProject, convex, copy, files, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language } from "./harness";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -1044,10 +1044,7 @@ for (const role of ["staff", "customer"] as const) test(`${role}: Project switch
     await page.getByRole("alert").filter({ hasText: copy("en", "versionConflict") }).waitFor();
     assert.equal((await convex.query(api.tickets.getTicket, { token: seed.sessions[0], id: created._id }))?.title, `${name} externally`);
     await Promise.all([
-      page.waitForEvent("dialog").then(async dialog => {
-        assert.equal(dialog.message(), "Discard unsaved changes to this Ticket?");
-        await dialog.accept();
-      }),
+      answer(page, "Discard unsaved changes to this Ticket?", "confirm"),
       page.getByRole("button", { name: copy("en", "detailBack"), exact: true }).click(),
     ]);
     await page.getByRole("heading", { name: `${name} externally`, exact: true }).waitFor({ state: "hidden" });

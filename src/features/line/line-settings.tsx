@@ -2,15 +2,19 @@ import { useState, type FormEvent } from "react";
 import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 import { useProjectMembers } from "@/app/adapter";
+import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
-import { Dialog } from "@/components/ui/dialog";
+import { Dialog, DialogFooter } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
+import { Surface } from "@/components/ui/surface";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ProjectSummary } from "@/lib/types";
 import { useCaptureSettings, useLineActions, useLineAiSettings, useLineBots, useLineChats, type LineBot, type LineChat } from "./adapters/convex";
@@ -89,7 +93,7 @@ function AddBot({ project, close, openBot }: {
       <Field label="Channel secret"><Input name="secret" type="password" autoComplete="off" required /></Field>
       <Field label="Channel access token"><Input name="token" type="password" autoComplete="off" required /></Field>
       <Field label="Bot language"><Select name="locale"><option value="th">ไทย</option><option value="en">English</option></Select></Field>
-      <Button type="submit" disabled={busy} className="justify-self-start">{busy ? "Connecting…" : "Verify and connect"}</Button>
+      <DialogFooter onCancel={close} busy={busy}><Button type="submit" busy={busy}>{busy ? "Connecting…" : "Verify and connect"}</Button></DialogFooter>
     </form>}
   </Dialog>;
 }
@@ -120,7 +124,7 @@ function ChatSettings({ chat, projectId, close }: { chat: LineChat; projectId: P
         <option value="">Staff only</option>
         {members?.map(member => <option key={member.customerId} value={member.customerId}>{member.displayName ?? member.username}</option>)}
       </Select></Field>
-      <Button type="submit" disabled={busy || !members} className="justify-self-start">{approve ? "Approve" : "Save"}</Button>
+      <DialogFooter onCancel={close} busy={busy}><Button type="submit" busy={busy} disabled={!members}>{approve ? "Approve" : "Save"}</Button></DialogFooter>
     </form>
   </Dialog>;
 }
@@ -139,7 +143,7 @@ function BotDetail({ bot, back, assistantReady }: { bot: LineBot; back: () => vo
   return <div className="space-y-5">
     <Button variant="ghost" onClick={back}>← LINE bots</Button>
     <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{bot.name}</h2><Badge variant="outline">{bot.state}</Badge><span className="text-sm text-muted-foreground">{bot.basicId}</span></div>
-    <section className="grid gap-3 rounded-lg border p-4">
+    <Surface as="section" className="grid gap-3">
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
         <span>Last webhook {bot.lastWebhookAt ? new Date(bot.lastWebhookAt).toLocaleString() : "Never"}</span>
         <span>{bot.signatureFailures} signature failures</span>
@@ -172,7 +176,7 @@ function BotDetail({ bot, back, assistantReady }: { bot: LineBot; back: () => vo
           <option value="th">ไทย</option><option value="en">English</option>
         </Select></Field>
       </div>
-    </section>
+    </Surface>
     <section className="space-y-2">
       <h3 className="font-semibold">Chats</h3>
       {!chats?.length ? <p className="text-sm text-muted-foreground">{chats ? "No chats yet." : "Loading chats…"}</p> :
@@ -215,19 +219,16 @@ function BotDetail({ bot, back, assistantReady }: { bot: LineBot; back: () => vo
       }}>
         <Field label="New channel secret"><Input name="secret" type="password" autoComplete="off" /></Field>
         <Field label="New access token"><Input name="token" type="password" autoComplete="off" /></Field>
-        <Button type="submit" disabled={busy} className="justify-self-start">Update credentials</Button>
+        <DialogFooter onCancel={() => setEditingCredentials(false)} busy={busy}><Button type="submit" busy={busy}>Update credentials</Button></DialogFooter>
       </form>
     </Dialog>}
     {editing && <ChatSettings chat={editing} projectId={bot.projectId} close={() => setEditing(undefined)} />}
-    {confirm && <Dialog open onOpenChange={() => setConfirm(undefined)}
-      title="Remove LINE chat?"
-      description={confirm.displayNameOverride ?? confirm.name}>
-      <div className="flex gap-2"><Button variant="outline" onClick={() => setConfirm(undefined)}>Cancel</Button>
-        <Button disabled={busy} onClick={() => run(async () => {
-          await actions.remove({ chatId: confirm._id, joinedAt: confirm.joinedAt });
-          setConfirm(undefined);
-        })}>Remove chat</Button></div>
-    </Dialog>}
+    {confirm && <AlertDialog open onOpenChange={() => setConfirm(undefined)} keepOpen busy={busy}
+      title="Remove LINE chat?" description={confirm.displayNameOverride ?? confirm.name} confirmLabel="Remove chat"
+      onConfirm={() => run(async () => {
+        await actions.remove({ chatId: confirm._id, joinedAt: confirm.joinedAt });
+        setConfirm(undefined);
+      })} />}
   </div>;
 }
 
@@ -242,12 +243,12 @@ export function LineSettings({ project, selected, onSelect, owner }: {
     assistantReady={!!ai?.releaseEnabled && !!ai.connection?.enabled} />;
   return <div className="space-y-3">
     <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">{project.name} · LINE bots</h2><Button onClick={() => setAdding(true)}>Add bot</Button></div>
-    {!bots?.length && <p className="text-sm text-muted-foreground">{bots ? "No LINE bots connected." : "Loading LINE bots…"}</p>}
-    <ul className="divide-y rounded-lg border empty:hidden">{bots?.map(bot => <li key={bot._id}>
+    {!bots ? <Loading label="Loading LINE bots…" /> : !bots.length && <EmptyState title="No LINE bots connected." />}
+    {!!bots?.length && <Surface as="ul" level="list">{bots.map(bot => <li key={bot._id}>
       <button type="button" onClick={() => onSelect(bot._id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-muted">
         <span>{bot.name} <span className="text-sm text-muted-foreground">{bot.basicId}</span></span><Badge variant="outline">{bot.state}</Badge>
       </button>
-    </li>)}</ul>
+    </li>)}</Surface>}
     <LineCapture project={project} owner={owner} />
     {ai?.releaseEnabled && <>
       <LineAiSetup projectId={project._id} settings={ai} owner={owner && ai.canManage} />

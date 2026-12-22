@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
+import { Surface } from "@/components/ui/surface";
 import { Textarea } from "@/components/ui/textarea";
 import type { ProjectSummary } from "@/lib/types";
 import {
@@ -93,7 +94,7 @@ export function LineAiSetup({ projectId, settings, owner }: {
     });
   }
 
-  return <section className="grid gap-3 rounded-lg border p-4">
+  return <Surface as="section" className="grid gap-3">
     <div className="flex flex-wrap items-center gap-2">
       <h3 className="font-semibold">Project AI connection</h3>
       <Badge variant="outline">{connection?.enabled ? "Active" : connection?.keyHint ? "Paused" : "Disconnected"}</Badge>
@@ -123,7 +124,7 @@ export function LineAiSetup({ projectId, settings, owner }: {
       </div>
     </form>}
     {error && <Notice>{error}</Notice>}
-  </section>;
+  </Surface>;
 }
 
 const replyStates = {
@@ -206,7 +207,7 @@ export function LineAiReviews({ projectId }: { projectId: ProjectSummary["_id"] 
   const { retryReply } = useLineAiReviewActions();
   const { busy, error, run } = useLineAiTask();
   const [openId, setOpenId] = useState<LineAiDraft["_id"]>();
-  return <section className="grid gap-3 rounded-lg border p-4">
+  return <Surface as="section" className="grid gap-3">
     <h3 className="font-semibold">LINE Ticket suggestions</h3>
     {status === "LoadingFirstPage" && <Loading label="Loading suggestions…" />}
     {status === "Exhausted" && !results.length && <EmptyState title="No suggestions to review." />}
@@ -244,5 +245,5 @@ export function LineAiReviews({ projectId }: { projectId: ProjectSummary["_id"] 
         </Button>}
     </Disclosure>}
     {error && <Notice>{error}</Notice>}
-  </section>;
+  </Surface>;
 }

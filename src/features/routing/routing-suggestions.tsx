@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
+import { Surface } from "@/components/ui/surface";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { type RoutingSettings, useRoutingActions, useRoutingSuggestionQueue } from "./adapters/convex";
@@ -42,7 +43,7 @@ export function RoutingSuggestions({ projectId, settings, openTicket }: {
     {queue.status === "LoadingFirstPage" ? <Loading />
       : suggestions.length === 0 && <EmptyState title={copy.noSuggestions} />}
     <ul className="space-y-2">
-      {suggestions.map(suggestion => <li key={suggestion.id} className="space-y-1 rounded-lg border border-transparent bg-muted/40 p-3">
+      {suggestions.map(suggestion => <Surface as="li" key={suggestion.id} className="space-y-1">
         <Button type="button" variant="ghost" className="max-w-full whitespace-normal px-2 text-left text-primary underline-offset-4 hover:underline"
           onClick={() => openTicket(suggestion.ticketId)}>
           {formatTicketNumber(suggestion.ticketNumber, suggestion.projectKey)} · {suggestion.title}
@@ -53,7 +54,7 @@ export function RoutingSuggestions({ projectId, settings, openTicket }: {
           <Button disabled={busy !== undefined} onClick={() => void review(suggestion.id, "accept")}>{copy.accept}</Button>
           <Button variant="outline" disabled={busy !== undefined} onClick={() => void review(suggestion.id, "dismiss")}>{copy.dismiss}</Button>
         </div>
-      </li>)}
+      </Surface>)}
     </ul>
     {queue.status === "CanLoadMore" && <Button variant="outline" onClick={() => queue.loadMore(12)}>{t("loadOlder")}</Button>}
     {message && <Notice tone="info">{message}</Notice>}

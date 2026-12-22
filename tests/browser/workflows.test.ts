@@ -8,7 +8,7 @@ import type { BrowserContext, Locator, Page, Request } from "playwright";
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { newContext, redact } from "../../scripts/browser-evidence";
-import { authStorageKeys, baseURL, hostedPageErrors, chooseProject, convex, copy, disclosure, files, localIdentityAdmin, openHeaderMenu, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language, LOCAL_CUSTOMER_PASSWORD } from "./harness";
+import { answer, authStorageKeys, baseURL, hostedPageErrors, chooseProject, convex, copy, disclosure, files, localIdentityAdmin, openHeaderMenu, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language, LOCAL_CUSTOMER_PASSWORD } from "./harness";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -105,14 +105,13 @@ test("customer merges a stale edit and reconfirms archive against the reviewed v
     await page.waitForFunction(() => document.activeElement?.id === "customer-edit-title");
     await topic.fill("Local draft title");
     assert.equal(await edit.count(), 0);
-    for (const leave of [() => topic.press("Escape"), () => page.getByRole("button", { name: copy("en", "detailBack"), exact: true }).click()]) {
-      const dialog = page.waitForEvent("dialog").then(async prompt => {
-        assert.match(prompt.message(), /Discard unsaved changes/);
-        await prompt.dismiss();
-      });
-      await Promise.all([dialog, leave()]);
+    const leaves = [() => topic.press("Escape"), () => page.getByRole("button", { name: copy("en", "detailBack"), exact: true }).click()];
+    for (const leave of leaves) {
+      await leave();
+      await answer(page, /Discard unsaved changes/, "Escape");
       assert.equal(await topic.inputValue(), "Local draft title");
       assert.equal(new URL(page.url()).searchParams.get("ticket"), id);
+      assert.equal(await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName), leave === leaves[0] ? "customer-edit-title" : "BUTTON", "Escape returns focus to where the question started");
     }
     await convex.mutation(api.tickets.editTicket, { token, id, expectedVersion: 0, title, description: "Latest saved details" });
     await page.getByRole("button", { name: copy("en", "save"), exact: true }).click();
@@ -1983,10 +1982,7 @@ test("active text draft confirms before sign-out without upload traffic", async 
     const signOut = page.getByRole("menuitem", { name: copy("en", "signOut"), exact: true });
     await menu.click();
     await Promise.all([
-      page.waitForEvent("dialog").then(async dialog => {
-        assert.equal(dialog.message(), copy("en", "leaveTicketDraft"));
-        await dialog.dismiss();
-      }),
+      answer(page, copy("en", "leaveTicketDraft"), "cancel"),
       signOut.click(),
     ]);
     assert.equal(new URL(page.url()).pathname, "/customer");
@@ -1998,10 +1994,7 @@ test("active text draft confirms before sign-out without upload traffic", async 
     await page.getByRole("dialog").waitFor({ state: "hidden" });
     await menu.click();
     await Promise.all([
-      page.waitForEvent("dialog").then(async dialog => {
-        assert.equal(dialog.message(), copy("en", "leaveTicketDraft"));
-        await dialog.accept();
-      }),
+      answer(page, copy("en", "leaveTicketDraft"), "confirm"),
       signOut.click(),
     ]);
     await page.waitForURL(url => url.pathname === "/customer/login");
@@ -2072,10 +2065,7 @@ test("sign-out waits for the active draft to cancel with a live session", { time
     ]);
     // Back would leave the upload's Project. Declining keeps the draft active.
     await Promise.all([
-      page.waitForEvent("dialog").then(async dialog => {
-        assert.equal(dialog.message(), copy("en", "switchDuringUpload"));
-        await dialog.dismiss();
-      }),
+      answer(page, copy("en", "switchDuringUpload"), "cancel"),
       page.evaluate(() => history.back()),
     ]);
     await page.waitForURL(url => url.searchParams.get("project") === "APP");
@@ -2086,19 +2076,13 @@ test("sign-out waits for the active draft to cancel with a live session", { time
     // The staff overflow menu stays mounted while closed, so the item is wired.
     const signOut = page.locator('[role="menu"] [role="menuitem"]', { hasText: copy("en", "signOut") });
     await Promise.all([
-      page.waitForEvent("dialog").then(async dialog => {
-        assert.equal(dialog.message(), copy("en", "leaveTicketDraft"));
-        await dialog.dismiss();
-      }),
+      answer(page, copy("en", "leaveTicketDraft"), "cancel"),
       signOut.dispatchEvent("click"),
     ]);
     assert.deepEqual(events, []);
     const abortsBefore = (await stats(page)).aborts;
     await Promise.all([
-      page.waitForEvent("dialog").then(async dialog => {
-        assert.equal(dialog.message(), copy("en", "leaveTicketDraft"));
-        await dialog.accept();
-      }),
+      answer(page, copy("en", "leaveTicketDraft"), "confirm"),
       signOut.dispatchEvent("click"),
     ]);
     await page.waitForFunction(before => window.draftStats.aborts > before, abortsBefore);

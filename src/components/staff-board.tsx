@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Announcements, UniqueIdentifier } from "@dnd-kit/core";
 import { GripVertical } from "lucide-react";
 import { toast } from "sonner";
@@ -20,6 +20,7 @@ import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { TicketCard, type OpenTicket } from "@/components/ticket-card";
 import { statusMeta } from "@/components/ticket-status";
@@ -144,10 +145,9 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
     onDragCancel: ({ active }) => s.dragCancel(referenceOf(active.id)),
   };
 
-  const chooseStatus = (status: TicketStatus, focus = false) => {
+  const chooseStatus = (status: TicketStatus) => {
     setCurrentStatus(status);
     onChooseStatus(status);
-    if (focus) tabsRef.current?.querySelector<HTMLElement>(`[data-status="${status}"]`)?.focus();
     // Keep the chosen lane's heading visible beneath the pinned chooser.
     const tabs = tabsRef.current;
     const region = viewportRef.current;
@@ -156,15 +156,6 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
       const top = region.getBoundingClientRect().top;
       if (top < offset) window.scrollTo({ top: window.scrollY + top - offset - 8, behavior: "instant" });
     }
-  };
-  const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    const index = visibleStatuses.indexOf(currentStatus);
-    const target = event.key === "Home" ? 0 : event.key === "End" ? visibleStatuses.length - 1
-      : event.key === "ArrowRight" ? (index + 1) % visibleStatuses.length
-      : event.key === "ArrowLeft" ? (index - 1 + visibleStatuses.length) % visibleStatuses.length : -1;
-    if (target < 0) return;
-    event.preventDefault();
-    chooseStatus(visibleStatuses[target], true);
   };
 
   const observe = useCallback((operationId: string, row: TicketSummary | null) => {
@@ -224,29 +215,16 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
       <p role="status" aria-live="polite" className="sr-only">{arrivalNotice}</p>
       {Object.values(pending).map(entry => <MoveObservation key={entry.operationId} entry={entry} onObserve={observe} />)}
       <div className={cn("mb-3 flex flex-wrap items-center gap-2", chooser && "sticky top-0 z-10 -mx-1 bg-background/95 px-1 py-1 backdrop-blur supports-[backdrop-filter]:bg-background/80")} ref={tabsRef}>
-      {chooser && <div className="flex min-w-0 flex-[1_1_100%] flex-wrap gap-0.5 md:flex-[1_1_auto] md:gap-1.5" role="group" aria-label={t("boardStatusTabs")} onKeyDown={onTabKey}>
-        {visibleStatuses.map(status => {
+      {chooser && <Segmented fill stacked followFocus className="flex-[1_1_100%] md:flex-[1_1_auto]" label={t("boardStatusTabs")}
+        controls={`${boardId}-lanes`} value={currentStatus} onChange={chooseStatus}
+        options={visibleStatuses.map(status => {
           const meta = statusMeta(status);
-          const Icon = meta.icon;
           const label = t(meta.labelKey);
           const visibleLabel = (!standardShortcuts && compactStatusLabels[status]?.[language]) || label;
           const accessibleLabel = label === visibleLabel || label.startsWith(`${visibleLabel} `) ? label : `${visibleLabel} (${label})`;
           const count = laneCount(status);
-          return <Button key={status} type="button" variant={status === currentStatus ? "secondary" : "outline"} size="sm"
-            className="flex-[1_1_0] flex-col gap-0.5 whitespace-normal px-px py-1.5 text-center text-[0.6875rem] leading-tight md:flex-none md:flex-row md:gap-2 md:whitespace-nowrap md:px-3 md:text-xs"
-            aria-label={`${accessibleLabel}, ${t("boardColumnCards", { count, status: label })}`}
-            aria-pressed={status === currentStatus}
-            aria-controls={`${boardId}-lanes`}
-            data-status={status}
-            tabIndex={status === currentStatus ? 0 : -1}
-            hint={label}
-            onClick={() => chooseStatus(status)}>
-            <Icon aria-hidden="true" />
-            <span className="[overflow-wrap:anywhere]">{visibleLabel}</span>
-            <span className="tabular-nums font-semibold">{count}</span>
-          </Button>;
-        })}
-      </div>}
+          return { value: status, label: visibleLabel, name: `${accessibleLabel}, ${t("boardColumnCards", { count, status: label })}`, hint: label, icon: meta.icon, count };
+        })} />}
       <label className="ml-auto flex items-center gap-1.5 text-xs font-medium text-muted-foreground">{s.sort}
         <Select className="w-auto" value={laneSort} onChange={event => setLaneSort(event.target.value === "urgency" ? "urgency" : "newest")}>
           <option value="newest">{s.sortNewest}</option><option value="urgency">{s.sortUrgency}</option>

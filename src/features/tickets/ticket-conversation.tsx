@@ -2,6 +2,7 @@ import { ExternalLink, FileCode2, Link2, MessageCircle, Paperclip, PlayCircle } 
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
+import { Surface } from "@/components/ui/surface";
 import { useI18n } from "@/lib/i18n";
 import type { Id } from "@convex/_generated/dataModel";
 import { formatClock, type MediaItem, type Ticket } from "@/lib/types";
@@ -42,7 +43,7 @@ function ConversationDisclosure(props: Extract<Props, { role: "staff" }>) {
     setVisited(true);
     setOpen(true);
   }, [props.evidenceRequest]);
-  return <section className="aurora-inset rounded-xl px-3">
+  return <Surface as="section" className="py-0">
     <Button type="button" variant="ghost" className="w-full justify-start px-0" aria-controls={id}
       aria-expanded={open} onClick={() => { setVisited(true); setOpen(!open); }}>
       <MessageCircle aria-hidden />{t("ticketConversation")}
@@ -51,7 +52,7 @@ function ConversationDisclosure(props: Extract<Props, { role: "staff" }>) {
     <div id={id} hidden={!open} className="pb-3">
       {visited && <ConversationThread {...props} evidenceRequest={open ? props.evidenceRequest : null} />}
     </div>
-  </section>;
+  </Surface>;
 }
 
 function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidence, evidenceRequest }: Props) {
@@ -99,14 +100,14 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
   }
 
   return <div className="min-w-0 space-y-4">
-    {role === "customer" && <article className="aurora-inset min-w-0 space-y-3 rounded-xl p-3 sm:p-4">
+    {role === "customer" && <Surface as="article" className="min-w-0 space-y-3">
       <PostAuthor label={t(ticket.origin === "staff" ? "threadTeam" : "threadYou")} role={ticket.origin} time={formatDate(ticket.createdAt)} />
       {children}
       {openingMedia.length > 0 && <Button type="button" variant="outline" className="whitespace-normal"
         onClick={() => onOpenMedia(openingMedia[0].key)}>
         <Paperclip aria-hidden />{t("detailMedia", { count: openingMedia.length })}
       </Button>}
-    </article>}
+    </Surface>}
     {needsReply && <aside aria-label={promptTitle} className="flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3 sm:p-4">
       <div className="min-w-0 flex-1 basis-52 space-y-1">
         <p className="text-sm font-semibold">{promptTitle}</p>

@@ -8,11 +8,12 @@ import { stashInvitation, stashReturnTarget } from "@/app/auth-store";
 import { PrivacyNoticeLink } from "@/components/privacy-notice-link";
 import { ProductWordmark } from "@/components/product-wordmark";
 import { Button, IconButton } from "@/components/ui/button";
-import { CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Field, useFieldControl } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
+import { Segmented } from "@/components/ui/segmented";
+import { Surface } from "@/components/ui/surface";
 import { APP_PATHS } from "@/lib/app-routes";
 import { errorMessageKey, localizeError, useI18n, type TranslationKey } from "@/lib/i18n";
 import { checkNewPassword } from "../../shared/password-policy";
@@ -35,10 +36,8 @@ export function LanguageSelector({
 }) {
   const { t } = useI18n();
   return (
-    <div className="aurora-control inline-flex rounded-lg p-0.5" role="group" aria-label={t("language")}>
-      <Button type="button" size="sm" variant={language === "th" ? "default" : "ghost"} className="px-3" lang="th" aria-pressed={language === "th"} onClick={() => onChange("th")}>ไทย</Button>
-      <Button type="button" size="sm" variant={language === "en" ? "default" : "ghost"} className="px-3" lang="en" aria-pressed={language === "en"} onClick={() => onChange("en")}>EN</Button>
-    </div>
+    <Segmented label={t("language")} value={language} onChange={onChange}
+      options={[{ value: "th", label: "ไทย", lang: "th" }, { value: "en", label: "EN", lang: "en" }]} />
   );
 }
 
@@ -60,22 +59,22 @@ function AuthLayout({
   }, []);
   return (
     <main className="aurora-canvas grid min-h-screen place-items-center px-3 py-4 sm:px-4 sm:py-12">
-      <div className="aurora-panel w-full max-w-md overflow-hidden text-card-foreground">
-        <CardHeader className="space-y-3 p-4 pb-2 sm:space-y-5 sm:bg-muted/30 sm:p-6">
+      <Surface level="panel" className="w-full max-w-md overflow-hidden p-0 sm:p-0">
+        <div className="space-y-3 p-4 pb-2 sm:p-6 sm:pb-3">
           <div className="flex items-center justify-between gap-3">
             <ProductWordmark />
             <LanguageSelector language={language} onChange={setLanguage} />
           </div>
           <div>
             <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold leading-7 tracking-tight">{title}</h1>
-            {description ? <CardDescription className="mt-1.5 leading-5">{description}</CardDescription> : null}
+            {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
           </div>
-        </CardHeader>
-        <CardContent className="space-y-3 p-4 sm:space-y-4 sm:p-6">
+        </div>
+        <div className="space-y-3 p-4 pt-2 sm:p-6 sm:pt-2">
           {children}
           <PrivacyNoticeLink />
-        </CardContent>
-      </div>
+        </div>
+      </Surface>
     </main>
   );
 }
@@ -146,7 +145,7 @@ function ClerkSignIn({ invitation, customerPath }: { invitation?: string; custom
     {LOCAL_FIXTURE_SIGN_IN && !customerPath ? <div className="space-y-2 rounded-xl border border-dashed border-border/80 bg-card/55 p-3">
       <p className="text-sm font-medium">{t("localFixtureSignIn")}</p>
       <p className="text-xs text-muted-foreground">{t("localFixtureHint")}</p>
-      {["owner@local.test", "staff@local.test"].map(email => <Button key={email} type="button" variant="outline" className="aurora-control w-full" disabled={busy} onClick={() => void local(email)}>{email}</Button>)}
+      {["owner@local.test", "staff@local.test"].map(email => <Button key={email} type="button" variant="outline" className="w-full" disabled={busy} onClick={() => void local(email)}>{email}</Button>)}
     </div> : null}
   </div>;
 }
@@ -285,7 +284,7 @@ export function CustomerJoinPage({ invitation, signedInAs, onSignOut, onExisting
     return <AuthLayout title={t("joinTitle", { project })}>
       <Notice tone="info">{t("joinSwitchAccount")}</Notice>
       {error ? <Notice focus>{t(error)}</Notice> : null}
-      <Button className="aurora-control w-full" variant="outline" onClick={() => void switchAccount()}>{t("signOut")}</Button>
+      <Button className="w-full" variant="outline" onClick={() => void switchAccount()}>{t("signOut")}</Button>
     </AuthLayout>;
   }
   async function switchAccount() {
@@ -452,7 +451,7 @@ function PendingInvitation({ invitation, onSignOut }: { invitation: string; onSi
   if (preview.status === "WRONG_GOOGLE_ACCOUNT") {
     return <AuthLayout title={t("staffInviteTitle")}>
       <Notice>{t("staffInviteWrongAccount", { invited: preview.invitedEmail, email: preview.signedInEmail ?? "" })}</Notice>
-      <Button className="aurora-control w-full" variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
+      <Button className="w-full" variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
     </AuthLayout>;
   }
   if (preview.status !== "ready") return <AuthLayout title={t("staffInviteTitle")}><Notice>{userErrorMessage(preview.status, t)}</Notice></AuthLayout>;
@@ -504,6 +503,6 @@ export function PendingIdentityPage({ email, googleSubject, onSignOut }: {
         <dt className="font-medium">{t("googleSubject")}</dt><dd className="break-all font-mono">{googleSubject}</dd>
       </dl>
     </div> : null}
-    <Button className="aurora-control w-full" variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
+    <Button className="w-full" variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
   </AuthLayout>;
 }

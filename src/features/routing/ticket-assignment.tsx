@@ -123,8 +123,8 @@ function AssignmentEditor({ ticket, assignment, settings }: {
     {message && <Notice tone="info">{message}</Notice>}
     {error && <Notice>{error}</Notice>}
     {assignment.events.length > 0 && <Disclosure title={copy.history}>
-      <ul className="space-y-2 text-sm text-muted-foreground">
-        {assignment.events.map(event => <li key={event.id} className="rounded-md border border-transparent bg-muted/40 p-2">
+      <ul className="divide-y divide-border/60 text-control text-muted-foreground">
+        {assignment.events.map(event => <li key={event.id} className="py-2">
           <span className="font-medium text-foreground">{event.assignee ?? copy.unassigned}</span>
           {event.area && ` · ${settings.policy.areas.find(item => item.code === event.area)?.[language] ?? event.area}`}
           {event.held && ` · ${copy.held}`}

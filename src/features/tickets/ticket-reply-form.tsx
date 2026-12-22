@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { useAccessToken } from "@/app/adapter";
 import { Button, IconButton } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
+import { useConfirm } from "@/components/ui/confirm";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -11,6 +12,7 @@ import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
+import { Surface } from "@/components/ui/surface";
 import { Textarea } from "@/components/ui/textarea";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { formatClock, isActiveAnnotation, type Ticket } from "@/lib/types";
@@ -44,6 +46,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
   const mediaEnabled = useTicketCapabilities()?.mediaEnabled === true;
   const messageId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
+  const { ask, prompt } = useConfirm();
   const { owner } = draft;
   const { replyTo, evidence, link, requestReply, answer, submittedAnswer } = useSyncExternalStore(draft.subscribe, draft.getSelection);
   const setEvidence = (next?: MessageEvidenceInput) => draft.update({ evidence: next });
@@ -125,7 +128,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
   }
 
   if (!writable && !hasReply && !state.retryLocked) return <p className="text-sm text-muted-foreground">{t("threadResolved")}</p>;
-  return <form onSubmit={submit} onFocusCapture={() => {
+  return <><Surface as="form" onSubmit={submit} onFocusCapture={() => {
     if (role === "customer" && !locked && draft.getSelection().answer === undefined && (!needsAnswer || currentAnswer)) {
       draft.update({ answer: currentAnswer ?? null });
     }
@@ -138,7 +141,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
     setPickingEvidence(false);
     owner.setError(null);
     textarea.current?.focus();
-  }} className="aurora-inset min-w-0 space-y-2 border-t border-border/60 pt-2 max-sm:bg-none max-sm:shadow-none sm:rounded-xl sm:border sm:p-3">
+  }} className="min-w-0 space-y-2 max-sm:rounded-none max-sm:border-0 max-sm:border-t max-sm:border-border/60 max-sm:bg-transparent max-sm:bg-none max-sm:p-0 max-sm:pt-2 max-sm:shadow-none">
     <label htmlFor={messageId} className="block text-control font-medium">{t("replyLabel")}</label>
     {quoteLabel && <div className="flex min-w-0 items-center gap-2 rounded-md border-l-2 border-primary/50 bg-muted/60 px-2">
       <p className="line-clamp-2 flex-1 text-xs">{t("threadQuoting", { quote: quoteLabel })}</p>
@@ -264,8 +267,8 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
       </Button>
       {state.stage === "upload" && <Button type="button" variant="ghost" size="sm" onClick={owner.cancel}>{t("cancelUpload")}</Button>}
     </div>
-    {state.retryLocked && !busy && <Button type="button" variant="outline" size="sm" onClick={() => {
-      if (!window.confirm(t("threadDiscardReplyConfirm"))) return;
+    {state.retryLocked && !busy && <Button type="button" variant="outline" size="sm" onClick={async () => {
+      if (!await ask({ title: t("discardDraft"), description: t("threadDiscardReplyConfirm"), confirmLabel: t("discardDraft") })) return;
       owner.discard();
       draft.clear();
     }}>{t("discardDraft")}</Button>}
@@ -274,7 +277,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
     <p role="status" className="text-sm text-muted-foreground">
       {state.retryLocked ? t("threadRetry") : !writable ? t("threadClosed") : sent ? t(sent) : null}
     </p>
-  </form>;
+  </Surface>{prompt}</>;
 }
 
 function ComposerEvidenceQuote({ ticket, evidence, canEdit, onRemove }: {

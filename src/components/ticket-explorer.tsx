@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Loading } from "@/components/ui/loading";
+import { Segmented } from "@/components/ui/segmented";
 import { TicketFilterPopover } from "@/components/ticket-filter-popover";
 import { TicketCard, type OpenTicket } from "@/components/ticket-card";
 import { createFilterQuery, createFilterRule } from "@/components/reui/filters/filters-query";
@@ -55,8 +56,8 @@ export type TicketFilterRules = ReturnType<typeof useTicketFilterRules>;
 export function TicketFilterFields({ rules, tags, children }: { rules: TicketFilterRules; tags: ExplorerTag[]; children?: ReactNode }) {
   const c = useExplorerCopy();
   return <div className="flex min-w-0 flex-col gap-2.5">
-    {children}
-    <Button type="button" variant="ghost" size="sm" className={cn("aurora-control w-fit", rules.highUrgency && "bg-primary/15 text-primary")}
+    {children && <div className="grid gap-2.5 sm:grid-cols-2">{children}</div>}
+    <Button type="button" variant="outline" size="sm" className={cn("w-fit", rules.highUrgency && "bg-primary/15 text-primary")}
       aria-pressed={rules.highUrgency} onClick={rules.toggleHighUrgency}>{c.highOrCritical}</Button>
     <Suspense fallback={<Loading />}>
       <TicketExplorerFilters query={rules.query} onChange={rules.setQuery} tags={tags} />
@@ -180,10 +181,8 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
     <div className={cn("flex flex-wrap items-center gap-1.5", workspace && "empty:hidden")}>
       {!filters && <TicketFilterPopover activeCount={rules.count} onClear={rules.reset}><TicketFilterFields rules={rules} tags={tags} /></TicketFilterPopover>}
       {!workspace && search && onSearch && <Button variant="ghost" size="sm" onClick={() => onSearch("")}>{t("clearSearch")}</Button>}
-      {!workspace && <div className="flex rounded-md border border-transparent bg-field p-1" role="group" aria-label={c.view}>
-        <Button size="sm" variant={view === "board" ? "secondary" : "ghost"} aria-pressed={view === "board"} onClick={() => setLocalView("board")}><Columns3 />{c.board}</Button>
-        <Button size="sm" variant={view === "table" ? "secondary" : "ghost"} aria-pressed={view === "table"} onClick={() => setLocalView("table")}><Table2 />{c.table}</Button>
-      </div>}
+      {!workspace && <Segmented label={c.view} value={view === "board" ? "board" : "table"} onChange={setLocalView}
+        options={[{ value: "board", label: c.board, icon: Columns3 }, { value: "table", label: c.table, icon: Table2 }]} />}
       {showQueueRefresh && <>
         {!loading && !filtering && ordered.length > 0 && <p className="min-w-0 flex-1 text-xs text-muted-foreground">
           {t("loadedTickets", { count: ordered.length })} · {t("queuePriority")}

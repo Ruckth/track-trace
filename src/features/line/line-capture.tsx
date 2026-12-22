@@ -5,7 +5,9 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
+import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
+import { Surface } from "@/components/ui/surface";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/lib/i18n";
 import type { ProjectSummary } from "@/lib/types";
@@ -89,7 +91,7 @@ function IntakeRow({ intake, project, saved }: { intake: CaptureIntake; project:
   const actionable = ["captured", "review", "needs_details"].includes(intake.state) && sourceVisible;
   const label = { captured: "captureReceived", needs_details: "captureNeedsDetails", review: "captureReceived", linked: "captureLinked",
     dismissed: "captureDismissed", withdrawn: "captureWithdrawn", failed: "captureUnavailable" } as const;
-  return <li className="grid min-w-0 gap-2 rounded-lg border p-3">
+  return <Surface as="li" className="grid min-w-0 gap-2">
     <div className="flex flex-wrap items-baseline justify-between gap-2"><strong>{sourceVisible ? intake.chatName : ""}</strong>
       <span className="text-xs text-muted-foreground">{t(expired && !intake.receipts.length ? "captureExpired" : label[intake.state])} · {formatDate(intake.createdAt)}</span>
     </div>
@@ -110,7 +112,7 @@ function IntakeRow({ intake, project, saved }: { intake: CaptureIntake; project:
     {(actionable || (sourceVisible && intake.state === "linked" && intake.chatName)) && <><Button className="justify-self-start" size="sm" variant="outline" aria-expanded={open}
       onClick={() => setOpen(!open)}>{t(open ? "cancel" : "captureReview")}</Button>
       {open && actionable && <IntakeDecision intake={intake} project={project} saved={saved} />}</>}
-  </li>;
+  </Surface>;
 }
 
 function CaptureQueue({ project }: { project: ProjectSummary }) {
@@ -119,9 +121,8 @@ function CaptureQueue({ project }: { project: ProjectSummary }) {
   const [receipt, setReceipt] = useState<string>();
   const rows = useCaptureIntakes(project._id, view);
   return <>
-    <div className="flex flex-wrap gap-2">{(["open", "done"] as const).map(value =>
-      <Button key={value} size="sm" variant={value === view ? "default" : "outline"} aria-pressed={value === view}
-        onClick={() => setView(value)}>{t(value === "open" ? "capturePending" : "captureHistory")}</Button>)}</div>
+    <Segmented className="justify-self-start" label={t("captureQueue")} value={view} onChange={setView}
+      options={[{ value: "open", label: t("capturePending") }, { value: "done", label: t("captureHistory") }]} />
     {receipt && <Notice tone="success">{receipt}</Notice>}
     {!rows.results.length && rows.status !== "LoadingFirstPage" && <EmptyState title={t("captureEmpty")} />}
     <ul className="grid gap-2">{rows.results.map(item => <IntakeRow key={item._id} intake={item} project={project}
@@ -155,10 +156,10 @@ export function LineCapture({ project, owner }: { project: ProjectSummary; owner
   const settings = useCaptureSettings(project._id);
   const { setProject } = useCaptureActions();
   if (!settings?.available || (!owner && !settings.projectEnabled)) return null;
-  return <section className="grid gap-3 rounded-lg border p-4">
+  return <Surface as="section" className="grid gap-3">
     <h3 className="font-semibold">{t("captureQueue")}</h3>
     {owner && <CaptureSwitch enabled={settings.projectEnabled} label={t("captureProjectSwitch")}
       change={() => setProject({ projectId: project._id, enabled: !settings.projectEnabled })} />}
     {settings.projectEnabled && <CaptureQueue project={project} />}
-  </section>;
+  </Surface>;
 }

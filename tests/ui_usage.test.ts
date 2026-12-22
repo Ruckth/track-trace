@@ -12,11 +12,12 @@ const rules: { name: string; pattern: RegExp; limit: number; instead: string }[]
   { name: "native title on Button", pattern: /<(?:Icon)?Button\b(?:[^>"{]|"[^"]*"|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*?\stitle=/g, limit: 0, instead: "the hint prop or IconButton" },
   { name: "raw select", pattern: /<select\b/g, limit: 0, instead: "Select" },
   { name: "hand-placed spinner", pattern: /animate-spin/g, limit: 0, instead: "Button busy, Spinner or Loading" },
-  { name: "raw palette color", pattern: /(?<![\w-])(?:text|bg|border|ring|fill|stroke|from|to|via)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}/g, limit: 147, instead: "a tone token such as text-tone-amber" },
-  { name: "text under 12 px", pattern: /text-\[(?:0\.\d+rem|[0-9](?:\.\d+)?px|1[01](?:\.\d+)?px)\]/g, limit: 12, instead: "text-xs" },
-  { name: "browser confirm", pattern: /window\.confirm\(/g, limit: 4, instead: "AlertDialog" },
+  { name: "raw palette color", pattern: /(?<![\w-])(?:text|bg|border|ring|fill|stroke|from|to|via)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}/g, limit: 144, instead: "a tone token such as text-tone-amber" },
+  { name: "text under 12 px", pattern: /text-\[(?:0\.\d+rem|[0-9](?:\.\d+)?px|1[01](?:\.\d+)?px)\]/g, limit: 9, instead: "text-xs" },
+  { name: "browser confirm", pattern: /window\.confirm\(/g, limit: 0, instead: "AlertDialog or useConfirm" },
   // The two left are the picture pickers in the Shop.
   { name: "raw checkbox or radio", pattern: /<input\b[^>]*?type="(?:checkbox|radio)"/g, limit: 2, instead: "Choice" },
+  { name: "hand-built surface", pattern: /(?<![\w-])aurora-(?:panel|inset)(?![\w-])/g, limit: 0, instead: "Surface" },
   { name: "raw details", pattern: /<details\b/g, limit: 0, instead: "Disclosure" },
 ];
 

@@ -3,10 +3,16 @@
 // ?lang=th or ?only=buttons. gallery.test.ts checks size, overflow and axe.
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowRight, Paperclip, Pencil, Plus, SearchX, Trash2, X } from "lucide-react";
+import { ArrowRight, Columns3, List, MoreHorizontal, Paperclip, Pencil, Plus, SearchX, Table2, Trash2, X } from "lucide-react";
+import { TicketFilterPopover } from "../../src/components/ticket-filter-popover";
+import { statuses } from "../../src/components/ticket-status";
+import type { TicketStatus } from "../../src/lib/types";
 import { Button, IconButton } from "../../src/components/ui/button";
 import { Choice } from "../../src/components/ui/choice";
+import { useConfirm } from "../../src/components/ui/confirm";
+import { Dialog, DialogFooter } from "../../src/components/ui/dialog";
 import { Disclosure } from "../../src/components/ui/disclosure";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../../src/components/ui/dropdown-menu";
 import { EmptyState } from "../../src/components/ui/empty-state";
 import { Field } from "../../src/components/ui/field";
 import { HintHost } from "../../src/components/ui/hint";
@@ -14,7 +20,9 @@ import { Input } from "../../src/components/ui/input";
 import { Loading } from "../../src/components/ui/loading";
 import { Notice } from "../../src/components/ui/notice";
 import { Progress } from "../../src/components/ui/progress";
+import { Segmented } from "../../src/components/ui/segmented";
 import { Select } from "../../src/components/ui/select";
+import { Surface } from "../../src/components/ui/surface";
 import { Textarea } from "../../src/components/ui/textarea";
 import { LanguageProvider, useI18n } from "../../src/lib/i18n";
 import "../../src/index.css";
@@ -26,10 +34,10 @@ if (params.get("lang")) localStorage.setItem("ease-pos-tracking-language", param
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   if (only && only !== id) return null;
-  return <section data-gallery={id} aria-labelledby={`${id}-title`} className="aurora-panel space-y-3 p-3 sm:p-4">
+  return <Surface as="section" level="panel" data-gallery={id} aria-labelledby={`${id}-title`} className="space-y-3">
     <h2 id={`${id}-title`} className="text-base font-semibold">{title}</h2>
     {children}
-  </section>;
+  </Surface>;
 }
 const Row = ({ children }: { children: ReactNode }) => <div className="flex flex-wrap items-center gap-2">{children}</div>;
 
@@ -132,13 +140,13 @@ function Disclosures() {
   const [asked, setAsked] = useState(0);
   const [mounts, setMounts] = useState(0);
   return <Section id="disclosures" title="Disclosure">
-    <div className="aurora-inset divide-y divide-border/60 rounded-xl px-3">
+    <Surface level="list" className="px-3">
       <Disclosure lazy title={t("detailHistory")}><Mounted onMount={() => setMounts(count => count + 1)} /></Disclosure>
       <Disclosure icon={<Paperclip aria-hidden />} title={t("detailMedia", { count: 2 })} open={open} onOpenChange={next => {
         if (next) setOpen(true);
         else setAsked(count => count + 1);
       }}><Button size="sm" variant="outline" onClick={() => setOpen(false)}>{t("closeNote")}</Button></Disclosure>
-    </div>
+    </Surface>
     <Disclosure boxed defaultOpen title={t("inboxSettings")} detail={t("inboxIntake")}><Choice defaultChecked>{t("inboxIntake")}</Choice></Disclosure>
     <output data-testid="disclosure-log" className="text-sm tabular-nums">{mounts}/{asked}</output>
   </Section>;
@@ -149,6 +157,68 @@ function Mounted({ onMount }: { onMount: () => void }) {
   return <p className="text-control">POS-0142</p>;
 }
 
+function Surfaces() {
+  const { t } = useI18n();
+  const [view, setView] = useState("queue");
+  const [filter, setFilter] = useState("all");
+  const [lane, setLane] = useState<TicketStatus>("new");
+  return <Section id="surfaces" title="Surface and Segmented">
+    <Row><Segmented label="View" value={view} onChange={setView} iconsOnPhone options={[
+      { value: "queue", label: t("queueLabel"), icon: List }, { value: "board", label: "Board", icon: Columns3 }, { value: "table", label: "Table", icon: Table2 },
+    ]} /></Row>
+    <Segmented fill label={t("filterTickets")} value={filter} onChange={setFilter} options={[
+      { value: "all", label: t("allTickets"), count: 12 }, { value: "active", label: t("activeTickets"), count: 7 }, { value: "archive", label: t("archive"), count: "–" },
+    ]} />
+    <Segmented fill stacked followFocus label={t("boardStatusTabs")} value={lane} onChange={setLane}
+      options={statuses.map(({ value, labelKey, icon }, index) => ({ value, icon, label: t(labelKey), count: index * 7 }))} />
+    <Surface className="text-control">{t("myTicketsEmptyHint")}</Surface>
+    <Surface as="ul" level="list">{statuses.slice(0, 3).map(status => <li key={status.value} className="px-3 py-2 text-control">{t(status.labelKey)}</li>)}</Surface>
+  </Section>;
+}
+
+function Overlays() {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [log, setLog] = useState("");
+  const { ask, prompt } = useConfirm();
+  const leave = async () => {
+    const yes = await ask({ title: t("discardChanges"), description: t("leaveTicketDraft"), confirmLabel: t("discardChanges") });
+    setLog(current => `${current}${yes ? "yes" : "no"} `);
+    if (yes) setOpen(false);
+  };
+  return <Section id="overlays" title="Dialog, Confirm, Menu and Popover">
+    <Row>
+      <Button variant="outline" onClick={() => setOpen(true)}>Dialog</Button>
+      <Button variant="outline" onClick={() => { void leave(); }}>Confirm</Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<IconButton variant="outline" label={t("customerQueueMore")} />}><MoreHorizontal aria-hidden /></DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuGroup><DropdownMenuLabel>POS-0142</DropdownMenuLabel>
+          <DropdownMenuItem onClick={() => setLog(current => `${current}edit `)}><Pencil aria-hidden />{t("edit")}</DropdownMenuItem>
+          <DropdownMenuItem>{t("newTicket")}</DropdownMenuItem></DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem><Trash2 aria-hidden />{t("discardDraft")}</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <TicketFilterPopover activeCount={2} onClear={() => undefined}>
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <Field label={t("ticketStatus")}><Select><option>{t("allTickets")}</option></Select></Field>
+          <Field label={t("topic")}><Input /></Field>
+        </div>
+      </TicketFilterPopover>
+      <output data-testid="overlay-log" className="text-sm">{log.trim()}</output>
+    </Row>
+    <Dialog open={open} onOpenChange={next => { if (!next) void leave(); }} title={t("newTicket")} description="Point of sale (POS)">
+      <form className="grid gap-3" onSubmit={event => { event.preventDefault(); setOpen(false); }}>
+        <Field label={t("topic")}><Input autoFocus defaultValue="POS-0142" /></Field>
+        <Field label={t("description")}><Textarea /></Field>
+        <DialogFooter onCancel={() => { void leave(); }}><Button type="submit">{t("save")}</Button></DialogFooter>
+      </form>
+    </Dialog>
+    {prompt}
+  </Section>;
+}
+
 createRoot(document.getElementById("root")!).render(<LanguageProvider>
   <main className="mx-auto grid max-w-4xl gap-3 p-3">
     <h1 className="text-lg font-semibold">Component gallery</h1>
@@ -157,6 +227,8 @@ createRoot(document.getElementById("root")!).render(<LanguageProvider>
     <Fields />
     <Messages />
     <Disclosures />
+    <Surfaces />
+    <Overlays />
   </main>
   <HintHost />
 </LanguageProvider>);

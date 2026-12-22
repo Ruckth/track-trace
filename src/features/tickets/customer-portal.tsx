@@ -11,6 +11,8 @@ import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
+import { Segmented } from "@/components/ui/segmented";
+import { Surface } from "@/components/ui/surface";
 import { CustomerTicketWizard } from "./customer-ticket-wizard";
 import { useI18n } from "@/lib/i18n";
 import { type ProjectSummary } from "@/lib/types";
@@ -173,6 +175,7 @@ export function CustomerPortal({ viewer, onLogout }: {
         }} /> : null}
       {composer.hasDraft && composer.owner && <div className="mt-3"><DiscardTicketDraft busy={composer.busy} owner={composer.owner} onDiscard={composer.discard} /></div>}
     </Dialog>
+    {composer.prompt}
   </main>;
 }
 
@@ -188,7 +191,7 @@ class ProjectTicketsBoundary extends Component<{ children: ReactNode }, { denied
 
 function RecoveryReminder({ onOpen, className }: { onOpen: () => void; className?: string }) {
   const { t } = useI18n();
-  return <div role="status" className={cn("aurora-inset mb-3 rounded-xl px-3 sm:mb-4 sm:pb-2", className)}>
+  return <Surface role="status" className={cn("mb-3 sm:mb-4 sm:pb-2 py-0", className)}>
     <button type="button" onClick={onOpen} aria-describedby="customer-recovery-hint"
       className="flex min-h-control w-full items-center gap-3 rounded-xl text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <KeyRound aria-hidden className="size-5 shrink-0 text-tone-amber" />
@@ -196,7 +199,7 @@ function RecoveryReminder({ onOpen, className }: { onOpen: () => void; className
       <ChevronRight aria-hidden className="size-4 shrink-0" />
     </button>
     <p id="customer-recovery-hint" className="pl-8 text-xs leading-5 text-muted-foreground max-sm:sr-only">{t("recoveryCodeNeeded")}</p>
-  </div>;
+  </Surface>;
 }
 
 /** Names the unsent draft beside the list; the header button continues it. */
@@ -205,7 +208,7 @@ function DraftStrip({ owner, project, foreign, busy, onDiscard, onStartCurrent }
 }) {
   const { t } = useI18n();
   const title = useSyncExternalStore(owner.subscribe, () => owner.getSnapshot().title).trim();
-  return <div role="status" className="aurora-inset mb-4 flex flex-wrap items-start gap-x-3 gap-y-1 rounded-xl px-3.5 py-2.5 text-sm sm:items-center">
+  return <Surface role="status" className="mb-4 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm sm:items-center py-2">
     <PenLine aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary sm:mt-0" />
     <p id="customer-draft-project" className="min-w-0 flex-1 basis-56">
       <span className="font-semibold text-foreground">{t("customerQueueDraftLabel")}: </span>
@@ -219,7 +222,7 @@ function DraftStrip({ owner, project, foreign, busy, onDiscard, onStartCurrent }
       {foreign && <DiscardTicketDraft busy={busy} owner={owner} startCurrent onDiscard={onStartCurrent} />}
       <DiscardTicketDraft busy={busy} owner={owner} onDiscard={onDiscard} />
     </div>
-  </div>;
+  </Surface>;
 }
 
 function ProjectUnavailable() {
@@ -294,22 +297,13 @@ function CustomerTickets({ project, email, composerLabel, onNewTicket, onSelect,
     <div className="aurora-toolbar mb-2 space-y-2 max-sm:border-0 max-sm:bg-transparent max-sm:bg-none max-sm:p-0 max-sm:shadow-none max-sm:backdrop-blur-none sm:mb-3 sm:p-3.5">
       <TicketSearchInput className="min-w-0 space-y-1 text-sm font-medium text-foreground"
         value={query} onChange={onQuery} onClear={() => onQuery("")} label={t("customerQueueSearch")} />
-      <div role="group" aria-label={t("filterTickets")} aria-describedby="customer-filter-count-label" className="grid grid-cols-4 gap-1.5">
-        {options.map(item => {
+      <Segmented fill label={t("filterTickets")} aria-describedby="customer-filter-count-label" value={statusScope} onChange={selectFilter}
+        options={options.map(item => {
           const active = statusScope === item.value;
-          const count = active && !pending ? visibleTickets.length : counts[item.value];
           const showCount = !pending && !searching && (active || all.status !== "LoadingFirstPage");
-          return <button key={item.value} type="button" aria-pressed={active} onClick={() => selectFilter(item.value)}
-            className={cn("flex min-h-control min-w-control flex-auto items-center justify-center gap-1 rounded-full border px-1 py-1.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [overflow-wrap:anywhere] sm:justify-between sm:rounded-lg sm:px-2 sm:text-left",
-              active ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card/85 text-foreground hover:border-primary/45")}>
-            <span aria-hidden="true" className="sm:hidden">{item.short}</span><span className="max-sm:sr-only">{item.label}</span>
-            {/* Loaded-item counts need the wider layout to read as counts, not totals; phones keep the status line below. */}
-            {!searching && <span className={cn("shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums max-sm:hidden", active ? "bg-primary-foreground text-primary" : "bg-muted text-muted-foreground")}>
-              {showCount ? count : <span className="block h-2 w-2" aria-hidden="true" />}
-            </span>}
-          </button>;
-        })}
-      </div>
+          // Counts cover loaded Tickets only, so phones leave them to the status line below.
+          return { ...item, count: searching ? undefined : showCount ? active ? visibleTickets.length : counts[item.value] : "–" };
+        })} />
       <p id="customer-filter-count-label" className="sr-only">{language === "th" ? "จำนวน Ticket ที่โหลดแล้วตามสถานะ" : "Counts reflect loaded Tickets by status"}</p>
     </div>
     <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 px-1 pb-1.5 sm:block sm:pb-0">

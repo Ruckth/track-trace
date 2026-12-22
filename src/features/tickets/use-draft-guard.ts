@@ -1,5 +1,6 @@
 import { useBlocker } from "@tanstack/react-router";
 import { useRef } from "react";
+import { useConfirm } from "@/components/ui/confirm";
 import { useI18n } from "@/lib/i18n";
 import { APP_PATHS, normalizePathname } from "@/lib/app-routes";
 
@@ -19,6 +20,8 @@ export function useDraftGuard(
 ) {
   const { t } = useI18n();
   const signingOut = useRef(false);
+  const { ask, prompt } = useConfirm();
+  const askToLeave = () => ask({ title: t("discardDraft"), description: t("leaveTicketDraft"), confirmLabel: t("discardDraft") });
   useBlocker({
     disabled: !hasDraft && !busy,
     enableBeforeUnload: () => !signingOut.current,
@@ -28,14 +31,16 @@ export function useDraftGuard(
       const project = "project" in current.search ? current.search.project : undefined;
       const nextProject = "project" in next.search ? next.search.project : undefined;
       if (!leaving && (!busy || project === nextProject)) return false;
-      if (!window.confirm(t(leaving ? "leaveTicketDraft" : "switchDuringUpload"))) return true;
+      const agreed = leaving ? await askToLeave()
+        : await ask({ title: t("switchProjects"), description: t("switchDuringUpload"), confirmLabel: t("switchProjects") });
+      if (!agreed) return true;
       await cancelAndSettle();
       return false;
     },
   });
 
-  return async () => {
-    if (signingOut.current || ((hasDraft || busy) && !window.confirm(t("leaveTicketDraft")))) return;
+  const signOut = async () => {
+    if (signingOut.current || ((hasDraft || busy) && !await askToLeave())) return;
     signingOut.current = true;
     try {
       await cancelAndSettle();
@@ -47,4 +52,5 @@ export function useDraftGuard(
     // A successful sign-out reloads the document. Keep beforeunload disarmed
     // until it leaves, including the interval after the request resolves.
   };
+  return { signOut, prompt };
 }

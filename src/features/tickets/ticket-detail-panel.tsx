@@ -15,6 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadio
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Spinner } from "@/components/ui/spinner";
+import { Surface } from "@/components/ui/surface";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { staffTicketActions } from "@/lib/staff-ticket-queue";
 import { type Annotation, isActiveAnnotation, type Ticket, type TicketStatus } from "@/lib/types";
@@ -270,7 +271,7 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
       {staff && <TicketConversation ticket={ticket} role="staff" onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest} />}
     </>}
     {staff && archived && <TicketAssignment ticket={ticket} />}
-    <div className="aurora-inset divide-y divide-border/60 rounded-xl px-3">
+    <Surface level="list" className="px-3">
       {ticket.media.length > 0 && <Disclosure summaryRef={mediaButton} icon={<Paperclip aria-hidden />} title={t("detailMedia", { count: ticket.media.length })}
         open={mediaOpen} onOpenChange={open => {
           // The viewer may still hold an unsaved note, so it decides whether the section can close.
@@ -312,7 +313,7 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
           {staff && error && <Notice>{error}</Notice>}
         </div>
       </Disclosure>}
-    </div>
+    </Surface>
     <footer className="px-1 text-xs leading-5 text-muted-foreground">
       {staff && <>{staffCopy.origin[ticket.origin]}{ticket.createdVia ? ` ${staffCopy.via[ticket.createdVia]}` : ""} · </>}
       {t("createdAt", { date: formatDate(ticket.createdAt) })} · {t("updatedOn", { date: formatDate(ticket.updatedAt) })}

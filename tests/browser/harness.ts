@@ -77,6 +77,14 @@ declare global { interface Window { draftStats: DraftStats } }
 export function disclosure(scope: Page | Locator, title: string, { open = false } = {}) {
   return scope.locator(open ? "details[open] > summary" : "summary").filter({ hasText: new RegExp(`^\\s*${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) });
 }
+/** Answers the app's own question. Cancel keeps the work; confirming presses the second button. */
+export async function answer(page: Page, question: string | RegExp, choice: "confirm" | "cancel" | "Escape") {
+  const prompt = page.getByRole("alertdialog").filter({ hasText: question });
+  await prompt.waitFor();
+  if (choice === "Escape") await page.keyboard.press("Escape");
+  else await prompt.getByRole("button").nth(choice === "confirm" ? 1 : 0).click();
+  await prompt.waitFor({ state: "hidden" });
+}
 export function copy(language: Language, key: keyof typeof translations.en, values?: Record<string, string | number>) { return translate(language, key, values); }
 export async function open(browser: Browser, role: "staff" | "customer", language: Language = "en", configure?: (context: BrowserContext) => Promise<void>, device: Pick<BrowserContextOptions, "hasTouch" | "isMobile" | "viewport"> = {}) {
   const context = await newContext(browser, { permissions: ["camera"], viewport: { width: 1280, height: 900 }, ...device });

@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
+import { Surface } from "@/components/ui/surface";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { staffGoogleChangeIntent } from "../../shared/staff-google-change";
 import { staffInvitationIntent } from "../../shared/staff-invitation-intent";
@@ -150,7 +151,7 @@ function GoogleBindingForm({ member, ownAccount, onRequest, onCancel }: {
     });
   }
 
-  return <form className="space-y-3 rounded-md border border-transparent bg-muted/40 p-3" aria-labelledby="google-binding-heading" onSubmit={onSubmit} autoComplete="off">
+  return <Surface as="form" className="space-y-3" aria-labelledby="google-binding-heading" onSubmit={onSubmit} autoComplete="off">
     <h3 id="google-binding-heading" className="break-words font-medium" tabIndex={-1} ref={focusMessage}>
       {t("staffGoogleAccountFor", { email: member.email })}
     </h3>
@@ -175,7 +176,7 @@ function GoogleBindingForm({ member, ownAccount, onRequest, onCancel }: {
       <Button disabled={!evidenceRef.trim() || (kind === "replace" && (!verifiedEmail.trim() || !googleSubject.trim()))}>{t("sendCode")}</Button>
       <Button type="button" variant="outline" onClick={onCancel}>{t("cancel")}</Button>
     </div>
-  </form>;
+  </Surface>;
 }
 
 export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
@@ -271,15 +272,15 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
           <Button disabled={busy || !email.trim()}>{t("inviteStaff")}</Button>
         </div>
       </form>
-      {link ? <div className="space-y-2 rounded-md border border-transparent bg-muted/40 p-3" role="status" tabIndex={-1} ref={focusMessage}>
+      {link ? <Surface className="space-y-2" role="status" tabIndex={-1} ref={focusMessage}>
         <p className="text-sm">{t("inviteCreated", { email: link.email })}</p>
         <output className="block break-all rounded bg-muted p-2 font-mono text-xs">{link.url}</output>
         <Button type="button" variant="outline" onClick={() => void copy(link.url, t("linkCopied"))}><Copy aria-hidden="true" />{t("copyLink")}</Button>
-      </div> : null}
+      </Surface> : null}
       {bindingMember ? <GoogleBindingForm key={bindingMember.staffId} member={bindingMember}
         ownAccount={bindingMember.staffId === ownerStaffId} onRequest={input => requestBindingChange(bindingMember, input)}
         onCancel={() => { setBindingMember(null); returnFocus.current?.focus(); }} /> : null}
-      {pending ? <form className="space-y-2 rounded-md border border-transparent bg-muted/40 p-3" aria-labelledby="team-confirm-heading" onSubmit={event => void onConfirm(event)}>
+      {pending ? <Surface as="form" className="space-y-2" aria-labelledby="team-confirm-heading" onSubmit={event => void onConfirm(event)}>
         <h3 id="team-confirm-heading" className="break-words font-medium" tabIndex={-1} ref={focusMessage}>{pending.action}</h3>
         {pending.review ? <dl className="space-y-1 break-all text-sm">
           {pending.review.map(({ label, value }) => <div key={label}><dt className="font-medium">{label}</dt><dd>{value}</dd></div>)}
@@ -297,11 +298,11 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
             setPending(null); setCode(""); setError(""); returnFocus.current?.focus();
           }}>{t("cancel")}</Button>
         </div>
-      </form> : null}
+      </Surface> : null}
       {error ? <Notice focus>{error}</Notice> : null}
       <section aria-labelledby="team-heading">
         <h3 id="team-heading" className="mb-2 font-medium">{t("teamTitle")}</h3>
-        {admin.team === undefined ? <Loading label={t("loadingWorkspace")} /> : <ul className="divide-y divide-border/60 overflow-hidden rounded-md border border-transparent bg-muted/40">
+        {admin.team === undefined ? <Loading label={t("loadingWorkspace")} /> : <Surface as="ul" level="list">
           {staff.map(member => <li key={member.staffId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
             <span className="min-w-0 text-sm">
               <span className="font-medium">{member.name}</span> <span className="text-muted-foreground">{member.email}</span>
@@ -328,11 +329,11 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
                 }}>{t(member.googleBindingRevoked ? "googleBindingRevoked" : "staffGoogleAccount")}</Button>
             </span>
           </li>)}
-        </ul>}
+        </Surface>}
       </section>
       {admin.team?.invitations.length ? <section aria-labelledby="pending-invites-heading">
         <h3 id="pending-invites-heading" className="mb-2 font-medium">{t("pendingInvites")}</h3>
-        <ul className="divide-y divide-border/60 overflow-hidden rounded-md border border-transparent bg-muted/40">
+        <Surface as="ul" level="list">
           {admin.team.invitations.map(invite => <li key={invite.invitationId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
             <span>{invite.email} · {t(invite.role === "owner" ? "roleOwner" : "roleStaff")}{invite.expired ? ` · ${t("expired")}` : ""}</span>
             <span className="flex gap-1">
@@ -351,7 +352,7 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
               <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => { await admin.revoke({ invitationId: invite.invitationId }); })}>{t("revoke")}</Button>
             </span>
           </li>)}
-        </ul>
+        </Surface>
       </section> : null}
     </div>
   );

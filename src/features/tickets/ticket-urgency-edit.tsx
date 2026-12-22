@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Surface } from "@/components/ui/surface";
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { useStaffCopy } from "@/lib/staff-copy";
@@ -44,7 +45,7 @@ export function TicketUrgencyEdit({ item, operations, onClose }: {
     if (saved) onClose();
   }
 
-  return <form className="space-y-3 rounded-lg border border-transparent bg-muted/40 p-3" onSubmit={event => { event.preventDefault(); void save(); }}
+  return <Surface as="form" className="space-y-3" onSubmit={event => { event.preventDefault(); void save(); }}
     onKeyDown={event => {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -70,5 +71,5 @@ export function TicketUrgencyEdit({ item, operations, onClose }: {
       <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>{t("cancel")}</Button>
       <Button disabled={busy || conflict || !changed}>{t("saveUrgency")}</Button>
     </div>
-  </form>;
+  </Surface>;
 }

@@ -30,7 +30,7 @@ export function useComposer(project: ProjectSummary | null | undefined, logout: 
   const subscribe = entry?.owner.subscribe ?? subscribeIdle;
   const hasDraft = useSyncExternalStore(subscribe, entry?.owner.hasContent ?? getFalse);
   const busy = useSyncExternalStore(subscribe, entry?.owner.isSubmitting ?? getFalse);
-  const signOut = useDraftGuard(hasDraft, busy, async () => { await lifetime.current.entry?.owner.cancelAndSettle(); }, logout);
+  const guard = useDraftGuard(hasDraft, busy, async () => { await lifetime.current.entry?.owner.cancelAndSettle(); }, logout);
   function replace(next: typeof entry) {
     lifetime.current.entry?.owner.dispose();
     lifetime.current.entry = next;
@@ -39,7 +39,9 @@ export function useComposer(project: ProjectSummary | null | undefined, logout: 
   function complete() { replace(null); setOpen(false); }
   return {
     owner: entry?.owner, project: entry?.project, open,
-    busy, hasDraft, signOut,
+    busy, hasDraft, signOut: guard.signOut,
+    /** Asks before a draft is lost. Render it once in the workspace. */
+    prompt: guard.prompt,
     foreignDraft: Boolean(hasDraft && entry && project && entry.project._id !== project._id),
     startCurrentProject() {
       if (!project || busy) return;
