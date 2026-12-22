@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "@convex/_generated/api";
@@ -31,6 +32,27 @@ export function useTicketSteps(id: Id<"tickets">) {
 }
 
 export const useStepLinks = (id: Id<"tickets">, cell: { part: string; step: string }) => useQuery(api.steps.links, { id, ...cell });
+
+/** A viewing address lasts an hour; the link to open the page elsewhere is renewed before that. */
+const RENEW_MS = 25 * 60 * 1000;
+
+/** `frame` never changes while the page is shown, so it does not reload; `fresh` can be opened at any time. Null: nothing to show. */
+export function useStepPage(id: Id<"tickets">, pageId: Id<"ticketPages">, path: string) {
+  const open = useMutation(api.pages.openStaffPage);
+  const [address, setAddress] = useState<{ frame: string; fresh: string } | null | undefined>(undefined);
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      const result = await settled(open({ id, pageId, path }));
+      const url = "value" in result ? result.value : null;
+      if (active) setAddress(before => url ? { frame: before?.frame ?? url, fresh: url } : before ?? null);
+    };
+    void load();
+    const timer = setInterval(() => { void load(); }, RENEW_MS);
+    return () => { active = false; clearInterval(timer); };
+  }, [open, id, pageId, path]);
+  return address;
+}
 
 export const useStepHistory = (id: Id<"tickets">) => useQuery(api.steps.history, { id });
 

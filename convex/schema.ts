@@ -569,6 +569,8 @@ export default defineSchema({
     actorCustomerId: v.optional(v.id("customers")),
     actorStaffId: v.optional(v.id("staff")),
     sessionId: sessionReference,
+    // Only staff open it, from a step; it never gets a share link. Absent: anyone with the link.
+    audience: v.optional(v.literal("staff")),
     inputDigest: v.string(),
     entryPath: v.string(),
     manifest: v.array(pageManifestEntry),
@@ -594,6 +596,7 @@ export default defineSchema({
   }).index("by_request", ["requestId"])
     .index("by_share_key", ["shareKey"])
     .index("by_ticket", ["ticketId", "state", "createdAt"])
+    .index("by_ticket_audience", ["ticketId", "audience", "state", "createdAt"])
     .index("by_state_expires", ["state", "expiresAt"])
     .index("by_reclaim", ["reclaimAfter"])
     .index("by_write_check", ["writeCheckAt"]),

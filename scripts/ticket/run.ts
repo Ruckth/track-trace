@@ -45,13 +45,14 @@ import {
   whoamiOutput,
 } from "./output";
 import { commandDiscoveryOutput, humanHelp } from "./registry";
-import type { SessionTokens, TicketRemote } from "./remote";
+import type { SessionTokens, StepLink, TicketRemote } from "./remote";
 import type { TicketImages } from "./images";
 import { TicketSessions, credentialError, type StaffAccess } from "./session";
 import { readPageBundle } from "./pages";
 import { readAskFile } from "./asks";
 import { readStepCode } from "./step-code";
-import { readPlanFile, stepsOutput } from "./steps";
+import { readStepPages, stepPageRequestId } from "./step-pages";
+import { checkStepTarget, readPlanFile, stepsOutput } from "./steps";
 
 export type TicketCliDeps = {
   remote: TicketRemote;
@@ -353,11 +354,20 @@ export async function runTicketCli(argv: string[], deps: TicketCliDeps): Promise
       const ticket = formatTicketNumber(command.ref.ticketNumber, command.ref.projectKey);
       const plan = command.plan === undefined ? undefined : await readPlanFile(command.plan);
       // Files are read and checked before signing in, so a mistake needs no session.
-      const links = command.code && await Promise.all(command.code.map(readStepCode));
+      const code = command.code && await Promise.all(command.code.map(readStepCode));
+      const sets = command.pages && await readStepPages(command.pages, command.folder);
       if (plan || command.change) requestId = command.requestId ?? deps.newRequestId();
-      const { url, token } = await sessions.requireStaff(target);
+      const { url, token, session } = await sessions.requireStaff(target);
+      const links: StepLink[] = [];
+      // A typo or a plan that still waits is refused before any page is sent.
+      if (sets) checkStepTarget(await deps.remote.readSteps(url, token, ticket), command.change!);
+      for (const { bundle, pages } of sets ?? []) {
+        const pageId = await deps.remote.publishStepPage(url, token, { ticket, requestId: await stepPageRequestId(ticket, session.email, bundle), bundle });
+        links.push(...pages.map(page => ({ kind: "page" as const, pageId, ...page })));
+      }
+      links.push(...code ?? []);
       const saved = plan ? await deps.remote.saveSteps(url, token, { ticket, ...plan, requestId: requestId! }) : undefined;
-      const updated = command.change ? await deps.remote.updateSteps(url, token, { ticket, ...command.change, ...(links ? { links } : {}), requestId: requestId! }) : undefined;
+      const updated = command.change ? await deps.remote.updateSteps(url, token, { ticket, ...command.change, ...(links.length ? { links } : {}), requestId: requestId! }) : undefined;
       return succeed(jsonLine(stepsOutput(target, await deps.remote.readSteps(url, token, ticket), { open: command.open, requestId, ...saved, ...updated })));
     }
     if (command.kind === "pagePublish") {

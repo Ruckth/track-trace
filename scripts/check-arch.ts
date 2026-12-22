@@ -226,6 +226,7 @@ export const PUBLIC_REGISTRATIONS: Record<string, string> = {
   "pilot_release.ts:ticketCapabilities": "actorQuery",
   "identity_staff_recovery.ts:changeBinding": "ownerMutation",
   "pages.ts:listTicketPages": "actorQuery",
+  "pages.ts:openStaffPage": "staffMutation",
   "pages.ts:publishTarget": "actorQuery",
   "pages.ts:revokeTicketPage": "actorMutation",
   "projects.ts:createProject": "ownerMutation",

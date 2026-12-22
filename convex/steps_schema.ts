@@ -25,10 +25,14 @@ export const stepValue = v.object({
   links: v.optional(v.number()),
 });
 
-export const stepLink = v.object({
-  kind: v.literal("code"), repo: v.string(), path: v.string(), start: v.number(), from: v.number(), to: v.number(),
-  text: v.string(), commit: v.optional(v.string()),
-});
+export const stepLink = v.union(
+  v.object({
+    kind: v.literal("code"), repo: v.string(), path: v.string(), start: v.number(), from: v.number(), to: v.number(),
+    text: v.string(), commit: v.optional(v.string()),
+  }),
+  // A staff-only page, and the place in it to look at.
+  v.object({ kind: v.literal("page"), pageId: v.id("ticketPages"), path: v.string(), spot: v.optional(v.string()) }),
+);
 
 const ticketId = v.id("tickets");
 const partFields = {
@@ -59,8 +63,16 @@ export const stepTables = {
     .index("by_ticket", ["ticketId", "order"])
     .index("by_ticket_key", ["ticketId", "key"]),
   // What to look at for one step. It stays with the step until the agent sends something newer.
-  ticketStepLinks: defineTable({ ticketId, part: v.string(), step: v.string(), order: v.number(), link: stepLink, createdAt: v.number() })
-    .index("by_ticket", ["ticketId", "part", "step"]),
+  ticketStepLinks: defineTable({ ticketId, part: v.string(), step: v.string(), order: v.number(), link: stepLink,
+    // Copied from the link: a page nothing links to any more is retired.
+    pageId: v.optional(v.id("ticketPages")), createdAt: v.number() })
+    .index("by_ticket", ["ticketId", "part", "step"])
+    .index("by_page", ["pageId"]),
+  // Short-lived addresses, one staff member each, for the staff-only pages behind steps.
+  ticketPageViews: defineTable({ ticketId, pageId: v.id("ticketPages"), staffId: v.optional(v.id("staff")), key: v.string(), expiresAt: v.number() })
+    .index("by_key", ["key"])
+    .index("by_viewer", ["pageId", "staffId", "expiresAt"])
+    .index("by_ticket", ["ticketId"]),
   ticketStepEvents: defineTable({
     ticketId,
     action: stepAction,

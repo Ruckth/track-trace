@@ -219,6 +219,8 @@ export const COMMAND_REGISTRY = [
       { name: "--ask", value: "question", description: "The question a stuck step needs answered." },
       { name: "--choices", value: "a,b", description: "Two to four short answers to --ask, separated by commas." },
       { name: "--code", value: "file:from-to", description: "Show staff these lines beside the single step, for example src/receipt.tsx:7-12; repeat freely.", repeatable: true },
+      { name: "--page", value: "file.html#spot", description: "Show staff this page inside the single step, opened at the element with that id; repeat freely. Only staff can open it.", repeatable: true },
+      { name: "--pages", value: "folder", description: "The folder --page files live in, when they share styles, pictures or scripts." },
       { name: "--open", description: "Only list what is left for the agent, with staff answers and notes." },
       { name: "--request-id", value: "id", description: "Retry key; generated when omitted." },
       PROD,

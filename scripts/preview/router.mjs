@@ -20,7 +20,7 @@ const validSlot = slot => slot && [slot.app, slot.cloud, slot.site, slot.proxy].
 function csp(slot) {
   const connect = slot ? [origin(slot.cloud), origin(slot.site), `ws://127.0.0.1:${slot.cloud}`].join(" ") : "";
   const script = slot ? "'self'" : "'self' 'unsafe-inline'";
-  return `default-src 'none'; script-src ${script}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${slot ? origin(slot.site) : ""}; media-src 'self' blob: ${slot ? origin(slot.site) : ""}; font-src 'self' data:; connect-src 'self' ${connect}; worker-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-src 'none'; object-src 'none'`;
+  return `default-src 'none'; script-src ${script}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${slot ? origin(slot.site) : ""}; media-src 'self' blob: ${slot ? origin(slot.site) : ""}; font-src 'self' data:; connect-src 'self' ${connect}; worker-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-src ${slot ? origin(slot.site) : "'none'"}; object-src 'none'`;
 }
 
 export async function slotHealthy(slot) {

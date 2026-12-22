@@ -193,6 +193,7 @@ class FakeRemote implements TicketRemote {
     if (this.pageError) throw this.pageError;
     return { ...this.pages[0], entry: input.bundle.entry, fileCount: input.bundle.files.length, totalBytes: input.bundle.totalBytes, created: true, requestId: input.requestId };
   }
+  async publishStepPage(url: string, token: string, input: TicketPagePublishInput) { this.record("publishStepPage", url, token, input); return "p1" as Awaited<ReturnType<TicketRemote["publishStepPage"]>>; }
   async listPages(url: string, token: string, id: TicketDocument["_id"]) { this.record("listPages", url, token, id); return this.pages; }
   async revokePage(url: string, token: string, pageId: string) { this.record("revokePage", url, token, pageId); return true; }
   steps: TicketSteps = { ticket: "TKT-0007", title: "Printer jams", status: "in_progress", plan: null };
@@ -1133,6 +1134,25 @@ test("ticket steps sends one change, reports its request id and explains a typo"
   const sent = remote.calls.length;
   const secret = await run("receipt.test=check", "--code", ".env.local:1");
   assert.deepEqual([secret.exitCode, JSON.parse(secret.stderr).code, remote.calls.length], [EXIT.invalidInput, "STEP_CODE_PRIVATE", sent]);
+
+  // Pages go first, in one upload for each file, and only for a step that can take them.
+  const dir = mkdtempSync(join(tmpdir(), "ticket-step-page-"));
+  try {
+    const page = join(dir, "receipt.html");
+    writeFileSync(page, '<b id="total">1</b><b id="tax">2</b>');
+    const show = (...more: string[]) => run("receipt.test=check", "--page", `${page}#total`, "--page", `${page}#tax`, "--code", "package.json:2", ...more);
+    const early = await show();
+    assert.deepEqual([JSON.parse(early.stderr).code, remote.calls.some(call => call.method === "publishStepPage")], ["STEP_PLAN_MISSING", false]);
+    const steps = [{ key: "test", name: "Test" }];
+    remote.steps = { ...remote.steps, plan: { revision: 1, approvedAt: 1, kinds: [{ key: "screens", name: "Screens", steps }], counts: { done: 0, in_progress: 0, check: 0, stuck: 0, todo: 1 }, total: 1,
+      parts: [{ key: "receipt", name: "Receipt", kind: "screens", steps: [{ key: "test", state: "todo", revision: 0, updatedAt: 0 }] }] } };
+    assert.equal((await show()).exitCode, EXIT.ok);
+    assert.equal(remote.calls.filter(call => call.method === "publishStepPage").length, 1);
+    const sentLinks = (remote.calls.filter(call => call.method === "updateSteps").at(-1)!.args[2] as { links: object[] }).links;
+    assert.deepEqual(sentLinks.slice(0, 2), [{ kind: "page", pageId: "p1", path: "receipt.html", spot: "total" }, { kind: "page", pageId: "p1", path: "receipt.html", spot: "tax" }]);
+    assert.equal(sentLinks.length, 3);
+    assert.equal(JSON.parse((await run("receipt.test=check", "--pages", dir)).stderr).code, "STEPS_PAGE_REQUIRED");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 
   remote.stepError = new ConvexError({ code: "STEP_NOT_FOUND", detail: '"recipt.test" is not in this plan. Did you mean "receipt.test"?' });
   const typo = await run("recipt.test=done");

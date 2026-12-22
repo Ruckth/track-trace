@@ -10,12 +10,12 @@ import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { errorCode } from "../shared/errors";
 import { localFixturesEnabled } from "./local_fixtures";
-import { pageFingerprintInput, isPageHtml, pageContentType, PAGE_LIMITS, pageSecurityHeaders, parseServedPath, sha256Hex, validatePageBundle, encodePagePath } from "../shared/ticket-pages";
+import { pageFingerprintInput, isPageHtml, pageContentType, PAGE_LIMITS, pageSecurityHeaders, SPOT_STYLE, parseServedPath, sha256Hex, validatePageBundle, encodePagePath } from "../shared/ticket-pages";
 
 const STATUS: Record<string, number> = {
   AUTH_REQUIRED: 401, SESSION_EXPIRED: 401, ORIGIN_NOT_ALLOWED: 403, LEGACY_ACCESS_DISABLED: 403,
   TICKET_UNAVAILABLE: 404, PROJECT_NOT_FOUND: 404,
-  PAGE_REQUEST_CONFLICT: 409, PAGE_REVOKED: 409, PAGE_LIMIT_REACHED: 409,
+  PAGE_REQUEST_CONFLICT: 409, PAGE_REVOKED: 409, PAGE_LIMIT_REACHED: 409, PAGE_STEP_LIMIT_REACHED: 409,
   PAGE_UPLOAD_EXPIRED: 409, PAGE_UPLOAD_INCOMPLETE: 409, PAGE_UPLOAD_BUSY: 409,
   PAGE_TOO_LARGE: 413, PAGE_HOST_NOT_CONFIGURED: 500, PAGE_PUBLISH_UNKNOWN: 503,
 };
@@ -177,9 +177,9 @@ async function prepareFile(ctx: ActionCtx, file: SourceFile, prepared: boolean) 
   return { ...file, blob, size: blob.size, rasterType, sha256 };
 }
 
-type PublishedPage = { _id: Id<"ticketPages">; ticket?: string; url: string; entryPath: string; fileCount: number; totalBytes: number; publishedAt: number };
+type PublishedPage = { _id: Id<"ticketPages">; ticket?: string; url?: string; entryPath: string; fileCount: number; totalBytes: number; publishedAt: number };
 function published(page: PublishedPage, created: boolean, requestId: string) {
-  return { ok: true, ticket: page.ticket, url: page.url, pageId: page._id, entry: page.entryPath,
+  return { ok: true, ticket: page.ticket, ...(page.url ? { url: page.url } : {}), pageId: page._id, entry: page.entryPath,
     fileCount: page.fileCount, totalBytes: page.totalBytes, publishedAt: page.publishedAt, created, requestId: requestId.trim() };
 }
 
@@ -208,6 +208,9 @@ export async function publishPage(ctx: ActionCtx, request: Request) {
     await requireIdentity(ctx, request);
     const requestId = request.headers.get("idempotency-key");
     if (!requestId) throw reject("REQUIRED_REQUEST_ID");
+    // Only non-browser clients can send this: it is not among the allowed CORS headers.
+    const audience = request.headers.get("x-ticket-page-audience") ?? undefined;
+    if (audience !== undefined && audience !== "staff") throw reject("INVALID_INPUT");
     let ticket: string;
     try { ticket = decodeURIComponent(match[1]); } catch { throw reject("TICKET_UNAVAILABLE"); }
     // Session, Ticket write access, Project access and lifecycle come before any
@@ -216,7 +219,7 @@ export async function publishPage(ctx: ActionCtx, request: Request) {
     const source = await readBundle(request);
     const prepared = request.headers.get("x-ticket-image-policy") === "v1";
     const sourceDigest = await sha256Hex(new TextEncoder().encode(pageFingerprintInput({
-      ticketId: previous.ticketId, entry: source.entry, files: source.files, ...(prepared ? {} : { imagePolicy: "server" as const }),
+      ticketId: previous.ticketId, entry: source.entry, files: source.files, ...(prepared ? {} : { imagePolicy: "server" as const }), audience,
     })));
     if (previous.digest && previous.digest !== sourceDigest) throw reject("PAGE_REQUEST_CONFLICT");
     if (previous.published) return json(request, 200, published(previous.published, false, requestId));
@@ -226,7 +229,7 @@ export async function publishPage(ctx: ActionCtx, request: Request) {
       files = await prepareFiles(ctx, source.files, prepared);
       manifest = files.map(({ path, size, sha256, rasterType }) => ({ path, size, sha256, rasterType }));
     }
-    const reservation = await ctx.runMutation(internal.pages.reserve, { ticket, requestId, entry: source.entry, manifest, sourceDigest });
+    const reservation = await ctx.runMutation(internal.pages.reserve, { ticket, requestId, entry: source.entry, manifest, sourceDigest, ...(audience ? { audience } : {}) });
     if (reservation.state === "published") {
       return json(request, 200, published(reservation.page, false, requestId));
     }
@@ -271,14 +274,18 @@ function unavailable(headers: Record<string, string>) {
   return new Response("This page is not available.", { status: 404, headers: { ...headers, "Content-Type": "text/plain; charset=utf-8" } });
 }
 
-/** `GET /p/{shareKey}/{path}`: anyone with the link, while published and the Ticket is active. */
+/**
+ * `GET /p/{key}/{path}`: anyone with the share link, while published and the Ticket is active.
+ * A staff member's viewing address works the same way for an hour, and only it may be framed.
+ */
 export async function servePage(ctx: ActionCtx, request: Request) {
   const site = process.env.CONVEX_SITE_URL ?? new URL(request.url).origin;
   const parsed = parseServedPath(new URL(request.url).pathname);
-  const headers = pageSecurityHeaders(site, parsed?.shareKey ?? "invalid");
+  let headers = pageSecurityHeaders(site, parsed?.shareKey ?? "invalid");
   if (!parsed) return unavailable(headers);
   const resolved = await ctx.runQuery(internal.pages.resolve, { shareKey: parsed.shareKey, path: parsed.path });
   if (!resolved) return unavailable(headers);
+  if (resolved.framed) headers = pageSecurityHeaders(site, parsed.shareKey, allowedOrigins());
   if (resolved.redirect !== undefined) {
     return new Response(null, { status: 302, headers: { ...headers, Location: `/p/${parsed.shareKey}/${encodePagePath(resolved.redirect)}` } });
   }
@@ -293,5 +300,6 @@ export async function servePage(ctx: ActionCtx, request: Request) {
   }
   const blob = await ctx.storage.get(resolved.storageId);
   if (!blob) return unavailable(headers);
-  return new Response(blob, { status: 200, headers: { ...headers, "Content-Type": resolved.contentType } });
+  const body = resolved.framed && resolved.contentType.startsWith("text/html") ? new Blob([blob, SPOT_STYLE]) : blob;
+  return new Response(body, { status: 200, headers: { ...headers, "Content-Type": resolved.contentType } });
 }

@@ -13,6 +13,8 @@ export const PAGE_LIMITS = {
   maxDepth: 12,
   /** Published plus in-flight pages on one Ticket. */
   maxPagesPerTicket: 20,
+  /** Pages only staff see, linked from steps. Pages no step links to any more are retired. */
+  maxStaffPagesPerTicket: 60,
 } as const;
 
 const TYPES: Record<string, string> = {
@@ -114,10 +116,10 @@ export type PageManifestEntry = { rasterType?: string; path: string; size: numbe
  * `imagePolicy: "server"`, so the same bytes under the other policy (which
  * stores them as prepared) can never replay as this request.
  */
-export function pageFingerprintInput(input: { ticketId: string; entry: string; files: PageManifestEntry[]; imagePolicy?: "server" }) {
+export function pageFingerprintInput(input: { ticketId: string; entry: string; files: PageManifestEntry[]; imagePolicy?: "server"; audience?: "staff" }) {
   const files = [...input.files].sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
     .map(file => [file.path, file.size, file.sha256]);
-  return JSON.stringify({ v: 1, ticketId: input.ticketId, entry: input.entry, files, ...(input.imagePolicy ? { imagePolicy: input.imagePolicy } : {}) });
+  return JSON.stringify({ v: 1, ticketId: input.ticketId, entry: input.entry, files, ...(input.imagePolicy ? { imagePolicy: input.imagePolicy } : {}), ...(input.audience ? { audience: input.audience } : {}) });
 }
 
 export function encodePagePath(path: string) {
@@ -148,8 +150,9 @@ export function parseServedPath(pathname: string) {
 /**
  * Uploaded pages run in an opaque-origin sandbox on the Convex HTTP host. Only
  * inline code, embedded data and files under this page's own URL prefix load.
+ * Only a staff viewing address names `framedBy`: the Ticket app shows it in a frame.
  */
-export function pageSecurityHeaders(siteUrl: string, shareKey: string): Record<string, string> {
+export function pageSecurityHeaders(siteUrl: string, shareKey: string, framedBy: readonly string[] = []): Record<string, string> {
   const prefix = `${siteUrl.replace(/\/+$/, "")}/p/${shareKey}/`;
   const csp = [
     "sandbox allow-scripts",
@@ -162,7 +165,7 @@ export function pageSecurityHeaders(siteUrl: string, shareKey: string): Record<s
     "connect-src 'none'",
     "form-action 'none'",
     "base-uri 'none'",
-    "frame-ancestors 'none'",
+    `frame-ancestors ${framedBy.length ? framedBy.join(" ") : "'none'"}`,
   ].join("; ");
   return {
     "Content-Security-Policy": csp,
@@ -170,7 +173,8 @@ export function pageSecurityHeaders(siteUrl: string, shareKey: string): Record<s
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "X-Robots-Tag": "noindex, nofollow, noarchive",
-    "X-Frame-Options": "DENY",
+    // It cannot name an origin, so a framed page relies on frame-ancestors alone.
+    ...(framedBy.length ? {} : { "X-Frame-Options": "DENY" }),
     // The sandboxed document has an opaque origin, so fonts and module scripts
     // are cross-origin CORS loads. No credentials are ever involved.
     "Access-Control-Allow-Origin": "*",
@@ -178,6 +182,12 @@ export function pageSecurityHeaders(siteUrl: string, shareKey: string): Record<s
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
   };
 }
+
+/** Added after a page a step links to: the spot staff jump to stands out. */
+export const SPOT_STYLE = "<style>:target{outline:3px solid #f59e0b!important;outline-offset:4px;border-radius:4px;scroll-margin:15vh}</style>";
+
+/** The `id` of a place inside a page, as in `receipt.html#total`. */
+export const isPageSpot = (value: string) => value.length <= 80 && /^[\p{L}\p{M}\p{N}_][\p{L}\p{M}\p{N}_.:-]*$/u.test(value);
 
 /**
  * The one multipart body every client sends to `POST /v1/tickets/{ticket}/pages`:
