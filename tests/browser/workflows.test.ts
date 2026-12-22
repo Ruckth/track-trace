@@ -822,7 +822,7 @@ test("older note history reaches event 31 without advancing the Ticket history c
     const openTicket = staff.page.locator(`button[data-ticket-id="${id}"]`);
     const card = staff.page.locator("article").filter({ has: openTicket });
     // The Ticket is on the Board before the search runs, and leaves it while the search loads.
-    await staff.page.waitForFunction(() => document.querySelectorAll("article[data-ticket-row]").length === 1);
+    await staff.page.getByText(/^\d+ matches$/).waitFor();
     await card.getByText("1 note", { exact: true }).waitFor();
     assert.equal(await card.getByText("1 file", { exact: true }).count(), 1);
     const reference = formatTicketNumber(ticket.ticketNumber, ticket.projectKey);
