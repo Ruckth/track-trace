@@ -979,7 +979,7 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
   });
 }
 
-for (const [device, language, viewport] of [["desktop", "th", { width: 1280, height: 900 }], ["phone", "en", { width: 390, height: 844 }]] as const) for (const lists of [true, false]) {
+for (const [device, language, viewport] of [["desktop", "th", { width: 1280, height: 900 }], ["phone", "en", { width: 390, height: 844 }], ["small phone", "th", { width: 320, height: 1000 }]] as const) for (const lists of [true, false]) {
   test(`${device} ${language}: the New Ticket window keeps its height while it loads in a Project ${lists ? "with" : "without"} product lists`, async () => {
     const labels = (code: string) => lists ? [{ code, en: code, th: code }] : [];
     // The two answers that add rows to the form, once the page has received them.
