@@ -58,12 +58,18 @@ score per flow weights its weakest viewport most.
 
 Write findings as `[blocker|major|minor|polish] description — file:line — suggested change`.
 
-## Latest result (29 November 2026)
+## Latest result (22 December 2026)
+
+Recorded after the shared component work, all 22 cases without an interruption.
 
 | F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| 9.3 | 8.7 | 8.6 | 8.9 | 9.0 | 9.1 | 8.7 | 8.5 |
+| 9.3 | 8.8 | 9.1 | 8.9 | 9.0 | 9.1 | 8.7 | 8.5 |
+
+Changes since 29 November 2026:
+- F2: chosen files are one compact list, and the previous and next file arrows are 44px on touch.
+- F3: every row shows its status in words on phones, which closes the open item.
 
 Open polish items:
-- F3: the phone list shows most statuses as icons, so a sighted user may need to open a Ticket to read its status.
+- F5: the Thai "in progress" label takes two lines in the phone status tabs, so that bar is slightly taller than in English.
 - F8: customers join through single-use invitation links; there is no direct add by email.
