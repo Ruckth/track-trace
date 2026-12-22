@@ -4,58 +4,85 @@ import { resolve } from "node:path";
 import test from "node:test";
 import type { Id } from "../convex/_generated/dataModel";
 import type { TicketSummary } from "../shared/ticket-contracts";
-import { customerQueue, customerQueueCounts, customerQueuePageArgs, customerSearchScope } from "../src/features/tickets/customer-queue";
+import {
+  customerQueuePageArgs, homeSections, neighbor, nextAsk, openAsksInOrder, showSearch, unreadReasons,
+} from "../src/features/tickets/customer-queue";
 
-function row(id: string, status: TicketSummary["status"], createdAt: number, title = id): TicketSummary {
+function row(id: string, status: TicketSummary["status"], createdAt: number, extra: Partial<TicketSummary> = {}): TicketSummary {
   return { _id: id as Id<"tickets">, projectId: "project" as Id<"projects">, projectKey: "POS", ticketNumber: createdAt,
-    title, excerpt: "Printer context", status, lifecycle: "active", version: 0, mediaCount: 0, annotationCount: 0,
-    createdAt, updatedAt: createdAt, tagIds: [], tags: [], urgencyScore: undefined, archivedAt: undefined };
+    title: id, excerpt: "Printer context", status, lifecycle: "active", version: 0, mediaCount: 0, annotationCount: 0,
+    createdAt, updatedAt: createdAt, tagIds: [], tags: [], urgencyScore: undefined, archivedAt: undefined, ...extra };
 }
 
-test("customer Active groups New, Acknowledged and In progress in descending Ticket order", () => {
-  const rows = [row("newest", "new", 50), row("waiting", "waiting", 1), row("working", "in_progress", 5), row("done", "done", 100)];
-  assert.deepEqual(customerQueue(rows, "active").map(item => item._id), ["newest", "working"]);
-  assert.deepEqual(customerQueueCounts(rows), { all: 4, active: 2, waiting: 1, done: 1 });
-  assert.equal(rows[0]._id, "newest", "ordering must not mutate subscription data");
+type OpenAsk = NonNullable<TicketSummary["openAsks"]>[number];
+const ask = (id: string, sentAt: number, neededBy?: number): OpenAsk =>
+  ({ id: id as Id<"customerAsks">, kind: "questions", title: id, questionCount: 2, sentAt, neededBy });
+const ids = (rows: TicketSummary[]) => rows.map(item => item._id as string);
+
+test("home splits issues into Your turn, We're on it and Fixed", () => {
+  const rows = [
+    row("sent", "new", 1), row("working", "in_progress", 5), row("fixed", "done", 2),
+    row("check", "done", 3, { customerCheck: "asked" }), row("confirmed", "done", 4, { customerCheck: "confirmed" }),
+    row("asked", "in_progress", 6, { openAsks: [ask("a", 1)] }), row("waiting", "waiting", 7),
+    row("replied", "waiting", 8, { latestReply: { role: "customer", at: 9, excerpt: "Done", awaitingCustomer: false, answeredCustomerRequest: true } }),
+  ];
+  const sections = homeSections(rows);
+  assert.deepEqual(ids(sections.yourTurn), ["waiting", "asked", "check"]);
+  assert.deepEqual(ids(sections.working), ["replied", "working", "sent"]);
+  assert.deepEqual(ids(sections.fixed), ["confirmed", "fixed"]);
+  assert.equal(rows[0]._id, "sent", "sorting must not mutate subscription data");
+  assert.deepEqual(ids(homeSections([rows[1], rows[1]]).working), ["working"], "an issue appears once");
 });
 
-test("customer feed prioritizes replies needed and then recent thread activity", () => {
-  const waiting = row("waiting", "waiting", 2);
-  const question = { ...row("question", "waiting", 1), latestReply: {
-    role: "staff" as const, at: 10, excerpt: "Which register?", awaitingCustomer: true,
-  } };
-  const latest = { ...row("latest", "in_progress", 3), latestReply: {
-    role: "customer" as const, at: 15, excerpt: "Register 2", awaitingCustomer: false,
-  } };
-  assert.deepEqual(customerQueue([waiting, question, latest, row("new", "new", 4)], "all").map(item => item._id),
-    ["question", "waiting", "latest", "new"]);
+test("Your turn sorts by needed-by day, then newest", () => {
+  const rows = [
+    row("no-day-old", "waiting", 1), row("later", "in_progress", 2, { openAsks: [ask("a", 1, 900)] }),
+    row("no-day-new", "waiting", 3), row("soon", "new", 4, { openAsks: [ask("b", 1, 2_000), ask("c", 2, 500)] }),
+  ];
+  assert.deepEqual(ids(homeSections(rows).yourTurn), ["soon", "later", "no-day-new", "no-day-old"]);
 });
 
-test("customer queue status filters and counts operate on loaded rows", () => {
-  const rows = [row("waiting", "waiting", 7), row("done", "done", 8)];
-  assert.deepEqual(customerQueue(rows, "waiting").map(item => item._id), ["waiting"]);
-  assert.deepEqual(customerQueue(rows, "done").map(item => item._id), ["done"]);
-  assert.deepEqual(customerQueue(rows, "all").map(item => item._id), ["waiting", "done"]);
-  assert.equal(customerQueueCounts([]).all, 0);
+test("an issue opens its most pressing ask and Next moves on to another one", () => {
+  const asks = [ask("late-sent", 5), ask("early-sent", 1), ask("dated", 9, 100)];
+  assert.deepEqual(openAsksInOrder(asks).map(item => item.id as string), ["dated", "early-sent", "late-sent"]);
+  const rows = [row("one", "waiting", 1, { openAsks: [ask("current", 1, 10)] }), row("two", "waiting", 2, { openAsks: [ask("other", 1, 20)] })];
+  assert.deepEqual(nextAsk(rows, "current"), { ticketId: "two", askId: "other" });
+  assert.deepEqual(nextAsk(rows, "other"), { ticketId: "one", askId: "current" });
+  assert.equal(nextAsk(rows.slice(0, 1), "current"), undefined);
 });
 
-test("customer search sends the current status scope to the server", () => {
-  assert.deepEqual(customerSearchScope("active"), { status: undefined, activeOnly: true });
-  assert.deepEqual(customerSearchScope("waiting"), { status: "waiting", activeOnly: undefined });
-  assert.deepEqual(customerSearchScope("done"), { status: "done", activeOnly: undefined });
-  assert.deepEqual(customerSearchScope("all"), { status: undefined, activeOnly: undefined });
+test("search appears from six issues or while a query exists", () => {
+  assert.equal(showSearch(9, ""), false);
+  assert.equal(showSearch(10, ""), true);
+  assert.equal(showSearch(0, "printer"), true);
+});
+
+test("each issue shows one unread reason, the newest", () => {
+  const id = (value: string) => value as Id<"tickets">;
+  const reasons = unreadReasons([
+    { ticketId: id("a"), kind: "status", status: "done", date: 1 }, { ticketId: id("a"), kind: "reply", date: 2 },
+    { ticketId: id("b"), kind: "status", status: "done", date: 1 }, { ticketId: id("c"), kind: "status", status: "in_progress", date: 1 },
+    { ticketId: id("d"), kind: "ask", date: 1 }, { ticketId: id("e"), kind: "reminder", date: 1 },
+  ]);
+  assert.deepEqual([...reasons], [["a", "newReply"], ["b", "fixedNews"], ["c", "updated"], ["d", "newQuestions"], ["e", "reminder"]]);
+});
+
+test("focus goes to the next card, else the one before", () => {
+  assert.equal(neighbor(["a", "b", "c"], "b"), "c");
+  assert.equal(neighbor(["a", "b"], "b"), "a");
+  assert.equal(neighbor(["a"], "a"), undefined);
+  assert.equal(neighbor(["a"], "x"), undefined);
 });
 
 test("customer queue page arguments subscribe directly per group with zero readiness gating", () => {
   const projectId = "project" as Id<"projects">;
   assert.equal(customerQueuePageArgs(undefined, "active", true), "skip");
   assert.equal(customerQueuePageArgs(projectId, "active", false), "skip");
-  assert.deepEqual(customerQueuePageArgs(projectId, "all", true), { projectId, lifecycle: "active" });
   assert.deepEqual(customerQueuePageArgs(projectId, "active", true), { projectId, lifecycle: "active", customerGroup: "active" });
   assert.deepEqual(customerQueuePageArgs(projectId, "waiting", true), { projectId, lifecycle: "active", customerGroup: "waiting" });
   assert.deepEqual(customerQueuePageArgs(projectId, "done", true), { projectId, lifecycle: "active", customerGroup: "done" });
-  for (const filter of ["all", "active", "waiting", "done"] as const) {
-    const args = customerQueuePageArgs(projectId, filter, true);
+  for (const group of ["active", "waiting", "done"] as const) {
+    const args = customerQueuePageArgs(projectId, group, true);
     assert.ok(args !== "skip" && !("legacyCustomerGroup" in args));
   }
 });

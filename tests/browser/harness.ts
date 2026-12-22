@@ -9,7 +9,7 @@ import { convexToJson, jsonToConvex, type JSONValue } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { loadPorts } from "../../scripts/worktree-ports.mjs";
-import { translations, translate } from "../../src/lib/i18n";
+import { translations, translate, type Audience } from "../../src/lib/i18n";
 import { capture, newContext, recordChromium, redact } from "../../scripts/browser-evidence";
 
 export const baseURL = process.env.BROWSER_BASE_URL!;
@@ -77,6 +77,12 @@ declare global { interface Window { draftStats: DraftStats } }
 export function disclosure(scope: Page | Locator, title: string, { open = false } = {}) {
   return scope.locator(open ? "details[open] > summary" : "summary").filter({ hasText: new RegExp(`^\\s*${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) });
 }
+/** Opens a part of a shared DisclosureRow by its title and returns what it shows. */
+export async function openPart(scope: Page | Locator, title: string) {
+  const button = scope.getByRole("button", { name: title, exact: true });
+  await button.click();
+  return scope.locator(`[id="${await button.getAttribute("aria-controls")}"]`);
+}
 /** Answers the app's own question. Cancel keeps the work; confirming presses the second button. */
 export async function answer(page: Page, question: string | RegExp, choice: "confirm" | "cancel" | "Escape") {
   const prompt = page.getByRole("alertdialog").filter({ hasText: question });
@@ -88,7 +94,8 @@ export async function answer(page: Page, question: string | RegExp, choice: "con
   } else await prompt.getByRole("button").nth(choice === "confirm" ? 1 : 0).click();
   await prompt.waitFor({ state: "hidden" });
 }
-export function copy(language: Language, key: keyof typeof translations.en, values?: Record<string, string | number>) { return translate(language, key, values); }
+/** Customer pages pass their audience, so they are matched by the words customers read. */
+export function copy(language: Language, key: keyof typeof translations.en, values?: Record<string, string | number>, audience?: Audience) { return translate(language, key, values, audience); }
 export async function open(browser: Browser, role: "staff" | "customer", language: Language = "en", configure?: (context: BrowserContext) => Promise<void>, device: Pick<BrowserContextOptions, "hasTouch" | "isMobile" | "viewport"> = {}) {
   const context = await newContext(browser, { permissions: ["camera"], viewport: { width: 1280, height: 900 }, ...device });
   let uploads = 0;
@@ -141,7 +148,7 @@ export async function open(browser: Browser, role: "staff" | "customer", languag
   page.on("pageerror", error => errors.push(error.message));
   await page.goto(`${baseURL}/${role}?project=POS`, { waitUntil: "domcontentloaded", timeout: 30_000 });
   try {
-    await page.getByRole("button", { name: copy(language, "newTicket"), exact: true }).first().click({ timeout: 30_000 });
+    await page.getByRole("button", { name: copy(language, "newTicket", {}, role), exact: true }).first().click({ timeout: 30_000 });
   } catch (error) {
     console.error("App startup failure", page.url(), (await page.locator("body").innerText()).slice(-3000), errors);
     await context.close(); throw error;

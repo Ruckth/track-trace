@@ -1,0 +1,84 @@
+# Customer questions
+
+Staff ask the customer of a Ticket for a decision, and the customer answers with a
+few taps. Customers read "issue"; staff read "Ticket". An **ask** is either a set
+of questions (`questions`) or a single yes/no question (`yesno`). It needs an
+active Ticket with a customer owner in a usable Project, and works in the
+text-only pilot. Anything a caller may not see is `ASK_UNAVAILABLE`.
+
+Shared rules: `shared/customer-asks.ts`. Server: `convex/domain/asks.ts`,
+`convex/domain/ask_hooks.ts` (status changes) and `convex/domain/turn.ts` (whose
+turn it is). CLI: [ticket-cli.md](ticket-cli.md#customer-questions).
+
+## States
+
+| State | Meaning | Customer sees |
+| --- | --- | --- |
+| `draft` | Staff are writing it | Nothing |
+| `open` | Sent and waiting | The questions |
+| `answered` | Answered; editable until locked | The questions and answers |
+| `withdrawn` | Withdrawn by staff, or by resolving the Ticket | That it was withdrawn, without its wording |
+
+Sending moves the Ticket to Waiting and adds one post to the conversation. While an
+ask is open it stands at the top of the Ticket, and the screens leave its post out of
+the conversation; it appears there once answered or withdrawn.
+Withdrawing the last open ask returns the Ticket to the status it had when a
+question is what made it wait, unless a written reply is still requested or the
+customer has written or answered something since.
+
+The customer's state is one rule, `customerTicketState` in
+`shared/ticket-state.ts`: **your turn** (an open ask, a written reply owed, or a
+Resolved Ticket not yet checked), **fixed**, **sent** or **working**.
+`customerQueueGroup` stores it as `waiting`, `done` or `active`.
+
+The preview (`latestReply`) and the turn are worked out from the messages, answers
+and status events that still count (`currentReply`), never restored from a saved
+copy. So a withdrawn question or an undone answer leaves nothing behind.
+
+## Limits
+
+10 questions, 2-6 options, 5 open asks and 5 drafts per Ticket, 50 asks per
+Ticket in total, one reminder per ask per 24 hours, needed-by at most 366 days
+ahead. Text limits are in `ASK_LIMITS`.
+
+## Locking and automatic changes
+
+All of these happen inside `applyTicketChange`:
+
+- Staff starting work locks answered asks: the Ticket leaves Waiting, or moves to
+  In Progress or Resolved.
+- Resolving withdraws open asks and sets the "Is it fixed?" check (`asked`).
+- Leaving Resolved clears the check.
+- Undoing a status change unlocks and reopens exactly what that change did, and
+  gives back whose turn it was and the customer's check.
+
+The customer can confirm the fix, or say it is not fixed, which reopens the Ticket
+to In Progress (the shop reward is reversed). Undoing that reopen restores
+Resolved and the reward, while the reopen is still the latest Ticket event.
+Tickets resolved earlier have no check but can still be reopened this way.
+
+## Alerts
+
+- Customer: every ask, staff message and reminder, plus status changes. The status
+  preference controls only status items. Unread staff messages on one Ticket
+  collapse into the newest.
+- Staff: every customer message, answer, "fixed" and "not fixed", to the active
+  assignee or otherwise the active intake team. Each person can turn
+  "Customer replies" off. Unread items for one Ticket and person collapse into the
+  newest, which remembers what it replaced: undoing an answer or a check brings an
+  earlier unread message back.
+
+## After deployment
+
+Run the queue backfill once, because the meaning of the stored groups changed.
+It works in batches: repeat with the returned `continueCursor` until `isDone`,
+then require `missing` and `mismatched` to be 0 across all pages of the audit.
+
+```bash
+pnpm convex:local run customer_queue_migration:backfill
+pnpm convex:local run customer_queue_migration:backfill '{"cursor":"<continueCursor>"}'
+pnpm convex:local run customer_queue_migration:audit
+```
+
+These commands rehearse on the local backend. Running them on a shared deployment
+is part of that deployment's authorized release.

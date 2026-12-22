@@ -1,6 +1,7 @@
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { customerReplied } from "@/components/ticket-customer-reply";
 import { TicketStatusDot } from "@/components/ticket-status-mark";
 import { statuses, statusMeta } from "@/components/ticket-status";
 import { staffTicketActions } from "@/lib/staff-ticket-queue";
@@ -35,8 +36,9 @@ export function TicketRowAction({ item, busy, onMove, onRestore, directMoves }: 
         aria-label={`${label} · ${reference}`} onClick={() => onRestore?.(item._id)}>{label}</Button>
     </span>;
   }
-  // Resolved has no next step; Move to offers every other state.
-  const advance = item.status === "done" ? null : staffTicketActions[item.status];
+  // Resolved has no next step, and neither has one that waits for the customer. Move to offers every other state.
+  const waits = item.status === "waiting" && !directMoves && !customerReplied(item);
+  const advance = item.status === "done" || waits ? null : staffTicketActions[item.status];
   if (directMoves) return <div role="group" aria-label={s.moveToLabel(reference)} className="w-full space-y-1">
     <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
       <span>{s.moveTo}</span>{pending}
@@ -54,10 +56,8 @@ export function TicketRowAction({ item, busy, onMove, onRestore, directMoves }: 
   </div>;
 
   const move = <DropdownMenu>
-    <DropdownMenuTrigger disabled={busy} render={advance
-      ? <IconButton size="sm" label={s.moveToLabel(reference)} hint={s.moveTo} />
-      : <Button type="button" variant="ghost" size="sm" className="gap-1 px-2" aria-label={`${s.moveTo} · ${reference}`} />}>
-      {!advance && s.moveTo}<ChevronDown aria-hidden />
+    <DropdownMenuTrigger disabled={busy} render={<IconButton size="sm" label={s.moveToLabel(reference)} hint={s.moveTo} />}>
+      <ChevronDown aria-hidden />
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" className="w-56">
       <DropdownMenuRadioGroup value={item.status} onValueChange={value => {

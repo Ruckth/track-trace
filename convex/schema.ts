@@ -9,6 +9,7 @@ import { v } from "convex/values";
 import { T3_DOCTOR_AUDIENCE } from "../shared/t3-doctor";
 import { assignment, classification, routingTables } from "./routing_schema";
 import { shopTables } from "./shop_schema";
+import { askTables, customerCheckValidator, latestReplyValidator, openAskValidator } from "./ask_schema";
 import { stepTables } from "./steps_schema";
 
 export const tagColor = v.union(v.literal("slate"), v.literal("red"), v.literal("orange"), v.literal("green"), v.literal("blue"), v.literal("violet"));
@@ -103,6 +104,8 @@ const ticketEventAction = v.union(
   v.literal("purge_claimed"),
 );
 
+const replyEvent = v.union(v.literal("reply"), v.literal("answers"), v.literal("fixed"), v.literal("not_fixed"));
+
 const ticketStateValidator = v.object({
   title: v.string(),
   description: v.string(),
@@ -114,6 +117,8 @@ const ticketStateValidator = v.object({
   lifecycle: ticketLifecycle,
   archivedAt: v.optional(v.number()),
   tagIds: v.optional(v.array(v.id("ticketTags"))),
+  // Set on `before` only, so undoing a reopen puts the customer's check back.
+  customerCheck: v.optional(customerCheckValidator),
 });
 
 const ticketCreatedVia = v.union(v.literal("codex"), v.literal("line"));
@@ -137,6 +142,7 @@ export default defineSchema({
   ...lineAiReviewTables,
   ...lineCaptureTables,
   ...lineCaptureMediaTables,
+  ...askTables,
 
   imageChunks: defineTable({ bytes: v.bytes() }),
   projectIntakeStaff: defineTable({
@@ -146,23 +152,33 @@ export default defineSchema({
   staffInboxPreferences: defineTable({
     projectId: v.id("projects"), staffId: v.string(), intake: v.boolean(), assignment: v.boolean(),
     intakeGeneration: v.optional(v.number()), assignmentGeneration: v.optional(v.number()),
+    reply: v.optional(v.boolean()), replyGeneration: v.optional(v.number()),
   }).index("by_project_staff", ["projectId", "staffId"]),
   staffInbox: defineTable({
     projectId: v.id("projects"), staffId: v.string(), ticketId: v.id("tickets"),
-    category: v.union(v.literal("intake"), v.literal("assignment")),
+    category: v.union(v.literal("intake"), v.literal("assignment"), v.literal("reply")),
+    // Set on `reply` items only.
+    event: v.optional(replyEvent),
+    // Unread news this item took the place of, oldest first, so an undo brings it back.
+    replaced: v.optional(v.array(replyEvent)),
     assignmentEventId: v.optional(v.id("ticketAssignmentEvents")),
     intakeMembership: v.optional(v.id("projectIntakeStaff")), readAt: v.optional(v.number()),
     projectVisibilityVersion: v.optional(v.number()), visibilityVersion: v.number(),
     // Pilot epoch and preference generation at insertion; absent outside a pilot or before generations.
     pilotEpoch: v.optional(v.string()), preferenceGeneration: v.optional(v.number()),
-  }).index("by_recipient", ["projectId", "staffId"]).index("by_ticket", ["ticketId"]),
+  }).index("by_recipient", ["projectId", "staffId"]).index("by_ticket", ["ticketId"])
+    .index("by_recipient_read", ["projectId", "staffId", "readAt"]),
   customerInbox: defineTable({
     customerId: v.id("customers"), memberId: v.id("projectMembers"),
-    projectId: v.id("projects"), ticketId: v.id("tickets"), eventId: v.id("ticketEvents"),
-    projectVisibilityVersion: v.optional(v.number()), visibilityVersion: v.number(), status: ticketStatus,
+    projectId: v.id("projects"), ticketId: v.id("tickets"),
+    // Absent means a status item, which alone carries `eventId` and `status`.
+    kind: v.optional(v.union(v.literal("status"), v.literal("ask"), v.literal("reply"), v.literal("reminder"))),
+    askId: v.optional(v.id("customerAsks")), eventId: v.optional(v.id("ticketEvents")),
+    projectVisibilityVersion: v.optional(v.number()), visibilityVersion: v.number(), status: v.optional(ticketStatus),
     restored: v.boolean(), readAt: v.optional(v.number()),
     pilotEpoch: v.optional(v.string()), preferenceGeneration: v.optional(v.number()),
-  }).index("by_member", ["memberId"]).index("by_ticket", ["ticketId"]),
+  }).index("by_member", ["memberId"]).index("by_ticket", ["ticketId"])
+    .index("by_member_read", ["memberId", "readAt"]),
   t3DoctorKeys: defineTable({
     selector: v.string(),
     digest: v.string(),
@@ -237,10 +253,10 @@ export default defineSchema({
     // A step plan exists. Staff lists use it to load totals only for big Tickets.
     hasSteps: v.optional(v.boolean()),
     replyMediaKeys: v.optional(v.array(v.string())),
-    latestReply: v.optional(v.object({
-      role: actorRole, at: v.number(), excerpt: v.string(), awaitingCustomer: v.boolean(),
-      answeredCustomerRequest: v.optional(v.boolean()), hasLink: v.optional(v.boolean()),
-    })),
+    latestReply: v.optional(latestReplyValidator),
+    // Both absent when there is nothing to show.
+    openAsks: v.optional(v.array(openAskValidator)),
+    customerCheck: v.optional(customerCheckValidator),
     ownerCustomerId: v.optional(v.id("customers")),
     origin: actorRole,
     createdVia: v.optional(ticketCreatedVia),
@@ -450,6 +466,7 @@ export default defineSchema({
     answerRequest: v.optional(v.union(v.id("ticketMessages"), v.null())),
     link: v.optional(messageLinkValidator),
     evidence: v.optional(messageEvidenceValidator),
+    askId: v.optional(v.id("customerAsks")),
     // Keys into the Ticket's own `media` ledger, hydrated on read.
     mediaKeys: v.optional(v.array(v.string())),
     uploadIntentId: v.optional(v.id("uploadIntents")),

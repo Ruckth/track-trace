@@ -81,8 +81,10 @@ Clean up with `pnpm browser:evidence clean`.
 ## Verification map
 
 Each check's invariant, the durable state it confirms, and its evidence.
-Workflow checks live in `tests/browser/workflows.test.ts` and
-`tests/browser/workflows-composer.test.ts`. Accessibility checks live
+Workflow checks live in `tests/browser/workflows.test.ts`,
+`tests/browser/workflows-composer.test.ts` and
+`tests/browser/staff-questions.test.ts` (staff side of customer questions; CI
+runs it in the workspace shard, and `STAFF_SHOTS=<directory>` keeps screenshots). Accessibility checks live
 in `tests/browser/accessibility.test.ts`.
 
 | Journey | Selectors | Invariant | Durable state checked | Scope |
@@ -96,11 +98,11 @@ in `tests/browser/accessibility.test.ts`.
 | Purge requeue confirmation (en/th) | browser `confirm` | dismiss sends nothing; accept sends one requeue | transport fixture, no deletion scheduled | |
 | Staff sign-in rate-limit action | `#staff-password` | wrong then right password | session reaches the workspace | |
 | Per-Project views, Focus, result-leave notices, deferred status | view group, Focus, status | view and focus restoration | `getTicket` versions | |
-| **Staff archive and restore** | detail `Actions` → `Archive`, `alertdialog` Cancel / Escape / Archive, archive list `Restore` | Cancel and Escape write nothing and return focus to Archive; confirm archives; restore returns the same Ticket | `lifecycle`, `version` unchanged after dismissal; `archived` with `archivedAt` and the same `tagIds`; `active` with the same `tagIds` after restore | |
+| **Staff archive and restore** | detail `More` → `Archive`, `alertdialog` Cancel / Escape / Archive, archive list `Restore` | Cancel and Escape write nothing and return focus to Archive; confirm archives; restore returns the same Ticket | `lifecycle`, `version` unchanged after dismissal; `archived` with `archivedAt` and the same `tagIds`; `active` with the same `tagIds` after restore | |
 | Keyboard pin placement (en/th) | `markPoint` surface, arrow keys | keyboard-only placement and move | marker position | |
 | Phone layouts (×4) | 320/390 px | no page or surface overflow; three Tickets in three activations | URL `ticket` param | |
 | **Axe canary** | injected unnamed `<button>` | the configured scan reports `button-name` | — | proves scan sensitivity |
-| **Keyboard-only creation** (staff en, customer th) | Escape, Enter, Tab ×25, Shift+Tab ×25, implicit submit | Escape returns focus to New Ticket; Tab stays in the modal; empty submit keeps focus on the title with `aria-invalid` and `aria-describedby` → required message; typing clears it; Enter creates | `getTicket` title | axe on composer and validation state |
+| **Keyboard-only creation** (staff en, customer th) | Escape, Enter, Tab ×25, Shift+Tab ×25, implicit submit | Escape returns focus to New Ticket; Tab stays in the modal; empty submit keeps focus on the title with `aria-invalid` and `aria-describedby` → required message; typing clears it; Enter creates, and the new Ticket opens and takes the focus | `getTicket` title | axe on composer and validation state |
 | **Media dialog** (staff en, customer th) | `openMedia`, Escape | Tab stays in the nested modal; Escape returns focus to the file | — | axe on media dialog |
 | **Archived details and Operations health** (staff en/th) | archive list, `restore`, `detailBack` | archived details have no Edit; Back returns focus to the row | backend-archived Ticket | axe on both |
 | **Component harness** (`tests/browser/components.test.ts`) | `tests/browser/components.html`: real `ProjectSwitcher`, `CustomerTicketRow`, `AppToaster` + `ticketOperations` | three→two Projects keeps exact choices, checked state and keyboard selection; Create Project is separate; menus stay 8 px inside the viewport at 320/375/390/768/1280 from both edges with a long Thai name; rows show one shaped status mark, the written status and one excerpt at every width (light/dark), forced colors and grayscale keep every mark; two status updates keep independently bound Undo actions | in-memory only | screenshots `components-*.png` |

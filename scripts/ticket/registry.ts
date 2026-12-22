@@ -184,6 +184,27 @@ export const COMMAND_REGISTRY = [
     options: [EXPECTED_VERSION, PROD],
   },
   {
+    name: "ask",
+    summary: "Save questions for the customer as a draft on a Ticket, and send them with --send.",
+    authentication: "staff",
+    interactive: false,
+    arguments: [TICKET_ARGUMENT, { name: "file.json", description: "Questions file: { title?, questions: [...] }.", required: true }],
+    options: [
+      { name: "--send", description: "Send the draft to the customer." },
+      { name: "--needed-by", value: "YYYY-MM-DD", description: "Day the answers are needed by (end of that day, local time)." },
+      { name: "--request-id", value: "id", description: "Retry key; generated when omitted. Reuse it to retry the same questions." },
+      PROD,
+    ],
+  },
+  {
+    name: "answers",
+    summary: "Print the questions on a Ticket with the customer's answers.",
+    authentication: "staff",
+    interactive: false,
+    arguments: [TICKET_ARGUMENT],
+    options: [PROD],
+  },
+  {
     name: "steps",
     summary: "Read, plan or update the steps of a big Ticket.",
     authentication: "staff",

@@ -1,6 +1,5 @@
 import type { Id } from "@convex/_generated/dataModel";
 import { Choice } from "@/components/ui/choice";
-import { Disclosure } from "@/components/ui/disclosure";
 import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import type { TicketRoutingClassification } from "../../../shared/ticket-routing";
@@ -8,33 +7,25 @@ import { useRoutingVocabulary } from "./adapters/convex";
 import { useRoutingCopy } from "./routing-copy";
 
 type Vocabulary = { code: string; en: string; th: string }[];
-export function RoutingClassificationFields({ products, symptoms, value, onChange, disabled, discloseCodes = false }: {
+export function RoutingClassificationFields({ products, symptoms, value, onChange, disabled }: {
   products: Vocabulary; symptoms: Vocabulary; value?: TicketRoutingClassification;
-  onChange: (value: TicketRoutingClassification) => void; disabled?: boolean; discloseCodes?: boolean;
+  onChange: (value: TicketRoutingClassification) => void; disabled?: boolean;
 }) {
   const { copy, language } = useRoutingCopy();
   const classification = value ?? { restricted: false };
-  const availableFields = ([{ field: "product", values: products }, { field: "symptom", values: symptoms }] as const)
-    .filter(({ field, values }) => values.length > 0 || classification[field]);
-  const codeFields = availableFields.map(({ field, values }) =>
-    <Field key={field} label={copy[field]}>
-      <Select disabled={disabled} value={classification[field] ?? ""} onChange={event => {
-        onChange({ ...classification, [field]: event.target.value || undefined });
-      }}>
-        <option value="">{copy.unknown}</option>
-        {values.map(item => <option key={item.code} value={item.code}>{item[language]}</option>)}
-        {classification[field] && !values.some(item => item.code === classification[field]) &&
-          <option value={classification[field]} disabled>{copy.unknown} ({classification[field]})</option>}
-      </Select>
-    </Field>
-  );
-  const selectedLabels = availableFields.flatMap(({ field, values }) => {
-    const code = classification[field];
-    return code ? [values.find(item => item.code === code)?.[language] ?? `${copy.unknown} (${code})`] : [];
-  });
   return <div className="grid gap-2 sm:grid-cols-2">
-    {discloseCodes ? codeFields.length > 0 && <Disclosure boxed className="sm:col-span-2" title={copy.classificationDetails}
-      detail={selectedLabels.join(" · ") || undefined} bodyClassName="grid gap-2 sm:grid-cols-2">{codeFields}</Disclosure> : codeFields}
+    {([{ field: "product", values: products }, { field: "symptom", values: symptoms }] as const)
+      .filter(({ field, values }) => values.length > 0 || classification[field])
+      .map(({ field, values }) => <Field key={field} label={copy[field]}>
+        <Select disabled={disabled} value={classification[field] ?? ""} onChange={event => {
+          onChange({ ...classification, [field]: event.target.value || undefined });
+        }}>
+          <option value="">{copy.unknown}</option>
+          {values.map(item => <option key={item.code} value={item.code}>{item[language]}</option>)}
+          {classification[field] && !values.some(item => item.code === classification[field]) &&
+            <option value={classification[field]} disabled>{copy.unknown} ({classification[field]})</option>}
+        </Select>
+      </Field>)}
     <Choice className="sm:col-span-2" disabled={disabled} checked={classification.restricted}
       onChange={event => onChange({ ...classification, restricted: event.target.checked })}>{copy.restricted}</Choice>
   </div>;
@@ -45,7 +36,7 @@ export function TicketRoutingFields({ projectId, value, onChange, disabled }: {
   onChange: (value?: TicketRoutingClassification) => void; disabled: boolean;
 }) {
   const vocab = useRoutingVocabulary(projectId);
-  return <RoutingClassificationFields products={vocab?.products ?? []} symptoms={vocab?.symptoms ?? []} value={value} discloseCodes onChange={next => {
+  return <RoutingClassificationFields products={vocab?.products ?? []} symptoms={vocab?.symptoms ?? []} value={value} onChange={next => {
     onChange(next.restricted || next.product || next.symptom ? next : undefined);
   }} disabled={disabled} />;
 }

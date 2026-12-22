@@ -6,6 +6,7 @@ import { internal } from "../_generated/api";
 import { inboxEpoch } from "./inbox";
 import { openForStaff, recordStatusEdge } from "./shop_rewards";
 import { recordCustomerUpdate } from "./inbox";
+import { askStatusHooks } from "./ask_hooks";
 import { validateAnnotationBudget, type AnnotationRecord } from "../annotation_state";
 import { requireLegacyMedia } from "../pilot_access";
 import { requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
@@ -79,7 +80,7 @@ async function recordTicketEvent(
   input: {
     ticketId: Id<"tickets">;
     action: "created" | TicketChangeAction;
-    before?: ReturnType<typeof ticketState>;
+    before?: Doc<"ticketEvents">["before"];
     after?: ReturnType<typeof ticketState>;
     sourceEventId?: Id<"ticketEvents">;
     createdAt: number;
@@ -163,6 +164,10 @@ export async function applyTicketChange(
     author: TicketAuthor;
     sourceEventId?: Id<"ticketEvents">;
     now: number;
+    /** The owner made this change, or hears of it another way. */
+    silentForCustomer?: boolean;
+    /** Who the shop counts as resolving, when the author only undoes their own reopen. */
+    rewardAuthor?: { actorStaffId?: Id<"staff"> };
   },
 ) {
   if (input.changes.media !== undefined || input.changes.annotations !== undefined) requireLegacyMedia();
@@ -181,12 +186,18 @@ export async function applyTicketChange(
     + Number(plan.before.lifecycle !== plan.after.lifecycle);
   const latestReply = input.doc.latestReply;
   const endedWaiting = plan.before.status === "waiting" && plan.after.status !== "waiting";
-  await ctx.db.patch(input.doc._id, {
-    ...plan.patch, inboxVisibilityVersion: visibilityVersion,
-    customerQueueGroup: ticketCustomerQueueGroup(plan.after.status),
+  const turnPatch = {
     ...(endedWaiting && latestReply ? {
       latestReply: { ...latestReply, awaitingCustomer: false, answeredCustomerRequest: undefined },
     } : {}),
+  };
+  Object.assign(turnPatch, await askStatusHooks(ctx, {
+    doc: { ...input.doc, ...turnPatch }, before: plan.before.status, after: plan.after.status,
+    undoneEventId: input.action === "status_undone" ? input.sourceEventId : undefined, now: plan.updatedAt,
+  }));
+  await ctx.db.patch(input.doc._id, {
+    ...plan.patch, inboxVisibilityVersion: visibilityVersion, ...turnPatch,
+    customerQueueGroup: ticketCustomerQueueGroup({ ...input.doc, ...turnPatch, status: plan.after.status }),
   });
   if (plan.before.status !== plan.after.status || plan.before.lifecycle !== plan.after.lifecycle) {
     if (plan.before.lifecycle === "active") await changeTotal(ctx, input.doc.projectId, plan.before.status, -1);
@@ -195,14 +206,14 @@ export async function applyTicketChange(
   const eventId = await recordTicketEvent(ctx, {
     ticketId: input.doc._id,
     action: input.action,
-    before: plan.before,
+    before: { ...plan.before, ...(input.doc.customerCheck ? { customerCheck: input.doc.customerCheck } : {}) },
     after: plan.after,
     ...input.author,
     ...(input.sourceEventId === undefined ? {} : { sourceEventId: input.sourceEventId }),
     createdAt: plan.updatedAt,
   });
-  await recordStatusEdge(ctx, { doc: input.doc, before: plan.before, after: plan.after, author: input.author, now: plan.updatedAt });
-  if (plan.after.lifecycle === "active" && (plan.before.status !== plan.after.status || input.action === "restored")) {
+  await recordStatusEdge(ctx, { doc: input.doc, before: plan.before, after: plan.after, author: input.rewardAuthor ?? input.author, now: plan.updatedAt });
+  if (!input.silentForCustomer && plan.after.lifecycle === "active" && (plan.before.status !== plan.after.status || input.action === "restored")) {
     await recordCustomerUpdate(ctx, input.doc, eventId, plan.after.status, visibilityVersion, input.action === "restored");
   }
   return { eventId, version: plan.version };

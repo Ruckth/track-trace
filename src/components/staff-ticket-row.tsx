@@ -1,6 +1,6 @@
 import type { Id } from "@convex/_generated/dataModel";
 import { statusMeta } from "@/components/ticket-status";
-import { TicketCustomerReply } from "@/components/ticket-customer-reply";
+import { customerReplied, TicketCustomerReply } from "@/components/ticket-customer-reply";
 import { TicketCounts, TicketUpdated } from "@/components/ticket-facts";
 import { TicketPurgeEligibility } from "@/components/ticket-purge-eligibility";
 import { TicketRow } from "@/components/ticket-row";
@@ -29,6 +29,7 @@ export function StaffTicketRow({ item, onSelect, onMove, onRestore, showUnscored
   const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
   const archived = item.lifecycle === "archived";
   return <TicketRow as="article" id={item._id} status={item.status} statusLabel={archived ? t("archive") : t(statusMeta(item.status).labelKey)}
+    statusHidden={item.status === "waiting" && customerReplied(item)}
     title={item.title} label={`${t("viewTicket", { ticket: reference })} · ${item.title}`} reference={reference} excerpt={item.excerpt}
     trailing={(showUnscored || item.urgencyScore !== undefined) && <TicketUrgency score={item.urgencyScore} />}
     note={archived && <TicketPurgeEligibility archivedAt={item.archivedAt} blocked={"purgeBlocked" in item && item.purgeBlocked === true} />}

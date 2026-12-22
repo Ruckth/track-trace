@@ -6,7 +6,7 @@ import { useStaffLanes } from "./lane-adapter";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/react";
-import { customerQueuePageArgs, customerSearchScope, type CustomerQueueFilter } from "./customer-queue";
+import { customerQueuePageArgs, type CustomerQueueGroup } from "./customer-queue";
 import { isTicketSearchWithinLimits } from "../../../shared/ticket-contracts";
 
 /** Browser mutation transport. Operations and rendering never construct clients. */
@@ -33,11 +33,9 @@ export function useTicketCapabilities() {
 }
 
 export function useDraftAdapter() {
-  const client = useConvex();
   return {
     createTicket: useMutation(api.tickets.createTicket),
     createUploadIntent: useMutation(api.uploads.createUploadIntent),
-    readTicket: (id: Id<"tickets">) => client.query(api.tickets.getTicket, { id }),
   };
 }
 
@@ -64,13 +62,13 @@ export function useTicketActivity(id: Id<"tickets"> | null) {
   return { ticketActivity, annotationActivity, mediaEnabled };
 }
 
-export function useCustomerTickets(projectId: Id<"projects"> | undefined, filter: CustomerQueueFilter, enabled = true) {
-  const page = usePaginatedQuery(api.tickets.pageTickets, customerQueuePageArgs(projectId, filter, enabled), { initialNumItems: 20 });
+export function useCustomerTickets(projectId: Id<"projects"> | undefined, group: CustomerQueueGroup, enabled = true) {
+  const page = usePaginatedQuery(api.tickets.pageTickets, customerQueuePageArgs(projectId, group, enabled), { initialNumItems: 20 });
   // If a rollout compatibility scan crosses only nonmatching unbackfilled rows
   // within one read budget, continue until the first match or exhaustion.
   // Indexed groups never hit this path: empty groups return Exhausted and
   // non-empty sparse groups return matches on the first page.
-  const scanning = filter !== "all" && page.results.length === 0
+  const scanning = page.results.length === 0
     && (page.status === "CanLoadMore" || page.status === "LoadingMore");
   const { loadMore, status } = page;
   useEffect(() => {
@@ -79,10 +77,9 @@ export function useCustomerTickets(projectId: Id<"projects"> | undefined, filter
   return { ...page, scanning };
 }
 
-export function useCustomerTicketSearch(projectId: Id<"projects"> | undefined, query: string, filter: CustomerQueueFilter) {
-  return useQuery(api.tickets.searchTickets, projectId && query ? {
-    projectId, lifecycle: "active", search: query, ...customerSearchScope(filter),
-  } : "skip");
+/** Every issue of the Project, whatever its state. */
+export function useCustomerTicketSearch(projectId: Id<"projects"> | undefined, query: string) {
+  return useQuery(api.tickets.searchTickets, projectId && query ? { projectId, lifecycle: "active", search: query } : "skip");
 }
 
 export function useStaffTickets(projectId: Id<"projects"> | undefined, view: string, filter: string, query: string, assignmentFilter?: TicketAssignmentFilter) {

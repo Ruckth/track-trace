@@ -19,6 +19,9 @@ async function bigTicket(token: string, title: string) {
   return { id: ticket._id, reference: formatTicketNumber(ticket.ticketNumber, ticket.projectKey), title };
 }
 const steps = (page: Page) => page.locator('[data-slot="ticket-steps"]');
+const detail = (page: Page) => page.locator("#staff-ticket-detail");
+const statusIs = (page: Page, key: Parameters<typeof copy>[1]) =>
+  detail(page).locator(`[data-slot="dropdown-menu-trigger"][aria-label^="${copy("en", "detailStatus")} · ${copy("en", key)} ·"]`).waitFor();
 const cell = (page: Page, id: string) => steps(page).locator(`[data-cell="${id}"]`);
 async function openTicket(page: Page, id: string) {
   await page.goto(`${baseURL}/staff?project=POS&view=queue&ticket=${id}`);
@@ -48,7 +51,7 @@ test("staff approve an agent's plan, change a step, take it back and resolve wit
     await steps(page).getByText("3 parts, 11 steps").waitFor();
     await steps(page).getByRole("button", { name: "Approve and start" }).click();
     await steps(page).getByText("0 of 11 done").waitFor();
-    await page.locator("#staff-ticket-detail header").getByText(copy("en", "inProgress"), { exact: true }).waitFor();
+    await statusIs(page, "inProgress");
 
     // The agent's work arrives without a reload.
     await convex.mutation(api.steps.update, { token, ticket: ticket.reference, updates: [{ target: "screens.design", state: "done" }, { target: "screens.build", state: "in_progress" }] });
@@ -92,13 +95,13 @@ test("staff approve an agent's plan, change a step, take it back and resolve wit
     await steps(page).getByText("set Receipt, Test to In progress").waitFor();
 
     // Every way to resolve asks once when work is left.
-    const resolve = page.locator("#staff-ticket-detail header").getByRole("button", { name: `${copy("en", "queueResolve")} · ${ticket.reference}` });
+    const resolve = detail(page).getByRole("button", { name: `${copy("en", "queueResolve")} · ${ticket.reference}` });
     await resolve.click();
     await answer(page, "10 steps are not done", "cancel");
     await resolve.waitFor();
     await resolve.click();
     await answer(page, "10 steps are not done", "confirm");
-    await page.locator("#staff-ticket-detail header").getByText(copy("en", "done"), { exact: true }).waitFor();
+    await statusIs(page, "done");
     await disclosure(steps(page), "All steps").click();
     await cell(page, "receipt.test").click();
     assert.equal(await steps(page).getByRole("group", { name: "Receipt, Test" }).count(), 0);
@@ -208,7 +211,7 @@ test("a page opens inside the step at the place that matters, and a tap moves it
   } finally { await context.close(); }
 });
 
-for (const [language, words] of [["en", { add: "Add steps", part: "New part", save: "Add", size: "1 part, 5 steps", undo: "Undo" }], ["th", { add: "เพิ่มขั้นตอน", part: "ชื่องานใหม่", save: "เพิ่ม", size: "1 งาน 5 ขั้นตอน", undo: "เลิกทำ" }]] as const) {
+for (const [language, words] of [["en", { add: "Steps", part: "New part", save: "Add", size: "1 part, 5 steps", undo: "Undo" }], ["th", { add: "ขั้นตอน", part: "ชื่องานใหม่", save: "เพิ่ม", size: "1 งาน 5 ขั้นตอน", undo: "เลิกทำ" }]] as const) {
   test(`phone staff ${language}: steps added by hand fit and keep 44 px squares`, async () => {
     const { page, context, token } = await openWith(await browsers.get(), "staff", language as Language, undefined, { hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 } });
     try {

@@ -694,3 +694,36 @@ test("pilot admission ends at the controller's Ticket disposal deadline", async 
   vi.setSystemTime(now + 60_000);
   await expect(admit()).rejects.toThrow("PILOT_UNAVAILABLE");
 });
+
+test("the text-only pilot can use every customer question operation", async () => {
+  const f = await fixture();
+  const raw = JSON.stringify(releaseEvidence(f.projectId));
+  await configure(raw, firstEpoch);
+  await f.t.mutation(internal.pilot_release.install, { manifest: raw });
+  await f.reconcile(firstEpoch);
+  const staff = await f.signIn.owner();
+  const customer = await f.signIn.customer("alice");
+  await confirmNewRecoveryCode(f, customer);
+  const current = async () => (await f.t.run(ctx => ctx.db.get(f.id)))!.version;
+  const questions = [{ id: "q1", prompt: "Which register?", answer: "text" as const, required: true, options: [] }];
+  const draft = await f.t.mutation(api.asks.saveDraft, { token: staff, ticketId: f.id, title: "", questions, requestId: "pilot-draft" });
+  const spare = await f.t.mutation(api.asks.saveDraft, { token: staff, ticketId: f.id, title: "Spare", questions, requestId: "pilot-spare" });
+  await f.t.mutation(api.asks.deleteDraft, { token: staff, id: spare.id });
+  await f.t.mutation(api.asks.send, { token: staff, id: draft.id, expectedRevision: 1 });
+  await f.t.mutation(api.asks.remind, { token: staff, id: draft.id });
+  await f.t.mutation(api.asks.markSeen, { token: customer, id: draft.id });
+  await f.t.mutation(api.asks.answer, { token: customer, id: draft.id, answers: [{ questionId: "q1", text: "Two" }], requestId: "pilot-answer" });
+  await f.t.mutation(api.asks.retract, { token: customer, id: draft.id });
+  await f.t.mutation(api.asks.withdraw, { token: staff, id: draft.id });
+  await f.t.mutation(api.asks.sendYesNo, { token: staff, ticketId: f.id, prompt: "Working?", requestId: "pilot-yesno" });
+  expect(await f.t.query(api.asks.forTicket, { token: customer, ticketId: f.id })).toHaveLength(2);
+  expect(await f.t.query(api.asks.get, { token: customer, id: draft.id })).toMatchObject({ state: "withdrawn" });
+  await f.t.mutation(api.tickets.updateTicketStatus, { token: staff, id: f.id, status: "done", expectedVersion: await current() });
+  await f.t.mutation(api.asks.confirmFixed, { token: customer, ticketId: f.id, fixed: false, expectedVersion: await current() });
+  await f.t.mutation(api.asks.undoConfirmFixed, { token: customer, ticketId: f.id, expectedVersion: await current() });
+  await f.t.mutation(api.asks.confirmFixed, { token: customer, ticketId: f.id, fixed: true, expectedVersion: await current() });
+  expect((await f.t.query(api.inbox.unread, { token: customer, projectId: f.projectId })).length).toBe(1);
+  expect(await f.t.mutation(api.inbox.markTicketRead, { token: customer, ticketId: f.id })).toBe(true);
+  expect(await f.t.query(api.staff_inbox.unreadCount, { token: staff, projectId: f.projectId })).toBe(0);
+  await f.t.mutation(api.staff_inbox.markTicketRead, { token: staff, ticketId: f.id });
+});

@@ -17,10 +17,10 @@ test("staff links restore valid Project, Ticket, search, archive, lane and healt
   );
 });
 
-test("customer links restore their own filter without staff-only parameters", () => {
+test("customer links restore their Ticket and drop the old filter and staff-only parameters", () => {
   assert.deepEqual(
     customerWorkspaceSearch(parseWorkspaceSearch("?project=POS&filter=active&ticket=abc123&archived=true&lane=done&panel=health")),
-    { project: "POS", filter: "active", ticket: "abc123" },
+    { project: "POS", ticket: "abc123" },
   );
 });
 
@@ -57,11 +57,17 @@ test("staff workflow links retain the result view, status, assignment, and media
   );
 });
 
-test("customer workflow links retain their search, All filter and media section", () => {
+test("customer workflow links retain their search and media section, and old filter links stay harmless", () => {
   assert.deepEqual(
     customerWorkspaceSearch(parseWorkspaceSearch("?q=007&filter=all&section=media&ticket=abc123&view=focus&assignment=mine")),
-    { q: "007", filter: "all", section: "media", ticket: "abc123" },
+    { q: "007", section: "media", ticket: "abc123" },
   );
+});
+
+test("customer links restore an open question set", () => {
+  assert.deepEqual(customerWorkspaceSearch(parseWorkspaceSearch("?project=POS&ticket=abc123&ask=k57abc")), { project: "POS", ticket: "abc123", ask: "k57abc" });
+  assert.equal(customerWorkspaceSearch({ ticket: "abc123", ask: "../x" }).ask, undefined);
+  assert.equal("ask" in staffWorkspaceSearch({ ticket: "abc123", ask: "k57abc" }), false);
 });
 
 test("Project switches clear the previous Project's selection and result context", () => {

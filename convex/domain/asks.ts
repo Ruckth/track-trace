@@ -1,0 +1,468 @@
+/**
+ * Customer questions: drafting, sending, answering and the "Is it fixed?" check.
+ * Only an active Ticket with a customer owner in a usable Project takes part,
+ * and anything a caller may not see is ASK_UNAVAILABLE.
+ */
+
+import { v } from "convex/values";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { actorFields, assertCustomerActor, assertStaffActor, type Actor } from "../authz";
+import { askAnswerValidator, askQuestionValidator } from "../ask_schema";
+import {
+  ASK_LIMITS, normalizeAnswers, normalizeQuestions, questionProblems, yesNoQuestions,
+  type AskAnswer, type AskQuestion,
+} from "../../shared/customer-asks";
+import { requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
+import { hashTicketRequest, normalizeRequestId } from "../ticket_requests";
+import { askQuestions, openAskSummaries, ticketAsks } from "./ask_hooks";
+import { dropUnreadAskAlerts, recordCustomerAlert, unreadAskAlerts } from "./inbox";
+import { notifyStaffReply, undoStaffReply } from "./staff_inbox";
+import { readableTicket } from "./operations";
+import { findUsableProject } from "./projects";
+import { applyTicketChange } from "./tickets";
+import { currentReply, waitingStart } from "./turn";
+import { mutationOperation, queryOperation } from "./operation";
+
+type Ask = Doc<"customerAsks">;
+type Ticket = Doc<"tickets">;
+type Caller = Actor<Id<"customers">, Id<"staff">>;
+
+const DAY = 86_400_000;
+const ANSWERED_WITH_SETS = 5;
+
+const unavailable = () => new Error("ASK_UNAVAILABLE");
+
+/** An active, customer-owned Ticket the caller may use, or null. */
+async function eligibleTicket(ctx: QueryCtx | MutationCtx, actor: Caller, id: Id<"tickets">) {
+  const ticket = await readableTicket(ctx, actor, id);
+  return ticket?.lifecycle === "active" && ticket.ownerCustomerId && await findUsableProject(ctx, actor, ticket.projectId)
+    ? ticket : null;
+}
+
+async function requireTicket(ctx: QueryCtx | MutationCtx, actor: Caller, id: Id<"tickets">) {
+  const ticket = await eligibleTicket(ctx, actor, id);
+  if (!ticket) throw unavailable();
+  return ticket;
+}
+
+/** Customers never see drafts. */
+async function requireAsk(ctx: QueryCtx | MutationCtx, actor: Caller, id: Id<"customerAsks">) {
+  const ask = await ctx.db.get(id);
+  const ticket = ask && await eligibleTicket(ctx, actor, ask.ticketId);
+  if (!ask || !ticket || (actor.role === "customer" && ask.state === "draft")) throw unavailable();
+  return { ask, ticket };
+}
+
+function answersRow(ctx: QueryCtx | MutationCtx, askId: Id<"customerAsks">) {
+  return ctx.db.query("questionAnswers").withIndex("by_ask", q => q.eq("askId", askId)).unique();
+}
+
+async function patchTurn(ctx: MutationCtx, ticket: Ticket, patch: Partial<Pick<Ticket, "openAsks" | "customerCheck" | "latestReply">>) {
+  await ctx.db.patch(ticket._id, { ...patch, customerQueueGroup: ticketCustomerQueueGroup({ ...ticket, ...patch }) });
+}
+
+/** After a question or answer changes, the Ticket's copies of them follow. */
+async function syncTurn(ctx: MutationCtx, ticketId: Id<"tickets">) {
+  const ticket = (await ctx.db.get(ticketId))!;
+  await patchTurn(ctx, ticket, {
+    openAsks: await openAskSummaries(ctx, ticketId),
+    latestReply: await currentReply(ctx, ticket, await ticketAsks(ctx, ticketId)),
+  });
+}
+
+function checkNeededBy(neededBy: number | undefined) {
+  if (neededBy !== undefined && (!Number.isSafeInteger(neededBy) || neededBy <= 0
+    || neededBy > Date.now() + (ASK_LIMITS.neededByDays + 1) * DAY)) throw new Error("ASK_INVALID");
+}
+
+function cleanTitle(title: string) {
+  const text = title.trim();
+  if (text.length > ASK_LIMITS.title) throw new Error("ASK_TOO_LARGE");
+  return text;
+}
+
+function requireRoom(asks: Ask[], draft: boolean) {
+  if (asks.length >= ASK_LIMITS.asksPerTicket
+    || (draft && asks.filter(ask => ask.state === "draft").length >= ASK_LIMITS.draftsPerTicket)) throw new Error("ASK_LIMIT");
+}
+
+/** Create retries compare the immutable input that made the row. */
+async function createReplay(ctx: MutationCtx, ticketId: Id<"tickets">, requestId: string, inputDigest: string, staffId: Id<"staff"> | undefined) {
+  const previous = await ctx.db.query("customerAsks").withIndex("by_ticket_request", q =>
+    q.eq("ticketId", ticketId).eq("requestId", requestId)).first();
+  if (previous && (previous.inputDigest !== inputDigest || previous.createdByStaffId !== staffId)) throw new Error("REQUEST_ID_CONFLICT");
+  return previous;
+}
+
+const digest = async (input: unknown) => (await hashTicketRequest(JSON.stringify(input))).inputDigest;
+
+async function insertAsk(ctx: MutationCtx, ticket: Ticket, input: {
+  kind: Ask["kind"]; title: string; questions: AskQuestion[]; neededBy?: number; requestId: string; inputDigest: string;
+  createdByStaffId?: Id<"staff">;
+}) {
+  const now = Date.now();
+  const { questions, neededBy, ...row } = input;
+  const askId = await ctx.db.insert("customerAsks", {
+    ...row, ...(neededBy === undefined ? {} : { neededBy }), ticketId: ticket._id, projectId: ticket.projectId,
+    state: "draft", questionCount: questions.length, revision: 1, createdAt: now, updatedAt: now,
+  });
+  await ctx.db.insert("questionSets", { askId, ticketId: ticket._id, questions });
+  return (await ctx.db.get(askId))!;
+}
+
+type StaffWrite = MutationCtx & { actor: Caller; session: Doc<"sessionAdmissions"> };
+
+/** Sends a draft: the Ticket waits, the conversation gains one post and the customer hears about it. */
+async function deliver(ctx: StaffWrite, ticket: Ticket, ask: Ask, questions: AskQuestion[]) {
+  if (ticket.status === "done") throw new Error("TICKET_RESOLVED");
+  if (ask.neededBy !== undefined && ask.neededBy < Date.now()) throw new Error("ASK_INVALID");
+  if ((ticket.openAsks?.length ?? 0) >= ASK_LIMITS.openPerTicket) throw new Error("ASK_LIMIT");
+  if (questionProblems(questions).length) throw new Error("ASK_INCOMPLETE");
+  const { actor, session } = ctx;
+  const now = Date.now();
+  let doc = ticket;
+  if (doc.status !== "waiting") {
+    await applyTicketChange(ctx, {
+      doc, expectedVersion: doc.version, changes: { status: "waiting" }, action: "status_changed",
+      // The question itself is the news; a second "Waiting" item would only repeat it.
+      author: { sessionId: session._id, ...actorFields(actor) }, now, silentForCustomer: true,
+    });
+    doc = (await ctx.db.get(doc._id))!;
+  }
+  const title = ask.title || Array.from(questions[0].prompt).slice(0, ASK_LIMITS.title).join("");
+  const body = ask.kind === "yesno" ? questions[0].prompt : title;
+  const messageId = await ctx.db.insert("ticketMessages", {
+    ticketId: doc._id, role: "staff", authorSessionId: session._id, staffId: actor.staffId,
+    body, requestId: `ask:${ask._id}`, requestReply: false, askId: ask._id,
+  });
+  await ctx.db.patch(ask._id, { state: "open", title, messageId, sentAt: now, updatedAt: now });
+  await syncTurn(ctx, doc._id);
+  await recordCustomerAlert(ctx, doc, { kind: "ask", askId: ask._id });
+  return { id: ask._id, revision: ask.revision, state: "open" as const, messageId };
+}
+
+const sent = (ask: Ask) => ({ id: ask._id, revision: ask.revision, state: ask.state, messageId: ask.messageId! });
+
+export const saveDraft = mutationOperation({
+  args: {
+    ticketId: v.id("tickets"), id: v.optional(v.id("customerAsks")), title: v.string(),
+    questions: v.array(askQuestionValidator), neededBy: v.optional(v.number()),
+    expectedRevision: v.optional(v.number()), requestId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    assertStaffActor(ctx.actor);
+    const ticket = await requireTicket(ctx, ctx.actor, args.ticketId);
+    const title = cleanTitle(args.title);
+    const questions = normalizeQuestions(args.questions);
+    const { neededBy } = args;
+    checkNeededBy(neededBy);
+    if (args.id === undefined) {
+      const requestId = normalizeRequestId(args.requestId);
+      const inputDigest = await digest({ kind: "questions", title, questions, neededBy: neededBy ?? null });
+      const previous = await createReplay(ctx, ticket._id, requestId, inputDigest, ctx.actor.staffId);
+      // The caller knows only what it created, so a colleague's later edit still conflicts.
+      if (previous) return { id: previous._id, revision: 1, state: previous.state };
+      requireRoom(await ticketAsks(ctx, ticket._id), true);
+      const ask = await insertAsk(ctx, ticket, {
+        kind: "questions", title, questions, neededBy, requestId, inputDigest, createdByStaffId: ctx.actor.staffId,
+      });
+      return { id: ask._id, revision: ask.revision, state: ask.state };
+    }
+    const ask = await ctx.db.get(args.id);
+    if (!ask || ask.ticketId !== ticket._id) throw unavailable();
+    if (ask.state !== "draft" || ask.kind !== "questions" || args.expectedRevision !== ask.revision) throw new Error("ASK_CONFLICT");
+    const set = (await ctx.db.query("questionSets").withIndex("by_ask", q => q.eq("askId", ask._id)).unique())!;
+    const unchanged = ask.title === title && ask.neededBy === neededBy
+      && JSON.stringify(normalizeQuestions(set.questions)) === JSON.stringify(questions);
+    if (unchanged) return { id: ask._id, revision: ask.revision, state: ask.state };
+    const revision = ask.revision + 1;
+    await ctx.db.patch(ask._id, { title, neededBy, questionCount: questions.length, revision, updatedAt: Date.now() });
+    await ctx.db.patch(set._id, { questions });
+    return { id: ask._id, revision, state: ask.state };
+  },
+});
+
+export const deleteDraft = mutationOperation({
+  args: { id: v.id("customerAsks") },
+  handler: async (ctx, args) => {
+    assertStaffActor(ctx.actor);
+    const { ask } = await requireAsk(ctx, ctx.actor, args.id);
+    if (ask.state !== "draft") throw new Error("ASK_CONFLICT");
+    const set = await ctx.db.query("questionSets").withIndex("by_ask", q => q.eq("askId", ask._id)).unique();
+    if (set) await ctx.db.delete(set._id);
+    await ctx.db.delete(ask._id);
+    return null;
+  },
+});
+
+export const send = mutationOperation({
+  args: { id: v.id("customerAsks"), expectedRevision: v.number() },
+  handler: async (ctx, args) => {
+    assertStaffActor(ctx.actor);
+    const { ask, ticket } = await requireAsk(ctx, ctx.actor, args.id);
+    if (args.expectedRevision !== ask.revision) throw new Error("ASK_CONFLICT");
+    if (ask.state === "open") return sent(ask);
+    if (ask.state !== "draft") throw new Error("ASK_CONFLICT");
+    return await deliver(ctx, ticket, ask, await askQuestions(ctx, ask._id));
+  },
+});
+
+export const sendYesNo = mutationOperation({
+  args: { ticketId: v.id("tickets"), prompt: v.string(), neededBy: v.optional(v.number()), requestId: v.string() },
+  handler: async (ctx, args) => {
+    assertStaffActor(ctx.actor);
+    const ticket = await requireTicket(ctx, ctx.actor, args.ticketId);
+    const questions = normalizeQuestions(yesNoQuestions(args.prompt));
+    const prompt = questions[0].prompt;
+    if (!prompt) throw new Error("ASK_INCOMPLETE");
+    checkNeededBy(args.neededBy);
+    const requestId = normalizeRequestId(args.requestId);
+    const inputDigest = await digest({ kind: "yesno", prompt, neededBy: args.neededBy ?? null });
+    const previous = await createReplay(ctx, ticket._id, requestId, inputDigest, ctx.actor.staffId);
+    if (previous) return sent(previous);
+    requireRoom(await ticketAsks(ctx, ticket._id), false);
+    const ask = await insertAsk(ctx, ticket, {
+      kind: "yesno", title: Array.from(prompt).slice(0, ASK_LIMITS.title).join(""), questions,
+      neededBy: args.neededBy, requestId, inputDigest, createdByStaffId: ctx.actor.staffId,
+    });
+    return await deliver(ctx, ticket, ask, questions);
+  },
+});
+
+export const withdraw = mutationOperation({
+  args: { id: v.id("customerAsks") },
+  handler: async (ctx, args) => {
+    assertStaffActor(ctx.actor);
+    const { ask, ticket } = await requireAsk(ctx, ctx.actor, args.id);
+    if (ask.state === "withdrawn") return null;
+    if (ask.state !== "open") throw new Error("ASK_CONFLICT");
+    const now = Date.now();
+    await ctx.db.patch(ask._id, { state: "withdrawn", withdrawnReason: "staff", withdrawnAt: now, updatedAt: now });
+    await dropUnreadAskAlerts(ctx, ticket._id, [ask._id]);
+    await syncTurn(ctx, ticket._id);
+    const doc = (await ctx.db.get(ticket._id))!;
+    if (doc.status !== "waiting" || doc.openAsks || doc.latestReply?.awaitingCustomer || doc.latestReply?.answeredCustomerRequest) return null;
+    // Only the questions made the Ticket wait, and the customer has said nothing since: put it back.
+    const start = await waitingStart(ctx, doc._id);
+    if (start?.before && (await ticketAsks(ctx, doc._id)).some(row => row.sentAt === start.createdAt)) await applyTicketChange(ctx, {
+      doc, expectedVersion: doc.version, changes: { status: start.before.status }, action: "status_changed",
+      author: { sessionId: ctx.session._id, ...actorFields(ctx.actor) }, now,
+    });
+    return null;
+  },
+});
+
+export const remind = mutationOperation({
+  args: { id: v.id("customerAsks") },
+  handler: async (ctx, args) => {
+    assertStaffActor(ctx.actor);
+    const { ask, ticket } = await requireAsk(ctx, ctx.actor, args.id);
+    if (ask.state !== "open") throw new Error("ASK_CONFLICT");
+    const now = Date.now();
+    if (ask.remindedAt !== undefined && now - ask.remindedAt < ASK_LIMITS.reminderMs) throw new Error("ASK_REMINDED");
+    await ctx.db.patch(ask._id, { remindedAt: now, updatedAt: now });
+    await patchTurn(ctx, ticket, { openAsks: await openAskSummaries(ctx, ticket._id) });
+    await recordCustomerAlert(ctx, ticket, { kind: "reminder", askId: ask._id });
+    return { remindedAt: now };
+  },
+});
+
+/** First opening, or first answer from a list, is what staff see as "Seen". */
+async function seen(ctx: MutationCtx, ask: Ask) {
+  const now = Date.now();
+  if (ask.firstOpenedAt === undefined) await ctx.db.patch(ask._id, { firstOpenedAt: now });
+  for (const item of await unreadAskAlerts(ctx, ask.ticketId, [ask._id])) await ctx.db.patch(item._id, { readAt: now });
+}
+
+export const markSeen = mutationOperation({
+  args: { id: v.id("customerAsks") },
+  handler: async (ctx, args) => {
+    assertCustomerActor(ctx.actor);
+    const { ask } = await requireAsk(ctx, ctx.actor, args.id);
+    await seen(ctx, ask);
+    return null;
+  },
+});
+
+export const answer = mutationOperation({
+  args: { id: v.id("customerAsks"), answers: v.array(askAnswerValidator), requestId: v.string() },
+  handler: async (ctx, args) => {
+    const customerId = assertCustomerActor(ctx.actor);
+    const { ask, ticket } = await requireAsk(ctx, ctx.actor, args.id);
+    if (ask.state === "withdrawn") throw new Error("ASK_WITHDRAWN");
+    const requestId = normalizeRequestId(args.requestId);
+    const questions = await askQuestions(ctx, ask._id);
+    const answers = normalizeAnswers(questions, args.answers);
+    const row = await answersRow(ctx, ask._id);
+    const same = !!row && JSON.stringify(normalizeAnswers(questions, row.answers)) === JSON.stringify(answers);
+    const result = (answeredAt: number, changedAt: number | undefined) =>
+      ({ id: ask._id, answeredAt, ...(changedAt === undefined ? {} : { changedAt }) });
+    if (row && row.requestId === requestId) {
+      if (!same) throw new Error("REQUEST_ID_CONFLICT");
+      return result(row.submittedAt, row.changedAt);
+    }
+    if (ask.lockedAt !== undefined) throw new Error("ASK_LOCKED");
+    if (row && same) return result(row.submittedAt, row.changedAt);
+    const now = Date.now();
+    if (row) await ctx.db.patch(row._id, { answers, requestId, sessionId: ctx.session._id, changedAt: now });
+    else await ctx.db.insert("questionAnswers", {
+      askId: ask._id, ticketId: ticket._id, customerId, sessionId: ctx.session._id, answers, requestId, submittedAt: now,
+    });
+    await ctx.db.patch(ask._id, { state: "answered", ...(row ? { changedAt: now } : { answeredAt: now }), updatedAt: now });
+    await seen(ctx, ask);
+    await syncTurn(ctx, ticket._id);
+    // A changed answer is one piece of news, not two.
+    if (row) await undoStaffReply(ctx, ticket._id, "answers");
+    await notifyStaffReply(ctx, ticket, "answers");
+    return result(row?.submittedAt ?? now, row ? now : undefined);
+  },
+});
+
+/** Undo for an answer: the ask is open again, as if it had not been answered. */
+export const retract = mutationOperation({
+  args: { id: v.id("customerAsks") },
+  handler: async (ctx, args) => {
+    assertCustomerActor(ctx.actor);
+    const { ask, ticket } = await requireAsk(ctx, ctx.actor, args.id);
+    if (ask.state === "withdrawn") throw new Error("ASK_WITHDRAWN");
+    if (ask.state === "open") return null;
+    if (ask.lockedAt !== undefined) throw new Error("ASK_LOCKED");
+    if ((ticket.openAsks?.length ?? 0) >= ASK_LIMITS.openPerTicket) throw new Error("ASK_LIMIT");
+    await ctx.db.delete((await answersRow(ctx, ask._id))!._id);
+    await ctx.db.patch(ask._id, { state: "open", answeredAt: undefined, changedAt: undefined, updatedAt: Date.now() });
+    await syncTurn(ctx, ticket._id);
+    await undoStaffReply(ctx, ticket._id, "answers");
+    return null;
+  },
+});
+
+export const confirmFixed = mutationOperation({
+  args: { ticketId: v.id("tickets"), fixed: v.boolean(), expectedVersion: v.number() },
+  handler: async (ctx, args) => {
+    assertCustomerActor(ctx.actor);
+    const ticket = await requireTicket(ctx, ctx.actor, args.ticketId);
+    requireCurrentVersion(ticket, args.expectedVersion);
+    if (ticket.status !== "done") throw unavailable();
+    if (args.fixed) {
+      if (ticket.customerCheck !== "confirmed") {
+        await patchTurn(ctx, ticket, { customerCheck: "confirmed" });
+        await notifyStaffReply(ctx, ticket, "fixed");
+      }
+      return { version: ticket.version };
+    }
+    const { version } = await applyTicketChange(ctx, {
+      doc: ticket, expectedVersion: ticket.version, changes: { status: "in_progress" }, action: "status_changed",
+      author: { sessionId: ctx.session._id, ...actorFields(ctx.actor) }, now: Date.now(), silentForCustomer: true,
+    });
+    await notifyStaffReply(ctx, ticket, "not_fixed");
+    return { version };
+  },
+});
+
+export const undoConfirmFixed = mutationOperation({
+  args: { ticketId: v.id("tickets"), expectedVersion: v.number() },
+  handler: async (ctx, args) => {
+    const customerId = assertCustomerActor(ctx.actor);
+    const ticket = await requireTicket(ctx, ctx.actor, args.ticketId);
+    requireCurrentVersion(ticket, args.expectedVersion);
+    if (ticket.status === "done") {
+      if (ticket.customerCheck === "confirmed") {
+        await patchTurn(ctx, ticket, { customerCheck: "asked" });
+        await undoStaffReply(ctx, ticket._id, "fixed");
+      } else if (ticket.customerCheck !== "asked") throw new Error("STATUS_UNDO_UNAVAILABLE");
+      return { version: ticket.version };
+    }
+    const events = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").take(50);
+    const reopen = events[0];
+    if (reopen?.action !== "status_changed" || reopen.actorCustomerId !== customerId || reopen.before?.status !== "done"
+      || reopen.after?.status !== ticket.status) throw new Error("STATUS_UNDO_UNAVAILABLE");
+    // The shop pays the resolution the customer is restoring, as resolved by whoever resolved it.
+    const resolved = events.slice(1).find(event => event.after?.status === "done" && event.before?.status !== "done");
+    const { version } = await applyTicketChange(ctx, {
+      doc: ticket, expectedVersion: ticket.version, changes: { status: "done" }, action: "status_undone",
+      author: { sessionId: ctx.session._id, ...actorFields(ctx.actor) }, sourceEventId: reopen._id, now: Date.now(),
+      silentForCustomer: true, rewardAuthor: { actorStaffId: resolved?.actorStaffId },
+    });
+    await undoStaffReply(ctx, ticket._id, "not_fixed");
+    return { version };
+  },
+});
+
+/** The fields both sides see. Staff also see delivery state and the draft revision. */
+function publicAsk(ask: Ask, role: Caller["role"]) {
+  return {
+    id: ask._id, kind: ask.kind, state: ask.state,
+    // A withdrawn question's wording is not repeated to the customer.
+    title: role === "customer" && ask.state === "withdrawn" ? "" : ask.title,
+    questionCount: ask.questionCount, locked: ask.lockedAt !== undefined,
+    ...(ask.neededBy === undefined ? {} : { neededBy: ask.neededBy }),
+    ...(ask.sentAt === undefined ? {} : { sentAt: ask.sentAt }),
+    ...(ask.answeredAt === undefined ? {} : { answeredAt: ask.answeredAt }),
+    ...(ask.changedAt === undefined ? {} : { changedAt: ask.changedAt }),
+    ...(role === "staff" ? {
+      revision: ask.revision,
+      ...(ask.firstOpenedAt === undefined ? {} : { seenAt: ask.firstOpenedAt }),
+      ...(ask.remindedAt === undefined ? {} : { remindedAt: ask.remindedAt }),
+    } : {}),
+  };
+}
+
+async function askContent(ctx: QueryCtx, ask: Ask) {
+  const row = ask.state === "answered" ? await answersRow(ctx, ask._id) : null;
+  return { questions: await askQuestions(ctx, ask._id), ...(row ? { answers: row.answers } : {}) };
+}
+
+export const forTicket = queryOperation({
+  args: { ticketId: v.id("tickets") },
+  handler: async (ctx, args) => {
+    const { actor } = ctx;
+    const ticket = await readableTicket(ctx, actor, args.ticketId);
+    if (!ticket) throw unavailable();
+    if (!await eligibleTicket(ctx, actor, ticket._id)) return [];
+    const asks = (await ticketAsks(ctx, ticket._id))
+      .filter(ask => actor.role === "staff" || ask.state !== "draft")
+      .sort((a, b) => b.createdAt - a.createdAt || b._creationTime - a._creationTime);
+    const withSets = new Set(actor.role === "staff" ? asks.filter(ask => ask.state === "answered")
+      .sort((a, b) => b.answeredAt! - a.answeredAt!).slice(0, ANSWERED_WITH_SETS).map(ask => ask._id) : []);
+    return await Promise.all(asks.map(async ask => ({
+      ...publicAsk(ask, actor.role),
+      ...(withSets.has(ask._id) ? await askContent(ctx, ask) as { questions?: AskQuestion[]; answers?: AskAnswer[] } : {}),
+    })));
+  },
+});
+
+export const get = queryOperation({
+  // A link can carry anything, so a malformed id reads as an unavailable question.
+  args: { id: v.string() },
+  handler: async (ctx, args) => {
+    const { actor } = ctx;
+    const id = ctx.db.normalizeId("customerAsks", args.id);
+    if (!id) throw unavailable();
+    const { ask } = await requireAsk(ctx, actor, id);
+    const hidden = actor.role === "customer" && ask.state === "withdrawn";
+    const content: { questions?: AskQuestion[]; answers?: AskAnswer[] } = hidden ? {} : await askContent(ctx, ask);
+    return {
+      ...publicAsk(ask, actor.role), ticketId: ask.ticketId,
+      ...(ask.withdrawnReason ? { withdrawnReason: ask.withdrawnReason } : {}),
+      ...content,
+    };
+  },
+});
+
+/** What a conversation post shows about its ask. */
+export async function messageAsk(ctx: QueryCtx, ticketId: Id<"tickets">, askId: Id<"customerAsks">, role: Caller["role"]) {
+  const ask = await ctx.db.get(askId);
+  if (!ask || ask.ticketId !== ticketId) return undefined;
+  const row = ask.kind === "yesno" && ask.state === "answered" ? await answersRow(ctx, ask._id) : null;
+  const first = row?.answers[0];
+  const choice = first?.choices?.[0];
+  const text = first?.other ?? first?.note;
+  const { id, kind, state, title, questionCount, neededBy, locked, answeredAt } = publicAsk(ask, role);
+  return {
+    id, kind, state, title, questionCount, locked,
+    ...(neededBy === undefined ? {} : { neededBy }),
+    ...(answeredAt === undefined ? {} : { answeredAt }),
+    ...(first ? { reply: { ...(choice ? { choice } : {}), ...(text ? { text } : {}) } } : {}),
+  };
+}

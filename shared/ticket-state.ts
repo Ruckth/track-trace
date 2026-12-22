@@ -33,6 +33,27 @@ export function requireCurrentVersion(doc: { version: number }, expectedVersion:
   return currentVersion;
 }
 
-export function ticketCustomerQueueGroup(status: "new" | "acknowledged" | "in_progress" | "waiting" | "done") {
-  return status === "waiting" || status === "done" ? status : "active";
+/** The parts of a Ticket that decide whose turn it is. Tickets, rows and details all fit. */
+export type CustomerTurn = {
+  status: "new" | "acknowledged" | "in_progress" | "waiting" | "done";
+  openAsks?: unknown[];
+  customerCheck?: "asked" | "confirmed";
+  latestReply?: { awaitingCustomer: boolean; answeredCustomerRequest?: boolean };
+};
+
+/** A written reply is owed: a staff request is waiting, or a Waiting Ticket has nothing else to answer. */
+export function expectsPlainAnswer(ticket: CustomerTurn) {
+  return ticket.status === "waiting" && (ticket.latestReply?.awaitingCustomer === true
+    || (!ticket.latestReply?.answeredCustomerRequest && !ticket.openAsks?.length));
+}
+
+export function customerTicketState(ticket: CustomerTurn): "your_turn" | "fixed" | "sent" | "working" {
+  if (ticket.openAsks?.length || expectsPlainAnswer(ticket) || (ticket.status === "done" && ticket.customerCheck === "asked")) return "your_turn";
+  if (ticket.status === "done") return "fixed";
+  return ticket.status === "new" ? "sent" : "working";
+}
+
+export function ticketCustomerQueueGroup(ticket: CustomerTurn) {
+  const state = customerTicketState(ticket);
+  return state === "your_turn" ? "waiting" as const : state === "fixed" ? "done" as const : "active" as const;
 }

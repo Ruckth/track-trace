@@ -65,7 +65,7 @@ test("current staff preferences gate list and mark read, and re-opting in never 
   await f.create("Hidden while withdrawn", TOKEN.customer);
 
   await f.setStaff("intake", true);
-  expect(await f.t.query(api.staff_inbox.settings, { token: TOKEN.primary, projectId: f.projectId })).toEqual({ intake: true, assignment: true });
+  expect(await f.t.query(api.staff_inbox.settings, { token: TOKEN.primary, projectId: f.projectId })).toEqual({ intake: true, assignment: true, reply: true });
   expect(await f.staffItems(TOKEN.primary, "intake")).toEqual([]);
   expect(await f.markStaff(TOKEN.primary, old.id)).toBe(false);
   expect((await f.t.run(ctx => ctx.db.get(old.id)))?.readAt).toBeUndefined();

@@ -55,6 +55,7 @@
     --glass-shadow: rgb(31 55 117 / .24);
     --canvas-wash: 234 242 255;
     --canvas-opacity: .66;
+    --canvas-fade: .82;
     --sheet-light: .79;
     --sheet-shade: .57;
     --edge-tint: 158 190 241;
@@ -152,7 +153,7 @@
     inset: 0;
     z-index: -1;
     pointer-events: none;
-    background: linear-gradient(120deg, rgb(var(--canvas-wash) / var(--canvas-opacity)), rgb(var(--canvas-wash) / .82)),
+    background: linear-gradient(120deg, rgb(var(--canvas-wash) / var(--canvas-opacity)), rgb(var(--canvas-wash) / var(--canvas-fade))),
       url("./assets/optical-glass.webp") center / cover;
   }
 
@@ -248,6 +249,10 @@
   }
 
   @media (max-width: 639px) {
+    /* Lists lie straight on the page here, so the picture steps back until small text reads. */
+    .aurora-canvas { --canvas-opacity: .92; --canvas-fade: .94; }
+    /* What scrolls into view stops below the bar of an open Ticket. */
+    html:has(#customer-ticket-detail, #staff-ticket-detail) { scroll-padding-top: calc(var(--control) + .5rem); }
     .aurora-dialog-body:has(> form > .aurora-composer-footer) { padding-bottom: 0; }
     .aurora-composer-footer { padding-bottom: calc(.75rem + env(safe-area-inset-bottom)); }
   }

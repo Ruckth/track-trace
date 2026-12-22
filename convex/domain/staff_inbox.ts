@@ -14,7 +14,7 @@ export function staffPreferences(ctx: Reader, projectId: Id<"projects">, staffId
     q => q.eq("projectId", projectId).eq("staffId", staffId)).unique();
 }
 
-const generationField = { intake: "intakeGeneration", assignment: "assignmentGeneration" } as const;
+const generationField = { intake: "intakeGeneration", assignment: "assignmentGeneration", reply: "replyGeneration" } as const;
 const generation = (preference: Preference, category: Category) => preference?.[generationField[category]] ?? 0;
 export const categoryEnabled = (preference: Preference, category: Category) => preference?.[category] !== false;
 
@@ -26,7 +26,8 @@ export async function setStaffPreference(ctx: MutationCtx, projectId: Id<"projec
   const preference = await staffPreferences(ctx, projectId, staffId);
   if (categoryEnabled(preference, category) === enabled) return;
   const next = {
-    intake: categoryEnabled(preference, "intake"), assignment: categoryEnabled(preference, "assignment"), [category]: enabled,
+    intake: categoryEnabled(preference, "intake"), assignment: categoryEnabled(preference, "assignment"),
+    reply: categoryEnabled(preference, "reply"), [category]: enabled,
     [generationField[category]]: generation(preference, category) + 1,
   };
   if (preference) await ctx.db.patch(preference._id, next);
@@ -45,6 +46,65 @@ export async function notifyAssignee(ctx: MutationCtx, ticket: Doc<"tickets">, s
     visibilityVersion: ticket.inboxVisibilityVersion ?? 0, preferenceGeneration: generation(preference, "assignment"),
     ...epochStamp(await inboxEpoch(ctx)),
   });
+}
+
+type ReplyEvent = NonNullable<Doc<"staffInbox">["event"]>;
+const REPLACED_LIMIT = 20;
+
+async function unreadReplies(ctx: Reader, ticketId: Id<"tickets">) {
+  const recent = await ctx.db.query("staffInbox").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(100);
+  return recent.filter(item => item.category === "reply" && item.readAt === undefined);
+}
+
+const replyNews = (item: Doc<"staffInbox">): ReplyEvent[] => [...(item.replaced ?? []), item.event ?? "reply"];
+
+/**
+ * A customer message, answer or verdict. It goes to the active assignee,
+ * otherwise to the active intake team, and unread `reply` items for one Ticket
+ * and person collapse into the newest.
+ */
+export async function notifyStaffReply(ctx: MutationCtx, ticket: Doc<"tickets">, event: ReplyEvent) {
+  const project = await activeDeploymentProject(ctx, ticket.projectId);
+  if (!project) return;
+  const assignee = ticket.assigneeStaffId && (await routingStaffById(ctx, ticket.assigneeStaffId))?.active
+    ? ticket.assigneeStaffId : undefined;
+  const recipients: { staffId: string; intakeMembership?: Id<"projectIntakeStaff"> }[] = [];
+  if (assignee) recipients.push({ staffId: assignee });
+  else {
+    const intake = await ctx.db.query("projectIntakeStaff").withIndex("by_project_staff",
+      q => q.eq("projectId", ticket.projectId)).take(ROUTING_LIMITS.staff);
+    for (const member of intake) {
+      if ((await routingStaffById(ctx, member.staffId))?.active) recipients.push({ staffId: member.staffId, intakeMembership: member._id });
+    }
+  }
+  if (!recipients.length) return;
+  const epoch = epochStamp(await inboxEpoch(ctx));
+  const unread = await unreadReplies(ctx, ticket._id);
+  for (const { staffId, intakeMembership } of recipients) {
+    const preference = await staffPreferences(ctx, ticket.projectId, staffId);
+    if (!categoryEnabled(preference, "reply")) continue;
+    const mine = unread.filter(item => item.staffId === staffId).reverse();
+    const replaced = mine.flatMap(replyNews).slice(-REPLACED_LIMIT);
+    for (const item of mine) await ctx.db.delete(item._id);
+    await ctx.db.insert("staffInbox", {
+      projectVisibilityVersion: project.inboxVisibilityVersion ?? 0, projectId: ticket.projectId, ticketId: ticket._id,
+      category: "reply", event, staffId, ...(replaced.length ? { replaced } : {}), ...(intakeMembership ? { intakeMembership } : {}),
+      visibilityVersion: ticket.inboxVisibilityVersion ?? 0, preferenceGeneration: generation(preference, "reply"), ...epoch,
+    });
+  }
+}
+
+/** Undo takes back that unread news and shows what it had replaced, so an earlier message is never lost. */
+export async function undoStaffReply(ctx: MutationCtx, ticketId: Id<"tickets">, event: ReplyEvent) {
+  for (const item of await unreadReplies(ctx, ticketId)) {
+    const news = replyNews(item);
+    const index = news.lastIndexOf(event);
+    if (index < 0) continue;
+    news.splice(index, 1);
+    const last = news.pop();
+    if (last) await ctx.db.patch(item._id, { event: last, replaced: news.length ? news : undefined });
+    else await ctx.db.delete(item._id);
+  }
 }
 
 export async function deliverIntakeAlerts(
@@ -109,13 +169,21 @@ export async function staffInboxReader(ctx: Reader, projectId: Id<"projects">, s
       || item._creationTime < Date.now() - inboxRetentionMs
       || !categoryEnabled(preference, item.category) || (item.preferenceGeneration ?? 0) !== generation(preference, item.category)
       || (item.projectVisibilityVersion ?? 0) !== (project.inboxVisibilityVersion ?? 0)) return null;
-    if (item.category === "intake") {
+    // A reply item delivered through the intake team stays tied to that membership row.
+    if (item.category === "intake" || item.intakeMembership) {
       const member = item.intakeMembership && await ctx.db.get(item.intakeMembership);
       if (!member || member.staffId !== staffId || member.projectId !== item.projectId) return null;
     }
     const ticket = await ctx.db.get(item.ticketId);
     if (!ticket || ticket.projectId !== item.projectId || ticket.lifecycle !== "active" ||
       (ticket.inboxVisibilityVersion ?? 0) !== item.visibilityVersion) return null;
+    if (item.category === "reply" && ticket.assigneeStaffId !== staffId) {
+      // With an active assignee only they see it; otherwise the current intake team does.
+      if (ticket.assigneeStaffId && (await routingStaffById(ctx, ticket.assigneeStaffId))?.active) return null;
+      const member = await ctx.db.query("projectIntakeStaff").withIndex("by_project_staff",
+        q => q.eq("projectId", projectId).eq("staffId", staffId)).first();
+      if (!member) return null;
+    }
     // A later reassignment back to this person starts a new interval with its own item.
     if (item.category === "assignment" && (ticket.assigneeStaffId !== staffId
       || item.assignmentEventId === undefined || ticket.assigneeEventId !== item.assignmentEventId)) return null;

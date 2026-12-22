@@ -11,6 +11,7 @@ import { errorCode } from "../../shared/errors";
 import { MAX_DESCRIPTION_LENGTH, MAX_TITLE_LENGTH } from "../../shared/ticket-state";
 import { MAX_REQUEST_ID_LENGTH } from "../../convex/ticket_requests";
 import { PAGE_FILE_EXTENSIONS, PAGE_LIMITS } from "../../shared/ticket-pages";
+import { ASK_LIMITS } from "../../shared/customer-asks";
 
 const MIB = 1024 * 1024;
 
@@ -89,6 +90,16 @@ const INPUT_ERRORS: Record<string, { code: string; message: string }> = {
   INVALID_PROJECT_KEY: { code: "INVALID_PROJECT", message: "--project must be 2-10 letters or digits, starting with a letter." },
   PROJECT_NOT_FOUND: { code: "PROJECT_NOT_FOUND", message: "No active Project has that key." },
   PROJECT_REQUIRED: { code: "PROJECT_REQUIRED", message: "More than one Project exists; pass --project with its key." },
+  ASK_INVALID: { code: "ASK_INVALID", message: "The questions are not valid." },
+  ASK_TOO_LARGE: { code: "ASK_TOO_LARGE", message: "The questions exceed the supported limits." },
+  ASK_INCOMPLETE: { code: "ASK_INCOMPLETE", message: "Every question needs a prompt, and every option a label." },
+  ASK_ANSWER_INCOMPLETE: { code: "ASK_ANSWER_INCOMPLETE", message: "A required question has no answer." },
+  ASK_UNAVAILABLE: { code: "ASK_UNAVAILABLE", message: "Questions are not available here. The Ticket must be active and have a customer owner." },
+  ASK_LIMIT: { code: "ASK_LIMIT", message: `A Ticket can have at most ${ASK_LIMITS.openPerTicket} open asks, ${ASK_LIMITS.draftsPerTicket} drafts and ${ASK_LIMITS.asksPerTicket} asks in total.` },
+  ASK_REMINDED: { code: "ASK_REMINDED", message: "A reminder was already sent in the last 24 hours." },
+  ASK_WITHDRAWN: { code: "ASK_WITHDRAWN", message: "These questions were withdrawn." },
+  ASK_LOCKED: { code: "ASK_LOCKED", message: "These answers can no longer change." },
+  TICKET_RESOLVED: { code: "TICKET_RESOLVED", message: "The Ticket is resolved. Reopen it before sending questions." },
   PAGE_FILES_REQUIRED: { code: "PAGE_FILES_REQUIRED", message: "The page has no files to publish." },
   PAGE_FILE_LIMIT: { code: "PAGE_FILE_LIMIT", message: `A page can contain at most ${PAGE_LIMITS.maxFiles} files.` },
   PAGE_TOO_LARGE: { code: "PAGE_TOO_LARGE", message: `A page can contain at most ${PAGE_LIMITS.maxTotalBytes / MIB} MiB of files.` },

@@ -17,9 +17,13 @@ import type { TicketMediaItem } from "./images";
 import type { PageBundle } from "./pages";
 import type { PlanInput, StepUpdate } from "../../shared/ticket-steps";
 import { pageFormData } from "../../shared/ticket-pages";
+import type { AskQuestion } from "../../shared/customer-asks";
 import { toStoredTicketStatus, type TicketStatus } from "./status";
 
 export type TicketDocument = TicketDetail;
+export type TicketAsk = FunctionReturnType<typeof api.asks.get>;
+export type TicketAskSaveInput = { id: TicketDocument["_id"]; title: string; questions: AskQuestion[]; neededBy?: number; requestId: string };
+export type TicketAskSaved = { id: string; revision: number; state: TicketAsk["state"] };
 
 export type CurrentSession = {
   role: "staff" | "customer" | "pending";
@@ -77,6 +81,10 @@ export interface TicketRemote {
   changeStatus(url: string, token: string, input: TicketStatusInput): Promise<TicketDocument>;
   archive(url: string, token: string, ref: TicketRef, expectedVersion: number): Promise<TicketDocument>;
   restore(url: string, token: string, ref: TicketRef, expectedVersion: number): Promise<TicketDocument>;
+  /** Creates the draft; a retry with the same request id returns the same ask. */
+  saveAsk(url: string, token: string, input: TicketAskSaveInput): Promise<TicketAskSaved>;
+  sendAsk(url: string, token: string, id: string, revision: number): Promise<TicketAsk["state"]>;
+  listAsks(url: string, token: string, id: TicketDocument["_id"]): Promise<TicketAsk[]>;
   publishPage(url: string, token: string, input: TicketPagePublishInput): Promise<TicketPagePublishResult>;
   /** A page only staff can open, for a step to link to. */
   publishStepPage(url: string, token: string, input: TicketPagePublishInput): Promise<Id<"ticketPages">>;
@@ -224,6 +232,23 @@ export class ConvexTicketRemote implements TicketRemote {
     return await this.write(url, token, ref, RESTORING, async (current) => {
       await this.client(url, token).mutation(api.tickets.restoreTicket, { id: current._id, expectedVersion });
     });
+  }
+
+  async saveAsk(url: string, token: string, input: TicketAskSaveInput) {
+    const { id: ticketId, ...ask } = input;
+    return await this.client(url, token).mutation(api.asks.saveDraft, { ticketId, ...ask });
+  }
+
+  async sendAsk(url: string, token: string, id: string, revision: number) {
+    const result = await this.client(url, token).mutation(api.asks.send, { id: id as Id<"customerAsks">, expectedRevision: revision });
+    return result.state;
+  }
+
+  async listAsks(url: string, token: string, id: TicketDocument["_id"]) {
+    const client = this.client(url, token);
+    const asks = await client.query(api.asks.forTicket, { ticketId: id });
+    // The list carries content for only the newest answered asks; read each in full.
+    return await Promise.all(asks.map(ask => client.query(api.asks.get, { id: ask.id })));
   }
 
   /**

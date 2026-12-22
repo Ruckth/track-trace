@@ -1,0 +1,615 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Customer collaboration plan · Track Trace</title>
+<style id="theme">
+:root{color-scheme:light dark;--page:#f3f7fd;--ink:#171c26;--soft:#4a5468;--line:#cfd8e6;--panel:#fff;--field:#e9eff8;--brand:#1158b1;--on-brand:#fff;--staff:#0a5a5d;--on-staff:#fff;--ok:#17693f;--warn:#8a4a08;--bad:#b3231f;--code:#eaf0f8;--wash:linear-gradient(125deg,#d8eafd,#e6e2fa 58%,#d5f1f8);--sans:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI","Noto Sans Thai","Sukhumvit Set",Thonburi,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media(prefers-color-scheme:dark){:root{--page:#0f1624;--ink:#eef3fa;--soft:#b4c0d3;--line:#33425a;--panel:#18222f;--field:#222f42;--brand:#74cfec;--on-brand:#0d1a2c;--staff:#7fd8c6;--on-staff:#0b231f;--ok:#7fd6a3;--warn:#f0b26b;--bad:#ff9c97;--code:#202c3e;--wash:linear-gradient(125deg,#13233c,#241f3f 58%,#10303d)}}
+body{background:var(--page)}
+</style>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font:16px/1.6 var(--sans);-webkit-text-size-adjust:100%}
+main{max-width:1080px;margin:0 auto;padding:56px 24px 96px}
+h1,h2,h3,h4,p,ul,ol,dl,dd,figure{margin:0}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.12;letter-spacing:-.022em;font-weight:680;max-width:18ch;text-wrap:balance}
+h2{font-size:27px;line-height:1.2;letter-spacing:-.015em;font-weight:660;text-wrap:balance}
+h3{font-size:18px;line-height:1.35;font-weight:640}
+section{margin-top:80px}
+.prose{max-width:68ch}
+.prose>*+*,.stack>*+*{margin-top:14px}
+.lead{font-size:19px;line-height:1.55;margin-top:20px;max-width:62ch}
+.status{margin-top:18px;color:var(--soft);font-size:14.5px;max-width:68ch}
+h2+.prose,h2+p{margin-top:14px}
+h3{margin-top:44px}h3+*{margin-top:10px}
+a{color:var(--brand);text-underline-offset:3px;text-decoration-thickness:1px}
+ul.plain,ol.plain{padding-left:20px}ul.plain li+li,ol.plain li+li{margin-top:7px}
+nav.contents{margin-top:32px;display:flex;flex-wrap:wrap;gap:6px 22px;font-size:15px;border-block:1px solid var(--line);padding:12px 0}
+.scroll{overflow-x:auto;margin-top:18px}
+table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.5}
+th,td{text-align:left;vertical-align:top;padding:11px 18px 11px 0;border-bottom:1px solid var(--line)}
+th{font-weight:620}thead th{color:var(--soft);font-size:14px;border-bottom-color:var(--soft)}
+td:last-child,th:last-child{padding-right:0}
+table.wide{min-width:720px}
+code{font:.9em/1.5 var(--mono);background:var(--code);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+pre{margin:0;background:var(--code);border-radius:10px;padding:14px 16px;overflow-x:auto;font:13.5px/1.6 var(--mono)}
+pre code{background:none;padding:0;font:inherit;overflow-wrap:normal}
+:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* prototype frame, coloured like the app */
+.demo{margin-top:24px;border-radius:18px;background:var(--wash);padding:14px;position:relative;font-size:15px;line-height:1.5}
+.demo button,.demo input,.demo textarea,.demo select{font:inherit;color:inherit}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--panel);border-radius:12px;padding:8px}
+.btn{min-height:44px;padding:0 15px;border-radius:9px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-weight:560}
+.btn:hover{border-color:var(--brand)}
+.btn[aria-pressed=true],.btn[aria-selected=true],.btn.main{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
+.demo .btn[aria-pressed=true],.demo .btn[aria-selected=true],.demo .btn.main{color:var(--on-brand)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.text{border-color:transparent;background:none;color:var(--brand);padding:0 8px}
+.demo .btn.text{color:var(--brand)}
+.group{display:flex;gap:4px;flex-wrap:wrap}.push{margin-left:auto}
+.label{font-weight:600;font-size:14.5px;display:block}
+.muted{color:var(--soft);font-size:14px}
+textarea,input[type=text],select{width:100%;border:1px solid var(--soft);background:var(--panel);border-radius:9px;padding:10px 12px;min-height:44px}
+textarea{resize:vertical;min-height:84px}
+
+/* review canvas */
+.review{display:grid;grid-template-columns:minmax(0,1fr) 312px;gap:10px;margin-top:10px}
+.view{overflow:auto;height:462px;border-radius:12px;background:#5d6b80;position:relative;overscroll-behavior:contain}
+.stage{position:relative;margin:0 auto;background:#fff}
+.stage svg{display:block;width:100%;height:auto;user-select:none;pointer-events:none}
+.stage[data-tool=note],.stage[data-tool=area]{cursor:crosshair}
+.stage[data-tool=move]{cursor:grab}
+.pin{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;border:2px solid #fff;background:#1158b1;color:#fff!important;font-weight:700;font-size:14px;cursor:pointer;box-shadow:0 2px 7px #0006;padding:0}
+.pin::after{content:"";position:absolute;inset:-7px}
+.pin.staff{background:#0a5a5d}.pin.done{background:#fff;color:#17693f!important;border-color:#17693f}
+.pin.on{box-shadow:0 0 0 4px #ffb84d,0 2px 7px #0006}
+.pin:focus-visible{outline-color:#ffb84d}
+.zone{position:absolute;border:2.5px solid #1158b1;background:#1158b11c;border-radius:4px;pointer-events:none}
+.zone.staff{border-color:#0a5a5d;background:#0a5a5d1c}.zone.done{border-color:#17693f;border-style:dashed;background:none}
+.zone.draft{border-style:dashed;border-color:#c05a00;background:#c05a0020}
+.cross{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border:2px solid #c05a00;border-radius:50%;pointer-events:none}
+.cross::before,.cross::after{content:"";position:absolute;background:#c05a00}.cross::before{left:10px;top:-6px;width:2px;height:34px}.cross::after{top:10px;left:-6px;height:2px;width:34px}
+.side{background:var(--panel);border-radius:12px;padding:14px;height:462px;overflow:auto}
+.side>*+*{margin-top:12px}
+.noteitem{display:grid;grid-template-columns:28px 1fr;gap:10px;width:100%;text-align:left;border:0;background:none;padding:10px 0;cursor:pointer;border-top:1px solid var(--line);min-height:44px}
+.num{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;background:var(--brand);color:var(--on-brand)}
+.num.staff{background:var(--staff);color:var(--on-staff)}.num.done{background:none;color:var(--ok);box-shadow:inset 0 0 0 2px var(--ok)}
+.msg+.msg{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.who{font-weight:620;font-size:14px}.who small{font-weight:400;color:var(--soft);font-size:13px;margin-left:6px}
+.decide{margin-top:10px}
+.decide p{flex:1 1 230px}
+
+/* questions */
+.q{background:var(--panel);border-radius:14px;margin:10px auto 0;padding:22px;max-width:680px;min-height:430px}
+.q.full{max-width:none}
+.q>*+*{margin-top:16px}
+.case{border-left:0;background:var(--field);border-radius:10px;padding:14px 16px}
+.case>*+*{margin-top:8px}
+fieldset{border:0;margin:0;padding:0;min-width:0}legend{padding:0;font-size:20px;line-height:1.35;font-weight:640}
+.opt{display:grid;grid-template-columns:24px 1fr auto;gap:2px 12px;align-items:center;border:1px solid var(--line);border-radius:11px;padding:11px 12px 11px 14px;margin-top:9px;min-height:56px;cursor:pointer}
+.opt:hover{border-color:var(--brand)}
+.opt:has(input:checked){border-color:var(--brand);box-shadow:inset 0 0 0 1.5px var(--brand)}
+.opt input{width:20px;height:20px;margin:0;accent-color:var(--brand)}
+.opt b{font-weight:600}.opt small{display:block;color:var(--soft);font-size:14px;line-height:1.45}
+.tag{font-size:13px;color:var(--ok);font-weight:600;margin-left:6px;white-space:nowrap}
+.reveal{margin:10px 0 0 38px}
+.err{color:var(--bad);font-weight:580}
+.pair{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ex{position:absolute;inset:0;border-radius:18px;background:#0b142799;display:grid;place-items:center;padding:14px;z-index:3}
+.ex>div{background:var(--panel);border-radius:14px;padding:20px;width:min(560px,100%);max-height:100%;overflow:auto}
+.ex>div>*+*{margin-top:14px}
+.ex h4{font-size:19px;line-height:1.3;font-weight:640}
+.mini{border:1px solid var(--line);border-radius:10px;padding:16px;max-width:310px}
+.mini>*+*{margin-top:9px}.mini span{display:block;border-radius:8px;padding:9px 12px;border:1px solid var(--line);text-align:center;font-weight:560;font-size:14.5px}
+.mini span.p{background:var(--brand);color:var(--on-brand);border-color:var(--brand)}
+.answers dt{font-weight:600}.answers dd+dt{margin-top:14px;border-top:1px solid var(--line);padding-top:14px}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 26px}
+.optedit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto;gap:8px;align-items:center;margin-top:8px}
+
+/* path */
+.path{list-style:none;padding:0;margin-top:24px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+.path li{position:relative;padding:26px 18px 0 0}
+.path li::before{content:"";position:absolute;top:6px;left:0;width:13px;height:13px;border-radius:50%;background:var(--brand)}
+.path li.s::before{background:var(--staff)}
+.path li:not(:last-child)::after{content:"";position:absolute;top:12px;left:19px;right:6px;height:1.5px;background:var(--line)}
+.path b{display:block;font-size:14px;color:var(--brand)}.path .s b{color:var(--staff)}
+.path p{font-size:15px;line-height:1.5}
+.decisions{margin-top:22px;border-top:1px solid var(--soft)}
+.decisions>div{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:8px 40px;padding:20px 0;border-bottom:1px solid var(--line)}
+.decisions dt{font-weight:640;font-size:17px;line-height:1.4}
+.decisions p+p{margin-top:8px}
+
+@media(max-width:820px){
+ main{padding:36px 18px 72px}section{margin-top:60px}
+ .review{grid-template-columns:minmax(0,1fr)}.view{height:auto;max-height:500px}.side{height:auto;max-height:440px}
+ .path{grid-template-columns:1fr;gap:20px}.path li{padding:0 0 0 30px}.path li:not(:last-child)::after{top:22px;left:6px;right:auto;width:1.5px;height:calc(100% + 4px)}
+ .decisions>div,.cols{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:560px){
+ .view{max-height:330px}
+ .demo{margin-inline:-10px;padding:9px;border-radius:14px}.q{padding:16px}.push{margin-left:0}#rv .btn{padding:0 10px;min-width:44px}
+ .opt{grid-template-columns:24px 1fr}.opt .btn.text{grid-column:2;justify-self:start;padding:0}
+ .optedit{grid-template-columns:minmax(0,1fr);border-top:1px solid var(--line);padding-top:10px}
+ .reveal{margin-left:0}
+}
+@media(prefers-reduced-motion:no-preference){.btn,.opt{transition:border-color .15s,background-color .15s}}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <h1>Working with customers inside a Ticket</h1>
+ <p class="lead">This plan adds two things. A <strong>design review canvas</strong> lets a customer mark the exact spot they mean. <strong>Questions with options</strong> let them choose from examples when writing an explanation would be hard.</p>
+ <p class="lead"><strong>Build the questions first.</strong> Text and code questions work under the pilot’s text-only rule. Marking designs and uploading files have to wait for the media release, because the pilot keeps attachments off.</p>
+ <p class="status">Proposal, 22 December 2026. Nothing here has been built. The two prototypes run inside this page and do not save or upload anything. To try the whole flow on desktop and phone together, open the <a href="customer-collaboration-preview.html">connected preview</a>.</p>
+ <nav class="contents" aria-label="Contents">
+  <a href="#today">What exists today</a><a href="#review">Design review</a><a href="#questions">Questions</a><a href="#path">Alerts</a><a href="#data">Data and integrations</a><a href="#order">Release order</a><a href="#decide">Decisions for you</a>
+ </nav>
+</header>
+
+<section id="today">
+ <h2>Much of the base is already there</h2>
+ <p class="prose">I read the current code before designing anything. The app already has numbered notes, video timestamps, image markup, hosted HTML pages and a “Reply requested” prompt. The gaps are smaller than a new product would be.</p>
+ <div class="scroll" tabindex="0" role="region" aria-label="What exists today"><table class="wide">
+  <thead><tr><th style="width:21%">The customer wants to</th><th style="width:36%">Today</th><th>Missing</th></tr></thead>
+  <tbody>
+  <tr><th>Point at a problem</th><td>Numbered notes on images, timestamp notes on video</td><td>A note does not store its author, replies or whether it was resolved</td></tr>
+  <tr><th>Comment on a web design</th><td>Staff publish an HTML page, which opens in a new tab</td><td>No way to mark anything on the page</td></tr>
+  <tr><th>Answer a question</th><td>A written reply to one question at a time</td><td>Options to choose from, examples, readable code</td></tr>
+  <tr><th>Send a file</th><td>Images and video</td><td>PDF, spreadsheet, text and other documents</td></tr>
+  <tr><th>Approve a design</th><td>Writes “OK” in a reply</td><td>A recorded decision tied to one version</td></tr>
+  <tr><th>Know who is waiting</th><td>The customer’s inbox gets an item when the Ticket status changes</td><td>A second question sent while the Ticket is already Waiting creates no inbox item. A customer’s answer creates none for staff.</td></tr>
+  </tbody></table></div>
+</section>
+
+<section id="review">
+ <h2>Design review canvas</h2>
+ <p class="prose">Staff put a design on the Ticket and ask for a review. The customer marks it, talks about each mark in its own thread, then approves that version or asks for changes. Try both sides below.</p>
+
+ <div class="demo" id="rv" role="group" aria-label="Design review prototype">
+  <div class="bar">
+   <div class="group" role="group" aria-label="Tool">
+    <button class="btn" data-tool="move">Move</button><button class="btn" data-tool="note">Add note</button><button class="btn" data-tool="area">Mark area</button>
+   </div>
+   <div class="group" role="group" aria-label="Zoom">
+    <button class="btn" data-zoom="-1" aria-label="Zoom out">−</button><button class="btn" data-zoom="0">Fit</button><button class="btn" data-zoom="1" aria-label="Zoom in">+</button>
+   </div>
+   <div class="group" role="group" aria-label="Version"><button class="btn" data-ver="1">Version 1</button><button class="btn" data-ver="2">Version 2</button></div>
+   <label class="push pair"><span class="muted">View as</span><select id="rvrole" style="width:auto"><option value="customer">Customer</option><option value="staff">Staff</option></select></label>
+  </div>
+  <div class="review">
+   <div class="view" id="rvview"><div class="stage" id="rvstage" tabindex="0" role="application" aria-label="Design. With Add note or Mark area, use arrow keys to move the marker and Enter to place it."><div id="rvart"></div><div id="rvmarks"></div></div></div>
+   <div class="side" id="rvside"></div>
+  </div>
+  <div class="bar decide" id="rvdecide"></div>
+  <p class="sr" role="status" id="rvlive"></p>
+ </div>
+
+ <h3>How it should behave</h3>
+ <ul class="plain prose">
+  <li><strong>Notes and areas come first.</strong> A customer needs to point and explain. Drawing tools can wait until Tickets show a need for them.</li>
+  <li><strong>Every action works without dragging.</strong> An area can be made with two taps or with the arrow keys. <a href="https://www.w3.org/WAI/WCAG22/Understanding/dragging-movements">WCAG 2.2</a> asks for a simple pointer alternative to any drag.</li>
+  <li><strong>Staff resolve a note, and the customer can reopen it.</strong> Resolved notes stay available, as they do in <a href="https://help.figma.com/hc/en-us/articles/360041547593">Figma</a>.</li>
+  <li><strong>A decision belongs to one version.</strong> Uploading version 3 opens a new review and keeps the approval of version 2 in the history. <a href="https://experienceleague.adobe.com/en/docs/workfront/using/review-and-approve-work/document-reviews-and-approvals/review-and-approve-documents/review-with-frame">Frame.io’s approval flow</a> works the same way: changes come back as a new version with another round of approval.</li>
+  <li><strong>The customer can approve with notes still open,</strong> after seeing how many there are.</li>
+ </ul>
+
+ <h3>What can be reviewed</h3>
+ <div class="scroll" tabindex="0" role="region" aria-label="What can be reviewed"><table class="wide">
+  <thead><tr><th style="width:20%">Design</th><th>How it works</th><th style="width:24%">When</th></tr></thead>
+  <tbody>
+  <tr><th>PNG, JPEG, WebP</th><td>Uses the existing image viewer and its percentage positions</td><td>First canvas release</td></tr>
+  <tr><th>Video</th><td>Keeps the existing timestamp notes and adds replies and decisions</td><td>First canvas release</td></tr>
+  <tr><th>Hosted HTML page</th><td>Opens inside the review canvas. The customer switches between using the page and marking it.</td><td>Second, after a technical trial</td></tr>
+  <tr><th>Figma</th><td>Staff export the frame as an image. A live embed of a prototype <a href="https://developers.figma.com/docs/embeds/embed-kit-2.0/">needs a registered Figma app</a>, and comments made there stay in Figma.</td><td>Image export at first</td></tr>
+  <tr><th>PDF</th><td>Each page becomes an image to mark</td><td>After private files</td></tr>
+  </tbody></table></div>
+
+ <h3>Extend our viewer instead of adding a canvas library</h3>
+ <p class="prose">The missing parts are threads, areas, versions and decisions. None of the libraries I checked supplies all of them, and the current viewer already handles pins, zoom, touch and Thai text.</p>
+ <div class="scroll" tabindex="0" role="region" aria-label="Library comparison"><table class="wide">
+  <thead><tr><th style="width:18%">Option</th><th>What I found</th><th style="width:30%">Verdict</th></tr></thead>
+  <tbody>
+  <tr><th>Our own viewer</th><td>Notes, positions, zoom, history and undo already work for staff and customers</td><td><strong>Use this</strong></td></tr>
+  <tr><th>tldraw</th><td><a href="https://tldraw.dev/sdk-features/license-key">Needs a license key in production</a>. The commercial price is available only from their sales team.</td><td>No. It is a drawing board, and it adds a license cost.</td></tr>
+  <tr><th>Excalidraw</th><td><a href="https://github.com/excalidraw/excalidraw">MIT license</a>. Its package does not list comments, which belong to the paid Excalidraw+ product.</td><td>Best choice if you later want a free-drawing whiteboard</td></tr>
+  <tr><th>Annotorious</th><td><a href="https://github.com/annotorious/annotorious">BSD license</a>, made for marking images. I found no statement about keyboard use.</td><td>Reconsider if customers need polygons or complex shapes</td></tr>
+  <tr><th>react-konva</th><td><a href="https://github.com/konvajs/react-konva">MIT license</a>, a general drawing layer for React</td><td>Not needed for points and rectangles</td></tr>
+  </tbody></table></div>
+
+ <h3>Marking a live HTML page</h3>
+ <div class="prose">
+  <p>This is the hardest part of the canvas. Hosted pages are locked down on purpose: they run in a sandbox, and their headers include <code>frame-ancestors 'none'</code>, so <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors">no site can show them in a frame</a>, including ours.</p>
+  <ul class="plain">
+   <li>Add a second, short-lived address for signed-in reviewers. It keeps the sandbox and allows only the Track Trace app to frame the page. The public link does not change.</li>
+   <li>Add a small script on that address that tells the app where the clicked element is. The page’s own code could imitate it, so the app accepts only positions and short text. A note is saved only when the person types it and presses Save.</li>
+   <li>Store the element, the text near it, the position inside it and the screen width. A published page never changes, so a note cannot drift within a version.</li>
+   <li>On a new version, look for the same element and text, an approach <a href="https://web.hypothes.is/blog/fuzzy-anchoring/">Hypothesis uses</a>. If there is no match, list the note under “Not found in this version”.</li>
+  </ul>
+  <p>One limit will remain: a note on an open menu or popup cannot open that menu again for the next reader.</p>
+ </div>
+</section>
+
+<section id="questions">
+ <h2>Questions with options</h2>
+ <p class="prose">Each question has three parts: <strong>the case</strong> (“if this happens”), <strong>the options</strong>, and <strong>an optional note or file</strong>. The case and every option can carry text, code or a file, so the customer sees what a choice means before making it.</p>
+
+ <div class="demo" id="qa" role="group" aria-label="Questions prototype">
+  <div class="bar" role="tablist" aria-label="Prototype view">
+   <button class="btn" role="tab" data-tab="write" id="tab-write" aria-controls="qapanel">1. Staff write</button><button class="btn" role="tab" data-tab="customer" id="tab-customer" aria-controls="qapanel">2. Customer answers</button><button class="btn" role="tab" data-tab="receive" id="tab-receive" aria-controls="qapanel">3. Staff receive</button>
+  </div>
+  <div id="qapanel" role="tabpanel"></div>
+  <div id="qaex"></div>
+ </div>
+
+ <h3>Rules that make it easy to answer</h3>
+ <ul class="plain prose">
+  <li><strong>One question on screen at a time.</strong> GOV.UK advises this because it <a href="https://design-system.service.gov.uk/patterns/question-pages/">helps people understand what is being asked</a>.</li>
+  <li><strong>The option must make sense without the popup.</strong> Each one has a name and one short line. “See example” is extra help that opens only when the customer asks for it.</li>
+  <li><strong>Nothing is selected in advance.</strong> Staff can label an option “Recommended”, but <a href="https://design-system.service.gov.uk/components/radios/">a pre-selected answer makes people more likely to miss the question or send the wrong one</a>.</li>
+  <li><strong>“Not sure, please advise” is always there.</strong> It is an honest answer, and it tells staff to call or explain.</li>
+  <li><strong>Files are optional</strong> unless staff mark one as required. The form says which types and sizes are accepted before the customer picks a file.</li>
+  <li><strong>The customer checks all answers before sending.</strong> This <a href="https://design-system.service.gov.uk/patterns/check-answers/">reduces mistakes</a>.</li>
+  <li><strong>Unsent answers survive a page reload</strong> and are cleared at sign-out. Today’s reply drafts live only in memory, so this part is new.</li>
+ </ul>
+
+ <h3>Proposed limits</h3>
+ <p class="prose">Up to 10 questions per set, 2 to 6 options per question, one case per question, one example per option, and 10,000 characters per code example. Advise staff to stay under five questions. Answer types: choose one, choose several, written text, or file.</p>
+</section>
+
+<section id="path">
+ <h2>Every request follows one path</h2>
+ <p class="prose">A design review and a set of questions both travel as a message in the Ticket conversation. The customer learns one habit: open the first row under “Your turn”. It goes straight to the question or the design.</p>
+ <ol class="path">
+  <li class="s"><b>Staff</b><p>Send questions or a design. The Ticket moves to Waiting for Customer.</p></li>
+  <li><b>Customer</b><p>Gets an alert and a “Your turn” row for <em>every</em> request, even if the Ticket was already waiting.</p></li>
+  <li><b>Customer</b><p>Answers, marks or approves, then sees “Sent” and a button to the next request.</p></li>
+  <li class="s"><b>Staff</b><p>The assigned person gets an inbox item. With no assignee, the intake team does.</p></li>
+  <li class="s"><b>Staff</b><p>Read a summary, then move the Ticket to In Progress or ask again.</p></li>
+ </ol>
+ <p class="prose" style="margin-top:26px">Steps 2 and 4 close the two alert gaps in the first table. They help ordinary replies as well, so they are worth shipping even before the rest. If a Ticket has several open requests, the customer sees them as one list, and the Ticket keeps waiting until the last one is answered or withdrawn.</p>
+
+ <h3>Customers have an issue, staff have a Ticket</h3>
+ <p class="prose">Customers never see the word Ticket. They see “Your issues” and four plain states. Staff keep the Ticket and its five statuses.</p>
+ <div class="scroll" tabindex="0" role="region" aria-label="Status words"><table class="wide">
+  <thead><tr><th style="width:30%">Customer sees</th><th style="width:22%">Thai</th><th>Staff status</th></tr></thead>
+  <tbody>
+  <tr><th>Sent</th><td>ส่งแล้ว</td><td>New</td></tr>
+  <tr><th>We’re on it</th><td>ทีมกำลังดูแล</td><td>Acknowledged, In Progress, or Waiting with nothing left to answer</td></tr>
+  <tr><th>Your turn</th><td>รอคุณตอบ</td><td>Waiting for Customer, or Resolved and not yet confirmed</td></tr>
+  <tr><th>Fixed</th><td>แก้ไขแล้ว</td><td>Resolved</td></tr>
+  </tbody></table></div>
+ <p class="prose" style="margin-top:16px">In the app this changes the customer text in <code>src/lib/i18n.tsx</code>. The wording rule in <code>AGENTS.md</code> names only Ticket, so it needs one added line first.</p>
+
+ <h3>Functions added after the first draft</h3>
+ <p class="prose">Each one removes a tap, a screen or a second question. All of them work in the <a href="customer-collaboration-preview.html">preview</a>.</p>
+ <div class="scroll" tabindex="0" role="region" aria-label="Added functions"><table class="wide">
+  <thead><tr><th style="width:27%">Function</th><th>What it does</th><th style="width:14%">Release</th></tr></thead>
+  <tbody>
+  <tr><th>One home screen</th><td>“Your turn” opens the next thing to do. New activity shows on each row, so customers need no separate inbox.</td><td>1</td></tr>
+  <tr><th>Answers that move on</th><td>A tapped answer opens the next question. It waits for a note, a file or the keyboard.</td><td>1</td></tr>
+  <tr><th>Use recommended</th><td>Fills in the team’s picks, then stops at the first question left.</td><td>1</td></tr>
+  <tr><th>Yes or no replies</th><td>Staff ask from the reply box. The customer answers from the home screen.</td><td>1</td></tr>
+  <tr><th>Undo and change</th><td>Undo for a few seconds after a quick reply. Sent answers can change until staff start work.</td><td>1</td></tr>
+  <tr><th>Is it fixed?</th><td>Resolving asks the customer. “No” reopens the Ticket.</td><td>1</td></tr>
+  <tr><th>Needed by, seen, reminder</th><td>Staff set a day, see if the request was opened, and send one reminder a day.</td><td>1</td></tr>
+  <tr><th>New issue on one screen</th><td>One picture with marks and one sentence. Replaces the steps in today’s form.</td><td>2</td></tr>
+  <tr><th>Pictures to options</th><td>Staff drop several pictures and each becomes an answer.</td><td>2</td></tr>
+  <tr><th>Before and after</th><td>Slide between two versions of a picture.</td><td>3</td></tr>
+  <tr><th>Tap or drag to mark</th><td>No tools to choose. Tap marks a point, dragging marks an area, pinching zooms.</td><td>3</td></tr>
+  <tr><th>Changes with a reason</th><td>“Changes” asks for one sentence or a mark when there is no open note.</td><td>3</td></tr>
+  </tbody></table></div>
+</section>
+
+<section id="data">
+ <h2>Data and integrations</h2>
+ <h3 style="margin-top:22px">What gets stored</h3>
+ <p class="prose">Current notes live inside the Ticket record, limited to 100 notes and 50,000 characters. Saving one also checks the version of the whole Ticket, so two people working at once can block each other. Reviews need their own records.</p>
+ <div class="scroll" tabindex="0" role="region" aria-label="New records"><table class="wide">
+  <thead><tr><th style="width:23%">New record</th><th style="width:40%">Holds</th><th>Rule</th></tr></thead>
+  <tbody>
+  <tr><th><code>customerAsks</code></th><td>Ticket, type, state, the message that delivered it, needed-by day, first opened, last reminder</td><td>Draft, open, answered or withdrawn</td></tr>
+  <tr><th><code>questionSets</code></th><td>Cases, questions, options and examples</td><td>Fixed once sent. To correct one, withdraw it and send another.</td></tr>
+  <tr><th><code>questionAnswers</code></th><td>Choices, written text, files, person and time</td><td>Can change until staff start work. After that, a correction is a normal reply.</td></tr>
+  <tr><th><code>designReviews</code>, <code>reviewVersions</code></th><td>Title, each design version, the decision on it</td><td>Only the customer who owns the Ticket can decide</td></tr>
+  <tr><th>Ticket (existing)</th><td>Whether the customer confirmed the fix</td><td>Cleared when the Ticket reopens</td></tr>
+  <tr><th><code>reviewNotes</code>, <code>reviewReplies</code></th><td>Position, author, text, open or resolved</td><td>Saving a note never conflicts with a Ticket edit</td></tr>
+  </tbody></table></div>
+ <p class="prose" style="margin-top:16px">Existing notes on Ticket attachments stay where they are. Both kinds open in the same viewer, so customers see one kind of note. Deleting a Ticket permanently must delete all of these records too.</p>
+
+ <h3>Command line and AI agents</h3>
+ <p class="prose">The Ticket CLI is already the way agents connect to Track Trace. Two new commands would let an agent prepare a question and read the answer as data. <code>ask</code> saves a draft by default, so a staff member always reads the question before a customer does.</p>
+<pre tabindex="0" style="margin-top:16px"><code># proposed commands
+pnpm ticket ask POS-0007 ./questions.json     # saves a draft; --send sends it
+pnpm ticket answers POS-0007                  # prints the answers as JSON</code></pre>
+<pre tabindex="0" style="margin-top:10px"><code>{
+  "title": "Two choices for your receipt",
+  "questions": [{
+    "id": "date-format",
+    "case": { "kind": "code", "language": "csv", "body": "bill,date,total\nA-1042,?,180.00" },
+    "prompt": "Which date format should the export use?",
+    "answer": "one",
+    "options": [
+      { "id": "iso", "label": "2026-12-31", "hint": "Sorts correctly in Excel",
+        "example": { "kind": "code", "language": "csv", "body": "A-1042,2026-12-31,180.00" } },
+      { "id": "thai", "label": "31/12/2569", "hint": "Buddhist year" }
+    ],
+    "allowFile": true
+  }]
+}</code></pre>
+
+ <h3>Files</h3>
+ <div class="prose">
+  <p>Attachments currently open from public links, and the pilot turns them off. Customer documents such as price lists and sales exports should not be public. Private storage therefore comes before the upload field.</p>
+  <p>Start with PDF, CSV, XLSX, DOCX, TXT and JSON, up to 16 MB each. Refuse archives and programs. Show documents as a name and a download button, and never run or preview their contents inside the app.</p>
+ </div>
+
+ <h3>LINE and Figma</h3>
+ <div class="prose">
+  <p><strong>LINE:</strong> when LINE is enabled, send a short message with a link to the Ticket. Do not accept answers inside LINE at first. In a group, the app cannot tell whether the person answering owns the Ticket. LINE stays off during the pilot.</p>
+  <p><strong>Figma:</strong> start with exported images. Consider a live embed only if staff find the export step slow, and first test it with a customer who has no Figma account. <a href="https://forum.figma.com/ask-the-community-7/prototype-embed-api-does-not-fires-events-without-figma-session-48360">One developer reported</a> that embedded prototypes send no events to signed-out viewers.</p>
+ </div>
+</section>
+
+<section id="order">
+ <h2>Release order</h2>
+ <div class="scroll" tabindex="0" role="region" aria-label="Release order"><table class="wide">
+  <thead><tr><th style="width:23%">Release</th><th style="width:33%">What people get</th><th style="width:20%">Needs</th><th>Ready when</th></tr></thead>
+  <tbody>
+  <tr><th>1. Questions with text and code</th><td>Staff write questions, customers choose from “Your turn”, both sides get alerts, CLI commands work</td><td>Nothing for the browser. CLI access in the pilot needs checking, because its runbook closes older CLI writers.</td><td>A customer can finish three questions on a phone, in Thai, and staff can act without asking again</td></tr>
+  <tr><th>2. Private files</th><td>Documents in answers, cases and examples</td><td>Storage decision and the media release</td><td>A copied file link stops working for anyone who is not allowed to see the Ticket</td></tr>
+  <tr><th>3. Review images and video</th><td>Threads, areas, versions and decisions</td><td>Release 2</td><td>A customer can mark, reply and approve by touch and by keyboard</td></tr>
+  <tr><th>4. Review HTML pages</th><td>Marks on a working page</td><td>A successful trial of the framed page</td><td>Notes stay on the right element at phone and desktop widths</td></tr>
+  <tr><th>5. LINE link, Figma, saved question sets</th><td>Faster sending and answering</td><td>LINE enabled</td><td>Chosen from what releases 1 to 4 teach us</td></tr>
+  </tbody></table></div>
+
+ <h3>Release 1 as pull requests</h3>
+ <ol class="plain prose">
+  <li><strong>Alerts for every request and every answer.</strong> Useful alone, and a small change to the inbox and conversation code.</li>
+  <li><strong>Question records and rules:</strong> schema, limits, access checks, retry safety, permanent deletion, and tests.</li>
+  <li><strong>Customer home and wording:</strong> “Your issues”, four states, “Your turn”, “Is it fixed?”, Thai and English.</li>
+  <li><strong>Customer answering:</strong> one question at a time, examples, recommended picks, saved draft, change after sending.</li>
+  <li><strong>Staff writing and reading:</strong> editor with a live customer preview, yes or no replies, answer summary, needed-by day, seen, reminder, withdraw.</li>
+  <li><strong>CLI:</strong> <code>ask</code> and <code>answers</code>, with documentation.</li>
+ </ol>
+
+ <h3>How we will know it helps</h3>
+ <div class="prose">
+  <p>Measure the time from question to answer, and how often staff must ask a second time about the same point. The existing message times give the starting figure for the first measure.</p>
+  <p>Before release, ask five real customers to answer a set without help. I suggest continuing when at least four finish and staff understand every answer. Then add “answer questions” and “mark a design” to the user-flow audit, with the same 8 out of 10 minimum as the other flows.</p>
+ </div>
+</section>
+
+<section id="decide">
+ <h2>Decisions for you</h2>
+ <dl class="decisions">
+  <div><dt>Start with questions or with the canvas?</dt><dd><p><strong>I recommend questions.</strong> They can reach pilot customers without waiting for files, and they are the smaller build.</p><p>Choose the canvas first if design approval is what delays most work today. The media release then becomes the first job.</p></dd></div>
+  <div><dt>Where should private files live?</dt><dd><p><strong>I recommend private files in UploadThing.</strong> Our upload, retry and cleanup code already uses it. Private files <a href="https://docs.uploadthing.com/concepts/regions-acl">need one of its paid plans</a>.</p><p>The alternative is our Convex storage, which already serves hosted pages. It avoids depending on that plan but means rebuilding the upload path.</p></dd></div>
+  <div><dt>Can a customer invite a colleague to answer or approve?</dt><dd><p><strong>I recommend no for the first releases.</strong> Each Ticket has one customer owner today, so it is always clear who decided.</p><p>If shop owners usually approve what their staff request, tell me now. It changes access rules in release 1.</p></dd></div>
+  <div><dt>Does “canvas” mean one design at a time, or a large board?</dt><dd><p><strong>I planned one design at a time</strong>, with versions and zoom. It is easier on a phone.</p><p>A Figma-style board with many designs side by side is a larger project, and Excalidraw would be the starting point.</p></dd></div>
+ </dl>
+</section>
+
+<section id="checks">
+ <h2>What I could not confirm</h2>
+ <ul class="plain prose" style="margin-top:14px">
+  <li>Marking a sandboxed HTML page has not been tried here. Release 4 starts with a small trial for that reason.</li>
+  <li>I found no official Figma statement about embeds for people without an account.</li>
+  <li>The question limits, file sizes and the four-of-five test are my proposals. They do not come from usage data.</li>
+  <li>New Thai wording needs review by a native speaker who works with customers.</li>
+ </ul>
+ <p class="prose muted" style="margin-top:18px">Code read at commit <code>3f18b97</code>: <code>convex/domain/conversation.ts</code>, <code>convex/domain/inbox.ts</code>, <code>convex/domain/staff_inbox.ts</code>, <code>convex/annotation_state.ts</code>, <code>shared/ticket-pages.ts</code>, <code>shared/media-policy.ts</code> and <code>docs/named-pilot-operations.md</code>.</p>
+</section>
+</main>
+
+<script>
+(() => {
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = v => String(v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/* ---------- design review ---------- */
+const art = v => `<svg viewBox="0 0 800 560" role="img" aria-label="Payment screen, version ${v}" font-family="Inter,system-ui,sans-serif">
+<rect width="800" height="560" fill="#eef3fa"/><rect width="800" height="64" fill="#1f2c44"/><text x="32" y="40" fill="#fff" font-size="20" font-weight="600">Ease POS</text><text x="768" y="40" fill="#c9d6ea" font-size="16" text-anchor="end">Counter 2</text>
+<rect x="32" y="96" width="420" height="432" rx="14" fill="#fff"/><text x="60" y="146" font-size="25" font-weight="650" fill="#17202e">Payment received</text>
+<text x="60" y="180" font-size="16" fill="#55637a">${v === 1 ? "Customer: Khun Nok, 081-555-0142" : "Customer: Khun Nok"}</text>
+<path d="M60 206h364" stroke="#dbe3ee"/>
+${[["Total","฿180.00",250],["Cash received","฿200.00",298]].map(([a,b,y])=>`<text x="60" y="${y}" font-size="19" fill="#33405a">${a}</text><text x="424" y="${y}" font-size="19" fill="#17202e" text-anchor="end">${b}</text>`).join("")}
+<text x="60" y="360" font-size="24" font-weight="650" fill="#17202e">Change</text><text x="424" y="360" font-size="30" font-weight="700" text-anchor="end" fill="${v===1?"#8c96a8":"#12693f"}">${v===1?"฿0.00":"฿20.00"}</text>
+<rect x="60" y="400" width="${v===1?364:174}" height="54" rx="10" fill="#1158b1"/><text x="${v===1?242:147}" y="433" font-size="17" font-weight="600" fill="#fff" text-anchor="middle">Print receipt</text>
+${v===2?'<rect x="250" y="400" width="174" height="54" rx="10" fill="#fff" stroke="#1158b1" stroke-width="2"/><text x="337" y="433" font-size="17" font-weight="600" fill="#1158b1" text-anchor="middle">Send by LINE</text>':""}
+<text x="242" y="497" font-size="16" fill="#1158b1" text-anchor="middle">Start next sale</text>
+<rect x="484" y="96" width="284" height="432" rx="14" fill="#fff"/><text x="512" y="142" font-size="18" font-weight="650" fill="#17202e">Bill A-1042</text>
+${[["Iced latte × 2","฿120.00",188],["Butter toast","฿60.00",226]].map(([a,b,y])=>`<text x="512" y="${y}" font-size="16" fill="#33405a">${a}</text><text x="740" y="${y}" font-size="16" fill="#33405a" text-anchor="end">${b}</text>`).join("")}
+<path d="M512 252h228" stroke="#dbe3ee"/><text x="512" y="284" font-size="16" font-weight="650" fill="#17202e">Total</text><text x="740" y="284" font-size="16" font-weight="650" fill="#17202e" text-anchor="end">฿180.00</text></svg>`;
+
+const R = {tool:"note", zoom:1, ver:2, role:"customer", sel:null, draft:null, corner:null, cross:null, showDone:false, decision:null, ask:null, next:4, notes:[
+ {id:1,ver:1,by:"customer",x:47,y:62,done:true,msgs:[["customer","I paid ฿200 for ฿180. The change should be ฿20."],["staff","Fixed in version 2."]]},
+ {id:2,ver:1,by:"customer",x:7,y:28.5,w:36,h:5.5,done:true,msgs:[["customer","Please hide the phone number. Other people can see this screen."],["staff","Removed in version 2."]]},
+ {id:3,ver:2,by:"staff",x:53,y:71.4,done:false,msgs:[["staff","We added LINE as a second way to get the receipt. Is that right for your shop, or do you prefer email?"]]}]};
+const rv = $("#rv"), view = $("#rvview"), stage = $("#rvstage"), side = $("#rvside");
+const name = r => r === "staff" ? "Track Trace team" : "Khun Nok";
+const say = t => { $("#rvlive").textContent = t; };
+const cur = () => R.notes.filter(n => n.ver === R.ver), openNotes = () => cur().filter(n => !n.done);
+const editable = () => R.ver === 2 && R.decision !== "approved";
+
+function drawStage() {
+  stage.style.width = R.zoom * 100 + "%"; stage.dataset.tool = R.tool;
+  stage.style.touchAction = R.tool === "area" ? "none" : "pan-x pan-y";
+  if ($("#rvart").dataset.v !== String(R.ver)) { $("#rvart").innerHTML = art(R.ver); $("#rvart").dataset.v = R.ver; }
+  const zone = (n, c) => `<div class="zone ${c}" style="left:${n.x}%;top:${n.y}%;width:${n.w}%;height:${n.h}%"></div>`;
+  $("#rvmarks").innerHTML = cur().map(n => (n.w ? zone(n, `${n.by} ${n.done?"done":""}`) : "") +
+    `<button class="pin ${n.by} ${n.done?"done":""} ${R.sel===n.id?"on":""}" data-pin="${n.id}" style="left:${n.x}%;top:${n.y}%" aria-label="Note ${n.id}, ${n.done?"resolved":"open"}: ${esc(n.msgs[0][1])}">${n.id}</button>`).join("")
+    + (R.draft ? (R.draft.w ? zone(R.draft,"draft") : `<div class="cross" style="left:${R.draft.x}%;top:${R.draft.y}%"></div>`) : "")
+    + (R.corner ? `<div class="cross" style="left:${R.corner.x}%;top:${R.corner.y}%"></div>` : "")
+    + (R.cross && !R.draft ? `<div class="cross" style="left:${R.cross.x}%;top:${R.cross.y}%"></div>` : "");
+}
+function drawBar() {
+  $$("[data-tool]", $(".bar", rv)).forEach(b => { b.setAttribute("aria-pressed", b.dataset.tool === R.tool); b.disabled = b.dataset.tool !== "move" && !editable(); });
+  $$("[data-ver]", rv).forEach(b => b.setAttribute("aria-pressed", +b.dataset.ver === R.ver));
+}
+function drawSide() {
+  const n = R.notes.find(x => x.id === R.sel);
+  if (R.draft) side.innerHTML = `<label class="label" for="rvtext">${R.draft.w ? "What should change in this area?" : "What should we know about this spot?"}</label><textarea id="rvtext" maxlength="2000"></textarea><div class="pair"><button class="btn main" data-act="save">Save note</button><button class="btn" data-act="drop">Cancel</button></div>`;
+  else if (n) side.innerHTML = `<div class="pair"><button class="btn text" data-act="list">Back to all notes</button></div><h4 class="label">Note ${n.id}${n.done ? " · Resolved" : ""}</h4>
+    <div>${n.msgs.map(m => `<div class="msg"><p class="who">${name(m[0])}<small>${m[0]==="staff"?"Staff":"Customer"}</small></p><p>${esc(m[1])}</p></div>`).join("")}</div>
+    ${!editable() ? `<p class="muted">${R.ver===1?"Notes are closed on older versions.":"This version is approved. Change the decision to reply."}</p>` : n.done
+      ? `<button class="btn" data-act="reopen">Reopen note</button>`
+      : `<label class="label" for="rvreply">Reply as ${R.role}</label><textarea id="rvreply" maxlength="2000"></textarea><div class="pair"><button class="btn main" data-act="reply">Send reply</button>${R.role==="staff"?'<button class="btn" data-act="resolve">Resolve</button>':""}</div>`}`;
+  else {
+    const list = cur().filter(x => R.showDone || !x.done), done = cur().filter(x => x.done).length;
+    side.innerHTML = `<h4 class="label">${openNotes().length} open ${openNotes().length===1?"note":"notes"} on version ${R.ver}</h4>
+     ${editable() ? `<p class="muted">${R.tool==="area" ? "Tap two opposite corners, or drag." : R.tool==="note" ? "Click or tap the design to add a note." : "Drag or scroll to move around the design."}</p>` : ""}
+     <div>${list.map(x => `<button class="noteitem" data-pin="${x.id}"><span class="num ${x.by} ${x.done?"done":""}">${x.id}</span><span>${esc(x.msgs[0][1])}<br><span class="muted">${name(x.by)}${x.msgs.length>1?` · ${x.msgs.length-1} ${x.msgs.length===2?"reply":"replies"}`:""}${x.done?" · Resolved":""}</span></span></button>`).join("")}</div>
+     ${done ? `<label class="pair"><input type="checkbox" id="rvdone" style="width:20px;height:20px" ${R.showDone?"checked":""}> Show ${done} resolved</label>` : ""}`;
+  }
+}
+function drawDecide() {
+  const k = openNotes().length, notes = `${k} open ${k===1?"note":"notes"}`;
+  $("#rvdecide").innerHTML = R.ver === 1 ? `<p>Khun Nok asked for changes on version 1. Version 2 replaced it.</p><button class="btn" data-ver="2">Go to version 2</button>`
+   : R.decision ? `<p><strong>${R.decision==="approved"?"Version 2 approved":"Changes requested on version 2"}</strong> by Khun Nok.${k?` ${notes}.`:""}</p>${R.role==="customer"?'<button class="btn" data-act="undecide">Change decision</button>':""}`
+   : R.role === "staff" ? `<p>Waiting for Khun Nok to approve version 2 or ask for changes.</p>`
+   : R.ask ? `<p>${notes}. Approve version 2 anyway?</p><button class="btn main" data-act="approve2">Approve version 2</button><button class="btn" data-act="noask">Go back</button>`
+   : `<p>Is version 2 ready to use?</p><button class="btn main" data-act="approve">Approve version 2</button><button class="btn" data-act="changes">Ask for changes</button>`;
+}
+const draw = () => { drawBar(); drawStage(); drawSide(); drawDecide(); };
+function startDraft(d) { R.draft = d; R.corner = R.cross = null; R.sel = null; draw(); $("#rvtext").focus({preventScroll:true}); }
+const area = (a, b) => ({x:Math.min(a.x,b.x), y:Math.min(a.y,b.y), w:Math.max(3,Math.abs(a.x-b.x)), h:Math.max(3,Math.abs(a.y-b.y))});
+function place(p) {
+  if (!editable() || R.tool === "move") return;
+  if (R.tool === "note") return startDraft(p);
+  if (!R.corner) { R.corner = p; R.draft = null; draw(); say("First corner set. Choose the opposite corner."); } else startDraft(area(R.corner, p));
+}
+const at = e => { const r = stage.getBoundingClientRect(); return {x:clamp((e.clientX-r.left)/r.width*100,0,100), y:clamp((e.clientY-r.top)/r.height*100,0,100)}; };
+let down = null;
+stage.addEventListener("pointerdown", e => { if (e.target.closest(".pin") || e.button) return; down = {p:at(e), cx:e.clientX, cy:e.clientY, l:view.scrollLeft, t:view.scrollTop, mouse:e.pointerType==="mouse", drag:false}; if (R.tool!=="note") stage.setPointerCapture(e.pointerId); });
+stage.addEventListener("pointermove", e => { if (!down) return;
+  if (Math.hypot(e.clientX-down.cx, e.clientY-down.cy) > 7) down.drag = true;
+  if (!down.drag) return;
+  if (R.tool === "move" && down.mouse) { view.scrollLeft = down.l-(e.clientX-down.cx); view.scrollTop = down.t-(e.clientY-down.cy); }
+  if (R.tool === "area" && editable()) { R.corner = null; R.draft = area(down.p, at(e)); drawStage(); } });
+stage.addEventListener("pointerup", e => { if (!down) return; const d = down; down = null; if (R.tool === "area" && d.drag && editable()) startDraft(area(d.p, at(e))); else if (!d.drag) place(at(e)); });
+stage.addEventListener("pointercancel", () => { down = null; if (!$("#rvtext")) R.draft = null; drawStage(); });
+stage.addEventListener("keydown", e => {
+  if (e.target !== stage || R.tool === "move" || !editable()) return;
+  const step = {ArrowLeft:[-2,0],ArrowRight:[2,0],ArrowUp:[0,-2],ArrowDown:[0,2]}[e.key];
+  if (step) { e.preventDefault(); const c = R.cross || {x:50,y:50}; R.cross = {x:clamp(c.x+step[0],0,100), y:clamp(c.y+step[1],0,100)}; drawStage(); }
+  else if (e.key === "Enter") { e.preventDefault(); place(R.cross || {x:50,y:50}); }
+  else if (e.key === "Escape") { R.cross = R.corner = null; drawStage(); } });
+rv.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return; const d = b.dataset, n = R.notes.find(x => x.id === R.sel);
+  if (d.tool) { R.tool = d.tool; R.corner = R.draft = R.cross = null; }
+  else if (d.zoom) R.zoom = d.zoom === "0" ? 1 : clamp(R.zoom + d.zoom * .5, 1, 3);
+  else if (d.ver) { R.ver = +d.ver; R.sel = R.draft = R.corner = R.ask = null; R.showDone = R.ver === 1; if (R.ver === 1) R.tool = "move"; else if (editable()) R.tool = "note"; }
+  else if (d.pin) { R.sel = +d.pin; R.draft = R.corner = null; draw(); $("[data-act=list]", side)?.focus({preventScroll:true}); return; }
+  else if (d.act === "save" || d.act === "reply") { const f = $(d.act==="save"?"#rvtext":"#rvreply"), text = f.value.trim(); if (!text) { f.focus(); say("Write something first."); return; }
+    if (d.act === "save") { R.notes.push({...R.draft, id:R.next, ver:R.ver, by:R.role, done:false, msgs:[[R.role,text]]}); R.sel = R.next++; R.draft = null; say("Note saved."); } else { n.msgs.push([R.role,text]); say("Reply sent."); } }
+  else if (d.act === "drop") R.draft = null; else if (d.act === "list") R.sel = null;
+  else if (d.act === "resolve") { n.done = true; R.sel = null; R.showDone = true; say("Note resolved."); } else if (d.act === "reopen") n.done = false;
+  else if (d.act === "approve") { if (openNotes().length) R.ask = true; else R.decision = "approved"; }
+  else if (d.act === "approve2") { R.decision = "approved"; R.ask = null; } else if (d.act === "noask") R.ask = null;
+  else if (d.act === "changes") R.decision = "changes"; else if (d.act === "undecide") { R.decision = null; R.tool = "note"; }
+  if (R.decision === "approved") { R.tool = "move"; R.draft = R.corner = null; }
+  draw(); });
+rv.addEventListener("change", e => { if (e.target.id === "rvrole") { R.role = e.target.value; R.ask = null; draw(); } if (e.target.id === "rvdone") { R.showDone = e.target.checked; drawSide(); $("#rvdone").focus(); } });
+draw();
+
+/* ---------- questions ---------- */
+const csv = d => `bill,date,total\nA-1042,${d},180.00\nA-1043,${d},95.00`;
+const Q = {tab:"customer", step:0, sent:false, ex:null, err:"", a:[{},{},{}], qs:[
+ {kind:"text", caseText:"The internet drops after your customer pays, but before the receipt prints.", prompt:"What should the POS do?", options:[
+  {label:"Print when the connection returns", hint:"The sale is saved and the receipt prints by itself", rec:true, ex:{t:"text", text:"1. The cashier sees “Saved. Receipt will print soon.”\n2. The next customer can be served right away.\n3. When the connection returns, the receipt prints with the original time.\n\nThe first customer may have left before it prints."}},
+  {label:"Ask the cashier each time", hint:"The cashier chooses to print later or send by LINE", ex:{t:"screen", text:"The cashier sees this screen and must choose before starting the next sale."}},
+  {label:"Print a temporary slip now", hint:"The full receipt follows later", ex:{t:"code", text:"This prints immediately. The customer can exchange it for the full receipt.", code:"      TEMPORARY SLIP\nBill A-1042\nTotal            180.00\nCash             200.00\nChange            20.00\n\nFull receipt to follow"}}]},
+ {kind:"code", caseText:"Your accountant imports this file every month.", code:csv("?"), prompt:"Which date format should the file use?", options:[
+  {label:"31/12/2026", hint:"Day first, the same as your receipts", ex:{t:"code", text:"The file will look like this.", code:csv("31/12/2026")}},
+  {label:"2026-12-31", hint:"Year first, which sorts correctly in Excel", ex:{t:"code", text:"The file will look like this.", code:csv("2026-12-31")}},
+  {label:"31/12/2569", hint:"Buddhist year", ex:{t:"code", text:"The file will look like this.", code:csv("31/12/2569")}}]},
+ {kind:"file", prompt:"Do you have a sample of the file your accountant uses?", optional:true}]};
+const qa = $("#qa"), panel = $("#qapanel"), exbox = $("#qaex");
+const pick = i => { const a = Q.a[i], o = Q.qs[i].options; return a.v === undefined ? "" : a.v === "unsure" ? "Not sure, please advise" : a.v === "other" ? `Something else: ${a.other || ""}` : o[a.v].label; };
+
+const fileField = (label, a) => `<div><label class="label" for="qfile">${label}</label><p class="muted" id="qfileh">One image, PDF, CSV, XLSX, DOCX, TXT or JSON file, up to 16 MB</p><input type="file" id="qfile" aria-describedby="qfileh" style="margin-top:8px;max-width:100%">${a.file?`<p>Chosen: <strong>${esc(a.file)}</strong></p>`:""}</div>`;
+function question(i) {
+  const q = Q.qs[i], a = Q.a[i];
+  if (q.kind === "file") return `<p class="muted" tabindex="-1" data-head>Question 3 of 3 · Optional</p><h4 style="font-size:20px;line-height:1.35">${esc(q.prompt)}</h4>
+    ${fileField("Sample file (optional)",a)}
+    <div><label class="label" for="qnote2">Anything else we should know? (optional)</label><textarea id="qnote2" data-note maxlength="2000">${esc(a.note||"")}</textarea></div>`;
+  const row = (v, label, hint, rec, ex) => `<label class="opt"><input type="radio" name="q${i}" value="${v}" ${String(a.v)===String(v)?"checked":""}><span><b>${esc(label)}</b>${rec?'<span class="tag">Recommended</span>':""}${hint?`<small>${esc(hint)}</small>`:""}</span>${ex?`<button type="button" class="btn text" data-ex="${v}" aria-label="See example: ${esc(label)}">See example</button>`:""}</label>`;
+  return `<p class="muted" tabindex="-1" data-head>Question ${i+1} of 3</p>
+   <div class="case"><p><strong>If this happens:</strong> ${esc(q.caseText)}</p>${q.code?`<pre tabindex="0"><code>${esc(q.code)}</code></pre>`:""}</div>
+   <fieldset><legend>${esc(q.prompt)}</legend>${q.options.map((o,k)=>row(k,o.label,o.hint,o.rec,o.ex)).join("")}${row("unsure","Not sure, please advise","We will contact you to explain")}${row("other","Something else","")}
+   ${a.v==="other"?`<div class="reveal"><label class="label" for="qother">Tell us what you would like</label><input type="text" id="qother" maxlength="500" value="${esc(a.other||"")}"></div>`:""}</fieldset>
+   ${a.open||a.note||a.file?`<div><label class="label" for="qnote">Note (optional)</label><textarea id="qnote" data-note maxlength="2000">${esc(a.note||"")}</textarea></div>${fileField("File (optional)",a)}`:`<button class="btn text" data-act="note">Add a note or file (optional)</button>`}`;
+}
+function summary(edit) { return `<dl class="answers">${Q.qs.map((q,i)=>{ const a=Q.a[i]; const main=q.kind==="file"?(a.file?`File: ${a.file}`:"No file"):pick(i);
+  return `<dt>${esc(q.prompt)}</dt><dd>${esc(main)}${q.options&&a.file?`<br><span class="muted">File: ${esc(a.file)}</span>`:""}${a.note?`<br><span class="muted">Note: ${esc(a.note)}</span>`:""}${edit?`<br><button class="btn text" style="padding:0" data-go="${i}" aria-label="Change answer ${i+1}">Change</button>`:""}</dd>`;}).join("")}</dl>`; }
+function drawQ(focus) {
+  $$("[data-tab]", qa).forEach(b => b.setAttribute("aria-selected", b.dataset.tab === Q.tab));
+  panel.setAttribute("aria-labelledby", "tab-" + Q.tab);
+  const err = Q.err ? `<p class="err" role="alert">${Q.err}</p>` : "";
+  if (Q.tab === "customer") panel.innerHTML = `<div class="q">${Q.sent
+     ? `<h4 style="font-size:22px" tabindex="-1" data-head>Answers sent</h4><p>The team has been told. You can still write a reply in the Ticket.</p>${summary(false)}<div class="pair"><button class="btn main" data-tab="receive">See what staff receive</button><button class="btn" data-act="reset">Start again</button></div>`
+     : Q.step === 3 ? `<h4 style="font-size:22px" tabindex="-1" data-head>Check your answers</h4>${summary(true)}<div class="pair"><button class="btn main" data-act="send">Send answers</button><button class="btn" data-act="back">Back</button></div>`
+     : question(Q.step) + err + `<div class="pair"><button class="btn main" data-act="next">${Q.step===2?"Check answers":"Next"}</button>${Q.step?'<button class="btn" data-act="back">Back</button>':""}</div>`}</div>`;
+  else if (Q.tab === "write") { const q = Q.qs[0];
+    panel.innerHTML = `<div class="q full"><p>Change question 1 here, then open “Customer answers” to see it.</p>
+     <div class="cols"><div><label class="label" for="wcase">The case</label><textarea id="wcase" data-w="caseText">${esc(q.caseText)}</textarea></div><div><label class="label" for="wprompt">The question</label><textarea id="wprompt" data-w="prompt">${esc(q.prompt)}</textarea></div></div>
+     <div><p class="label">Options</p>${q.options.map((o,k)=>`<div class="optedit"><input type="text" aria-label="Option ${k+1} name" value="${esc(o.label)}" data-ol="${k}"><input type="text" aria-label="Option ${k+1} short explanation" value="${esc(o.hint)}" data-oh="${k}" placeholder="One short line"><button class="btn" data-rm="${k}" aria-label="Remove option ${k+1}" ${q.options.length<3?"disabled":""}>Remove</button></div>`).join("")}
+     <button class="btn text" data-act="addopt" ${q.options.length>5?"disabled":""} style="margin-top:6px">Add option</button></div>
+     <p class="muted">In the app, each case and option also gets “Add example” for text, code, a file or a design. “Not sure, please advise” and “Something else” are added for you.</p>
+     <button class="btn main" data-tab="customer">Preview as customer</button></div>`; }
+  else { const has = Q.sent;
+    const data = {ticket:"POS-0007", state:"answered", answers:Q.qs.map((q,i)=>({question:q.prompt, ...(q.kind==="file"?{file:Q.a[i].file||null}:{choice:pick(i), ...(Q.a[i].file?{file:Q.a[i].file}:{})}), ...(Q.a[i].note?{note:Q.a[i].note}:{})}))};
+    panel.innerHTML = `<div class="q full">${has ? `<h4 style="font-size:20px">Khun Nok answered 3 questions</h4>${Q.a.some(a=>a.v==="unsure")?'<p class="err">One answer is “Not sure”. Contact the customer before starting.</p>':""}<div class="cols"><div>${summary(false)}</div><div><p class="label">The same answers for the CLI</p><pre tabindex="0" style="margin-top:8px"><code>${esc(JSON.stringify(data,null,2))}</code></pre></div></div><p class="muted">Next, staff move the Ticket to In Progress or ask again.</p>`
+     : `<h4 style="font-size:20px">Waiting for Khun Nok</h4><p>No answers yet. Complete the customer view, or fill in sample answers.</p><div class="pair"><button class="btn main" data-tab="customer">Answer as customer</button><button class="btn" data-act="sample">Use sample answers</button></div>`}</div>`; }
+  if (focus) $("[data-head]", panel)?.focus({preventScroll:true});
+}
+let back = null;
+function drawEx() {
+  $(".bar", qa).inert = panel.inert = Q.ex !== null;
+  if (Q.ex === null) { exbox.innerHTML = ""; return; }
+  const o = Q.qs[Q.step].options[Q.ex], x = o.ex;
+  exbox.innerHTML = `<div class="ex"><div role="dialog" aria-modal="true" aria-labelledby="exh"><h4 id="exh" tabindex="-1">${esc(o.label)}</h4><p style="white-space:pre-line">${esc(x.text)}</p>${x.code?`<pre tabindex="0"><code>${esc(x.code)}</code></pre>`:""}${x.t==="screen"?'<div class="mini" role="img" aria-label="Screen with two choices: print when online, or send by LINE"><p><strong>No connection</strong></p><p class="muted">The sale is saved. How should the customer get the receipt?</p><span class="p">Print when online</span><span>Send by LINE</span></div>':""}<div class="pair"><button class="btn main" data-act="choose">Choose this option</button><button class="btn" data-act="closeex">Close</button></div></div></div>`;
+  $("#exh").focus({preventScroll:true});
+}
+function closeEx() { const v = back; Q.ex = null; drawEx(); $(`[data-ex="${v}"]`, panel)?.focus({preventScroll:true}); }
+qa.addEventListener("click", e => {
+  if (e.target.classList.contains("ex")) return closeEx();
+  const b = e.target.closest("button"); if (!b) return; const d = b.dataset, i = Q.step;
+  if (d.ex !== undefined) { e.preventDefault(); back = d.ex; Q.ex = +d.ex; return drawEx(); }
+  if (d.act === "closeex") return closeEx();
+  if (d.act === "choose") { Q.a[i].v = Q.ex; Q.err = ""; Q.ex = null; drawEx(); drawQ(); $(`input[value="${Q.a[i].v}"]`, panel).focus({preventScroll:true}); return; }
+  if (d.tab) { Q.tab = d.tab; drawQ(); $(`[role=tab][data-tab=${d.tab}]`, qa).focus({preventScroll:true}); return; }
+  if (d.go) { Q.step = +d.go; return drawQ(true); }
+  if (d.rm) { Q.qs[0].options.splice(+d.rm,1); Q.a[0] = {}; Q.sent = false; Q.step = 0; return drawQ(); }
+  if (d.act === "addopt") { Q.qs[0].options.push({label:"New option",hint:""}); drawQ(); $$("[data-ol]",panel).at(-1).select(); return; }
+  if (d.act === "note") { Q.a[i].open = true; drawQ(); return $("#qnote").focus({preventScroll:true}); }
+  if (d.act === "next") { const a = Q.a[i];
+    if (Q.qs[i].options && a.v === undefined) Q.err = "Choose an option. If you do not know, choose “Not sure, please advise”.";
+    else if (a.v === "other" && !(a.other||"").trim()) Q.err = "Tell us what you would like, or choose another option.";
+    else { Q.err = ""; Q.step++; return drawQ(true); }
+    drawQ(); return (a.v==="other" ? $("#qother") : $("input[type=radio]",panel)).focus({preventScroll:true}); }
+  if (d.act === "back") { Q.err = ""; Q.step--; return drawQ(true); }
+  if (d.act === "send") { Q.sent = true; return drawQ(true); }
+  if (d.act === "reset") { Q.sent = false; Q.step = 0; Q.a = [{},{},{}]; return drawQ(true); }
+  if (d.act === "sample") { Q.a = [{v:0},{v:1,note:"Our accountant uses Excel."},{}]; Q.sent = true; Q.step = 3; drawQ(); } });
+qa.addEventListener("change", e => { const t = e.target, a = Q.a[Q.step];
+  if (t.type === "radio") { a.v = /^\d+$/.test(t.value) ? +t.value : t.value; Q.err = ""; drawQ(); (a.v==="other" ? $("#qother") : $(`input[value="${t.value}"]`,panel)).focus({preventScroll:true}); }
+  if (t.type === "file") { a.file = t.files[0]?.name; drawQ(); $("#qfile").focus({preventScroll:true}); } });
+qa.addEventListener("input", e => { const t = e.target, q = Q.qs[0];
+  if (t.id === "qother") Q.a[Q.step].other = t.value; if ("note" in t.dataset) Q.a[Q.step].note = t.value;
+  if (t.dataset.w) q[t.dataset.w] = t.value; if (t.dataset.ol) q.options[t.dataset.ol].label = t.value; if (t.dataset.oh) q.options[t.dataset.oh].hint = t.value; });
+qa.addEventListener("keydown", e => {
+  if (Q.ex !== null) { if (e.key === "Escape") { e.preventDefault(); closeEx(); }
+    if (e.key === "Tab") { const f = $$("button",exbox), last = f.at(-1); if (e.shiftKey && document.activeElement !== last) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); f[0].focus(); } } return; }
+  if (e.target.role === "tab" || e.target.getAttribute?.("role") === "tab") { const tabs = $$("[role=tab]",qa), k = tabs.indexOf(e.target), n = e.key==="ArrowRight"?k+1:e.key==="ArrowLeft"?k-1:null; if (n !== null) { e.preventDefault(); tabs[(n+tabs.length)%tabs.length].click(); } } });
+drawQ();
+})();
+</script>
+</body>
+</html>

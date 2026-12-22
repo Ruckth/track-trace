@@ -29,6 +29,8 @@ import {
 import type { CredentialStore } from "./keychain";
 import {
   createOutput,
+  answersOutput,
+  askOutput,
   attachmentOutput,
   dryRunOutput,
   errorOutput,
@@ -47,6 +49,7 @@ import type { SessionTokens, StepLink, TicketRemote } from "./remote";
 import type { TicketImages } from "./images";
 import { TicketSessions, credentialError, type StaffAccess } from "./session";
 import { readPageBundle } from "./pages";
+import { readAskFile } from "./asks";
 import { readStepCode } from "./step-code";
 import { readStepPages, stepPageRequestId } from "./step-pages";
 import { checkStepTarget, readPlanFile, stepsOutput } from "./steps";
@@ -72,7 +75,7 @@ type SessionCommand = Extract<TicketCommand, { kind: "login" | "logout" }>;
  * separately because its idempotency key must exist before authentication, so a
  * failed run can still report which key was in play.
  */
-type StaffCommand = Exclude<TicketCommand, { kind: "help" | "commands" | "login" | "logout" | "create" | "attach" | "pagePublish" | "steps" }>;
+type StaffCommand = Exclude<TicketCommand, { kind: "help" | "commands" | "login" | "logout" | "create" | "attach" | "ask" | "pagePublish" | "steps" }>;
 
 function uploadRequestId(requestId: string) {
   return createHash("sha256").update(`ticket-images\0${requestId}`).digest("hex");
@@ -165,6 +168,10 @@ const REMOTE_ERROR_RULES: ReadonlyArray<{ codes: string[]; toError: (target: Dep
     toError: () => conflictError("UPLOAD_REQUEST_CONFLICT", "This request id was already used with different images.", "Use the same --request-id only when retrying the same images."),
   },
   {
+    codes: ["ASK_CONFLICT"],
+    toError: () => conflictError("ASK_CONFLICT", "The questions changed after they were saved.", "Review the draft on the Ticket, then send it there."),
+  },
+  {
     codes: ["PAGE_REQUEST_CONFLICT"],
     toError: () => conflictError("PAGE_REQUEST_CONFLICT", "This request id was already used for a different page.", "Use the same --request-id only when retrying the same files."),
   },
@@ -251,6 +258,10 @@ async function runStaffCommand(command: StaffCommand, access: StaffAccess, deps:
       return ticketOutput(target, await remote.archive(url, token, command.ref, command.expectedVersion));
     case "restore":
       return ticketOutput(target, await remote.restore(url, token, command.ref, command.expectedVersion));
+    case "answers": {
+      const ticket = await requireTicket(remote, access, command.ref);
+      return answersOutput(target, formatTicketNumber(ticket.ticketNumber, ticket.projectKey), await remote.listAsks(url, token, ticket._id));
+    }
     case "pageList": {
       const ticket = await requireTicket(remote, access, command.ref);
       return pageListOutput(target, formatTicketNumber(ticket.ticketNumber, ticket.projectKey), await remote.listPages(url, token, ticket._id));
@@ -263,6 +274,28 @@ async function runStaffCommand(command: StaffCommand, access: StaffAccess, deps:
     }
     default:
       return unreachable(command);
+  }
+}
+
+async function sendQuestions(command: Extract<TicketCommand, { kind: "ask" }>, requestId: string, sessions: TicketSessions, deps: TicketCliDeps) {
+  // Read and validate locally before authenticating, so file errors need no session.
+  if (command.neededBy !== undefined && command.neededBy < deps.now()) {
+    throw inputError("INVALID_NEEDED_BY", "--needed-by cannot be in the past.");
+  }
+  const file = await readAskFile(command.file);
+  const access = await sessions.requireStaff(command.deployment);
+  const ticket = await requireTicket(deps.remote, access, command.ref);
+  try {
+    const saved = await deps.remote.saveAsk(access.url, access.token, {
+      id: ticket._id, ...file, requestId, ...(command.neededBy === undefined ? {} : { neededBy: command.neededBy }),
+    });
+    // A retry after a lost response finds the ask already sent.
+    const state = command.send && saved.state === "draft"
+      ? await deps.remote.sendAsk(access.url, access.token, saved.id, saved.revision) : saved.state;
+    return askOutput(command.deployment, formatTicketNumber(ticket.ticketNumber, ticket.projectKey), { id: saved.id, state }, requestId);
+  } catch (error) {
+    if (errorCode(error) !== "REQUEST_ID_CONFLICT") throw error;
+    throw conflictError("REQUEST_ID_CONFLICT", "This request id already saved different questions.", "Use a new --request-id for different questions.");
   }
 }
 
@@ -312,6 +345,10 @@ export async function runTicketCli(argv: string[], deps: TicketCliDeps): Promise
       const access = await sessions.requireStaff(target);
       const attached = await attachTicketImages({ ...command, requestId }, access, deps, onCleanupUnknown);
       return succeed(jsonLine(attachmentOutput(target, attached, requestId)));
+    }
+    if (command.kind === "ask") {
+      requestId = command.requestId ?? deps.newRequestId();
+      return succeed(jsonLine(await sendQuestions(command, requestId, sessions, deps)));
     }
     if (command.kind === "steps") {
       const ticket = formatTicketNumber(command.ref.ticketNumber, command.ref.projectKey);

@@ -12,12 +12,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { Ticket } from "@/lib/types";
 import { errorCode } from "../../../shared/errors";
-import { MAX_URGENCY_SCORE, MIN_URGENCY_SCORE } from "../../../shared/ticket-state";
 import type { useTicketOperations } from "./use-ticket-operations";
 
-export function DetailEdit({ item, mode, staff, operations, onClose }: {
+/** The title and description form. Urgency has its own. */
+export function DetailEdit({ item, staff, operations, onClose }: {
   item: Ticket;
-  mode: "content" | "urgency";
   staff: boolean;
   operations: ReturnType<typeof useTicketOperations>;
   onClose: () => void;
@@ -31,15 +30,13 @@ export function DetailEdit({ item, mode, staff, operations, onClose }: {
   const { ask, prompt } = useConfirm();
   const [title, setTitle] = useState(item.title);
   const [description, setDescription] = useState(item.description);
-  const [urgency, setUrgency] = useState(item.urgencyScore?.toString() ?? "");
   const [version, setVersion] = useState(item.version);
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const dirty = title !== base.title || description !== base.description;
   // Staff and customers share the dirty-edit guard on Close, Escape, backdrop, Cancel and navigation.
-  const guarded = mode === "content";
-  const discardPrompt = language === "th" ? "ละทิ้งการแก้ไข Ticket ที่ยังไม่ได้บันทึกหรือไม่?" : "Discard unsaved changes to this Ticket?";
+  const discardPrompt = t("discardTicketEdits");
 
   async function canLeave() {
     if (working.current) return false;
@@ -47,7 +44,6 @@ export function DetailEdit({ item, mode, staff, operations, onClose }: {
   }
 
   useBlocker({
-    disabled: !guarded,
     enableBeforeUnload: () => working.current || dirty,
     shouldBlockFn: async ({ current, next }) => {
       const from = current.search as Record<string, unknown>;
@@ -57,24 +53,18 @@ export function DetailEdit({ item, mode, staff, operations, onClose }: {
   });
 
   async function cancel() {
-    if (guarded ? await canLeave() : !working.current) onClose();
+    if (await canLeave()) onClose();
   }
 
   async function save() {
     if (working.current || conflict) return;
     setError("");
-    const score = urgency.trim() === "" ? undefined : Number(urgency);
-    if (mode === "urgency" && score !== undefined && (!Number.isInteger(score) || score < MIN_URGENCY_SCORE || score > MAX_URGENCY_SCORE)) {
-      setError(t("invalidUrgencyScore"));
-      return;
-    }
     working.current = true;
     setBusy(true);
     let saved = false;
     try {
       const target = { _id: item._id, ticketNumber: item.ticketNumber, projectKey: item.projectKey, version };
-      if (mode === "content") await operations.edit(target, title, description);
-      else await operations.urgency(target, score);
+      await operations.edit(target, title, description);
       saved = true;
     } catch (err) {
       setError(localizeError(err, t));
@@ -90,7 +80,6 @@ export function DetailEdit({ item, mode, staff, operations, onClose }: {
     if (useLatest) {
       setTitle(item.title);
       setDescription(item.description);
-      setUrgency(item.urgencyScore?.toString() ?? "");
     }
     setVersion(item.version);
     setConflict(false);
@@ -103,7 +92,7 @@ export function DetailEdit({ item, mode, staff, operations, onClose }: {
   ] as const).filter(field => field.saved !== base[field.name] || field.draft !== base[field.name]);
   const selection = choices?.version === item.version ? choices : undefined;
   const copy = (en: string, th: string) => language === "th" ? th : en;
-  const compareFields = !staff && mode === "content";
+  const compareFields = !staff;
 
   function applyMerge() {
     if (item.version === version || !fields.every(field => selection?.[field.name])) return;
@@ -123,19 +112,14 @@ export function DetailEdit({ item, mode, staff, operations, onClose }: {
       void cancel();
     }
   }} className="space-y-3" onSubmit={event => { event.preventDefault(); void save(); }}>
-    {mode === "content" ? <>
-      <Field id={titleId} label={t("topic")}>
-        <Input autoFocus required readOnly={busy || compareFields && conflict} maxLength={100} value={title} onChange={event => setTitle(event.target.value)}
-          aria-invalid={Boolean(error) || undefined} aria-describedby={error ? `${id}-error` : undefined} />
-      </Field>
-      <Field id={id} label={t("description")}>
-        <Textarea rows={4} readOnly={busy || compareFields && conflict} maxLength={10000} value={description} onChange={event => setDescription(event.target.value)}
-          aria-describedby={error ? `${id}-error` : undefined} />
-      </Field>
-    </> : <>
-      <Field id={id} label={t("urgencyScore")} hint={t("urgencyScoreHint")}><Input autoFocus readOnly={busy} type="number" min={MIN_URGENCY_SCORE} max={MAX_URGENCY_SCORE} step={1} value={urgency}
-        onChange={event => setUrgency(event.target.value)} /></Field>
-    </>}
+    <Field id={titleId} label={t("topic")}>
+      <Input autoFocus required readOnly={busy || compareFields && conflict} maxLength={100} value={title} onChange={event => setTitle(event.target.value)}
+        aria-invalid={Boolean(error) || undefined} aria-describedby={error ? `${id}-error` : undefined} />
+    </Field>
+    <Field id={id} label={t("description")}>
+      <Textarea rows={4} readOnly={busy || compareFields && conflict} maxLength={10000} value={description} onChange={event => setDescription(event.target.value)}
+        aria-describedby={error ? `${id}-error` : undefined} />
+    </Field>
     {error && <Notice id={`${id}-error`}>{error}</Notice>}
     {conflict && compareFields && <Surface className="space-y-3 text-sm">
       <p>{copy("Compare the original, latest saved, and draft values. Choose what to keep for each field.", "เปรียบเทียบค่าเดิม ค่าที่บันทึกล่าสุด และฉบับร่าง แล้วเลือกค่าที่ต้องการเก็บในแต่ละช่อง")}</p>
@@ -158,8 +142,7 @@ export function DetailEdit({ item, mode, staff, operations, onClose }: {
     </Surface>}
     {conflict && !compareFields && <Surface className="space-y-2 text-sm">
       <p>{t("detailRetryHint")}</p><h4 className="font-semibold">{t("detailCurrent")}</h4>
-      {mode === "content" ? <><p className="break-words font-medium">{item.title}</p><p className="whitespace-pre-wrap break-words">{item.description || t("noDescription")}</p></>
-        : <p>{item.urgencyScore ?? t("urgencyUnscored")}</p>}
+      <p className="break-words font-medium">{item.title}</p><p className="whitespace-pre-wrap break-words">{item.description || t("noDescription")}</p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" disabled={version === item.version} onClick={() => review(true)}>{t("detailUseLatest")}</Button>
         <Button type="button" variant="outline" disabled={version === item.version} onClick={() => review(false)}>{t("detailKeepDraft")}</Button>
@@ -167,7 +150,7 @@ export function DetailEdit({ item, mode, staff, operations, onClose }: {
     </Surface>}
     <div className="flex flex-wrap justify-end gap-2">
       <Button type="button" variant="ghost" disabled={busy} onClick={cancel}>{t("cancel")}</Button>
-      <Button disabled={busy || conflict || (mode === "content" && !title.trim())}>{t(mode === "content" ? "save" : "saveUrgency")}</Button>
+      <Button disabled={busy || conflict || !title.trim()}>{t("save")}</Button>
     </div>
   </Surface>{prompt}</>;
 }

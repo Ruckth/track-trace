@@ -18,7 +18,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Surface } from "@/components/ui/surface";
 import { CustomerJoinPage, CustomerRecoverPage, CustomerSignInPage, PendingIdentityPage, StaffInvitePage, StaffSignInPage } from "@/components/auth-screens";
 import { APP_PATHS, homePathForRole, loginPathForRole, normalizePathname } from "@/lib/app-routes";
-import { useI18n } from "@/lib/i18n";
+import { AudienceProvider, useI18n } from "@/lib/i18n";
 import type { SessionRole } from "@/lib/session";
 import {
   currentInvitation, guardSession, userIsSigningOut, syncInvitation, takeReturnTarget, useAuthState, useLeave, type AuthState,
@@ -26,6 +26,7 @@ import {
 import { useSessionActions } from "./adapter";
 import { guardRedirect } from "./route-guards";
 import { customerWorkspaceSearch, parseWorkspaceSearch, staffWorkspaceSearch, stringifyWorkspaceSearch } from "./workspace-search";
+import { clearAnswerDrafts } from "@/features/questions/answer-drafts";
 
 export type RouterContext = { auth: AuthState };
 
@@ -137,7 +138,7 @@ function CustomerJoin() {
   const { auth } = customerJoinRoute.useRouteContext();
   const { signOut } = useSessionActions();
   return <CustomerJoinPage initialUsername={username} invitation={currentInvitation()} signedInAs={auth.status === "signed-in" ? auth.viewer.kind : null}
-    onSignOut={signOut}
+    onSignOut={() => { clearAnswerDrafts(); return signOut(); }}
     onExistingAccount={value => void navigate({ to: APP_PATHS.customerLogin, state: { customerUsername: value } })}
     onDone={projectKey => navigate({ to: APP_PATHS.customerHome, search: { project: projectKey } })} />;
 }
@@ -228,15 +229,6 @@ export function AppRouter() {
   const customerTheme = normalizePathname(pathname) === APP_PATHS.customerJoin
     || (viewer && viewer.kind !== "pending" ? viewer.kind === "customer" : customerRoute);
 
-  useEffect(() => {
-    if (!viewer || viewer.kind === "pending") return;
-    if (pathname === APP_PATHS.customerHome) document.title = t("yourTickets");
-    if (pathname === APP_PATHS.staffHome) document.title = t("internalBoard");
-    if (pathname === APP_PATHS.staffT3Settings) document.title = "T3 Code";
-    if (pathname === APP_PATHS.staffLineSettings) document.title = "LINE";
-    if (pathname === APP_PATHS.staffShop) document.title = t("yourShop");
-  }, [pathname, viewer, t]);
-
   // Portalled dialogs, drag previews and native form controls share the workspace palette.
   useLayoutEffect(() => {
     document.documentElement.classList.toggle("dark", !customerTheme);
@@ -252,12 +244,27 @@ export function AppRouter() {
   }, [auth]);
 
   return (
-    <>
+    // Customer sign-in, invitation, recovery and workspace pages, plus every page a signed-in customer sees.
+    <AudienceProvider audience={customerRoute || viewer?.kind === "customer" ? "customer" : "staff"}>
+      {viewer && viewer.kind !== "pending" && <DocumentTitle pathname={pathname} />}
       {expired && auth !== "loading" && auth.status === "signed-out" &&
         (pathname === APP_PATHS.staffLogin || pathname === APP_PATHS.customerLogin) &&
         <p role="status" className="bg-muted px-4 py-2 text-center text-sm">{t("sessionExpired")}</p>}
       <AppToaster theme={customerTheme ? "light" : "dark"} />
       {auth === "loading" ? <Pending session /> : <RouterProvider router={router} context={{ auth }} />}
-    </>
+    </AudienceProvider>
   );
+}
+
+/** Workspace titles. Sign-in pages set their own from their heading. */
+function DocumentTitle({ pathname }: { pathname: string }) {
+  const { t } = useI18n();
+  useEffect(() => {
+    if (pathname === APP_PATHS.customerHome) document.title = t("yourTickets");
+    if (pathname === APP_PATHS.staffHome) document.title = t("internalBoard");
+    if (pathname === APP_PATHS.staffT3Settings) document.title = "T3 Code";
+    if (pathname === APP_PATHS.staffLineSettings) document.title = "LINE";
+    if (pathname === APP_PATHS.staffShop) document.title = t("yourShop");
+  }, [pathname, t]);
+  return null;
 }

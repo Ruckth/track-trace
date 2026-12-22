@@ -1,4 +1,5 @@
 import { errorCode } from "../../shared/errors";
+import { customerCopy } from "./customer-copy";
 import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 
 export type Language = "th" | "en";
@@ -43,15 +44,22 @@ const en = {
   inboxNew: "New Ticket for intake", inboxAssigned: "Assigned to you",
   ticketInbox: "Ticket inbox", statusInboxPreference: "Receive status updates for this Project",
   inboxSettings: "Notification settings", inboxUpdates: "Ticket updates",
-  emptyInbox: "No Ticket updates to show.", inboxMore: "Load older updates", inboxRestored: "Restored",
+  emptyInbox: "No Ticket updates to show.", inboxMore: "Load older updates",
+  inboxNewReply: "New reply",
+  inboxAnswered: "Answered", inboxConfirmedFixed: "Confirmed fixed", inboxNotFixed: "Not fixed",
+  askInvalid: "Check the questions and try again.", askTooLarge: "This is too long. Shorten it and try again.",
+  askIncomplete: "Finish every question before sending.", askAnswerIncomplete: "Answer the required questions first.",
+  askUnavailable: "These questions are not available.", askConflict: "These questions changed. Reload and try again.",
+  askLimit: "There are too many questions here already.", askReminded: "A reminder was already sent today.",
+  askWithdrawn: "These questions were withdrawn. No answer is needed.", askLocked: "The team has started work, so answers can no longer change.",
   inboxUnread: "Unread", inboxUnavailable: "This update is no longer available.",
   detailPrevious: "Previous Ticket",
   detailNext: "Next Ticket",
   detailBack: "Back to Tickets",
   detailMedia: "Attachments ({{count}})",
-  detailHistory: "Recent history",
+  detailHistory: "History",
   detailNoHistory: "No recent activity.",
-  detailActions: "More actions",
+  detailActions: "More",
   detailStatus: "Change status",
   detailUrgency: "Edit urgency",
   detailCurrent: "Latest saved version",
@@ -60,7 +68,6 @@ const en = {
   detailUseLatest: "Use latest version",
   detailKeepDraft: "Keep my changes",
   detailRetryHint: "Review the latest version below, then choose which values to edit.",
-  detailCustomerWaiting: "Staff will update the status when work resumes.",
   pinKeyboardHint: "Use the arrow keys to position the pin. Press Enter or Space to place it.",
   pinPosition: "Pin position: {{x}}% across, {{y}}% down",
   pinAtTime: "At {{time}}",
@@ -83,31 +90,21 @@ const en = {
 
   // Single-form composer and compact customer workspace
   statusWriting: "Updating status…", statusChecking: "Checking current status…", statusNeedsConnection: "Reconnect to check the current status.", statusCheckAgain: "Check again",
-  draftDiscardDescription: "Discard the text, files and notes in this draft?", draftSessionHint: "Your draft stays in this tab until you reload or sign out.", copyTicketLink: "Copy Ticket link",
+  draftDiscardDescription: "Discard the text, files and notes in this draft?", draftSessionHint: "Your draft stays in this tab until you reload or sign out.",
   editDraftImage: "Edit image",
   editImageNamed: "Edit image {{name}}",
   retryFrozenTicket: "The previous submission is unconfirmed. Submit again to check it using the same Ticket details and attachments.",
-  composerRequired: "(required)",
-  composerPreview: "Preview Ticket (optional)",
-  composerHidePreview: "Hide preview",
   composerUntitled: "Untitled Ticket",
-  customerQueueActiveShort: "Active",
-  customerQueueWaiting: "Waiting",
-  customerQueueWaitingShort: "Waiting",
   customerQueueSearch: "Search Tickets",
   clearSearch: "Clear search",
   customerQueueSearchEmpty: "No Tickets match this search.",
-  customerQueueSearchAllStatuses: "Search all statuses",
   customerQueueCount: "Showing {{shown}} of {{loaded}} loaded Tickets",
-  customerQueueAllActive: "Active Tickets",
   customerQueueMore: "Account and language",
-  customerQueueEmpty: "No loaded Tickets match this view.",
   customerQueueNoAccess: "Project access is unavailable. Choose another Project or keep your draft for later.",
   customerQueueDraftProject: "Your draft stays in {{project}}. Continue it or discard it before starting a Ticket in another Project.",
-  customerQueueYouReplied: "Reply sent · awaiting staff",
+  customerQueueYouReplied: "Reply sent",
   customerQueueYesterday: "Yesterday",
   customerQueueDraftLabel: "Unsent draft",
-  customerQueueDraftHint: "Saved in this tab until you send it, reload or sign out.",
 
   queueAcknowledge: "Acknowledge",
   queueStart: "Start work",
@@ -119,7 +116,7 @@ const en = {
   queueTitle: "Ticket queue",
   queueSkip: "Skip to Tickets",
   queueRefresh: "Refresh order",
-  queuePriority: "Urgency order within loaded Tickets",
+  queuePriority: "by urgency",
   queueMore: "More options",
   ticketFilters: "Filters",
   ticketFiltersApplied: "Filters, {{count}} applied",
@@ -199,7 +196,7 @@ const en = {
   new: "New", acknowledged: "Acknowledged", inProgress: "In progress", waiting: "Waiting for customer", done: "Resolved", empty: "Empty", noMedia: "No media",
   topic: "Topic", description: "Description (optional)", noDescription: "No description provided.", media: "Media (optional)", submitting: "Submitting…", cancel: "Cancel",
   camera: "Camera", cameraDescription: "Take a photo without leaving this ticket.", cameraOpening: "Starting camera…", cameraPreview: "Live camera preview", takePhoto: "Take photo", usePhotoPicker: "Choose a photo instead", cameraPermissionDenied: "Camera access was blocked. Allow camera permission in your browser, then try again.", cameraUnavailable: "No usable camera was found on this device.", cameraStartFailed: "The camera could not start. Try again or upload a photo.", copy: "Copy", ticketNumber: "Ticket number", ticketCopied: "Ticket number copied",
-  ticketCopyFailed: "Unable to copy ticket number.", edit: "Edit", save: "Save", commentsOnMedia: "Notes on files", commentActivity: "Note activity ({{count}})", ticketActivity: "Ticket activity ({{count}})",
+  edit: "Edit", save: "Save", commentsOnMedia: "Notes on files", commentActivity: "Note activity ({{count}})", ticketActivity: "Ticket activity ({{count}})",
   recentlyDeleted: "Recently deleted", addPin: "Add note", savePin: "Save note", cancelMove: "Cancel move", removeMedia: "Remove file",
   removeMediaPins: "Remove this file and its notes?", ticketSubmitted: "Ticket submitted", statusUpdated: "Status updated", undo: "Undo",
   routingNamedStaff: "A named staff account is required.",
@@ -216,7 +213,7 @@ const en = {
   leaveTicketDraft: "Leave this Ticket draft? Its contents will be discarded and any active upload will be canceled.",
   switchProjects: "Switch Projects",
   switchDuringUpload: "Cancel the active upload and switch Projects? Your Ticket draft will remain available.",
-  archivedOn: "Archived {{date}}", ticket: "Ticket", ticketUpdated: "Ticket updated", commentUpdated: "Comment updated", commentRestored: "Comment restored", commentDeleted: "Comment deleted", pinAdded: "Note added", annotateMedia: "Mark a photo or video", annotateDescription: "Choose Add note, tap the exact spot, then write a short note.", pinSummary: "{{count}} notes added. Tap any photo or video to review them.", pinHint: "Tap a photo or video to point out exactly where the problem appears.", discardDraft: "Discard draft", cancelUpload: "Cancel upload", mediaUnavailable: "This file is no longer available.", uploadCleanupFailed: "Unable to clean up uploaded files.", submitFailed: "Unable to submit the Ticket.", removeMediaDescription: "{{name}} has {{count}} notes. Removing the file will also remove those notes.", archiveConfirm: "Archive this Ticket? It can be restored for 30 days.", mediaLinkHint: "Use [1], [2], and similar labels to link to comments on your files.", movedTo: "Move {{ticket}} to {{status}}", ticketComplete: "{{ticket}} is resolved", ticketCompleteTitle: "Ticket is resolved", createdAt: "Created {{date}}", language: "Language", cover: "First", addMedia: "Add more photos or videos", dropMedia: "Drag and drop here, paste, or choose files from your device.", chooseFiles: "Choose files", addPhotosTitle: "Add photos or videos", uploadLimits: "Up to 10 photos (8 MB each) and 3 videos (64 MB each)", filesReady: "{{count}} files ready", reorderHint: "Drag a handle or choose a position. The first file is the cover.", addMore: "Add more", openMedia: "Open {{name}} to add a note", removeFile: "Remove {{name}}", imageLimit: "You can add up to 10 photos.", videoLimit: "You can add up to 3 videos.", showComment: "Show comment {{label}} on media", editComment: "Edit comment {{label}}", deleteComment: "Delete comment {{label}}", deleteCommentConfirm: "Delete comment {{label}}? You can undo this afterwards.", videoAt: "video at {{time}}", imageNumber: "image {{number}}", comment: "Comment {{label}}", positionChanged: "position changed", mediaNumber: "Show media {{number}}", describeIssue: "Describe what is happening here", markPoint: "Mark the exact spot", placePin: "Tap the photo to place a marker", moveComment: "Tap a new spot to move this comment.", unableMoveComment: "Unable to move this comment.", previousSlide: "Previous file", nextSlide: "Next file", closeDialog: "Close dialog", reload: "Reload", appError: "Something went wrong", appErrorDescription: "Reload the app to recover the workspace before trying again.",
+  archivedOn: "Archived {{date}}", ticket: "Ticket", ticketUpdated: "Ticket updated", commentUpdated: "Comment updated", commentRestored: "Comment restored", commentDeleted: "Comment deleted", pinAdded: "Note added", annotateMedia: "Mark a photo or video", annotateDescription: "Choose Add note, tap the exact spot, then write a short note.", pinSummary: "Notes added: {{count}}", pinHint: "Tap a photo or video to point at the problem.", discardDraft: "Discard draft", cancelUpload: "Cancel upload", mediaUnavailable: "This file is no longer available.", uploadCleanupFailed: "Unable to clean up uploaded files.", submitFailed: "Unable to submit the Ticket.", removeMediaDescription: "{{name}} has {{count}} notes. Removing the file will also remove those notes.", archiveConfirm: "Archive this Ticket? It can be restored for 30 days.", mediaLinkHint: "Use [1], [2], and similar labels to link to comments on your files.", movedTo: "Move {{ticket}} to {{status}}", ticketComplete: "{{ticket}} is resolved", ticketCompleteTitle: "Ticket is resolved", createdAt: "Created {{date}}", language: "Language", cover: "First", addMedia: "Add more photos or videos", dropMedia: "Or drop files here.", chooseFiles: "Choose files", addPhotosTitle: "Add photos or videos", uploadLimits: "Up to 10 photos and 3 videos.", reorderHint: "Drag a handle or choose a position. The first file is the cover.", addMore: "Add more", openMedia: "Open {{name}} to add a note", removeFile: "Remove {{name}}", imageLimit: "You can add up to 10 photos.", videoLimit: "You can add up to 3 videos.", showComment: "Show comment {{label}} on media", editComment: "Edit comment {{label}}", deleteComment: "Delete comment {{label}}", deleteCommentConfirm: "Delete comment {{label}}? You can undo this afterwards.", videoAt: "video at {{time}}", imageNumber: "image {{number}}", comment: "Comment {{label}}", positionChanged: "position changed", mediaNumber: "Show media {{number}}", describeIssue: "Describe what is happening here", markPoint: "Mark the exact spot", placePin: "Tap the photo to place a marker", moveComment: "Tap a new spot to move this comment.", unableMoveComment: "Unable to move this comment.", previousSlide: "Previous file", nextSlide: "Next file", closeDialog: "Close dialog", reload: "Reload", appError: "Something went wrong", appErrorDescription: "Reload the app to recover the workspace before trying again.",
   sourceImageTooLarge: "Source images must be 20 MiB or smaller.",
   invalidRaster: "Unable to process this image. Choose a supported raster image within the size limit.",
   imageAnimationUnsupported: "This animation cannot be kept. Use a GIF, WebP or PNG animation within 1920 × 1080, or a still image.",
@@ -234,17 +231,16 @@ const en = {
   validPasswordLength: "Password length and spacing meet the requirements.",
   threadClosed: "Replies are closed. You can still copy your draft.",
   ticketConversation: "Conversation",
-  replyLabel: "Your reply", sendQuestion: "Send question", sendReply: "Send reply",
-  loadOlderMessages: "Load older messages", noTicketMessages: "No messages yet.",
+  replyLabel: "Your reply", sendReply: "Send",
+  loadOlderMessages: "Load older messages",
   questionSent: "Question sent. This Ticket is waiting for the customer.", replySent: "Reply sent.",
-  threadReplies: "Replies", threadWriteReply: "Write a reply…", threadPrivate: "Private Ticket",
+  threadWriteReply: "Write a reply…", threadPrivate: "Private Ticket",
   feedLatestReply: "{{name}} · {{reply}}", feedAttachmentReply: "Shared an attachment", feedLinkReply: "Shared a link", feedNeedsReply: "Reply requested",
   feedWaitingUpdate: "Waiting for your update",
-  threadWaitingUpdateHint: "Staff haven’t asked a specific question yet. Share an update or ask what they need.",
   threadWriteUpdate: "Write an update",
   draftLocked: "This Ticket is being sent, so notes can't be added right now.",
   boardMoveWaiting: "Waiting",
-  threadYou: "You", threadTeam: "Track Trace team", threadStaff: "Staff", threadCustomer: "Customer",
+  threadYou: "You", threadTeam: "Track Trace team", threadCustomer: "Customer",
   threadReply: "Reply", threadReplyTo: "Reply to {{name}} · {{date}}",
   threadAnswerQuestion: "Answer question",
   threadQuoting: "Replying to {{quote}}", threadRemoveQuote: "Remove reply context",
@@ -253,9 +249,9 @@ const en = {
   threadPageUnavailable: "This page is no longer available.",
   threadLink: "Link", threadLinkAddress: "HTTPS link", threadAddLink: "Add link", threadRemoveLink: "Remove link",
   threadInvalidLink: "Enter a valid HTTPS link.",
-  threadAttachPage: "Attach hosted page", threadSelectPage: "Choose a hosted page", threadPublishFirst: "Publish a page under Hosted pages first.",
+  threadAttachPage: "Attach hosted page", threadSelectPage: "Choose a hosted page", threadPublishFirst: "Publish a page under Pages first.",
   threadAddMedia: "Photo or video", threadOpenAttachment: "Show {{name}}",
-  threadRequestReply: "Ask for a reply and move to Waiting",
+  threadRequestReply: "Ask for a reply", threadRequestReplyHint: "Moves it to “Waiting for customer”",
   threadRetry: "The last reply is unconfirmed. Send again to check whether it was posted.",
   threadDiscardReplyConfirm: "Discard this reply draft? If it was already sent, the message will stay in the Ticket.",
   threadResolved: "This Ticket is resolved.", threadCustomerReplied: "Customer replied",
@@ -299,16 +295,8 @@ const en = {
   activeTickets: "Active",
   awaitingReply: "Needs your reply",
   awaitingReplyShort: "Reply",
-  resolvedTickets: "Resolved",
   syncingTickets: "Getting your tickets ready…",
   noFilteredTickets: "No tickets match this view.",
-  showAllTickets: "Show all tickets",
-  openTicket: "View details",
-  statusNextNew: "Received — the team will review it soon",
-  statusNextAcknowledged: "The team has seen your ticket",
-  statusNextInProgress: "The team is working on it",
-  statusNextWaiting: "Your reply will help move this forward",
-  statusNextDone: "This ticket has been resolved",
   myTicketsEmpty: "You do not have any Tickets yet.",
   myTicketsEmptyHint: "Create a Ticket to share details, photos, or videos with the team.",
   viewTicket: "Open ticket {{ticket}}",
@@ -548,7 +536,7 @@ const en = {
   ownerOnly: "Only an Owner can do this.",
   accessUnavailable: "This account cannot sign in. Contact an Owner.",
   signInRestart: "Sign-in took too long or was already used. Start again.",
-  pagesTitle: "Hosted pages",
+  pagesTitle: "Pages",
   customerPagesHint: "Staff can share pages here. Anyone with an active link can open the page.",
   pagesHint: "Publish an HTML file, or a folder with an HTML page and its files. Anyone with the link can open it until the link is revoked.",
   pagesEmpty: "No pages yet.",
@@ -580,6 +568,33 @@ const en = {
   pagePublishRetry: "The page did not finish publishing. Try again; it will not be published twice.",
   pageHostUnavailable: "Publishing pages is not available here.",
   pageUnavailable: "This page is no longer available.",
+
+  // Shared wording that customers read with their own words (see customer-copy.ts)
+  ticketReference: "Ticket reference",
+  recentTicketEvents: "Latest Ticket events (up to 30 initially)",
+  olderTicketEvents: "Show older Ticket events",
+  reviewTicket: "Review Ticket",
+  savingTicket: "Saving Ticket…",
+  startTicketInProject: "Start Ticket in current Project",
+  discardTicketEdits: "Discard unsaved changes to this Ticket?",
+  loadingOlderTickets: "Loading older Tickets…",
+  allTicketsLoaded: "All Tickets loaded",
+  loadedCountsByStatus: "Counts reflect loaded Tickets by status",
+  archiveTicketAction: "Archive Ticket",
+  archiveTicketDescription: "This Ticket will leave your active list. Staff can restore it until permanent deletion starts. It becomes eligible for permanent deletion after 30 days.",
+  archivedFromList: "{{ticket}} was archived and removed from your list. Staff can restore it until permanent deletion starts.",
+  archivedTicketNotice: "This Ticket is currently archived and has left your active list.",
+  archiveRetryTicket: "This Ticket is still active. Confirm to try archiving it again.",
+  archiveReviewTicket: "This Ticket changed. Review the latest details before confirming.",
+  archiveUnknownTicket: "The archive result is unconfirmed. Check the Ticket again before taking another action.",
+  archiveChangedTicket: "The Ticket changed. Check again to review its latest details.",
+  archiving: "Archiving…",
+
+  // The customer's state of one issue
+  customerStateSent: "Sent",
+  customerStateWorking: "We're on it",
+  customerStateYourTurn: "Your turn",
+  customerStateFixed: "Fixed",
 } as const;
 
 const th: Record<keyof typeof en, string> = {
@@ -621,15 +636,22 @@ const th: Record<keyof typeof en, string> = {
   inboxNew: "Ticket ใหม่สำหรับทีมรับเรื่อง", inboxAssigned: "มอบหมายให้คุณ",
   ticketInbox: "กล่องข้อความ Ticket", statusInboxPreference: "รับการแจ้งเตือนสถานะของโปรเจกต์นี้",
   inboxSettings: "การตั้งค่าการแจ้งเตือน", inboxUpdates: "รายการอัปเดต Ticket",
-  emptyInbox: "ยังไม่มีรายการอัปเดต Ticket", inboxMore: "โหลดรายการก่อนหน้า", inboxRestored: "กู้คืนแล้ว",
+  emptyInbox: "ยังไม่มีรายการอัปเดต Ticket", inboxMore: "โหลดรายการก่อนหน้า",
+  inboxNewReply: "คำตอบใหม่",
+  inboxAnswered: "ตอบแล้ว", inboxConfirmedFixed: "ยืนยันว่าใช้ได้แล้ว", inboxNotFixed: "ยังใช้ไม่ได้",
+  askInvalid: "กรุณาตรวจคำถามแล้วลองอีกครั้ง", askTooLarge: "ข้อความยาวเกินไป กรุณาย่อแล้วลองอีกครั้ง",
+  askIncomplete: "กรุณากรอกคำถามให้ครบก่อนส่ง", askAnswerIncomplete: "กรุณาตอบข้อที่จำเป็นก่อน",
+  askUnavailable: "ไม่สามารถเปิดคำถามนี้ได้", askConflict: "คำถามมีการเปลี่ยนแปลง กรุณาโหลดใหม่แล้วลองอีกครั้ง",
+  askLimit: "มีคำถามมากเกินไปแล้ว", askReminded: "ส่งการเตือนไปแล้วในวันนี้",
+  askWithdrawn: "คำถามนี้ถูกยกเลิกแล้ว ไม่ต้องตอบ", askLocked: "ทีมเริ่มดำเนินการแล้ว จึงแก้ไขคำตอบไม่ได้",
   inboxUnread: "ยังไม่ได้อ่าน", inboxUnavailable: "ไม่สามารถดูรายการนี้ได้แล้ว",
   detailPrevious: "เรื่องก่อนหน้า",
   detailNext: "เรื่องถัดไป",
   detailBack: "กลับไปรายการเรื่อง",
   detailMedia: "ไฟล์แนบ ({{count}})",
-  detailHistory: "ประวัติล่าสุด",
+  detailHistory: "ประวัติ",
   detailNoHistory: "ยังไม่มีประวัติล่าสุด",
-  detailActions: "การดำเนินการอื่น",
+  detailActions: "เพิ่มเติม",
   detailStatus: "เปลี่ยนสถานะ",
   detailUrgency: "แก้ไขความเร่งด่วน",
   detailCurrent: "เวอร์ชันล่าสุดที่บันทึก",
@@ -638,7 +660,6 @@ const th: Record<keyof typeof en, string> = {
   detailUseLatest: "ใช้เวอร์ชันล่าสุด",
   detailKeepDraft: "เก็บการแก้ไขของฉัน",
   detailRetryHint: "ตรวจสอบเวอร์ชันล่าสุดด้านล่าง แล้วเลือกข้อมูลที่ต้องการแก้ไข",
-  detailCustomerWaiting: "เจ้าหน้าที่จะเปลี่ยนสถานะเมื่อเริ่มดำเนินการต่อ",
   pinKeyboardHint: "ใช้ปุ่มลูกศรเพื่อเลื่อนหมุด แล้วกด Enter หรือ Space เพื่อวาง",
   pinPosition: "ตำแหน่งหมุด: จากซ้าย {{x}}% จากบน {{y}}%",
   pinAtTime: "ที่เวลา {{time}}",
@@ -661,31 +682,21 @@ const th: Record<keyof typeof en, string> = {
 
   // Single-form composer and compact customer workspace
   statusWriting: "กำลังอัปเดตสถานะ…", statusChecking: "กำลังตรวจสอบสถานะล่าสุด…", statusNeedsConnection: "เชื่อมต่ออีกครั้งเพื่อตรวจสอบสถานะ", statusCheckAgain: "ตรวจสอบอีกครั้ง",
-  draftDiscardDescription: "ลบข้อความ ไฟล์ และหมายเหตุในฉบับร่างนี้หรือไม่", draftSessionHint: "ฉบับร่างนี้เก็บไว้ในหน้านี้จนกว่าจะรีโหลดหรือออกจากระบบ", copyTicketLink: "คัดลอกลิงก์ Ticket",
+  draftDiscardDescription: "ลบข้อความ ไฟล์ และหมายเหตุในฉบับร่างนี้หรือไม่", draftSessionHint: "ฉบับร่างนี้เก็บไว้ในหน้านี้จนกว่าจะรีโหลดหรือออกจากระบบ",
   editDraftImage: "แก้ไขรูป",
   editImageNamed: "แก้ไขรูป {{name}}",
   retryFrozenTicket: "ยังไม่ได้รับการยืนยันการส่งครั้งก่อน กดส่งอีกครั้งเพื่อตรวจสอบโดยใช้รายละเอียดและไฟล์แนบเดิม",
-  composerRequired: "(จำเป็น)",
-  composerPreview: "ดูตัวอย่าง Ticket (ไม่บังคับ)",
-  composerHidePreview: "ซ่อนตัวอย่าง",
   composerUntitled: "Ticket ยังไม่มีหัวข้อ",
-  customerQueueActiveShort: "ยังเปิด",
-  customerQueueWaiting: "รอดำเนินการ",
-  customerQueueWaitingShort: "รอ",
   customerQueueSearch: "ค้นหา Ticket",
   clearSearch: "ล้างการค้นหา",
   customerQueueSearchEmpty: "ไม่พบ Ticket ที่ตรงกับคำค้นหา",
-  customerQueueSearchAllStatuses: "ค้นหาทุกสถานะ",
   customerQueueCount: "แสดง {{shown}} จาก {{loaded}} Ticket ที่โหลดแล้ว",
-  customerQueueAllActive: "Ticket ที่ยังเปิด",
   customerQueueMore: "บัญชีและภาษา",
-  customerQueueEmpty: "ไม่มี Ticket ที่โหลดแล้วตรงกับมุมมองนี้",
   customerQueueNoAccess: "ไม่สามารถเข้าถึงโครงการนี้ เลือกโครงการอื่นหรือเก็บฉบับร่างไว้ก่อน",
   customerQueueDraftProject: "ฉบับร่างยังอยู่ใน {{project}} ทำต่อหรือลบทิ้งก่อนเริ่ม Ticket ในโครงการอื่น",
-  customerQueueYouReplied: "ส่งคำตอบแล้ว · รอทีมงาน",
+  customerQueueYouReplied: "ส่งคำตอบแล้ว",
   customerQueueYesterday: "เมื่อวาน",
   customerQueueDraftLabel: "ฉบับร่างที่ยังไม่ส่ง",
-  customerQueueDraftHint: "เก็บไว้ในแท็บนี้จนกว่าจะส่ง โหลดหน้าใหม่ หรือออกจากระบบ",
 
   queueAcknowledge: "รับทราบ",
   queueStart: "เริ่มดำเนินการ",
@@ -697,7 +708,7 @@ const th: Record<keyof typeof en, string> = {
   queueTitle: "คิว Ticket",
   queueSkip: "ข้ามไปยัง Ticket",
   queueRefresh: "เรียงลำดับใหม่",
-  queuePriority: "เรียงตามความเร่งด่วนใน Ticket ที่โหลดแล้ว",
+  queuePriority: "เรียงตามความเร่งด่วน",
   queueMore: "ตัวเลือกเพิ่มเติม",
   ticketFilters: "ตัวกรอง",
   ticketFiltersApplied: "ตัวกรอง ใช้อยู่ {{count}} เงื่อนไข",
@@ -777,7 +788,7 @@ const th: Record<keyof typeof en, string> = {
   new: "ใหม่", acknowledged: "รับเรื่องแล้ว", inProgress: "กำลังดำเนินการ", waiting: "รอข้อมูลลูกค้า", done: "แก้ไขแล้ว", empty: "ไม่มีรายการ", noMedia: "ไม่มีไฟล์",
   topic: "หัวข้อ", description: "รายละเอียด (ไม่บังคับ)", noDescription: "ไม่มีรายละเอียด", media: "รูปหรือวิดีโอ (ไม่บังคับ)", submitting: "กำลังส่ง…", cancel: "ยกเลิก",
   camera: "กล้อง", cameraDescription: "ถ่ายรูปได้ทันทีโดยไม่ต้องออกจากรายการนี้", cameraOpening: "กำลังเปิดกล้อง…", cameraPreview: "ภาพตัวอย่างจากกล้อง", takePhoto: "ถ่ายรูป", usePhotoPicker: "เลือกรูปแทน", cameraPermissionDenied: "สิทธิ์ใช้งานกล้องถูกปิด โปรดอนุญาตกล้องในเบราว์เซอร์แล้วลองอีกครั้ง", cameraUnavailable: "ไม่พบกล้องที่ใช้งานได้บนอุปกรณ์นี้", cameraStartFailed: "เปิดกล้องไม่สำเร็จ โปรดลองอีกครั้งหรืออัปโหลดรูปแทน", copy: "คัดลอก", ticketNumber: "เลขที่แจ้ง", ticketCopied: "คัดลอกเลขที่แจ้งแล้ว",
-  ticketCopyFailed: "คัดลอกเลขที่แจ้งไม่สำเร็จ", edit: "แก้ไข", save: "บันทึก", commentsOnMedia: "หมายเหตุบนไฟล์", commentActivity: "ประวัติหมายเหตุ ({{count}})", ticketActivity: "ประวัติรายการ ({{count}})",
+  edit: "แก้ไข", save: "บันทึก", commentsOnMedia: "หมายเหตุบนไฟล์", commentActivity: "ประวัติหมายเหตุ ({{count}})", ticketActivity: "ประวัติรายการ ({{count}})",
   recentlyDeleted: "ที่เพิ่งลบ", addPin: "เพิ่มหมายเหตุ", savePin: "บันทึกหมายเหตุ", cancelMove: "ยกเลิกการย้าย", removeMedia: "ลบไฟล์",
   removeMediaPins: "ลบไฟล์และจุดทั้งหมด?", ticketSubmitted: "ส่งเรื่องแล้ว", statusUpdated: "อัปเดตสถานะแล้ว", undo: "เลิกทำ",
   routingNamedStaff: "ต้องใช้บัญชีเจ้าหน้าที่แบบระบุชื่อ",
@@ -794,7 +805,7 @@ const th: Record<keyof typeof en, string> = {
   leaveTicketDraft: "ออกจากฉบับร่างนี้หรือไม่? เนื้อหาฉบับร่างจะถูกทิ้งและการอัปโหลดที่กำลังดำเนินการจะถูกยกเลิก",
   switchProjects: "เปลี่ยนโครงการ",
   switchDuringUpload: "ยกเลิกการอัปโหลดแล้วเปลี่ยนโครงการหรือไม่? คุณยังกลับมาใช้ฉบับร่างนี้ได้",
-  archivedOn: "เก็บเข้าคลังเมื่อ {{date}}", ticket: "เรื่อง", ticketUpdated: "อัปเดตเรื่องแล้ว", commentUpdated: "อัปเดตความเห็นแล้ว", commentRestored: "กู้คืนความเห็นแล้ว", commentDeleted: "ลบความเห็นแล้ว", pinAdded: "เพิ่มหมายเหตุแล้ว", annotateMedia: "ทำเครื่องหมายบนรูปหรือวิดีโอ", annotateDescription: "เลือกเพิ่มหมายเหตุ แตะตำแหน่งที่มีปัญหา แล้วเขียนหมายเหตุสั้นๆ", pinSummary: "เพิ่มหมายเหตุแล้ว {{count}} จุด แตะรูปหรือวิดีโอเพื่อตรวจสอบ", pinHint: "แตะรูปหรือวิดีโอเพื่อชี้ตำแหน่งที่มีปัญหาให้ชัดเจน", discardDraft: "ทิ้งฉบับร่าง", cancelUpload: "ยกเลิกอัปโหลด", mediaUnavailable: "ไม่พบไฟล์นี้แล้ว", uploadCleanupFailed: "ล้างไฟล์ที่อัปโหลดไม่สำเร็จ", submitFailed: "ส่งเรื่องไม่สำเร็จ", removeMediaDescription: "{{name}} มีหมายเหตุ {{count}} จุด การลบไฟล์จะลบหมายเหตุเหล่านั้นด้วย", archiveConfirm: "เก็บเรื่องนี้เข้าคลัง? สามารถกู้คืนได้ภายใน 30 วัน", mediaLinkHint: "ใช้ [1], [2] และตัวเลขอื่นเพื่อเชื่อมกับความเห็นบนไฟล์", movedTo: "ย้าย {{ticket}} ไป {{status}}", ticketComplete: "{{ticket}} แก้ไขแล้ว", ticketCompleteTitle: "เรื่องได้รับการแก้ไขแล้ว", createdAt: "สร้างเมื่อ {{date}}", language: "ภาษา", cover: "ไฟล์แรก", addMedia: "เพิ่มรูปหรือวิดีโอ", dropMedia: "ลากไฟล์มาวาง วางจากคลิปบอร์ด หรือเลือกไฟล์จากอุปกรณ์", chooseFiles: "เลือกไฟล์", addPhotosTitle: "เพิ่มรูปหรือวิดีโอ", uploadLimits: "รูปสูงสุด 10 รูป (ไฟล์ละ 8 MB) และวิดีโอ 3 ไฟล์ (ไฟล์ละ 64 MB)", filesReady: "พร้อมแล้ว {{count}} ไฟล์", reorderHint: "ลากหรือเลือกตำแหน่งเพื่อเรียงลำดับ ไฟล์แรกจะเป็นภาพปก", addMore: "เพิ่มอีก", openMedia: "เปิด {{name}} เพื่อเพิ่มหมายเหตุ", removeFile: "ลบ {{name}}", imageLimit: "เพิ่มรูปได้สูงสุด 10 รูป", videoLimit: "เพิ่มวิดีโอได้สูงสุด 3 ไฟล์", showComment: "แสดงความเห็น {{label}} บนไฟล์", editComment: "แก้ไขความเห็น {{label}}", deleteComment: "ลบความเห็น {{label}}", deleteCommentConfirm: "ลบความเห็น {{label}}? สามารถเลิกทำภายหลังได้", videoAt: "วิดีโอที่ {{time}}", imageNumber: "รูป {{number}}", comment: "ความเห็น {{label}}", positionChanged: "เปลี่ยนตำแหน่งแล้ว", mediaNumber: "แสดงไฟล์ {{number}}", describeIssue: "อธิบายสิ่งที่เกิดขึ้นตรงนี้", markPoint: "ทำเครื่องหมายตำแหน่งที่มีปัญหา", placePin: "แตะบนรูปเพื่อวางจุด", moveComment: "แตะตำแหน่งใหม่เพื่อย้ายความเห็น", unableMoveComment: "ย้ายความเห็นไม่สำเร็จ", previousSlide: "ไฟล์ก่อนหน้า", nextSlide: "ไฟล์ถัดไป", closeDialog: "ปิดหน้าต่าง", reload: "โหลดใหม่", appError: "เกิดข้อผิดพลาด", appErrorDescription: "โหลดแอปใหม่เพื่อกลับไปทำงานต่อ",
+  archivedOn: "เก็บเข้าคลังเมื่อ {{date}}", ticket: "เรื่อง", ticketUpdated: "อัปเดตเรื่องแล้ว", commentUpdated: "อัปเดตความเห็นแล้ว", commentRestored: "กู้คืนความเห็นแล้ว", commentDeleted: "ลบความเห็นแล้ว", pinAdded: "เพิ่มหมายเหตุแล้ว", annotateMedia: "ทำเครื่องหมายบนรูปหรือวิดีโอ", annotateDescription: "เลือกเพิ่มหมายเหตุ แตะตำแหน่งที่มีปัญหา แล้วเขียนหมายเหตุสั้นๆ", pinSummary: "เพิ่มหมายเหตุแล้ว {{count}} จุด", pinHint: "แตะรูปหรือวิดีโอเพื่อชี้จุดที่มีปัญหา", discardDraft: "ทิ้งฉบับร่าง", cancelUpload: "ยกเลิกอัปโหลด", mediaUnavailable: "ไม่พบไฟล์นี้แล้ว", uploadCleanupFailed: "ล้างไฟล์ที่อัปโหลดไม่สำเร็จ", submitFailed: "ส่งเรื่องไม่สำเร็จ", removeMediaDescription: "{{name}} มีหมายเหตุ {{count}} จุด การลบไฟล์จะลบหมายเหตุเหล่านั้นด้วย", archiveConfirm: "เก็บเรื่องนี้เข้าคลัง? สามารถกู้คืนได้ภายใน 30 วัน", mediaLinkHint: "ใช้ [1], [2] และตัวเลขอื่นเพื่อเชื่อมกับความเห็นบนไฟล์", movedTo: "ย้าย {{ticket}} ไป {{status}}", ticketComplete: "{{ticket}} แก้ไขแล้ว", ticketCompleteTitle: "เรื่องได้รับการแก้ไขแล้ว", createdAt: "สร้างเมื่อ {{date}}", language: "ภาษา", cover: "ไฟล์แรก", addMedia: "เพิ่มรูปหรือวิดีโอ", dropMedia: "หรือลากไฟล์มาวางที่นี่", chooseFiles: "เลือกไฟล์", addPhotosTitle: "เพิ่มรูปหรือวิดีโอ", uploadLimits: "รูปไม่เกิน 10 รูป วิดีโอไม่เกิน 3 ไฟล์", reorderHint: "ลากหรือเลือกตำแหน่งเพื่อเรียงลำดับ ไฟล์แรกจะเป็นภาพปก", addMore: "เพิ่มอีก", openMedia: "เปิด {{name}} เพื่อเพิ่มหมายเหตุ", removeFile: "ลบ {{name}}", imageLimit: "เพิ่มรูปได้สูงสุด 10 รูป", videoLimit: "เพิ่มวิดีโอได้สูงสุด 3 ไฟล์", showComment: "แสดงความเห็น {{label}} บนไฟล์", editComment: "แก้ไขความเห็น {{label}}", deleteComment: "ลบความเห็น {{label}}", deleteCommentConfirm: "ลบความเห็น {{label}}? สามารถเลิกทำภายหลังได้", videoAt: "วิดีโอที่ {{time}}", imageNumber: "รูป {{number}}", comment: "ความเห็น {{label}}", positionChanged: "เปลี่ยนตำแหน่งแล้ว", mediaNumber: "แสดงไฟล์ {{number}}", describeIssue: "อธิบายสิ่งที่เกิดขึ้นตรงนี้", markPoint: "ทำเครื่องหมายตำแหน่งที่มีปัญหา", placePin: "แตะบนรูปเพื่อวางจุด", moveComment: "แตะตำแหน่งใหม่เพื่อย้ายความเห็น", unableMoveComment: "ย้ายความเห็นไม่สำเร็จ", previousSlide: "ไฟล์ก่อนหน้า", nextSlide: "ไฟล์ถัดไป", closeDialog: "ปิดหน้าต่าง", reload: "โหลดใหม่", appError: "เกิดข้อผิดพลาด", appErrorDescription: "โหลดแอปใหม่เพื่อกลับไปทำงานต่อ",
   sourceImageTooLarge: "ไฟล์ภาพต้นฉบับต้องมีขนาดไม่เกิน 20 MiB",
   invalidRaster: "ไม่สามารถประมวลผลรูปภาพนี้ได้ โปรดเลือกไฟล์ภาพที่รองรับและมีขนาดตามกำหนด",
   imageAnimationUnsupported: "ไม่สามารถเก็บภาพเคลื่อนไหวนี้ได้ โปรดใช้ภาพเคลื่อนไหว GIF, WebP หรือ PNG ขนาดไม่เกิน 1920 × 1080 หรือใช้ภาพนิ่ง",
@@ -812,17 +823,16 @@ const th: Record<keyof typeof en, string> = {
   validPasswordLength: "ความยาวและการเว้นวรรคของรหัสผ่านถูกต้อง",
   threadClosed: "ปิดรับคำตอบแล้ว คุณยังสามารถคัดลอกฉบับร่างได้",
   ticketConversation: "บทสนทนา",
-  replyLabel: "คำตอบของคุณ", sendQuestion: "ส่งคำถาม", sendReply: "ส่งคำตอบ",
-  loadOlderMessages: "โหลดข้อความก่อนหน้า", noTicketMessages: "ยังไม่มีข้อความ",
+  replyLabel: "คำตอบของคุณ", sendReply: "ส่ง",
+  loadOlderMessages: "โหลดข้อความก่อนหน้า",
   questionSent: "ส่งคำถามแล้ว Ticket นี้กำลังรอคำตอบจากลูกค้า", replySent: "ส่งคำตอบแล้ว",
-  threadReplies: "คำตอบ", threadWriteReply: "เขียนคำตอบ…", threadPrivate: "Ticket ส่วนตัว",
+  threadWriteReply: "เขียนคำตอบ…", threadPrivate: "Ticket ส่วนตัว",
   feedLatestReply: "{{name}} · {{reply}}", feedAttachmentReply: "แชร์ไฟล์แนบ", feedLinkReply: "แชร์ลิงก์", feedNeedsReply: "ขอคำตอบจากคุณ",
   feedWaitingUpdate: "รอข้อมูลเพิ่มเติมจากคุณ",
-  threadWaitingUpdateHint: "ทีมงานยังไม่ได้ระบุคำถาม คุณส่งข้อมูลเพิ่มเติมหรือถามทีมงานว่าต้องการข้อมูลอะไรได้",
   threadWriteUpdate: "เขียนข้อความอัปเดต",
   draftLocked: "กำลังส่ง Ticket นี้ จึงเพิ่มโน้ตไม่ได้ในตอนนี้",
   boardMoveWaiting: "รอข้อมูล",
-  threadYou: "คุณ", threadTeam: "ทีม Track Trace", threadStaff: "เจ้าหน้าที่", threadCustomer: "ลูกค้า",
+  threadYou: "คุณ", threadTeam: "ทีม Track Trace", threadCustomer: "ลูกค้า",
   threadReply: "ตอบกลับ", threadReplyTo: "ตอบกลับ {{name}} · {{date}}",
   threadAnswerQuestion: "ตอบคำถาม",
   threadQuoting: "ตอบกลับ {{quote}}", threadRemoveQuote: "นำข้อความอ้างอิงออก",
@@ -831,9 +841,9 @@ const th: Record<keyof typeof en, string> = {
   threadPageUnavailable: "หน้าเว็บนี้ไม่สามารถเปิดได้แล้ว",
   threadLink: "ลิงก์", threadLinkAddress: "ลิงก์ HTTPS", threadAddLink: "เพิ่มลิงก์", threadRemoveLink: "นำลิงก์ออก",
   threadInvalidLink: "กรุณาระบุลิงก์ HTTPS ที่ถูกต้อง",
-  threadAttachPage: "แนบหน้าเว็บ", threadSelectPage: "เลือกหน้าเว็บ", threadPublishFirst: "เผยแพร่หน้าเว็บในส่วนหน้าเว็บที่โฮสต์ก่อน",
+  threadAttachPage: "แนบหน้าเว็บ", threadSelectPage: "เลือกหน้าเว็บ", threadPublishFirst: "เผยแพร่ใน “หน้าเว็บ” ก่อน",
   threadAddMedia: "รูปหรือวิดีโอ", threadOpenAttachment: "แสดง {{name}}",
-  threadRequestReply: "ขอคำตอบและเปลี่ยนสถานะเป็นรอคำตอบ",
+  threadRequestReply: "ขอคำตอบ", threadRequestReplyHint: "ย้ายไป “รอข้อมูลลูกค้า”",
   threadRetry: "ยังไม่ยืนยันคำตอบล่าสุด กดส่งอีกครั้งเพื่อตรวจสอบว่าส่งแล้วหรือยัง",
   threadDiscardReplyConfirm: "ทิ้งฉบับร่างคำตอบนี้หรือไม่ หากส่งคำตอบแล้ว ข้อความจะยังอยู่ใน Ticket",
   threadResolved: "Ticket นี้แก้ไขแล้ว", threadCustomerReplied: "ลูกค้าตอบแล้ว",
@@ -877,16 +887,8 @@ const th: Record<keyof typeof en, string> = {
   activeTickets: "กำลังดำเนินการ",
   awaitingReply: "รอข้อมูลจากคุณ",
   awaitingReplyShort: "รอตอบ",
-  resolvedTickets: "แก้ไขแล้ว",
   syncingTickets: "กำลังเตรียมเรื่องของคุณ…",
   noFilteredTickets: "ไม่มีเรื่องในมุมมองนี้",
-  showAllTickets: "แสดงเรื่องทั้งหมด",
-  openTicket: "ดูรายละเอียด",
-  statusNextNew: "ได้รับเรื่องแล้ว — ทีมงานจะตรวจสอบเร็วๆ นี้",
-  statusNextAcknowledged: "ทีมงานรับทราบเรื่องแล้ว",
-  statusNextInProgress: "ทีมงานกำลังดำเนินการ",
-  statusNextWaiting: "ตอบกลับเพื่อช่วยให้เรื่องดำเนินต่อ",
-  statusNextDone: "เรื่องนี้ได้รับการแก้ไขแล้ว",
   myTicketsEmpty: "คุณยังไม่มีเรื่องที่แจ้งไว้",
   myTicketsEmptyHint: "แจ้งเรื่องเพื่อส่งรายละเอียด รูป หรือวิดีโอให้ทีมงาน",
   viewTicket: "เปิดเรื่อง {{ticket}}",
@@ -1125,7 +1127,7 @@ const th: Record<keyof typeof en, string> = {
   ownerOnly: "เฉพาะเจ้าของเท่านั้นที่ทำรายการนี้ได้",
   accessUnavailable: "บัญชีนี้เข้าสู่ระบบไม่ได้ กรุณาติดต่อเจ้าของ",
   signInRestart: "การเข้าสู่ระบบใช้เวลานานเกินไปหรือถูกใช้แล้ว กรุณาเริ่มใหม่",
-  pagesTitle: "หน้าเว็บที่เผยแพร่",
+  pagesTitle: "หน้าเว็บ",
   customerPagesHint: "เจ้าหน้าที่แชร์หน้าเว็บไว้ที่นี่ได้ ทุกคนที่มีลิงก์ที่ยังใช้งานได้สามารถเปิดดูได้",
   pagesHint: "เผยแพร่ไฟล์ HTML หรือโฟลเดอร์ที่มีหน้า HTML พร้อมไฟล์ประกอบ ทุกคนที่มีลิงก์เปิดดูได้จนกว่าจะเพิกถอนลิงก์",
   pagesEmpty: "ยังไม่มีหน้าเว็บ",
@@ -1157,11 +1159,37 @@ const th: Record<keyof typeof en, string> = {
   pagePublishRetry: "เผยแพร่หน้าเว็บยังไม่เสร็จ ลองอีกครั้งได้ ระบบจะไม่เผยแพร่ซ้ำ",
   pageHostUnavailable: "ยังเผยแพร่หน้าเว็บจากที่นี่ไม่ได้",
   pageUnavailable: "หน้าเว็บนี้ไม่พร้อมใช้งานแล้ว",
+  ticketReference: "หมายเลข Ticket",
+  recentTicketEvents: "เหตุการณ์ล่าสุดของ Ticket (เริ่มต้นไม่เกิน 30 รายการ)",
+  olderTicketEvents: "ดูเหตุการณ์ก่อนหน้าของ Ticket",
+  reviewTicket: "ตรวจสอบ Ticket",
+  savingTicket: "กำลังบันทึก Ticket…",
+  startTicketInProject: "เริ่ม Ticket ในโครงการปัจจุบัน",
+  discardTicketEdits: "ละทิ้งการแก้ไข Ticket ที่ยังไม่ได้บันทึกหรือไม่?",
+  loadingOlderTickets: "กำลังโหลด Ticket เก่ากว่า…",
+  allTicketsLoaded: "โหลดครบแล้ว",
+  loadedCountsByStatus: "จำนวน Ticket ที่โหลดแล้วตามสถานะ",
+  archiveTicketAction: "เก็บ Ticket เข้าคลัง",
+  archiveTicketDescription: "Ticket จะออกจากรายการที่ใช้งานอยู่ ทีมงานกู้คืนได้จนกว่าจะเริ่มลบถาวร โดยจะเริ่มมีสิทธิ์ถูกลบถาวรเมื่อครบ 30 วัน",
+  archivedFromList: "เก็บ {{ticket}} เข้าคลังและนำออกจากรายการแล้ว ทีมงานกู้คืนได้จนกว่าจะเริ่มลบถาวร",
+  archivedTicketNotice: "ขณะนี้ Ticket อยู่ในคลังและไม่อยู่ในรายการที่ใช้งานแล้ว",
+  archiveRetryTicket: "Ticket นี้ยังใช้งานอยู่ ยืนยันเพื่อลองเก็บเข้าคลังอีกครั้ง",
+  archiveReviewTicket: "Ticket นี้มีการเปลี่ยนแปลง โปรดตรวจสอบรายละเอียดล่าสุดก่อนยืนยัน",
+  archiveUnknownTicket: "ยังยืนยันผลการเก็บเข้าคลังไม่ได้ โปรดตรวจสอบ Ticket อีกครั้งก่อนดำเนินการต่อ",
+  archiveChangedTicket: "Ticket นี้มีการเปลี่ยนแปลง โปรดตรวจสอบอีกครั้งเพื่อดูรายละเอียดล่าสุด",
+  archiving: "กำลังเก็บเข้าคลัง…",
+
+  customerStateSent: "ส่งแล้ว",
+  customerStateWorking: "ทีมกำลังดูแล",
+  customerStateYourTurn: "รอคุณตอบ",
+  customerStateFixed: "แก้ไขแล้ว",
 };
 
 export type TranslationKey = keyof typeof en;
 type Key = TranslationKey;
-type I18n = { language: Language; setLanguage: (language: Language) => void; t: (key: Key, values?: Record<string, string | number>) => string; formatDate: (timestamp: number) => string };
+/** Who is reading. Customers get the wording in customer-copy.ts; staff get the shared strings. */
+export type Audience = "staff" | "customer";
+type I18n = { language: Language; audience: Audience; setLanguage: (language: Language) => void; t: (key: Key, values?: Record<string, string | number>) => string; formatDate: (timestamp: number) => string };
 const I18nContext = createContext<I18n | null>(null);
 
 export function resolveLanguage(stored: string | null, preferred: readonly string[] = []): Language {
@@ -1173,8 +1201,9 @@ export function resolveLanguage(stored: string | null, preferred: readonly strin
   return "th";
 }
 
-export function translate(language: Language, key: Key, values: Record<string, string | number> = {}) {
-  return (language === "th" ? th : en)[key].replace(/{{(\w+)}}/g, (_, name) => String(values[name] ?? ""));
+export function translate(language: Language, key: Key, values: Record<string, string | number> = {}, audience: Audience = "staff") {
+  const text = (audience === "customer" ? customerCopy[language][key] : undefined) ?? (language === "th" ? th : en)[key];
+  return text.replace(/{{(\w+)}}/g, (_, name) => String(values[name] ?? ""));
 }
 
 const dateOptions: Intl.DateTimeFormatOptions = {
@@ -1199,6 +1228,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => { document.documentElement.lang = language; }, [language]);
   const value = useMemo<I18n>(() => ({
     language,
+    audience: "staff",
     setLanguage(next) {
       setLanguageState(next);
       try { window.localStorage.setItem(STORAGE_KEY, next); } catch { /* Storage can be disabled for this tab. */ }
@@ -1210,6 +1240,17 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 }
 
 export function useI18n() { const value = useContext(I18nContext); if (!value) throw new Error("I18N_CONTEXT_MISSING"); return value; }
+
+/** Words everything below for one reader. Language and its setter stay the provider's. */
+export function AudienceProvider({ audience, children }: { audience: Audience; children: ReactNode }) {
+  const parent = useI18n();
+  const value = useMemo<I18n>(() => ({
+    ...parent,
+    audience,
+    t(key, values = {}) { return translate(parent.language, key, values, audience); },
+  }), [parent, audience]);
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+}
 
 /** Stable server and client error codes mapped to localized copy. */
 const errorKeys: Record<string, Key> = {
@@ -1358,6 +1399,16 @@ const errorKeys: Record<string, Key> = {
   ORIGIN_NOT_ALLOWED: "pageHostUnavailable",
   PAGE_UNAVAILABLE: "pageUnavailable",
   AUTH_REQUIRED: "sessionExpired",
+  ASK_INVALID: "askInvalid",
+  ASK_TOO_LARGE: "askTooLarge",
+  ASK_INCOMPLETE: "askIncomplete",
+  ASK_ANSWER_INCOMPLETE: "askAnswerIncomplete",
+  ASK_UNAVAILABLE: "askUnavailable",
+  ASK_CONFLICT: "askConflict",
+  ASK_LIMIT: "askLimit",
+  ASK_REMINDED: "askReminded",
+  ASK_WITHDRAWN: "askWithdrawn",
+  ASK_LOCKED: "askLocked",
 };
 
 export function errorMessageKey(error: unknown): Key {

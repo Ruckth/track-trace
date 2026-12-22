@@ -20,12 +20,14 @@ export const stretchedTarget = "rounded text-start after:absolute after:inset-0 
  * title, one line of context, then the facts. `action` sits beside the row on
  * larger screens and beside the facts on phones.
  */
-export function TicketRow({ as: Element = "div", id, status, statusLabel, title, label, describedBy, reference, trailing, excerpt, excerptId, note, facts, tags, time, action, emphasis = true, selected = false, onSelect }: {
+export function TicketRow({ as: Element = "div", id, status, statusLabel, statusHidden = false, title, label, describedBy, reference, trailing, excerpt, excerptId, note, facts, tags, time, action, emphasis = true, selected = false, onSelect }: {
   as?: "div" | "article";
   id: Id<"tickets">;
   /** Left out where the row reports an event instead of the Ticket's state. */
   status?: TicketStatus;
   statusLabel: string;
+  /** Kept for screen readers only, where something in sight already says it. */
+  statusHidden?: boolean;
   title: string;
   /** The accessible name of the button that opens the Ticket. */
   label: string;
@@ -66,10 +68,11 @@ export function TicketRow({ as: Element = "div", id, status, statusLabel, title,
     {/* On phones this box dissolves, so tags take a line of their own and the facts share one with the action. */}
     <div className={cn("text-xs text-muted-foreground max-sm:contents sm:mt-0.5 sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-x-2.5 sm:gap-y-0.5", status && "sm:ps-5", !action && "sm:col-span-2")}>
       <div className={cn("mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 max-sm:order-2 sm:contents", status && "max-sm:ps-5", !action && "max-sm:col-span-2")}>
-        <span className="font-mono">{reference}</span>
-        <span data-status-label className={cn("font-medium", status && toneText[statusMeta(status).tone])}>{statusLabel}</span>
+        <span className={cn("font-mono", action && "max-sm:-order-2")}>{reference}</span>
+        <span data-status-label className={statusHidden ? "sr-only" : cn("font-medium", status && toneText[statusMeta(status).tone])}>{statusLabel}</span>
         {facts}
-        {time && <span className={cn("sm:order-last sm:ms-auto", !action && "ms-auto")}>{time}</span>}
+        {/* Beside an action the facts are narrow, so the short time joins the reference on the first line. */}
+        {time && <span className={cn("sm:order-last sm:ms-auto", action ? "max-sm:-order-1" : "ms-auto")}>{time}</span>}
       </div>
       {tags && <div className={cn("min-w-0 max-sm:order-1 max-sm:col-span-2 max-sm:mt-1", status && "max-sm:ps-5")}>{tags}</div>}
     </div>

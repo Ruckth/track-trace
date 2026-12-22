@@ -29,12 +29,13 @@ export function TicketActivityEntry({ event, tags, tagsLoading }: { event: Ticke
   const copy = ticketHistoryCopy(language);
   const tagNames = (ids: string[] = []) => ids.map(id => tags?.find(tag => tag._id === id)?.name ?? "?").join(", ") || t("noTicketTags");
   const { before, after } = event;
+  // Two statuses can read the same to a customer; then nothing changed for them.
+  const statuses = before && after && [before, after].map(value => t(statusMeta(value.status).labelKey));
   const textChanges = before && after && (event.action === "edited" || event.action === "edit_undone")
     ? (["title", "description"] as const).filter(field => before[field] !== after[field]) : [];
   return <>
     <span className="font-medium text-foreground">{event.action === "archived" ? copy.archived : t(actionKeys[event.action])}</span>
-    {before && after && before.status !== after.status &&
-      <span>{` · ${copy.status}: ${t(statusMeta(before.status).labelKey)} → ${t(statusMeta(after.status).labelKey)}`}</span>}
+    {statuses && statuses[0] !== statuses[1] && <span>{` · ${copy.status}: ${statuses[0]} → ${statuses[1]}`}</span>}
     {before && after && before.urgencyScore !== after.urgencyScore &&
       <span>{` · ${copy.urgency}: ${before.urgencyScore ?? copy.unscored} → ${after.urgencyScore ?? copy.unscored}`}</span>}
     {event.action === "tags_changed" && (tagsLoading || tags) &&

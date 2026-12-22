@@ -3,18 +3,12 @@ import type { Id } from "@convex/_generated/dataModel";
 import { AnnotationActivityEntry } from "@/components/annotation-activity";
 import { TicketActivityEntry } from "@/components/ticket-activity";
 import { Button } from "@/components/ui/button";
-import { Disclosure } from "@/components/ui/disclosure";
 import { Loading } from "@/components/ui/loading";
 import { useI18n } from "@/lib/i18n";
 import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
 import { useTicketActivity, useTicketTags } from "./adapter";
 
 export function TicketHistory({ id, staff }: { id: Id<"tickets">; staff: boolean }) {
-  const { t } = useI18n();
-  return <Disclosure lazy title={t("detailHistory")}><HistoryEntries id={id} staff={staff} /></Disclosure>;
-}
-
-function HistoryEntries({ id, staff }: { id: Id<"tickets">; staff: boolean }) {
   const { t, language } = useI18n();
   const copy = ticketHistoryCopy(language);
   const { ticketActivity, annotationActivity, mediaEnabled } = useTicketActivity(id);
@@ -45,7 +39,7 @@ function HistoryEntries({ id, staff }: { id: Id<"tickets">; staff: boolean }) {
 
   return <div className="space-y-3">
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-      <span>{copy.recentTicket}</span>
+      <span>{t("recentTicketEvents")}</span>
       {mediaEnabled && <span>{copy.recentNotes}</span>}
     </div>
     {events.length ? <ol className="divide-y">
@@ -70,7 +64,7 @@ function HistoryEntries({ id, staff }: { id: Id<"tickets">; staff: boolean }) {
     <div className="flex flex-wrap gap-2">
       {(ticketActivity.status === "CanLoadMore" || ticketActivity.status === "LoadingMore") &&
         <Button variant="outline" busy={ticketActivity.isLoading} onClick={() => ticketActivity.loadMore(30)}>
-          {ticketActivity.isLoading ? t("syncing") : copy.olderTicket}
+          {ticketActivity.isLoading ? t("syncing") : t("olderTicketEvents")}
         </Button>}
       {mediaEnabled && (annotationActivity.status === "CanLoadMore" || annotationActivity.status === "LoadingMore") &&
         <Button variant="outline" busy={annotationActivity.isLoading} onClick={() => annotationActivity.loadMore(30)}>

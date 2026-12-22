@@ -1,12 +1,20 @@
+import { SlidersHorizontal, UserRound } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
 import { Disclosure } from "@/components/ui/disclosure";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Field } from "@/components/ui/field";
+import { HintTrigger } from "@/components/ui/hint";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
+import { Surface } from "@/components/ui/surface";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { Ticket } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import type { TicketRoutingClassification } from "../../../shared/ticket-routing";
 import { type RoutingSettings, useRoutingActions, useRoutingAssignment, useRoutingSettings } from "./adapters/convex";
 import { useRoutingCopy } from "./routing-copy";
@@ -18,11 +26,23 @@ type AssignmentDraft = {
   classification: TicketRoutingClassification;
 };
 
-export function TicketAssignment({ ticket }: { ticket: Ticket }) {
+/** The editor that the assignment control opens, what needs a look, and an archived Ticket's assignment. */
+export function TicketAssignment({ ticket, open }: { ticket: Ticket; open: boolean }) {
   const settings = useRoutingSettings(ticket.projectId);
   const assignment = useRoutingAssignment(ticket._id);
+  // Kept once opened, so closing it does not lose a choice that is not saved yet.
+  const [opened, setOpened] = useState(open);
+  if (open && !opened) setOpened(true);
   if (!settings || !assignment) return null;
-  return <AssignmentEditor ticket={ticket} assignment={assignment} settings={settings} />;
+  const shown = open || ticket.lifecycle !== "active";
+  return <>
+    {!shown && assignment.needsReview && <ReviewNotice />}
+    {(shown || opened) && <div hidden={!shown}><AssignmentEditor ticket={ticket} assignment={assignment} settings={settings} /></div>}
+  </>;
+}
+
+function ReviewNotice() {
+  return <Notice role="status">{useRoutingCopy().copy.needsReview}</Notice>;
 }
 
 /** Area and assignee as text, for the facts under the title and the line on an archived Ticket. */
@@ -35,24 +55,61 @@ function assignmentSummary(assignment: Assignment, settings: RoutingSettings, { 
   };
 }
 
-/** The current area and assignee, for the facts under the Ticket title. */
-export function TicketAssignmentFacts({ ticket }: { ticket: Ticket }) {
+/** Who the Ticket can go to: available people, within the area's roster when it has one, and yourself first. */
+function eligibleFor(settings: RoutingSettings, area?: string) {
+  const active = settings.policy.areas.find(item => item.code === area && item.active);
+  const roster = active && [...active.primary, ...active.fallback];
+  return settings.people.filter(person => person.available && (!area || roster?.includes(person.staffId)))
+    .sort((a, b) => Number(b.staffId === settings.staffId) - Number(a.staffId === settings.staffId));
+}
+
+/** Who has the Ticket. One choice from its menu hands it over; area and hold are in the editor behind the last item. */
+export function TicketAssignmentButton({ ticket, open, onToggle }: { ticket: Ticket; open: boolean; onToggle: () => void }) {
+  const { t } = useI18n();
   const settings = useRoutingSettings(ticket.projectId);
   const assignment = useRoutingAssignment(ticket._id);
   const routing = useRoutingCopy();
-  const { copy } = routing;
+  const { assign } = useRoutingActions();
+  const [busy, setBusy] = useState(false);
   if (!settings || !assignment) return null;
+  const { copy } = routing;
   const { area, assignee } = assignmentSummary(assignment, settings, routing);
-  return <>
-    {area && <div>
-      <dt className="text-xs text-muted-foreground">{copy.area}</dt>
-      <dd className="flex min-h-control-sm items-center">{area}</dd>
-    </div>}
-    <div>
-      <dt className="text-xs text-muted-foreground">{copy.assignee}</dt>
-      <dd className="flex min-h-control-sm items-center">{assignee}</dd>
-    </div>
-  </>;
+  const text = [assignee, area].filter(Boolean).join(" · ");
+  const current = assignment.value?.assignee ?? "";
+  const people = eligibleFor(settings, assignment.value?.area);
+
+  async function choose(next: string) {
+    if (busy || !assignment || next === current) return;
+    const value = { area: assignment.value?.area, assignee: next || undefined, held: assignment.value?.held ?? false };
+    setBusy(true);
+    try { await assign({ ticketId: ticket._id, expectedVersion: assignment.version, ...value }); }
+    catch (error) { toast.error(localizeError(error, t)); }
+    setBusy(false);
+  }
+
+  return <DropdownMenu onOpenChange={(next, details) => {
+    // While the editor is open this control closes it.
+    if (!next || (!open && !busy)) return;
+    details.cancel();
+    if (open) onToggle();
+  }}>
+    <HintTrigger hint={copy.assignee} render={<DropdownMenuTrigger aria-label={`${copy.assignee} · ${text}`}
+      render={<Button type="button" size="sm" variant="ghost" className={cn("min-w-0 whitespace-normal px-1.5 text-start", !current && "text-muted-foreground")} aria-busy={busy || undefined} />}>
+      <UserRound aria-hidden className="text-muted-foreground" /><span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
+    </DropdownMenuTrigger>} />
+    <DropdownMenuContent align="start" className="w-60">
+      <DropdownMenuRadioGroup value={current} onValueChange={value => { void choose(String(value)); }}>
+        <DropdownMenuLabel>{copy.assignee}</DropdownMenuLabel>
+        {current && !people.some(person => person.staffId === current) && <DropdownMenuRadioItem value={current} disabled>{assignment.assigneeName ?? copy.unknown}</DropdownMenuRadioItem>}
+        {people.map(person => <DropdownMenuRadioItem key={person.staffId} value={person.staffId} closeOnClick>
+          <span className="min-w-0 truncate">{person.name}</span>{person.staffId === settings.staffId && <span className="shrink-0 font-normal text-muted-foreground">({copy.you})</span>}
+        </DropdownMenuRadioItem>)}
+        <DropdownMenuRadioItem value="" closeOnClick className="text-muted-foreground">{copy.unassigned}</DropdownMenuRadioItem>
+      </DropdownMenuRadioGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={onToggle}><SlidersHorizontal aria-hidden />{copy.editAssignment}</DropdownMenuItem>
+    </DropdownMenuContent>
+  </DropdownMenu>;
 }
 
 function AssignmentEditor({ ticket, assignment, settings }: {
@@ -73,10 +130,8 @@ function AssignmentEditor({ ticket, assignment, settings }: {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const availableArea = settings.policy.areas.find(item => item.code === area && item.active);
-  const roster = availableArea && [...availableArea.primary, ...availableArea.fallback];
   const summary = assignmentSummary(assignment, settings, routing);
-  const eligible = settings.people.filter(person => person.available && (!area || roster?.includes(person.staffId)));
+  const eligible = eligibleFor(settings, area);
   const args = { ticketId: ticket._id, expectedVersion: assignment.version };
 
   async function run(work: () => Promise<string>) {
@@ -96,16 +151,16 @@ function AssignmentEditor({ ticket, assignment, settings }: {
   }
 
   const active = ticket.lifecycle === "active";
-  return <section aria-label={copy.assignment} className="space-y-2 border-t pt-2">
-    {/* An active Ticket shows its area and assignee under the title. */}
+  return <Surface as="section" aria-label={copy.assignment} className="space-y-2">
+    {/* An active Ticket shows its area and assignee on the control that opened this. */}
     {!active && <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h3 className="text-sm font-semibold">{copy.assignment}</h3>
       <p className="text-sm text-muted-foreground">
         {[summary.assignee, summary.area].filter(Boolean).join(" · ")}
       </p>
     </div>}
-    {assignment.needsReview && <Notice role="status">{copy.needsReview}</Notice>}
-    {active && <Disclosure title={copy.editAssignment} bodyClassName="space-y-2 pb-1">
+    {assignment.needsReview && <ReviewNotice />}
+    {active && <>
       <form className="grid gap-2 sm:grid-cols-2" onSubmit={save}>
         <Field label={copy.area}>
           <Select value={area} disabled={busy} onChange={event => update({ area: event.target.value, assignee: "" })}>
@@ -127,7 +182,7 @@ function AssignmentEditor({ ticket, assignment, settings }: {
         <Button variant="outline" disabled={busy || (area === (assignment.value?.area ?? "") && assignee === (assignment.value?.assignee ?? "")
           && held === (assignment.value?.held ?? false))}>{copy.saveAssignment}</Button>
       </form>
-      <Disclosure boxed title={copy.reviewClassification}>
+      <Disclosure title={copy.reviewClassification}>
           <form className="space-y-2" onSubmit={event => {
             event.preventDefault();
             void run(async () => {
@@ -151,7 +206,7 @@ function AssignmentEditor({ ticket, assignment, settings }: {
             </div>
           </form>
       </Disclosure>
-    </Disclosure>}
+    </>}
     {message && <Notice tone="info">{message}</Notice>}
     {error && <Notice>{error}</Notice>}
     {assignment.events.length > 0 && <Disclosure title={copy.history}>
@@ -164,5 +219,5 @@ function AssignmentEditor({ ticket, assignment, settings }: {
         </li>)}
       </ul>
     </Disclosure>}
-  </section>;
+  </Surface>;
 }

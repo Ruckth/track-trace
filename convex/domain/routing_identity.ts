@@ -2,7 +2,7 @@ import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { namedIdentityEpoch } from "../pilot_access";
 
-export type RoutingDb = QueryCtx | MutationCtx;
+export type RoutingDb = Pick<QueryCtx | MutationCtx, "db">;
 export type NamedStaff = { staffId: string; name: string; role: "owner" | "staff"; active: boolean };
 
 async function currentEpoch(ctx: RoutingDb) {

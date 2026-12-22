@@ -145,20 +145,23 @@ export function MediaUploadField({
     [items, onFilesAdded, t, disabled],
   );
 
-  function handleRegionPaste(event: React.ClipboardEvent<HTMLDivElement>) {
-    if (disabled) return;
-    const target = event.target as Element | null;
-    if (target?.closest('input, textarea, [contenteditable=""], [contenteditable="true"]')) {
-      return;
-    }
-    const files = Array.from(event.clipboardData?.files ?? []).filter(
-      (file) => file.type.startsWith("image/") || file.type.startsWith("video/"),
-    );
-    if (files.length > 0) {
+  // A screenshot pasted anywhere in the form lands here, also while typing. Text that brings a picture along stays text.
+  useEffect(() => {
+    const form = field.current?.closest("form") ?? field.current;
+    if (!form || disabled) return;
+    const paste = (event: Event) => {
+      const { clipboardData, target } = event as ClipboardEvent;
+      const files = Array.from(clipboardData?.files ?? []).filter(
+        (file) => file.type.startsWith("image/") || file.type.startsWith("video/"),
+      );
+      if (!files.length) return;
+      if (target instanceof Element && target.closest("input, textarea") && clipboardData?.types.includes("text/plain")) return;
       event.preventDefault();
       addFiles(files);
-    }
-  }
+    };
+    form.addEventListener("paste", paste);
+    return () => form.removeEventListener("paste", paste);
+  }, [addFiles, disabled]);
 
   async function handleClipboardPasteAction() {
     if (disabled || !supportsClipboardRead) return;
@@ -252,7 +255,6 @@ export function MediaUploadField({
       ref={field}
       data-slot="media-upload-dropzone"
       data-dragging={isDragging || undefined}
-      onPaste={handleRegionPaste}
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -307,19 +309,25 @@ export function MediaUploadField({
         ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        <span data-slot="photo-capacity">
-          {copy.photoSlots(capacity.imageUsed, capacity.imageLimit, capacity.imageRemaining)}
-        </span>
-        <span data-slot="video-capacity">
-          {copy.videoSlots(capacity.videoUsed, capacity.videoLimit, capacity.videoRemaining)}
-        </span>
-      </div>
+      {/* One line: what fits while it is empty, what is left once something is in. */}
+      <p className="flex flex-wrap items-center gap-x-3 text-xs leading-5 text-muted-foreground">
+        {items.length === 0 ? <span>{t("uploadLimits")}<span className="max-sm:hidden"> {t("dropMedia")}</span></span> : <>
+          <span data-slot="photo-capacity">
+            {copy.photoSlots(capacity.imageUsed, capacity.imageLimit, capacity.imageRemaining)}
+          </span>
+          <span data-slot="video-capacity">
+            {copy.videoSlots(capacity.videoUsed, capacity.videoLimit, capacity.videoRemaining)}
+          </span>
+        </>}
+      </p>
 
-      {selectionSummary ? (
+      {/* The new files and the count above already show what was added; only skipped files need a notice. */}
+      {selectionSummary && !selectionSummary.skipped ? (
+        <p key={selectionSummary.nonce} role="status" className="sr-only">{copy.selectionSummary(selectionSummary.added, 0)}</p>
+      ) : selectionSummary ? (
         <Notice
           key={selectionSummary.nonce}
-          tone={selectionSummary.skipped > 0 ? "error" : "info"}
+          tone="error"
           action={selectionSummary.reasons.length > 0 ? (
             <Button
               type="button"
@@ -392,20 +400,9 @@ export function MediaUploadField({
         }}
       />
 
-      {items.length === 0 ? (
-        <div
-          tabIndex={disabled ? undefined : 0}
-          className="hidden min-h-16 w-full items-center justify-center gap-3 rounded-xl border border-dashed bg-muted/30 px-4 py-3 text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex"
-        >
-          <FileImage className="size-5 shrink-0" aria-hidden="true" />
-          <span>{t("dropMedia")}</span>
-        </div>
-      ) : (
+      {items.length > 0 && (
         <>
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
-            <p className="text-control font-medium text-foreground">{t("filesReady", { count: items.length })}</p>
-            <p id={orderHint} className={cn(items.length < 2 && "sr-only")}>{t("reorderHint")}</p>
-          </div>
+          <p id={orderHint} className="sr-only">{t("reorderHint")}</p>
           {positionIndex >= 0 && (
             <Surface
               as="fieldset"
@@ -545,8 +542,6 @@ export function MediaUploadField({
           </Sortable>
         </>
       )}
-
-      <p className="text-xs leading-5 text-muted-foreground">{t("uploadLimits")}</p>
     </div>
   );
 }

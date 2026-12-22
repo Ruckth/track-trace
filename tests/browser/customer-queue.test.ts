@@ -12,15 +12,26 @@ for (const language of ["en", "th"] as const) test(`customer ${language}: Ticket
   const { page, context } = await open(language);
   try {
     await page.goto(`${baseURL}/customer?project=POS&ticket=${seed.tickets[1]}`);
-    await page.getByRole("button", { name: copy(language, "detailBack"), exact: true }).waitFor();
+    await page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true }).waitFor();
     const header = page.locator("main > header");
     const wordmark = header.getByText(copy(language, "appName"), { exact: true });
     const project = projectSwitcher(page, language);
-    const inbox = header.getByRole("button", { name: copy(language, "ticketInbox"), exact: true });
+    // Unread news sits on the rows now, so the header has no inbox.
+    assert.equal(await header.getByRole("button", { name: copy(language, "ticketInbox", {}, "customer"), exact: true }).count(), 0);
     const account = header.getByRole("button", { name: copy(language, "customerQueueMore"), exact: true });
-    const create = header.getByRole("button", { name: copy(language, "newTicket"), exact: true });
+    const create = header.getByRole("button", { name: copy(language, "newTicket", {}, "customer"), exact: true });
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
+      // An open issue brings its own bar, which stays at the top while its page scrolls.
+      const back = page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true });
+      const bar = page.locator("#customer-ticket-detail > nav");
+      assert.equal(await header.isVisible(), false);
+      assert.ok((await bar.boundingBox())!.height <= 56);
+      await page.locator("#customer-ticket-detail").evaluate(el => { (el as HTMLElement).style.minHeight = "2000px"; });
+      await page.evaluate(() => scrollTo({ top: 600, behavior: "instant" }));
+      assert.equal(Math.round((await bar.boundingBox())!.y), 0);
+      await back.click();
+      await header.waitFor();
       assert.equal(await wordmark.isVisible(), false);
       const projectKey = project.getByText("POS", { exact: true });
       await projectKey.waitFor();
@@ -28,11 +39,13 @@ for (const language of ["en", "th"] as const) test(`customer ${language}: Ticket
       assert.ok(await projectKey.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "Project key is readable without clipping");
       const toolbar = await header.boundingBox();
       assert.ok(toolbar && toolbar.height <= 56, `Header height at ${width}px: ${toolbar?.height}`);
-      for (const control of [project, create, inbox, account]) {
+      for (const control of [project, create, account]) {
         const box = await control.boundingBox();
         assert.ok(box && box.height >= 44 && box.width >= 44 && box.x >= 0 && box.x + box.width <= width);
         assert.ok(Math.abs(box.y + box.height / 2 - (toolbar.y + toolbar.height / 2)) <= 1);
       }
+      await page.goto(`${baseURL}/customer?project=POS&ticket=${seed.tickets[1]}`);
+      await back.waitFor();
     }
     await page.setViewportSize({ width: 1280, height: 900 });
     assert.equal(await wordmark.count(), 0);
@@ -51,7 +64,7 @@ test("customer opening viewport keeps the first Ticket below one sticky toolbar"
     await first.waitFor();
     const bounds = await first.boundingBox();
     assert.ok(bounds && bounds.y <= 608 && bounds.y + bounds.height <= 844);
-    assert.equal(await page.getByRole("button", { name: copy("en", "newTicket"), exact: true }).count(), 1);
+    assert.equal(await page.getByRole("button", { name: copy("en", "newTicket", {}, "customer"), exact: true }).count(), 1);
     await page.evaluate(() => window.scrollTo(0, 300));
     await page.waitForFunction(() => window.scrollY > 0);
     const sticky = await toolbar.boundingBox();
@@ -60,77 +73,75 @@ test("customer opening viewport keeps the first Ticket below one sticky toolbar"
   } finally { await context.close(); }
 });
 
-for (const language of ["en", "th"] as const) test(`customer ${language}: phone filters preserve search and restore the linked status on Back`, async () => {
-  const { page, context } = await open(language);
+for (const language of ["en", "th"] as const) test(`customer ${language}: an old filter link is harmless and Back keeps the search`, async () => {
+  const { page, context, errors } = await open(language);
   try {
     await page.setViewportSize({ width: 320, height: 740 });
     await page.goto(`${baseURL}/customer?project=POS&filter=waiting&q=Printer`);
-    const filters = page.getByRole("group", { name: copy(language, "filterTickets") });
-    const waiting = filters.getByRole("button", { name: copy(language, "customerQueueWaiting"), exact: true });
-    const resolved = filters.getByRole("button", { name: copy(language, "resolvedTickets"), exact: true });
-    const active = filters.getByRole("button", { name: copy(language, "customerQueueAllActive"), exact: true });
-    assert.equal(await waiting.getAttribute("aria-pressed"), "true");
+    const query = page.getByLabel(copy(language, "customerQueueSearch", {}, "customer"), { exact: true });
+    await page.locator("button[data-ticket-id]").first().waitFor();
     await projectSwitcher(page, language).getByText("POS", { exact: true }).waitFor();
-    const targets = await filters.getByRole("button").evaluateAll(buttons => buttons.map(button => {
-      const { left, right, width, height } = button.getBoundingClientRect();
-      return { label: button.textContent, left, right, width, height };
-    }));
-    assert.equal(targets.length, 4);
-    for (const target of targets) {
-      assert.ok(target.left >= 0 && target.right <= 320 && target.width >= 44 && target.height >= 44, JSON.stringify(target));
-    }
-    await resolved.press("Enter");
-    await page.waitForURL(url => url.searchParams.get("filter") === "done");
-    await page.waitForFunction(() => document.activeElement?.id === "customer-results-heading");
-    await active.click();
-    await page.waitForURL(url => !url.searchParams.has("filter") && url.searchParams.get("q") === "Printer");
+    assert.equal(await query.inputValue(), "Printer");
+    assert.equal(await page.getByRole("group", { name: copy(language, "filterTickets", {}, "customer") }).count(), 0);
+    // The old status does not narrow the search.
+    const states = new Set((await page.locator("[data-status-label]").allInnerTexts()).map(text => text.trim()));
+    assert.ok(states.size > 1, `search covers every state: ${[...states]}`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+    const first = page.locator("button[data-ticket-id]").first();
+    const id = await first.getAttribute("data-ticket-id");
+    await first.press("Enter");
+    await page.waitForURL(url => url.searchParams.get("ticket") === id && url.searchParams.get("q") === "Printer");
+    await page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true }).waitFor();
+    await page.locator("#customer-ticket-detail h2").first().waitFor();
     await page.goBack();
-    await page.waitForURL(url => url.searchParams.get("filter") === "done" && url.searchParams.get("q") === "Printer");
-    assert.equal(await resolved.getAttribute("aria-pressed"), "true");
+    await page.waitForURL(url => !url.searchParams.has("ticket") && url.searchParams.get("q") === "Printer");
+    await page.waitForFunction(ticket => document.activeElement?.getAttribute("data-ticket-id") === ticket, id);
+    assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
 
-test("customer status group follows the list when resizing beside an open Ticket", async () => {
+test("customer home follows the window beside an open Ticket", async () => {
   const { page, context } = await open();
   try {
     await page.getByRole("button", { name: copy("en", "closeDialog"), exact: true }).click();
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.locator("button[data-ticket-id]").first().click();
     await page.waitForURL(url => url.searchParams.has("ticket"));
-    const filters = page.getByRole("group", { name: copy("en", "filterTickets") });
-    await filters.waitFor();
+    const search = page.getByLabel(copy("en", "customerQueueSearch", {}, "customer"), { exact: true });
+    const turn = page.getByRole("heading", { name: new RegExp("^" + copy("en", "customerStateYourTurn", {}, "customer")) });
+    await search.waitFor();
+    await turn.waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
-    await filters.waitFor({ state: "hidden" });
+    await search.waitFor({ state: "hidden" });
+    await turn.waitFor({ state: "hidden" });
     await page.setViewportSize({ width: 1280, height: 800 });
-    await filters.waitFor();
-    assert.equal(await filters.getByRole("button").count(), 4);
+    await search.waitFor();
+    await turn.waitFor();
   } finally { await context.close(); }
 });
 
-test("customer search finds older Tickets and can include resolved Tickets", async () => {
+test("customer search finds older and resolved Tickets", async () => {
   const { page, context, token, errors } = await open();
   try {
     await page.getByRole("button", { name: copy("en", "closeDialog"), exact: true }).click();
-    const query = page.getByLabel(copy("en", "customerQueueSearch"), { exact: true });
-    const filters = page.getByRole("group", { name: copy("en", "filterTickets") });
-    const setStatus = async (key: "allTickets" | "customerQueueAllActive") => {
-      await filters.getByRole("button", { name: new RegExp("^" + copy("en", key)) }).click();
-    };
-    const older = page.getByRole("button", { name: copy("en", "loadOlder"), exact: true });
+    const query = page.getByLabel(copy("en", "customerQueueSearch", {}, "customer"), { exact: true });
+    const older = page.getByRole("button", { name: copy("en", "loadOlder", {}, "customer"), exact: true });
     const rows = page.locator("button[data-ticket-id]");
+    const working = page.locator('[data-home-section="working"] button[data-ticket-id]');
     const projectId = seed.projects.find(project => project.key === "POS")!.id;
     const scope = { projectId, lifecycle: "active" as const };
-    const resolved = await convex.query(api.tickets.searchTickets, { ...scope, token, status: "done", search: "Printer queue fixture" });
-    const target = resolved.matches.find(ticket => ticket.title === "Printer queue fixture 4");
-    assert.ok(target, "seeded older resolved Ticket");
+    // The oldest of Alice's seeded In progress Tickets lies beyond the first page of "We're on it".
+    const found = await convex.query(api.tickets.searchTickets, { ...scope, token, status: "in_progress", search: "Printer queue fixture" });
+    const target = found.matches.find(ticket => ticket.title === "Printer queue fixture 7");
+    assert.ok(target, "seeded older active Ticket");
     const reference = formatTicketNumber(target.ticketNumber, target.projectKey);
     const targetRow = page.locator(`button[data-ticket-id="${target._id}"]`);
-    const noMatches = page.getByText(copy("en", "customerQueueSearchEmpty"), { exact: true });
+    const [fixed] = (await convex.query(api.tickets.searchTickets, { ...scope, token, status: "done", search: "Printer queue fixture 4" })).matches
+      .filter(ticket => ticket.title === "Printer queue fixture 4");
+    assert.ok(fixed, "seeded resolved Ticket");
 
-    await setStatus("allTickets");
     await older.waitFor();
-    assert.equal(await targetRow.count(), 0, "the resolved Ticket lies beyond the first page");
-    await setStatus("customerQueueAllActive");
+    assert.equal(await targetRow.count(), 0, "the older Ticket is beyond the first page");
     await query.fill("quartz");
     await rows.filter({ hasText: "Printer calibration" }).waitFor();
     assert.equal(await rows.filter({ hasText: "quartz calibration" }).count(), 0, "the other customer's Ticket stays hidden");
@@ -138,18 +149,15 @@ test("customer search finds older Tickets and can include resolved Tickets", asy
     await query.fill("Printer queue fixture");
     await rows.nth(1).waitFor();
     const nextId = await rows.nth(1).getAttribute("data-ticket-id");
-    await rows.first().click();
-    await page.getByRole("button", { name: copy("en", "detailNext"), exact: true }).click();
+    await rows.nth(1).click();
     await page.waitForFunction(id => new URL(location.href).searchParams.get("ticket") === id, nextId);
-    await page.getByRole("button", { name: copy("en", "detailBack"), exact: true }).click();
+    await page.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).click();
 
+    // One query reaches every state: a resolved Ticket needs no second step.
+    await query.fill(formatTicketNumber(fixed.ticketNumber, fixed.projectKey));
+    await page.locator(`button[data-ticket-id="${fixed._id}"]`).waitFor();
     await query.fill(reference);
-    await noMatches.waitFor();
-    await page.getByRole("button", { name: copy("en", "customerQueueSearchAllStatuses"), exact: true }).click();
     await targetRow.waitFor();
-    assert.equal(await filters.getByRole("button", { name: copy("en", "allTickets"), exact: true }).getAttribute("aria-pressed"), "true");
-    await page.waitForFunction(() => document.activeElement?.id === "customer-results-heading");
-    assert.equal(new URL(page.url()).searchParams.get("filter"), "all");
     assert.equal(await query.inputValue(), reference);
     await targetRow.click();
     await page.getByRole("heading", { name: target.title, exact: true }).waitFor();
@@ -167,20 +175,19 @@ test("customer search finds older Tickets and can include resolved Tickets", asy
     await clear.press("Enter");
     await page.waitForURL(url => !url.searchParams.has("q"));
     assert.equal(await query.inputValue(), "");
-    assert.equal(new URL(page.url()).searchParams.get("filter"), "all");
     assert.equal(await query.evaluate(input => input === document.activeElement), true);
     await clear.waitFor({ state: "hidden" });
     await older.waitFor();
-    assert.equal(await rows.count(), 20, "clearing search restores the first browse page");
+    const firstPage = await working.count();
+    assert.ok(firstPage > 0 && firstPage <= 20, `clearing search restores the first browse page: ${firstPage}`);
     await older.click();
-    await page.waitForFunction(() => document.querySelectorAll("button[data-ticket-id]").length === 40);
-    assert.equal(await targetRow.count(), 0, "the resolved Ticket lies beyond the first 40 rows");
-
+    await page.waitForFunction(count => document.querySelectorAll('[data-home-section="working"] button[data-ticket-id]').length > count, firstPage);
+    const loaded = await working.count();
     await query.fill(reference);
     await targetRow.waitFor();
     await clear.click();
-    await older.waitFor();
-    assert.equal(await rows.count(), 40, "clearing search restores the loaded browse pages");
+    await working.nth(loaded - 1).waitFor();
+    assert.equal(await working.count(), loaded, "clearing search restores the loaded browse pages");
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

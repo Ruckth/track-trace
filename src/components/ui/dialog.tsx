@@ -11,6 +11,8 @@ type DialogProps = {
   onOpenChange: (open: boolean) => void;
   title: string;
   description?: string;
+  /** Small controls for the whole dialog, beside its close button. */
+  actions?: React.ReactNode;
   keepMounted?: boolean;
   dismissible?: boolean;
   initialFocus?: () => HTMLElement | null;
@@ -25,6 +27,8 @@ type DialogProps = {
   mobileWorkspace?: boolean;
   /** With placement "fullscreen": a full-height column on every screen size; children own their scrolling. */
   workspace?: boolean;
+  /** With placement "fullscreen": room for two columns side by side. */
+  wide?: boolean;
   placement?: "center" | "side" | "fullscreen";
   children: React.ReactNode;
 };
@@ -44,6 +48,9 @@ function useReturnFocus(open: boolean, fallback?: () => HTMLElement | null) {
     // A closing popup can finish after the user has entered another dialog.
     const activeDialog = document.activeElement?.closest('[role="dialog"][data-open], [role="alertdialog"][data-open]');
     if (activeDialog && !activeDialog.contains(element)) return false;
+    // The page has already moved on, for example to the Ticket that this dialog just sent.
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== element && !active.closest('[role="dialog"], [role="alertdialog"]')) return false;
     if (element?.isConnected && element.getClientRects().length) return element;
     const target = fallback?.();
     // Base UI restores focus with preventScroll, so bring a fallback into view first.
@@ -65,11 +72,12 @@ function useStickyEdge(enabled: boolean) {
   return setEdge;
 }
 
-export function Dialog({ open, onOpenChange, title, description, dismissible = true, keepMounted = false, mobileFullScreen = false, mobileWorkspace = false, workspace = false, placement = "center", initialFocus, returnFocus, clearHeader = false, children }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, actions, dismissible = true, keepMounted = false, mobileFullScreen = false, mobileWorkspace = false, workspace = false, wide = false, placement = "center", initialFocus, returnFocus, clearHeader = false, children }: DialogProps) {
   const { t } = useI18n();
   const finalFocus = useReturnFocus(open, returnFocus);
   const stickyEdge = useStickyEdge(clearHeader);
   const side = placement === "side";
+  const closeButton = React.useRef<HTMLButtonElement>(null);
   const [popup, setPopup] = React.useState<HTMLDivElement | null>(null);
   const popupRef = React.useCallback((node: HTMLDivElement | null) => {
     keepInnerFocus(node);
@@ -97,7 +105,7 @@ export function Dialog({ open, onOpenChange, title, description, dismissible = t
     <BaseDialog.Root open={open} onOpenChange={(next, event) => { if (next || dismissible) onOpenChange(next); else event.cancel(); }}>
       <BaseDialog.Portal keepMounted={keepMounted}>
         <BaseDialog.Backdrop className="fixed inset-0 z-50 min-h-dvh aurora-scrim transition-opacity data-ending-style:opacity-0 data-starting-style:opacity-0" />
-        <BaseDialog.Popup ref={popupRef} initialFocus={initialFocus} finalFocus={finalFocus} className={cn(
+        <BaseDialog.Popup ref={popupRef} initialFocus={initialFocus ?? (actions ? closeButton : undefined)} finalFocus={finalFocus} className={cn(
           "aurora-dialog fixed z-50 overflow-auto outline-none",
           (side || placement === "fullscreen")
             ? "inset-0 max-h-dvh rounded-none"
@@ -116,12 +124,13 @@ export function Dialog({ open, onOpenChange, title, description, dismissible = t
               <BaseDialog.Title className={cn("break-words text-base font-semibold leading-6 tracking-tight", mobileWorkspace && "max-sm:truncate")}>{title}</BaseDialog.Title>
               {description ? <BaseDialog.Description className={cn("pb-0.5 text-xs text-muted-foreground", mobileWorkspace && "max-sm:sr-only")}>{description}</BaseDialog.Description> : null}
             </div>
+            {actions && <div className="ms-auto flex shrink-0 items-center">{actions}</div>}
             {/* No hint: this button takes focus when many dialogs open, and the hint would cover their content. */}
-            <BaseDialog.Close disabled={!dismissible} aria-label={t("closeDialog")} render={<Button type="button" variant="ghost" size="icon" className="shrink-0 text-muted-foreground" />}>
+            <BaseDialog.Close ref={closeButton} disabled={!dismissible} aria-label={t("closeDialog")} render={<Button type="button" variant="ghost" size="icon" className="shrink-0 text-muted-foreground" />}>
               <X aria-hidden />
             </BaseDialog.Close>
           </div>
-          <div className={cn("aurora-dialog-body p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]", placement === "fullscreen" && "mx-auto max-w-4xl", workspace && placement === "fullscreen" && "sm:flex sm:min-h-0 sm:w-full sm:flex-1 sm:flex-col", mobileWorkspace && "w-full max-sm:flex max-sm:min-h-0 max-sm:flex-1 max-sm:flex-col max-sm:overflow-y-auto max-sm:px-3 max-sm:pt-2 max-sm:pb-[calc(.5rem+env(safe-area-inset-bottom))]")}>{children}</div>
+          <div className={cn("aurora-dialog-body p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]", placement === "fullscreen" && "mx-auto max-w-4xl", wide && "max-w-6xl", workspace && placement === "fullscreen" && "sm:flex sm:min-h-0 sm:w-full sm:flex-1 sm:flex-col", mobileWorkspace && "w-full max-sm:flex max-sm:min-h-0 max-sm:flex-1 max-sm:flex-col max-sm:overflow-y-auto max-sm:px-3 max-sm:pt-2 max-sm:pb-[calc(.5rem+env(safe-area-inset-bottom))]")}>{children}</div>
         </BaseDialog.Popup>
       </BaseDialog.Portal>
     </BaseDialog.Root>

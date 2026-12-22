@@ -4,6 +4,7 @@ import { dismissNotices } from "@/features/tickets/operation-notices";
 import { APP_PATHS, normalizePathname } from "@/lib/app-routes";
 import { safeReturnTarget, type GuardSession } from "./route-guards";
 import { useSessionActions, useViewer } from "./adapter";
+import { clearAnswerDrafts } from "@/features/questions/answer-drafts";
 
 export type Viewer = NonNullable<ReturnType<typeof useViewer>>;
 
@@ -35,6 +36,7 @@ export function useLeave() {
   return useCallback(async (path: string) => {
     leavingIntentionally = true;
     dismissNotices(toast);
+    clearAnswerDrafts();
     await signOut().finally(() => { window.location.replace(path); });
   }, [signOut]);
 }

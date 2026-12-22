@@ -15,7 +15,7 @@ export function DiscardTicketDraft({ busy, owner, onDiscard, startCurrent = fals
     ? `ข้อมูล ${fields} ช่อง ไฟล์ ${draft.items.length} ไฟล์ และหมายเหตุ ${draft.annotations.length} รายการจะถูกลบ`
     : `${fields} filled fields, ${draft.items.length} attachments, and ${draft.annotations.length} notes will be removed.`;
   const action = startCurrent
-    ? (language === "th" ? "เริ่ม Ticket ในโครงการปัจจุบัน" : "Start Ticket in current Project")
+    ? t("startTicketInProject")
     : t("discardDraft");
   const [confirming, setConfirming] = useState(false);
   return <>

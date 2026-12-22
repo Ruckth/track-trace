@@ -10,7 +10,7 @@ import type { BrowserContext, Locator, Page } from "playwright";
 import { api } from "../../convex/_generated/api";
 import { EVIDENCE_DIR } from "../../scripts/browser-evidence";
 import type { Id } from "../../convex/_generated/dataModel";
-import { answer, chooseProject, convex, copy, files, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language } from "./harness";
+import { answer, chooseProject, convex, copy, files, openPart, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language } from "./harness";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -906,7 +906,7 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       // Closing/reopening the real composer remounts DOM consumers in StrictMode.
       await page.getByRole("button", { name: copy(language, "closeDialog"), exact: true }).click();
       await page.getByRole("dialog").waitFor({ state: "hidden" });
-      await page.getByRole("button", { name: copy(language, "resumeTicket"), exact: true }).first().click();
+      await page.getByRole("button", { name: copy(language, "resumeTicket", {}, role), exact: true }).first().click();
       assert.equal((await stats(page)).revoked.length, 0);
       await page.getByRole("button", { name: copy(language, "removeFile", { name: "draft.png" }), exact: true }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: copy(language, "removeMedia"), exact: true }).click();
@@ -960,12 +960,10 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
     const { context, page, title, token, errors, uploads } = await open(role, language);
     try {
       const name = `Single form ${role} ${language} ${crypto.randomUUID()}`;
-      const composer = page.getByRole("dialog", { name: copy(language, "newTicket"), exact: true });
+      const composer = page.getByRole("dialog", { name: copy(language, "newTicket", {}, role), exact: true });
       assert.equal(await composer.getByRole("button", { name: copy(language, "next"), exact: true }).count(), 0);
       await title.fill(name);
-      await composer.getByRole("button", { name: copy(language, "submitTicket"), exact: true }).click();
-      await composer.getByRole("heading", { name: /POS-\d+/ }).waitFor();
-      await composer.getByRole("button", { name: language === "th" ? "ดู Ticket" : "View Ticket", exact: true }).click();
+      await composer.getByRole("button", { name: copy(language, "submitTicket", {}, role), exact: true }).click();
       await composer.waitFor({ state: "hidden" });
       await page.waitForFunction(() => new URL(location.href).searchParams.has("ticket"));
       const id = new URL(page.url()).searchParams.get("ticket") as Id<"tickets">;
@@ -1034,16 +1032,18 @@ for (const [device, language, viewport] of [["desktop", "th", { width: 1280, hei
     try {
       // Opened at once, nothing is known yet: the file section still holds its place.
       await settled("media", "when opened at once");
-      // Opened once the page has loaded, the whole window keeps its height, with or without Product and symptom lists.
+      // Opened once the page has loaded, the whole window keeps its height, with or without product lists.
       await page.reload();
-      const newTicket = page.getByRole("button", { name: copy(language, "newTicket"), exact: true }).first();
+      const newTicket = page.getByRole("button", { name: copy(language, "newTicket", {}, "customer"), exact: true }).first();
       await newTicket.waitFor();
       for (const deadline = Date.now() + 15_000; known.size < formSettings.length && Date.now() < deadline;) await page.waitForTimeout(50);
       assert.deepEqual([...known].sort(), [...formSettings].sort(), "the page asks for the form's settings before the window opens");
       await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       await newTicket.click();
       await settled("dialog", "after the page has loaded");
-      assert.equal(await page.getByRole("dialog").locator("summary").filter({ hasText: language === "th" ? "ผลิตภัณฑ์และอาการ" : "Product and symptom" }).count(), lists ? 1 : 0);
+      const options = await openPart(page.getByRole("dialog"), language === "th" ? "ตัวเลือก" : "Options");
+      await options.getByRole("checkbox").waitFor();
+      assert.equal(await options.getByRole("combobox").count(), lists ? 2 : 0);
     } finally { await context.close(); }
   });
 }
@@ -1056,22 +1056,20 @@ for (const role of ["staff", "customer"] as const) test(`${role}: Project switch
     await page.getByRole("button", { name: "Close dialog", exact: true }).click();
     if (role === "staff") await page.getByRole("button", { name: "Queue", exact: true }).click();
     await chooseProject(page, "APP");
-    await page.getByRole("button", { name: "New Ticket", exact: true }).first().click();
+    await page.getByRole("button", { name: copy("en", "newTicket", {}, role), exact: true }).first().click();
     await page.getByRole("dialog").getByText("Customer App (APP)", { exact: true }).waitFor();
     assert.equal(await title.inputValue(), "");
     await page.getByRole("button", { name: "Close dialog", exact: true }).click();
     await chooseProject(page, "POS");
-    await page.getByRole("button", { name: "New Ticket", exact: true }).first().click();
+    await page.getByRole("button", { name: copy("en", "newTicket", {}, role), exact: true }).first().click();
     await title.fill(name);
     await page.getByRole("button", { name: "Close dialog", exact: true }).click();
     await chooseProject(page, "APP");
     await page.getByRole("button", { name: "Continue draft", exact: true }).first().click();
     assert.equal(await title.inputValue(), name);
     await page.getByRole("dialog").getByText("Point of Sale (POS)", { exact: true }).waitFor();
-    await page.getByRole("button", { name: copy("en", "submitTicket"), exact: true }).click();
-    await page.getByRole("heading", { name: /POS-\d+/ }).waitFor();
-    await page.getByRole("button", { name: "View Ticket", exact: true }).click();
-    await page.getByRole("dialog", { name: copy("en", "newTicket"), exact: true }).waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: copy("en", "submitTicket", {}, role), exact: true }).click();
+    await page.getByRole("dialog", { name: copy("en", "newTicket", {}, role), exact: true }).waitFor({ state: "hidden" });
     const matches = await convex.query(api.tickets.searchTickets, { token: seed.sessions[role === "staff" ? 0 : 1], projectId: seed.projects.find(p => p.key === "POS")!.id, search: name, lifecycle: "active" });
     const created = matches.matches.find(item => item.title === name);
     assert.ok(created, "Draft committed to POS after switching to APP");
@@ -1079,7 +1077,7 @@ for (const role of ["staff", "customer"] as const) test(`${role}: Project switch
     assert.equal(new URL(page.url()).searchParams.get("project"), "POS");
     await page.getByRole("heading", { name, exact: true }).waitFor();
     // The successful submit selects its created Ticket. Back restores its list.
-    await page.getByRole("button", { name: copy("en", "detailBack"), exact: true }).click();
+    await page.getByRole("button", { name: copy("en", "detailBack", {}, role), exact: true }).click();
     if (role === "staff") await page.getByPlaceholder("Search", { exact: true }).fill(name);
     await page.locator(`button[data-ticket-id="${created._id}"]`).click();
     await page.waitForURL(url => url.searchParams.get("ticket") === created._id);
@@ -1097,24 +1095,24 @@ for (const role of ["staff", "customer"] as const) test(`${role}: Project switch
     await page.goForward();
     await page.waitForURL(url => url.searchParams.get("ticket") === created._id);
     await detail.waitFor();
-    await page.getByRole("button", { name: copy("en", role === "staff" ? "edit" : "editTicket"), exact: true }).click();
+    await page.getByRole("button", { name: copy("en", role === "staff" ? "edit" : "editTicket", {}, role), exact: true }).click();
     await page.locator(role === "staff" ? "#edit-ticket-title" : "#customer-edit-title").fill(`${name} edited`);
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByRole("button", { name: "Undo", exact: true }).last().click();
     await page.getByRole("heading", { name, exact: true }).waitFor();
     assert.equal((await convex.query(api.tickets.getTicket, { token: seed.sessions[role === "staff" ? 0 : 1], id: created._id }))?.title, name);
     // A subscription received while editing must not silently rebase the intent.
-    await page.getByRole("button", { name: copy("en", role === "staff" ? "edit" : "editTicket"), exact: true }).click();
+    await page.getByRole("button", { name: copy("en", role === "staff" ? "edit" : "editTicket", {}, role), exact: true }).click();
     await page.locator(role === "staff" ? "#edit-ticket-title" : "#customer-edit-title").fill("Unsaved stale edit");
     const current = (await convex.query(api.tickets.getTicket, { token: seed.sessions[0], id: created._id }))!;
     await convex.mutation(api.tickets.editTicket, { token: seed.sessions[0], id: created._id, expectedVersion: current.version, title: `${name} externally`, description: "" });
     await page.getByRole("heading", { name: `${name} externally`, exact: true }).waitFor();
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await page.getByRole("alert").filter({ hasText: copy("en", "versionConflict") }).waitFor();
+    await page.getByRole("alert").filter({ hasText: copy("en", "versionConflict", {}, role) }).waitFor();
     assert.equal((await convex.query(api.tickets.getTicket, { token: seed.sessions[0], id: created._id }))?.title, `${name} externally`);
     await Promise.all([
-      answer(page, "Discard unsaved changes to this Ticket?", "confirm"),
-      page.getByRole("button", { name: copy("en", "detailBack"), exact: true }).click(),
+      answer(page, copy("en", "discardTicketEdits", {}, role), "confirm"),
+      page.getByRole("button", { name: copy("en", "detailBack", {}, role), exact: true }).click(),
     ]);
     await page.getByRole("heading", { name: `${name} externally`, exact: true }).waitFor({ state: "hidden" });
     await page.locator(`button[data-ticket-id="${created._id}"]`).click();
@@ -1196,7 +1194,7 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
         assert.notEqual(attachmentName, "draft.png");
       }
       const releasedBeforeSubmit = (await stats(page)).revoked.length;
-      const submit = page.getByRole("button", { name: copy(language, "submitTicket"), exact: true });
+      const submit = page.getByRole("button", { name: copy(language, "submitTicket", {}, role), exact: true });
       await submit.click();
       await Promise.race([held, new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Create response was not intercepted")), 8000))]);
       assert.equal(await page.getByRole("button", { name: copy(language, "discardDraft"), exact: true }).isDisabled(), true);
@@ -1208,7 +1206,7 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       }
       assert.equal(await page.getByRole("button", { name: copy(language, "cancelUpload"), exact: true }).count(), 0);
       assert.equal(await page.getByRole("button", { name: copy(language, "closeDialog"), exact: true }).isDisabled(), true);
-      await page.getByRole("status").filter({ hasText: language === "th" ? "กำลังบันทึก Ticket" : "Saving Ticket" }).waitFor();
+      await page.getByRole("status").filter({ hasText: copy(language, "savingTicket", {}, role) }).waitFor();
       assert.equal((await stats(page)).revoked.length, releasedBeforeSubmit);
       release();
       const retry = page.getByRole("button", { name: language === "th" ? "ลองส่งอีกครั้ง" : "Retry submission", exact: true });
@@ -1218,9 +1216,7 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       assert.equal(await title.inputValue(), name);
       assert.equal(await description.inputValue(), "Keep this description");
       await retry.click();
-      await page.getByRole("heading", { name: /POS-\d+/ }).waitFor();
-      await page.getByRole("button", { name: language === "th" ? "ดู Ticket" : "View Ticket", exact: true }).click();
-      await page.getByRole("dialog", { name: copy(language, "newTicket"), exact: true }).waitFor({ state: "hidden" });
+      await page.getByRole("dialog", { name: copy(language, "newTicket", {}, role), exact: true }).waitFor({ state: "hidden" });
       if (role === "staff") await page.getByRole("dialog").getByRole("button", { name: copy(language, "closeDialog"), exact: true }).click();
       assert.equal(requests.length, 3);
       assert.deepEqual(requests[0], requests[1]);
@@ -1234,7 +1230,7 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       }
       assert.deepEqual((await stats(page)).revoked, (await stats(page)).created);
       // A separate Discard action is the only UI action here that drops content.
-      await page.getByRole("button", { name: copy(language, "newTicket"), exact: true }).first().click();
+      await page.getByRole("button", { name: copy(language, "newTicket", {}, role), exact: true }).first().click();
       await title.fill("Discard this draft");
       await files(page);
       await page.getByRole("button", { name: copy(language, "discardDraft"), exact: true }).click();
@@ -1245,7 +1241,7 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       await page.getByRole("alertdialog").getByRole("button", { name: copy(language, "discardDraft"), exact: true }).click();
       await page.getByRole("dialog").waitFor({ state: "hidden" });
       assert.deepEqual((await stats(page)).revoked, (await stats(page)).created);
-      await page.getByRole("button", { name: copy(language, "newTicket"), exact: true }).first().click();
+      await page.getByRole("button", { name: copy(language, "newTicket", {}, role), exact: true }).first().click();
       assert.equal(await title.inputValue(), "");
       assert.equal(uploads(), 0);
       assert.deepEqual(errors, []);
@@ -1278,7 +1274,7 @@ test("losing captured Project access leaves the customer draft discardable", asy
     await page.getByRole("button", { name: "Discard draft", exact: true }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Discard draft", exact: true }).click();
     await page.getByRole("dialog").waitFor({ state: "hidden" });
-    await page.getByRole("button", { name: "New Ticket", exact: true }).first().click();
+    await page.getByRole("button", { name: copy("en", "newTicket", {}, "customer"), exact: true }).first().click();
     await page.getByRole("dialog").getByText("Customer App (APP)", { exact: true }).waitFor();
     assert.equal(await title.inputValue(), "");
   } finally {
@@ -1292,7 +1288,7 @@ test("losing captured Project access leaves the customer draft discardable", asy
 test("optional customer guide focuses steps, resumes Review and edits the description directly", async () => {
   const { context, page, title } = await open("customer", "en");
   try {
-    await page.getByRole("button", { name: "Use step-by-step guide" }).click();
+    await page.getByRole("button", { name: "Step by step", exact: true }).click();
     await page.getByRole("button", { name: "Next", exact: true }).click();
     assert.equal(await title.evaluate(el => el === document.activeElement), true);
     const validation = await title.getAttribute("aria-describedby");
@@ -1300,8 +1296,7 @@ test("optional customer guide focuses steps, resumes Review and edits the descri
     await title.fill("Guided ticket");
     const description = page.locator("#customer-ticket-description");
     await description.fill("The description stays in this draft");
-    const guidance = await description.getAttribute("aria-describedby");
-    assert.equal(await page.locator(`#${guidance}`).innerText(), copy("en", "descriptionPlaceholder"));
+    assert.equal(await description.getAttribute("placeholder"), copy("en", "descriptionPlaceholder"));
     await page.getByRole("button", { name: "Next", exact: true }).press("Enter");
     const media = page.getByRole("heading", { name: "Step 2 of 3 · Photos & videos" });
     assert.equal(await media.evaluate(el => el === document.activeElement), true);
@@ -1311,7 +1306,7 @@ test("optional customer guide focuses steps, resumes Review and edits the descri
     assert.equal(await review.evaluate(el => el === document.activeElement), true);
     await page.getByRole("button", { name: /draft.png.*Photo 1/ }).waitFor();
     await page.getByRole("button", { name: "Close dialog", exact: true }).click();
-    await page.getByRole("button", { name: copy("en", "resumeTicket"), exact: true }).first().click();
+    await page.getByRole("button", { name: copy("en", "resumeTicket", {}, "customer"), exact: true }).first().click();
     await review.waitFor();
     await page.waitForFunction(() => document.activeElement?.matches("[data-composer-step-heading]"));
     await page.getByRole("button", { name: "Edit description", exact: true }).click();

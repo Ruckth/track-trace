@@ -201,6 +201,58 @@ If another actor changed the Ticket first, the mutation returns
 `VERSION_CONFLICT` with exit 5. Read the Ticket again and decide whether the new
 state should still be changed; do not blindly increment the version.
 
+## Customer questions
+
+Ask the customer of a Ticket one to ten questions, and read the answers back.
+Rules and limits are in [customer-questions.md](customer-questions.md).
+
+```bash
+pnpm ticket ask POS-0007 ./questions.json                      # save a draft
+pnpm ticket ask POS-0007 ./questions.json --send --needed-by 2027-01-15
+pnpm ticket answers POS-0007
+```
+
+```json
+{
+  "title": "Export format",
+  "questions": [
+    {
+      "prompt": "Which date format?",
+      "answer": "one",
+      "case": { "kind": "text", "text": "Export the month → open it in Excel" },
+      "options": [
+        { "label": "31/12/2026", "hint": "Same as receipts", "recommended": true,
+          "example": { "kind": "code", "body": "date,total\n31/12/2026,120" } },
+        { "label": "2026-12-31" }
+      ]
+    },
+    { "prompt": "Anything else?", "answer": "text", "required": false }
+  ]
+}
+```
+
+- `answer` is `one`, `many` or `text`. `required` defaults to `true`. Ids are
+  optional; missing ones become `q1`, `o1`. "Not sure" and "Other" are added for
+  every choice question, so do not list them.
+- `case` and `example` are `{ "kind": "text", "text" }` or
+  `{ "kind": "code", "body", "text"? }`.
+- The file must be complete. Problems are reported before signing in, and name the
+  question and field (`ASK_INVALID`, `ASK_TOO_LARGE`, `ASK_INCOMPLETE`, exit 3).
+- `--needed-by` means the end of that day in local time (`INVALID_NEEDED_BY`).
+- Retry with the reported `requestId`: the same file returns the same ask and is
+  not sent twice. Different content with that id is `REQUEST_ID_CONFLICT` (exit 5).
+  `ASK_CONFLICT` (exit 5) means the draft was edited before it could be sent.
+- `ASK_UNAVAILABLE` means the Ticket is not active or has no customer owner.
+  `TICKET_RESOLVED` and `ASK_LIMIT` leave the saved draft on the Ticket.
+
+```json
+{"ok":true,"deployment":"dev","ask":"k17…","state":"open","ticket":"POS-0007","requestId":"…"}
+```
+
+`answers` prints every ask on an active Ticket, newest first, with `state`,
+`answeredAt`, `changedAt`, `locked` and, per question, `question`, `choices`
+(`id` and `label`), `other`, `text` and `note`.
+
 ## Steps of a big Ticket
 
 `pnpm ticket steps <TICKET>` reads, plans and updates the steps staff see on the

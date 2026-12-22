@@ -50,7 +50,7 @@ function choose(model: Model, random: () => number): Action {
 }
 
 async function apply(page: Page, model: Model, action: Action) {
-  const composer = page.getByRole("dialog", { name: copy(language, "newTicket"), exact: true });
+  const composer = page.getByRole("dialog", { name: copy(language, "newTicket", {}, "customer"), exact: true });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   switch (action.kind) {
     case "title":
@@ -105,7 +105,7 @@ async function apply(page: Page, model: Model, action: Action) {
     case "resume":
       // A draft started in POS keeps that Project even when APP is active.
       // The toolbar distinguishes that action from resuming a draft in place.
-      const expectedLabel = model.project === "POS" ? copy(language, "resumeTicket") : "Continue draft";
+      const expectedLabel = model.project === "POS" ? copy(language, "resumeTicket", {}, "customer") : "Continue draft";
       await page.locator("#customer-new-ticket").and(button(expectedLabel)).click();
       await composer.waitFor();
       // The dialog can open before its lazy media field has rendered.
@@ -130,7 +130,7 @@ async function check(page: Page, model: Model, errors: string[], uploads: () => 
   if (!model.open) return;
   const order = await page.locator('[data-slot="sortable-item"] img').evaluateAll(images => images.map(image => image.getAttribute("alt")));
   assert.deepEqual(order, model.files, "property file-order");
-  await page.getByRole("dialog", { name: copy(language, "newTicket"), exact: true }).getByText(CAPTURED, { exact: true })
+  await page.getByRole("dialog", { name: copy(language, "newTicket", {}, "customer"), exact: true }).getByText(CAPTURED, { exact: true })
     .waitFor({ timeout: 2000 }).catch(() => { throw new Error(`property captured-project: draft no longer shows ${CAPTURED} while ${model.project} is selected`); });
 }
 

@@ -12,6 +12,7 @@ import { retireTicketPages } from "./domain/pages";
 import { settlePurgedTicket } from "./domain/shop_rewards";
 import { hasLegacyAccess, mediaCleanupEnabled, activeDeploymentProject, requireLegacyAccess } from "./pilot_access";
 
+const ASK_CONTENT_BATCH = 10;
 const fenceArgs = { jobId: v.id("mediaJobs"), attempt: v.number(), leaseId: v.string() };
 
 async function failJob(ctx: MutationCtx, job: Doc<"mediaJobs">, lastOutcome: "ownership_conflict" | "exhausted") {
@@ -157,7 +158,12 @@ export const advance = internalJobMutation({
       const stepLinks = await ctx.db.query("ticketStepLinks").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const pageViews = await ctx.db.query("ticketPageViews").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const suggestionRequests = await ctx.db.query("ticketRoutingSuggestionRequests").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
-      const batches = [events, annotations, messages, assignments, suggestions, customerInbox, staffInbox, lineReplies, stepPlans, stepParts, stepLinks, stepEvents, pageViews];
+      const asks = await ctx.db.query("customerAsks").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
+      // Question sets can each be large, so they and their answers go in smaller batches.
+      const questionSets = await ctx.db.query("questionSets").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(ASK_CONTENT_BATCH);
+      const questionAnswers = await ctx.db.query("questionAnswers").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(ASK_CONTENT_BATCH);
+      const batches = [events, annotations, messages, assignments, suggestions, customerInbox, staffInbox, lineReplies, stepPlans, stepParts, stepLinks, stepEvents, pageViews, asks];
+      for (const row of [...questionSets, ...questionAnswers]) await ctx.db.delete(row._id);
       for (const row of batches.flat()) await ctx.db.delete(row._id);
       // Keep caller-scoped request IDs reserved while clearing every result and Ticket reference.
       // Replacing the row also removes it from the next Ticket-scoped batch.
@@ -166,7 +172,8 @@ export const advance = internalJobMutation({
       }
       // Hosted pages stop serving with the Ticket row; their blobs join the gated reclaim sweep.
       const pagesRetired = await retireTicketPages(ctx, ticketId);
-      if (pagesRetired && [...batches, suggestionRequests].every(batch => batch.length < AUDIT_BATCH)) phase = "complete";
+      if (pagesRetired && [...batches, suggestionRequests].every(batch => batch.length < AUDIT_BATCH)
+        && [questionSets, questionAnswers].every(batch => batch.length < ASK_CONTENT_BATCH)) phase = "complete";
     }
     if (phase === "complete") {
       await patchMediaJob(ctx, job, { state: "completed", phase, leaseId: undefined, leaseExpiresAt: undefined, updatedAt: now });
