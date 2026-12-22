@@ -29,6 +29,8 @@ class FakeDeployment {
   reuses = 0;
   rotations = 0;
   holdNextRefresh = false;
+  /** Issues real-looking access tokens with this lifetime; otherwise opaque ones, which no run can reuse. */
+  accessSeconds: number | null = null;
   held: ServerResponse[] = [];
   private minted = 0;
   private readonly server = createServer((request, response) => { void this.handle(request, response); });
@@ -47,7 +49,8 @@ class FakeDeployment {
   private tokens() {
     const n = ++this.minted;
     const refreshToken = `refresh-${n}`;
-    const accessToken = `access-${n}`;
+    const claims = { n, exp: Math.floor(Date.now() / 1000) + (this.accessSeconds ?? 0) };
+    const accessToken = this.accessSeconds === null ? `access-${n}` : `e30.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.sig`;
     this.live = refreshToken;
     this.issued.add(refreshToken);
     this.access.add(accessToken);
@@ -161,6 +164,17 @@ test("concurrent CLI runs rotate the saved session one at a time", { skip }, asy
 
     const after = await run(dir, ["whoami"]);
     assert.equal(after.code, 0, after.stderr);
+  });
+});
+
+test("concurrent CLI runs share one rotation while its access token lasts", { skip }, async () => {
+  await signedIn(async (deployment, dir) => {
+    deployment.accessSeconds = 60;
+    const runs = await Promise.all(Array.from({ length: 6 }, () => run(dir, ["whoami"])));
+    for (const result of runs) assert.equal(result.code, 0, result.stderr);
+    assert.equal(deployment.rotations, 1);
+    assert.equal(deployment.reuses, 0);
+    assert.equal(savedToken(dir), deployment.live);
   });
 });
 

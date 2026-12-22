@@ -70,8 +70,12 @@ function importEdges(file: string, source: string) {
   return { edges, errors };
 }
 
+/** Imports the bundle it has just checked or built, so the path is only known at run time. */
+const BUNDLE_LAUNCHER = "scripts/ticket.mjs";
 // These are transport modules; rendering calls their named capabilities.
 const DESIGNATED_ADAPTERS = new Set(["src/app/adapter.ts", "src/app/convex-provider.tsx", "src/features/tickets/adapter.ts", "src/features/tickets/lane-adapter.ts"]);
+/** Scripts that own a Convex connection. New ones use the Ticket SDK, which already handles sessions, retries and versions. */
+const SCRIPT_TRANSPORTS = new Set(["scripts/ticket/remote.ts", "scripts/ticket/sdk.ts", "scripts/dev-reset/session.ts", "scripts/ux-audit/record.mjs"]);
 export function architectureErrors(root: string, sources: Map<string, string>, aliases: Record<string, string[]>): string[] {
   const errors: string[] = [];
   const options: ts.CompilerOptions = { moduleResolution: ts.ModuleResolutionKind.Bundler, baseUrl: root, paths: aliases, allowJs: true, jsx: ts.JsxEmit.ReactJSX };
@@ -81,7 +85,7 @@ export function architectureErrors(root: string, sources: Map<string, string>, a
   for (const [file, source] of Array.from(sources)) {
     const from = local(file);
     const imports = importEdges(file, source);
-    errors.push(...imports.errors.map(error => `${from}: ${error}`));
+    if (from !== BUNDLE_LAUNCHER) errors.push(...imports.errors.map(error => `${from}: ${error}`));
     for (const edge of imports.edges) {
       let target = ts.resolveModuleName(edge.spec, file, options, host).resolvedModule?.resolvedFileName;
       if (edge.directory) {
@@ -107,6 +111,7 @@ export function architectureErrors(root: string, sources: Map<string, string>, a
         if (from.startsWith("src/") && /^convex\/(react|browser|server)(\/|$)/.test(edge.spec) && !edge.typeOnly && (!adapter(from) || edge.reexport)) rule = "browser adapter";
         if (from.startsWith("convex/") && /^(src|server)\//.test(to)) rule = "Convex boundary";
         if (/^(api|server)\//.test(from) && to.startsWith("src/")) rule = "server boundary";
+        if (from.startsWith("scripts/") && edge.spec === "convex/browser" && !edge.typeOnly && !SCRIPT_TRANSPORTS.has(from)) rule = "use connectTickets from scripts/ticket/sdk.ts";
         if (from.startsWith("convex/") && from !== "convex/functions.ts" && !edge.typeOnly && /^convex\/_generated\/server\./.test(to)) rule = "registration constructor";
         // Raw generic constructors are never imported outside the policy module.
         if (from.startsWith("convex/") && from !== "convex/functions.ts" && edge.spec === "convex/server" && !edge.typeOnly && /\b(?:query|mutation|action|httpAction|internalQuery|internalMutation|internalAction)Generic\b/.test(source)) rule = "registration constructor";
@@ -164,6 +169,10 @@ export const PUBLIC_REGISTRATIONS: Record<string, string> = {
   "line_capture.ts:finish": "staffMutation",
   "line_capture.ts:acknowledgeCorrection": "staffMutation",
   "line_capture_media.ts:list": "staffQuery",
+  "agent.ts:change": "staffMutation",
+  "agent.ts:find": "staffQuery",
+  "agent.ts:overview": "staffQuery",
+  "agent.ts:read": "staffQuery",
   "annotations.ts:addAnnotation": "actorMutation",
   "annotations.ts:listAnnotationActivity": "actorQuery",
   "annotations.ts:pageAnnotationActivity": "actorQuery",

@@ -140,9 +140,11 @@ class CommandInput {
     return this.definition.name;
   }
 
-  /** Development unless `--prod` was passed; production is never inferred. */
+  /** Development unless `--prod` or `--local` was passed; production is never inferred. */
   get deployment(): Deployment {
-    return this.scanned.flags.has("--prod") ? "prod" : "dev";
+    const { flags } = this.scanned;
+    if (flags.has("--prod") && flags.has("--local")) throw usageError("DEPLOYMENT_CONFLICT", "Use --prod or --local, not both.");
+    return flags.has("--prod") ? "prod" : flags.has("--local") ? "local" : "dev";
   }
 
   flag(name: `--${string}`) {

@@ -143,6 +143,26 @@ export const pageMessages = queryOperation({
   },
 });
 
+/** The newest thread messages, oldest first, for one-shot staff tool reads. */
+export async function recentMessages(ctx: QueryCtx, ticket: Doc<"tickets">, limit: number) {
+  if (!ticket.ownerCustomerId || limit < 1) return { messages: [], hasMore: false };
+  const rows = await ctx.db.query("ticketMessages").withIndex("by_ticket", q => q.eq("ticketId", ticket._id))
+    .order("desc").take(limit + 1);
+  const legacyAccess = await hasLegacyAccess(ctx);
+  const mediaByKey = new Map(legacyAccess ? ticket.media.map(item => [item.key, item.name]) : []);
+  const messages = await Promise.all(rows.slice(0, limit).reverse().map(async row => {
+    const link = await hydrateLink(ctx, ticket._id, row.link, legacyAccess);
+    const files = (row.mediaKeys ?? []).flatMap(key => mediaByKey.get(key) ?? []);
+    return {
+      role: row.role, body: row.body, at: row._creationTime,
+      ...(link?.url ? { link: link.url } : {}),
+      ...(files.length ? { files } : {}),
+      ...(effectiveRequestReply(row) ? { asked: true as const } : {}),
+    };
+  }));
+  return { messages, hasMore: rows.length > limit };
+}
+
 export const openReplyRequest = queryOperation({
   args: { id: v.id("tickets") },
   handler: async (ctx, { id }) => {

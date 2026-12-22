@@ -13,6 +13,7 @@ import type * as adapters_line_ai_provider from "../adapters/line_ai_provider.js
 import type * as adapters_line_attachment from "../adapters/line_attachment.js";
 import type * as adapters_line_pdf from "../adapters/line_pdf.js";
 import type * as adapters_storage from "../adapters/storage.js";
+import type * as agent from "../agent.js";
 import type * as annotation_state from "../annotation_state.js";
 import type * as annotations from "../annotations.js";
 import type * as ask_schema from "../ask_schema.js";
@@ -23,6 +24,7 @@ import type * as clerk_profile from "../clerk_profile.js";
 import type * as conversations from "../conversations.js";
 import type * as crons from "../crons.js";
 import type * as customer_queue_migration from "../customer_queue_migration.js";
+import type * as domain_agent from "../domain/agent.js";
 import type * as domain_ask_hooks from "../domain/ask_hooks.js";
 import type * as domain_asks from "../domain/asks.js";
 import type * as domain_conversation from "../domain/conversation.js";
@@ -131,6 +133,7 @@ declare const fullApi: ApiFromModules<{
   "adapters/line_attachment": typeof adapters_line_attachment;
   "adapters/line_pdf": typeof adapters_line_pdf;
   "adapters/storage": typeof adapters_storage;
+  agent: typeof agent;
   annotation_state: typeof annotation_state;
   annotations: typeof annotations;
   ask_schema: typeof ask_schema;
@@ -141,6 +144,7 @@ declare const fullApi: ApiFromModules<{
   conversations: typeof conversations;
   crons: typeof crons;
   customer_queue_migration: typeof customer_queue_migration;
+  "domain/agent": typeof domain_agent;
   "domain/ask_hooks": typeof domain_ask_hooks;
   "domain/asks": typeof domain_asks;
   "domain/conversation": typeof domain_conversation;

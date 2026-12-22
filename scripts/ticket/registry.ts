@@ -28,6 +28,10 @@ const PROD: CommandOption = {
   name: "--prod",
   description: "Use the explicitly configured production deployment.",
 };
+const LOCAL: CommandOption = {
+  name: "--local",
+  description: "Use this checkout's disposable local backend with its fixture Owner.",
+};
 const EXPECTED_VERSION: CommandOption = {
   name: "--expected-version",
   value: "number",
@@ -41,8 +45,8 @@ const TICKET_ARGUMENT: CommandArgument = {
 };
 
 /**
- * The single command contract. Parsing, human help and machine discovery all
- * consume this registry, so a flag cannot be added in one place and omitted in
+ * The JSON contract behind `--format json`. Parsing, its help and machine
+ * discovery all consume this registry, so a flag cannot be added in one place and omitted in
  * another.
  */
 export const COMMAND_REGISTRY = [
@@ -64,13 +68,14 @@ export const COMMAND_REGISTRY = [
   },
   {
     name: "login",
-    summary: "Sign in as a named staff member with Clerk and save the rotating session in macOS Keychain.",
+    summary: "Sign in as a named staff member and save the rotating session in macOS Keychain.",
     authentication: "none",
     interactive: "browser-sign-in",
     arguments: [],
     options: [
-      { name: "--url", value: "deployment-url", description: "Save and use this Convex deployment URL." },
+      { name: "--url", value: "deployment-url", description: "Use another Convex deployment. Development needs no URL." },
       PROD,
+      LOCAL,
     ],
   },
   {
@@ -79,7 +84,7 @@ export const COMMAND_REGISTRY = [
     authentication: "staff",
     interactive: false,
     arguments: [],
-    options: [PROD],
+    options: [PROD, LOCAL],
   },
   {
     name: "logout",
@@ -87,7 +92,7 @@ export const COMMAND_REGISTRY = [
     authentication: "staff",
     interactive: false,
     arguments: [],
-    options: [PROD],
+    options: [PROD, LOCAL],
   },
   {
     name: "list",
@@ -99,6 +104,7 @@ export const COMMAND_REGISTRY = [
       { name: "--project", value: "key", description: "Only list Tickets in this Project, for example POS." },
       { name: "--include-archived", description: "Include archived Tickets." },
       PROD,
+      LOCAL,
     ],
   },
   {
@@ -110,6 +116,7 @@ export const COMMAND_REGISTRY = [
     options: [
       { name: "--include-archived", description: "Allow an archived Ticket to be returned." },
       PROD,
+      LOCAL,
     ],
   },
   {
@@ -127,6 +134,7 @@ export const COMMAND_REGISTRY = [
       { name: "--image", value: "path-or-https-url", description: "Attach an image from a local path or HTTPS URL; repeat up to 10 times.", repeatable: true },
       { name: "--dry-run", description: "Validate and print the Ticket without writing." },
       PROD,
+      LOCAL,
     ],
   },
   {
@@ -140,6 +148,7 @@ export const COMMAND_REGISTRY = [
       { name: "--request-id", value: "id", description: "Retry key; generated when omitted." },
       EXPECTED_VERSION,
       PROD,
+      LOCAL,
     ],
   },
   {
@@ -153,6 +162,7 @@ export const COMMAND_REGISTRY = [
       { name: "--description", value: "text", description: "Replacement Ticket description." },
       EXPECTED_VERSION,
       PROD,
+      LOCAL,
     ],
   },
   {
@@ -165,6 +175,7 @@ export const COMMAND_REGISTRY = [
       { name: "--status", value: "status", description: "new, acknowledged, in_progress, waiting_for_customer, or resolved.", required: true },
       EXPECTED_VERSION,
       PROD,
+      LOCAL,
     ],
   },
   {
@@ -173,7 +184,7 @@ export const COMMAND_REGISTRY = [
     authentication: "staff",
     interactive: false,
     arguments: [TICKET_ARGUMENT],
-    options: [EXPECTED_VERSION, PROD],
+    options: [EXPECTED_VERSION, PROD, LOCAL],
   },
   {
     name: "restore",
@@ -181,7 +192,7 @@ export const COMMAND_REGISTRY = [
     authentication: "staff",
     interactive: false,
     arguments: [TICKET_ARGUMENT],
-    options: [EXPECTED_VERSION, PROD],
+    options: [EXPECTED_VERSION, PROD, LOCAL],
   },
   {
     name: "ask",
@@ -236,6 +247,7 @@ export const COMMAND_REGISTRY = [
       { name: "--entry", value: "relative-path", description: "Entry HTML inside the folder; required when it is ambiguous." },
       { name: "--request-id", value: "id", description: "Retry key; generated when omitted. Reuse it to retry the same page." },
       PROD,
+      LOCAL,
     ],
   },
   {
@@ -244,7 +256,7 @@ export const COMMAND_REGISTRY = [
     authentication: "staff",
     interactive: false,
     arguments: [TICKET_ARGUMENT],
-    options: [PROD],
+    options: [PROD, LOCAL],
   },
   {
     name: "page revoke",
@@ -252,7 +264,7 @@ export const COMMAND_REGISTRY = [
     authentication: "staff",
     interactive: false,
     arguments: [TICKET_ARGUMENT],
-    options: [{ name: "--page", value: "page-id", description: "Page id from page publish or page list.", required: true }, PROD],
+    options: [{ name: "--page", value: "page-id", description: "Page id from page publish or page list.", required: true }, PROD, LOCAL],
   },
 ] as const satisfies readonly TicketCommandDefinition[];
 
@@ -265,14 +277,14 @@ export function commandDefinition(name: string): TicketCommandDefinition | undef
 function usageFor(command: TicketCommandDefinition) {
   const args = command.arguments.map((argument) => argument.required ? `<${argument.name}>` : `[${argument.name}]`);
   const options = command.options.length ? " [options]" : "";
-  return `pnpm ticket ${command.name}${args.length ? ` ${args.join(" ")}` : ""}${options}`;
+  return `./ticket ${command.name}${args.length ? ` ${args.join(" ")}` : ""}${options} --format json`;
 }
 
 export function commandDiscoveryOutput() {
   return {
     ok: true as const,
     schemaVersion: 1 as const,
-    program: "pnpm ticket",
+    program: "./ticket",
     commands: COMMAND_REGISTRY.map((command) => ({
       name: command.name,
       summary: command.summary,
@@ -290,11 +302,11 @@ export function humanHelp(commandName?: string) {
     ? [commandDefinition(commandName)].filter(Boolean) as TicketCommandDefinition[]
     : [...COMMAND_REGISTRY];
   const lines = [
-    "ticket — authenticated Ticket operations for agents and humans",
+    "Stable JSON contract for scripts. `./ticket help` describes the default text commands.",
     "",
     "Usage",
-    "  pnpm ticket <command> [options]",
-    "  pnpm ticket commands",
+    "  ./ticket <command> [options] --format json",
+    "  ./ticket commands",
     "",
   ];
   for (const command of commands) {
@@ -306,7 +318,7 @@ export function humanHelp(commandName?: string) {
   }
   lines.push(
     "Development is the default. Production is used only when --prod is present.",
-    "Run `pnpm ticket login` before authenticated commands.",
+    "Run `./ticket login` before authenticated commands.",
   );
   return lines.join("\n");
 }

@@ -4,13 +4,14 @@
 //   1. copy .env.local from the main checkout (it is gitignored)
 //   2. claim a free port slot and write .env.worktree
 //   3. install dependencies from the shared pnpm store
-//   4. start this checkout's own local Convex backend and push the schema
+//   4. start this checkout's own local Convex backend, push the schema and add
+//      the sample data
 // Node builtins only: this runs before node_modules exists.
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
-import { pushLocalWithIdentityEnv } from "./local-identity-env.mjs";
+import { pushLocalWithIdentityEnv, seedLocalFixtures } from "./local-identity-env.mjs";
 import { PORTS_FILE, loadPorts, portsForSlot, readPortsFile, slotUsable, FETCH_BLOCKED_PORTS } from "./worktree-ports.mjs";
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
@@ -96,6 +97,8 @@ if (!isMain) await withLock(async () => {
 });
 
 run("pnpm", ["install", "--frozen-lockfile", "--prefer-offline"]);
+// Bundles the Ticket CLI now, so an agent's first `./ticket` is already fast.
+spawnSync(process.execPath, ["scripts/ticket.mjs", "help"], { cwd: here, stdio: "ignore" });
 
 if (existsSync(path.join(here, ENV_BACKUP))) {
   console.log(`\nSkipped the schema push: ${ENV_BACKUP} exists, so the Convex CLI is running here (pnpm dev pushes on its own) or an earlier run was interrupted.`);
@@ -105,6 +108,8 @@ if (existsSync(path.join(here, ENV_BACKUP))) {
     console.error("agent:setup failed at: pnpm convex:local");
     process.exit(1);
   }
+  // The checkout is usable without it, so a refusal is reported, not fatal.
+  if (!seedLocalFixtures(here)) console.warn("Sample data was not added. `pnpm convex:local run seed:run '{}'` shows why.");
 }
 
 const ports = loadPorts(here);
@@ -113,4 +118,7 @@ Ready. This checkout uses:
   web     http://localhost:${ports.VITE_PORT}
   api     http://localhost:${ports.UPLOAD_API_PORT}
   convex  http://127.0.0.1:${ports.CONVEX_CLOUD_PORT} (site ${ports.CONVEX_SITE_PORT})
+Tickets:
+  ./ticket          shared development; the first time, ./ticket login
+  ./ticket --local  sample data in this checkout, while pnpm dev runs
 Next: pnpm dev, or pnpm check before reporting work as done.`);

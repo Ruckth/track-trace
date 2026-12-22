@@ -36,6 +36,8 @@ test("negative fixtures reject every forbidden dependency, including aliases and
     assert.equal(fixture({ "src/components/x.tsx": `import * as transport from "${spec}";` }).length, 1);
     assert.equal(fixture({ "src/features/tickets/adapters/bridge.ts": `export * from "${spec}";` }).length, 1);
   }
+  assert.match(fixture({ "scripts/report.ts": 'import { ConvexHttpClient } from "convex/browser";' })[0], /connectTickets/);
+  assert.deepEqual(fixture({ "scripts/report.ts": 'import { connectTickets } from "./ticket/sdk";', "scripts/ticket/sdk.ts": 'import { ConvexHttpClient } from "convex/browser"; export const connectTickets = 1;' }), []);
   // A barrel cannot conceal the server edge from a rendering consumer.
   assert.equal(fixture({ "src/components/x.tsx": 'import { x } from "@/lib/bridge";',
     "src/lib/bridge.ts": 'export * from "@server/x";', "server/x.ts": 'export const x = 1;' }).length, 1);

@@ -17,7 +17,14 @@ import { authError, type TicketCliError } from "./errors";
 import { ticketCommand, type Deployment } from "./deployment";
 import { withFileLock } from "./lock";
 
-export type StoredCredential = { token: string; expiresAt: number; url: string };
+export type StoredCredential = {
+  /** The rotating refresh token. */
+  token: string;
+  expiresAt: number;
+  url: string;
+  /** The last access JWT, reused until it expires so most runs need no rotation. */
+  access?: { token: string; expiresAt: number };
+};
 
 export interface CredentialStore {
   get(target: Deployment): Promise<StoredCredential | null>;
@@ -130,7 +137,7 @@ export class MacOsKeychainCredentialStore implements CredentialStore {
       throw authError(
         "KEYCHAIN_UNAVAILABLE",
         "Persistent Ticket sessions require macOS Keychain.",
-        "Run the Ticket CLI on macOS or inject a platform credential store.",
+        "Use macOS, or `--local` for this checkout's own backend, which needs no sign-in.",
       );
     }
   }

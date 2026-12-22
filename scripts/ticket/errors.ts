@@ -8,7 +8,7 @@
  */
 
 import { errorCode } from "../../shared/errors";
-import { MAX_DESCRIPTION_LENGTH, MAX_TITLE_LENGTH } from "../../shared/ticket-state";
+import { MAX_DESCRIPTION_LENGTH, MAX_TITLE_LENGTH, MAX_URGENCY_SCORE, MIN_URGENCY_SCORE } from "../../shared/ticket-state";
 import { MAX_REQUEST_ID_LENGTH } from "../../convex/ticket_requests";
 import { PAGE_FILE_EXTENSIONS, PAGE_LIMITS } from "../../shared/ticket-pages";
 import { ASK_LIMITS } from "../../shared/customer-asks";
@@ -34,7 +34,7 @@ export class TicketCliError extends Error {
   }
 }
 
-const DISCOVERY_HINT = "Run `pnpm ticket --help` or `pnpm ticket commands`.";
+const DISCOVERY_HINT = "Run `./ticket --help` or `./ticket commands`.";
 
 /** The caller phrased the command wrong: exit 2. */
 export function usageError(code: string, message: string) {
@@ -75,6 +75,7 @@ const INPUT_ERRORS: Record<string, { code: string; message: string }> = {
   REQUIRED_TICKET: { code: "TITLE_REQUIRED", message: "--title is required and cannot be blank." },
   TITLE_TOO_LONG: { code: "TITLE_TOO_LONG", message: `--title must be ${MAX_TITLE_LENGTH} characters or fewer.` },
   DESCRIPTION_TOO_LONG: { code: "DESCRIPTION_TOO_LONG", message: `--description must be ${MAX_DESCRIPTION_LENGTH} characters or fewer.` },
+  INVALID_URGENCY_SCORE: { code: "INVALID_URGENCY", message: `--urgency must be a whole number from ${MIN_URGENCY_SCORE} to ${MAX_URGENCY_SCORE}, or none.` },
   REQUIRED_REQUEST_ID: { code: "REQUEST_ID_REQUIRED", message: "--request-id cannot be blank." },
   REQUEST_ID_TOO_LONG: { code: "REQUEST_ID_TOO_LONG", message: `--request-id must be ${MAX_REQUEST_ID_LENGTH} characters or fewer.` },
   INVALID_REQUEST_ID: { code: "INVALID_REQUEST_ID", message: "--request-id must not contain control characters." },

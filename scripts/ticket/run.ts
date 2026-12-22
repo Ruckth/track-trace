@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 import { errorCode } from "../../shared/errors";
 import { definitiveUploadRejection, reconcileUploadWrite } from "../../shared/upload-receipt";
 /**
@@ -13,7 +14,7 @@ import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { createHash } from "node:crypto";
 import { parseTicketArgs, type TicketCommand, type TicketRef } from "./cli";
 import type { ConfigStore } from "./config";
-import { authHint, type Deployment } from "./deployment";
+import { authHint, inviteHint, type Deployment } from "./deployment";
 import {
   authError,
   conflictError,
@@ -47,8 +48,7 @@ import {
 import { commandDiscoveryOutput, humanHelp } from "./registry";
 import type { SessionTokens, StepLink, TicketRemote } from "./remote";
 import type { TicketImages } from "./images";
-import { TicketSessions, credentialError, type StaffAccess } from "./session";
-import { readPageBundle } from "./pages";
+import { LOCAL_SETUP_HINT, TicketSessions, credentialError, type StaffAccess } from "./session";
 import { readAskFile } from "./asks";
 import { readStepCode } from "./step-code";
 import { readStepPages, stepPageRequestId } from "./step-pages";
@@ -68,14 +68,12 @@ export type TicketCliDeps = {
 
 type TicketCliOutcome = { exitCode: number; stdout: string; stderr: string };
 
-/** Commands that need a deployment but not a staff session. */
-type SessionCommand = Extract<TicketCommand, { kind: "login" | "logout" }>;
 /**
- * Commands that run against a validated staff session. `create` is handled
- * separately because its idempotency key must exist before authentication, so a
- * failed run can still report which key was in play.
+ * Commands that only need a deployment call. Retryable writes are handled
+ * separately because their idempotency key must exist before authentication, so
+ * a failed run can still report which key was in play.
  */
-type StaffCommand = Exclude<TicketCommand, { kind: "help" | "commands" | "login" | "logout" | "create" | "attach" | "ask" | "pagePublish" | "steps" }>;
+type StaffCommand = Exclude<TicketCommand, { kind: "help" | "commands" | "login" | "logout" | "whoami" | "create" | "attach" | "ask" | "pagePublish" | "steps" }>;
 
 function uploadRequestId(requestId: string) {
   return createHash("sha256").update(`ticket-images\0${requestId}`).digest("hex");
@@ -161,7 +159,7 @@ const REMOTE_ERROR_RULES: ReadonlyArray<{ codes: string[]; toError: (target: Dep
   },
   {
     codes: ["VERSION_CONFLICT"],
-    toError: () => conflictError("VERSION_CONFLICT", "The Ticket changed after it was read.", "Run `pnpm ticket get KEY-####`, then retry with its current version."),
+    toError: () => conflictError("VERSION_CONFLICT", "The Ticket changed after it was read.", "Run `./ticket get KEY-####`, then retry with its current version."),
   },
   {
     codes: ["UPLOAD_REQUEST_CONFLICT"],
@@ -193,7 +191,11 @@ const REMOTE_ERROR_RULES: ReadonlyArray<{ codes: string[]; toError: (target: Dep
   },
   {
     codes: ["ACCESS_UNAVAILABLE", "SIGN_IN_RESTART_REQUIRED", "IDENTITY_PENDING"],
-    toError: (target) => credentialError("NOT_AUTHORIZED", "This account is not an active staff member. Sign in again with the invited Clerk account.", target),
+    toError: (target) => authError("NOT_AUTHORIZED", "This account is not an active staff member.", inviteHint(target)),
+  },
+  {
+    codes: ["LOCAL_FIXTURES_DISABLED"],
+    toError: () => authError("SIGN_IN_FAILED", "The local backend has no sample data yet.", LOCAL_SETUP_HINT),
   },
   {
     codes: ["SESSION_EXPIRED"],
@@ -209,38 +211,50 @@ const REMOTE_ERROR_RULES: ReadonlyArray<{ codes: string[]; toError: (target: Dep
   },
 ];
 
+/**
+ * The agent operations name the Ticket at fault and say how to correct the call,
+ * so their text replaces the generic message. Exit codes stay with the rules.
+ */
+function explainedError(error: unknown, code: string | undefined, target: Deployment) {
+  const data = error instanceof ConvexError ? error.data as { detail?: unknown; ref?: unknown } | null : null;
+  if (!code || !data || typeof data !== "object") return null;
+  const ref = typeof data.ref === "string" ? `${data.ref}: ` : "";
+  if (typeof data.detail !== "string" && !ref) return null;
+  const base = REMOTE_ERROR_RULES.find(rule => rule.codes.includes(code))?.toError(target)
+    ?? (SERVER_INPUT_ERROR_CODES.includes(code) ? mapInputError(new Error(code)) : inputError(code, `Refused with ${code}.`));
+  return new TicketCliError(base.code, `${ref}${typeof data.detail === "string" ? data.detail : base.message}`, base.exitCode, base.hint);
+}
+
+const MISSING_FUNCTION = /Could not find public function/;
+
 export function classifyRemoteError(error: unknown, target: Deployment) {
   if (error instanceof TicketCliError) return error;
   const step = stepInputError(error);
   if (step) return step;
   const code = errorCode(error);
+  const explained = explainedError(error, code, target);
+  if (explained) return explained;
   for (const rule of REMOTE_ERROR_RULES) {
     if (code && rule.codes.includes(code)) return rule.toError(target);
   }
   if (code && SERVER_INPUT_ERROR_CODES.includes(code)) return mapInputError(new Error(code));
+  if (error instanceof Error && MISSING_FUNCTION.test(error.message)) {
+    return new TicketCliError("DEPLOYMENT_OUTDATED", "This deployment does not have the agent Ticket functions yet.", EXIT.remote,
+      "Deploy the current Convex functions. Until then `list`, `get`, `update` and `status` work with --format json, and `create` works as usual.");
+  }
+  if (error instanceof TypeError && error.message === "fetch failed") {
+    return new TicketCliError("DEPLOYMENT_UNREACHABLE", "The deployment did not answer.", EXIT.remote,
+      target === "local" ? "Start this checkout's backend with `pnpm dev:convex`." : "Check the network, then retry the same command.");
+  }
   return remoteError(code && /^[A-Z][A-Z0-9_]*$/.test(code)
     ? `The Convex deployment call failed (${code}).` : "The Convex deployment call failed.");
 }
 
-async function runSessionCommand(command: SessionCommand, sessions: TicketSessions, deps: TicketCliDeps) {
-  const target = command.deployment;
-  switch (command.kind) {
-    case "logout":
-      return logoutOutput(target, await sessions.logout(target));
-    case "login":
-      return loginOutput(target, await sessions.login(target, command.url));
-    default:
-      return unreachable(command);
-  }
-}
-
 async function runStaffCommand(command: StaffCommand, access: StaffAccess, deps: TicketCliDeps) {
   const target = command.deployment;
-  const { url, token, session } = access;
+  const { url, token } = access;
   const remote = deps.remote;
   switch (command.kind) {
-    case "whoami":
-      return whoamiOutput(target, url, session);
     case "list":
       return listOutput(target, await remote.list(url, token, command.projectKey, command.includeArchived));
     case "get": {
@@ -283,7 +297,7 @@ async function sendQuestions(command: Extract<TicketCommand, { kind: "ask" }>, r
     throw inputError("INVALID_NEEDED_BY", "--needed-by cannot be in the past.");
   }
   const file = await readAskFile(command.file);
-  const access = await sessions.requireStaff(command.deployment);
+  const access = await sessions.access(command.deployment);
   const ticket = await requireTicket(deps.remote, access, command.ref);
   try {
     const saved = await deps.remote.saveAsk(access.url, access.token, {
@@ -299,93 +313,116 @@ async function sendQuestions(command: Extract<TicketCommand, { kind: "ask" }>, r
   }
 }
 
-function succeed(stdout: string): TicketCliOutcome {
-  return { exitCode: EXIT.ok, stdout, stderr: "" };
+async function runSteps(command: Extract<TicketCommand, { kind: "steps" }>, deps: TicketCliDeps, trace: RunTrace, sessions: TicketSessions) {
+  const target = command.deployment;
+  const ticket = formatTicketNumber(command.ref.ticketNumber, command.ref.projectKey);
+  const plan = command.plan === undefined ? undefined : await readPlanFile(command.plan);
+  // Files are read and checked before signing in, so a mistake needs no session.
+  const code = command.code && await Promise.all(command.code.map(readStepCode));
+  const sets = command.pages && await readStepPages(command.pages, command.folder);
+  const requestId = plan || command.change ? trace.requestId = command.requestId ?? deps.newRequestId() : undefined;
+  const links: StepLink[] = [];
+  if (sets) {
+    // The page request id is scoped to the account, so only pages need the identity read.
+    const { url, token, session } = await sessions.describe(target);
+    // A typo or a plan that still waits is refused before any page is sent.
+    checkStepTarget(await deps.remote.readSteps(url, token, ticket), command.change!);
+    for (const { bundle, pages } of sets) {
+      const pageId = await deps.remote.publishStepPage(url, token, { ticket, requestId: await stepPageRequestId(ticket, session.email, bundle), bundle });
+      links.push(...pages.map(page => ({ kind: "page" as const, pageId, ...page })));
+    }
+  }
+  links.push(...code ?? []);
+  const { url, token } = await sessions.access(target);
+  const saved = plan ? await deps.remote.saveSteps(url, token, { ticket, ...plan, requestId: requestId! }) : undefined;
+  const updated = command.change ? await deps.remote.updateSteps(url, token, { ticket, ...command.change, ...(links.length ? { links } : {}), requestId: requestId! }) : undefined;
+  return stepsOutput(target, await deps.remote.readSteps(url, token, ticket), { open: command.open, requestId, ...saved, ...updated });
 }
 
-export async function runTicketCli(argv: string[], deps: TicketCliDeps): Promise<TicketCliOutcome> {
-  // Kept outside the try so a failure can still report which deployment and
-  // which idempotency key the run was using.
-  let target: Deployment | undefined;
-  let requestId: string | undefined;
-  let cleanupUnknown = false;
-  const onCleanupUnknown = () => { cleanupUnknown = true; };
-  try {
-    const command = parseTicketArgs(argv);
-    if (command.kind === "help") return succeed(`${humanHelp(command.command)}\n`);
-    if (command.kind === "commands") return succeed(jsonLine(commandDiscoveryOutput()));
-    target = command.deployment;
+/** A command that reaches the deployment, after parsing. */
+export type LiveTicketCommand = Exclude<TicketCommand, { kind: "help" | "commands" }>;
 
-    const sessions = new TicketSessions(deps);
-    if (command.kind === "login" || command.kind === "logout") {
-      return succeed(jsonLine(await runSessionCommand(command, sessions, deps)));
+/** What a failed run must still report so the caller can retry it safely. */
+export type RunTrace = { requestId?: string; cleanupUnknown?: boolean };
+
+/** Runs one parsed command and returns its JSON contract object. Failures are thrown unclassified. */
+export async function executeTicketCommand(command: LiveTicketCommand, deps: TicketCliDeps, trace: RunTrace = {}, sessions = new TicketSessions(deps)): Promise<object> {
+  const target = command.deployment;
+  const onCleanupUnknown = () => { trace.cleanupUnknown = true; };
+  switch (command.kind) {
+    case "login":
+      return loginOutput(target, await sessions.login(target, command.url));
+    case "logout":
+      return logoutOutput(target, await sessions.logout(target));
+    case "whoami": {
+      const { url, session } = await sessions.describe(target);
+      return whoamiOutput(target, url, session);
     }
-    if (command.kind === "create") {
-      const idempotencyKey = command.request.requestId ?? deps.newRequestId();
-      requestId = idempotencyKey;
+    case "create": {
+      const requestId = trace.requestId = command.request.requestId ?? deps.newRequestId();
       if (command.dryRun) {
-        const files = await deps.images.prepare(command.images);
-        return succeed(jsonLine(dryRunOutput(target, command.request, idempotencyKey, files)));
+        const files = command.images.length ? await deps.images.prepare(command.images) : [];
+        return dryRunOutput(target, command.request, requestId, files);
       }
-      const access = await sessions.requireStaff(target);
-      const { url, token } = access;
-      const created = await deps.remote.create(url, token, { ...command.request, requestId: idempotencyKey });
+      const access = await sessions.access(target);
+      const created = await deps.remote.create(access.url, access.token, { ...command.request, requestId });
       if (command.images.length > 0) {
         created.ticket = await attachTicketImages({
           ref: { projectKey: created.ticket.projectKey!, ticketNumber: created.ticket.ticketNumber! },
           expectedVersion: created.ticket.version,
           images: command.images,
-          requestId: idempotencyKey,
+          requestId,
         }, access, deps, onCleanupUnknown);
       }
-      return succeed(jsonLine(createOutput(target, created)));
+      return createOutput(target, created);
     }
-    if (command.kind === "attach") {
-      requestId = command.requestId ?? deps.newRequestId();
-      const access = await sessions.requireStaff(target);
-      const attached = await attachTicketImages({ ...command, requestId }, access, deps, onCleanupUnknown);
-      return succeed(jsonLine(attachmentOutput(target, attached, requestId)));
+    case "attach": {
+      const requestId = trace.requestId = command.requestId ?? deps.newRequestId();
+      const access = await sessions.access(target);
+      return attachmentOutput(target, await attachTicketImages({ ...command, requestId }, access, deps, onCleanupUnknown), requestId);
     }
-    if (command.kind === "ask") {
-      requestId = command.requestId ?? deps.newRequestId();
-      return succeed(jsonLine(await sendQuestions(command, requestId, sessions, deps)));
+    case "ask": {
+      const requestId = trace.requestId = command.requestId ?? deps.newRequestId();
+      return await sendQuestions(command, requestId, sessions, deps);
     }
-    if (command.kind === "steps") {
-      const ticket = formatTicketNumber(command.ref.ticketNumber, command.ref.projectKey);
-      const plan = command.plan === undefined ? undefined : await readPlanFile(command.plan);
-      // Files are read and checked before signing in, so a mistake needs no session.
-      const code = command.code && await Promise.all(command.code.map(readStepCode));
-      const sets = command.pages && await readStepPages(command.pages, command.folder);
-      if (plan || command.change) requestId = command.requestId ?? deps.newRequestId();
-      const { url, token, session } = await sessions.requireStaff(target);
-      const links: StepLink[] = [];
-      // A typo or a plan that still waits is refused before any page is sent.
-      if (sets) checkStepTarget(await deps.remote.readSteps(url, token, ticket), command.change!);
-      for (const { bundle, pages } of sets ?? []) {
-        const pageId = await deps.remote.publishStepPage(url, token, { ticket, requestId: await stepPageRequestId(ticket, session.email, bundle), bundle });
-        links.push(...pages.map(page => ({ kind: "page" as const, pageId, ...page })));
-      }
-      links.push(...code ?? []);
-      const saved = plan ? await deps.remote.saveSteps(url, token, { ticket, ...plan, requestId: requestId! }) : undefined;
-      const updated = command.change ? await deps.remote.updateSteps(url, token, { ticket, ...command.change, ...(links.length ? { links } : {}), requestId: requestId! }) : undefined;
-      return succeed(jsonLine(stepsOutput(target, await deps.remote.readSteps(url, token, ticket), { open: command.open, requestId, ...saved, ...updated })));
-    }
-    if (command.kind === "pagePublish") {
-      requestId = command.requestId ?? deps.newRequestId();
+    case "steps":
+      return await runSteps(command, deps, trace, sessions);
+    case "pagePublish": {
+      const requestId = trace.requestId = command.requestId ?? deps.newRequestId();
       // Read and validate locally before authenticating, so file errors need no session.
+      const { readPageBundle } = await import("./pages");
       const bundle = await readPageBundle(command.source, command.entry);
-      const access = await sessions.requireStaff(target);
+      const access = await sessions.access(target);
       const ticket = formatTicketNumber(command.ref.ticketNumber, command.ref.projectKey);
-      const page = await deps.remote.publishPage(access.url, access.token, { ticket, requestId, bundle });
-      return succeed(jsonLine(pagePublishOutput(target, ticket, page)));
+      return pagePublishOutput(target, ticket, await deps.remote.publishPage(access.url, access.token, { ticket, requestId, bundle }));
     }
-    return succeed(jsonLine(await runStaffCommand(command, await sessions.requireStaff(target), deps)));
-  } catch (error) {
-    const failure = error instanceof TicketCliError
-      ? error
-      : target
-        ? classifyRemoteError(error, target)
-        : internalError(error instanceof Error ? error.message : String(error));
-    return { exitCode: failure.exitCode, stdout: "", stderr: jsonLine(errorOutput(failure, target, requestId, cleanupUnknown ? { cleanup: { outcome: "unknown" } } : undefined)) };
+    default:
+      return await runStaffCommand(command, await sessions.access(target), deps);
   }
+}
+
+/** The JSON contract: one object on stdout, or one error object on stderr. */
+export async function runTicketCli(argv: string[], deps: TicketCliDeps): Promise<TicketCliOutcome> {
+  // Kept outside the try so a failure can still report which deployment and
+  // which idempotency key the run was using.
+  let target: Deployment | undefined;
+  const trace: RunTrace = {};
+  try {
+    const command = parseTicketArgs(argv);
+    if (command.kind === "help") return succeed(`${humanHelp(command.command)}\n`);
+    if (command.kind === "commands") return succeed(jsonLine(commandDiscoveryOutput()));
+    target = command.deployment;
+    return succeed(jsonLine(await executeTicketCommand(command, deps, trace)));
+  } catch (error) {
+    const failure = target ? classifyRemoteError(error, target) : asCliError(error);
+    return { exitCode: failure.exitCode, stdout: "", stderr: jsonLine(errorOutput(failure, target, trace.requestId, trace.cleanupUnknown ? { cleanup: { outcome: "unknown" } } : undefined)) };
+  }
+}
+
+function succeed(stdout: string): TicketCliOutcome {
+  return { exitCode: EXIT.ok, stdout, stderr: "" };
+}
+
+function asCliError(error: unknown) {
+  return error instanceof TicketCliError ? error : internalError(error instanceof Error ? error.message : String(error));
 }

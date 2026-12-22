@@ -185,14 +185,14 @@ Do not run this section during checkpoint 19. The development cutover must be ex
 4. Verify the Owner's Google sign-in and the generated customer credential in the browser. Verify Project scopes, all six example Tickets, numbering/totals, text creation, search, edit, status/undo, annotations, archive/restore, draft cancellation and Project switching. Use the Ticket CLI against the explicit development URL:
 
    ```bash
-   pnpm ticket login --url https://outstanding-viper-292.convex.cloud
-   pnpm ticket whoami
-   pnpm ticket list --project POS
-   pnpm ticket get POS-0001
-   pnpm ticket logout
+   ./ticket login --url https://outstanding-viper-292.convex.cloud
+   ./ticket whoami
+   ./ticket list --project POS
+   ./ticket get POS-0001
+   ./ticket logout
    ```
 
-   Sign in to the CLI with your named Owner Google account (`pnpm ticket login`). Create additional disposable Tickets through the browser/CLI only as part of authorized integration verification. Upload test-owned media as both roles through the matched provider/callback path. Test cancellation and expired intents: pending jobs/reservations must remain truthful while disabled. Check Operations health as staff and deny it to customers. Inspect safe configuration booleans and queue/failure counts. Verify a 30-day eligible test-owned archived Ticket remains restorable before claims; do not shorten retention in application code. Record evidence of these checks with the run's private artifacts. Do not run local fixtures against development.
+   Sign in to the CLI with your named Owner Google account (`./ticket login`). Create additional disposable Tickets through the browser/CLI only as part of authorized integration verification. Upload test-owned media as both roles through the matched provider/callback path. Test cancellation and expired intents: pending jobs/reservations must remain truthful while disabled. Check Operations health as staff and deny it to customers. Inspect safe configuration booleans and queue/failure counts. Verify a 30-day eligible test-owned archived Ticket remains restorable before claims; do not shorten retention in application code. Record evidence of these checks with the run's private artifacts. Do not run local fixtures against development.
 
 5. Only after all previous checks pass, resume cleanup and observe recovery/purge with exclusively test-owned media:
 
