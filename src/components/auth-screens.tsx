@@ -7,7 +7,7 @@ import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { stashInvitation, stashReturnTarget } from "@/app/auth-store";
 import { PrivacyNoticeLink } from "@/components/privacy-notice-link";
 import { ProductWordmark } from "@/components/product-wordmark";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { APP_PATHS } from "@/lib/app-routes";
@@ -16,8 +16,8 @@ import { checkNewPassword } from "../../shared/password-policy";
 import { readFragmentSecret } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
-const authFieldClass = "h-11 rounded-lg";
-const authLinkClass = "flex min-h-11 items-center justify-center rounded-lg text-sm font-medium text-primary underline underline-offset-4 hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const authFieldClass = "h-control rounded-lg";
+const authLinkClass = "flex min-h-control items-center justify-center rounded-lg text-sm font-medium text-primary underline underline-offset-4 hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /** Errors returned as data (not thrown) use the same localized codes. */
 function userErrorMessage(error: string, t: ReturnType<typeof useI18n>["t"]) {
@@ -34,8 +34,8 @@ export function LanguageSelector({
   const { t } = useI18n();
   return (
     <div className="aurora-control inline-flex rounded-lg p-0.5" role="group" aria-label={t("language")}>
-      <Button type="button" size="sm" variant={language === "th" ? "default" : "ghost"} className="h-11 rounded-md px-3" lang="th" aria-pressed={language === "th"} onClick={() => onChange("th")}>ไทย</Button>
-      <Button type="button" size="sm" variant={language === "en" ? "default" : "ghost"} className="h-11 rounded-md px-3" lang="en" aria-pressed={language === "en"} onClick={() => onChange("en")}>EN</Button>
+      <Button type="button" size="sm" variant={language === "th" ? "default" : "ghost"} className="px-3" lang="th" aria-pressed={language === "th"} onClick={() => onChange("th")}>ไทย</Button>
+      <Button type="button" size="sm" variant={language === "en" ? "default" : "ghost"} className="px-3" lang="en" aria-pressed={language === "en"} onClick={() => onChange("en")}>EN</Button>
     </div>
   );
 }
@@ -100,17 +100,16 @@ export function PasswordInput(props: ComponentProps<typeof Input>) {
   const [shown, setShown] = useState(false);
   return <div className="relative">
     <Input {...props} className={cn(authFieldClass, "pr-12", props.className)} type={shown ? "text" : "password"} />
-    <button type="button" className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-lg text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      aria-label={t(shown ? "hidePassword" : "showPassword")} aria-pressed={shown} aria-controls={props.id}
+    <IconButton className="absolute inset-y-0 right-0 text-muted-foreground" label={t(shown ? "hidePassword" : "showPassword")} aria-pressed={shown} aria-controls={props.id}
       onMouseDown={event => { if (document.activeElement?.id === props.id) event.preventDefault(); }} onClick={() => setShown(!shown)}>
-      {shown ? <EyeOff aria-hidden="true" className="size-4" /> : <Eye aria-hidden="true" className="size-4" />}
-    </button>
+      {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+    </IconButton>
   </div>;
 }
 
 function SubmitButton({ busy, disabled, idle, working }: { busy: boolean; disabled?: boolean; idle: string; working: string }) {
-  return <Button className="h-11 w-full rounded-xl" disabled={busy || disabled}>
-    {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}{busy ? working : idle}
+  return <Button busy={busy} className="w-full" disabled={disabled}>
+    {busy ? working : idle}
   </Button>;
 }
 
@@ -154,14 +153,14 @@ function ClerkSignIn({ invitation, customerPath }: { invitation?: string; custom
   return <div className="space-y-3">
     {flowError ? <Alert>{t("googleFlowFailed")}</Alert> : null}
     {error ? <Alert>{t(error)}</Alert> : null}
-    <Button type="button" className="h-11 w-full rounded-xl" disabled={busy} onClick={() => void start()}>
-      {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}{t("continueWithGoogle")}
+    <Button busy={busy} type="button" className="w-full" onClick={() => void start()}>
+      {t("continueWithGoogle")}
     </Button>
     <p className="text-sm text-muted-foreground">{t("googleRedirectHint")}</p>
     {LOCAL_FIXTURE_SIGN_IN && !customerPath ? <div className="space-y-2 rounded-xl border border-dashed border-border/80 bg-card/55 p-3">
       <p className="text-sm font-medium">{t("localFixtureSignIn")}</p>
       <p className="text-xs text-muted-foreground">{t("localFixtureHint")}</p>
-      {["owner@local.test", "staff@local.test"].map(email => <Button key={email} type="button" variant="outline" className="aurora-control h-11 w-full rounded-lg" disabled={busy} onClick={() => void local(email)}>{email}</Button>)}
+      {["owner@local.test", "staff@local.test"].map(email => <Button key={email} type="button" variant="outline" className="aurora-control w-full" disabled={busy} onClick={() => void local(email)}>{email}</Button>)}
     </div> : null}
   </div>;
 }
@@ -304,7 +303,7 @@ export function CustomerJoinPage({ invitation, signedInAs, onSignOut, onExisting
     return <AuthLayout title={t("joinTitle", { project })}>
       <Alert tone="info">{t("joinSwitchAccount")}</Alert>
       {error ? <Alert focus>{t(error)}</Alert> : null}
-      <Button className="aurora-control h-11 w-full rounded-lg" variant="outline" onClick={() => void switchAccount()}>{t("signOut")}</Button>
+      <Button className="aurora-control w-full" variant="outline" onClick={() => void switchAccount()}>{t("signOut")}</Button>
     </AuthLayout>;
   }
   async function switchAccount() {
@@ -328,9 +327,9 @@ export function CustomerJoinPage({ invitation, signedInAs, onSignOut, onExisting
       {viewer.alreadyMember ? <Alert tone="info">{t("joinAlreadyMember", { project })}</Alert> : <p className="text-sm">{t("joinAsCustomer", { project, username: viewer.username })}</p>}
       {error ? <Alert focus>{t(error)}</Alert> : null}
       {viewer.alreadyMember
-        ? <Button className="h-11 w-full rounded-xl" autoFocus onClick={done}>{t("openWorkspace")}</Button>
-        : <Button className="h-11 w-full rounded-xl" autoFocus disabled={busy} onClick={() => void onJoin()}>{busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}{t("joinAction")}</Button>}
-      <Button className="h-11 w-full rounded-lg" variant="ghost" onClick={() => void switchAccount()}>{t("signOut")}</Button>
+        ? <Button className="w-full" autoFocus onClick={done}>{t("openWorkspace")}</Button>
+        : <Button busy={busy} className="w-full" autoFocus onClick={() => void onJoin()}>{t("joinAction")}</Button>}
+      <Button className="w-full" variant="ghost" onClick={() => void switchAccount()}>{t("signOut")}</Button>
     </AuthLayout>;
   }
 
@@ -408,7 +407,7 @@ function FixtureRecovery({ onSignIn }: { onSignIn: () => void }) {
   return <AuthLayout title={t("recoverTitle")} description={t("recoverDescription")}>
     {done ? <>
       <Alert tone="info" focus>{t("recoverSuccess")}</Alert>
-      <a className="flex min-h-11 items-center justify-center rounded-xl bg-primary text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      <a className="flex min-h-control items-center justify-center rounded-xl bg-primary text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         href={APP_PATHS.customerLogin} onClick={event => followAuthLink(event, onSignIn)}>{t("signIn")}</a>
     </> : <form className="space-y-4" onSubmit={onSubmit}>
       <Field id="recover-username" label={t("username")}>
@@ -434,7 +433,7 @@ function InvitationAccepted({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const { t } = useI18n();
   return <AuthLayout title={t("staffInviteTitle")}>
     <Alert tone="info">{t("inviteAccepted")}</Alert>
-    <Button className="h-11 w-full rounded-xl" onClick={() => {
+    <Button className="w-full" onClick={() => {
       sessionStorage.removeItem(staffInviteAcceptedKey);
       void onSignOut();
     }}>{t("continueWithGoogle")}</Button>
@@ -471,7 +470,7 @@ function PendingInvitation({ invitation, onSignOut }: { invitation: string; onSi
   if (preview.status === "WRONG_GOOGLE_ACCOUNT") {
     return <AuthLayout title={t("staffInviteTitle")}>
       <Alert>{t("staffInviteWrongAccount", { invited: preview.invitedEmail, email: preview.signedInEmail ?? "" })}</Alert>
-      <Button className="aurora-control h-11 w-full rounded-lg" variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
+      <Button className="aurora-control w-full" variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
     </AuthLayout>;
   }
   if (preview.status !== "ready") return <AuthLayout title={t("staffInviteTitle")}><Alert>{userErrorMessage(preview.status, t)}</Alert></AuthLayout>;
@@ -502,11 +501,11 @@ function PendingInvitation({ invitation, onSignOut }: { invitation: string; onSi
     {sent ? <form className="space-y-4" onSubmit={onAccept}>
       <Alert tone="info">{t("codeSent", { email: ready.invitedEmail })}</Alert>
       <Field id="invite-code" label={t("verificationCode")}>
-        <Input id="invite-code" className="h-11 rounded-lg font-mono" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={event => setCode(event.target.value)} autoFocus />
+        <Input id="invite-code" className="font-mono" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={event => setCode(event.target.value)} autoFocus />
       </Field>
       <SubmitButton busy={busy} disabled={code.trim().length < 8} idle={t("acceptInvite")} working={t("signingIn")} />
-    </form> : <Button className="h-11 w-full rounded-xl" disabled={busy} onClick={() => void onSend()}>{busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}{t("sendCode")}</Button>}
-    <Button className="h-11 w-full rounded-lg" variant="ghost" onClick={() => void onSignOut()}>{t("signOut")}</Button>
+    </form> : <Button busy={busy} className="w-full" onClick={() => void onSend()}>{t("sendCode")}</Button>}
+    <Button className="w-full" variant="ghost" onClick={() => void onSignOut()}>{t("signOut")}</Button>
   </AuthLayout>;
 }
 
@@ -523,6 +522,6 @@ export function PendingIdentityPage({ email, googleSubject, onSignOut }: {
         <dt className="font-medium">{t("googleSubject")}</dt><dd className="break-all font-mono">{googleSubject}</dd>
       </dl>
     </div> : null}
-    <Button className="aurora-control h-11 w-full rounded-lg" variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
+    <Button className="aurora-control w-full" variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
   </AuthLayout>;
 }

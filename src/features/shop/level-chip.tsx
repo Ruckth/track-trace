@@ -17,7 +17,7 @@ export function LevelChip({ progress, onOpen }: { progress: ShopChipProgress; on
   // No aria-label: the accessible name starts with the visible text, so voice control can say "Lv 2".
   const detail = chip.kind === "closed" ? copy.chipClosed : copy.chipOpen(chip.level, chip.exp, chip.next) + (chip.fresh ? copy.somethingNew : "");
   const visible = chip.kind === "closed" ? copy.shop : copy.levelShort(chip.level);
-  return <Button type="button" variant="ghost" className="relative min-h-11 min-w-11 shrink-0 gap-1.5 px-2" title={visible + detail} onClick={onOpen}>
+  return <Button type="button" variant="ghost" className="relative shrink-0 gap-1.5 px-2" hint={visible + detail} onClick={onOpen}>
     {chip.kind === "closed" ? <>
       <ShutterIcon className="!size-5" /><span className="max-sm:sr-only">{copy.shop}</span>
     </> : <span className="flex w-9 flex-col gap-1">

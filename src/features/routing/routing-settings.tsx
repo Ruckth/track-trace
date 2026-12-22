@@ -92,14 +92,14 @@ export function RoutingAvailability({ projectId, settings }: {
         setAwayUntil(localDate(id ? settings.people.find(person => person.staffId === id)?.awayUntil : settings.availability.awayUntil));
         setReason("");
       }} />}
-    <label className="flex min-h-11 items-center gap-2 text-sm">
+    <label className="flex min-h-control items-center gap-2 text-sm">
       <input type="checkbox" className="size-4" checked={available} onChange={event => setAvailable(event.target.checked)} />{copy.available}
     </label>
-    <label className="grid gap-1 text-sm">{copy.awayUntil}<Input className="min-h-11" type="datetime-local"
+    <label className="grid gap-1 text-sm">{copy.awayUntil}<Input type="datetime-local"
       value={awayUntil} onChange={event => setAwayUntil(event.target.value)} /></label>
-    {staffId && <label className="grid gap-1 text-sm">{copy.reason}<Input className="min-h-11" maxLength={240} required
+    {staffId && <label className="grid gap-1 text-sm">{copy.reason}<Input maxLength={240} required
       value={reason} onChange={event => setReason(event.target.value)} /></label>}
-    <Button className="min-h-11" variant="outline" disabled={busy}>{copy.setAvailability}</Button>
+    <Button variant="outline" disabled={busy}>{copy.setAvailability}</Button>
     {message && <p role="status" className="text-sm">{message}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
   </form>;
@@ -113,7 +113,7 @@ function CodeFields<T extends Pick<Vocabulary, "code" | "en" | "th">>({ value, o
     { key: "th", label: copy.thai, max: 80 }] as const;
   return <div className="grid gap-2 sm:grid-cols-2">
     {fields.map(({ key, label, max }) => <label className="grid gap-1 text-sm" key={key}>{label}
-      <Input className="min-h-11" maxLength={max} required value={value[key]} onChange={event => onChange({ ...value, [key]: event.target.value })} />
+      <Input maxLength={max} required value={value[key]} onChange={event => onChange({ ...value, [key]: event.target.value })} />
     </label>)}
     {extra}
   </div>;
@@ -127,7 +127,7 @@ function VocabularyEditor({ title, value, onChange }: { title: string; value: Vo
       const change = (next: Vocabulary) => onChange(value.map((current, i) => i === index ? next : current));
       return <div className="space-y-2 pb-1" key={index}>
         <CodeFields value={item} onChange={change} extra={<label className="grid gap-1 text-sm">{copy.meaning}
-          <Input className="min-h-11" required maxLength={140} value={item.meaning}
+          <Input required maxLength={140} value={item.meaning}
             onChange={event => change({ ...item, meaning: event.target.value })} />
         </label>} />
         <Button type="button" variant="ghost" onClick={() => onChange(value.filter((_, i) => i !== index))}>{copy.remove}</Button>
@@ -146,9 +146,9 @@ function AreaEditor({ value, people, onChange }: { value: Area[]; people: Person
       const change = (next: Area) => onChange(value.map((current, i) => i === index ? next : current));
       return <div className="space-y-2 pb-1" key={index}>
         <CodeFields value={item} onChange={change} extra={<><label className="grid gap-1 text-sm">{copy.meaning}
-          <Input className="min-h-11" maxLength={140} value={item.meaning ?? ""}
+          <Input maxLength={140} value={item.meaning ?? ""}
             onChange={event => change({ ...item, meaning: event.target.value || undefined })} />
-        </label><label className="flex min-h-11 items-end gap-2 pb-3 text-sm">
+        </label><label className="flex min-h-control items-end gap-2 pb-3 text-sm">
           <input type="checkbox" className="size-4" checked={item.active}
             onChange={event => change({ ...item, active: event.target.checked })} />{copy.active}
         </label></>} />
@@ -232,7 +232,7 @@ export function RoutingSettingsForm({ projectId, settings }: {
       <VocabularyEditor title={copy.products} value={draft.products} onChange={products => setDraft({ ...draft, products })} />
       <VocabularyEditor title={copy.symptoms} value={draft.symptoms} onChange={symptoms => setDraft({ ...draft, symptoms })} />
       <RulesEditor policy={draft} onChange={rules => setDraft({ ...draft, rules })} />
-      <Button className="min-h-11" disabled={busy || !draft.intake.length || !draft.backup}>{copy.saveSettings}</Button>
+      <Button disabled={busy || !draft.intake.length || !draft.backup}>{copy.saveSettings}</Button>
     </form>
     {message && <p role="status" className="text-sm">{message}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

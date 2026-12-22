@@ -133,7 +133,6 @@ function MediaLoadFallback({ name, onRetry }: { name: string; onRetry: () => voi
       </div>
       <Button
         type="button"
-        size="touch"
         variant="secondary"
         onClick={onRetry}
       >
@@ -781,7 +780,6 @@ export function ImageInspectDialog({
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
           <Button
             type="button"
-            size="touch"
             variant="outline"
             aria-label={copy.zoomOut}
             disabled={mode === "zoom" && scale <= ZOOM_STEPS[0]}
@@ -791,7 +789,6 @@ export function ImageInspectDialog({
           </Button>
           <Button
             type="button"
-            size="touch"
             variant={mode === "zoom" && scale === 1 ? "default" : "outline"}
             aria-pressed={mode === "zoom" && scale === 1}
             onClick={setActualSize}
@@ -800,7 +797,6 @@ export function ImageInspectDialog({
           </Button>
           <Button
             type="button"
-            size="touch"
             variant="outline"
             aria-label={copy.zoomIn}
             disabled={mode === "zoom" && scale >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
@@ -810,7 +806,6 @@ export function ImageInspectDialog({
           </Button>
           <Button
             type="button"
-            size="touch"
             variant="outline"
             disabled={mode === "fit"}
             onClick={resetView}

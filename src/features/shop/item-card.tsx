@@ -35,14 +35,14 @@ export function ItemCard({ card: { item, state }, locked = false, onBuy, onShow 
       {item.kind === "helper" && <p className="text-xs">{copy.helperNote}</p>}
       {home?.kind === "area" && !home.open && <p className="text-xs text-muted-foreground">{copy.waitsIn(copy.areas[home.area], home.opensAt)}</p>}
       <div className="mt-1 flex flex-wrap items-center gap-x-3">
-        {state.kind === "buy" && <Button type="button" size="touch" disabled={locked} aria-label={copy.forItem(copy.buyFor(price), name)} onClick={() => onBuy(item)}>{copy.buyFor(price)}</Button>}
-        {state.kind === "short" && <Button type="button" size="touch" variant="outline" disabled aria-label={copy.forItem(need, name)}>{need}</Button>}
+        {state.kind === "buy" && <Button type="button" disabled={locked} aria-label={copy.forItem(copy.buyFor(price), name)} onClick={() => onBuy(item)}>{copy.buyFor(price)}</Button>}
+        {state.kind === "short" && <Button type="button" variant="outline" disabled aria-label={copy.forItem(need, name)}>{need}</Button>}
         {state.kind === "tier_locked" && <p className="text-sm">
           <span className="font-mono tabular-nums">{price}</span> · {state.soon ? copy.arrivesSoon(state.tier) : copy.arrives(state.tier, state.level)}
         </p>}
         {state.kind === "owned" && <>
           <span className="text-sm font-medium text-primary">{copy.owned}</span>
-          <Button type="button" size="touch" variant="ghost" aria-label={copy.forItem(copy.showMe, name)} onClick={() => onShow(item)}>{copy.showMe}</Button>
+          <Button type="button" variant="ghost" aria-label={copy.forItem(copy.showMe, name)} onClick={() => onShow(item)}>{copy.showMe}</Button>
         </>}
       </div>
     </div>

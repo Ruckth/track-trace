@@ -1,0 +1,103 @@
+// The component gallery (tests/browser/gallery.html) renders production
+// components without a backend. These checks hold the shared sizing contract:
+// 44 px on phones and touch screens, compact with a mouse, no overflow, no axe
+// findings, in light, dark, English and Thai.
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { after, test as nodeTest } from "node:test";
+import type { BrowserContextOptions } from "playwright";
+import { capture, EVIDENCE_DIR, newContext } from "../../scripts/browser-evidence";
+import { expectAccessible } from "./a11y";
+import { baseURL, copy, suiteBrowser, type Language } from "./harness";
+
+const browsers = suiteBrowser();
+after(() => browsers.close());
+const test = (name: string, run: () => Promise<void>) => nodeTest(name, () => capture("gallery", name, run));
+
+async function gallery(query: string, options: BrowserContextOptions) {
+  const context = await newContext(await browsers.get(), { reducedMotion: "reduce", ...options });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  await page.goto(`${baseURL}/tests/browser/gallery.html?${query}`);
+  await page.locator("[data-gallery]").first().waitFor();
+  return { context, page, errors };
+}
+
+const desktop = { viewport: { width: 1280, height: 900 } };
+const phone = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+const small = { viewport: { width: 320, height: 740 } };
+const tablet = { viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true };
+
+for (const [device, options, min] of [["desktop", desktop, 28], ["phone", phone, 44], ["320 px", small, 44], ["touch tablet", tablet, 44]] as const) {
+  for (const theme of ["light", "dark"] as const) for (const language of ["en", "th"] as const satisfies readonly Language[]) {
+    test(`gallery ${device} ${theme} ${language}: sizes, overflow and axe`, async () => {
+      const { context, page, errors } = await gallery(`theme=${theme}&lang=${language}`, options);
+      try {
+        const report = await page.evaluate(() => ({
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+          controls: [...document.querySelectorAll<HTMLElement>("[data-gallery] :is(button, input:not([type=checkbox]):not([type=radio]), select, textarea, summary)")]
+            .map(element => { const box = element.getBoundingClientRect(); return { name: element.getAttribute("aria-label") || element.textContent?.trim() || element.tagName, width: box.width, height: box.height, tag: element.tagName }; })
+            .filter(control => control.width > 0),
+        }));
+        assert.ok(report.overflow <= 0, `page overflows by ${report.overflow}px`);
+        assert.ok(report.controls.length > 10);
+        for (const control of report.controls) assert.ok(control.width >= min && control.height >= min, `${control.name} is ${control.width}×${control.height}, expected ${min}`);
+        if (device === "desktop") {
+          const save = report.controls.find(control => control.tag === "BUTTON" && control.name === copy(language, "save"))!;
+          assert.equal(save.height, 32, "default buttons are compact with a mouse");
+        }
+        // Axe cannot judge text over the canvas image, so compare typed text with the page's own text color.
+        const typed = await page.evaluate(() => {
+          const body = getComputedStyle(document.body).color;
+          return [...document.querySelectorAll("[data-gallery] :is(input, textarea, select)")].filter(field => getComputedStyle(field).color !== body).length;
+        });
+        assert.equal(typed, 0, "typed text uses the foreground color");
+        await expectAccessible(page, `gallery ${device} ${theme} ${language}`);
+        const shots = path.join(EVIDENCE_DIR, "public", "screenshots");
+        mkdirSync(shots, { recursive: true });
+        await page.screenshot({ path: path.join(shots, `gallery-${device.replace(/\s/g, "-")}-${theme}-${language}.png`), fullPage: true, animations: "disabled" });
+        assert.deepEqual(errors, []);
+      } finally { await context.close(); }
+    });
+  }
+}
+
+test("a busy button keeps focus, announces its state and ignores repeat clicks", async () => {
+  const { context, page, errors } = await gallery("only=buttons", desktop);
+  try {
+    const button = page.getByTestId("busy");
+    await button.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await button.getAttribute("aria-busy"), "true");
+    assert.equal(await button.getAttribute("aria-disabled"), "true");
+    assert.equal(await button.locator("svg:visible").count(), 1, "the spinner replaces the icon");
+    await page.keyboard.press("Enter");
+    await button.click({ force: true });
+    assert.equal(await page.getByTestId("clicks").textContent(), "1");
+    assert.ok(await button.evaluate(element => element === document.activeElement), "focus stays on the busy button");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("icon buttons show their name on hover and keyboard focus, and Escape hides it", async () => {
+  const { context, page, errors } = await gallery("only=buttons", desktop);
+  try {
+    const edit = page.getByRole("button", { name: copy("en", "edit"), exact: true }).last();
+    const hint = page.locator("[data-slot=hint]");
+    await edit.hover();
+    await hint.waitFor();
+    assert.equal(await hint.textContent(), copy("en", "edit"));
+    await page.mouse.move(0, 0);
+    await hint.waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: "Reset" }).focus();
+    await page.keyboard.press("Tab");
+    await hint.waitFor();
+    await page.keyboard.press("Escape");
+    await hint.waitFor({ state: "hidden" });
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});

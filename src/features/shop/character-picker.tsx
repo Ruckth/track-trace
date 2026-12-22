@@ -52,7 +52,7 @@ export function CharacterPicker({ open, onOpenChange, current, onSave, children,
       <fieldset>
         <legend className="text-sm font-medium">{copy.look}</legend>
         <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {CHARACTER_PRESETS.map(preset => <label key={preset} className={`${option} min-h-11 flex-col gap-2 p-3 text-center text-sm`}>
+          {CHARACTER_PRESETS.map(preset => <label key={preset} className={`${option} min-h-control flex-col gap-2 p-3 text-center text-sm`}>
             <input type="radio" name="shop-preset" className="sr-only" checked={choice.preset === preset} onChange={() => setChoice({ ...choice, preset })} />
             <Swatch preset={preset} skin={choice.skin} />
             {copy.presets[preset]}
@@ -62,7 +62,7 @@ export function CharacterPicker({ open, onOpenChange, current, onSave, children,
       <fieldset>
         <legend className="text-sm font-medium">{copy.skin}</legend>
         <div className="mt-2 flex gap-2">
-          {SKIN_TONES.map(skin => <label key={skin} className={`${option} size-11 rounded-full`} title={copy.skins[skin]}>
+          {SKIN_TONES.map(skin => <label key={skin} className={`${option} size-control rounded-full`} title={copy.skins[skin]}>
             <input type="radio" name="shop-skin" className="sr-only" aria-label={copy.skins[skin]} checked={choice.skin === skin} onChange={() => setChoice({ ...choice, skin })} />
             <span aria-hidden className="size-7 rounded-full ring-1 ring-border" style={{ background: SKIN[skin] }} />
           </label>)}
@@ -70,7 +70,7 @@ export function CharacterPicker({ open, onOpenChange, current, onSave, children,
       </fieldset>
       {failed && <p role="alert" className="text-sm text-destructive">{copy.saveFailed}</p>}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Button type="submit" size="touch" disabled={busy}>{copy.thisIsMe}</Button>
+        <Button type="submit" disabled={busy}>{copy.thisIsMe}</Button>
         <p className="text-sm text-muted-foreground">{copy.pickerNote}</p>
       </div>
     </form>

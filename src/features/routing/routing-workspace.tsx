@@ -15,7 +15,7 @@ export function RoutingWorkspace({ projectId, settings, openTicket }: {
   return <div className="space-y-3">
     <nav aria-label={copy.routing} className="flex flex-wrap gap-1 border-b pb-2">
       {sections.map(item => <Button key={item} type="button" variant={section === item ? "default" : "ghost"}
-        aria-pressed={section === item} className="min-h-11" onClick={() => setSection(item)}>{copy[item]}</Button>)}
+        aria-pressed={section === item} onClick={() => setSection(item)}>{copy[item]}</Button>)}
     </nav>
     {section === "suggestions" && <RoutingSuggestions projectId={projectId} settings={settings} openTicket={openTicket} />}
     {section === "availability" && <RoutingAvailability projectId={projectId} settings={settings} />}

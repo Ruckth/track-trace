@@ -1,12 +1,12 @@
 import type { AnnotationUpdateInput } from "@/lib/types";
 import { AlertDialog } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { MEDIA_ANNOTATION_MAX_LENGTH, mediaUxCopy, pinAnchorPercent } from "@/lib/media-ux-copy";
 import { formatClock, type Annotation } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Loader2, MessageCircle, Move, Pencil, Trash2, X } from "lucide-react";
+import { MessageCircle, Move, Pencil, Trash2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 export function PinMarker({
@@ -150,12 +150,9 @@ export function PinDetails({
         <div className="flex flex-wrap items-center">
           {!readOnly && editText === null && (
             <>
-              <Button
-                type="button"
-                size="icon-touch"
-                variant="ghost"
+              <IconButton
                 ref={editButton}
-                aria-label={t("editComment", { label: annotation.label })}
+                label={t("editComment", { label: annotation.label })}
                 disabled={pending}
                 onClick={() => {
                   setError("");
@@ -163,39 +160,30 @@ export function PinDetails({
                 }}
               >
                 <Pencil aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                size="icon-touch"
-                variant="ghost"
-                aria-label={t("repositionPin")}
+              </IconButton>
+              <IconButton
+                label={t("repositionPin")}
                 disabled={pending}
                 onClick={() => onMove(annotation.id)}
               >
                 <Move aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                size="icon-touch"
-                variant="ghost"
-                aria-label={t("deleteComment", { label: annotation.label })}
+              </IconButton>
+              <IconButton
+                label={t("deleteComment", { label: annotation.label })}
                 disabled={pending}
                 onClick={() => onConfirmDeleteChange(true)}
               >
                 <Trash2 aria-hidden="true" />
-              </Button>
+              </IconButton>
             </>
           )}
-          <Button
-            type="button"
-            size="icon-touch"
-            variant="ghost"
-            aria-label={t("closeNote")}
+          <IconButton
+            label={t("closeNote")}
             disabled={pending}
             onClick={onClose}
           >
             <X aria-hidden="true" />
-          </Button>
+          </IconButton>
         </div>
       </div>
       {editText !== null && !readOnly ? (
@@ -219,21 +207,20 @@ export function PinDetails({
             id={editFieldId}
             ref={editInputRef}
             autoFocus
-            rows={2}
-            className="min-h-16"
+            rows={2} className="min-h-16"
             maxLength={MEDIA_ANNOTATION_MAX_LENGTH}
             value={editText}
             disabled={pending}
             onChange={(event) => setEditText(event.target.value)}
           />
           <div className="flex flex-wrap justify-end gap-2">
-            <Button type="button" size="touch" variant="ghost" disabled={pending} onClick={onCancelEdit}>
+            <Button type="button" variant="ghost" disabled={pending} onClick={onCancelEdit}>
               {t("cancel")}
             </Button>
             <Button
+              busy={pending}
               type="button"
-              size="touch"
-              disabled={!editText.trim() || pending}
+              disabled={!editText.trim()}
               onClick={() =>
                 void run(async () => {
                   await onUpdate({ annotationId: annotation.id, text: editText.trim() });
@@ -241,7 +228,6 @@ export function PinDetails({
                 })
               }
             >
-              {pending && <Loader2 aria-hidden="true" className="animate-spin" />}
               {t("save")}
             </Button>
           </div>

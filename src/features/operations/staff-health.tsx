@@ -45,8 +45,8 @@ export function StaffHealth() {
       <span className="text-muted-foreground">{mediaCleanupEnabled ? s.enabled : s.disabled}</span>
     </p>
     <div role="group" aria-label={t("healthDiagnosticView")} className="grid grid-cols-3 gap-1">
-      {diagnosticViews.map(({ value, labelKey }) => <Button key={value} type="button" size="touch" variant="ghost"
-        aria-pressed={value === view} className="h-auto min-h-11 min-w-0 whitespace-normal px-1 py-1 text-center leading-tight aria-pressed:bg-primary/15 aria-pressed:text-foreground"
+      {diagnosticViews.map(({ value, labelKey }) => <Button key={value} type="button" variant="ghost"
+        aria-pressed={value === view} className="min-w-0 whitespace-normal px-1 py-1 text-center leading-tight aria-pressed:bg-primary/15 aria-pressed:text-foreground"
         onClick={() => setView(value)}>
         {value === "expired" ? t(labelKey) : s.viewCount(t(labelKey), totals[value])}
       </Button>)}
@@ -54,7 +54,7 @@ export function StaffHealth() {
     <h3 className="sr-only">{view === "expired" ? t(currentView.labelKey) : s.viewCount(t(currentView.labelKey), totals[view])}</h3>
     <JobDiagnostics key={view} view={view} />
     <details className="group border-t border-border/60">
-      <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+      <summary className="flex min-h-control cursor-pointer items-center justify-between gap-2 rounded text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
         {t("healthConfiguration")}<ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground group-open:rotate-180" />
       </summary>
       <dl className="aurora-inset divide-y divide-border/60 rounded-xl px-3 text-sm">
@@ -75,7 +75,7 @@ export function StaffHealth() {
       <p className="text-xs text-muted-foreground">{s.configurationOnly}</p>
     </details>
     <details className="group border-t border-border/60">
-      <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+      <summary className="flex min-h-control cursor-pointer items-center justify-between gap-2 rounded text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
         {t("healthCounts")}<ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground group-open:rotate-180" />
       </summary>
       {/* A table from `md` (enough width for six columns in EN and TH); below it each kind
@@ -181,14 +181,14 @@ function JobDiagnostics({ view }: { view: "failed" | "pending" | "expired" }) {
             <span>{t(view === "expired" ? "healthLeaseTime" : "healthAvailable", { date: formatDate(view === "expired" ? job.leaseExpiresAt! : job.availableAt) })}</span>
           </p>
         </div>
-        {job.state === "failed" ? <Button variant="outline" className="min-h-11 w-full sm:w-auto sm:shrink-0" aria-busy={busy.has(job.jobId)} disabled={busy.has(job.jobId)} onClick={() => void requeue(job)}>
-          {busy.has(job.jobId) ? <LoaderCircle aria-hidden className="animate-spin" /> : <RotateCcw aria-hidden />}{t("healthRequeue")}
+        {job.state === "failed" ? <Button busy={busy.has(job.jobId)} variant="outline" className="w-full sm:w-auto sm:shrink-0" onClick={() => void requeue(job)}>
+          <RotateCcw aria-hidden />{t("healthRequeue")}
         </Button> : null}
       </li>)}
     </ul>}
     <AlertDialog open={confirmPurge !== null} onOpenChange={open => { if (!open) setConfirmPurge(null); }}
       title={s.requeuePurgeTitle} description={s.requeuePurgeBody} confirmLabel={s.requeuePurgeConfirm}
       onConfirm={() => { const job = confirmPurge; setConfirmPurge(null); if (job) void requeue(job, true); }} />
-    {jobs.status !== "Exhausted" ? <Button variant="outline" className="min-h-11 w-full sm:w-auto" disabled={jobs.status !== "CanLoadMore"} onClick={() => jobs.loadMore(25)}>{t("loadOlder")}</Button> : null}
+    {jobs.status !== "Exhausted" ? <Button variant="outline" className="w-full sm:w-auto" disabled={jobs.status !== "CanLoadMore"} onClick={() => jobs.loadMore(25)}>{t("loadOlder")}</Button> : null}
   </div>;
 }

@@ -56,7 +56,7 @@ export function TicketCard({ item, onSelect, onMove, onRestore, handle, inLane =
       </div>}
       <div className={`flex min-w-0 items-start gap-2 ${inLane ? "" : "sm:flex-1 sm:basis-40"}`}>
         <div className="min-w-0 flex-1">
-          <button type="button" data-ticket-id={item._id} className="min-h-11 w-full min-w-0 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          <button type="button" data-ticket-id={item._id} className="min-h-control w-full min-w-0 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={`${t("viewTicket", { ticket: reference })} · ${item.title}`} aria-current={selected ? "true" : undefined}
             onClick={() => onSelect(item._id)}>
             {!inLane && <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">

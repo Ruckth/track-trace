@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import { exportMarkupImage, imageMarkupErrorCode, loadMarkupImage, type MarkupMark, type MarkupRect } from "@/lib/image-markup";
 import { markupLabels, type ImageMarkupErrorCode } from "@/lib/markup-labels";
@@ -329,7 +329,7 @@ export function ImageMarkupEditor({ item, pins, onApply, onCancel, onDirtyChange
     return (
       <div className="grid gap-3" role="alert">
         <p className="flex items-center gap-2 text-sm"><AlertTriangle aria-hidden="true" className="size-4 text-destructive" />{labels.loadError(loadError)}</p>
-        <div><Button type="button" size="touch" variant="outline" onClick={onCancel}>{labels.cancel}</Button></div>
+        <div><Button type="button" variant="outline" onClick={onCancel}>{labels.cancel}</Button></div>
       </div>
     );
   }
@@ -352,9 +352,9 @@ export function ImageMarkupEditor({ item, pins, onApply, onCancel, onDirtyChange
         )}
         {error && <p role="alert" className="shrink-0 text-sm text-destructive">{error}</p>}
         <div className="flex shrink-0 items-center justify-end gap-2 border-t pt-2 sm:pt-3">
-          <Button type="button" size="touch" variant="outline" className="px-3" onClick={backToEdit} disabled={phase === "applying"}><ArrowLeft aria-hidden="true" />{labels.backToEdit}</Button>
-          <Button type="button" size="touch" className="px-5 max-sm:flex-1" onClick={apply} disabled={phase === "applying" || reviewed.failed || !reviewed.width} aria-busy={phase === "applying"}>
-            {phase === "applying" ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Check aria-hidden="true" />}
+          <Button type="button" variant="outline" className="px-3" onClick={backToEdit} disabled={phase === "applying"}><ArrowLeft aria-hidden="true" />{labels.backToEdit}</Button>
+          <Button busy={phase === "applying"} type="button" className="px-5 max-sm:flex-1" onClick={apply} disabled={reviewed.failed || !reviewed.width}>
+            <Check aria-hidden="true" />
             {phase === "applying" ? labels.applying : labels.apply}
           </Button>
         </div>
@@ -424,7 +424,7 @@ export function ImageMarkupEditor({ item, pins, onApply, onCancel, onDirtyChange
             <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
               <AlertTriangle aria-hidden="true" className="size-4 shrink-0 text-destructive" />
               <span className="min-w-0 flex-1">{labels.pinsOutside(excluded.map((p) => `[${p.label}]`).join(", "))}</span>
-              <Button type="button" size="touch" variant="outline" onClick={expandCrop}><Maximize2 aria-hidden="true" />{labels.expandCrop}</Button>
+              <Button type="button" variant="outline" onClick={expandCrop}><Maximize2 aria-hidden="true" />{labels.expandCrop}</Button>
             </div>
           )}
         </div>
@@ -444,14 +444,14 @@ export function ImageMarkupEditor({ item, pins, onApply, onCancel, onDirtyChange
       {error && <p role="alert" className="shrink-0 text-sm text-destructive">{error}</p>}
       <div className="flex shrink-0 items-center gap-2 border-t pt-1.5 sm:pt-3">
         <Button
-          type="button" size="touch" variant="outline" className={cn("px-3", EXPANDED)} disabled={busy || !canTune}
+          type="button" variant="outline" className={cn("px-3", EXPANDED)} disabled={busy || !canTune}
           aria-expanded={tuneOpen} aria-controls={tuneOpen ? "image-markup-precise" : undefined}
           onClick={toggleTuning}
         ><SlidersHorizontal aria-hidden="true" />{labels.fineTune}</Button>
-        <Button type="button" size="icon-touch" variant="outline" aria-label={removeLabel} title={removeLabel} disabled={busy || !selected} onClick={() => erase(selected)}><Trash2 aria-hidden="true" /></Button>
+        <IconButton variant="outline" label={removeLabel} disabled={busy || !selected} onClick={() => erase(selected)}><Trash2 aria-hidden="true" /></IconButton>
         <span aria-hidden="true" className="mx-1 h-7 w-px shrink-0 bg-border sm:hidden" />
-        <Button ref={reviewButton} type="button" size="touch" className="px-5 max-sm:flex-1 sm:ms-auto" onClick={review} disabled={busy || excluded.length > 0} aria-busy={busy}>
-          {busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Check aria-hidden="true" />}
+        <Button busy={busy} ref={reviewButton} type="button" className="px-5 max-sm:flex-1 sm:ms-auto" onClick={review} disabled={excluded.length > 0}>
+          <Check aria-hidden="true" />
           {busy ? labels.reviewing : labels.review}
         </Button>
       </div>

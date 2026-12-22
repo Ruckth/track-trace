@@ -3,7 +3,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { Id } from "@convex/_generated/dataModel";
 import type { Ticket } from "@/lib/types";
-import { Copy, ExternalLink, FileCode2, FolderOpen, Link2Off, Loader2, Upload, X } from "lucide-react";
+import { Copy, ExternalLink, FileCode2, FolderOpen, Link2Off, Upload, X } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
@@ -153,8 +153,8 @@ export function TicketPages({ ticket, staff, onPublished, onPublishingChange }: 
                   </select>
                 </div>
               ) : selection.entry ? <p className="truncate font-mono text-sm text-muted-foreground">{selection.entry}</p> : null}
-              <Button type="button" disabled={publishing || !selection.entry || !target} onClick={() => void publish()}>
-                {publishing ? <Loader2 className="animate-spin" /> : <Upload />} {publishing ? t("pagePublishing") : t("publishPage")}
+              <Button busy={publishing} type="button" disabled={!selection.entry || !target} onClick={() => void publish()}>
+                <Upload /> {publishing ? t("pagePublishing") : t("publishPage")}
               </Button>
             </div>
           ) : (

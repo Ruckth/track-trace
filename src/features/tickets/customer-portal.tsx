@@ -106,19 +106,19 @@ export function CustomerPortal({ viewer, onLogout }: {
     }} className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-background focus:p-3 focus:ring-2 focus:ring-ring">{t("skipToTickets")}</a>
     {/* Solid surface, not glass. Phones get one flat, full-bleed 44px bar: Project key, labeled create, inbox and account. */}
     <header className="sticky top-0 z-30 mx-auto max-w-6xl rounded-2xl border border-border bg-card shadow-sm max-sm:-mx-3 max-sm:rounded-none max-sm:border-x-0 max-sm:border-t-0 max-sm:shadow-none max-sm:[&_button:focus-visible]:ring-inset">
-      <div className="flex min-h-11 min-w-0 items-center gap-1 px-1 sm:flex-wrap sm:gap-3 sm:px-4 sm:py-1">
+      <div className="flex min-h-control min-w-0 items-center gap-1 px-1 sm:flex-wrap sm:gap-3 sm:px-4 sm:py-1">
         <div className="min-w-[4.25rem] flex-1 sm:min-w-0">
           {projects && project ? <ProjectSwitcher compact projects={projects} current={project} onSelect={selectProject} />
             : <p className="truncate px-2 text-sm font-medium">{viewer.displayName}</p>}
         </div>
-        {(project || composer.owner) && <Button className="glass-action h-auto min-h-11 min-w-11 max-w-full shrink gap-1 rounded-lg whitespace-normal px-2.5 text-sm leading-tight font-semibold max-[359px]:[&_svg]:hidden sm:px-4" type="button" id="customer-new-ticket"
+        {(project || composer.owner) && <Button className="max-w-full shrink gap-1 whitespace-normal px-2.5 text-sm leading-tight font-semibold max-[359px]:[&_svg]:hidden sm:px-4" type="button" id="customer-new-ticket"
           aria-describedby={draftStrip ? "customer-draft-project" : undefined} aria-expanded={composer.open} onClick={composer.show}>
           {composer.hasDraft ? <PenLine aria-hidden="true" /> : <Plus aria-hidden="true" />}{composerLabel}
         </Button>}
         {project && <TicketInbox role="customer" compact key={project._id} projectId={project._id} projectKey={project.key} openTicket={openTicket} />}
         <DropdownMenu {...toolsMenuRoot}>
-          <DropdownMenuTrigger ref={setToolsMenuTrigger} render={<Button type="button" variant="outline" className="min-h-11 min-w-11 shrink-0 gap-1.5 rounded-lg px-2" />}
-            aria-label={t("customerQueueMore")} title={t("customerQueueMore")}>
+          <DropdownMenuTrigger ref={setToolsMenuTrigger} render={<Button type="button" variant="outline" className="shrink-0 px-2" hint={t("customerQueueMore")} />}
+            aria-label={t("customerQueueMore")}>
             <UserRound aria-hidden="true" /><span className="hidden sm:inline">{t("accountTitle")}</span><ChevronDown className="hidden text-muted-foreground sm:block" aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-64 max-w-[var(--available-width)]">
@@ -187,7 +187,7 @@ function RecoveryReminder({ onOpen, className }: { onOpen: () => void; className
   const { t } = useI18n();
   return <div role="status" className={cn("aurora-inset mb-3 rounded-xl px-3 sm:mb-4 sm:pb-2", className)}>
     <button type="button" onClick={onOpen} aria-describedby="customer-recovery-hint"
-      className="flex min-h-11 w-full items-center gap-3 rounded-xl text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      className="flex min-h-control w-full items-center gap-3 rounded-xl text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <KeyRound aria-hidden className="size-5 shrink-0 text-amber-800 dark:text-amber-200" />
       <span className="min-w-0 flex-1 text-sm font-semibold">{t("recoveryCodeCreate")}</span>
       <ChevronRight aria-hidden className="size-4 shrink-0" />
@@ -276,7 +276,7 @@ function CustomerTickets({ project, email, composerLabel, onNewTicket, onSelect,
   const emailCopyFailedMsg = language === "th" ? "คัดลอกอีเมลไม่สำเร็จ" : "Unable to copy email";
   if (project === null) return <NoProjects account={email ? <div className="space-y-2">
     <p className="break-all text-sm">{email}</p>
-    <Button className="min-h-11" variant="outline" onClick={async () => {
+    <Button variant="outline" onClick={async () => {
       try {
         await navigator.clipboard.writeText(email);
         toast.success(emailCopiedMsg);
@@ -297,7 +297,7 @@ function CustomerTickets({ project, email, composerLabel, onNewTicket, onSelect,
           const count = active && !pending ? visibleTickets.length : counts[item.value];
           const showCount = !pending && !searching && (active || all.status !== "LoadingFirstPage");
           return <button key={item.value} type="button" aria-pressed={active} onClick={() => selectFilter(item.value)}
-            className={cn("flex min-h-11 min-w-11 flex-auto items-center justify-center gap-1 rounded-full border px-1 py-1.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [overflow-wrap:anywhere] sm:justify-between sm:rounded-lg sm:px-2 sm:text-left",
+            className={cn("flex min-h-control min-w-control flex-auto items-center justify-center gap-1 rounded-full border px-1 py-1.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [overflow-wrap:anywhere] sm:justify-between sm:rounded-lg sm:px-2 sm:text-left",
               active ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card/85 text-foreground hover:border-primary/45")}>
             <span aria-hidden="true" className="sm:hidden">{item.short}</span><span className="max-sm:sr-only">{item.label}</span>
             {/* Loaded-item counts need the wider layout to read as counts, not totals; phones keep the status line below. */}
@@ -320,12 +320,11 @@ function CustomerTickets({ project, email, composerLabel, onNewTicket, onSelect,
     {invalidSearch ? <p role="alert" className="ticket-surface p-5 text-sm text-destructive">{t("searchLimit")}</p>
       : pending ? <div className="ticket-surface grid min-h-24 place-items-center" aria-hidden="true"><Loader2 className="size-5 animate-spin text-primary" /></div>
       : !searching && all.status === "Exhausted" && all.results.length === 0
-        ? <div className="aurora-panel space-y-3 p-6"><h3 className="font-semibold text-foreground">{t("myTicketsEmpty")}</h3><p className="text-sm text-muted-foreground">{t("myTicketsEmptyHint")}</p><Button variant="outline" className="min-h-11 rounded-lg" onClick={onNewTicket}><Plus aria-hidden />{composerLabel}</Button></div>
+        ? <div className="aurora-panel space-y-3 p-6"><h3 className="font-semibold text-foreground">{t("myTicketsEmpty")}</h3><p className="text-sm text-muted-foreground">{t("myTicketsEmptyHint")}</p><Button variant="outline" onClick={onNewTicket}><Plus aria-hidden />{composerLabel}</Button></div>
       : visibleTickets.length ? <ul className="max-sm:border-t max-sm:border-border/70 sm:space-y-2">{visibleTickets.map(ticket => <li key={ticket._id}><CustomerTicketRow item={ticket} selected={ticket._id === selectedId} onSelect={onSelect} /></li>)}</ul>
-      : <div className="ticket-surface space-y-3 p-5 text-sm"><p className="text-foreground">{t(searching ? "customerQueueSearchEmpty" : "customerQueueEmpty")}</p>{statusScope !== "all" && <Button variant="outline" className="min-h-11 rounded-lg" onClick={() => selectFilter("all")}>{t(searching ? "customerQueueSearchAllStatuses" : "showAllTickets")}</Button>}</div>}
-    {!searching && loaded && (page.status !== "Exhausted" || page.results.length > 20) ? <Button className="mt-4 min-h-11 rounded-lg"
+      : <div className="ticket-surface space-y-3 p-5 text-sm"><p className="text-foreground">{t(searching ? "customerQueueSearchEmpty" : "customerQueueEmpty")}</p>{statusScope !== "all" && <Button variant="outline" onClick={() => selectFilter("all")}>{t(searching ? "customerQueueSearchAllStatuses" : "showAllTickets")}</Button>}</div>}
+    {!searching && loaded && (page.status !== "Exhausted" || page.results.length > 20) ? <Button busy={page.status === "LoadingMore"} className="mt-4"
       aria-disabled={page.status !== "CanLoadMore"} onClick={() => { if (page.status === "CanLoadMore") page.loadMore(20); }}>
-      {page.status === "LoadingMore" ? <Loader2 aria-hidden className="animate-spin" /> : null}
       {page.status === "LoadingMore" ? loadingOlder : page.status === "Exhausted" ? (language === "th" ? "โหลดครบแล้ว" : "All Tickets loaded") : t("loadOlder")}
     </Button> : null}
   </section>;

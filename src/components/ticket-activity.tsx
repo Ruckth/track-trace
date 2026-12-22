@@ -17,7 +17,7 @@ function SnapshotText({ value }: { value: string }) {
     <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">
       {long && !expanded ? `${characters.slice(0, excerptLength).join("")}…` : value || copy.emptyValue}
     </div>
-    {long && <button type="button" aria-expanded={expanded} className="min-h-11 underline underline-offset-2" onClick={() => setExpanded(!expanded)}>
+    {long && <button type="button" aria-expanded={expanded} className="min-h-control underline underline-offset-2" onClick={() => setExpanded(!expanded)}>
       {expanded ? copy.showLess : copy.showFull}
     </button>}
   </>;

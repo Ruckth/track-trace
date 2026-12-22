@@ -116,8 +116,8 @@ export function ShopPage({ progress, onSetCharacter, onMarkSeen, onCreateTicket,
         </span>
         <span className="inline-flex items-center gap-1.5 text-[#b3abd6]"><TokenIcon />{copy.tokens(progress.tokens)}</span>
         <div className="ml-auto flex gap-2 font-sans">
-          {hasStore && <Button ref={storeButton} type="button" variant="outline" className="min-h-11 border-white/20 bg-transparent text-[#f1ecfc] hover:bg-white/10 hover:text-[#f1ecfc]" onClick={() => setStoreTab("sale")}>{copy.store}</Button>}
-          <Button ref={characterButton} type="button" variant="outline" className="min-h-11 border-white/20 bg-transparent text-[#f1ecfc] hover:bg-white/10 hover:text-[#f1ecfc]" onClick={openPicker}>{copy.character}</Button>
+          {hasStore && <Button ref={storeButton} type="button" variant="outline" className="border-white/20 bg-transparent text-[#f1ecfc] hover:bg-white/10 hover:text-[#f1ecfc]" onClick={() => setStoreTab("sale")}>{copy.store}</Button>}
+          <Button ref={characterButton} type="button" variant="outline" className="border-white/20 bg-transparent text-[#f1ecfc] hover:bg-white/10 hover:text-[#f1ecfc]" onClick={openPicker}>{copy.character}</Button>
         </div>
       </div>
     </div>
@@ -135,8 +135,8 @@ export function ShopPage({ progress, onSetCharacter, onMarkSeen, onCreateTicket,
       <h2 id="shop-closed" className="text-lg font-semibold">{copy.closedHeading}</h2>
       <p>{copy.closedBody}</p>
       <div className="flex flex-wrap gap-2">
-        {onCreateTicket && <Button type="button" size="touch" onClick={onCreateTicket}>{copy.createTicket}</Button>}
-        <Button type="button" size="touch" variant={onCreateTicket ? "outline" : "default"} onClick={onGoToTickets}>{copy.goToTickets}</Button>
+        {onCreateTicket && <Button type="button" onClick={onCreateTicket}>{copy.createTicket}</Button>}
+        <Button type="button" variant={onCreateTicket ? "outline" : "default"} onClick={onGoToTickets}>{copy.goToTickets}</Button>
       </div>
       <p className="text-sm text-muted-foreground">{copy.private}</p>
     </section>}
@@ -147,7 +147,7 @@ export function ShopPage({ progress, onSetCharacter, onMarkSeen, onCreateTicket,
       <h2 id="shop-areas" className="text-sm font-semibold">{copy.areasHeading}</h2>
       <ul className="divide-y divide-border/60 overflow-hidden rounded-xl border">
         {rows.map(row => <li key={row.area}>
-          <button type="button" className="flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left hover:bg-field focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          <button type="button" className="flex min-h-control w-full items-center gap-3 px-3 py-2 text-left hover:bg-field focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             onClick={() => openArea(row.area)}>
             <span className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-3">
               <span className="block font-medium">{copy.areas[row.area]}</span>
@@ -161,7 +161,7 @@ export function ShopPage({ progress, onSetCharacter, onMarkSeen, onCreateTicket,
 
     {room && detail && <RoomDetailSheet open={room.open} onOpenChange={open => setRoom({ ...room, open })} detail={detail} tier={tier} returnFocus={areaButton(room.area)}
       itemAction={store && (row => <ItemSwitch row={row} progress={progress} roomOpen={detail.open} pending={store.pendingOut.get(row.item.itemId)} onSetOut={store.setItemOut} />)}>
-      {hasStore && detail.items.some(row => !row.owned) && <Button type="button" size="touch" variant="outline" className="self-start"
+      {hasStore && detail.items.some(row => !row.owned) && <Button type="button" variant="outline" className="self-start"
         onClick={() => { setRoom({ ...room, open: false }); setStoreTab("sale"); }}>{copy.viewInStore}</Button>}
     </RoomDetailSheet>}
     <CharacterPicker key={pickerKey} open={picker} onOpenChange={setPicker} current={progress.characterId} onSave={onSetCharacter} returnFocus={() => characterButton.current}>

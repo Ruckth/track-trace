@@ -270,7 +270,7 @@ export function MediaUploadField({
       <div className="flex flex-wrap gap-1 sm:gap-2">
         <Button
           type="button"
-          className="h-11 min-w-[7rem] flex-1 gap-1.5 px-2 sm:min-w-[8.5rem] sm:px-4"
+          className="min-w-[7rem] flex-1 gap-1.5 px-2 sm:min-w-[8.5rem] sm:px-4"
           variant="outline"
           disabled={disabled}
           onClick={openCamera}
@@ -280,7 +280,7 @@ export function MediaUploadField({
         </Button>
         <Button
           type="button"
-          className="h-11 min-w-[7rem] flex-1 gap-1.5 px-2 sm:min-w-[8.5rem] sm:px-4"
+          className="min-w-[7rem] flex-1 gap-1.5 px-2 sm:min-w-[8.5rem] sm:px-4"
           variant="outline"
           disabled={disabled}
           data-slot="choose-draft-files"
@@ -292,10 +292,10 @@ export function MediaUploadField({
         {supportsClipboardRead ? (
           <Button
             type="button"
-            className="h-11 min-w-11 shrink-0 px-0 sm:px-4"
+            className="shrink-0 px-0 sm:px-4"
             variant="ghost"
             disabled={disabled}
-            title={copy.pasteFromClipboard}
+            hint={copy.pasteFromClipboard}
             onClick={() => void handleClipboardPasteAction()}
           >
             <ClipboardPaste aria-hidden="true" />
@@ -333,7 +333,7 @@ export function MediaUploadField({
                 type="button"
                 size="sm"
                 variant="ghost"
-                className="h-auto min-h-9 px-2 text-xs text-current hover:bg-destructive/10"
+                className="px-2 text-xs text-current hover:bg-destructive/10"
                 aria-expanded={reasonsExpanded}
                 aria-controls={reasonsId}
                 onClick={() => setReasonsExpanded((open) => !open)}
@@ -437,7 +437,6 @@ export function MediaUploadField({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="min-h-11"
                   onClick={() => placeFile(positionIndex, 0)}
                 >
                   <Star aria-hidden="true" />
@@ -450,7 +449,7 @@ export function MediaUploadField({
                   key={file.id}
                   autoFocus={index === positionIndex}
                   aria-pressed={index === positionIndex}
-                  className="min-h-11 min-w-11 rounded-md border border-transparent bg-muted/40 px-2 aria-pressed:bg-muted focus-visible:ring-2"
+                  className="min-h-control min-w-control rounded-md border border-transparent bg-muted/40 px-2 aria-pressed:bg-muted focus-visible:ring-2"
                   onClick={() => placeFile(positionIndex, index)}
                 >
                   {index + 1}
@@ -530,7 +529,7 @@ export function MediaUploadField({
                         }}
                         className="absolute left-1 top-1 z-10"
                       >
-                        <span className="flex size-11 items-center justify-center rounded-full border bg-background/90 shadow-sm">
+                        <span className="flex size-control items-center justify-center rounded-full border bg-background/90 shadow-sm">
                           <GripVertical className="size-4" aria-hidden="true" />
                         </span>
                       </SortableItemHandle>
@@ -540,7 +539,7 @@ export function MediaUploadField({
                       disabled={disabled}
                       onClick={() => removeItem(item.id)}
                       aria-label={t("removeFile", { name: attachmentName(item) })}
-                      className="absolute right-1 top-1 z-10 flex size-11 items-center justify-center rounded-full border bg-background/90 shadow-sm hover:bg-destructive hover:text-destructive-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="absolute right-1 top-1 z-10 flex size-control items-center justify-center rounded-full border bg-background/90 shadow-sm hover:bg-destructive hover:text-destructive-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <X className="size-4" aria-hidden="true" />
                     </button>
@@ -557,7 +556,7 @@ export function MediaUploadField({
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="min-h-11 w-full"
+                      className="w-full"
                       disabled={disabled}
                       aria-label={t("editImageNamed", { name: attachmentName(item) })}
                       onClick={() => onEditImage(item)}

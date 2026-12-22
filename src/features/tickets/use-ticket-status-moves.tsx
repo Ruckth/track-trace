@@ -47,7 +47,7 @@ export function useTicketStatusMoves(
   const notice = (items: typeof pending) => items.length ? <div className="space-y-1" role="status">
     {items.map(({ item, phase }) => <div key={item._id} className="flex flex-wrap items-center gap-2 text-sm">
       <span>{formatTicketNumber(item.ticketNumber, item.projectKey)} · {t(phaseLabels[phase])}</span>
-      {phase === "retry" && <Button variant="outline" className="min-h-11" onClick={() => void moves.retry(item._id, { read })}>
+      {phase === "retry" && <Button variant="outline" onClick={() => void moves.retry(item._id, { read })}>
         {t("statusCheckAgain")}
       </Button>}
     </div>)}

@@ -19,7 +19,7 @@ export function DiscardTicketDraft({ busy, owner, onDiscard, startCurrent = fals
     : t("discardDraft");
   const [confirming, setConfirming] = useState(false);
   return <>
-    <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={() => setConfirming(true)}>
+    <Button type="button" variant="ghost" disabled={busy} onClick={() => setConfirming(true)}>
       {action}
     </Button>
     <AlertDialog open={confirming} onOpenChange={setConfirming} title={startCurrent ? action : t("discardDraft")}

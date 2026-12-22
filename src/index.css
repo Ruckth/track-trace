@@ -23,7 +23,25 @@
     --border: 216 20% 84%;
     --input: 216 14% 48%;
     --ring: 213 83% 38%;
-    --radius: 10px;
+    /* Corners: 8 px controls (lg), 12 px surfaces (xl), 16 px dialogs (2xl). */
+    --radius: 8px;
+    /* Every control takes its height and text size from here. Phones and touch screens
+       get 44 px; the compact sizes below need both a mouse and a 768 px window. */
+    --control: 2.75rem;
+    --control-sm: 2.75rem;
+    --control-text: .875rem;
+    --entry-text: 1rem;
+    /* Text tones for status, urgency, tags and notices; tints derive from the same value. */
+    --tone-slate: 215 25% 27%;
+    --tone-red: 0 76% 39%;
+    --tone-orange: 17 88% 34%;
+    --tone-amber: 24 86% 31%;
+    --tone-green: 142 72% 24%;
+    --tone-emerald: 163 94% 22%;
+    --tone-sky: 201 96% 29%;
+    --tone-blue: 224 76% 44%;
+    --tone-indigo: 245 58% 48%;
+    --tone-violet: 263 70% 46%;
     color-scheme: light;
     --glass-fill: 248 252 255;
     --glass-rim: rgb(255 255 255 / .83);
@@ -40,8 +58,27 @@
     --surface-shadow-raised: 0 0 0 1px rgb(36 49 73 / 7%), 0 14px 36px -10px rgb(36 49 73 / 32%);
   }
 
+  @media (min-width: 768px) and (pointer: fine) {
+    :root {
+      --control: 2rem;
+      --control-sm: 1.75rem;
+      --control-text: .8125rem;
+      --entry-text: .875rem;
+    }
+  }
+
   :root.dark {
     color-scheme: dark;
+    --tone-slate: 213 27% 84%;
+    --tone-red: 0 94% 82%;
+    --tone-orange: 31 97% 72%;
+    --tone-amber: 46 97% 65%;
+    --tone-green: 142 77% 73%;
+    --tone-emerald: 156 72% 67%;
+    --tone-sky: 199 95% 74%;
+    --tone-blue: 212 96% 78%;
+    --tone-indigo: 230 94% 82%;
+    --tone-violet: 252 95% 85%;
     --background: 222 42% 10%;
     --foreground: 210 37% 96%;
     --card: 218 32% 17%;

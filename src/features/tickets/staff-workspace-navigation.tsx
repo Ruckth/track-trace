@@ -6,7 +6,7 @@ import {
   DropdownMenuSeparator, DropdownMenuTrigger, useMenuAction,
 } from "@/components/ui/dropdown-menu";
 import { ProjectSwitcher } from "@/components/project-controls";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useRoutingCopy } from "@/features/routing/routing-copy";
 import { useI18n } from "@/lib/i18n";
@@ -31,7 +31,7 @@ export function StaffViewSwitcher({ view, archived, onSelect }: { view: ListView
     {options.filter(option => !archived || option.value !== "board").map(({ value, label, Icon }) => <Button type="button" key={value} size="sm" variant="ghost"
       aria-pressed={value === view} onClick={() => onSelect(value)}
       data-state={value === view ? "on" : "off"}
-      className={cn("min-h-11 min-w-11 gap-1.5 rounded-md px-2.5 text-muted-foreground md:min-h-8 md:min-w-0", value === view && "bg-primary/15 text-primary shadow-sm hover:bg-primary/15")}>
+      className={cn("gap-1.5 px-2.5 text-muted-foreground md:min-w-0", value === view && "bg-primary/15 text-primary shadow-sm hover:bg-primary/15")}>
       <Icon aria-hidden /><span className="max-sm:sr-only">{label}</span>
     </Button>)}
   </div>;
@@ -115,7 +115,7 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
     "max-lg:-mx-3 max-lg:rounded-none max-lg:border-x-0 max-lg:border-t-0 max-lg:shadow-none sm:max-lg:-mx-5 max-lg:[&_button:focus-visible]:ring-inset",
     hideOnPhone && "hidden lg:block")}>
     {/* The bar stays mounted under an open search so the inbox, menus and focus return keep their state. */}
-    <div id={searchRow} ref={searchRegion} className={showPhoneSearch ? "flex min-h-11 min-w-0 items-center gap-1 px-1 sm:px-3" : "hidden"}
+    <div id={searchRow} ref={searchRegion} className={showPhoneSearch ? "flex min-h-control min-w-0 items-center gap-1 px-1 sm:px-3" : "hidden"}
       onKeyDown={event => {
         // Escape closes the row unless an open menu inside it (saved searches) takes the key first.
         if (event.key !== "Escape" || event.defaultPrevented || (event.target as HTMLElement).closest('[role="menu"]')) return;
@@ -124,21 +124,21 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
       }}>
       {showPhoneSearch && <>
         <div className="min-w-0 flex-1">{search}</div>
-        <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0" aria-label={s.searchClose} title={s.searchClose}
+        <IconButton className="shrink-0" label={s.searchClose}
           aria-expanded aria-controls={searchRow} onClick={() => togglePhoneSearch(false)}>
           <X aria-hidden className="!size-5" />
-        </Button>
+        </IconButton>
       </>}
     </div>
-    <div className={cn("flex min-h-11 min-w-0 items-center gap-1 px-1 sm:px-3 lg:min-h-[52px] lg:flex-wrap lg:gap-1.5 lg:py-1", showPhoneSearch && "hidden")}>
+    <div className={cn("flex min-h-control min-w-0 items-center gap-1 px-1 sm:px-3 lg:min-h-[52px] lg:flex-wrap lg:gap-1.5 lg:py-1", showPhoneSearch && "hidden")}>
       {projects && current && <div className="min-w-[66px] flex-1 lg:max-w-xs lg:flex-none">
         <ProjectSwitcher compact projects={projects} current={current} onSelect={onSelectProject}
           onCreate={desktop && owner && legacyToolsEnabled ? () => onTool("project") : undefined}
           tools={desktop ? undefined : run => projectMenuItems(tool => run(() => onTool(tool)))} />
       </div>}
       {projectTools && desktop && <DropdownMenu {...manageRoot}>
-        <DropdownMenuTrigger ref={setManageTrigger} render={<Button type="button" variant="ghost" className="min-h-11 min-w-11 shrink-0 gap-1.5 px-2" />}
-          aria-label={s.manageProject} title={s.manageProject}>
+        <DropdownMenuTrigger ref={setManageTrigger} render={<Button type="button" variant="ghost" className="shrink-0 px-2" hint={s.manageProject} />}
+          aria-label={s.manageProject}>
           <Settings2 aria-hidden className="!size-5" /><span className="hidden xl:inline">{s.manageProject}</span>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-64">
@@ -147,18 +147,18 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
       </DropdownMenu>}
       {desktop && search && <div className="min-w-0 max-w-xl flex-1">{search}</div>}
       <div className="ml-auto flex shrink-0 items-center gap-1">
-        {!desktop && search && <Button ref={searchToggle} type="button" variant="ghost" size="icon" className="relative size-11"
-          aria-label={searchLabel} title={searchLabel} aria-expanded={false} aria-controls={searchRow}
+        {!desktop && search && <IconButton ref={searchToggle} className="relative"
+          label={searchLabel} aria-expanded={false} aria-controls={searchRow}
           onClick={() => togglePhoneSearch(true)}>
           <Search aria-hidden className="!size-5" />
           {searchActive && <span aria-hidden className="absolute right-2 top-2 size-2 rounded-full bg-primary ring-2 ring-background" />}
-        </Button>}
+        </IconButton>}
         {shop}
         {inbox}
         {newTicket}
         <DropdownMenu {...menuRoot}>
-          <DropdownMenuTrigger ref={setMenuTrigger} render={<Button type="button" variant="ghost" className="min-h-11 min-w-11 gap-2 px-2 xl:px-3" />}
-            aria-label={t("queueMore")} title={t("queueMore")}>
+          <DropdownMenuTrigger ref={setMenuTrigger} render={<Button type="button" variant="ghost" className="px-2 xl:px-3" hint={t("queueMore")} />}
+            aria-label={t("queueMore")}>
             <MoreHorizontal aria-hidden className="!size-5" /><span className="hidden xl:inline">{t("queueMore")}</span>
           </DropdownMenuTrigger>
           {/* Kept mounted so sign-out stays wired while a modal owns pointer input. */}

@@ -34,7 +34,7 @@ export function RoomDetailSheet({ open, onOpenChange, detail, tier, itemAction, 
         <h3 id="shop-room-things" className="text-sm font-semibold">{detail.open ? copy.thingsHere : copy.waiting}</h3>
         {detail.items.length === 0 ? <p className="text-sm text-muted-foreground">{copy.nothingYet}</p> :
           <ul className="divide-y divide-border/60 rounded-lg border">
-            {detail.items.map(row => <li key={row.item.itemId} className="flex min-h-11 items-center justify-between gap-3 px-3 py-2">
+            {detail.items.map(row => <li key={row.item.itemId} className="flex min-h-control items-center justify-between gap-3 px-3 py-2">
               <span className="min-w-0">
                 <span className="block break-words">{copy.itemName(row.item.itemId)}</span>
                 {!row.owned && <span className="block text-xs text-muted-foreground">{copy.areas.street} · {copy.tiers[row.item.tier]}</span>}

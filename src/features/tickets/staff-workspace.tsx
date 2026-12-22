@@ -43,7 +43,7 @@ const RoutingWorkspace = lazy(() => import("@/features/routing/routing-workspace
 const StaffHealth = lazy(() => import("@/features/operations/staff-health").then(module => ({ default: module.StaffHealth })));
 const TeamAdministration = lazy(() => import("@/components/account-dialogs").then(module => ({ default: module.TeamAdministration })));
 
-const selectClass = "aurora-control min-h-11 w-full rounded-lg px-2.5 text-sm md:min-h-9";
+const selectClass = "aurora-control min-h-control w-full rounded-lg px-2.5 text-sm";
 type TicketId = Id<"tickets">;
 const emptyTickets: TicketSummary[] = [];
 
@@ -287,8 +287,8 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
         </div>}
         searchQuery={searchInput} searchRestore={searchRestore}
         newTicket={canCompose && <>
-          <Button type="button" className="min-h-11 min-w-11 px-2.5 sm:px-3" aria-describedby={composer.hasDraft && !composer.open ? "staff-draft-project" : undefined} aria-expanded={composer.open}
-            aria-label={composerLabel} title={composerLabel} onClick={composer.show}>
+          <Button type="button" className="px-2.5 sm:px-3" aria-describedby={composer.hasDraft && !composer.open ? "staff-draft-project" : undefined} aria-expanded={composer.open}
+            aria-label={composerLabel} hint={composerLabel} onClick={composer.show}>
             <Plus aria-hidden /><span className={composer.foreignDraft ? undefined : "max-sm:sr-only"}>{composerLabel}</span>
           </Button>
         </>}
@@ -316,7 +316,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
               </div>
               <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1 lg:gap-1.5">
                 {/* Phones reach Archive from More › Show; the h1 names the open list and this returns to it. */}
-                {showArchived && <Button type="button" variant="outline" className="min-h-11 gap-1.5 px-2.5 lg:hidden"
+                {showArchived && <Button type="button" variant="outline" className="gap-1.5 px-2.5 lg:hidden"
                   onClick={() => withSearch(() => {
                     void nav.setFilter(undefined);
                     requestAnimationFrame(() => document.getElementById("staff-results-heading")?.focus());
@@ -324,7 +324,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
                   <ArrowLeft aria-hidden />{t("detailBack")}
                 </Button>}
                 <Button type="button" variant="ghost" aria-pressed={showArchived}
-                  className={`min-h-11 min-w-11 gap-1.5 px-2.5 max-lg:hidden md:min-h-9 ${showArchived ? "bg-primary/15 text-primary hover:bg-primary/15" : "text-muted-foreground"}`}
+                  className={`gap-1.5 px-2.5 max-lg:hidden ${showArchived ? "bg-primary/15 text-primary hover:bg-primary/15" : "text-muted-foreground"}`}
                   onClick={() => withSearch(() => { void nav.setFilter(showArchived ? undefined : "archive"); })}>
                   <Archive aria-hidden /><span className="max-sm:sr-only">{staffCopy.showArchived}</span>
                 </Button>
@@ -368,7 +368,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
               </div>
               {inlineDetail && <div className="min-w-0 space-y-2">
                 {detail}
-                {selected && !next && data.hasMore && <Button variant="outline" className="min-h-11" disabled={data.loadingMore} onClick={data.loadMore}>{t("loadOlder")}</Button>}
+                {selected && !next && data.hasMore && <Button variant="outline" disabled={data.loadingMore} onClick={data.loadMore}>{t("loadOlder")}</Button>}
               </div>}
             </div>
           </>}

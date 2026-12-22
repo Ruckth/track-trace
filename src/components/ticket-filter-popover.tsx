@@ -21,7 +21,7 @@ export function TicketFilterPopover({ activeCount, children, triggerRef, onClear
     <Popover>
       <PopoverTrigger
         data-slot="ticket-filter-trigger"
-        render={<Button ref={triggerRef} type="button" variant="outline" size="icon-touch" className="group relative shrink-0" />}
+        render={<Button ref={triggerRef} type="button" variant="outline" size="icon" className="group relative shrink-0" />}
         aria-label={label}
       >
         <Filter aria-hidden="true" />
@@ -65,7 +65,7 @@ export function FilterChoices<Value extends string>({ label, options, value, onC
     <fieldset className="min-w-0">
       <legend className="mb-1 text-sm font-medium">{label}</legend>
       {options.map(option => (
-        <label key={option.value} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 text-sm hover:bg-field has-[:checked]:bg-primary/10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
+        <label key={option.value} className="flex min-h-control cursor-pointer items-center gap-3 rounded-lg px-3 text-sm hover:bg-field has-[:checked]:bg-primary/10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
           <input type="radio" name={name} value={option.value} checked={value === option.value}
             onChange={() => onChange(option.value)} className="size-4 shrink-0 accent-primary" />
           <span className="flex-1">{option.label}</span>

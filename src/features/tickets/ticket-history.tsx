@@ -14,7 +14,7 @@ export function TicketHistory({ id, staff }: { id: Id<"tickets">; staff: boolean
   return <details className="group/history" onToggle={event => {
     if (event.currentTarget.open) setLoaded(true);
   }}>
-    <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded text-sm font-medium marker:content-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+    <summary className="flex min-h-control cursor-pointer list-none items-center gap-2 rounded text-sm font-medium marker:content-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
       {t("detailHistory")}
       <ChevronDown aria-hidden="true" className="ml-auto size-4 text-muted-foreground transition-transform group-open/history:rotate-180" />
     </summary>

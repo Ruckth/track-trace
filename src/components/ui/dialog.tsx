@@ -110,7 +110,7 @@ export function Dialog({ open, onOpenChange, title, description, dismissible = t
               <BaseDialog.Title className={cn("break-words text-xl font-semibold leading-6 tracking-tight", mobileWorkspace && "max-sm:truncate max-sm:text-lg")}>{title}</BaseDialog.Title>
               {description ? <BaseDialog.Description className={cn("mt-1 text-sm text-muted-foreground", mobileWorkspace && "max-sm:sr-only")}>{description}</BaseDialog.Description> : null}
             </div>
-            <BaseDialog.Close disabled={!dismissible} className="aurora-control inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground disabled:opacity-50 hover:bg-field hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={t("closeDialog")}>
+            <BaseDialog.Close disabled={!dismissible} className="aurora-control inline-flex size-control shrink-0 items-center justify-center rounded-full text-muted-foreground disabled:opacity-50 hover:bg-field hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={t("closeDialog")}>
               <X className="size-4" />
             </BaseDialog.Close>
           </div>

@@ -7,7 +7,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { projectKeyExample, suggestProjectKey } from "../../shared/ticket-numbers";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { useStaffCopy } from "@/lib/staff-copy";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuTrigger, useMenuAction,
@@ -89,7 +89,7 @@ export function ProjectSwitcher({
   const single = projects.length === 1;
   if (single && !tools) {
     return (
-      <span className={cn("inline-flex min-h-11 min-w-0 max-w-full items-center gap-2 rounded-lg bg-field px-3 text-sm font-medium", compact && "max-[479px]:px-2")} title={projectLabel(current)}>
+      <span className={cn("inline-flex min-h-control min-w-0 max-w-full items-center gap-2 rounded-lg bg-field px-3 text-sm font-medium", compact && "max-[479px]:px-2")} title={projectLabel(current)}>
         <FolderKanban className={cn("size-4 shrink-0 text-muted-foreground", compact && "max-[479px]:hidden")} aria-hidden="true" />
         {visibleLabel}
       </span>
@@ -97,8 +97,8 @@ export function ProjectSwitcher({
   }
   return (
     <DropdownMenu {...menuRoot}>
-      <DropdownMenuTrigger ref={setTrigger} render={<Button type="button" variant="outline" className={cn("h-auto min-h-11 min-w-0 max-w-full justify-start gap-2 rounded-lg px-3 text-left", compact && "max-[479px]:gap-1 max-[479px]:px-2")} />}
-        aria-label={`${single ? s.manageProject : t("chooseProject")}: ${visibleName}`} title={projectLabel(current)}>
+      <DropdownMenuTrigger ref={setTrigger} render={<Button type="button" variant="outline" className={cn("min-w-0 max-w-full justify-start gap-2 px-3 text-left", compact && "max-[479px]:gap-1 max-[479px]:px-2")} hint={projectLabel(current)} />}
+        aria-label={`${single ? s.manageProject : t("chooseProject")}: ${visibleName}`}>
         <FolderKanban className={cn("text-muted-foreground", compact && "max-[479px]:hidden")} aria-hidden="true" />
         {visibleLabel}
         <ChevronDown className="ml-auto text-muted-foreground" aria-hidden="true" />
@@ -202,8 +202,7 @@ export function NewProjectDialog({
         </label>
         <label className="block space-y-1.5">
           <span className="text-sm font-medium">{t("projectKey")}</span>
-          <Input
-            className="font-mono uppercase"
+          <Input className="font-mono uppercase"
             value={key}
             maxLength={10}
             aria-invalid={Boolean(keyError) || undefined}
@@ -222,8 +221,8 @@ export function NewProjectDialog({
         </label>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>{t("cancel")}</Button>
-          <Button type="submit" disabled={busy || !name.trim() || !example}>
-            {busy ? <Loader2 className="animate-spin" /> : <Plus />}
+          <Button busy={busy} type="submit" disabled={!name.trim() || !example}>
+            <Plus />
             {busy ? t("creatingProject") : t("createProject")}
           </Button>
         </div>
@@ -285,20 +284,20 @@ export function ProjectMembersDialog({
     >
       {owner ? <section className="space-y-2" aria-labelledby="customer-invite-heading">
         <p id="customer-invite-heading" className="text-sm text-muted-foreground">{t("customerInviteDescription")}</p>
-        <label className="flex min-h-11 items-start gap-2 py-2 text-sm">
+        <label className="flex min-h-control items-start gap-2 py-2 text-sm">
           <input type="checkbox" checked={eligible} disabled={busy} onChange={event => setEligible(event.target.checked)} className="mt-1" />
           {t("confirmCustomerEligibility")}
         </label>
-        <Button type="button" className="min-h-11" disabled={busy || !eligible} onClick={() => void onInvite()}>
-          {busy ? <Loader2 className="animate-spin" /> : <Plus />}{t("createInviteLink")}
+        <Button busy={busy} type="button" disabled={!eligible} onClick={() => void onInvite()}>
+          <Plus />{t("createInviteLink")}
         </Button>
         {link ? <div className="space-y-2 rounded-lg bg-muted/50 p-3" role="status">
           <output className="block break-all rounded bg-muted p-2 font-mono text-xs">{link}</output>
-          <Button type="button" variant="outline" className="min-h-11" onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success(t("linkCopied")), () => undefined)}>{t("copyLink")}</Button>
+          <Button type="button" variant="outline" onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success(t("linkCopied")), () => undefined)}>{t("copyLink")}</Button>
         </div> : null}
         {invitations?.length ? <div className="flex flex-wrap items-center gap-2 text-sm">
           <span>{t("invitationsPending", { count: String(invitations.length) })}</span>
-          {invitations.map(invite => <Button key={invite.invitationId} type="button" size="sm" variant="ghost" className="min-h-11" disabled={busy}
+          {invitations.map(invite => <Button key={invite.invitationId} type="button" size="sm" variant="ghost" disabled={busy}
             onClick={() => void run(async () => { await revokeInvitation({ invitationId: invite.invitationId }); })}>
             {t("revoke")}{invite.expired ? ` (${t("expired")})` : ""}
           </Button>)}
@@ -318,18 +317,18 @@ export function ProjectMembersDialog({
                   {member.status === "disabled" ? <span className="ml-2 text-xs">{t("statusDisabled")}</span> : null}
                 </span>
                 {owner ? <span className="flex shrink-0 gap-1">
-                  <Button type="button" variant="ghost" size="sm" className="min-h-11" disabled={busy}
+                  <Button type="button" variant="ghost" size="sm" disabled={busy}
                     onClick={() => void run(async () => {
                       await setAccess({ customerId: member.customerId, status: member.status === "active" ? "disabled" : "active" });
                       toast.success(t("accessUpdated"));
                     })}>
                     {t(member.status === "active" ? "disableAccess" : "enableAccess")}
                   </Button>
-                  <Button type="button" variant="ghost" size="icon" className="min-h-11 min-w-11" disabled={busy}
-                    aria-label={t("removeMember", { name: member.displayName })}
+                  <IconButton disabled={busy}
+                    label={t("removeMember", { name: member.displayName })}
                     onClick={() => setRemoving(member)}>
                     <Trash2 />
-                  </Button>
+                  </IconButton>
                 </span> : null}
                 {removeResult?.customerId === member.customerId ? <p role="alert" className="basis-full text-sm text-destructive">{removeResult.message}</p> : null}
               </li>
