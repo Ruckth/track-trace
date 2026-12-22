@@ -214,6 +214,7 @@ Ticket. Customers never see steps, and no customer function reads them.
 | `steps POS-0042 screens.design=done receipt=in_progress` | Changes many steps in one call |
 | `steps POS-0042 totals.build=stuck --ask "…" --choices "A,B"` | Asks staff a question about one step |
 | `steps POS-0042 receipt.test=check --say "…"` | Asks staff to look at one step |
+| `steps POS-0042 receipt.test=check --code src/receipt.tsx:7-12` | Shows those lines beside the step. Repeat for up to 6 pieces |
 
 ```json
 {
@@ -234,8 +235,13 @@ States are `todo`, `in_progress`, `check`, `stuck` and `done`. The rules:
 - A change to a kind, a part or `all` moves only steps that are to do or in progress.
 - Only staff turn `check` into `done`, skip a step after approval, or remove a part.
   A `stuck` step needs an answer, or your own move back to `in_progress`.
-- `--say`, `--ask` and `--choices` describe one step. They leave with the state
-  they explain; a staff note stays until the step is done.
+- `--say`, `--ask`, `--choices` and `--code` describe one step. The words leave with
+  the state they explain; a staff note stays until the step is done, and code stays
+  until you link something newer.
+- `--code` copies the named lines, at most 60, and three lines around them, so staff
+  read what you saw even after the file changes. The file must be in a Git
+  repository. Git-ignored files, key files such as `.env*`, and lines that look like
+  a password or token are refused (`STEP_CODE_PRIVATE`), also by the server.
 - Steps of a resolved Ticket can be read but not changed. Reopen it first.
 - One call saves everything or nothing, and never changes the Ticket version.
   Repeating a `--request-id` returns the first result with `"replayed": true`.

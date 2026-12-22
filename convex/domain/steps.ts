@@ -8,7 +8,8 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { actorFields, type Actor } from "../authz";
 import { hashTicketRequest, normalizeRequestId } from "../ticket_requests";
-import { stepKind, stepState } from "../steps_schema";
+import { stepKind, stepLink, stepState } from "../steps_schema";
+import { validateStepCode } from "../../shared/step-code";
 import { formatTicketNumber, parseTicketReference } from "../../shared/ticket-numbers";
 import { agentMayChange, countSteps, NO_STEPS, resolveStepTarget, STARTER_KINDS, STEP_LIMITS, stepError, stepKey, stepName,
   stepTotal, stepWords, uniqueStepKey, validateKinds, validatePlan, type StepState } from "../../shared/ticket-steps";
@@ -87,9 +88,9 @@ async function saveSteps(ctx: MutationCtx, plan: Plan, changed: Array<{ part: Pa
   await ctx.db.patch(plan._id, { counts, updatedAt: now });
 }
 
-/** The next value of a step. Words from an earlier question or check never outlive the state they explain. */
+/** The next value of a step. Words from an earlier question or check never outlive the state they explain; links stay. */
 function moved(step: Step, state: StepState, now: number, words: Partial<Step> = {}): Step {
-  return { key: step.key, state, revision: step.revision + 1, updatedAt: now, ...words };
+  return { key: step.key, state, revision: step.revision + 1, updatedAt: now, ...(step.links ? { links: step.links } : {}), ...words };
 }
 
 const withStep = (steps: Step[], index: number, next: Step) => steps.map((step, at) => at === index ? next : step);
@@ -120,6 +121,18 @@ export const history = queryOperation({
       _id: event._id, action: event.action, agent: event.agent, by: (event.actorStaffId && names.get(event.actorStaffId)) ?? null,
       changed: event.changes.length, to: event.changes[0]?.to ?? null, removed: event.undo !== undefined && "removed" in event.undo, label: event.label ?? null, text: event.text ?? null, createdAt: event.createdAt,
     }));
+  },
+});
+
+const linksOf = (ctx: Ctx, ticketId: Id<"tickets">, part: string, step: string) =>
+  ctx.db.query("ticketStepLinks").withIndex("by_ticket", q => q.eq("ticketId", ticketId).eq("part", part).eq("step", step)).take(STEP_LIMITS.links);
+
+/** What to look at for one step, read only when somebody opens it. */
+export const links = queryOperation({
+  args: { id: v.id("tickets"), part: v.string(), step: v.string() },
+  handler: async (ctx, args) => {
+    if (!await readableTicket(ctx, ctx.actor, args.id)) return [];
+    return (await linksOf(ctx, args.id, args.part, args.step)).sort((a, b) => a.order - b.order).map(row => ({ _id: row._id, ...row.link }));
   },
 });
 
@@ -197,6 +210,7 @@ export const update = mutationOperation({
     ticket: v.string(),
     updates: v.array(v.object({ target: v.string(), state: stepState })),
     say: v.optional(v.string()), question: v.optional(v.string()), choices: v.optional(v.array(v.string())),
+    links: v.optional(v.array(stepLink)),
     requestId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -215,8 +229,10 @@ export const update = mutationOperation({
       throw stepError("STEP_UPDATE_INVALID", `--choices needs 2 to ${STEP_LIMITS.choices} different answers.`);
     }
     const targets = args.updates.map(item => ({ ...item, ...resolveStepTarget({ kinds: plan.kinds, parts }, item.target) }));
-    if ((say || question || choices) && (targets.length !== 1 || !targets[0].single)) {
-      throw stepError("STEP_UPDATE_INVALID", "--say, --ask and --choices describe one step, for example receipt.test=check.");
+    if (args.links && (!args.links.length || args.links.length > STEP_LIMITS.links)) throw stepError("STEP_UPDATE_INVALID", `Link at most ${STEP_LIMITS.links} things to one step.`);
+    const linked = args.links?.map(validateStepCode);
+    if ((say || question || choices || linked) && (targets.length !== 1 || !targets[0].single)) {
+      throw stepError("STEP_UPDATE_INVALID", "--say, --ask, --choices and --code describe one step, for example receipt.test=check.");
     }
     if (question && targets[0].state !== "stuck") throw stepError("STEP_UPDATE_INVALID", "--ask goes with stuck, for example totals.build=stuck.");
     if (choices && !question) throw stepError("STEP_UPDATE_INVALID", "--choices needs --ask.");
@@ -229,14 +245,19 @@ export const update = mutationOperation({
         const row = steps.get(at.part)!;
         const index = row.findIndex(step => step.key === at.step);
         const current = row[index];
-        const again = single && current.state === state && (say !== undefined || question !== undefined);
+        const again = single && current.state === state && (say !== undefined || question !== undefined || linked !== undefined);
         if (!again && !agentMayChange(current.state, state, single)) continue;
         row[index] = moved(current, state, now, {
           ...(say === undefined ? {} : { say }), ...(question === undefined ? {} : { question }), ...(choices === undefined ? {} : { choices }),
           // Staff see their own words beside the fix; the agent keeps the answer while it works.
           ...(state !== "done" && current.note !== undefined ? { note: current.note } : {}),
           ...(state !== "done" && current.answer !== undefined ? { answer: current.answer } : {}),
+          ...(linked ? { links: linked.length } : {}),
         });
+        if (linked) {
+          for (const old of await linksOf(ctx, ticket._id, at.part, at.step)) await ctx.db.delete(old._id);
+          for (const [order, link] of linked.entries()) await ctx.db.insert("ticketStepLinks", { ticketId: ticket._id, ...at, order, link, createdAt: now });
+        }
         changes.push({ part: at.part, step: at.step, from: current.state, to: state });
       }
     }

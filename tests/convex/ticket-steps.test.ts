@@ -275,3 +275,36 @@ test("staff lists and the open Ticket carry step totals; customers and plain Tic
   expect(theirs.page.some(item => "steps" in item)).toBe(false);
   expect(await f.t.query(api.tickets.getWorkspaceTicket, { token: f.customer, projectId: page.projectId, ticket: f.id })).not.toHaveProperty("steps");
 });
+
+const CODE = { kind: "code" as const, repo: "track-trace", path: "src/receipt.tsx", start: 4, from: 5, to: 6, text: "a\nb\nc\nd", commit: "874c503" };
+
+test("code stays with its step until the agent links something newer", async () => {
+  const f = await fixture();
+  const links = (part = "receipt", step = "test") => f.t.query(api.steps.links, { token: f.staff, id: f.id, part, step });
+  await f.send("receipt.test", "check", { say: "Look here", links: [CODE, { ...CODE, path: "src/total.ts" }] });
+  expect((await links()).map(link => link.path)).toEqual(["src/receipt.tsx", "src/total.ts"]);
+  expect(await f.step("receipt", "test")).toMatchObject({ state: "check", links: 2 });
+  // Staff decisions and Undo leave them alone.
+  const { eventId } = await f.decide("receipt", "test", { kind: "back", note: "Too small" });
+  expect(await f.step("receipt", "test")).toMatchObject({ state: "in_progress", links: 2 });
+  await f.t.mutation(api.steps.undo, { token: f.staff, eventId: eventId! });
+  expect(await f.step("receipt", "test")).toMatchObject({ state: "check", say: "Look here", links: 2 });
+  await f.send("receipt.test", "check", { links: [{ ...CODE, path: "src/new.ts" }] });
+  expect((await links()).map(link => link.path)).toEqual(["src/new.ts"]);
+  expect((await f.step("receipt", "test")).links).toBe(1);
+  expect(await links("payments", "build")).toEqual([]);
+  await expect(f.t.query(api.steps.links, { token: f.customer, id: f.id, part: "receipt", step: "test" })).rejects.toThrow("STAFF_ONLY");
+});
+
+test("the server refuses code that is private, wrong, too long or for many steps", async () => {
+  const f = await fixture();
+  for (const [link, code] of [
+    [{ ...CODE, path: ".env.local" }, "STEP_CODE_PRIVATE"], [{ ...CODE, path: "../other/a.ts" }, "STEP_CODE_INVALID"],
+    [{ ...CODE, text: `const token = "${"a1b2c3d4".repeat(4)}";`, start: 1, from: 1, to: 1 }, "STEP_CODE_PRIVATE"],
+    [{ ...CODE, to: 12 }, "STEP_CODE_INVALID"], [{ ...CODE, text: "x\n".repeat(80), to: 5 }, "STEP_CODE_TOO_LONG"],
+  ] as const) await expect(f.send("receipt.test", "check", { links: [link] })).rejects.toThrow(code);
+  await expect(f.send("screens.test", "done", { links: [CODE] })).rejects.toThrow("STEP_UPDATE_INVALID");
+  await expect(f.send("receipt.test", "check", { links: Array(7).fill(CODE) })).rejects.toThrow("STEP_UPDATE_INVALID");
+  expect((await f.step("receipt", "test")).state).toBe("todo");
+  expect(await f.t.run(ctx => ctx.db.query("ticketStepLinks").collect())).toEqual([]);
+});

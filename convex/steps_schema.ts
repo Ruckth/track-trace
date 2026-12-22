@@ -21,6 +21,13 @@ export const stepValue = v.object({
   answer: v.optional(v.string()),
   // Why staff sent it back; an empty note still marks a sent-back step.
   note: v.optional(v.string()),
+  // How many pages or pieces of code are linked. They load only when the step is opened.
+  links: v.optional(v.number()),
+});
+
+export const stepLink = v.object({
+  kind: v.literal("code"), repo: v.string(), path: v.string(), start: v.number(), from: v.number(), to: v.number(),
+  text: v.string(), commit: v.optional(v.string()),
 });
 
 const ticketId = v.id("tickets");
@@ -51,6 +58,9 @@ export const stepTables = {
   ticketParts: defineTable({ ticketId, ...partFields })
     .index("by_ticket", ["ticketId", "order"])
     .index("by_ticket_key", ["ticketId", "key"]),
+  // What to look at for one step. It stays with the step until the agent sends something newer.
+  ticketStepLinks: defineTable({ ticketId, part: v.string(), step: v.string(), order: v.number(), link: stepLink, createdAt: v.number() })
+    .index("by_ticket", ["ticketId", "part", "step"]),
   ticketStepEvents: defineTable({
     ticketId,
     action: stepAction,

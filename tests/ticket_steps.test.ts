@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { parseTicketArgs } from "../scripts/ticket/cli";
+import { readStepCode } from "../scripts/ticket/step-code";
 import { readPlanFile, stepsOutput } from "../scripts/ticket/steps";
 import type { TicketSteps } from "../scripts/ticket/remote";
+import { hasSecret, isPrivateCodePath } from "../shared/step-code";
 import { agentMayChange, countSteps, NO_STEPS, parsePlanFile, parseStepUpdates, resolveStepTarget, STARTER_KINDS, STEP_LIMITS,
   STEP_STATES, stepKey, uniqueStepKey, validateKinds, type StepState } from "../shared/ticket-steps";
 
@@ -117,6 +120,10 @@ test("ticket steps parses reads, plans and updates", () => {
     kind: "steps", deployment: "dev", ref, open: false,
     change: { updates: [{ target: "totals.build", state: "stuck" }], question: "Is tax inside?", choices: ["Inside", "On top"] },
   });
+  assert.deepEqual(parseTicketArgs(["steps", "TKT-0007", "a.test=check", "--code", "a.ts:1", "--code", "b.ts:2-3"]), {
+    kind: "steps", deployment: "dev", ref, open: false, code: ["a.ts:1", "b.ts:2-3"], change: { updates: [{ target: "a.test", state: "check" }] },
+  });
+  assert.throws(() => parseTicketArgs(["steps", "TKT-0007", "--code", "a.ts:1"]), cliFailure("STEPS_TARGET_REQUIRED"));
   assert.throws(() => parseTicketArgs(["steps", "TKT-0007", "a=done", "--plan", "x"]), cliFailure("STEPS_ONE_CHANGE"));
   assert.throws(() => parseTicketArgs(["steps", "TKT-0007", "--say", "x"]), cliFailure("STEPS_TARGET_REQUIRED"));
   assert.throws(() => parseTicketArgs(["steps", "TKT-0007", "a=dnoe"]), cliFailure("STEP_STATE_INVALID", /Did you mean "done"/));
@@ -154,4 +161,38 @@ test("output stays short and puts what staff said first", () => {
   assert.deepEqual([updated.changed, updated.requestId], [2, "r1"]);
   assert.match(stepsOutput("dev", { ticket: "TKT-0007", title: "T", status: "new", plan: null }, { open: false }).next!, /--plan/);
   assert.match(stepsOutput("dev", read(1, [step("design", "done")]), { open: false }).next!, /Staff resolve/);
+});
+
+test("--code copies the named lines with a little around them, never private or ignored files", async () => {
+  const root = mkdtempSync(join(tmpdir(), "step-code-"));
+  try {
+    const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { stdio: "ignore" });
+    git("init", "-q");
+    git("config", "remote.origin.url", "https://example.test/shop/receipts.git");
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src/receipt.tsx"), Array.from({ length: 200 }, (_, index) => `line ${index + 1}`).join("\n"));
+    writeFileSync(join(root, ".gitignore"), "dist\n");
+    mkdirSync(join(root, "dist"));
+    writeFileSync(join(root, "dist/out.js"), "built");
+    writeFileSync(join(root, ".env.local"), "KEY=1");
+    writeFileSync(join(root, "src/keys.ts"), `export const apiKey = "${"k3y".repeat(8)}";`);
+    symlinkSync(join(root, ".env.local"), join(root, "src/link.ts"));
+    const file = join(root, "src/receipt.tsx");
+    assert.deepEqual(await readStepCode(`${file}:7`), { kind: "code", repo: "receipts", path: "src/receipt.tsx", start: 4, from: 7, to: 7,
+      text: ["line 4", "line 5", "line 6", "line 7", "line 8", "line 9", "line 10"].join("\n") });
+    const long = await readStepCode(`${file}:1-60`);
+    assert.equal(long.text.split("\n").length, 60);
+    for (const [spec, code] of [
+      [`${file}:1-61`, "STEP_CODE_TOO_LONG"], [`${file}:190-201`, "STEP_CODE_INVALID"], [`${file}:9-3`, "STEP_CODE_INVALID"], [file, "STEP_CODE_INVALID"],
+      [`${join(root, "src/none.ts")}:1`, "STEP_CODE_UNREADABLE"], [`${join(root, "dist/out.js")}:1`, "STEP_CODE_PRIVATE"],
+      [`${join(root, ".env.local")}:1`, "STEP_CODE_PRIVATE"], [`${join(root, "src/keys.ts")}:1`, "STEP_CODE_PRIVATE"], [`${join(root, "src/link.ts")}:1`, "STEP_CODE_PRIVATE"],
+    ] as const) await assert.rejects(readStepCode(spec), cliFailure(code), spec);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("private files and keys are recognised, ordinary code is not", () => {
+  for (const path of [".env", "app/.env.production", "certs/site.pem", ".git/config", "id_ed25519", "config/credentials.json"]) assert.ok(isPrivateCodePath(path), path);
+  for (const path of ["src/env.ts", "src/key-map.ts", "docs/secret-santa.md", "src/tokens/list.tsx"]) assert.ok(!isPrivateCodePath(path), path);
+  assert.ok(hasSecret("-----BEGIN PRIVATE KEY-----") && hasSecret(`password: "${"x9".repeat(10)}"`));
+  assert.ok(!hasSecret('const token = await readToken();') && !hasSecret('label: "Password"') && !hasSecret('token: "short"'));
 });

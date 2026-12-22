@@ -47,6 +47,7 @@ import type { SessionTokens, TicketRemote } from "./remote";
 import type { TicketImages } from "./images";
 import { TicketSessions, credentialError, type StaffAccess } from "./session";
 import { readPageBundle } from "./pages";
+import { readStepCode } from "./step-code";
 import { readPlanFile, stepsOutput } from "./steps";
 
 export type TicketCliDeps = {
@@ -314,10 +315,12 @@ export async function runTicketCli(argv: string[], deps: TicketCliDeps): Promise
     if (command.kind === "steps") {
       const ticket = formatTicketNumber(command.ref.ticketNumber, command.ref.projectKey);
       const plan = command.plan === undefined ? undefined : await readPlanFile(command.plan);
+      // Files are read and checked before signing in, so a mistake needs no session.
+      const links = command.code && await Promise.all(command.code.map(readStepCode));
       if (plan || command.change) requestId = command.requestId ?? deps.newRequestId();
       const { url, token } = await sessions.requireStaff(target);
       const saved = plan ? await deps.remote.saveSteps(url, token, { ticket, ...plan, requestId: requestId! }) : undefined;
-      const updated = command.change ? await deps.remote.updateSteps(url, token, { ticket, ...command.change, requestId: requestId! }) : undefined;
+      const updated = command.change ? await deps.remote.updateSteps(url, token, { ticket, ...command.change, ...(links ? { links } : {}), requestId: requestId! }) : undefined;
       return succeed(jsonLine(stepsOutput(target, await deps.remote.readSteps(url, token, ticket), { open: command.open, requestId, ...saved, ...updated })));
     }
     if (command.kind === "pagePublish") {

@@ -1,5 +1,11 @@
 /* The step map. A wide Ticket spells every state; a narrow one, and the plan editor, show solid squares. */
 .step-box { container-type: inline-size; }
+.step-dot { width: .8125rem; height: .6875rem; border: 1px solid transparent; border-radius: 3px; background: hsl(var(--foreground) / .14); }
+.step-dot[data-state="done"] { background: hsl(var(--step-done)); }
+.step-dot[data-state="in_progress"] { background: hsl(var(--step-in-progress)); }
+.step-dot[data-state="check"] { background: hsl(var(--step-check)); }
+.step-dot[data-state="stuck"] { background: hsl(var(--step-stuck)); }
+.step-dot[data-state="skip"] { background: repeating-linear-gradient(135deg, hsl(var(--foreground) / .3) 0 1px, transparent 1px 4px); }
 .step-map { display: grid; gap: .625rem; align-items: start; --step-name: 7rem; }
 .step-scroll { min-width: 0; overflow-x: auto; }
 .step-map table {
