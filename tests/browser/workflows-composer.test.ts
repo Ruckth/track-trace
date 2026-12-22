@@ -979,6 +979,35 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
   });
 }
 
+for (const [device, language, viewport] of [["desktop", "th", { width: 1280, height: 900 }], ["phone", "en", { width: 390, height: 844 }]] as const) {
+  test(`${device} ${language}: the New Ticket window keeps its height while the upload setting and the file picker load`, async () => {
+    const { context, page } = await openWith(await browsers.get(), "customer", language, async context => {
+      const later = (run: () => void) => setTimeout(run, 400);
+      await context.routeWebSocket(url => url.pathname.endsWith("/sync"), socket => {
+        const server = socket.connectToServer();
+        server.onMessage(message => { later(() => { try { socket.send(message); } catch { /* The page has closed. */ } }); });
+      });
+      await context.route(/\/media-upload\.tsx/, async route => { await new Promise<void>(resolve => later(resolve)); await route.continue(); });
+      await context.addInitScript(() => {
+        const heights = new Set<number>();
+        Object.assign(window, { dialogHeights: heights });
+        const watch = () => {
+          const dialog = document.querySelector<HTMLElement>("[role=dialog]");
+          if (dialog) heights.add(dialog.offsetHeight);
+          requestAnimationFrame(watch);
+        };
+        requestAnimationFrame(watch);
+      });
+    }, { viewport });
+    try {
+      await page.locator('[data-slot="ticket-draft-files"]').waitFor({ state: "attached" });
+      await page.waitForTimeout(200);
+      const heights = await page.evaluate(() => [...(window as unknown as { dialogHeights: Set<number> }).dialogHeights]);
+      assert.ok(heights.length && Math.max(...heights) - Math.min(...heights) <= 2, `Window heights while loading: ${heights.join(", ")}`);
+    } finally { await context.close(); }
+  });
+}
+
 for (const role of ["staff", "customer"] as const) test(`${role}: Project switch keeps saved draft in its captured Project; text success and edit undo`, async () => {
   const { context, page, title, errors, uploads } = await open(role);
   try {

@@ -209,6 +209,8 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
     </div>
   </section>;
 
+  // Holds the empty picker's height while the upload setting and the picker load, so the dialog and its close button stay still.
+  const pickerLoading = <Loading className="min-h-24 sm:min-h-[9.75rem]" />;
   return <>
     <form className="space-y-3 sm:space-y-4" onSubmit={submit} noValidate>
       {guided && <h3 id={stepHeadingId} tabIndex={-1} data-composer-step-heading className="text-lg font-semibold">
@@ -237,12 +239,11 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
         <TicketRoutingFields projectId={owner.projectId} value={routingClassification}
           onChange={owner.setRoutingClassification} disabled={editsDisabled} />
       </div>}
-      {mediaEnabled && (!guided || currentStep === 2) && <div id={mediaId} role="group" aria-label={t("stepMedia")} tabIndex={-1} className="space-y-2">
+      {mediaEnabled !== false && (!guided || currentStep === 2) && <div id={mediaId} role="group" aria-label={t("stepMedia")} tabIndex={-1} className="space-y-2">
         {!guided && <p className="text-sm font-medium">{t("media")}</p>}
-        {/* Holds the empty picker's height, so the dialog and its close button stay still while it loads. */}
-        <Suspense fallback={<Loading className="min-h-24 sm:min-h-[9.75rem]" />}><MediaUploadField items={items} ticketTitle={title} onRenameAttachment={owner.renameAttachment} onItemsChange={setItems} onFilesAdded={owner.addFiles}
+        {mediaEnabled ? <Suspense fallback={pickerLoading}><MediaUploadField items={items} ticketTitle={title} onRenameAttachment={owner.renameAttachment} onItemsChange={setItems} onFilesAdded={owner.addFiles}
           onEditImage={setEditingItem} onPreviewItem={openMedia} onRequestRemove={requestPendingItemRemoval}
-          annotationCounts={annotationCounts} disabled={!active || editsDisabled} /></Suspense>
+          annotationCounts={annotationCounts} disabled={!active || editsDisabled} /></Suspense> : pickerLoading}
         {items.length ? <p className="text-sm leading-5 text-muted-foreground">{annotations.length ? t("pinSummary", { count: annotations.length }) : t("pinHint")}</p> : null}
       </div>}
       {(!guided || currentStep === 3) && <div className={guided ? "space-y-3" : "border-t border-border/60 sm:rounded-md sm:border"}>
