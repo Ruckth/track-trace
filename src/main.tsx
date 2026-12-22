@@ -1,3 +1,4 @@
+import { Surface } from "@/components/ui/surface";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BackendProvider } from "./app/convex-provider";
@@ -13,12 +14,12 @@ const convexUrl = import.meta.env.VITE_CONVEX_URL;
 function UnavailableWorkspace() {
   const { t } = useI18n();
   return <main className="aurora-canvas flex min-h-screen items-center justify-center p-6">
-    <div className="aurora-panel max-w-md space-y-3 p-6">
+    <Surface level="panel" className="max-w-md space-y-3">
       <h1 className="text-xl font-semibold">{t("serviceUnavailable")}</h1>
       <p>{t("serviceUnavailableHint")}</p>
       <Button onClick={() => window.location.reload()}>{t("reload")}</Button>
       {import.meta.env.DEV && <p className="text-sm text-muted-foreground"><code>VITE_CONVEX_URL</code></p>}
-    </div>
+    </Surface>
   </main>;
 }
 

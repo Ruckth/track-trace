@@ -13,12 +13,13 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuTrigger, useMenuAction,
 } from "@/components/ui/dropdown-menu";
-import { Dialog } from "@/components/ui/dialog";
+import { Dialog, DialogFooter } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
+import { Surface } from "@/components/ui/surface";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { pickProject } from "@/lib/projects";
 import { cn } from "@/lib/utils";
@@ -213,13 +214,12 @@ export function NewProjectDialog({
             {example ? s.keyPreview(example) : s.keyInvalid}
           </span>
         </Field>
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>{t("cancel")}</Button>
+        <DialogFooter busy={busy} onCancel={() => onOpenChange(false)}>
           <Button busy={busy} type="submit" disabled={!name.trim() || !example}>
             <Plus />
             {busy ? t("creatingProject") : t("createProject")}
           </Button>
-        </div>
+        </DialogFooter>
       </form>
     </Dialog>
   );
@@ -284,10 +284,10 @@ export function ProjectMembersDialog({
         <Button busy={busy} type="button" disabled={!eligible} onClick={() => void onInvite()}>
           <Plus />{t("createInviteLink")}
         </Button>
-        {link ? <div className="space-y-2 rounded-lg bg-muted/50 p-3" role="status">
+        {link ? <Surface className="space-y-2" role="status">
           <output className="block break-all rounded bg-muted p-2 font-mono text-xs">{link}</output>
           <Button type="button" variant="outline" onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success(t("linkCopied")), () => undefined)}>{t("copyLink")}</Button>
-        </div> : null}
+        </Surface> : null}
         {invitations?.length ? <div className="flex flex-wrap items-center gap-2 text-sm">
           <span>{t("invitationsPending", { count: String(invitations.length) })}</span>
           {invitations.map(invite => <Button key={invite.invitationId} type="button" size="sm" variant="ghost" disabled={busy}
@@ -302,7 +302,7 @@ export function ProjectMembersDialog({
         ) : members.length === 0 ? (
           <EmptyState icon={UsersRound} title={t("noMembers")} />
         ) : (
-          <ul className="divide-y divide-border/60 overflow-hidden rounded-lg bg-muted/40">
+          <Surface as="ul" level="list">
             {members.map((member) => (
               <li key={member.customerId} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
                 <span className="min-w-0 truncate text-sm">
@@ -326,7 +326,7 @@ export function ProjectMembersDialog({
                 {removeResult?.customerId === member.customerId ? <Notice className="basis-full">{removeResult.message}</Notice> : null}
               </li>
             ))}
-          </ul>
+          </Surface>
         )}
       </div>
       <AlertDialog open={removing !== null} onOpenChange={next => { if (!next) setRemoving(null); }}

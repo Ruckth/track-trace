@@ -9,7 +9,7 @@ import { after, test as nodeTest } from "node:test";
 import type { BrowserContextOptions } from "playwright";
 import { capture, EVIDENCE_DIR, newContext } from "../../scripts/browser-evidence";
 import { expectAccessible } from "./a11y";
-import { baseURL, copy, disclosure, suiteBrowser, type Language } from "./harness";
+import { answer, baseURL, copy, disclosure, suiteBrowser, type Language } from "./harness";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -156,3 +156,96 @@ test("a disclosure opens with the keyboard, loads once and lets its owner refuse
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
+
+test("a switcher moves with arrow keys and chooses with Enter, or as it moves when it acts like tabs", async () => {
+  const { context, page, errors } = await gallery("only=surfaces", desktop);
+  try {
+    const focused = () => page.evaluate(() => (document.activeElement as HTMLElement).dataset.value);
+    const pressed = (name: string) => page.getByRole("group", { name }).locator("[aria-pressed=true]").getAttribute("data-value");
+    await page.getByRole("group", { name: copy("en", "filterTickets") }).getByRole("button").first().focus();
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await focused(), "active");
+    assert.equal(await pressed(copy("en", "filterTickets")), "all", "moving does not choose");
+    await page.keyboard.press("Enter");
+    assert.equal(await pressed(copy("en", "filterTickets")), "active");
+    await page.keyboard.press("End");
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await focused(), "all", "the end wraps to the start");
+    const lanes = copy("en", "boardStatusTabs");
+    await page.getByRole("group", { name: lanes }).getByRole("button").first().focus();
+    await page.keyboard.press("End");
+    assert.equal(await pressed(lanes), "done");
+    assert.equal(await page.getByRole("group", { name: lanes }).locator("[tabindex='-1']").count(), 4, "Tab stops once");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("a dialog and its question return focus, and Escape answers only the question", async () => {
+  const { context, page, errors } = await gallery("only=overlays", desktop);
+  try {
+    const opener = page.getByRole("button", { name: "Dialog", exact: true });
+    const dialog = page.getByRole("dialog");
+    const topic = page.getByRole("textbox", { name: copy("en", "topic") });
+    const question = copy("en", "leaveTicketDraft");
+    const focused = (target: typeof topic) => target.evaluate(element => element === document.activeElement);
+    await opener.press("Enter");
+    await dialog.waitFor();
+    assert.ok(await focused(topic), "the first field takes focus");
+    await topic.press("Escape");
+    await answer(page, question, "Escape");
+    assert.equal(await dialog.isVisible(), true, "the dialog stays open");
+    assert.ok(await focused(topic), "focus returns to the field");
+    await topic.press("Escape");
+    await answer(page, question, "cancel");
+    await dialog.getByRole("button", { name: copy("en", "cancel"), exact: true }).click();
+    await answer(page, question, "confirm");
+    await dialog.waitFor({ state: "hidden" });
+    assert.ok(await focused(opener), "focus returns to the button that opened the dialog");
+    assert.equal(await page.getByTestId("overlay-log").textContent(), "no no yes");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+for (const [device, options, min] of [["desktop", desktop, 28], ["phone", phone, 44]] as const) for (const theme of ["light", "dark"] as const) {
+  test(`open dialog, question, menu and popover on ${device} ${theme}: sizes, edges and axe`, async () => {
+    const { context, page, errors } = await gallery(`only=overlays&theme=${theme}`, options);
+    try {
+      const shots = path.join(EVIDENCE_DIR, "public", "screenshots");
+      mkdirSync(shots, { recursive: true });
+      const check = async (name: string, selector: string) => {
+        const popup = page.locator(selector).filter({ visible: true }).last();
+        await popup.waitFor();
+        await popup.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)));
+        const report = await popup.evaluate(element => {
+          const box = element.getBoundingClientRect();
+          return { left: box.left, right: window.innerWidth - box.right, controls: [...element.querySelectorAll<HTMLElement>("button, [role=menuitem], input, select, textarea")].map(control => {
+            const size = control.getBoundingClientRect();
+            return { name: control.getAttribute("aria-label") || control.textContent?.trim() || control.tagName, width: size.width, height: size.height };
+          }) };
+        });
+        assert.ok(report.left >= 0 && report.right >= 0, `${name} stays inside the screen`);
+        assert.ok(report.controls.length > 0);
+        for (const control of report.controls) assert.ok(control.width >= min && control.height >= min, `${name}: ${control.name} is ${control.width}×${control.height}, expected ${min}`);
+        await expectAccessible(page, `gallery ${name} ${device} ${theme}`);
+        await page.screenshot({ path: path.join(shots, `overlay-${name}-${device}-${theme}.png`), animations: "disabled" });
+        await page.keyboard.press("Escape");
+        await popup.waitFor({ state: "hidden" });
+      };
+      await page.getByRole("button", { name: "Confirm", exact: true }).click();
+      await check("question", "[role=alertdialog]");
+      const more = page.getByRole("button", { name: copy("en", "customerQueueMore"), exact: true });
+      await more.click();
+      await check("menu", "[role=menu]");
+      assert.ok(await more.evaluate(element => element === document.activeElement), "Escape returns focus to the menu button");
+      const filters = page.locator("[data-slot=ticket-filter-trigger]");
+      assert.equal(await filters.innerText(), "2");
+      await filters.click();
+      await check("popover", "[data-slot=ticket-filter-panel]");
+      await page.getByRole("button", { name: "Dialog", exact: true }).click();
+      await page.getByRole("dialog").getByRole("button", { name: copy("en", "cancel"), exact: true }).waitFor();
+      await expectAccessible(page, `gallery dialog ${device} ${theme}`);
+      await page.screenshot({ path: path.join(shots, `overlay-dialog-${device}-${theme}.png`), animations: "disabled" });
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+}

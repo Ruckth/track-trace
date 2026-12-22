@@ -7,6 +7,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ProjectSwitcher } from "@/components/project-controls";
 import { Button, IconButton } from "@/components/ui/button";
+import { Segmented } from "@/components/ui/segmented";
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useRoutingCopy } from "@/features/routing/routing-copy";
 import { useI18n } from "@/lib/i18n";
@@ -22,19 +23,12 @@ export function StaffViewSwitcher({ view, archived, onSelect }: { view: ListView
   const { t } = useI18n();
   const copy = useExplorerCopy();
   const options = [
-    { value: "queue", label: t("queueLabel"), Icon: List },
-    { value: "board", label: copy.board, Icon: Columns3 },
-    { value: "table", label: copy.table, Icon: Table2 },
+    { value: "queue", label: t("queueLabel"), icon: List },
+    { value: "board", label: copy.board, icon: Columns3 },
+    { value: "table", label: copy.table, icon: Table2 },
   ] as const;
-  return <div id="staff-ticket-layout" role="group" aria-label={copy.view}
-    className="aurora-control inline-flex max-w-full rounded-lg p-0.5">
-    {options.filter(option => !archived || option.value !== "board").map(({ value, label, Icon }) => <Button type="button" key={value} size="sm" variant="ghost"
-      aria-pressed={value === view} onClick={() => onSelect(value)}
-      data-state={value === view ? "on" : "off"}
-      className={cn("gap-1.5 px-2.5 text-muted-foreground md:min-w-0", value === view && "bg-primary/15 text-primary shadow-sm hover:bg-primary/15")}>
-      <Icon aria-hidden /><span className="max-sm:sr-only">{label}</span>
-    </Button>)}
-  </div>;
+  return <Segmented id="staff-ticket-layout" label={copy.view} value={view} onChange={onSelect} iconsOnPhone
+    options={options.filter(option => !archived || option.value !== "board")} />;
 }
 
 type StaffNavigationProps = {

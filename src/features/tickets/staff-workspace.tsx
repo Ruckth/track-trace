@@ -18,6 +18,7 @@ import { Field } from "@/components/ui/field";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
+import { Surface } from "@/components/ui/surface";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
@@ -300,13 +301,13 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
       </div>
       <div className="mx-auto w-full min-w-0 py-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pt-4">
         {composer.hasDraft && !composer.open && composer.owner && composer.project &&
-          <aside className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2">
+          <Surface as="aside" className="mb-3 flex flex-wrap items-center justify-between gap-2 py-2">
             <div id="staff-draft-project" className="min-w-0">
               <p className="break-words text-sm font-medium">{composer.project.name} ({composer.project.key})</p>
               <p className="text-xs text-muted-foreground">{t("draftSessionHint")}</p>
             </div>
             {composer.foreignDraft && <DiscardTicketDraft owner={composer.owner} busy={composer.busy} startCurrent onDiscard={composer.startCurrentProject} />}
-          </aside>}
+          </Surface>}
         {!ticket && moves.recovery}
         {project === null ? <NoProjects headingId="staff-ticket-results" action={owner && legacyToolsEnabled ? <Button onClick={() => setTool("project")}>{t("newProject")}</Button> : undefined} /> :
           project === undefined ? <Loading id="staff-ticket-results" tabIndex={-1} rows={4} className="outline-none focus-visible:ring-2 focus-visible:ring-ring" /> : <>
@@ -411,6 +412,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
       <Suspense fallback={toolLoading}><TeamAdministration ownerStaffId={viewer.staffId} /></Suspense>
     </Dialog>}
     {!inlineDetail && detail}
+    {composer.prompt}
 
   </main>;
 }

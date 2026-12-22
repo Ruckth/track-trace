@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { stringifyWorkspaceSearch } from "@/app/workspace-search";
 import { APP_PATHS } from "@/lib/app-routes";
 import { Button, IconButton } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
+import { Dialog, DialogFooter } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, useMenuAction } from "@/components/ui/dropdown-menu";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -43,14 +43,14 @@ export function SavedSearchMenu({ staffId, projectId, projectKey, query, archive
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={!canSave} onClick={() => runMenu(() => { setName(query.trim().slice(0, 60)); setNaming(true); })}>{s.saveSearch}</DropdownMenuItem>
-        <p className="px-2.5 py-1.5 text-xs text-muted-foreground">{s.savedHint}</p>
+        <p className="px-2 py-1 text-xs text-muted-foreground">{s.savedHint}</p>
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={!canSave} onClick={() => runMenu(() => {
           // Sharing is explicit: the link carries the Project, query and archive scope; access is checked when opened.
           const link = `${window.location.origin}${APP_PATHS.staffHome}${stringifyWorkspaceSearch({ project: projectKey, q: query.trim(), ...(archived ? { filter: "archive" } : {}) })}`;
           void navigator.clipboard.writeText(link).then(() => toast.success(s.searchLinkCopied), () => toast.error(link));
         })}><Link2 aria-hidden />{s.copySearchLink}</DropdownMenuItem>
-        <p className="px-2.5 py-1.5 text-xs text-muted-foreground">{s.searchLinkWarning}</p>
+        <p className="px-2 py-1 text-xs text-muted-foreground">{s.searchLinkWarning}</p>
       </DropdownMenuContent>
     </DropdownMenu>
     <Dialog open={naming} onOpenChange={setNaming} title={s.saveSearchTitle} description={query}>
@@ -62,7 +62,7 @@ export function SavedSearchMenu({ staffId, projectId, projectKey, query, archive
         <Field label={s.saveName}>
           <Input autoFocus required maxLength={60} value={name} onChange={event => setName(event.target.value)} />
         </Field>
-        <div className="flex justify-end"><Button type="submit" disabled={!name.trim()}>{s.saveConfirm}</Button></div>
+        <DialogFooter onCancel={() => setNaming(false)}><Button type="submit" disabled={!name.trim()}>{s.saveConfirm}</Button></DialogFooter>
       </form>
     </Dialog>
   </>;

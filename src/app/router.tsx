@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { WorkspaceError } from "@/components/error-boundary";
 import { AppToaster } from "@/components/ui/sonner";
 import { Spinner } from "@/components/ui/spinner";
+import { Surface } from "@/components/ui/surface";
 import { CustomerJoinPage, CustomerRecoverPage, CustomerSignInPage, PendingIdentityPage, StaffInvitePage, StaffSignInPage } from "@/components/auth-screens";
 import { APP_PATHS, homePathForRole, loginPathForRole, normalizePathname } from "@/lib/app-routes";
 import { useI18n } from "@/lib/i18n";
@@ -73,10 +74,10 @@ function UnavailableRoute() {
   const customer = path.startsWith("/customer/");
   useEffect(() => { document.title = t("pageUnavailable"); }, [t]);
   return <main className="aurora-canvas grid min-h-screen place-items-center px-4">
-    <section className="aurora-panel space-y-3 p-6">
+    <Surface as="section" level="panel" className="space-y-3">
       <h1 ref={focusHeading} tabIndex={-1} className="text-xl font-semibold">{t("pageUnavailable")}</h1>
       <a className="text-primary underline" href={customer ? APP_PATHS.customerLogin : APP_PATHS.staffLogin}>{t(customer ? "customerSignIn" : "staffSignIn")}</a>
-    </section>
+    </Surface>
   </main>;
 }
 

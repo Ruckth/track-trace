@@ -28,7 +28,7 @@ async function expectFilterCount(count) {
   assert.equal(await filterTrigger().getAttribute("aria-label"), count ? `Filters, ${count} applied` : "Filters");
   if (count) {
     assert.equal(await indicator.isVisible(), true);
-    assert.equal(await indicator.innerText(), count === 1 ? "" : String(count));
+    assert.equal(await indicator.innerText(), String(count));
   } else assert.equal(await indicator.count(), 0);
 }
 async function clearFilters() {
@@ -105,7 +105,7 @@ try { await capture("explorer", "Ticket Explorer harness", async () => {
   const board = page.getByRole("region", { name: "Board", exact: true });
   const lane = status => board.locator(`[data-slot="kanban-column"][data-value="${status}"]`);
   const shortcuts = page.getByRole("group", { name: "Show tickets by status" });
-  const shortcut = status => shortcuts.locator(`button[data-status="${status}"]`);
+  const shortcut = status => shortcuts.locator(`button[data-value="${status}"]`);
   async function expectPhoneShortcuts(group, labels) {
     assert.equal(await group.getByRole("button").count(), labels.length);
     const boxes = await Promise.all(labels.map(async ([name, visibleLabel = name]) => {

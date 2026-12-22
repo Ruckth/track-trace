@@ -6,6 +6,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
+import { Surface } from "@/components/ui/surface";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { ROUTING_LIMITS } from "../../../shared/ticket-routing";
 import { useRoutingActions, type RoutingSettings } from "./adapters/convex";
@@ -87,7 +88,7 @@ export function RoutingAvailability({ projectId, settings }: {
     } catch (err) { setError(localizeError(err, t)); }
     finally { setBusy(false); }
   }
-  return <form className="space-y-2 rounded-lg border border-transparent bg-muted/40 p-3" onSubmit={save}>
+  return <Surface as="form" className="space-y-2" onSubmit={save}>
     <h3 className="font-medium">{copy.availability}</h3>
     {settings.owner && <StaffChoice label={copy.override} people={settings.people} value={staffId} exclude={[settings.staffId]}
       onChange={id => {
@@ -104,7 +105,7 @@ export function RoutingAvailability({ projectId, settings }: {
     <Button variant="outline" disabled={busy}>{copy.setAvailability}</Button>
     {message && <Notice tone="info">{message}</Notice>}
     {error && <Notice>{error}</Notice>}
-  </form>;
+  </Surface>;
 }
 
 function CodeFields<T extends Pick<Vocabulary, "code" | "en" | "th">>({ value, onChange, extra }: {
@@ -123,7 +124,7 @@ function CodeFields<T extends Pick<Vocabulary, "code" | "en" | "th">>({ value, o
 
 function VocabularyEditor({ title, value, onChange }: { title: string; value: Vocabulary[]; onChange: (next: Vocabulary[]) => void }) {
   const { copy } = useRoutingCopy();
-  return <fieldset className="min-w-0 space-y-3 rounded-lg border border-transparent bg-muted/40 p-3">
+  return <Surface as="fieldset" className="min-w-0 space-y-3">
     <legend className="px-1 text-sm font-medium">{title}</legend>
     {value.map((item, index) => {
       const change = (next: Vocabulary) => onChange(value.map((current, i) => i === index ? next : current));
@@ -137,12 +138,12 @@ function VocabularyEditor({ title, value, onChange }: { title: string; value: Vo
     })}
     <Button type="button" variant="outline" disabled={value.length >= ROUTING_LIMITS.vocabulary}
       onClick={() => onChange([...value, { code: "", en: "", th: "", meaning: "" }])}>{copy.addCode}</Button>
-  </fieldset>;
+  </Surface>;
 }
 
 function AreaEditor({ value, people, onChange }: { value: Area[]; people: Person[]; onChange: (next: Area[]) => void }) {
   const { copy } = useRoutingCopy();
-  return <fieldset className="min-w-0 space-y-3 rounded-lg border border-transparent bg-muted/40 p-3">
+  return <Surface as="fieldset" className="min-w-0 space-y-3">
     <legend className="px-1 text-sm font-medium">{copy.areas}</legend>
     {value.map((item, index) => {
       const change = (next: Area) => onChange(value.map((current, i) => i === index ? next : current));
@@ -161,12 +162,12 @@ function AreaEditor({ value, people, onChange }: { value: Area[]; people: Person
     })}
     <Button type="button" variant="outline" disabled={value.length >= ROUTING_LIMITS.areas}
       onClick={() => onChange([...value, { code: "", en: "", th: "", active: true, primary: [], fallback: [] }])}>{copy.addArea}</Button>
-  </fieldset>;
+  </Surface>;
 }
 
 function RulesEditor({ policy, onChange }: { policy: Policy; onChange: (rules: Policy["rules"]) => void }) {
   const { copy, language } = useRoutingCopy();
-  return <fieldset className="min-w-0 space-y-3 rounded-lg border border-transparent bg-muted/40 p-3">
+  return <Surface as="fieldset" className="min-w-0 space-y-3">
     <legend className="px-1 text-sm font-medium">{copy.rules}</legend>
     {policy.rules.map((item, index) => <div className="space-y-1 pb-1" key={index}>
       <div className="grid gap-2 sm:grid-cols-3">
@@ -187,7 +188,7 @@ function RulesEditor({ policy, onChange }: { policy: Policy; onChange: (rules: P
     </div>)}
     <Button type="button" variant="outline" disabled={policy.rules.length >= ROUTING_LIMITS.rules}
       onClick={() => onChange([...policy.rules, { product: "", symptom: "", area: "" }])}>{copy.addRule}</Button>
-  </fieldset>;
+  </Surface>;
 }
 
 export function RoutingSettingsForm({ projectId, settings }: {
@@ -220,13 +221,13 @@ export function RoutingSettingsForm({ projectId, settings }: {
 
   return <div className="space-y-3">
     <form className="space-y-3" onSubmit={save}>
-      <fieldset className="grid gap-3 rounded-lg border border-transparent bg-muted/40 p-3 sm:grid-cols-2">
+      <Surface as="fieldset" className="grid gap-3 sm:grid-cols-2">
         <legend className="px-1 text-sm font-medium">{copy.intake}</legend>
         <Roster label={copy.intake} people={settings.people} value={draft.intake} exclude={draft.backup ? [draft.backup] : []}
           onChange={intake => setDraft({ ...draft, intake })} />
         <StaffChoice label={copy.backup} people={settings.people} value={draft.backup ?? ""} exclude={draft.intake}
           onChange={backup => setDraft({ ...draft, backup })} />
-      </fieldset>
+      </Surface>
       {settings.directoryOverflow && <p className="text-sm text-muted-foreground">{copy.directoryOverflow}</p>}
       <AreaEditor value={draft.areas} people={settings.people} onChange={areas => setDraft({ ...draft, areas })} />
       <VocabularyEditor title={copy.products} value={draft.products} onChange={products => setDraft({ ...draft, products })} />

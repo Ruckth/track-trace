@@ -3,6 +3,7 @@ import type { Id } from "@convex/_generated/dataModel";
 import { Badge } from "@/components/ui/badge";
 import { Button, IconButton } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { Surface } from "@/components/ui/surface";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TicketCustomerReply } from "./ticket-customer-reply";
 import { TicketCard, type OpenTicket } from "./ticket-card";
@@ -56,7 +57,7 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
           </optgroup>)}
         </Select>
       </label>
-    {desktop ? <div className="aurora-panel overflow-hidden rounded-xl">
+    {desktop ? <Surface level="panel" className="overflow-hidden rounded-xl p-0 sm:p-0">
       <Table aria-label={c.table}>
         <TableHeader className="aurora-toolbar"><TableRow className="hover:bg-transparent">{columns.map(({field,label,className}) => <TableHead key={field} scope="col" className={cn("h-9", className)} aria-sort={sort.field === field ? sort.direction === "asc" ? "ascending" : "descending" : undefined}>
           <Button size="sm" variant="ghost" className="-ml-2 text-xs text-muted-foreground" onClick={() => onSort({field,direction: sort.field === field && sort.direction === "asc" ? "desc" : "asc"})}>{label}{sort.field === field ? sort.direction === "asc" ? <ArrowUp aria-hidden /> : <ArrowDown aria-hidden /> : <ArrowUpDown aria-hidden />}</Button>
@@ -74,10 +75,10 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
             onMove={(_id, status) => onMove(item, status)} onRestore={onRestore} /></TableCell>
         </TableRow>)}{!result.rows.length && <TableRow><TableCell colSpan={columns.length + 1} className="h-32 text-center text-muted-foreground">{emptyText}</TableCell></TableRow>}</TableBody>
       </Table>
-    </div> : <div className="space-y-2">
+    </Surface> : <div className="space-y-2">
       {result.rows.map(item => <TicketCard key={item._id} item={item} onSelect={onSelect} showUnscored
         onMove={(_id, status) => onMove(item, status)} onRestore={onRestore} busy={busy?.has(item._id)} />)}
-      {!result.rows.length && <p className="aurora-panel rounded-xl p-4 text-sm text-muted-foreground">{emptyText}</p>}
+      {!result.rows.length && <Surface level="panel" className="text-center text-sm text-muted-foreground">{emptyText}</Surface>}
     </div>}
     <nav aria-label={c.page} className="flex flex-wrap items-center justify-between gap-3">
       <p aria-live="polite" className="text-sm text-muted-foreground">{c.page} <span className="font-medium text-foreground">{result.page}</span> {c.of} {result.pages} · {items.length} {c.results}</p>

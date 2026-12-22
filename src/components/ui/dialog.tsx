@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { keepInnerFocus } from "@/components/ui/dialog-focus";
 import { useI18n } from "@/lib/i18n";
@@ -101,27 +102,37 @@ export function Dialog({ open, onOpenChange, title, description, dismissible = t
           (side || placement === "fullscreen")
             ? "inset-0 max-h-dvh rounded-none"
             : mobileFullScreen
-            ? "inset-x-2 bottom-[max(.5rem,env(safe-area-inset-bottom))] max-h-[calc(100dvh-max(.75rem,env(safe-area-inset-top))-max(.5rem,env(safe-area-inset-bottom)))] rounded-[1.25rem]"
+            ? "inset-x-2 bottom-[max(.5rem,env(safe-area-inset-bottom))] max-h-[calc(100dvh-max(.75rem,env(safe-area-inset-top))-max(.5rem,env(safe-area-inset-bottom)))] rounded-2xl"
             : "inset-x-2 bottom-[max(.5rem,env(safe-area-inset-bottom))] max-h-[calc(100dvh-max(.5rem,env(safe-area-inset-top))-max(.5rem,env(safe-area-inset-bottom)))] rounded-2xl",
           side
             ? "md:left-auto md:w-[min(42rem,75%)]"
-            : placement === "center" && "sm:bottom-auto sm:left-1/2 sm:right-auto sm:top-1/2 sm:w-[calc(100%-2rem)] sm:max-w-3xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:max-h-[calc(100dvh-2rem)] sm:rounded-[1.25rem]",
+            : placement === "center" && "sm:bottom-auto sm:left-1/2 sm:right-auto sm:top-1/2 sm:w-[calc(100%-2rem)] sm:max-w-3xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:max-h-[calc(100dvh-2rem)]",
           mobileWorkspace && "max-sm:inset-x-0 max-sm:bottom-auto max-sm:top-[var(--dialog-top,0px)] max-sm:flex max-sm:h-[var(--dialog-height,100dvh)] max-sm:max-h-none max-sm:flex-col max-sm:overflow-hidden max-sm:rounded-none",
           workspace && placement === "fullscreen" && "sm:flex sm:flex-col sm:overflow-hidden",
           "motion-safe:transition-[transform,opacity] data-ending-style:opacity-0 data-starting-style:opacity-0",
         )}>
-          <div ref={stickyEdge} className={cn("aurora-dialog-edge sticky top-0 z-20 flex shrink-0 items-start justify-between gap-3 border-b border-border/50 px-4 py-3.5 sm:px-5 sm:py-4", mobileWorkspace && "max-sm:items-center max-sm:px-3 max-sm:pb-1 max-sm:pt-[calc(.25rem+env(safe-area-inset-top))]")}>
+          <div ref={stickyEdge} className={cn("aurora-dialog-edge sticky top-0 z-20 flex shrink-0 items-center justify-between gap-3 border-b border-border/50 py-1.5 pe-2 ps-4", mobileWorkspace && "max-sm:pb-1 max-sm:ps-3 max-sm:pt-[calc(.25rem+env(safe-area-inset-top))]")}>
             <div className="min-w-0">
-              <BaseDialog.Title className={cn("break-words text-xl font-semibold leading-6 tracking-tight", mobileWorkspace && "max-sm:truncate max-sm:text-lg")}>{title}</BaseDialog.Title>
-              {description ? <BaseDialog.Description className={cn("mt-1 text-sm text-muted-foreground", mobileWorkspace && "max-sm:sr-only")}>{description}</BaseDialog.Description> : null}
+              <BaseDialog.Title className={cn("break-words text-base font-semibold leading-6 tracking-tight", mobileWorkspace && "max-sm:truncate")}>{title}</BaseDialog.Title>
+              {description ? <BaseDialog.Description className={cn("pb-0.5 text-xs text-muted-foreground", mobileWorkspace && "max-sm:sr-only")}>{description}</BaseDialog.Description> : null}
             </div>
-            <BaseDialog.Close disabled={!dismissible} className="aurora-control inline-flex size-control shrink-0 items-center justify-center rounded-full text-muted-foreground disabled:opacity-50 hover:bg-field hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={t("closeDialog")}>
-              <X className="size-4" />
+            {/* No hint: this button takes focus when many dialogs open, and the hint would cover their content. */}
+            <BaseDialog.Close disabled={!dismissible} aria-label={t("closeDialog")} render={<Button type="button" variant="ghost" size="icon" className="shrink-0 text-muted-foreground" />}>
+              <X aria-hidden />
             </BaseDialog.Close>
           </div>
-          <div className={cn("aurora-dialog-body p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:p-5", placement === "fullscreen" && "mx-auto max-w-4xl", workspace && placement === "fullscreen" && "sm:flex sm:min-h-0 sm:w-full sm:flex-1 sm:flex-col", mobileWorkspace && "w-full max-sm:flex max-sm:min-h-0 max-sm:flex-1 max-sm:flex-col max-sm:overflow-y-auto max-sm:px-3 max-sm:pt-2 max-sm:pb-[calc(.5rem+env(safe-area-inset-bottom))]")}>{children}</div>
+          <div className={cn("aurora-dialog-body p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]", placement === "fullscreen" && "mx-auto max-w-4xl", workspace && placement === "fullscreen" && "sm:flex sm:min-h-0 sm:w-full sm:flex-1 sm:flex-col", mobileWorkspace && "w-full max-sm:flex max-sm:min-h-0 max-sm:flex-1 max-sm:flex-col max-sm:overflow-y-auto max-sm:px-3 max-sm:pt-2 max-sm:pb-[calc(.5rem+env(safe-area-inset-bottom))]")}>{children}</div>
         </BaseDialog.Popup>
       </BaseDialog.Portal>
     </BaseDialog.Root>
   );
+}
+
+/** The last row of a dialog form: the main action at the end, an optional Cancel before it. */
+export function DialogFooter({ onCancel, busy, className, children }: { onCancel?: () => void; busy?: boolean; className?: string; children: React.ReactNode }) {
+  const { t } = useI18n();
+  return <div className={cn("flex flex-wrap items-center justify-end gap-2 pt-1", className)}>
+    {onCancel && <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>{t("cancel")}</Button>}
+    {children}
+  </div>;
 }

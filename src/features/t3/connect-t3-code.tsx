@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
+import { Dialog, DialogFooter } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
+import { Surface } from "@/components/ui/surface";
 import { useI18n } from "@/lib/i18n";
 import { T3_DAY_MS, T3_MAX_KEY_DAYS, t3HostPattern, t3ProofIntent, t3ProviderNames } from "../../../shared/t3-doctor";
 import { useT3Connection, type ConnectionChange, type RequestT3Proof } from "./adapters/connection";
@@ -113,7 +114,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
       {settings && <p className="mt-1 break-all text-sm text-muted-foreground">{settings.account}</p>}
     </header>
     {!settings ? <Loading label={copy.loading} /> : settings.issuing && release ? (
-      <form className="grid gap-4 rounded-xl border border-transparent bg-muted/40 p-4" onSubmit={event => {
+      <Surface as="form" className="grid gap-4" onSubmit={event => {
         event.preventDefault();
         if (busy || !project || !combination || !t3HostPattern.test(hostId) || !machineLabel.trim()) return;
         setIntent({ kind: "issue", projectId: project._id, hostId, machineLabel, days: Number(days), releaseId: release.id, combinationId: combination.id });
@@ -156,7 +157,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
           <Button type="submit" disabled={busy}>{copy.issue}</Button>
           <Button type="button" variant="outline" disabled={!project || !combination} onClick={() => void copySetup()}>{copy.copyPrompt}</Button>
         </div>
-      </form>
+      </Surface>
     ) : <p>{copy.unavailable}</p>}
     {status && <Notice tone="success">{status}</Notice>}
     {!intent && problem && <Notice>{problem}</Notice>}
@@ -170,7 +171,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
       {keys.status === "LoadingFirstPage" ? <Loading label={copy.loading} /> : !keys.results.length && <EmptyState title={copy.empty} />}
       <ul className="grid gap-2">
         {keys.results.map(key => {
-          return <li key={key.keyId} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-transparent bg-muted/40 p-3">
+          return <Surface as="li" key={key.keyId} className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 break-words text-sm">
               <p className="font-medium">{key.machineLabel} · {key.project ?? copy.unknown}</p>
               {team && <p className="break-all">{key.account ?? key.staffId}</p>}
@@ -188,7 +189,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
               {key.state !== "revoked" && <Button size="sm" variant="outline" type="button"
                 onClick={() => setIntent({ kind: "revoke", keyId: key.keyId })}>{copy.revoke}</Button>}
             </div>
-          </li>;
+          </Surface>;
         })}
       </ul>
       {(keys.status === "CanLoadMore" || keys.status === "LoadingMore") && <Button variant="outline" type="button"
@@ -203,10 +204,9 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
           <Input type="password" value={code} required maxLength={128} autoComplete="off" onChange={event => setCode(event.target.value)} />
         </Field>
         {problem && <Notice>{problem}</Notice>}
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={busy}>{intent?.kind === "revoke" ? copy.revoke : intent?.kind === "rotate" ? copy.rotate : copy.issue}</Button>
-          <Button type="button" variant="outline" disabled={busy} onClick={resetProof}>{copy.cancel}</Button>
-        </div>
+        <DialogFooter busy={busy} onCancel={resetProof}>
+          <Button type="submit" busy={busy}>{intent?.kind === "revoke" ? copy.revoke : intent?.kind === "rotate" ? copy.rotate : copy.issue}</Button>
+        </DialogFooter>
       </form> : intent && <form className="grid gap-3" onSubmit={event => {
         event.preventDefault();
         if (!busy) void challenge(intent.kind === "rotate" && rotationDays ? { ...intent, days: Number(rotationDays) } : intent);
@@ -216,14 +216,13 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
           <Input type="number" min={1} max={rotationMax} placeholder={copy.sameExpiry} value={rotationDays} onChange={event => setRotationDays(event.target.value)} />
         </Field>}
         {problem && <Notice>{problem}</Notice>}
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={busy}>{copy.request}</Button>
-          <Button type="button" variant="outline" disabled={busy} onClick={resetProof}>{copy.cancel}</Button>
-        </div>
+        <DialogFooter busy={busy} onCancel={resetProof}>
+          <Button type="submit" busy={busy}>{copy.request}</Button>
+        </DialogFooter>
       </form>}
     </Dialog>
     <Dialog open={Boolean(bearer)} onOpenChange={() => {}} dismissible={false} title={copy.secret} description={copy.secretHint}>
-      <output className="mb-4 block break-all rounded-md border border-transparent bg-muted/40 p-3 font-mono text-sm" onCopy={event => event.preventDefault()}>{bearer}</output>
+      <Surface className="mb-4"><output className="block break-all font-mono text-sm" onCopy={event => event.preventDefault()}>{bearer}</output></Surface>
       <Button type="button" onClick={() => setBearer("")}>{copy.done}</Button>
     </Dialog>
   </section>;
