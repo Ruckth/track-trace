@@ -253,6 +253,49 @@ pnpm ticket answers POS-0007
 `answeredAt`, `changedAt`, `locked` and, per question, `question`, `choices`
 (`id` and `label`), `other`, `text` and `note`.
 
+## Steps of a big Ticket
+
+`pnpm ticket steps <TICKET>` reads, plans and updates the steps staff see on the
+Ticket. Customers never see steps, and no customer function reads them.
+
+| You type | What happens |
+|---|---|
+| `steps POS-0042` | Prints every part with the state of each step |
+| `steps POS-0042 --open` | Prints only what is left. Steps with a staff answer (`answer`) or sent back (`sentBack`) come first |
+| `steps POS-0042 --plan steps.json` | Saves the plan. Until staff approve it, sending a new plan replaces it. After that, a plan only adds parts |
+| `steps POS-0042 screens.design=done receipt=in_progress` | Changes many steps in one call |
+| `steps POS-0042 totals.build=stuck --ask "…" --choices "A,B"` | Asks staff a question about one step |
+| `steps POS-0042 receipt.test=check --say "…"` | Asks staff to look at one step |
+
+```json
+{
+  "screens": { "steps": ["Design", "Build", "Thai", "Test", "Live"], "parts": { "Split bill": [], "Receipt": ["Design"] } },
+  "server": { "parts": ["Payments"] }
+}
+```
+
+Each top-level name is a kind of work with its own steps. The list after a part is
+what that part skips; use a plain list when nothing is skipped. `screens`,
+`server`, `devices` and `guides` have starter steps. A plan has at most 60 parts,
+8 kinds and 8 steps for each kind.
+
+States are `todo`, `in_progress`, `check`, `stuck` and `done`. The rules:
+
+- Nothing starts before staff approve the plan (`STEP_PLAN_NOT_APPROVED`).
+  Approval moves a New or Acknowledged Ticket to In progress.
+- A change to a kind, a part or `all` moves only steps that are to do or in progress.
+- Only staff turn `check` into `done`, skip a step after approval, or remove a part.
+  A `stuck` step needs an answer, or your own move back to `in_progress`.
+- `--say`, `--ask` and `--choices` describe one step. They leave with the state
+  they explain; a staff note stays until the step is done.
+- Steps of a resolved Ticket can be read but not changed. Reopen it first.
+- One call saves everything or nothing, and never changes the Ticket version.
+  Repeating a `--request-id` returns the first result with `"replayed": true`.
+  When two agents change the same step, the last one wins and history keeps both.
+
+Step errors exit with code `3` and carry the sentence to act on, for example
+`"recipt.test" is not in this plan. Did you mean "receipt.test"?`.
+
 ## Hosted pages
 
 Staff can publish an HTML file or a folder with an HTML entry page and its CSS,

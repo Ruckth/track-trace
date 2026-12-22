@@ -15,6 +15,7 @@ import type { Deployment } from "./deployment";
 import { inputError, usageError, validated } from "./errors";
 import { commandDefinition, type CommandOption, type TicketCommandDefinition } from "./registry";
 import { isTicketStatus, type TicketStatus } from "./status";
+import { stepsCommand, type StepsCommand } from "./steps";
 
 type TicketRequest = TicketContent & { requestId?: string; projectKey?: string };
 
@@ -37,6 +38,7 @@ export type TicketCommand =
   | { kind: "restore"; deployment: Deployment; ref: TicketRef; expectedVersion: number }
   | { kind: "ask"; deployment: Deployment; ref: TicketRef; file: string; send: boolean; neededBy?: number; requestId?: string }
   | { kind: "answers"; deployment: Deployment; ref: TicketRef }
+  | (StepsCommand & { deployment: Deployment; ref: TicketRef })
   | { kind: "pagePublish"; deployment: Deployment; ref: TicketRef; source: string; entry?: string; requestId?: string }
   | { kind: "pageList"; deployment: Deployment; ref: TicketRef }
   | { kind: "pageRevoke"; deployment: Deployment; ref: TicketRef; pageId: string };
@@ -102,7 +104,7 @@ function assertArity(definition: TicketCommandDefinition, positionals: string[])
   if (positionals.length < required) {
     throw usageError("MISSING_ARGUMENT", `${definition.name} requires ${definition.arguments[0]?.name ?? "an argument"}.`);
   }
-  if (positionals.length > definition.arguments.length) {
+  if (positionals.length > definition.arguments.length && !definition.arguments.at(-1)?.variadic) {
     throw usageError("UNEXPECTED_ARGUMENT", `${definition.name} received an unexpected argument "${positionals[definition.arguments.length]}".`);
   }
 }
@@ -165,6 +167,11 @@ class CommandInput {
     const ref = parseTicketReference(value);
     if (!ref) throw inputError("INVALID_TICKET", `"${value}" is not a Ticket reference. Expected KEY-####, for example TKT-0007.`);
     return ref;
+  }
+
+  /** Every argument from `index` on, for a command whose last argument repeats. */
+  rest(index: number) {
+    return this.scanned.positionals.slice(index);
   }
 
   positional(index: number) {
@@ -306,6 +313,8 @@ function buildCommand(input: CommandInput): TicketCommand {
       return askCommand(input);
     case "answers":
       return { kind: "answers", deployment, ref: input.ticketRef() };
+    case "steps":
+      return { deployment, ref: input.ticketRef(), ...stepsCommand(input) };
     case "page publish": {
       const entry = input.text("--entry");
       const requestId = input.text("--request-id");

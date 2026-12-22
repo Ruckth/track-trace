@@ -8,6 +8,7 @@ import * as identityHandlers from "../convex/identity";
 import { ConvexTicketRemote } from "../scripts/ticket/remote";
 import * as uploadHandlers from "../convex/uploads";
 import * as pageHandlers from "../convex/pages";
+import * as stepHandlers from "../convex/steps";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,7 +23,7 @@ import { EXIT, TicketCliError, remoteError, internalError } from "../scripts/tic
 import type { CredentialStore, StoredCredential } from "../scripts/ticket/keychain";
 import { COMMAND_REGISTRY, commandDiscoveryOutput, humanHelp } from "../scripts/ticket/registry";
 import type { TicketRef } from "../scripts/ticket/cli";
-import type { SessionTokens, TicketAttachInput, TicketDocument, TicketPagePublishInput, TicketRemote } from "../scripts/ticket/remote";
+import type { SessionTokens, TicketAttachInput, TicketDocument, TicketPagePublishInput, TicketRemote, TicketSteps } from "../scripts/ticket/remote";
 import { classifyRemoteError, runTicketCli, type TicketCliDeps } from "../scripts/ticket/run";
 import { toStoredTicketStatus, type TicketStatus } from "../scripts/ticket/status";
 
@@ -194,6 +195,20 @@ class FakeRemote implements TicketRemote {
   }
   async listPages(url: string, token: string, id: TicketDocument["_id"]) { this.record("listPages", url, token, id); return this.pages; }
   async revokePage(url: string, token: string, pageId: string) { this.record("revokePage", url, token, pageId); return true; }
+  steps: TicketSteps = { ticket: "TKT-0007", title: "Printer jams", status: "in_progress", plan: null };
+  stepError: Error | null = null;
+  async readSteps(url: string, token: string, reference: string) { this.record("readSteps", url, token, reference); return this.steps; }
+  async saveSteps(url: string, token: string, input: Parameters<TicketRemote["saveSteps"]>[2]) {
+    validateArgs(stepHandlers.savePlan, input);
+    this.record("saveSteps", url, token, input);
+    return { added: input.parts.length, replayed: false };
+  }
+  async updateSteps(url: string, token: string, input: Parameters<TicketRemote["updateSteps"]>[2]) {
+    validateArgs(stepHandlers.update, input);
+    this.record("updateSteps", url, token, input);
+    if (this.stepError) throw this.stepError;
+    return { changed: input.updates.length, replayed: false };
+  }
 }
 
 function fixture() {
@@ -807,7 +822,7 @@ test("every CLI transport call satisfies the real registered argument validators
   const originalQuery = ConvexHttpClient.prototype.query;
   const originalMutation = ConvexHttpClient.prototype.mutation;
   const originalAction = ConvexHttpClient.prototype.action;
-  const handlers: Record<string, Record<string, object>> = { auth: authHandlers, identity: identityHandlers, projects: projectHandlers, tickets: ticketHandlers, uploads: uploadHandlers, pages: pageHandlers };
+  const handlers: Record<string, Record<string, object>> = { auth: authHandlers, identity: identityHandlers, projects: projectHandlers, tickets: ticketHandlers, uploads: uploadHandlers, pages: pageHandlers, steps: stepHandlers };
   const called = new Set<string>();
   const invoke = (reference: Parameters<typeof getFunctionName>[0], args: unknown) => {
     const name = getFunctionName(reference);
@@ -855,7 +870,10 @@ test("every CLI transport call satisfies the real registered argument validators
     await remote.restore(url, token, ref, 0);
     await remote.listPages(url, token, ticket()._id);
     await remote.revokePage(url, token, "page-id");
-    assert.equal(called.size, 20);
+    await remote.readSteps(url, token, "TKT-0007");
+    await remote.saveSteps(url, token, { ticket: "TKT-0007", requestId: "request", kinds: [], parts: [] });
+    await remote.updateSteps(url, token, { ticket: "TKT-0007", requestId: "request", updates: [{ target: "all", state: "done" }] });
+    assert.equal(called.size, 23);
   } finally {
     ConvexHttpClient.prototype.query = originalQuery;
     ConvexHttpClient.prototype.mutation = originalMutation;
@@ -1093,4 +1111,28 @@ test("answers prints each question with chosen labels, notes and lock state", as
       { id: "q2", question: "Why?", choices: [], other: null, text: null, note: null },
     ],
   }] });
+});
+
+test("ticket steps sends one change, reports its request id and explains a typo", async () => {
+  const { deps, remote } = fixture();
+  const run = (...argv: string[]) => runTicketCli(["steps", "TKT-0007", ...argv], deps);
+  const read = await run();
+  assert.equal(read.exitCode, EXIT.ok);
+  assert.match(JSON.parse(read.stdout).next, /--plan/);
+  assert.deepEqual(remote.calls.filter(call => call.method !== "currentSession").map(call => call.method), ["readSteps"]);
+
+  const updated = JSON.parse((await run("receipt.test=check", "--say", "Look", "--request-id", "r1")).stdout);
+  assert.deepEqual([updated.ok, updated.changed, updated.requestId], [true, 1, "r1"]);
+  assert.deepEqual(remote.calls.find(call => call.method === "updateSteps")!.args[2],
+    { ticket: "TKT-0007", requestId: "r1", updates: [{ target: "receipt.test", state: "check" }], say: "Look" });
+
+  remote.stepError = new ConvexError({ code: "STEP_NOT_FOUND", detail: '"recipt.test" is not in this plan. Did you mean "receipt.test"?' });
+  const typo = await run("recipt.test=done");
+  assert.equal(typo.exitCode, EXIT.invalidInput);
+  const failure = JSON.parse(typo.stderr);
+  assert.equal(failure.code, "STEP_NOT_FOUND");
+  assert.match(failure.message, /Did you mean "receipt.test"/);
+  assert.ok(failure.requestId);
+  remote.stepError = new ConvexError({ code: "STEP_PLAN_NOT_APPROVED" });
+  assert.match(JSON.parse((await run("receipt.test=done")).stderr).message, /have not approved/);
 });

@@ -11,6 +11,8 @@ type CommandArgument = {
   name: string;
   description: string;
   required: boolean;
+  /** The last argument may repeat. */
+  variadic?: boolean;
 };
 
 export type TicketCommandDefinition = {
@@ -201,6 +203,25 @@ export const COMMAND_REGISTRY = [
     interactive: false,
     arguments: [TICKET_ARGUMENT],
     options: [PROD],
+  },
+  {
+    name: "steps",
+    summary: "Read, plan or update the steps of a big Ticket.",
+    authentication: "staff",
+    interactive: false,
+    arguments: [
+      TICKET_ARGUMENT,
+      { name: "target=state", description: "What to change, for example screens.design=done or receipt=in_progress; repeat freely. States: todo, in_progress, check, stuck, done.", required: false, variadic: true },
+    ],
+    options: [
+      { name: "--plan", value: "steps.json", description: "Save a plan: { \"screens\": { \"steps\": [\"Design\", \"Build\"], \"parts\": { \"Receipt\": [\"Design\"] } } }. The list after a part is what to skip." },
+      { name: "--say", value: "text", description: "One sentence about the single step being changed." },
+      { name: "--ask", value: "question", description: "The question a stuck step needs answered." },
+      { name: "--choices", value: "a,b", description: "Two to four short answers to --ask, separated by commas." },
+      { name: "--open", description: "Only list what is left for the agent, with staff answers and notes." },
+      { name: "--request-id", value: "id", description: "Retry key; generated when omitted." },
+      PROD,
+    ],
   },
   {
     name: "page publish",

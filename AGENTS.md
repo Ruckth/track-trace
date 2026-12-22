@@ -103,6 +103,29 @@ pnpm ticket create --title "<title>" --description "<description>" --project <KE
 
 `pnpm ticket --help` documents every flag. Details and setup: [docs/ticket-cli.md](docs/ticket-cli.md).
 
+## Steps of a big Ticket
+
+When a Ticket has many small steps, keep its step plan current while you work.
+Staff approve the plan once, then see every step and answer what needs them.
+
+```bash
+pnpm ticket steps POS-0042 --plan steps.json                      # save a plan; staff approve it in the app
+pnpm ticket steps POS-0042 --open                                 # what is left, with staff answers and notes first
+pnpm ticket steps POS-0042 screens.design=done receipt.build=in_progress
+pnpm ticket steps POS-0042 totals.build=stuck --ask "Is tax inside the price?" --choices "Inside,Added on top"
+pnpm ticket steps POS-0042 receipt.test=check --say "Each guest gets their own total."
+```
+
+- `steps.json`: `{ "screens": { "steps": ["Design", "Build"], "parts": { "Receipt": ["Design"] } } }`.
+  The list after a part is what it skips. `screens`, `server`, `devices` and
+  `guides` have starter steps when `steps` is left out.
+- Name one step (`receipt.test`), one step of a kind (`screens.design`), a part, a
+  kind or `all`. Group changes leave finished, skipped, stuck and to-check steps alone.
+- Use `check` when a person should look and `stuck` with `--ask` when you need an
+  answer. Only staff turn `check` into done. Run `--open` before you continue.
+- One call saves everything or nothing. A typo changes nothing and names the
+  nearest step. Details: [docs/ticket-cli.md#steps-of-a-big-ticket](docs/ticket-cli.md#steps-of-a-big-ticket).
+
 ## Publishing a Ticket page
 
 When the user asks for an HTML result on a Ticket, publish it and send the

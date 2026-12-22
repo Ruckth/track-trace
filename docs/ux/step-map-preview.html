@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step map: final preview</title>
+<style>
+/* Fallback theme, used only when the page is opened on its own. */
+:where(:root){color-scheme:light dark;--background:light-dark(#eef3fa,#0f1624);--foreground:light-dark(#171d26,#f1f5f9);--card:light-dark(#fff,#1d2839);--popover:light-dark(#fff,#1a2333);--primary:light-dark(#1059b1,#6fd6f0);--primary-foreground:light-dark(#fff,#0d1a2c);--ring:light-dark(#1059b1,#7ddcf0);--radius:10px;--font-sans:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;--font-mono:ui-monospace,Menlo,monospace}
+:where(html){background:var(--background)}
+:root{
+  --done:light-dark(#10a37f,#12b08c);--working:light-dark(#f2a600,#d28e05);--check:light-dark(#6a4ce2,#9180ee);--stuck:#dc3c3d;
+  --quiet:color-mix(in srgb,var(--foreground) 74%,transparent);--line:color-mix(in srgb,var(--foreground) 15%,transparent);--empty:color-mix(in srgb,var(--foreground) 7%,transparent);
+  --sky:light-dark(#0369a1,#7dd3fc);--indigo:light-dark(#4338ca,#a5b4fc);
+}
+*{box-sizing:border-box}html,body{margin:0}
+body{font:14px/1.45 var(--font-sans);color:var(--foreground);padding:2px;display:grid;gap:10px}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer;background:none;border:0;padding:0}
+h1,h2,h3,p{margin:0;font-weight:600}h1:focus,h2:focus,h3:focus{outline:none}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.quiet{color:var(--quiet);font-weight:400}.num{font-variant-numeric:tabular-nums}.mono{font-family:var(--font-mono);font-size:12.5px}
+.done{--c:var(--done)}.in_progress{--c:var(--working)}.check{--c:var(--check)}.stuck{--c:var(--stuck)}.todo,.skip{--c:var(--quiet)}
+svg.s{width:12px;height:12px;flex:none;color:var(--c);--knock:var(--card)}
+svg.s.new{color:var(--sky)}svg.s.acknowledged{color:var(--indigo)}svg.s.waiting{color:var(--check)}svg.s.resolved{color:var(--done)}
+svg.k{width:14px;height:14px;flex:none}.word{display:inline-flex;gap:6px;align-items:center}
+
+/* controls of the preview itself */
+.stagebar{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between}
+.pair{display:flex;padding:2px;border-radius:9px;background:var(--empty);max-width:100%}
+.pair.wide{width:max-content}.pair button{min-height:var(--h,30px);padding:0 11px;border-radius:7px;font-size:13px;white-space:nowrap}
+.pair [aria-pressed=true]{background:var(--card);box-shadow:0 0 0 1px var(--line);font-weight:600}
+.right{display:flex;gap:8px}
+.agent{font-size:12.5px}.agent summary{cursor:pointer;color:var(--quiet);width:max-content;min-height:28px;padding:4px 0}
+.agent code{display:block;padding:10px 12px;border-radius:8px;background:var(--empty);font:11.5px/1.7 var(--font-mono);overflow-wrap:anywhere;white-space:pre-wrap}
+
+/* the app */
+main{container-type:inline-size;border:1px solid var(--line);border-radius:16px;background:var(--card);width:100%;margin:0 auto}
+.phone main{width:375px;max-width:100%;border:6px solid color-mix(in srgb,var(--foreground) 22%,var(--background));border-radius:34px}
+.in{--h:32px;padding:18px 20px;display:grid;gap:14px}
+.ref{font-size:12.5px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;font-weight:400}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.in h1{font-size:18px;line-height:1.3;margin-top:4px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--h);padding:0 13px;border-radius:9px;font-size:13.5px;font-weight:600;white-space:nowrap;box-shadow:inset 0 0 0 1px var(--line)}
+.btn:hover{box-shadow:inset 0 0 0 1px var(--quiet)}
+.btn.go{background:var(--primary);color:var(--primary-foreground,#fff);box-shadow:none}.btn.go:hover{filter:brightness(1.08)}
+.btn.text{box-shadow:none;padding:0 6px;text-decoration:underline;text-underline-offset:3px}
+.btn.pick{box-shadow:inset 0 0 0 1.5px var(--primary)}.btn[disabled]{opacity:.5;cursor:default}
+.steps{border:1px solid var(--line);border-radius:13px;padding:14px;display:grid;gap:12px}
+.bar{display:flex;gap:2px;height:8px;flex:1;min-width:60px}.bar i{border-radius:2px;background:var(--c);min-width:3px;transition:flex-grow .4s}.bar i.todo{background:color-mix(in srgb,var(--foreground) 15%,transparent)}
+.total{display:flex;align-items:center;gap:12px;font-size:13px}
+.badge{display:inline-grid;place-items:center;min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:var(--primary);color:var(--primary-foreground,#fff);font-size:12px;font-weight:700;margin-left:5px}
+.call{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--c) 15%,transparent)}
+.call p{font-size:14px}
+.hello{display:grid;justify-items:center;gap:10px;padding:26px 10px;text-align:center}.hello p{font-size:16px}
+.steps>h2{font-size:15px}.said{display:grid;gap:3px}.said h3{font-size:20px;line-height:1.3;text-wrap:balance}
+.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-height:var(--h)}.acts .gap{flex:1}
+.acts form{display:flex;gap:8px;flex:1}.acts input{flex:1;min-width:0}
+.in input,.in select{min-height:var(--h);border-radius:9px;border:1px solid color-mix(in srgb,var(--foreground) 45%,transparent);background:var(--card);padding:0 11px;font-size:13.5px;min-width:0}
+.addpart{display:flex;gap:8px}.addpart input{flex:1}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px}
+.more{border-top:1px solid var(--line)}.more+.more{margin-top:-14px}
+.more summary{cursor:pointer;min-height:40px;display:flex;align-items:center;gap:8px;font-weight:600;font-size:13.5px}.more summary::before{content:"›";width:10px;color:var(--quiet);transition:rotate .15s}.more[open] summary::before{rotate:90deg}
+.more ul{list-style:none;margin:0 0 10px;padding:0 0 0 18px;display:grid;gap:6px;font-size:13px}.more li{display:flex;gap:8px;align-items:baseline}.more li b{font-weight:600;white-space:nowrap}
+
+/* map */
+.map{display:grid;gap:10px;align-items:start}
+table{border-collapse:separate;border-spacing:2px;table-layout:fixed;width:100%}th{font-weight:400;text-align:left;padding:0}td{padding:0}
+thead th{font-size:12px;color:var(--quiet);height:22px;padding-left:7px}thead th:first-child{font-size:13px;font-weight:600;color:var(--foreground);padding-left:0}
+.name{width:122px}.part{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:13.5px}.part>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cell{position:relative;display:flex;align-items:center;gap:6px;width:100%;height:var(--h);padding:0 7px;border-radius:6px;font-size:12.5px;overflow:hidden;white-space:nowrap;background:color-mix(in srgb,var(--c) 17%,transparent);transition:background-color .3s}
+.cell b{font-weight:400;overflow:hidden;text-overflow:ellipsis;flex:1;text-align:left}.cell.in_progress b,.cell.check b,.cell.stuck b{font-weight:600}
+.cell.todo{background:none;box-shadow:inset 0 0 0 1px var(--line);color:var(--quiet)}
+.cell.skip{color:var(--quiet);background:repeating-linear-gradient(135deg,var(--empty) 0 3px,transparent 3px 7px)}
+.cell:hover{box-shadow:inset 0 0 0 1.5px var(--c)}.cell[aria-disabled]{cursor:default}
+.cell .has{width:13px;height:13px;color:var(--quiet)}
+.dim .cell:not(.hit){opacity:.3}.dim .cell:not(.hit)>*{visibility:hidden}
+.cell.new{animation:pop .9s ease-out}@keyframes pop{0%{transform:scale(.8)}35%{transform:scale(1.06)}60%{transform:none}}
+.heat .cell{height:28px;justify-content:center;padding:0;background:var(--c)}.heat .cell b{display:none}.heat .cell svg.s{color:#fff;--knock:var(--c)}.heat .cell.in_progress svg.s{color:#161616}
+.heat .cell.todo{background:var(--empty);box-shadow:none}.heat .cell.todo svg.s{display:none}
+.heat .cell.skip{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--foreground) 13%,transparent) 0 2px,transparent 2px 6px)}.heat .cell.skip svg.s{color:var(--quiet)}
+.heat .has{position:absolute;top:4px;right:4px;width:5px!important;height:5px!important;border-radius:50%;background:#fff}.heat .has *{display:none}
+.heat.edit .cell.todo svg.s{display:block;color:var(--quiet)}
+.heat thead th:not(:first-child){text-align:center;padding:0;font-size:11.5px}.heat .name{width:118px}
+.del{width:26px;min-height:28px;border-radius:6px;font-size:16px;line-height:1;color:var(--quiet);flex:none}.del:hover{background:var(--empty);color:var(--foreground)}
+@container (min-width:600px){.heat{grid-template-columns:1fr 1fr;gap:14px 24px}}
+.legend{display:flex;flex-wrap:wrap;gap:2px;margin:0 -8px}.legend button{display:flex;align-items:center;gap:6px;min-height:var(--h);padding:0 8px;border-radius:8px;font-size:13px;white-space:nowrap}
+.legend button:hover,.legend [aria-pressed=true]{background:var(--empty)}.legend [aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--quiet)}
+.states{display:flex;flex-wrap:wrap;gap:4px}.states button{display:flex;align-items:center;gap:6px;min-height:var(--h);padding:0 11px;border-radius:9px;font-size:13px;box-shadow:inset 0 0 0 1px var(--line);white-space:nowrap}
+.states [aria-checked=true]{background:color-mix(in srgb,var(--c) 20%,transparent);box-shadow:inset 0 0 0 1.5px var(--c);font-weight:600}
+
+/* linked page, code or photo */
+.look{display:grid;grid-template-columns:minmax(0,1fr) 184px;gap:20px;align-items:start}
+.view{border:1px solid var(--line);border-radius:11px;overflow:hidden}
+.tabs{display:flex;gap:2px;padding:4px;border-bottom:1px solid var(--line);background:var(--empty)}
+.tabs button{display:flex;align-items:center;gap:6px;min-height:var(--h);padding:0 11px;border-radius:7px;font-size:13px}.tabs [aria-selected=true]{background:var(--card);box-shadow:0 0 0 1px var(--line);font-weight:600}
+.path{display:flex;flex-wrap:wrap;gap:2px 7px;padding:7px 12px;font:12px/1.4 var(--font-mono);border-bottom:1px solid var(--line)}
+.path span:not(:last-child)::after{content:"›";margin-left:7px;color:var(--quiet)}.path span:last-child{font-weight:700}
+.sheet{height:236px;overflow:auto;position:relative;overscroll-behavior:contain}
+.about{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;justify-content:space-between;padding:7px 7px 7px 12px;border-top:1px solid var(--line);min-height:calc(var(--h) + 14px);font-size:13px;font-weight:400}
+.spots{display:flex;gap:4px}.spots button{min-height:var(--h);padding:0 10px;border-radius:8px;font-size:13px;box-shadow:inset 0 0 0 1px var(--line)}.spots [aria-pressed=true]{box-shadow:inset 0 0 0 2px #346bf1;font-weight:600}
+.pg{background:#fff;color:#1d2430;padding:18px 24px 40px;font:14px/1.45 Arial,Helvetica,sans-serif;min-height:100%}.pg h3{font-size:18px;margin-bottom:8px}.pg p{font-weight:400}
+.pg .r{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #e6e9ee}.pg .b{display:block;padding:12px;border-radius:9px;background:#1a53c5;color:#fff;font-weight:700;text-align:center}
+.pg .o{display:inline-block;border:1px solid #8d97a8;border-radius:20px;padding:5px 12px;margin:3px 3px 3px 0}.pg .o.y{background:#1d2430;color:#fff}.pg small{color:#5b6475}
+.pg ol{margin:0;padding:0;list-style:none;display:grid;gap:10px}.pg li{display:flex;gap:10px;align-items:center}.pg li b{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#1a53c5;color:#fff;font-size:12px;flex:none}
+.spot{border-radius:8px;margin:18px 0;outline-offset:4px}.spot.on{outline:3px solid #346bf1;box-shadow:0 0 0 4px #fff,0 0 0 12px #346bf133;animation:ring 1.3s ease-out}
+@keyframes ring{0%{box-shadow:0 0 0 4px #fff,0 0 0 28px #346bf100}45%{box-shadow:0 0 0 4px #fff,0 0 0 16px #346bf155}}
+.code{padding:10px 0;font:12.5px/1.75 var(--font-mono);min-width:max-content}.code div{display:flex;padding-right:14px;border-left:3px solid transparent;color:var(--quiet)}
+.code div.on{background:color-mix(in srgb,#346bf1 20%,transparent);border-color:#346bf1;color:var(--foreground)}.code i{width:38px;flex:none;text-align:right;padding-right:14px;font-style:normal;user-select:none}.code span{white-space:pre}
+.photo{background:#5d6470;min-height:100%;display:grid;place-items:center;padding:14px}.photo svg{height:206px}
+.none{height:96px;display:grid;place-items:center;color:var(--quiet)}
+.mini{display:grid;gap:3px;font-size:12px}.mini p{font-size:12px;margin-top:6px}.mini p:first-child{margin-top:0}.mini div{display:flex;gap:3px;align-items:center;color:var(--quiet)}.mini span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mini i,.row5 i{width:15px;height:13px;border-radius:3px;background:var(--c)}.mini i.todo,.row5 i.todo{background:var(--empty)}.mini i.skip,.row5 i.skip{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--foreground) 16%,transparent) 0 2px,transparent 2px 5px)}
+.mini i.gone{background:none}.mini .me{color:var(--foreground);font-weight:600}i.cur{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--c)}
+.row5{display:none;gap:3px;margin-left:auto}
+
+/* list and customer */
+.list{border:1px solid var(--line);border-radius:13px;overflow:hidden}.row{display:grid;gap:3px;padding:11px 14px;width:100%;text-align:left}.row+.row{border-top:1px solid var(--line)}button.row:hover{background:var(--empty)}
+.row .t{display:flex;gap:9px;align-items:center;justify-content:space-between;font-weight:600}.row .ref{padding-left:20px}.row .bar{flex:0 0 120px;height:6px}
+.chip{display:inline-flex;gap:5px;align-items:center;padding:2px 9px;border-radius:7px;font-size:12.5px;font-weight:600;background:color-mix(in srgb,var(--c) 17%,transparent);white-space:nowrap}
+.cust{max-width:440px;width:100%;margin:0 auto;display:grid;gap:12px}.issue{border:1px solid var(--line);border-radius:13px;padding:14px;display:grid;gap:4px}
+.bubble{background:var(--empty);border-radius:13px 13px 13px 3px;padding:12px 14px;display:grid;gap:10px}.bubble form{display:flex;gap:8px}.bubble input{flex:1}
+
+@container (max-width:599px){
+  .in{--h:44px;padding:16px 13px;gap:13px}.steps{padding:12px 10px;margin:0 -3px}
+  .said h3{font-size:19px}.look{grid-template-columns:minmax(0,1fr)}.look>.mini{display:none}.row5{display:flex}
+  .sheet{height:262px}.code{min-width:0}.code span{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
+  .heat .cell{height:44px;border-radius:8px}.heat .name{width:100px}.heat thead th:not(:first-child){font-size:11px}.del{min-height:44px}
+  .legend{display:grid;grid-template-columns:auto auto auto;justify-content:space-between}
+  .states{display:grid;grid-template-columns:repeat(3,1fr)}.states button{padding:0 7px}
+  .acts .gap{display:none}.acts .btn:not(.text){flex:1 1 auto}.acts .btn.back{flex:0 0 auto}.acts .btn.pick{order:-1;flex:1 1 40%}.acts>[role=status]{order:8}.acts .btn.text{order:9}
+  .pair.wide{width:100%}.pair.wide button{flex:1}.more summary{min-height:44px}
+  .addpart{flex-wrap:wrap}.addpart input{flex:1 1 100%}.addpart select{flex:1}
+  .call{flex-wrap:wrap}.call .btn{flex:1 1 100%}
+}
+@media (max-width:599px){.sizes{display:none}.stagebar{--h:44px}.in input,.in select{font-size:16px}.agent summary{min-height:44px;padding:12px 0}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="stagebar" id="bar"></header>
+<main id="app"></main>
+<footer class="agent"><details id="typed"><summary></summary><code></code></details></footer>
+<script>
+/* ---------- words ---------- */
+const L=(en,th)=>({en,th});let lang='en';const x=v=>v==null?'':typeof v==='string'?v:v[lang];
+const W={
+  ticket:L('Ticket','Ticket'),list:L('Ticket list','รายการ Ticket'),customer:L('Customer','ลูกค้า'),desktop:L('Desktop','จอใหญ่'),phone:L('Phone','มือถือ'),
+  mNew:L('New','ใหม่'),mPlan:L('Plan','แผน'),mWork:L('Working','กำลังทำ'),mNeeds:L('Needs you','รอคุณ'),mDone:L('Finished','เสร็จ'),typed:L('What the agent types','คำสั่งของเอเจนต์'),
+  steps:L('Steps','ขั้นตอน'),needsYou:L('Needs you','รอคุณ'),all:L('All steps','ทุกขั้นตอน'),of:L('{d} of {t} done','เสร็จ {d} จาก {t}'),
+  hello:L('Big Ticket? Break it into steps.','งานใหญ่? แบ่งเป็นขั้นตอน'),tell:L('Or tell your agent: “Plan POS-0042”','หรือบอกเอเจนต์ว่า “วางแผน POS-0042”'),addSteps:L('Add steps','เพิ่มขั้นตอน'),
+  plan:L('{p} parts, {t} steps','{p} งาน {t} ขั้นตอน'),planSay:L('Does this plan look right?','แผนนี้ถูกต้องไหม?'),tap:L('Tap a square to skip it.','แตะช่องเพื่อข้าม'),needed:L('Needed','ต้องทำ'),skipped:L('Skipped','ข้าม'),startWork:L('Approve and start','อนุมัติและเริ่ม'),
+  edit:L('Edit steps','แก้ไขขั้นตอน'),endEdit:L('Finish editing','แก้เสร็จแล้ว'),newPart:L('New part','ชื่องานใหม่'),kind:L('Kind','ประเภท'),add:L('Add','เพิ่ม'),remove:L('Remove {n}','ลบ {n}'),
+  call:L('{n} need you','{n} รายการรอคุณ'),count:L('{i} of {n}','{i} จาก {n}'),good:L('Looks good','ถูกต้อง'),back:L('Send back','ส่งกลับแก้'),later:L('Later','ไว้ก่อน'),undo:L('Undo','เลิกทำ'),cancel:L('Cancel','ยกเลิก'),wrong:L('What is wrong?','ตรงไหนไม่ถูก?'),
+  ask:L('Ask customer','ถามลูกค้า'),asked:L('Asked. Waiting for the customer.','ถามแล้ว รอลูกค้าตอบ'),wrote:L('Customer wrote: “{w}”','ลูกค้าตอบว่า “{w}”'),fixed:L('Fixed. You said: “{w}”','แก้แล้ว คุณบอกว่า “{w}”'),fixed0:L('Fixed. Please look again.','แก้แล้ว ลองดูอีกครั้ง'),
+  allDone:L('All {t} steps are done','เสร็จครบ {t} ขั้นตอน'),left:L('{n} steps are not done. Resolve anyway?','ยังเหลือ {n} ขั้นตอน ปิดงานเลยไหม?'),anyway:L('Resolve anyway','ปิดงานเลย'),
+  map:L('All steps','ทุกขั้นตอน'),none:L('Nothing linked yet','ยังไม่มีลิงก์'),page:L('Page','หน้าเว็บ'),code:L('Code','โค้ด'),photo:L('Photo','รูป'),line:L('line {a}','บรรทัด {a}'),lines:L('lines {a} to {b}','บรรทัด {a} ถึง {b}'),
+  history:L('Recent history','ประวัติล่าสุด'),pages:L('Hosted pages','หน้าเว็บที่เผยแพร่'),staffOnly:L('Staff only','เฉพาะทีมงาน'),you:L('You','คุณ'),agent:L('Agent','เอเจนต์'),cust:L('Customer','ลูกค้า'),noHistory:L('Nothing yet','ยังไม่มี'),
+  issues:L('Your issues','เรื่องของคุณ'),reply:L('Write a reply','พิมพ์คำตอบ'),send:L('Send','ส่ง'),same:L('Same as today. The customer never sees steps, code or step pages.','เหมือนวันนี้ ลูกค้าไม่เห็นขั้นตอน โค้ด หรือหน้าเว็บของขั้นตอน'),
+  Acknowledge:L('Acknowledge','รับทราบ'),Start:L('Start work','เริ่มดำเนินการ'),Resolve:L('Resolve','แก้ไขแล้ว'),Resume:L('Resume work','ดำเนินการต่อ'),Reopen:L('Reopen','เปิดอีกครั้ง'),
+  hPlan:L('made the plan','ทำแผน'),hStart:L('approved the plan','อนุมัติแผน'),hMany:L('changed {n} steps','เปลี่ยน {n} ขั้นตอน'),hOk:L('said {s} is good','บอกว่า {s} ถูกต้อง'),hBack:L('sent back {s}','ส่งกลับ {s}'),hFix:L('fixed {s}','แก้ {s}'),hAns:L('answered: {w}','ตอบว่า {w}'),hAsk:L('asked the customer','ถามลูกค้า'),hSet:L('set {s} to {w}','เปลี่ยน {s} เป็น {w}'),hRes:L('resolved the Ticket','ปิด Ticket'),hOpen:L('reopened the Ticket','เปิด Ticket อีกครั้ง'),hEdit:L('changed the steps','แก้ไขขั้นตอน'),hUndo:L('took back {s}','ย้อน {s}'),hCust:L('replied: {w}','ตอบว่า {w}'),
+};
+const t=(k,v={})=>x(W[k]).replace(/\{(\w)\}/g,(_,n)=>v[n]??'');
+const STATES=[['done',L('Done','เสร็จแล้ว')],['in_progress',L('In progress','กำลังทำ')],['check',L('To check','รอตรวจ')],['stuck',L('Stuck','ติดปัญหา')],['todo',L('To do','ยังไม่เริ่ม')],['skip',L('Skip','ข้าม')]];
+const WORD=Object.fromEntries(STATES);
+const TICKET={new:L('New','ใหม่'),acknowledged:L('Acknowledged','รับเรื่องแล้ว'),in_progress:L('In progress','กำลังดำเนินการ'),waiting:L('Waiting for customer','รอข้อมูลลูกค้า'),resolved:L('Resolved','แก้ไขแล้ว')};
+const NEXT={new:L('Received — the team will review it soon','ได้รับเรื่องแล้ว — ทีมงานจะตรวจสอบเร็วๆ นี้'),acknowledged:L('The team has seen your issue','ทีมงานรับทราบเรื่องแล้ว'),in_progress:L('The team is working on it','ทีมงานกำลังดำเนินการ'),waiting:L('Your reply will help move this forward','ตอบกลับเพื่อช่วยให้เรื่องดำเนินต่อ'),resolved:L('This issue has been resolved','เรื่องนี้ได้รับการแก้ไขแล้ว')};
+const PRIMARY={new:'Acknowledge',acknowledged:'Start',in_progress:'Resolve',waiting:'Resume',resolved:'Reopen'};
+const TITLE=L('Split bills and refunds','แยกบิลและคืนเงิน');
+
+/* ---------- sample data ---------- */
+const s_=(k,en,th)=>[k,L(en,th)],TEST=s_('test','Test','ทดสอบ'),BUILD=s_('build','Build','สร้าง'),LIVE=s_('live','Live','ใช้จริง');
+const KINDS={
+  screens:{name:L('Screens','หน้าจอ'),steps:[s_('design','Design','แบบ'),BUILD,s_('thai','Thai','ไทย'),TEST,LIVE]},
+  server:{name:L('Server','เซิร์ฟเวอร์'),steps:[s_('plan','Plan','วางแผน'),BUILD,s_('move','Move','ย้าย'),TEST,LIVE]},
+  devices:{name:L('Devices','อุปกรณ์'),steps:[s_('order','Order','สั่งซื้อ'),s_('setup','Set up','ติดตั้ง'),TEST]},
+  guides:{name:L('Guides','คู่มือ'),steps:[s_('write','Write','เขียน'),s_('photos','Photos','รูป'),s_('share','Share','แจก')]},
+};
+const PLAN=[['split','screens',L('Split bill','แยกบิล')],['refund','screens',L('Refund','คืนเงิน')],['receipt','screens',L('Receipt','ใบเสร็จ'),'design'],['tables','screens',L('Table map','ผังโต๊ะ'),'thai'],['totals','screens',L('Daily totals','ยอดรายวัน')],
+  ['payments','server',L('Payments','การชำระเงิน')],['rules','server',L('Rules','กฎ'),'move'],['tax','server',L('Tax totals','ยอดภาษี'),'move'],['printer','devices',L('Printer','เครื่องพิมพ์')],['terminal','devices',L('Terminal','เครื่องรับเงิน')],['guide','guides',L('Staff guide','คู่มือพนักงาน')],['note','guides',L('Note','ประกาศ'),'photos']];
+const page=(file,spot)=>({kind:'page',file,spot}),code=(repo,file,from,to=from)=>({kind:'code',repo,file,from,to}),photo=file=>({kind:'photo',file});
+const SPOTS={
+  'receipt.html':{number:[L('Bill number','เลขบิล'),L('Shows which guest is paying.','บอกว่าเป็นบิลของใคร'),code('pos-app','src/receipt.tsx',5)],total:[L('Total','ยอดรวม'),L('Only this guest’s food.','เฉพาะอาหารของคนนี้'),code('pos-app','src/receipt.tsx',7)]},
+  'refund.html':{reason:[L('Reason','เหตุผล'),L('Staff choose why first.','ต้องเลือกเหตุผลก่อน'),code('pos-app','src/refund.tsx',4)],button:[L('Button','ปุ่ม'),L('Gives the money back.','คืนเงินให้ลูกค้า'),code('pos-app','src/refund.tsx',5,8)]},
+  'totals.html':{tax:[L('Tax','ภาษี'),L('Tax for the whole day.','ภาษีทั้งวัน'),code('pos-server','src/tax.ts',4)],refunds:[L('Refunds','คืนเงิน'),L('All refunds today.','คืนเงินทั้งหมดวันนี้'),code('pos-server','src/rules.ts',7)]},
+  'guide.html':{refund:[L('Refund','คืนเงิน'),L('How staff give money back.','วิธีคืนเงินสำหรับพนักงาน')]},
+};
+const NOTES={'src/receipt.tsx:5':L('Writes “Bill 1 of 3”.','เขียนว่า “Bill 1 of 3”'),'src/receipt.tsx:7':L('Shows this guest’s total.','แสดงยอดของคนนี้'),'src/refund.tsx:4':L('Shows the reasons.','แสดงเหตุผลให้เลือก'),'src/refund.tsx:5':L('Stays off until a reason is chosen.','กดไม่ได้จนกว่าจะเลือกเหตุผล'),'src/rules.ts:3':L('Stops if it was already paid back.','หยุดถ้าคืนเงินไปแล้ว'),'src/rules.ts:7':L('Saves that the money went back.','บันทึกว่าคืนเงินแล้ว'),'src/tax.ts:4':L('Works out the tax.','คำนวณภาษี')};
+const LINKS={
+  'split.design':[page('receipt.html','number')],'split.build':[page('receipt.html','number'),code('pos-app','src/receipt.tsx',5)],'split.test':[page('receipt.html','number')],
+  'refund.build':[code('pos-app','src/refund.tsx',5,8),page('refund.html','button')],'refund.test':[page('refund.html','button'),code('pos-app','src/refund.tsx',5,8)],
+  'receipt.build':[code('pos-app','src/receipt.tsx',7),page('receipt.html','total')],'receipt.test':[page('receipt.html','total'),code('pos-app','src/receipt.tsx',7)],
+  'totals.build':[page('totals.html','tax'),code('pos-server','src/tax.ts',4)],'totals.test':[page('totals.html','refunds'),code('pos-server','src/rules.ts',7)],
+  'rules.build':[code('pos-server','src/rules.ts',3,5)],'rules.test':[code('pos-server','src/rules.ts',3,5),page('refund.html','button')],'tax.build':[code('pos-server','src/tax.ts',4),page('totals.html','tax')],
+  'printer.test':[photo('first-print.jpg')],'guide.write':[page('guide.html','refund')],'guide.share':[page('guide.html','refund')],
+};
+const SAY={'receipt.test':L('Each guest gets their own total.','แต่ละคนได้ยอดของตัวเอง'),'refund.test':L('This button gives the money back.','ปุ่มนี้คืนเงินให้ลูกค้า'),'rules.test':L('A bill can be paid back only once.','บิลหนึ่งคืนเงินได้ครั้งเดียว'),'totals.build':L('Is tax inside the price?','ราคารวมภาษีแล้วหรือยัง?')};
+const CHOICES=[['Inside',L('Inside','รวมแล้ว')],['Added on top',L('Added on top','บวกเพิ่ม')]];
+const added=()=>S.tax==='Added on top';
+const CODE={
+  'src/receipt.tsx':()=>['export function Receipt({ bill, guest }) {','  const items = itemsFor(bill, guest);','  const price = sum(items);','  const tax = taxFor(price);','  return <Page title={billName(bill, guest)}>','    <Items list={items} />','    <Total price={price} tax={tax} />','  </Page>;','}'],
+  'src/refund.tsx':()=>['export function RefundButton({ bill }) {','  const [why, setWhy] = useState("");','  return <>','    <Reasons value={why} onChange={setWhy} />','    <Button disabled={!why || bill.refunded}','      onClick={() => refund(bill.id, why)}>','      Give money back','    </Button>','  </>;','}'],
+  'src/rules.ts':()=>['export async function refund(billId, why) {','  const bill = await getBill(billId);','  if (bill.refunded) {','    throw new Error("ALREADY_REFUNDED");','  }','  await payBack(bill.total);','  await save(billId, { refunded: true, why });','}'],
+  'src/tax.ts':()=>['const RATE = 0.07;','','export function taxFor(price) {',added()?'  return round(price * RATE);':'  return round(price * RATE / (1 + RATE));','}'],
+};
+const spot=(id,on,html)=>`<div class="spot${on===id?' on':''}">${html}</div>`,two=(a,b,st='')=>`<span style="display:flex;justify-content:space-between;font-weight:700;${st}"><span>${a}</span><span>${b}</span></span>`;
+const PAGES={
+  'receipt.html':on=>`<h3>Noodle House</h3>${spot('number',on,'<b style="font-size:16px">Bill 1 of 3</b>')}<div class="r"><span>Noodles</span><span>80.00</span></div><div class="r"><span>Iced tea</span><span>35.00</span></div><div class="r"><span>${added()?'Tax added':'Tax inside'}</span><span>${added()?'8.05':'7.52'}</span></div>${spot('total',on,two('Total',added()?'123.05':'115.00','font-size:20px'))}<p style="margin:0 0 10px"><small>Thank you. Next: guest 2.</small></p><span class="b">Print</span>`,
+  'refund.html':on=>`<h3>Bill 1042</h3><div class="r"><span>Noodles</span><span>80.00</span></div><div class="r"><span>Iced tea</span><span>35.00</span></div><p style="margin:14px 0 0">Why?</p>${spot('reason',on,'<span class="o y">Wrong dish</span><span class="o">Too late</span><span class="o">Other</span>')}${spot('button',on,'<span class="b">Give money back</span>')}<p><small>The guest gets the money the same way they paid.</small></p>`,
+  'totals.html':on=>`<h3>Today</h3><svg viewBox="0 0 300 60" width="100%" role="img" aria-label="Sales by hour"><g fill="#7ea2e8">${[18,30,46,56,36,24,42,52].map((h,i)=>`<rect x="${i*38+2}" y="${60-h}" width="30" height="${h}" rx="3"/>`).join('')}</g></svg><div class="r"><span>Sales</span><span>18,400</span></div>${spot('tax',on,two('Tax 7%',S.tax?(added()?'1,288':'1,204'):'?'))}${spot('refunds',on,two('Refunds','230'))}`,
+  'guide.html':on=>`<h3>Staff guide</h3>${spot('refund',on,'<ol><li><b>1</b>Open the bill</li><li><b>2</b>Choose why</li><li><b>3</b>Press Give money back</li></ol>')}`,
+};
+const PHOTO='<svg viewBox="0 0 160 200" role="img" aria-label="Photo of the first printed bill"><rect width="160" height="200" rx="6" fill="#b98f63"/><g transform="rotate(-4 80 100)"><path d="M38 18h84v160l-7-5-7 5-7-5-7 5-7-5-7 5-7-5-7 5-7-5-7 5-7-5-7 5z" fill="#fff"/><g fill="#222" font-family="monospace"><text x="80" y="40" font-size="10" font-weight="700" text-anchor="middle">Bill 1 of 3</text><g font-size="8.5"><text x="46" y="62">Noodles</text><text x="114" y="62" text-anchor="end">80</text><text x="46" y="78">Iced tea</text><text x="114" y="78" text-anchor="end">35</text></g><path d="M46 88h68" stroke="#222" stroke-dasharray="2 2"/><text x="46" y="106" font-size="11" font-weight="700">Total</text><text x="114" y="106" font-size="11" font-weight="700" text-anchor="end">115</text></g></g></svg>';
+const WAVES=[['screens.design=done','server.plan=done','devices.order=done'],['screens.build=in_progress','server.build=done'],['totals.build=stuck','split.build=done','refund.build=done','receipt.build=done','tables.build=done','devices.setup=done','guides.write=done'],
+  ['split.thai=done','refund.thai=done','receipt.thai=done','server.move=done','guides.photos=done','printer.test=done','terminal.test=done'],['split.test=done','tables.test=done','payments.test=done','tax.test=done','receipt.test=check','refund.test=check','rules.test=check']];
+const FINISH=[['screens.live=done'],['server.live=done','guides.share=done'],['all=done']];
+const TYPES={new:'pnpm ticket steps POS-0042 --plan steps.json',plan:'steps.json\n{ "screens": { "steps": ["Design","Build","Thai","Test","Live"],\n    "parts": { "Split bill": [], "Receipt": ["Design"] } } }\n\nThe list after a part is what to skip.',
+  work:'pnpm ticket steps POS-0042 screens.design=done server.plan=done\npnpm ticket steps POS-0042 totals.build=stuck --ask "Is tax inside the price?" --choices "Inside,Added on top"',
+  needs:'pnpm ticket steps POS-0042 receipt.test=check --page receipt.html#total --code src/receipt.tsx:7 --say "Each guest gets their own total."\npnpm ticket steps POS-0042 --open     (reads answers and what was sent back)',done:'pnpm ticket steps POS-0042 screens.live=done server.live=done'};
+
+/* ---------- drawing helpers ---------- */
+const $=q=>document.querySelector(q),esc=v=>String(v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const SHAPE={done:'<circle cx="6" cy="6" r="5.5" fill="currentColor"/><path d="M3.5 6.2 5.2 7.9 8.5 4.4" fill="none" stroke="var(--knock)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',in_progress:'<circle cx="6" cy="6" r="4.75" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 1.25a4.75 4.75 0 0 0 0 9.5z" fill="currentColor"/>',check:'<circle cx="6" cy="6" r="4.75" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="6" cy="6" r="2" fill="currentColor"/>',stuck:'<circle cx="6" cy="6" r="5.5" fill="currentColor"/><path d="M6 3v3.4M6 8.7v.1" stroke="var(--knock)" stroke-width="1.7" stroke-linecap="round"/>',todo:'<circle cx="6" cy="6" r="4.75" fill="none" stroke="currentColor" stroke-width="1.3"/>',skip:'<path d="M2.5 6h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'};
+Object.assign(SHAPE,{new:SHAPE.todo,acknowledged:SHAPE.check,resolved:SHAPE.done,waiting:SHAPE.todo+'<path d="M3.7 6h4.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>'});
+const icon=k=>`<svg class="s ${k}" viewBox="0 0 12 12" aria-hidden="true">${SHAPE[k]}</svg>`;
+const GLYPH={page:'<rect x="1.5" y="2.5" width="11" height="9" rx="1.5"/><path d="M1.5 5.300h11"/>',code:'<path d="M4.500 4 1.500 7l3 3M9.500 4l3 3-3 3"/>',photo:'<rect x="1.5" y="2.5" width="11" height="9" rx="1.5"/><path d="m2 10 3-3 2.500 2.500L10 7l2.500 2.500"/>'};
+const glyph=(k,c='k')=>`<svg class="${c}" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${GLYPH[k]}</svg>`;
+
+/* ---------- state ---------- */
+const blank=()=>({status:'new',parts:null,approved:false,wave:0,finish:0,tax:'',asked:false,reply:'',later:[],log:[]});
+let S=blank(),last=null,screen='ticket',view='needs',filter=null,open=null,V=null,mode='',news='',changed=new Set(),timer=0,moment='new',focusTo=null;
+const cells=()=>(S.parts||[]).flatMap(p=>Object.entries(p.cells).map(([k,c])=>({at:p.key+'.'+k,p,k,c})));
+const part=k=>S.parts.find(p=>p.key===k),cell=at=>{const [k,s]=at.split('.');return part(k)?.cells[s];};
+const title=at=>{const [k,s]=at.split('.'),p=part(k);return x(p.name)+', '+x(KINDS[p.kind].steps.find(y=>y[0]===s)[1]);};
+const has=at=>LINKS[at]&&!['todo','skip'].includes(cell(at).state);
+const counts=()=>{const n=Object.fromEntries(STATES.map(([s])=>[s,0]));cells().forEach(({c})=>n[c.state]++);n.total=n.done+n.in_progress+n.check+n.stuck+n.todo;return n;};
+const rank=i=>(S.later.indexOf(i.at)+1)*10+(i.c.state==='stuck'?0:1);
+const away=i=>i.c.state==='stuck'&&S.asked&&!S.reply;/* waiting for the customer, not for staff */
+const needs=()=>S.approved&&S.status!=='resolved'?cells().filter(i=>['stuck','check'].includes(i.c.state)&&!away(i)).sort((a,b)=>rank(a)-rank(b)):[];
+const log=(who,k,v={},at)=>S.log.unshift({who,k,v,at});
+function set(spec){let n=0;const [who,state]=spec.split('='),[k,s]=who.split('.'),one=part(k);
+  (one?[one]:S.parts.filter(p=>k==='all'||p.kind===k)).forEach(p=>Object.keys(p.cells).filter(y=>!s||y===s).forEach(y=>{const c=p.cells[y];if(c.state===state||(one?c.state==='skip':['skip','done','stuck','check'].includes(c.state)))return;c.state=state;touched(p.key+'.'+y);n++;}));return n;}
+function touched(at){changed.add(at);if(last?.at===at||last&&at.split('.')[0]===last.at.split('.')[0]){last=null;news='';}}
+function save(text,at){last=text&&at?{at,cell:{...cell(at)},status:S.status,tax:S.tax,asked:S.asked}:null;news=last?text:'';}
+const makePart=(key,kind,name,skip)=>({key,kind,name,cells:Object.fromEntries(KINDS[kind].steps.map(([s])=>[s,{state:s===skip?'skip':'todo'}]))});
+function plan(){S.parts=PLAN.map(p=>makePart(...p));S.status='acknowledged';log('agent','hPlan');}
+function start(){save();S.approved=true;S.status='in_progress';log('you','hStart');view='all';mode='';moment='work';}
+
+/* The agent, acted out: it only moves when nothing is waiting on a person. */
+function agentNext(){
+  if(!S.approved||S.status==='resolved')return null;
+  if(S.wave<WAVES.length)return ()=>{log('agent','hMany',{n:WAVES[S.wave].reduce((n,w)=>n+set(w),0)});S.wave++;if(S.wave===WAVES.length)moment='needs';};
+  const fix=cells().find(i=>i.c.back);
+  if(fix)return ()=>{fix.c.state='check';fix.c.fixed=fix.c.note||'';delete fix.c.back;touched(fix.at);log('agent','hFix',{},fix.at);};
+  if(S.tax&&cell('totals.build')?.state==='in_progress')return ()=>{log('agent','hMany',{n:['build','thai','test'].reduce((n,s)=>n+set(`totals.${s}=done`),0)});};
+  if(!cells().some(i=>['in_progress','stuck','check'].includes(i.c.state))&&counts().todo&&S.finish<FINISH.length)return ()=>{const n=FINISH[S.finish].reduce((n,w)=>n+set(w),0);S.finish++;if(n)log('agent','hMany',{n});if(!counts().todo)moment='done';};
+  return null;
+}
+function schedule(){clearTimeout(timer);const go=agentNext();if(go)timer=setTimeout(()=>{go();render();},last?4000:matchMedia('(prefers-reduced-motion:reduce)').matches?0:850);}
+function jump(to){
+  clearTimeout(timer);S=blank();last=null;news='';mode='';open=null;filter=null;V=null;screen='ticket';view=to==='needs'?'needs':'all';moment=to;
+  if(to!=='new')plan();
+  if(['work','needs','done'].includes(to)){S.approved=true;S.status='in_progress';log('you','hStart');}
+  if(['needs','done'].includes(to))for(let go;(go=agentNext());)go();
+  if(to==='done'){S.tax='Inside';cells().forEach(i=>{if(['stuck','check'].includes(i.c.state)){log('you','hOk',{},i.at);i.c.state='done';}});for(let go;(go=agentNext());)go();}
+  changed=new Set();moment=to;
+}
+function settle(){const n=needs();if(!n.length){view='all';focusTo='#stepsTitle';}else focusTo='#ask';V=null;mode='';}
+
+/* ---------- linked things ---------- */
+function show(at){if(V?.at===at)return;V=has(at)?{at,links:LINKS[at].map(l=>({...l})),i:0,fresh:true}:{at,links:[]};}
+function viewer(){
+  if(!V?.links.length)return `<div class="view none">${t('none')}</div>`;
+  const l=V.links[V.i];let path,body,say='',chips='';
+  if(l.kind==='page'){const sp=SPOTS[l.file];path=[l.file,x(sp[l.spot][0])];body=`<div class="pg" lang="en">${PAGES[l.file](l.spot)}</div>`;say=x(sp[l.spot][1]);if(Object.keys(sp).length>1)chips=`<span class="spots">${Object.entries(sp).map(([k,v])=>`<button data-act="spot" data-spot="${k}" aria-pressed="${k===l.spot}">${x(v[0])}</button>`).join('')}</span>`;}
+  if(l.kind==='code'){path=[l.repo,l.file,l.from===l.to?t('line',{a:l.from}):t('lines',{a:l.from,b:l.to})];body=`<div class="code" lang="en">${CODE[l.file]().map((c,i)=>`<div class="${i+1>=l.from&&i+1<=l.to?'on':''}"><i>${i+1}</i><span>${esc(c)||' '}</span></div>`).join('')}</div>`;say=x(NOTES[l.file+':'+l.from]);}
+  if(l.kind==='photo'){path=[l.file];body=`<div class="photo">${PHOTO}</div>`;}
+  return `<div class="view"><div class="tabs" role="tablist" aria-label="${esc(title(V.at))}">${V.links.map((k,i)=>`<button role="tab" id="tab${i}" aria-controls="sheet" aria-selected="${i===V.i}" tabindex="${i===V.i?0:-1}" data-act="link" data-i="${i}">${glyph(k.kind)}${t(k.kind)}</button>`).join('')}</div>
+    <div class="path">${path.map(y=>`<span>${esc(y)}</span>`).join('')}</div><div class="sheet" id="sheet" role="tabpanel" aria-labelledby="tab${V.i}" tabindex="0">${body}</div>${say?`<div class="about"><span>${esc(say)}</span>${chips}</div>`:''}</div>`;
+}
+const squares=(p,at)=>KINDS[p.kind].steps.map(([s])=>`<i class="${p.cells[s].state}${at===p.key+'.'+s?' cur':''}"></i>`).join('');
+const mini=at=>`<div class="mini" aria-hidden="true">${Object.entries(KINDS).filter(([k])=>S.parts.some(p=>p.kind===k)).map(([k,v])=>`<p>${x(v.name)}</p>${S.parts.filter(p=>p.kind===k).map(p=>`<div class="${at.startsWith(p.key+'.')?'me':''}"><span>${esc(x(p.name))}</span>${squares(p,at)}${'<i class="gone"></i>'.repeat(5-v.steps.length)}</div>`).join('')}`).join('')}</div>`;
+const look=at=>`<div class="look">${viewer()}${mini(at)}</div>`;
+const strip=at=>`<span class="row5" aria-hidden="true">${squares(part(at.split('.')[0]),at)}</span>`;
+
+/* ---------- the map ---------- */
+function tables(edit){
+  return Object.entries(KINDS).filter(([k])=>S.parts.some(p=>p.kind===k)).map(([kind,{name,steps}])=>{const pad='<td></td>'.repeat(5-steps.length);
+    return `<table><thead><tr><th scope="col" class="name">${x(name)}</th>${steps.map(([,s])=>`<th scope="col">${x(s)}</th>`).join('')}${pad}</tr></thead><tbody>${S.parts.filter(p=>p.kind===kind).map(p=>`<tr><th scope="row"><div class="part"><span>${esc(x(p.name))}</span>${edit?`<button class="del" data-act="remove" data-key="${esc(p.key)}" aria-label="${esc(t('remove',{n:x(p.name)}))}">×</button>`:''}</div></th>${steps.map(([s,label])=>{
+      const at=p.key+'.'+s,c=p.cells[s],lock=edit&&!['todo','skip'].includes(c.state),link=!edit&&has(at);
+      return `<td><button class="cell ${c.state}${changed.has(at)?' new':''}${filter===c.state?' hit':''}" data-act="${edit?'skip':'open'}" data-at="${esc(at)}" ${lock?'aria-disabled="true"':edit?`aria-pressed="${c.state!=='skip'}"`:''} aria-label="${esc(`${x(p.name)}, ${x(label)}: ${edit&&!lock?t(c.state==='skip'?'skipped':'needed'):x(WORD[c.state])}`)}">${icon(c.state)}<b>${x(WORD[c.state])}</b>${link?glyph(LINKS[at][0].kind,'has'):''}</button></td>`;}).join('')}${pad}</tr>`).join('')}</tbody></table>`;}).join('');
+}
+const bar=n=>`<div class="bar" aria-hidden="true">${['done','in_progress','check','stuck','todo'].filter(s=>n[s]).map(s=>`<i class="${s}" style="flex:${n[s]} 1 0"></i>`).join('')}</div>`;
+const total=n=>`<div class="total">${bar(n)}<span class="num">${t('of',{d:n.done,t:n.total})}</span></div>`;
+const undo=()=>last?`<span class="quiet" role="status">${esc(news)}</span><button class="btn text" data-act="undo">${t('undo')}</button>`:'';
+
+function editor(first){
+  const n=counts();
+  return `<div class="said"><p class="quiet num">${t('plan',{p:S.parts.length,t:n.total})}</p><h3 id="ask" tabindex="-1">${first?t('planSay'):t('edit')}</h3></div>
+    <div class="key quiet"><span class="word">${icon('todo')}${t('needed')}</span><span class="word">${icon('skip')}${t('skipped')}</span><span>${t('tap')}</span></div>
+    <div class="map heat edit">${tables(true)}</div>
+    <form class="addpart" data-form="add"><input maxlength="24" aria-label="${t('newPart')}" placeholder="${t('newPart')}"><select aria-label="${t('kind')}">${Object.entries(KINDS).map(([k,v])=>`<option value="${k}">${x(v.name)}</option>`).join('')}</select><button class="btn">${t('add')}</button></form>
+    <div class="acts"><span class="gap"></span><button class="btn go" data-act="${first?'start':'endedit'}" ${n.total?'':'disabled'}>${first?t('startWork'):t('endEdit')}</button></div>`;
+}
+const picks=at=>CHOICES.map(([k,v])=>`<button class="btn pick" data-act="answer" data-at="${at}" data-words="${k}">${x(v)}</button>`).join('');
+function needView(){
+  const list=needs(),i=list[0],{at,c}=i,stuck=c.state==='stuck';show(at);
+  const say=c.fixed!==undefined?(c.fixed?t('fixed',{w:c.fixed}):t('fixed0')):x(SAY[at])||title(at);
+  const hint=stuck?(S.reply?t('wrote',{w:S.reply}):S.asked?t('asked'):''):'';
+  const acts=mode==='back'?`<form data-form="back"><input maxlength="80" aria-label="${t('wrong')}" placeholder="${t('wrong')}"><button class="btn go">${t('back')}</button></form><button class="btn" data-act="cancel">${t('cancel')}</button>`
+    :`${undo()}<span class="gap"></span>${list.length>1?`<button class="btn" data-act="later">${t('later')}</button>`:''}${stuck?`${S.asked?'':`<button class="btn" data-act="ask">${t('ask')}</button>`}${picks(at)}`
+      :`<button class="btn" data-act="back">${t('back')}</button><button class="btn go" data-act="ok">${t('good')}</button>`}`;
+  return `<div class="said"><p class="ref quiet"><span class="num">${t('count',{i:1,n:list.length})}</span><span class="word" style="color:var(--foreground)">${icon(c.state)}${esc(title(at))}</span>${strip(at)}</p><h3 id="ask" tabindex="-1">${esc(say)}</h3>${hint?`<p class="quiet">${esc(hint)}</p>`:''}</div>${look(at)}<div class="acts">${acts}</div>`;
+}
+function allView(n){
+  const small=$('#app').clientWidth<600;
+  if(open){const c=cell(open),wait=away({c});show(open);
+    return `<div class="acts"><button class="btn back" data-act="close">‹ ${t('map')}</button></div><div class="said"><h3 id="ask" tabindex="-1">${esc(title(open))}</h3>${wait?`<p class="quiet">${x(SAY[open])} ${t('asked')}</p>`:''}</div>${wait?`<div class="acts">${picks(open)}</div>`:''}<div class="states" role="radiogroup" aria-label="${esc(title(open))}">${STATES.map(([s,w])=>`<button class="${s}" role="radio" aria-checked="${c.state===s}" data-act="state" data-state="${s}">${icon(s)}${x(w)}</button>`).join('')}</div>${look(open)}`;}
+  const call=n.done===n.total&&S.status!=='resolved'?`<div class="call done"><p class="word">${icon('done')}${t('allDone',{t:n.total})}</p></div>`:'';
+  return `${call}<div class="legend" role="group" aria-label="${t('steps')}">${STATES.map(([s,w])=>`<button data-act="filter" data-filter="${s}" aria-pressed="${filter===s}">${icon(s)}${x(w)} <span class="quiet num">${n[s]}</span></button>`).join('')}</div>
+    <div class="map${small?' heat':''}${filter?' dim':''}">${tables(false)}</div><div class="acts">${undo()}<span class="gap"></span>${S.status==='resolved'?'':`<button class="btn" data-act="edit">${t('edit')}</button>`}</div>`;
+}
+function ticket(){
+  const n=counts(),list=needs();let body;
+  if(!S.parts)body=`<div class="hello"><p>${t('hello')}</p><button class="btn" data-act="addsteps">${t('addSteps')}</button><span class="quiet">${t('tell')}</span></div>`;
+  else if(!S.approved)body=editor(true);
+  else if(mode==='edit')body=editor(false);
+  else body=total(n)+(list.length?`<div class="pair wide" role="group" aria-label="${t('steps')}"><button data-act="view" data-view="needs" aria-pressed="${view==='needs'}">${t('needsYou')}<span class="badge num">${list.length}</span></button><button data-act="view" data-view="all" aria-pressed="${view==='all'}">${t('all')}</button></div>`:'')+(view==='needs'&&list.length?needView():allView(n));
+  const pages=[...new Set(cells().filter(i=>has(i.at)).flatMap(i=>LINKS[i.at]).filter(l=>l.kind==='page').map(l=>l.file))];
+  return `<div><div class="top"><p class="ref"><span class="mono">POS-0042</span><span class="word">${icon(S.status)}${x(TICKET[S.status])}</span></p>${S.parts&&!S.approved?'':`<button class="btn${!S.parts||n.done===n.total&&S.status!=='resolved'?' go':''}" data-act="primary">${t(PRIMARY[S.status])}</button>`}</div><h1>${x(TITLE)}</h1></div>
+    ${mode==='resolve'?`<div class="call stuck" role="alert"><p>${t('left',{n:n.total-n.done})}</p><span class="acts"><button class="btn" data-act="cancel">${t('cancel')}</button><button class="btn go" data-act="anyway">${t('anyway')}</button></span></div>`:''}
+    <section class="steps" aria-labelledby="stepsTitle"><h2 id="stepsTitle" tabindex="-1">${t('steps')}</h2>${body}</section>
+    ${pages.length?`<details class="more" data-more="pages"><summary>${t('pages')} <span class="quiet num">${pages.length}</span></summary><ul>${pages.map(p=>`<li><span class="mono">${p}</span><span class="quiet">${t('staffOnly')}</span></li>`).join('')}</ul></details>`:''}
+    <details class="more" data-more="history"><summary>${t('history')} <span class="quiet num">${S.log.length}</span></summary><ul>${S.log.slice(0,8).map(e=>`<li><b>${t(e.who==='you'?'you':e.who==='agent'?'agent':'cust')}</b><span class="quiet">${esc(t(e.k,{...e.v,w:e.v.w&&WORD[e.v.w]?x(WORD[e.v.w]):e.v.w,s:e.at&&cell(e.at)?title(e.at):''}))}</span></li>`).join('')||`<li class="quiet">${t('noHistory')}</li>`}</ul></details>`;
+}
+function listScreen(){
+  const n=counts(),q=needs();
+  const plain=(ref,st,ti)=>`<div class="row"><span class="t"><span class="word">${icon(st)}${x(ti)}</span></span><span class="ref quiet"><span class="mono">${ref}</span><span>${x(TICKET[st])}</span></span></div>`;
+  return `<h1 tabindex="-1" id="ask">${t('list')}</h1><div class="list"><button class="row" data-act="openticket"><span class="t"><span class="word">${icon(S.status)}${x(TITLE)}</span>${q.length?`<span class="chip ${q[0].c.state}">${icon(q[0].c.state)}${t('call',{n:q.length})}</span>`:''}</span><span class="ref quiet"><span class="mono">POS-0042</span><span>${x(TICKET[S.status])}</span>${S.approved?`${bar(n)}<span class="num">${n.done}/${n.total}</span>`:''}</span></button>
+    ${plain('POS-0041','acknowledged',L('Printer jams on long receipts','เครื่องพิมพ์ติดเมื่อใบเสร็จยาว'))}${plain('POS-0039','waiting',L('Menu photo is blurry','รูปเมนูไม่ชัด'))}${plain('POS-0038','in_progress',L('Add a Thai menu','เพิ่มเมนูภาษาไทย'))}</div>`;
+}
+function customerScreen(){
+  return `<div class="cust"><h1 tabindex="-1" id="ask">${t('issues')}</h1><div class="issue"><p class="ref quiet"><span class="mono">POS-0042</span><span class="word">${icon(S.status)}${x(TICKET[S.status])}</span></p><p>${x(TITLE)}</p><span class="quiet">${x(NEXT[S.status])}</span></div>
+    ${S.asked&&!S.reply?`<div class="bubble"><p>${x(SAY['totals.build'])}</p><form data-form="reply"><input aria-label="${t('reply')}" placeholder="${t('reply')}"><button class="btn go">${t('send')}</button></form></div>`:''}<p class="quiet">${t('same')}</p></div>`;
+}
+function render(){
+  const a=document.activeElement,sel=a?.dataset?.act?Object.entries(a.dataset).map(([k,v])=>`[data-${k}="${CSS.escape(v)}"]`).join(''):a?.id?'#'+a.id:null,typing=a?.matches?.('input')?[a.closest('form')?.dataset.form,a.value]:null;
+  const shut=new Set([...document.querySelectorAll('.more[open]')].map(d=>d.dataset.more)),top=$('.sheet')?.scrollTop;
+  document.documentElement.lang=lang;
+  const seg=(label,act,items,now,cls='')=>`<div class="pair ${cls}" role="group" aria-label="${label}">${items.map(([k,w])=>`<button data-act="${act}" data-${act}="${k}" aria-pressed="${k===now}">${w}</button>`).join('')}</div>`;
+  $('#bar').innerHTML=seg('Screen','screen',[['ticket',t('ticket')],['list',t('list')],['customer',t('customer')]],screen)+`<span class="right">${seg('Size','size',[['desktop',t('desktop')],['phone',t('phone')]],document.body.classList.contains('phone')?'phone':'desktop','sizes')}${seg('Language','lang',[['en','EN'],['th','ไทย']],lang)}</span>`+seg('Moment','moment',[['new',t('mNew')],['plan',t('mPlan')],['work',t('mWork')],['needs',t('mNeeds')],['done',t('mDone')]],moment);
+  $('#app').innerHTML=`<div class="in">${screen==='ticket'?ticket():screen==='list'?listScreen():customerScreen()}</div>`;
+  document.querySelectorAll('.more').forEach(d=>{d.open=shut.has(d.dataset.more);});
+  $('#typed summary').textContent=t('typed');$('#typed code').textContent=TYPES[moment];
+  changed=new Set();
+  const sheet=$('.sheet');
+  if(sheet&&V){const on=sheet.querySelector('.on');if(V.fresh&&on)sheet.scrollTo({top:Math.max(0,on.getBoundingClientRect().top-sheet.getBoundingClientRect().top+sheet.scrollTop-(sheet.clientHeight-on.offsetHeight)/2),behavior:'auto'});else if(top)sheet.scrollTop=top;V.fresh=false;}
+  if(focusTo){$(focusTo)?.focus({preventScroll:true});focusTo=null;}
+  else if(typing){const f=$(`[data-form="${typing[0]}"] input`);if(f){f.value=typing[1];f.focus({preventScroll:true});}}
+  else if(sel)$(sel)?.focus({preventScroll:true});
+  schedule();
+}
+
+/* ---------- taps ---------- */
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]');if(!b||b.getAttribute('aria-disabled'))return;const d=b.dataset,q=needs()[0];
+  switch(d.act){
+    case 'moment':jump(d.moment);break;
+    case 'lang':lang=d.lang;break;
+    case 'screen':screen=d.screen;if(screen==='ticket'&&needs().length)view='needs';break;
+    case 'size':document.body.classList.toggle('phone',d.size==='phone');if(V)V.fresh=true;break;
+    case 'openticket':screen='ticket';view=needs().length?'needs':'all';focusTo='#ask';break;
+    case 'addsteps':save();S.parts=[];S.status='acknowledged';moment='plan';focusTo='#ask';break;
+    case 'start':start();focusTo='#stepsTitle';break;
+    case 'primary':{const st=S.status,n=counts();
+      if(st==='new')S.status='acknowledged';else if(st==='acknowledged')S.status='in_progress';
+      else if(st==='waiting'){S.status='in_progress';}
+      else if(st==='resolved'){log('you','hOpen');S.status='in_progress';}
+      else if(S.parts&&n.done<n.total){mode='resolve';focusTo='[data-act=cancel]';}else{save();S.status='resolved';log('you','hRes');moment='done';focusTo='#stepsTitle';}break;}
+    case 'anyway':save();S.status='resolved';log('you','hRes');mode='';focusTo='#stepsTitle';break;
+    case 'cancel':focusTo=mode==='resolve'?'[data-act=primary]':'#ask';mode='';break;
+    case 'edit':save();mode='edit';focusTo='#ask';break;
+    case 'endedit':mode='';log('you','hEdit');focusTo='#stepsTitle';break;
+    case 'skip':{const c=cell(d.at);c.state=c.state==='skip'?'todo':'skip';break;}
+    case 'remove':S.parts=S.parts.filter(p=>p.key!==d.key);focusTo='#ask';break;
+    case 'view':view=d.view;mode='';open=null;filter=null;V=null;if(view==='needs')focusTo='#ask';break;
+    case 'filter':filter=filter===d.filter?null:d.filter;break;
+    case 'open':V=null;focusTo='#ask';if(needs().some(i=>i.at===d.at)){S.later=needs().map(i=>i.at).filter(y=>y!==d.at);view='needs';filter=null;}else open=d.at;break;
+    case 'close':{const at=open;open=null;V=null;focusTo=`[data-at="${at}"]`;break;}
+    case 'state':if(cell(open).state!==d.state){save(`${title(open)}: ${x(WORD[d.state])}`,open);cell(open).state=d.state;log('you','hSet',{w:d.state},open);V=null;}break;
+    case 'ok':save(`${title(q.at)}: ${x(WORD.done)}`,q.at);q.c.state='done';delete q.c.fixed;log('you','hOk',{},q.at);settle();break;
+    case 'back':mode='back';render();$('[data-form=back] input').focus({preventScroll:true});return;
+    case 'later':S.later=[...S.later.filter(y=>y!==q.at),q.at];V=null;last=null;news='';focusTo='#ask';break;
+    case 'ask':save(t('asked'),q.at);S.asked=true;S.status='waiting';log('you','hAsk');settle();break;
+    case 'answer':{const at=d.at;save(`${title(at)}: ${x(CHOICES.find(c=>c[0]===d.words)[1])}`,at);S.tax=d.words;S.status='in_progress';cell(at).state='in_progress';open=null;log('you','hAns',{w:x(CHOICES.find(c=>c[0]===d.words)[1])});settle();break;}
+    case 'undo':part(last.at.split('.')[0]).cells[last.at.split('.')[1]]=last.cell;Object.assign(S,{status:last.status,tax:last.tax,asked:last.asked});log('you','hUndo',{},last.at);last=null;news='';V=null;mode='';if(needs().length){view='needs';focusTo='#ask';}else focusTo='#stepsTitle';break;
+    case 'link':V.i=+d.i;V.fresh=true;break;
+    case 'spot':{const l=V.links[V.i],c=SPOTS[l.file][d.spot][2],k=V.links.findIndex(y=>y.kind==='code');l.spot=d.spot;V.fresh=true;if(c){if(k<0)V.links.push({...c});else V.links[k]={...c};}break;}
+  }
+  render();
+});
+document.addEventListener('submit',e=>{
+  e.preventDefault();const f=e.target,input=f.querySelector('input'),words=input.value.trim(),kind=f.dataset.form;
+  if(kind==='back'){const q=needs()[0];save(`${title(q.at)}: ${t('back')}`,q.at);Object.assign(q.c,{state:'in_progress',back:true,note:words});delete q.c.fixed;log('you','hBack',{},q.at);input.blur();settle();}
+  if(!words&&kind!=='back')return input.focus();
+  if(kind==='add'){let k=words.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu,'-').replace(/^-|-$/g,'')||'part',i=2;const base=k;while(part(k))k=base+'-'+i++;S.parts.push(makePart(k,f.querySelector('select').value,words));input.value='';}
+  if(kind==='reply'){last=null;news='';S.reply=words;S.status='in_progress';log('customer','hCust',{w:words});input.blur();screen='ticket';view='needs';S.later=[];focusTo='#ask';}
+  render();
+});
+document.addEventListener('keydown',e=>{
+  const g=e.target.closest?.('[role=tablist],[role=radiogroup]'),m={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[e.key];
+  if(g&&m){e.preventDefault();const all=[...g.querySelectorAll('button')],n=all[(all.indexOf(e.target)+m+all.length)%all.length];n.focus();if(g.getAttribute('role')==='tablist')n.click();}
+  if(e.key==='Escape'&&mode==='back'){mode='';focusTo='#ask';render();}
+  else if(e.key==='Escape'&&open){$('[data-act=close]').click();}
+});
+let wide=innerWidth;addEventListener('resize',()=>{if(innerWidth!==wide){wide=innerWidth;render();}});
+jump('needs');render();
+</script>
+</body>
+</html>

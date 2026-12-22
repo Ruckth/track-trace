@@ -10,6 +10,7 @@ import { T3_DOCTOR_AUDIENCE } from "../shared/t3-doctor";
 import { assignment, classification, routingTables } from "./routing_schema";
 import { shopTables } from "./shop_schema";
 import { askTables, customerCheckValidator, latestReplyValidator, openAskValidator } from "./ask_schema";
+import { stepTables } from "./steps_schema";
 
 export const tagColor = v.union(v.literal("slate"), v.literal("red"), v.literal("orange"), v.literal("green"), v.literal("blue"), v.literal("violet"));
 
@@ -202,6 +203,7 @@ export default defineSchema({
 
   ...routingTables,
   ...shopTables,
+  ...stepTables,
   ticketTags: defineTable({
     name: v.string(), normalizedName: v.string(), color: tagColor,
     createdBy: sessionReference, createdAt: v.number(),
@@ -248,6 +250,8 @@ export default defineSchema({
     archivedAt: v.optional(v.number()),
     purgeBlocked: v.optional(v.boolean()),
     inboxVisibilityVersion: v.optional(v.number()),
+    // A step plan exists. Staff lists use it to load totals only for big Tickets.
+    hasSteps: v.optional(v.boolean()),
     replyMediaKeys: v.optional(v.array(v.string())),
     latestReply: v.optional(latestReplyValidator),
     // Both absent when there is nothing to show.
