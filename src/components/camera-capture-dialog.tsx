@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, Check, ImagePlus, LoaderCircle, RotateCcw } from "lucide-react";
+import { Camera, Check, ImagePlus, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { Notice } from "@/components/ui/notice";
+import { Spinner } from "@/components/ui/spinner";
 import {
   cameraErrorKey,
   requestEnvironmentCamera,
@@ -205,13 +207,13 @@ export function CameraCaptureDialog({
           ) : null}
           {!ready && !errorKey && !captured ? (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black text-sm" role="status">
-              <LoaderCircle className="size-6 animate-spin" aria-hidden="true" />
+              <Spinner aria-hidden className="size-6" />
               <span>{t("cameraOpening")}</span>
             </div>
           ) : null}
           {capturing ? (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70 text-sm" role="status">
-              <LoaderCircle className="size-6 animate-spin" aria-hidden="true" />
+              <Spinner aria-hidden className="size-6" />
               <span>{copy.capturingPhoto}</span>
             </div>
           ) : null}
@@ -223,9 +225,7 @@ export function CameraCaptureDialog({
         </div>
 
         {captureValidationError ? (
-          <p role="alert" className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {captureValidationError}
-          </p>
+          <Notice>{captureValidationError}</Notice>
         ) : null}
 
         {errorKey ? (

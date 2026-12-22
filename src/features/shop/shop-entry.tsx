@@ -1,6 +1,6 @@
 import { lazy, Suspense, useRef, useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
-import { useI18n } from "@/lib/i18n";
+import { Loading } from "@/components/ui/loading";
 import { useShopActions, useShopChipProgress, useShopProgress, useShopStoreActions } from "./adapters/convex";
 import { LevelChip } from "./level-chip";
 import { useShopCopy } from "./shop-copy";
@@ -21,7 +21,6 @@ export function ShopDialog({ open, staffId, onClose, onCreateTicket }: { open: b
   const actions = useShopActions();
   const store = useShopStoreActions();
   const { copy } = useShopCopy();
-  const { t } = useI18n();
   // Keep server refusals and saves while the staff member closes or reopens any shop dialog.
   const [told, setTold] = useState<StaleCode | null>(null);
   const [pendingOut, setPendingOut] = useState<ReadonlyMap<string, boolean>>(() => new Map());
@@ -41,7 +40,7 @@ export function ShopDialog({ open, staffId, onClose, onCreateTicket }: { open: b
     }
   };
   if (!open) return null;
-  const loading = <p role="status" className="text-sm text-muted-foreground">{t("syncing")}</p>;
+  const loading = <Loading />;
   return <Dialog open placement="fullscreen" clearHeader onOpenChange={onClose} title={copy.title}>
     {progress === undefined ? loading : progress === null ? <p>{copy.unavailable}</p> : <Suspense fallback={loading}>
       <ShopPage progress={progress} onCreateTicket={onCreateTicket} onGoToTickets={onClose}

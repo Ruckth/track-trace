@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Notice } from "@/components/ui/notice";
 import { tagTones } from "@/components/ticket-tags";
 
 const colorKeys = { slate: "tagSlate", red: "tagRed", orange: "tagOrange", green: "tagGreen", blue: "tagBlue", violet: "tagViolet" } as const;
@@ -67,7 +68,7 @@ export function TicketTagEditor({ item }: { item: Ticket }) {
         </fieldset>
         <Button type="submit" size="sm" disabled={busy || !name.trim()}>{t("createTag")}</Button>
       </form>
-      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+      {error ? <Notice>{error}</Notice> : null}
       <p role="status" className="text-sm text-muted-foreground">{notice}</p>
     </section>
   );

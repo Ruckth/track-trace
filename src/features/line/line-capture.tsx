@@ -1,8 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/lib/i18n";
@@ -58,9 +60,10 @@ function IntakeDecision({ intake, project, saved }: { intake: CaptureIntake; pro
     {mode === "link" && <Field label={t("captureReference")} hint={target ? `${formatTicketNumber(target.ticketNumber, project.key)} · ${target.title}` : reference && t("captureTargetMissing")}>
       <Input placeholder={formatTicketNumber(1, project.key)} required autoComplete="off" value={reference} onChange={e => setReference(e.target.value)} />
     </Field>}
-    {changed && <div role="status"><p>{t("captureChanged")}</p>
-      <Button type="button" variant="outline" onClick={() => setRevision(intake.revision)}>{t("captureReviewLatest")}</Button></div>}
-    {error && <p role="alert" className="text-sm text-destructive">{t("captureFailed")}</p>}
+    {changed && <Notice tone="warning" action={<Button type="button" size="sm" variant="outline" onClick={() => setRevision(intake.revision)}>{t("captureReviewLatest")}</Button>}>
+      {t("captureChanged")}
+    </Notice>}
+    {error && <Notice>{t("captureFailed")}</Notice>}
     <Button className="justify-self-start" disabled={busy || changed || (mode === "link" && !target) || (mode === "create" && !title.trim())}>
       {t(mode === "create" ? "captureCreate" : mode === "link" ? "captureLink" : "captureDismissConfirm")}
     </Button>
@@ -91,7 +94,7 @@ function IntakeRow({ intake, project, saved }: { intake: CaptureIntake; project:
       <span className="text-xs text-muted-foreground">{t(expired && !intake.receipts.length ? "captureExpired" : label[intake.state])} · {formatDate(intake.createdAt)}</span>
     </div>
     {sourceVisible && intake.text && <p className="whitespace-pre-wrap break-words text-sm">{intake.text}</p>}
-    {intake.warning && <p className="text-sm" role="status">{t(intake.warning === "LINE_CAPTURE_CHAT_UNAVAILABLE" ? "captureUnavailable" : intake.warning === "LINE_CAPTURE_EXPIRED" ? "captureExpired" : "captureFileWarning")}</p>}
+    {intake.warning && <Notice tone="warning">{t(intake.warning === "LINE_CAPTURE_CHAT_UNAVAILABLE" ? "captureUnavailable" : intake.warning === "LINE_CAPTURE_EXPIRED" ? "captureExpired" : "captureFileWarning")}</Notice>}
     {intake.conflict && <p className="text-sm">{t("captureConflict")}</p>}
     {open && sourceVisible && <CaptureMedia intakeId={intake._id} />}
     {intake.receipts.map(receipt => receipt.number && <p key={receipt.candidateKey} className="text-sm">{t("captureSavedTicket", { ticket: receipt.number })}</p>)}
@@ -102,7 +105,7 @@ function IntakeRow({ intake, project, saved }: { intake: CaptureIntake; project:
         try { await acknowledge({ intakeId: intake._id, expectedRevision: intake.revision }); }
         catch { setError(true); } finally { setBusy(false); }
       }}>{t("captureAcknowledged")}</Button>
-      {error && <p role="alert">{t("captureFailed")}</p>}
+      {error && <Notice>{t("captureFailed")}</Notice>}
     </div>}
     {(actionable || (sourceVisible && intake.state === "linked" && intake.chatName)) && <><Button className="justify-self-start" size="sm" variant="outline" aria-expanded={open}
       onClick={() => setOpen(!open)}>{t(open ? "cancel" : "captureReview")}</Button>
@@ -119,8 +122,8 @@ function CaptureQueue({ project }: { project: ProjectSummary }) {
     <div className="flex flex-wrap gap-2">{(["open", "done"] as const).map(value =>
       <Button key={value} size="sm" variant={value === view ? "default" : "outline"} aria-pressed={value === view}
         onClick={() => setView(value)}>{t(value === "open" ? "capturePending" : "captureHistory")}</Button>)}</div>
-    {receipt && <p role="status">{receipt}</p>}
-    {!rows.results.length && rows.status !== "LoadingFirstPage" && <p className="text-sm">{t("captureEmpty")}</p>}
+    {receipt && <Notice tone="success">{receipt}</Notice>}
+    {!rows.results.length && rows.status !== "LoadingFirstPage" && <EmptyState title={t("captureEmpty")} />}
     <ul className="grid gap-2">{rows.results.map(item => <IntakeRow key={item._id} intake={item} project={project}
       saved={number => setReceipt(number ? t("captureSavedTicket", { ticket: number }) : t("captureRecorded"))} />)}</ul>
     {rows.status === "CanLoadMore" && <Button variant="outline" onClick={() => rows.loadMore(10)}>{t("captureMore")}</Button>}
@@ -136,7 +139,7 @@ function CaptureSwitch({ enabled, change, label }: { enabled: boolean; change: (
       setBusy(true); setError(false);
       try { await change(); } catch { setError(true); } finally { setBusy(false); }
     }}>{label}</Choice>
-    {error && <p role="alert" className="text-sm text-destructive">{t("captureSwitchFailed")}</p>}
+    {error && <Notice>{t("captureSwitchFailed")}</Notice>}
   </div>;
 }
 

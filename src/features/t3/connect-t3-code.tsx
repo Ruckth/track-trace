@@ -1,8 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Loading } from "@/components/ui/loading";
+import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { useI18n } from "@/lib/i18n";
 import { T3_DAY_MS, T3_MAX_KEY_DAYS, t3HostPattern, t3ProofIntent, t3ProviderNames } from "../../../shared/t3-doctor";
@@ -109,7 +112,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
       <h1 id="t3-settings-title" className="text-xl font-semibold">{copy.title}</h1>
       {settings && <p className="mt-1 break-all text-sm text-muted-foreground">{settings.account}</p>}
     </header>
-    {!settings ? <p role="status">{copy.loading}</p> : settings.issuing && release ? (
+    {!settings ? <Loading label={copy.loading} /> : settings.issuing && release ? (
       <form className="grid gap-4 rounded-xl border border-transparent bg-muted/40 p-4" onSubmit={event => {
         event.preventDefault();
         if (busy || !project || !combination || !t3HostPattern.test(hostId) || !machineLabel.trim()) return;
@@ -155,8 +158,8 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
         </div>
       </form>
     ) : <p>{copy.unavailable}</p>}
-    {status && <p role="status">{status}</p>}
-    {!intent && problem && <p role="alert" className="text-destructive">{problem}</p>}
+    {status && <Notice tone="success">{status}</Notice>}
+    {!intent && problem && <Notice>{problem}</Notice>}
     {settings && <div className="grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold">{team ? copy.team : copy.own}</h2>
@@ -164,7 +167,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
           {team ? copy.own : copy.team}
         </Button>}
       </div>
-      {keys.status === "LoadingFirstPage" ? <p role="status">{copy.loading}</p> : !keys.results.length && <p>{copy.empty}</p>}
+      {keys.status === "LoadingFirstPage" ? <Loading label={copy.loading} /> : !keys.results.length && <EmptyState title={copy.empty} />}
       <ul className="grid gap-2">
         {keys.results.map(key => {
           return <li key={key.keyId} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-transparent bg-muted/40 p-3">
@@ -199,7 +202,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
         <Field label={copy.code}>
           <Input type="password" value={code} required maxLength={128} autoComplete="off" onChange={event => setCode(event.target.value)} />
         </Field>
-        {problem && <p role="alert" className="text-destructive">{problem}</p>}
+        {problem && <Notice>{problem}</Notice>}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={busy}>{intent?.kind === "revoke" ? copy.revoke : intent?.kind === "rotate" ? copy.rotate : copy.issue}</Button>
           <Button type="button" variant="outline" disabled={busy} onClick={resetProof}>{copy.cancel}</Button>
@@ -212,7 +215,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
         {intent.kind === "rotate" && rotationMax >= 1 && <Field className="max-w-44" label={copy.days}>
           <Input type="number" min={1} max={rotationMax} placeholder={copy.sameExpiry} value={rotationDays} onChange={event => setRotationDays(event.target.value)} />
         </Field>}
-        {problem && <p role="alert" className="text-destructive">{problem}</p>}
+        {problem && <Notice>{problem}</Notice>}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={busy}>{copy.request}</Button>
           <Button type="button" variant="outline" disabled={busy} onClick={resetProof}>{copy.cancel}</Button>

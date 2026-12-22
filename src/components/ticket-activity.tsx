@@ -1,3 +1,4 @@
+import { Disclosure } from "@/components/ui/disclosure";
 import { useState } from "react";
 import { statusMeta } from "@/components/ticket-status";
 import type { TicketEvent, TicketTag } from "@/lib/types";
@@ -38,8 +39,7 @@ export function TicketActivityEntry({ event, tags, tagsLoading }: { event: Ticke
       <span>{` · ${copy.urgency}: ${before.urgencyScore ?? copy.unscored} → ${after.urgencyScore ?? copy.unscored}`}</span>}
     {event.action === "tags_changed" && (tagsLoading || tags) &&
       <span>{` · ${copy.tags}: ${tagsLoading ? t("syncing") : `${tagNames(before?.tagIds)} → ${tagNames(after?.tagIds)}`}`}</span>}
-    {before && after && textChanges.length > 0 && <details className="mt-1">
-      <summary className="min-h-8 cursor-pointer">{copy.textChanges}</summary>
+    {before && after && textChanges.length > 0 && <Disclosure title={copy.textChanges}>
       {textChanges.map(field => <div key={field} className="space-y-1 border-l pl-3">
         <h4 className="font-medium">{copy[field]}</h4>
         <dl className="space-y-2 text-sm">
@@ -47,6 +47,6 @@ export function TicketActivityEntry({ event, tags, tagsLoading }: { event: Ticke
           <div><dt className="font-medium">{copy.after}</dt><dd><SnapshotText value={after[field]} /></dd></div>
         </dl>
       </div>)}
-    </details>}
+    </Disclosure>}
   </>;
 }

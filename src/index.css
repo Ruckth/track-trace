@@ -357,12 +357,10 @@
     outline-offset: 2px;
   }
 
-  .app-toast-success [data-icon] { color: rgb(4 120 87); }
+  .app-toast-success [data-icon] { color: hsl(var(--tone-emerald)); }
   .app-toast-error [data-icon] { color: hsl(var(--destructive)); }
-  .app-toast-warning [data-icon] { color: rgb(180 83 9); }
+  .app-toast-warning [data-icon] { color: hsl(var(--tone-amber)); }
   .app-toast-info [data-icon] { color: hsl(var(--primary)); }
-  .dark .app-toast-success [data-icon] { color: rgb(110 231 183); }
-  .dark .app-toast-warning [data-icon] { color: rgb(252 211 77); }
 
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     :root [data-sonner-toaster][data-sonner-theme] { --normal-bg: rgb(var(--glass-fill) / .9); }

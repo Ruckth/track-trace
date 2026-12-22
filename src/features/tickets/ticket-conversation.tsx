@@ -1,6 +1,7 @@
 import { ExternalLink, FileCode2, Link2, MessageCircle, Paperclip, PlayCircle } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Loading } from "@/components/ui/loading";
 import { useI18n } from "@/lib/i18n";
 import type { Id } from "@convex/_generated/dataModel";
 import { formatClock, type MediaItem, type Ticket } from "@/lib/types";
@@ -122,7 +123,7 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
       <p className="text-sm font-medium text-muted-foreground">{t("customerQueueYouReplied")}</p>}
     <section aria-labelledby={id} className="space-y-2">
       <h3 id={id} className="text-sm font-semibold">{t("threadReplies")}</h3>
-      {loading ? <p className="text-sm text-muted-foreground" role="status">{t("syncing")}</p> : <>
+      {loading ? <Loading /> : <>
         {(messages.status === "CanLoadMore" || messages.status === "LoadingMore") &&
           <Button type="button" size="sm" variant="outline" disabled={messages.status === "LoadingMore"}
             onClick={() => messages.loadMore(10)}>{t("loadOlderMessages")}</Button>}

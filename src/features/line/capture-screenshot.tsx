@@ -1,3 +1,5 @@
+import { Loading } from "@/components/ui/loading";
+import { Notice } from "@/components/ui/notice";
 import { useEffect, useState } from "react";
 import { useAccessToken } from "@/app/adapter";
 import { useI18n } from "@/lib/i18n";
@@ -45,5 +47,5 @@ export function CaptureScreenshot({ url, expiresAt, index }: { url: string; expi
   }, [expiresAt, token, url]);
   return image ? <img className="max-h-64 max-w-full rounded border object-contain" src={image}
     alt={t("captureScreenshot", { index })} /> :
-    <span className="text-sm text-muted-foreground" role="status">{t(unavailable ? "captureImageGone" : "captureImageLoading")}</span>;
+    unavailable ? <Notice tone="info">{t("captureImageGone")}</Notice> : <Loading label={t("captureImageLoading")} />;
 }
