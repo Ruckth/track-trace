@@ -45,6 +45,9 @@ for (const [role, language] of [["staff", "en"], ["customer", "th"]] as const) {
     const { page, context, errors } = await open(role, language);
     try {
       await page.getByRole("dialog").getByRole("button", { name: copy(language, "closeDialog") }).click();
+      // Focus returns to New Ticket once the composer has gone. An earlier Enter would open it again.
+      const newTicket = page.getByRole("button", { name: copy(language, "newTicket"), exact: true }).first();
+      await page.waitForFunction(element => element === document.activeElement, await newTicket.elementHandle());
       const trigger = page.getByRole("button", { name: copy(language, "ticketInbox"), exact: true });
       await trigger.press("Enter");
       const inbox = page.getByRole("dialog", { name: copy(language, "ticketInbox"), exact: true });
