@@ -271,8 +271,6 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
     </div>
     {urgencyControl}
     <TicketAssignmentButton ticket={ticket} open={assigning} onToggle={() => setAssigning(!assigning)} />
-    {!ticket.steps && !planning && ticket.status !== "done" && <Button type="button" size="sm" variant="ghost" className="px-1.5 text-primary" aria-label={stepCopy.addSteps}
-      onClick={() => setPlanning(true)}><ListPlus aria-hidden />{stepCopy.steps}</Button>}
   </>);
 
   return <div className="min-w-0 space-y-2.5 [overflow-wrap:anywhere]">
@@ -342,6 +340,8 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
           {error && <Notice>{error}</Notice>}
         </div> }]),
       ]}>
+        {staff && !archived && !ticket.steps && !planning && ticket.status !== "done" && <Button type="button" variant="ghost" size="sm" className="text-muted-foreground"
+          aria-label={stepCopy.addSteps} onClick={() => setPlanning(true)}><ListPlus aria-hidden />{stepCopy.steps}</Button>}
         {props.role === "customer" && !archived && <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" disabled={edit === "content"} onClick={() => {
           const request = () => props.onArchiveRequest(ticket);
           if (viewer.current) viewer.current.requestClose(request);
