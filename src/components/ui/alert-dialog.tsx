@@ -1,6 +1,7 @@
 import * as React from "react";
 import { AlertDialog as BaseAlertDialog } from "@base-ui/react/alert-dialog";
 import { buttonVariants } from "@/components/ui/button";
+import { keepInnerFocus } from "@/components/ui/dialog-focus";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -35,7 +36,7 @@ export function AlertDialog({
     <BaseAlertDialog.Root open={open} onOpenChange={(next, details) => { if (busy && !next) details.cancel(); else onOpenChange(next); }}>
       <BaseAlertDialog.Portal>
         <BaseAlertDialog.Backdrop className="fixed inset-0 z-[60] aurora-scrim transition-opacity data-ending-style:opacity-0 data-starting-style:opacity-0" />
-        <BaseAlertDialog.Popup finalFocus={finalFocus && (() => finalFocus() ?? true)} className={cn(
+        <BaseAlertDialog.Popup ref={keepInnerFocus} finalFocus={finalFocus && (() => finalFocus() ?? true)} className={cn(
           "fixed left-1/2 top-[calc((100dvh+env(safe-area-inset-top)-env(safe-area-inset-bottom))/2)] z-[60] max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-1rem)] overflow-auto w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 aurora-dialog rounded-2xl p-4 text-card-foreground outline-none",
           "transition-[transform,opacity] data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-starting-style:scale-[0.98] data-starting-style:opacity-0",
           // Reduced motion: fade only, no scale.
