@@ -1513,6 +1513,11 @@ for (const language of ["en", "th"] as const) test(`keyboard pin placement and a
     // The saved note is confirmed inside the viewer; no toast covers its controls or the composer's Submit.
     await dialog.getByRole("status").filter({ hasText: copy(language, "pinAdded") }).first().waitFor();
     assert.equal(await page.locator("[data-sonner-toast]").count(), 0);
+    // The saved form is gone. Focus settles on Add note, and the dialog does not take it back.
+    const add = dialog.getByRole("button", { name: copy(language, "addPin"), exact: true });
+    await page.waitForFunction(button => button === document.activeElement, await add.elementHandle());
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    assert.equal(await add.evaluate(button => button === document.activeElement), true, "focus stays on Add note");
     const marker = dialog.getByRole("button", { name: `${copy(language, "comment", { label: 1 })}: Keyboard placement`, exact: true });
     await marker.press("Enter");
     await dialog.getByRole("button", { name: copy(language, "repositionPin"), exact: true }).press("Enter");
