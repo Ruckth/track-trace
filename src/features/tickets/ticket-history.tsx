@@ -45,7 +45,7 @@ function HistoryEntries({ id, staff }: { id: Id<"tickets">; staff: boolean }) {
 
   return <div className="space-y-3">
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-      <span>{copy.recentTicket}</span>
+      <span>{t("recentTicketEvents")}</span>
       {mediaEnabled && <span>{copy.recentNotes}</span>}
     </div>
     {events.length ? <ol className="divide-y">
@@ -70,7 +70,7 @@ function HistoryEntries({ id, staff }: { id: Id<"tickets">; staff: boolean }) {
     <div className="flex flex-wrap gap-2">
       {(ticketActivity.status === "CanLoadMore" || ticketActivity.status === "LoadingMore") &&
         <Button variant="outline" busy={ticketActivity.isLoading} onClick={() => ticketActivity.loadMore(30)}>
-          {ticketActivity.isLoading ? t("syncing") : copy.olderTicket}
+          {ticketActivity.isLoading ? t("syncing") : t("olderTicketEvents")}
         </Button>}
       {mediaEnabled && (annotationActivity.status === "CanLoadMore" || annotationActivity.status === "LoadingMore") &&
         <Button variant="outline" busy={annotationActivity.isLoading} onClick={() => annotationActivity.loadMore(30)}>

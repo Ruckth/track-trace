@@ -280,7 +280,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     }}>{t("queueSkip")}</a>
     <div className={single ? "mx-auto max-w-4xl" : "mx-auto max-w-[100rem] px-3 sm:px-5 lg:pt-3 xl:px-7"}>
       <div className={single ? "hidden" : "contents"}>
-      <StaffWorkspaceNavigation shop={<ShopChip onOpen={() => onShop?.(true)} />} inbox={project && <TicketInbox compact key={project._id} role="staff" projectId={project._id} projectKey={project.key} openTicket={onSelect} />} projects={projects} current={project} archived={showArchived} hideOnPhone={split}
+      <StaffWorkspaceNavigation shop={<ShopChip onOpen={() => onShop?.(true)} />} inbox={project && <TicketInbox key={project._id} projectId={project._id} projectKey={project.key} openTicket={onSelect} />} projects={projects} current={project} archived={showArchived} hideOnPhone={split}
         search={exactProject && <div className="flex min-w-0 items-center gap-1">
           <TicketSearchInput className="min-w-0 flex-1" label={staffCopy.searchLabel(project.key)} value={searchInput} onChange={typeSearch} onClear={clearSearch} />
           <SavedSearchMenu key={project._id} staffId={viewer.staffId} projectId={project._id} projectKey={project.key} query={searchInput} archived={showArchived} onRestore={saved => {

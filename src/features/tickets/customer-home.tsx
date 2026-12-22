@@ -1,0 +1,205 @@
+import { Copy, Plus, SearchX } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { toast } from "sonner";
+import type { Id } from "@convex/_generated/dataModel";
+import { NoProjects } from "@/components/project-controls";
+import { TicketList } from "@/components/ticket-row";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Loading } from "@/components/ui/loading";
+import { Notice } from "@/components/ui/notice";
+import { useUnread } from "@/features/questions/adapters/customer-asks";
+import { useQuickAnswers } from "@/features/questions/fix-check";
+import { fill, useQuestionCopy } from "@/features/questions/question-copy";
+import { NeededBy } from "@/features/questions/needed-by-chip";
+import { TurnCard, YesNoButtons, type CardKind } from "@/features/questions/your-turn-card";
+import { useI18n } from "@/lib/i18n";
+import type { ProjectSummary } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { isTicketSearchWithinLimits, type TicketSummary } from "../../../shared/ticket-contracts";
+import { formatTicketNumber } from "../../../shared/ticket-numbers";
+import { useCustomerTickets, useCustomerTicketSearch } from "./adapter";
+import { homeSections, neighbor, openAsksInOrder, showSearch, unreadReasons } from "./customer-queue";
+import { CustomerTicketRow } from "./customer-ticket-row";
+import { TicketSearchInput } from "./ticket-search-input";
+
+const FIXED_FIRST = 3;
+const FIXED_STEP = 10;
+/** Everything that waits for the customer is loaded, so it can be sorted by needed-by day. */
+const WAITING_BOUND = 100;
+
+export type HomeActions = {
+  onSelect: (id: Id<"tickets">) => void;
+  onOpenAsk: (ticketId: Id<"tickets">, askId: string) => void;
+  onReply: (id: Id<"tickets">) => void;
+};
+
+/** Your turn, We're on it and Fixed; a query replaces all three. */
+export function CustomerHome({ project, email, composerLabel, onNewTicket, selectedId, ticketOpen, query, onQuery, onVisibleIds, reminder, ...actions }: HomeActions & {
+  project: ProjectSummary | null | undefined; email?: string | null; composerLabel: string; onNewTicket: () => void;
+  selectedId: Id<"tickets"> | null; ticketOpen: boolean;
+  query: string; onQuery: (query: string) => void;
+  onVisibleIds: (ids: Id<"tickets">[] | undefined) => void;
+  /** Account upkeep. It never comes before what waits for the customer. */
+  reminder?: ReactNode;
+}) {
+  const { t, language } = useI18n();
+  const copy = useQuestionCopy();
+  const waiting = useCustomerTickets(project?._id, "waiting");
+  const active = useCustomerTickets(project?._id, "active");
+  const done = useCustomerTickets(project?._id, "done");
+  const unreadItems = useUnread(project?._id);
+  const unread = useMemo(() => unreadReasons(unreadItems ?? []), [unreadItems]);
+  const { status: waitingStatus, loadMore: loadWaiting } = waiting;
+  const waitingCount = waiting.results.length;
+  useEffect(() => {
+    if (waitingStatus === "CanLoadMore" && waitingCount < WAITING_BOUND) loadWaiting(20);
+  }, [waitingStatus, waitingCount, loadWaiting]);
+
+  const sections = useMemo(() => homeSections([...waiting.results, ...active.results, ...done.results]),
+    [waiting.results, active.results, done.results]);
+  const [fixedShown, setFixedShown] = useState(FIXED_FIRST);
+  const fixed = sections.fixed.slice(0, fixedShown);
+  const moreFixed = sections.fixed.length > fixed.length || done.status === "CanLoadMore" || done.status === "LoadingMore";
+  const loaded = [waiting, active, done].every(page => page.status !== "LoadingFirstPage" && !page.scanning);
+
+  const text = query.trim();
+  const searching = text.length > 0;
+  const invalidSearch = !isTicketSearchWithinLimits(text);
+  const [settledText, setSettledText] = useState(text);
+  useEffect(() => {
+    if (text === settledText) return;
+    const timer = window.setTimeout(() => setSettledText(text), 300);
+    return () => window.clearTimeout(timer);
+  }, [text, settledText]);
+  const search = useCustomerTicketSearch(project?._id, text === settledText && !invalidSearch ? text : "");
+
+  const pending = searching ? !invalidSearch && search === undefined : !loaded;
+  const visibleKey = pending ? undefined : (searching ? search?.matches ?? [] : [...sections.yourTurn, ...sections.working, ...fixed])
+    .map(row => row._id).join(" ");
+  useEffect(() => {
+    onVisibleIds(visibleKey === undefined ? undefined : visibleKey.split(" ").filter(Boolean) as Id<"tickets">[]);
+  }, [visibleKey, onVisibleIds]);
+
+  const emailCopiedMsg = language === "th" ? "คัดลอกอีเมลแล้ว" : "Email copied";
+  const emailCopyFailedMsg = language === "th" ? "คัดลอกอีเมลไม่สำเร็จ" : "Unable to copy email";
+  if (project === null) return <div className="space-y-4">{reminder}<NoProjects account={email ? <div className="space-y-2">
+    <p className="break-all text-sm">{email}</p>
+    <Button variant="outline" onClick={async () => {
+      try {
+        await navigator.clipboard.writeText(email);
+        toast.success(emailCopiedMsg);
+      } catch {
+        toast.error(emailCopyFailedMsg);
+      }
+    }}><Copy aria-hidden />{language === "th" ? "คัดลอกอีเมล" : "Copy email"}</Button>
+  </div> : undefined} /></div>;
+
+  const reason = (row: TicketSummary) => {
+    const key = unread.get(row._id);
+    return key && copy[key];
+  };
+  const rows = (items: TicketSummary[]) => <TicketList>{items.map(row => <li key={row._id}>
+    <CustomerTicketRow item={row} selected={row._id === selectedId} unread={reason(row)} onSelect={actions.onSelect} />
+  </li>)}</TicketList>;
+  const total = sections.yourTurn.length + sections.working.length + sections.fixed.length;
+  const headingClass = "flex scroll-mt-20 items-center gap-2 px-1 pb-1.5 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  // The first section on screen is where the skip link lands.
+  const first = sections.yourTurn.length ? "yourTurn" : sections.working.length ? "working" : "fixed";
+  const headingId = (section: typeof first) => section === first && !searching ? "customer-results-heading" : `customer-${section}-heading`;
+
+  return <section className={cn("min-w-0 space-y-4", ticketOpen && "hidden lg:block")} aria-label={t("yourTickets")}>
+    {showSearch(total, query) && <TicketSearchInput className="min-w-0 space-y-1 text-sm font-medium text-foreground"
+      value={query} onChange={onQuery} onClear={() => onQuery("")} label={t("customerQueueSearch")} />}
+    {!searching && loaded && !sections.yourTurn.length && reminder}
+    {searching ? <div>
+      <h2 id="customer-results-heading" tabIndex={-1} className={headingClass}>{copy.results}</h2>
+      {!invalidSearch && <p role="status" className="px-1 pb-1.5 text-xs text-muted-foreground">
+        {pending ? t("syncingTickets") : t(search?.hasMore ? "searchLoaded" : "searchMatches", { count: search?.matches.length ?? 0 })}
+      </p>}
+      {invalidSearch ? <Notice>{t("searchLimit")}</Notice>
+        : pending ? <Loading aria-hidden rows={3} />
+        : search?.matches.length ? rows(search.matches)
+        : <EmptyState icon={SearchX} title={t("customerQueueSearchEmpty")} />}
+    </div>
+    : !loaded ? <div><h2 id="customer-results-heading" tabIndex={-1} className="sr-only">{t("syncingTickets")}</h2><Loading rows={3} /></div>
+    : !total ? <div>
+      <h2 id="customer-results-heading" tabIndex={-1} className="sr-only">{t("yourTickets")}</h2>
+      <EmptyState heading={3} title={t("myTicketsEmpty")} hint={t("myTicketsEmptyHint")}
+        action={<Button variant="outline" onClick={onNewTicket}><Plus aria-hidden />{composerLabel}</Button>} />
+    </div> : <>
+      {sections.yourTurn.length > 0 && <YourTurn rows={sections.yourTurn} headingId={headingId("yourTurn")} headingClass={headingClass}
+        selectedId={selectedId} unread={reason} {...actions} />}
+      {sections.yourTurn.length > 0 && reminder}
+      {(sections.working.length > 0 || active.status === "CanLoadMore") && <div data-home-section="working">
+        <h2 id={headingId("working")} tabIndex={-1} className={headingClass}>{t("customerStateWorking")}</h2>
+        {rows(sections.working)}
+        {(active.status === "CanLoadMore" || active.status === "LoadingMore") && <Button variant="outline" className="mt-2"
+          busy={active.status === "LoadingMore"} onClick={() => active.loadMore(20)}>{t("loadOlder")}</Button>}
+      </div>}
+      {sections.fixed.length > 0 && <div data-home-section="fixed">
+        <h2 id={headingId("fixed")} tabIndex={-1} className={headingClass}>{t("customerStateFixed")}</h2>
+        {rows(fixed)}
+        {moreFixed && <Button variant="outline" className="mt-2" busy={done.status === "LoadingMore"} onClick={() => {
+          setFixedShown(count => count + FIXED_STEP);
+          if (sections.fixed.length < fixedShown + FIXED_STEP && done.status === "CanLoadMore") done.loadMore(20);
+        }}>{copy.showMore}</Button>}
+      </div>}
+    </>}
+  </section>;
+}
+
+function YourTurn({ rows, headingId, headingClass, selectedId, unread, onSelect, onOpenAsk, onReply }: HomeActions & {
+  rows: TicketSummary[]; headingId: string; headingClass: string; selectedId: Id<"tickets"> | null;
+  unread: (row: TicketSummary) => string | undefined;
+}) {
+  const { t } = useI18n();
+  const copy = useQuestionCopy();
+  const quick = useQuickAnswers();
+
+  /** A quick answer takes its card away; focus goes to the next one. */
+  async function answered(id: Id<"tickets">, answer: Promise<boolean>) {
+    const next = neighbor(rows.map(row => row._id), id);
+    if (!await answer) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body && document.activeElement.isConnected) return;
+      const target = (next && document.querySelector<HTMLElement>(`[data-turn-card] [data-ticket-id="${CSS.escape(next)}"]`))
+        || document.getElementById("customer-results-heading") || document.getElementById("customer-tickets-heading");
+      target?.focus({ preventScroll: true });
+    }));
+  }
+
+  return <div data-home-section="your-turn">
+    <h2 id={headingId} tabIndex={-1} className={headingClass}>
+      {t("customerStateYourTurn")}
+      <span className="rounded-full bg-primary px-2 text-xs font-semibold tabular-nums text-primary-foreground">{rows.length}</span>
+    </h2>
+    <ul role="list" className="space-y-2">{rows.map(row => {
+      const asks = openAsksInOrder(row.openAsks);
+      const ask = asks.at(0);
+      const others = asks.length - 1;
+      const kind: CardKind = ask?.kind ?? (row.status === "done" ? "fixed" : "reply");
+      const reply = row.latestReply;
+      const title = kind === "yesno" && ask ? ask.title
+        : kind === "reply" ? (reply?.role === "staff" && reply.excerpt ? reply.excerpt : copy.sendUpdate) : row.title;
+      const reasonText = unread(row);
+      const open = () => ask ? onOpenAsk(row._id, ask.id) : kind === "reply" ? onReply(row._id) : onSelect(row._id);
+      const label = ask ? fill(copy.answerNamed, { x: title })
+        : [t("viewTicket", { ticket: formatTicketNumber(row.ticketNumber, row.projectKey) }), row.title, t("customerStateYourTurn")].join(", ");
+      return <li key={row._id}>
+        <TurnCard ticketId={row._id} kind={kind} example={ask?.example} title={title} label={label} selected={row._id === selectedId} onOpen={open}
+          conversation={{ onOpen: () => onSelect(row._id), unread: reasonText }}
+          meta={<>
+            {kind === "fixed" ? <span className="font-semibold text-tone-emerald">{copy.isItFixed}</span>
+              : kind === "questions" && ask ? <span>{ask.questionCount === 1 ? copy.oneQuestion : fill(copy.manyQuestions, { n: ask.questionCount })}</span>
+              : <span className="line-clamp-1 min-w-0 max-w-max grow basis-24">{row.title}</span>}
+            {ask?.neededBy !== undefined && <NeededBy at={ask.neededBy} />}
+            {others > 0 && <span className="font-semibold"><span aria-hidden>{fill(copy.more, { n: others })}</span><span className="sr-only">{fill(copy.moreName, { n: others })}</span></span>}
+            {ask?.remindedAt !== undefined && <span className="font-semibold text-primary">{copy.reminder}</span>}
+          </>}
+          buttons={kind === "yesno" && ask ? <YesNoButtons busy={quick.busy(ask.id)} onAnswer={yes => void answered(row._id, quick.yesNo(ask.id, yes))} />
+            : kind === "fixed" && <YesNoButtons fixed busy={quick.busy(row._id)} onAnswer={yes => void answered(row._id, quick.fixed(row, yes))} />} />
+      </li>;
+    })}</ul>
+  </div>;
+}

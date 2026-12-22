@@ -2,6 +2,7 @@ import * as projectHandlers from "../convex/projects";
 import { ConvexHttpClient } from "convex/browser";
 import { getFunctionName } from "convex/server";
 import * as ticketHandlers from "../convex/tickets";
+import * as askHandlers from "../convex/asks";
 import * as authHandlers from "../convex/auth";
 import * as identityHandlers from "../convex/identity";
 import { ConvexTicketRemote } from "../scripts/ticket/remote";
@@ -169,6 +170,21 @@ class FakeRemote implements TicketRemote {
     this.rows[0] = ticket({ ...active, version: expectedVersion + 1 });
     return this.rows[0];
   }
+  asks: Awaited<ReturnType<TicketRemote["listAsks"]>> = [];
+  askState: Awaited<ReturnType<TicketRemote["sendAsk"]>> = "draft";
+  askError: Error | null = null;
+  async saveAsk(url: string, token: string, input: Parameters<TicketRemote["saveAsk"]>[2]) {
+    const { id, ...args } = input;
+    validateArgs(askHandlers.saveDraft, { ticketId: id, ...args });
+    this.record("saveAsk", url, token, input);
+    if (this.askError) throw this.askError;
+    return { id: "ask-id", revision: 1, state: this.askState };
+  }
+  async sendAsk(url: string, token: string, id: string, revision: number) {
+    this.record("sendAsk", url, token, id, revision);
+    return "open" as const;
+  }
+  async listAsks(url: string, token: string, id: TicketDocument["_id"]) { this.record("listAsks", url, token, id); return this.asks; }
   pageError: Error | null = null;
   pages = [{ pageId: "page-id", url: "https://site.example/p/key/index.html", entry: "index.html", fileCount: 2, totalBytes: 10, publishedAt: 1 }];
   async publishPage(url: string, token: string, input: TicketPagePublishInput) {
@@ -992,4 +1008,89 @@ test("the page transport sends one bounded multipart request with bearer and ide
     ConvexHttpClient.prototype.query = originalQuery;
     globalThis.fetch = originalFetch;
   }
+});
+
+const askFile = (content: unknown) => {
+  const dir = mkdtempSync(join(tmpdir(), "ticket-ask-"));
+  const path = join(dir, "questions.json");
+  writeFileSync(path, typeof content === "string" ? content : JSON.stringify(content));
+  return { path, remove: () => rmSync(dir, { recursive: true, force: true }) };
+};
+const askContent = { title: "Export", questions: [{ prompt: "Which format?", answer: "one", options: [{ label: "A" }, { label: "B" }] }] };
+
+test("ask saves a draft, sends it with --send and prints one object", async () => {
+  const file = askFile(askContent);
+  try {
+    const { deps, remote } = fixture();
+    const draft = await runTicketCli(["ask", "TKT-0007", file.path], deps);
+    assert.equal(draft.exitCode, EXIT.ok, draft.stderr);
+    assert.deepEqual(JSON.parse(draft.stdout), { ok: true, deployment: "dev", ask: "ask-id", state: "draft", ticket: "TKT-0007", requestId: "generated-request-id" });
+    assert.equal(remote.calls.some(call => call.method === "sendAsk"), false);
+
+    const sent = await runTicketCli(["ask", "TKT-0007", file.path, "--send", "--needed-by", "2030-01-02", "--request-id", "r1"], { ...deps, now: () => 10_000 });
+    assert.equal(sent.exitCode, EXIT.ok, sent.stderr);
+    assert.equal(JSON.parse(sent.stdout).state, "open");
+    const saved = remote.calls.filter(call => call.method === "saveAsk").at(-1)!.args[2] as { neededBy: number; requestId: string; questions: Array<{ id: string }> };
+    assert.equal(saved.neededBy, new Date(2030, 0, 2, 23, 59, 59, 999).getTime());
+    assert.equal(saved.requestId, "r1");
+    assert.equal(saved.questions[0].id, "q1");
+
+    // A retry of an ask that was already sent reports it and does not send again.
+    remote.askState = "answered";
+    const sends = remote.calls.filter(call => call.method === "sendAsk").length;
+    assert.equal(JSON.parse((await runTicketCli(["ask", "TKT-0007", file.path, "--send", "--request-id", "r1"], deps)).stdout).state, "answered");
+    assert.equal(remote.calls.filter(call => call.method === "sendAsk").length, sends);
+  } finally { file.remove(); }
+});
+
+test("ask reports file problems before signing in and keeps the exit code contract", async () => {
+  const file = askFile({ questions: [{ prompt: "", answer: "one", options: [] }] });
+  const good = askFile(askContent);
+  try {
+    const { deps, remote } = fixture();
+    const invalid = await runTicketCli(["ask", "TKT-0007", file.path], deps);
+    assert.equal(invalid.exitCode, EXIT.invalidInput);
+    assert.equal(invalid.stdout, "");
+    const body = JSON.parse(invalid.stderr);
+    assert.equal(body.code, "ASK_INCOMPLETE");
+    assert.match(body.message, /questions\[0\]\.prompt: Question 1: write the question\./);
+    assert.equal(body.requestId, "generated-request-id");
+    assert.equal(remote.calls.length, 0);
+    assert.equal(JSON.parse((await runTicketCli(["ask", "TKT-0007", `${file.path}.missing`], deps)).stderr).code, "ASK_FILE_UNREADABLE");
+    assert.equal(JSON.parse((await runTicketCli(["ask", "TKT-0007", good.path, "--needed-by", "2026-02-30"], deps)).stderr).code, "INVALID_NEEDED_BY");
+    assert.equal(JSON.parse((await runTicketCli(["ask", "TKT-0007", good.path, "--needed-by", "1969-12-30"], deps)).stderr).code, "INVALID_NEEDED_BY");
+    assert.equal((await runTicketCli(["ask", "TKT-0007"], deps)).exitCode, EXIT.usage);
+
+    remote.askError = new ConvexError({ code: "REQUEST_ID_CONFLICT" });
+    const conflict = await runTicketCli(["ask", "TKT-0007", good.path], deps);
+    assert.equal(conflict.exitCode, EXIT.conflict);
+    assert.match(JSON.parse(conflict.stderr).message, /different questions/);
+    remote.askError = new ConvexError({ code: "ASK_LIMIT" });
+    const limited = await runTicketCli(["ask", "TKT-0007", good.path], deps);
+    assert.equal(limited.exitCode, EXIT.invalidInput);
+    assert.equal(JSON.parse(limited.stderr).code, "ASK_LIMIT");
+    assert.equal(classifyRemoteError(new Error("ASK_CONFLICT"), "dev").exitCode, EXIT.conflict);
+  } finally { file.remove(); good.remove(); }
+});
+
+test("answers prints each question with chosen labels, notes and lock state", async () => {
+  const { deps, remote } = fixture();
+  remote.asks = [{
+    id: "ask-id" as never, ticketId: "ticket-id" as never, kind: "questions", state: "answered", title: "Export", questionCount: 2,
+    locked: true, revision: 1, sentAt: 1, answeredAt: 2,
+    questions: [
+      { id: "q1", prompt: "Which?", answer: "many", required: true, options: [{ id: "o1", label: "A" }] },
+      { id: "q2", prompt: "Why?", answer: "text", required: false, options: [] },
+    ],
+    answers: [{ questionId: "q1", choices: ["o1", "other"], other: "B", note: "n" }],
+  }];
+  const outcome = await runTicketCli(["answers", "TKT-0007"], deps);
+  assert.equal(outcome.exitCode, EXIT.ok, outcome.stderr);
+  assert.deepEqual(JSON.parse(outcome.stdout), { ok: true, deployment: "dev", ticket: "TKT-0007", count: 1, asks: [{
+    ask: "ask-id", kind: "questions", state: "answered", title: "Export", neededBy: null, sentAt: 1, answeredAt: 2, changedAt: null, locked: true,
+    questions: [
+      { id: "q1", question: "Which?", choices: [{ id: "o1", label: "A" }, { id: "other", label: "Other" }], other: "B", text: null, note: "n" },
+      { id: "q2", question: "Why?", choices: [], other: null, text: null, note: null },
+    ],
+  }] });
 });

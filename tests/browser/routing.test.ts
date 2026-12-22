@@ -79,15 +79,15 @@ test("named staff use rules, review, Mine and manual holds while the customer se
       await classification.press("Enter");
       await classification.getByText("เครื่องพิมพ์ · ใบเสร็จว่าง", { exact: true }).waitFor();
       assert.equal(await product.isVisible(), false);
-      await customer.page.getByRole("button", { name: copy("th", "submitTicket"), exact: true }).click();
-      await customer.page.getByRole("button", { name: "ดู Ticket", exact: true }).click();
+      await customer.page.getByRole("button", { name: copy("th", "submitTicket", {}, "customer"), exact: true }).click();
+      await customer.page.getByRole("button", { name: copy("th", "viewSavedTicket", {}, "customer"), exact: true }).click();
       await customer.page.waitForURL(/ticket=/);
       await customer.page.getByRole("heading", { name: title }).waitFor();
       const ticket = new URL(customer.page.url()).searchParams.get("ticket");
       assert.ok(ticket);
 
       await staff.page.goto(`${baseURL}/staff?project=POS&view=queue`);
-      await staff.page.getByRole("button", { name: "Ticket inbox", exact: true }).click();
+      await staff.page.getByRole("button", { name: /^Ticket inbox(,|$)/ }).click();
       const inbox = staff.page.getByRole("dialog", { name: "Ticket inbox" });
       await inbox.locator("[data-ticket-row]").filter({ hasText: title }).filter({ hasText: "New Ticket for intake" }).click();
       await staff.page.waitForURL(url => url.searchParams.get("ticket") === ticket);

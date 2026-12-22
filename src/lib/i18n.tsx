@@ -1,4 +1,5 @@
 import { errorCode } from "../../shared/errors";
+import { customerCopy } from "./customer-copy";
 import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 
 export type Language = "th" | "en";
@@ -43,7 +44,14 @@ const en = {
   inboxNew: "New Ticket for intake", inboxAssigned: "Assigned to you",
   ticketInbox: "Ticket inbox", statusInboxPreference: "Receive status updates for this Project",
   inboxSettings: "Notification settings", inboxUpdates: "Ticket updates",
-  emptyInbox: "No Ticket updates to show.", inboxMore: "Load older updates", inboxRestored: "Restored",
+  emptyInbox: "No Ticket updates to show.", inboxMore: "Load older updates",
+  inboxNewReply: "New reply",
+  inboxAnswered: "Answered", inboxConfirmedFixed: "Confirmed fixed", inboxNotFixed: "Not fixed",
+  askInvalid: "Check the questions and try again.", askTooLarge: "This is too long. Shorten it and try again.",
+  askIncomplete: "Finish every question before sending.", askAnswerIncomplete: "Answer the required questions first.",
+  askUnavailable: "These questions are not available.", askConflict: "These questions changed. Reload and try again.",
+  askLimit: "There are too many questions here already.", askReminded: "A reminder was already sent today.",
+  askWithdrawn: "These questions were withdrawn. No answer is needed.", askLocked: "The team has started work, so answers can no longer change.",
   inboxUnread: "Unread", inboxUnavailable: "This update is no longer available.",
   detailPrevious: "Previous Ticket",
   detailNext: "Next Ticket",
@@ -91,20 +99,14 @@ const en = {
   composerPreview: "Preview Ticket (optional)",
   composerHidePreview: "Hide preview",
   composerUntitled: "Untitled Ticket",
-  customerQueueActiveShort: "Active",
-  customerQueueWaiting: "Waiting",
-  customerQueueWaitingShort: "Waiting",
   customerQueueSearch: "Search Tickets",
   clearSearch: "Clear search",
   customerQueueSearchEmpty: "No Tickets match this search.",
-  customerQueueSearchAllStatuses: "Search all statuses",
   customerQueueCount: "Showing {{shown}} of {{loaded}} loaded Tickets",
-  customerQueueAllActive: "Active Tickets",
   customerQueueMore: "Account and language",
-  customerQueueEmpty: "No loaded Tickets match this view.",
   customerQueueNoAccess: "Project access is unavailable. Choose another Project or keep your draft for later.",
   customerQueueDraftProject: "Your draft stays in {{project}}. Continue it or discard it before starting a Ticket in another Project.",
-  customerQueueYouReplied: "Reply sent · awaiting staff",
+  customerQueueYouReplied: "Reply sent",
   customerQueueYesterday: "Yesterday",
   customerQueueDraftLabel: "Unsent draft",
   customerQueueDraftHint: "Saved in this tab until you send it, reload or sign out.",
@@ -299,11 +301,8 @@ const en = {
   activeTickets: "Active",
   awaitingReply: "Needs your reply",
   awaitingReplyShort: "Reply",
-  resolvedTickets: "Resolved",
   syncingTickets: "Getting your tickets ready…",
   noFilteredTickets: "No tickets match this view.",
-  showAllTickets: "Show all tickets",
-  openTicket: "View details",
   statusNextNew: "Received — the team will review it soon",
   statusNextAcknowledged: "The team has seen your ticket",
   statusNextInProgress: "The team is working on it",
@@ -572,6 +571,36 @@ const en = {
   pagePublishRetry: "The page did not finish publishing. Try again; it will not be published twice.",
   pageHostUnavailable: "Publishing pages is not available here.",
   pageUnavailable: "This page is no longer available.",
+
+  // Shared wording that customers read with their own words (see customer-copy.ts)
+  ticketReference: "Ticket reference",
+  recentTicketEvents: "Latest Ticket events (up to 30 initially)",
+  olderTicketEvents: "Show older Ticket events",
+  receiptNumberFailed: "Your Ticket was saved. Its number could not be loaded.",
+  viewSavedTicket: "View Ticket",
+  retryTicketNumber: "Retry loading Ticket number",
+  reviewTicket: "Review Ticket",
+  savingTicket: "Saving Ticket…",
+  startTicketInProject: "Start Ticket in current Project",
+  discardTicketEdits: "Discard unsaved changes to this Ticket?",
+  loadingOlderTickets: "Loading older Tickets…",
+  allTicketsLoaded: "All Tickets loaded",
+  loadedCountsByStatus: "Counts reflect loaded Tickets by status",
+  archiveTicketAction: "Archive Ticket",
+  archiveTicketDescription: "This Ticket will leave your active list. Staff can restore it until permanent deletion starts. It becomes eligible for permanent deletion after 30 days.",
+  archivedFromList: "{{ticket}} was archived and removed from your list. Staff can restore it until permanent deletion starts.",
+  archivedTicketNotice: "This Ticket is currently archived and has left your active list.",
+  archiveRetryTicket: "This Ticket is still active. Confirm to try archiving it again.",
+  archiveReviewTicket: "This Ticket changed. Review the latest details before confirming.",
+  archiveUnknownTicket: "The archive result is unconfirmed. Check the Ticket again before taking another action.",
+  archiveChangedTicket: "The Ticket changed. Check again to review its latest details.",
+  archiving: "Archiving…",
+
+  // The customer's state of one issue
+  customerStateSent: "Sent",
+  customerStateWorking: "We're on it",
+  customerStateYourTurn: "Your turn",
+  customerStateFixed: "Fixed",
 } as const;
 
 const th: Record<keyof typeof en, string> = {
@@ -613,7 +642,14 @@ const th: Record<keyof typeof en, string> = {
   inboxNew: "Ticket ใหม่สำหรับทีมรับเรื่อง", inboxAssigned: "มอบหมายให้คุณ",
   ticketInbox: "กล่องข้อความ Ticket", statusInboxPreference: "รับการแจ้งเตือนสถานะของโปรเจกต์นี้",
   inboxSettings: "การตั้งค่าการแจ้งเตือน", inboxUpdates: "รายการอัปเดต Ticket",
-  emptyInbox: "ยังไม่มีรายการอัปเดต Ticket", inboxMore: "โหลดรายการก่อนหน้า", inboxRestored: "กู้คืนแล้ว",
+  emptyInbox: "ยังไม่มีรายการอัปเดต Ticket", inboxMore: "โหลดรายการก่อนหน้า",
+  inboxNewReply: "คำตอบใหม่",
+  inboxAnswered: "ตอบแล้ว", inboxConfirmedFixed: "ยืนยันว่าใช้ได้แล้ว", inboxNotFixed: "ยังใช้ไม่ได้",
+  askInvalid: "กรุณาตรวจคำถามแล้วลองอีกครั้ง", askTooLarge: "ข้อความยาวเกินไป กรุณาย่อแล้วลองอีกครั้ง",
+  askIncomplete: "กรุณากรอกคำถามให้ครบก่อนส่ง", askAnswerIncomplete: "กรุณาตอบข้อที่จำเป็นก่อน",
+  askUnavailable: "ไม่สามารถเปิดคำถามนี้ได้", askConflict: "คำถามมีการเปลี่ยนแปลง กรุณาโหลดใหม่แล้วลองอีกครั้ง",
+  askLimit: "มีคำถามมากเกินไปแล้ว", askReminded: "ส่งการเตือนไปแล้วในวันนี้",
+  askWithdrawn: "คำถามนี้ถูกยกเลิกแล้ว ไม่ต้องตอบ", askLocked: "ทีมเริ่มดำเนินการแล้ว จึงแก้ไขคำตอบไม่ได้",
   inboxUnread: "ยังไม่ได้อ่าน", inboxUnavailable: "ไม่สามารถดูรายการนี้ได้แล้ว",
   detailPrevious: "เรื่องก่อนหน้า",
   detailNext: "เรื่องถัดไป",
@@ -661,20 +697,14 @@ const th: Record<keyof typeof en, string> = {
   composerPreview: "ดูตัวอย่าง Ticket (ไม่บังคับ)",
   composerHidePreview: "ซ่อนตัวอย่าง",
   composerUntitled: "Ticket ยังไม่มีหัวข้อ",
-  customerQueueActiveShort: "ยังเปิด",
-  customerQueueWaiting: "รอดำเนินการ",
-  customerQueueWaitingShort: "รอ",
   customerQueueSearch: "ค้นหา Ticket",
   clearSearch: "ล้างการค้นหา",
   customerQueueSearchEmpty: "ไม่พบ Ticket ที่ตรงกับคำค้นหา",
-  customerQueueSearchAllStatuses: "ค้นหาทุกสถานะ",
   customerQueueCount: "แสดง {{shown}} จาก {{loaded}} Ticket ที่โหลดแล้ว",
-  customerQueueAllActive: "Ticket ที่ยังเปิด",
   customerQueueMore: "บัญชีและภาษา",
-  customerQueueEmpty: "ไม่มี Ticket ที่โหลดแล้วตรงกับมุมมองนี้",
   customerQueueNoAccess: "ไม่สามารถเข้าถึงโครงการนี้ เลือกโครงการอื่นหรือเก็บฉบับร่างไว้ก่อน",
   customerQueueDraftProject: "ฉบับร่างยังอยู่ใน {{project}} ทำต่อหรือลบทิ้งก่อนเริ่ม Ticket ในโครงการอื่น",
-  customerQueueYouReplied: "ส่งคำตอบแล้ว · รอทีมงาน",
+  customerQueueYouReplied: "ส่งคำตอบแล้ว",
   customerQueueYesterday: "เมื่อวาน",
   customerQueueDraftLabel: "ฉบับร่างที่ยังไม่ส่ง",
   customerQueueDraftHint: "เก็บไว้ในแท็บนี้จนกว่าจะส่ง โหลดหน้าใหม่ หรือออกจากระบบ",
@@ -869,11 +899,8 @@ const th: Record<keyof typeof en, string> = {
   activeTickets: "กำลังดำเนินการ",
   awaitingReply: "รอข้อมูลจากคุณ",
   awaitingReplyShort: "รอตอบ",
-  resolvedTickets: "แก้ไขแล้ว",
   syncingTickets: "กำลังเตรียมเรื่องของคุณ…",
   noFilteredTickets: "ไม่มีเรื่องในมุมมองนี้",
-  showAllTickets: "แสดงเรื่องทั้งหมด",
-  openTicket: "ดูรายละเอียด",
   statusNextNew: "ได้รับเรื่องแล้ว — ทีมงานจะตรวจสอบเร็วๆ นี้",
   statusNextAcknowledged: "ทีมงานรับทราบเรื่องแล้ว",
   statusNextInProgress: "ทีมงานกำลังดำเนินการ",
@@ -1141,11 +1168,40 @@ const th: Record<keyof typeof en, string> = {
   pagePublishRetry: "เผยแพร่หน้าเว็บยังไม่เสร็จ ลองอีกครั้งได้ ระบบจะไม่เผยแพร่ซ้ำ",
   pageHostUnavailable: "ยังเผยแพร่หน้าเว็บจากที่นี่ไม่ได้",
   pageUnavailable: "หน้าเว็บนี้ไม่พร้อมใช้งานแล้ว",
+  ticketReference: "หมายเลข Ticket",
+  recentTicketEvents: "เหตุการณ์ล่าสุดของ Ticket (เริ่มต้นไม่เกิน 30 รายการ)",
+  olderTicketEvents: "ดูเหตุการณ์ก่อนหน้าของ Ticket",
+  receiptNumberFailed: "บันทึก Ticket แล้ว แต่โหลดเลข Ticket ไม่สำเร็จ",
+  viewSavedTicket: "ดู Ticket",
+  retryTicketNumber: "ลองโหลดเลข Ticket อีกครั้ง",
+  reviewTicket: "ตรวจสอบ Ticket",
+  savingTicket: "กำลังบันทึก Ticket…",
+  startTicketInProject: "เริ่ม Ticket ในโครงการปัจจุบัน",
+  discardTicketEdits: "ละทิ้งการแก้ไข Ticket ที่ยังไม่ได้บันทึกหรือไม่?",
+  loadingOlderTickets: "กำลังโหลด Ticket เก่ากว่า…",
+  allTicketsLoaded: "โหลดครบแล้ว",
+  loadedCountsByStatus: "จำนวน Ticket ที่โหลดแล้วตามสถานะ",
+  archiveTicketAction: "เก็บ Ticket เข้าคลัง",
+  archiveTicketDescription: "Ticket จะออกจากรายการที่ใช้งานอยู่ ทีมงานกู้คืนได้จนกว่าจะเริ่มลบถาวร โดยจะเริ่มมีสิทธิ์ถูกลบถาวรเมื่อครบ 30 วัน",
+  archivedFromList: "เก็บ {{ticket}} เข้าคลังและนำออกจากรายการแล้ว ทีมงานกู้คืนได้จนกว่าจะเริ่มลบถาวร",
+  archivedTicketNotice: "ขณะนี้ Ticket อยู่ในคลังและไม่อยู่ในรายการที่ใช้งานแล้ว",
+  archiveRetryTicket: "Ticket นี้ยังใช้งานอยู่ ยืนยันเพื่อลองเก็บเข้าคลังอีกครั้ง",
+  archiveReviewTicket: "Ticket นี้มีการเปลี่ยนแปลง โปรดตรวจสอบรายละเอียดล่าสุดก่อนยืนยัน",
+  archiveUnknownTicket: "ยังยืนยันผลการเก็บเข้าคลังไม่ได้ โปรดตรวจสอบ Ticket อีกครั้งก่อนดำเนินการต่อ",
+  archiveChangedTicket: "Ticket นี้มีการเปลี่ยนแปลง โปรดตรวจสอบอีกครั้งเพื่อดูรายละเอียดล่าสุด",
+  archiving: "กำลังเก็บเข้าคลัง…",
+
+  customerStateSent: "ส่งแล้ว",
+  customerStateWorking: "ทีมกำลังดูแล",
+  customerStateYourTurn: "รอคุณตอบ",
+  customerStateFixed: "แก้ไขแล้ว",
 };
 
 export type TranslationKey = keyof typeof en;
 type Key = TranslationKey;
-type I18n = { language: Language; setLanguage: (language: Language) => void; t: (key: Key, values?: Record<string, string | number>) => string; formatDate: (timestamp: number) => string };
+/** Who is reading. Customers get the wording in customer-copy.ts; staff get the shared strings. */
+export type Audience = "staff" | "customer";
+type I18n = { language: Language; audience: Audience; setLanguage: (language: Language) => void; t: (key: Key, values?: Record<string, string | number>) => string; formatDate: (timestamp: number) => string };
 const I18nContext = createContext<I18n | null>(null);
 
 export function resolveLanguage(stored: string | null, preferred: readonly string[] = []): Language {
@@ -1157,8 +1213,9 @@ export function resolveLanguage(stored: string | null, preferred: readonly strin
   return "th";
 }
 
-export function translate(language: Language, key: Key, values: Record<string, string | number> = {}) {
-  return (language === "th" ? th : en)[key].replace(/{{(\w+)}}/g, (_, name) => String(values[name] ?? ""));
+export function translate(language: Language, key: Key, values: Record<string, string | number> = {}, audience: Audience = "staff") {
+  const text = (audience === "customer" ? customerCopy[language][key] : undefined) ?? (language === "th" ? th : en)[key];
+  return text.replace(/{{(\w+)}}/g, (_, name) => String(values[name] ?? ""));
 }
 
 const dateOptions: Intl.DateTimeFormatOptions = {
@@ -1183,6 +1240,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => { document.documentElement.lang = language; }, [language]);
   const value = useMemo<I18n>(() => ({
     language,
+    audience: "staff",
     setLanguage(next) {
       setLanguageState(next);
       try { window.localStorage.setItem(STORAGE_KEY, next); } catch { /* Storage can be disabled for this tab. */ }
@@ -1194,6 +1252,17 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 }
 
 export function useI18n() { const value = useContext(I18nContext); if (!value) throw new Error("I18N_CONTEXT_MISSING"); return value; }
+
+/** Words everything below for one reader. Language and its setter stay the provider's. */
+export function AudienceProvider({ audience, children }: { audience: Audience; children: ReactNode }) {
+  const parent = useI18n();
+  const value = useMemo<I18n>(() => ({
+    ...parent,
+    audience,
+    t(key, values = {}) { return translate(parent.language, key, values, audience); },
+  }), [parent, audience]);
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+}
 
 /** Stable server and client error codes mapped to localized copy. */
 const errorKeys: Record<string, Key> = {
@@ -1331,6 +1400,16 @@ const errorKeys: Record<string, Key> = {
   ORIGIN_NOT_ALLOWED: "pageHostUnavailable",
   PAGE_UNAVAILABLE: "pageUnavailable",
   AUTH_REQUIRED: "sessionExpired",
+  ASK_INVALID: "askInvalid",
+  ASK_TOO_LARGE: "askTooLarge",
+  ASK_INCOMPLETE: "askIncomplete",
+  ASK_ANSWER_INCOMPLETE: "askAnswerIncomplete",
+  ASK_UNAVAILABLE: "askUnavailable",
+  ASK_CONFLICT: "askConflict",
+  ASK_LIMIT: "askLimit",
+  ASK_REMINDED: "askReminded",
+  ASK_WITHDRAWN: "askWithdrawn",
+  ASK_LOCKED: "askLocked",
 };
 
 export function errorMessageKey(error: unknown): Key {

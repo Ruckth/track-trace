@@ -1,0 +1,66 @@
+import { defineTable } from "convex/server";
+import { v } from "convex/values";
+
+/** Customer questions. See docs/customer-questions.md. */
+
+const askKind = v.union(v.literal("questions"), v.literal("yesno"));
+const askState = v.union(v.literal("draft"), v.literal("open"), v.literal("answered"), v.literal("withdrawn"));
+
+export const latestReplyValidator = v.object({
+  role: v.union(v.literal("staff"), v.literal("customer")), at: v.number(), excerpt: v.string(), awaitingCustomer: v.boolean(),
+  answeredCustomerRequest: v.optional(v.boolean()), hasLink: v.optional(v.boolean()),
+  // The excerpt sums up answers, so built-in words like "Yes" can follow the reader's language.
+  fromAnswers: v.optional(v.literal(true)),
+});
+
+const exampleValidator = v.union(
+  v.object({ kind: v.literal("text"), text: v.string() }),
+  v.object({ kind: v.literal("code"), body: v.string(), text: v.optional(v.string()) }),
+);
+
+export const askQuestionValidator = v.object({
+  id: v.string(), prompt: v.string(), answer: v.union(v.literal("one"), v.literal("many"), v.literal("text")),
+  required: v.boolean(), case: v.optional(exampleValidator),
+  options: v.array(v.object({
+    id: v.string(), label: v.string(), hint: v.optional(v.string()), recommended: v.optional(v.literal(true)),
+    example: v.optional(exampleValidator),
+  })),
+});
+
+export const askAnswerValidator = v.object({
+  questionId: v.string(), choices: v.optional(v.array(v.string())), other: v.optional(v.string()),
+  text: v.optional(v.string()), note: v.optional(v.string()),
+});
+
+/** The open asks copied onto the Ticket so lists need no extra reads. */
+export const openAskValidator = v.object({
+  id: v.id("customerAsks"), kind: askKind, title: v.string(), questionCount: v.number(),
+  neededBy: v.optional(v.number()), sentAt: v.number(), remindedAt: v.optional(v.number()),
+  example: v.optional(v.object({ kind: v.union(v.literal("text"), v.literal("code")), text: v.string() })),
+});
+
+export const customerCheckValidator = v.union(v.literal("asked"), v.literal("confirmed"));
+
+export const askTables = {
+  customerAsks: defineTable({
+    ticketId: v.id("tickets"), projectId: v.id("projects"), kind: askKind, state: askState,
+    title: v.string(), questionCount: v.number(), revision: v.number(), requestId: v.string(),
+    // Digest of the input that created the row, so a retry survives later edits.
+    inputDigest: v.string(),
+    messageId: v.optional(v.id("ticketMessages")), neededBy: v.optional(v.number()),
+    createdByStaffId: v.optional(v.id("staff")), sentAt: v.optional(v.number()),
+    firstOpenedAt: v.optional(v.number()), remindedAt: v.optional(v.number()),
+    answeredAt: v.optional(v.number()), changedAt: v.optional(v.number()), lockedAt: v.optional(v.number()),
+    withdrawnAt: v.optional(v.number()), withdrawnReason: v.optional(v.union(v.literal("staff"), v.literal("resolved"))),
+    createdAt: v.number(), updatedAt: v.number(),
+  }).index("by_ticket", ["ticketId", "state"]).index("by_ticket_request", ["ticketId", "requestId"]),
+  // Never changes after sending.
+  questionSets: defineTable({
+    askId: v.id("customerAsks"), ticketId: v.id("tickets"), questions: v.array(askQuestionValidator),
+  }).index("by_ask", ["askId"]).index("by_ticket", ["ticketId"]),
+  questionAnswers: defineTable({
+    askId: v.id("customerAsks"), ticketId: v.id("tickets"), customerId: v.id("customers"),
+    sessionId: v.id("sessionAdmissions"), answers: v.array(askAnswerValidator), requestId: v.string(),
+    submittedAt: v.number(), changedAt: v.optional(v.number()),
+  }).index("by_ask", ["askId"]).index("by_ticket", ["ticketId"]),
+};

@@ -1,4 +1,4 @@
-// Records the 8 audited user flows (docs/ux/flow-audit.md). Run: pnpm ux:audit
+// Records the 9 audited user flows (docs/ux/flow-audit.md). Run: pnpm ux:audit
 // Start pnpm dev with an empty UPLOADTHING_TOKEN; seed this checkout first.
 // AUDIT_CASES=F1,F3 or F1-phone-th,F3-desktop-en selects cases. AUDIT_OUTPUT
 // can point at a new round directory. This runner writes only loopback fixtures.
@@ -10,9 +10,13 @@ import { ConvexHttpClient } from "convex/browser";
 import { anyApi as api } from "convex/server";
 import { readPortsFile } from "../worktree-ports.mjs";
 import * as i18n from "../../src/lib/i18n.tsx";
+import * as questionWords from "../../src/features/questions/question-copy.ts";
+import * as staffWords from "../../src/features/questions/staff-question-copy.ts";
 
 const root = process.cwd();
 const translate = i18n.translate ?? i18n.default.translate;
+const { questionCopy } = questionWords.questionCopy ? questionWords : questionWords.default;
+const { staffQuestionCopy } = staffWords.staffQuestionCopy ? staffWords : staffWords.default;
 const ports = readPortsFile(root);
 assert.ok(ports?.VITE_PORT && ports.CONVEX_CLOUD_PORT && ports.CONVEX_SITE_PORT && ports.UPLOAD_API_PORT,
   "Run pnpm agent:setup in an isolated worktree first");
@@ -212,6 +216,7 @@ async function fixtureFor(flow, key) {
     ticket: await newCustomerFixture("Payment terminal disconnect " + key + " " + short, "new", false),
     noQuestion: await newCustomerFixture("Waiting for an update " + key + " " + short, "waiting", false),
   };
+  if (flow === "F9") return newCustomerFixture("Receipt prints twice " + key + " " + short, "in_progress", false);
   if (flow === "F5") return [await newStaffTicket("Next queue Ticket " + key + " " + short), await newStaffTicket("Checkout printer stalled " + key + " " + short)];
   if (flow === "F6" || flow === "F7") return newStaffTicket((flow === "F6" ? "Receipt printer needs triage " : "Archive rehearsal ") + key + " " + short);
   return null;
@@ -263,18 +268,18 @@ async function record(flow, device, language, run) {
   }, { tokens: { staff, customer }, language, authSuffix, baseURL });
   const entryPage = await context.newPage();
   let page = entryPage;
-  const videos = [[entryPage.video(), flow === "F4" ? "staff.webm" : "flow.webm"]];
+  const videos = [[entryPage.video(), ["F4", "F9"].includes(flow) ? "staff.webm" : "flow.webm"]];
   function usePage(nextPage) {
     page = nextPage;
     page.setDefaultTimeout(3800);
     page.on("pageerror", error => obs.errors.push(error.message));
   }
-  const t = (name, params) => translate(language, name, params);
+  // Words follow the open workspace: customers read their own copy.
+  const t = (name, params) => translate(language, name, params, new URL(page.url()).pathname.startsWith("/customer") ? "customer" : "staff");
   const b = (name, opts = {}) => page.getByRole("button", { name: t(name, opts), exact: true }).first();
   const byRef = reference => page.locator("button[data-ticket-id]").filter({
     has: page.getByText(reference, { exact: true }),
   }).or(page.getByRole("button", { name: new RegExp(t("viewTicket", { ticket: reference }) + "[,: ·]", "i") })).first();
-  const filters = name => page.getByRole("group", { name: t("filterTickets") }).getByRole("button", { name: new RegExp("^" + t(name) + "(?:\\s|$)") });
   const projectPicker = () => page.getByRole("button", { name: new RegExp("^" + t("chooseProject") + ":") });
   const detailBack = () => b(flow === "F5" && page === entryPage ? "closeDialog" : "detailBack");
   const dialog = () => page.getByRole("dialog").last();
@@ -350,12 +355,12 @@ async function record(flow, device, language, run) {
   try {
     await page.goto(baseURL + "/" + role + "?project=POS" + (flow === "F5" ? "&view=board" : ""));
     await b("newTicket").waitFor({ timeout: 15000 });
-    if (role === "customer") await filters("customerQueueAllActive").waitFor();
+    if (role === "customer") await page.locator("#customer-results-heading").waitFor({ state: "attached" });
     else if (flow === "F5") await page.getByRole(phone ? "button" : "heading", { name: new RegExp("^" + t("new") + "(?:,|$)") }).first().waitFor();
     started = performance.now();
-    await shot("start", "Signed-in starting view. Account setup is outside the eight flows.");
+    await shot("start", "Signed-in starting view. Account setup is outside the audited flows.");
     const finish = () => { obs.primary = { activations: obs.activations, milliseconds: elapsed() }; };
-    await run({ page, context, videos, usePage, phone, language, t, b, byRef, dialog, fixture, obs, shot, hit, field, keypress, drag, injectFile, scrollTo, inspectFocus, finish, key, filters, projectPicker, detailBack });
+    await run({ page, context, videos, usePage, phone, language, t, b, byRef, dialog, fixture, obs, shot, hit, field, keypress, drag, injectFile, scrollTo, inspectFocus, finish, key, projectPicker, detailBack });
     if (!obs.primary) finish();
   } catch (error) {
     obs.failure = String(error.message).slice(0, 1700);
@@ -462,17 +467,18 @@ const flows = {
     obs.notes.persistedNotes = persisted.annotations.map(item => item.text);
   },
 
-  async F3({ page, t, b, byRef, hit, shot, fixture, obs, finish, scrollTo, inspectFocus, filters, detailBack }) {
-    await hit(filters("customerQueueAllActive"));
-    await byRef(ref(fixture.active)).waitFor();
-    await shot("active-filter");
-    await hit(filters("resolvedTickets"));
-    await byRef(ref(fixture.resolved)).waitFor();
-    await shot("resolved-filter");
-    await hit(filters("customerQueueWaiting"));
+  async F3({ page, t, b, byRef, hit, field, shot, fixture, obs, finish, scrollTo, inspectFocus, detailBack }) {
+    // Every state is on the home list; an older one is one search away.
+    const search = page.getByLabel(t("customerQueueSearch"), { exact: true });
+    for (const [item, label] of [[fixture.active, "working"], [fixture.resolved, "fixed"]]) {
+      if (!await byRef(ref(item)).isVisible()) await field(search, ref(item));
+      await byRef(ref(item)).waitFor();
+      await shot(label + "-issue");
+    }
+    if (await search.count() && await search.inputValue()) await field(search, "");
     const reference = ref(fixture.waiting);
     await byRef(reference).waitFor();
-    await shot("waiting-filter");
+    await shot("your-turn");
     await hit(byRef(reference));
     await page.getByRole("heading", { name: fixture.waiting.title, exact: true }).waitFor();
     await shot("detail-top");
@@ -494,10 +500,10 @@ const flows = {
     await byRef(reference).waitFor();
     await shot("close-focus-return");
     obs.notes = { reference, focusAfterClose: (await scan(page)).focus };
-    await inspectFocus("keyboard-focus", filters("customerQueueWaiting"));
+    await inspectFocus("keyboard-focus", byRef(reference));
   },
 
-  async F4({ page, context, videos, usePage, t, b, byRef, fixture, hit, field, shot, obs, finish, scrollTo, filters, detailBack }) {
+  async F4({ page, context, videos, usePage, t, b, byRef, fixture, hit, field, shot, obs, finish, scrollTo, detailBack }) {
     const reference = ref(fixture.ticket);
     const question = "What error code appears on the payment terminal after you tap Pay?";
     const reply = "The terminal shows E104 after I tap Pay. Restarting it did not help.";
@@ -519,17 +525,14 @@ const flows = {
     videos.push([customerPage.video(), "flow.webm"]);
     usePage(customerPage);
     await customerPage.goto(baseURL + "/customer?project=POS");
-    await filters("customerQueueWaiting").waitFor();
-    await shot("customer-home");
-    await hit(filters("customerQueueWaiting"));
     await byRef(reference).waitFor();
-    await shot("customer-waiting");
+    await shot("customer-home");
     await hit(byRef(reference));
     await customerPage.locator("[data-message-id]").getByText(question, { exact: true }).first().waitFor();
     await shot("customer-request-visible");
-    await hit(b("threadAnswerQuestion"));
+    // The card opens the issue with the reply box ready.
     const replyField = customerPage.getByLabel(t("replyLabel"), { exact: true });
-    assert.equal(await replyField.evaluate(el => document.activeElement === el), true);
+    await replyField.and(customerPage.locator(":focus")).waitFor();
     await field(replyField, reply);
     await shot("customer-reply-written");
     await hit(b("sendReply"));
@@ -557,8 +560,7 @@ const flows = {
     await hit(fallback);
     await customerPage.getByRole("heading", { name: fixture.noQuestion.title, exact: true }).waitFor();
     await shot("waiting-without-question-detail");
-    await hit(customerPage.getByRole("button", { name: t("threadWriteUpdate"), exact: true }));
-    assert.equal(await replyField.evaluate(el => document.activeElement === el), true);
+    await replyField.and(customerPage.locator(":focus")).waitFor();
     const updateText = "The issue still happens after every restart. What else would help?";
     await field(replyField, updateText);
     await hit(b("sendReply"));
@@ -777,6 +779,69 @@ const flows = {
     finish();
     await shot("member-removed");
     obs.notes = { project: key, falseUsedNotice, addition: "Single-use invitation redeemed by the existing customer account." };
+  },
+
+  async F9({ page, context, videos, usePage, byRef, fixture, hit, field, shot, obs, finish, scrollTo, language, phone }) {
+    const reference = ref(fixture);
+    const staffCopy = staffQuestionCopy[language], copy = questionCopy[language];
+    const named = (scope, role, name) => scope.getByRole(role, { name, exact: true });
+    await hit(byRef(reference));
+    await hit(named(page, "button", staffCopy.questions).first());
+    const editor = named(page, "dialog", staffCopy.editorTitle(reference));
+    await named(editor, "textbox", staffCopy.questionN(1)).waitFor();
+    await shot("staff-editor-new");
+    await field(named(editor, "textbox", staffCopy.questionN(1)), "What should the till print?");
+    await field(named(editor, "textbox", staffCopy.optionN(1)), "One copy");
+    await field(named(editor, "textbox", staffCopy.optionN(2)), "Ask first");
+    await hit(named(editor, "button", staffCopy.recommendN(1)));
+    await hit(named(editor, "button", staffCopy.exampleN(1)));
+    await page.keyboard.type("Sale → Print → One copy");
+    await hit(named(editor, "button", staffCopy.exampleN(2)));
+    await page.keyboard.type("Sale → Ask → Print");
+    await shot("staff-question-written");
+    await hit(named(editor, "button", staffCopy.addQuestion));
+    await field(named(editor, "textbox", staffCopy.questionN(2)), "Anything else on the receipt?");
+    await hit(named(editor, "button", staffCopy.write));
+    await hit(named(editor, "checkbox", staffCopy.required));
+    await editor.getByRole("status").filter({ hasText: staffCopy.saved }).waitFor();
+    if (phone) await hit(named(editor, "button", staffCopy.preview));
+    await shot("staff-preview");
+    await hit(named(editor, "button", staffCopy.send));
+    await editor.waitFor({ state: "hidden" });
+    await shot("staff-questions-sent");
+    assert.equal((await read(fixture._id)).status, "waiting");
+    const staffActivations = obs.activations;
+
+    const customerPage = await context.newPage();
+    videos.push([customerPage.video(), "flow.webm"]);
+    usePage(customerPage);
+    await customerPage.goto(baseURL + "/customer?project=POS");
+    const card = customerPage.locator(`[data-turn-card][data-ticket-row="${fixture._id}"]`);
+    await card.waitFor();
+    await scrollTo(card);
+    await shot("customer-your-turn");
+    await hit(card.locator(`[data-ticket-id="${fixture._id}"]`));
+    const view = customerPage.locator("[data-answer-view]");
+    await view.getByRole("heading", { name: "What should the till print?", exact: true }).waitFor();
+    await shot("customer-question");
+    await hit(view.locator("label[data-slot=choice]").filter({ hasText: "One copy" }));
+    await view.getByRole("heading", { name: "Anything else on the receipt?", exact: true }).waitFor();
+    await field(view.getByRole("textbox"), "Add the tax ID.");
+    await shot("customer-written-answer");
+    await hit(named(view, "button", copy.send));
+    await view.getByText(copy.sent, { exact: true }).waitFor();
+    await shot("customer-sent");
+    const customerActivations = obs.activations - staffActivations;
+
+    usePage(page);
+    await page.bringToFront();
+    const answer = page.locator("li[data-chosen]").first();
+    await answer.waitFor();
+    await scrollTo(answer);
+    await shot("staff-answer-arrived");
+    finish();
+    assert.ok((await read(fixture._id)).latestReply?.answeredCustomerRequest);
+    obs.notes = { reference, staffActivations, customerActivations };
   },
 };
 

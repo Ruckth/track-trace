@@ -1,5 +1,6 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
 import { assertCustomerActor } from "./authz";
 import { customerQuery, customerMutation } from "./functions";
 import { customerInboxReader, inboxMembership, setStatusInboxPreference } from "./domain/inbox";
@@ -19,9 +20,49 @@ export const page = customerQuery({
     const items = await Promise.all(rows.page.map(async item => {
       const ticket = await visible(item);
       return ticket && { id: item._id, ticketId: ticket._id, number: ticket.ticketNumber, title: ticket.title,
-        status: item.status, restored: item.restored, read: item.readAt !== undefined, date: item._creationTime };
+        kind: item.kind ?? "status" as const, ...(item.status ? { status: item.status } : {}),
+        restored: item.restored, read: item.readAt !== undefined, date: item._creationTime };
     }));
     return { ...rows, page: items.filter(item => item !== null) };
+  },
+});
+
+/** The newest unread item of each Ticket, for row dots. Bounded to the latest 100 unread items. */
+export const unread = customerQuery({
+  name: "inbox:unread", args: projectArgs,
+  handler: async (ctx, args) => {
+    const member = await inboxMembership(ctx, args.projectId, assertCustomerActor(ctx.actor));
+    if (!member) return [];
+    const rows = await ctx.db.query("customerInbox").withIndex("by_member_read", q =>
+      q.eq("memberId", member._id).eq("readAt", undefined)).order("desc").take(100);
+    const visible = await customerInboxReader(ctx, member);
+    const newest = new Map<Id<"tickets">, { ticketId: Id<"tickets">; kind: NonNullable<Doc<"customerInbox">["kind"]>;
+      status?: Doc<"customerInbox">["status"]; date: number }>();
+    for (const item of rows) {
+      if (newest.has(item.ticketId) || !await visible(item)) continue;
+      newest.set(item.ticketId, { ticketId: item.ticketId, kind: item.kind ?? "status",
+        ...(item.status ? { status: item.status } : {}), date: item._creationTime });
+    }
+    return Array.from(newest.values());
+  },
+});
+
+export const markTicketRead = customerMutation({
+  name: "inbox:markTicketRead", args: { ticketId: v.id("tickets") },
+  handler: async (ctx, args) => {
+    const customerId = assertCustomerActor(ctx.actor);
+    const ticket = await ctx.db.get(args.ticketId);
+    if (!ticket || ticket.ownerCustomerId !== customerId) return false;
+    const member = await inboxMembership(ctx, ticket.projectId, customerId);
+    if (!member) return false;
+    const rows = await ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").take(200);
+    let changed = false;
+    for (const item of rows) {
+      if (item.memberId !== member._id || item.readAt !== undefined) continue;
+      await ctx.db.patch(item._id, { readAt: Date.now() });
+      changed = true;
+    }
+    return changed;
   },
 });
 

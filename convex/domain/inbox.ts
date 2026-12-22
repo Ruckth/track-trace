@@ -33,6 +33,45 @@ export async function recordCustomerUpdate(ctx: MutationCtx, ticket: Doc<"ticket
   });
 }
 
+type CustomerAlertKind = "ask" | "reply" | "reminder";
+
+/**
+ * A new question, staff message or reminder. The status preference does not
+ * apply. Unread `reply` items for one Ticket collapse into the newest.
+ */
+export async function recordCustomerAlert(ctx: MutationCtx, ticket: Doc<"tickets">,
+  alert: { kind: CustomerAlertKind; askId?: Id<"customerAsks"> }) {
+  if (!ticket.ownerCustomerId) return;
+  const [owner, member] = await Promise.all([
+    ctx.db.get(ticket.ownerCustomerId), inboxMembership(ctx, ticket.projectId, ticket.ownerCustomerId),
+  ]);
+  if (owner?.status !== "active" || !member) return;
+  const project = await activeDeploymentProject(ctx, member.projectId);
+  if (alert.kind === "reply") {
+    const recent = await ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").take(100);
+    for (const item of recent) {
+      if (item.kind === "reply" && item.memberId === member._id && item.readAt === undefined) await ctx.db.delete(item._id);
+    }
+  }
+  await ctx.db.insert("customerInbox", {
+    memberId: member._id, customerId: member.customerId, projectId: member.projectId, ticketId: ticket._id,
+    projectVisibilityVersion: project?.inboxVisibilityVersion ?? 0, visibilityVersion: ticket.inboxVisibilityVersion ?? 0,
+    restored: false, kind: alert.kind, ...(alert.askId ? { askId: alert.askId } : {}), ...epochStamp(await inboxEpoch(ctx)),
+  });
+}
+
+/** The customer's unread items about these asks. */
+export async function unreadAskAlerts(ctx: Reader, ticketId: Id<"tickets">, askIds: Id<"customerAsks">[]) {
+  if (!askIds.length) return [];
+  const items = await ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(200);
+  return items.filter(item => item.askId && askIds.includes(item.askId) && item.readAt === undefined);
+}
+
+/** A withdrawn question leaves nothing to open, so no dot should ask for it. */
+export async function dropUnreadAskAlerts(ctx: MutationCtx, ticketId: Id<"tickets">, askIds: Id<"customerAsks">[]) {
+  for (const item of await unreadAskAlerts(ctx, ticketId, askIds)) await ctx.db.delete(item._id);
+}
+
 /** Each change advances the generation, so re-enabling never revives items from before a withdrawal. */
 export async function setStatusInboxPreference(ctx: MutationCtx, member: Doc<"projectMembers">, enabled: boolean) {
   if ((member.statusInboxEnabled !== false) === enabled) return;
@@ -47,7 +86,8 @@ export async function customerInboxReader(ctx: Reader, member: Doc<"projectMembe
   return async (item: Doc<"customerInbox">) => {
     if (!project || item.memberId !== member._id || item.customerId !== member.customerId || item.projectId !== member.projectId
       || item.pilotEpoch !== epoch || item._creationTime < Date.now() - inboxRetentionMs
-      || member.statusInboxEnabled === false || (item.preferenceGeneration ?? 0) !== (member.statusInboxGeneration ?? 0)
+      || ((item.kind ?? "status") === "status"
+        && (member.statusInboxEnabled === false || (item.preferenceGeneration ?? 0) !== (member.statusInboxGeneration ?? 0)))
       || (project.inboxVisibilityVersion ?? 0) !== (item.projectVisibilityVersion ?? 0)) return null;
     const ticket = await ctx.db.get(item.ticketId);
     if (!ticket || ticket.lifecycle !== "active" || ticket.ownerCustomerId !== member.customerId ||

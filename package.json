@@ -38,7 +38,7 @@
     "lint": "eslint \"src/**/*.{ts,tsx}\" --max-warnings=0",
     "test:mutation": "node scripts/test-ticket-mutations.mjs",
     "test:retention-model": "sh verification/tla/run.sh",
-    "ux:audit": "tsx scripts/ux-audit/record.mjs"
+    "ux:audit": "tsx --tsconfig tsconfig.test.json scripts/ux-audit/record.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",

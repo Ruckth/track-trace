@@ -39,7 +39,7 @@ export function DetailEdit({ item, mode, staff, operations, onClose }: {
   const dirty = title !== base.title || description !== base.description;
   // Staff and customers share the dirty-edit guard on Close, Escape, backdrop, Cancel and navigation.
   const guarded = mode === "content";
-  const discardPrompt = language === "th" ? "ละทิ้งการแก้ไข Ticket ที่ยังไม่ได้บันทึกหรือไม่?" : "Discard unsaved changes to this Ticket?";
+  const discardPrompt = t("discardTicketEdits");
 
   async function canLeave() {
     if (working.current) return false;

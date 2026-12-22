@@ -34,6 +34,11 @@ import { TicketReferenceCopy } from "./ticket-reference-copy";
 import { TicketUrgencyEdit } from "./ticket-urgency-edit";
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
+import { IssueAsks } from "@/features/questions/issue-asks";
+import { customerStateKeys, customerStateMark } from "./customer-ticket-row";
+import { customerTicketState } from "../../../shared/ticket-state";
+import { StaffAsks } from "@/features/questions/staff-asks";
+import { StaffTicketRead } from "./ticket-inbox";
 import { urgencyBand } from "@/lib/urgency-score";
 
 const MediaViewer = lazy(() => import("@/components/media-viewer").then(module => ({ default: module.MediaViewer })));
@@ -52,6 +57,11 @@ export type DetailNavigation = {
   onToggleFocus?: () => void;
   inResults?: boolean;
   initialSection?: "summary" | "media" | null;
+  /** Customer only: opens a question set over this issue. */
+  onOpenAsk?: (askId: string) => void;
+  /** Customer only: opened to write the reply the team asked for. */
+  focusReply?: boolean;
+  onReplyFocused?: () => void;
 };
 export type StaffDetailActions = {
   statusBusy?: boolean;
@@ -228,8 +238,12 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
 
   const urgencyText = ticket.urgencyScore === undefined ? explorerCopy.bands.unscored
     : `${explorerCopy.bands[urgencyBand(ticket.urgencyScore)]} · ${ticket.urgencyScore}`;
-  const statusLabel = t(!staff && ticket.status === "waiting" ? "customerQueueWaiting" : meta.labelKey);
-  const statusBadge = <TicketStatusMark status={ticket.status} label={statusLabel} className="min-h-control-sm" />;
+  const customerState = customerTicketState(ticket);
+  const statusLabel = t(staff ? meta.labelKey : customerStateKeys[customerState]);
+  const statusBadge = <TicketStatusMark status={staff ? ticket.status : customerStateMark(customerState, ticket.status)}
+    label={statusLabel} className="min-h-control-sm" />;
+  // With a question on top a line about who works next would contradict it; "Fixed" already says it all.
+  const asking = Boolean(ticket.openAsks?.length) || ticket.status === "done";
 
   return <div className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
     <header className="space-y-2">
@@ -248,8 +262,8 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
       </div>
       <h2 id={props.heading} tabIndex={-1} className="text-lg font-semibold leading-snug tracking-tight">{ticket.title}</h2>
       {!staff && !archived && <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-muted-foreground">
-        <p className="text-sm">{t(ticket.status === "waiting" && ticket.latestReply?.answeredCustomerRequest && !ticket.latestReply.awaitingCustomer
-          ? "detailCustomerWaiting" : customerProgress[ticket.status])}</p>
+        {!asking && <p className="text-sm">{t(ticket.status === "waiting" && ticket.latestReply?.answeredCustomerRequest && !ticket.latestReply.awaitingCustomer
+          ? "detailCustomerWaiting" : customerProgress[ticket.status])}</p>}
         <span className="inline-flex items-center gap-1 text-xs"><LockKeyhole className="size-3" aria-hidden />{t("threadPrivate")}</span>
       </div>}
       {staff && description}
@@ -272,7 +286,9 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
         {edit === "urgency" && <TicketUrgencyEdit item={ticket} operations={operations} onClose={finishEdit} />}
       </>}
     </header>
-    {!staff && <TicketConversation ticket={ticket} role="customer" onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest}>{description}</TicketConversation>}
+    {!staff && !archived && props.onOpenAsk && <IssueAsks ticket={ticket} onOpenAsk={props.onOpenAsk} />}
+    {!staff && <TicketConversation ticket={ticket} role="customer" onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest}
+      onOpenAsk={props.onOpenAsk} focusReply={props.focusReply} onReplyFocused={props.onReplyFocused}>{description}</TicketConversation>}
     {error && !staff && <Notice>{error}</Notice>}
     {archived ? staff && <div className="space-y-1">
       <Button disabled={busy} onClick={changeLifecycle}><RotateCcw />{busy ? staffCopy.restoring : t("restore")}</Button>
@@ -282,6 +298,8 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
         ? <><h3 className="text-sm font-semibold">{t("editTicket")}</h3>
           <DetailEdit item={ticket} mode={edit} staff={false} operations={operations} onClose={finishEdit} /></>
         : <Button type="button" variant="outline" ref={editButton} onClick={() => setEdit("content")}><Pencil aria-hidden />{t("editTicket")}</Button>)}
+      {staff && <StaffTicketRead key={ticket._id} id={ticket._id} />}
+      {staff && <StaffAsks ticket={ticket} />}
       {staff && <TicketAssignment ticket={ticket} />}
       {staff && <TicketConversation ticket={ticket} role="staff" onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest} />}
     </>}

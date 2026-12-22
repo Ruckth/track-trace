@@ -1,44 +1,36 @@
-import { TicketInbox } from "./ticket-inbox";
-import { isTicketSearchWithinLimits, type TicketSummary } from "../../../shared/ticket-contracts";
 import { errorCode } from "../../../shared/errors";
 import { DiscardTicketDraft } from "./discard-ticket-draft";
 import type { DisposableTicketDraft } from "./draft";
 import { queueNeighbors } from "@/lib/staff-ticket-queue";
 import { LanguageMenuGroup } from "@/components/language-menu";
-import { NoProjects, ProjectSwitcher, useCurrentProject } from "@/components/project-controls";
+import { ProjectSwitcher, useCurrentProject } from "@/components/project-controls";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { EmptyState } from "@/components/ui/empty-state";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
-import { Segmented } from "@/components/ui/segmented";
 import { Surface } from "@/components/ui/surface";
 import { CustomerTicketWizard } from "./customer-ticket-wizard";
 import { useI18n } from "@/lib/i18n";
 import { type ProjectSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type { Id } from "@convex/_generated/dataModel";
-import { ChevronDown, ChevronRight, Copy, Inbox, KeyRound, LogOut, PenLine, Plus, SearchX, UserRound } from "lucide-react";
-import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { toast } from "sonner";
-import { useCustomerTickets, useCustomerTicketSearch, useWorkspaceTicket } from "./adapter";
-import { TicketSearchInput } from "./ticket-search-input";
+import { ChevronDown, ChevronRight, KeyRound, LogOut, PenLine, Plus, UserRound } from "lucide-react";
+import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useWorkspaceTicket } from "./adapter";
+import { useMarkRead } from "@/features/questions/adapters/customer-asks";
+import { StatusPreference } from "@/features/questions/status-preference";
+import { CustomerHome } from "./customer-home";
 import { CustomerTicketDialog } from "./customer-ticket-dialog";
-import { customerQueue, customerQueueCounts, type CustomerQueueFilter } from "./customer-queue";
 import { useComposer } from "./use-composer";
-import { TicketList } from "@/components/ticket-row";
-import { CustomerTicketRow } from "./customer-ticket-row";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, useMenuAction,
 } from "@/components/ui/dropdown-menu";
 import { useWorkspaceNavigation } from "./use-workspace-navigation";
 
-const EMPTY_TICKETS: TicketSummary[] = [];
-
 const CustomerAccount = lazy(() => import("@/components/account-dialogs").then(module => ({ default: module.CustomerAccount })));
 
 export function CustomerPortal({ viewer, onLogout }: {
-  viewer: { username: string; displayName: string; email?: string | null; clerkManaged?: boolean; needsRecoveryCode: boolean }; onLogout: () => Promise<void>;
+  viewer: { customerId: string; username: string; displayName: string; email?: string | null; clerkManaged?: boolean; needsRecoveryCode: boolean }; onLogout: () => Promise<void>;
 }) {
   const [accountOpen, setAccountOpen] = useState(false);
   const { t, language } = useI18n();
@@ -57,6 +49,9 @@ export function CustomerPortal({ viewer, onLogout }: {
   const workspaceTicket = useWorkspaceTicket(matchesProject ? ticket : null, projectId);
   const selected = projects === undefined || matchesProject ? workspaceTicket : null;
   const selectedId = selected?._id ?? null;
+  // Answering a question shows none of the replies, so those stay unread.
+  useMarkRead(projectId, navigation.ask ? null : selectedId);
+  const [replyTo, setReplyTo] = useState<Id<"tickets">>();
   const [visible, setVisible] = useState<{ projectId?: Id<"projects">; ids?: Id<"tickets">[] }>({});
   const visibleIds = visible.projectId === projectId ? visible.ids ?? [] : [];
   const setVisibleIds = useCallback((ids: Id<"tickets">[] | undefined) => setVisible({ projectId, ids }), [projectId]);
@@ -86,11 +81,24 @@ export function CustomerPortal({ viewer, onLogout }: {
     previousProject.current = project?._id;
     sequence.current = [];
   }
-  function openTicket(id: Id<"tickets">) {
+  function leaveList() {
     sequence.current = visibleIds;
     scrollOrigin.current = window.scrollY;
+    setReplyTo(undefined);
+  }
+  function openTicket(id: Id<"tickets">) {
+    leaveList();
     navigation.openTicket(id);
   }
+  function openAsk(ticketId: Id<"tickets">, askId: string) {
+    leaveList();
+    navigation.openAsk(ticketId, askId);
+  }
+  function openReply(id: Id<"tickets">) {
+    openTicket(id);
+    setReplyTo(id);
+  }
+  const answering = Boolean(ticket && navigation.ask);
   if (selectedId && sequence.current.length === 0 && visibleIds.includes(selectedId)) sequence.current = visibleIds;
   const { previous: previousId, next: nextId } = queueNeighbors(selectedId, visibleIds, sequence.current);
   const foreignDraft = composer.foreignDraft;
@@ -110,8 +118,9 @@ export function CustomerPortal({ viewer, onLogout }: {
       event.preventDefault();
       heading.focus();
     }} className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-background focus:p-3 focus:ring-2 focus:ring-ring">{t("skipToTickets")}</a>
-    {/* Solid surface, not glass. Phones get one flat, full-bleed 44px bar: Project key, labeled create, inbox and account. */}
-    <header className="sticky top-0 z-30 mx-auto max-w-6xl rounded-2xl border border-border bg-card shadow-sm max-sm:-mx-3 max-sm:rounded-none max-sm:border-x-0 max-sm:border-t-0 max-sm:shadow-none max-sm:[&_button:focus-visible]:ring-inset">
+    {/* Solid surface, not glass. Phones get one flat, full-bleed 44px bar: Project key, labeled create and account. */}
+    <header className={cn("sticky top-0 z-30 mx-auto max-w-6xl rounded-2xl border border-border bg-card shadow-sm max-sm:-mx-3 max-sm:rounded-none max-sm:border-x-0 max-sm:border-t-0 max-sm:shadow-none max-sm:[&_button:focus-visible]:ring-inset",
+      answering && "max-lg:hidden")}>
       <div className="flex min-h-control min-w-0 items-center gap-1 px-1 sm:flex-wrap sm:gap-3 sm:px-4 sm:py-1">
         <div className="min-w-[4.25rem] flex-1 sm:min-w-0">
           {projects && project ? <ProjectSwitcher compact projects={projects} current={project} onSelect={selectProject} />
@@ -121,11 +130,10 @@ export function CustomerPortal({ viewer, onLogout }: {
           aria-describedby={draftStrip ? "customer-draft-project" : undefined} aria-expanded={composer.open} onClick={composer.show}>
           {composer.hasDraft ? <PenLine aria-hidden="true" /> : <Plus aria-hidden="true" />}{composerLabel}
         </Button>}
-        {project && <TicketInbox role="customer" compact key={project._id} projectId={project._id} projectKey={project.key} openTicket={openTicket} />}
         <DropdownMenu {...toolsMenuRoot}>
           <DropdownMenuTrigger ref={setToolsMenuTrigger} render={<Button type="button" variant="outline" className="shrink-0 px-2" hint={t("customerQueueMore")} />}
             aria-label={t("customerQueueMore")}>
-            <UserRound aria-hidden="true" /><span className="hidden sm:inline">{t("accountTitle")}</span><ChevronDown className="hidden text-muted-foreground sm:block" aria-hidden="true" />
+            <UserRound aria-hidden="true" /><span className="hidden sm:inline">{t("customerQueueMore")}</span><ChevronDown className="hidden text-muted-foreground sm:block" aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-64 max-w-[var(--available-width)]">
             <p className="break-all px-2.5 py-1.5 text-xs text-muted-foreground">{viewer.displayName} · {viewer.email ?? viewer.username}</p>
@@ -140,27 +148,35 @@ export function CustomerPortal({ viewer, onLogout }: {
     </header>
     <Dialog open={accountOpen} onOpenChange={setAccountOpen} title={t("accountTitle")} description={t("accountSignedInAs", { username: viewer.username })}>
       <Suspense fallback={<Loading />}>
-        <CustomerAccount clerkManaged={viewer.clerkManaged} hasRecoveryCode={!viewer.needsRecoveryCode} />
+        <CustomerAccount clerkManaged={viewer.clerkManaged} hasRecoveryCode={!viewer.needsRecoveryCode}>
+          {project && <StatusPreference key={project._id} projectId={project._id} />}
+        </CustomerAccount>
       </Suspense>
     </Dialog>
     <div className={cn("mx-auto py-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:py-5", ticket ? "max-w-6xl" : "max-w-3xl")}>
-      {viewer.needsRecoveryCode && !ticket && <RecoveryReminder onOpen={() => setAccountOpen(true)} />}
       <h1 id="customer-tickets-heading" data-dialog-return-focus tabIndex={-1} className={cn("mb-2 scroll-mt-20 text-xl font-semibold sm:mb-3 tracking-tight text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-3xl", ticket && "hidden lg:block")}>{t("yourTickets")}</h1>
       {draftStrip && composer.owner && composer.project
         ? <DraftStrip owner={composer.owner} project={composer.project} foreign={foreignDraft} busy={composer.busy}
             onDiscard={discardDraft} onStartCurrent={composer.startCurrentProject} /> : null}
       <div className={cn("grid items-start gap-4", ticket && "lg:grid-cols-[minmax(0,.85fr)_minmax(0,1.15fr)]")}>
         <ProjectTicketsBoundary key={project?.key ?? requestedProject ?? "none"}>
-          <CustomerTickets project={project} email={viewer.email} composerLabel={composerLabel} onNewTicket={composer.show} onSelect={openTicket}
-            ticketOpen={Boolean(ticket)} selectedId={selectedId} filter={navigation.filter} query={navigation.query}
-            onFilter={navigation.setFilter} onQuery={navigation.setQuery} onVisibleIds={setVisibleIds} />
+          <CustomerHome project={project} email={viewer.email} composerLabel={composerLabel} onNewTicket={composer.show}
+            onSelect={openTicket} onOpenAsk={openAsk} onReply={openReply}
+            reminder={viewer.needsRecoveryCode && !ticket && <RecoveryReminder onOpen={() => setAccountOpen(true)} />}
+            ticketOpen={Boolean(ticket)} selectedId={selectedId} query={navigation.query}
+            onQuery={navigation.setQuery} onVisibleIds={setVisibleIds} />
         </ProjectTicketsBoundary>
         <CustomerTicketDialog ticket={selected} ticketId={ticket} onClose={navigation.closeTicket}
           inResults={selectedId && visible.projectId === projectId ? visible.ids?.includes(selectedId) : undefined}
-          inline initialSection={navigation.section} onPrevious={previousId ? () => navigation.changeTicket(previousId) : undefined}
+          inline initialSection={navigation.section}
+          answer={selected && projectId && navigation.ask ? { customerId: viewer.customerId, projectId, askId: navigation.ask,
+            onBack: navigation.closeAsk, onNext: (ticketId, askId) => navigation.openAsk(ticketId, askId, { replace: true }) } : undefined}
+          onOpenAsk={askId => { if (selectedId) navigation.openAsk(selectedId, askId); }}
+          focusReply={Boolean(selectedId) && replyTo === selectedId} onReplyFocused={() => setReplyTo(undefined)}
+          onPrevious={previousId ? () => navigation.changeTicket(previousId) : undefined}
           onNext={nextId ? () => navigation.changeTicket(nextId) : undefined} />
       </div>
-      {viewer.needsRecoveryCode && ticket && <RecoveryReminder className="mt-4" onOpen={() => setAccountOpen(true)} />}
+      {viewer.needsRecoveryCode && ticket && !answering && <RecoveryReminder className="mt-4" onOpen={() => setAccountOpen(true)} />}
     </div>
     <Dialog open={composer.open} mobileFullScreen dismissible={!composer.busy} initialFocus={() => document.querySelector<HTMLElement>("[data-composer-step-heading]") ?? document.getElementById("customer-ticket-title")} onOpenChange={composer.setOpen}
       title={t("newTicket")} description={composer.project ? `${composer.project.name} (${composer.project.key})` : t("customerPortalSubtitle")}>
@@ -192,7 +208,7 @@ class ProjectTicketsBoundary extends Component<{ children: ReactNode }, { denied
 
 function RecoveryReminder({ onOpen, className }: { onOpen: () => void; className?: string }) {
   const { t } = useI18n();
-  return <Surface role="status" className={cn("mb-3 sm:mb-4 sm:pb-2 py-0", className)}>
+  return <Surface role="status" className={cn("py-0 sm:pb-2", className)}>
     <button type="button" onClick={onOpen} aria-describedby="customer-recovery-hint"
       className="flex min-h-control w-full items-center gap-3 rounded-xl text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <KeyRound aria-hidden className="size-5 shrink-0 text-tone-amber" />
@@ -229,103 +245,4 @@ function DraftStrip({ owner, project, foreign, busy, onDiscard, onStartCurrent }
 function ProjectUnavailable() {
   const { t } = useI18n();
   return <Notice>{t("projectMissing")}</Notice>;
-}
-
-function CustomerTickets({ project, email, composerLabel, onNewTicket, onSelect, selectedId, ticketOpen, filter, query, onFilter, onQuery, onVisibleIds }: {
-  project: ProjectSummary | null | undefined; email?: string | null; composerLabel: string; onNewTicket: () => void;
-  onSelect: (id: Id<"tickets">) => void; selectedId: Id<"tickets"> | null; ticketOpen: boolean;
-  filter: string; query: string; onFilter: (filter: string | undefined) => void; onQuery: (query: string) => void;
-  onVisibleIds: (ids: Id<"tickets">[] | undefined) => void;
-}) {
-  const { t, language } = useI18n();
-  const statusScope = filter === "all" || filter === "waiting" || filter === "done" ? filter : "active";
-  const all = useCustomerTickets(project?._id, "all");
-  const scoped = useCustomerTickets(project?._id, statusScope, statusScope !== "all");
-  const page = statusScope === "all" ? all : scoped;
-  const loaded = page.status !== "LoadingFirstPage" && !page.scanning;
-  const counts = useMemo(() => customerQueueCounts(all.results), [all.results]);
-  const browseTickets = useMemo(() => customerQueue(page.results, statusScope), [page.results, statusScope]);
-  const text = query.trim();
-  const searching = text.length > 0;
-  const invalidSearch = !isTicketSearchWithinLimits(text);
-  const [settledText, setSettledText] = useState(text);
-  useEffect(() => {
-    if (text === settledText) return;
-    const timer = window.setTimeout(() => setSettledText(text), 300);
-    return () => window.clearTimeout(timer);
-  }, [text, settledText]);
-  const search = useCustomerTicketSearch(project?._id, text === settledText && !invalidSearch ? text : "", statusScope);
-  const pending = searching ? !invalidSearch && search === undefined : !loaded;
-  const visibleTickets = pending ? EMPTY_TICKETS : searching ? search?.matches ?? EMPTY_TICKETS : browseTickets;
-  useEffect(() => {
-    onVisibleIds(pending ? undefined : visibleTickets.map(item => item._id));
-  }, [pending, visibleTickets, onVisibleIds]);
-
-  // Phones show a short visible word inside the full accessible name, so all four fit one row.
-  const options = [
-    { value: "active", label: t("customerQueueAllActive"), short: t("customerQueueActiveShort") },
-    { value: "waiting", label: t("customerQueueWaiting"), short: t("customerQueueWaitingShort") },
-    { value: "done", label: t("resolvedTickets"), short: t("resolvedTickets") },
-    { value: "all", label: t("allTickets"), short: t("allTickets") },
-  ] as const;
-  const countLabel = searching
-    ? t(search?.hasMore ? "searchLoaded" : "searchMatches", { count: visibleTickets.length })
-    : t("loadedTickets", { count: visibleTickets.length });
-  const loadingOlder = language === "th" ? "กำลังโหลด Ticket เก่ากว่า…" : "Loading older Tickets…";
-  const results = useRef<HTMLHeadingElement>(null);
-
-  function selectFilter(value: CustomerQueueFilter) {
-    if (value !== statusScope) onFilter(value === "active" ? undefined : value);
-    requestAnimationFrame(() => results.current?.focus());
-  }
-
-  const emailCopiedMsg = language === "th" ? "คัดลอกอีเมลแล้ว" : "Email copied";
-  const emailCopyFailedMsg = language === "th" ? "คัดลอกอีเมลไม่สำเร็จ" : "Unable to copy email";
-  if (project === null) return <NoProjects account={email ? <div className="space-y-2">
-    <p className="break-all text-sm">{email}</p>
-    <Button variant="outline" onClick={async () => {
-      try {
-        await navigator.clipboard.writeText(email);
-        toast.success(emailCopiedMsg);
-      } catch {
-        toast.error(emailCopyFailedMsg);
-      }
-    }}><Copy aria-hidden />{language === "th" ? "คัดลอกอีเมล" : "Copy email"}</Button>
-  </div> : undefined} />;
-
-  return <section className={cn("min-w-0", ticketOpen && "hidden lg:block")} aria-labelledby="customer-results-heading">
-    {/* Flat on phones: the search field and one row of status chips sit directly on the page. */}
-    <div className="aurora-toolbar mb-2 space-y-2 max-sm:border-0 max-sm:bg-transparent max-sm:bg-none max-sm:p-0 max-sm:shadow-none max-sm:backdrop-blur-none sm:mb-3 sm:p-3.5">
-      <TicketSearchInput className="min-w-0 space-y-1 text-sm font-medium text-foreground"
-        value={query} onChange={onQuery} onClear={() => onQuery("")} label={t("customerQueueSearch")} />
-      <Segmented fill label={t("filterTickets")} aria-describedby="customer-filter-count-label" value={statusScope} onChange={selectFilter}
-        options={options.map(item => {
-          const active = statusScope === item.value;
-          const showCount = !pending && !searching && (active || all.status !== "LoadingFirstPage");
-          // Counts cover loaded Tickets only, so phones leave them to the status line below.
-          return { ...item, count: searching ? undefined : showCount ? active ? visibleTickets.length : counts[item.value] : "–" };
-        })} />
-      <p id="customer-filter-count-label" className="sr-only">{language === "th" ? "จำนวน Ticket ที่โหลดแล้วตามสถานะ" : "Counts reflect loaded Tickets by status"}</p>
-    </div>
-    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 px-1 pb-1.5 sm:block sm:pb-0">
-      <h2 id="customer-results-heading" ref={results} tabIndex={-1} className="scroll-mt-20 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring sm:pb-1">
-        {options.find(item => item.value === statusScope)?.label}
-      </h2>
-      <p role="status" aria-live="polite" className="text-xs text-muted-foreground sm:pb-2">
-        {invalidSearch ? "" : pending ? t("syncingTickets") : page.status === "LoadingMore" && !searching ? loadingOlder : countLabel}
-      </p>
-    </div>
-    {invalidSearch ? <Notice>{t("searchLimit")}</Notice>
-      : pending ? <Loading aria-hidden rows={3} />
-      : !searching && all.status === "Exhausted" && all.results.length === 0
-        ? <EmptyState heading={3} title={t("myTicketsEmpty")} hint={t("myTicketsEmptyHint")}
-          action={<Button variant="outline" onClick={onNewTicket}><Plus aria-hidden />{composerLabel}</Button>} />
-      : visibleTickets.length ? <TicketList>{visibleTickets.map(ticket => <li key={ticket._id}><CustomerTicketRow item={ticket} selected={ticket._id === selectedId} onSelect={onSelect} /></li>)}</TicketList>
-      : <EmptyState icon={searching ? SearchX : Inbox} title={t(searching ? "customerQueueSearchEmpty" : "customerQueueEmpty")}
-          action={statusScope !== "all" && <Button variant="outline" onClick={() => selectFilter("all")}>{t(searching ? "customerQueueSearchAllStatuses" : "showAllTickets")}</Button>} />}
-    {!searching && loaded && (page.status !== "Exhausted" || page.results.length > 20) ? <Button busy={page.status === "LoadingMore"} className="mt-4"
-      aria-disabled={page.status !== "CanLoadMore"} onClick={() => { if (page.status === "CanLoadMore") page.loadMore(20); }}>
-      {page.status === "LoadingMore" ? loadingOlder : page.status === "Exhausted" ? (language === "th" ? "โหลดครบแล้ว" : "All Tickets loaded") : t("loadOlder")}
-    </Button> : null}
-  </section>;
 }

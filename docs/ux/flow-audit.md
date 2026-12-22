@@ -1,6 +1,6 @@
 # User-flow audit
 
-A repeatable check that the 8 core Ticket flows stay easy for a first-time user.
+A repeatable check that the 9 core Ticket flows stay easy for a first-time user.
 Run it after any change to the customer or staff workspace, and keep every flow
 at **8/10 or higher**.
 
@@ -26,7 +26,7 @@ reaches shared development or production.
 - `AUDIT_OUTPUT=<dir>` writes somewhere else.
 - `AUDIT_HOLD_MS=<ms>` changes the pause between steps (default 600).
 
-## The 8 flows
+## The 9 flows
 
 | ID | Role | Flow | Success means |
 |---|---|---|---|
@@ -38,6 +38,7 @@ reaches shared development or production.
 | F6 | Staff | Score urgency (1–100), edit description, copy Ticket number | Explicit save/cancel, inline validation, no accidental zero |
 | F7 | Staff | Archive a Ticket, find it in Archive, restore it | Confirmation or undo; Archive separate from active counts |
 | F8 | Staff | Switch Project, create a Project, invite a customer and remove access | Settings labelled and discoverable, errors inline |
+| F9 | Staff and customer | Ask with questions: write a two-question set with examples, send; the customer answers; staff see the answers | Customer answers one question per tap, sees what was sent; staff see the choice without opening anything |
 
 Every flow runs at desktop (1440×900) and phone (390×844); F1, F3 and F5 also run in Thai.
 
@@ -60,16 +61,20 @@ Write findings as `[blocker|major|minor|polish] description — file:line — su
 
 ## Latest result (22 December 2026)
 
-Recorded after the shared component work, all 22 cases without an interruption.
+Recorded with customer questions in place, all 24 cases without an interruption.
 
-| F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 |
-|---:|---:|---:|---:|---:|---:|---:|---:|
-| 9.3 | 8.8 | 9.1 | 8.9 | 9.0 | 9.1 | 8.7 | 8.5 |
+| F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | F9 |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 9.3 | 8.8 | 9.2 | 9.2 | 9.0 | 9.1 | 8.7 | 8.5 | 8.9 |
 
-Changes since 29 November 2026:
-- F2: chosen files are one compact list, and the previous and next file arrows are 44px on touch.
-- F3: every row shows its status in words on phones, which closes the open item.
+Changes since the shared component work:
+- F1–F4: customers read "issue" everywhere, and what waits for them is one list, "Your turn", at the top.
+- F3: no status filters to choose from; issues are grouped by whose turn it is.
+- F4: the question itself is the row the customer taps, and the reply box is ready to type in.
+- F9 is new: 4 activations for the customer; 11 for staff on desktop and 12 on a phone.
 
 Open polish items:
 - F5: the Thai "in progress" label takes two lines in the phone status tabs, so that bar is slightly taller than in English.
+- F5 and F9: a staff list row with "Customer replied" puts its time on an extra line.
 - F8: customers join through single-use invitation links; there is no direct add by email.
+- F9: staff write the set by hand or paste JSON; there are no saved sets to start from.

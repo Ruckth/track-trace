@@ -14,6 +14,8 @@ type ReplySelection = {
   evidence?: MessageEvidenceInput;
   link?: ReplyLink;
   requestReply: boolean;
+  /** Staff ask for the answer as two buttons instead of written words. */
+  yesNo?: boolean;
   // null binds a draft to ordinary conversation even if a new question arrives.
   answer?: TicketAnswer | null;
   submittedAnswer?: TicketAnswer;
@@ -45,7 +47,7 @@ export class TicketReplyDraft {
     this.listeners.forEach(listener => listener());
   };
 
-  clear = () => this.update({ replyTo: undefined, evidence: undefined, link: undefined, requestReply: false, answer: undefined, submittedAnswer: undefined });
+  clear = () => this.update({ replyTo: undefined, evidence: undefined, link: undefined, requestReply: false, yesNo: undefined, answer: undefined, submittedAnswer: undefined });
 }
 
 const ReplyDrafts = createContext<Map<Id<"tickets">, TicketReplyDraft> | null>(null);

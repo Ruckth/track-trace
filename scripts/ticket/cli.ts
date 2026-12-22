@@ -35,6 +35,8 @@ export type TicketCommand =
   | { kind: "status"; deployment: Deployment; ref: TicketRef; status: TicketStatus; expectedVersion: number }
   | { kind: "archive"; deployment: Deployment; ref: TicketRef; expectedVersion: number }
   | { kind: "restore"; deployment: Deployment; ref: TicketRef; expectedVersion: number }
+  | { kind: "ask"; deployment: Deployment; ref: TicketRef; file: string; send: boolean; neededBy?: number; requestId?: string }
+  | { kind: "answers"; deployment: Deployment; ref: TicketRef }
   | { kind: "pagePublish"; deployment: Deployment; ref: TicketRef; source: string; entry?: string; requestId?: string }
   | { kind: "pageList"; deployment: Deployment; ref: TicketRef }
   | { kind: "pageRevoke"; deployment: Deployment; ref: TicketRef; pageId: string };
@@ -241,6 +243,27 @@ function statusCommand(input: CommandInput): TicketCommand {
   return { kind: "status", ...input.versionedTicket(), status };
 }
 
+/** `--needed-by YYYY-MM-DD` as the last millisecond of that local day. */
+function endOfDay(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  const [year, month, day] = match ? match.slice(1).map(Number) : [0, 0, 0];
+  const date = new Date(year, month - 1, day, 23, 59, 59, 999);
+  if (!match || date.getMonth() !== month - 1 || date.getDate() !== day) {
+    throw inputError("INVALID_NEEDED_BY", "--needed-by must be a date as YYYY-MM-DD.");
+  }
+  return date.getTime();
+}
+
+function askCommand(input: CommandInput): TicketCommand {
+  const neededBy = input.text("--needed-by");
+  const requestId = input.text("--request-id");
+  return {
+    kind: "ask", deployment: input.deployment, ref: input.ticketRef(), file: input.positional(1), send: input.flag("--send"),
+    ...(neededBy === undefined ? {} : { neededBy: endOfDay(neededBy) }),
+    ...(requestId === undefined ? {} : { requestId: validated(() => normalizeRequestId(requestId)) }),
+  };
+}
+
 function buildCommand(input: CommandInput): TicketCommand {
   const deployment = input.deployment;
   switch (input.name) {
@@ -279,6 +302,10 @@ function buildCommand(input: CommandInput): TicketCommand {
       return { kind: "archive", ...input.versionedTicket() };
     case "restore":
       return { kind: "restore", ...input.versionedTicket() };
+    case "ask":
+      return askCommand(input);
+    case "answers":
+      return { kind: "answers", deployment, ref: input.ticketRef() };
     case "page publish": {
       const entry = input.text("--entry");
       const requestId = input.text("--request-id");

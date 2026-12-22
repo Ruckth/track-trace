@@ -57,6 +57,8 @@ export function ticketSummary(row: Doc<"tickets">, tags: PublicTag[], role: Read
     ...(row.latestReply ? {
       latestReply: { ...row.latestReply, excerpt: ticketExcerpt(row.latestReply.excerpt, LIST_EXCERPT_LIMIT) },
     } : {}),
+    ...(row.openAsks ? { openAsks: row.openAsks } : {}),
+    ...(row.customerCheck ? { customerCheck: row.customerCheck } : {}),
     ...(row.origin === "staff" ? { openedByStaff: true } : {}),
     ...(role === "staff" ? { urgencyScore: row.urgencyScore } : {}),
     // Staff-only: a blocked purge keeps an eligible archived Ticket restorable.
@@ -77,6 +79,8 @@ export function ticketDetail(row: Doc<"tickets">, tags: PublicTag[], role: ReadR
     ticketNumber: row.ticketNumber, version: row.version, title: row.title, description: row.description,
     status: row.status, lifecycle: row.lifecycle, origin: row.origin, hasCustomerOwner: !!row.ownerCustomerId,
     ...(row.latestReply ? { latestReply: row.latestReply } : {}),
+    ...(row.openAsks ? { openAsks: row.openAsks } : {}),
+    ...(row.customerCheck ? { customerCheck: row.customerCheck } : {}),
     ...(role === "staff" && row.urgencyScore !== undefined ? { urgencyScore: row.urgencyScore } : {}),
     tagIds: row.tagIds ?? [], tags,
     ...(row.createdVia === undefined ? {} : { createdVia: row.createdVia }),
@@ -134,9 +138,18 @@ const pageTicketRows = queryOperation({
       // to status filtering so no Ticket is silently hidden. Once backfilled,
       // the undefined index range probe reads zero documents.
       if (args.legacyCustomerGroup || await hasUnbackfilledCustomerQueueRow(ctx, customerId, project._id, args.lifecycle)) {
-        const filtered = owned.filter(q => group === "active"
-          ? q.and(q.neq(q.field("status"), "waiting"), q.neq(q.field("status"), "done"))
-          : q.eq(q.field("status"), group));
+        // The same meaning as `ticketCustomerQueueGroup`, written as a filter.
+        const filtered = owned.filter(q => {
+          const done = q.eq(q.field("status"), "done");
+          const yourTurn = q.or(
+            q.neq(q.field("openAsks"), undefined),
+            q.and(done, q.eq(q.field("customerCheck"), "asked")),
+            q.and(q.eq(q.field("status"), "waiting"), q.or(
+              q.eq(q.field("latestReply.awaitingCustomer"), true),
+              q.neq(q.field("latestReply.answeredCustomerRequest"), true))),
+          );
+          return group === "waiting" ? yourTurn : q.and(q.not(yourTurn), group === "done" ? done : q.not(done));
+        });
         return await filtered.order("desc").paginate(opts);
       }
       return await ctx.db.query("tickets").withIndex("by_owner_project_group", q => q.eq("ownerCustomerId", customerId)

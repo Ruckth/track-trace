@@ -1,4 +1,4 @@
-import { FormEvent, useRef, useState } from "react";
+import { FormEvent, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Copy, Printer } from "lucide-react";
 import { useChangePassword, useConfirmRecoveryEnrollment, useCreateRecoveryCode, useTeamAdministration } from "@/app/adapter";
@@ -109,9 +109,12 @@ function ChangePasswordForm() {
   </form>;
 }
 
-export function CustomerAccount({ hasRecoveryCode, clerkManaged }: { hasRecoveryCode: boolean; clerkManaged?: boolean }) {
+export function CustomerAccount({ hasRecoveryCode, clerkManaged, children }: {
+  hasRecoveryCode: boolean; clerkManaged?: boolean; children?: ReactNode;
+}) {
   const { t } = useI18n();
   return <div className="space-y-6">
+    {children}
     {clerkManaged ? <p>{t("clerkAccountRecovery")}</p> : <>
       <RecoveryCodePanel hasCode={hasRecoveryCode} />
       <ChangePasswordForm />

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { BellOff, Inbox, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
@@ -9,108 +9,97 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Loading } from "@/components/ui/loading";
 import { TicketList, TicketRow } from "@/components/ticket-row";
-import { statusMeta } from "@/components/ticket-status";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { formatRelativeTime } from "@/lib/relative-time";
-import type { TicketStatus } from "@/lib/types";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
-import { useCustomerInbox, useStaffInbox } from "./adapters/inbox";
+import { useStaffQuestionCopy } from "@/features/questions/staff-question-copy";
+import { inboxTickets, type InboxTicket } from "./inbox-tickets";
+import { useStaffInbox, useStaffMarkTicketRead, useStaffUnread } from "./adapters/inbox";
 
 type Props = { projectId: Id<"projects">; projectKey: string; openTicket: (id: Id<"tickets">) => void };
 
-export function TicketInbox(props: Props & { role: "customer" | "staff"; compact?: boolean }) {
+/** Opening a staff Ticket reads its customer replies. */
+export function StaffTicketRead({ id }: { id: Id<"tickets"> }) {
+  const markTicketRead = useStaffMarkTicketRead();
+  // Nothing to report: an unread item simply stays unread.
+  useEffect(() => { markTicketRead({ ticketId: id }).catch(() => undefined); }, [id, markTicketRead]);
+  return null;
+}
+
+/** The staff inbox: one row per Ticket, with the number of unread ones on its button. */
+export function TicketInbox(props: Props) {
+  const unread = useStaffUnread(props.projectId);
   const [open, setOpen] = useState(false);
   const { t } = useI18n();
-  const labelClass = props.role === "staff" ? "hidden lg:inline" : "hidden sm:inline";
+  const copy = useStaffQuestionCopy();
+  const name = unread ? `${t("ticketInbox")}, ${copy.unreadCount(unread)}` : t("ticketInbox");
   return <>
-    <Button variant="outline" className={props.compact ? "px-3 sm:px-4" : ""} aria-haspopup="dialog" hint={props.compact ? t("ticketInbox") : undefined} aria-label={props.compact ? t("ticketInbox") : undefined} onClick={() => setOpen(true)}>
-      <Inbox aria-hidden /><span className={props.compact ? labelClass : undefined}>{t("ticketInbox")}</span>
+    <Button variant="outline" className="relative px-3 sm:px-4" aria-haspopup="dialog" hint={name}
+      aria-label={name} onClick={() => setOpen(true)}>
+      <Inbox aria-hidden /><span className="hidden lg:inline">{t("ticketInbox")}</span>
+      {/* Drawn by CSS, so the number is not read as part of the button's words; the name says it in full. */}
+      {unread > 0 && <span aria-hidden data-count={unread >= 10 ? "9+" : unread} className="absolute -end-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-xs font-semibold leading-none tabular-nums text-primary-foreground before:content-[attr(data-count)]" />}
     </Button>
     <Dialog open={open} onOpenChange={setOpen} title={t("ticketInbox")} description={props.projectKey} mobileFullScreen>
-      {open && (props.role === "staff"
-        ? <StaffInboxItems {...props} onClose={() => setOpen(false)} />
-        : <CustomerInboxItems {...props} onClose={() => setOpen(false)} />)}
+      {open && <InboxItems {...props} onClose={() => setOpen(false)} />}
     </Dialog>
   </>;
 }
 
-function CustomerInboxItems({ projectId, projectKey, openTicket, onClose }: Props & { onClose: () => void }) {
-  const { items, enabled, setPreference, markRead } = useCustomerInbox(projectId);
-  const { t } = useI18n();
-  const [saving, setSaving] = useState(false);
-  return <div className="grid gap-4">
-    <InboxList projectKey={projectKey} items={items} openTicket={openTicket} onClose={onClose}
-      markRead={id => markRead({ id })} label={item => (item.restored ? t("inboxRestored") + " · " : "") + t(statusMeta(item.status).labelKey)} />
-    <InboxSettings>
-      <Choice checked={enabled === true} disabled={enabled == null || saving}
-        onChange={async event => {
-          setSaving(true);
-          try { await setPreference({ projectId, enabled: event.target.checked }); }
-          catch (error) { toast.error(localizeError(error, t)); }
-          setSaving(false);
-        }}>{t("statusInboxPreference")}</Choice>
-    </InboxSettings>
-  </div>;
-}
+type Item = ReturnType<typeof useStaffInbox>["items"]["results"][number];
 
-function StaffInboxItems({ projectId, projectKey, openTicket, onClose }: Props & { onClose: () => void }) {
+function InboxItems({ projectId, projectKey, openTicket, onClose }: Props & { onClose: () => void }) {
   const { items, settings, setPreference, markRead } = useStaffInbox(projectId);
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const copy = useStaffQuestionCopy();
   const [saving, setSaving] = useState(false);
+  const tickets = inboxTickets(items.results);
+  const canLoadMore = items.status === "CanLoadMore";
+  const loadingMore = items.status === "LoadingMore";
+  const reason = (item: Item) => t(item.category === "intake" ? "inboxNew" : item.category === "assignment" ? "inboxAssigned"
+    : item.event === "answers" ? "inboxAnswered" : item.event === "fixed" ? "inboxConfirmedFixed"
+    : item.event === "not_fixed" ? "inboxNotFixed" : "inboxNewReply");
+
+  async function open({ newest, reasons }: InboxTicket<Item>) {
+    try {
+      const opened = await Promise.all(reasons.map(item => markRead({ id: item.id })));
+      if (!opened.includes(true)) { toast.info(t("inboxUnavailable")); return; }
+      onClose();
+      openTicket(newest.ticketId);
+    } catch (error) { toast.error(localizeError(error, t)); }
+  }
+
   return <div className="grid gap-4">
-    <InboxList projectKey={projectKey} items={items} openTicket={openTicket} onClose={onClose}
-      markRead={id => markRead({ id })} label={item => t(item.category === "intake" ? "inboxNew" : "inboxAssigned")} />
-    <InboxSettings>
-      {(["intake", "assignment"] as const).map(category => <Choice key={category} disabled={!settings || saving} checked={settings?.[category] ?? false}
+    <section aria-label={t("inboxUpdates")} tabIndex={0} className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-h-[min(28rem,50dvh)] sm:overflow-auto sm:overscroll-contain">
+      {items.status === "LoadingFirstPage" ? <Loading rows={3} />
+        : tickets.length ? <TicketList>{tickets.map(ticket => {
+          const { newest, unread, reasons } = ticket;
+          const reference = formatTicketNumber(newest.number, projectKey);
+          const why = [...new Set(reasons.map(reason))].join(" · ");
+          return <li key={newest.ticketId}>
+            <TicketRow id={newest.ticketId} statusLabel={why} title={newest.title} emphasis={unread.length > 0} reference={reference}
+              label={[reference, newest.title, why, unread.length > 0 && t("inboxUnread")].filter(Boolean).join(" · ")}
+              trailing={<span className="flex h-5 items-center gap-1.5 text-xs text-muted-foreground">
+                <time dateTime={new Date(newest.date).toISOString()} title={new Date(newest.date).toLocaleString(language)}>{formatRelativeTime(newest.date, Date.now(), language)}</time>
+                {unread.length > 0 && <span className="size-2 rounded-full bg-primary" aria-hidden />}
+              </span>}
+              onSelect={() => { void open(ticket); }} />
+          </li>;
+        })}</TicketList> : <EmptyState icon={BellOff} title={t("emptyInbox")} />}
+      {(canLoadMore || loadingMore) && <div className="pt-2">
+        <Button busy={loadingMore} variant="outline" onClick={() => {
+          if (canLoadMore) items.loadMore(20);
+        }}>{loadingMore ? t("syncing") : t("inboxMore")}</Button>
+      </div>}
+    </section>
+    <Disclosure boxed icon={<Settings2 aria-hidden />} title={t("inboxSettings")} bodyClassName="border-t border-border/60 py-1">
+      {(["intake", "assignment", "reply"] as const).map(category => <Choice key={category} disabled={!settings || saving} checked={settings?.[category] ?? false}
         onChange={async event => {
           setSaving(true);
           try { await setPreference({ projectId, category, enabled: event.target.checked }); }
           catch (error) { toast.error(localizeError(error, t)); }
           setSaving(false);
-        }}>{t(category === "intake" ? "inboxIntake" : "inboxAssignments")}</Choice>)}
-    </InboxSettings>
+        }}>{category === "reply" ? copy.replySetting : t(category === "intake" ? "inboxIntake" : "inboxAssignments")}</Choice>)}
+    </Disclosure>
   </div>;
-}
-
-function InboxSettings({ children }: { children: ReactNode }) {
-  const { t } = useI18n();
-  return <Disclosure boxed icon={<Settings2 aria-hidden />} title={t("inboxSettings")} bodyClassName="border-t border-border/60 py-1">{children}</Disclosure>;
-}
-
-type InboxRow = { id: string; title: string; ticketId: Id<"tickets">; number: number; read: boolean; date: number; status?: TicketStatus };
-function InboxList<Row extends InboxRow>({ projectKey, items, openTicket, onClose, label, markRead }: {
-  projectKey: string; items: { results: Row[]; status: string; loadMore: (numItems: number) => void };
-  openTicket: Props["openTicket"]; onClose: () => void; label: (row: Row) => string;
-  markRead: (id: Row["id"]) => Promise<boolean>;
-}) {
-  const { t, language } = useI18n();
-  const canLoadMore = items.status === "CanLoadMore";
-  const loadingMore = items.status === "LoadingMore";
-  const empty = <EmptyState icon={BellOff} title={t("emptyInbox")} />;
-  if (items.status === "LoadingFirstPage") return <section aria-label={t("inboxUpdates")}><Loading rows={3} /></section>;
-  if (!items.results.length && !canLoadMore && !loadingMore) return <section aria-label={t("inboxUpdates")}>{empty}</section>;
-
-  return <section aria-label={t("inboxUpdates")} tabIndex={0} className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-h-[min(28rem,50dvh)] sm:overflow-auto sm:overscroll-contain">
-    {items.results.length ? <TicketList>{items.results.map(item => <li key={item.id}>
-      <TicketRow id={item.ticketId} status={item.status} statusLabel={label(item)} title={item.title} emphasis={!item.read} reference={formatTicketNumber(item.number, projectKey)}
-        label={[formatTicketNumber(item.number, projectKey), item.title, label(item), !item.read && t("inboxUnread")].filter(Boolean).join(" · ")}
-        trailing={<span className="flex h-5 items-center gap-1.5 text-xs text-muted-foreground">
-          <time dateTime={new Date(item.date).toISOString()} title={new Date(item.date).toLocaleString(language)}>{formatRelativeTime(item.date, Date.now(), language)}</time>
-          {!item.read && <span className="size-2 rounded-full bg-primary" aria-hidden />}
-        </span>}
-        facts={!item.read && <span className="font-medium text-foreground">{t("inboxUnread")}</span>}
-        onSelect={async ticketId => {
-          try {
-            if (!await markRead(item.id)) { toast.info(t("inboxUnavailable")); return; }
-            onClose();
-            openTicket(ticketId);
-          } catch (error) { toast.error(localizeError(error, t)); }
-        }} />
-    </li>)}</TicketList> : empty}
-    {(canLoadMore || loadingMore) && <div className="pt-2">
-      <Button busy={loadingMore} variant="outline" onClick={() => {
-        if (canLoadMore) items.loadMore(20);
-      }}>{loadingMore ? t("syncing") : t("inboxMore")}</Button>
-    </div>}
-  </section>;
 }

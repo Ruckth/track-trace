@@ -30,7 +30,8 @@ export const page = staffQuery({
     const results = await Promise.all(rows.page.map(async item => {
       const ticket = await visible(item);
       return ticket && { id: item._id, ticketId: ticket._id, number: ticket.ticketNumber, title: ticket.title,
-        category: item.category, read: item.readAt !== undefined, date: item._creationTime };
+        category: item.category, ...(item.event ? { event: item.event } : {}),
+        read: item.readAt !== undefined, date: item._creationTime };
     }));
     return { ...rows, page: results.filter(item => item !== null) };
   },
@@ -43,12 +44,13 @@ export const settings = staffQuery({
     if (!staffId) return null;
     await requireUsableProject(ctx, ctx.actor, args.projectId);
     const preference = await staffPreferences(ctx, args.projectId, staffId);
-    return { intake: categoryEnabled(preference, "intake"), assignment: categoryEnabled(preference, "assignment") };
+    return { intake: categoryEnabled(preference, "intake"), assignment: categoryEnabled(preference, "assignment"),
+      reply: categoryEnabled(preference, "reply") };
   },
 });
 
 export const setPreference = staffMutation({
-  name: "staff_inbox:setPreference", args: { ...projectArgs, category: v.union(v.literal("intake"), v.literal("assignment")), enabled: v.boolean() },
+  name: "staff_inbox:setPreference", args: { ...projectArgs, category: v.union(v.literal("intake"), v.literal("assignment"), v.literal("reply")), enabled: v.boolean() },
   handler: async (ctx, args) => {
     const staffId = await recipient(ctx, ctx.session);
     if (!staffId) throw new Error("NAMED_STAFF_REQUIRED");
@@ -65,6 +67,43 @@ export const markRead = staffMutation({
     if (!item || !staffId || !await (await staffInboxReader(ctx, item.projectId, staffId))(item)) return false;
     if (item.readAt === undefined) await ctx.db.patch(item._id, { readAt: Date.now() });
     return true;
+  },
+});
+
+const UNREAD_CAP = 10;
+
+/** Tickets with an unread item the reader can still see, counted up to 10. */
+export const unreadCount = staffQuery({
+  name: "staff_inbox:unreadCount", args: projectArgs,
+  handler: async (ctx, args) => {
+    const staffId = await recipient(ctx, ctx.session);
+    if (!staffId || !await activeDeploymentProject(ctx, args.projectId)) return 0;
+    const rows = await ctx.db.query("staffInbox").withIndex("by_recipient_read", q =>
+      q.eq("projectId", args.projectId).eq("staffId", staffId).eq("readAt", undefined)).order("desc").take(50);
+    const visible = await staffInboxReader(ctx, args.projectId, staffId);
+    const tickets = new Set<string>();
+    for (const item of rows) {
+      if (!tickets.has(item.ticketId) && await visible(item)) tickets.add(item.ticketId);
+      if (tickets.size === UNREAD_CAP) break;
+    }
+    return tickets.size;
+  },
+});
+
+/** Opening a Ticket reads its `reply` items; intake and assignment items stay. */
+export const markTicketRead = staffMutation({
+  name: "staff_inbox:markTicketRead", args: { ticketId: v.id("tickets") },
+  handler: async (ctx, args) => {
+    const staffId = await recipient(ctx, ctx.session);
+    if (!staffId) return false;
+    const rows = await ctx.db.query("staffInbox").withIndex("by_ticket", q => q.eq("ticketId", args.ticketId)).order("desc").take(100);
+    let changed = false;
+    for (const item of rows) {
+      if (item.staffId !== staffId || item.category !== "reply" || item.readAt !== undefined) continue;
+      await ctx.db.patch(item._id, { readAt: Date.now() });
+      changed = true;
+    }
+    return changed;
   },
 });
 

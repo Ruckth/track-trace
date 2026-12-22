@@ -1,0 +1,305 @@
+import { ArrowLeft, ArrowRight, Check, NotebookPen, Star, Undo2 } from "lucide-react";
+import { Component, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { toast } from "sonner";
+import type { Id } from "@convex/_generated/dataModel";
+import { Button, IconButton } from "@/components/ui/button";
+import { Loading } from "@/components/ui/loading";
+import { Notice } from "@/components/ui/notice";
+import { useCustomerTickets } from "@/features/tickets/adapter";
+import { nextAsk } from "@/features/tickets/customer-queue";
+import { localizeError, useI18n } from "@/lib/i18n";
+import type { Ticket } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { answerText, type AskAnswer, type AskAnswerProblem, type AskQuestion } from "../../../shared/customer-asks";
+import { errorCode } from "../../../shared/errors";
+import { useAsk, useCustomerAskActions } from "./adapters/customer-asks";
+import { clearAnswerDraft, loadAnswerDraft, saveAnswerDraft, type AnswerDraft } from "./answer-drafts";
+import {
+  answersById, collectAnswers, fillRecommended, firstProblem, hasAnswer, recommendable, shouldAdvance, type Answers,
+} from "./answer-logic";
+import { neededByLabel } from "./needed-by";
+import { answerWords, fill, useQuestionCopy, type QuestionCopy } from "./question-copy";
+import { ExamplePreview, previewText, QuestionView } from "./question-view";
+
+const ADVANCE_PAUSE = 350;
+
+type Props = {
+  customerId: string; projectId: Id<"projects">; ticket: Ticket; askId: string;
+  onBack: () => void;
+  onNext: (ticketId: Id<"tickets">, askId: string) => void;
+};
+type Ask = NonNullable<ReturnType<typeof useAsk>>;
+
+/** Answering one ask: the detail pane on a desktop, the whole screen on a phone. */
+export function AnswerView(props: Props) {
+  return <AskBoundary key={props.askId} onBack={props.onBack}><AnswerLoader {...props} /></AskBoundary>;
+}
+
+/** A query for an ask the customer may not read throws; say so and let them go back. */
+class AskBoundary extends Component<{ children: ReactNode; onBack: () => void }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError(error: unknown) {
+    if (errorCode(error) !== "ASK_UNAVAILABLE") throw error;
+    return { failed: true };
+  }
+  render() { return this.state.failed ? <Unavailable onBack={this.props.onBack} /> : this.props.children; }
+}
+
+function Unavailable({ onBack }: { onBack: () => void }) {
+  const copy = useQuestionCopy();
+  return <Shell title={copy.questions} onBack={onBack} footer={<Button type="button" className="ml-auto" onClick={onBack}>{copy.done}</Button>}>
+    <Notice tone="info">{copy.unavailable}</Notice>
+  </Shell>;
+}
+
+function AnswerLoader(props: Props) {
+  const ask = useAsk(props.askId);
+  const { markSeen } = useCustomerAskActions();
+  const copy = useQuestionCopy();
+  const seen = ask && ask.ticketId === props.ticket._id && ask.state !== "withdrawn" ? ask.id : undefined;
+  useEffect(() => {
+    // Staff see "Seen"; a lost mark is repeated on the next opening.
+    if (seen) void markSeen({ id: seen }).catch(() => {});
+  }, [seen, markSeen]);
+  if (ask === undefined) return <Shell title={copy.questions} onBack={props.onBack}><Loading rows={3} /></Shell>;
+  if (ask.ticketId !== props.ticket._id) return <Unavailable onBack={props.onBack} />;
+  return <AnswerForm key={ask.id} {...props} ask={ask} />;
+}
+
+/** Header, a scrolling body and a bottom bar that stays in reach. */
+function Shell({ title, sub, onBack, progress, footer, bodyRef, children }: {
+  title: string; sub?: ReactNode; onBack: () => void; progress?: ReactNode; footer?: ReactNode;
+  bodyRef?: React.Ref<HTMLDivElement>; children: ReactNode;
+}) {
+  const copy = useQuestionCopy();
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.key !== "Escape" || event.defaultPrevented || (event.target as Element).closest("[role=dialog], [role=alertdialog]")) return;
+    event.stopPropagation();
+    onBack();
+  }
+  return <section id="customer-ticket-detail" data-answer-view tabIndex={-1} onKeyDown={onKeyDown} aria-label={title}
+    className="aurora-ticket flex min-w-0 flex-col outline-none [overflow-wrap:anywhere] max-lg:fixed max-lg:inset-0 max-lg:z-40 max-lg:rounded-none max-lg:border-0 max-lg:bg-background lg:sticky lg:top-[4.75rem] lg:max-h-[calc(100dvh-6rem)]">
+    <header className="shrink-0 space-y-1.5 border-b border-border/60 px-2 pb-2 pt-[max(.375rem,env(safe-area-inset-top))] sm:px-3">
+      <div className="flex items-center gap-1">
+        <IconButton label={copy.back} onClick={onBack}><ArrowLeft aria-hidden /></IconButton>
+        <div className="min-w-0 flex-1">
+          <h2 data-answer-title tabIndex={-1} className="line-clamp-2 text-base font-semibold leading-snug outline-none focus-visible:ring-2 focus-visible:ring-ring">{title}</h2>
+          {sub}
+        </div>
+      </div>
+      {progress}
+    </header>
+    <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4">{children}</div>
+    {footer && <footer className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-border/60 px-2 pt-2 pb-[max(.5rem,env(safe-area-inset-bottom))] sm:px-3">{footer}</footer>}
+  </section>;
+}
+
+function problemText(problem: AskAnswerProblem, question: AskQuestion, copy: QuestionCopy) {
+  if (problem === "other_text") return copy.writeOther;
+  if (problem === "too_long") return copy.tooLong;
+  return question.answer === "text" ? copy.writeAnswer : question.answer === "many" ? copy.pickSome : copy.pickOne;
+}
+
+/** Once on screen, so a screen reader starts at the top of the new view. */
+function focusOnMount(node: HTMLElement | null) { node?.focus({ preventScroll: true }); }
+
+function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onNext }: Props & { ask: Ask }) {
+  const { t, language } = useI18n();
+  const copy = useQuestionCopy();
+  const actions = useCustomerAskActions();
+  const waiting = useCustomerTickets(projectId, "waiting");
+  const questions = ask.questions ?? [];
+  const [stored] = useState(() => loadAnswerDraft(customerId, askId));
+  const [editing, setEditing] = useState(() => stored?.editing === true);
+  const [answers, setAnswers] = useState<Answers>(() => stored?.answers ?? answersById(ask.answers));
+  const [at, setAt] = useState(() => stored?.index ?? 0);
+  const [saved, setSaved] = useState(stored !== undefined);
+  const [noteFor, setNoteFor] = useState<string>();
+  const [error, setError] = useState<{ id: string; problem: AskAnswerProblem }>();
+  const [filled, setFilled] = useState<{ before: Answers; index: number; count: number }>();
+  const [failure, setFailure] = useState("");
+  const [busy, setBusy] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const timer = useRef<number>(undefined);
+  const request = useRef<{ content: string; id: string }>(undefined);
+  // Read by the delayed move, whose render does not know the choice that started it.
+  const latest = useRef(answers);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const index = Math.min(at, Math.max(questions.length - 1, 0));
+  const question = questions[index];
+  const last = index === questions.length - 1;
+  const form = ask.state === "open" || (editing && !ask.locked && ask.state === "answered");
+  // A yes/no ask is titled by its question, which is already on screen: name the issue instead.
+  // Without its own title a set is named after its first question, which stands right below.
+  const title = questions[0]?.prompt.startsWith(ask.title) ? ticket.title : ask.title;
+  const due = ask.neededBy !== undefined && ask.state === "open" ? neededByLabel(ask.neededBy, language, copy) : undefined;
+
+  function keep(next: Answers, position: number, changing = editing) {
+    latest.current = next;
+    setAnswers(next);
+    const draft: AnswerDraft = { answers: next, index: position, ...(changing ? { editing: true } : {}) };
+    setSaved(saveAnswerDraft(customerId, askId, draft));
+  }
+
+  /** Moves to a question and puts focus on it. */
+  function goTo(position: number) {
+    window.clearTimeout(timer.current);
+    setAt(position);
+    if (Object.keys(latest.current).length) saveAnswerDraft(customerId, askId, { answers: latest.current, index: position, ...(editing ? { editing: true } : {}) });
+    requestAnimationFrame(() => {
+      body.current?.scrollTo({ top: 0 });
+      heading.current?.focus({ preventScroll: true });
+    });
+  }
+
+  function change(answer: AskAnswer) {
+    window.clearTimeout(timer.current);
+    setError(undefined);
+    setFilled(undefined);
+    setFailure("");
+    keep({ ...answers, [answer.questionId]: answer }, index);
+  }
+
+  function picked(choice: string, byPointer: boolean) {
+    const noteOpen = noteFor === question.id || Boolean(answers[question.id]?.note);
+    if (shouldAdvance({ type: question.answer, choice, byPointer, noteOpen, last })) {
+      timer.current = window.setTimeout(() => goTo(index + 1), ADVANCE_PAUSE);
+    }
+  }
+
+  function takeRecommended() {
+    const result = fillRecommended(questions, answers);
+    setFilled({ before: answers, index, count: result.filled });
+    setError(undefined);
+    keep(result.answers, result.index);
+    goTo(result.index);
+  }
+
+  async function send() {
+    window.clearTimeout(timer.current);
+    const problem = firstProblem(questions, answers);
+    if (problem) {
+      setError({ id: questions[problem.index].id, problem: problem.problem });
+      goTo(problem.index);
+      return;
+    }
+    const list = collectAnswers(questions, answers);
+    const content = JSON.stringify(list);
+    // A retry of the same answers replays instead of counting as a change.
+    if (request.current?.content !== content) request.current = { content, id: crypto.randomUUID() };
+    setBusy(true);
+    setFailure("");
+    try {
+      await actions.answer({ id: ask.id, answers: list, requestId: request.current.id });
+      clearAnswerDraft(customerId, askId);
+      setSaved(false);
+      setFilled(undefined);
+      setEditing(false);
+    } catch (err) {
+      // Withdrawn or locked: the live ask already shows it; say why nothing was sent.
+      const code = errorCode(err);
+      if (code === "ASK_WITHDRAWN" || code === "ASK_LOCKED") toast.info(localizeError(err, t));
+      else setFailure(localizeError(err, t));
+    }
+    setBusy(false);
+  }
+
+  function startChange() {
+    setEditing(true);
+    setAt(0);
+    keep(answersById(ask.answers), 0, true);
+    requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
+  }
+
+  const next = nextAsk(waiting.results, ask.id);
+  const onward = next ? <Button type="button" className="ml-auto" onClick={() => onNext(next.ticketId, next.askId)}>
+    {copy.next}<ArrowRight aria-hidden />
+  </Button> : <Button type="button" className="ml-auto" onClick={onBack}><Check aria-hidden />{copy.done}</Button>;
+
+  if (ask.state === "withdrawn") return <Shell title={copy.questions} onBack={onBack} footer={onward}>
+    <Notice tone="info" focus>{copy.withdrawnLine}</Notice>
+  </Shell>;
+
+  if (!form) {
+    return <Shell title={title} onBack={onBack} footer={<>
+      {ask.state === "answered" && !ask.locked && <Button type="button" variant="ghost" onClick={startChange}><Undo2 aria-hidden />{copy.change}</Button>}
+      {onward}
+    </>}>
+      <div className="space-y-3">
+        {ask.locked && <Notice tone="info">{copy.lockedLine}</Notice>}
+        <Summary questions={questions} answers={answersById(ask.answers)} />
+      </div>
+    </Shell>;
+  }
+  if (!question) return <Shell title={title} onBack={onBack}><Loading /></Shell>;
+
+  const toFill = recommendable(questions, answers);
+  return <Shell title={title} onBack={onBack} bodyRef={body}
+    sub={(due || saved) && <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+      {due && <span className={cn("font-semibold", due.late ? "text-tone-red" : "text-tone-amber")}>{due.text}</span>}
+      {saved && <span role="status" className="inline-flex items-center gap-0.5"><Check aria-hidden className="size-3" />{copy.saved}</span>}
+    </p>}
+    progress={questions.length > 1 && <nav aria-label={copy.questions}>
+      <ol className="flex flex-wrap gap-1">
+        {questions.map((item, position) => {
+          const done = hasAnswer(answers[item.id]);
+          return <li key={item.id} className="min-w-control flex-1">
+            <Button type="button" variant="outline" className={cn("w-full gap-0.5 px-0 tabular-nums", position === index && "border-primary text-primary ring-1 ring-primary")}
+              aria-current={position === index ? "step" : undefined}
+              aria-label={fill(copy.questionNumber, { n: position + 1 }) + (done ? `, ${copy.answeredMark}` : "")}
+              onClick={() => { setError(undefined); goTo(position); }}>
+              {position + 1}{done && <Check aria-hidden className="text-tone-emerald" />}
+            </Button>
+          </li>;
+        })}
+      </ol>
+    </nav>}
+    footer={<>
+      {filled && <div role="status" className="flex w-full items-center justify-between gap-2 rounded-lg bg-muted/70 ps-3 text-sm">
+        <span>{fill(copy.filled, { n: filled.count })}</span>
+        <Button type="button" variant="ghost" onClick={() => { keep(filled.before, filled.index); setFilled(undefined); goTo(filled.index); }}>{t("undo")}</Button>
+      </div>}
+      {failure && <Notice className="w-full">{failure}</Notice>}
+      <IconButton label={copy.addNote} aria-pressed={noteFor === question.id || Boolean(answers[question.id]?.note)} onClick={() => {
+        window.clearTimeout(timer.current);
+        setNoteFor(question.id);
+        requestAnimationFrame(() => body.current?.querySelector<HTMLElement>("[data-answer-note]")?.focus());
+      }}><NotebookPen aria-hidden /></IconButton>
+      {toFill >= 2 && <Button type="button" variant="ghost" className="whitespace-normal px-2 leading-tight text-primary" onClick={takeRecommended}>
+        <Star aria-hidden />{copy.useRecommended}
+      </Button>}
+      {last
+        ? <Button type="button" className="ml-auto" busy={busy} onClick={() => void send()}>{copy.send}<ArrowRight aria-hidden /></Button>
+        : <Button type="button" className="ml-auto" onClick={() => { setError(undefined); goTo(index + 1); }}>{copy.next}<ArrowRight aria-hidden /></Button>}
+    </>}>
+    <QuestionView key={question.id} question={question} answer={answers[question.id]} onChange={change} onPick={picked}
+      noteOpen={noteFor === question.id} headingRef={heading}
+      error={error?.id === question.id ? problemText(error.problem, question, copy) : undefined} />
+  </Shell>;
+}
+
+/** What was sent: the question, the answer and the picture of it when there was one. */
+function Summary({ questions, answers }: { questions: AskQuestion[]; answers: Answers }) {
+  const copy = useQuestionCopy();
+  const words = answerWords(copy);
+  return <div className="space-y-2">
+    <p tabIndex={-1} ref={focusOnMount} className="flex items-center justify-center gap-2 text-lg font-semibold text-tone-emerald outline-none">
+      <Check aria-hidden className="size-6 rounded-full border-2 border-current p-0.5" />{copy.sent}
+    </p>
+    <ul className="divide-y divide-border rounded-xl border border-border bg-card">{questions.map(question => {
+      const answer = answers[question.id];
+      // Code is worth seeing again; a flow would only repeat the answer's own words.
+      const example = question.options.find(option => answer?.choices?.includes(option.id) && option.example?.kind === "code")?.example;
+      return <li key={question.id} className="flex min-w-0 items-center gap-3 px-3 py-2">
+        <div className="min-w-0 flex-1">
+          <p className="line-clamp-2 text-xs text-muted-foreground">{question.prompt}</p>
+          <p className="whitespace-pre-wrap text-sm font-semibold">{answerText(question, answer, words)}</p>
+          {answer?.note && <p className="whitespace-pre-wrap text-xs text-muted-foreground">{answer.note}</p>}
+        </div>
+        {example && <ExamplePreview thumbnail kind={example.kind} text={previewText(example)} className="h-14 w-32 shrink-0 rounded-lg p-1.5" />}
+      </li>;
+    })}</ul>
+  </div>;
+}

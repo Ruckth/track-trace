@@ -25,6 +25,8 @@ type DialogProps = {
   mobileWorkspace?: boolean;
   /** With placement "fullscreen": a full-height column on every screen size; children own their scrolling. */
   workspace?: boolean;
+  /** With placement "fullscreen": room for two columns side by side. */
+  wide?: boolean;
   placement?: "center" | "side" | "fullscreen";
   children: React.ReactNode;
 };
@@ -65,7 +67,7 @@ function useStickyEdge(enabled: boolean) {
   return setEdge;
 }
 
-export function Dialog({ open, onOpenChange, title, description, dismissible = true, keepMounted = false, mobileFullScreen = false, mobileWorkspace = false, workspace = false, placement = "center", initialFocus, returnFocus, clearHeader = false, children }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, dismissible = true, keepMounted = false, mobileFullScreen = false, mobileWorkspace = false, workspace = false, wide = false, placement = "center", initialFocus, returnFocus, clearHeader = false, children }: DialogProps) {
   const { t } = useI18n();
   const finalFocus = useReturnFocus(open, returnFocus);
   const stickyEdge = useStickyEdge(clearHeader);
@@ -121,7 +123,7 @@ export function Dialog({ open, onOpenChange, title, description, dismissible = t
               <X aria-hidden />
             </BaseDialog.Close>
           </div>
-          <div className={cn("aurora-dialog-body p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]", placement === "fullscreen" && "mx-auto max-w-4xl", workspace && placement === "fullscreen" && "sm:flex sm:min-h-0 sm:w-full sm:flex-1 sm:flex-col", mobileWorkspace && "w-full max-sm:flex max-sm:min-h-0 max-sm:flex-1 max-sm:flex-col max-sm:overflow-y-auto max-sm:px-3 max-sm:pt-2 max-sm:pb-[calc(.5rem+env(safe-area-inset-bottom))]")}>{children}</div>
+          <div className={cn("aurora-dialog-body p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]", placement === "fullscreen" && "mx-auto max-w-4xl", wide && "max-w-6xl", workspace && placement === "fullscreen" && "sm:flex sm:min-h-0 sm:w-full sm:flex-1 sm:flex-col", mobileWorkspace && "w-full max-sm:flex max-sm:min-h-0 max-sm:flex-1 max-sm:flex-col max-sm:overflow-y-auto max-sm:px-3 max-sm:pt-2 max-sm:pb-[calc(.5rem+env(safe-area-inset-bottom))]")}>{children}</div>
         </BaseDialog.Popup>
       </BaseDialog.Portal>
     </BaseDialog.Root>

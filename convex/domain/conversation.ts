@@ -5,7 +5,10 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { actorFields } from "../authz";
 import { hasLegacyAccess, requireLegacyMedia } from "../pilot_access";
 import { mediaItemValidator, messageEvidenceValidator, messageLinkValidator } from "../schema";
-import { requireCurrentVersion } from "../../shared/ticket-state";
+import { expectsPlainAnswer, requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
+import { messageAsk } from "./asks";
+import { recordCustomerAlert } from "./inbox";
+import { notifyStaffReply } from "./staff_inbox";
 import { validateMediaItems } from "../../shared/media-policy";
 import { pageUrl } from "../../shared/ticket-pages";
 import { messageEvidenceKey, normalizeMessageEvidence } from "../../shared/ticket-evidence";
@@ -17,6 +20,7 @@ import { ticketExcerpt } from "./reads";
 import { siteUrl } from "./pages";
 import { requireUsableProject } from "./projects";
 import { applyTicketChange } from "./tickets";
+import { latestStaffRequest } from "./turn";
 import { mutationOperation, queryOperation } from "./operation";
 
 const MAX_BODY = 2000;
@@ -113,8 +117,11 @@ export const pageMessages = queryOperation({
     const mediaByKey = new Map(legacyAccess ? ticket.media.map(item => [item.key, item]) : []);
     const page = await Promise.all(result.page.map(async row => {
       const quoted = row.inReplyTo ? await ctx.db.get(row.inReplyTo) : null;
+      const ask = row.askId && await messageAsk(ctx, ticket._id, row.askId, ctx.actor.role);
+      const quotedAsk = quoted?.askId && await messageAsk(ctx, ticket._id, quoted.askId, ctx.actor.role);
+      const hidden = (value: typeof ask) => ctx.actor.role === "customer" && value?.state === "withdrawn";
       const quote = quoted && quoted.ticketId === ticket._id ? {
-        id: quoted._id, role: quoted.role, body: ticketExcerpt(quoted.body, QUOTE_EXCERPT),
+        id: quoted._id, role: quoted.role, body: hidden(quotedAsk) ? "" : ticketExcerpt(quoted.body, QUOTE_EXCERPT),
         ...(quoted.link ? { link: await hydrateLink(ctx, ticket._id, quoted.link, legacyAccess) } : {}),
         ...(quoted.mediaKeys?.some(key => mediaByKey.has(key)) ? { hasMedia: true } : {}),
       } : undefined;
@@ -122,7 +129,8 @@ export const pageMessages = queryOperation({
       const evidence = hydrateEvidence(ticket, row.evidence, legacyAccess);
       const requestReply = effectiveRequestReply(row);
       return {
-        _id: row._id, _creationTime: row._creationTime, role: row.role, body: row.body,
+        _id: row._id, _creationTime: row._creationTime, role: row.role, body: hidden(ask) ? "" : row.body,
+        ...(ask ? { ask } : {}),
         ...(row.inReplyTo ? { inReplyTo: row.inReplyTo } : {}),
         ...(quote ? { quote } : {}),
         ...(link ? { link } : {}),
@@ -134,14 +142,6 @@ export const pageMessages = queryOperation({
     return { ...result, page };
   },
 });
-
-async function latestStaffRequest(ctx: QueryCtx | MutationCtx, id: Id<"tickets">) {
-  // Older staff requests omit requestReply. Both index lookups read at most one message.
-  const [explicit, legacy] = await Promise.all([true, undefined].map(value =>
-    ctx.db.query("ticketMessages").withIndex("by_ticket_role_request_reply", q =>
-      q.eq("ticketId", id).eq("role", "staff").eq("requestReply", value)).order("desc").first()));
-  return legacy && (!explicit || legacy._creationTime > explicit._creationTime) ? legacy : explicit;
-}
 
 export const openReplyRequest = queryOperation({
   args: { id: v.id("tickets") },
@@ -218,9 +218,8 @@ export const sendMessage = mutationOperation({
     if (ticket.status === "done") throw new Error("TICKET_RESOLVED");
     const replyTarget = args.inReplyTo && await ctx.db.get(args.inReplyTo);
     if (args.inReplyTo && (!replyTarget || replyTarget.ticketId !== ticket._id)) throw new Error("INVALID_INPUT");
-    const expectsAnswer = actor.role === "customer" && ticket.status === "waiting"
-      && (ticket.latestReply?.awaitingCustomer || !ticket.latestReply?.answeredCustomerRequest);
-    if (args.answeringRequest !== undefined && args.answeringRequest !== Boolean(expectsAnswer)) throw new Error("VERSION_CONFLICT");
+    const expectsAnswer = actor.role === "customer" && expectsPlainAnswer(ticket);
+    if (args.answeringRequest !== undefined && args.answeringRequest !== expectsAnswer) throw new Error("VERSION_CONFLICT");
     if (expectsAnswer) {
       // Older clients submit the Ticket version and may quote a question.
       // New clients bind to the question independently of any conversation quote.
@@ -274,17 +273,21 @@ export const sendMessage = mutationOperation({
       && (ticket.latestReply?.answeredCustomerRequest === true
         || expectsAnswer);
     // Thread activity has its own timestamp and leaves the Ticket version alone.
+    const latestReply = {
+      role: actor.role,
+      at: Date.now(),
+      excerpt: ticketExcerpt(body),
+      ...(link ? { hasLink: true } : {}),
+      ...(answeredCustomerRequest ? { answeredCustomerRequest: true } : {}),
+      awaitingCustomer: actor.role === "staff" && (requestReply === true || (ticket.status === "waiting" && ticket.latestReply?.awaitingCustomer === true)),
+    };
     await ctx.db.patch(ticket._id, {
       ...(intent ? { replyMediaKeys: [...(ticket.replyMediaKeys ?? []), ...mediaKeys] } : {}),
-      latestReply: {
-        role: actor.role,
-        at: Date.now(),
-        excerpt: ticketExcerpt(body),
-        ...(link ? { hasLink: true } : {}),
-        ...(answeredCustomerRequest ? { answeredCustomerRequest: true } : {}),
-        awaitingCustomer: actor.role === "staff" && (requestReply === true || (ticket.status === "waiting" && ticket.latestReply?.awaitingCustomer === true)),
-      },
+      latestReply,
+      customerQueueGroup: ticketCustomerQueueGroup({ ...doc, latestReply }),
     });
+    if (actor.role === "staff") await recordCustomerAlert(ctx, doc, { kind: "reply" });
+    else await notifyStaffReply(ctx, doc, "reply");
     return await ctx.db.insert("ticketMessages", {
       ticketId: args.id, role: actor.role, authorSessionId: ctx.session._id, customerId: actor.customerId, staffId: actor.staffId,
       body, requestId, inReplyTo: args.inReplyTo,

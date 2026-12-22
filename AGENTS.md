@@ -1,8 +1,9 @@
 # Agent instructions
 
-Project vocabulary: the unit of work is a **Ticket**. Do not introduce "feedback",
-"report" or "card" in anything a user reads. Tables, handlers and source modules
-use canonical Ticket names.
+Project vocabulary: the unit of work is a **Ticket**. Customers read "issue"
+(Thai "เรื่อง"), staff read "Ticket"; customer wording lives in
+`src/lib/customer-copy.ts`. Do not introduce "feedback", "report" or "card" in
+anything a user reads. Code, tables and handlers keep canonical Ticket names.
 
 ## Local architecture implementation
 
@@ -167,6 +168,6 @@ while the browser check owns its local backend.
 
 ## User-flow audit
 
-After changing a customer or staff workspace, re-record the 8 core flows with
+After changing a customer or staff workspace, re-record the core flows with
 `pnpm ux:audit` (app running on this worktree) and score them with the rubric in
 [docs/ux/flow-audit.md](docs/ux/flow-audit.md). Keep every flow at 8/10 or higher.

@@ -1,4 +1,4 @@
-import { FileCode2, Link2, MapPin, Paperclip, PlayCircle, Send, X } from "lucide-react";
+import { Check, FileCode2, Link2, MapPin, PenLine, Paperclip, PlayCircle, Send, X } from "lucide-react";
 import { lazy, Suspense, useId, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from "react";
 import { toast } from "sonner";
 import { useAccessToken } from "@/app/adapter";
@@ -11,11 +11,16 @@ import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Progress } from "@/components/ui/progress";
+import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { Surface } from "@/components/ui/surface";
 import { Textarea } from "@/components/ui/textarea";
 import { localizeError, useI18n } from "@/lib/i18n";
+import { useStaffAskActions } from "@/features/questions/adapters/staff-asks";
+import { useStaffQuestionCopy } from "@/features/questions/staff-question-copy";
+import { ASK_LIMITS } from "../../../shared/customer-asks";
 import { formatClock, isActiveAnnotation, type Ticket } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { errorCode } from "../../../shared/errors";
 import { IMAGE_SOURCE_BYTES } from "../../../shared/image-optimization";
 import { validateFiles } from "../../../shared/media-policy";
@@ -34,6 +39,10 @@ const replyNoReceiptErrors = new Set([
   "COMMENT_NOT_FOUND", "INVALID_INPUT", "MEDIA_UNAVAILABLE", "PAGE_UNAVAILABLE", "TICKET_RESOLVED", "VERSION_CONFLICT",
 ]);
 
+const yesNoNoReceiptErrors = new Set([
+  ...replyNoReceiptErrors, "ASK_INCOMPLETE", "ASK_INVALID", "ASK_LIMIT", "ASK_TOO_LARGE", "ASK_UNAVAILABLE",
+]);
+
 const replyAction = "max-sm:size-control max-sm:min-w-control max-sm:p-0";
 
 export function TicketReplyForm({ draft, state, ticket, role, writable, textarea, send, needsAnswer, currentAnswer }: {
@@ -48,7 +57,9 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
   const fileInput = useRef<HTMLInputElement>(null);
   const { ask, prompt } = useConfirm();
   const { owner } = draft;
-  const { replyTo, evidence, link, requestReply, answer, submittedAnswer } = useSyncExternalStore(draft.subscribe, draft.getSelection);
+  const staffCopy = useStaffQuestionCopy();
+  const { sendYesNo } = useStaffAskActions();
+  const { replyTo, evidence, link, requestReply, yesNo: wantsYesNo, answer, submittedAnswer } = useSyncExternalStore(draft.subscribe, draft.getSelection);
   const setEvidence = (next?: MessageEvidenceInput) => draft.update({ evidence: next });
   const setLink = (next?: ReplyLink) => draft.update({ link: next });
   const [linkField, setLinkField] = useState<string>();
@@ -65,6 +76,10 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
   const canEdit = writable && !locked && (!needsAnswer || Boolean(answer ?? currentAnswer));
   const canSubmit = state.retryLocked || (writable && (!needsAnswer || (answer !== null && Boolean(answer ?? currentAnswer))));
   const hasReply = Boolean(state.description.trim() || link || state.items.length);
+  // Two buttons carry one short question and nothing else.
+  const extras = Boolean(state.items.length || link || replyTo || evidence);
+  const yesNo = role === "staff" && requestReply && wantsYesNo === true && !extras;
+  const tooLong = yesNo && state.description.trim().length > ASK_LIMITS.prompt;
   const quoteLabel = replyTo && (replyTo.link?.kind === "page" ? replyTo.link.title : replyTo.body || replyTo.link?.url || t("threadReply"));
 
   function addFiles(files: FileList) {
@@ -97,7 +112,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!canSubmit || busy || !hasReply || linkField !== undefined || pickingPage || pickingEvidence) return;
+    if (!canSubmit || busy || !hasReply || tooLong || linkField !== undefined || pickingPage || pickingEvidence) return;
     setSent(undefined);
     const selectedAnswer = answer === undefined ? currentAnswer : answer ?? undefined;
     const boundAnswer = state.retryLocked ? submittedAnswer : selectedAnswer;
@@ -106,8 +121,10 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
       token: accessToken ?? "",
       mediaEnabled: mediaEnabled && state.items.length > 0,
       createUploadIntent,
-      noReceiptErrors: replyNoReceiptErrors,
+      noReceiptErrors: yesNo ? yesNoNoReceiptErrors : replyNoReceiptErrors,
       createTicket: async ({ requestId, description, media, uploadIntentId, uploadIntentSecret }) => {
+        // A retry keeps the draft's requestId, so the question is asked once.
+        if (yesNo) { await sendYesNo({ ticketId: ticket._id, prompt: description, requestId }); return; }
         await send({
           id: ticket._id, expectedVersion: boundAnswer?.version ?? ticket.version, body: description, requestId,
           inReplyTo: replyTo?._id, requestReply: role === "staff" ? requestReply : undefined, link,
@@ -148,11 +165,12 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
       <IconButton disabled={!canEdit} onClick={() => draft.update({ replyTo: undefined })} label={t("threadRemoveQuote")}><X aria-hidden /></IconButton>
     </div>}
     {evidence && <ComposerEvidenceQuote ticket={ticket} evidence={evidence} canEdit={canEdit} onRemove={() => setEvidence(undefined)} />}
-    <Textarea id={messageId} ref={textarea} className="min-h-14 resize-y sm:min-h-16" maxLength={2000} placeholder={t("threadWriteReply")} readOnly={!canEdit}
+    <Textarea id={messageId} ref={textarea} className="min-h-14 resize-y sm:min-h-16" maxLength={2000} placeholder={yesNo ? staffCopy.yesNoPlaceholder : t("threadWriteReply")} readOnly={!canEdit}
       value={state.description} onChange={event => { owner.setDescription(event.target.value); setSent(undefined); }}
       onPaste={event => {
         if (!canEdit) return;
         const files = event.clipboardData.files;
+        if (yesNo) return;
         if (files.length && mediaEnabled) { event.preventDefault(); addFiles(files); return; }
         const text = event.clipboardData.getData("text").trim();
         if (!state.description && !link && /^https:\/\/\S+$/i.test(text) && addLink(text)) event.preventDefault();
@@ -245,13 +263,28 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
     </Dialog>}
     {role === "staff" && <Choice className="text-muted-foreground" checked={requestReply} disabled={!canEdit}
       onChange={event => draft.update({ requestReply: event.target.checked })}>{t("threadRequestReply")}</Choice>}
+    {role === "staff" && requestReply && <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <Segmented label={staffCopy.replyKind} value={yesNo ? "yesno" : "written"} aria-describedby={extras || yesNo ? messageId + "-kind" : undefined}
+        onChange={value => {
+          if (!canEdit || (value === "yesno" && extras)) return;
+          draft.update({ yesNo: value === "yesno" });
+          textarea.current?.focus();
+        }}
+        options={[
+          { value: "written", label: staffCopy.writtenReply, icon: <PenLine aria-hidden /> },
+          { value: "yesno", label: staffCopy.yesNoButtons, icon: <Check aria-hidden /> },
+        ]} />
+      {(extras || yesNo) && <p id={messageId + "-kind"} className={cn("text-xs", tooLong ? "text-destructive" : "text-muted-foreground")}>
+        {extras ? staffCopy.yesNoNoExtras : staffCopy.yesNoLimit(state.description.trim().length, ASK_LIMITS.prompt)}
+      </p>}
+    </div>}
     <div className="flex flex-wrap items-center gap-1">
-      {mediaEnabled && <><input ref={fileInput} data-slot="ticket-reply-files" type="file" accept="image/*,video/*" hidden multiple
+      {mediaEnabled && !yesNo && <><input ref={fileInput} data-slot="ticket-reply-files" type="file" accept="image/*,video/*" hidden multiple
         onChange={event => { if (event.target.files) addFiles(event.target.files); event.target.value = ""; }} />
         <Button type="button" size="sm" variant="ghost" className={replyAction} disabled={!canEdit} hint={t("threadAddMedia")} onClick={() => fileInput.current?.click()}>
           <Paperclip aria-hidden /><span className="max-sm:sr-only">{t("threadAddMedia")}</span>
         </Button></>}
-      {linkField === undefined && !pickingPage && !pickingEvidence && <>
+      {!yesNo && linkField === undefined && !pickingPage && !pickingEvidence && <>
         {mediaEnabled && ticket.media.length > 0 && <Button type="button" size="sm" variant="ghost" className={replyAction} disabled={!canEdit} hint={t("threadCiteEvidence")} onClick={() => setPickingEvidence(true)}>
           <MapPin aria-hidden /><span className="max-sm:sr-only">{t("threadCiteEvidence")}</span>
         </Button>}
@@ -262,7 +295,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, textarea
           <FileCode2 aria-hidden /><span className="max-sm:sr-only">{t("threadAttachPage")}</span>
         </Button>}
       </>}
-      <Button type="submit" size="sm" className="ml-auto max-sm:px-2" disabled={!canSubmit || busy || !hasReply || linkField !== undefined || pickingPage || pickingEvidence}>
+      <Button type="submit" size="sm" className="ml-auto max-sm:px-2" disabled={!canSubmit || busy || !hasReply || tooLong || linkField !== undefined || pickingPage || pickingEvidence}>
         <Send aria-hidden className="max-sm:hidden" />{t(requestReply ? "sendQuestion" : "sendReply")}
       </Button>
       {state.stage === "upload" && <Button type="button" variant="ghost" size="sm" onClick={owner.cancel}>{t("cancelUpload")}</Button>}

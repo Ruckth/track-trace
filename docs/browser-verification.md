@@ -81,8 +81,10 @@ Clean up with `pnpm browser:evidence clean`.
 ## Verification map
 
 Each check's invariant, the durable state it confirms, and its evidence.
-Workflow checks live in `tests/browser/workflows.test.ts` and
-`tests/browser/workflows-composer.test.ts`. Accessibility checks live
+Workflow checks live in `tests/browser/workflows.test.ts`,
+`tests/browser/workflows-composer.test.ts` and
+`tests/browser/staff-questions.test.ts` (staff side of customer questions; CI
+runs it in the workspace shard, and `STAFF_SHOTS=<directory>` keeps screenshots). Accessibility checks live
 in `tests/browser/accessibility.test.ts`.
 
 | Journey | Selectors | Invariant | Durable state checked | Scope |

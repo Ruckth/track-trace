@@ -38,7 +38,7 @@ export function TicketReferenceCopy({ reference }: { reference: string }) {
       <span role="status" className="text-xs font-medium text-primary">{copied ? t("ticketCopied") : ""}</span>
     </span>
     {manual && <span className="flex flex-col gap-1">
-      <label className="sr-only" htmlFor="ticket-reference-manual">{s.reference}</label>
+      <label className="sr-only" htmlFor="ticket-reference-manual">{t("ticketReference")}</label>
       <input id="ticket-reference-manual" ref={field} readOnly value={reference} aria-describedby="ticket-reference-manual-hint"
         className="aurora-control min-h-control w-40 rounded-md px-2 font-mono text-sm" onFocus={event => event.currentTarget.select()} />
       <span id="ticket-reference-manual-hint" role="status" className="max-w-xs text-xs text-muted-foreground">{touch ? s.copyManualTouch : s.copyManual(shortcut)}</span>

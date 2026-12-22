@@ -9,9 +9,11 @@ import { formatClock, type MediaItem, type Ticket } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";
 import { TicketReplyForm } from "./ticket-reply-form";
+import { AskMessage } from "@/features/questions/ask-message";
 import { useConversation, useOpenReplyRequest, type TicketMessage as Message } from "./adapters/conversation";
 import { isDraftSubmitting } from "./draft";
 import { useTicketReplyDraft, type QuotedTicketMessage } from "./reply-drafts";
+import { expectsPlainAnswer } from "../../../shared/ticket-state";
 
 export type AvailableMessageEvidence = Extract<NonNullable<Message["evidence"]>, { available: true }>;
 
@@ -21,7 +23,8 @@ type Props = {
   onOpenEvidence: (evidence: AvailableMessageEvidence) => void;
   evidenceRequest?: { item: MessageEvidenceInput; nonce: number } | null;
 } & (
-  { role: "staff"; children?: never } | { role: "customer"; children: ReactNode }
+  { role: "staff"; children?: never; onOpenAsk?: never; focusReply?: never; onReplyFocused?: never }
+  | { role: "customer"; children: ReactNode; onOpenAsk?: (askId: string) => void; focusReply?: boolean; onReplyFocused?: () => void }
 );
 
 export function TicketConversation(props: Props) {
@@ -34,7 +37,7 @@ export function TicketConversation(props: Props) {
 function ConversationDisclosure(props: Extract<Props, { role: "staff" }>) {
   const { t } = useI18n();
   const customerReplied = props.ticket.status !== "done" && (props.ticket.latestReply?.role === "customer"
-    || props.ticket.status === "waiting" && props.ticket.latestReply?.answeredCustomerRequest === true);
+    || props.ticket.status === "waiting" && !props.ticket.openAsks?.length && props.ticket.latestReply?.answeredCustomerRequest === true);
   const [open, setOpen] = useState(props.ticket.status === "waiting" || customerReplied);
   const [visited, setVisited] = useState(open);
   const id = useId();
@@ -55,7 +58,7 @@ function ConversationDisclosure(props: Extract<Props, { role: "staff" }>) {
   </Surface>;
 }
 
-function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidence, evidenceRequest }: Props) {
+function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidence, evidenceRequest, onOpenAsk, focusReply: replyWanted, onReplyFocused }: Props) {
   const { t, formatDate } = useI18n();
   const id = useId();
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -71,8 +74,7 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
   const mediaFromReplies = new Set(ticket.replyMediaKeys ?? []);
   const openingMedia = role === "customer" ? ticket.media.filter(file => !mediaFromReplies.has(file.key)) : [];
   const visibleIds = new Set(messages.results.map(message => message._id));
-  const needsReply = role === "customer" && ticket.status === "waiting"
-    && (ticket.latestReply?.awaitingCustomer === true || !ticket.latestReply?.answeredCustomerRequest);
+  const needsReply = role === "customer" && expectsPlainAnswer(ticket);
   const hasQuestion = needsReply && ticket.latestReply?.awaitingCustomer === true;
   const promptTitle = t(hasQuestion ? "feedNeedsReply" : "feedWaitingUpdate");
   const question = useOpenReplyRequest(ticket._id, hasQuestion);
@@ -88,6 +90,17 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
     textarea.current?.focus({ preventScroll: true });
     textarea.current?.scrollIntoView({ block: "nearest" });
   }, [evidenceRequest, canQuote, loading, replyDraft]);
+
+  // Opened to answer a written request: put the cursor in the reply box once it is ready.
+  const replyReady = Boolean(replyWanted) && !loading && (!hasQuestion || Boolean(question));
+  const answerable = Boolean(currentAnswer);
+  useEffect(() => {
+    if (!replyReady) return;
+    // A reply being sent or retried keeps exactly what it was sent with.
+    if (answerable && replyDraft.canQuote()) replyDraft.update({ answer: { version: ticket.version, request: question?._id ?? null }, ...(question ? { replyTo: question } : {}) });
+    textarea.current?.focus();
+    onReplyFocused?.();
+  }, [replyReady, answerable, ticket.version, question, replyDraft, onReplyFocused]);
 
   function focusReply(message: QuotedTicketMessage) {
     replyDraft.update({ replyTo: message });
@@ -119,8 +132,6 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
         else textarea.current?.focus();
       }}>{t(hasQuestion ? "threadAnswerQuestion" : "threadWriteUpdate")}</Button>
     </Surface>}
-    {role === "customer" && ticket.status === "waiting" && ticket.latestReply?.answeredCustomerRequest && !needsReply &&
-      <p className="text-sm font-medium text-muted-foreground">{t("customerQueueYouReplied")}</p>}
     <section aria-labelledby={id} className="space-y-2">
       <h3 id={id} className={cn("text-sm font-semibold", role === "staff" && "sr-only")}>{t("threadReplies")}</h3>
       {loading ? <Loading /> : <>
@@ -130,7 +141,7 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
         {messages.results.length
           ? <ol ref={list} className="divide-y divide-border/70">
             {[...messages.results].reverse().map(message => <ThreadMessage key={message._id}
-              message={message} viewerRole={role} onReply={canQuote ? () => focusReply(message) : undefined}
+              message={message} viewerRole={role} onOpenAsk={onOpenAsk} onReply={canQuote ? () => focusReply(message) : undefined}
               onJump={message.inReplyTo && visibleIds.has(message.inReplyTo) ? () => focusMessage(message.inReplyTo!) : undefined}
               onOpenMedia={onOpenMedia} onOpenEvidence={onOpenEvidence} />)}
           </ol>
@@ -165,8 +176,8 @@ function Post({ label, role, time, action, children }: { label: string; role: Me
 const quoteStyle = "block w-full rounded-r-md border-l-2 border-primary/50 bg-primary/5 px-2 py-1 text-start text-xs text-muted-foreground";
 const quoteButton = "transition-colors hover:bg-primary/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-control";
 
-function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOpenEvidence }: {
-  message: Message; viewerRole: Message["role"]; onReply?: () => void;
+function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOpenEvidence, onOpenAsk }: {
+  message: Message; viewerRole: Message["role"]; onReply?: () => void; onOpenAsk?: (askId: string) => void;
   onJump?: () => void; onOpenMedia: (key: string) => void; onOpenEvidence: (evidence: AvailableMessageEvidence) => void;
 }) {
   const { t, formatDate } = useI18n();
@@ -187,7 +198,8 @@ function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOp
         ? <button type="button" onClick={onJump} className={cn(quoteStyle, quoteButton)}><span className="line-clamp-2">{quoteText}</span></button>
         : <p className={quoteStyle}><span className="line-clamp-2">{quoteText}</span></p>)}
       {message.evidence && <MessageEvidence evidence={message.evidence} onOpen={onOpenEvidence} />}
-      {message.body && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.body}</p>}
+      {message.ask && <AskMessage ask={message.ask} onOpen={onOpenAsk} />}
+      {!message.ask && message.body && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.body}</p>}
       {message.link && <MessageLink link={message.link} onQuote={onReply} />}
       {message.media.length > 0 && <ul className="flex flex-wrap gap-2" aria-label={t("detailMedia", { count: message.media.length })}>
         {message.media.map(file => <li key={file.key} className="min-w-0 max-w-full">

@@ -19,7 +19,7 @@ export const audit = internalJobQuery({
     let missing = 0;
     let mismatched = 0;
     for (const ticket of page) {
-      const expected = ticketCustomerQueueGroup(ticket.status);
+      const expected = ticketCustomerQueueGroup(ticket);
       if (ticket.customerQueueGroup === undefined) missing++;
       else if (ticket.customerQueueGroup !== expected) mismatched++;
     }
@@ -37,7 +37,7 @@ export const backfill = internalJobMutation({
     let missing = 0;
     let mismatched = 0;
     for (const ticket of page) {
-      const expected = ticketCustomerQueueGroup(ticket.status);
+      const expected = ticketCustomerQueueGroup(ticket);
       if (ticket.customerQueueGroup !== expected) {
         if (ticket.customerQueueGroup === undefined) missing++;
         else mismatched++;

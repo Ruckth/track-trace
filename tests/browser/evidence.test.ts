@@ -150,15 +150,6 @@ if (label === "after") for (const role of ["staff", "customer"] as const) for (c
         })));
         assert.ok(minTarget >= 44, `${width}px header target is ${minTarget}px`);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-        if (role === "customer") {
-          const filters = page.getByRole("group", { name: copy(language, "filterTickets") }).getByRole("button");
-          assert.equal(await filters.count(), 4);
-          assert.equal(await filters.evaluateAll(buttons => new Set(buttons.map(button => button.getBoundingClientRect().top)).size), 1);
-          for (const filter of await filters.all()) {
-            const visibleLabel = await filter.locator("[aria-hidden='true']").first().innerText();
-            assert.equal(await filter.and(page.getByRole("button", { name: visibleLabel })).count(), 1, `Accessible name contains ${visibleLabel}`);
-          }
-        }
         const row = (await firstTicket.boundingBox())!;
         assert.ok(row.y + row.height <= page.viewportSize()!.height, "The first Ticket is fully visible");
         metrics.push({ width, headerHeight: bounds.height, minTarget, firstTicketY: row.y, firstTicketBottom: row.y + row.height });
@@ -174,11 +165,10 @@ test("customer th 390 notification settings", async () => {
   try {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("dialog").getByRole("button", { name: copy("th", "closeDialog") }).click();
-    await page.getByRole("button", { name: copy("th", "ticketInbox"), exact: true }).click();
-    const inbox = page.getByRole("dialog", { name: copy("th", "ticketInbox"), exact: true });
-    const settings = inbox.locator("summary").filter({ hasText: copy("th", "inboxSettings") });
-    await settings.click();
-    const preference = inbox.getByRole("checkbox", { name: copy("th", "statusInboxPreference"), exact: true });
+    await openMenu(page, copy("th", "customerQueueMore"));
+    await page.getByRole("menuitem", { name: copy("th", "accountTitle"), exact: true }).click();
+    const preference = page.getByRole("dialog", { name: copy("th", "accountTitle"), exact: true })
+      .getByRole("checkbox", { name: copy("th", "statusInboxPreference"), exact: true });
     await preference.waitFor();
     await page.waitForFunction(element => element instanceof HTMLInputElement && !element.disabled, await preference.elementHandle());
     await shot(page, "customer-th-390-settings");

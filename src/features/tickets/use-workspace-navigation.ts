@@ -14,11 +14,12 @@ declare module "@tanstack/react-router" {
   interface HistoryState {
     workspaceFocusOrigin?: ListView;
     workspaceTicketFromList?: string;
+    workspaceAskPushed?: boolean;
     workspaceStaffQueryId?: string;
   }
 }
 
-const closedTicket = { ticket: undefined, section: undefined };
+const closedTicket = { ticket: undefined, section: undefined, ask: undefined };
 
 function workspaceSearch(role: "staff" | "customer", search: Record<string, unknown>): WorkspaceSearch {
   return role === "staff" ? staffWorkspaceSearch(search) : customerWorkspaceSearch(search);
@@ -49,6 +50,7 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
     replace?: boolean;
     focusOrigin?: ListView;
     openedFromList?: boolean;
+    askPushed?: boolean;
     privateQuery?: string;
   }) => {
     const current = router.state.location;
@@ -73,6 +75,7 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
       workspaceFocusOrigin: next.view === "focus" ? options?.focusOrigin ?? previous.workspaceFocusOrigin : undefined,
       workspaceTicketFromList: next.ticket ? options?.openedFromList ? to :
         options?.replace ? previous.workspaceTicketFromList : undefined : undefined,
+      workspaceAskPushed: next.ask ? options?.askPushed || (options?.replace ? previous.workspaceAskPushed : undefined) : undefined,
     });
     return router.navigate({ to, search: to === APP_PATHS.staffLineSettings && previous.project === next.project
       ? { ...next, bot: current.search.bot } : next, state, replace: options?.replace, resetScroll: false });
@@ -143,9 +146,19 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
     leaveFocus: () => update(search => ({ ...search, view: listView }), { replace: true }),
     openTicket: (id: Id<"tickets">, section?: "media", newProject?: { key: string; view?: ListView }) =>
       update(search => ({
-        ...(newProject ? projectWorkspaceSearch(search, newProject.key, newProject.view) : search), ticket: id, section,
+        ...(newProject ? projectWorkspaceSearch(search, newProject.key, newProject.view) : search), ticket: id, section, ask: undefined,
       }), { replace: Boolean(ticket && !newProject), openedFromList: !ticket && !newProject }),
-    changeTicket: (id: Id<"tickets">) => update(search => ({ ...search, ticket: id, section: undefined }), { replace: true }),
+    changeTicket: (id: Id<"tickets">) => update(search => ({ ...search, ticket: id, section: undefined, ask: undefined }), { replace: true }),
+    ask: ticket ? search.ask : undefined,
+    /** Opens one question set; `replace` moves on to the next one without a new history entry. */
+    openAsk: (id: Id<"tickets">, ask: string, options?: { replace?: boolean }) =>
+      update(search => ({ ...search, ticket: id, section: undefined, ask }),
+        { replace: options?.replace, askPushed: !options?.replace, openedFromList: !ticket }),
+    /** Back to where the answering started; a direct link lands on the issue. */
+    closeAsk: () => {
+      if (location.state.workspaceAskPushed) router.history.back();
+      else update(search => ({ ...search, ask: undefined }), { replace: true });
+    },
     closeTicket: () => {
       if (location.state.workspaceTicketFromList === location.pathname) router.history.back();
       else update(search => ({ ...search, ...closedTicket, ...(view === "focus" ? { view: listView } : {}) }), { replace: true });

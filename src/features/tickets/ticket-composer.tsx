@@ -199,11 +199,11 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
       {t("ticketSubmitted")}{receipt && typeof receipt === "object" ? ` · ${receipt.reference}` : ""}
     </h3>
     {(!receipt || receipt === "loading") && <Loading />}
-    {receipt === "failed" && <Notice tone="warning">{local("Your Ticket was saved. Its number could not be loaded.", "บันทึก Ticket แล้ว แต่โหลดเลข Ticket ไม่สำเร็จ")}</Notice>}
+    {receipt === "failed" && <Notice tone="warning">{t("receiptNumberFailed")}</Notice>}
     <div className="flex flex-wrap gap-2">
-      <Button type="button" onClick={() => onSubmitted(confirmedId)}>{local("View Ticket", "ดู Ticket")}</Button>
+      <Button type="button" onClick={() => onSubmitted(confirmedId)}>{t("viewSavedTicket")}</Button>
       {receipt === "failed" && <Button type="button" variant="outline" onClick={() => void loadReceipt(confirmedId)}>
-        {local("Retry loading Ticket number", "ลองโหลดเลข Ticket อีกครั้ง")}
+        {t("retryTicketNumber")}
       </Button>}
       {receipt && typeof receipt === "object" && <Button type="button" variant="outline" onClick={() => void copyReceipt(confirmedId, receipt.projectKey)}>{t("copyTicketLink")}</Button>}
     </div>
@@ -253,7 +253,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
           {t(preview ? "composerHidePreview" : "composerPreview")}
           <ChevronDown aria-hidden="true" className="group-aria-expanded:rotate-180" />
         </Button>}
-        <section id={`${titleId}-preview`} aria-label={guided ? local("Review Ticket", "ตรวจสอบ Ticket") : t("composerPreview")} hidden={!guided && !preview}
+        <section id={`${titleId}-preview`} aria-label={guided ? t("reviewTicket") : t("composerPreview")} hidden={!guided && !preview}
           className={guided ? "space-y-3" : "space-y-3 px-3 pb-3"}>
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -310,7 +310,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
         {busy && <p role="status" className="basis-full text-sm font-medium">
           {stage === "upload" ? local("Uploading attachments…", "กำลังอัปโหลดไฟล์แนบ…")
             : stage === "canceling" ? local("Canceling upload. The draft stays here while cancellation settles.", "กำลังยกเลิกอัปโหลด ฉบับร่างจะยังอยู่ระหว่างรอผล")
-            : local("Saving Ticket…", "กำลังบันทึก Ticket…")}
+            : t("savingTicket")}
         </p>}
         {stage === "upload" && progress !== null && <Progress className="basis-full" value={progress} label={local("Uploading attachments", "กำลังอัปโหลดไฟล์แนบ")} />}
         {guided && !busy && <Button type="button" variant="outline"

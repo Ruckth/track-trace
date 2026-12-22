@@ -6,11 +6,12 @@
  * public status value is decided.
  */
 
+import { answersData } from "../../shared/customer-asks";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import type { TicketContent } from "../../convex/ticket_requests";
 import type { Deployment } from "./deployment";
 import type { TicketCliError } from "./errors";
-import type { CurrentSession, TicketDocument } from "./remote";
+import type { CurrentSession, TicketAsk, TicketDocument } from "./remote";
 import { toPublicTicketStatus } from "./status";
 
 /** One compact JSON object plus the trailing newline. */
@@ -140,6 +141,18 @@ export function errorOutput(error: TicketCliError, deployment?: Deployment, requ
     ...(error.hint ? { hint: error.hint } : {}),
     ...(details ? { details } : {}),
   };
+}
+
+export function askOutput(deployment: Deployment, ticket: string, ask: { id: string; state: TicketAsk["state"] }, requestId: string) {
+  return { ok: true as const, deployment, ask: ask.id, state: ask.state, ticket, requestId };
+}
+
+export function answersOutput(deployment: Deployment, ticket: string, asks: TicketAsk[]) {
+  return { ok: true as const, deployment, ticket, count: asks.length, asks: asks.map(ask => ({
+    ask: ask.id, kind: ask.kind, state: ask.state, title: ask.title, neededBy: ask.neededBy ?? null,
+    sentAt: ask.sentAt ?? null, answeredAt: ask.answeredAt ?? null, changedAt: ask.changedAt ?? null, locked: ask.locked,
+    questions: answersData(ask.questions ?? [], ask.answers),
+  })) };
 }
 
 type PublishedPage = { pageId: string; url: string; entry: string; fileCount: number; totalBytes: number; publishedAt: number };

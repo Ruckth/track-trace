@@ -40,18 +40,19 @@ test("axe configuration reports a deliberately unnamed control", async () => {
   } finally { await context.close(); }
 });
 
-for (const [role, language] of [["staff", "en"], ["customer", "th"]] as const) {
+for (const [role, language] of [["staff", "en"]] as const) {
   test(`${role} ${language}: Ticket inbox puts updates before keyboard-accessible notification settings`, async () => {
     const { page, context, errors } = await open(role, language);
     try {
       await page.getByRole("dialog").getByRole("button", { name: copy(language, "closeDialog") }).click();
       // Focus returns to New Ticket once the composer has gone. An earlier Enter would open it again.
-      const newTicket = page.getByRole("button", { name: copy(language, "newTicket"), exact: true }).first();
+      const newTicket = page.getByRole("button", { name: copy(language, "newTicket", {}, role), exact: true }).first();
       await page.waitForFunction(element => element === document.activeElement, await newTicket.elementHandle());
-      const trigger = page.getByRole("button", { name: copy(language, "ticketInbox"), exact: true });
+      // The staff button's name also carries its unread count.
+      const trigger = page.getByRole("button", { name: new RegExp(`^${copy(language, "ticketInbox", {}, role)}(,|$)`) });
       await trigger.press("Enter");
-      const inbox = page.getByRole("dialog", { name: copy(language, "ticketInbox"), exact: true });
-      const updates = inbox.getByRole("region", { name: copy(language, "inboxUpdates"), exact: true });
+      const inbox = page.getByRole("dialog", { name: copy(language, "ticketInbox", {}, role), exact: true });
+      const updates = inbox.getByRole("region", { name: copy(language, "inboxUpdates", {}, role), exact: true });
       const settings = inbox.locator("summary").filter({ hasText: copy(language, "inboxSettings") });
       await updates.waitFor();
       const summary = await settings.elementHandle();
@@ -61,7 +62,7 @@ for (const [role, language] of [["staff", "en"], ["customer", "th"]] as const) {
       const firstPreference = inbox.getByRole("checkbox", { name: copy(language, role === "staff" ? "inboxIntake" : "statusInboxPreference"), exact: true });
       await firstPreference.waitFor();
       await page.waitForFunction(element => element instanceof HTMLInputElement && !element.disabled, await firstPreference.elementHandle());
-      assert.equal(await inbox.getByRole("checkbox").count(), role === "staff" ? 2 : 1);
+      assert.equal(await inbox.getByRole("checkbox").count(), role === "staff" ? 3 : 1);
       await page.keyboard.press("Tab");
       assert.equal(await isFocused(firstPreference), true);
       await expectAccessible(page, `${role} ${language} Ticket inbox settings`);
@@ -73,17 +74,41 @@ for (const [role, language] of [["staff", "en"], ["customer", "th"]] as const) {
   });
 }
 
+test("customer th: the status update setting is keyboard-accessible in the account dialog", async () => {
+  const { page, context, errors } = await open("customer", "th");
+  try {
+    await page.getByRole("dialog").getByRole("button", { name: copy("th", "closeDialog") }).click();
+    const newTicket = page.getByRole("button", { name: copy("th", "newTicket", {}, "customer"), exact: true }).first();
+    await page.waitForFunction(element => element === document.activeElement, await newTicket.elementHandle());
+    const trigger = page.locator("header").getByRole("button", { name: copy("th", "customerQueueMore"), exact: true });
+    await trigger.press("Enter");
+    await page.getByRole("menuitem", { name: copy("th", "accountTitle"), exact: true }).press("Enter");
+    const account = page.getByRole("dialog", { name: copy("th", "accountTitle"), exact: true });
+    const preference = account.getByRole("checkbox", { name: copy("th", "statusInboxPreference"), exact: true });
+    await preference.waitFor();
+    await page.waitForFunction(element => element instanceof HTMLInputElement && !element.disabled, await preference.elementHandle());
+    assert.equal(await account.getByRole("checkbox").count(), 1);
+    await preference.focus();
+    assert.equal(await isFocused(preference), true);
+    await expectAccessible(page, "customer th account settings");
+    await page.keyboard.press("Escape");
+    await account.waitFor({ state: "hidden" });
+    await page.waitForFunction(element => element === document.activeElement, await trigger.elementHandle());
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 for (const [role, language] of [["staff", "en"], ["customer", "th"]] as const) {
   test(`${role} ${language}: keyboard-only Ticket creation recovers from a validation error with predictable focus`, async () => {
     const { page, context, title, token, errors, uploads } = await open(role, language);
     try {
-      const composer = page.getByRole("dialog", { name: copy(language, "newTicket"), exact: true });
+      const composer = page.getByRole("dialog", { name: copy(language, "newTicket", {}, role), exact: true });
       assert.equal(await composer.evaluate(element => getComputedStyle(element).colorScheme), role === "staff" ? "dark" : "light");
       await expectAccessible(page, `${role} ${language} composer`);
       // Escape closes the composer and focus returns to its trigger.
       await page.keyboard.press("Escape");
       await composer.waitFor({ state: "hidden" });
-      const trigger = page.getByRole("button", { name: copy(language, "newTicket"), exact: true }).first();
+      const trigger = page.getByRole("button", { name: copy(language, "newTicket", {}, role), exact: true }).first();
       await page.waitForFunction(element => element === document.activeElement, await trigger.elementHandle());
       await page.keyboard.press("Enter");
       await composer.waitFor();
@@ -109,7 +134,7 @@ for (const [role, language] of [["staff", "en"], ["customer", "th"]] as const) {
       await receipt.waitFor();
       assert.equal(await isFocused(receipt), true, "Confirmation focuses the Ticket receipt");
       await page.keyboard.press("Tab");
-      const view = composer.getByRole("button", { name: language === "th" ? "ดู Ticket" : "View Ticket", exact: true });
+      const view = composer.getByRole("button", { name: copy(language, "viewSavedTicket", {}, role), exact: true });
       assert.equal(await isFocused(view), true);
       await page.keyboard.press("Enter");
       await composer.waitFor({ state: "hidden" });

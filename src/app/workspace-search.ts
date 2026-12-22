@@ -24,18 +24,20 @@ const staffSearchSchema = z.object({
   lane: z.enum(workspaceStatuses).optional().catch(undefined),
   panel: z.literal("health").optional().catch(undefined),
 });
+// Old `?filter=` links still open the home list; the parameter is dropped.
 const customerSearchSchema = z.object({
   ...commonSearch,
-  filter: z.enum(["all", "active", "waiting", "done"]).optional().catch(undefined),
+  /** The open question set, answered over its issue. */
+  ask: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).optional().catch(undefined),
 });
 
-export type WorkspaceSearch = z.output<typeof staffSearchSchema>;
+export type WorkspaceSearch = z.output<typeof staffSearchSchema> & { ask?: string };
 
-export function staffWorkspaceSearch(search: Record<string, unknown>) {
+export function staffWorkspaceSearch(search: Record<string, unknown>): WorkspaceSearch {
   return staffSearchSchema.parse(search);
 }
 
-export function customerWorkspaceSearch(search: Record<string, unknown>) {
+export function customerWorkspaceSearch(search: Record<string, unknown>): WorkspaceSearch {
   return customerSearchSchema.parse(search);
 }
 

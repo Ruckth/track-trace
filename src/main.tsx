@@ -6,7 +6,7 @@ import { AppRouter } from "./app/router";
 import { Button } from "./components/ui/button";
 import { ErrorBoundary } from "./components/error-boundary";
 import { HintHost } from "./components/ui/hint";
-import { LanguageProvider, useI18n } from "./lib/i18n";
+import { AudienceProvider, LanguageProvider, useI18n } from "./lib/i18n";
 import "./index.css";
 
 const convexUrl = import.meta.env.VITE_CONVEX_URL;
@@ -30,7 +30,10 @@ createRoot(document.getElementById("root")!).render(
         <ErrorBoundary><AppRouter /></ErrorBoundary>
       </BackendProvider>
     ) : (
-      <UnavailableWorkspace />
+      // No router runs here, so the address alone says who is reading.
+      <AudienceProvider audience={window.location.pathname.startsWith("/customer") ? "customer" : "staff"}>
+        <UnavailableWorkspace />
+      </AudienceProvider>
     )}<HintHost /></LanguageProvider>
   </StrictMode>,
 );
