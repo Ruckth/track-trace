@@ -112,7 +112,8 @@ test("named staff use rules, review, Mine and manual holds while the customer se
       await assignment.getByRole("combobox", { name: "Assignee", exact: true }).selectOption({ label: "Local Staff" });
       await assignment.getByLabel("Hold routing", { exact: true }).check();
       await assignment.getByRole("button", { name: "Save assignment" }).click();
-      await assignment.getByText("Local Staff · Hardware · Routing held", { exact: true }).waitFor();
+      await staff.page.getByRole("definition").getByText("Local Staff · Routing held", { exact: true }).waitFor();
+      await staff.page.getByRole("definition").getByText("Hardware", { exact: true }).waitFor();
 
       assert.equal(await customer.page.getByText(/Local Owner|Local Staff|ฮาร์ดแวร์/).count(), 0);
       assert.equal(await customer.page.getByRole("region", { name: "การมอบหมาย" }).count(), 0);
