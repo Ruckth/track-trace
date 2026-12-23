@@ -12,6 +12,7 @@ import sharp from "sharp";
 import { generated } from "../scripts/pages/build-client.mjs";
 import { readTemplatePage } from "../scripts/ticket/page-template";
 import { runTicketCli, type TicketCliDeps } from "../scripts/ticket/run";
+import { baht, countPrice } from "../shared/page-templates/client/sums";
 import { nearlySamePixels } from "../shared/image-optimization";
 import { prepareTemplatePicture, templatePictureSize } from "../shared/node/template-picture";
 import type { PagePictures } from "../shared/page-templates/draw";
@@ -258,6 +259,104 @@ test("the sample Result stays small and draws the same picture files each time",
   for (const picture of first.pictures) assert.match(picture.file, /^[0-9a-f]{16}\.avif$/);
 });
 
+// A plan: its live design is the only file with code, and it is shown in a locked frame only.
+const DESIGN = '<script>const START={on:0};const ACT={save:()=>share({at:"done"})};function draw(){put(`<img src="{{a.png}}"><button data-a="save">${state.at}</button>`)}</script>';
+const PLAN_PARTS = (): Loose[] => [
+  { type: "design", file: "design.html", screens: { form: { on: "phone", name: "Form", note: "Fill it in.", do: ["save"] }, slip: { on: "computer", name: "Slip", note: "Only with a transfer.", when: { how: "transfer" } }, done: { on: "phone", name: "Done", note: "It is sent." } },
+    routes: [{ name: "Works", path: ["form", "slip", "done"] }, { name: "No money", icon: "circle-x", when: { how: "transfer" }, path: [{ id: "form", do: [], note: "Nothing arrives." }, "slip"] }] },
+  { type: "decisions", questions: [{ id: "how", prompt: "How do they pay?", show: "form", options: [{ id: "qr", label: "QR" }, { id: "transfer", label: "Transfer", recommended: true }] }] },
+  { type: "merge", from: { name: "Copy" }, to: { name: "Original" }, has: ["Photo"], items: ["Reply"], rules: [{ do: "stays", what: "Private notes" }] },
+  { type: "flow", lanes: ["Customer", "Shop"], nodes: [{ id: "pay", lane: 0, icon: "landmark", label: "Pays", note: "By phone." }, { id: "look", lane: 1, icon: "search-check", label: "Looks", note: "In the bank app." }], routes: [{ label: "Right", path: ["pay", "look"] }, { label: "Wrong", path: ["pay", "look", "pay"], back: "Asks for a new slip." }] },
+  { type: "stages", items: [{ icon: "settings", title: "Settings", get: "Set it up.", done: "One shop is set up." }, { icon: "store", title: "One shop", get: "Use it.", done: "It works." }] },
+  { type: "money", vat: 7, items: [{ id: "base", icon: "landmark", label: "Transfer", price: 18000, fixed: true }, { id: "line", icon: "message-circle", label: "LINE", price: 6000, on: true }, { id: "qr", icon: "qr-code", label: "QR", price: 12000, when: { how: "qr" } }, { id: "care", icon: "headset", label: "Support", price: 900, per: "month" }], pay: [{ share: 50, label: "To start" }, { share: 50, label: "At the end" }] },
+  { type: "chips", items: [{ icon: "credit-card", label: "No cards" }] },
+  { type: "tech", rows: [{ what: "Storage", how: "A new table." }] },
+];
+/** One part changed, by its type. */
+const plan = (type?: string, change: Loose = {}, all: Loose = {}): Loose => ({ template: "plan", version: 1, title: "Deposits", summary: "Pay first.", date: "2026-12-24", parts: PLAN_PARTS().map(part => part.type === type ? { ...part, ...change } : part), ...all });
+const planProblems = (value: unknown, designs: Record<string, string> = { "design.html": DESIGN }) => problemLines(parsePage(value, files, { designs }).problems);
+const planPart = (type: string) => PLAN_PARTS().find(part => part.type === type) as Loose;
+const planScreens = (change: Loose) => plan("design", { screens: { ...planPart("design").screens as Loose, ...change } });
+
+test("a Plan needs something to try or a drawing of how it works", () => {
+  assert.deepEqual(planProblems(plan()), []);
+  for (const alone of ["design", "flow"]) assert.deepEqual(planProblems(plan(undefined, {}, { parts: PLAN_PARTS().filter(part => part.type === alone).map(part => alone === "flow" ? part : { type: "design", file: "design.html", screens: { a: { on: "phone", name: "A", note: "One screen." } }, routes: [{ name: "Works", path: ["a"] }] }) })), [], alone);
+  assert.match(planProblems(plan(undefined, {}, { parts: [planPart("chips")] })).join(), /^parts: needs/);
+  assert.match(planProblems(plan(undefined, {}, { parts: [...PLAN_PARTS(), planPart("chips")] })).join(), /parts\[8\]/);
+  assert.match(problems(content({}, { parts: [...content().parts as Loose[], planPart("money")] })).join(), /"money" does not belong in a result/);
+});
+
+test("names inside a Plan have to exist, and the closest one is named", () => {
+  assert.deepEqual(planProblems(plan("decisions", { questions: [{ ...(planPart("decisions").questions as Loose[])[0], show: "frm" }] })), ['parts[1].questions[0].show: "frm" is not one of the screens. Did you mean "form"?']);
+  assert.match(planProblems(planScreens({ form: { on: "phone", name: "Form", note: "x", when: { hwo: "qr" } } })).join(), /when\.hwo: is not one of the questions in "decisions"\. Did you mean "how"\?/);
+  assert.match(planProblems(planScreens({ form: { on: "phone", name: "Form", note: "x", when: { how: "cash" } } })).join(), /"cash" is not one of its answers/);
+  assert.match(planProblems(planScreens({ extra: { on: "phone", name: "Extra", note: "x" } })).join(), /screens\.extra: is in no path/);
+  assert.match(planProblems(planScreens({ form: { on: "phone", name: "Form", note: "x", set: { at: "done" } } })).join(), /set\.at: is set by the page itself/);
+  assert.match(planProblems(plan("design", { routes: [{ name: "Works", path: ["form", "slpi", "done"] }] })).join("\n"), /path\[1\]: "slpi" is not one of the screens\. Did you mean "slip"\?/);
+  assert.match(planProblems(plan("design", { file: "desing.html" })).join(), /"desing\.html" is not next to the JSON file\. Did you mean "design\.html"\?/);
+  assert.match(planProblems(plan("decisions", { questions: [{ id: "how", prompt: "How?", options: [{ id: "unsure", label: "?" }, { id: "transfer", label: "T" }, { id: "qr", label: "QR" }] }] })).join(), /"unsure" is always there by itself/);
+  const flow = (route: Loose) => planProblems(plan("flow", { routes: [route] })).join();
+  assert.match(flow({ label: "Wrong", path: ["pay", "look", "pay"] }), /back: is missing\. The path goes back/);
+  assert.match(flow({ label: "Right", path: ["pay", "look"], back: "x" }), /back: is only used when/);
+});
+
+test("a design file is small, whole and has something to draw", () => {
+  const with_ = (code: string) => planProblems(plan(), { "design.html": code }).join();
+  assert.match(with_(DESIGN + " ".repeat(64 * 1024)), /is 65 KB; the limit is 64 KB/);
+  for (const outside of ['<img src="https://example.com/a.png">', "<img src='//example.com/a.png'>", "<style>i{background:url(https://example.com/a.png)}</style>", '<style>@import "x.css";</style>', '<link href="http://example.com/a.css">']) assert.match(with_(DESIGN + outside), /loads something from outside/, outside);
+  assert.match(with_("<p>Hello</p>"), /draws nothing/);
+  assert.equal(with_('<template data-screen="form"><p>Hello</p></template>'), "");
+  assert.match(with_(DESIGN + "{{c.png}}"), /c\.png/);
+});
+
+test("prices are counted once, in satang, and the payments are always the total", () => {
+  const rows = [{ price: 18000 }, { price: 6000 }, { price: 900, per: "month" }];
+  assert.deepEqual(countPrice(rows, 7, [50, 50]), { work: 2_400_000, tax: 168_000, total: 2_568_000, month: 90_000, year: 0, parts: [1_284_000, 1_284_000] });
+  const odd = countPrice([{ price: 999 }], 7, [33, 33, 34]);
+  assert.equal(odd.total, 106_893);
+  assert.equal(odd.parts.reduce((sum, part) => sum + part, 0), odd.total);
+  assert.deepEqual([0, 100, 128_400, 6_993, 123_456_789].map(baht), ["฿0", "฿1", "฿1,284", "฿69.93", "฿1,234,567.89"]);
+  const money = (change: Loose) => planProblems(plan("money", change)).join(), item = { id: "a", icon: "circle", label: "A", price: 100 };
+  assert.match(money({ pay: [{ share: 50, label: "x" }, { share: 40, label: "y" }] }), /is 90% together; it must be 100%/);
+  assert.match(money({ items: [{ ...item, price: 10.5 }] }), /must be whole baht/);
+  assert.match(money({ items: [{ ...item, fixed: true, on: true }] }), /is not used with "fixed"/);
+  assert.match(money({ items: [{ ...item, when: { how: "qr" }, on: true }] }), /follows an answer/);
+});
+
+test("a Plan is drawn with its usual answers, also for paper, and its design stays locked in", () => {
+  const drawn = parsePage(plan(), files, { designs: { "design.html": DESIGN } }).page!, html = renderPage(drawn, pictures);
+  assert.deepEqual(pagePictures(drawn), ["a.png"]);
+  // The design's picture is a file: code inside a page is read as text, so a data address would be sent twice.
+  assert.ok(!html.includes("data:image/avif"));
+  assert.match(html, /aaaa\.avif/);
+  assert.ok(!html.includes("{{a.png}}"));
+  assert.match(html, /data-defaults='\{"how":"transfer"\}'/);
+  assert.match(html, /<p class="bigp" aria-live="polite">฿25,680<\/p>/);
+  assert.match(html, /data-price="12000" data-when='[^']*' hidden/);
+  // Without a script, and on paper, every way is text.
+  assert.match(html, /<div class="plain"><h3>Works<\/h3><ol><li><b>Form<\/b> Fill it in\.<\/li><li><b>Slip<\/b>/);
+  assert.match(html, /<h3>No money<\/h3><ol><li><b>Form<\/b> Nothing arrives\./);
+  assert.match(html, /<b>Pays<\/b> \(Customer\) Asks for a new slip\./);
+  // The code never stands in the page as something that runs there.
+  const breaking = DESIGN.replace("<script>", '<!-- <script> --></script><script>alert(1)</script><script>');
+  const page = renderPage(parsePage(plan(), files, { designs: { "design.html": breaking } }).page!, pictures);
+  assert.ok(!page.includes("<script>alert(1)"));
+  assert.equal(page.split("<script").length, html.split("<script").length);
+});
+
+test("the sample designs stay small, and every one of their parts is used", async () => {
+  for (const [name, limit] of [["booking", 45], ["ticket", 45]] as const) {
+    const folder = join(root, "tests/fixtures/page-plans"), source = await readFile(join(folder, `${name}.json`), "utf8"), code = await readFile(join(folder, `${name}.html`), "utf8");
+    const names = [...new Set([...code.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)].map(match => match[1]))];
+    const parsed = parsePage(source, Object.fromEntries(names.map(picture => [picture, size])), { designs: { [`${name}.html`]: code } });
+    assert.deepEqual(problemLines(parsed.problems), [], name);
+    assert.deepEqual(problemLines(parsed.warnings), [], name);
+    const html = renderPage(parsed.page!, Object.fromEntries(names.map(picture => [picture, { src: `${picture}.avif`, ...size }])));
+    const bytes = gzipSync(html).length;
+    assert.ok(bytes <= limit * 1024, `${name}: ${bytes} bytes`);
+  }
+});
+
 /** A phone screen: flat areas, a button, thin lines and small text. */
 async function phoneScreen(width = 780, height = 1688) {
   const lines = Array.from({ length: 12 }, (_, index) => `<text x="40" y="${200 + index * 90}" font-size="30" font-family="Helvetica" fill="#1c2433">Line ${index} 1,250</text><path d="M40 ${230 + index * 90}h700" stroke="#d8dee9"/>`).join("");
@@ -319,6 +418,12 @@ test("page new writes an example that page check draws", () => inFolder(async fo
   assert.match(await readFile(join(target, ".look/result.html"), "utf8"), /^<!doctype html>/);
   assert.equal(await readFile(join(target, ".look/.gitignore"), "utf8"), "*\n");
   assert.equal(await readFile(file, "utf8"), before);
+
+  const planned = await runTicketCli(["page", "new", "plan", join(folder, "my-plan")], noDeps);
+  assert.deepEqual(JSON.parse(planned.stdout).files.sort(), ["design.html", "plan.json"]);
+  assert.ok(existsSync(join(root, JSON.parse(planned.stdout).help)));
+  const { page: example } = await readTemplatePage(join(folder, "my-plan/plan.json"));
+  assert.ok(example.parts.some(part => part.type === "design"));
 
   // Files somebody already has are never written over.
   const again = await runTicketCli(["page", "new", "result", target, "--own-pictures"], noDeps);

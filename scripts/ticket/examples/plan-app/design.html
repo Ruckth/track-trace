@@ -1,0 +1,49 @@
+<style>
+.ph,.pc{height:100%;display:flex;flex-direction:column}
+.pad{flex:1;display:flex;flex-direction:column;gap:14px;padding:8px 18px 22px}
+.pad>.btn:last-child{margin-top:auto}
+.times{position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.times .hl{--w:calc((100% - 16px)/3);--g:8px;border-radius:12px;background:var(--s);box-shadow:inset 0 0 0 2px var(--p)}
+.times button{position:relative;height:48px;border-radius:12px;text-align:center;font-weight:600;box-shadow:inset 0 0 0 1px #d9dce6}
+.box{border-radius:16px;background:var(--s);padding:16px}
+.big{font-size:30px;font-weight:700}
+.field{width:100%;height:48px;border:1px solid #b9bfd0;border-radius:12px;padding:0 14px;font:inherit}
+.pc{padding:26px;gap:18px}.pc .btn{width:auto}
+.wait{border:1px solid #d9dce6;border-radius:16px;padding:18px;display:grid;gap:14px}
+.center{margin:auto;text-align:center;display:grid;gap:10px;justify-items:center}
+</style>
+<script>
+const PRICE = 900, TIMES = ["10:00", "13:00", "15:30"], LOOK = { blue: ["#1457ad", "#e6eefb"], rose: ["#a8325f", "#fbeaf0"] };
+const TICK = "M5 12.5l4.5 4.5L19 7.5";
+/* What the design remembers. The page sets "at" and every "set" of the JSON file. */
+const START = { time: 0, name: "", wrong: false };
+/* One line per data-a. "time:1" calls time with "1"; a field calls with its text. */
+const ACT = {
+  time: value => share({ time: Number(value) }),
+  book: () => share({ at: "pay" }),
+  name: value => share({ name: value }),
+  send: () => share({ at: "check" }),
+  ok: () => share({ at: "done" }),
+  no: () => share({ at: "again" }),
+  resend: () => share({ at: "check" }),
+};
+const deposit = () => state.answers.much === "half" ? PRICE / 2 : 200;
+const row = (label, value) => `<div class="row"><span>${label}</span><b>${value}</b></div>`;
+
+function phone() {
+  if (state.at === "again") return `<div class="ph" data-s="again">${bar()}<div class="pad"><h1>ขอสลิปใหม่อีกครั้ง</h1><div class="box" style="background:#fde3e3;color:#8a1c1c">สลิปแสดง ฿100 แต่มัดจำคือ ฿${deposit()}</div><button class="btn" data-a="resend" data-busy="กำลังส่ง…">ส่งสลิปใหม่</button></div></div>`;
+  if (state.at === "done") return `<div class="ph" data-s="done">${bar()}<div class="center pop"><span style="color:#0b6236">${svg(TICK, 64, 2.5)}</span><h1>จองแล้ว ${TIMES[state.time]}</h1><p class="mut">จ่ายที่ร้านอีก ฿${PRICE - deposit()}</p></div></div>`;
+  if (state.at === "pay") return `<div class="ph" data-s="pay">${bar()}<div class="pad"><h1>จ่ายมัดจำ</h1><div class="box"><p class="mut">โอนเข้าบัญชีร้าน</p><p class="big">฿${deposit()}</p></div><input class="field" aria-label="ชื่อ" placeholder="ชื่อ" data-a="name" data-fill="มะลิ ตัวอย่าง" value="${state.name}"><button class="btn" data-a="send" data-busy="กำลังส่ง…" ${state.name ? "" : "disabled"}>ส่งสลิป</button></div></div>`;
+  if (state.at === "check") return `<div class="ph" data-s="wait">${bar()}<div class="center"><span class="dots"><i></i><i></i><i></i></span><h1>ร้านกำลังตรวจ</h1></div></div>`;
+  return `<div class="ph" data-s="book">${bar()}<div class="pad"><h1>จองทำเล็บ</h1><div class="times"><i class="hl" style="--at:${state.time}"></i>${TIMES.map((time, index) => `<button data-a="time:${index}" aria-pressed="${state.time === index}">${time}</button>`).join("")}</div><div class="box">${row("ราคา", `฿${PRICE}`)}${row("จ่ายตอนนี้", `<span data-k="now">฿${deposit()}</span>`)}</div><button class="btn" data-a="book">จองและจ่ายมัดจำ</button></div></div>`;
+}
+function computer() {
+  const waiting = state.at === "check";
+  return `<div class="pc"><h1>คิววันนี้</h1><div class="wait"><div class="row"><h2>${TIMES[state.time]} มะลิ (ตัวอย่าง)</h2>${waiting ? '<span class="tag amber pop">รอตรวจสลิป</span>' : state.at === "done" ? '<span class="tag green pop">ยืนยันแล้ว</span>' : '<span class="tag grey">ยังไม่จ่าย</span>'}</div>${row("มัดจำ", `฿${deposit()}`)}${waiting ? '<div class="row in"><button class="btn line" data-a="no">ขอสลิปใหม่</button><button class="btn" data-a="ok" data-busy="กำลังบันทึก…">ยืนยันมัดจำ</button></div>' : ""}</div></div>`;
+}
+function draw() {
+  const [main, soft] = LOOK[state.answers.look] ?? LOOK.blue;
+  document.documentElement.style.cssText = `--p:${main};--s:${soft}`;
+  put(device === "phone" ? phone() : computer());
+}
+</script>

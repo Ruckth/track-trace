@@ -59,7 +59,7 @@ export type TicketPage = { pageId: string; url?: string; entry: string; fileCoun
   template?: string; title?: PageTitle; audience?: PageAudience; appUrl?: string; customerUrl?: string };
 export type TicketPageShareInput = { id: TicketDocument["_id"]; pageId: string; audience: ShareAudience; requestId: string; message?: string };
 export type TicketPagePublishInput = { ticket: string; requestId: string; bundle: PageBundle };
-export type TicketTemplatePublishInput = { ticket: string; requestId: string; source: string; pictures: Array<{ name: string; bytes: Uint8Array }> };
+export type TicketTemplatePublishInput = { ticket: string; requestId: string; source: string; pictures: Array<{ name: string; bytes: Uint8Array }>; designs?: Array<{ name: string; code: string }> };
 export type TicketPagePublishResult = TicketPage & { created: boolean; requestId: string };
 
 export type TicketSteps = FunctionReturnType<typeof api.steps.read>;
@@ -272,7 +272,7 @@ export class ConvexTicketRemote implements TicketRemote {
 
   /** The content file and its pictures. The deployment checks them and draws the page itself. */
   async publishTemplate(url: string, token: string, input: TicketTemplatePublishInput) {
-    const form = templateFormData(input.source, input.pictures.map(picture => ({ path: picture.name, blob: new Blob([picture.bytes as BlobPart]) })));
+    const form = templateFormData(input.source, [...input.pictures.map(picture => ({ path: picture.name, blob: new Blob([picture.bytes as BlobPart]) })), ...(input.designs ?? []).map(design => ({ path: design.name, blob: new Blob([design.code]) }))]);
     try { return await this.sendPage<TicketPagePublishResult>(url, token, input, form); }
     catch (error) {
       // A deployment from before template pages does not know the `page` field.

@@ -71,10 +71,61 @@ export type HelpPart = { type: "help"; heading?: Words; items: { ask: Words; ans
 export const STATE_COLOURS = ["grey", "blue", "amber", "green", "red"] as const;
 export type StateColour = (typeof STATE_COLOURS)[number];
 
-export type PagePart = StepsPart | StartPart | StatesPart | HelpPart | ComparePart | NumbersPart | ChecksPart | NeedsPart | LinksPart;
+/** What the design file remembers between screens. The page can set it, so a step always starts from the same place. */
+export type DesignState = Record<string, string | number | boolean | null>;
+/** Shown only while the reader's choices are these. */
+export type When = Record<string, string>;
+/** One screen of a live design. `do` names the buttons and fields a person uses there, in order. */
+export type DesignScreen = { on: PageDevice; name: Words; note: Words; set?: DesignState; do?: string[]; when?: When };
+export type DesignStop = { id: string; note?: Words; set?: DesignState; do?: string[] };
+export type DesignPart = {
+  type: "design"; heading?: Words;
+  /** The one file of code an agent writes, next to the content file. */
+  file: string;
+  /** Its text, and the pictures it uses as `{{name.png}}`. */
+  code: string;
+  pictures: string[];
+  /** The phone the design was made for, in points. */
+  size: [width: number, height: number];
+  screens: Record<string, DesignScreen>;
+  /** What can happen, one after the other. The first one is the normal way. */
+  routes: { name: Words; icon: PageIcon; when?: When; path: DesignStop[] }[];
+};
+export type DecisionsPart = { type: "decisions"; heading?: Words; questions: {
+  id: string; prompt: Words; /** The screen of the design that shows this choice best. */ show?: string;
+  options: { id: string; label: Words; hint?: Words; icon?: PageIcon; colour?: string; recommended: boolean }[];
+}[] };
+export type MergeSide = { name: Words; note?: Words };
+export type MergePart = {
+  type: "merge"; heading?: Words; from: MergeSide; to: MergeSide; has: Words[]; items: Words[];
+  after?: { from?: MergeSide; to?: MergeSide }; rules: { do: MergeRule; what: Words }[];
+};
+/** Moves today, is added first, or stays behind. */
+export const MERGE_RULES = ["moves", "first", "stays"] as const;
+export type MergeRule = (typeof MERGE_RULES)[number];
+export type FlowPart = {
+  type: "flow"; heading?: Words; lanes: Words[];
+  nodes: { id: string; lane: number; icon: PageIcon; label: Words; note: Words }[];
+  /** `back` is said when the path returns to an earlier box. */
+  routes: { label: Words; path: string[]; back?: Words; when?: When }[];
+};
+export type StagesPart = { type: "stages"; heading?: Words; items: { icon: PageIcon; title: Words; get: Words; done: Words }[] };
+/** Prices in whole baht. The page counts, so a total can never be wrong. */
+export type MoneyPart = {
+  type: "money"; heading?: Words; note?: Words; vat: number;
+  items: { id: string; icon: PageIcon; label: Words; hint?: Words; price: number; per?: MoneyPer; fixed: boolean; on: boolean; when?: When }[];
+  pay: { share: number; label: Words }[];
+};
+export const MONEY_PER = ["month", "year"] as const;
+export type MoneyPer = (typeof MONEY_PER)[number];
+export type ChipsPart = { type: "chips"; heading?: Words; items: { icon: PageIcon; label: Words }[] };
+export type TechPart = { type: "tech"; heading?: Words; rows: { what: Words; how: Words }[] };
+
+export type PagePart = StepsPart | StartPart | StatesPart | HelpPart | ComparePart | NumbersPart | ChecksPart | NeedsPart | LinksPart
+  | DesignPart | DecisionsPart | MergePart | FlowPart | StagesPart | MoneyPart | ChipsPart | TechPart;
 export type PartType = PagePart["type"];
 
-export type TemplateName = "guide" | "result";
+export type TemplateName = "guide" | "plan" | "result";
 
 export type TemplatePage = {
   template: TemplateName;

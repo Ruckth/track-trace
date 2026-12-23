@@ -2,36 +2,25 @@
 // frame, under the same headers as a published page. Every action on a picture
 // must end on the true picture, in every engine a phone may have.
 import assert from "node:assert/strict";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import { after, test as nodeTest } from "node:test";
-import { chromium, firefox, webkit, type Browser, type BrowserContextOptions, type Locator, type Page } from "playwright";
+import { test as nodeTest } from "node:test";
+import type { Locator, Page } from "playwright";
 import sharp from "sharp";
 import { capture, newContext } from "../../scripts/browser-evidence";
 import { readTemplatePage } from "../../scripts/ticket/page-template";
 import type { PagePicture } from "../../shared/page-templates/draw";
 import { renderPage } from "../../shared/page-templates/render";
 import type { Step, StepsPart, TemplatePage } from "../../shared/page-templates/types";
-import { pageSecurityHeaders } from "../../shared/ticket-pages";
 import { expectAccessible } from "./a11y";
+import { browser, computer, documents, engines, files, open, phone, site } from "./drawn-pages";
 
-const ENGINES = { chromium, firefox, webkit };
-type Engine = keyof typeof ENGINES;
-const engines = Object.keys(ENGINES) as Engine[];
-const browsers = new Map<Engine, Promise<Browser>>();
-const browser = (engine: Engine) => {
-  if (!browsers.has(engine)) browsers.set(engine, ENGINES[engine].launch());
-  return browsers.get(engine)!;
-};
-const phone = { viewport: { width: 390, height: 844 } }, computer = { viewport: { width: 1240, height: 900 } };
 const test = (name: string, run: () => Promise<void>) => nodeTest(`template page: ${name}`, () => capture("page-templates", name, run));
 
 /** The sample Result, and the same content changed for one check. */
 const sample = readTemplatePage(new URL("../../scripts/ticket/examples/result/result.json", import.meta.url).pathname);
-const documents = new Map<string, string>();
 async function publish(name: string, change: (page: TemplatePage) => TemplatePage = page => page) {
   const { page, pictures, html } = await sample;
   const forPage: Record<string, PagePicture> = Object.fromEntries(pictures.map(picture => [picture.name, { src: picture.file, width: picture.width, height: picture.height, papers: papers(html) }]));
+  for (const picture of pictures) files.set(picture.file, picture);
   documents.set(name, renderPage(change(page), forPage));
 }
 /** The colours the command measured, read back from the page it drew. */
@@ -39,45 +28,6 @@ function papers(html: string) {
   const found: Record<string, string> = {};
   for (const [, list] of html.matchAll(/data-moves='([^']*)'/g)) for (const move of JSON.parse(list) as { on?: number[]; paper?: string }[]) if (move.on && move.paper) found[move.on.join(" ")] = move.paper;
   return found;
-}
-
-let server: Promise<{ url: string; server: Server }> | undefined;
-function site() {
-  return server ??= (async () => {
-    const { pictures } = await sample;
-    const instance = createServer((request, response) => {
-      const [, , name = "", file = ""] = new URL(request.url!, "http://127.0.0.1").pathname.split("/");
-      const host = `http://127.0.0.1:${(instance.address() as AddressInfo).port}`;
-      if (name === "frame") {
-        response.setHeader("Content-Type", "text/html").end(`<!doctype html><html lang="en"><title>Frame</title><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}</style><iframe title="Page" sandbox="allow-scripts allow-modals" src="/p/${file}/index.html"></iframe><script>said=[];addEventListener("message",event=>said.push(event.data))</script>`);
-        return;
-      }
-      for (const [key, value] of Object.entries(pageSecurityHeaders(host, name, [host]))) response.setHeader(key, value);
-      const picture = pictures.find(item => item.file === file);
-      if (picture) response.setHeader("Content-Type", picture.type).end(Buffer.from(picture.bytes));
-      else if (documents.has(name)) response.setHeader("Content-Type", "text/html; charset=utf-8").end(documents.get(name));
-      else response.writeHead(404).end();
-    });
-    await new Promise<void>(resolve => instance.listen(0, "127.0.0.1", resolve));
-    return { url: `http://127.0.0.1:${(instance.address() as AddressInfo).port}`, server: instance };
-  })();
-}
-after(async () => {
-  for (const instance of browsers.values()) await (await instance).close();
-  if (server) (await server).server.close();
-});
-
-async function open(engine: Engine, name: string, options: BrowserContextOptions, framed = false) {
-  const context = await newContext(await browser(engine), options);
-  const page = await context.newPage();
-  page.setDefaultTimeout(15_000);
-  const errors: string[] = [];
-  // The evidence context blocks service workers with a script of its own, which a sandboxed page refuses.
-  const note = (message: string) => { if (!/service ?worker/i.test(message)) errors.push(message); };
-  page.on("pageerror", error => note(error.message));
-  page.on("console", message => { if (message.type() === "error") note(message.text()); });
-  await page.goto(`${(await site()).url}/p/${framed ? "frame/" : ""}${name}${framed ? "" : "/index.html"}`);
-  return { page, errors };
 }
 
 /** Every move of the sample alone in its own step, so each starts from nothing. */

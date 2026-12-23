@@ -43,6 +43,7 @@ export type TicketCommand =
   | { kind: "pageNew"; template: string; folder: string; ownPictures: boolean }
   | { kind: "pageCheck"; file: string }
   | { kind: "pageNames"; address: string; as?: string; device: PageDevice; lang: PageLanguage; taps: string[] }
+  | { kind: "pageGrab"; address: string; out: string; name: string; as?: string; device: PageDevice; lang: PageLanguage; taps: string[]; part?: string }
   | { kind: "pagePublish"; deployment: Deployment; ref: TicketRef; source: string; entry?: string; requestId?: string }
   | { kind: "pageList"; deployment: Deployment; ref: TicketRef }
   | { kind: "pageShare"; deployment: Deployment; ref: TicketRef; pageId: string; audience: ShareAudience; message?: string; requestId?: string }
@@ -271,6 +272,14 @@ function endOfDay(value: string) {
   return date.getTime();
 }
 
+/** A screen of the app on this computer: which one, for whom, and what is pressed first. */
+function pageScreen(input: CommandInput) {
+  const as = input.text("--as"), device = input.text("--device") ?? "phone", lang = input.text("--lang") ?? "th";
+  if (!(PAGE_DEVICES as readonly string[]).includes(device)) throw inputError("INVALID_DEVICE", `--device is one of: ${PAGE_DEVICES.join(", ")}.`);
+  if (!(LANGUAGES as readonly string[]).includes(lang)) throw inputError("INVALID_LANGUAGE", `--lang is one of: ${LANGUAGES.join(", ")}.`);
+  return { address: input.positional(0), ...(as === undefined ? {} : { as }), device: device as PageDevice, lang: lang as PageLanguage, taps: input.texts("--tap") };
+}
+
 function askCommand(input: CommandInput): TicketCommand {
   const neededBy = input.text("--needed-by");
   const requestId = input.text("--request-id");
@@ -329,11 +338,12 @@ function buildCommand(input: CommandInput): TicketCommand {
       return { kind: "pageNew", template: input.positional(0), folder: input.positional(1), ownPictures: input.flag("--own-pictures") };
     case "page check":
       return { kind: "pageCheck", file: input.positional(0) };
-    case "page names": {
-      const as = input.text("--as"), device = input.text("--device") ?? "phone", lang = input.text("--lang") ?? "th";
-      if (!(PAGE_DEVICES as readonly string[]).includes(device)) throw inputError("INVALID_DEVICE", `--device is one of: ${PAGE_DEVICES.join(", ")}.`);
-      if (!(LANGUAGES as readonly string[]).includes(lang)) throw inputError("INVALID_LANGUAGE", `--lang is one of: ${LANGUAGES.join(", ")}.`);
-      return { kind: "pageNames", address: input.positional(0), ...(as === undefined ? {} : { as }), device: device as PageDevice, lang: lang as PageLanguage, taps: input.texts("--tap") };
+    case "page names":
+      return { kind: "pageNames", ...pageScreen(input) };
+    case "page grab": {
+      const out = input.text("--out"), part = input.text("--part");
+      if (!out) throw inputError("INVALID_INPUT", "--out <folder> is missing: the folder of the plan.");
+      return { kind: "pageGrab", ...pageScreen(input), out, name: input.text("--name") ?? "screen", ...(part === undefined ? {} : { part }) };
     }
     case "page publish": {
       const entry = input.text("--entry");

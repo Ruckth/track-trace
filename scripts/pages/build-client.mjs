@@ -13,7 +13,7 @@ const folder = path.join(root, "shared/page-templates");
 /** The oldest phones we support: iOS 16.4 and Chrome 111. */
 const target = ["chrome111", "safari16.4", "firefox114"];
 /** Each file stands after the ones it uses. `boot` starts the page, so it is last. */
-const CLIENT_ORDER = ["core", "deeds", "stage", "player", "numbers", "boot"];
+const CLIENT_ORDER = ["core", "deeds", "stage", "player", "numbers", "choices", "design", "merge", "flow", "stages", "sums", "money", "boot"];
 const HEADER = "// Written by scripts/pages/build-client.mjs. Run `pnpm pages:build` after a change; do not edit.\n";
 
 const read = (...parts) => readFileSync(path.join(folder, ...parts), "utf8");
@@ -65,6 +65,12 @@ async function styles() {
   return Promise.all(files.map(async name => [name, (await transform(splitColours(name, read("style", `${name}.css`)), { loader: "css", target, minify: true })).code.trim()]));
 }
 
+/** What every design file gets: the helper, which finds `page` in the function around it, and the styles. */
+async function design() {
+  const [helper, base] = await Promise.all([transform(read("design/helper.ts"), { loader: "ts", target, minify: true }), transform(read("design/base.css"), { loader: "css", target, minify: true })]);
+  return [["helper", helper.code.replace(/<\/script/gi, "<\\/script").trim()], ["css", base.code.trim()]];
+}
+
 async function icons() {
   const names = [...new Set([...read("icon-names.ts").matchAll(/"([a-z0-9-]+)"/g)].map(match => match[1]))].sort();
   const lucide = path.join(root, "node_modules/lucide-react/dist/esm/icons");
@@ -83,9 +89,10 @@ function iconNode(file) {
 
 /** Every generated file and its text. */
 export async function generated() {
-  const [clientFiles, styleFiles, iconFiles] = await Promise.all([client(), styles(), icons()]);
+  const [clientFiles, styleFiles, iconFiles, designFiles] = await Promise.all([client(), styles(), icons(), design()]);
   return {
     "client.generated.ts": HEADER + record("CLIENT", "ClientFile", clientFiles),
+    "design.generated.ts": HEADER + record("DESIGN", "DesignFile", designFiles),
     "styles.generated.ts": HEADER + record("STYLES", "StyleFile", styleFiles),
     "icons.generated.ts": `${HEADER}import type { IconName } from "./icon-names";\n\nexport const ICONS: Record<IconName, string> = {\n${iconFiles.map(([name, text]) => `  ${JSON.stringify(name)}: ${JSON.stringify(text)},\n`).join("")}};\n`,
   };

@@ -23,7 +23,36 @@ function cut(text: string, width: number) {
 function marks({ spot, on, from }: View, width: number, height: number, [label, words]: readonly [string, string]) {
   const frame = ([left, top, wide, high]: Box, colour: string, line: number, more = "") =>
     `<rect x="${left * width / 100}" y="${top * height / 100}" width="${wide * width / 100}" height="${high * height / 100}" rx="4" fill="none" stroke="${colour}" stroke-width="${line}" ${more}/>`;
-  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height + LABEL}">${frame(spot, "#e11d48", 3)}${on ? frame(on, "#2563eb", 1.5) : ""}${from ? frame(from, "#e11d48", 1.5, 'stroke-dasharray="4 3"') : ""}<rect y="${height}" width="${width}" height="${LABEL}" fill="#111827"/><g font-family="Thonburi,Noto Sans Thai,Helvetica,Arial,sans-serif"><text x="7" y="${height + 19}" font-size="14" fill="#fff">${escape(cut(label, width))}</text><text x="7" y="${height + 38}" font-size="12.5" fill="#cbd5e1">${escape(cut(words, width))}</text></g></svg>`);
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height + LABEL}">${frame(spot, "#e11d48", 3)}${on ? frame(on, "#2563eb", 1.5) : ""}${from ? frame(from, "#e11d48", 1.5, 'stroke-dasharray="4 3"') : ""}${lines(width, height, label, words)}</svg>`);
+}
+const lines = (width: number, height: number, label: string, more: string) => `<rect y="${height}" width="${width}" height="${LABEL}" fill="#111827"/><g font-family="Thonburi,Noto Sans Thai,Helvetica,Arial,sans-serif"><text x="7" y="${height + 19}" font-size="14" fill="#fff">${escape(cut(label, width))}</text><text x="7" y="${height + 38}" font-size="12.5" fill="#cbd5e1">${escape(cut(more, width))}</text></g>`;
+const words = (width: number, height: number, label: string, more: string) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height + LABEL}">${lines(width, height, label, more)}</svg>`);
+
+type Cell = { input: Buffer; width: number; height: number };
+async function putTogether(cells: readonly Cell[], file: string) {
+  const placed: OverlayOptions[] = [];
+  let left = 0, top = 0, row = 0, widest = 0;
+  for (const { input, width, height } of cells) {
+    if (left && left + width > SHEET_WIDTH) { left = 0; top += row + GAP; row = 0; }
+    placed.push({ input, left, top });
+    left += width + GAP;
+    row = Math.max(row, height);
+    widest = Math.max(widest, left - GAP);
+  }
+  await writeFile(file, await sharp({ create: { width: widest, height: top + row, channels: 3, background: "#6b7280" } }).composite(placed).jpeg({ quality: 82 }).toBuffer());
+}
+
+/** Every screen of the live design, with its name. */
+export async function drawDesignSheet(page: TemplatePage, shots: readonly { screen: string; picture: Buffer }[], folder: string) {
+  const design = page.parts.find(part => part.type === "design");
+  if (design?.type !== "design" || !shots.length) return [];
+  const cells = await Promise.all(shots.map(async ({ screen, picture }) => {
+    const { on, name } = design.screens[screen], width = on === "phone" ? TALL_WIDTH : WIDE_WIDTH, size = await sharp(picture).metadata(), height = Math.round(width * size.height! / size.width!);
+    const input = await sharp(picture).resize(width, height).extend({ bottom: LABEL, background: "#111827" }).composite([{ input: words(width, height, screen, one(name, page.languages[0])) }]).png().toBuffer();
+    return { input, width, height: height + LABEL };
+  }));
+  await putTogether(cells, join(folder, "design.jpg"));
+  return ["design.jpg"];
 }
 
 /** Red: what the reader looks at. Blue: what changes. Dashed: the choice before. Below: the words of the page. */
@@ -43,17 +72,8 @@ export async function drawSheets(page: TemplatePage, pictures: readonly Picture[
       const input = await sharp(picture.bytes).resize(width, height).extend({ bottom: LABEL, background: "#111827" }).composite([{ input: marks(move, width, height, [label, words]) }]).png().toBuffer();
       return { input, width, height: height + LABEL };
     }));
-    const placed: OverlayOptions[] = [];
-    let left = 0, top = 0, row = 0, widest = 0;
-    for (const { input, width, height } of cells) {
-      if (left && left + width > SHEET_WIDTH) { left = 0; top += row + GAP; row = 0; }
-      placed.push({ input, left, top });
-      left += width + GAP;
-      row = Math.max(row, height);
-      widest = Math.max(widest, left - GAP);
-    }
     const file = files.length ? `sheet-${files.length + 1}.jpg` : "sheet.jpg";
-    await writeFile(join(folder, file), await sharp({ create: { width: widest, height: top + row, channels: 3, background: "#6b7280" } }).composite(placed).jpeg({ quality: 82 }).toBuffer());
+    await putTogether(cells, join(folder, file));
     files.push(file);
   }
   return files;

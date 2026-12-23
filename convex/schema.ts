@@ -589,6 +589,8 @@ export default defineSchema({
     title: v.optional(pageTitle),
     // Its first picture as a data address of about 2 KB, for the message that shares it.
     preview: v.optional(v.string()),
+    // It shows a price, so staff are asked to look twice before anybody with the link can open it.
+    priced: v.optional(v.literal(true)),
     // Where the page Worker finds the files. Absent: every file is in Convex. `.source/` always is.
     folder: v.optional(v.string()),
     // An action is removing the folder until then, so the page cannot be sent again now.

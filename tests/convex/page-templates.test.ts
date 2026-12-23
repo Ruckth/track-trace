@@ -209,6 +209,38 @@ test("mistakes come back together with their places, and nothing is reserved or 
   expect(bucket.size).toBe(0);
 });
 
+test("a Plan keeps its one design file with it, and tells only staff that it shows a price", async () => {
+  const f = await fixture(), read = (name: string) => readFileSync(new URL(`../fixtures/page-plans/${name}`, import.meta.url), "utf8");
+  const source = read("booking.json"), code = read("booking.html"), picture = pictures[1].blob;
+  const names = ["n-1.png", "n-2.png", "n-3.png", "n-cover.png"].map(path => ({ path, blob: picture })), design = { path: "booking.html", blob: new Blob([code]) };
+  const page = await f.publish(source, "plan", [...names, design]) as Awaited<ReturnType<typeof f.publish>> & { priced?: true };
+  expect(page).toMatchObject({ status: 201, template: "plan", audience: "staff", priced: true });
+
+  const row = (await f.page(page.pageId))!;
+  // The design is a part of the page, never a file somebody could open by itself.
+  expect([...bucket.keys()].filter(name => name.endsWith(".html"))).toEqual([`${row.folder}/index.html`]);
+  const html = new TextDecoder().decode(bucket.get(`${row.folder}/index.html`)!.bytes);
+  expect(html).toContain("setAttribute(\"sandbox\",\"allow-scripts\")");
+  expect(html).not.toContain("data:image/avif");
+  const kept = await f.t.run(async ctx => await (await ctx.storage.get(row.files.find(file => file.path === PAGE_SOURCE)!.storageId!))!.text());
+  expect(JSON.parse(kept)).toMatchObject({ content: source, designs: { "booking.html": code } });
+
+  await f.t.mutation(api.pages.sharePage, { token: f.staff, id: f.id, pageId: page.pageId, audience: "customer", requestId: "share" });
+  expect(await f.list(f.staff)).toMatchObject([{ template: "plan", priced: true }]);
+  const theirs = (await f.list(f.alice)) as Array<Record<string, unknown>>;
+  expect(theirs).toHaveLength(1);
+  expect(theirs[0]).not.toHaveProperty("priced");
+
+  const refused = async (key: string, files: typeof names, text = source) => (await f.publish(text, key, files)).code;
+  expect(await refused("two", [...names, design, { path: "other.html", blob: new Blob([code]) }])).toBe("PAGE_FILE_TYPE_UNSUPPORTED");
+  expect(await refused("large", [...names, { path: "booking.html", blob: new Blob([code, " ".repeat(64 * 1024)]) }])).toBe("PAGE_TOO_LARGE");
+  expect(await refused("script", [...names, design, { path: "more.js", blob: new Blob(["1"]) }])).toBe("PAGE_FILE_TYPE_UNSUPPORTED");
+  const missing = await f.publish(source, "missing", names);
+  expect(missing).toMatchObject({ code: "PAGE_CONTENT_INVALID", problems: expect.arrayContaining([expect.stringContaining('"booking.html" is not next to the JSON file')]) });
+  // A changed design is another page, so the same key does not return the old one.
+  expect((await f.publish(source, "plan", [...names, { path: "booking.html", blob: new Blob([code, "\n"]) }])).code).toBe("PAGE_REQUEST_CONFLICT");
+});
+
 test("template pages, pages of steps and HTML pages are counted apart, and no sweep retires a template page", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   const f = await fixture();

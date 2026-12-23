@@ -11,6 +11,7 @@ import path from "node:path";
 import { after, test as nodeTest } from "node:test";
 import { capture } from "../../scripts/browser-evidence";
 import type { PageStage } from "../../scripts/pages/stage-file";
+import { grabScreen } from "../../scripts/pages/grab";
 import { screenNames } from "../../scripts/pages/take";
 import { checkPage, readTemplatePage } from "../../scripts/ticket/page-template";
 import type { Box, Move, PageDevice } from "../../shared/page-templates/types";
@@ -213,3 +214,46 @@ test("the names of a screen that needs typing and a photo first", async () => {
   assert.ok(listed.groups.flatMap(group => group.names).some(item => item.name === "image:slip.png"), "the photo is there");
   assert.match((await failure(screenNames("/", { ...options, taps: ["field:Shop nam=A"] }, stage))).message, /no "field:Shop nam" on this screen\. Closest: "field:Shop name"/);
 });
+
+const planOf = (screens: Record<string, object>, path_: (string | object)[] = Object.keys(screens)) => JSON.stringify({ template: "plan", version: 1, title: "A plan", summary: "Try it.", date: "2026-12-24", parts: [{ type: "design", file: "design.html", screens: Object.fromEntries(Object.entries(screens).map(([id, screen]) => [id, { on: "phone", name: id, note: "Look here.", ...screen }])), routes: [{ name: "Works", path: path_ }, { name: "Again", path: [path_[0]] }] }] });
+
+test("a screen of the app becomes the start of a design that plays", () => inFolder(async folder => {
+  const stage = { address: (await site()).url }, options = { out: folder, device: "phone", lang: "en", taps: [] as string[] } as const, file = path.join(folder, "design.html");
+  const first = await grabScreen("/", { ...options, name: "before" }, stage);
+  assert.ok(first.different! <= 5, `${first.different}% looks different`);
+  for (const name of ["Save", "Shop name", "Deposits", "Large", "Edit", "Edit 2"]) assert.ok(first.names.includes(name), `${name} in ${first.names.join(", ")}`);
+  assert.ok(statSync(path.join(folder, ".look/grab-before.png")).size > 5_000);
+  const second = await grabScreen("/", { ...options, name: "after", taps: ["button:Large", "switch:Deposits"] }, stage);
+  assert.ok(second.different! <= 5, `${second.different}% looks different`);
+  assert.deepEqual(second.pictures, first.pictures, "the same picture is one file");
+  const code = await readFile(file, "utf8");
+  assert.ok(Buffer.byteLength(code) < 64 * 1024);
+  assert.doesNotMatch(code, /<script|\bon\w+=|https?:|class="wide"/, "looks, not code");
+  // What somebody wrote since then is never overwritten.
+  assert.equal((await failure(grabScreen("/", { ...options, name: "before" }, stage))).code, "PAGE_FILES_EXIST");
+  assert.equal(await readFile(file, "utf8"), code);
+
+  const page = path.join(folder, "plan.json");
+  await writeFile(page, planOf({ before: { do: ["Shop name", "Large", "Save"] }, after: {} }));
+  const checked = await checkPage(page, { stage });
+  assert.deepEqual(checked.warnings, []);
+  assert.ok(statSync(path.join(folder, ".look/design.jpg")).size > 5_000);
+}));
+
+for (const [only, device] of [["fields", "phone"], ["buttons", "computer"]] as const) test(`a copy of the app's own ${only} looks the same (${device})`, () => inFolder(async folder => {
+  const { different, warnings, bytes } = await grabScreen(`/tests/browser/gallery.html?only=${only}&lang=th`, { out: folder, name: "a", device, lang: "th", taps: [] }, { address: baseURL });
+  assert.ok(different! <= 5, `${different}% looks different`);
+  assert.ok(bytes < 64 * 1024 && !warnings.some(item => /limit/.test(item)));
+}));
+
+test("the check names the screen and the button that is wrong in a design", () => inFolder(async folder => {
+  const file = path.join(folder, "plan.json"), stage = { address: (await site()).url };
+  const check = async (design: string, screens: Record<string, object>) => { await writeFile(path.join(folder, "design.html"), design); await writeFile(file, planOf(screens)); return checkPage(file, { stage }); };
+  const screen = (id: string, inside: string) => `<template data-screen="${id}">${inside}</template>`, end = screen("end", "<h1>End</h1>");
+  const stops = async (design: string, screens: Record<string, object>) => (await failure(check(design, screens))).message;
+  assert.match(await stops(screen("go", '<button data-a="save">Save</button>') + end, { go: { do: ["svae"] }, end: {} }), /screens\.go: there is no visible data-a="svae"\. Did you mean "save"\? On the screen: save/);
+  assert.match(await stops(screen("go", '<button data-a="save" style="position:absolute;left:600px">Save</button>') + end, { go: { do: ["save"] }, end: {} }), /screens\.go: "save" is outside the phone/);
+  assert.match(await stops(screen("go", '<button data-a="save">Save</button>') + screen("end", "<div></div>"), { go: { do: ["save"] }, end: {} }), /screens\.end: the design draws nothing here/);
+  const wide = await check(screen("go", '<button data-a="save" data-go="other">Save</button><div style="width:500px;height:9px">wide</div>') + end, { go: { do: ["save"] }, end: {} });
+  assert.match(wide.warnings.join("\n"), /screens\.go: after "save" the design goes to "other", but the path goes on to "end"/);
+}));

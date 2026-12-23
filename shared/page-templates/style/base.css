@@ -39,8 +39,9 @@ p{margin:0}
 :root[lang=th] span[lang=en],:root[lang=en] span[lang=th]{display:none}
 :lang(th){letter-spacing:normal}h1:lang(th),h2:lang(th),h3:lang(th),.do:lang(th){line-height:1.6}body:lang(th),p:lang(th),li:lang(th){line-height:1.7}
 /* Without a script there is nothing to press, so the buttons stay away and every step shows. */
-html:not(.js) .js-only{display:none!important}
+html:not(.js) .js-only,.js .plain{display:none!important}
+.plain h3{margin-top:14px}.plain ol{margin:0;padding-left:26px}.plain li{padding:3px 0}
 @media(pointer:coarse){.seg button{min-height:44px;min-width:44px;justify-content:center}}
 @container(max-width:599px){.in{--pad:16px;padding-block:12px 32px}h1{font-size:24px}.block{margin-top:32px}.sum{font-size:16px}}
 @media(prefers-reduced-motion:reduce){*,::before,::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important;transition-delay:0s!important}}
-@media print{:root{color-scheme:light}*,::before,::after{transition:none!important}.js-only{display:none!important}.in{padding:0}.block{break-inside:avoid-page;margin-top:22px}h2,h3{break-after:avoid}a:not([data-step])::after{content:" (" attr(href) ")";font-size:12px;word-break:break-all}}
+@media print{:root{color-scheme:light}*,::before,::after{transition:none!important}.js-only{display:none!important}.js .plain{display:block!important}.in{padding:0}.block{break-inside:avoid-page;margin-top:22px}h2,h3{break-after:avoid}a:not([data-step])::after{content:" (" attr(href) ")";font-size:12px;word-break:break-all}}

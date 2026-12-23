@@ -1,0 +1,421 @@
+{
+ "template": "plan",
+ "version": 1,
+ "title": "Take a deposit when customers book",
+ "summary": "The customer pays a deposit on the phone. The shop confirms it on the computer.",
+ "date": "2026-12-23",
+ "parts": [
+  {
+   "type": "design",
+   "heading": "Try the design",
+   "file": "booking.html",
+   "screens": {
+    "setup": {
+     "on": "computer",
+     "name": "Shop settings",
+     "note": "The shop sets it once.",
+     "set": {
+      "on": 0,
+      "amt": ""
+     },
+     "do": [
+      "on",
+      "amt",
+      "save"
+     ]
+    },
+    "pick": {
+     "on": "phone",
+     "name": "Pick a service",
+     "note": "The deposit shows before they choose.",
+     "do": [
+      "pick:0"
+     ]
+    },
+    "time": {
+     "on": "phone",
+     "name": "Pick a time",
+     "note": "Full times are grey.",
+     "set": {
+      "day": 0
+     },
+     "do": [
+      "day:1",
+      "time:0"
+     ]
+    },
+    "sum": {
+     "on": "phone",
+     "name": "Check and book",
+     "note": "Now and later are two clear parts.",
+     "do": [
+      "book"
+     ]
+    },
+    "pay": {
+     "on": "phone",
+     "name": "Pay the deposit",
+     "note": "The time is held while they pay.",
+     "set": {
+      "copied": 0,
+      "att": 0
+     },
+     "do": [
+      "copy",
+      "att",
+      "paid"
+     ]
+    },
+    "check": {
+     "on": "computer",
+     "name": "Check the slip",
+     "note": "The slip sits next to the right amount.",
+     "do": [
+      "ok"
+     ],
+     "when": {
+      "how": "transfer"
+     }
+    },
+    "redo": {
+     "on": "phone",
+     "name": "Send a new slip",
+     "note": "They see the reason, not only “wrong”.",
+     "do": [
+      "paid"
+     ]
+    },
+    "late": {
+     "on": "phone",
+     "name": "Time ran out",
+     "note": "The time opens again for others.",
+     "do": [
+      "again"
+     ]
+    },
+    "done": {
+     "on": "phone",
+     "name": "Booked",
+     "note": "What is paid, and what is left."
+    }
+   },
+   "routes": [
+    {
+     "name": "Booking",
+     "icon": "calendar-check",
+     "path": [
+      "pick",
+      "time",
+      "sum",
+      "pay",
+      "check",
+      "done"
+     ]
+    },
+    {
+     "name": "Wrong slip",
+     "icon": "circle-x",
+     "when": {
+      "how": "transfer"
+     },
+     "path": [
+      {
+       "id": "pay",
+       "set": {
+        "wrong": true
+       }
+      },
+      {
+       "id": "check",
+       "do": [
+        "bad"
+       ],
+       "set": {
+        "wrong": true
+       }
+      },
+      "redo",
+      {
+       "id": "check",
+       "set": {
+        "wrong": false
+       }
+      },
+      "done"
+     ]
+    },
+    {
+     "name": "Time runs out",
+     "icon": "timer",
+     "path": [
+      {
+       "id": "pay",
+       "do": []
+      },
+      "late",
+      "time"
+     ]
+    },
+    {
+     "name": "Shop settings",
+     "icon": "settings",
+     "path": [
+      "setup",
+      "pick"
+     ]
+    }
+   ]
+  },
+  {
+   "type": "decisions",
+   "heading": "Choose, and watch the design change",
+   "questions": [
+    {
+     "id": "which",
+     "show": "pick",
+     "prompt": "Which services take a deposit?",
+     "options": [
+      {
+       "id": "some",
+       "icon": "list-checks",
+       "label": "Only some",
+       "recommended": true
+      },
+      {
+       "id": "all",
+       "icon": "layers",
+       "label": "All"
+      }
+     ]
+    },
+    {
+     "id": "how",
+     "show": "pay",
+     "prompt": "How do customers pay it?",
+     "options": [
+      {
+       "id": "transfer",
+       "icon": "landmark",
+       "label": "Transfer + slip",
+       "recommended": true
+      },
+      {
+       "id": "qr",
+       "icon": "qr-code",
+       "label": "QR code"
+      }
+     ]
+    },
+    {
+     "id": "much",
+     "show": "sum",
+     "prompt": "How much?",
+     "options": [
+      {
+       "id": "fixed",
+       "icon": "banknote",
+       "label": "฿200 each",
+       "recommended": true
+      },
+      {
+       "id": "half",
+       "icon": "percent",
+       "label": "Half the price"
+      }
+     ]
+    },
+    {
+     "id": "look",
+     "show": "pick",
+     "prompt": "Which colour?",
+     "options": [
+      {
+       "id": "rose",
+       "colour": "#a8325f",
+       "label": "Rose"
+      },
+      {
+       "id": "plum",
+       "colour": "#5f3dc4",
+       "label": "Plum"
+      },
+      {
+       "id": "leaf",
+       "colour": "#0b6b5e",
+       "label": "Leaf"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "flow",
+   "heading": "How it works",
+   "lanes": [
+    "Customer",
+    "Shop"
+   ],
+   "nodes": [
+    {
+     "id": "book",
+     "lane": 0,
+     "icon": "calendar-check",
+     "label": "Books",
+     "note": "Picks a service and time, and sees the deposit."
+    },
+    {
+     "id": "pay",
+     "lane": 0,
+     "icon": "landmark",
+     "label": "Transfers",
+     "note": "Copies the shop's account number into the bank app."
+    },
+    {
+     "id": "slip",
+     "lane": 0,
+     "icon": "receipt",
+     "label": "Attaches slip",
+     "note": "The shop gets it at once."
+    },
+    {
+     "id": "check",
+     "lane": 1,
+     "icon": "search-check",
+     "label": "Checks bank",
+     "note": "Staff look for the money in the bank app."
+    },
+    {
+     "id": "done",
+     "lane": 0,
+     "icon": "circle-check",
+     "label": "Confirmed",
+     "note": "The deposit comes off the bill on the day."
+    }
+   ],
+   "routes": [
+    {
+     "label": "Slip is right",
+     "path": [
+      "book",
+      "pay",
+      "slip",
+      "check",
+      "done"
+     ]
+    },
+    {
+     "label": "Slip is wrong",
+     "path": [
+      "book",
+      "pay",
+      "slip",
+      "check",
+      "slip",
+      "check",
+      "done"
+     ],
+     "back": "The shop asks for a new slip, with a reason."
+    }
+   ]
+  },
+  {
+   "type": "stages",
+   "heading": "Build order",
+   "items": [
+    {
+     "icon": "settings",
+     "title": "Shop settings",
+     "get": "Pick services, amount and bank account.",
+     "done": "One test shop is set up."
+    },
+    {
+     "icon": "smartphone",
+     "title": "Customer page",
+     "get": "Pay and attach a slip on the phone.",
+     "done": "A test booking waits for the shop."
+    },
+    {
+     "icon": "monitor-check",
+     "title": "Slip check",
+     "get": "Confirm, or ask for a new slip.",
+     "done": "Right and wrong slips both work."
+    },
+    {
+     "icon": "store",
+     "title": "One real shop",
+     "get": "Use it for real before opening to all.",
+     "done": "The shop says it works."
+    }
+   ]
+  },
+  {
+   "type": "money",
+   "heading": "Price",
+   "note": "Example prices, not a real quote",
+   "vat": 7,
+   "items": [
+    {
+     "id": "base",
+     "icon": "landmark",
+     "label": "Deposit by transfer",
+     "hint": "Slip and staff check",
+     "price": 18000,
+     "fixed": true
+    },
+    {
+     "id": "line",
+     "icon": "message-circle",
+     "label": "LINE reminder",
+     "hint": "The day before",
+     "price": 6000,
+     "on": true
+    },
+    {
+     "id": "qr",
+     "icon": "qr-code",
+     "label": "QR payment",
+     "hint": "Confirms by itself",
+     "price": 12000,
+     "on": false
+    },
+    {
+     "id": "care",
+     "icon": "headset",
+     "label": "Support",
+     "hint": "Any time you need it",
+     "price": 900,
+     "per": "month",
+     "on": false
+    }
+   ],
+   "pay": [
+    {
+     "share": 50,
+     "label": "To start"
+    },
+    {
+     "share": 50,
+     "label": "When you accept"
+    }
+   ]
+  },
+  {
+   "type": "chips",
+   "heading": "Not included",
+   "items": [
+    {
+     "icon": "credit-card",
+     "label": "Card payments"
+    },
+    {
+     "icon": "undo-2",
+     "label": "Automatic refunds"
+    },
+    {
+     "icon": "users",
+     "label": "Group bookings"
+    }
+   ]
+  }
+ ]
+}

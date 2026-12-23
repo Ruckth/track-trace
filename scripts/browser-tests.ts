@@ -74,6 +74,7 @@ async function main() {
           "tests/browser/first-screen.test.ts",
           "tests/browser/encoders.test.ts",
           "tests/browser/page-templates.test.ts",
+          "tests/browser/page-plans.test.ts",
           "tests/browser/page-worker.test.ts",
           "tests/browser/page-tools.test.ts",
         ] : []),

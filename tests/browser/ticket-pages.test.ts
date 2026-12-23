@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after } from "node:test";
+import sharp from "sharp";
 import type { Id } from "../../convex/_generated/dataModel";
 import { api } from "../../convex/_generated/api";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
@@ -25,13 +26,23 @@ function asGuide(content: Content) {
   ] };
 }
 
-async function publish(token: string, id: Id<"tickets">, key = crypto.randomUUID(), change: (content: Content) => object = content => content) {
+const plans = new URL("../fixtures/page-plans/", import.meta.url);
+/** The booking plan: a live design, choices and a price. Its pictures are plain colours. */
+async function asPlan() {
+  const colour = (background: string) => sharp({ create: { width: 320, height: 240, channels: 3, background } }).png().toBuffer();
+  const pictures = await Promise.all(["n-1", "n-2", "n-3", "n-cover"].map(async (name, index) => ({ path: `${name}.png`, bytes: await colour(["#c9a2b4", "#a2b4c9", "#b4c9a2", "#d8c8b0"][index]) })));
+  return { content: JSON.parse(await readFile(new URL("booking.json", plans), "utf8")) as object, files: [...pictures, { path: "booking.html", bytes: await readFile(new URL("booking.html", plans)) }] };
+}
+
+async function publish(token: string, id: Id<"tickets">, key = crypto.randomUUID(), change: (content: Content) => object = content => content, plan?: Awaited<ReturnType<typeof asPlan>>) {
   const { siteUrl } = await convex.query(api.pages.publishTarget, { token });
   const ticket = (await convex.query(api.tickets.getTicket, { token, id }))!, reference = formatTicketNumber(ticket.ticketNumber, ticket.projectKey);
   const names = ["before.avif", "pay.avif", "settings.avif", "slip.avif"];
   // A name of its own, so what an earlier test left on the Ticket is never mistaken for this page.
   const title = `Deposits ${crypto.randomUUID().slice(0, 8)}`;
-  const body = templateFormData(JSON.stringify({ ...change(JSON.parse(await readFile(new URL("result.json", example), "utf8")) as Content), title }), await Promise.all(names.map(async path => ({ path, blob: new Blob([await readFile(new URL(path, example))]) }))));
+  const files = plan?.files ?? await Promise.all(names.map(async path => ({ path, bytes: await readFile(new URL(path, example)) })));
+  const content = plan?.content ?? change(JSON.parse(await readFile(new URL("result.json", example), "utf8")) as Content);
+  const body = templateFormData(JSON.stringify({ ...content, title }), files.map(({ path, bytes }) => ({ path, blob: new Blob([new Uint8Array(bytes)]) })));
   const response = await fetch(`${siteUrl}/v1/tickets/${reference}/pages`, { method: "POST", body, headers: { Authorization: `Bearer ${token}`, "Idempotency-Key": key } });
   const page = await response.json() as { pageId: Id<"ticketPages">; appUrl: string; code?: string };
   assert.equal(response.status, 201, JSON.stringify(page));
@@ -281,5 +292,36 @@ test("a Guide opens in the app's language and colours, comes back to the same st
     await viewer.getByRole("button", { name: copy("en", "newTicket", undefined, "customer"), exact: true }).tap();
     await page.getByRole("dialog", { name: copy("en", "newTicket", undefined, "customer") }).waitFor();
     assert.deepEqual(real(errors).filter(message => !/ERR_FAILED/.test(message)), []);
+  } finally { await context.close(); }
+});
+
+for (const [language, viewport] of [["th", { width: 390, height: 844 }], ["en", { width: 1280, height: 800 }]] as const satisfies [Language, object][]) test(`a Plan plays inside the app, and a link to its price asks twice (${language})`, async () => {
+  const { page, context, token, errors } = await open(await browsers.get(), "staff", language, undefined, { viewport });
+  try {
+    const id = seed.tickets[1], published = await publish(token, id, undefined, undefined, await asPlan()), { title } = published;
+    await page.goto(published.appUrl.replace(/^https?:\/\/[^/]+/, baseURL));
+    const viewer = page.getByRole("dialog", { name: title }), shown = viewer.frameLocator("iframe");
+    await shown.locator(".dcap .n", { hasText: /^1\/6/ }).waitFor();
+    // Two locked frames deep, under the headers of the real page Worker.
+    const design = shown.locator(".dev.ph iframe").contentFrame();
+    await design.getByText("Mali Nails").first().waitFor();
+    assert.ok(await design.locator("img").first().evaluate((image: HTMLImageElement) => image.decode().then(() => image.naturalWidth > 0)));
+    await shown.locator('fieldset[data-question="how"] label', { has: page.locator('[value="qr"]') }).click();
+    await design.getByText("Scan to pay").waitFor();
+    if (language === "th") await shown.locator(".live").evaluate(async live => { live.scrollIntoView({ block: "start" }); const high = live.querySelector(".lead2")!.getBoundingClientRect().bottom - live.getBoundingClientRect().top; if (high > innerHeight) throw new Error(`${high} points high in ${innerHeight}`); });
+    await viewer.getByRole("button", { name: copy(language, "closeDialog") }).click();
+    await viewer.waitFor({ state: "hidden" });
+
+    await page.goto(`${baseURL}/staff?project=${published.project}&view=queue&ticket=${id}`);
+    const pages = await openPart(page.locator("#staff-ticket-detail"), copy(language, "pagesTitle"));
+    await pages.getByRole("listitem").filter({ hasText: title }).getByRole("button", { name: `${WORDS[language].share} ${title}`, exact: true }).click();
+    const dialog = page.getByRole("dialog"), warning = dialog.getByRole("status").filter({ hasText: language === "th" ? "หน้านี้มีราคา" : "This page shows a price" });
+    await dialog.getByRole("radio", { name: WORDS[language].customer }).waitFor();
+    assert.equal(await warning.count(), 0, "the customer may see their price");
+    await dialog.getByRole("radio", { name: language === "th" ? /ลิงก์/ : /link/i }).check();
+    await warning.waitFor();
+    await expectAccessible(page, `share a price ${language}`);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.deepEqual(real(errors), []);
   } finally { await context.close(); }
 });

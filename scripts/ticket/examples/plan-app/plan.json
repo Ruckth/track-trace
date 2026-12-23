@@ -1,0 +1,44 @@
+{
+  "template": "plan", "version": 1,
+  "title": "เก็บมัดจำตอนจอง",
+  "summary": "ลูกค้าจ่ายมัดจำในมือถือ ร้านยืนยันในคอมพิวเตอร์",
+  "date": "2026-12-23",
+  "parts": [
+    { "type": "design", "heading": "ลองใช้ดู", "file": "design.html",
+      "screens": {
+        "book": { "on": "phone", "name": "จองคิว", "note": "เห็นยอดมัดจำก่อนกดจอง", "do": ["time:1", "book"] },
+        "pay": { "on": "phone", "name": "จ่ายมัดจำ", "note": "พิมพ์ชื่อแล้วส่งสลิป", "set": { "name": "" }, "do": ["name", "send"] },
+        "check": { "on": "computer", "name": "ร้านตรวจสลิป", "note": "ยอดกับสลิปอยู่ข้างกัน", "do": ["ok"] },
+        "again": { "on": "phone", "name": "ขอสลิปใหม่", "note": "บอกเหตุผลให้ลูกค้ารู้", "do": ["resend"] },
+        "done": { "on": "phone", "name": "จองแล้ว", "note": "เห็นยอดที่เหลือ" }
+      },
+      "routes": [
+        { "name": "จองสำเร็จ", "icon": "calendar-check", "path": ["book", "pay", "check", "done"] },
+        { "name": "สลิปผิด", "icon": "circle-x", "path": ["pay", { "id": "check", "do": ["no"], "note": "ยอดในสลิปไม่ตรง" }, "again", "check"] }
+      ] },
+    { "type": "decisions", "heading": "เลือก แล้วดูแบบเปลี่ยน",
+      "questions": [
+        { "id": "much", "prompt": "มัดจำเท่าไร", "show": "book",
+          "options": [{ "id": "fixed", "label": "฿200 เท่ากันหมด", "icon": "banknote", "recommended": true }, { "id": "half", "label": "ครึ่งราคา", "icon": "percent" }] },
+        { "id": "look", "prompt": "สีของร้าน", "show": "book",
+          "options": [{ "id": "blue", "label": "ฟ้า", "colour": "#1457ad" }, { "id": "rose", "label": "ชมพู", "colour": "#a8325f" }] }
+      ] },
+    { "type": "flow", "heading": "ทำงานอย่างไร", "lanes": ["ลูกค้า", "ร้าน"],
+      "nodes": [
+        { "id": "book", "lane": 0, "icon": "calendar", "label": "จอง", "note": "เลือกเวลาและเห็นยอดมัดจำ" },
+        { "id": "slip", "lane": 0, "icon": "receipt", "label": "ส่งสลิป", "note": "ร้านได้รับทันที" },
+        { "id": "check", "lane": 1, "icon": "search-check", "label": "ตรวจ", "note": "ร้านดูเงินเข้าในแอปธนาคาร" },
+        { "id": "done", "lane": 0, "icon": "circle-check", "label": "ยืนยัน", "note": "หักมัดจำจากบิลในวันจริง" }
+      ],
+      "routes": [
+        { "label": "สลิปถูก", "path": ["book", "slip", "check", "done"] },
+        { "label": "สลิปผิด", "path": ["book", "slip", "check", "slip", "check", "done"], "back": "ร้านขอสลิปใหม่พร้อมเหตุผล" }
+      ] },
+    { "type": "stages", "heading": "ลำดับการทำ",
+      "items": [
+        { "icon": "smartphone", "title": "หน้าลูกค้า", "get": "จ่ายและแนบสลิปได้", "done": "คิวทดสอบขึ้นว่ารอตรวจ" },
+        { "icon": "monitor-check", "title": "หน้าร้าน", "get": "ยืนยันหรือขอสลิปใหม่ได้", "done": "สลิปถูกและผิดทำงานทั้งคู่" }
+      ] },
+    { "type": "chips", "heading": "ยังไม่รวม", "items": [{ "icon": "credit-card", "label": "จ่ายด้วยบัตร" }, { "icon": "undo-2", "label": "คืนเงินอัตโนมัติ" }] }
+  ]
+}

@@ -56,8 +56,16 @@ async function picturesBeside(folder: string) {
   return found;
 }
 
+/** The design files next to the JSON file. A saved web page can be large; nothing that large is a design. */
+async function designsBeside(folder: string) {
+  const names = (await readdir(folder, { withFileTypes: true })).filter(item => item.isFile() && !item.name.startsWith(".") && /\.html$/i.test(item.name)).slice(0, 50).map(item => item.name);
+  const read = await Promise.all(names.map(async name => (await lstat(join(folder, name))).size > 1024 * 1024 ? [] : [[name.normalize("NFC"), await readFile(join(folder, name), "utf8")] as const]));
+  return Object.fromEntries(read.flat());
+}
+
 export type PreparedPicture = { name: string; file: string; type: string; bytes: Uint8Array<ArrayBuffer> } & PictureSize;
-export type CheckedPage = { page: TemplatePage; source: string; html: string; pictures: PreparedPicture[]; warnings: PageProblem[]; codeBytes: number };
+export type DesignCode = { name: string; code: string };
+export type CheckedPage = { page: TemplatePage; source: string; html: string; pictures: PreparedPicture[]; /** The design file the page uses. */ designs: DesignCode[]; warnings: PageProblem[]; codeBytes: number };
 
 /** The pictures the command took earlier. */
 const takenPath = (folder: string, name: string) => join(folder, LOOK_FOLDER, ...name.split("/"));
@@ -76,7 +84,7 @@ export async function readTemplatePage(path: string, options: { stage?: PageStag
   const folder = dirname(file);
   const sizes: Record<string, PictureSize> = {};
   for (const name of await picturesBeside(folder)) sizes[name] = { width: 0, height: 0 };
-  const draft = parsePage(source, sizes, { toTake: true });
+  const designs = await designsBeside(folder), draft = parsePage(source, sizes, { toTake: true, designs });
   if (draft.problems.length) throw contentError(draft.problems);
   let took = 0;
   const seen: PageProblem[] = [];
@@ -87,7 +95,7 @@ export async function readTemplatePage(path: string, options: { stage?: PageStag
     seen.push(...result.warnings);
     for (const name of await readdir(join(folder, LOOK_FOLDER, TAKEN_FOLDER)).catch(() => [])) sizes[`${TAKEN_FOLDER}/${name}`] = { width: 0, height: 0 };
   }
-  const parsed = parsePage(source, sizes);
+  const parsed = parsePage(source, sizes, { designs });
   if (!parsed.page) throw contentError(parsed.problems);
   const { page } = parsed, warnings = [...parsed.warnings, ...seen], places = paperPlaces(page), names = pagePictures(page);
   const pictures: PreparedPicture[] = [], forPage: Record<string, PagePicture> = {}, inside = firstPicture(page);
@@ -113,30 +121,36 @@ export async function readTemplatePage(path: string, options: { stage?: PageStag
   if (problems.length) throw contentError(problems);
   const html = renderPage(page, forPage);
   const first = inside && forPage[inside].data;
-  return { page, source, took, html, pictures, warnings, codeBytes: gzipSync(first ? html.split(first).join("") : html).length };
+  const used = page.parts.flatMap(part => part.type === "design" ? [{ name: part.file, code: part.code }] : []);
+  return { page, source, took, html, pictures, designs: used, warnings, codeBytes: gzipSync(first ? html.split(first).join("") : html).length };
 }
 
 /** Whether the file names something on a screen, so pictures have to be taken or were taken. */
-const asksForPictures = (source: string) => /"(?:target|file)"\s*:/.test(source);
+const asksForPictures = (source: string) => /"target"\s*:/.test(source);
 
 export function contentError(problems: readonly PageProblem[]) {
   return inputError("PAGE_CONTENT_INVALID", `Fix ${problems.length === 1 ? "this" : `these ${problems.length} things`} in the content file:\n${problemLines(problems).map(line => `  ${line}`).join("\n")}`);
 }
+
+/** A file opened from the disk may not show other files inside a design's frame, so there its pictures are part of the page. */
+const forLooking = ({ page, html, pictures }: CheckedPage) => pictures.filter(picture => page.parts.some(part => part.type === "design" && part.pictures.includes(picture.name)))
+  .reduce((text, picture) => text.split(picture.file).join(`data:${picture.type};base64,${Buffer.from(picture.bytes).toString("base64")}`), html);
 
 /** Draws the page next to its content file, exactly as it will be published. */
 export async function checkPage(path: string, options: { stage?: PageStage } = {}) {
   const checked = await readTemplatePage(path, options);
   const look = join(dirname(resolve(path)), LOOK_FOLDER), name = `${basename(path).replace(/\.json$/i, "")}.html`;
   await mkdir(look, { recursive: true });
-  const sheetsNow = async () => (await Promise.all((await readdir(look)).filter(file => /^sheet.*\.jpg$/.test(file)).sort().map(async file => sha256Hex(new Uint8Array(await readFile(join(look, file))))))).join();
+  const sheetsNow = async () => (await Promise.all((await readdir(look)).filter(file => /^(sheet.*|design)\.jpg$/.test(file)).sort().map(async file => sha256Hex(new Uint8Array(await readFile(join(look, file))))))).join();
   const sheetsBefore = await sheetsNow();
   // What was taken stays, so the next check is quick. Everything else is made again.
   for (const old of await readdir(look)) if (old !== TAKEN_FOLDER && old !== "taken.json") await rm(join(look, old), { recursive: true });
   await writeFile(join(look, ".gitignore"), "*\n");
-  await writeFile(join(look, name), checked.html);
+  await writeFile(join(look, name), forLooking(checked));
   for (const picture of checked.pictures) await writeFile(join(look, picture.file), picture.bytes);
-  const { drawSheets } = await import("../pages/sheet"), sheets = await drawSheets(checked.page, checked.pictures, look);
-  const { played, problems } = await play(checked);
+  const { drawSheets, drawDesignSheet } = await import("../pages/sheet");
+  const [sheets, { played, problems, warnings, shots }] = await Promise.all([drawSheets(checked.page, checked.pictures, look), play(checked)]);
+  sheets.push(...await drawDesignSheet(checked.page, shots, look));
   if (problems.length) throw inputError("PAGE_DOES_NOT_PLAY", `The page is drawn, but it does not play:\n${problems.map(problem => `  ${problem}`).join("\n")}\n  page: ${shown(join(look, name))}`);
   const steps = checked.page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items) : []);
   return {
@@ -144,19 +158,27 @@ export async function checkPage(path: string, options: { stage?: PageStage } = {
     steps: steps.length, moves: steps.reduce((sum, step) => sum + step.moves.length, 0), pictures: checked.pictures.length,
     codeBytes: checked.codeBytes, pictureBytes: checked.pictures.reduce((sum, picture) => sum + picture.bytes.length, 0),
     ...(sheets.length ? { sheet: sheets.map(sheet => shown(join(look, sheet))) } : {}), took: checked.took, sameSheet: sheetsBefore !== "" && sheetsBefore === await sheetsNow(),
-    warnings: problemLines(checked.warnings), played,
+    warnings: [...problemLines(checked.warnings), ...warnings], played,
   };
 }
 
 /** Without the browser the page is still right; it only was not seen moving. */
-async function play({ html, pictures }: CheckedPage) {
-  const [{ startBrowser }, { playPage }] = await Promise.all([import("../pages/screen"), import("../pages/play")]);
+async function play({ html, pictures, page }: CheckedPage) {
+  const [{ startBrowser }, { playPage }, { playDesign }] = await Promise.all([import("../pages/screen"), import("../pages/play"), import("../pages/play-design")]);
   const browser = await startBrowser().catch(() => undefined);
-  if (!browser) return { played: false, problems: [] };
-  try { return { played: true, problems: await playPage(browser, html, pictures) }; } finally { await browser.close(); }
+  if (!browser) return { played: false, problems: [], warnings: [], shots: [] };
+  try {
+    const [problems, design] = await Promise.all([playPage(browser, html, pictures), playDesign(browser, html, pictures, page)]);
+    return { played: true, problems: [...new Set([...problems, ...design.problems])], warnings: design.warnings, shots: design.shots };
+  } finally { await browser.close(); }
 }
 
 /** What `page names` answers. */
 export async function pageNames(address: string, options: { as?: string; device: "phone" | "computer"; lang: PageLanguage; taps: string[] }) {
   return await (await import("../pages/take")).screenNames(address, options);
+}
+
+/** What `page grab` answers. */
+export async function pageGrab(address: string, options: { out: string; name: string; as?: string; device: "phone" | "computer"; lang: PageLanguage; taps: string[]; part?: string }) {
+  return await (await import("../pages/grab")).grabScreen(address, options);
 }
