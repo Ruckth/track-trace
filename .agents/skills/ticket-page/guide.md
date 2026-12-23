@@ -7,6 +7,7 @@ in two languages that runs. Moves (`act`, `target`, `in`, `value`, `file`, `open
 ## Two languages
 
 - Thai is always there. Write `{ "th": "…", "en": "…" }` everywhere, or Thai text only.
+  For Thai only, also write `"screen": { "device": "phone", "lang": "th" }`.
 - Leave `lang` out of `screen`, and the command takes every picture in both languages. Then give
   `target`, `in` and `value` per language too:
   `"target": { "th": "button:ส่งเรื่อง", "en": "button:Send" }`.
@@ -31,6 +32,7 @@ in two languages that runs. Moves (`act`, `target`, `in`, `value`, `file`, `open
 - One section per task, 2 to 6 steps each. Every section starts with its own `open`, so it can be
   taken again alone.
 - One action per step. What came of it goes in `result`, with a last move that only looks.
+  After `attach` leave that move out: its picture shows the photo already.
 - What the app does not show, such as a printed page or a phone call, goes in `help`.
 - Customers read "issue" and "เรื่อง", staff read "Ticket".
 - Length limits: `do` 90, `more` and `result` 100, `say` 24, `answer` 160, `means` 90 characters.

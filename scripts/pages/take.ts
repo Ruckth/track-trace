@@ -313,7 +313,8 @@ export async function takePictures(source: string, folder: string, look: string,
 export async function namesWhenReady(screen: Screen) {
   // The first names can come a moment after the page.
   let listed = await screen.listed();
-  for (let tries = 0; tries < 20 && listed.names.length < 3; tries++) { await new Promise(done => setTimeout(done, 250)); listed = await screen.listed(); }
+  for (let tries = 0; tries < (listed.names.length ? 20 : 80) && listed.names.length < 3; tries++) { await new Promise(done => setTimeout(done, 250)); listed = await screen.listed(); }
+  if (!listed.names.length) throw new ScreenStop("this screen shows nothing yet. Is the app still starting? Try again");
   // A part that loads later must not be missing.
   for (let tries = 0, before = ""; tries < 10 && before !== JSON.stringify(listed); tries++) {
     before = JSON.stringify(listed);

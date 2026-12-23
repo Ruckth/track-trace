@@ -167,7 +167,7 @@ export async function checkPage(path: string, options: { stage?: PageStage; reta
     template: checked.page.template, page: shown(join(look, name)),
     steps: steps.length, moves: steps.reduce((sum, step) => sum + step.moves.length, 0), ...(problemsFound.length ? { found: problemsFound.length, left: problemsFound.filter(isLeft).length } : {}), pictures: checked.pictures.length,
     codeBytes: checked.codeBytes, pictureBytes: checked.pictures.reduce((sum, picture) => sum + picture.bytes.length, 0),
-    ...(sheets.length ? { sheet: sheets.map(sheet => shown(join(look, sheet))) } : {}), took: checked.took, ...(checked.changed ? { changed: checked.changed } : {}), sameSheet: sheetsBefore !== "" && sheetsBefore === await sheetsNow(),
+    ...(sheets.length ? { sheet: sheets.map(sheet => shown(join(look, sheet))) } : {}), took: checked.took, ...(!checked.took && checked.pictures.some(picture => isTaken(picture.name)) ? { kept: true as const } : {}), ...(checked.changed ? { changed: checked.changed } : {}), sameSheet: sheetsBefore !== "" && sheetsBefore === await sheetsNow(),
     warnings: [...problemLines(checked.warnings), ...warnings], played,
   };
 }

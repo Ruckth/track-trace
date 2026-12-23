@@ -1,7 +1,8 @@
 # Check: what is wrong, and what is left
 
 For the team, after somebody looked through several screens. One table: screens down, kinds of
-problem across. `page new check` writes an example that runs: change its words and names.
+problem across. `page new check` writes an example that runs: change its words and names. Its words
+are Thai. For an English page set `languages` to `["en"]` and write English everywhere.
 
 ```json
 { "place": "form", "kind": "use", "level": "medium", "status": "planned",
@@ -19,7 +20,13 @@ problem across. `page new check` writes an example that runs: change its words a
 | `before` | `open`, `target`, and `tap` for what to press first (`"field:Name=words"` types). Kinds of names: [result.md](result.md), "A move" |
 | `after` | The same, for `fixed` and `half` |
 
-Never write a total. The page counts and sorts, worst first. `half` counts as left.
+Never write a total. The page counts, and `half` counts as left. Problems on the same screen share
+one picture. The sheet goes screen by screen, in the order of the page.
+
+- Nobody said how to fix it? Write your own idea in `fix`, and say in `summary` that the fixes are
+  ideas.
+- Is a problem not true on the picture, or less serious than you were told? Write what the picture
+  shows, and tell the person who asked.
 
 ## After a fix
 

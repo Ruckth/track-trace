@@ -8,17 +8,23 @@ import { TALL } from "../../shared/page-templates/limits";
 import type { Box, PageLanguage, TemplatePage, View, Words } from "../../shared/page-templates/types";
 
 type Picture = { name: string; bytes: Uint8Array; width: number; height: number };
-const TALL_WIDTH = 260, WIDE_WIDTH = 528, GAP = 8, LABEL = 48, SHEET_WIDTH = 5 * TALL_WIDTH + 4 * GAP;
+const TALL_WIDTH = 260, WIDE_WIDTH = 528, GAP = 8, LABEL = 82, SHEET_WIDTH = 5 * TALL_WIDTH + 4 * GAP;
 /** More than this is too small to judge on one picture. */
 const PER_SHEET = 20;
 
 const escape = (text: string) => text.replace(/[&<>]/g, letter => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[letter]!);
 const one = (words: Words | undefined, language: PageLanguage) => plainText(words === undefined ? "" : typeof words === "string" ? words : words[language] ?? words.th ?? words.en ?? "");
 
-/** Letters that fit in one line of the sheet; Thai vowels above and below take no room. */
-function cut(text: string, width: number) {
-  const letters = text.match(/\P{M}\p{M}*/gu) ?? [], fits = Math.floor(width / 7.2);
-  return letters.length > fits ? `${letters.slice(0, fits - 1).join("")}…` : text;
+/** The words in at most `most` lines; Thai vowels above and below take no room, and Thai breaks anywhere. */
+function wrapped(text: string, width: number, most: number) {
+  const fits = Math.floor(width / 7.2), found: string[] = [];
+  let letters: string[] = text.match(/\P{M}\p{M}*/gu) ?? [];
+  while (letters.length > fits && found.length < most - 1) {
+    const space = letters.lastIndexOf(" ", fits), at = space > fits / 2 ? space : fits;
+    found.push(letters.slice(0, at).join(""));
+    letters = letters.slice(letters[at] === " " ? at + 1 : at);
+  }
+  return [...found, letters.length > fits ? `${letters.slice(0, fits - 1).join("")}…` : letters.join("")];
 }
 
 function marks({ spot, on, from }: View, width: number, height: number, [label, words]: readonly [string, string]) {
@@ -26,7 +32,7 @@ function marks({ spot, on, from }: View, width: number, height: number, [label, 
     `<rect x="${left * width / 100}" y="${top * height / 100}" width="${wide * width / 100}" height="${high * height / 100}" rx="4" fill="none" stroke="${colour}" stroke-width="${line}" ${more}/>`;
   return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height + LABEL}">${frame(spot, "#e11d48", 3)}${on ? frame(on, "#2563eb", 1.5) : ""}${from ? frame(from, "#e11d48", 1.5, 'stroke-dasharray="4 3"') : ""}${lines(width, height, label, words)}</svg>`);
 }
-const lines = (width: number, height: number, label: string, more: string) => `<rect y="${height}" width="${width}" height="${LABEL}" fill="#111827"/><g font-family="Thonburi,Noto Sans Thai,Helvetica,Arial,sans-serif"><text x="7" y="${height + 19}" font-size="14" fill="#fff">${escape(cut(label, width))}</text><text x="7" y="${height + 38}" font-size="12.5" fill="#cbd5e1">${escape(cut(more, width))}</text></g>`;
+const lines = (width: number, height: number, label: string, more: string) => `<rect y="${height}" width="${width}" height="${LABEL}" fill="#111827"/><g font-family="Thonburi,Noto Sans Thai,Helvetica,Arial,sans-serif"><text x="7" y="${height + 19}" font-size="14" fill="#fff">${escape(wrapped(label, width, 1)[0])}</text>${wrapped(more, width, 3).map((line, index) => `<text x="7" y="${height + 38 + index * 17}" font-size="12.5" fill="#cbd5e1">${escape(line)}</text>`).join("")}</g>`;
 const words = (width: number, height: number, label: string, more: string) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height + LABEL}">${lines(width, height, label, more)}</svg>`);
 
 type Cell = { input: Buffer; width: number; height: number };

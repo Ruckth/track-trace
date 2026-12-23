@@ -28,6 +28,7 @@ change its words and moves. `status`, `needs`, `numbers`, `compare` and `links` 
 - `names` says `(icon only)` when a button has no words. Then say what the icon looks like in `do`.
 - `file`: `sample:slip` (a Thai transfer slip), `sample:screen` (a till with a printer error),
   `sample:counter` (a shop counter), or a photo next to the JSON file.
+  On the screen it is called `image:slip.png`.
 - A `tap` picture is from before the tap. End with a move that only looks (`target` without
   `act`), so the reader sees what came of it, and write `result` from what that picture shows.
 - `say`: at most 24 characters. Up to 4 moves in a step.
@@ -49,4 +50,5 @@ A Result needs `checks`, and `steps` or `compare`.
 `page new result <folder> --own-pictures` writes an example. Put PNG, JPEG, WebP or AVIF files next to the JSON file:
 `{ "picture": "after.png", "act": "tap", "target": "text:บันทึก" }`. A Mac finds the word on the
 picture. Take the picture **after** the action. For `switch`, `check` and `attach`, and on other
-computers, write `"spot": [left, top, width, height]` and `"on"` in percent of the picture.
+computers, write `"spot": [left, top, width, height]` and `"on"` in percent of the picture. `scan` and a move that
+only looks need `spot` alone.
