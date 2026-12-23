@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isWorkspacePath, linkedTicket, preloadPlan } from "../src/app/workspace-plan";
+import { isWorkspacePath, preloadPlan } from "../src/app/workspace-plan";
 import { APP_PATHS } from "../src/lib/app-routes";
 
 test("a workspace address fetches its own workspace at once, with only the parts it opens", () => {
@@ -16,6 +16,8 @@ test("a workspace address fetches its own workspace at once, with only the parts
   assert.deepEqual(preloadPlan("/customer", "?view=board", false), now("customer"));
   assert.deepEqual(preloadPlan("/customer", "?ticket=POS-0001", false), now("customer", "ticket"));
   assert.deepEqual(preloadPlan("/customer", "?ticket=POS-0001&ask=k57", true), now("customer", "answer"));
+  // An unusable value falls back like it does in the workspace.
+  assert.deepEqual(preloadPlan("/staff", "?view=unknown&ticket=not%20an%20id", false), now("staff", "board"));
 });
 
 test("sign-in pages wait until they are idle and ask for no signed-in data", () => {
@@ -32,14 +34,4 @@ test("sign-in pages wait until they are idle and ask for no signed-in data", () 
     assert.equal(preloadPlan(path, "", false), null);
     assert.equal(isWorkspacePath(path), false);
   }
-});
-
-test("only a workspace address that names a Project and a Ticket asks for that Ticket early", () => {
-  assert.deepEqual(linkedTicket("/staff", "?project=pos&ticket=POS-0001"), { project: "POS", ticket: "POS-0001" });
-  assert.deepEqual(linkedTicket("/customer/", "?project=POS&ticket=v57abc&ask=k57"), { project: "POS", ticket: "v57abc" });
-  // The workspace picks the Project first, or refuses the value.
-  assert.equal(linkedTicket("/staff", "?ticket=POS-0001"), null);
-  assert.equal(linkedTicket("/staff", "?project=POS&ticket=not%20an%20id"), null);
-  assert.equal(linkedTicket("/staff/login", "?project=POS&ticket=POS-0001"), null);
-  assert.equal(linkedTicket("/", "?project=POS&ticket=POS-0001"), null);
 });

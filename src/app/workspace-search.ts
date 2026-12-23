@@ -63,6 +63,14 @@ export function customerWorkspaceSearch(search: Record<string, unknown>): Worksp
   return readSearch(customerSearch, search);
 }
 
+/** The list an address opens, with the defaults for the parts it leaves out. */
+export function workspaceList(role: "staff" | "customer", search: WorkspaceSearch, defaultView: ListView, focusOrigin: ListView = "queue") {
+  const view = search.view ?? defaultView;
+  const listView = view === "focus" ? focusOrigin : view;
+  const defaultFilter = role === "staff" && listView === "board" ? "all" as const : "active" as const;
+  return { view, listView, defaultFilter, filter: search.filter ?? (search.archived ? "archive" as const : defaultFilter) };
+}
+
 /** A different Project starts with its own view and a fresh result set. */
 export function projectWorkspaceSearch(search: WorkspaceSearch, project: string, view?: ListView): WorkspaceSearch {
   return {

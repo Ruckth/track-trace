@@ -8,6 +8,7 @@ import type { TicketSummary } from "../../../shared/ticket-contracts";
 import { useRoutingSettings } from "@/features/routing/adapters/convex";
 import { useRoutingCopy } from "@/features/routing/routing-copy";
 import { ShopChip, ShopDialog } from "@/features/shop/shop-entry";
+import { defaultStaffView, isPhone } from "@/app/workspace-plan";
 import { NoProjects, useCurrentProject } from "@/components/project-controls";
 import { NewProjectDialog, ProjectMembersDialog } from "@/components/project-dialogs";
 import { preloadStaffBoard, TicketExplorer, TicketFilterFields, useTicketFilterRules } from "@/components/ticket-explorer";
@@ -83,7 +84,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const staffCopy = useStaffCopy();
   const { copy: routingCopy } = useRoutingCopy();
   // Initial viewport chooses the default. Rotating a phone keeps the staff member in the same view.
-  const [defaultView] = useState<ListView>(() => window.matchMedia("(max-width: 639px)").matches ? "queue" : "board");
+  const [defaultView] = useState(() => defaultStaffView(isPhone()));
   const nav = useWorkspaceNavigation("staff", defaultView);
   const { projects, current: project, select: selectProject } = useCurrentProject(nav.project, nav.selectProject);
   const heldReplies = useHeldReplies();

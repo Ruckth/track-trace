@@ -1,12 +1,13 @@
 import type { TicketAssignmentFilter } from "../../../shared/ticket-routing";
 import { useEffect, useMemo } from "react";
 import { mergeQueueLanes } from "@/lib/staff-ticket-queue";
-import { BOARD_COLUMNS } from "@/lib/kanban-board";
 import { useStaffLanes } from "./lane-adapter";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
-import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
+import { usePaginatedQuery } from "./adapters/early-pages";
 import { customerQueuePageArgs, type CustomerQueueGroup } from "./customer-queue";
+import { staffListReads } from "./list-reads";
 import { isTicketSearchWithinLimits } from "../../../shared/ticket-contracts";
 
 /** Browser mutation transport. Operations and rendering never construct clients. */
@@ -90,21 +91,13 @@ export function useCustomerTicketSearch(projectId: Id<"projects"> | undefined, q
 
 export function useStaffTickets(projectId: Id<"projects"> | undefined, view: string, filter: string, query: string, assignmentFilter?: TicketAssignmentFilter) {
   const invalidSearch = !isTicketSearchWithinLimits(query);
-  const archived = filter === "archive";
-  const status = BOARD_COLUMNS.find(value => value === filter);
-  const lifecycle = archived ? "archived" as const : "active" as const;
-  // Active work spans four workflow states. Separate indexed lanes avoid
-  // scanning page after page of resolved Tickets to find actionable work.
-  const useLanes = !query && !archived && (view === "board" || filter === "active");
-  const visibleStatuses = useMemo(() => BOARD_COLUMNS.filter(lane =>
-    status ? lane === status : filter !== "active" || lane !== "done"
-  ), [status, filter]);
-  const enabledLanes = useLanes ? visibleStatuses : [];
+  const { status, lifecycle, useLanes, visibleStatuses, enabledLanes, showTotals } = useMemo(
+    () => staffListReads(view, filter, query, assignmentFilter), [view, filter, query, assignmentFilter]);
   const lanes = useStaffLanes(projectId, enabledLanes, assignmentFilter);
   const page = usePaginatedQuery(api.tickets.pageTickets, projectId && !query && !useLanes ? {
     projectId, lifecycle, status, assignmentFilter,
   } : "skip", { initialNumItems: 20 });
-  const totals = useQuery(api.tickets.laneTotals, projectId && view === "board" && !query && !archived && !assignmentFilter ? { projectId } : "skip");
+  const totals = useQuery(api.tickets.laneTotals, projectId && showTotals ? { projectId } : "skip");
   const matches = useQuery(api.tickets.searchTickets, projectId && query && !invalidSearch ? {
     projectId, lifecycle, search: query, status, assignmentFilter, activeOnly: filter === "active" || undefined,
   } : "skip");

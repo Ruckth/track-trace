@@ -1,5 +1,5 @@
 import { APP_PATHS, normalizePathname } from "@/lib/app-routes";
-import { customerWorkspaceSearch, parseWorkspaceSearch, staffWorkspaceSearch } from "./workspace-search";
+import { customerWorkspaceSearch, parseWorkspaceSearch, staffWorkspaceSearch, workspaceList, type ListView } from "./workspace-search";
 
 /** Code a workspace opens with only at some addresses. */
 export type WorkspacePart = "board" | "ticket" | "answer";
@@ -18,6 +18,14 @@ export function isWorkspacePath(pathname: string) {
   return (within(path, APP_PATHS.staffHome) || isCustomerPath(path)) && !SIGN_IN_PATHS.has(path);
 }
 
+/** A workspace address, read with the workspace's own rules. */
+export function workspaceAddress(pathname: string, search: string) {
+  return (isCustomerPath(pathname) ? customerWorkspaceSearch : staffWorkspaceSearch)(parseWorkspaceSearch(search));
+}
+
+/** Phones open the queue, wider screens the board. */
+export const defaultStaffView = (phone: boolean): ListView => phone ? "queue" : "board";
+
 /**
  * The code an address will need. The address alone says which workspace opens, so
  * its code can download while the session is checked. This only fetches files:
@@ -27,21 +35,12 @@ export function preloadPlan(pathname: string, search: string, phone: boolean): W
   const path = normalizePathname(pathname);
   const customer = isCustomerPath(path);
   if (!customer && !within(path, APP_PATHS.staffHome)) return null;
-  const params = new URLSearchParams(isWorkspacePath(path) ? search : "");
+  const address = workspaceAddress(path, isWorkspacePath(path) ? search : "");
   const parts: WorkspacePart[] = [];
-  // The same defaults as StaffWorkspace: phones open the queue, wider screens the board.
-  const view = params.get("view") ?? (phone ? "queue" : "board");
-  if (!customer && view === "board" && params.get("filter") !== "archive" && !params.has("archived")) parts.push("board");
-  if (params.has("ticket")) parts.push(customer && params.has("ask") ? "answer" : "ticket");
+  const { listView, filter } = workspaceList("staff", address, defaultStaffView(phone));
+  if (!customer && listView === "board" && filter !== "archive") parts.push("board");
+  if (address.ticket) parts.push(address.ask ? "answer" : "ticket");
   return { workspace: customer ? "customer" : "staff", parts, when: isWorkspacePath(path) ? "now" : "idle" };
-}
-
-/** The Ticket an address opens, read with the workspace's own rules. Without a Project key the workspace chooses one first. */
-export function linkedTicket(pathname: string, search: string): { project: string; ticket: string } | null {
-  if (!isWorkspacePath(pathname)) return null;
-  const read = isCustomerPath(pathname) ? customerWorkspaceSearch : staffWorkspaceSearch;
-  const { project, ticket } = read(parseWorkspaceSearch(search));
-  return project && ticket ? { project, ticket } : null;
 }
 
 export const isPhone = () => window.matchMedia("(max-width: 639px)").matches;
