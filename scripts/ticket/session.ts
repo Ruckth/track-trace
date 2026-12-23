@@ -35,13 +35,23 @@ export type StaffAccess = {
   /** When the saved session itself ends. */
   expiresAt: number;
 };
-export type StaffSession = StaffAccess & { session: CurrentSession & { role: "staff"; expiresAt: number } };
+type StaffSession = StaffAccess & { session: CurrentSession & { role: "staff"; expiresAt: number } };
 
-/** A reused access token must outlive the call it is sent with. */
-const ACCESS_MARGIN_MS = 5_000;
+/**
+ * How much longer a reused access token must last. Commands send several calls
+ * with one token, for example around an upload; tokens live about a minute.
+ */
+const COMMAND_MARGIN_MS = 45_000;
+const CALL_MARGIN_MS = 5_000;
+type AccessOptions = {
+  /** An access token the deployment refused, to be replaced. */
+  rejected?: string;
+  /** The caller checks again before its next call, so a token about to expire will do. */
+  singleCall?: boolean;
+};
 
 /** The JWT's own expiry; null for anything else, which is then never reused. */
-export function accessExpiry(token: string) {
+function accessExpiry(token: string) {
   try {
     const { exp } = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8")) as { exp?: unknown };
     return typeof exp === "number" ? exp * 1000 : null;
@@ -97,11 +107,10 @@ export class TicketSessions {
    * while it lasts, otherwise a rotation. The deployment authorizes each call,
    * so no separate identity read is needed. The read-rotate-write runs under the
    * session lock: concurrent runs share the first run's rotation instead of
-   * spending the same single-use token. Pass `rejected` to replace an access
-   * token the deployment refused.
+   * spending the same single-use token.
    */
-  async access(target: Deployment, rejected?: string): Promise<StaffAccess> {
-    return await this.deps.credentials.exclusive(() => this.currentAccess(target, rejected));
+  async access(target: Deployment, options?: AccessOptions): Promise<StaffAccess> {
+    return await this.deps.credentials.exclusive(() => this.currentAccess(target, options));
   }
 
   /** `access`, plus the account behind it, checked to be active staff. */
@@ -121,7 +130,7 @@ export class TicketSessions {
   }
 
   /** Caller holds the session lock. */
-  private async currentAccess(target: Deployment, rejected?: string): Promise<StaffAccess> {
+  private async currentAccess(target: Deployment, { rejected, singleCall }: AccessOptions = {}): Promise<StaffAccess> {
     const { config, credentials, now, env, remote } = this.deps;
     const url = deploymentUrl(target === "local" ? null : await config.load(), target, undefined, env);
     const saved = await credentials.get(target);
@@ -131,7 +140,8 @@ export class TicketSessions {
       throw credentialError("SESSION_DEPLOYMENT_MISMATCH", "The saved Ticket session belongs to a different deployment URL.", target);
     }
     const { access } = saved;
-    if (access && access.token !== rejected && access.expiresAt - ACCESS_MARGIN_MS > now()) return { url, token: access.token, expiresAt: saved.expiresAt };
+    const margin = singleCall ? CALL_MARGIN_MS : COMMAND_MARGIN_MS;
+    if (access && access.token !== rejected && access.expiresAt - margin > now()) return { url, token: access.token, expiresAt: saved.expiresAt };
     const expired = saved.expiresAt <= now();
     const rotated = expired ? null : await remote.refresh(url, saved.token);
     if (rotated) return await this.save(target, url, rotated);

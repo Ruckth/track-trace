@@ -182,6 +182,12 @@ export const openReplyRequest = queryOperation({
   },
 });
 
+/** The message this request id already sent on the Ticket: a repeated call is a retry. */
+export async function messageSentBy(ctx: QueryCtx, ticketId: Id<"tickets">, requestId: string) {
+  return await ctx.db.query("ticketMessages").withIndex("by_ticket_request", q =>
+    q.eq("ticketId", ticketId).eq("requestId", normalizeRequestId(requestId))).unique();
+}
+
 export const sendMessage = mutationOperation({
   args: {
     id: v.id("tickets"), body: v.string(), requestId: v.string(),
@@ -225,8 +231,7 @@ export const sendMessage = mutationOperation({
     const mediaKeys = media.map(item => item.key);
     const requestId = normalizeRequestId(args.requestId);
 
-    const previous = await ctx.db.query("ticketMessages").withIndex("by_ticket_request", q =>
-      q.eq("ticketId", args.id).eq("requestId", requestId)).unique();
+    const previous = await messageSentBy(ctx, args.id, requestId);
     if (previous) {
       if (previous.role !== actor.role || previous.customerId !== actor.customerId || previous.staffId !== actor.staffId
         || previous.body !== body || previous.inReplyTo !== args.inReplyTo || effectiveRequestReply(previous) !== requestReply

@@ -17,7 +17,7 @@ import { toPublicTicketStatus } from "../shared/ticket-status-words";
 import { errorText } from "../shared/ticket-text";
 import { mcpTools, runTicketTool } from "../shared/ticket-tools";
 import { ticketKeyHttp } from "./functions";
-import { answerMcp } from "./mcp_protocol";
+import { answerMcp, isObject } from "./mcp_protocol";
 import { t3Digest, ticketKeyRuntime } from "./t3_config";
 
 /** Room for the longest description in Thai, escaped, with everything around it. */
@@ -77,8 +77,6 @@ async function boundedJson(request: Request): Promise<unknown> {
   } catch { return undefined; }
   finally { void reader.cancel().catch(() => {}); }
 }
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** A stable code and, from the agent operations, how to correct the call. Anything else stays private. */
 function explained(error: unknown) {

@@ -122,6 +122,20 @@ test("text search keeps the Tickets containing most of the words and says when w
   await expect(refs("!!")).rejects.toMatchObject({ data: { code: "INVALID_SEARCH" } });
 });
 
+test("text search finds every Ticket with all the words behind many with one of them", async () => {
+  const { t, staff } = await fixture();
+  const create = (title: string) => t.mutation(api.tickets.createTextTicket, { token: staff, projectKey: "APP", title, description: "", requestId: title });
+  for (let n = 0; n < 2; n++) await create(`Zebra gate ${n}`);
+  for (let n = 0; n < 25; n++) await create(`Zebra ${n}`);
+  for (let n = 2; n < 4; n++) await create(`Zebra gate ${n}`);
+  const all = await t.query(api.agent.find, { token: staff, text: "zebra gate" });
+  expect(all.tickets.map(row => row.title).sort()).toEqual([0, 1, 2, 3].map(n => `Zebra gate ${n}`));
+  expect(all).toMatchObject({ hasMore: false, search: { matchedWords: 2, words: 2, weakerHidden: true } });
+  const some = await t.query(api.agent.find, { token: staff, text: "zebra gate", limit: 3 });
+  expect(some.tickets).toHaveLength(3);
+  expect(some.hasMore).toBe(true);
+});
+
 test("read returns several Tickets with their latest messages and marks missing and archived ones", async () => {
   const { t, staff, owned } = await fixture();
   const [ref, archived] = owned;
@@ -182,6 +196,14 @@ test("a reply and its status commit together, and a retry never sends it twice",
   const [retry] = await t.mutation(api.agent.change, send);
   expect(retry).toMatchObject({ status: "done", version: first.version });
   expect((await stored()).messages.filter(message => message.body === send.reply.body)).toHaveLength(1);
+  // Someone reopens it before a late retry: the retry repeats nothing, the status included.
+  await t.mutation(api.agent.change, { token: staff, refs: [ref], status: "acknowledged" });
+  const settled = await stored();
+  const [late] = await t.mutation(api.agent.change, send);
+  expect(late).toMatchObject({ status: "acknowledged", changed: false });
+  expect(await stored()).toEqual(settled);
+  await expect(t.mutation(api.agent.change, { ...send, reply: { ...send.reply, body: "Something else." } })).rejects.toMatchObject({ data: { code: "REQUEST_ID_CONFLICT" } });
+  await t.mutation(api.agent.change, { token: staff, refs: [ref], status: "done" });
   // Reopening and replying is one call as well.
   const [reopened] = await t.mutation(api.agent.change, { token: staff, refs: [ref], status: "in_progress", reply: { body: "Looking again.", requestId: "reply-reopen" } });
   expect(reopened).toMatchObject({ status: "in_progress" });
@@ -194,6 +216,17 @@ test("another staff member can be named by an unambiguous prefix", async () => {
   await t.mutation(fixtures.staff, { email: "nok@fixture.test", name: "Nok Support", role: "staff" });
   const [row] = await t.mutation(api.agent.change, { token: staff, refs: [owned[0]], assignee: "nok" });
   expect(row.assignee).toBe("Nok Support");
+});
+
+test("a blank assignee, such as an unset shell variable, is not the only person on the team", async () => {
+  const { t, staff, owned } = await fixture();
+  const { staff: me } = await t.query(api.agent.overview, { token: staff });
+  await t.run(async ctx => {
+    for (const person of await ctx.db.query("staff").collect()) if (person.name !== me.name) await ctx.db.delete(person._id);
+  });
+  for (const assignee of ["", " "]) {
+    await expect(t.mutation(api.agent.change, { token: staff, refs: [owned[0]], assignee })).rejects.toMatchObject({ data: { code: "ASSIGNEE_NOT_FOUND" } });
+  }
 });
 
 test("agent payloads stay small", async () => {

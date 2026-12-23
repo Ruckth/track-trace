@@ -200,7 +200,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
             </div>
             <div className="flex gap-2">
               {(key.permission ? settings.ticketKeys : settings.issuing) && key.own && key.state === "available" && <Button size="sm" variant="outline" type="button"
-                onClick={() => { setTicketKey(key.permission !== null); setRotationMax(Math.floor((key.expiresAt - Date.now()) / T3_DAY_MS)); setRotationDays(""); setIntent({ kind: "rotate", keyId: key.keyId }); }}>
+                onClick={() => { setTicketKey(Boolean(key.permission)); setRotationMax(Math.floor((key.expiresAt - Date.now()) / T3_DAY_MS)); setRotationDays(""); setIntent({ kind: "rotate", keyId: key.keyId }); }}>
                 {copy.rotate}
               </Button>}
               {key.state !== "revoked" && <Button size="sm" variant="outline" type="button"

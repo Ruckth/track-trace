@@ -10,7 +10,7 @@ import { isLoopbackOrigin } from "../../shared/pilot-settings";
 import { t3BearerPattern, TICKET_KEY_PATH } from "../../shared/t3-doctor";
 import type { ConfigStore } from "./config";
 import { deploymentUrl, type Deployment } from "./deployment";
-import { authError, EXIT, TicketCliError } from "./errors";
+import { authError, EXIT, remoteError, TicketCliError } from "./errors";
 
 type Calls = typeof api.agent & { create: typeof api.tickets.createTextTicket };
 
@@ -48,8 +48,10 @@ export async function callWithKey<K extends keyof Calls>(
   });
   const body = await response.json().catch(() => null) as { value?: FunctionReturnType<Calls[K]>; code?: string } | null;
   if (response.ok && body && "value" in body) return body.value!;
-  switch (body?.code) {
-    case undefined: case "NOT_FOUND":
+  // A deployment without this route answers 404 in plain text.
+  switch (body?.code ?? (response.status === 404 ? "NOT_FOUND" : undefined)) {
+    case undefined: throw remoteError(`The deployment did not finish the call (HTTP ${response.status}).`);
+    case "NOT_FOUND":
       throw new TicketCliError("KEYS_UNAVAILABLE", "This deployment does not accept Ticket keys.", EXIT.remote,
         "An operator has to deploy the current functions and set TICKET_KEYS_ENABLED.");
     case "KEY_REJECTED": throw authError("KEY_REJECTED", "The Ticket key is wrong, expired or revoked.", NEW_KEY_HINT);

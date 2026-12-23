@@ -10,7 +10,6 @@
  * or the Ticket key in TICKET_KEY. The CLI commands, `ticket run` scripts and
  * tool definitions are thin layers over this client.
  */
-import { randomUUID } from "node:crypto";
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "../../convex/_generated/api";
 import { AgentTickets, defined, ticketRef, type AgentArgs, type AgentCall, type AgentResult, type CreateInput } from "../../shared/ticket-agent";
@@ -110,7 +109,7 @@ export class TicketClient extends AgentTickets {
   }
 
   private async connection(rejected?: string) {
-    const { url, token } = await this.sessions.access(this.deployment, rejected);
+    const { url, token } = await this.sessions.access(this.deployment, { rejected, singleCall: true });
     this.http ??= new ConvexHttpClient(url, { logger: false, skipConvexDeploymentUrlCheck: true });
     if (token !== this.bearer) this.http.setAuth(this.bearer = token);
     return this.http;
@@ -122,5 +121,3 @@ export async function connectTickets(options: { target?: Deployment } = {}): Pro
   const target = options.target ?? "dev";
   return new TicketClient(target, defaultDeps(target));
 }
-
-export const newRequestId = randomUUID;

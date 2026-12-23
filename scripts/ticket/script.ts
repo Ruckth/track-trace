@@ -13,10 +13,8 @@ function shown(value: unknown) {
   return typeof value === "string" ? value : inspect(value, { depth: 6, maxArrayLength: 200, breakLength: 160, compact: 3 });
 }
 
-/** Returns everything the script logged, then its return value. */
-export async function runScript(source: string, tt: TicketClient): Promise<string> {
-  const lines: string[] = [];
-  const result = await new AsyncFunction("tt", "console", source)(tt, { log: (...values: unknown[]) => { lines.push(values.map(shown).join(" ")); } });
-  if (result !== undefined) lines.push(shown(result));
-  return lines.join("\n") || "done; the script printed and returned nothing";
+/** Prints everything the script logs, then its return value. */
+export async function runScript(source: string, tt: TicketClient, print: (line: string) => void) {
+  const result = await new AsyncFunction("tt", "console", source)(tt, { log: (...values: unknown[]) => print(values.map(shown).join(" ")) });
+  if (result !== undefined) print(shown(result));
 }

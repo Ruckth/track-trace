@@ -82,8 +82,8 @@ export function changedText(rows: ChangedTicket[], now = Date.now()) {
   ].join("\n");
 }
 
-type Error = { code: string; message: string; hint?: string; requestId?: string; cleanupUnknown?: boolean };
-export function errorText({ code, message, hint, requestId, cleanupUnknown }: Error) {
+type Failure = { code: string; message: string; hint?: string; requestId?: string; cleanupUnknown?: boolean };
+export function errorText({ code, message, hint, requestId, cleanupUnknown }: Failure) {
   return [`error ${code}: ${message}`, hint, requestId && `Retry with --request-id ${requestId}; a new id could create a duplicate.`,
     cleanupUnknown && "Uploaded files could not be confirmed as removed."].filter(Boolean).join("\n");
 }

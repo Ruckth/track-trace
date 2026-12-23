@@ -6,7 +6,7 @@
 import type { AgentTickets, CreateInput, FindInput, UpdateInput } from "./ticket-agent";
 import { inputError } from "./ticket-errors";
 import { MAX_URGENCY_SCORE, MIN_URGENCY_SCORE } from "./ticket-state";
-import { changedText, commandText, foundText, overviewText, ticketsText } from "./ticket-text";
+import { changedText, commandText, foundText, overviewText, table, ticketsText } from "./ticket-text";
 
 type Field = {
   type: "string" | "strings" | "integer" | "boolean";
@@ -69,7 +69,7 @@ export const OPERATIONS: readonly Operation[] = [
       const found = await tickets.find(input as FindInput);
       const refs = found.tickets.map(ticket => ticket.ref);
       // A narrow search is a lookup: answer it now instead of costing the agent another turn.
-      if (!input.text || !refs.length || refs.length > FEW || found.hasMore) return foundText(found);
+      if (!input.text || !refs.length || refs.length > FEW) return foundText(found);
       return `${foundText(found)}\n\n${ticketsText(await tickets.get(refs), LOOKUP_CHARS)}`;
     },
   }),
@@ -127,8 +127,10 @@ export const OPERATIONS: readonly Operation[] = [
       link: { type: "string", description: "HTTPS link to include." },
       "request-id": REQUEST_ID,
     },
-    run: async (tickets, { ticket, body, ask, link, status, "request-id": requestId }) =>
-      changedText([await tickets.reply(ticket as string, { body, ask, link, requestId } as { body: string }, { status } as Pick<UpdateInput, "status">)]).replace(/^1 changed/, "sent"),
+    run: async (tickets, { ticket, body, ask, link, status, "request-id": requestId }) => {
+      const row = await tickets.reply(ticket as string, { body, ask, link, requestId } as { body: string }, { status } as Pick<UpdateInput, "status">);
+      return row.changed ? changedText([row]).replace(/^1 changed/, "sent") : `already sent; nothing was changed\n${table([row])}`;
+    },
   }),
 ];
 
@@ -137,41 +139,40 @@ export const operationNamed = (name: string) => OPERATIONS.find(item => item.nam
 const JSON_TYPE = { string: { type: "string" }, strings: { type: "array", items: { type: "string" } }, integer: { type: "integer" }, boolean: { type: "boolean" } } as const;
 
 /** Which tools to offer: everything here, or what a remote caller with this permission can use. */
-export type ToolAccess = { remote?: boolean; readOnly?: boolean };
+type ToolAccess = { remote?: boolean; readOnly?: boolean };
 const offered = (item: Operation, { readOnly }: ToolAccess) => !(readOnly && item.writes);
 const offeredFields = (item: Operation, { remote }: ToolAccess) => Object.entries(item.fields).filter(([, field]) => !(remote && field.local));
 
+const toolName = (item: Operation) => `ticket_${item.name}`;
+function inputSchema(item: Operation, access: ToolAccess) {
+  const fields = offeredFields(item, access);
+  return {
+    type: "object" as const,
+    properties: Object.fromEntries(fields.map(([key, field]) => {
+      const type = JSON_TYPE[field.type];
+      const property = field.values ? ("items" in type ? { ...type, items: { type: "string", enum: field.values } } : { ...type, enum: field.values }) : type;
+      return [key.replace(/-/g, "_"), { ...property, description: field.description }];
+    })),
+    required: fields.filter(([, field]) => field.required).map(([key]) => key),
+    additionalProperties: false,
+  };
+}
+
 /** Tool definitions for any agent framework that takes JSON Schema (Messages API, Agent SDK, MCP). */
 export function ticketTools(access: ToolAccess = {}) {
-  return OPERATIONS.filter(item => offered(item, access)).map(item => {
-    const fields = offeredFields(item, access);
-    return {
-      name: `ticket_${item.name}`,
-      description: item.summary,
-      input_schema: {
-        type: "object" as const,
-        properties: Object.fromEntries(fields.map(([key, field]) => {
-          const type = JSON_TYPE[field.type];
-          const property = field.values ? ("items" in type ? { ...type, items: { type: "string", enum: field.values } } : { ...type, enum: field.values }) : type;
-          return [key.replace(/-/g, "_"), { ...property, description: field.description }];
-        })),
-        required: fields.filter(([, field]) => field.required).map(([key]) => key),
-        additionalProperties: false,
-      },
-    };
-  });
+  return OPERATIONS.filter(item => offered(item, access)).map(item => ({ name: toolName(item), description: item.summary, input_schema: inputSchema(item, access) }));
 }
 
 /** The same tools as MCP describes them. The hints let an app ask its user before a change. */
 export function mcpTools(access: ToolAccess) {
-  return ticketTools(access).map(({ name, description, input_schema }) => {
-    const { writes } = operationNamed(name.replace(/^ticket_/, ""))!;
-    return { name, description, inputSchema: input_schema, annotations: {
-      readOnlyHint: !writes,
+  return OPERATIONS.filter(item => offered(item, access)).map(item => ({
+    name: toolName(item), description: item.summary, inputSchema: inputSchema(item, access),
+    annotations: {
+      readOnlyHint: !item.writes,
       // Creating only adds; changes can replace text, and a reply reaches a customer.
-      ...(writes ? { destructiveHint: name !== "ticket_create", openWorldHint: name === "ticket_reply" } : {}),
-    } };
-  });
+      ...(item.writes ? { destructiveHint: item.name !== "create", openWorldHint: item.name === "reply" } : {}),
+    },
+  }));
 }
 
 const TYPE_NAME = { string: "text", strings: "a list of text", integer: "a whole number", boolean: "true or false" } as const;
@@ -186,7 +187,7 @@ function accepted(field: Field, value: unknown) {
 
 /** Runs one tool call and returns its text. Failures throw a `TicketCliError`. */
 export async function runTicketTool(tickets: AgentTickets, name: string, input: Record<string, unknown>, access: ToolAccess = {}): Promise<string> {
-  const found = operationNamed(name.replace(/^ticket_/, ""));
+  const found = OPERATIONS.find(item => toolName(item) === name);
   if (!found || !offered(found, access)) throw inputError("UNKNOWN_TOOL", `No tool named ${name}.`);
   const fields = new Map(offeredFields(found, access));
   const known: Input = {};

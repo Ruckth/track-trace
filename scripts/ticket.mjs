@@ -2,7 +2,7 @@
 // Starts the Ticket CLI from a bundle, so a run costs one Node start instead of
 // a TypeScript compile. The bundle is rebuilt whenever a source it was made
 // from changes; nothing has to be built or cleared by hand.
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -23,8 +23,15 @@ function freshBundle() {
     for (const [file, saved] of sources) if (stamp(file) !== saved) return null;
     const bundle = path.join(cache, entry);
     statSync(bundle);
+    markUsed(path.dirname(bundle));
     return bundle;
   } catch { return null; }
+}
+
+/** Clearing goes by last use: a run loads parts of its bundle, such as the image tools, only when it needs them. */
+function markUsed(directory) {
+  const now = new Date();
+  try { utimesSync(directory, now, now); } catch { /* A read-only checkout still runs. */ }
 }
 
 async function build() {
@@ -49,7 +56,7 @@ async function build() {
     writeFileSync(draft, JSON.stringify({ entry: `${name}/ticket.js`, sources: files.map(file => [file, stamp(file)]) }));
     renameSync(draft, manifest);
   }
-  // Another run may still be loading a recent bundle.
+  // Another run may still be using a recent bundle.
   for (const old of readdirSync(cache)) {
     const target = path.join(cache, old);
     if (old.startsWith("build-") && old !== name && started - (statSync(target, { throwIfNoEntry: false })?.mtimeMs ?? started) > HOUR) rmSync(target, { recursive: true, force: true });

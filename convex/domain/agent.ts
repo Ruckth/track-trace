@@ -13,7 +13,7 @@ import { normalizeTagName } from "../../shared/tag-rules";
 import { errorCode } from "../../shared/errors";
 import { projectInDeployment } from "../pilot_access";
 import { ticketStatus } from "../schema";
-import { recentMessages, sendMessage } from "./conversation";
+import { messageSentBy, recentMessages, sendMessage } from "./conversation";
 import { mutationOperation, queryOperation } from "./operation";
 import { keyNameReader } from "./key_audit";
 import { archiveTicket, createTextTicket, editTicket, restoreTicket, updateTicketStatus, updateUrgencyScore } from "./operations";
@@ -94,7 +94,8 @@ async function assigneeId(ctx: Reader & { session: Doc<"sessionAdmissions"> }, v
   if (wanted === "me") return (await requireRoutingStaff(ctx, ctx.session)).staffId;
   const staff = await routingStaffDirectory(ctx, DIRECTORY_LIMIT);
   const exact = staff.filter(member => member.name.toLowerCase() === wanted);
-  const matches = exact.length ? exact : staff.filter(member => member.name.toLowerCase().startsWith(wanted));
+  // Every name starts with a blank one, so an unset value would pick whoever is alone on the team.
+  const matches = exact.length || !wanted ? exact : staff.filter(member => member.name.toLowerCase().startsWith(wanted));
   if (matches.length === 1) return matches[0].staffId;
   throw refused("ASSIGNEE_NOT_FOUND", `Use me, none, or one of: ${(matches.length ? matches : staff).map(member => member.name).join(", ")}.`);
 }
@@ -158,6 +159,88 @@ function parseCursor(after: string | undefined) {
   return bounds;
 }
 
+/** What `find` looks through, after names and defaults are resolved. */
+type Scope = {
+  projects: Doc<"projects">[];
+  lifecycle: "active" | "archived";
+  /** Empty for every status. */
+  statuses: Ticket["status"][];
+  /** Null for anyone; an undefined id for nobody. */
+  assigned: { id: string | undefined } | null;
+  limit: number;
+};
+
+/** Ranked text search: the Tickets that contain the most of the words. */
+async function searchTickets(ctx: QueryCtx, text: string, { projects, lifecycle, statuses, assigned, limit }: Scope): Promise<Found> {
+  if (!isTicketSearchWithinLimits(text)) throw refused("INVALID_SEARCH", "Search with at most 16 words and 200 characters.");
+  if (!/[\p{L}\p{N}]/u.test(text)) throw refused("INVALID_SEARCH", "Search needs at least one letter or digit.");
+  // One search per query: with several, a cached empty answer stays empty
+  // after a matching Ticket is created. Single values filter on the index,
+  // the rest on the ranked results.
+  const ranked = ctx.db.query("tickets").withSearchIndex("search_text", q => {
+    let scoped = q.search("searchText", text).eq("lifecycle", lifecycle);
+    if (projects.length === 1) scoped = scoped.eq("projectId", projects[0]._id);
+    if (statuses.length === 1) scoped = scoped.eq("status", statuses[0]);
+    return assigned ? scoped.eq("assigneeStaffId", assigned.id) : scoped;
+  });
+  const visible = new Set(projects.map(project => project._id));
+  // The index matches any word and may rank a Ticket with one of them above a
+  // Ticket with all, so read on until enough contain every word, then drop the
+  // tail that only shares a common one.
+  const words = [...new Set(text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu))];
+  const matches: { row: Ticket; contained: number }[] = [];
+  let complete = 0;
+  let scanned = 0;
+  for await (const row of ranked) {
+    scanned++;
+    if (visible.has(row.projectId) && (!statuses.length || statuses.includes(row.status))) {
+      const source = row.searchText.toLowerCase();
+      const contained = words.filter(word => source.includes(word)).length;
+      matches.push({ row, contained });
+      if (contained === words.length) complete++;
+    }
+    if (complete > limit || scanned >= MAX_SEARCHED) break;
+  }
+  const matchedWords = Math.max(0, ...matches.map(match => match.contained));
+  const best = matches.filter(match => match.contained === matchedWords);
+  return {
+    tickets: await Promise.all(best.slice(0, limit).map(match => match.row).map(rowReader(ctx))),
+    hasMore: best.length > limit || scanned >= MAX_SEARCHED,
+    search: { matchedWords, words: words.length, weakerHidden: best.length < matches.length },
+  };
+}
+
+/** Newest first across Projects, one page at a time. */
+async function listTickets(ctx: QueryCtx, after: string | undefined, { projects, lifecycle, statuses, assigned, limit }: Scope): Promise<Found> {
+  const bounds = parseCursor(after);
+  const lane = (projectId: Id<"projects">, status: Ticket["status"] | undefined, before: number) => {
+    const tickets = ctx.db.query("tickets");
+    if (assigned && status) return tickets.withIndex("by_project_assignee_lane", q => q.eq("projectId", projectId).eq("lifecycle", lifecycle)
+      .eq("assigneeStaffId", assigned.id).eq("status", status).lt("ticketNumber", before)).order("desc");
+    if (assigned) return tickets.withIndex("by_project_assignee", q => q.eq("projectId", projectId).eq("lifecycle", lifecycle)
+      .eq("assigneeStaffId", assigned.id).lt("ticketNumber", before)).order("desc");
+    if (status) return tickets.withIndex("by_project_lane", q => q.eq("projectId", projectId).eq("lifecycle", lifecycle)
+      .eq("status", status).lt("ticketNumber", before)).order("desc");
+    return tickets.withIndex("by_project_lifecycle", q => q.eq("projectId", projectId).eq("lifecycle", lifecycle)
+      .lt("ticketNumber", before)).order("desc");
+  };
+  // The cursor is a Ticket number per Project, so a Project's lanes merge by
+  // number. Creation time only interleaves Projects: it need not follow numbers.
+  const newest = merged(projects.map(project => {
+    const before = bounds.get(project.key) ?? Number.MAX_SAFE_INTEGER;
+    return merged((statuses.length ? statuses : [undefined]).map(status => lane(project._id, status, before)), row => row.ticketNumber);
+  }), row => row.createdAt);
+  const rows: Ticket[] = [];
+  for await (const row of newest) if (rows.push(row) > limit) break;
+  const page = rows.slice(0, limit);
+  for (const row of page) bounds.set(row.projectKey, row.ticketNumber);
+  const hasMore = rows.length > limit;
+  return {
+    tickets: await Promise.all(page.map(rowReader(ctx))), hasMore,
+    ...(hasMore ? { after: [...bounds].map(([key, number]) => formatTicketNumber(number, key)).join(",") } : {}),
+  };
+}
+
 /** Cross-Project list (newest first) or ranked text search, filtered on indexes. */
 export const find = queryOperation({
   args: {
@@ -173,78 +256,19 @@ export const find = queryOperation({
     const limit = args.limit ?? 20;
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_ROWS) throw refused("INVALID_LIMIT", `limit must be 1-${MAX_ROWS}.`);
     const active = await visibleProjects(ctx);
-    // An empty list filters nothing. Taken literally it would leave the text search below without a Project.
+    // An empty list filters nothing. Taken literally it would leave a text search without a Project.
     const wanted = args.projectKeys?.length ? args.projectKeys.map(normalizeProjectKey) : undefined;
     wanted?.forEach(key => requireVisibleProject(active, key));
     const projects = wanted ? active.filter(project => wanted.includes(project.key)) : active;
     if (!projects.length) return { tickets: [], hasMore: false };
-    const lifecycle = args.archived ? "archived" as const : "active" as const;
-    const statuses = args.statuses?.length ? [...new Set(args.statuses)] : [undefined];
-    const assigned = args.assignee === undefined ? null : { id: await assigneeId(ctx, args.assignee) };
-    const toRow = rowReader(ctx);
-
+    const scope: Scope = {
+      projects, limit, lifecycle: args.archived ? "archived" : "active", statuses: [...new Set(args.statuses)],
+      assigned: args.assignee === undefined ? null : { id: await assigneeId(ctx, args.assignee) },
+    };
     const text = args.text?.trim();
-    if (text) {
-      if (args.after !== undefined) throw refused("INVALID_CURSOR", "Text search is ranked and has no next page; narrow the search instead.");
-      if (!isTicketSearchWithinLimits(text)) throw refused("INVALID_SEARCH", "Search with at most 16 words and 200 characters.");
-      if (!/[\p{L}\p{N}]/u.test(text)) throw refused("INVALID_SEARCH", "Search needs at least one letter or digit.");
-      // One search per query: with several, a cached empty answer stays empty
-      // after a matching Ticket is created. Single values filter on the index,
-      // the rest on the ranked results.
-      const [project, status] = [projects.length === 1 ? projects[0]._id : undefined, statuses.length === 1 ? statuses[0] : undefined];
-      const ranked = ctx.db.query("tickets").withSearchIndex("search_text", q => {
-        let scoped = q.search("searchText", text).eq("lifecycle", lifecycle);
-        if (project) scoped = scoped.eq("projectId", project);
-        if (status) scoped = scoped.eq("status", status);
-        return assigned ? scoped.eq("assigneeStaffId", assigned.id) : scoped;
-      });
-      const visible = new Set(projects.map(item => item._id));
-      const rows: Ticket[] = [];
-      let scanned = 0;
-      for await (const row of ranked) {
-        if (visible.has(row.projectId) && (args.statuses?.length ? args.statuses.includes(row.status) : true)) rows.push(row);
-        if (rows.length > limit || ++scanned >= MAX_SEARCHED) break;
-      }
-      // The index matches any word, so a precise query drags in a tail that only
-      // shares a common one. Keep the Tickets that contain the most of its words.
-      const words = [...new Set(text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu))];
-      const contained = rows.map(row => { const source = row.searchText.toLowerCase(); return words.filter(word => source.includes(word)).length; });
-      const matched = Math.max(0, ...contained);
-      const best = rows.filter((_, index) => contained[index] === matched);
-      return {
-        tickets: await Promise.all(best.slice(0, limit).map(toRow)),
-        hasMore: best.length > limit || (best.length === rows.length && scanned >= MAX_SEARCHED),
-        search: { matchedWords: matched, words: words.length, weakerHidden: best.length < rows.length },
-      };
-    }
-
-    const bounds = parseCursor(args.after);
-    const lane = (projectId: Id<"projects">, status: Ticket["status"] | undefined, before: number) => {
-      const tickets = ctx.db.query("tickets");
-      if (assigned && status) return tickets.withIndex("by_project_assignee_lane", q => q.eq("projectId", projectId).eq("lifecycle", lifecycle)
-        .eq("assigneeStaffId", assigned.id).eq("status", status).lt("ticketNumber", before)).order("desc");
-      if (assigned) return tickets.withIndex("by_project_assignee", q => q.eq("projectId", projectId).eq("lifecycle", lifecycle)
-        .eq("assigneeStaffId", assigned.id).lt("ticketNumber", before)).order("desc");
-      if (status) return tickets.withIndex("by_project_lane", q => q.eq("projectId", projectId).eq("lifecycle", lifecycle)
-        .eq("status", status).lt("ticketNumber", before)).order("desc");
-      return tickets.withIndex("by_project_lifecycle", q => q.eq("projectId", projectId).eq("lifecycle", lifecycle)
-        .lt("ticketNumber", before)).order("desc");
-    };
-    // The cursor is a Ticket number per Project, so a Project's lanes merge by
-    // number. Creation time only interleaves Projects: it need not follow numbers.
-    const newest = merged(projects.map(project => {
-      const before = bounds.get(project.key) ?? Number.MAX_SAFE_INTEGER;
-      return merged(statuses.map(status => lane(project._id, status, before)), row => row.ticketNumber);
-    }), row => row.createdAt);
-    const rows: Ticket[] = [];
-    for await (const row of newest) if (rows.push(row) > limit) break;
-    const page = rows.slice(0, limit);
-    for (const row of page) bounds.set(row.projectKey, row.ticketNumber);
-    const hasMore = rows.length > limit;
-    return {
-      tickets: await Promise.all(page.map(toRow)), hasMore,
-      ...(hasMore ? { after: [...bounds].map(([key, number]) => formatTicketNumber(number, key)).join(",") } : {}),
-    };
+    if (!text) return await listTickets(ctx, args.after, scope);
+    if (args.after !== undefined) throw refused("INVALID_CURSOR", "Text search is ranked and has no next page; narrow the search instead.");
+    return await searchTickets(ctx, text, scope);
   },
 });
 
@@ -369,11 +393,23 @@ export const change = mutationOperation({
     async function changeTicket(ref: string) {
       const found = await ticketByRef(ctx, ref);
       if (!found || (found.lifecycle === "archived" && args.archived !== false)) throw new Error("TICKET_UNAVAILABLE");
+      const id: Id<"tickets"> = found._id;
+      const current = async () => (await ctx.db.get(id))!;
+      const sendReply = async ({ body, requestId, ask, link }: NonNullable<typeof reply>) => {
+        await sendMessage.handler(ctx, {
+          id, body, requestId, requestReply: ask ?? false, expectedVersion: (await current()).version,
+          ...(link === undefined ? {} : { link: { kind: "external" as const, url: link } }),
+        });
+      };
+      if (reply && await messageSentBy(ctx, id, reply.requestId)) {
+        // The first call committed as a whole. Applying its other fields again
+        // would undo what people did since; sending again only checks the content.
+        await sendReply(reply);
+        return { ...await toRow(found), previousStatus: found.status, changed: false };
+      }
       if (args.expectedVersion !== undefined && found.version !== args.expectedVersion) {
         throw refused("VERSION_CONFLICT", `Now at version ${found.version}, status ${found.status}.`, ref);
       }
-      const id: Id<"tickets"> = found._id;
-      const current = async () => (await ctx.db.get(id))!;
       const setStatus = async () => {
         if (args.status !== undefined) await updateTicketStatus.handler(ctx, { id, status: args.status, expectedVersion: (await current()).version });
       };
@@ -381,12 +417,7 @@ export const change = mutationOperation({
       // A resolved Ticket accepts no replies, so reopening comes first and resolving last.
       const reopening = found.status === "done" && args.status !== undefined && args.status !== "done";
       if (reopening) await setStatus();
-      if (reply) {
-        await sendMessage.handler(ctx, {
-          id, body: reply.body, requestId: reply.requestId, requestReply: reply.ask ?? false, expectedVersion: (await current()).version,
-          ...(reply.link === undefined ? {} : { link: { kind: "external" as const, url: reply.link } }),
-        });
-      }
+      if (reply) await sendReply(reply);
       if (replacesText) {
         const doc = await current();
         await editTicket.handler(ctx, { id, title: args.title ?? doc.title, description: args.description ?? doc.description, expectedVersion: doc.version });

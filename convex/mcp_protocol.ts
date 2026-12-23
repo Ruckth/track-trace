@@ -18,10 +18,10 @@ export type McpServer = {
   /** Undefined when there is no such tool. */
   call(name: string, input: Record<string, unknown>): Promise<{ text: string; failed: boolean } | undefined>;
 };
-export type McpReply = { status: number; body?: object };
+type McpReply = { status: number; body?: object };
 
 type Json = Record<string, unknown>;
-const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
+export const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 
 function failure(status: number, id: unknown, code: number, message: string, data?: object): McpReply {
   return { status, body: { jsonrpc: "2.0", ...(id === undefined ? {} : { id }), error: { code, message, ...(data ? { data } : {}) } } };

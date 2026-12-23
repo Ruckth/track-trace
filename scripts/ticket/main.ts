@@ -40,7 +40,7 @@ function signature({ name, fields }: Operation) {
   return [name === "home" ? "" : name, ...parts].filter(Boolean).join(" ");
 }
 
-export function helpText(command?: string) {
+function helpText(command?: string) {
   const chosen = command && operationNamed(ALIASES[command]?.name ?? command);
   if (chosen) {
     return [`${PROGRAM} ${signature(chosen)}`, chosen.summary,
@@ -78,8 +78,8 @@ function parse(operation: Operation, argv: string[]): Parsed {
     const value = at < 0 ? argv[index += 1] : arg.slice(at + 1);
     if (value === undefined || (at < 0 && value.startsWith("--"))) throw usageError("MISSING_VALUE", `--${name} requires a value.`);
     if (field.type === "strings") {
-      // Paths and URLs may contain commas; Ticket keys, tags and statuses cannot.
-      const items = name === "image" ? [value] : value.split(",").map(item => item.trim()).filter(Boolean);
+      // Tags, paths and URLs may contain commas; Project keys and statuses cannot.
+      const items = name === "status" || name === "project" ? value.split(",").map(item => item.trim()).filter(Boolean) : [value];
       values[name] = [...(values[name] as string[] | undefined ?? []), ...items];
     } else if (values[name] !== undefined) throw usageError("DUPLICATE_FLAG", `--${name} was given more than once.`);
     else if (field.type === "integer") {
@@ -158,12 +158,14 @@ function contractError(stderr: string) {
   return errorText({ ...error, cleanupUnknown: details?.cleanup !== undefined });
 }
 
-export type MainDeps = { connect?: (target: Deployment) => TicketClient; stdin?: () => Promise<string> };
+type MainDeps = { connect?: (target: Deployment) => TicketClient; stdin?: () => Promise<string> };
 
 /** One run: text by default, the stable JSON contract with `--format json`. */
 export async function ticketMain(argv: string[], deps: MainDeps = {}): Promise<Outcome> {
   const connect = deps.connect ?? (target => new TicketClient(target, defaultDeps(target)));
   const ok = (text: string): Outcome => ({ exitCode: EXIT.ok, stdout: `${text}\n`, stderr: "" });
+  /** Kept when the script fails: it says which writes already happened. */
+  const printed: string[] = [];
   try {
     const { rest, json, target } = globalOptions(argv);
     if (json) return await runTicketCli(target === "dev" ? rest : [...rest, `--${target}`], defaultDeps(target));
@@ -173,7 +175,8 @@ export async function ticketMain(argv: string[], deps: MainDeps = {}): Promise<O
     if (first === "run") {
       if (args.length !== 1) throw usageError("SCRIPT_REQUIRED", `Usage: ${PROGRAM} run <file.mjs|->`);
       const source = args[0] === "-" ? await (deps.stdin ?? readStdin)() : await readFile(args[0], "utf8").catch(() => { throw inputError("SCRIPT_NOT_FOUND", `${args[0]} could not be read.`); });
-      return ok(await runScript(source, connect(target)));
+      await runScript(source, connect(target), line => { printed.push(line); });
+      return ok(printed.join("\n") || "done; the script printed and returned nothing");
     }
     const alias = ALIASES[first];
     const operation = operationNamed(alias?.name ?? first);
@@ -191,6 +194,6 @@ export async function ticketMain(argv: string[], deps: MainDeps = {}): Promise<O
   } catch (error) {
     const failure = error instanceof TicketCliError ? error : internalError(error instanceof Error ? error.message : String(error));
     const trace = error instanceof TicketError ? { requestId: error.requestId, cleanupUnknown: error.cleanupUnknown } : {};
-    return { exitCode: failure.exitCode, stdout: "", stderr: `${errorText({ code: failure.code, message: failure.message, hint: failure.hint, ...trace })}\n` };
+    return { exitCode: failure.exitCode, stdout: printed.map(line => `${line}\n`).join(""), stderr: `${errorText({ code: failure.code, message: failure.message, hint: failure.hint, ...trace })}\n` };
   }
 }

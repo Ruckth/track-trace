@@ -68,7 +68,9 @@ test("each refusal has its own code, exit status and next step, and never repeat
     [{ status: 403, body: { code: "KEY_READ_ONLY" } }, "KEY_READ_ONLY", EXIT.auth],
     [{ status: 404, body: { code: "NOT_FOUND" } }, "KEYS_UNAVAILABLE", EXIT.remote],
     [{ status: 404 }, "KEYS_UNAVAILABLE", EXIT.remote],
-    [{ status: 502, body: "<html>" }, "KEYS_UNAVAILABLE", EXIT.remote],
+    // A gateway in between says nothing about keys, and the change may have been made.
+    [{ status: 502, body: "<html>" }, "REMOTE_CALL_FAILED", EXIT.remote],
+    [{ status: 502 }, "REMOTE_CALL_FAILED", EXIT.remote],
   ] as [Reply, string, number][]) {
     answer = reply;
     const outcome = await keyed(origin).run("update", "POS-1", "--status", "in_progress");
