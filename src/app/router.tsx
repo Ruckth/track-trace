@@ -54,7 +54,9 @@ function Gate({ children }: { children: ReactNode }) {
   if (auth.status !== "signed-in") return children;
   const { viewer } = auth;
   if (viewer.kind === "pending" && pathname !== APP_PATHS.staffInvite && pathname !== APP_PATHS.customerJoin) {
-    return <PendingIdentityPage email={viewer.email} googleSubject={viewer.googleSubject} onSignOut={() => leave(APP_PATHS.staffLogin)} />;
+    const customer = pathname === APP_PATHS.root || isCustomerPath(pathname);
+    return <PendingIdentityPage customer={customer} email={viewer.email} googleSubject={viewer.googleSubject}
+      onSignOut={() => leave(customer ? APP_PATHS.customerLogin : APP_PATHS.staffLogin)} />;
   }
   if (viewer.kind === "customer" && viewer.recoveryEnrollmentRequired) {
     return <main className="aurora-canvas grid min-h-screen place-items-center px-4 py-8">

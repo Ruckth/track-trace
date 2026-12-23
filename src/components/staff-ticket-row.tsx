@@ -33,8 +33,10 @@ export function StaffTicketRow({ item, onSelect, onMove, onRestore, showUnscored
     title={item.title} label={`${t("viewTicket", { ticket: reference })} · ${item.title}`} reference={reference} excerpt={item.excerpt}
     trailing={(showUnscored || item.urgencyScore !== undefined) && <TicketUrgency score={item.urgencyScore} />}
     note={archived && <TicketPurgeEligibility archivedAt={item.archivedAt} blocked={"purgeBlocked" in item && item.purgeBlocked === true} />}
-    facts={<><TicketStepFacts item={item} /><TicketCustomerReply item={item} /><TicketCounts item={item} /></>}
-    tags={item.tags?.length ? <TicketTagList tags={item.tags} /> : undefined}
+    facts={<TicketCounts item={item} />}
+    chips={(item.steps?.total || customerReplied(item) || item.tags?.length) ? <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
+      <TicketStepFacts item={item} /><TicketCustomerReply item={item} /><TicketTagList tags={item.tags ?? []} />
+    </span> : undefined}
     time={<TicketUpdated item={item} />}
     action={<TicketRowAction item={item} busy={busy} onMove={onMove} onRestore={onRestore} />}
     selected={selected} onSelect={onSelect} />;

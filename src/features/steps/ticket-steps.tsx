@@ -169,7 +169,7 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
             : found ? <StepDetail key={cellKey({ part: found.part.key, step: found.step.key })} ticketId={ticket._id} found={found} writable={writable && approved} askable={askable} busy={busy}
               onBack={() => setOpen(null)} onDecide={decision => { void decideStep(found, decision); }} />
             : answering ? <StepPanel key={`${current.key}:${current.state}`} ticketId={ticket._id} found={first} writable askable={askable} busy={busy}
-              extra={needs.length > 1 && <Button type="button" variant="ghost" className="ms-auto" onClick={() => { setLast(null); setHeld(""); setLater(keys => [...keys.filter(key => key !== current.key), current.key]); follow(); }}><Clock aria-hidden />{s.later}</Button>}
+              extra={needs.length > 1 && <Button type="button" variant="ghost" className="ms-auto" onClick={() => { setLast(null); setHeld(""); setLater(keys => [...keys.filter(key => key !== current.key), current.key]); follow(); }}><Clock aria-hidden className="max-sm:hidden" />{s.later}</Button>}
               onDecide={decision => { void decideStep(first, decision); }} />
               : !writable ? <Disclosure title={s.all}>{map}</Disclosure>
                 : <>

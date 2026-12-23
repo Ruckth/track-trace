@@ -45,7 +45,8 @@ export function DescriptionWithTags({
             type="button"
             onClick={() => onFocus(annotation)}
             aria-label={t("showComment", { label: annotation.label })}
-            className={cn(labelChipClass(), "mx-0.5 -translate-y-px align-text-bottom")}
+            // The number stays as small as the words around it. A finger gets the full size.
+            className={cn(labelChipClass(), "relative mx-0.5 -translate-y-px align-text-bottom [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-3")}
           >
             {annotation.label}
           </button>

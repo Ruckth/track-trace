@@ -49,8 +49,9 @@ import { useI18n } from "@/lib/i18n";
 
 type LaneCounts = Partial<Record<TicketStatus, number>>;
 type LanePage = { status: string; loadMore: (count: number) => void };
-const compactStatusLabels: Partial<Record<TicketStatus, Record<"en" | "th", string>>> = {
+const compactStatusLabels: Partial<Record<TicketStatus, Partial<Record<"en" | "th", string>>>> = {
   acknowledged: { en: "Ack.", th: "รับเรื่อง" },
+  in_progress: { th: "กำลังทำ" },
   waiting: { en: "Waiting", th: "รอข้อมูล" },
 };
 

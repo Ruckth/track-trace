@@ -24,7 +24,7 @@ test("signed-out visitors reach role-specific authentication pages", () => {
 });
 
 test("protected URLs redirect while unknown signed-out URLs explain the missing page", () => {
-  assert.deepEqual(resolveAppRoute("/", "signed-out"), { page: "redirect", to: "/staff/login" });
+  assert.deepEqual(resolveAppRoute("/", "signed-out"), { page: "redirect", to: "/customer/login" });
   assert.deepEqual(resolveAppRoute("/staff", "signed-out"), { page: "redirect", to: "/staff/login" });
   assert.deepEqual(resolveAppRoute("/customer", "signed-out"), { page: "redirect", to: "/customer/login" });
   assert.deepEqual(resolveAppRoute("/customer/missing", "signed-out"), { page: "unavailable" });

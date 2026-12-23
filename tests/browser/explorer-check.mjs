@@ -176,7 +176,7 @@ try { await capture("explorer", "Ticket Explorer harness", async () => {
   await page.setViewportSize({ width: 320, height: 720 });
   await expectPhoneShortcuts(shortcuts, englishShortcuts);
   await button("Language").click();
-  await expectPhoneShortcuts(page.getByRole("group", { name: "แสดงรายการตามสถานะ" }), [["ใหม่"], ["รับเรื่อง (รับเรื่องแล้ว)", "รับเรื่อง"], ["กำลังดำเนินการ"], ["รอข้อมูล (รอข้อมูลลูกค้า)", "รอข้อมูล"], ["แก้ไขแล้ว"]]);
+  await expectPhoneShortcuts(page.getByRole("group", { name: "แสดงรายการตามสถานะ" }), [["ใหม่"], ["รับเรื่อง (รับเรื่องแล้ว)", "รับเรื่อง"], ["กำลังทำ (กำลังดำเนินการ)", "กำลังทำ"], ["รอข้อมูล (รอข้อมูลลูกค้า)", "รอข้อมูล"], ["แก้ไขแล้ว"]]);
   await button("Language").click();
 
   // Browse counts and capped indexed search have different denominators.

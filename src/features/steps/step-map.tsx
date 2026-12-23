@@ -67,7 +67,7 @@ function KindTable({ kind, parts, most, actions }: { kind: StepKind; parts: Step
       <tbody>{parts.map(part => <tr key={part.key}>
         <th scope="row" className="text-control"><span className="flex min-w-0 items-center justify-between gap-1">
           <span className="line-clamp-2 min-w-0 leading-tight [overflow-wrap:anywhere]">{part.name}</span>
-          {actions.mode === "edit" && <IconButton size="sm" label={s.remove(part.name)} className="text-muted-foreground max-sm:min-w-7 max-sm:w-7" tabIndex={stop === `${part.key}!` ? 0 : -1}
+          {actions.mode === "edit" && <IconButton size="sm" label={s.remove(part.name)} className="relative text-muted-foreground max-sm:min-w-7 max-sm:w-7 max-sm:after:absolute max-sm:after:inset-y-0 max-sm:after:-left-[1.125rem] max-sm:after:right-0" tabIndex={stop === `${part.key}!` ? 0 : -1}
             onFocus={() => setCurrent(`${part.key}!`)} onClick={() => actions.onRemove(part)}><X aria-hidden /></IconButton>}
         </span></th>
         {kind.steps.map(({ key, name: label }) => {

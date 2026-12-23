@@ -234,6 +234,19 @@ function NewPasswordFields({ password, confirmation, onPassword, onConfirmation,
   </>;
 }
 
+/** The rules come before the first try, and the name is shown as it will be saved. */
+function NewUsernameField({ id, value, onChange }: { id: string; value: string; onChange: (value: string) => void }) {
+  const { t } = useI18n();
+  const shown = previewUsername(value);
+  return <>
+    <Field id={id} label={t("username")} hint={t("usernameRules")}>
+      <Input id={id} required autoComplete="username" autoCapitalize="none" spellCheck={false} aria-describedby={shown ? id + "-preview" : undefined}
+        value={value} onChange={event => onChange(event.target.value)} />
+    </Field>
+    {shown ? <p id={id + "-preview"} className="text-sm" aria-live="polite">{t("usernamePreview", { username: shown })}</p> : null}
+  </>;
+}
+
 /** Invitation-bound signup, or adding the Project to the signed-in customer. */
 export function CustomerJoinPage({ invitation, signedInAs, onSignOut, onExistingAccount, onDone, initialUsername }: {
   invitation: string; signedInAs: "staff" | "pending" | "customer" | null;
@@ -269,7 +282,7 @@ export function CustomerJoinPage({ invitation, signedInAs, onSignOut, onExisting
         catch (err) { setError(errorMessageKey(err)); }
         finally { setBusy(false); }
       }}>
-        <Field id="clerk-username" label={t("username")}><Input id="clerk-username" value={username} onChange={e => setUsername(e.target.value)} required /></Field>
+        <NewUsernameField id="clerk-username" value={username} onChange={setUsername} />
         <Field id="clerk-display" label={t("displayName")}><Input id="clerk-display" value={displayName} onChange={e => setDisplayName(e.target.value)} required /></Field>
         {error && <Notice focus>{t(error)}</Notice>}
         <SubmitButton busy={busy} disabled={!username || !displayName} idle={t("joinAction")} working={t("signingIn")} />
@@ -330,14 +343,9 @@ export function CustomerJoinPage({ invitation, signedInAs, onSignOut, onExisting
     } catch (err) { setError(errorMessageKey(err)); }
     finally { setBusy(false); }
   }
-  const shown = previewUsername(username);
   return <AuthLayout title={t("joinTitle", { project })} description={t("joinDescription")}>
     <form className="space-y-4" onSubmit={onSubmit}>
-      <Field id="join-username" label={t("username")} hint={t("usernameRules")}>
-        <Input id="join-username" autoComplete="username" autoCapitalize="none" spellCheck={false} aria-describedby={shown ? "join-username-preview" : undefined}
-          value={username} onChange={event => setUsername(event.target.value)} />
-      </Field>
-      {shown ? <p id="join-username-preview" className="text-sm" aria-live="polite">{t("usernamePreview", { username: shown })}</p> : null}
+      <NewUsernameField id="join-username" value={username} onChange={setUsername} />
       <Field id="join-display-name" label={t("displayName")}>
         <Input id="join-display-name" autoComplete="name" value={displayName} onChange={event => setDisplayName(event.target.value)} />
       </Field>
@@ -425,8 +433,11 @@ function InvitationAccepted({ onSignOut }: { onSignOut: () => Promise<void> }) {
 export function StaffInvitePage({ pending, onSignOut }: { pending: boolean; onSignOut: () => Promise<void> }) {
   const { t } = useI18n();
   const [invitation] = useState(() => readFragmentSecret() || sessionStorage.getItem(staffInviteStorageKey) || "");
-  // Acceptance changes the viewer, which remounts this page without the spent invitation.
-  const [accepted] = useState(() => !invitation && sessionStorage.getItem(staffInviteAcceptedKey) === "1");
+  // Acceptance changes the viewer, which remounts this page. The address may still carry the spent invitation.
+  const [accepted] = useState(() => {
+    const spent = sessionStorage.getItem(staffInviteAcceptedKey);
+    return Boolean(spent) && (!invitation || invitation === spent);
+  });
   useEffect(() => { if (pending) sessionStorage.removeItem(staffInviteStorageKey); }, [pending]);
   if (accepted) return <InvitationAccepted onSignOut={onSignOut} />;
   if (!invitation) return <AuthLayout title={t("staffInviteTitle")}><Notice>{t("inviteNotFound")}</Notice></AuthLayout>;
@@ -470,7 +481,7 @@ function PendingInvitation({ invitation, onSignOut }: { invitation: string; onSi
     try {
       const result = await accept({ invitation, code });
       if (result.ok) {
-        sessionStorage.setItem(staffInviteAcceptedKey, "1");
+        sessionStorage.setItem(staffInviteAcceptedKey, invitation);
         setAccepted(true);
       }
       else setError(errorMessageKey({ data: { code: result.error } }));
@@ -490,10 +501,15 @@ function PendingInvitation({ invitation, onSignOut }: { invitation: string; onSi
   </AuthLayout>;
 }
 
-export function PendingIdentityPage({ email, googleSubject, onSignOut }: {
-  email: string | null; googleSubject: string | null; onSignOut: () => Promise<void>;
+/** Signed in, but not joined yet. A customer reads what to do next, without the wording for the team. */
+export function PendingIdentityPage({ customer, email, googleSubject, onSignOut }: {
+  customer: boolean; email: string | null; googleSubject: string | null; onSignOut: () => Promise<void>;
 }) {
   const { t } = useI18n();
+  if (customer) return <AuthLayout title={t("pendingCustomerTitle")}>
+    <p className="text-sm">{t("pendingCustomerDescription", { email: email ?? "" })}</p>
+    <Button className="w-full" variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
+  </AuthLayout>;
   return <AuthLayout title={t("pendingTitle")}>
     <p className="text-sm">{t("pendingDescription", { email: email ?? "" })}</p>
     {googleSubject ? <div className="space-y-2">

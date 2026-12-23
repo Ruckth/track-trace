@@ -1,6 +1,5 @@
-import { Copy, Plus, SearchX } from "lucide-react";
+import { Plus, SearchX } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
 import { NoProjects } from "@/components/project-controls";
 import { TicketList } from "@/components/ticket-row";
@@ -38,7 +37,7 @@ export type HomeActions = {
   onReply: (id: Id<"tickets">) => void;
 };
 
-/** Your turn, We're on it and Fixed; a query replaces all three. */
+/** Your turn, Sent, We're on it and Fixed; a query replaces them all. */
 export function CustomerHome({ project, email, composerLabel, onNewTicket, selectedId, ticketOpen, query, onQuery, onVisibleIds, reminder, ...actions }: HomeActions & {
   project: ProjectSummary | null | undefined; email?: string | null; composerLabel: string; onNewTicket: () => void;
   selectedId: Id<"tickets"> | null; ticketOpen: boolean;
@@ -47,7 +46,7 @@ export function CustomerHome({ project, email, composerLabel, onNewTicket, selec
   /** Account upkeep. It never comes before what waits for the customer. */
   reminder?: ReactNode;
 }) {
-  const { t, language } = useI18n();
+  const { t } = useI18n();
   const copy = useQuestionCopy();
   const waiting = useCustomerTickets(project?._id, "waiting");
   const active = useCustomerTickets(project?._id, "active");
@@ -80,38 +79,27 @@ export function CustomerHome({ project, email, composerLabel, onNewTicket, selec
   const search = useCustomerTicketSearch(project?._id, text === settledText && !invalidSearch ? text : "");
 
   const pending = searching ? !invalidSearch && search === undefined : !loaded;
-  const visibleKey = pending ? undefined : (searching ? search?.matches ?? [] : [...sections.yourTurn, ...sections.working, ...fixed])
+  const visibleKey = pending ? undefined : (searching ? search?.matches ?? [] : [...sections.yourTurn, ...sections.sent, ...sections.working, ...fixed])
     .map(row => row._id).join(" ");
   useEffect(() => {
     onVisibleIds(visibleKey === undefined ? undefined : visibleKey.split(" ").filter(Boolean) as Id<"tickets">[]);
   }, [visibleKey, onVisibleIds]);
 
-  const emailCopiedMsg = language === "th" ? "คัดลอกอีเมลแล้ว" : "Email copied";
-  const emailCopyFailedMsg = language === "th" ? "คัดลอกอีเมลไม่สำเร็จ" : "Unable to copy email";
-  if (project === null) return <div className="space-y-4">{reminder}<NoProjects account={email ? <div className="space-y-2">
-    <p className="break-all text-sm">{email}</p>
-    <Button variant="outline" onClick={async () => {
-      try {
-        await navigator.clipboard.writeText(email);
-        toast.success(emailCopiedMsg);
-      } catch {
-        toast.error(emailCopyFailedMsg);
-      }
-    }}><Copy aria-hidden />{language === "th" ? "คัดลอกอีเมล" : "Copy email"}</Button>
-  </div> : undefined} /></div>;
+  if (project === null) return <div className="space-y-4">{reminder}<NoProjects
+    account={email ? <p className="break-all text-sm">{t("accountSignedInAs", { username: email })}</p> : undefined} /></div>;
 
   /** Under a heading that names the state, the rows need not repeat it. */
-  const rows = (items: TicketSummary[], heading?: "working" | "fixed") => <TicketList>{items.map(row => {
+  const rows = (items: TicketSummary[], heading?: "sent" | "working" | "fixed") => <TicketList>{items.map(row => {
     const reason = unread.get(row._id);
     return <li key={row._id}>
       <CustomerTicketRow item={row} selected={row._id === selectedId} unread={reason && copy[reason]} stateShown={heading === customerTicketState(row)}
         unreadShown={heading !== "fixed" || reason !== "fixedNews"} onSelect={actions.onSelect} />
     </li>;
   })}</TicketList>;
-  const total = sections.yourTurn.length + sections.working.length + sections.fixed.length;
+  const total = sections.yourTurn.length + sections.sent.length + sections.working.length + sections.fixed.length;
   const headingClass = "flex scroll-mt-20 items-center gap-2 px-1 pb-1.5 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring";
   // The first section on screen is where the skip link lands.
-  const first = sections.yourTurn.length ? "yourTurn" : sections.working.length ? "working" : "fixed";
+  const first = sections.yourTurn.length ? "yourTurn" : sections.sent.length ? "sent" : sections.working.length ? "working" : "fixed";
   const headingId = (section: typeof first) => section === first && !searching ? "customer-results-heading" : `customer-${section}-heading`;
 
   return <section className={cn("min-w-0 space-y-4", ticketOpen && "hidden lg:block")} aria-label={t("yourTickets")}>
@@ -136,12 +124,13 @@ export function CustomerHome({ project, email, composerLabel, onNewTicket, selec
     </div> : <>
       {sections.yourTurn.length > 0 && <YourTurn rows={sections.yourTurn} live={live} headingId={headingId("yourTurn")} headingClass={headingClass}
         selectedId={selectedId} unread={unread} {...actions} />}
-      {(sections.working.length > 0 || active.status === "CanLoadMore") && <div data-home-section="working">
-        <h2 id={headingId("working")} tabIndex={-1} className={headingClass}>{t("customerStateWorking")}</h2>
-        {rows(sections.working, "working")}
-        {(active.status === "CanLoadMore" || active.status === "LoadingMore") && <Button variant="outline" className="mt-2"
-          busy={active.status === "LoadingMore"} onClick={() => active.loadMore(20)}>{t("loadOlder")}</Button>}
-      </div>}
+      {(["sent", "working"] as const).map(section => sections[section].length > 0 && <div key={section} data-home-section={section}>
+        <h2 id={headingId(section)} tabIndex={-1} className={headingClass}>{t(section === "sent" ? "customerStateSent" : "customerStateWorking")}</h2>
+        {rows(sections[section], section)}
+      </div>)}
+      {/* Older issues of both groups arrive together. */}
+      {(active.status === "CanLoadMore" || active.status === "LoadingMore") && <Button variant="outline"
+        busy={active.status === "LoadingMore"} onClick={() => active.loadMore(20)}>{t("loadOlder")}</Button>}
       {sections.fixed.length > 0 && <div data-home-section="fixed">
         <h2 id={headingId("fixed")} tabIndex={-1} className={headingClass}>{t("customerStateFixed")}</h2>
         {rows(fixed, "fixed")}

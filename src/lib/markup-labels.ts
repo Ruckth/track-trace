@@ -123,12 +123,12 @@ const th: MarkupLabels = {
   outputMeta: (w, h, size, type) => `${w} × ${h} พิกเซล · ${size} · ${type}`,
   exportFailed: "เตรียมรูปภาพไม่สำเร็จ การแก้ไขของคุณยังอยู่",
   applyFailed: "ไฟล์แนบมีการเปลี่ยนแปลง จึงยังไม่ได้ใช้การแก้ไขนี้ โปรดตรวจทานอีกครั้ง",
-  pinsOutside: (labels) => `การครอบตัดทำให้โน้ต ${labels} หลุดออกจากรูป ขยายกรอบเพื่อเก็บโน้ตไว้บนรูป`,
-  expandCrop: "ขยายกรอบให้ครอบคลุมโน้ต",
+  pinsOutside: (labels) => `การครอบตัดทำให้หมายเหตุ ${labels} หลุดออกจากรูป ขยายกรอบเพื่อเก็บหมายเหตุไว้บนรูป`,
+  expandCrop: "ขยายกรอบให้ครอบคลุมหมายเหตุ",
   selected: (name) => `เลือก${name}แล้ว`, adjusted: (name) => `ปรับ${name}แล้ว`, erased: (name) => `ลบ${name}แล้ว กดเลิกทำเพื่อกู้คืน`,
   cropReset: "คืนค่าเต็มกรอบแล้ว", undone: "เลิกทำแล้ว", redone: "ทำซ้ำแล้ว",
   areaTooSmall: "เลือกพื้นที่ให้กว้างหรือสูงกว่านี้", finishSelection: "เลือกมุมที่สองให้เสร็จ หรือกด Escape เพื่อยกเลิก",
-  pin: (n) => `โน้ต ${n}`,
+  pin: (n) => `หมายเหตุ ${n}`,
 };
 
 export const markupLabels = { en, th };

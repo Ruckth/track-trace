@@ -1,8 +1,9 @@
 # Named identity (Phase 1)
 
-Staff sign in with Clerk and are admitted only by invitation. Customers join a
-Project with a single-use invitation, choose a username and password, and keep a
-saved recovery code. The shared staff password, public email signup and raw
+Staff and customers sign in with Clerk. Staff are admitted only by invitation.
+Customers join a Project with a single-use invitation, then choose a username and
+display name. Username and password sign-in and the saved recovery code appear in
+the app only in the local fixture flow. The shared staff password, public email signup and raw
 session tokens are gone. The [staff plan](architecture/t3code-phase1/01-staff-accounts.html), [customer plan](architecture/t3code-phase1/02-customer-accounts.html) and [design audit](architecture/t3code-phase1/audit.html) record the decisions.
 
 ## Pinned versions
@@ -195,7 +196,9 @@ can be retried by the same customer with current membership while the invitation
 and Project remain in the active release. A staff or pending session can sign
 out from Join to switch accounts.
 
-**Recovery.** `/customer/recover`: username, saved code, new password. Every
+**Recovery.** People who sign in with Clerk recover their account there. The rest
+of this section is the local password fixture flow.
+`/customer/recover`: username, saved code, new password. Every
 session is revoked, the code is consumed and the customer signs in and saves a
 new code. Rejected proofs have the same response for any username. Saved-code
 proof stays available while failure budgets are exhausted. A successful reset
