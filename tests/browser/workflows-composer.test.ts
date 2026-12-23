@@ -58,7 +58,7 @@ test("mobile screenshot markup pans a long receipt and reviews the mask at its s
     viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
   });
   try {
-    const labels = markupLabels("en");
+    const labels = markupLabels.en;
     const name = "long-receipt.png";
     await attachLongReceipt(page, name);
     await page.getByRole("button", { name: copy("en", "editImageNamed", { name }), exact: true }).tap();
@@ -121,7 +121,7 @@ test("desktop screenshot markup keeps its zoom center and Fine-tune selection on
     viewport: { width: 1280, height: 500 },
   });
   try {
-    const labels = markupLabels("en");
+    const labels = markupLabels.en;
     const name = "desktop-receipt.png";
     await attachLongReceipt(page, name);
     await page.getByRole("button", { name: copy("en", "editImageNamed", { name }), exact: true }).click();
@@ -188,7 +188,7 @@ test("desktop screenshot markup keeps its zoom center and Fine-tune selection on
 test("screenshot markup wheel resizes a newly placed circle in one undo step while keeping receipt scroll, Pan, modifiers and Eraser intact", async () => {
   const { context, page, errors, uploads } = await open("customer", "en");
   try {
-    const labels = markupLabels("en");
+    const labels = markupLabels.en;
     const name = "wheel-receipt.png";
     await attachLongReceipt(page, name);
     await page.getByRole("button", { name: copy("en", "editImageNamed", { name }), exact: true }).click();
@@ -462,7 +462,7 @@ test("narrow touch screenshot markup keeps primary tools, Circle size slider and
     viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true,
   });
   try {
-    const labels = markupLabels("en");
+    const labels = markupLabels.en;
     const name = "portrait-receipt.png";
     await attachLongReceipt(page, name);
     await page.getByRole("button", { name: copy("en", "editImageNamed", { name }), exact: true }).tap();
@@ -611,7 +611,7 @@ for (const [language, viewport] of [
       viewport, hasTouch: true, isMobile: true,
     });
     const t = (key: Parameters<typeof copy>[1], values?: Parameters<typeof copy>[2]) => copy(language, key, values);
-    const labels = markupLabels(language);
+    const labels = markupLabels[language];
     const control = (name: string) => page.getByRole("button", { name, exact: true }).last();
     async function tapHere(name: string, beforeTap?: () => Promise<void>) {
       const button = control(name);
@@ -780,7 +780,7 @@ for (const [role, language] of [["customer", "en"], ["staff", "th"]] as const) {
     const device = role === "customer" ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : {};
     const { context, page, errors, uploads } = await openWith(await browsers.get(), role, language, undefined, device);
     try {
-      const labels = markupLabels(language);
+      const labels = markupLabels[language];
       await files(page, "private-receipt.png");
       const original = page.getByRole("button", { name: copy(language, "openMedia", { name: "private-receipt.png" }), exact: true });
       await original.click();
@@ -1182,7 +1182,7 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       await page.getByRole("button", { name: copy(language, "closeDialog"), exact: true }).last().click();
       let attachmentName = "draft.png";
       if (language === "en") {
-        const labels = markupLabels(language);
+        const labels = markupLabels[language];
         await page.getByRole("button", { name: copy(language, "editImageNamed", { name: attachmentName }), exact: true }).click();
         const editor = page.getByRole("dialog", { name: copy(language, "editDraftImage"), exact: true });
         const surface = editor.getByRole("application");

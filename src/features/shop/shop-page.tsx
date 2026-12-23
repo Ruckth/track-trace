@@ -45,7 +45,7 @@ function TokenIcon() {
 }
 
 export function ShopPage({ progress, onSetCharacter, onMarkSeen, onCreateTicket, onGoToTickets, store }: ShopPageProps) {
-  const { copy } = useShopCopy();
+  const copy = useShopCopy();
   const [room, setRoom] = useState<{ area: MapArea; open: boolean } | null>(null);
   const [picker, setPicker] = useState(progress.characterId === null);
   const [pickerKey, setPickerKey] = useState(0);

@@ -1,4 +1,4 @@
-import { useI18n, type Language } from "@/lib/i18n";
+import { useCopy } from "@/lib/i18n";
 import type { AskAnswerWords } from "../../../shared/customer-asks";
 
 /** Words for customer questions and the customer's home. Customers read "issue", never "Ticket". */
@@ -46,7 +46,7 @@ const th: QuestionCopy = {
   withdrawnPost: "ทีมงานยกเลิกคำถามหนึ่งข้อ",
 };
 
-export const questionCopy: Record<Language, QuestionCopy> = { en, th };
+export const questionCopy = { en, th };
 
 export function fill(text: string, values: Record<string, string | number>) {
   return text.replace(/{(\w+)}/g, (_, name) => String(values[name] ?? ""));
@@ -56,6 +56,4 @@ export function fill(text: string, values: Record<string, string | number>) {
 export const answerWords = (copy: QuestionCopy): AskAnswerWords =>
   ({ yes: copy.yes, no: copy.no, unsure: copy.unsure, other: copy.other, none: copy.noAnswer });
 
-export function useQuestionCopy() {
-  return questionCopy[useI18n().language];
-}
+export const useQuestionCopy = () => useCopy(questionCopy);

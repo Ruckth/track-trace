@@ -1,4 +1,3 @@
-import type { Language } from "@/lib/i18n";
 import { IMAGE_MARKUP_ERRORS, MARKUP_MAX_EDGE, MARKUP_MAX_PIXELS, type imageMarkupErrorCode } from "@/lib/image-markup";
 
 export type ImageMarkupErrorCode = ReturnType<typeof imageMarkupErrorCode>;
@@ -132,6 +131,4 @@ const th: MarkupLabels = {
   pin: (n) => `โน้ต ${n}`,
 };
 
-export function markupLabels(language: Language): MarkupLabels {
-  return language === "th" ? th : en;
-}
+export const markupLabels = { en, th };

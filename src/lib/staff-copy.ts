@@ -1,6 +1,6 @@
 import { useI18n } from "./i18n";
 
-/** Staff-only workspace, board, detail, Project and health copy. Shared strings stay in i18n.tsx. */
+/** Staff-only workspace, board, detail, Project and health copy. Shared strings stay in shared-copy.ts. */
 const en = {
   // Header and list heading
   searchOpen: "Search Tickets", searchClose: "Close search",

@@ -125,6 +125,4 @@ const th: ConnectionCopy = {
   confirmRotate: "การเปลี่ยนคีย์จะยกเลิกคีย์เดิมทันที ให้นำเข้าคีย์ใหม่บน Mac เครื่องเดิม",
 };
 
-export function connectionCopy(language: string): ConnectionCopy {
-  return language === "th" ? th : en;
-}
+export const connectionCopy = { en, th };

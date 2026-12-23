@@ -6,10 +6,10 @@ import { useStepCopy, type StepCopy } from "@/lib/step-copy";
 import { useMinute } from "@/lib/use-minute";
 import { useStepHistory, type StepEvent } from "./adapters/steps";
 
-function describe(event: StepEvent, s: StepCopy, name: (stored: string) => string) {
+function describe(event: StepEvent, s: StepCopy) {
   // A stored label is "Receipt, Test"; only the step has a translation.
   const cut = event.label?.lastIndexOf(", ") ?? -1;
-  const label = event.label && cut > 0 && event.to ? `${event.label.slice(0, cut)}, ${name(event.label.slice(cut + 2))}` : event.label ?? "";
+  const label = event.label && cut > 0 && event.to ? `${event.label.slice(0, cut)}, ${s.name(event.label.slice(cut + 2))}` : event.label ?? "";
   if (event.action === "planned") return event.label ? s.plannedOne(event.label) : s.planned(event.changed);
   if (event.action === "approved") return s.approved;
   if (event.action === "checked") return s.checked(label);
@@ -24,7 +24,7 @@ function describe(event: StepEvent, s: StepCopy, name: (stored: string) => strin
 
 /** The newest changes, one line each. */
 export function StepHistory({ id }: { id: Id<"tickets"> }) {
-  const { s, name } = useStepCopy();
+  const s = useStepCopy();
   const { language } = useI18n();
   const now = useMinute();
   const events = useStepHistory(id);
@@ -32,7 +32,7 @@ export function StepHistory({ id }: { id: Id<"tickets"> }) {
   if (!events.length) return <p className="text-control text-muted-foreground">{s.noHistory}</p>;
   return <ol className="grid gap-1.5 text-control">{events.map(event => <li key={event._id} className="flex flex-wrap items-baseline gap-x-1.5">
     <span className="font-medium">{event.agent ? s.agent : event.by ?? s.staff}</span>
-    <span className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{describe(event, s, name)}{event.text && ` “${event.text}”`}</span>
+    <span className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{describe(event, s)}{event.text && ` “${event.text}”`}</span>
     <time className="ms-auto whitespace-nowrap text-xs text-muted-foreground" dateTime={new Date(event.createdAt).toISOString()}>{formatRelativeTime(event.createdAt, now, language)}</time>
   </li>)}</ol>;
 }

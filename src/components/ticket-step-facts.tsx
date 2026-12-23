@@ -7,7 +7,7 @@ import { NO_STEPS } from "../../shared/ticket-steps";
 
 /** How far a big Ticket is and whether it waits for staff. Other Tickets show nothing. */
 export function TicketStepFacts({ item }: { item: Pick<TicketSummary, "steps" | "status" | "lifecycle"> }) {
-  const { s } = useStepCopy();
+  const s = useStepCopy();
   const { steps } = item;
   if (!steps?.total) return null;
   const { done, total, needs, approved } = steps;

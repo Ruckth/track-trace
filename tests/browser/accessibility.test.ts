@@ -160,7 +160,7 @@ for (const [role, language] of [["staff", "en"], ["customer", "th"]] as const) {
       await edit.focus();
       await page.keyboard.press("Enter");
       const editor = page.getByRole("dialog", { name: copy(language, "editDraftImage"), exact: true });
-      const labels = markupLabels(language);
+      const labels = markupLabels[language];
       const area = editor.getByRole("application", { name: labels.canvasLabel });
       await area.focus();
       await area.press("Enter");

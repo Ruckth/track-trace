@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Dialog } from "@/components/ui/dialog";
+import { useI18n } from "@/lib/i18n";
 import { areaStatus, shortDate, useShopCopy } from "./shop-copy";
 import type { RoomDetail, RoomItem } from "./shop-view";
 
@@ -18,7 +19,8 @@ export type RoomDetailProps = {
 
 /** A side panel on wide screens and full screen at 390 px. */
 export function RoomDetailSheet({ open, onOpenChange, detail, tier, itemAction, children, returnFocus }: RoomDetailProps) {
-  const { copy, language } = useShopCopy();
+  const copy = useShopCopy();
+  const { language } = useI18n();
   const status = detail.open
     ? detail.opening && copy.openedBy(shortDate(language, detail.opening.at), detail.opening.ticketRef)
     : detail.opensAt <= 1 ? copy.lockedFirst : copy.lockedLevel(detail.opensAt, detail.expToGo, detail.ticketsToGo);

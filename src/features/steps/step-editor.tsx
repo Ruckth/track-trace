@@ -25,7 +25,7 @@ export function StepEditor({ plan, reference, first, busy, onSkip, onRemove, onA
   onAdd: (name: string, kind: string) => Promise<boolean>;
   onFinish: () => void;
 }) {
-  const { s, name } = useStepCopy();
+  const s = useStepCopy();
   const [part, setPart] = useState("");
   const kinds = [...(plan?.kinds ?? []), ...STARTER_KINDS.filter(item => !plan?.kinds.some(used => used.key === item.key))];
   const [chosen, setChosen] = useState("");
@@ -65,7 +65,7 @@ export function StepEditor({ plan, reference, first, busy, onSkip, onRemove, onA
     <form className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto]" onSubmit={event => { void add(event); }}>
       <Input ref={input} value={part} onChange={event => setPart(event.target.value)} maxLength={STEP_LIMITS.name} aria-label={s.part} placeholder={s.part} className="max-sm:col-span-2" autoComplete="off" />
       <Select value={kind} onChange={event => setChosen(event.target.value)} aria-label={s.kind}>
-        {kinds.map(item => <option key={item.key} value={item.key}>{name(item.name)}</option>)}
+        {kinds.map(item => <option key={item.key} value={item.key}>{s.name(item.name)}</option>)}
       </Select>
       <Button type="submit" variant="outline"><Plus aria-hidden />{s.add}</Button>
     </form>

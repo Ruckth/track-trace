@@ -1,4 +1,4 @@
-import { useI18n, type Language } from "@/lib/i18n";
+import { useCopy, type Language } from "@/lib/i18n";
 import { CATALOGUE, type ItemKind } from "../../../shared/shop-rules";
 import type { ShopErrorCode } from "../../../shared/shop-contracts";
 import type { AreaState, CharacterPreset, MapArea } from "./shop-view";
@@ -378,18 +378,12 @@ const th: typeof en = {
 
 export type ShopCopy = typeof en;
 
-export function shopCopy(language: Language): ShopCopy {
-  return language === "th" ? th : en;
-}
+export const shopCopy = { en, th };
+export const useShopCopy = () => useCopy(shopCopy);
 
 /** Day and short month, for "Opened 3 Dec". */
 export function shortDate(language: Language, at: number) {
   return new Intl.DateTimeFormat(language === "th" ? "th-TH" : "en-GB", { day: "numeric", month: "short" }).format(at);
-}
-
-export function useShopCopy() {
-  const { language } = useI18n();
-  return { copy: shopCopy(language), language };
 }
 
 /** One status line per area, shared by the scene buttons, the list and room detail. */

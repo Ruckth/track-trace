@@ -98,7 +98,7 @@ function customerSources() {
 /** Files in that import graph whose Ticket wording customers never see. */
 const STAFF_ONLY_FILES: readonly string[] = [
   // The shared string tables: covered key by key above.
-  "src/lib/i18n.tsx",
+  "src/lib/shared-copy.ts",
   // Copy for staff screens. Customer screens take only words without "Ticket" from them.
   "src/lib/staff-copy.ts",
   "src/lib/explorer-copy.ts",

@@ -44,7 +44,7 @@ export function StoreDialog({ staffId, tab, onTabChange, onClose, progress, acti
   /** Focus on close when the opener has gone, such as a room's View in store. */
   returnFocus?: () => HTMLElement | null;
 }) {
-  const { copy } = useShopCopy();
+  const copy = useShopCopy();
   const [confirm, setConfirm] = useState<{ item: CatalogueItem; open: boolean } | null>(null);
   const request = useConfirmRequest(staffId, onFailure);
   const startBuy = (item: CatalogueItem) => { request.clear(); setConfirm({ item, open: true }); };

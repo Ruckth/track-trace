@@ -2,6 +2,7 @@ import type { Id } from "@convex/_generated/dataModel";
 import { Choice } from "@/components/ui/choice";
 import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
+import { useI18n } from "@/lib/i18n";
 import type { TicketRoutingClassification } from "../../../shared/ticket-routing";
 import { useRoutingVocabulary } from "./adapters/convex";
 import { useRoutingCopy } from "./routing-copy";
@@ -11,7 +12,8 @@ export function RoutingClassificationFields({ products, symptoms, value, onChang
   products: Vocabulary; symptoms: Vocabulary; value?: TicketRoutingClassification;
   onChange: (value: TicketRoutingClassification) => void; disabled?: boolean;
 }) {
-  const { copy, language } = useRoutingCopy();
+  const copy = useRoutingCopy();
+  const { language } = useI18n();
   const classification = value ?? { restricted: false };
   return <div className="grid gap-2 sm:grid-cols-2">
     {([{ field: "product", values: products }, { field: "symptom", values: symptoms }] as const)

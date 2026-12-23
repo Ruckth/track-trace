@@ -2,14 +2,13 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { useState } from "react";
 import { statusMeta } from "@/components/ticket-status";
 import type { TicketEvent, TicketTag } from "@/lib/types";
-import { useI18n } from "@/lib/i18n";
+import { useCopy, useI18n } from "@/lib/i18n";
 import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
 
 const actionKeys = { tags_changed: "actionTagsChanged", created: "actionCreated", media_attached: "actionMediaAttached", edited: "actionEdited", edit_undone: "actionEditUndone", urgency_changed: "actionUrgencyChanged", urgency_undone: "actionUrgencyUndone", status_changed: "actionStatusChanged", status_undone: "actionStatusUndone", restored: "actionRestored", annotation_changed: "actionAnnotationChanged", purge_claimed: "actionPurgeClaimed" } as const;
 
 function SnapshotText({ value }: { value: string }) {
-  const { language } = useI18n();
-  const copy = ticketHistoryCopy(language);
+  const copy = useCopy(ticketHistoryCopy);
   const [expanded, setExpanded] = useState(false);
   const characters = Array.from(value);
   const excerptLength = 280;
@@ -25,8 +24,8 @@ function SnapshotText({ value }: { value: string }) {
 }
 
 export function TicketActivityEntry({ event, tags, tagsLoading }: { event: TicketEvent; tags?: TicketTag[]; tagsLoading: boolean }) {
-  const { t, language } = useI18n();
-  const copy = ticketHistoryCopy(language);
+  const { t } = useI18n();
+  const copy = useCopy(ticketHistoryCopy);
   const tagNames = (ids: string[] = []) => ids.map(id => tags?.find(tag => tag._id === id)?.name ?? "?").join(", ") || t("noTicketTags");
   const { before, after } = event;
   // Two statuses can read the same to a customer; then nothing changed for them.

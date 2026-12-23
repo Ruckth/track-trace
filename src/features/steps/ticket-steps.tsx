@@ -46,7 +46,7 @@ function waiting(plan: StepPlan, later: readonly string[]) {
 /** Steps of a big Ticket: approve the plan, answer what waits, watch the map fill. Staff only. */
 export function TicketSteps({ ticket }: { ticket: Ticket }) {
   const { t } = useI18n();
-  const { s, name } = useStepCopy();
+  const s = useStepCopy();
   const { plan, approve, edit, decide, undo } = useTicketSteps(ticket._id);
   const writable = ticket.lifecycle === "active" && ticket.status !== "done";
   const [editing, setEditing] = useState(false);
@@ -110,12 +110,12 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
   async function decideStep(target: NonNullable<ReturnType<typeof findStep>>, decision: StepDecision) {
     if (busy) return;
     const { part, step, label } = target;
-    const title = `${part.name}, ${name(label)}`;
+    const title = `${part.name}, ${s.name(label)}`;
     const result = await run(decide({ id: ticket._id, part: part.key, step: step.key, revision: step.revision, decision }));
     if (!result?.value.eventId) return;
     const text = decision.kind === "back" ? s.sentBackNow(title) : decision.kind === "answer" ? s.answeredNow(title, brief(decision.answer))
       : decision.kind === "ask" ? s.askedNow(title) : decision.kind === "customer" ? s.answeredNow(title, brief(step.ask?.state === "answered" ? step.ask.said : ""))
-      : s.cell(part.name, name(label), s.state[decision.kind === "ok" ? "done" : decision.state]);
+      : s.cell(part.name, s.name(label), s.state[decision.kind === "ok" ? "done" : decision.state]);
     setLast({ eventId: result.value.eventId, text, part: part.key, step: step.key, revision: step.revision + 1, waited: step.state === "check" || (step.state === "stuck" && !withCustomer(step)), asked: decision.kind === "ask" });
     setLater(keys => keys.filter(key => key !== cellKey({ part: part.key, step: step.key })));
     // A state picked by hand keeps the focus on its button.
@@ -190,7 +190,7 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
 
 /** What each color means, how many there are, and one tap to find them. */
 function Legend({ plan, filter, onFilter }: { plan: StepPlan; filter: ShownState | null; onFilter: (state: ShownState | null) => void }) {
-  const { s } = useStepCopy();
+  const s = useStepCopy();
   const shown = plan.parts.flatMap(part => part.steps.map(shownState));
   const states = stepOrder.map(state => ({ state, count: shown.filter(item => item === state).length })).filter(item => item.count > 0);
   return <div role="group" aria-label={s.show} className="-mx-2 -my-1 flex flex-wrap">

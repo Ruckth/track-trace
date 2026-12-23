@@ -31,7 +31,7 @@ function viewsOf(links: readonly StepLink[]) {
 
 /** What the agent wants staff to look at: one thing at a time, a tap between them. */
 export function StepLinks({ ticketId, cell }: { ticketId: Id<"tickets">; cell: CellId }) {
-  const { s } = useStepCopy();
+  const s = useStepCopy();
   const links = useStepLinks(ticketId, cell);
   const [chosen, setChosen] = useState("");
   const id = useId();
@@ -50,7 +50,7 @@ export function StepLinks({ ticketId, cell }: { ticketId: Id<"tickets">; cell: C
 
 /** The page itself, already at the place that matters. A tap on another place moves it there. */
 function PageView({ ticketId, name, link, spots }: { ticketId: Id<"tickets">; name: string; link: PageLink; spots: string[] }) {
-  const { s } = useStepCopy();
+  const s = useStepCopy();
   const address = useStepPage(ticketId, link.pageId, link.path);
   const [spot, setSpot] = useState(spots[0] ?? "");
   if (address === undefined) return <Loading rows={3} />;
@@ -70,7 +70,7 @@ function PageView({ ticketId, name, link, spots }: { ticketId: Id<"tickets">; na
 
 /** The lines that matter stand out; a few lines around them give the place. */
 function CodeView({ link }: { link: CodeLink }) {
-  const { s } = useStepCopy();
+  const s = useStepCopy();
   const where = link.from === link.to ? s.line(link.from) : s.lines(link.from, link.to);
   const name = `${link.repo}, ${link.path}, ${where}`;
   return <figure className="min-w-0 overflow-hidden rounded-xl border border-border/60">

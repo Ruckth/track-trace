@@ -29,7 +29,7 @@ export function useConfirmRequest(staffId: string, onFailure: (failure: StoreFai
 
 /** What went wrong, and a Reload button when the store or the rate changed on the server. */
 export function FailureNote({ failure }: { failure: StoreFailure | null }) {
-  const { copy } = useShopCopy();
+  const copy = useShopCopy();
   if (!failure) return null;
   return <Notice className="mt-3" action={failure.reload && <Button type="button" size="sm" variant="outline" onClick={() => window.location.reload()}>{copy.reload}</Button>}>
     {failureText(copy, failure)}

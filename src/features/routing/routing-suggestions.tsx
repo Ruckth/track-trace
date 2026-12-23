@@ -13,8 +13,8 @@ import { useRoutingCopy } from "./routing-copy";
 export function RoutingSuggestions({ projectId, settings, openTicket }: {
   projectId: Id<"projects">; settings: RoutingSettings; openTicket: (id: Id<"tickets">) => void;
 }) {
-  const { t, formatDate } = useI18n();
-  const { copy, language } = useRoutingCopy();
+  const { t, language, formatDate } = useI18n();
+  const copy = useRoutingCopy();
   const queue = useRoutingSuggestionQueue(projectId, settings.policy.policyGeneration);
   const actions = useRoutingActions();
   const [busy, setBusy] = useState<string>();

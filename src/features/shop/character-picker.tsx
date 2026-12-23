@@ -31,7 +31,7 @@ export function CharacterPicker({ open, onOpenChange, current, onSave, children,
   /** Focus on close when the opener has gone, such as the store's Show me. */
   returnFocus?: () => HTMLElement | null;
 }) {
-  const { copy } = useShopCopy();
+  const copy = useShopCopy();
   const [choice, setChoice] = useState<Character>(() => parseCharacter(current) ?? { preset: "ponytail", skin: 0 });
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);

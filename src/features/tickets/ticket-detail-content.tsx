@@ -51,7 +51,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
   const operations = useTicketOperations();
   const staffCopy = useStaffCopy();
   const explorerCopy = useExplorerCopy();
-  const { s: stepCopy } = useStepCopy();
+  const stepCopy = useStepCopy();
   const [planning, setPlanning] = useState(false);
   const staff = props.role === "staff";
   const archived = ticket.lifecycle === "archived";

@@ -26,7 +26,7 @@ function localDate(value?: number) {
 function StaffChoice({ label, people, value, onChange, exclude }: {
   label: string; people: Person[]; value: string; onChange: (id: string) => void; exclude?: string[];
 }) {
-  const { copy } = useRoutingCopy();
+  const copy = useRoutingCopy();
   return <Field label={label}>
     <Select value={value} onChange={event => onChange(event.target.value)}>
       <option value="">{copy.select}</option>
@@ -40,7 +40,7 @@ function StaffChoice({ label, people, value, onChange, exclude }: {
 function Roster({ label, people, value, onChange, exclude = [] }: {
   label: string; people: Person[]; value: string[]; onChange: (ids: string[]) => void; exclude?: string[];
 }) {
-  const { copy } = useRoutingCopy();
+  const copy = useRoutingCopy();
   return <fieldset className="min-w-0 space-y-1">
     <legend className="text-sm font-medium">{label}</legend>
     <ol className="space-y-1">
@@ -67,7 +67,7 @@ export function RoutingAvailability({ projectId, settings }: {
   projectId: Id<"projects">; settings: RoutingSettings;
 }) {
   const { t } = useI18n();
-  const { copy } = useRoutingCopy();
+  const copy = useRoutingCopy();
   const actions = useRoutingActions();
   const [staffId, setStaffId] = useState("");
   const [available, setAvailable] = useState(settings.availability.available);
@@ -111,7 +111,7 @@ export function RoutingAvailability({ projectId, settings }: {
 function CodeFields<T extends Pick<Vocabulary, "code" | "en" | "th">>({ value, onChange, extra }: {
   value: T; onChange: (next: T) => void; extra?: React.ReactNode;
 }) {
-  const { copy } = useRoutingCopy();
+  const copy = useRoutingCopy();
   const fields = [{ key: "code", label: copy.code, max: 32 }, { key: "en", label: copy.english, max: 80 },
     { key: "th", label: copy.thai, max: 80 }] as const;
   return <div className="grid gap-2 sm:grid-cols-2">
@@ -123,7 +123,7 @@ function CodeFields<T extends Pick<Vocabulary, "code" | "en" | "th">>({ value, o
 }
 
 function VocabularyEditor({ title, value, onChange }: { title: string; value: Vocabulary[]; onChange: (next: Vocabulary[]) => void }) {
-  const { copy } = useRoutingCopy();
+  const copy = useRoutingCopy();
   return <Surface as="fieldset" className="min-w-0 space-y-3">
     <legend className="px-1 text-sm font-medium">{title}</legend>
     {value.map((item, index) => {
@@ -142,7 +142,7 @@ function VocabularyEditor({ title, value, onChange }: { title: string; value: Vo
 }
 
 function AreaEditor({ value, people, onChange }: { value: Area[]; people: Person[]; onChange: (next: Area[]) => void }) {
-  const { copy } = useRoutingCopy();
+  const copy = useRoutingCopy();
   return <Surface as="fieldset" className="min-w-0 space-y-3">
     <legend className="px-1 text-sm font-medium">{copy.areas}</legend>
     {value.map((item, index) => {
@@ -166,7 +166,8 @@ function AreaEditor({ value, people, onChange }: { value: Area[]; people: Person
 }
 
 function RulesEditor({ policy, onChange }: { policy: Policy; onChange: (rules: Policy["rules"]) => void }) {
-  const { copy, language } = useRoutingCopy();
+  const copy = useRoutingCopy();
+  const { language } = useI18n();
   return <Surface as="fieldset" className="min-w-0 space-y-3">
     <legend className="px-1 text-sm font-medium">{copy.rules}</legend>
     {policy.rules.map((item, index) => <div className="space-y-1 pb-1" key={index}>
@@ -195,7 +196,7 @@ export function RoutingSettingsForm({ projectId, settings }: {
   projectId: Id<"projects">; settings: RoutingSettings;
 }) {
   const { t } = useI18n();
-  const { copy } = useRoutingCopy();
+  const copy = useRoutingCopy();
   const actions = useRoutingActions();
   const [draft, setDraft] = useState(settings.policy);
   const [error, setError] = useState("");

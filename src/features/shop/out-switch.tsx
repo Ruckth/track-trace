@@ -9,7 +9,7 @@ export type SetOut = (args: { itemId: string; out: boolean; expectedVersion: num
 
 /** Out / Put away for one owned thing: a native switch, as in LINE settings. */
 function OutSwitch({ row, version, pending, onSetOut }: { row: RoomItem; version: number; pending?: boolean; onSetOut: SetOut }) {
-  const { copy } = useShopCopy();
+  const copy = useShopCopy();
   const out = pending ?? row.out;
   const text = switchText(copy, out, copy.itemName(row.item.itemId));
   const change = async (next: boolean) => {
@@ -30,7 +30,7 @@ const versionOf = (progress: ShopProgress, itemId: string) => progress.inventory
 
 /** Room detail: a switch for owned things in an open room; things waiting in a locked room just say Owned. */
 export function ItemSwitch({ row, progress, roomOpen, pending, onSetOut }: { row: RoomItem; progress: ShopProgress; roomOpen: boolean; pending?: boolean; onSetOut: SetOut }) {
-  const { copy } = useShopCopy();
+  const copy = useShopCopy();
   if (!row.owned) return null;
   if (!roomOpen) return <span className="shrink-0 text-xs font-medium text-primary">{copy.owned}</span>;
   return <OutSwitch row={row} version={versionOf(progress, row.item.itemId)} pending={pending} onSetOut={onSetOut} />;
@@ -38,7 +38,7 @@ export function ItemSwitch({ row, progress, roomOpen, pending, onSetOut }: { row
 
 /** Outfits and hats, listed with the character. Putting one outfit out puts the others away. */
 export function Wardrobe({ progress, pending, onSetOut }: { progress: ShopProgress; pending: ReadonlyMap<string, boolean>; onSetOut: SetOut }) {
-  const { copy } = useShopCopy();
+  const copy = useShopCopy();
   const rows = wardrobe(progress);
   if (!rows.length) return null;
   return <section aria-labelledby="shop-wardrobe" className="mt-5 space-y-2 border-t pt-4">

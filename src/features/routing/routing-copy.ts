@@ -1,4 +1,4 @@
-import { useI18n } from "@/lib/i18n";
+import { useCopy } from "@/lib/i18n";
 
 const en = {
   routing: "Ticket routing", assignment: "Assignment", all: "All assignments", mine: "Mine", unassigned: "Unassigned", you: "you",
@@ -42,7 +42,6 @@ const th: typeof en = {
   select: "เลือก…",
 };
 
-export function useRoutingCopy() {
-  const { language } = useI18n();
-  return { copy: language === "th" ? th : en, language };
-}
+export type RoutingCopy = typeof en;
+export const routingCopy = { en, th };
+export const useRoutingCopy = () => useCopy(routingCopy);

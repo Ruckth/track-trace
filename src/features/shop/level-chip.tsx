@@ -12,7 +12,7 @@ export function ShutterIcon({ className }: { className?: string }) {
 
 /** The staff nav chip: a shutter and "Shop" while closed, then "Lv N" with an EXP bar. Never Bolts. */
 export function LevelChip({ progress, onOpen }: { progress: ShopChipProgress; onOpen: () => void }) {
-  const { copy } = useShopCopy();
+  const copy = useShopCopy();
   const chip = chipState(progress);
   // No aria-label: the accessible name starts with the visible text, so voice control can say "Lv 2".
   const detail = chip.kind === "closed" ? copy.chipClosed : copy.chipOpen(chip.level, chip.exp, chip.next) + (chip.fresh ? copy.somethingNew : "");

@@ -29,7 +29,7 @@ const ask = (key: string, op: string, input: object = {}) => fetch(`${site}${TIC
 
 for (const language of ["en", "th"] as Language[]) {
   test(`staff make a Ticket key, an agent uses it, and revoking stops it (${language})`, async () => {
-    const words = connectionCopy(language);
+    const words = connectionCopy[language];
     // Someone new each time: five emailed codes in 15 minutes is the limit per person.
     const { memberEmail } = await localIdentityAdmin()(internal.seed.installBrowserStaffAccounts, {});
     const { context, page, errors } = await open(await browsers.get(), "staff", language, undefined, language === "th" ? phone : {}, memberEmail);

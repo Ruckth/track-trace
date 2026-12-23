@@ -4,13 +4,13 @@ import { AnnotationActivityEntry } from "@/components/annotation-activity";
 import { TicketActivityEntry } from "@/components/ticket-activity";
 import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
-import { useI18n } from "@/lib/i18n";
+import { useCopy, useI18n } from "@/lib/i18n";
 import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
 import { useTicketActivity, useTicketTags } from "./adapter";
 
 export function TicketHistory({ id, staff }: { id: Id<"tickets">; staff: boolean }) {
   const { t, language } = useI18n();
-  const copy = ticketHistoryCopy(language);
+  const copy = useCopy(ticketHistoryCopy);
   const { ticketActivity, annotationActivity, mediaEnabled } = useTicketActivity(id);
   const includeTags = staff && ticketActivity.results.some(event => event.action === "tags_changed");
   const tags = useTicketTags(includeTags);

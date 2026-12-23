@@ -20,7 +20,7 @@ export function ShopDialog({ open, staffId, onClose, onCreateTicket }: { open: b
   const progress = useShopProgress(open);
   const actions = useShopActions();
   const store = useShopStoreActions();
-  const { copy } = useShopCopy();
+  const copy = useShopCopy();
   // Keep server refusals and saves while the staff member closes or reopens any shop dialog.
   const [told, setTold] = useState<StaleCode | null>(null);
   const [pendingOut, setPendingOut] = useState<ReadonlyMap<string, boolean>>(() => new Map());

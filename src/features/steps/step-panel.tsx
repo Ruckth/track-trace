@@ -28,13 +28,13 @@ export function StepPanel({ ticketId, found, writable, askable, busy, extra, onD
   extra?: ReactNode;
   onDecide: (decision: StepDecision) => void;
 }) {
-  const { s, name } = useStepCopy();
+  const s = useStepCopy();
   const answerWords = questionWords(useQuestionCopy());
   const { part, step, kind, label } = found;
   const heading = useRef<HTMLHeadingElement>(null);
   const [writing, setWriting] = useState(false);
   const [words, setWords] = useState("");
-  const title = `${part.name}, ${name(label)}`;
+  const title = `${part.name}, ${s.name(label)}`;
   const stuck = step.state === "stuck";
   const waits = writable && (stuck || step.state === "check");
   const ask = stuck ? step.ask : undefined;

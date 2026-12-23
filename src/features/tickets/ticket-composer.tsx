@@ -37,7 +37,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
   onSubmitted: (id?: Id<"tickets">) => void;
 }) {
   const { t, language } = useI18n();
-  const { copy: routing } = useRoutingCopy();
+  const routing = useRoutingCopy();
   const local = (en: string, th: string) => language === "th" ? th : en;
   const { owner, busy, hasContent, mediaEnabled, title, description, items, annotations, error, progress, stage, canceled, step, retryLocked, setTitle, setDescription,
     setItems, routingClassification, viewerMedia, viewerAnnotations, annotationCounts,

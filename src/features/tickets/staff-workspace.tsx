@@ -82,7 +82,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const { t, language } = useI18n();
   const copy = useExplorerCopy();
   const staffCopy = useStaffCopy();
-  const { copy: routingCopy } = useRoutingCopy();
+  const routingCopy = useRoutingCopy();
   // Initial viewport chooses the default. Rotating a phone keeps the staff member in the same view.
   const [defaultView] = useState(() => defaultStaffView(isPhone()));
   const nav = useWorkspaceNavigation("staff", defaultView);
@@ -114,7 +114,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const [restoring, setRestoring] = useState<Set<string>>(() => new Set());
   const inFlight = useRef(new Set<string>());
   const moves = useTicketStatusMoves(project?._id, operations.status);
-  const { s: stepCopy } = useStepCopy();
+  const stepCopy = useStepCopy();
   const { ask, prompt: resolvePrompt } = useConfirm();
   /** Sends a reply that has to go first, then returns the Ticket as that left it. Throws when either did not work. */
   async function afterHeldReply<Shown extends Pick<TicketSummary, "_id" | "projectId" | "version">>(shown: Shown, closing: boolean) {

@@ -11,7 +11,7 @@ import { anyApi as api } from "convex/server";
 import { readPortsFile } from "../worktree-ports.mjs";
 import { pageFormData } from "../../shared/ticket-pages.ts";
 import { parsePlanFile } from "../../shared/ticket-steps.ts";
-import * as i18n from "../../src/lib/i18n.tsx";
+import * as i18n from "../../src/lib/i18n.ts";
 import * as questionWords from "../../src/features/questions/question-copy.ts";
 import * as staffWords from "../../src/features/questions/staff-question-copy.ts";
 

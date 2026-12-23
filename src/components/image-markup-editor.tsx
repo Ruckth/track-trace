@@ -1,7 +1,7 @@
 import { Button, IconButton } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
-import { useI18n } from "@/lib/i18n";
+import { useCopy } from "@/lib/i18n";
 import { exportMarkupImage, imageMarkupErrorCode, loadMarkupImage, type MarkupMark, type MarkupRect } from "@/lib/image-markup";
 import { markupLabels, type ImageMarkupErrorCode } from "@/lib/markup-labels";
 import { nextSizeStep, scaleLimits, scaleRect, SIZE_STEP, stepLimits } from "@/lib/markup-geometry";
@@ -40,8 +40,7 @@ export function ImageMarkupEditor({ item, pins, onApply, onCancel, onDirtyChange
   onCancel: () => void;
   onDirtyChange: (dirty: boolean) => void;
 }) {
-  const { language } = useI18n();
-  const labels = markupLabels(language);
+  const labels = useCopy(markupLabels);
   /** Phones fold the view row into the hint row under the photo. */
   const phone = useMediaQuery("(max-width: 639px)");
   const [image, setImage] = useState<ImageBitmap | null>(null);
