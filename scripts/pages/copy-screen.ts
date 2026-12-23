@@ -68,6 +68,8 @@ export function copyScreen(start: Element, { letter, base }: { letter: string; b
       if (/^background-/.test(name) && raw.split(", ").every(value => value === own.get(name))) continue;
       if (/^(top|right|bottom|left|z-index)$/.test(name) && all.get("position") === "static") continue;
       if (/^background-(position|size|repeat|origin|clip|attachment)/.test(name) && all.get("background-image") === "none" && all.get("background-clip") !== "text") continue;
+      // The browser writes a large number in a way no style may have.
+      if (name === "z-index" && /e/.test(raw)) { kept.set(name, String(Number(raw))); continue; }
       kept.set(name, short(raw.replace(/url\("([^"]+)"\)/g, (whole, src: string) => src.startsWith("data:") && src.length < 1500 ? whole : `url(${pictureOf(src, box)})`)));
     }
     if (kept.has("-webkit-line-clamp") && kept.get("-webkit-line-clamp") !== "none") { kept.set("display", "-webkit-box"); kept.set("-webkit-box-orient", "vertical"); }
@@ -81,7 +83,7 @@ export function copyScreen(start: Element, { letter, base }: { letter: string; b
   };
   const escape = (text: string) => text.replace(/[&<>"]/g, sign => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[sign]!);
   const KEEP = ["type", "value", "placeholder", "checked", "disabled", "role", "aria-label", "aria-pressed", "aria-selected", "aria-checked", "aria-current", "alt", "rows", "maxlength"];
-  const KEEP_SHAPE = ["viewBox", "d", "cx", "cy", "r", "x", "y", "x1", "x2", "y1", "y2", "rx", "ry", "points", "width", "height", "href", "id", "offset", "transform", "preserveAspectRatio", "gradientUnits", "stop-color", "clip-path", "mask"];
+  const KEEP_SHAPE = ["fill-rule", "clip-rule", "viewBox", "d", "cx", "cy", "r", "x", "y", "x1", "x2", "y1", "y2", "rx", "ry", "points", "width", "height", "href", "id", "offset", "transform", "preserveAspectRatio", "gradientUnits", "stop-color", "clip-path", "mask"];
   const ANOTHER: Record<string, string> = { details: "div", summary: "div", form: "div", dialog: "div", video: "div", canvas: "div", iframe: "div", body: "div", main: "div", section: "div", article: "div", header: "div", footer: "div", nav: "div", aside: "div", fieldset: "div", legend: "div", figure: "div" };
   const PRESSED = "a[href],button,summary,input:not([type=hidden]),select,textarea,[role=button],[role=switch],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option]";
   const names: string[] = [];

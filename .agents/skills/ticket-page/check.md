@@ -2,7 +2,8 @@
 
 For the team, after somebody looked through several screens. One table: screens down, kinds of
 problem across. `page new check` writes an example that runs: change its words and names. Its words
-are Thai. For an English page set `languages` to `["en"]` and write English everywhere.
+are Thai. For an English page write all of them in English; the screens are then English too, and
+`names` needs `--lang en`.
 
 ```json
 { "place": "form", "kind": "use", "level": "medium", "status": "planned",

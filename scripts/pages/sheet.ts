@@ -50,12 +50,12 @@ async function putTogether(cells: readonly Cell[], file: string) {
 }
 
 /** Every screen of the live design, with its name. */
-export async function drawDesignSheet(page: TemplatePage, shots: readonly { screen: string; picture: Buffer }[], folder: string) {
+export async function drawDesignSheet(page: TemplatePage, shots: readonly { screen: string; choice?: string; picture: Buffer }[], folder: string) {
   const design = page.parts.find(part => part.type === "design");
   if (design?.type !== "design" || !shots.length) return [];
-  const cells = await Promise.all(shots.map(async ({ screen, picture }) => {
+  const cells = await Promise.all(shots.map(async ({ screen, choice, picture }) => {
     const { on, name } = design.screens[screen], width = on === "phone" ? TALL_WIDTH : WIDE_WIDTH, size = await sharp(picture).metadata(), height = Math.round(width * size.height! / size.width!);
-    const input = await sharp(picture).resize(width, height).extend({ bottom: LABEL, background: "#111827" }).composite([{ input: words(width, height, screen, one(name, page.languages[0])) }]).png().toBuffer();
+    const input = await sharp(picture).resize(width, height).extend({ bottom: LABEL, background: "#111827" }).composite([{ input: words(width, height, choice ? `${screen} · ${choice}` : screen, one(name, page.languages[0])) }]).png().toBuffer();
     return { input, width, height: height + LABEL };
   }));
   await putTogether(cells, join(folder, "design.jpg"));

@@ -3,12 +3,12 @@
  * choice, with the design's own buttons. The mistakes name the screen, and all
  * screens stand on one picture.
  */
-import type { Browser, FrameLocator } from "playwright";
+import type { Browser, FrameLocator, Locator } from "playwright";
 import type { DecisionsPart, DesignPart, TemplatePage } from "../../shared/page-templates/types";
 import { suggestion } from "../../shared/ticket-steps";
 import { openPage, type PageFile } from "./play";
 
-export type DesignShot = { screen: string; picture: Buffer };
+export type DesignShot = { screen: string; /** What was chosen, when it is not what you recommend. */ choice?: string; picture: Buffer };
 /** What the design's frame told the page. */
 type Said = { lost?: string; there?: string[]; outside?: string; next?: number; state?: { at?: string } };
 /** Pages open at the same time. Each one is a browser tab. */
@@ -78,36 +78,53 @@ export async function playDesign(browser: Browser, html: string, pictures: reado
     for (const address of seen.broken) problems.add(`screens.${id}: the picture "${address}" does not open`);
   }
 
-  /** Every screen once, large enough to judge. */
+  const others = questions.flatMap(question => question.options.filter(option => option.id !== usual[question.id]).map(option => ({ question: question.id, option: option.id })));
+  /** Every screen once, large enough to judge. Another choice adds only what looks different with it. */
   async function photograph() {
     const { context, page: tab, open } = await openPage(browser, html, pictures, problems, { width: 1280, height: 900, calm: true });
+    let where = "";
     try {
       const frame = await open(), alone = await frame.locator(".live.one").count(), ways = frame.locator(".sits button"), had = new Set<string>();
+      const press = (button: Locator) => button.evaluate(element => (element as HTMLElement).click());
+      const choose = (question: string, option: string) => press(frame.locator(`fieldset[data-question="${question}"] input[value="${option}"]`));
       await frame.locator(".live").scrollIntoViewIfNeeded();
-      for (let route = 0; route < design!.routes.length; route++) {
-        if (design!.routes[route].when && !Object.entries(design!.routes[route].when!).every(([question, answer]) => usual[question] === answer)) continue;
-        if (route) await ways.nth(route).click();
-        const steps = design!.routes[route].path.filter(stop => Object.entries(design!.screens[stop.id].when ?? {}).every(([question, answer]) => usual[question] === answer));
-        for (let at = 0; at < steps.length; at++) {
-          // A screen that comes again with another state is worth a look, the same one is not.
-          const key = JSON.stringify([steps[at].id, steps[at].set ?? {}]);
-          if (had.has(key)) continue;
-          had.add(key);
-          await frame.locator(alone ? ".walk button" : ".strip .thm button").nth(at).click();
-          await frame.locator(".dev.turn iframe").contentFrame().locator("body").evaluate(async body => {
-            await Promise.all([...body.querySelectorAll("img")].map(image => image.decode().catch(() => {})));
-            await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-          });
-          shots.push({ screen: steps[at].id, picture: await frame.locator(".dev.turn .scr").screenshot() });
+      for (const choice of [undefined, ...others]) {
+        const answers = { ...usual, ...(choice ? { [choice.question]: choice.option } : {}) };
+        const fits = (when: Record<string, string> | undefined) => Object.entries(when ?? {}).every(([question, answer]) => answers[question] === answer);
+        where = choice ? ` when somebody chooses "${choice.option}"` : "";
+        if (choice) await choose(choice.question, choice.option);
+        for (const [route, { when, path }] of design!.routes.entries()) {
+          if (!fits(when)) continue;
+          if (route || choice && await ways.count()) await press(ways.nth(route));
+          const steps = path.filter(stop => fits(design!.screens[stop.id].when));
+          for (let at = 0; at < steps.length; at++) {
+            await press(frame.locator(alone ? ".walk button" : ".strip .thm button").nth(at));
+            // Beside a list of steps these words are there, but not shown.
+            await frame.locator(".dcap .n").filter({ hasText: new RegExp(`^${at + 1}/`) }).waitFor({ state: "attached" });
+            const looks = await frame.locator(".dev.turn iframe").contentFrame().locator("body").evaluate(async body => {
+              await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+              await Promise.all([...body.querySelectorAll("img")].map(image => image.decode().catch(() => {})));
+              const same = body.querySelector("#app")!.cloneNode(true) as Element;
+              // The ring around the next button is not a part of the design.
+              for (const element of same.querySelectorAll(".next")) { element.classList.remove("next"); if (!element.className) element.removeAttribute("class"); }
+              return same.innerHTML;
+            });
+            // A screen that comes again with something else on it is worth a look, the same one is not.
+            const key = `${design!.screens[steps[at].id].on} ${looks}`;
+            if (had.has(key)) continue;
+            had.add(key);
+            shots.push({ screen: steps[at].id, ...(choice ? { choice: choice.option } : {}), picture: await frame.locator(".dev.turn .scr").screenshot() });
+          }
         }
+        if (choice) await choose(choice.question, usual[choice.question]);
       }
-    } catch (error) { problems.add(`the picture of all screens: ${(error as Error).message.split("\n")[0]}`); } finally { await tab.close(); await context.close(); }
+    } catch (error) { problems.add(`the picture of all screens${where}: ${(error as Error).message.split("\n")[0]}`); } finally { await tab.close(); await context.close(); }
   }
 
   const jobs: (() => Promise<void>)[] = [
     photograph,
     ...design.routes.flatMap((route, index) => Object.entries(route.when ?? {}).every(([question, answer]) => usual[question] === answer) ? [() => play(index)] : []),
-    ...questions.flatMap(question => question.options.filter(option => option.id !== usual[question.id]).map(option => () => play(0, { question: question.id, option: option.id }))),
+    ...others.map(choice => () => play(0, choice)),
   ];
   await Promise.all(Array.from({ length: TABS }, async () => { for (let job = jobs.shift(); job; job = jobs.shift()) await job(); }));
   return { problems: [...problems], warnings: [...warnings], shots };

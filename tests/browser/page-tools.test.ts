@@ -45,6 +45,7 @@ const fixture = `<!doctype html><html lang="en"><meta name="viewport" content="w
 <button style="position:absolute;left:20px;top:820px" onclick="wait.disabled=true;setTimeout(()=>wait.disabled=false,400)">Send</button><button id="wait" style="position:absolute;left:120px;top:820px">Next</button>
 <section aria-label="Friday" style="height:20px"><button style="position:absolute;left:20px;top:860px">Copy</button><button style="position:absolute;left:120px;top:860px">Copy</button></section><section aria-label="Saturday" style="height:20px"><button style="position:absolute;left:220px;top:860px">Copy</button></section>
 <details style="position:absolute;left:20px;top:900px"><summary>Older bookings (2)</summary><p>March</p></details>
+<svg aria-hidden="true" viewBox="0 0 20 20" style="position:fixed;left:350px;top:16px;width:20px;height:20px;z-index:999999999"><path fill="#060" fill-rule="evenodd" d="M0 0h20v20H0zM5 5h10v10H5z"/></svg>
 <button style="position:absolute;left:20px;top:1300px;width:120px;height:44px">Far down</button>
 <script>const pick=button=>{for(const item of button.parentElement.children)item.ariaPressed=String(item===button)},chooser=document.getElementById("chooser"),added=input=>{const image=new Image;image.alt=input.files[0].name;image.src=URL.createObjectURL(input.files[0]);image.style="${at("photo")}";document.body.append(image)}</script>`;
 
@@ -328,6 +329,8 @@ test("a screen of the app becomes the start of a design that plays", () => inFol
   assert.deepEqual(second.pictures, first.pictures, "the same picture is one file");
   const code = await readFile(file, "utf8");
   assert.ok(Buffer.byteLength(code) < 64 * 1024);
+  assert.match(code, /z-index:\d{9,}[;}]/, "a number a style may have");
+  assert.match(code, /<path fill-rule="evenodd"/, "the hole in an icon");
   assert.doesNotMatch(code, /<script|\bon\w+=|https?:|class="wide"/, "looks, not code");
   // What somebody wrote since then is never overwritten.
   assert.equal((await failure(grabScreen("/", { ...options, name: "before" }, stage))).code, "PAGE_FILES_EXIST");

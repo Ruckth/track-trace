@@ -1,7 +1,7 @@
 /**
  * Put in front of every design file. The design draws its whole screen each time;
  * this code changes only what is different, plays the actions of a person and
- * talks to the page. A design gets `state`, `share`, `put`, `svg`, `bar`, `device`,
+ * talks to the page. A design gets `state`, `share`, `put`, `show`, `svg`, `bar`, `device`,
  * `language` and `still`; everything else in here stays private.
  */
 type State = Record<string, unknown>;
@@ -67,20 +67,27 @@ function put(html: string) {
   template.innerHTML = `<div id="app">${html}</div>`;
   morph(document.getElementById("app")!, template.content.firstChild!);
 }
-/** Without a draw() of its own: the template of the screen. The other device keeps what it showed. */
+/**
+ * The template of the screen, or the one with this name, after `change` did what it
+ * wants with it. The other device keeps what it showed. Without a draw() of its own a
+ * design does only this.
+ */
 let shown = false;
-function drawTemplate() {
+function show(name?: string, change?: (screen: HTMLElement) => void) {
   const templates = all<HTMLTemplateElement>("template[data-screen]"), mine = templates.filter(item => (page.on[item.dataset.screen!] ?? "phone") === device);
-  const screen = mine.find(item => item.dataset.screen === state.at) ?? (shown ? undefined : mine[0]);
+  const screen = name ? templates.find(item => item.dataset.screen === name) : mine.find(item => item.dataset.screen === state.at) ?? (shown ? undefined : mine[0]);
   if (!screen) return;
   shown = true;
+  const copy = document.createElement("div");
+  copy.innerHTML = screen.innerHTML;
+  change?.(copy);
   // The app's own bar stands under the clock. What is fixed in the app stays inside this part.
-  put(`${mouse ? "" : bar()}<div data-s="${screen.dataset.screen}" style="height:calc(100% - ${mouse ? 0 : 42}px);transform:translateZ(0);overflow:hidden"><div style="height:100%;overflow:auto">${screen.innerHTML}</div></div>`);
+  put(`${mouse ? "" : bar()}<div data-s="${screen.dataset.screen}" style="height:calc(100% - ${mouse ? 0 : 42}px);transform:translateZ(0);overflow:hidden"><div style="height:100%;overflow:auto">${copy.innerHTML}</div></div>`);
   const top = document.querySelector("[data-s]>div")!.firstElementChild;
   if (top) { const { backgroundColor, color } = getComputedStyle(top); document.body.style.background = backgroundColor; document.body.style.color = color; }
 }
 function paint() {
-  if (typeof draw === "function") draw(); else drawTemplate();
+  if (typeof draw === "function") draw(); else show();
   glow();
 }
 function share(change: State) {
@@ -301,8 +308,8 @@ function press(element: HTMLElement, last: boolean) {
     if (!alone) for (const other of element.parentElement!.querySelectorAll(`[${key}]`)) other.setAttribute(key, "false");
     element.setAttribute(key, String(!alone || element.getAttribute(key) !== "true"));
   }
-  // Screens without code of their own: the last press of a step leads to the next one.
-  if (typeof draw !== "function" && last && !todo.length) tell({ next: 1 });
+  // Screens from the app: the last press of a step leads to the next one.
+  if (shown && last && !todo.length) tell({ next: 1 });
 }
 addEventListener("input", event => {
   const field = (event.target as Element).closest<HTMLInputElement>("[data-a]");
@@ -337,7 +344,7 @@ addEventListener("click", event => {
   }, 900);
 });
 
-Object.assign(window, { state, share, put, svg, bar, device, language, still,
+Object.assign(window, { state, share, put, show, svg, bar, device, language, still,
   /** Called once, after the design's own script. */
   begin() {
     first = typeof START === "object" ? { ...START } : {};

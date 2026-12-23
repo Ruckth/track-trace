@@ -211,7 +211,7 @@ partSetups.design = part => {
     const index = fits(routes[route].when) ? route : 0, stops = possible(index), wanted = screen === undefined ? -1 : stops.findIndex(stop => stop.id === screen);
     // The screen that shows this choice best can be in the normal case only.
     if (screen !== undefined && wanted < 0) { takeRoute(0, Math.max(0, possible(0).findIndex(stop => stop.id === screen))); return; }
-    if (index !== route || stops.length !== path.length) { takeRoute(index, wanted < 0 ? 0 : wanted); return; }
+    if (index !== route || stops.length !== path.length || stops.some((stop, at) => stop !== path[at])) { takeRoute(index, wanted < 0 ? 0 : wanted); return; }
     findAll<HTMLIFrameElement>(strip, "iframe").forEach(picture => picture.contentWindow?.postMessage({ answers: answers() }, "*"));
     go(wanted < 0 ? at : wanted);
   });

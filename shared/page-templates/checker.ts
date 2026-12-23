@@ -36,7 +36,7 @@ export class Checker {
       this.fail(at, value === undefined ? "is missing" : "must be an object { … }");
       return {};
     }
-    for (const key of Object.keys(value)) if (!known.includes(key)) this.fail(at ? `${at}.${key}` : key, `is not a known field.${suggestion(key, known)}`);
+    for (const key of Object.keys(value)) if (!known.includes(key)) this.fail(at ? `${at}.${key}` : key, /^languages?$/.test(key) ? "is not needed: the language of the page comes from its words. Write every text in one language, or as { \"th\": \"…\", \"en\": \"…\" }" : `is not a known field.${suggestion(key, known)}`);
     return value as Fields;
   }
 

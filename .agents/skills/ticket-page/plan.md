@@ -9,14 +9,38 @@ A Plan needs `design` or `flow`. Every other part is optional; use only what hel
 When the app already has the screen, do not draw it again:
 
 ```bash
+./ticket page grab scene:home --tap "button:New issue" --out ./my-plan --name form --lang en
 ./ticket page grab scene:ticket-new --out ./my-plan --name ticket --device computer
 ```
+
+The first is what a customer sees on a phone, the second what staff see on a computer. All prepared
+screens are in `./ticket page grab --help`. `--lang` is the language of the app, `th` when you leave
+it out.
 
 It adds the screen to `design.html` as `<template data-screen="ticket">`, with small pictures and a
 `data-a` name on every button and field, and prints those names. `--name` is the name in
 `screens`. `--part "dialog:…"` takes one part, `--tap` presses something first. Then change only
 what is new in that HTML. No script is needed: the last name in `do` leads to the next screen, and
-`data-go="other"` on a button leads to another one. Use `draw()` when more has to change.
+`data-go="other"` on a button leads to another one.
+
+When a grabbed screen changes with what a person does, add a script with `draw()`. `show(name, change)`
+draws that template with its clock and its frame, after `change` did what it wants with it:
+
+```html
+<script>
+const START = { at: "form", due: "" };
+const ACT = { due: value => share({ due: value }) };
+function draw() {
+  show("form", screen => {
+    screen.querySelector("#calendar").hidden = state.answers.how !== "calendar";
+    screen.querySelector(`[data-a="due:${state.due}"]`)?.setAttribute("aria-pressed", "true");
+  });
+}
+</script>
+```
+
+`show()` alone draws the template of `state.at`. Write attributes in `change`, not values
+(`setAttribute("value", …)`).
 
 ## `design.html`
 
@@ -52,7 +76,8 @@ hand or a cursor yourself.
 | `flow` | `lanes: [text]`, `nodes: [{ id, lane, icon, label, note }]`, `routes: [{ label, path: [id], back? }]` |
 | `stages` | `items: [{ icon, title, get, done }]` |
 | `money` | `vat`, `items: [{ id, icon, label, hint?, price, per?, fixed? or on? or when? }]`, `pay: [{ share, label }]`, `note?` |
-| `numbers`, `chips` (`icon`, `label`), `tech` (`what`, `how`) | `items`, for `tech` it is `rows` |
+| `numbers` | `items: [{ label, now, to, unit, note? }]`, only numbers somebody measured |
+| `chips`, `tech` | `items: [{ icon, label }]`, `rows: [{ what, how }]` |
 
 - `do` names what a person does on that screen, in order, by its `data-a`. An empty list means time passes.
 - Always show one way where it says no: a wrong slip, no money, no internet.
@@ -61,8 +86,11 @@ hand or a cursor yourself.
   them beside the page once a person shares it, and `./ticket answers <TICKET>` prints the choices.
 - Price rows with neither `fixed` nor `when` become one more question. After an answer the page cannot
   change or go away.
-- `money`: only prices somebody gave you. The page counts the total.
+- `money`: only prices somebody gave you. The page counts the total. `vat` is in percent; without it
+  the page says nothing about VAT, so ask. A price with `when` shows only after that choice: write
+  the prices in the `hint` of the options too when people should compare them.
+- The language comes from the words. Two languages: every text as `{ "th": "…", "en": "…" }`.
 
 `page check` plays every way and every choice, names a `data-a` that is not there, and puts all
-screens on `.look/design.jpg`. Look at it once: is it the right app, is every word true, is no real
+screens on `.look/design.jpg`, also what looks different with another choice. Look at it once: is it the right app, is every word true, is no real
 person's data there?

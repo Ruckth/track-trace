@@ -222,6 +222,30 @@ for (const engine of engines) test(`a choice changes the design, and the price c
   assert.deepEqual(errors, []);
 });
 
+/** Screens from the app with a script that changes them. Both ways are the same number of steps. */
+const FROM_THE_APP = `<template data-screen="form"><div><h1>Order</h1><p id="fast">Today or tomorrow</p><p id="day" hidden>Pick a day</p><button data-a="send">Send</button></div></template><template data-screen="sent"><div><h1>Sent</h1></div></template>
+<script>function draw(){if(state.at==="sent")show();else show("form",screen=>{screen.querySelector("#fast").hidden=state.answers.how==="day";screen.querySelector("#day").hidden=state.answers.how!=="day"})}</script>`;
+const fromTheApp = () => draw("from-the-app", { template: "plan", version: 1, title: "A due date", summary: "Two ways.", date: "2026-12-24", parts: [
+  { type: "design", file: "design.html", screens: { quick: { on: "phone", name: "Buttons", note: "One press.", do: ["send"], when: { how: "quick" } }, day: { on: "phone", name: "A day", note: "Any day.", do: ["send"], when: { how: "day" } }, sent: { on: "phone", name: "Sent", note: "It is sent." } }, routes: [{ name: "Order", path: ["quick", "day", "sent"] }] },
+  { type: "decisions", questions: [{ id: "how", prompt: "How?", options: [{ id: "quick", label: "Buttons", recommended: true }, { id: "day", label: "A day" }] }] },
+] }, FROM_THE_APP);
+
+test("a screen of the app changes with a choice, and the picture of all screens shows both", async () => {
+  const { page: plan, html, pictures } = await fromTheApp(), played = await playDesign(await browser("chromium"), html, pictures, plan);
+  assert.deepEqual([played.problems, played.warnings], [[], []]);
+  assert.deepEqual(played.shots.map(({ screen, choice }) => [screen, choice]), [["quick", undefined], ["sent", undefined], ["day", "day"]]);
+  const { page, errors } = await open("chromium", "from-the-app", phone), design = await inside(page), caption = page.locator(".dcap .do");
+  await page.locator('fieldset[data-question="how"] label', { has: page.locator('[value="day"]') }).click();
+  await caption.filter({ hasText: "A day" }).waitFor();
+  await design.waitForFunction(() => document.querySelector<HTMLElement>("#day")?.hidden === false, undefined, ELSEWHERE);
+  assert.equal(await design.locator("#fast").isVisible(), false);
+  // The last press of a step leads on, with a script too.
+  await start(page);
+  await design.locator('[data-a="send"]').click();
+  await caption.filter({ hasText: "Sent" }).waitFor();
+  assert.deepEqual(errors, []);
+});
+
 /** The app asks: it says what is chosen, and the page shows it. */
 const tell = (page: Page, show: Omit<PageShow, "page">) => page.locator("iframe").first().evaluate((frame: HTMLIFrameElement, message) => frame.contentWindow!.postMessage(message, "*"), { page: 1, ...show });
 const shots = process.env.PLAN_SHOTS;
