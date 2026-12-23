@@ -2,6 +2,7 @@
 
 For the person who has to say yes. They try the design, choose, and see what it does and costs.
 `page new plan` writes a complete example that runs: `plan.json` and `design.html`. Change both.
+Starting from a real screen? Delete the example's `design.html` first and keep `plan.json`.
 A Plan needs `design` or `flow`. Every other part is optional; use only what helps to decide.
 
 ## Start from the real screen
@@ -40,7 +41,9 @@ function draw() {
 ```
 
 `show()` alone draws the template of `state.at`. Write attributes in `change`, not values
-(`setAttribute("value", …)`).
+(`setAttribute("value", …)`). The last name in `do` still leads to the next screen, unless its action
+is in `ACT`. A button without an action does nothing, so its `data-a` can stay. The phone's clock takes
+42 points of the height: a tall dialog may need a smaller `max-height`.
 
 ## `design.html`
 
@@ -81,7 +84,9 @@ hand or a cursor yourself.
 
 - `do` names what a person does on that screen, in order, by its `data-a`. An empty list means time passes.
 - Always show one way where it says no: a wrong slip, no money, no internet.
-- `when: { "how": "qr" }` shows a screen, a way or a price only with that answer.
+- `when: { "how": "qr" }` shows a screen, a way or a price only with that answer. The first way is always
+  shown: put the screens of every answer in its path, each with its own `when`.
+- `icon`: one of the names in [icon-names.ts](../../../shared/page-templates/icon-names.ts).
 - A question is something only they can decide. At most three, each with what you recommend. The app asks
   them beside the page once a person shares it, and `./ticket answers <TICKET>` prints the choices.
 - Price rows with neither `fixed` nor `when` become one more question. After an answer the page cannot
@@ -92,5 +97,6 @@ hand or a cursor yourself.
 - The language comes from the words. Two languages: every text as `{ "th": "…", "en": "…" }`.
 
 `page check` plays every way and every choice, names a `data-a` that is not there, and puts all
-screens on `.look/design.jpg`, also what looks different with another choice. Look at it once: is it the right app, is every word true, is no real
+screens on `.look/design.jpg`, also what looks different with another choice. It shows how each screen starts, and only the design;
+the prices and questions are in `.look/plan.html`. Look at it once: is it the right app, is every word true, is no real
 person's data there?

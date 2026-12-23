@@ -46,6 +46,7 @@ and delete the samples. Then no app has to run.
   again; a changed name takes its screen again, from its `open` on.
 - `check` and `names --tap` really press the buttons, on sample data in this checkout only. A
   prepared screen (`scene:…`) starts clean again each time.
+- `.look/` belongs to the command, which empties it. Keep nothing of your own there.
 - On the sheet, look at three things: the red frame is on the right thing, the words under the
   picture are true for that picture, and no real person's data is there. The sheet has only the
   moves. Compare the words of the other parts, such as `help`, with the pictures yourself.

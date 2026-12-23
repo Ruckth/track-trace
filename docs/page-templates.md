@@ -266,3 +266,19 @@ pnpm test:one tests/page_templates.test.ts
 pnpm test:browser --grep "template page"      # Chromium, Firefox and WebKit
 pnpm test:browser --grep "page tools"         # taking pictures
 ```
+
+## Tried with fresh agents
+
+Before a change to the command or the skill is merged, an agent that knows nothing about it gets one
+of these tasks and only the skill. Compare with the last numbers. 24 December 2026, one run each:
+
+| Task | Calls (goal) | Runs of `check` | Time | Result |
+| --- | --- | --- | --- | --- |
+| Result from two pictures | 7 (5) | 1 | 37 s | Right |
+| Guide with 5 steps, Thai | 8 (6) | 2 | 114 s | Every mark on its control |
+| Check with 6 problems | 9 (6) | 2 | 106 s | Totals and marks right |
+| Plan from a real screen, first try | 21 (no goal) | 5 | 205 s | Plays through |
+| Plan from a real screen, after the help was clearer | 14 (no goal) | 3 | 168 s | Plays through |
+
+All finished without help and without a capture script. The goals for the number of calls are not
+reached yet. Calls count reading the skill.
