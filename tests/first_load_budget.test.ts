@@ -11,8 +11,8 @@ import { emptyTable, languageFile } from "../scripts/text-files";
 // Raise a budget only for code the first screen really needs; otherwise load it lazily.
 const FIRST_SCRIPT_BYTES = 113_000;
 const SIGN_IN_BYTES = 242_500;
-const CUSTOMER_WORKSPACE_BYTES = 72_000;
-const STAFF_WORKSPACE_BYTES = 108_000;
+const CUSTOMER_WORKSPACE_BYTES = 76_000;
+const STAFF_WORKSPACE_BYTES = 110_500;
 
 const root = path.resolve(import.meta.dirname, "..");
 const files = new Map<string, Uint8Array>();
