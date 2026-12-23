@@ -8,7 +8,8 @@ export function readLength(text: string) {
   return [...text.replace(/\*\*|`/g, "").replace(/\p{M}/gu, "")].length;
 }
 
-const THAI = /[\u0e00-\u0e7f]/;
+/** Without the baht sign: a price is no Thai word. */
+const THAI = /[\u0e01-\u0e3a\u0e40-\u0e7f]/;
 export const isThai = (text: string) => THAI.test(text);
 
 /**

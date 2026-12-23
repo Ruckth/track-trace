@@ -319,6 +319,11 @@ test("a Plan asks what the customer can answer in the app", () => {
   assert.deepEqual(show({ questionId: "extras", choices: [] }), { answers: {} });
 });
 
+test("a price in baht does not make an English page Thai", () => {
+  assert.deepEqual(parsePage(content({}, { summary: "It costs ฿200." }), files).page?.languages, ["en"]);
+  assert.deepEqual(parsePage(content({}, { summary: "ราคา ฿200" }), files).page?.languages, ["th"]);
+});
+
 test("names inside a Plan have to exist, and the closest one is named", () => {
   assert.deepEqual(planProblems(plan("decisions", { questions: [{ ...(planPart("decisions").questions as Loose[])[0], show: "frm" }] })), ['parts[1].questions[0].show: "frm" is not one of the screens. Did you mean "form"?']);
   assert.match(planProblems(planScreens({ form: { on: "phone", name: "Form", note: "x", when: { hwo: "qr" } } })).join(), /when\.hwo: is not one of the questions in "decisions"\. Did you mean "how"\?/);
