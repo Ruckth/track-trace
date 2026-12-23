@@ -118,6 +118,7 @@ Ready. This checkout uses:
   web     http://localhost:${ports.VITE_PORT}
   api     http://localhost:${ports.UPLOAD_API_PORT}
   convex  http://127.0.0.1:${ports.CONVEX_CLOUD_PORT} (site ${ports.CONVEX_SITE_PORT})
+  pages   http://127.0.0.1:${ports.PAGE_FILES_PORT}
 Tickets:
   ./ticket          shared development; the first time, ./ticket login
   ./ticket --local  sample data in this checkout, while pnpm dev runs

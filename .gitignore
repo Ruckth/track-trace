@@ -23,6 +23,9 @@ test-results/
 # Local preview slot state, immutable builds, and logs.
 .preview/
 
+# The page Worker's local bucket.
+.wrangler/
+
 # Local code-intelligence caches (Serena, graphify).
 .serena/
 graphify-out/
