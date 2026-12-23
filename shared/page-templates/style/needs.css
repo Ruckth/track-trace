@@ -1,0 +1,2 @@
+.needs{list-style:none;margin:0;padding:0;display:grid;gap:10px}.needs li{background:var(--soft);border-radius:12px;padding:13px 16px;display:grid;grid-template-columns:26px 1fr;gap:12px}.needs .ic{font-size:23px;color:var(--amber);margin-top:1px}.needs b{display:block}.needs span.why{display:block;color:var(--mut);font-size:15px}
+@container(min-width:600px){.needs{grid-template-columns:1fr 1fr}}

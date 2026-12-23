@@ -1,0 +1,313 @@
+// The template pages: what the content file may say, how each mistake is named,
+// and what the drawn page may never contain. How it looks and moves is checked
+// in tests/browser/page-templates.test.ts.
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { gzipSync } from "node:zlib";
+import sharp from "sharp";
+import { generated } from "../scripts/pages/build-client.mjs";
+import { readTemplatePage } from "../scripts/ticket/page-template";
+import { runTicketCli, type TicketCliDeps } from "../scripts/ticket/run";
+import { nearlySamePixels } from "../shared/image-optimization";
+import { prepareTemplatePicture, templatePictureSize } from "../shared/node/template-picture";
+import type { PagePictures } from "../shared/page-templates/draw";
+import { pagePictures, parsePage, problemLines } from "../shared/page-templates/parse";
+import { paperPlaces, renderPage } from "../shared/page-templates/render";
+import { STYLES } from "../shared/page-templates/styles.generated";
+import type { TemplatePage } from "../shared/page-templates/types";
+
+const root = new URL("..", import.meta.url).pathname;
+const exampleFile = join(root, "scripts/ticket/examples/result/result.json");
+const size = { width: 780, height: 1688 };
+const files = { "a.png": size, "b.png": { width: 1280, height: 800 } };
+const spot = [10, 10, 40, 10], on = [12, 12, 10, 5];
+
+type Loose = Record<string, unknown>;
+/** The smallest Result that is right, with one step to change. */
+function content(step: Loose = {}, change: Loose = {}): Loose {
+  return {
+    template: "result", version: 1, title: "Deposits", summary: "Customers pay on the phone.", date: "2026-12-23",
+    parts: [
+      { type: "steps", sections: [{ items: [{ do: "Press **Save**", moves: [{ picture: "a.png", act: "tap", spot }], ...step }] }] },
+      { type: "checks", checked: ["The tests passed."], notChecked: ["A real payment."] },
+    ], ...change,
+  };
+}
+const withMove = (move: Loose) => content({ moves: [{ picture: "a.png", spot, ...move }] });
+const problems = (value: unknown, known = files) => problemLines(parsePage(value, known).problems);
+function page(value: unknown): TemplatePage {
+  const parsed = parsePage(value, files);
+  assert.deepEqual(problemLines(parsed.problems), []);
+  return parsed.page!;
+}
+const pictures: PagePictures = { "a.png": { src: "aaaa.avif", data: "data:image/avif;base64,AAAA", ...size }, "b.png": { src: "bbbb.avif", width: 1280, height: 800 } };
+const draw = (value: unknown) => renderPage(page(value), pictures);
+const MOVE = "parts[0].sections[0].items[0].moves[0]";
+
+test("the smallest Result is accepted, and a move without a picture uses the one before", () => {
+  const parsed = page(content({ moves: [{ picture: "a.png", spot }, { act: "tap", spot }, { picture: "b.png", spot }] }));
+  const steps = parsed.parts[0];
+  assert.ok(steps.type === "steps");
+  assert.deepEqual(steps.sections[0].items[0].moves.map(move => [move.picture, move.act]), [["a.png", "look"], ["a.png", "tap"], ["b.png", "look"]]);
+  assert.deepEqual(pagePictures(parsed), ["a.png", "b.png"]);
+});
+
+test("every action asks for exactly the places it needs", () => {
+  for (const act of ["type", "switch", "check", "copy", "attach"]) {
+    assert.deepEqual(problems(withMove({ act, on })), [], act);
+    assert.deepEqual(problems(withMove({ act })), [`${MOVE}.on: is missing. "${act}" needs the exact place that changes`]);
+    assert.deepEqual(problems(withMove({ act, on, from: spot })), [`${MOVE}.from: is only for "pick"`]);
+  }
+  for (const act of [undefined, "tap"]) {
+    assert.deepEqual(problems(withMove({ act })), []);
+    assert.deepEqual(problems(withMove({ act, on })), [`${MOVE}.on: is not used with "${act ?? "look"}"`]);
+    assert.deepEqual(problems(withMove({ act, from: spot })), [`${MOVE}.from: is only for "pick"`]);
+  }
+  assert.deepEqual(problems(withMove({ act: "pick" })), []);
+  assert.deepEqual(problems(withMove({ act: "pick", from: [60, 10, 20, 10] })), []);
+  assert.deepEqual(problems(withMove({ act: "pick", on })), [`${MOVE}.on: is not used with "pick"`]);
+  assert.deepEqual(problems(withMove({ act: "scan" })), []);
+  assert.deepEqual(problems(withMove({ act: "scan", on })), []);
+  assert.deepEqual(problems(withMove({ act: "scan", from: spot })), [`${MOVE}.from: is only for "pick"`]);
+});
+
+test("places stay inside the picture, and `on` stays inside the frame", () => {
+  const box = (value: unknown) => problems(withMove({ spot: value }));
+  assert.deepEqual(box([97, 10, 8, 5]), [`${MOVE}.spot: goes past the right edge (97 + 8 > 100)`]);
+  assert.deepEqual(box([10, 98, 8, 5]), [`${MOVE}.spot: goes past the bottom edge (98 + 5 > 100)`]);
+  assert.deepEqual(box([-1, 10, 8, 5]), [`${MOVE}.spot: starts outside the picture`]);
+  assert.deepEqual(box([1, 10, 0, 5]), [`${MOVE}.spot: needs a width and a height above 0`]);
+  assert.deepEqual(box([1, 10, "8", 5]), [`${MOVE}.spot: must be [left, top, width, height] in percent of the picture`]);
+  assert.match(box(undefined)[0], /spot: is missing\. Give \[left, top, width, height\]/);
+  assert.deepEqual(problems(withMove({ act: "type", on: [60, 12, 10, 5] })), [`${MOVE}.on: must be inside spot`]);
+  assert.deepEqual(problems(withMove({ act: "pick", from: [90, 10, 20, 10] })), [`${MOVE}.from: goes past the right edge (90 + 20 > 100)`]);
+});
+
+test("a typing mistake names its place and the closest right word", () => {
+  assert.deepEqual(problems(withMove({ act: "tpa" })), [`${MOVE}.act: "tpa" is not a known action. Did you mean "tap"?`]);
+  assert.deepEqual(problems(withMove({ picture: "aa.png" })), [`${MOVE}.picture: "aa.png" is not one of the pictures. Did you mean "a.png"?`]);
+  assert.deepEqual(problems(withMove({ sya: "Save" })), [`${MOVE}.sya: is not a known field. Did you mean "say"?`]);
+  assert.deepEqual(problems(content({}, { template: "resutl" })), ['template: "resutl" is not a known template. Did you mean "result"?']);
+  assert.match(problems(content({}, { parts: [{ type: "stpes" }] }))[0], /^parts\[0\]\.type: "stpes" is not a known part\. Did you mean "steps"\?$/);
+  // Names every object has are not pictures.
+  assert.match(problems(withMove({ picture: "constructor" }))[0], /is not one of the pictures/);
+});
+
+test("all mistakes come back together", () => {
+  const found = problems(content({ do: "", moves: [{ picture: "no.png", spot: [0, 0, 101, 1], act: "type" }] }, { title: 4, date: "2026-02-30" }));
+  assert.deepEqual(found.map(line => line.split(":")[0]).sort(), [`${MOVE}.on`, `${MOVE}.picture`, `${MOVE}.spot`, "date", "parts[0].sections[0].items[0].do", "title"].sort());
+});
+
+test("a Result shows something and says what nobody checked", () => {
+  const checks = { type: "checks", checked: ["Tests"], notChecked: ["Phone"] };
+  assert.deepEqual(problems(content({}, { parts: [checks] })), ['parts: needs "steps" or "compare". A page is never only text']);
+  assert.deepEqual(problems(content({}, { parts: [{ ...checks, notChecked: [] }, { type: "compare", items: [{ before: { picture: "a.png", text: "a" }, after: { picture: "b.png", text: "b" } }] }] })),
+    ["parts[0].notChecked: can never be empty. Say what nobody looked at yet"]);
+  const steps = (content().parts as Loose[])[0];
+  assert.deepEqual(problems(content({}, { parts: [steps] })), ['parts: needs a "checks" part']);
+  assert.deepEqual(problems(content({}, { parts: [steps, steps, checks] })), ['parts[1].type: "steps" is there twice. Put everything in one part']);
+});
+
+test("texts have a limit that counts what people see", () => {
+  assert.deepEqual(problems(content({}, { title: "a".repeat(81) })), ["title: is 81 characters; the limit is 80"]);
+  // Thai marks stand on their letter, and the bold marks are not shown.
+  assert.deepEqual(problems(content({}, { title: "นี่".repeat(80) })), []);
+  assert.deepEqual(problems(content({ do: `**${"a".repeat(90)}**` })), []);
+  assert.deepEqual(problems(withMove({ say: "a".repeat(25) })), [`${MOVE}.say: is 25 characters; the limit is 24`]);
+  const many = Array.from({ length: 13 }, () => ({ do: "Look", moves: [{ picture: "a.png", spot }] }));
+  const parsed = parsePage(content({}, { parts: [{ type: "steps", sections: [{ items: many }] }, (content().parts as Loose[])[1]] }), files);
+  assert.ok(parsed.page);
+  assert.match(problemLines(parsed.warnings).join(), /parts\[0\]\.sections\[0\]\.items: has 13 steps/);
+  assert.deepEqual(problems(JSON.stringify(content({}, { summary: "a".repeat(210 * 1024) }))), ["file: is larger than 200 KB"]);
+  assert.match(problems("{ not json")[0], /^file: is not valid JSON/);
+  assert.deepEqual(problems([]), ["file: must be an object { … }"]);
+});
+
+test("two languages leave nothing out", () => {
+  const two = { th: "กด **บันทึก**", en: "Press **Save**" };
+  assert.deepEqual(problems(content({ do: two }, { title: { th: "มัดจำ" } })), ['title: needs "en" too, because other texts have both languages']);
+  assert.match(problems(content({ do: two }, { title: "มัดจำ" }))[0], /^title: is only in Thai/);
+  assert.deepEqual(page(content({ do: two })).languages, ["th", "en"]);
+  assert.deepEqual(page(content({ do: "กดบันทึก" })).languages, ["th"]);
+  assert.deepEqual(page(content()).languages, ["en"]);
+  const drawn = draw(content({ do: two }));
+  assert.match(drawn, /<span lang="th">กด <b>บันทึก<\/b><\/span><span lang="en">Press <b>Save<\/b><\/span>/);
+  assert.match(drawn, /<html lang="th">/);
+  // Thai readers count the years differently.
+  assert.match(drawn, /23 ธ\.ค\. 2569/);
+});
+
+test("text from the content file never becomes markup", () => {
+  /** The same page with one text in every place a text can be. */
+  const everywhere = (text: string, both: string | { th: string; en: string } = { th: text, en: text }) => {
+    const step = { do: text, more: both, result: text, where: text, alt: text, moves: [{ picture: "a.png", spot, act: "tap", say: text.slice(0, 24) }] };
+    return draw(content({}, {
+      title: text, summary: both, status: [{ label: text.slice(0, 32), done: true }],
+      parts: [
+        { type: "steps", heading: text, sections: [{ name: text, items: [step, step] }] },
+        { type: "compare", items: [{ before: { picture: "a.png", text }, after: { picture: "b.png", text: both } }] },
+        { type: "numbers", items: [{ label: text, now: 6, to: 1, unit: text.slice(0, 12), note: text }] },
+        { type: "checks", checked: [text], notChecked: [both] },
+        { type: "needs", items: [{ what: text, why: text }] },
+        { type: "links", items: [{ label: text, url: "https://example.com/?a=%22b'&c=<" }] },
+      ],
+    }));
+  };
+  const shape = (drawn: string) => [...drawn.replace(/<style>[\s\S]*?<\/style>/, "").replace(/(<script>)[\s\S]*?(<\/script>)/g, "$1$2").matchAll(/<\/?[a-z][a-z0-9]*|<!--/gi)].map(match => match[0]).join(" ");
+  const plain = everywhere("word");
+  for (const nasty of [`</script><script>alert(1)</script>`, `"it's" & <b>`, `'"><img src=x onerror=alert(1)>`, "</style></title><!--", "&lt;i&gt;"]) {
+    const drawn = everywhere(nasty);
+    assert.equal(shape(drawn), shape(plain), nasty);
+    assert.doesNotMatch(drawn.replace(/&[a-z#0-9]+;/g, ""), /<img src=x|<script>alert/);
+  }
+  const thai = `ก่<i onclick="x">ำ</i>`;
+  assert.equal(shape(everywhere(thai, thai)), shape(everywhere("word", "word")));
+  assert.match(everywhere("</script><script>alert(1)</script>"), /<title>&lt;\/script&gt;&lt;script&gt;alert\(1\)/);
+});
+
+test("only https links are accepted", () => {
+  const link = (url: string) => problems(content({}, { parts: [...(content().parts as Loose[]), { type: "links", items: [{ label: "x", url }] }] }));
+  assert.deepEqual(link("https://example.com/a"), []);
+  for (const url of ["javascript:alert(1)", "http://example.com", "data:text/html,x", "https://user:pw@example.com", "/relative", ""]) {
+    assert.deepEqual(link(url), ["parts[2].items[0].url: must be a web address that starts with https://"], url);
+  }
+});
+
+test("the page works on the oldest phones and stands on its own", () => {
+  for (const [name, css] of Object.entries(STYLES)) assert.ok(!css.includes("light-dark("), `${name}.css`);
+  const drawn = draw(content());
+  assert.ok(!drawn.includes("light-dark("));
+  assert.match(drawn, /prefers-color-scheme: ?dark/);
+  // Nothing comes from another place, and the first picture is inside, written once.
+  assert.deepEqual([...drawn.matchAll(/(?:src|href)="(?!#|data:)([^"]+)"/g)].map(match => match[1]), []);
+  assert.equal(drawn.split("data:image/avif;base64,AAAA").length - 1, 1);
+  // The words are in the page itself, not only in its script.
+  assert.match(drawn, /<p class="do">Press <b>Save<\/b><\/p>/);
+  assert.equal(draw(content()), drawn);
+});
+
+test("a page carries only the code of the parts it has", () => {
+  const checks = (content().parts as Loose[])[1];
+  const still = draw(content({}, { parts: [{ type: "compare", items: [{ before: { picture: "a.png", text: "a" }, after: { picture: "b.png", text: "b" } }] }, checks] }));
+  assert.equal(still.split("<script").length - 1, 0);
+  assert.ok(!still.includes(".stage"));
+  assert.match(draw(content()), /\.stage/);
+});
+
+test("the generated files are current", async () => {
+  for (const [name, text] of Object.entries(await generated())) {
+    assert.equal(await readFile(join(root, "shared/page-templates", name), "utf8"), text, `${name} is old. Run pnpm pages:build`);
+  }
+});
+
+test("the sample Result stays small and draws the same picture files each time", async () => {
+  const first = await readTemplatePage(exampleFile);
+  assert.deepEqual(problemLines(first.warnings), []);
+  assert.ok(first.codeBytes <= 30 * 1024, `${first.codeBytes} bytes without pictures`);
+  const inside = /data:image\/avif;base64,[A-Za-z0-9+/=]+/.exec(first.html)![0];
+  assert.equal(first.html.split(inside).length - 1, 1);
+  assert.ok(gzipSync(first.html).length <= 100 * 1024, "the first trip, with its picture");
+  assert.deepEqual((await readTemplatePage(exampleFile)).pictures.map(picture => picture.file), first.pictures.map(picture => picture.file));
+  for (const picture of first.pictures) assert.match(picture.file, /^[0-9a-f]{16}\.avif$/);
+});
+
+/** A phone screen: flat areas, a button, thin lines and small text. */
+async function phoneScreen(width = 780, height = 1688) {
+  const lines = Array.from({ length: 12 }, (_, index) => `<text x="40" y="${200 + index * 90}" font-size="30" font-family="Helvetica" fill="#1c2433">Line ${index} 1,250</text><path d="M40 ${230 + index * 90}h700" stroke="#d8dee9"/>`).join("");
+  return new Uint8Array(await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#fff"/><rect x="40" y="1500" width="700" height="100" rx="16" fill="#0f5cc0"/><rect x="40" y="40" width="300" height="80" fill="#eaf1fb"/>${lines}</svg>`)).png().toBuffer());
+}
+
+test("a phone picture keeps its size and true colours", async () => {
+  const source = await phoneScreen();
+  const picture = await prepareTemplatePicture(source, [{ box: [6, 3, 20, 3], beside: false }, { box: [5.1, 2.3, 38.6, 4.9], beside: true }]);
+  assert.deepEqual([picture.width, picture.height, picture.type], [780, 1688, "image/avif"]);
+  assert.ok(picture.bytes.length < source.length);
+  const pixels = (bytes: Uint8Array) => sharp(bytes).removeAlpha().raw().toBuffer();
+  assert.ok(nearlySamePixels(await pixels(source), await pixels(picture.bytes), 0.0001));
+  assert.deepEqual(picture.papers, { "6 3 20 3": "rgb(234,241,251)", "5.1 2.3 38.6 4.9": "rgb(255,255,255)" });
+  // The server gets this file and must end with the same one.
+  assert.deepEqual((await prepareTemplatePicture(picture.bytes)).bytes, picture.bytes);
+});
+
+test("a larger picture shrinks to the size the page needs", async () => {
+  assert.deepEqual(templatePictureSize(1170, 2532), { width: 1080, height: 2337 });
+  assert.deepEqual(templatePictureSize(2560, 1600), { width: 1920, height: 1200 });
+  assert.deepEqual(templatePictureSize(390, 844), { width: 390, height: 844 });
+  await assert.rejects(prepareTemplatePicture(new TextEncoder().encode("not a picture")), /IMAGE_/);
+});
+
+test("a few stray values are allowed, a changed area is not", () => {
+  const before = new Uint8Array(30_000).fill(200), after = before.slice();
+  after[5] = 100; after[900] = 100; after[2_000] = 100;
+  assert.equal(nearlySamePixels(before, after, 0.0001), true);
+  after[9_000] = 100;
+  assert.equal(nearlySamePixels(before, after, 0.0001), false);
+  assert.equal(nearlySamePixels(before, before.slice(1), 1), false);
+});
+
+test("only text and photos need the colour behind them", () => {
+  const parsed = page(content({ moves: [{ picture: "a.png", spot, act: "type", on }, { spot, act: "attach", on: [13, 12, 10, 5] }, { spot, act: "check", on }, { spot, act: "switch", on }] }));
+  assert.deepEqual(paperPlaces(parsed).map(place => place.beside), [false, true]);
+});
+
+// The command. It works on this computer only, so nothing else may be touched.
+const noDeps = new Proxy({} as TicketCliDeps, { get(_target, name) { throw new Error(`page commands must not use ${String(name)}`); } });
+async function inFolder(run: (folder: string) => Promise<void>) {
+  const folder = await mkdtemp(join(tmpdir(), "ticket-page-"));
+  try { await run(folder); } finally { await rm(folder, { recursive: true, force: true }); }
+}
+
+test("page new writes an example that page check draws", () => inFolder(async folder => {
+  const target = join(folder, "my-result");
+  const made = await runTicketCli(["page", "new", "result", target], noDeps);
+  assert.equal(made.exitCode, 0, made.stderr);
+  assert.deepEqual(JSON.parse(made.stdout).files, ["before.avif", "pay.avif", "result.json", "settings.avif", "slip.avif"]);
+  assert.ok(existsSync(join(root, JSON.parse(made.stdout).help)), "the help page it names exists");
+
+  const file = join(target, "result.json"), before = await readFile(file, "utf8");
+  const checked = await runTicketCli(["page", "check", file], noDeps);
+  assert.equal(checked.exitCode, 0, checked.stderr);
+  const result = JSON.parse(checked.stdout);
+  assert.deepEqual([result.template, result.steps, result.moves, result.pictures, result.warnings], ["result", 5, 9, 4, []]);
+  assert.match(await readFile(join(target, ".look/result.html"), "utf8"), /^<!doctype html>/);
+  assert.equal(await readFile(join(target, ".look/.gitignore"), "utf8"), "*\n");
+  assert.equal(await readFile(file, "utf8"), before);
+
+  // Files somebody already has are never written over.
+  const again = await runTicketCli(["page", "new", "result", target], noDeps);
+  assert.equal(again.exitCode, 3);
+  assert.equal(JSON.parse(again.stderr).code, "PAGE_FILES_EXIST");
+}));
+
+test("page check lists every mistake and draws nothing", () => inFolder(async folder => {
+  const target = join(folder, "p");
+  await runTicketCli(["page", "new", "result", target], noDeps);
+  const file = join(target, "result.json"), value = JSON.parse(await readFile(file, "utf8"));
+  value.parts[0].sections[0].items[0].moves[0].act = "swich";
+  value.parts[4].items[0].waht = "x";
+  await writeFile(file, JSON.stringify(value));
+  const outcome = await runTicketCli(["page", "check", file], noDeps);
+  assert.equal(outcome.exitCode, 3);
+  const error = JSON.parse(outcome.stderr);
+  assert.equal(error.code, "PAGE_CONTENT_INVALID");
+  assert.match(error.message, /Fix these \d+ things/);
+  assert.match(error.message, /parts\[0\]\.sections\[0\]\.items\[0\]\.moves\[0\]\.act: "swich" is not a known action\. Did you mean "switch"\?/);
+  assert.match(error.message, /parts\[4\]\.items\[0\]\.waht: is not a known field\. Did you mean "what"\?/);
+  assert.equal(existsSync(join(target, ".look")), false);
+
+  await writeFile(join(target, "slip.avif"), "broken");
+  await writeFile(file, await readFile(exampleFile, "utf8"));
+  assert.match(JSON.parse((await runTicketCli(["page", "check", file], noDeps)).stderr).message, /slip\.avif: /);
+}));
+
+test("an unknown template or file has a clear answer", async () => {
+  const unknown = await runTicketCli(["page", "new", "reslt", "/tmp/never"], noDeps);
+  assert.equal(unknown.exitCode, 3);
+  assert.match(JSON.parse(unknown.stderr).message, /"reslt" is not a template\. Did you mean "result"\?/);
+  const missing = await runTicketCli(["page", "check", "/tmp/never/there.json"], noDeps);
+  assert.equal(JSON.parse(missing.stderr).code, "PAGE_SOURCE_NOT_FOUND");
+});

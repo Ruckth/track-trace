@@ -39,6 +39,8 @@ export type TicketCommand =
   | { kind: "ask"; deployment: Deployment; ref: TicketRef; file: string; send: boolean; neededBy?: number; requestId?: string }
   | { kind: "answers"; deployment: Deployment; ref: TicketRef }
   | (StepsCommand & { deployment: Deployment; ref: TicketRef })
+  | { kind: "pageNew"; template: string; folder: string }
+  | { kind: "pageCheck"; file: string }
   | { kind: "pagePublish"; deployment: Deployment; ref: TicketRef; source: string; entry?: string; requestId?: string }
   | { kind: "pageList"; deployment: Deployment; ref: TicketRef }
   | { kind: "pageRevoke"; deployment: Deployment; ref: TicketRef; pageId: string };
@@ -317,6 +319,10 @@ function buildCommand(input: CommandInput): TicketCommand {
       return { kind: "answers", deployment, ref: input.ticketRef() };
     case "steps":
       return { deployment, ref: input.ticketRef(), ...stepsCommand(input) };
+    case "page new":
+      return { kind: "pageNew", template: input.positional(0), folder: input.positional(1) };
+    case "page check":
+      return { kind: "pageCheck", file: input.positional(0) };
     case "page publish": {
       const entry = input.text("--entry");
       const requestId = input.text("--request-id");

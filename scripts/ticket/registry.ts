@@ -240,6 +240,25 @@ export const COMMAND_REGISTRY = [
     ],
   },
   {
+    name: "page new",
+    summary: "Write a small example of a template page into a new folder, to change.",
+    authentication: "none",
+    interactive: false,
+    arguments: [
+      { name: "template", description: "result.", required: true },
+      { name: "folder", description: "Where to put the content file and its pictures.", required: true },
+    ],
+    options: [],
+  },
+  {
+    name: "page check",
+    summary: "Check a template's content file and draw the page next to it. Lists every mistake at once and sends nothing.",
+    authentication: "none",
+    interactive: false,
+    arguments: [{ name: "file.json", description: "The content file. Its pictures are next to it.", required: true }],
+    options: [],
+  },
+  {
     name: "page publish",
     summary: "Publish an HTML file or folder as a hosted page on a Ticket and print its link.",
     authentication: "staff",

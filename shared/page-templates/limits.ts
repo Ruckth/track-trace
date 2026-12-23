@@ -1,0 +1,46 @@
+/** Every limit of a template page. Short on purpose: they stop a page from turning into a wall of text. */
+export const TEMPLATE_LIMITS = {
+  title: 80,
+  summary: 140,
+  heading: 60,
+  /** A step: what to do, where, the extra line and the result. */
+  stepDo: 90,
+  stepMore: 100,
+  stepWhere: 60,
+  say: 24,
+  alt: 100,
+  status: 32,
+  /** Checks, and what somebody still has to do. */
+  line: 120,
+  compareText: 60,
+  numberLabel: 60,
+  numberNote: 80,
+  unit: 12,
+  linkLabel: 60,
+  url: 500,
+  parts: 12,
+  sections: 12,
+  steps: 100,
+  /** More steps than this in one section is a warning, not an error. */
+  sectionSteps: 12,
+  moves: 4,
+  statuses: 5,
+  compares: 4,
+  numbers: 8,
+  checks: 20,
+  needs: 8,
+  links: 8,
+  pictures: 110,
+  jsonBytes: 200 * 1024,
+} as const;
+
+/** A picture on a template page keeps enough pixels to stay sharp when the page zooms in. */
+export const TEMPLATE_PICTURE = {
+  tall: { width: 1080, height: 2400 },
+  wide: { width: 1920, height: 1200 },
+  /** Share of colour values that may move more than the strict limit. */
+  strayValues: 0.0001,
+} as const;
+
+/** Taller than this times its width is a phone picture: it gets a finger, a wide one the mouse arrow. */
+export const TALL = 1.3;

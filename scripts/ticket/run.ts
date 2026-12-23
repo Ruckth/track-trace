@@ -74,7 +74,7 @@ type TicketCliOutcome = { exitCode: number; stdout: string; stderr: string };
  * separately because their idempotency key must exist before authentication, so
  * a failed run can still report which key was in play.
  */
-type StaffCommand = Exclude<TicketCommand, { kind: "help" | "commands" | "login" | "logout" | "whoami" | "create" | "attach" | "ask" | "pagePublish" | "steps" }>;
+type StaffCommand = Exclude<TicketCommand, { kind: "help" | "commands" | "login" | "logout" | "whoami" | "create" | "attach" | "ask" | "pagePublish" | "steps" | "pageNew" | "pageCheck" }>;
 
 function uploadRequestId(requestId: string) {
   return createHash("sha256").update(`ticket-images\0${requestId}`).digest("hex");
@@ -341,7 +341,13 @@ async function runSteps(command: Extract<TicketCommand, { kind: "steps" }>, deps
 }
 
 /** A command that reaches the deployment, after parsing. */
-export type LiveTicketCommand = Exclude<TicketCommand, { kind: "help" | "commands" }>;
+export type LiveTicketCommand = Exclude<TicketCommand, { kind: "help" | "commands" | "pageNew" | "pageCheck" }>;
+
+/** Template pages are made on this computer: no session, no deployment. */
+async function runPageTemplate(command: Extract<TicketCommand, { kind: "pageNew" | "pageCheck" }>) {
+  const pages = await import("./page-template");
+  return { ok: true as const, ...await (command.kind === "pageNew" ? pages.newPage(command.template, command.folder) : pages.checkPage(command.file)) };
+}
 
 /** What a failed run must still report so the caller can retry it safely. */
 export type RunTrace = { requestId?: string; cleanupUnknown?: boolean };
@@ -416,6 +422,7 @@ export async function runTicketCli(argv: string[], deps: TicketCliDeps): Promise
     const command = parseTicketArgs(argv);
     if (command.kind === "help") return succeed(`${humanHelp(command.command)}\n`);
     if (command.kind === "commands") return succeed(jsonLine(commandDiscoveryOutput()));
+    if (command.kind === "pageNew" || command.kind === "pageCheck") return succeed(jsonLine(await runPageTemplate(command)));
     target = command.deployment;
     return succeed(jsonLine(await executeTicketCommand(command, deps, trace)));
   } catch (error) {

@@ -70,6 +70,7 @@ async function main() {
           "tests/browser/gallery.test.ts",
           "tests/browser/first-screen.test.ts",
           "tests/browser/encoders.test.ts",
+          "tests/browser/page-templates.test.ts",
         ] : []),
         ...(suite !== "composer" ? ["tests/browser/workflows.test.ts", "tests/browser/staff-questions.test.ts", "tests/browser/steps.test.ts", "tests/browser/ticket-key.test.ts", "tests/browser/line.test.ts", customerQueue, customerQuestions] : []),
         // Before/after screenshots of real routes run only when a label is given.
