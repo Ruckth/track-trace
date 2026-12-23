@@ -69,8 +69,6 @@ const en = {
   urgencyBand: (band: string) => `Band: ${band}`,
   urgencyRule: "Low 1–25 · Medium 26–50 · High 51–75 · Critical 76–100",
   urgencyInvalid: "Enter a whole number from 1 to 100, or leave it empty to clear.",
-  copyManual: (shortcut: string) => `Copying is unavailable here. The reference is selected; press ${shortcut} to copy it.`,
-  copyManualTouch: "Copying is unavailable here. The reference is selected; touch and hold it to copy.",
   // Project
   manageProject: "Manage Project",
   removeTitle: (name: string, project: string) => `Remove ${name} from ${project}?`,
@@ -161,8 +159,6 @@ const th: typeof en = {
   urgencyBand: band => `ระดับ: ${band}`,
   urgencyRule: "ต่ำ 1–25 · ปานกลาง 26–50 · สูง 51–75 · วิกฤต 76–100",
   urgencyInvalid: "กรอกจำนวนเต็ม 1 ถึง 100 หรือเว้นว่างเพื่อล้างค่า",
-  copyManual: shortcut => `คัดลอกอัตโนมัติไม่ได้ เลือกหมายเลขไว้แล้ว กด ${shortcut} เพื่อคัดลอก`,
-  copyManualTouch: "คัดลอกอัตโนมัติไม่ได้ เลือกหมายเลขไว้แล้ว แตะค้างเพื่อคัดลอก",
   manageProject: "จัดการโปรเจกต์",
   removeTitle: (name, project) => `นำ ${name} ออกจาก ${project}?`,
   removeBody: "สมาชิกจะเข้าถึง Ticket ของโปรเจกต์นี้ไม่ได้อีก สามารถเชิญกลับมาได้ภายหลัง",

@@ -128,6 +128,7 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
       {projects && current && <div className="min-w-[66px] flex-1 lg:max-w-xs lg:flex-none">
         <ProjectSwitcher compact projects={projects} current={current} onSelect={onSelectProject}
           onCreate={desktop && owner && legacyToolsEnabled ? () => onTool("project") : undefined}
+          toolsLabel={s.manageProject}
           tools={desktop ? undefined : run => projectMenuItems(tool => run(() => onTool(tool)))} />
       </div>}
       {projectTools && desktop && <DropdownMenu {...manageRoot}>

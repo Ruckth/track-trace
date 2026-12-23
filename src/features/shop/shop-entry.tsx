@@ -3,8 +3,8 @@ import { Dialog } from "@/components/ui/dialog";
 import { Loading } from "@/components/ui/loading";
 import { useShopActions, useShopChipProgress, useShopProgress, useShopStoreActions } from "./adapters/convex";
 import { LevelChip } from "./level-chip";
-import { useShopCopy } from "./shop-copy";
-import { staleStore, type StaleCode, type StoreActions, type StoreFailure } from "./store-view";
+import { useShopEntryCopy } from "./shop-entry-copy";
+import type { StaleCode, StoreActions, StoreFailure } from "./store-view";
 
 // The scene, its CSS and the paintings load with the first visit, not with the workspace.
 const ShopPage = lazy(() => import("./shop-page").then(module => ({ default: module.ShopPage })));
@@ -20,7 +20,7 @@ export function ShopDialog({ open, staffId, onClose, onCreateTicket }: { open: b
   const progress = useShopProgress(open);
   const actions = useShopActions();
   const store = useShopStoreActions();
-  const copy = useShopCopy();
+  const copy = useShopEntryCopy();
   // Keep server refusals and saves while the staff member closes or reopens any shop dialog.
   const [told, setTold] = useState<StaleCode | null>(null);
   const [pendingOut, setPendingOut] = useState<ReadonlyMap<string, boolean>>(() => new Map());
@@ -45,7 +45,7 @@ export function ShopDialog({ open, staffId, onClose, onCreateTicket }: { open: b
     {progress === undefined ? loading : progress === null ? <p>{copy.unavailable}</p> : <Suspense fallback={loading}>
       <ShopPage progress={progress} onCreateTicket={onCreateTicket} onGoToTickets={onClose}
         onSetCharacter={characterId => actions.setCharacter({ characterId })} onMarkSeen={level => actions.markSeen({ level })}
-        store={{ staffId, actions: store, stale: staleStore(progress, told), onFailure: onStoreFailure, pendingOut, setItemOut }} />
+        store={{ staffId, actions: store, told, onFailure: onStoreFailure, pendingOut, setItemOut }} />
     </Suspense>}
   </Dialog>;
 }

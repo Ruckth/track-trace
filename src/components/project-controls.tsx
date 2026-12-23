@@ -3,7 +3,6 @@ import { useProjects } from "@/app/adapter";
 import { toast } from "sonner";
 import { dismissNotices } from "@/features/tickets/operation-notices";
 import { ChevronDown, FolderKanban, Plus } from "lucide-react";
-import { useStaffCopy } from "@/lib/staff-copy";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem,
@@ -67,6 +66,7 @@ export function ProjectSwitcher({
   onCreate,
   compact = false,
   tools,
+  toolsLabel,
 }: {
   projects: ProjectSummary[];
   current: ProjectSummary;
@@ -75,9 +75,10 @@ export function ProjectSwitcher({
   compact?: boolean;
   /** Project-scoped actions grouped under this menu; `run` defers each action until the menu closes and returns focus. */
   tools?: (run: (action: () => void) => void) => ReactNode;
+  /** Names the menu when there is one Project, so it holds only `tools`. */
+  toolsLabel?: string;
 }) {
   const { t } = useI18n();
-  const s = useStaffCopy();
   const { root: menuRoot, setTrigger, run: runMenu } = useMenuAction();
   const wideHeader = useMediaQuery("(min-width: 480px)");
   const visibleName = compact && !wideHeader ? current.key : projectLabel(current);
@@ -94,7 +95,7 @@ export function ProjectSwitcher({
   return (
     <DropdownMenu {...menuRoot}>
       <DropdownMenuTrigger ref={setTrigger} render={<Button type="button" variant="outline" className={cn("min-w-0 max-w-full justify-start gap-2 px-3 text-left", compact && "max-[479px]:gap-1 max-[479px]:px-2")} hint={projectLabel(current)} />}
-        aria-label={`${single ? s.manageProject : t("chooseProject")}: ${visibleName}`}>
+        aria-label={`${single ? toolsLabel : t("chooseProject")}: ${visibleName}`}>
         <FolderKanban className={cn("text-muted-foreground", compact && "max-[479px]:hidden")} aria-hidden="true" />
         {visibleLabel}
         <ChevronDown className="ml-auto text-muted-foreground" aria-hidden="true" />

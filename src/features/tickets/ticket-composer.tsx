@@ -1,5 +1,5 @@
 import { attachmentName } from "@/lib/attachment-names";
-import { useRoutingCopy } from "@/features/routing/routing-copy";
+import { useRoutingFieldCopy } from "@/features/routing/routing-field-copy";
 import { TicketRoutingFields } from "@/features/routing/ticket-routing-fields";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -37,7 +37,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
   onSubmitted: (id?: Id<"tickets">) => void;
 }) {
   const { t, language } = useI18n();
-  const routing = useRoutingCopy();
+  const routing = useRoutingFieldCopy();
   const local = (en: string, th: string) => language === "th" ? th : en;
   const { owner, busy, hasContent, mediaEnabled, title, description, items, annotations, error, progress, stage, canceled, step, retryLocked, setTitle, setDescription,
     setItems, routingClassification, viewerMedia, viewerAnnotations, annotationCounts,

@@ -104,7 +104,7 @@ const STAFF_ONLY_FILES: readonly string[] = [
   "src/lib/explorer-copy.ts",
   // Steps of a big Ticket show in the shared panel, for staff only.
   "src/lib/step-copy.ts",
-  // Customers see only the product and symptom fields of the composer, none of which say "Ticket".
+  // Assignment, on the detail panel both roles open. The composer's own fields are in routing-field-copy.ts.
   "src/features/routing/routing-copy.ts",
 ];
 

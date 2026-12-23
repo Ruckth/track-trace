@@ -1,9 +1,9 @@
 import { useCopy, type Language } from "@/lib/i18n";
 import { CATALOGUE, type ItemKind } from "../../../shared/shop-rules";
 import type { ShopErrorCode } from "../../../shared/shop-contracts";
+import { count, shopEntryCopy } from "./shop-entry-copy";
 import type { AreaState, CharacterPreset, MapArea } from "./shop-view";
 
-const count = (n: number) => n.toLocaleString("en-US");
 const tokenText = (n: number) => n === 1 ? "1 token" : `${count(n)} tokens`;
 type Currency = "bolts" | "tokens";
 type Tier = 1 | 2 | 3;
@@ -15,16 +15,7 @@ const areaAt: Record<MapArea, string> = {
 
 /** Shop copy. Item and gift names come from shared/shop-rules.ts in English. */
 const en = {
-  title: "Your shop",
-  shop: "Shop",
-  // Level chip
-  // The chip's accessible name is its visible text ("Shop" / "Lv N") followed by these details.
-  chipClosed: ". Your shop hasn't opened yet. It opens with your first Ticket.",
-  chipOpen: (level: number, exp: number, next: number | null) => next === null
-    ? `. ${count(exp)} EXP. Open your shop.`
-    : `. ${count(exp)} of ${count(next)} EXP to level ${level + 1}. Open your shop.`,
-  somethingNew: " Something new is waiting.",
-  levelShort: (level: number) => `Lv ${level}`,
+  ...shopEntryCopy.en,
   // Top bar
   closed: "Not open",
   expOf: (exp: number, next: number | null) => next === null ? `${count(exp)} EXP` : `${count(exp)} / ${count(next)} EXP`,
@@ -187,7 +178,6 @@ const en = {
   nice: "Nice",
   skipAll: "Skip all",
   momentCount: (index: number, total: number) => `${index} of ${total}`,
-  unavailable: "The shop needs a named staff account.",
   itemName: (itemId: string) => itemNames.get(itemId) ?? itemId,
   giftName: (gift: string) => gift,
 };
@@ -213,14 +203,7 @@ const thGifts: Record<string, string> = {
 };
 
 const th: typeof en = {
-  title: "ร้านของคุณ",
-  shop: "ร้าน",
-  chipClosed: " ร้านของคุณยังไม่เปิด จะเปิดเมื่อมี Ticket แรก",
-  chipOpen: (level, exp, next) => next === null
-    ? ` มี ${count(exp)} EXP เปิดร้านของคุณ`
-    : ` มี ${count(exp)} จาก ${count(next)} EXP สู่เลเวล ${level + 1} เปิดร้านของคุณ`,
-  somethingNew: " มีของใหม่",
-  levelShort: level => `Lv ${level}`,
+  ...shopEntryCopy.th,
   closed: "ยังไม่เปิด",
   expOf: en.expOf,
   expBar: "EXP สู่เลเวลถัดไป",
@@ -371,7 +354,6 @@ const th: typeof en = {
   nice: "เยี่ยม",
   skipAll: "ข้ามทั้งหมด",
   momentCount: (index, total) => `${index} จาก ${total}`,
-  unavailable: "ร้านนี้ใช้ได้กับบัญชีเจ้าหน้าที่ที่มีชื่อเท่านั้น",
   itemName: itemId => thItems[itemId] ?? en.itemName(itemId),
   giftName: gift => thGifts[gift] ?? gift,
 };

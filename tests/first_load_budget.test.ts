@@ -10,8 +10,8 @@ import { build, type Metafile } from "esbuild";
 // Raise a budget only for code the first screen really needs; otherwise load it lazily.
 const FIRST_SCRIPT_BYTES = 112_500;
 const SIGN_IN_BYTES = 256_000;
-const CUSTOMER_WORKSPACE_BYTES = 80_000;
-const STAFF_WORKSPACE_BYTES = 118_000;
+const CUSTOMER_WORKSPACE_BYTES = 72_500;
+const STAFF_WORKSPACE_BYTES = 109_000;
 
 const root = path.resolve(import.meta.dirname, "..");
 const files = new Map<string, Uint8Array>();
@@ -64,6 +64,7 @@ test("the first load of each screen stays within its budget", async () => {
   // It runs before everything else, so the words, the router and the shared controls wait for the app.
   never(first, "first script", [/src\/lib\/i18n/, /-copy\.ts$(?<!start-copy\.ts)/, /src\/components\/(?!ui\/spinner-class)/, /src\/features\/.*\.tsx$/, /@tanstack/, /@base-ui/, /tailwind-merge/, /node_modules\/sonner\//]);
   never(main, "sign-in", [/node_modules\/zod\//, /customer-portal/, /staff-workspace/]);
-  never(customer, "customer workspace", [...onOpen, /staff-workspace/, /staff-board/, /project-dialogs/, /staff-asks/, /ticket-assignment/, /@dnd-kit/]);
-  never(staff, "staff workspace", [...onOpen, /customer-portal/, /staff-board/, /@dnd-kit/]);
+  never(customer, "customer workspace", [...onOpen, /staff-workspace/, /staff-board/, /project-dialogs/, /staff-asks/, /ticket-assignment/, /@dnd-kit/,
+    /staff-copy/, /staff-question-copy/, /routing-copy/, /step-copy/, /explorer-copy/, /shop-copy/, /shop-view/, /reward-copy/]);
+  never(staff, "staff workspace", [...onOpen, /customer-portal/, /staff-board/, /@dnd-kit/, /shop-copy/, /store-view/, /shop-page/]);
 });
