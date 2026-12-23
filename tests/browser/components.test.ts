@@ -737,3 +737,38 @@ test("saving a note returns keyboard focus to Add note, even when the next frame
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
+
+test("the photo stays on screen while a new note's pin is moved on a phone", async () => {
+  const { context, page, errors } = await harness("case=viewer-phone-workspace", { width: 320, height: 568 }, "en", { isMobile: true, hasTouch: true });
+  try {
+    const photo = page.getByRole("dialog").locator('img[alt="Phone photo.png"]');
+    const tapPhoto = async (x: number, y: number) => {
+      const box = (await photo.boundingBox())!;
+      await photo.tap({ position: { x: box.width * x, y: box.height * y } });
+    };
+    // The photo fits its area, whatever the note form leaves for it.
+    const assertShown = async (step: string) => {
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      const { width, height, room } = await photo.evaluate(element => {
+        const { width, height } = element.getBoundingClientRect();
+        return { width, height, room: element.parentElement!.parentElement!.getBoundingClientRect().height };
+      });
+      assert.ok(width > 0 && height > 0 && height <= room, `${step}: photo is ${width}×${height} in ${room}px`);
+    };
+    await page.getByRole("button", { name: copy("en", "addPin"), exact: true }).tap();
+    await tapPhoto(.4, .4);
+    await page.getByRole("textbox", { name: copy("en", "describeIssue") }).fill("Payment error");
+    await assertShown("first spot");
+    for (const [x, y] of [[.6, .5], [.3, .6]]) {
+      await page.getByRole("button", { name: copy("en", "repositionPin"), exact: true }).tap();
+      await assertShown("choosing a new spot");
+      await tapPhoto(x, y);
+      await assertShown("new spot chosen");
+    }
+    await page.setViewportSize({ width: 320, height: 320 });
+    await assertShown("keyboard open");
+    await page.setViewportSize({ width: 320, height: 568 });
+    await assertShown("keyboard closed");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});

@@ -17,6 +17,7 @@ import { TicketUpdated } from "../../src/components/ticket-facts";
 import { CustomerTicketRow } from "../../src/features/tickets/customer-ticket-row";
 import { ticketOperations } from "../../src/features/tickets/operations";
 import { operationNotices } from "../../src/features/tickets/use-ticket-operations";
+import { Dialog } from "../../src/components/ui/dialog";
 import { AppToaster } from "../../src/components/ui/sonner";
 import "../../src/index.css";
 
@@ -308,6 +309,24 @@ function DelayedSaveHarness() {
   </section>;
 }
 
+/** The full-screen photo view a phone shows while a new Ticket is written. */
+function PhoneWorkspaceHarness() {
+  const media = useMemo(
+    () => [{ key: "phone-1", name: "Phone photo.png", size: 100, type: "image/png", url: samplePhotoUrl("#e2e8f0", "Phone") }],
+    [],
+  );
+  return <Dialog open onOpenChange={() => {}} title="Phone photo" mobileFullScreen mobileWorkspace>
+    <MediaViewer
+      media={media}
+      annotations={[]}
+      workspace
+      onCreateAnnotation={async () => {}}
+      onUpdateAnnotation={async () => {}}
+      onDeleteAnnotation={async () => {}}
+    />
+  </Dialog>;
+}
+
 function Harness() {
   const { language, setLanguage } = useI18n();
   const only = params.get("case");
@@ -325,6 +344,7 @@ function Harness() {
     {only === "viewer-thumbnails" && <ThumbnailsHarness />}
     {only === "viewer-corner-pins" && <CornerPinsHarness />}
     {only === "viewer-delayed-save" && <DelayedSaveHarness />}
+    {only === "viewer-phone-workspace" && <PhoneWorkspaceHarness />}
     <AppToaster theme={document.documentElement.classList.contains("dark") ? "dark" : "light"} />
   </main>;
 }

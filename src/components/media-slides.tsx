@@ -226,14 +226,27 @@ export function ImageSlide({
   const { failed, retryKey, retry, onLoaded, onFailed } = useMediaLoad(item, onLoadErrorChange);
   const effectiveAnnotate = annotateMode && !failed;
   const placement = usePinPosition<HTMLImageElement>(effectiveAnnotate, movingPin);
+  const photoArea = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const area = photoArea.current;
+    if (!workspace || !area) return;
+    // Measured here because a CSS size container (100cqh) can make Chromium drop the photo while a pin is moved.
+    const observer = new ResizeObserver(([entry]) =>
+      area.style.setProperty("--photo-height", `${entry.contentRect.height}px`),
+    );
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [workspace]);
 
   return (
     <>
       {effectiveAnnotate && <PlacementHint position={placement.position} />}
       <div
+        ref={photoArea}
         className={cn(
           "flex h-[42vh] items-center justify-center p-2 sm:h-[48vh]",
-          workspace && "max-sm:min-h-0 max-sm:flex-1 max-sm:[container-type:size]",
+          workspace && "max-sm:min-h-0 max-sm:flex-1",
         )}
       >
         {failed ? (
@@ -263,7 +276,7 @@ export function ImageSlide({
               }}
               className={cn(
                 "max-h-[calc(42vh-1rem)] max-w-full object-contain sm:max-h-[calc(48vh-1rem)]",
-                workspace && "max-sm:max-h-[100cqh]",
+                workspace && "max-sm:max-h-[var(--photo-height)]",
                 effectiveAnnotate && "cursor-crosshair",
               )}
               onClick={(event) => {
