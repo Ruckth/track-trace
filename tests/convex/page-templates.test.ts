@@ -466,7 +466,7 @@ test("a Plan brings its questions along: page and questions go out together, in 
   expect(full.questions![4].options).toEqual([
     { id: "line", label: "LINE reminder", hint: "฿6,000 · The day before", recommended: true },
     { id: "qr", label: "QR payment", hint: "฿12,000 · Confirms by itself" },
-    { id: "care", label: "Support", hint: "฿900/เดือน · Any time you need it" },
+    { id: "care", label: "Support", hint: "฿900/month · Any time you need it" },
   ]);
   for (const change of [
     () => f.t.mutation(api.asks.send, { token: f.staff, id: draft._id, expectedRevision: 1 }),
