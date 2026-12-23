@@ -11,6 +11,7 @@ import { sha256Hex } from "../../shared/ticket-pages";
 import { suggestion } from "../../shared/ticket-steps";
 import { prepareTemplatePicture } from "../../shared/node/template-picture";
 import type { PagePicture } from "../../shared/page-templates/draw";
+import { isLeft } from "../../shared/page-templates/heat";
 import { TEMPLATE_LIMITS } from "../../shared/page-templates/limits";
 import { pagePictures, parsePage, problemLines, TEMPLATES } from "../../shared/page-templates/parse";
 import { firstPicture, paperPlaces, renderPage } from "../../shared/page-templates/render";
@@ -28,7 +29,7 @@ const shown = (path: string) => { const short = relative(process.cwd(), path); r
 export async function newPage(template: string, target: string, ownPictures = false) {
   if (!(TEMPLATES as readonly string[]).includes(template)) throw inputError("PAGE_TEMPLATE_UNKNOWN", `"${template}" is not a template.${suggestion(template, TEMPLATES)}`);
   const source = join(checkoutRoot(), "scripts/ticket/examples", ownPictures ? template : `${template}-app`), folder = resolve(target);
-  if (!existsSync(source)) throw inputError("PAGE_EXAMPLE_MISSING", `There is no example of a ${template} with pictures of your own. The steps are written like in: ./ticket page new result <folder> --own-pictures`);
+  if (!existsSync(source)) throw inputError("PAGE_EXAMPLE_MISSING", `There is no example of a ${template} with pictures of your own. ${template === "check" ? `Its help says how to use them: ${helpFile(template)}` : "The steps are written like in: ./ticket page new result <folder> --own-pictures"}`);
   const files = (await readdir(source)).sort();
   const taken = files.filter(file => existsSync(join(folder, file)));
   if (taken.length) throw inputError("PAGE_FILES_EXIST", `${shown(folder)} already has ${taken.join(", ")}. Choose an empty folder.`);
@@ -153,9 +154,10 @@ export async function checkPage(path: string, options: { stage?: PageStage } = {
   sheets.push(...await drawDesignSheet(checked.page, shots, look));
   if (problems.length) throw inputError("PAGE_DOES_NOT_PLAY", `The page is drawn, but it does not play:\n${problems.map(problem => `  ${problem}`).join("\n")}\n  page: ${shown(join(look, name))}`);
   const steps = checked.page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items) : []);
+  const problemsFound = checked.page.parts.flatMap(part => part.type === "heat" ? part.items : []);
   return {
     template: checked.page.template, page: shown(join(look, name)),
-    steps: steps.length, moves: steps.reduce((sum, step) => sum + step.moves.length, 0), pictures: checked.pictures.length,
+    steps: steps.length, moves: steps.reduce((sum, step) => sum + step.moves.length, 0), ...(problemsFound.length ? { found: problemsFound.length, left: problemsFound.filter(isLeft).length } : {}), pictures: checked.pictures.length,
     codeBytes: checked.codeBytes, pictureBytes: checked.pictures.reduce((sum, picture) => sum + picture.bytes.length, 0),
     ...(sheets.length ? { sheet: sheets.map(sheet => shown(join(look, sheet))) } : {}), took: checked.took, sameSheet: sheetsBefore !== "" && sheetsBefore === await sheetsNow(),
     warnings: [...problemLines(checked.warnings), ...warnings], played,

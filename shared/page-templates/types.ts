@@ -121,11 +121,28 @@ export type MoneyPer = (typeof MONEY_PER)[number];
 export type ChipsPart = { type: "chips"; heading?: Words; items: { icon: PageIcon; label: Words }[] };
 export type TechPart = { type: "tech"; heading?: Words; rows: { what: Words; how: Words }[] };
 
+/** How much a problem hurts. */
+export const HEAT_LEVELS = ["serious", "medium", "small"] as const;
+export type HeatLevel = (typeof HEAT_LEVELS)[number];
+export const HEAT_STATUSES = ["fixed", "half", "planned"] as const;
+export type HeatStatus = (typeof HEAT_STATUSES)[number];
+/** A screen with one place on it, in each language of the app when they are different pictures. */
+export type Look = View & { english?: View };
+export type HeatItem = {
+  place: string; kind: string; level: HeatLevel; label: Words; problem: Words; fix: Words; status: HeatStatus;
+  before: Look; /** Always there for what is fixed, also when it is half fixed. */ after?: Look;
+};
+/** What is wrong, by screen and by kind. The page counts, so a total can never be wrong. */
+export type HeatPart = {
+  type: "heat"; heading?: Words; note?: Words;
+  places: { id: string; name: Words; who?: Words }[]; kinds: { id: string; name: Words }[]; items: HeatItem[];
+};
+
 export type PagePart = StepsPart | StartPart | StatesPart | HelpPart | ComparePart | NumbersPart | ChecksPart | NeedsPart | LinksPart
-  | DesignPart | DecisionsPart | MergePart | FlowPart | StagesPart | MoneyPart | ChipsPart | TechPart;
+  | HeatPart | DesignPart | DecisionsPart | MergePart | FlowPart | StagesPart | MoneyPart | ChipsPart | TechPart;
 export type PartType = PagePart["type"];
 
-export type TemplateName = "guide" | "plan" | "result";
+export type TemplateName = "guide" | "plan" | "result" | "check";
 
 export type TemplatePage = {
   template: TemplateName;

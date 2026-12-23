@@ -2,6 +2,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp, { type OverlayOptions } from "sharp";
+import { heatOrder } from "../../shared/page-templates/heat";
 import { plainText } from "../../shared/page-templates/html";
 import { TALL } from "../../shared/page-templates/limits";
 import type { Box, PageLanguage, TemplatePage, View, Words } from "../../shared/page-templates/types";
@@ -64,6 +65,13 @@ export async function drawSheets(page: TemplatePage, pictures: readonly Picture[
     const view = language === "en" && move.english || move;
     return { move: view, words: at < step.moves.length - 1 || step.result === undefined ? one(step.do, language) : `→ ${one(step.result, language)}`, label: `${index + 1}${step.moves.length > 1 ? "abcd"[at] : ""} ${view.act}${move.say === undefined ? "" : ` · ${one(move.say, language)}`}` };
   })));
+  // A problem stands next to its fix.
+  const problems = page.parts.flatMap(part => part.type === "heat" ? heatOrder(part) : []), language = page.languages[0];
+  problems.forEach((item, index) => {
+    const label = `${index + 1} ${one(item.label, language)} · ${item.level}`;
+    moves.push({ move: item.before, words: one(item.problem, language), label });
+    if (item.after) moves.push({ move: item.after, words: one(item.fix, language), label: `→ ${item.status}` });
+  });
   const files: string[] = [];
   for (let start = 0; start < moves.length; start += PER_SHEET) {
     const cells = await Promise.all(moves.slice(start, start + PER_SHEET).map(async ({ move, label, words }) => {

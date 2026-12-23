@@ -160,6 +160,39 @@ test("it never guesses: every stop says what is there", () => inFolder(async fol
   assert.match(found.warnings.map(item => item.problem).join(), /a phone number is on the screen \(081…\)/);
 }));
 
+test("the picture of a problem is taken once, and stays when the fix gets its own", () => inFolder(async folder => {
+  const stage = { address: (await site()).url };
+  const look = { open: "/", tap: ["button:Large"], target: "button:Large" };
+  const check = (status: string, more: Draft = {}) => JSON.stringify({
+    template: "check", version: 1, title: "Tools", summary: "What the command took.", date: "2026-12-24", screen: { device: "phone", lang: "en" },
+    parts: [{ type: "heat", places: [{ id: "shop", name: "Shop" }, { id: "desk", name: "Desk", screen: { device: "computer", lang: "en" } }], kinds: [{ id: "use", name: "Easy" }], items: [
+      { place: "shop", kind: "use", level: "small", status, label: "Large", problem: "Too wide.", fix: "Smaller.", before: look, ...more },
+      { place: "shop", kind: "use", level: "small", status: "planned", label: "Small", problem: "Too small.", fix: "Larger.", before: { ...look, target: "button:Small" } },
+      { place: "desk", kind: "use", level: "small", status: "planned", label: "Save", problem: "Far away.", fix: "Closer.", before: { open: "/", target: "button:Save" } },
+    ] }, { type: "checks", checked: ["Yes"], notChecked: ["No"] }],
+  });
+  const problemsOf = ({ page }: Awaited<ReturnType<typeof take>>) => page.parts.flatMap(part => part.type === "heat" ? part.items : []);
+  const found = await take(folder, stage, check("planned")), [large, small, save] = problemsOf(found);
+  assert.equal(found.took, 3);
+  assert.deepEqual(found.warnings, []);
+  near(large.before.spot, PLACES.large, 7, "phone", "pressed first");
+  near(save.before.spot, PLACES.save, 7, "computer", "the screen of its own place");
+  assert.equal(small.before.picture, large.before.picture, "the same screen is one picture");
+
+  // The fix looks at the same thing, but it is a picture of its own.
+  const fixed = await take(folder, stage, check("fixed", { after: { open: "/", target: "button:Large" } }));
+  assert.equal(fixed.took, 1);
+  assert.equal(problemsOf(fixed)[0].before.picture, large.before.picture);
+  assert.notEqual(problemsOf(fixed)[0].after!.picture, large.before.picture);
+  assert.deepEqual(fixed.warnings, []);
+
+  // Without its record the command cannot know what the problem looked like.
+  await rm(path.join(folder, ".look"), { recursive: true });
+  const again = await take(folder, stage, check("fixed", { after: { open: "/", target: "button:Large" } }));
+  assert.deepEqual(again.warnings.map(warning => warning.at), ["parts[0].items[0].before"]);
+  assert.match((await failure(take(folder, stage, check("planned", { before: { ...look, tap: ["button:Larg"] } })))).message, /items\[0\]\.before\.tap: /);
+}));
+
 test("only this computer, and a clear word when the app is not running", () => inFolder(async folder => {
   const stage = { address: (await site()).url };
   const code = async (address: string, on: PageStage = stage) => (await failure(take(folder, on, content([[{ act: "tap", target: "button:Save" }]], { open: address })))).code;

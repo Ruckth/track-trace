@@ -49,6 +49,9 @@ function moves(draw: Drawing, views: readonly View[]) {
   }));
 }
 
+/** One picture with a camera and one mark. The page's script fills it. */
+export const drawStage = (draw: Drawing) => html`<div class="stage"><div class="lays"></div><div class="over"><div class="fx"></div><i class="ring" style="opacity:0"></i><i class="fg"></i></div><button class="retry" type="button" hidden>${draw.word("retry")}</button></div>`;
+
 /** Every step as a list, and a player that shows them one by one when scripts run. */
 export function drawSteps(draw: Drawing, part: StepsPart) {
   const steps = part.sections.flatMap((section, index) => section.items.map(step => ({ step, section, index })));
@@ -63,7 +66,7 @@ export function drawSteps(draw: Drawing, part: StepsPart) {
     })}</ol>`);
   const thumb = (step: Step, index: number) => html`<button class="th" type="button"${draw.attributes({ "aria-label": language => `${PAGE_WORDS.step[language]} ${index + 1}: ${draw.plain(step.do, language)}` })}>${draw.icon(actIcon(draw, step.moves[0].picture, step.moves[0].act))}<b>${index + 1}</b></button>`;
   return html`<div class="head">${draw.heading(part.heading) ?? html`<span></span>`}${steps.length > 1 && html`<span class="seg mode js-only" role="group"${draw.label("howToRead")}><button type="button" aria-pressed="true">${draw.icon("play")}${draw.word("oneByOne")}</button><button type="button" aria-pressed="false">${draw.icon("layout-grid")}${draw.word("allSteps")}</button></span>`}</div>
-<div class="play bleed js-only${tallest ? " tallest" : ""}" role="group"${draw.label("steps")}><div class="tl" aria-hidden="true">${part.sections.map(section => html`<div style="flex:${section.items.length}">${section.items.map(() => html`<i></i>`)}</div>`)}</div><div class="stage"><div class="lays"></div><div class="over"><div class="fx"></div><i class="ring" style="opacity:0"></i><i class="fg"></i></div><button class="retry" type="button" hidden>${draw.word("retry")}</button></div><div class="side"><div class="cap" aria-live="polite"></div><div class="ctl"${steps.length < 2 && html` hidden`}><button class="sq" type="button"${draw.label("previous")}>${draw.icon("chevron-left")}</button><button class="go" type="button"><span>${draw.icon("play")}${draw.word("play")}</span><span hidden>${draw.icon("pause")}${draw.word("pause")}</span></button><button class="sq" type="button"${draw.label("next")}>${draw.icon("chevron-right")}</button></div></div>${
+<div class="play bleed js-only${tallest ? " tallest" : ""}" role="group"${draw.label("steps")}><div class="tl" aria-hidden="true">${part.sections.map(section => html`<div style="flex:${section.items.length}">${section.items.map(() => html`<i></i>`)}</div>`)}</div>${drawStage(draw)}<div class="side"><div class="cap" aria-live="polite"></div><div class="ctl"${steps.length < 2 && html` hidden`}><button class="sq" type="button"${draw.label("previous")}>${draw.icon("chevron-left")}</button><button class="go" type="button"><span>${draw.icon("play")}${draw.word("play")}</span><span hidden>${draw.icon("pause")}${draw.word("pause")}</span></button><button class="sq" type="button"${draw.label("next")}>${draw.icon("chevron-right")}</button></div></div>${
     steps.length > 1 && html`<div class="strip"><div class="thumbs">${part.sections.map((section, index) => html`<div class="grp" style="--n:${section.items.length}">${section.name && html`<span>${draw.text(section.name)}</span>`}<div>${steps.map((item, at) => item.index === index && thumb(item.step, at))}</div></div>`)}</div></div>`}</div>
 ${lists}`;
 }

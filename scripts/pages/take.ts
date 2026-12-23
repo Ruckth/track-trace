@@ -20,11 +20,14 @@ import { Screen, ScreenStop, startBrowser, type Measured, type ScreenMove } from
 import { loadStage, type PageStage } from "./stage-file";
 
 type DraftMove = { act?: Act; picture?: string; target?: PerLanguage<string>; in?: PerLanguage<string>; value?: PerLanguage<string>; file?: string; taken?: PerLanguage<Taken> };
-type Draft = { screen?: { as?: string; device: PageDevice; lang?: PageLanguage }; parts: { sections?: { items: { open?: string; moves: DraftMove[] }[] }[] }[] };
+type DraftScreen = { as?: string; device: PageDevice; lang?: PageLanguage };
+type DraftLook = DraftMove & { open?: string; tap?: PerLanguage<string>[] };
+type Draft = { screen?: DraftScreen; parts: { sections?: { items: { open?: string; moves: DraftMove[] }[] }[]; type?: string; places?: { id: string; screen?: DraftScreen }[]; items?: { place?: string; status?: string; before?: DraftLook; after?: DraftLook }[] }[] };
 type Kept = { taken: Taken[]; warnings: string[] };
 type Memory = Record<string, Kept>;
 type Asked = { at: string; move: DraftMove };
-type Visit = { open: string; at: string; moves: Asked[]; lang?: PageLanguage };
+/** One screen that is opened, and what happens there. A problem of a Check has only one thing to look at, after `taps`. */
+type Visit = { open: string; at: string; moves: Asked[]; screen?: DraftScreen; look?: { side: "before" | "after"; taps: PerLanguage<string>[]; solved: boolean } };
 
 /** Raise it when the same instructions give other pictures or places than before. */
 const TOOL = 1;
@@ -56,6 +59,14 @@ function wanted(draft: Draft) {
       if (own !== undefined) words.push({ ...asked, picture: own }); else visits[visits.length - 1].moves.push(asked);
     });
   })));
+  draft.parts.forEach((part, p) => part.type === "heat" && part.items?.forEach((item, i) => {
+    for (const side of ["before", "after"] as const) {
+      const move = item[side], at = `parts[${p}].items[${i}].${side}`;
+      if (move?.target === undefined) continue;
+      if (move.picture !== undefined) words.push({ at, move, picture: move.picture });
+      else visits.push({ open: move.open!, at: `${at}.open`, moves: [{ at, move }], screen: part.places?.find(place => place.id === item.place)?.screen, look: { side, taps: move.tap ?? [], solved: item.status !== "planned" } });
+    }
+  }));
   return { visits: visits.filter(visit => visit.moves.length), words };
 }
 
@@ -98,7 +109,7 @@ export async function takePictures(source: string, folder: string, look: string,
   let took = 0;
   await rm(join(look, STOPPED), { force: true });
   // A page in two languages shows the app in both, unless it names one.
-  const languages = draft.screen?.lang ? [draft.screen.lang] : options.languages, both = languages.length > 1;
+  const languagesOf = (screen: DraftScreen | undefined) => screen?.lang ? [screen.lang] : options.languages, languages = languagesOf(draft.screen);
   const fill = (moves: Asked[], kept: Kept, lang?: PageLanguage) => {
     moves.forEach(({ move }, index) => { move.taken = lang ? { ...move.taken as Partial<Record<PageLanguage, Taken>>, [lang]: kept.taken[index] } : kept.taken[index]; });
     for (const problem of kept.warnings) warnings.push({ at: (lang ? `${lang} ` : "") + moves[0].at.replace(/\.moves\[\d+\]$/, ""), problem });
@@ -119,17 +130,21 @@ export async function takePictures(source: string, folder: string, look: string,
   }
 
   if (visits.length) {
-    const screen = draft.screen!;
-    const work: { visit: Visit; key: string; moves: ScreenMove[]; lang: PageLanguage }[] = [];
-    for (const lang of languages) for (const visit of visits) {
+    const screenOf = (visit: Visit) => visit.screen ?? draft.screen!;
+    const work: { visit: Visit; key: string; moves: ScreenMove[]; taps: string[]; lang: PageLanguage; both: boolean }[] = [];
+    for (const lang of ["th", "en"] as const) for (const visit of visits) {
+      const screen = screenOf(visit), wantedIn = languagesOf(screen), both = wantedIn.length > 1;
+      if (!wantedIn.includes(lang)) continue;
       try {
         const moves: ScreenMove[] = [];
         for (const { at, move } of visit.moves) {
           moves.push({ act: move.act ?? "look", target: inLanguage(`${at}.target`, move.target, lang), in: inLanguage(`${at}.in`, move.in, lang), value: typeof move.value === "object" ? inLanguage(`${at}.value`, move.value, lang) : move.value, ...(move.file === undefined ? {} : { file: await photo(at, move.file, folder).catch(error => { throw error instanceof ScreenStop ? new ScreenStop(`${at}: ${error.message}`) : error; }) }) });
         }
-        const key = await keyOf("screen", screen.as ?? "", screen.device, lang, visit.open, await Promise.all(moves.map(async ({ file, ...move }) => [move, file && await sha256Hex(new Uint8Array(file.bytes))])));
+        const taps = (visit.look?.taps ?? []).map((tap, index) => inLanguage(`${visit.moves[0].at}.tap[${index}]`, tap, lang)!);
+        // The picture of a problem is a record: what is asked for after the fix never takes its place.
+        const key = await keyOf("screen", screen.as ?? "", screen.device, lang, visit.open, await Promise.all(moves.map(async ({ file, ...move }) => [move, file && await sha256Hex(new Uint8Array(file.bytes))])), ...(visit.look ? [visit.look.side, taps] : []));
         const kept = memory[key];
-        if (complete(kept, moves.length)) { used[key] = kept; fill(visit.moves, kept, both ? lang : undefined); } else work.push({ visit, key, moves, lang });
+        if (complete(kept, moves.length)) { used[key] = kept; fill(visit.moves, kept, both ? lang : undefined); } else work.push({ visit, key, moves, taps, lang, both });
       } catch (error) { if (error instanceof ScreenStop) stops.push(error.message); else throw error; }
     }
     if (work.length) {
@@ -137,6 +152,7 @@ export async function takePictures(source: string, folder: string, look: string,
       await mkdir(pictures, { recursive: true });
       const browser = await (options.browser ?? startBrowser)(), open = new Map<string, Screen>(), saved = new Map<string, Promise<string>>();
       /** Encoding goes on beside the browser. The same screen is stored once. */
+      let standing = "";
       const save = (shot: Buffer) => {
         const id = createHash("sha256").update(shot).digest("hex");
         const name = saved.get(id) ?? (async () => {
@@ -149,13 +165,21 @@ export async function takePictures(source: string, folder: string, look: string,
         return name;
       };
       try {
-        for (const { visit, key, moves, lang } of work) {
+        for (const { visit, key, moves, taps, lang, both } of work) {
           let at = visit.at, page: Screen | undefined;
+          const screen = screenOf(visit);
           try {
-            const url = await Screen.address(stage, visit.open, lang), as = screen.as ?? stage.personFor?.(url.pathname), who = `${as ?? ""} ${lang}`;
+            const url = await Screen.address(stage, visit.open, lang), as = screen.as ?? stage.personFor?.(url.pathname), who = `${as ?? ""} ${screen.device} ${lang}`;
             page = open.get(who) ?? await Screen.open(browser, stage, { as, device: screen.device, lang });
             open.set(who, page);
-            await page.go(url);
+            // Only looking changes nothing, so the next problem on the same screen needs no new visit.
+            const here = visit.look ? JSON.stringify([who, visit.open, taps]) : "";
+            if (!here || here !== standing) {
+              standing = "";
+              await page.go(url);
+              if (taps.length) { at = `${visit.moves[0].at}.tap`; await doTaps(page, taps, folder); }
+            }
+            standing = here;
             const measured: Measured[] = [];
             for (const [index, move] of moves.entries()) {
               at = visit.moves[index].at;
@@ -168,8 +192,10 @@ export async function takePictures(source: string, folder: string, look: string,
             used[key] = { taken, warnings: [...new Set(measured.flatMap(item => item.warnings))] };
             fill(visit.moves, used[key], both ? lang : undefined);
             took += moves.length;
+            if (visit.look?.side === "before" && visit.look.solved) warnings.push({ at: visit.moves[0].at, problem: "was taken just now, but the problem is not \"planned\" any more. Look at the sheet: does it still show the problem?" });
           } catch (error) {
             if (!(error instanceof ScreenStop)) throw error;
+            standing = "";
             let more = "";
             if (page && at !== visit.at) {
               const { names } = await page.listed();
@@ -217,10 +243,10 @@ export async function namesWhenReady(screen: Screen) {
 }
 
 /** What stands in `--tap`: press something, type into a field, or attach a photo. */
-export async function doTaps(screen: Screen, taps: readonly string[]) {
+export async function doTaps(screen: Screen, taps: readonly string[], folder = process.cwd()) {
   for (const target of taps) {
     const [, field, value] = /^(field:[^=]+)=([\s\S]*)$/.exec(target) ?? [];
-    await screen.perform(target.startsWith("file:") ? { act: "attach", file: await photo("--tap", target.slice(5), process.cwd()) } : field ? { act: "type", target: field, value } : { act: "tap", target });
+    await screen.perform(target.startsWith("file:") ? { act: "attach", file: await photo("--tap", target.slice(5), folder) } : field ? { act: "type", target: field, value } : { act: "tap", target });
   }
 }
 
