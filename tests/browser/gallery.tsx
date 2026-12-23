@@ -2,7 +2,6 @@
 // Open /tests/browser/gallery.html on a running dev server; add ?theme=dark,
 // ?lang=th or ?only=buttons. gallery.test.ts checks size, overflow and axe.
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
-import { createRoot } from "react-dom/client";
 import { ArrowRight, Columns3, List, MoreHorizontal, Paperclip, Pencil, Plus, SearchX, Table2, Trash2, X } from "lucide-react";
 import { AttachmentsExample, TicketsExample } from "./gallery-tickets";
 import { TicketFilterPopover } from "../../src/components/ticket-filter-popover";
@@ -26,6 +25,7 @@ import { Segmented } from "../../src/components/ui/segmented";
 import { Select } from "../../src/components/ui/select";
 import { Surface } from "../../src/components/ui/surface";
 import { Textarea } from "../../src/components/ui/textarea";
+import { mount } from "./mount";
 import { LanguageProvider, useI18n } from "../../src/lib/i18n";
 import "../../src/index.css";
 
@@ -225,7 +225,7 @@ function Overlays() {
   </Section>;
 }
 
-createRoot(document.getElementById("root")!).render(<LanguageProvider>
+void mount(<LanguageProvider>
   <main className="mx-auto grid max-w-4xl gap-3 p-3">
     <h1 className="text-lg font-semibold">Component gallery</h1>
     <Buttons />

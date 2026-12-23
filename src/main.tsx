@@ -5,7 +5,8 @@ import { preloadFiles } from "./app/first-files";
 import { PendingScreen } from "./app/pending-screen";
 import { startCopy } from "./app/start-copy";
 import { isCustomerPath, isPhone, preloadPlan } from "./app/workspace-plan";
-import { savedLanguage } from "./lib/language";
+import { savedLanguage, type Language } from "./lib/language";
+import { fetchText } from "./lib/text-files";
 import "./index.css";
 
 // The first script is only React and the session. It runs while the app code is
@@ -14,9 +15,12 @@ import "./index.css";
 const { pathname, search } = window.location;
 const plan = preloadPlan(pathname, search, isPhone());
 if (plan?.when === "now") preloadFiles(plan);
-const app = import("./app/app");
-
 const language = savedLanguage();
+const app = Promise.all([import("./app/app"), fetchText(language)]).then(([module, text]) => {
+  module.addText(language, text);
+  return module.default;
+});
+
 const copy = startCopy[language];
 document.documentElement.lang = language;
 document.documentElement.classList.toggle("dark", !isCustomerPath(pathname));
@@ -34,11 +38,11 @@ function StartFailure() {
 
 /** Plain state rather than Suspense, which would hold the app back for up to 300 ms after the pending screen. */
 function Start() {
-  const [App, setApp] = useState<ComponentType>();
+  const [App, setApp] = useState<ComponentType<{ language: Language }>>();
   const [failed, setFailed] = useState(false);
-  useEffect(() => { app.then(module => setApp(() => module.default), () => setFailed(true)); }, []);
+  useEffect(() => { app.then(loaded => setApp(() => loaded), () => setFailed(true)); }, []);
   if (failed) return <StartFailure />;
-  return App ? <App /> : <PendingScreen label={copy.checkingSession} />;
+  return App ? <App language={language} /> : <PendingScreen label={copy.checkingSession} />;
 }
 
 createRoot(document.getElementById("root")!).render(

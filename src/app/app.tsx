@@ -2,7 +2,9 @@ import { Surface } from "@/components/ui/surface";
 import { Button } from "@/components/ui/button";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { HintHost } from "@/components/ui/hint";
+import { toast } from "sonner";
 import { AudienceProvider, LanguageProvider, useI18n } from "@/lib/i18n";
+import type { Language } from "@/lib/language";
 import { AppRouter } from "./router";
 import { preloadWorkspace } from "./workspace-preload";
 
@@ -22,8 +24,12 @@ function UnavailableWorkspace() {
 
 if (convexUrl) preloadWorkspace(window.location);
 
-export default function App() {
-  return <LanguageProvider>
+export { addText } from "@/lib/i18n";
+
+const reportSwitchFailure = (message: string) => void toast.error(message);
+
+export default function App({ language }: { language: Language }) {
+  return <LanguageProvider initial={language} onSwitchFailed={reportSwitchFailure}>
     {convexUrl ? <ErrorBoundary><AppRouter /></ErrorBoundary> : (
       // No router runs here, so the address alone says who is reading.
       <AudienceProvider audience={window.location.pathname.startsWith("/customer") ? "customer" : "staff"}>

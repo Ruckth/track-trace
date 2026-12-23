@@ -3,13 +3,14 @@ import path from "node:path";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { build, type Metafile } from "esbuild";
+import { emptyTable, languageFile } from "../scripts/text-files";
 
 // What each screen must download before it can show anything, in gzip bytes.
 // esbuild stands in for the production build here: it follows the same static
 // and lazy imports in under a second, but its totals differ from Vite's.
 // Raise a budget only for code the first screen really needs; otherwise load it lazily.
-const FIRST_SCRIPT_BYTES = 112_500;
-const SIGN_IN_BYTES = 256_000;
+const FIRST_SCRIPT_BYTES = 113_000;
+const SIGN_IN_BYTES = 243_000;
 const CUSTOMER_WORKSPACE_BYTES = 72_500;
 const STAFF_WORKSPACE_BYTES = 109_000;
 
@@ -37,6 +38,8 @@ test("the first load of each screen stays within its budget", async () => {
     absWorkingDir: root, entryPoints: ["src/main.tsx"], outdir: "first-load", write: false, metafile: true,
     bundle: true, splitting: true, format: "esm", minify: true, charset: "utf8", jsx: "automatic", target: "es2022", logLevel: "error",
     alias: { "@": "./src", "@convex": "./convex" }, loader: { ".webp": "file", ".css": "empty" },
+    // The build serves the shared text as one file per language.
+    plugins: [{ name: "text-files", setup: ({ onLoad }) => onLoad({ filter: /-copy\.ts$/ }, ({ path: file }) => { const contents = emptyTable(file); return contents ? { contents } : undefined; }) }],
     define: { "import.meta.env": JSON.stringify({ PROD: true, DEV: false, MODE: "production", VITE_CONVEX_URL: "https://example.invalid" }), "process.env.NODE_ENV": '"production"' },
   });
   outputs = result.metafile.outputs;
@@ -46,10 +49,12 @@ test("the first load of each screen stays within its budget", async () => {
   const main = firstLoad("src/app/app.tsx", new Set(first));
   const customer = firstLoad("src/app/customer-entry.tsx");
   const staff = firstLoad("src/app/staff-entry.tsx");
+  // Thai is the larger of the two.
+  const thai = gzipSync(languageFile("th")).length;
   const added = (names: Set<string>) => gzipBytes([...names].filter(name => !main.has(name)));
   for (const [screen, bytes, budget] of [
     ["first script", gzipBytes(first), FIRST_SCRIPT_BYTES],
-    ["sign-in", gzipBytes(main), SIGN_IN_BYTES],
+    ["sign-in", gzipBytes(main) + thai, SIGN_IN_BYTES],
     ["customer workspace", added(customer), CUSTOMER_WORKSPACE_BYTES],
     ["staff workspace", added(staff), STAFF_WORKSPACE_BYTES],
   ] as const) assert.ok(bytes <= budget, `${screen} downloads ${bytes} B gzip, over its ${budget} B budget`);

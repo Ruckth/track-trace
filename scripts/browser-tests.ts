@@ -68,6 +68,7 @@ async function main() {
           "tests/browser/routing.test.ts",
           "tests/browser/components.test.ts",
           "tests/browser/gallery.test.ts",
+          "tests/browser/first-screen.test.ts",
           "tests/browser/encoders.test.ts",
         ] : []),
         ...(suite !== "composer" ? ["tests/browser/workflows.test.ts", "tests/browser/staff-questions.test.ts", "tests/browser/steps.test.ts", "tests/browser/ticket-key.test.ts", "tests/browser/line.test.ts", customerQueue, customerQuestions] : []),

@@ -1,7 +1,7 @@
 import type { Id } from "../../convex/_generated/dataModel";
 import type { Ticket, TicketTag } from "../../src/lib/types";
 import { useState } from "react";
-import { createRoot } from "react-dom/client";
+import { mount } from "./mount";
 import { LanguageProvider, useI18n } from "../../src/lib/i18n";
 import { ArchivedTicketDialog } from "../../src/components/archived-ticket-dialog";
 import { filterTickets } from "../../src/lib/ticket-explorer";
@@ -35,4 +35,4 @@ function Harness() {
   const totals = Object.fromEntries(statuses.map(status => [status, allActive.filter(item => item.status === status).length]));
   return <main className="mx-auto max-w-7xl p-4"><div className="mb-4 flex flex-wrap gap-3"><button onClick={()=>setLanguage(language === "en" ? "th" : "en")}>Language</button><input aria-label="Search" className="border" value={search} onChange={e=>setSearch(e.target.value)}/><button onClick={()=>setArchive(!archive)}>Archives</button><button onClick={()=>setItems(items.slice(0,5))}>Shrink</button></div><output>{selected}</output><TicketExplorer projectId={initial[0].projectId} items={active} archivedItems={archivedItems} totals={totals} pages={testPages} searchHasMore={Boolean(search && allActive.length > cap)} archive={exhausted} loading={false} tags={tags} search={search} onSearch={setSearch} showArchived={archive} onSelect={id=>setSelected(id)} onRestore={id=>setItems(items.map(item=>item._id===id ? {...item,archivedAt:undefined,lifecycle:"active"}:item))} onMove={async(current,status)=>{setItems(items.map(item=>item._id===current._id ? {...item,status,version:item.version+1}:item));return current.version+1;}} />{archived && <ArchivedTicketDialog item={archived} onClose={()=>setSelected("")} onRestore={async()=>setItems(items.map(item=>item._id===selected ? {...item,archivedAt:undefined,lifecycle:"active"}:item))} />}</main>;
 }
-createRoot(document.getElementById("root")!).render(<LanguageProvider><Harness/></LanguageProvider>);
+void mount(<LanguageProvider><Harness/></LanguageProvider>);

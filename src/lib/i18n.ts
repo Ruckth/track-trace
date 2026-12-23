@@ -1,8 +1,9 @@
-import { createContext, createElement, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, createElement, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { errorCode } from "../../shared/errors";
 import { customerCopy } from "./customer-copy";
 import { saveLanguage, savedLanguage, type Language } from "./language";
 import { translations, type TranslationKey } from "./shared-copy";
+import { fetchText, type LanguageText } from "./text-files";
 
 export { resolveLanguage, type Language } from "./language";
 export { translations, type TranslationKey } from "./shared-copy";
@@ -29,13 +30,57 @@ export function formatLocalizedDate(language: Language, timestamp: number) {
   return formatter.format(timestamp);
 }
 
-export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [language, setLanguageState] = useState<Language>(savedLanguage);
+const hasText = (language: Language) => Boolean(translations[language]);
+
+/** In the browser the shared text arrives one language at a time (scripts/text-files.ts). Nothing may render in a language before this. */
+export function addText(language: Language, text: LanguageText) {
+  Object.assign(translations, { [language]: text.translations });
+  Object.assign(customerCopy, { [language]: text.customerCopy });
+}
+
+async function loadText(language: Language) {
+  if (!hasText(language)) addText(language, await fetchText(language));
+}
+
+/** The other language follows once the first screen has had the line to itself, so switching is instant and works offline. */
+const OTHER_LANGUAGE_DELAY_MS = 8_000;
+
+export function LanguageProvider({ initial, onSwitchFailed, children }: {
+  /** The language whose text is already here. */
+  initial?: Language;
+  onSwitchFailed?: (message: string) => void;
+  children: ReactNode;
+}) {
+  const [language, setLanguageState] = useState<Language>(() => initial ?? savedLanguage());
+  // Differs from `language` only while a choice waits for its text.
+  const [wanted, setWanted] = useState(language);
   useLayoutEffect(() => { document.documentElement.lang = language; }, [language]);
+  useEffect(() => {
+    const load = () => void loadText(language === "en" ? "th" : "en").catch(() => undefined);
+    const timer = setTimeout(load, OTHER_LANGUAGE_DELAY_MS);
+    window.addEventListener("online", load);
+    return () => { clearTimeout(timer); window.removeEventListener("online", load); };
+  }, [language]);
+  useEffect(() => {
+    if (wanted === language) return;
+    let latest = true;
+    loadText(wanted).then(() => {
+      if (!latest) return;
+      setLanguageState(wanted);
+      saveLanguage(wanted);
+    }, () => {
+      if (!latest) return;
+      setWanted(language);
+      onSwitchFailed?.(translate(language, "genericError"));
+    });
+    return () => { latest = false; };
+  }, [wanted, language, onSwitchFailed]);
   const value = useMemo<I18n>(() => ({
     language,
     audience: "staff",
     setLanguage(next) {
+      setWanted(next);
+      if (!hasText(next)) return;
       setLanguageState(next);
       saveLanguage(next);
     },

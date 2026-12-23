@@ -6,7 +6,7 @@ import type { Annotation, AnnotationDraftInput, PendingMedia, ProjectSummary, Ti
 import type { TicketSummary } from "../../shared/ticket-contracts";
 import type { TicketAdapter } from "../../src/features/tickets/operations";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createRoot } from "react-dom/client";
+import { mount } from "./mount";
 import { LanguageProvider, useI18n } from "../../src/lib/i18n";
 import { AnnotationList } from "../../src/components/annotation-notes";
 import { CameraCaptureDialog } from "../../src/components/camera-capture-dialog";
@@ -328,4 +328,4 @@ function Harness() {
     <AppToaster theme={document.documentElement.classList.contains("dark") ? "dark" : "light"} />
   </main>;
 }
-createRoot(document.getElementById("root")!).render(<LanguageProvider><Harness /></LanguageProvider>);
+void mount(<LanguageProvider><Harness /></LanguageProvider>);
