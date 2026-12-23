@@ -16,9 +16,16 @@ are already there. Do not write HTML, styles or scripts for it.
 ./ticket page publish POS-0007 ./my-result/result.json
 ```
 
-The first two commands work on this computer only. They need no sign-in and send nothing.
-`page check` writes the page to `.look/` next to your file. Open it in a browser once.
-Your own files never change.
+The first two commands work on this computer only and send nothing. `page check`:
+
+1. lists every mistake in the file at once,
+2. takes the pictures the file asks for on the app that runs here (`pnpm dev`) and measures
+   every place, see [Pictures from the app](#pictures-from-the-app),
+3. draws the page the server will draw, and plays it once in a locked frame on a phone size,
+4. makes one sheet with every move and its mark: `.look/sheet.jpg`.
+
+Everything it makes goes to `.look/` next to your file. Your own files never change. Agents
+read the short version, [`.agents/skills/ticket-page`](../.agents/skills/ticket-page/SKILL.md).
 
 A mistake names its place and the closest right word (`PAGE_CONTENT_INVALID`, exit 3):
 
@@ -86,6 +93,55 @@ A step is `{ do, moves, where?, more?, result?, alt? }`. Up to four moves:
 **Take the picture after the action**: the text is typed, the box is ticked. The page
 covers that place and then shows it, so the end is always the true picture.
 
+## Pictures from the app
+
+Instead of `picture`, `spot`, `on` and `from`, a move can name the thing on the screen:
+
+```json
+"screen": { "as": "customer", "device": "phone", "lang": "th" },
+…
+{ "open": "scene:home", "do": "กด **แจ้งปัญหา**", "moves": [{ "act": "tap", "target": "button:แจ้งปัญหา" }] }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `screen` | Who is signed in, `phone` (390 × 844) or `computer` (1280 × 800), and the language |
+| `open` on a step | Only when it starts on another screen: an address, or `scene:` and a prepared screen |
+| `target` | A kind and the exact name: `button:`, `field:`, `switch:`, `check:`, `radio:`, `tab:`, `link:`, `menu:`, `image:`, `text:` |
+| `in` | The part to look in, when the name is there twice |
+| `value`, `file` | What to type, which photo to add |
+
+- **It never guesses.** No match stops with the closest names and everything on the screen. Two
+  matches ask for `in`. It also stops when something covers the thing.
+- A name is what a screen reader says, or the words people see. `./ticket page names <address>`
+  lists the names of a screen, ready to copy, and prefers the words people see.
+- A prepared screen starts clean again when an earlier run changed it.
+- What was taken stays in `.look/`. Changed words take nothing again. A changed `open`,
+  `target`, `value`, `file` or `in` takes that screen again, from its `open` on.
+- `publish` sends the file with every measured place, so the server needs no browser. `target`
+  and `open` stay in the saved source. They are never in the page a reader gets.
+- On an own picture, `"target": "text:…"` finds a word with the text recognition of macOS.
+  Nothing leaves the computer.
+- A phone number or an email address on the screen gives a warning.
+
+### Another project
+
+Put `page-stage.mjs` in its main folder. Only `127.0.0.1` and `localhost` are allowed, and
+everything else on the network is blocked. Passwords belong in environment variables.
+
+```js
+export default {
+  address: "http://127.0.0.1:3000",
+  start: "pnpm dev",
+  people: { owner: async context => { /* sign in, before the first page opens */ } },
+  scenes: { "empty-cart": async ({ language }) => "/cart" },
+};
+```
+
+Track Trace's own one is `scripts/pages/stage.ts`. The flow recorder (`pnpm ux:audit`) uses
+the same sign-in, sample Tickets and photos. Prepared screens are in the Project `SHOP`,
+which only exists on the disposable backend.
+
 Use sample data in pictures. Never show a real customer, phone number or account.
 
 Limits are in `shared/page-templates/limits.ts`. They are short on purpose.
@@ -100,6 +156,9 @@ Limits are in `shared/page-templates/limits.ts`. They are short on purpose.
 | `shared/page-templates/client/`, `style/` | Motion and styles. Each page carries only what its parts use |
 | `shared/node/template-picture.ts` | Size, format and background colours of a picture |
 | `scripts/ticket/page-template.ts` | The commands |
+| `scripts/pages/screen.ts`, `take.ts` | Finds a thing, does the action, takes the picture and measures it |
+| `scripts/pages/stage.ts`, `stage-file.ts` | Opens Track Trace's screens, or another project's |
+| `scripts/pages/sheet.ts`, `play.ts` | The sheet, and the check that the page plays |
 | `convex/page_drawing.ts` | The same drawing on the server, when a page is published |
 | `src/features/pages/page-viewer.tsx` | The page inside the app |
 
@@ -112,4 +171,5 @@ turns them into a rule those phones know.
 ```bash
 pnpm test:one tests/page_templates.test.ts
 pnpm test:browser --grep "template page"      # Chromium, Firefox and WebKit
+pnpm test:browser --grep "page tools"         # taking pictures
 ```

@@ -45,7 +45,7 @@ async function build() {
     absWorkingDir: root, entryPoints: ["scripts/ticket.ts"], outdir: path.join(cache, name), metafile: true, logLevel: "error",
     bundle: true, splitting: true, format: "esm", platform: "node", target: `node${process.versions.node}`,
     // Native addon; resolved from node_modules only when an image is used.
-    external: ["sharp"],
+    external: ["sharp", "playwright"],
     banner: { js: 'import { createRequire as bundleRequire } from "node:module"; const require = bundleRequire(import.meta.url);' },
   });
   const files = ["pnpm-lock.yaml", "scripts/ticket.mjs", ...Object.keys(metafile.inputs).filter(file => !file.includes("node_modules/"))];

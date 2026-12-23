@@ -1,0 +1,211 @@
+/**
+ * Takes the pictures a content file asks for and measures every place. What was
+ * taken stays in `.look/`, so changed words never open a browser again.
+ */
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { extname, join } from "node:path";
+import type { Browser } from "playwright";
+import sharp from "sharp";
+import { TAKEN_FOLDER, type Act, type Box, type PageDevice, type PageLanguage, type Taken } from "../../shared/page-templates/types";
+import { TEMPLATE_LIMITS } from "../../shared/page-templates/limits";
+import { prepareTemplatePicture } from "../../shared/node/template-picture";
+import { sha256Hex } from "../../shared/ticket-pages";
+import { suggestion } from "../../shared/ticket-steps";
+import { inputError } from "../ticket/errors";
+import { checkoutRoot } from "../ticket/environment";
+import { readText, textPlace } from "./find-text";
+import { Screen, ScreenStop, startBrowser, type Measured, type ScreenMove } from "./screen";
+import { loadStage, type PageStage } from "./stage-file";
+
+type DraftMove = { act?: Act; picture?: string; target?: string; in?: string; value?: string; file?: string; taken?: Taken };
+type Draft = { screen?: { as?: string; device: PageDevice; lang?: PageLanguage }; parts: { sections?: { items: { open?: string; moves: DraftMove[] }[] }[] }[] };
+type Kept = { taken: Taken[]; warnings: string[] };
+type Memory = Record<string, Kept>;
+type Asked = { at: string; move: DraftMove };
+type Visit = { open: string; at: string; moves: Asked[] };
+
+/** Raise it when the same instructions give other pictures or places than before. */
+const TOOL = 1;
+const SAMPLES = ["slip", "screen", "counter"];
+const NAMES_SHOWN = 40;
+const STOPPED = "stopped.jpg";
+const text = new TextEncoder();
+const keyOf = async (...parts: unknown[]) => (await sha256Hex(text.encode(JSON.stringify([TOOL, ...parts])))).slice(0, 24);
+
+/** The moves that need the app, one list per opened screen, and the ones that need words found on an own picture. */
+function wanted(draft: Draft) {
+  const visits: Visit[] = [], words: (Asked & { picture: string })[] = [];
+  draft.parts.forEach((part, p) => part.sections?.forEach((section, s) => section.items.forEach((step, i) => {
+    const at = `parts[${p}].sections[${s}].items[${i}]`;
+    if (step.open !== undefined) visits.push({ open: step.open, at: `${at}.open`, moves: [] });
+    let own: string | undefined;
+    step.moves.forEach((move, m) => {
+      own = move.picture ?? own;
+      if (move.target === undefined && move.file === undefined) return;
+      const asked = { at: `${at}.moves[${m}]`, move };
+      if (own !== undefined) words.push({ ...asked, picture: own }); else visits[visits.length - 1].moves.push(asked);
+    });
+  })));
+  return { visits: visits.filter(visit => visit.moves.length), words };
+}
+
+async function photo(at: string, name: string, folder: string) {
+  if (name.startsWith("sample:")) {
+    const sample = name.slice(7);
+    if (!SAMPLES.includes(sample)) throw new ScreenStop(`"${name}" is not a sample photo.${suggestion(sample, SAMPLES)}`);
+    return { name: `${sample}.png`, bytes: await readFile(join(checkoutRoot(), "scripts/pages/samples", `${sample}.png`)) };
+  }
+  const path = join(folder, name);
+  if (name.split(/[\\/]/).includes("..") || !/\.(png|jpe?g|webp)$/i.test(name) || !existsSync(path)) throw new ScreenStop(`"${name}" is not a PNG, JPEG or WebP photo next to the content file. Sample photos: ${SAMPLES.map(sample => `sample:${sample}`).join(", ")}`);
+  return { name: `photo${extname(name).toLowerCase()}`, bytes: await readFile(path) };
+}
+
+/** The pixels of one place before the action, small enough to travel with the page. */
+async function placeBefore(shot: Buffer, [left, top, width, height]: Box) {
+  const { width: w, height: h } = await sharp(shot).metadata(), at = (value: number, size: number) => Math.round(value / 100 * size);
+  const area = { left: Math.min(w - 1, at(left, w)), top: Math.min(h - 1, at(top, h)), width: Math.max(1, at(width, w)), height: Math.max(1, at(height, h)) };
+  area.width = Math.min(area.width, w - area.left);
+  area.height = Math.min(area.height, h - area.top);
+  const small = await sharp(shot).extract(area).webp({ quality: 88, effort: 6 }).toBuffer();
+  const data = `data:image/webp;base64,${small.toString("base64")}`;
+  return data.length <= TEMPLATE_LIMITS.was ? data : undefined;
+}
+
+export type TakeResult = { source: string; warnings: { at: string; problem: string }[]; took: number };
+
+/**
+ * Fills in `taken` for every move that names a target. `look` is the folder that
+ * keeps the pictures between two runs.
+ */
+export async function takePictures(source: string, folder: string, look: string, options: { stage?: PageStage; browser?: () => Promise<Browser>; language: PageLanguage }): Promise<TakeResult> {
+  const draft = JSON.parse(source) as Draft, { visits, words } = wanted(draft);
+  if (!visits.length && !words.length) return { source, warnings: [], took: 0 };
+  const memoryFile = join(look, "taken.json"), pictures = join(look, TAKEN_FOLDER);
+  let memory: Memory = {};
+  try { memory = JSON.parse(await readFile(memoryFile, "utf8")) as Memory; } catch { /* Nothing was taken yet. */ }
+  const complete = (kept: Kept | undefined, moves: number) => kept?.taken.length === moves && kept.taken.every(item => !item.picture.startsWith(`${TAKEN_FOLDER}/`) || existsSync(join(look, item.picture)));
+  const used: Memory = {}, stops: string[] = [], warnings: TakeResult["warnings"] = [];
+  let took = 0;
+  await rm(join(look, STOPPED), { force: true });
+  const fill = (moves: Asked[], kept: Kept) => {
+    moves.forEach(({ move }, index) => { move.taken = kept.taken[index]; });
+    for (const problem of kept.warnings) warnings.push({ at: moves[0].at.replace(/\.moves\[\d+\]$/, ""), problem });
+  };
+
+  for (const { at, move, picture } of words) {
+    const file = join(folder, ...picture.split("/")), name = move.target!.slice(5).trim(), act = move.act ?? "look";
+    const key = await keyOf("text", name, act, await sha256Hex(new Uint8Array(await readFile(file))));
+    try {
+      if (!complete(memory[key], 1)) {
+        const box = textPlace(name, await readText(file, name)), pad = (value: number, size: number, by: number) => [Math.max(0, value - by), Math.min(100, value + size + by)];
+        const [left, right] = pad(box[0], box[2], 2), [top, bottom] = pad(box[1], box[3], 0.9), round = (value: number) => Math.round(value * 100) / 100;
+        memory[key] = { taken: [{ picture, spot: [round(left), round(top), round(right - left), round(bottom - top)], ...(act === "type" || act === "copy" ? { on: box } : {}) }], warnings: [] };
+      }
+      used[key] = { ...memory[key], taken: [{ ...memory[key].taken[0], picture }] };
+      fill([{ at, move }], used[key]);
+    } catch (error) { if (error instanceof ScreenStop) stops.push(`${at}: ${error.message}`); else throw error; }
+  }
+
+  if (visits.length) {
+    const screen = draft.screen!, lang = screen.lang ?? options.language;
+    const work: { visit: Visit; key: string; moves: ScreenMove[] }[] = [];
+    for (const visit of visits) {
+      try {
+        const moves: ScreenMove[] = [];
+        for (const { at, move } of visit.moves) {
+          moves.push({ act: move.act ?? "look", target: move.target?.trim(), in: move.in?.trim(), value: move.value, ...(move.file === undefined ? {} : { file: await photo(at, move.file, folder).catch(error => { throw error instanceof ScreenStop ? new ScreenStop(`${at}: ${error.message}`) : error; }) }) });
+        }
+        const key = await keyOf("screen", screen.as ?? "", screen.device, lang, visit.open, await Promise.all(moves.map(async ({ file, ...move }) => [move, file && await sha256Hex(new Uint8Array(file.bytes))])));
+        const kept = memory[key];
+        if (complete(kept, moves.length)) { used[key] = kept; fill(visit.moves, kept); } else work.push({ visit, key, moves });
+      } catch (error) { if (error instanceof ScreenStop) stops.push(error.message); else throw error; }
+    }
+    if (work.length) {
+      const stage = options.stage ?? await loadStage();
+      await mkdir(pictures, { recursive: true });
+      const browser = await (options.browser ?? startBrowser)(), open = new Map<string, Screen>(), saved = new Map<string, Promise<string>>();
+      /** Encoding goes on beside the browser. The same screen is stored once. */
+      const save = (shot: Buffer) => {
+        const id = createHash("sha256").update(shot).digest("hex");
+        const name = saved.get(id) ?? (async () => {
+          const { bytes, type } = await prepareTemplatePicture(new Uint8Array(shot));
+          const path = `${TAKEN_FOLDER}/${(await sha256Hex(bytes)).slice(0, 16)}.${type === "image/avif" ? "avif" : "webp"}`;
+          await writeFile(join(look, path), bytes);
+          return path;
+        })();
+        saved.set(id, name);
+        return name;
+      };
+      try {
+        for (const { visit, key, moves } of work) {
+          let at = visit.at, page: Screen | undefined;
+          try {
+            const url = await Screen.address(stage, visit.open, lang), as = screen.as ?? stage.personFor?.(url.pathname), who = as ?? "";
+            page = open.get(who) ?? await Screen.open(browser, stage, { as, device: screen.device, lang });
+            open.set(who, page);
+            await page.go(url);
+            const measured: Measured[] = [];
+            for (const [index, move] of moves.entries()) {
+              at = visit.moves[index].at;
+              measured.push(await page.perform(move));
+            }
+            const taken = await Promise.all(measured.map(async ({ act, shot, spot, on, from, before }, index): Promise<Taken> => {
+              const was = before && on ? await placeBefore(before, on) : undefined;
+              return { picture: await save(shot), spot, ...(act === moves[index].act ? {} : { act }), ...(on ? { on } : {}), ...(from ? { from } : {}), ...(was ? { was } : {}) };
+            }));
+            used[key] = { taken, warnings: [...new Set(measured.flatMap(item => item.warnings))] };
+            fill(visit.moves, used[key]);
+            took += moves.length;
+          } catch (error) {
+            if (!(error instanceof ScreenStop)) throw error;
+            let more = "";
+            if (page && at !== visit.at) {
+              const { names } = await page.listed();
+              more = `\n    on the screen now: ${names.slice(0, NAMES_SHOWN).join(" | ")}${names.length > NAMES_SHOWN ? ` | and ${names.length - NAMES_SHOWN} more` : ""}`;
+              if (!stops.length) await writeFile(join(look, STOPPED), await sharp(await page.stopped()).resize({ width: 500, withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer());
+            }
+            stops.push(`${at}: ${error.message}${more}`);
+          }
+        }
+        await Promise.allSettled(saved.values());
+      } finally {
+        await Promise.all([...open.values()].map(page => page.close()));
+        if (!options.browser) await browser.close();
+      }
+    }
+  }
+
+  await mkdir(look, { recursive: true });
+  // After a stop the other screens stay, so the next run only takes what is new.
+  const keep = stops.length ? { ...memory, ...used } : used;
+  await writeFile(memoryFile, JSON.stringify(keep));
+  if (!stops.length && existsSync(pictures)) {
+    const names = new Set(Object.values(keep).flatMap(kept => kept.taken.map(item => item.picture)));
+    for (const file of await readdir(pictures)) if (!names.has(`${TAKEN_FOLDER}/${file}`)) await rm(join(pictures, file));
+  }
+  if (stops.length) {
+    throw inputError("PAGE_SCREEN_STOPPED", `The pictures stopped at ${stops.length === 1 ? "this place" : `these ${stops.length} places`}:\n${stops.map(stop => `  ${stop}`).join("\n")}${existsSync(join(look, STOPPED)) ? `\n  picture: ${join(look, STOPPED)}` : ""}`);
+  }
+  return { source: JSON.stringify(draft), warnings, took };
+}
+
+/** The names on one screen, ready to copy into a page file. */
+export async function screenNames(address: string, options: { as?: string; device: PageDevice; lang: PageLanguage; taps: string[] }, stage?: PageStage) {
+  const project = stage ?? await loadStage(), browser = await startBrowser();
+  try {
+    const url = await Screen.address(project, address, options.lang), as = options.as ?? project.personFor?.(url.pathname);
+    const screen = await Screen.open(browser, project, { as, device: options.device, lang: options.lang });
+    await screen.go(url);
+    for (const target of options.taps) await screen.perform({ act: "tap", target });
+    // The first names can come a moment after the page.
+    let listed = await screen.listed();
+    for (let tries = 0; tries < 20 && listed.names.length < 3; tries++) { await new Promise(done => setTimeout(done, 250)); listed = await screen.listed(); }
+    await screen.settle();
+    listed = await screen.listed();
+    return { address: url.pathname + url.search, ...(as ? { as } : {}), device: options.device, lang: options.lang, scenes: Object.keys(project.scenes ?? {}), groups: listed.groups };
+  } catch (error) {
+    throw error instanceof ScreenStop ? inputError("PAGE_SCREEN_STOPPED", error.message) : error;
+  } finally { await browser.close(); }
+}

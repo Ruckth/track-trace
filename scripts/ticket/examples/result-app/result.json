@@ -1,0 +1,22 @@
+{
+  "template": "result", "version": 1,
+  "title": "แจ้งปัญหาพร้อมรูปได้แล้ว", "summary": "ลูกค้าแนบรูปได้ตั้งแต่ตอนแจ้งปัญหา", "date": "2026-12-23",
+  "status": [{ "label": "รวมโค้ดแล้ว", "done": true }, { "label": "ใช้งานจริง", "done": false }],
+  "screen": { "as": "customer", "device": "phone", "lang": "th" },
+  "parts": [
+    { "type": "steps", "heading": "ตอนนี้ใช้แบบนี้", "sections": [{ "items": [
+      { "open": "scene:home", "do": "กด **แจ้งปัญหา**",
+        "moves": [{ "act": "tap", "target": "button:แจ้งปัญหา", "say": "กดปุ่ม" }] },
+      { "do": "พิมพ์ **หัวข้อ**",
+        "moves": [{ "act": "type", "target": "field:หัวข้อ", "value": "เครื่องพิมพ์ไม่ทำงาน", "say": "พิมพ์หัวข้อ" }] },
+      { "do": "แนบ **รูป**", "result": "รูปขึ้นใต้ปุ่ม",
+        "moves": [{ "act": "tap", "target": "button:เลือกไฟล์", "say": "เลือกไฟล์" },
+                  { "act": "attach", "file": "sample:screen", "say": "แนบแล้ว" }] },
+      { "do": "กด **ส่งเรื่อง**", "result": "แอปเปิดเรื่องที่ส่งให้ดูทันที",
+        "moves": [{ "act": "tap", "target": "button:ส่งเรื่อง", "say": "กดส่ง" },
+                  { "target": "text:เครื่องพิมพ์ไม่ทำงาน", "say": "เรื่องที่ส่งแล้ว" }] }
+    ] }] },
+    { "type": "checks", "checked": ["แจ้งปัญหาตัวอย่างหนึ่งเรื่อง ตั้งแต่ต้นจนจบ"], "notChecked": ["ไอโฟนรุ่นเก่า"] },
+    { "type": "needs", "items": [{ "what": "ลองแจ้งปัญหาหนึ่งเรื่องจากร้านของคุณ" }] }
+  ]
+}

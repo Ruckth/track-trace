@@ -1,0 +1,198 @@
+// The command that takes pictures for a page: it finds a thing by its name, does
+// what a person does and measures the place. A small page with fixed positions
+// proves the numbers; the component gallery proves it on real controls.
+import assert from "node:assert/strict";
+import { existsSync, statSync } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, test as nodeTest } from "node:test";
+import { capture } from "../../scripts/browser-evidence";
+import type { PageStage } from "../../scripts/pages/stage-file";
+import { screenNames } from "../../scripts/pages/take";
+import { checkPage, readTemplatePage } from "../../scripts/ticket/page-template";
+import type { Box, Move, PageDevice } from "../../shared/page-templates/types";
+import { baseURL, copy, type Language } from "./harness";
+
+const test = (name: string, run: () => Promise<void>) => nodeTest(`page tools: ${name}`, () => capture("page-tools", name, run));
+
+const PIXEL = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#357"/></svg>');
+/** Every control at a place this file knows: [left, top, width, height] in points. */
+const PLACES = {
+  save: [20, 80, 120, 44], name: [20, 140, 300, 44], switch: [20, 200, 52, 32], tick: [20, 250, 24, 24], small: [20, 300, 100, 44], large: [130, 300, 100, 44],
+  code: [250, 80, 80, 80], account: [20, 360, 200, 24], file: [20, 400, 160, 44], photo: [20, 460, 90, 60], covered: [20, 540, 120, 44], row: [20, 600, 350, 60],
+} as const;
+const at = (name: keyof typeof PLACES) => { const [left, top, width, height] = PLACES[name]; return `position:absolute;left:${left}px;top:${top}px;width:${width}px;height:${height}px;margin:0;box-sizing:border-box`; };
+const fixture = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Fixture</title><style>body{margin:0;font:16px/24px Arial,sans-serif;height:1400px}button,input{font:inherit}</style>
+<h1 style="position:absolute;top:0;left:20px;font-size:20px">Shop settings</h1>
+<button style="${at("save")}" onclick="document.title='saved'">Save</button>
+<input aria-label="Shop name" placeholder="Name" value="Old" style="${at("name")};padding:0 12px;border:1px solid #888">
+<button role="switch" aria-label="Deposits" aria-checked="false" style="${at("switch")};border:0;border-radius:16px;background:#999" onclick="this.ariaChecked='true';this.style.background='#17803d'"></button>
+<label style="position:absolute;left:20px;top:250px;height:24px;display:flex;gap:8px"><input type="checkbox" style="width:24px;height:24px;margin:0">Cut and colour</label>
+<div role="group" aria-label="Size"><button aria-pressed="true" style="${at("small")}" onclick="pick(this)">Small</button><button aria-pressed="false" style="${at("large")}" onclick="pick(this)">Large</button></div>
+<img alt="Payment code" src="${PIXEL}" style="${at("code")}">
+<p style="${at("account")}"><span>000-0-00000-0</span></p>
+<button style="${at("file")}" onclick="chooser.click()">Choose a photo</button><input type="file" id="chooser" hidden onchange="added(this)">
+<button style="${at("covered")}">Hidden thing</button><div style="${at("covered")};background:#ddd">Cover</div>
+<div style="${at("row")};background:#eef"><button style="position:static;border:0;background:none" class="wide" onclick="0">Open booking</button><style>.wide::after{content:"";position:absolute;inset:0}</style></div>
+<section aria-label="Monday" style="height:20px"><button style="position:absolute;left:20px;top:680px">Edit</button></section><section aria-label="Tuesday" style="height:20px"><button style="position:absolute;left:120px;top:680px">Edit</button></section>
+<p style="position:absolute;left:20px;top:720px">Call 081 234 5678</p>
+<button aria-label="Open: Rent" style="position:absolute;left:220px;top:720px" onclick="this.remove()">Rent</button><button aria-label="Close" style="position:absolute;left:320px;top:720px;width:32px;height:32px"></button><div style="position:absolute;left:20px;top:760px"><div>Due</div><div>Friday</div></div>
+<button style="position:absolute;left:20px;top:1300px;width:120px;height:44px">Far down</button>
+<script>const pick=button=>{for(const item of button.parentElement.children)item.ariaPressed=String(item===button)},chooser=document.getElementById("chooser"),added=input=>{const image=new Image;image.alt=input.files[0].name;image.src=URL.createObjectURL(input.files[0]);image.style="${at("photo")}";document.body.append(image)}</script>`;
+
+let server: Promise<{ url: string; server: Server }> | undefined;
+const site = () => server ??= (async () => {
+  const instance = createServer((_request, response) => { response.setHeader("Content-Type", "text/html; charset=utf-8").end(fixture); });
+  await new Promise<void>(resolve => instance.listen(0, "127.0.0.1", resolve));
+  return { url: `http://127.0.0.1:${(instance.address() as AddressInfo).port}`, server: instance };
+})();
+after(async () => { if (server) (await server).server.close(); });
+
+async function inFolder(run: (folder: string) => Promise<void>) {
+  const folder = await mkdtemp(path.join(tmpdir(), "page-tools-"));
+  try { await run(folder); } finally { await rm(folder, { recursive: true, force: true }); }
+}
+type Draft = Record<string, unknown>;
+const content = (moves: Draft[][], { open = "/", device = "phone" as PageDevice, lang = "en" as Language } = {}) => JSON.stringify({
+  template: "result", version: 1, title: "Tools", summary: "What the command took.", date: "2026-12-23", screen: { device, lang },
+  parts: [{ type: "steps", sections: [{ items: moves.map((list, index) => ({ ...(index ? {} : { open }), do: `Step ${index + 1}`, moves: list })) }] }, { type: "checks", checked: ["Yes"], notChecked: ["No"] }],
+});
+async function take(folder: string, stage: PageStage, text: string) {
+  const file = path.join(folder, "page.json");
+  await writeFile(file, text);
+  return readTemplatePage(file, { stage });
+}
+const movesOf = (page: Awaited<ReturnType<typeof readTemplatePage>>["page"]) => page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items.flatMap(item => item.moves)) : []);
+const failure = async (run: Promise<unknown>) => run.then(() => assert.fail("it must stop"), (error: Error & { code?: string }) => error);
+
+const SIZES = { phone: [390, 844], computer: [1280, 800] } as const;
+/** At most two points away from where the control really is. */
+function near(box: Box | undefined, place: readonly number[], pad: number, device: PageDevice, what: string) {
+  const [width, height] = SIZES[device], found = [box![0] * width / 100, box![1] * height / 100, box![2] * width / 100, box![3] * height / 100];
+  const wanted = [place[0] - pad, place[1] - pad, place[2] + 2 * pad, place[3] + 2 * pad];
+  found.forEach((value, index) => assert.ok(Math.abs(value - wanted[index]) <= 2, `${what}: ${found.map(Math.round).join()} is not ${wanted.join()}`));
+}
+
+const EVERY_ACT: Draft[][] = [
+  [{ act: "type", target: "field:Shop name", value: "Sample shop" }],
+  [{ act: "switch", target: "switch:Deposits" }, { act: "check", target: "check:Cut and colour" }],
+  [{ act: "pick", target: "button:Large" }],
+  [{ act: "scan", target: "image:Payment code" }, { act: "copy", target: "text:000-0-00000-0" }],
+  [{ act: "tap", target: "button:Choose a photo" }, { act: "attach", file: "sample:slip" }],
+  [{ act: "tap", target: "button:Open booking" }, { target: "text:Shop settings" }, { act: "tap", target: "button:Save" }],
+];
+
+for (const device of ["phone", "computer"] as const) {
+  test(`every action is measured on its control (${device})`, () => inFolder(async folder => {
+    const stage = { address: (await site()).url };
+    const { page, source, html, took, pictures } = await take(folder, stage, content(EVERY_ACT, { device }));
+    const moves = movesOf(page), by = (index: number): Move => moves[index];
+    assert.equal(took, 11);
+    assert.deepEqual(moves.map(move => move.act), ["type", "switch", "check", "pick", "scan", "copy", "tap", "attach", "tap", "look", "tap"]);
+    near(by(0).spot, PLACES.name, 5, device, "type");
+    // The typed words, not the field: they start after the padding and are much shorter.
+    assert.ok(Math.abs(by(0).on![0] * SIZES[device][0] / 100 - 33) <= 2 && by(0).on![2] * SIZES[device][0] / 100 < 110, "only the words");
+    near(by(1).on, PLACES.switch, 0, device, "switch");
+    near(by(2).on, PLACES.tick, 0, device, "check");
+    assert.ok(by(1).was && by(2).was, "the control before the action came along");
+    near(by(3).spot, PLACES.large, 5, device, "pick");
+    near(by(3).from, PLACES.small, 3, device, "pick from");
+    near(by(4).spot, PLACES.code, 5, device, "scan");
+    assert.ok(by(5).on![2] * SIZES[device][0] / 100 < 130, "the number, not its line");
+    near(by(6).spot, PLACES.file, 5, device, "tap");
+    near(by(7).on, PLACES.photo, 0, device, "attach");
+    near(by(8).spot, PLACES.row, 5, device, "a button that covers its row");
+    near(by(10).spot, PLACES.save, 5, device, "save");
+    const [width, height] = device === "phone" ? [780, 1688] : [1920, 1200];
+    for (const picture of pictures) assert.deepEqual([picture.width, picture.height], [width, height]);
+
+    // The saved file knows how to take the pictures again. The page a reader gets does not.
+    assert.match(source, /"target":"switch:Deposits"/);
+    for (const secret of ["switch:Deposits", "sample:slip", "taken\":", stage.address]) assert.ok(!html.includes(secret), secret);
+  }));
+}
+
+test("the same file twice takes nothing again, and one changed name takes only its screen", () => inFolder(async folder => {
+  const stage = { address: (await site()).url };
+  const two = (first: string, words: string) => content([[{ act: "tap", target: first, say: words }]]).replace('"parts":[', '"parts":[').replace(/\{"open":"\/","do":"Step 1".*?\]\}/, all => `${all},${all.replace(first, "button:Save").replace("Step 1", "Step 2")}`);
+  const first = await take(folder, stage, two("button:Large", "One"));
+  assert.equal(first.took, 2);
+  const words = await take(folder, { address: "http://127.0.0.1:9" }, two("button:Large", "Other words"));
+  assert.equal(words.took, 0);
+  assert.deepEqual(movesOf(words.page).map(move => move.spot), movesOf(first.page).map(move => move.spot));
+  const changed = await take(folder, stage, two("button:Small", "One"));
+  assert.equal(changed.took, 1);
+  assert.deepEqual(changed.pictures.map(picture => picture.file).slice(-1), first.pictures.map(picture => picture.file).slice(-1));
+
+  // Taken from nothing again, every place and every picture is the same.
+  await rm(path.join(folder, ".look"), { recursive: true });
+  const again = await take(folder, stage, two("button:Large", "One"));
+  assert.deepEqual([again.source, again.pictures.map(picture => picture.file)], [first.source, first.pictures.map(picture => picture.file)]);
+}));
+
+test("it never guesses: every stop says what is there", () => inFolder(async folder => {
+  const stage = { address: (await site()).url };
+  const stop = async (move: Draft) => (await failure(take(folder, stage, content([[move]])))).message;
+  const missing = await stop({ act: "tap", target: "button:Sav" });
+  assert.match(missing, /parts\[0\]\.sections\[0\]\.items\[0\]\.moves\[0\]: no "button:Sav" on this screen\. Closest: "button:Save"/);
+  assert.match(missing, /on the screen now: .*field:Shop name/);
+  assert.ok(existsSync(path.join(folder, ".look/stopped.jpg")));
+  assert.match(await stop({ act: "tap", target: "button:Edit" }), /"button:Edit" is there 2 times\. Add "in", for example "in": "/);
+  assert.match(await stop({ act: "tap", target: "button:Hidden thing" }), /something covers "button:Hidden thing"/);
+  const gone = (await failure(take(folder, stage, content([[{ act: "tap", target: "button:Rent" }, { act: "tap", target: "button:Open: Rent" }]])))).message;
+  assert.match(gone, /moves\[1\]: no "button:Open: Rent" on this screen/);
+  assert.match(await stop({ act: "attach", file: "sample:slp" }), /"sample:slp" is not a sample photo\. Did you mean "slip"\?/);
+  const found = await take(folder, stage, content([[{ act: "tap", target: "button:Edit", in: "region:Tuesday" }, { act: "tap", target: "button:Far down" }]]));
+  assert.ok(movesOf(found.page)[0].spot[0] > 25, "the second one");
+  assert.ok(movesOf(found.page)[1].spot[1] < 95, "it scrolls there first");
+  assert.match(found.warnings.map(item => item.problem).join(), /a phone number is on the screen \(081…\)/);
+}));
+
+test("only this computer, and a clear word when the app is not running", () => inFolder(async folder => {
+  const stage = { address: (await site()).url };
+  const code = async (address: string, on: PageStage = stage) => (await failure(take(folder, on, content([[{ act: "tap", target: "button:Save" }]], { open: address })))).code;
+  assert.equal(await code("https://example.com/"), "PAGE_ADDRESS_NOT_LOCAL");
+  assert.equal(await code("http://127.0.0.1.example.com/"), "PAGE_ADDRESS_NOT_LOCAL");
+  assert.equal(await code("/", { address: "http://127.0.0.1:9", start: "pnpm dev" }), "PAGE_STAGE_CLOSED");
+  assert.match((await failure(take(folder, stage, content([[{ act: "tap", target: "button:Save" }]], { open: "scene:home" })))).message, /"home" is not a prepared screen/);
+}));
+
+test("one check takes, plays and makes the sheet", () => inFolder(async folder => {
+  const file = path.join(folder, "page.json");
+  await writeFile(file, content(EVERY_ACT));
+  const result = await checkPage(file, { stage: { address: (await site()).url } });
+  assert.deepEqual([result.played, result.steps, result.moves], [true, 6, 11]);
+  assert.ok(statSync(path.join(folder, ".look/sheet.jpg")).size > 10_000);
+  assert.equal(await readFile(file, "utf8"), content(EVERY_ACT), "the agent's own file stays as it was");
+}));
+
+/** The production controls, as the app draws them. */
+for (const [language, device] of [["th", "phone"], ["en", "computer"]] as const) {
+  test(`the app's own controls are found and marked (${language}, ${device})`, () => inFolder(async folder => {
+    const say = (key: Parameters<typeof copy>[1], values?: Record<string, string>) => copy(language, key, values), gallery = (only: string) => `/tests/browser/gallery.html?only=${only}&lang=${language}`;
+    const text = content([], { device, lang: language }).replace('"items":[]', `"items":${JSON.stringify([
+      { open: gallery("fields"), do: "Fields", moves: [
+        { act: "type", target: `field:${say("password")}`, value: "sample-password" }, { act: "switch", target: `switch:${say("inboxAssignments")}` }, { act: "pick", target: `radio:${say("activeTickets")} (12)` }] },
+      { open: gallery("attachments"), do: "Photo", moves: [{ act: "tap", target: `button:${say("chooseFiles")}` }, { act: "attach", file: "sample:slip" }] },
+      { open: gallery("buttons"), do: "Button", moves: [{ act: "tap", target: `button:${say("submitTicket")}` }] },
+    ])}`);
+    const { page, warnings } = await take(folder, { address: baseURL }, text), moves = movesOf(page);
+    assert.deepEqual(warnings.filter(item => /screen/.test(item.problem)), []);
+    // The app draws its switch as a tick box, so the page shows a tick.
+    assert.deepEqual(moves.map(move => move.act), ["type", "check", "pick", "tap", "attach", "tap"]);
+    assert.ok(moves[1].on![2] * SIZES[device][0] / 100 < 40, "the box alone");
+    assert.ok(moves[2].from, "the choice before");
+  }));
+}
+
+test("the names of a screen are ready to copy", async () => {
+  const listed = await screenNames("/", { device: "phone", lang: "en", taps: ["button:Save"] }, { address: (await site()).url });
+  const names = listed.groups.flatMap(group => group.names.map(item => `${group.area}>${item.name}`));
+  for (const name of [">button:Save", ">field:Shop name", ">switch:Deposits", ">check:Cut and colour", "group:Size>button:Large", "region:Monday>button:Edit", ">text:Shop settings", ">image:Payment code"]) assert.ok(names.includes(name), `${name} in ${names.join(" | ")}`);
+  assert.equal(listed.groups.flatMap(group => group.names).some(item => item.name === "button:Rent"), true, "what people read");
+  assert.deepEqual(listed.groups.flatMap(group => group.names).filter(item => item.icon).map(item => item.name), ["button:Close"]);
+  assert.ok(!names.some(name => name.includes("Due Friday")), "only words that can be a target");
+});

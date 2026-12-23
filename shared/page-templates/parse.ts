@@ -4,7 +4,7 @@ import { Checker } from "./checker";
 import { plainText } from "./html";
 import { TEMPLATE_LIMITS as LIMIT } from "./limits";
 import {
-  ACTS, type Act, type Box, type ChecksPart, type ComparePart, type LinksPart, type Move, type NeedsPart, type NumbersPart,
+  ACTS, AREA_KINDS, LANGUAGES, PAGE_DEVICES, TARGET_KINDS, type Act, type Box, type ChecksPart, type ComparePart, type LinksPart, type Move, type NeedsPart, type NumbersPart,
   type PageLanguage, type PagePart, type ParsedPage, type PartType, type PictureSize, type Shot, type Step, type StepsPart, type TemplateName, type TemplatePage,
 } from "./types";
 
@@ -33,10 +33,88 @@ const has = (object: object, key: string) => Object.prototype.hasOwnProperty.cal
 
 export type PictureSizes = Readonly<Record<string, PictureSize>>;
 
+/** Actions that change a control. On an own picture nobody can find the control by its text. */
+const CONTROLS: readonly Act[] = ["switch", "check", "attach"];
+/** What the reader of a picture sees was measured, so nobody writes it next to `target`. */
+const MEASURED = ["spot", "on", "from"] as const;
+
 class PageReader extends Checker {
   private readonly used = new Set<string>();
+  private screen = false;
+  /** The picture an agent gave, which later moves of the step use too. */
+  private own: string | undefined;
+  private opened = false;
 
-  constructor(private readonly files: PictureSizes) { super(); }
+  constructor(private readonly files: PictureSizes, private readonly toTake: boolean) { super(); }
+
+  /** Who looks at the app, on what, and in which language. */
+  readScreen(value: unknown) {
+    if (value === undefined) return;
+    this.screen = true;
+    const input = this.fields("screen", value, ["as", "device", "lang"]);
+    this.choice("screen.device", input.device, PAGE_DEVICES, "device");
+    if (input.as !== undefined) this.name("screen.as", input.as, 40);
+    if (input.lang !== undefined) this.choice("screen.lang", input.lang, LANGUAGES, "language");
+  }
+
+  private name(at: string, value: unknown, limit: number) {
+    if (typeof value !== "string" || !value.trim()) this.fail(at, "must be text");
+    else if (value.length > limit) this.fail(at, `is ${value.length} characters; the limit is ${limit}`);
+  }
+
+  /** `button:Save`: what it is, and its exact name on the screen. */
+  private target(at: string, value: unknown, kinds: readonly string[], example: string) {
+    const [, kind, name] = typeof value === "string" ? /^([a-z]+):([\s\S]*)$/.exec(value) ?? [] : [];
+    if (kind === undefined) this.fail(at, `must be a kind and a name, for example "${example}"`);
+    else if (!kinds.includes(kind)) this.fail(at, `"${kind}" is not a known kind.${suggestion(kind, kinds)} Use one of: ${kinds.join(", ")}`);
+    else this.name(at, name, LIMIT.target);
+  }
+
+  open(at: string, value: unknown) {
+    this.own = undefined;
+    if (value === undefined) return;
+    this.opened = true;
+    this.name(at, value, LIMIT.open);
+    if (typeof value === "string" && !/^(\/|scene:|https?:\/\/)/.test(value)) this.fail(at, 'must be an address in the app, such as "/customer", or a prepared screen, such as "scene:resolved"');
+  }
+
+  /**
+   * A move the command measures: on the running app, or by a word on an own picture.
+   * Returns undefined for a move with places written by hand.
+   */
+  private takenMove(at: string, input: Record<string, unknown>, act: Act): Move | null | undefined {
+    if (input.target === undefined && input.file === undefined) {
+      for (const key of ["in", "value", "taken"]) if (input[key] !== undefined) this.fail(`${at}.${key}`, 'is only used together with "target"');
+      return undefined;
+    }
+    const own = this.own !== undefined;
+    for (const key of MEASURED) if (input[key] !== undefined) this.fail(`${at}.${key}`, 'is measured by the command. Leave it out, or leave out "target"');
+    if (input.target !== undefined) this.target(`${at}.target`, input.target, own ? ["text"] : TARGET_KINDS, own ? "text:Save" : "button:Save");
+    if (input.in !== undefined) this.target(`${at}.in`, input.in, AREA_KINDS, "dialog:New issue");
+    if (own) {
+      for (const key of ["in", "value", "file"]) if (input[key] !== undefined) this.fail(`${at}.${key}`, "is only used on a screen of the app, not on your own picture");
+      if (CONTROLS.includes(act)) this.fail(`${at}.target`, `cannot find what changes for "${act}" on your own picture. Write "spot" and "on"`);
+    } else {
+      if (!this.screen) { this.screen = true; this.fail("screen", 'is missing. The command needs it to open the app: { "as": "customer", "device": "phone" }'); }
+      if (!this.opened) { this.opened = true; this.fail(at.replace(/\.moves\[\d+\]$/, ".open"), 'is missing. The first step says where it starts, for example "/customer"'); }
+      if (act === "type") this.name(`${at}.value`, input.value, LIMIT.value);
+      else if (input.value !== undefined) this.fail(`${at}.value`, 'is only for "type"');
+      if (act === "attach") this.name(`${at}.file`, input.file, LIMIT.target);
+      else if (input.file !== undefined) this.fail(`${at}.file`, 'is only for "attach"');
+    }
+    if (input.taken === undefined) {
+      if (!this.toTake) this.fail(at, "has no picture yet. Run ./ticket page check first");
+      return null;
+    }
+    const taken = this.fields(`${at}.taken`, input.taken, ["picture", "spot", "act", "on", "from", "was"]);
+    const picture = this.picture(`${at}.taken.picture`, taken.picture), spot = this.box(`${at}.taken.spot`, taken.spot);
+    const done = taken.act === undefined ? act : this.choice(`${at}.taken.act`, taken.act, ACTS, "action") ?? act;
+    const on = taken.on === undefined ? undefined : this.box(`${at}.taken.on`, taken.on, spot), from = taken.from === undefined ? undefined : this.box(`${at}.taken.from`, taken.from);
+    if (PLACES[done].on === "must" && !on) this.fail(`${at}.taken.on`, "is missing");
+    const was = taken.was;
+    if (was !== undefined && (typeof was !== "string" || was.length > LIMIT.was || !/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(was))) this.fail(`${at}.taken.was`, "is not a small WebP image");
+    return spot ? { picture, spot, act: done, ...(on ? { on } : {}), ...(from ? { from } : {}), ...(typeof was === "string" ? { was } : {}) } : null;
+  }
 
   picture(at: string, value: unknown): string {
     if (typeof value !== "string" || !value) {
@@ -50,7 +128,15 @@ class PageReader extends Checker {
   }
 
   move(at: string, value: unknown, before: string | undefined): Move | undefined {
-    const input = this.fields(at, value, ["picture", "spot", "act", "on", "from", "say"]);
+    const input = this.fields(at, value, ["picture", "spot", "act", "on", "from", "say", "target", "in", "value", "file", "taken"]);
+    const measured = input.target !== undefined || input.file !== undefined;
+    if (input.picture !== undefined) this.own = measured ? this.picture(`${at}.picture`, input.picture) : String(input.picture);
+    const taken = this.takenMove(at, input, input.act === undefined ? "look" : (ACTS as readonly unknown[]).includes(input.act) ? input.act as Act : "look");
+    if (taken !== undefined) {
+      if (input.act !== undefined) this.choice(`${at}.act`, input.act, ACTS, "action");
+      const say = this.maybeWords(`${at}.say`, input.say, LIMIT.say);
+      return taken ? { ...taken, ...(say === undefined ? {} : { say }) } : undefined;
+    }
     const picture = input.picture === undefined && before !== undefined ? before : this.picture(`${at}.picture`, input.picture);
     const act = input.act === undefined ? "look" : this.choice(`${at}.act`, input.act, ACTS, "action") ?? "look";
     const spot = this.box(`${at}.spot`, input.spot);
@@ -71,7 +157,8 @@ class PageReader extends Checker {
   }
 
   step(at: string, value: unknown): Step {
-    const input = this.fields(at, value, ["where", "do", "more", "result", "alt", "moves"]);
+    const input = this.fields(at, value, ["open", "where", "do", "more", "result", "alt", "moves"]);
+    this.open(`${at}.open`, input.open);
     let before: string | undefined;
     const moves = this.list(`${at}.moves`, input.moves, { max: LIMIT.moves }, (item, place) => {
       const move = this.move(place, item, before);
@@ -203,17 +290,18 @@ function parts(check: PageReader, template: TemplateName, value: unknown): PageP
  * Checks a content file against the pictures that come with it. Pure, so the
  * command and the server give the same answer.
  */
-export function parsePage(source: unknown, files: PictureSizes): ParsedPage {
-  const check = new PageReader(files);
+export function parsePage(source: unknown, files: PictureSizes, { toTake = false }: { /** Before the command took its pictures: only the instructions are checked. */ toTake?: boolean } = {}): ParsedPage {
+  const check = new PageReader(files, toTake);
   let json = source;
   if (typeof source === "string") {
     if (new TextEncoder().encode(source).length > LIMIT.jsonBytes) return failed(check, "", `is larger than ${LIMIT.jsonBytes / 1024} KB`);
     try { json = JSON.parse(source); } catch (error) { return failed(check, "", `is not valid JSON: ${error instanceof Error ? error.message : "unreadable"}`); }
   }
-  const input = check.fields("", json, ["template", "version", "title", "summary", "date", "status", "parts"]);
+  const input = check.fields("", json, ["template", "version", "title", "summary", "date", "status", "screen", "parts"]);
   if (!Object.keys(input).length) return { page: undefined, problems: check.problems.length ? check.problems.map(item => ({ ...item, at: item.at || "file" })) : [{ at: "file", problem: "is empty" }], warnings: [] };
   const template = check.choice("template", input.template, TEMPLATES, "template");
   if (input.version !== 1) check.fail("version", input.version === undefined ? "is missing. Write 1" : "must be 1");
+  check.readScreen(input.screen);
   const title = check.words("title", input.title, LIMIT.title);
   const summary = check.words("summary", input.summary, LIMIT.summary);
   const date = pageDate(check, input.date);

@@ -31,6 +31,12 @@ export const TEMPLATE_LIMITS = {
   needs: 8,
   links: 8,
   pictures: 110,
+  /** A name on the screen, a typed value and an address in the app. */
+  target: 160,
+  value: 300,
+  open: 400,
+  /** The small image of one place before its action. */
+  was: 8 * 1024,
   jsonBytes: 200 * 1024,
 } as const;
 

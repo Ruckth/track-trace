@@ -72,10 +72,12 @@ function importEdges(file: string, source: string) {
 
 /** Imports the bundle it has just checked or built, so the path is only known at run time. */
 const BUNDLE_LAUNCHER = "scripts/ticket.mjs";
+/** Opens another project's own `page-stage.mjs`, which this repository cannot name. */
+const STAGE_LOADER = "scripts/pages/stage-file.ts";
 // These are transport modules; rendering calls their named capabilities.
 const DESIGNATED_ADAPTERS = new Set(["src/app/adapter.ts", "src/app/convex-provider.tsx", "src/features/tickets/adapter.ts", "src/features/tickets/lane-adapter.ts"]);
 /** Scripts that own a Convex connection. New ones use the Ticket SDK, which already handles sessions, retries and versions. */
-const SCRIPT_TRANSPORTS = new Set(["scripts/ticket/remote.ts", "scripts/ticket/sdk.ts", "scripts/dev-reset/session.ts", "scripts/ux-audit/record.mjs"]);
+const SCRIPT_TRANSPORTS = new Set(["scripts/ticket/remote.ts", "scripts/ticket/sdk.ts", "scripts/dev-reset/session.ts", "scripts/pages/stage.ts"]);
 export function architectureErrors(root: string, sources: Map<string, string>, aliases: Record<string, string[]>): string[] {
   const errors: string[] = [];
   const options: ts.CompilerOptions = { moduleResolution: ts.ModuleResolutionKind.Bundler, baseUrl: root, paths: aliases, allowJs: true, jsx: ts.JsxEmit.ReactJSX };
@@ -85,7 +87,7 @@ export function architectureErrors(root: string, sources: Map<string, string>, a
   for (const [file, source] of Array.from(sources)) {
     const from = local(file);
     const imports = importEdges(file, source);
-    if (from !== BUNDLE_LAUNCHER) errors.push(...imports.errors.map(error => `${from}: ${error}`));
+    if (from !== BUNDLE_LAUNCHER && from !== STAGE_LOADER) errors.push(...imports.errors.map(error => `${from}: ${error}`));
     for (const edge of imports.edges) {
       let target = ts.resolveModuleName(edge.spec, file, options, host).resolvedModule?.resolvedFileName;
       if (edge.directory) {

@@ -42,7 +42,7 @@ function moves(draw: Drawing, step: Step) {
   return jsonAttribute(step.moves.map(move => {
     if (move.act !== "look") draw.need(actIcon(draw, move.picture, move.act));
     const paper = move.on && draw.picture(move.picture).papers?.[boxKey(move.on)];
-    return { p: move.picture, s: move.spot, ...(move.act === "look" ? {} : { a: move.act }), ...(move.on ? { on: move.on } : {}), ...(move.from ? { f: move.from } : {}), ...(paper ? { paper } : {}) };
+    return { p: move.picture, s: move.spot, ...(move.act === "look" ? {} : { a: move.act }), ...(move.on ? { on: move.on } : {}), ...(move.from ? { f: move.from } : {}), ...(paper ? { paper } : {}), ...(move.was ? { was: move.was } : {}) };
   }));
 }
 

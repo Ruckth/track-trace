@@ -75,6 +75,7 @@ async function main() {
           "tests/browser/encoders.test.ts",
           "tests/browser/page-templates.test.ts",
           "tests/browser/page-worker.test.ts",
+          "tests/browser/page-tools.test.ts",
         ] : []),
         ...(suite !== "composer" ? ["tests/browser/workflows.test.ts", "tests/browser/staff-questions.test.ts", "tests/browser/steps.test.ts", "tests/browser/ticket-key.test.ts", "tests/browser/line.test.ts", "tests/browser/ticket-pages.test.ts", customerQueue, customerQuestions] : []),
         // Before/after screenshots of real routes run only when a label is given.

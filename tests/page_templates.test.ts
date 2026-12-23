@@ -263,7 +263,7 @@ async function inFolder(run: (folder: string) => Promise<void>) {
 
 test("page new writes an example that page check draws", () => inFolder(async folder => {
   const target = join(folder, "my-result");
-  const made = await runTicketCli(["page", "new", "result", target], noDeps);
+  const made = await runTicketCli(["page", "new", "result", target, "--own-pictures"], noDeps);
   assert.equal(made.exitCode, 0, made.stderr);
   assert.deepEqual(JSON.parse(made.stdout).files, ["before.avif", "pay.avif", "result.json", "settings.avif", "slip.avif"]);
   assert.ok(existsSync(join(root, JSON.parse(made.stdout).help)), "the help page it names exists");
@@ -278,14 +278,14 @@ test("page new writes an example that page check draws", () => inFolder(async fo
   assert.equal(await readFile(file, "utf8"), before);
 
   // Files somebody already has are never written over.
-  const again = await runTicketCli(["page", "new", "result", target], noDeps);
+  const again = await runTicketCli(["page", "new", "result", target, "--own-pictures"], noDeps);
   assert.equal(again.exitCode, 3);
   assert.equal(JSON.parse(again.stderr).code, "PAGE_FILES_EXIST");
 }));
 
 test("page check lists every mistake and draws nothing", () => inFolder(async folder => {
   const target = join(folder, "p");
-  await runTicketCli(["page", "new", "result", target], noDeps);
+  await runTicketCli(["page", "new", "result", target, "--own-pictures"], noDeps);
   const file = join(target, "result.json"), value = JSON.parse(await readFile(file, "utf8"));
   value.parts[0].sections[0].items[0].moves[0].act = "swich";
   value.parts[4].items[0].waht = "x";

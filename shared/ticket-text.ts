@@ -96,6 +96,24 @@ const pageLine = (page: ShownPage, ...more: string[]) =>
   `${pageAddress(page)} (${[page.title && oneLine(pageName(page.title)), page.audience && OPENS[page.audience], `page ${page.pageId}`, ...more].filter(Boolean).join(", ")})`;
 
 /** Text for the existing create, image, page and session commands. */
+type NameGroup = { area: string; names: { name: string; count: number; shows?: string; icon?: boolean }[] };
+/** A long list says the same thing many times; a few of its rows are enough to see how it is named. */
+function nameLines(groups: NameGroup[]) {
+  const alike = new Map<string, number>();
+  return groups.flatMap(({ area, names }) => {
+    const inside = names.map(({ name }) => name).join("\n"), seen = (alike.get(inside) ?? 0) + 1;
+    if (area) alike.set(inside, seen);
+    if (seen > 3) return seen === 4 ? ["  … more parts with the same names"] : [];
+    const like = new Map<string, number>();
+    const rows = names.flatMap(({ name, count, shows, icon }) => {
+      const start = name.slice(0, name.indexOf(":") + 9), nth = (like.get(start) ?? 0) + 1;
+      like.set(start, nth);
+      return nth > 4 ? nth === 5 ? ["… more like these"] : [] : [`${name}${count > 1 ? `   (${count} times)` : ""}${shows ? `   shows "${shows}"` : ""}${icon ? "   (icon only)" : ""}`];
+    });
+    return [...(area ? [`  in ${area}`] : []), ...rows.map(row => `${area ? "    " : "  "}${row}`)];
+  });
+}
+
 export const commandText = {
   created: (value: CreatedTicket) =>
     value.created ? `created ${value.ticket}, ${value.status}, version ${value.version}` : `${value.ticket} already existed for request ${value.requestId}; nothing was created`,
@@ -103,10 +121,15 @@ export const commandText = {
     [`valid, not created: project ${ticket.project ?? "(only one)"}, ${ticket.media.length} images`, `Title: ${oneLine(ticket.title)}`, ...(ticket.description ? ["Description:", indented(ticket.description)] : [])].join("\n"),
   attached: ({ ticket }: { ticket: { ticket: string; version: number; mediaCount: number } }) => `${ticket.ticket} now has ${ticket.mediaCount} files, version ${ticket.version}`,
   pageStarted: (page: { file: string; files: string[]; help: string }) =>
-    `created ${page.file} and ${page.files.length - 1} sample pictures\nhelp   ${page.help}\nnext   change the file, then ./ticket page check ${page.file}`,
-  pageChecked: (page: { template: string; page: string; steps: number; moves: number; pictures: number; codeBytes: number; warnings: string[] }) =>
-    [`ok     ${page.template}, ${[page.steps && `${page.steps} steps`, page.moves && `${page.moves} moves`, `${page.pictures} pictures`].filter(Boolean).join(", ")}, ${Math.ceil(page.codeBytes / 1024)} KB without pictures`,
-      `page   ${page.page}`, ...page.warnings.map(warning => `warn   ${warning}`)].join("\n"),
+    `created ${page.file}${page.files.length > 1 ? ` and ${page.files.length - 1} sample pictures` : ""}\nhelp   ${page.help}\nnext   change the file, then ./ticket page check ${page.file}`,
+  pageChecked: (page: { template: string; page: string; sheet?: string[]; steps: number; moves: number; pictures: number; took: number; sameSheet?: boolean; codeBytes: number; warnings: string[]; played: boolean }) =>
+    [`ok     ${page.template}, ${[page.steps && `${page.steps} steps`, page.moves && `${page.moves} moves`, `${page.pictures} pictures`].filter(Boolean).join(", ")}, ${Math.ceil(page.codeBytes / 1024)} KB without pictures${page.took ? `, ${page.took} moves taken now` : page.moves ? ", nothing taken again" : ""}`,
+      ...(page.sheet ?? []).map((sheet, index) => `sheet  ${sheet}${index ? "" : page.sameSheet ? "   the same as before" : "   look at this once"}`), `page   ${page.page}`,
+      ...(page.played ? [] : ["warn   nothing was played: `pnpm exec playwright install chromium`"]), ...page.warnings.map(warning => `warn   ${warning}`)].join("\n"),
+  pageNames: (screen: { address: string; as?: string; device: string; lang: string; scenes: string[]; groups: NameGroup[] }) =>
+    [[screen.address, screen.as, screen.device, screen.lang].filter(Boolean).join("  "),
+      ...nameLines(screen.groups),
+      ...(screen.scenes.length ? [`prepared screens: ${screen.scenes.map(name => `scene:${name}`).join(", ")}`] : [])].join("\n"),
   published: (page: ShownPage & { ticket: string; created: boolean; fileCount: number; warnings?: string[] }) =>
     [pageAddress(page), `${page.created ? "published" : "already published"} on ${page.ticket}${page.audience ? ` for ${OPENS[page.audience]}` : ""}, ${page.fileCount} files, page ${page.pageId}`,
       ...(page.warnings ?? []).map(warning => `warn   ${warning}`)].join("\n"),
