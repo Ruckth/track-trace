@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Rollup } from "vite";
 import { firstFiles } from "../scripts/first-files";
+import { headStartParts } from "../src/app/first-files";
 import { startCopy } from "../src/app/start-copy";
+import { preloadPlan } from "../src/app/workspace-plan";
 import { translate } from "../src/lib/i18n";
 
 test("the first script words its pending and failure screens like the app", () => {
@@ -41,4 +43,12 @@ test("the page names each part's files once, without what the first script and t
 
 test("a renamed part fails the build instead of silently losing its head start", () => {
   assert.throws(() => firstFiles(build(chunk("main.js", "src/main.tsx"), ...parts)), /no chunk with src\/app\/app\.tsx/);
+});
+
+test("the board downloads early only when nothing opens over it", () => {
+  const early = (search: string) => headStartParts(preloadPlan("/staff", search, false)!);
+  assert.deepEqual(early("?project=POS"), ["staff", "board"]);
+  assert.deepEqual(early("?project=POS&ticket=POS-0001"), ["staff", "ticket"]);
+  assert.deepEqual(early("?view=table&ticket=POS-0001"), ["staff", "ticket"]);
+  assert.deepEqual(headStartParts(preloadPlan("/customer", "?ticket=POS-0001&ask=k57", false)!), ["customer", "answer"]);
 });
