@@ -20,7 +20,7 @@ import { archiveTicket, createTextTicket, editTicket, restoreTicket, updateTicke
 import { listTicketPages } from "./pages";
 import { activeProjects } from "./projects";
 import { OPEN_STATUSES, projectTotals, ticketDetail, ticketTagResolver } from "./reads";
-import { requireRoutingStaff, routingStaffById, routingStaffDirectory } from "./routing_identity";
+import { requireRoutingStaff, routingStaffDirectory, routingStaffReader } from "./routing_identity";
 import { setTicketTags } from "./tags";
 import { assign } from "./ticket_assignment";
 
@@ -47,18 +47,13 @@ const byKey = (a: { key: string }, b: { key: string }) => a.key.localeCompare(b.
 
 function rowReader(ctx: Reader) {
   const tagsOf = ticketTagResolver(ctx);
-  const names = new Map<string, Promise<string | undefined>>();
-  const nameOf = (id: string) => {
-    let read = names.get(id);
-    if (!read) names.set(id, read = routingStaffById(ctx, id).then(staff => staff?.name));
-    return read;
-  };
+  const staffById = routingStaffReader(ctx);
   return async (row: Ticket) => {
-    const [tags, assignee] = await Promise.all([tagsOf(row), row.assigneeStaffId ? nameOf(row.assigneeStaffId) : undefined]);
+    const [tags, assignee] = await Promise.all([tagsOf(row), row.assigneeStaffId ? staffById(row.assigneeStaffId) : undefined]);
     return {
       id: row._id, ref: formatTicketNumber(row.ticketNumber, row.projectKey), title: row.title, status: row.status, version: row.version,
       createdAt: row.createdAt, updatedAt: row.updatedAt,
-      ...(assignee ? { assignee } : {}),
+      ...(assignee ? { assignee: assignee.name } : {}),
       ...(row.urgencyScore === undefined ? {} : { urgency: row.urgencyScore }),
       ...(tags.length ? { tags: tags.map(tag => tag.name) } : {}),
       ...(row.media.length ? { fileCount: row.media.length } : {}),

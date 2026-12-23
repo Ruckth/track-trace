@@ -155,7 +155,8 @@ checkout. Work in your own worktree, so other agents' unfinished changes cannot
 break your checks and your commits cannot sweep in their files:
 
 - If you start in the main checkout, run `pnpm agent:new <task-name>` and work in
-  the directory it prints, on branch `agent/<task-name>`.
+  the directory it prints, on branch `agent/<task-name>`. It starts from the newest
+  `origin/main`; add a base after the name to start from something else.
 - If your tool already created a worktree for you, run `pnpm agent:setup` there
   before anything else.
 

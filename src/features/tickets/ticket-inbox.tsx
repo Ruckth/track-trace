@@ -11,6 +11,7 @@ import { Loading } from "@/components/ui/loading";
 import { TicketList, TicketRow } from "@/components/ticket-row";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { formatRelativeTime } from "@/lib/relative-time";
+import { useMinute } from "@/lib/use-minute";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { useStaffQuestionCopy } from "@/features/questions/staff-question-copy";
 import { inboxTickets, type InboxTicket } from "./inbox-tickets";
@@ -52,26 +53,31 @@ function InboxItems({ projectId, projectKey, openTicket, onClose }: Props & { on
   const { items, settings, setPreference, markRead } = useStaffInbox(projectId);
   const { t, language } = useI18n();
   const copy = useStaffQuestionCopy();
+  const now = useMinute();
   const [saving, setSaving] = useState(false);
   const tickets = inboxTickets(items.results);
-  const canLoadMore = items.status === "CanLoadMore";
-  const loadingMore = items.status === "LoadingMore";
+  const { status, loadMore } = items;
+  const canLoadMore = status === "CanLoadMore";
+  const loadingMore = status === "LoadingMore";
+  // A page can hold only items this person may no longer see; what they can see comes after it.
+  const searching = !tickets.length && status !== "Exhausted";
+  useEffect(() => { if (searching && canLoadMore) loadMore(50); }, [searching, canLoadMore, loadMore]);
   const reason = (item: Item) => t(item.category === "intake" ? "inboxNew" : item.category === "assignment" ? "inboxAssigned"
     : item.event === "answers" ? "inboxAnswered" : item.event === "fixed" ? "inboxConfirmedFixed"
     : item.event === "not_fixed" ? "inboxNotFixed" : "inboxNewReply");
 
-  async function open({ newest, reasons }: InboxTicket<Item>) {
-    try {
-      const opened = await Promise.all(reasons.map(item => markRead({ id: item.id })));
-      if (!opened.includes(true)) { toast.info(t("inboxUnavailable")); return; }
-      onClose();
-      openTicket(newest.ticketId);
-    } catch (error) { toast.error(localizeError(error, t)); }
+  function open({ newest, reasons }: InboxTicket<Item>) {
+    onClose();
+    openTicket(newest.ticketId);
+    // Reading the items is not worth waiting for: one that fails simply stays unread.
+    Promise.all(reasons.map(item => markRead({ id: item.id }))).then(opened => {
+      if (!opened.includes(true)) toast.info(t("inboxUnavailable"));
+    }, () => undefined);
   }
 
   return <div className="grid gap-4">
     <section aria-label={t("inboxUpdates")} tabIndex={0} className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-h-[min(28rem,50dvh)] sm:overflow-auto sm:overscroll-contain">
-      {items.status === "LoadingFirstPage" ? <Loading rows={3} />
+      {searching ? <Loading rows={3} />
         : tickets.length ? <TicketList>{tickets.map(ticket => {
           const { newest, unread, reasons } = ticket;
           const reference = formatTicketNumber(newest.number, projectKey);
@@ -80,15 +86,15 @@ function InboxItems({ projectId, projectKey, openTicket, onClose }: Props & { on
             <TicketRow id={newest.ticketId} statusLabel={why} title={newest.title} emphasis={unread.length > 0} reference={reference}
               label={[reference, newest.title, why, unread.length > 0 && t("inboxUnread")].filter(Boolean).join(" · ")}
               trailing={<span className="flex h-5 items-center gap-1.5 text-xs text-muted-foreground">
-                <time dateTime={new Date(newest.date).toISOString()} title={new Date(newest.date).toLocaleString(language)}>{formatRelativeTime(newest.date, Date.now(), language)}</time>
+                <time dateTime={new Date(newest.date).toISOString()} title={new Date(newest.date).toLocaleString(language)}>{formatRelativeTime(newest.date, now, language)}</time>
                 {unread.length > 0 && <span className="size-2 rounded-full bg-primary" aria-hidden />}
               </span>}
-              onSelect={() => { void open(ticket); }} />
+              onSelect={() => open(ticket)} />
           </li>;
         })}</TicketList> : <EmptyState icon={BellOff} title={t("emptyInbox")} />}
-      {(canLoadMore || loadingMore) && <div className="pt-2">
+      {!searching && (canLoadMore || loadingMore) && <div className="pt-2">
         <Button busy={loadingMore} variant="outline" onClick={() => {
-          if (canLoadMore) items.loadMore(20);
+          if (canLoadMore) loadMore(20);
         }}>{loadingMore ? t("syncing") : t("inboxMore")}</Button>
       </div>}
     </section>

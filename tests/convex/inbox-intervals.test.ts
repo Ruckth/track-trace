@@ -93,3 +93,19 @@ test("the customer status preference applies at display time and keeps withdrawn
   await status(1, "done");
   expect(await items()).toMatchObject([{ status: "done" }]);
 });
+
+test("the unread count reaches a visible item behind many that a reassignment hid", async () => {
+  const f = await setup();
+  const kept = await f.create("Still yours", TOKEN.owner);
+  await f.assign(kept, 0, STAFF.primary);
+  const moved = await f.create("Moved on", TOKEN.owner);
+  await f.assign(moved, 0, STAFF.primary);
+  await f.assign(moved, 1, STAFF.backup);
+  await f.t.run(async ({ db }) => {
+    const stale = (await db.query("staffInbox").collect()).find(item => item.ticketId === moved && item.category === "assignment" && item.staffId === STAFF.primary)!;
+    const { _id, _creationTime, ...copy } = stale;
+    for (let index = 0; index < 60; index++) await db.insert("staffInbox", copy);
+    for (const item of await db.query("staffInbox").collect()) if (item.category === "intake") await db.delete(item._id);
+  });
+  expect(await f.t.query(api.staff_inbox.unreadCount, { token: TOKEN.primary, projectId: f.projectId })).toBe(1);
+});

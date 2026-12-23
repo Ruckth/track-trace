@@ -6,6 +6,7 @@ import type { QueryCtx, MutationCtx } from "../_generated/server";
 import { customerQueueGroup, ticketStatus } from "../schema";
 import { parseTicketReference } from "../../shared/ticket-numbers";
 import { queryOperation } from "./operation";
+import { readOnce } from "./read_once";
 import { requireRoutingStaff } from "./routing_identity";
 import { legacyMediaEnabled } from "../pilot_access";
 import { requireUsableProject } from "./projects";
@@ -15,16 +16,12 @@ type PublicTag = Pick<Doc<"ticketTags">, "_id" | "name" | "color">;
 
 export function ticketTagResolver(ctx: QueryCtx | MutationCtx) {
   // Share in-flight reads within this query, including IDs whose tag was deleted.
-  const reads = new Map<Id<"ticketTags">, Promise<PublicTag | null>>();
+  const tagOf = readOnce(async (id: Id<"ticketTags">): Promise<PublicTag | null> => {
+    const tag = await ctx.db.get(id);
+    return tag && { _id: tag._id, name: tag.name, color: tag.color };
+  });
   return async (row: Doc<"tickets">): Promise<PublicTag[]> => {
-    const tags = await Promise.all((row.tagIds ?? []).map(id => {
-      let read = reads.get(id);
-      if (!read) {
-        read = ctx.db.get(id).then(tag => tag && { _id: tag._id, name: tag.name, color: tag.color });
-        reads.set(id, read);
-      }
-      return read;
-    }));
+    const tags = await Promise.all((row.tagIds ?? []).map(tagOf));
     return tags.filter(tag => tag !== null);
   };
 }

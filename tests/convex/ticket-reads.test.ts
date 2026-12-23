@@ -398,3 +398,20 @@ test("note and Ticket cursors are independent and paired writes preserve a durab
   expect(older.page[0]).toMatchObject({ action: "created", actorRole: "customer", after: { text: "First note" } });
   expect(JSON.stringify(older.page)).not.toMatch(/sessionId|actorStaffId|actorCustomerId/);
 });
+
+test("editing or undoing keeps search on the full new text; a status change leaves it alone", async () => {
+  const { t, seed, staff } = await fixture();
+  const id = seed.tickets[0];
+  const row = () => t.run(async ctx => (await ctx.db.get(id))!);
+  const original = await row();
+  const text = (ticket: { title: string; description: string }) => `${ticket.title} ${ticket.description}`;
+  await t.mutation(api.tickets.editTicket, { token: staff, id, title: "Scanner", description: "Lane four", expectedVersion: original.version });
+  expect((await row()).searchText).toBe("Scanner Lane four");
+  await t.mutation(api.tickets.updateTicketStatus, { token: staff, id, status: "waiting", expectedVersion: (await row()).version });
+  expect((await row()).searchText).toBe("Scanner Lane four");
+  const events = await t.run(ctx => ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", id)).order("desc").collect());
+  expect(events.map(event => [event.action, event.after?.description])).toEqual([["status_changed", undefined], ["edited", "Lane four"], ["created", undefined]]);
+  await t.mutation(api.tickets.undoTicketEdit, { token: staff, eventId: events[1]._id, expectedVersion: (await row()).version });
+  expect((await row()).searchText).toBe(text(original));
+  expect(text(await row())).toBe(text(original));
+});

@@ -6,7 +6,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import schema from "../../convex/schema";
 import { PAGE_WRITE_SCAN, pageWriteType, reconcilePageWrites, retireTicketPages } from "../../convex/domain/pages";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
-import { pageFingerprintInput, pageFormData, sha256Hex } from "../../shared/ticket-pages";
+import { PAGE_LIMITS, pageFingerprintInput, pageFormData, sha256Hex } from "../../shared/ticket-pages";
 import { modules } from "./modules";
 
 const SITE = "http://127.0.0.1:3213";
@@ -229,7 +229,7 @@ test("an interrupted publish retains stored encoder output and rejects drift for
   if (saved.state !== "staging") throw new Error("expected staging");
   const [write] = saved.writes;
   const storageId = await f.t.run(ctx => ctx.storage.store(new Blob([prior], { type: write.contentType })));
-  await f.t.mutation(internal.pages.recordStaged, { pageId: saved.pageId, marker: write.marker, storageId, ...manifest[0] });
+  await f.t.mutation(internal.pages.recordStaged, { pageId: saved.pageId, files: [{ marker: write.marker, storageId, ...manifest[0] }] });
   const success = await f.publish(f.staff, f.aliceTicket.ref, form(original, entry), savedKey);
   expect(success.status).toBe(201);
   const page = await success.json();
@@ -252,7 +252,7 @@ test("commit rechecks access; expiry records abandonment and only gated reclaim 
   if (first.state !== "staging") throw new Error("expected staging");
   const [write] = first.writes;
   const storageId = await f.t.run(ctx => ctx.storage.store(new Blob(["<p>"], { type: write.contentType })));
-  await f.t.mutation(internal.pages.recordStaged, { pageId: first.pageId, marker: write.marker, path: "index.html", sha256: manifest[0].sha256, size: 3, storageId });
+  await f.t.mutation(internal.pages.recordStaged, { pageId: first.pageId, files: [{ marker: write.marker, path: "index.html", sha256: manifest[0].sha256, size: 3, storageId }] });
   const ticket = (await f.t.query(api.tickets.getTicket, { token: f.staff, id: f.aliceTicket.id }))!;
   const archived = await f.t.mutation(api.tickets.archiveTicket, { token: f.staff, id: f.aliceTicket.id, expectedVersion: ticket.version });
   await expect(f.as(f.staff).mutation(internal.pages.commit, { pageId: first.pageId })).rejects.toThrow("TICKET_UNAVAILABLE");
@@ -328,7 +328,7 @@ test("a blob stored before an interrupted record is adopted on retry by its priv
   expect(row.files.map(file => file.storageId)).not.toContain(unrelated);
 
   // A late record from the interrupted run changes nothing.
-  expect(await f.t.mutation(internal.pages.recordStaged, { pageId: row._id, marker: write.marker, path: "index.html", sha256: write.marker, size: 0, storageId: orphan })).toBe(false);
+  expect(await f.t.mutation(internal.pages.recordStaged, { pageId: row._id, files: [{ marker: write.marker, path: "index.html", sha256: write.marker, size: 0, storageId: orphan }] })).toEqual([false]);
   expect((await f.rows())[0].discarded).toEqual([]);
   // Serving uses the validated path type, never the stored marker.
   const served = await f.t.fetch(new URL(page.url).pathname);
@@ -458,4 +458,21 @@ test("temporary image chunks are consumed once and abandoned chunks expire", asy
   expect(await t.run(ctx => ctx.db.get(taken))).toBeNull();
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await t.run(ctx => ctx.db.get(abandoned))).toBeNull();
+});
+
+test("an abandoned upload needs a free place to come back", async () => {
+  const f = await fixture();
+  const manifest = await manifestOf({ "index.html": "<p>late</p>" });
+  const reserve = () => f.as(f.staff).mutation(internal.pages.reserve, { ticket: f.aliceTicket.ref, requestId: "abandoned-upload", entry: "index.html", manifest });
+  const { pageId } = await reserve();
+  // An upload still in progress keeps the place it has.
+  const fill = (count: number) => f.t.run(async ctx => {
+    const { _id, _creationTime, ...copy } = (await ctx.db.get(pageId))!;
+    for (let index = 0; index < count; index++) await ctx.db.insert("ticketPages", { ...copy, requestId: `published-${crypto.randomUUID()}`, state: "published" });
+  });
+  await fill(PAGE_LIMITS.maxPagesPerTicket - 1);
+  expect((await reserve()).state).toBe("staging");
+  await f.t.mutation(internal.pages.abandon, { pageId });
+  await fill(1);
+  await expect(reserve()).rejects.toThrow("PAGE_LIMIT_REACHED");
 });

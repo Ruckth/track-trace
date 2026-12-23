@@ -1,6 +1,7 @@
 import { activeDeploymentProject, epochStamp } from "../pilot_access";
 import { ROUTING_LIMITS } from "../../shared/ticket-routing";
 import { inboxEpoch, inboxRetentionMs } from "./inbox";
+import { readOnce } from "./read_once";
 import { routingStaffById } from "./routing_identity";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -164,6 +165,8 @@ export async function staffInboxReader(ctx: Reader, projectId: Id<"projects">, s
   const [project, preference, epoch] = await Promise.all([
     activeDeploymentProject(ctx, projectId), staffPreferences(ctx, projectId, staffId), inboxEpoch(ctx),
   ]);
+  // One Ticket often has several items, and a Ticket row can be large.
+  const ticketOf = readOnce((id: Id<"tickets">) => ctx.db.get(id));
   return async (item: Doc<"staffInbox">) => {
     if (!project || item.staffId !== staffId || item.projectId !== projectId || item.pilotEpoch !== epoch
       || item._creationTime < Date.now() - inboxRetentionMs
@@ -174,7 +177,7 @@ export async function staffInboxReader(ctx: Reader, projectId: Id<"projects">, s
       const member = item.intakeMembership && await ctx.db.get(item.intakeMembership);
       if (!member || member.staffId !== staffId || member.projectId !== item.projectId) return null;
     }
-    const ticket = await ctx.db.get(item.ticketId);
+    const ticket = await ticketOf(item.ticketId);
     if (!ticket || ticket.projectId !== item.projectId || ticket.lifecycle !== "active" ||
       (ticket.inboxVisibilityVersion ?? 0) !== item.visibilityVersion) return null;
     if (item.category === "reply" && ticket.assigneeStaffId !== staffId) {

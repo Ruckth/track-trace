@@ -231,10 +231,9 @@ export const reservePage = mutationOperation({
       if (existing.ticketId !== ticket._id || existing.inputDigest !== inputDigest) throw new Error("PAGE_REQUEST_CONFLICT");
       if (existing.state === "published") return { state: "published" as const, pageId: existing._id, page: publishedPage(ticket, existing) };
       // Revoking a shared link is final. A staff-only page retired with its step may be linked again.
-      if (existing.state === "revoked") {
-        if (!existing.audience) throw new Error("PAGE_REVOKED");
-        await requireRoom();
-      }
+      if (existing.state === "revoked" && !existing.audience) throw new Error("PAGE_REVOKED");
+      // An upload still in progress already has its place; any other page needs a free one.
+      if (existing.state !== "staging") await requireRoom();
       // Retry of an interrupted or abandoned upload: keep recorded blobs, extend staging,
       // then adopt any blob an interrupted run stored but never recorded.
       await ctx.db.patch(existing._id, { state: "staging", revokedAt: undefined, sessionId: session._id, expiresAt: now + STAGING_TTL_MS,

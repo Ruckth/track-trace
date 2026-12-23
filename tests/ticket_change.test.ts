@@ -92,6 +92,19 @@ test("before is the ticket as it was, not as it will be", () => {
   assert.equal(plan.before.version, 3);
 });
 
+test("only a change to the text keeps the description in the audit trail", () => {
+  const doc = ticket();
+  const plan = (changes: Parameters<typeof planTicketChange>[0]["changes"]) => planTicketChange({ doc, expectedVersion: 3, changes, now: 500 });
+
+  for (const { before, after } of [plan({ status: "done" }), plan({ lifecycle: "archived", archivedAt: 500 })]) {
+    assert.equal("description" in before || "description" in after, false);
+  }
+  const edited = plan({ description: "New text" });
+  assert.deepEqual([edited.before.description, edited.after.description], [doc.description, "New text"]);
+  const retitled = plan({ title: "New title" });
+  assert.deepEqual([retitled.before.description, retitled.after.description], [doc.description, doc.description]);
+});
+
 test("archiving carries archivedAt into both the patch and the audit trail", () => {
   const doc = ticket();
 

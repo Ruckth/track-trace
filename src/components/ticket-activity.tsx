@@ -44,8 +44,8 @@ export function TicketActivityEntry({ event, tags, tagsLoading }: { event: Ticke
       {textChanges.map(field => <div key={field} className="space-y-1 border-l pl-3">
         <h4 className="font-medium">{copy[field]}</h4>
         <dl className="space-y-2 text-sm">
-          <div><dt className="font-medium">{copy.before}</dt><dd><SnapshotText value={before[field]} /></dd></div>
-          <div><dt className="font-medium">{copy.after}</dt><dd><SnapshotText value={after[field]} /></dd></div>
+          <div><dt className="font-medium">{copy.before}</dt><dd><SnapshotText value={before[field] ?? ""} /></dd></div>
+          <div><dt className="font-medium">{copy.after}</dt><dd><SnapshotText value={after[field] ?? ""} /></dd></div>
         </dl>
       </div>)}
     </Disclosure>}

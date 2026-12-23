@@ -6,6 +6,7 @@
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { T3Admission } from "../t3_identity";
+import { readOnce } from "./read_once";
 
 const PREFIX = "key:";
 
@@ -23,17 +24,11 @@ export async function keyAuditSession(ctx: MutationCtx, staff: T3Admission, sele
 
 /** Reads the key name behind an audit row, or undefined for a person who signed in. */
 export function keyNameReader(ctx: Pick<QueryCtx, "db">) {
-  const names = new Map<string, Promise<string | undefined>>();
-  async function read(sessionId: string) {
+  return readOnce(async (sessionId: Doc<"ticketEvents">["sessionId"]) => {
     const id = ctx.db.normalizeId("sessionAdmissions", sessionId);
     const session = id && await ctx.db.get(id);
     if (session?.method !== "key") return undefined;
     const selector = session.authSessionId.slice(PREFIX.length);
     return (await ctx.db.query("t3DoctorKeys").withIndex("by_selector", q => q.eq("selector", selector)).unique())?.machineLabel;
-  }
-  return (sessionId: Doc<"ticketEvents">["sessionId"]) => {
-    let name = names.get(sessionId);
-    if (!name) names.set(sessionId, name = read(sessionId));
-    return name;
-  };
+  });
 }

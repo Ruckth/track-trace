@@ -288,6 +288,7 @@ export function VideoSlide({
   const [videoWidth, setVideoWidth] = useState(0);
   const [currentTime, setCurrentTime] = useState(savedTime ?? 0);
   const restoredSavedTimeRef = useRef(false);
+  const soughtFocusRef = useRef<FocusRequest>(null);
   const onTimeChangeRef = useRef(onTimeChange);
   onTimeChangeRef.current = onTimeChange;
   const itemKeyRef = useRef(item.key);
@@ -338,7 +339,8 @@ export function VideoSlide({
   );
 
   useEffect(() => {
-    if (!focus) return;
+    // One request seeks once: later changes to the notes must not pull playback back.
+    if (!focus || soughtFocusRef.current === focus) return;
     const target = annotations.find((annotation) => annotation.id === focus.id);
     if (!target || target.time === undefined) return;
     const video = videoRef.current;
@@ -351,6 +353,7 @@ export function VideoSlide({
       setCurrentTime(clamped);
       onTimeChangeRef.current?.(itemKeyRef.current, clamped);
       restoredSavedTimeRef.current = true;
+      soughtFocusRef.current = focus;
     };
     if (video.readyState >= 1) {
       applySeek();
@@ -387,11 +390,16 @@ export function VideoSlide({
     const video = videoRef.current;
     video.pause();
     syncDuration(video);
-    if (movingPin?.time !== undefined && duration > 0) {
-      video.currentTime = Math.min(movingPin.time, duration);
-      setCurrentTime(video.currentTime);
-    }
-  }, [effectiveAnnotate, movingPin?.time, duration, syncDuration]);
+  }, [effectiveAnnotate, syncDuration]);
+
+  // Moving a note starts at its time. This stays apart from the effect above, which
+  // also runs when a highlight ends and would undo the time picked since.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!effectiveAnnotate || !video || movingPin?.time === undefined || duration <= 0) return;
+    video.currentTime = Math.min(movingPin.time, duration);
+    setCurrentTime(video.currentTime);
+  }, [effectiveAnnotate, movingPin?.time, duration]);
 
   function place(point: Point) {
     const video = videoRef.current;

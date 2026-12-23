@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Page } from "playwright";
 import { api } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
 import { baseURL, convex, copy, open, seed, suiteBrowser } from "./harness";
 import { capture } from "../../scripts/browser-evidence";
 
@@ -119,6 +120,12 @@ test("named staff use rules, review, Mine and manual holds while the customer se
 
       // Closing the editor keeps a choice that is not saved yet, and the control opens its menu again.
       await assignment.getByLabel("Hold routing", { exact: true }).uncheck();
+      // Another change to the Ticket meanwhile keeps it too.
+      const edited = `${title} edited`;
+      const row = (await convex.query(api.tickets.getTicket, { token, id: ticket }))!;
+      await convex.mutation(api.tickets.editTicket, { token, id: row._id, title: edited, description: row.description, expectedVersion: row.version });
+      await staff.page.getByRole("heading", { name: edited, exact: true }).waitFor();
+      assert.equal(await assignment.getByLabel("Hold routing", { exact: true }).isChecked(), false);
       await assignee("Local Staff · Routing held · Hardware").click();
       await assignment.waitFor({ state: "hidden" });
       await assignee("Local Staff · Routing held · Hardware").click();
@@ -146,6 +153,34 @@ test("named staff use rules, review, Mine and manual holds while the customer se
       await staff.context.close();
       await customer.context.close();
     }
+  });
+});
+
+test("the inbox looks past updates that a reassignment hid", async () => {
+  await capture("workflows", "staff inbox past hidden updates", async () => {
+    const token = seed.sessions[0];
+    const staff = await convex.query(api.identity.listStaffDirectory, { token });
+    const [owner, other] = ["Local Owner", "Local Staff"].map(name => staff.find(member => member.name === name)!.staffId);
+    const create = async (title: string) => (await convex.mutation(api.tickets.createTextTicket, {
+      token, projectKey: seed.projects[0].key, title, description: "", requestId: crypto.randomUUID(),
+    })).ticket;
+    const assign = (ticketId: Id<"tickets">, expectedVersion: number, assignee: string) =>
+      convex.mutation(api.ticket_routing.assign, { token, ticketId, expectedVersion, assignee, held: false });
+    const title = `Behind hidden updates ${crypto.randomUUID().slice(0, 8)}`;
+    const kept = await create(title);
+    await assign(kept._id, kept.version, owner);
+    const moved = await create("Handed back and forth");
+    let { version } = moved;
+    for (let index = 0; index < 44; index++) ({ version } = await assign(moved._id, version, index % 2 ? other : owner));
+
+    const { context, page, errors } = await open(await browser.get(), "staff");
+    try {
+      await page.goto(`${baseURL}/staff?project=POS&view=queue`);
+      await page.getByRole("button", { name: /^Ticket inbox(,|$)/ }).click();
+      const inbox = page.getByRole("dialog", { name: "Ticket inbox" });
+      await inbox.locator("[data-ticket-row]").filter({ hasText: title }).waitFor();
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
   });
 });
 

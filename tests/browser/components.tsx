@@ -13,6 +13,7 @@ import { CameraCaptureDialog } from "../../src/components/camera-capture-dialog"
 import { MediaUploadField } from "../../src/components/media-upload";
 import { MediaViewer, type MediaViewerHandle } from "../../src/components/media-viewer";
 import { ProjectSwitcher } from "../../src/components/project-controls";
+import { TicketUpdated } from "../../src/components/ticket-facts";
 import { CustomerTicketRow } from "../../src/features/tickets/customer-ticket-row";
 import { ticketOperations } from "../../src/features/tickets/operations";
 import { operationNotices } from "../../src/features/tickets/use-ticket-operations";
@@ -162,7 +163,13 @@ function CameraCaptureHarness() {
   </section>;
 }
 
+function UpdatedTimeHarness() {
+  const [updatedAt] = useState(() => Date.now());
+  return <p id="updated-time"><TicketUpdated item={{ updatedAt } as TicketSummary} /></p>;
+}
+
 function GroupedVideoHarness() {
+  const viewer = useRef<MediaViewerHandle>(null);
   const [revision, setRevision] = useState(0);
   const [notes, setNotes] = useState<Annotation[]>([
     { id: "grp-pinned", label: 1, mediaIndex: 0, kind: "time", x: 0.3, y: 0.3, time: 0.2, text: "Pinned video note", createdAt: 1 },
@@ -183,7 +190,9 @@ function GroupedVideoHarness() {
   }, []);
   return <section aria-label="Grouped video notes harness" className="grid gap-2">
     <output id="harness-revision">{revision}</output>
+    <button type="button" onClick={() => viewer.current?.focusAnnotation(notes[3])}>Show separate note</button>
     <MediaViewer
+      ref={viewer}
       media={media}
       annotations={notes}
       onCreateAnnotation={async () => {}}
@@ -311,6 +320,7 @@ function Harness() {
     {only === "note-list" && <NoteListHarness />}
     {only === "media-upload-drag" && <MediaUploadDragHarness />}
     {only === "camera-capture" && <CameraCaptureHarness />}
+    {only === "updated-time" && <UpdatedTimeHarness />}
     {only === "viewer-grouped-video" && <GroupedVideoHarness />}
     {only === "viewer-thumbnails" && <ThumbnailsHarness />}
     {only === "viewer-corner-pins" && <CornerPinsHarness />}
