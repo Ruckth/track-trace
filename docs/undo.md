@@ -1,0 +1,52 @@
+# Taking something back
+
+One rule for every action in the app:
+
+1. **Can the server put it back?** Do it at once and offer Undo. No question first.
+2. **Does somebody read it at once, outside the app or as a customer?** Hold it for
+   a few seconds, then send.
+3. **Can nothing bring it back?** Ask first, say what is lost, and name the button
+   after the action.
+
+## Undo after the fact
+
+- **A Ticket's latest change.** Status, assignment and withdrawn questions show Undo
+  in a toast for 10 seconds and beside the Ticket's status for as long as the change is
+  the latest one (`src/features/tickets/last-change.ts`). The server refuses an Undo once
+  the Ticket has changed again, so the line goes away when anyone changes it.
+  `ticket_routing:undoAssign` and `asks:undoWithdraw` check this themselves. Undoing an
+  assignment gives the Ticket back to the same person even if they are away; the Ticket
+  then says that its assignment needs a review. What the customer wrote meanwhile
+  becomes that person's alert.
+- **A customer's one-tap answer.** Yes/No and "Is it fixed?" keep their place and
+  say "You answered: … · Change" (`src/features/questions/answers-given.ts`). A new
+  visit starts clean. Once the team starts, the answer is locked.
+- **An issue the customer archived.** Undo in the notice, then "Archived issues"
+  under the list until its files may be deleted (`tickets:ownArchivedTickets`,
+  `tickets:restoreOwnTicket`). A customer can bring back only what they archived
+  themselves; staff can restore any archived Ticket.
+- **The question editor** has Undo and Redo buttons. The draft on screen is always
+  the one that is saved.
+- **A LINE chat.** Approved and rejected chats can return to "Waiting for you", and
+  a rejected chat can still be approved. Undo names the decision it takes back, so it
+  never undoes a colleague's, and it ends intake: approving again asks for it again.
+
+## Held for a moment
+
+`HeldAction` (`src/lib/held-action.ts`) waits 5 seconds and offers a way to stop, or
+to send now. Staff replies and LINE replies use it. Opening another screen does not
+stop the message. Hiding the page sends it, because a phone may drop a hidden page,
+and closing the page asks first. Resolving or archiving a Ticket sends its held reply
+first and waits for its files; signing out does so for every held action, and stays
+signed in when a reply did not go. Customers' own replies are not held.
+A double click on Send still waits: Send now takes effect half a second later.
+
+Dismissing a LINE suggestion waits 10 seconds in the browser, because the server
+erases the customer's words at once. Coming back to the suggestions within that time
+still offers Undo.
+
+## Asked first
+
+Revoking an invitation link, disabling a customer's access, removing a member,
+disconnecting the AI provider (with Pause as the main button), removing a LINE chat,
+revoking a page link, and resolving a Ticket that still has open questions or steps.

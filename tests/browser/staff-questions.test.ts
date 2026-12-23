@@ -9,6 +9,8 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { staffQuestionCopy } from "../../src/features/questions/staff-question-copy";
 import { expectAccessible } from "./a11y";
+import { DOUBLE_CLICK_MS, HOLD_MS } from "../../src/lib/held-action";
+import { staffCopy } from "../../src/lib/staff-copy";
 import { baseURL, convex, copy, open, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
 
 const browsers = suiteBrowser();
@@ -293,6 +295,8 @@ test("staff questions: the reply box asks yes or no, and a lost response does no
     await shot(page, "en-desktop-reply-yesno");
     await expectAccessible(page, "staff yes/no reply box");
     await send.click();
+    await page.waitForTimeout(DOUBLE_CLICK_MS);
+    await page.getByRole("button", { name: staffCopy.en.sendNow, exact: true }).click();
     // The first attempt wrote; the retry, automatic or not, replays it.
     const retry = page.getByText(copy("en", "threadRetry"), { exact: true });
     const done = page.getByText(copy("en", "questionSent"), { exact: true });
@@ -318,7 +322,7 @@ test("staff questions: the reply box asks yes or no, and a lost response does no
   } finally { await f.context.close(); }
 });
 
-test("staff questions: remind works once a day and withdraw returns the Ticket to its status", async () => {
+test("staff questions: remind works once a day, and a withdrawal can be taken back", async () => {
   const id = await customerTicket(`Remind ${crypto.randomUUID().slice(0, 8)}`);
   await convex.mutation(api.asks.sendYesNo, { token: staffToken(), ticketId: id, prompt: "Is the printer on?", requestId: crypto.randomUUID() });
   const f = await staffAt(id);
@@ -333,10 +337,73 @@ test("staff questions: remind works once a day and withdraw returns the Ticket t
     await reminded.click({ force: true });
     assert.equal((await asksOf(id))[0].remindedAt, first);
     await block.getByRole("button", { name: words.withdraw, exact: true }).click();
-    await page.getByRole("alertdialog", { name: words.withdrawTitle }).getByRole("button", { name: words.withdraw, exact: true }).click();
     await block.getByText(words.waiting, { exact: true }).waitFor({ state: "hidden" });
     await until(async () => await statusOf(id) === "new", "the previous status");
     assert.equal((await asksOf(id))[0].state, "withdrawn");
+    // Undo stands beside the status, and the customer has the same question again.
+    const detail = page.locator("#staff-ticket-detail");
+    await detail.getByText(staffCopy.en.changed.withdrawn, { exact: true }).waitFor();
+    await detail.getByRole("button", { name: copy("en", "undo"), exact: true }).click();
+    await block.getByText(words.waiting, { exact: true }).waitFor();
+    await until(async () => await statusOf(id) === "waiting", "waiting again");
+    assert.equal((await asksOf(id))[0].state, "open");
+    assert.deepEqual(f.errors, []);
+  } finally { await f.context.close(); }
+});
+
+test("staff reply: it waits a moment, can be stopped, and goes when another Ticket opens or this one is resolved", async () => {
+  const [id, other] = [await customerTicket(`Held ${crypto.randomUUID().slice(0, 8)}`), await customerTicket(`Other ${crypto.randomUUID().slice(0, 8)}`)];
+  const f = await staffAt(id);
+  const { page } = f;
+  const bodies = async (ticket: Id<"tickets">) => (await convex.query(api.conversations.page, { token: staffToken(), id: ticket, paginationOpts: { numItems: 10, cursor: null } })).page.map(message => message.body);
+  const box = page.getByLabel(copy("en", "replyLabel"), { exact: true });
+  const send = page.getByRole("button", { name: copy("en", "sendReply"), exact: true });
+  const stop = page.getByRole("button", { name: staffCopy.en.dontSend, exact: true });
+  try {
+    await box.fill("Wrong Ticket, sorry");
+    // Send turns into Send now in the same place; a double click must not skip the wait.
+    await send.dblclick();
+    await stop.waitFor();
+    assert.equal(await box.evaluate(node => (node as HTMLTextAreaElement).readOnly), true);
+    await shot(page, "en-desktop-reply-held");
+    await stop.click();
+    await box.and(page.locator(":focus")).waitFor();
+    assert.equal(await box.inputValue(), "Wrong Ticket, sorry");
+    await page.waitForTimeout(HOLD_MS + 500);
+    assert.deepEqual(await bodies(id), [], "a stopped reply never goes");
+
+    await box.fill("We found the cause.");
+    await send.click();
+    await stop.waitFor();
+    await page.locator(`button[data-ticket-id="${other}"]`).click();
+    await page.getByRole("heading", { name: /^Other / }).waitFor();
+    await until(async () => (await bodies(id)).includes("We found the cause."), "the reply of the Ticket left behind");
+
+    // Resolving first sends what still waits: a resolved Ticket takes no reply.
+    await convex.mutation(api.tickets.updateTicketStatus, { token: staffToken(), id: other, status: "in_progress", expectedVersion: (await convex.query(api.tickets.getTicket, { token: staffToken(), id: other }))!.version });
+    const resolve = page.locator("#staff-ticket-detail").getByRole("button", { name: new RegExp(`^${copy("en", "queueResolve")} · POS-`) });
+    await resolve.waitFor();
+    await box.fill("Fixed. Please try again.");
+    await send.click();
+    await resolve.click();
+    await until(async () => await statusOf(other) === "done", "the resolved status");
+    assert.deepEqual(await bodies(other), ["Fixed. Please try again."]);
+
+    // A question on its way out is asked first, so resolving says that nobody has answered it.
+    const asking = await customerTicket(`Asking ${crypto.randomUUID().slice(0, 8)}`);
+    await convex.mutation(api.tickets.updateTicketStatus, { token: staffToken(), id: asking, status: "in_progress", expectedVersion: (await convex.query(api.tickets.getTicket, { token: staffToken(), id: asking }))!.version });
+    await page.goto(`${baseURL}/staff?project=POS&view=queue&ticket=${asking}`);
+    await page.getByRole("heading", { name: /^Asking / }).waitFor();
+    await page.getByLabel(copy("en", "threadRequestReply"), { exact: true }).check();
+    await page.getByRole("button", { name: staffQuestionCopy.en.yesNoButtons, exact: true }).click();
+    await box.fill("Does it work now?");
+    await send.click();
+    await resolve.click();
+    const question = page.getByRole("alertdialog", { name: staffCopy.en.unansweredTitle(1) });
+    await question.waitFor();
+    await question.getByRole("button", { name: copy("en", "cancel"), exact: true }).click();
+    assert.equal(await statusOf(asking), "waiting");
+    assert.deepEqual((await asksOf(asking)).map(ask => ask.state), ["open"]);
     assert.deepEqual(f.errors, []);
   } finally { await f.context.close(); }
 });

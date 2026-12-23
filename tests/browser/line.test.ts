@@ -1,0 +1,155 @@
+// The LINE settings page, with the local fixture bot: LINE and the AI provider are simulated.
+// Set STAFF_SHOTS to a directory to also keep screenshots of each screen.
+// LINE_SUGGESTIONS=1 adds the suggestions, which the server shows two minutes after the message.
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { after } from "node:test";
+import type { FunctionReference } from "convex/server";
+import type { Page } from "playwright";
+import { api, internal } from "../../convex/_generated/api";
+import { loadPorts } from "../../scripts/worktree-ports.mjs";
+import { expectAccessible } from "./a11y";
+import { baseURL, convex, localIdentityAdmin, open, seed, suiteBrowser, workflowTest as test } from "./harness";
+
+const browsers = suiteBrowser();
+after(() => browsers.close());
+const token = () => seed.sessions[0];
+
+/** A Project of its own with a bot that just joined one group. */
+async function joinedGroup() {
+  const key = `L${crypto.randomUUID().replace(/-/g, "").slice(0, 7).toUpperCase()}`;
+  const project = await convex.mutation(api.projects.createProject, { token: token(), name: `LINE ${key}`, key });
+  const admin = localIdentityAdmin();
+  const { slug } = await admin(internal.line_local.seed, { projectKey: key });
+  const deliver = async (event: object) => await admin(internal.line_local.replay as unknown as FunctionReference<"mutation", "internal", { sitePort: number; botSelector: string; fixture: string }>, {
+    sitePort: Number(loadPorts().CONVEX_SITE_PORT), botSelector: slug,
+    fixture: JSON.stringify([{ webhookEventId: crypto.randomUUID(), timestamp: Date.now(), source: { type: "group", groupId: `C${key}` }, replyToken: "fixture-reply-token", ...event }]),
+  });
+  await deliver({ type: "join" });
+  const [bot] = await convex.query(api.line.listBots, { token: token(), projectId: project._id });
+  const chat = async () => (await convex.query(api.line.listChats, { token: token(), botId: bot._id }))[0];
+  // The webhook answers first and adds the chat a moment later.
+  for (let tries = 0; !await chat(); tries++) {
+    assert.ok(tries < 100, "the bot joined the group");
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  after(async () => { await admin(internal.projects.setArchived, { projectId: project._id, archived: true }); });
+  return { key, projectId: project._id, name: bot.name, chat, deliver };
+}
+
+async function shot(page: Page, name: string) {
+  const directory = process.env.STAFF_SHOTS;
+  if (!directory) return;
+  mkdirSync(directory, { recursive: true });
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: path.join(directory, `${name}.png`) });
+}
+
+test("LINE: a new chat is approved in one tap, can be taken back, and is never a dead end", async () => {
+  const { key, chat } = await joinedGroup();
+  const { page, context, errors } = await open(await browsers.get(), "staff", "en", undefined, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const says = (text: RegExp) => page.locator("[id^=line-chat-]").filter({ hasText: text });
+  try {
+    await page.goto(`${baseURL}/staff/settings/line?project=${key}`);
+    // It waits on the first LINE screen: nobody has to open the bot to find it.
+    await page.getByRole("heading", { name: /^Waiting for you \(1\)/ }).waitFor();
+    await button("Approve chat").scrollIntoViewIfNeeded();
+    await shot(page, "line-phone-waiting");
+    await expectAccessible(page, "LINE chat waiting for approval");
+
+    await button("Reject").tap();
+    await says(/^Rejected\./).and(page.locator(":focus")).waitFor();
+    assert.equal((await chat()).state, "rejected");
+    await button("Approve chat").tap();
+    await says(/^Approved\./).and(page.locator(":focus")).waitFor();
+    assert.equal((await chat()).state, "active");
+    await page.getByRole("button", { name: /^Undo: / }).tap();
+    await says(/^Approve it so this group’s requests/).waitFor();
+    assert.equal((await chat()).state, "pending");
+    await button("Approve chat").tap();
+    await says(/connect or resume the Project AI connection first/).waitFor();
+
+    // Connecting the provider brings the next step to the same place.
+    await page.getByLabel("API key", { exact: true }).fill("local-line-ai-fixture-key");
+    await button("Test and save").tap();
+    await button("Turn on assistant").waitFor();
+    await button("Turn on assistant").scrollIntoViewIfNeeded();
+    await page.getByText("Tell the group first: messages to the bot are read by Google Gemini.", { exact: true }).waitFor();
+    await shot(page, "line-phone-approved");
+    await button("Turn on assistant").tap();
+    await button("Turn on assistant").waitFor({ state: "hidden" });
+    assert.equal((await chat()).assistantEnabled, true);
+
+    // The key cannot be brought back, so this asks, and offers the way that keeps it.
+    await button("Disconnect provider").tap();
+    const question = page.getByRole("alertdialog", { name: "Disconnect Google Gemini?" });
+    await question.getByText(/API key is deleted/).waitFor();
+    await shot(page, "line-phone-disconnect");
+    await question.getByRole("button", { name: "Pause assistant", exact: true }).tap();
+    await button("Resume assistant").waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("LINE: a suggestion waits before it is sent, and keeps its Undo while another screen is open", { skip: !process.env.LINE_SUGGESTIONS, timeout: 300_000 }, async () => {
+  const { key, projectId, name, chat, deliver } = await joinedGroup();
+  const waiting = await chat();
+  const target = { token: token(), chatId: waiting._id, joinedAt: waiting.joinedAt };
+  await convex.mutation(api.line.updateChat, { ...target, approve: true, notify: "own", allowCreate: true });
+  await convex.action(api.line_ai_settings.testAndSave, { token: token(), projectId, provider: "gemini", apiKey: "local-line-ai-fixture-key" });
+  await convex.mutation(api.line.setAssistantEnabled, { ...target, enabled: true });
+  for (const [index, text] of ["The drawer is stuck", "The printer is out of paper", "Thanks everyone"].entries()) await deliver({
+    type: "message", mode: "active", source: { type: "group", groupId: `C${key}`, userId: `Usender${index}` },
+    message: { id: `${key}-${index}`, type: "text", text: `@Bot ${text}`, mention: { mentionees: [{ index: 0, length: 4, type: "user", isSelf: true }] } },
+  });
+  const titles = async () => (await convex.query(api.tickets.searchTickets, { token: token(), projectId, search: "Fixture LINE request", lifecycle: "active" })).matches.length;
+
+  const { page, context, errors } = await open(await browsers.get(), "staff", "en");
+  const heading = (count: number) => page.getByRole("heading", { name: count ? `LINE Ticket suggestions (${count})` : "LINE Ticket suggestions", exact: true });
+  const button = (label: string) => page.getByRole("button", { name: label, exact: true });
+  const elsewhere = async () => {
+    await page.getByRole("button", { name: new RegExp(`^${name} `) }).click();
+    await button("← LINE bots").waitFor();
+  };
+  try {
+    await page.goto(`${baseURL}/staff/settings/line?project=${key}`);
+    await heading(3).waitFor({ timeout: 200_000 });
+    await button("Create and send").first().scrollIntoViewIfNeeded();
+    await shot(page, "line-desktop-suggestion");
+    await expectAccessible(page, "LINE suggestions");
+
+    await button("Create and send").first().press("Enter");
+    await button("Undo").and(page.locator(":focus")).waitFor();
+    await page.getByText(/^Creating the Ticket and replying in \d s$/).waitFor();
+    await shot(page, "line-desktop-suggestion-held");
+    await button("Undo").press("Enter");
+    await button("Create and send").first().and(page.locator(":focus")).waitFor();
+
+    // Dismissing erases the message, so a look at another screen must not hurry it.
+    await button("Dismiss").first().click();
+    await elsewhere();
+    await button("← LINE bots").click();
+    await page.getByText("Dismissed “Fixture LINE request”", { exact: true }).last().waitFor();
+    await button("Undo").click();
+    await heading(3).waitFor();
+    assert.equal(await button("Create and send").count(), 3);
+    assert.equal(await titles(), 0, "nothing was sent so far");
+
+    await button("Create and send").first().click();
+    await elsewhere();
+    await page.getByText(/ created and reply queued$/).waitFor();
+    assert.equal(await titles(), 1);
+    await button("← LINE bots").click();
+    await heading(2).waitFor();
+
+    await button("Create and send").first().click();
+    await button("Send now").click();
+    await heading(1).waitFor();
+    assert.equal(await titles(), 2);
+    await button("Dismiss").click();
+    await heading(0).waitFor({ timeout: 20_000 });
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});

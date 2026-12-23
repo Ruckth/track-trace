@@ -541,7 +541,9 @@ const flows = {
     await hit(page.getByLabel(t("threadRequestReply"), { exact: true }));
     await shot("staff-request-written");
     await hit(b("sendReply"));
-    await page.getByText(t("questionSent"), { exact: true }).waitFor();
+    await shot("staff-request-held");
+    // A staff reply waits five seconds before the customer reads it.
+    await page.getByText(t("questionSent"), { exact: true }).waitFor({ timeout: 8000 });
     await shot("staff-request-sent");
     assert.equal((await read(fixture.ticket._id)).status, "waiting");
 
