@@ -23,3 +23,13 @@ test("Vercel serves the SPA entry point for every direct auth and portal URL", (
   }
   assert.equal(rewrites.has("/api/(.*)"), false, "API routes must not be rewritten to the SPA");
 });
+
+test("Vercel lets browsers keep hashed build files, and never the entry page", () => {
+  const config = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8")) as {
+    headers?: Array<{ source: string; headers: Array<{ key: string; value: string }> }>;
+  };
+  // Every file under /assets has its content hash in its name, so a new build uses new names.
+  assert.deepEqual(config.headers, [
+    { source: "/assets/(.*)", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
+  ]);
+});
