@@ -34,7 +34,7 @@ function Padlock() {
  * button in scene order; the arrow keys move between them with one Tab stop for the scene.
  */
 export function ShopScene({ progress, shownLevel, onOpenArea, onOpenTokens }: ShopSceneProps) {
-  const { copy } = useShopCopy();
+  const copy = useShopCopy();
   const group = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
   const states = areaStates(progress, shownLevel);

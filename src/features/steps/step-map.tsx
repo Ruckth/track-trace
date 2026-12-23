@@ -37,7 +37,7 @@ export function StepMap({ plan, ...actions }: { plan: StepPlan } & Actions) {
 
 /** Tab stops once per table; the arrow keys move between its squares. */
 function KindTable({ kind, parts, most, actions }: { kind: StepKind; parts: StepPart[]; most: number; actions: Actions }) {
-  const { s, name } = useStepCopy();
+  const s = useStepCopy();
   const [current, setCurrent] = useState("");
   const editing = actions.mode === "edit";
   const ids = parts.flatMap(part => [...(editing ? [`${part.key}!`] : []), ...part.steps.map(step => cellKey({ part: part.key, step: step.key }))]);
@@ -58,11 +58,11 @@ function KindTable({ kind, parts, most, actions }: { kind: StepKind; parts: Step
   }
 
   return <div className="step-scroll">
-    <table role="grid" aria-label={name(kind.name)} onKeyDown={onKeyDown}
+    <table role="grid" aria-label={s.name(kind.name)} onKeyDown={onKeyDown}
       style={{ "--step-share": kind.steps.length / most, "--step-count": kind.steps.length } as CSSProperties}>
       <thead className="text-xs text-muted-foreground"><tr>
-        <th scope="col" className="text-control text-foreground">{name(kind.name)}</th>
-        {kind.steps.map(step => <th key={step.key} scope="col">{name(step.name)}</th>)}
+        <th scope="col" className="text-control text-foreground">{s.name(kind.name)}</th>
+        {kind.steps.map(step => <th key={step.key} scope="col">{s.name(step.name)}</th>)}
       </tr></thead>
       <tbody>{parts.map(part => <tr key={part.key}>
         <th scope="row" className="text-control"><span className="flex min-w-0 items-center justify-between gap-1">
@@ -79,7 +79,7 @@ function KindTable({ kind, parts, most, actions }: { kind: StepKind; parts: Step
           const state = shownState(step);
           const word = editing && !fixed ? (step.state === "skip" ? s.skipped : s.needed) : s.state[state];
           return <td key={key}><button type="button" className="step-cell text-xs" data-cell={id} data-state={state} aria-disabled={fixed || undefined}
-            data-hit={actions.mode === "view" && actions.filter === state ? "" : undefined} aria-label={s.cell(part.name, name(label), word)}
+            data-hit={actions.mode === "view" && actions.filter === state ? "" : undefined} aria-label={s.cell(part.name, s.name(label), word)}
             tabIndex={stop === id ? 0 : -1} onFocus={() => setCurrent(id)}
             onClick={() => { if (actions.mode === "view") actions.onOpen(cell); else if (!fixed) actions.onSkip(cell, step.state !== "skip"); }}>
             <StepMark state={state} /><span aria-hidden className="step-word">{state === "asked" ? s.askedShort : s.state[state]}</span>

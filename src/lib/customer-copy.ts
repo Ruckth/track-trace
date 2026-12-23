@@ -1,4 +1,5 @@
-import type { Language, TranslationKey } from "./i18n";
+import type { Language } from "./language";
+import type { TranslationKey } from "./shared-copy";
 
 /**
  * What customers read instead of the shared string: an "issue" (เรื่อง), never a

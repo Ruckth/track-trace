@@ -23,7 +23,7 @@ export function TokenTab({ staffId, bolts, cards, locked, exchange, onBuy, onSho
   onShow: (item: CatalogueItem) => void;
   onFailure: (failure: StoreFailure) => void;
 }) {
-  const { copy } = useShopCopy();
+  const copy = useShopCopy();
   const [draft, setDraft] = useState("1");
   const swap = swapState(bolts, Number(draft));
   const set = (tokens: number) => setDraft(String(clampSwap(tokens)));

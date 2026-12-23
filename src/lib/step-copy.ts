@@ -1,8 +1,17 @@
 import type { ShownState } from "@/components/step-mark";
-import { useI18n } from "./i18n";
+import { useCopy } from "./i18n";
+
+/** The starter kinds and steps are stored in English. Names an agent or staff wrote stay as written. */
+const starterThai: Record<string, string> = {
+  Screens: "หน้าจอ", Server: "เซิร์ฟเวอร์", Devices: "อุปกรณ์", Guides: "คู่มือ",
+  Design: "แบบ", Build: "สร้าง", Thai: "ไทย", Test: "ทดสอบ", Live: "ใช้จริง", Plan: "วางแผน", Move: "ย้าย",
+  Order: "สั่งซื้อ", "Set up": "ติดตั้ง", Write: "เขียน", Photos: "รูป", Share: "แจก",
+};
 
 /** Steps of a big Ticket. Staff only; customers never see these words. */
 const en = {
+  /** What to call a kind or step: its own name, or the starter name in this language. */
+  name: (name: string) => name,
   steps: "Steps", all: "All steps", addSteps: "Add steps",
   state: { todo: "To do", in_progress: "In progress", check: "To check", stuck: "Stuck", asked: "With customer", done: "Done", skip: "Skip" } as Record<ShownState, string>,
   of: (done: number, total: number) => `${done} of ${total} done`,
@@ -43,6 +52,7 @@ const en = {
 };
 export type StepCopy = typeof en;
 const th: StepCopy = {
+  name: name => Object.prototype.hasOwnProperty.call(starterThai, name) ? starterThai[name] : name,
   steps: "ขั้นตอน", all: "ทุกขั้นตอน", addSteps: "เพิ่มขั้นตอน",
   state: { todo: "ยังไม่เริ่ม", in_progress: "กำลังทำ", check: "รอตรวจ", stuck: "ติดปัญหา", asked: "รอลูกค้า", done: "เสร็จแล้ว", skip: "ข้าม" },
   of: (done, total) => `เสร็จ ${done} จาก ${total}`,
@@ -75,18 +85,5 @@ const th: StepCopy = {
   sentBack: step => `ส่งกลับ ${step}`, asked: step => `ถามลูกค้าเรื่อง ${step}`, answered: step => `ตอบ ${step}`, tookBack: step => `ย้อน ${step}`,
 };
 
-/** The starter kinds and steps are stored in English. Names an agent or staff wrote stay as written. */
-const starterThai: Record<string, string> = {
-  Screens: "หน้าจอ", Server: "เซิร์ฟเวอร์", Devices: "อุปกรณ์", Guides: "คู่มือ",
-  Design: "แบบ", Build: "สร้าง", Thai: "ไทย", Test: "ทดสอบ", Live: "ใช้จริง", Plan: "วางแผน", Move: "ย้าย",
-  Order: "สั่งซื้อ", "Set up": "ติดตั้ง", Write: "เขียน", Photos: "รูป", Share: "แจก",
-};
-const readName = {
-  en: (name: string) => name,
-  th: (name: string) => Object.prototype.hasOwnProperty.call(starterThai, name) ? starterThai[name] : name,
-};
-
-export function useStepCopy() {
-  const { language } = useI18n();
-  return { s: language === "th" ? th : en, name: readName[language] };
-}
+export const stepCopy = { en, th };
+export const useStepCopy = () => useCopy(stepCopy);

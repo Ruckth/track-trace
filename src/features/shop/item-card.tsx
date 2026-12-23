@@ -16,7 +16,7 @@ export function ItemCard({ card: { item, state }, locked = false, onBuy, onShow 
   onBuy: (item: CatalogueItem) => void;
   onShow: (item: CatalogueItem) => void;
 }) {
-  const { copy } = useShopCopy();
+  const copy = useShopCopy();
   const Icon = KIND_ICON[item.kind];
   const price = copy.price(item.price.currency, item.price.amount);
   const name = copy.itemName(item.itemId);

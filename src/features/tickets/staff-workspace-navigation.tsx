@@ -66,7 +66,7 @@ type StaffNavigationProps = {
 export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = "", searchRestore, newTicket, projects, current, archived, hideOnPhone, legacyToolsEnabled, lineEnabled, t3Available, onArchive, onSelectProject, onTool, onLogout, owner, signedInAs }: StaffNavigationProps) {
   const { t } = useI18n();
   const s = useStaffCopy();
-  const { copy: routingCopy } = useRoutingCopy();
+  const routingCopy = useRoutingCopy();
   const copy = useExplorerCopy();
   const { root: menuRoot, setTrigger: setMenuTrigger, run: runMenu } = useMenuAction();
   const desktop = useMediaQuery("(min-width: 1024px)");
@@ -128,6 +128,7 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
       {projects && current && <div className="min-w-[66px] flex-1 lg:max-w-xs lg:flex-none">
         <ProjectSwitcher compact projects={projects} current={current} onSelect={onSelectProject}
           onCreate={desktop && owner && legacyToolsEnabled ? () => onTool("project") : undefined}
+          toolsLabel={s.manageProject}
           tools={desktop ? undefined : run => projectMenuItems(tool => run(() => onTool(tool)))} />
       </div>}
       {projectTools && desktop && <DropdownMenu {...manageRoot}>

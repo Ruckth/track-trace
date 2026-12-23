@@ -1,4 +1,4 @@
-import { useI18n } from "@/lib/i18n";
+import { useCopy } from "@/lib/i18n";
 
 /** Words for the staff side of customer questions. Customers never read these. */
 const en = {
@@ -105,4 +105,4 @@ const th: typeof en = {
 
 export const staffQuestionCopy = { en, th };
 export type StaffQuestionCopy = typeof en;
-export function useStaffQuestionCopy(): StaffQuestionCopy { const { language } = useI18n(); return staffQuestionCopy[language]; }
+export const useStaffQuestionCopy = () => useCopy(staffQuestionCopy);

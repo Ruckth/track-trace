@@ -13,7 +13,7 @@ import { areaStatus, useShopCopy } from "./shop-copy";
 import { ShopScene } from "./shop-scene";
 import { acknowledgeBanner, areaStates, currentBanner, levelPercent, NEW_RUN, roomDetail, storeTier, type MapArea } from "./shop-view";
 import { StoreDialog } from "./store-dialog";
-import { itemHome, storeTabFor, type StaleCode, type StoreActions, type StoreFailure, type StoreTab } from "./store-view";
+import { itemHome, staleStore, storeTabFor, type StaleCode, type StoreActions, type StoreFailure, type StoreTab } from "./store-view";
 
 export type ShopPageProps = {
   progress: ShopProgress;
@@ -27,7 +27,8 @@ export type ShopPageProps = {
   store?: {
     staffId: string;
     actions: StoreActions;
-    stale: StaleCode | null;
+    /** What the server last refused: its prices or its rate had changed. */
+    told: StaleCode | null;
     onFailure: (failure: StoreFailure) => void;
     pendingOut: ReadonlyMap<string, boolean>;
     setItemOut: (args: Parameters<StoreActions["setOut"]>[0]) => Promise<void>;
@@ -45,7 +46,7 @@ function TokenIcon() {
 }
 
 export function ShopPage({ progress, onSetCharacter, onMarkSeen, onCreateTicket, onGoToTickets, store }: ShopPageProps) {
-  const { copy } = useShopCopy();
+  const copy = useShopCopy();
   const [room, setRoom] = useState<{ area: MapArea; open: boolean } | null>(null);
   const [picker, setPicker] = useState(progress.characterId === null);
   const [pickerKey, setPickerKey] = useState(0);
@@ -168,6 +169,6 @@ export function ShopPage({ progress, onSetCharacter, onMarkSeen, onCreateTicket,
       {store && <Wardrobe progress={progress} pending={store.pendingOut} onSetOut={store.setItemOut} />}
     </CharacterPicker>
     {store && <StoreDialog staffId={store.staffId} tab={storeTab} onTabChange={setStoreTab} onClose={() => setStoreTab(null)} progress={progress}
-      actions={store.actions} stale={store.stale} onFailure={store.onFailure} onShow={showItem} returnFocus={() => storeButton.current} />}
+      actions={store.actions} stale={staleStore(progress, store.told)} onFailure={store.onFailure} onShow={showItem} returnFocus={() => storeButton.current} />}
   </div>;
 }

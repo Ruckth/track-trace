@@ -10,7 +10,7 @@ export function LevelUpBanner({ moment, index, total, onNext, onSkipAll }: {
   onNext: () => void;
   onSkipAll: () => void;
 }) {
-  const { copy } = useShopCopy();
+  const copy = useShopCopy();
   const lines = moment.level === 1 ? [copy.frontDeskOpened(moment.ticketRef), copy.levelLines[1]] : [copy.levelLines[moment.level]];
   return <div className="flex flex-col gap-3 rounded-xl border border-[#ffb454]/60 bg-[#231f45] p-4 text-[#f1ecfc] shadow-lg">
     <div className="flex items-start justify-between gap-3">

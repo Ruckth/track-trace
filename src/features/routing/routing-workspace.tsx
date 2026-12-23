@@ -9,7 +9,7 @@ import { useRoutingCopy } from "./routing-copy";
 export function RoutingWorkspace({ projectId, settings, openTicket }: {
   projectId: Id<"projects">; settings: RoutingSettings; openTicket: (id: Id<"tickets">) => void;
 }) {
-  const { copy } = useRoutingCopy();
+  const copy = useRoutingCopy();
   const [section, setSection] = useState<"suggestions" | "settings" | "availability">("suggestions");
   const sections = ["suggestions", "availability", ...(settings.owner ? ["settings" as const] : [])] as const;
   return <div className="space-y-3">

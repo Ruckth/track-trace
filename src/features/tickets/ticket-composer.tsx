@@ -1,5 +1,5 @@
 import { attachmentName } from "@/lib/attachment-names";
-import { useRoutingCopy } from "@/features/routing/routing-copy";
+import { useRoutingFieldCopy } from "@/features/routing/routing-field-copy";
 import { TicketRoutingFields } from "@/features/routing/ticket-routing-fields";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import { Notice } from "@/components/ui/notice";
 import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/lib/i18n";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { canMarkupImage, type PendingMedia } from "@/lib/types";
 import { Pencil, SlidersHorizontal } from "lucide-react";
 import { lazy, Suspense, useLayoutEffect, useRef, useState, type FormEvent } from "react";
@@ -24,7 +25,8 @@ import { DESCRIPTION_MAX_LENGTH, ticketDraftIssue, TITLE_MAX_LENGTH } from "./co
 
 const ImageMarkupEditor = lazy(() => import("@/components/image-markup-editor").then(module => ({ default: module.ImageMarkupEditor })));
 const MediaViewer = lazy(() => import("@/components/media-viewer").then(module => ({ default: module.MediaViewer })));
-const MediaUploadField = lazy(() => import("@/components/media-upload").then(module => ({ default: module.MediaUploadField })));
+const MediaUploadField = lazyWithPreload(() => import("@/components/media-upload").then(module => module.MediaUploadField));
+export const preloadDraftFiles = MediaUploadField.preload;
 
 /** Presentation never owns files: closing, previewing, and remounting keep the
  * Project-bound draft and its retry identity in the existing draft controller. */
@@ -35,7 +37,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
   onSubmitted: (id?: Id<"tickets">) => void;
 }) {
   const { t, language } = useI18n();
-  const { copy: routing } = useRoutingCopy();
+  const routing = useRoutingFieldCopy();
   const local = (en: string, th: string) => language === "th" ? th : en;
   const { owner, busy, hasContent, mediaEnabled, title, description, items, annotations, error, progress, stage, canceled, step, retryLocked, setTitle, setDescription,
     setItems, routingClassification, viewerMedia, viewerAnnotations, annotationCounts,
@@ -244,9 +246,9 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
         {guided && <DisclosureRow className="-mx-2" parts={[options]} />}
       </div>}
       {mediaEnabled !== false && (!guided || currentStep === 2) && <div id={mediaId} role="group" aria-label={t("stepMedia")} tabIndex={-1} className="space-y-2">
-        {mediaEnabled ? <Suspense fallback={pickerLoading}><MediaUploadField items={items} ticketTitle={title} onRenameAttachment={owner.renameAttachment} onItemsChange={setItems} onFilesAdded={owner.addFiles}
+        {mediaEnabled ? <MediaUploadField fallback={pickerLoading} items={items} ticketTitle={title} onRenameAttachment={owner.renameAttachment} onItemsChange={setItems} onFilesAdded={owner.addFiles}
           onEditImage={setEditingItem} onPreviewItem={openMedia} onRequestRemove={requestPendingItemRemoval}
-          annotationCounts={annotationCounts} disabled={!active || editsDisabled} /></Suspense> : pickerLoading}
+          annotationCounts={annotationCounts} disabled={!active || editsDisabled} /> : pickerLoading}
         {items.length ? <p className="text-sm leading-5 text-muted-foreground">{annotations.length ? t("pinSummary", { count: annotations.length }) : t("pinHint")}</p> : null}
       </div>}
       {!guided && <DisclosureRow className="-mx-2" parts={[options]} />}

@@ -24,7 +24,7 @@ import { useStaffCopy } from "@/lib/staff-copy";
 import { formatClock, isActiveAnnotation, type Ticket } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { errorCode } from "../../../shared/errors";
-import { IMAGE_SOURCE_BYTES } from "../../../shared/image-optimization";
+import { IMAGE_SOURCE_BYTES } from "../../../shared/image-limits";
 import { validateFiles } from "../../../shared/media-policy";
 import { MEDIA_POLICY } from "../../../shared/ticket-contracts";
 import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";

@@ -2,8 +2,8 @@ import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Surface } from "@/components/ui/surface";
 import { useI18n } from "@/lib/i18n";
-import { useStaffCopy } from "@/lib/staff-copy";
 import { cn } from "@/lib/utils";
+import { useReferenceCopy } from "./reference-copy";
 
 /**
  * The reference with its Copy action. A successful copy is confirmed beside the reference; when clipboard
@@ -15,7 +15,7 @@ export function TicketReferenceCopy({ reference, iconOnly = false }: {
   iconOnly?: boolean;
 }) {
   const { t } = useI18n();
-  const s = useStaffCopy();
+  const s = useReferenceCopy();
   const [manual, setManual] = useState(false);
   const [copied, setCopied] = useState(false);
   const field = useRef<HTMLInputElement>(null);

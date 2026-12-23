@@ -98,13 +98,13 @@ function customerSources() {
 /** Files in that import graph whose Ticket wording customers never see. */
 const STAFF_ONLY_FILES: readonly string[] = [
   // The shared string tables: covered key by key above.
-  "src/lib/i18n.tsx",
+  "src/lib/shared-copy.ts",
   // Copy for staff screens. Customer screens take only words without "Ticket" from them.
   "src/lib/staff-copy.ts",
   "src/lib/explorer-copy.ts",
   // Steps of a big Ticket show in the shared panel, for staff only.
   "src/lib/step-copy.ts",
-  // Customers see only the product and symptom fields of the composer, none of which say "Ticket".
+  // Assignment, on the detail panel both roles open. The composer's own fields are in routing-field-copy.ts.
   "src/features/routing/routing-copy.ts",
 ];
 

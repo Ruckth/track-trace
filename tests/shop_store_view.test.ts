@@ -247,7 +247,7 @@ test("failures say whether to reload and whether the request ID survives", () =>
 test("every failure has plain words in English and Thai, never a raw code", () => {
   const codes = ["NAMED_STAFF_REQUIRED", "STAFF_ONLY", "REQUIRED_REQUEST_ID", "REQUEST_ID_TOO_LONG", "INVALID_REQUEST_ID", "INTERNAL_ERROR", "NOT_ENOUGH_BOLTS", "SOMETHING_NEW"];
   for (const language of ["en", "th"] as const) {
-    const copy = shopCopy(language);
+    const copy = shopCopy[language];
     for (const code of codes) {
       const text = failureText(copy, storeFailure({ data: { code } }));
       assert.ok(text.length > 0 && !/[A-Z]{2,}_[A-Z]/.test(text), `${language} ${code}: ${text}`);
@@ -285,7 +285,7 @@ test("things that are out draw their sprite, otherwise the furnished clip of the
 
 test("an Out / Put away switch is named by its visible word first, in English and Thai", () => {
   for (const language of ["en", "th"] as const) {
-    const copy = shopCopy(language);
+    const copy = shopCopy[language];
     for (const out of [true, false]) {
       const text = switchText(copy, out, copy.itemName("potted-fern"));
       assert.equal(text.visible, out ? copy.isOut : copy.putAway);
@@ -295,7 +295,7 @@ test("an Out / Put away switch is named by its visible word first, in English an
 });
 
 test("every buy button names its thing, in English and Thai", () => {
-  for (const copy of (["en", "th"] as const).map(shopCopy)) {
+  for (const copy of (["en", "th"] as const).map(language => shopCopy[language])) {
     const names = CATALOGUE.map(entry => copy.forItem(copy.buyFor(copy.price(entry.price.currency, entry.price.amount)), copy.itemName(entry.itemId)));
     assert.equal(new Set(names).size, CATALOGUE.length);
     // The visible text leads the name, so voice control still matches it.

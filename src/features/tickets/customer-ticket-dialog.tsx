@@ -1,23 +1,32 @@
 import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
 import { toast } from "sonner";
 import { AlertDialog } from "@/components/ui/alert-dialog";
+import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { statusMeta } from "@/components/ticket-status";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { Ticket } from "@/lib/types";
-import { AnswerView } from "@/features/questions/answer-view";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { forgetAnswersOf } from "@/features/questions/answers-given";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { archiveFailureDisposition, archiveReadDisposition } from "./customer-archive-recovery";
 import { useCustomerArchiveAdapter } from "./adapter";
 import { currentNotices, UNDO_MS } from "./operation-notices";
-import { TicketDetailPanel, type DetailNavigation } from "./ticket-detail-panel";
+import { preloadTicketDetail, TicketDetailPanel, type DetailNavigation } from "./ticket-detail-panel";
+
+const AnswerView = lazyWithPreload(() => import("@/features/questions/answer-view").then(module => module.AnswerView));
+export const preloadAnswerView = AnswerView.preload;
+/** What opening an issue needs. The list asks for it once it is on screen. */
+export function preloadCustomerTicket() {
+  void preloadTicketDetail();
+  void preloadAnswerView();
+}
 
 export function CustomerTicketDialog(props: DetailNavigation & {
   ticket: Ticket | null | undefined;
   ticketId: string | null;
   /** Set while a question set is being answered; it takes the detail's place. */
-  answer?: Omit<ComponentProps<typeof AnswerView>, "ticket">;
+  answer?: Omit<ComponentProps<typeof AnswerView>, "ticket" | "fallback">;
 }) {
   const { t } = useI18n();
   const { archive, restore } = useCustomerArchiveAdapter();
@@ -53,7 +62,7 @@ export function CustomerTicketDialog(props: DetailNavigation & {
   }
 
   return <>
-    {props.answer && props.ticket ? <AnswerView {...props.answer} ticket={props.ticket} />
+    {props.answer && props.ticket ? <AnswerView {...props.answer} ticket={props.ticket} fallback={<Loading rows={3} />} />
       : <TicketDetailPanel {...props} role="customer" onArchiveRequest={archiveNow} />}
     {target && props.ticketId === target.ticket._id && <CustomerArchive key={target.ticket._id} ticket={target.ticket} failure={target.failure}
       unresolvedVersion={unresolved.current.get(target.ticket._id)} onUncertain={version => {

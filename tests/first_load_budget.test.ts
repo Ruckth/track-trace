@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import test from "node:test";
+import { gzipSync } from "node:zlib";
+import { build, type Metafile } from "esbuild";
+import { emptyTable, languageFile } from "../scripts/text-files";
+
+// What each screen must download before it can show anything, in gzip bytes.
+// esbuild stands in for the production build here: it follows the same static
+// and lazy imports in under a second, but its totals differ from Vite's.
+// Raise a budget only for code the first screen really needs; otherwise load it lazily.
+const FIRST_SCRIPT_BYTES = 113_000;
+const SIGN_IN_BYTES = 242_500;
+const CUSTOMER_WORKSPACE_BYTES = 76_000;
+const STAFF_WORKSPACE_BYTES = 110_500;
+
+const root = path.resolve(import.meta.dirname, "..");
+const files = new Map<string, Uint8Array>();
+let outputs: Metafile["outputs"];
+
+/** Every file loaded with `entry`, following static imports only. */
+function firstLoad(entry: string, seen = new Set<string>()) {
+  const start = Object.keys(outputs).find(name => outputs[name].entryPoint === entry);
+  assert.ok(start, `${entry} is not a separate chunk`);
+  const visit = (name: string) => {
+    if (seen.has(name)) return;
+    seen.add(name);
+    for (const item of outputs[name].imports) if (item.kind === "import-statement" && !item.external) visit(item.path);
+  };
+  visit(start);
+  return seen;
+}
+const gzipBytes = (names: Iterable<string>) => [...names].reduce((sum, name) => sum + gzipSync(files.get(path.resolve(root, name))!).length, 0);
+const sources = (names: Iterable<string>) => [...names].flatMap(name => Object.keys(outputs[name].inputs));
+
+test("the first load of each screen stays within its budget", async () => {
+  const result = await build({
+    absWorkingDir: root, entryPoints: ["src/main.tsx"], outdir: "first-load", write: false, metafile: true,
+    bundle: true, splitting: true, format: "esm", minify: true, charset: "utf8", jsx: "automatic", target: "es2022", logLevel: "error",
+    alias: { "@": "./src", "@convex": "./convex" }, loader: { ".webp": "file", ".css": "empty" },
+    // The build serves the shared text as one file per language.
+    plugins: [{ name: "text-files", setup: ({ onLoad }) => onLoad({ filter: /-copy\.ts$/ }, ({ path: file }) => { const contents = emptyTable(file); return contents ? { contents } : undefined; }) }],
+    define: { "import.meta.env": JSON.stringify({ PROD: true, DEV: false, MODE: "production", VITE_CONVEX_URL: "https://example.invalid" }), "process.env.NODE_ENV": '"production"' },
+  });
+  outputs = result.metafile.outputs;
+  for (const file of result.outputFiles) files.set(file.path, file.contents);
+
+  const first = firstLoad("src/main.tsx");
+  const main = firstLoad("src/app/app.tsx", new Set(first));
+  const customer = firstLoad("src/app/customer-entry.tsx");
+  const staff = firstLoad("src/app/staff-entry.tsx");
+  // Thai is the larger of the two.
+  const thai = gzipSync(languageFile("th")).length;
+  const added = (names: Set<string>) => gzipBytes([...names].filter(name => !main.has(name)));
+  for (const [screen, bytes, budget] of [
+    ["first script", gzipBytes(first), FIRST_SCRIPT_BYTES],
+    ["sign-in", gzipBytes(main) + thai, SIGN_IN_BYTES],
+    ["customer workspace", added(customer), CUSTOMER_WORKSPACE_BYTES],
+    ["staff workspace", added(staff), STAFF_WORKSPACE_BYTES],
+  ] as const) assert.ok(bytes <= budget, `${screen} downloads ${bytes} B gzip, over its ${budget} B budget`);
+
+  // Named, because a small slip here hides inside the headroom above.
+  const never = (names: Set<string>, screen: string, patterns: RegExp[]) => {
+    for (const pattern of patterns) assert.deepEqual(sources(names).filter(source => pattern.test(source)), [], `${screen} loads ${pattern}`);
+  };
+  const onOpen = [/ticket-detail-content/, /answer-view/, /ticket-conversation/, /ticket-reply-form/, /node_modules\/image-size\//];
+  // Image sizes are read in the upload worker; opening a Ticket only needs the limit.
+  never(firstLoad("src/features/tickets/ticket-detail-content.tsx"), "Ticket detail", [/node_modules\/image-size\//]);
+  // It runs before everything else, so the words, the router and the shared controls wait for the app.
+  never(first, "first script", [/src\/lib\/i18n/, /-copy\.ts$(?<!start-copy\.ts)/, /src\/components\/(?!ui\/spinner-class)/, /src\/features\/.*\.tsx$/, /@tanstack/, /@base-ui/, /tailwind-merge/, /node_modules\/sonner\//]);
+  never(main, "sign-in", [/node_modules\/zod\//, /customer-portal/, /staff-workspace/]);
+  never(customer, "customer workspace", [...onOpen, /staff-workspace/, /staff-board/, /project-dialogs/, /staff-asks/, /ticket-assignment/, /@dnd-kit/,
+    /staff-copy/, /staff-question-copy/, /routing-copy/, /step-copy/, /explorer-copy/, /shop-copy/, /shop-view/, /reward-copy/]);
+  never(staff, "staff workspace", [...onOpen, /customer-portal/, /staff-board/, /@dnd-kit/, /shop-copy/, /store-view/, /shop-page/]);
+});

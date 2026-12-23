@@ -19,7 +19,8 @@ import { useWorkspaceTicket } from "./adapter";
 import { useMarkRead } from "@/features/questions/adapters/customer-asks";
 import { StatusPreference } from "@/features/questions/status-preference";
 import { CustomerHome } from "./customer-home";
-import { CustomerTicketDialog } from "./customer-ticket-dialog";
+import { CustomerTicketDialog, preloadCustomerTicket } from "./customer-ticket-dialog";
+import { preloadDraftFiles } from "./ticket-composer";
 import { useComposer } from "./use-composer";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, useMenuAction,
@@ -53,6 +54,11 @@ export function CustomerPortal({ viewer, onLogout }: {
   const [replyTo, setReplyTo] = useState<Id<"tickets">>();
   const [visible, setVisible] = useState<{ projectId?: Id<"projects">; ids?: Id<"tickets">[] }>({});
   const setVisibleIds = useCallback((ids: Id<"tickets">[] | undefined) => setVisible({ projectId, ids }), [projectId]);
+  const listed = visible.ids !== undefined;
+  useEffect(() => {
+    // Someone who already opened New issue waits for its file section, so that comes first.
+    if (listed) void (composer.open ? preloadDraftFiles() : Promise.resolve()).then(preloadCustomerTicket);
+  }, [listed, composer.open]);
   const previousSelection = useRef(ticket);
   const focusTicket = useRef<Id<"tickets"> | null>(null);
   if (selectedId) focusTicket.current = selectedId;

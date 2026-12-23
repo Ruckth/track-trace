@@ -15,6 +15,7 @@ import { countCommittedRules, filterTickets, sortTickets, type ExplorerSort, typ
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { useI18n } from "@/lib/i18n";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { cn } from "@/lib/utils";
 import { BOARD_COLUMNS } from "@/lib/kanban-board";
 import { DEFAULT_STAFF_LANE } from "@/app/workspace-search";
@@ -24,7 +25,8 @@ import type { TicketStatus } from "@/lib/types";
 
 const TicketExplorerFilters = lazy(() => import("@/components/ticket-explorer-filters").then(module => ({ default: module.TicketExplorerFilters })));
 const TicketTable = lazy(() => import("@/components/ticket-table").then(module => ({ default: module.TicketTable })));
-const StaffBoard = lazy(() => import("@/components/staff-board").then(module => ({ default: module.StaffBoard })));
+const StaffBoard = lazyWithPreload(() => import("@/components/staff-board").then(module => module.StaffBoard));
+export const preloadStaffBoard = StaffBoard.preload;
 
 const noRules: FilterQuery = createFilterQuery();
 const priorityRule = createFilterRule({ id: "high-or-critical", path: ["urgencyScore"], operator: "between", value: [51, 100] });
@@ -204,7 +206,7 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
     {loading ? <Loading rows={4} />
       : view === "table" ? <TicketTable items={ordered} sort={sort} onSort={setSort} page={page} onPage={setPage} pageSize={pageSize} onPageSize={setPageSize} onSelect={onSelect}
           onMove={onMove} onRestore={onRestore} busy={workspace?.busy} emptyText={emptyText} />
-      : board ? <StaffBoard projectId={projectId} items={active} totals={totals} shownByLane={shownByLane} loadedByLane={filtering && !search ? loadedByLane : undefined}
+      : board ? <StaffBoard fallback={fallback} projectId={projectId} items={active} totals={totals} shownByLane={shownByLane} loadedByLane={filtering && !search ? loadedByLane : undefined}
           visibleStatuses={workspace?.visibleStatuses ?? BOARD_COLUMNS} pages={search ? undefined : pages} constrained={Boolean(search || filtering)}
           chosenStatus={preferredLane} onChooseStatus={chooseLane} busy={workspace?.busy}
           onSelect={onSelect} onMoveCard={onMove} />

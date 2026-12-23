@@ -34,7 +34,7 @@ test("the jar fills in four stages", () => {
 
 test("the jar's visible count is part of its name, in English and Thai", () => {
   for (const language of ["en", "th"] as const) {
-    const copy = shopCopy(language);
+    const copy = shopCopy[language];
     for (const tokens of [0, 1, 12, 1500]) assert.ok(copy.jar(tokens).includes(copy.jarTag(tokens)), `${language} ${tokens}`);
   }
 });

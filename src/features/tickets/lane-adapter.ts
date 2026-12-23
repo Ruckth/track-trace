@@ -1,5 +1,5 @@
 import type { TicketAssignmentFilter } from "../../../shared/ticket-routing";
-import { usePaginatedQuery } from "convex/react";
+import { usePaginatedQuery } from "./adapters/early-pages";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import type { TicketStatus } from "@/lib/types";

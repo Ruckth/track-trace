@@ -4,7 +4,7 @@ import type { HistoryState } from "@tanstack/react-router";
 import type { Id } from "@convex/_generated/dataModel";
 import { APP_PATHS } from "@/lib/app-routes";
 import {
-  customerWorkspaceSearch, projectWorkspaceSearch, resetWorkspaceFilters, staffWorkspaceSearch,
+  customerWorkspaceSearch, projectWorkspaceSearch, resetWorkspaceFilters, staffWorkspaceSearch, workspaceList,
   type ListView, type WorkspaceSearch, type WorkspaceView,
 } from "@/app/workspace-search";
 
@@ -42,11 +42,8 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
   // Preserve a nonempty invalid address long enough for the Project chooser to
   // explain its fallback. Only validated Projects can select a backend scope.
   const requestedProject = search.project ?? new URLSearchParams(location.searchStr).get("project")?.trim().slice(0, 64);
-  const view = search.view ?? defaultView;
-  const listView: ListView = view === "focus" ? location.state.workspaceFocusOrigin ?? "queue" : view;
+  const { view, listView, defaultFilter, filter } = workspaceList(role, search, defaultView, location.state.workspaceFocusOrigin);
   const ticket = search.ticket ?? null;
-  const defaultFilter = role === "staff" && listView === "board" ? "all" : "active";
-  const filter = search.filter ?? (search.archived ? "archive" : defaultFilter);
 
   const update = useCallback((change: (search: WorkspaceSearch) => WorkspaceSearch, options?: {
     replace?: boolean;

@@ -1,4 +1,4 @@
-import { useI18n } from "./i18n";
+import { useCopy } from "./i18n";
 
 const en = {
   highOrCritical: "High or critical",
@@ -32,4 +32,5 @@ const th: typeof en = {
   noResults: "ไม่พบ Ticket ที่ตรงกับตัวกรอง", results: "Ticket", page: "หน้า", of: "จาก", perPage: "แถวต่อหน้า", previous: "หน้าก่อนหน้า", next: "หน้าถัดไป",
   first: "หน้าแรก", last: "หน้าสุดท้าย", open: "เปิด Ticket", archived: "เก็บถาวร", remove: "นำออก", sort: "เรียงตาม", ascending: "น้อยไปมาก", descending: "มากไปน้อย",
 };
-export function useExplorerCopy() { const { language } = useI18n(); return language === "th" ? th : en; }
+export const explorerCopy = { en, th };
+export const useExplorerCopy = () => useCopy(explorerCopy);

@@ -9,7 +9,7 @@ import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { Surface } from "@/components/ui/surface";
-import { useI18n } from "@/lib/i18n";
+import { useCopy, useI18n } from "@/lib/i18n";
 import { T3_DAY_MS, T3_MAX_KEY_DAYS, t3HostPattern, t3ProofIntent, t3ProviderNames } from "../../../shared/t3-doctor";
 import { useT3Connection, type ConnectionChange, type RequestT3Proof } from "./adapters/connection";
 import { connectionCopy } from "./connection-copy";
@@ -36,7 +36,7 @@ type Pending = { change: ConnectionChange; challengeId: string };
 
 export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }) {
   const { language } = useI18n();
-  const copy = connectionCopy(language);
+  const copy = useCopy(connectionCopy);
   const [team, setTeam] = useState(false);
   const [projectId, setProjectId] = useState("");
   const [combinationId, setCombinationId] = useState("");
