@@ -1,4 +1,4 @@
-import { actorMutation, actorQuery, staffMutation, staffQuery } from "./functions";
+import { actorMutation, actorQuery, customerMutation, customerQuery, staffMutation, staffQuery } from "./functions";
 import * as operations from "./domain/operations";
 
 import * as reads from "./domain/reads";
@@ -30,3 +30,5 @@ export const editTicket = actorMutation({ name: "tickets:editTicket", ...operati
 export const customerArchiveState = actorQuery({ name: "tickets:customerArchiveState", ...operations.customerArchiveState });
 export const archiveTicket = actorMutation({ name: "tickets:archiveTicket", ...operations.archiveTicket });
 export const restoreTicket = staffMutation({ name: "tickets:restoreTicket", ...operations.restoreTicket });
+export const restoreOwnTicket = customerMutation({ name: "tickets:restoreOwnTicket", ...operations.restoreOwnTicket });
+export const ownArchivedTickets = customerQuery({ name: "tickets:ownArchivedTickets", ...operations.ownArchivedTickets });

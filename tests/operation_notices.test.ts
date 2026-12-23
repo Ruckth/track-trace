@@ -4,7 +4,8 @@ import type { ExternalToast } from "sonner";
 import type { Id } from "../convex/_generated/dataModel";
 import type { StatusReward } from "../shared/shop-contracts";
 import { rewardCopy } from "../src/features/shop/reward-copy";
-import { createOperationNotices, dismissNotices, type Toaster } from "../src/features/tickets/operation-notices";
+import { createOperationNotices, currentNotices, dismissNotices, type Toaster } from "../src/features/tickets/operation-notices";
+import { lastChange, onLastChange, rememberChange } from "../src/features/tickets/last-change";
 import { ticketOperations, type StatusDetail, type TicketAdapter } from "../src/features/tickets/operations";
 
 const ticketId = "ticket-1" as Id<"tickets">;
@@ -21,9 +22,10 @@ function harness({ undoFails = false } = {}) {
   const asked: StatusDetail[] = [];
   const answers = new Map<number, (reward: StatusReward | null) => void>();
   let shopOpened = 0;
+  let undos = 0;
   const adapter = {
     status: async () => ({ version: 5, eventId: "event-5" }),
-    undoStatus: async () => { if (undoFails) throw new Error("offline"); return { version: 6 }; },
+    undoStatus: async () => { undos++; if (undoFails) throw new Error("offline"); return { version: 6 }; },
     edit: async () => ({ version: 5, eventId: "event-edit" }),
   } as unknown as TicketAdapter;
   const notices = createOperationNotices(toaster, { message: message => message, undo: "Undo", failure: () => "Failed" }, {
@@ -32,7 +34,7 @@ function harness({ undoFails = false } = {}) {
     read: detail => { asked.push(detail); return new Promise(resolve => answers.set(detail.version, resolve)); },
   });
   const answer = async (version: number, reward: StatusReward | null) => { answers.get(version)!(reward); await settle(); };
-  return { toasts, asked, answer, operations: ticketOperations(adapter, notices), shopOpened: () => shopOpened };
+  return { toasts, asked, answer, operations: ticketOperations(adapter, notices), shopOpened: () => shopOpened, undos: () => undos };
 }
 
 test("the reward is read for the version each write returned and joins that change's toast", async () => {
@@ -162,6 +164,13 @@ test("a change still saving when the Project switches shows no toast and reads n
   await settle();
   assert.deepEqual([h.toasts.length, h.asked.length], [0, 0]);
 
+  // It waited for a reply first, and the Project switched meanwhile.
+  const live = currentNotices();
+  dismissNotices({ dismiss: () => {} });
+  await h.operations.status(item, "done", live);
+  await settle();
+  assert.deepEqual([h.toasts.length, lastChange(ticketId)], [0, undefined]);
+
   // The next change, started after the switch, shows its toast as usual.
   await h.operations.status(item, "done");
   assert.equal(h.toasts.length, 1);
@@ -174,4 +183,42 @@ test("a Project switch or sign-out hides the toasts on screen at once", () => {
   dismissNotices({ dismiss: () => { dismissed++; } }, page);
   assert.deepEqual(shown.map(toast => toast.dataset.cleared), ["", ""]);
   assert.equal(dismissed, 1);
+});
+
+test("the latest status change can be undone beside the Ticket after its toast has gone", async t => {
+  t.after(() => dismissNotices({ dismiss: () => {} }, undefined));
+  const h = harness();
+  let told = 0;
+  t.after(onLastChange(() => { told++; }));
+  await h.operations.status(item, "waiting");
+  const change = lastChange(ticketId);
+  assert.deepEqual([change?.kind, change?.version, h.toasts[0].options?.duration], ["status", 5, 10_000]);
+  h.toasts[0].options!.onAutoClose!(undefined as never);
+  assert.equal(lastChange(ticketId), change, "the toast closed itself, the offer stays");
+  await change!.undo();
+  await settle();
+  assert.equal(h.undos(), 1);
+  assert.deepEqual(h.asked.at(-1), { ticketId, version: 6 }, "the same undo as the toast");
+  assert.equal(lastChange(ticketId), undefined, "one change, one undo");
+
+  // Pressed in the toast instead: the line beside the Ticket goes, and nothing is undone twice.
+  await h.operations.status(item, "waiting");
+  press(h.toasts.at(-1)!.options?.action);
+  await settle();
+  assert.deepEqual([lastChange(ticketId), h.undos()], [undefined, 2]);
+
+  // Undo in the toast of an older change leaves the newer change its own.
+  await h.operations.status(item, "waiting");
+  const older = h.toasts.at(-1)!;
+  const newer = { kind: "assignment" as const, version: 9, undo: async () => {} };
+  rememberChange(ticketId, newer);
+  press(older.options?.action);
+  await settle();
+  assert.equal(lastChange(ticketId), newer);
+
+  await h.operations.status(item, "waiting");
+  assert.ok(lastChange(ticketId));
+  dismissNotices({ dismiss: () => {} }, undefined);
+  assert.equal(lastChange(ticketId), undefined, "a Project switch or sign-out ends the offer");
+  assert.ok(told >= 4);
 });

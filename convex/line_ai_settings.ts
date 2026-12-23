@@ -43,11 +43,13 @@ async function recordConnectionChange(ctx: Pick<MutationCtx, "db">, connectionId
 }
 
 export const disable = ownerMutation({
-  name: "line_ai_settings:disable", args: project,
-  handler: async (ctx, { projectId }) => {
+  name: "line_ai_settings:disable", args: { ...project, expectedRevision: v.optional(v.number()) },
+  handler: async (ctx, { projectId, expectedRevision }) => {
     await lineAiOwnerProject(ctx, projectId);
     const row = await readLineAiConnection(ctx, projectId);
     if (!row) return null;
+    // The confirmation was about the key it showed, not one saved since.
+    if (expectedRevision !== undefined && row.revision !== expectedRevision) throw new Error("LINE_AI_CONNECTION_CHANGED");
     // The key is discarded; enabling again requires a new tested key.
     await ctx.db.patch(row._id, {
       enabled: false, keyCipher: undefined, keyHint: undefined, revision: row.revision + 1,

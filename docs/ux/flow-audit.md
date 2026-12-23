@@ -75,6 +75,11 @@ more after the New issue form got shorter.
 Recorded again the same day after **Connect an agent** joined the staff menu: all
 30 cases ran through and the screens in these flows are the same, so the scores stand.
 
+Recorded once more after the Undo pass ([undo.md](../undo.md)): all 30 cases ran through.
+Three scores moved: F4 9.3, because a staff reply now waits five seconds and can be
+stopped; F5 9.3, because Undo stays beside the Ticket's status after the notice is gone;
+F8 8.6, because an invitation link can carry a name and revoking it asks first.
+
 Changes since 22 December:
 - F1: sending opens the new issue; there is no "sent" screen or separate Preview.
 - F2: one file count instead of three. The form with three photos fits a phone screen.

@@ -1,5 +1,6 @@
 import type { Id } from "@convex/_generated/dataModel";
 import type { TicketStatus } from "@/lib/types";
+import type { TicketSummary } from "../../../shared/ticket-contracts";
 import { errorCode } from "../../../shared/errors";
 import { TicketOperationFailure } from "./operations";
 
@@ -10,6 +11,7 @@ export type MoveSource = {
   ticketNumber: number;
   projectKey: string;
   version: number;
+  openAsks?: TicketSummary["openAsks"];
 };
 type PendingMove = { item: MoveSource; phase: "moving" | "checking" | "retry" };
 type MoveOutcome = { item: MoveSource } & ({ status: TicketStatus | null } | { error: unknown });

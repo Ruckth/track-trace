@@ -59,12 +59,18 @@ async function unreadReplies(ctx: Reader, ticketId: Id<"tickets">) {
 
 const replyNews = (item: Doc<"staffInbox">): ReplyEvent[] => [...(item.replaced ?? []), item.event ?? "reply"];
 
-/**
- * A customer message, answer or verdict. It goes to the active assignee,
- * otherwise to the active intake team, and unread `reply` items for one Ticket
- * and person collapse into the newest.
- */
+/** A customer message, answer or verdict: kept on the Ticket, and an alert for whoever has it. */
 export async function notifyStaffReply(ctx: MutationCtx, ticket: Doc<"tickets">, event: ReplyEvent) {
+  const news = (await ctx.db.get(ticket._id))?.customerNews ?? [];
+  await ctx.db.patch(ticket._id, { customerNews: [...news, { event, at: Date.now() }].slice(-REPLACED_LIMIT) });
+  await alertStaff(ctx, ticket, event);
+}
+
+/**
+ * Goes to the active assignee, otherwise to the active intake team. Unread
+ * `reply` items for one Ticket and person collapse into the newest.
+ */
+async function alertStaff(ctx: MutationCtx, ticket: Doc<"tickets">, event: ReplyEvent) {
   const project = await activeDeploymentProject(ctx, ticket.projectId);
   if (!project) return;
   const assignee = ticket.assigneeStaffId && (await routingStaffById(ctx, ticket.assigneeStaffId))?.active
@@ -95,8 +101,17 @@ export async function notifyStaffReply(ctx: MutationCtx, ticket: Doc<"tickets">,
   }
 }
 
-/** Undo takes back that unread news and shows what it had replaced, so an earlier message is never lost. */
-export async function undoStaffReply(ctx: MutationCtx, ticketId: Id<"tickets">, event: ReplyEvent) {
+/** The Ticket went back to somebody who was not told what the customer said since. */
+export async function passOnReplies(ctx: MutationCtx, ticketId: Id<"tickets">, since: number) {
+  const ticket = (await ctx.db.get(ticketId))!;
+  for (const { event, at } of ticket.customerNews ?? []) if (at >= since) await alertStaff(ctx, ticket, event);
+}
+
+/** Undo takes back that unread news and shows what it had replaced, so an earlier message is never lost. `at`: when it was said, or the latest. */
+export async function undoStaffReply(ctx: MutationCtx, ticketId: Id<"tickets">, event: ReplyEvent, at?: number) {
+  const said = (await ctx.db.get(ticketId))?.customerNews ?? [];
+  const taken = said.map(item => item.event === event && (at === undefined || item.at === at)).lastIndexOf(true);
+  if (taken >= 0) await ctx.db.patch(ticketId, { customerNews: said.filter((_, index) => index !== taken) });
   for (const item of await unreadReplies(ctx, ticketId)) {
     const news = replyNews(item);
     const index = news.lastIndexOf(event);

@@ -28,6 +28,7 @@ import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";
 import { TicketAssignment, TicketAssignmentButton } from "@/features/routing/ticket-assignment";
 import { TicketConversation, type AvailableMessageEvidence } from "./ticket-conversation";
+import { LastChangeLine } from "./last-change-line";
 import { DetailEdit } from "./ticket-detail-edit";
 import { useTicketReplyDraft } from "./reply-drafts";
 import { TicketHistory } from "./ticket-history";
@@ -71,7 +72,7 @@ export type StaffDetailActions = {
   /** Resolves false when the restore outcome is unconfirmed; the Ticket then stays open. */
   onRestore?: (id: Id<"tickets">) => Promise<boolean | void>;
 };
-type RoleActions = ({ role: "staff" } & StaffDetailActions) | { role: "customer"; onArchiveRequest: (ticket: Ticket) => void };
+type RoleActions = ({ role: "staff" } & StaffDetailActions) | { role: "customer"; onArchiveRequest: (ticket: Ticket) => Promise<void> };
 type PanelProps = DetailNavigation & RoleActions & {
   ticket: Ticket | null | undefined; ticketId: string | null;
 };
@@ -171,7 +172,7 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
   const editButton = useRef<HTMLButtonElement>(null);
   const urgencyButton = useRef<HTMLButtonElement>(null);
   const replyDraft = useTicketReplyDraft(ticket._id, ticket.projectId);
-  const quoteUnlocked = useSyncExternalStore(replyDraft.owner.subscribe, replyDraft.canQuote);
+  const quoteUnlocked = useSyncExternalStore(replyDraft.subscribe, replyDraft.canQuote);
   const canQuoteEvidence = ticket.hasCustomerOwner && !archived && ticket.status !== "done" && quoteUnlocked;
 
   useEffect(() => {
@@ -285,6 +286,7 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
     {props.role === "staff" ? <>
       {!archived && <StaffTicketRead key={ticket._id} id={ticket._id} />}
       <StaffAsks ticket={ticket} facts={facts}>
+        {!archived && <LastChangeLine ticket={ticket} returnFocus={() => document.getElementById(props.heading)} />}
         {!archived && props.statusRecovery}
         {!archived && edit === "urgency" && <TicketUrgencyEdit item={ticket} operations={operations} onClose={finishEdit} />}
         <TicketAssignment ticket={ticket} open={assigning} />
@@ -342,8 +344,12 @@ function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; on
       ]}>
         {staff && !archived && !ticket.steps && !planning && ticket.status !== "done" && <Button type="button" variant="ghost" size="sm" className="text-muted-foreground"
           hint={stepCopy.addSteps} onClick={() => setPlanning(true)}><ListPlus aria-hidden />{stepCopy.steps}</Button>}
-        {props.role === "customer" && !archived && <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" disabled={edit === "content"} onClick={() => {
-          const request = () => props.onArchiveRequest(ticket);
+        {props.role === "customer" && !archived && <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" busy={busy} disabled={edit === "content"} onClick={() => {
+          const request = () => {
+            if (busy) return;
+            setBusy(true);
+            void props.onArchiveRequest(ticket).finally(() => setBusy(false));
+          };
           if (viewer.current) viewer.current.requestClose(request);
           else request();
         }}><Archive aria-hidden />{t("archive")}</Button>}

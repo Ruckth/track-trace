@@ -13,7 +13,6 @@ import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";
 import { TicketReplyForm } from "./ticket-reply-form";
 import { AskMessage } from "@/features/questions/ask-message";
 import { useConversation, useOpenReplyRequest, type TicketMessage as Message } from "./adapters/conversation";
-import { isDraftSubmitting } from "./draft";
 import { useTicketReplyDraft, type QuotedTicketMessage } from "./reply-drafts";
 import { expectsPlainAnswer } from "../../../shared/ticket-state";
 
@@ -46,7 +45,8 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
   const draft = useSyncExternalStore(owner.subscribe, owner.getSnapshot);
   const loading = messages.status === "LoadingFirstPage";
   const writable = ticket.status !== "done";
-  const canQuote = writable && !isDraftSubmitting(draft) && !draft.retryLocked;
+  const quoteUnlocked = useSyncExternalStore(replyDraft.subscribe, replyDraft.canQuote);
+  const canQuote = writable && quoteUnlocked;
   const mediaFromReplies = new Set(ticket.replyMediaKeys ?? []);
   const openingMedia = role === "customer" ? ticket.media.filter(file => !mediaFromReplies.has(file.key)) : [];
   // A question that still waits stands at the top of the page, so the thread does not repeat it.

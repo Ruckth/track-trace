@@ -7,6 +7,8 @@ import { after } from "node:test";
 import type { BrowserContext, Locator, Page, Request } from "playwright";
 import { api, internal } from "../../convex/_generated/api";
 import { questionCopy } from "../../src/features/questions/question-copy";
+import { DOUBLE_CLICK_MS } from "../../src/lib/held-action";
+import { staffCopy } from "../../src/lib/staff-copy";
 import type { Id } from "../../convex/_generated/dataModel";
 import { newContext, redact } from "../../scripts/browser-evidence";
 import { answer, authStorageKeys, baseURL, hostedPageErrors, chooseProject, convex, copy, disclosure, files, localIdentityAdmin, openHeaderMenu, openPart, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language, LOCAL_CUSTOMER_PASSWORD } from "./harness";
@@ -72,8 +74,9 @@ test("customer navigation does not expose staff health", async () => {
   } finally { await f.context.close(); }
 });
 
-test("customer merges a stale edit and reconfirms archive against the reviewed version", { timeout: 60_000 }, async () => {
+test("customer merges a stale edit, archives, and brings it back", { timeout: 60_000 }, async () => {
   let simulateLostRequest = false;
+  let editFirst: (() => Promise<unknown>) | undefined;
   let archiveAttempts = 0;
   const { page, context, token, errors } = await open("customer", "en", async context => {
     await context.routeWebSocket(url => url.pathname.endsWith("/sync"), socket => {
@@ -82,6 +85,11 @@ test("customer merges a stale edit and reconfirms archive against the reviewed v
         const msg = JSON.parse(String(raw));
         if (msg.type === "Mutation" && msg.udfPath === "tickets:archiveTicket") {
           archiveAttempts++;
+          if (editFirst) {
+            void editFirst().then(() => server.send(raw));
+            editFirst = undefined;
+            return;
+          }
           if (simulateLostRequest) {
             simulateLostRequest = false;
             socket.send(JSON.stringify({ type: "MutationResponse", requestId: msg.requestId, success: false, result: "Connection interrupted", logLines: [] }));
@@ -132,12 +140,12 @@ test("customer merges a stale edit and reconfirms archive against the reviewed v
     await page.getByRole("heading", { name: "Local draft title", exact: true }).waitFor();
     assert.equal((await convex.query(api.tickets.getTicket, { token, id }))?.description, "Latest saved details again");
 
-    await page.getByRole("button", { name: copy("en", "archive"), exact: true }).click();
+    // Someone changes the issue just before it is archived, so only then is there something to confirm.
+    editFirst = () => convex.mutation(api.tickets.editTicket, { token, id, expectedVersion: 3, title: "Title updated before archive", description: "Latest saved details" });
+    const archive = page.getByRole("button", { name: copy("en", "archive"), exact: true });
+    await archive.click();
     const confirm = page.getByRole("alertdialog", { name: "Archive issue", exact: true });
-    await confirm.getByText(/permanent deletion, possible after 30 days/).waitFor();
-    await convex.mutation(api.tickets.editTicket, { token, id, expectedVersion: 3, title: "Title updated before archive", description: "Latest saved details" });
     const submit = confirm.getByRole("button", { name: "Archive issue", exact: true });
-    await submit.click();
     await confirm.getByText(/Title updated before archive/).waitFor();
     assert.equal((await convex.query(api.tickets.customerArchiveState, { token, id, projectId: project.id }))?.lifecycle, "active");
     simulateLostRequest = true;
@@ -154,6 +162,22 @@ test("customer merges a stale edit and reconfirms archive against the reviewed v
     assert.equal(archiveAttempts, 3);
     await page.waitForURL(url => !url.searchParams.has("ticket"));
     assert.deepEqual(await convex.query(api.tickets.customerArchiveState, { token, id, projectId: project.id }), { lifecycle: "archived", version: 5 });
+
+    // Undo in the notice, then from the archive under the list. Neither asks anything.
+    const lifecycle = async () => (await convex.query(api.tickets.customerArchiveState, { token, id, projectId: project.id }))?.lifecycle;
+    const row = page.locator(`[data-ticket-row="${id}"] button[data-ticket-id]`);
+    await page.locator("[data-sonner-toast]").getByRole("button", { name: copy("en", "undo"), exact: true }).click();
+    await row.click();
+    assert.equal(await lifecycle(), "active");
+    await archive.click();
+    await page.waitForURL(url => !url.searchParams.has("ticket"));
+    assert.equal(await page.getByRole("alertdialog").count(), 0);
+    await page.locator("summary").filter({ hasText: copy("en", "ownArchive") }).click();
+    const ticket = await convex.query(api.tickets.ownArchivedTickets, { token, projectId: project.id });
+    const reference = formatTicketNumber(ticket.find(item => item._id === id)!.ticketNumber, project.key);
+    await page.getByRole("button", { name: copy("en", "bringBackNamed", { number: reference }), exact: true }).click();
+    await row.waitFor();
+    assert.equal(await lifecycle(), "active");
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
@@ -240,6 +264,8 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     await replyBox.fill("An ordinary note started before the question.");
     await staff.page.getByLabel(copy(language, "threadRequestReply"), { exact: true }).check();
     await staff.page.getByRole("button", { name: copy(language, "sendReply"), exact: true }).click();
+    await staff.page.waitForTimeout(DOUBLE_CLICK_MS);
+    await staff.page.getByRole("button", { name: staffCopy[language].sendNow, exact: true }).click();
     await staff.page.getByText(copy(language, "questionSent"), { exact: true }).waitFor();
     assert.equal((await convex.query(api.tickets.getTicket, { token: staff.token, id }))?.status, "waiting");
 
@@ -326,6 +352,8 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     await staff.page.getByText(copy(language, "threadQuoting", { quote: reply }), { exact: true }).waitFor();
     await staffReply.fill("Thanks. I can reproduce this now.");
     await staff.page.getByRole("button", { name: copy(language, "sendReply"), exact: true }).click();
+    await staff.page.waitForTimeout(DOUBLE_CLICK_MS);
+    await staff.page.getByRole("button", { name: staffCopy[language].sendNow, exact: true }).click();
     await customer.page.getByText("Thanks. I can reproduce this now.", { exact: true }).waitFor();
     await customer.page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true }).click();
     await customerRow.getByText(copy(language, "customerQueueYouReplied"), { exact: true }).waitFor();

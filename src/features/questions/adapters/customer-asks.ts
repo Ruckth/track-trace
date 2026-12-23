@@ -11,7 +11,6 @@ export function useCustomerAskActions() {
   return {
     markSeen: useMutation(api.asks.markSeen),
     answer: useMutation(api.asks.answer),
-    retract: useMutation(api.asks.retract),
     confirmFixed: useMutation(api.asks.confirmFixed),
     undoConfirmFixed: useMutation(api.asks.undoConfirmFixed),
   };

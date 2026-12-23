@@ -2,7 +2,7 @@ import { paginationOptsValidator } from "convex/server";
 import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
-import type { QueryCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { actorFields } from "./authz";
 import { lineProject } from "./domain/line";
 import {
@@ -10,6 +10,7 @@ import {
   replyFreshnessMs, replyHistoryMs, reviewReplyDefaults, validatedLineReply,
 } from "./domain/line_ai_review";
 import { lineAiReleaseEnabled, matchesLineAiAuthorization } from "./domain/line_ai_settings";
+import { stepSummary } from "./domain/step_summary";
 import { applyTicketChange, createTicketRecord } from "./domain/tickets";
 import { staffMutation, staffQuery } from "./functions";
 import { hashTicketRequest } from "./ticket_requests";
@@ -34,6 +35,16 @@ async function replyReceipt(ctx: Pick<QueryCtx, "db">, row: Doc<"lineAiReplies">
     state: row.state, updatedAt: row.updatedAt,
     canRetry: (row.state === "unknown" || row.state === "limited") && !!row.text
       && row.attempt < replyAttempts && row.expiresAt > now && !!await currentReplyDestination(ctx, row),
+  };
+}
+
+/** What closing the Ticket ends. `open` differs whenever that does, also when one question takes the place of another. */
+async function openWork(ctx: QueryCtx | MutationCtx, ticket: Doc<"tickets">) {
+  const steps = await stepSummary(ctx, ticket, "staff");
+  const asks = ticket.openAsks ?? [];
+  return {
+    unanswered: asks.reduce((total, ask) => total + ask.questionCount, 0), stepsLeft: steps ? steps.total - steps.done : 0,
+    open: [...asks.map(ask => ask.id), steps?.done, steps?.total].join(" "),
   };
 }
 
@@ -68,6 +79,7 @@ export const list = staffQuery({
         target: target ? {
           number: formatTicketNumber(target.ticketNumber, target.projectKey),
           title: target.title, version: target.version,
+          ...await openWork(ctx, target),
         } : null,
       };
     }));
@@ -89,7 +101,9 @@ export const listReplies = staffQuery({
 
 const decision = v.union(
   v.object({ type: v.literal("create"), title: v.string(), description: v.string(), reply: v.string() }),
-  v.object({ type: v.literal("close"), ticketVersion: v.number(), reply: v.string() }),
+  v.object({ type: v.literal("close"), ticketVersion: v.number(), reply: v.string(),
+    /** The `open` work the approver saw. A new question or step can leave the version as it was. */
+    seen: v.optional(v.string()) }),
   v.object({ type: v.literal("clarify"), reply: v.string() }),
 );
 
@@ -139,6 +153,7 @@ export const approve = staffMutation({
       const target = draft.suggestion.intent === "close"
         ? await linkedTicket(ctx, chat, project, draft.suggestion.ticketNumber) : null;
       if (!target) throw new Error("LINE_AI_TICKET_NOT_LINKED");
+      if (decision.seen !== undefined && decision.seen !== (await openWork(ctx, target)).open) throw new Error("VERSION_CONFLICT");
       await applyTicketChange(ctx, {
         doc: target, expectedVersion: decision.ticketVersion, changes: { status: "done" },
         action: "status_changed", author, now,

@@ -123,6 +123,19 @@ test("saves run one at a time and each carries the revision before it", async ()
   assert.equal(calls.length, 2, "unchanged text is not saved again");
 });
 
+test("going back to the saved text after a lost save is saved again, not taken for saved", async () => {
+  // The server wrote "b" and its answer was lost, so it refuses the revision before it.
+  const { store, calls, type } = fixture([undefined!, async () => { throw new Error("Connection lost"); }, async () => { throw Object.assign(new Error(), { data: { code: "ASK_CONFLICT" } }); }]);
+  type("a");
+  await store.flush();
+  store.dispatch({ type: "title", title: "b" });
+  assert.equal(await store.flush(), false);
+  store.undo();
+  assert.equal(await store.flush(), false);
+  assert.deepEqual(calls.map(call => call.title), ["", "b", ""]);
+  assert.equal(store.getSnapshot().status, "conflict");
+});
+
 test("an unknown create outcome is retried exactly, then the newer text is saved", async () => {
   const { store, calls, type } = fixture([async () => { throw new Error("Connection lost"); }]);
   type("first");
@@ -154,6 +167,44 @@ test("a conflict stops saving, keeps the text, and can become a new draft", asyn
   store.load(editorContent("Theirs", emptyContent().questions), { id: "ask1", revision: 5 });
   assert.equal(await store.flush(), true);
   assert.equal(calls.length, 3, "a loaded version is already saved");
+});
+
+test("undo steps back through edits and redo returns them, with typing in one field as one step", async () => {
+  const { store, calls, type } = fixture();
+  const { undo, redo } = store;
+  const prompts = () => store.getSnapshot().content.questions.map(item => item.prompt);
+  const steps = () => [store.getSnapshot().canUndo, store.getSnapshot().canRedo];
+  assert.deepEqual(steps(), [false, false]);
+  undo();
+  assert.equal(store.getSnapshot().status, "idle", "nothing to undo changes nothing");
+
+  type("Which");
+  type("Which printer?");
+  store.dispatch({ type: "add" });
+  store.dispatch({ type: "prompt", index: 1, prompt: "Since when?" });
+  store.dispatch({ type: "delete", index: 0 });
+  assert.deepEqual(prompts(), ["Since when?"]);
+  undo();
+  assert.deepEqual(prompts(), ["Which printer?", "Since when?"], "a deleted question returns whole");
+  undo();
+  undo();
+  assert.deepEqual([prompts(), steps()], [["Which printer?"], [true, true]]);
+  undo();
+  assert.deepEqual([prompts(), steps()], [[""], [false, true]]);
+  redo();
+  assert.deepEqual(prompts(), ["Which printer?"]);
+
+  // What is shown is what is saved, and new typing after an undo is its own step.
+  await store.flush();
+  assert.equal(calls.at(-1)!.questions[0].prompt, "Which printer?");
+  type("Which scanner?");
+  assert.deepEqual(steps(), [true, false], "a new edit ends redo");
+  undo();
+  await store.flush();
+  assert.equal(calls.at(-1)!.questions[0].prompt, "Which printer?");
+
+  store.load(editorContent("Theirs", emptyContent().questions), { id: "ask1", revision: 9 });
+  assert.deepEqual(steps(), [false, false], "a loaded version starts its own history");
 });
 
 test("English and Thai staff question words have the same keys, and none are empty", () => {

@@ -73,7 +73,7 @@ const KNOWN_SKIPS = new Set([
   "src/features/line/line-capture.tsx::CaptureSwitch",
   "src/features/line/line-capture.tsx::IntakeDecision",
   "src/features/line/line-capture.tsx::IntakeRow",
-  "src/features/line/line-settings.tsx::useTask",
+  "src/features/line/line-task.ts::useTask",
   "src/features/operations/staff-health.tsx::JobDiagnostics",
   "src/features/routing/routing-settings.tsx::RoutingAvailability",
   "src/features/routing/routing-settings.tsx::RoutingSettingsForm",

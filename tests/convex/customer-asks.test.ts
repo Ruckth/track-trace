@@ -145,7 +145,9 @@ test("sending moves the Ticket to Waiting once, posts one message and tells the 
   const neededBy = NOW + 3 * DAY;
   const saved = await f.draft(f.ticketId, { neededBy, title: "" });
   f.tick();
-  const sent = await f.t.mutation(api.asks.send, { token: TOKEN.owner, id: saved.id, expectedRevision: 1 });
+  const { moved, ...sent } = await f.t.mutation(api.asks.send, { token: TOKEN.owner, id: saved.id, expectedRevision: 1 });
+  // Only the call that sent it knows how the Ticket moved on; a replay does not guess.
+  expect(moved).toEqual({ from: 1, to: 2 });
   expect(await f.t.mutation(api.asks.send, { token: TOKEN.owner, id: saved.id, expectedRevision: 1 })).toEqual(sent);
   const row = await f.ticket();
   expect(row).toMatchObject({ status: "waiting", latestReply: { role: "staff", excerpt: "Which date format?", awaitingCustomer: false },
@@ -168,12 +170,15 @@ test("sending moves the Ticket to Waiting once, posts one message and tells the 
 test("yes or no questions replay, conflict on new content and respect limits and Resolved", async () => {
   const f = await setup();
   const args = { token: TOKEN.owner, ticketId: f.ticketId, prompt: "Is the drawer open?", requestId: "yn-1" };
-  const first = await f.t.mutation(api.asks.sendYesNo, args);
+  const { moved, ...first } = await f.t.mutation(api.asks.sendYesNo, args);
+  expect(moved).toEqual({ from: 0, to: 1 });
   expect(await f.t.mutation(api.asks.sendYesNo, args)).toEqual(first);
+  // Waiting already: a second question leaves the version alone.
+  expect((await f.t.mutation(api.asks.sendYesNo, { ...args, requestId: "yn-2" })).moved).toEqual({ from: 1, to: 1 });
   await expect(f.t.mutation(api.asks.sendYesNo, { ...args, prompt: "Other?" })).rejects.toThrow("REQUEST_ID_CONFLICT");
   await expect(f.t.mutation(api.asks.sendYesNo, { ...args, requestId: "yn-past", neededBy: NOW - DAY })).rejects.toThrow("ASK_INVALID");
   await expect(f.t.mutation(api.asks.sendYesNo, { ...args, requestId: "yn-blank", prompt: " " })).rejects.toThrow("ASK_INCOMPLETE");
-  for (let index = 0; index < 4; index++) await f.yesNo(`Question ${index}`);
+  for (let index = 0; index < 3; index++) await f.yesNo(`Question ${index}`);
   await expect(f.yesNo("Sixth")).rejects.toThrow("ASK_LIMIT");
   expect((await f.ticket()).openAsks).toHaveLength(5);
   await f.status("done");
@@ -276,6 +281,29 @@ test("resolving withdraws open asks and locks answers; undo restores exactly tho
   const again = await f.status("done");
   await f.undo(again.eventId!);
   expect(await f.get(answered)).toMatchObject({ locked: true });
+});
+
+test("neither resolving nor Undo withdraws a question that nobody saw", async () => {
+  const f = await setup();
+  const seen = await f.yesNo("Which till?");
+  const { version } = await f.ticket();
+  const resolve = (seenAsks: Id<"customerAsks">[]) => f.t.mutation(api.tickets.updateTicketStatus, { token: TOKEN.owner, id: f.ticketId, status: "done", expectedVersion: version, seenAsks });
+  // A colleague asks while the first question is being confirmed. The Ticket waits already, so its version stays.
+  const other = await f.yesNo("Which printer?");
+  expect((await f.ticket()).version).toBe(version);
+  await expect(resolve([seen])).rejects.toThrow("VERSION_CONFLICT");
+  expect(await f.get(other)).toMatchObject({ state: "open" });
+  await resolve([seen, other]);
+
+  // Opened again by mistake, and asked something before the Undo.
+  const reopened = await f.status("waiting");
+  const late = await f.yesNo("Does it print now?");
+  await expect(f.undo(reopened.eventId!)).rejects.toThrow("STATUS_UNDO_UNAVAILABLE");
+  expect(await f.get(late)).toMatchObject({ state: "open" });
+  await f.t.mutation(api.asks.withdraw, { token: TOKEN.owner, id: late });
+  expect((await f.ticket()).status).toBe("waiting");
+  await f.undo(reopened.eventId!);
+  expect((await f.ticket()).status).toBe("done");
 });
 
 test("withdrawing returns the Ticket where it was, unless something is left or was answered", async () => {

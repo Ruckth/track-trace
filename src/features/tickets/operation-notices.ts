@@ -2,6 +2,8 @@ import type { ExternalToast } from "sonner";
 import type { StatusReward } from "../../../shared/shop-contracts";
 import type { RewardCopy } from "../shop/reward-copy";
 import { rewardLine } from "../shop/reward-line";
+import { forgetAnswers } from "../questions/answers-given";
+import { forgetChange, forgetChanges, rememberChange } from "./last-change";
 import type { OperationMessage, OperationNotices, StatusDetail } from "./operations";
 
 /** Reads the signed-in staff member's own shop reward for one status transition. */
@@ -17,6 +19,9 @@ export type Toaster = {
   error: (title: string) => unknown;
 };
 
+/** How long a notice offers its Undo: long enough to read it, notice the slip and reach the button. */
+export const UNDO_MS = 10_000;
+
 let epoch = 0;
 /**
  * Closes every toast for a Project switch or sign-out, for good: work started before this call
@@ -26,6 +31,8 @@ let epoch = 0;
  */
 export function dismissNotices(toaster: { dismiss: () => unknown }, page: Pick<ParentNode, "querySelectorAll"> | undefined = globalThis.document) {
   epoch++;
+  forgetChanges();
+  forgetAnswers();
   page?.querySelectorAll<HTMLElement>("[data-sonner-toast]").forEach(toast => { toast.dataset.cleared = ""; });
   toaster.dismiss();
 }
@@ -44,7 +51,8 @@ const readLine = (reward: RewardNotices, detail: StatusDetail) =>
   reward.read(detail).then(result => rewardLine(result, reward.copy), () => null);
 
 /**
- * Success notices with an Undo bound to the exact change that produced them. A status change
+ * Success notices with an Undo bound to the exact change that produced them. A status change can
+ * also be taken back from the open Ticket for as long as it is the latest one (`last-change.ts`), and
  * gets its shop reward line when the read returns, but only while its toast is still showing:
  * a toast that was dismissed, closed itself or was undone is never brought back. After Undo,
  * a reversal for the recipient appears as its own "Status undone" toast. Nothing from a notice,
@@ -59,20 +67,23 @@ export function createOperationNotices(toaster: Toaster, words: NoticeWords, rew
       const late = () => !live();
       let showing = true;
       const end = () => { showing = false; };
+      const takeBack = undo && (() => {
+        end();
+        if (detail) forgetChange(detail.ticketId, detail.version);
+        return undo().then(after => {
+          if (!reward || !detail || !after) return;
+          const undone = { ticketId: detail.ticketId, version: after.version };
+          void readLine(reward, undone).then(line => {
+            if (line && !late()) toaster.success(`${reference} · ${reward.copy.statusUndone}`, { id: statusToastId(undone), description: line.text });
+          });
+        }, error => { if (!late()) toaster.error(`${reference} · ${words.failure(error)}`); });
+      });
       const options: ExternalToast = {
         id: detail && statusToastId(detail), onDismiss: end, onAutoClose: end,
-        action: undo && { label: words.undo, onClick: () => {
-          end();
-          void undo().then(after => {
-            if (!reward || !detail || !after) return;
-            const undone = { ticketId: detail.ticketId, version: after.version };
-            void readLine(reward, undone).then(line => {
-              if (line && !late()) toaster.success(`${reference} · ${reward.copy.statusUndone}`, { id: statusToastId(undone), description: line.text });
-            });
-          }, error => { if (!late()) toaster.error(`${reference} · ${words.failure(error)}`); });
-        } },
+        ...(takeBack && { duration: UNDO_MS, action: { label: words.undo, onClick: () => void takeBack() } }),
       };
       toaster.success(title, options);
+      if (takeBack && detail) rememberChange(detail.ticketId, { kind: "status", version: detail.version, undo: takeBack });
       if (!reward || !detail) return;
       void readLine(reward, detail).then(line => {
         if (!line || !showing || late()) return;

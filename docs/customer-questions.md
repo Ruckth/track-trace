@@ -24,7 +24,9 @@ ask is open it stands at the top of the Ticket, and the screens leave its post o
 the conversation; it appears there once answered or withdrawn.
 Withdrawing the last open ask returns the Ticket to the status it had when a
 question is what made it wait, unless a written reply is still requested or the
-customer has written or answered something since.
+customer has written or answered something since. Staff can undo a withdrawal while
+it is the Ticket's latest change (`asks:undoWithdraw`): the same question opens again,
+and the customer is alerted only if they had never opened it.
 
 The customer's state is one rule, `customerTicketState` in
 `shared/ticket-state.ts`: **your turn** (an open ask, a written reply owed, or a
@@ -56,6 +58,10 @@ The customer can confirm the fix, or say it is not fixed, which reopens the Tick
 to In Progress (the shop reward is reversed). Undoing that reopen restores
 Resolved and the reward, while the reopen is still the latest Ticket event.
 Tickets resolved earlier have no check but can still be reopened this way.
+
+In the list and on the issue, a Yes/No or "Is it fixed?" answer replaces its buttons
+with "You answered: … · Change" and keeps its place until the page is left. After "Not
+yet" the customer may add one line, sent as an ordinary message. See [undo.md](undo.md).
 
 ## Questions from a step
 

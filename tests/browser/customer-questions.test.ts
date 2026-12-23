@@ -87,6 +87,7 @@ const turn = (page: Page, id: Id<"tickets">) => page.locator(`[data-turn-row][da
 const view = (page: Page) => page.locator("[data-answer-view]");
 const prompt = (page: Page, text: string) => view(page).getByRole("heading", { name: text, exact: true }).waitFor();
 const param = (page: Page, name: string) => new URL(page.url()).searchParams.get(name);
+const answered = (answer: string) => words.youAnswered.replace("{x}", answer);
 const button = (scope: Page | Locator, name: string) => scope.getByRole("button", { name, exact: true });
 const choice = (page: Page, label: string) => view(page).getByRole("radio", { name: new RegExp(`^${label}`) })
   .or(view(page).getByRole("checkbox", { name: new RegExp(`^${label}`) }));
@@ -243,7 +244,7 @@ test("customer questions: Use recommended fills and undoes, Send names what is m
   } finally { await context.close(); }
 });
 
-test("customer questions: yes or no is answered in the list and can be undone", async () => {
+test("customer questions: yes or no is answered in the list and can be changed there", async () => {
   const project = await createProject();
   const first = await createIssue(project, "Card reader is slow");
   const second = await createIssue(project, "Drawer does not open");
@@ -254,17 +255,29 @@ test("customer questions: yes or no is answered in the list and can be undone", 
     await turn(page, first).waitFor();
     await shot(page, "en-390-home-yesno");
     await button(turn(page, first), words.yes).tap();
-    await turn(page, first).waitFor({ state: "detached" });
-    await page.getByText(words.answerSent).waitFor();
-    await page.waitForFunction(id => document.activeElement?.getAttribute("data-ticket-id") === id, second);
+    // The line keeps its place and says what was answered.
+    await turn(page, first).getByText(answered(words.yes), { exact: true }).waitFor();
     assert.equal((await readAsk(firstAsk)).state, "answered");
-    await shot(page, "en-390-toast");
-    await button(page, copy("en", "undo")).tap();
-    await turn(page, first).waitFor();
-    assert.equal((await readAsk(firstAsk)).state, "open");
-    await button(turn(page, first), words.no).tap();
-    await turn(page, first).waitFor({ state: "detached" });
+    assert.equal(await page.locator("[data-sonner-toast]").count(), 0);
+    await shot(page, "en-390-answered");
+    await button(turn(page, first), words.change).tap();
+    assert.equal(await button(turn(page, first), words.yes).getAttribute("aria-pressed"), "true");
+    assert.deepEqual((await readAsk(firstAsk)).answers?.[0].choices, ["yes"], "Change alone sends nothing");
+    // The buttons take each other's place, and the keyboard stays with them.
+    await button(turn(page, first), words.yes).and(page.locator(":focus")).press("Enter");
+    await button(turn(page, first), words.change).and(page.locator(":focus")).press("Enter");
+    await button(turn(page, first), words.yes).and(page.locator(":focus")).waitFor();
+    await button(turn(page, first), words.no).press("Enter");
+    await turn(page, first).getByText(answered(words.no), { exact: true }).waitFor();
+    await button(turn(page, first), words.change).and(page.locator(":focus")).waitFor();
     assert.deepEqual((await readAsk(firstAsk)).answers?.[0].choices, ["no"]);
+    // The team starts: the answer stays readable and can no longer change.
+    await move(first, "in_progress");
+    await turn(page, first).getByText(words.lockedLine, { exact: true }).waitFor();
+    assert.equal(await button(turn(page, first), words.change).count(), 0);
+    await page.reload();
+    await turn(page, second).waitFor();
+    assert.equal(await turn(page, first).count(), 0, "a new visit starts clean");
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
@@ -285,7 +298,7 @@ test("customer questions: two lines answer side by side, a reply stays unread, a
         await new Promise(resolve => requestAnimationFrame(resolve));
       }
     }, [[first, second], words.yes] as const);
-    for (const id of [first, second]) await turn(page, id).waitFor({ state: "detached" });
+    for (const id of [first, second]) await turn(page, id).getByText(answered(words.yes), { exact: true }).waitFor();
     assert.deepEqual(await Promise.all(asks.map(async id => (await readAsk(id)).state)), ["answered", "answered"]);
 
     // Opening the questions shows none of the reply, so the dot stays until the conversation opens.
@@ -316,17 +329,23 @@ test("customer questions: Is it fixed is answered both ways, and it can happen a
     await turn(page, ticket).getByText(words.isItFixed).waitFor();
     await shot(page, "en-390-home-fixed-check");
     await button(turn(page, ticket), words.fixedYes).tap();
-    await turn(page, ticket).waitFor({ state: "detached" });
-    await page.locator(`[data-home-section="fixed"] [data-ticket-id="${ticket}"]`).waitFor();
-    await button(page, copy("en", "undo")).tap();
-    await turn(page, ticket).waitFor();
+    await turn(page, ticket).getByText(answered(words.fixedYes), { exact: true }).waitFor();
+    await button(turn(page, ticket), words.change).tap();
     await button(turn(page, ticket), words.fixedNo).tap();
-    await page.locator(`[data-home-section="working"] [data-ticket-id="${ticket}"]`).waitFor();
+    await turn(page, ticket).getByText(answered(words.fixedNo), { exact: true }).waitFor();
     assert.notEqual((await readTicket(ticket)).status, "done");
-    await button(page, copy("en", "undo")).last().tap();
-    await turn(page, ticket).waitFor();
-    assert.equal((await readTicket(ticket)).status, "done");
+    // "Not yet" may say more, without having to.
+    const note = page.getByRole("textbox", { name: words.howIsItNow, exact: true });
+    await note.fill("It stops after two pages.");
+    await shot(page, "en-390-not-fixed-note");
+    await note.press("Enter");
+    await page.getByText(words.noteSent.replace("{x}", "It stops after two pages."), { exact: true }).waitFor();
+    assert.equal((await readTicket(ticket)).latestReply?.excerpt, "It stops after two pages.");
+    await button(turn(page, ticket), words.change).tap();
     await button(turn(page, ticket), words.fixedYes).tap();
+    await turn(page, ticket).getByText(answered(words.fixedYes), { exact: true }).waitFor();
+    assert.equal((await readTicket(ticket)).status, "done");
+    await page.reload();
     await page.locator(`[data-home-section="fixed"] [data-ticket-id="${ticket}"]`).tap();
     const detail = page.locator("#customer-ticket-detail");
     await button(detail, words.happenedAgain).waitFor();

@@ -1,8 +1,6 @@
-import { useState, type FormEvent } from "react";
-import { ConvexError } from "convex/values";
+import { useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { useProjectMembers } from "@/app/adapter";
-import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Choice } from "@/components/ui/choice";
@@ -16,44 +14,13 @@ import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { Surface } from "@/components/ui/surface";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { focusIsFree } from "@/lib/focus";
 import type { ProjectSummary } from "@/lib/types";
 import { useCaptureSettings, useLineActions, useLineAiSettings, useLineBots, useLineChats, type LineBot, type LineChat } from "./adapters/convex";
 import { ChatCaptureSwitch, LineCapture } from "./line-capture";
-import { LineAiReviews, LineAiSetup } from "./line-assistant";
-
-const errors: Record<string, string> = {
-  LINE_WEBHOOK_HTTPS_REQUIRED: "LINE requires an HTTPS webhook URL.",
-  LINE_API_RATE_LIMITED: "LINE is rate-limiting requests. Try again later.",
-  COULD_NOT_CONNECT: "LINE could not connect to the webhook.",
-  REQUEST_TIMEOUT: "LINE timed out while testing the webhook.",
-  ERROR_STATUS_CODE: "The webhook returned an unsuccessful HTTP status.",
-  UNCLASSIFIED: "LINE could not verify the webhook.",
-  LINE_WEBHOOK_TEST_FAILED: "LINE could not verify the webhook.",
-  LINE_ENDPOINT_NOT_SET: "LINE could not confirm the webhook URL was saved. Try again.",
-  LINE_WEBHOOK_REQUEST_FAILED: "LINE could not complete webhook setup.",
-  LINE_SECRETS_KEY_INVALID: "Configure LINE_SECRETS_KEY on the backend before connecting a bot.",
-  LINE_CHANNEL_ALREADY_CONNECTED: "This LINE channel is already connected.",
-  LINE_TOKEN_BOT_MISMATCH: "The access token belongs to a different bot.",
-  LINE_CHAT_ENROLLMENT_CHANGED: "This chat rejoined since you opened it. Check its latest state and try again.",
-  LINE_CHAT_STATE_CHANGED: "The chat is no longer in the expected state. Check its status in LINE and try again.",
-  LINE_OWNER_NOT_PROJECT_MEMBER: "The selected customer must belong to this Project.",
-  LINE_API_REQUEST_FAILED: "LINE could not complete that request. Check the bot credentials and try again.",
-  LINE_BOT_FIELDS_INVALID: "Check the bot name and credentials.",
-  LINE_AI_CONNECTION_REQUIRED: "Test and save the Project AI connection before enabling this chat.",
-};
-function useTask(onError?: (code: string | undefined) => void) {
-  const [busy, setBusy] = useState(false);
-  const run = async (work: () => Promise<unknown>) => {
-    setBusy(true);
-    try { await work(); }
-    catch (error) {
-      const code = error instanceof ConvexError ? error.data?.code : undefined;
-      onError?.(code);
-      toast.error(errors[code] ?? "The LINE operation could not be completed.");
-    } finally { setBusy(false); }
-  };
-  return { busy, run };
-}
+import { LineAiReviews, LineAiSetup, providerNames } from "./line-assistant";
+import { chatSettings, chatTarget, lineErrors, useTask } from "./line-task";
+import { NewChats, newChatId, RemoveChat, useNewChats, WaitingChats, type AssistantState } from "./new-chats";
 
 type Result = Awaited<ReturnType<ReturnType<typeof useLineActions>["add"]>>;
 function AddBot({ project, close, openBot }: {
@@ -81,7 +48,7 @@ function AddBot({ project, close, openBot }: {
     {result ? <div className="space-y-3 text-sm">
       <ul className="list-disc space-y-1 pl-5">
         <li>Bot credentials saved</li>
-        <li>{result.success ? "Webhook connected" : errors[result.reason ?? ""] ?? "Webhook setup failed."}</li>
+        <li>{result.success ? "Webhook connected" : lineErrors[result.reason ?? ""] ?? "Webhook setup failed."}</li>
         {result.statusCode !== undefined && <li>Webhook test returned HTTP {result.statusCode}</li>}
         <li>Turn on Use webhook and webhook redelivery.</li>
         <li>Turn on Allow bot to join group chats.</li>
@@ -105,51 +72,51 @@ function ChatSettings({ chat, projectId, close }: { chat: LineChat; projectId: P
     if (code === "LINE_CHAT_ENROLLMENT_CHANGED") close();
   });
   const [owner, setOwner] = useState(chat.ownerCustomerId ?? "");
-  const approve = chat.state === "pending";
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     void run(async () => {
       await updateChat({
-        chatId: chat._id, approve, joinedAt: chat.joinedAt, ownerCustomerId: members?.find(member => member.customerId === owner)?.customerId,
-        displayNameOverride: String(fields.get("name")), notify: chat.notify, allowCreate: chat.allowCreate,
+        ...chatTarget(chat), ...chatSettings(chat), approve: false, ownerCustomerId: members?.find(member => member.customerId === owner)?.customerId,
+        displayNameOverride: String(fields.get("name")),
       });
       close();
     });
   }
-  return <Dialog open onOpenChange={close} title={approve ? "Approve chat" : "Edit chat"} description={chat.displayNameOverride ?? chat.name}>
+  return <Dialog open onOpenChange={close} title="Edit chat" description={chat.displayNameOverride ?? chat.name}>
     <form onSubmit={submit} className="grid gap-3">
       <Field label="Display name override"><Input name="name" defaultValue={chat.displayNameOverride} maxLength={120} placeholder={chat.name} /></Field>
       <Field label="Ticket owner"><Select value={owner} onChange={event => setOwner(event.target.value)}>
         <option value="">Staff only</option>
         {members?.map(member => <option key={member.customerId} value={member.customerId}>{member.displayName ?? member.username}</option>)}
       </Select></Field>
-      <DialogFooter onCancel={close} busy={busy}><Button type="submit" busy={busy} disabled={!members}>{approve ? "Approve" : "Save"}</Button></DialogFooter>
+      <DialogFooter onCancel={close} busy={busy}><Button type="submit" busy={busy} disabled={!members}>Save</Button></DialogFooter>
     </form>
   </Dialog>;
 }
 
-function BotDetail({ bot, back, assistantReady }: { bot: LineBot; back: () => void; assistantReady: boolean }) {
-  const chats = useLineChats(bot._id);
+function BotDetail({ bot, back, assistant }: { bot: LineBot; back: () => void; assistant: AssistantState }) {
+  const all = useLineChats(bot._id);
+  const { fresh, rest: chats, decide } = useNewChats(all);
+  const chatsHeading = useRef<HTMLHeadingElement>(null);
   const capture = useCaptureSettings(bot.projectId);
   const actions = useLineActions();
   const [editingCredentials, setEditingCredentials] = useState(false);
   const [editing, setEditing] = useState<LineChat>();
   const [confirm, setConfirm] = useState<LineChat>();
-  const { busy, run } = useTask(code => {
-    if (code === "LINE_CHAT_ENROLLMENT_CHANGED") setConfirm(undefined);
-  });
+  const { busy, run } = useTask();
   const botId = bot._id;
   return <div className="space-y-5">
     <Button variant="ghost" onClick={back}>← LINE bots</Button>
     <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{bot.name}</h2><Chip>{bot.state}</Chip><span className="text-sm text-muted-foreground">{bot.basicId}</span></div>
+    <NewChats chats={fresh} bot={bot} assistant={assistant} decide={decide} nextFocus={() => chatsHeading.current} />
     <Surface as="section" className="grid gap-3">
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
         <span>Last webhook {bot.lastWebhookAt ? new Date(bot.lastWebhookAt).toLocaleString() : "Never"}</span>
         <span>{bot.signatureFailures} signature failures</span>
       </div>
       {bot.state === "setup" && <p className="text-sm">Use Add LINE bot with credentials for this bot to resume setup.</p>}
-      {bot.lastError && <Notice role={undefined}>{errors[bot.lastError] ?? bot.lastError}</Notice>}
+      {bot.lastError && <Notice role={undefined}>{lineErrors[bot.lastError] ?? bot.lastError}</Notice>}
       <div className="flex gap-2"><Input readOnly value={bot.webhookUrl} aria-label="Webhook URL" />
         <Button variant="outline" onClick={() => run(async () => { await navigator.clipboard.writeText(bot.webhookUrl); toast.success("Webhook URL copied"); })}>Copy</Button>
       </div>
@@ -178,29 +145,30 @@ function BotDetail({ bot, back, assistantReady }: { bot: LineBot; back: () => vo
       </div>
     </Surface>
     <section className="space-y-2">
-      <h3 className="font-semibold">Chats</h3>
-      {!chats ? <Loading label="Loading chats…" /> : !chats.length ? <EmptyState title="No chats yet." /> :
+      <h3 ref={chatsHeading} tabIndex={-1} className="font-semibold outline-none">Chats</h3>
+      {!chats ? <Loading label="Loading chats…" /> : !chats.length ? <EmptyState title={fresh.length ? "No other chats yet." : "No chats yet."} /> :
         <Table><TableHeader><TableRow><TableHead>Chat</TableHead><TableHead>State</TableHead><TableHead>Actions</TableHead></TableRow></TableHeader>
           <TableBody>{chats.map(chat => <TableRow key={chat._id}>
             <TableCell><span className="font-medium">{chat.displayNameOverride ?? chat.name}</span>
               <div className="text-xs text-muted-foreground">{chat.kind}{chat.memberCount !== undefined && ` · ${chat.memberCount} members`}</div></TableCell>
             <TableCell><Chip>{chat.state}</Chip></TableCell>
             <TableCell><div className="flex flex-wrap gap-1">
-              {["pending", "active", "muted"].includes(chat.state) &&
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(chat)}>{chat.state === "pending" ? "Approve" : "Edit"}</Button>}
-              {(["pending", "active", "muted"] as const).map(state => {
-                if (chat.state !== state) return null;
-                const next = { pending: "rejected", active: "muted", muted: "active" } as const;
-                return <Button key={state} size="sm" variant="ghost" disabled={busy} onClick={() => run(() => actions.setChatState({ chatId: chat._id, joinedAt: chat.joinedAt, state: next[state] }))}>
-                  {{ pending: "Reject", active: "Mute", muted: "Unmute" }[state]}
-                </Button>;
-              })}
+              {chat.state === "rejected" && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(async () => {
+                const from = document.activeElement;
+                await decide(chat, "active", () => actions.updateChat({ ...chatTarget(chat), ...chatSettings(chat), approve: true, rejected: true }));
+                if (focusIsFree(from)) document.getElementById(newChatId(chat))?.focus();
+              })}>Approve</Button>}
+              {(chat.state === "active" || chat.state === "muted") && <>
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(chat)}>Edit</Button>
+                <Button size="sm" variant="ghost" disabled={busy}
+                  onClick={() => run(() => actions.setChatState({ ...chatTarget(chat), state: chat.state === "active" ? "muted" : "active" }))}>
+                  {chat.state === "active" ? "Mute" : "Unmute"}
+                </Button>
+              </>}
               {capture?.projectEnabled && chat.kind === "group" && chat.state === "active" && bot.state === "active" &&
                 <ChatCaptureSwitch chat={chat} enabled={capture.chats.some(item => item.chatId === chat._id && item.joinedAt === chat.joinedAt && item.enabled)} />}
-              {chat.state === "active" && !capture?.projectEnabled && ((assistantReady && bot.state === "active") || chat.assistantEnabled) &&
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => actions.setAssistantEnabled({
-                  chatId: chat._id, joinedAt: chat.joinedAt, enabled: !chat.assistantEnabled,
-                }))}>{chat.assistantEnabled ? "Pause assistant" : "Enable assistant"}</Button>}
+              {chat.state === "active" && !capture?.projectEnabled && ((assistant.ready && bot.state === "active") || chat.assistantEnabled) &&
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => actions.setAssistantEnabled({ ...chatTarget(chat), enabled: !chat.assistantEnabled }))}>{chat.assistantEnabled ? "Pause assistant" : "Enable assistant"}</Button>}
               {chat.state !== "left" && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm(chat)}>Remove</Button>}
             </div></TableCell>
           </TableRow>)}</TableBody></Table>}
@@ -223,12 +191,7 @@ function BotDetail({ bot, back, assistantReady }: { bot: LineBot; back: () => vo
       </form>
     </Dialog>}
     {editing && <ChatSettings chat={editing} projectId={bot.projectId} close={() => setEditing(undefined)} />}
-    {confirm && <AlertDialog open onOpenChange={() => setConfirm(undefined)} keepOpen busy={busy}
-      title="Remove LINE chat?" description={confirm.displayNameOverride ?? confirm.name} confirmLabel="Remove chat"
-      onConfirm={() => run(async () => {
-        await actions.remove({ chatId: confirm._id, joinedAt: confirm.joinedAt });
-        setConfirm(undefined);
-      })} />}
+    {confirm && <RemoveChat chat={confirm} close={() => setConfirm(undefined)} finalFocus={() => chatsHeading.current} />}
   </div>;
 }
 
@@ -239,10 +202,14 @@ export function LineSettings({ project, selected, onSelect, owner }: {
   const ai = useLineAiSettings(project._id);
   const [adding, setAdding] = useState(false);
   const bot = bots?.find(item => item._id === selected);
-  if (bot) return <BotDetail key={bot._id} bot={bot} back={() => onSelect()}
-    assistantReady={!!ai?.releaseEnabled && !!ai.connection?.enabled} />;
+  const assistant: AssistantState = {
+    offered: !!ai?.releaseEnabled, ready: !!ai?.releaseEnabled && !!ai.connection?.enabled,
+    provider: ai?.connection ? providerNames[ai.connection.provider] : "the AI provider",
+  };
+  if (bot) return <BotDetail key={bot._id} bot={bot} back={() => onSelect()} assistant={assistant} />;
   return <div className="space-y-3">
     <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">{project.name} · LINE bots</h2><Button onClick={() => setAdding(true)}>Add bot</Button></div>
+    {bots?.map(bot => bot.state === "active" && <WaitingChats key={bot._id} bot={bot} assistant={assistant} />)}
     {!bots ? <Loading label="Loading LINE bots…" /> : !bots.length && <EmptyState title="No LINE bots connected." />}
     {!!bots?.length && <Surface as="ul" level="list">{bots.map(bot => <li key={bot._id}>
       <button type="button" onClick={() => onSelect(bot._id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-muted">
@@ -251,8 +218,9 @@ export function LineSettings({ project, selected, onSelect, owner }: {
     </li>)}</Surface>}
     <LineCapture project={project} owner={owner} />
     {ai?.releaseEnabled && <>
+      {/* What waits for a decision comes before the settings. */}
+      <LineAiReviews projectId={project._id} projectKey={project.key} connected={!!ai.connection?.keyHint} />
       <LineAiSetup projectId={project._id} settings={ai} owner={owner && ai.canManage} />
-      <LineAiReviews projectId={project._id} />
     </>}
     {adding && <AddBot project={project} close={() => setAdding(false)} openBot={id => { setAdding(false); onSelect(id); }} />}
   </div>;

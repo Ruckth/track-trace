@@ -16,7 +16,7 @@ import {
 import { requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
 import { hashTicketRequest, normalizeRequestId } from "../ticket_requests";
 import { askQuestions, openAskSummaries, ticketAsks } from "./ask_hooks";
-import { dropUnreadAskAlerts, recordCustomerAlert, unreadAskAlerts } from "./inbox";
+import { dropUnreadAskAlerts, dropUnreadUpdate, recordCustomerAlert, unreadAskAlerts } from "./inbox";
 import { notifyStaffReply, undoStaffReply } from "./staff_inbox";
 import { readableTicket } from "./operations";
 import { findUsableProject } from "./projects";
@@ -139,10 +139,10 @@ async function deliver(ctx: StaffWrite, ticket: Ticket, ask: Ask, questions: Ask
   await ctx.db.patch(ask._id, { state: "open", title, messageId, sentAt: now, updatedAt: now });
   await syncTurn(ctx, doc._id);
   await recordCustomerAlert(ctx, doc, { kind: "ask", askId: ask._id });
-  return { id: ask._id, revision: ask.revision, state: "open" as const, messageId };
+  return { id: ask._id, revision: ask.revision, state: "open" as const, messageId, moved: { from: ticket.version, to: doc.version } };
 }
 
-const sent = (ask: Ask) => ({ id: ask._id, revision: ask.revision, state: ask.state, messageId: ask.messageId! });
+const sent = (ask: Ask) => ({ id: ask._id, revision: ask.revision, state: ask.state, messageId: ask.messageId!, moved: undefined });
 
 export const saveDraft = mutationOperation({
   args: {
@@ -232,9 +232,10 @@ export const sendYesNo = mutationOperation({
 
 async function withdrawOpen(ctx: StaffWrite, ticketId: Id<"tickets">, askId: Id<"customerAsks">) {
   const now = Date.now();
-  await ctx.db.patch(askId, { state: "withdrawn", withdrawnReason: "staff", withdrawnAt: now, updatedAt: now });
-  await dropUnreadAskAlerts(ctx, ticketId, [askId]);
+  const withdrawnAlerts = await dropUnreadAskAlerts(ctx, ticketId, [askId]);
+  await ctx.db.patch(askId, { state: "withdrawn", withdrawnReason: "staff", withdrawnAt: now, withdrawnAlerts, updatedAt: now });
   await settleTurn(ctx, ticketId, now);
+  return now;
 }
 
 /** After a question ends, the Ticket's copies follow, and a Ticket that waited only for questions goes back to work. */
@@ -257,8 +258,44 @@ export const withdraw = mutationOperation({
     const { ask, ticket } = await requireAsk(ctx, ctx.actor, args.id);
     if (ask.state === "withdrawn") return null;
     if (ask.state !== "open") throw new Error("ASK_CONFLICT");
-    await withdrawOpen(ctx, ticket._id, ask._id);
-    return null;
+    const withdrawnAt = await withdrawOpen(ctx, ticket._id, ask._id);
+    return { version: (await ctx.db.get(ticket._id))!.version, withdrawnAt };
+  },
+});
+
+/** Undo for a withdrawal: the same question is open again, and a Ticket it had sent back to work waits again. */
+export const undoWithdraw = mutationOperation({
+  // On a Ticket that waits already, a withdrawal leaves the version as it was, so its own time names it.
+  args: { id: v.id("customerAsks"), expectedVersion: v.number(), withdrawnAt: v.number() },
+  handler: async (ctx, args) => {
+    assertStaffActor(ctx.actor);
+    const { ask, ticket } = await requireAsk(ctx, ctx.actor, args.id);
+    requireCurrentVersion(ticket, args.expectedVersion);
+    if (ask.state === "open") return { version: ticket.version };
+    if (ask.state !== "withdrawn" || ask.withdrawnReason !== "staff" || ask.withdrawnAt !== args.withdrawnAt || ticket.status === "done") throw new Error("ASK_CONFLICT");
+    // A question sent since took its place.
+    if ((await ticketAsks(ctx, ticket._id)).some(row => row.sentAt !== undefined && row.sentAt > args.withdrawnAt)) throw new Error("ASK_CONFLICT");
+    if (ask.fromStep) {
+      // A step that has moved on, or asked again, has let go of this question.
+      const plan = await ctx.db.query("ticketStepPlans").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).unique();
+      if (!plan?.asks?.includes(ask._id)) throw new Error("ASK_CONFLICT");
+    }
+    if ((ticket.openAsks?.length ?? 0) >= ASK_LIMITS.openPerTicket) throw new Error("ASK_LIMIT");
+    const now = Date.now();
+    const settled = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").first();
+    if (settled?.action === "status_changed" && settled.createdAt === ask.withdrawnAt && settled.before?.status === "waiting"
+      && settled.after?.status === ticket.status) {
+      await applyTicketChange(ctx, {
+        doc: ticket, expectedVersion: ticket.version, changes: { status: "waiting" }, action: "status_undone",
+        author: { sessionId: ctx.session._id, ...actorFields(ctx.actor) }, sourceEventId: settled._id, now, silentForCustomer: true,
+      });
+      await dropUnreadUpdate(ctx, ticket._id, settled._id);
+    }
+    await ctx.db.patch(ask._id, { state: "open", withdrawnReason: undefined, withdrawnAt: undefined, withdrawnAlerts: undefined, updatedAt: now });
+    await syncTurn(ctx, ticket._id);
+    const doc = (await ctx.db.get(ticket._id))!;
+    for (const kind of ask.withdrawnAlerts ?? []) await recordCustomerAlert(ctx, doc, { kind, askId: ask._id });
+    return { version: doc.version };
   },
 });
 
@@ -369,13 +406,13 @@ export const answer = mutationOperation({
     await seen(ctx, ask);
     await syncTurn(ctx, ticket._id);
     // A changed answer is one piece of news, not two.
-    if (row) await undoStaffReply(ctx, ticket._id, "answers");
+    if (row) await undoStaffReply(ctx, ticket._id, "answers", ask.changedAt ?? ask.answeredAt);
     await notifyStaffReply(ctx, ticket, "answers");
     return result(row?.submittedAt ?? now, row ? now : undefined);
   },
 });
 
-/** Undo for an answer: the ask is open again, as if it had not been answered. */
+/** Undo for an answer: the ask is open again, as if it had not been answered. The app now changes answers instead; pages opened before that still call this. */
 export const retract = mutationOperation({
   args: { id: v.id("customerAsks") },
   handler: async (ctx, args) => {
@@ -388,7 +425,7 @@ export const retract = mutationOperation({
     await ctx.db.delete((await answersRow(ctx, ask._id))!._id);
     await ctx.db.patch(ask._id, { state: "open", answeredAt: undefined, changedAt: undefined, updatedAt: Date.now() });
     await syncTurn(ctx, ticket._id);
-    await undoStaffReply(ctx, ticket._id, "answers");
+    await undoStaffReply(ctx, ticket._id, "answers", ask.changedAt ?? ask.answeredAt);
     return null;
   },
 });

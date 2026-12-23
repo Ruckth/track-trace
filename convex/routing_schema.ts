@@ -55,6 +55,8 @@ export const routingTables = {
     /** Names the Ticket key a change came through. Absent on rows from before keys existed. */
     sessionId: v.optional(v.id("sessionAdmissions")),
     before: v.optional(assignment), after: assignment,
+    /** Which assignment the assignee's alerts belonged to, so Undo gives them back. */
+    previousAssigneeEventId: v.optional(v.id("ticketAssignmentEvents")),
     createdAt: v.number(),
   }).index("by_ticket", ["ticketId", "createdAt"]).index("by_project", ["projectId", "createdAt"]),
   ticketRoutingSuggestions: defineTable({

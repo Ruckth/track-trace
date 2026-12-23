@@ -1,4 +1,4 @@
-import { patchMediaJob } from "./media_jobs";
+import { ARCHIVE_RETENTION_MS, patchMediaJob } from "./media_jobs";
 import { keyNameReader } from "./key_audit";
 import { queryOperation, mutationOperation } from "./operation";
 import { ticketDetail, resolveTicketTags } from "./reads";
@@ -10,6 +10,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import {
   actorFields,
   assertCanWriteTicket,
+  assertCustomerActor,
   canReadTicket,
   newTicketOwnership,
   type Actor,
@@ -27,7 +28,7 @@ import { hashTicketRequest, normalizeRequestId } from "../ticket_requests";
 import { ticketRequestFingerprintInput, ticketMediaRequestFingerprintInput } from "../../shared/ticket-contracts";
 import { commitTicketRequest, replayTicketRequest, type RequestScope } from "./requests";
 import { normalizeProjectKey } from "../../shared/ticket-numbers";
-import { isMember, requireUsableProject, resolveStaffProject } from "./projects";
+import { findUsableProject, isMember, requireUsableProject, resolveStaffProject } from "./projects";
 import { stepSummary } from "./step_summary";
 import { legacyMediaEnabled, projectInDeployment, requireLegacyMedia } from "../pilot_access";
 import { validateMediaItems } from "../../shared/media-policy";
@@ -409,6 +410,8 @@ export const updateTicketStatus = mutationOperation({
     id: v.id("tickets"),
     status: ticketStatus,
     expectedVersion: v.number(),
+    /** The open questions that whoever resolves it saw. A second question leaves the version as it was. */
+    seenAsks: v.optional(v.array(v.id("customerAsks"))),
   },
   handler: async (ctx, args) => {
     const { session, actor } = ctx;
@@ -416,6 +419,7 @@ export const updateTicketStatus = mutationOperation({
     if (!doc || doc.lifecycle !== "active" || !await projectInDeployment(ctx, doc.projectId)) throw new Error("TICKET_UNAVAILABLE");
     const currentVersion = requireCurrentVersion(doc, args.expectedVersion);
     if (doc.status === args.status) return { eventId: null, version: currentVersion };
+    if (args.status === "done" && args.seenAsks && doc.openAsks?.some(ask => !args.seenAsks!.includes(ask.id))) throw new Error("VERSION_CONFLICT");
 
     const { eventId, version } = await applyTicketChange(ctx, {
       doc,
@@ -496,7 +500,8 @@ export const undoTicketStatus = mutationOperation({
     const doc = await ctx.db.get(event.ticketId);
     if (!doc || doc.lifecycle !== "active" || !await projectInDeployment(ctx, doc.projectId)) throw new Error("TICKET_UNAVAILABLE");
     requireCurrentVersion(doc, args.expectedVersion);
-    if (doc.status !== event.after.status) throw new Error("STATUS_UNDO_UNAVAILABLE");
+    // A resolved Ticket has no open questions, so any there are now were asked since, and resolving would withdraw them.
+    if (doc.status !== event.after.status || (event.before.status === "done" && doc.openAsks?.length)) throw new Error("STATUS_UNDO_UNAVAILABLE");
 
     const { version } = await applyTicketChange(ctx, {
       doc,
@@ -601,31 +606,84 @@ export const archiveTicket = mutationOperation({
   },
 });
 
+type Writer = MutationCtx & { actor: Actor<Id<"customers">, Id<"staff">>; session: Doc<"sessionAdmissions"> };
+
+/** Callers settle who may restore this archived Ticket. */
+async function restore(ctx: Writer, doc: Doc<"tickets">, expectedVersion: number) {
+  const { session, actor } = ctx;
+  const result = await applyTicketChange(ctx, {
+    doc,
+    expectedVersion,
+    changes: { lifecycle: "active", archivedAt: undefined },
+    action: "restored",
+    author: { sessionId: session._id, ...actorFields(actor) },
+    now: Date.now(),
+    silentForCustomer: actor.role === "customer",
+  });
+  await ctx.db.patch(doc._id, { purgeBlocked: undefined });
+  const failed = await ctx.db.query("mediaJobs").withIndex("by_scope", q => q.eq("resourceScope", `ticket:${doc._id}`).eq("state", "failed")).unique();
+  if (failed) {
+    // Restore ends this archive cycle. Retire its job and release the scope for a future cycle.
+    await patchMediaJob(ctx, failed, { state: "superseded", resourceScope: `superseded:${failed._id}`,
+      lastOutcome: undefined, updatedAt: Date.now() });
+  }
+  return result;
+}
+
+/** Staff restore any archived Ticket. */
 export const restoreTicket = mutationOperation({
   args: { id: v.id("tickets"), expectedVersion: v.number() },
   handler: async (ctx, args) => {
-    const { session, actor } = ctx;
-    // Restoring an archived ticket is a staff control.
     const doc = await ctx.db.get(args.id);
     if (!doc || !await projectInDeployment(ctx, doc.projectId)) throw new Error("TICKET_UNAVAILABLE");
     if (doc.lifecycle === "purging") throw new Error("TICKET_PURGING");
     if (doc.lifecycle !== "archived") throw new Error("TICKET_UNAVAILABLE");
-    const result = await applyTicketChange(ctx, {
-      doc,
-      expectedVersion: args.expectedVersion,
-      changes: { lifecycle: "active", archivedAt: undefined },
-      action: "restored",
-      author: { sessionId: session._id, ...actorFields(actor) },
-      now: Date.now(),
-    });
-    await ctx.db.patch(doc._id, { purgeBlocked: undefined });
-    const failed = await ctx.db.query("mediaJobs").withIndex("by_scope", q => q.eq("resourceScope", `ticket:${doc._id}`).eq("state", "failed")).unique();
-    if (failed) {
-      // Restore ends this archive cycle. Retire its job and release the scope for a future cycle.
-      await patchMediaJob(ctx, failed, { state: "superseded", resourceScope: `superseded:${failed._id}`,
-        lastOutcome: undefined, updatedAt: Date.now() });
+    return await restore(ctx, doc, args.expectedVersion);
+  },
+});
+
+/** Whether this customer put the Ticket in the archive. What staff archived stays theirs to restore. */
+async function archivedByCustomer(ctx: QueryCtx | MutationCtx, ticketId: Id<"tickets">, customerId: Id<"customers">) {
+  const event = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc")
+    .filter(q => q.eq(q.field("action"), "archived")).first();
+  return event?.actorCustomerId === customerId;
+}
+
+export const restoreOwnTicket = mutationOperation({
+  args: { id: v.id("tickets"), expectedVersion: v.number() },
+  handler: async (ctx, args) => {
+    const customerId = assertCustomerActor(ctx.actor);
+    const doc = await ctx.db.get(args.id);
+    if (!doc || doc.lifecycle !== "archived" || !canReadTicket(ctx.actor, doc)
+      || !await findUsableProject(ctx, ctx.actor, doc.projectId) || !await archivedByCustomer(ctx, doc._id, customerId)) {
+      throw new Error("TICKET_UNAVAILABLE");
     }
-    return result;
+    return await restore(ctx, doc, args.expectedVersion);
+  },
+});
+
+const OWN_ARCHIVE_LIMIT = 20;
+/** How far back it looks past the issues staff archived. */
+const OWN_ARCHIVE_SCAN = 200;
+
+/** The issues a customer archived themselves and can still bring back, newest first. */
+export const ownArchivedTickets = queryOperation({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx, args) => {
+    const customerId = assertCustomerActor(ctx.actor);
+    if (!await findUsableProject(ctx, ctx.actor, args.projectId)) return [];
+    const archived = ctx.db.query("tickets").withIndex("by_owner_archived", q => q.eq("ownerCustomerId", customerId)
+      .eq("projectId", args.projectId).eq("lifecycle", "archived")).order("desc");
+    const own: Doc<"tickets">[] = [];
+    let scanned = 0;
+    for await (const row of archived) {
+      if (await archivedByCustomer(ctx, row._id, customerId)) own.push(row);
+      if (own.length === OWN_ARCHIVE_LIMIT || ++scanned === OWN_ARCHIVE_SCAN) break;
+    }
+    return own.map(row => ({
+      _id: row._id, projectKey: row.projectKey, ticketNumber: row.ticketNumber, title: row.title, version: row.version,
+      archivedAt: row.archivedAt!, restoreUntil: row.archivedAt! + ARCHIVE_RETENTION_MS,
+    }));
   },
 });
 

@@ -13,7 +13,7 @@ const phaseLabels = { moving: "statusWriting", checking: "statusChecking", retry
 
 export function useTicketStatusMoves(
   projectId: Id<"projects"> | undefined,
-  write: (item: MoveSource, status: TicketStatus) => Promise<{ version: number }>,
+  write: (item: MoveSource, status: TicketStatus, live?: () => boolean) => Promise<{ version: number }>,
 ) {
   const [moves] = useState(() => new TicketStatusMoves());
   const entries = useSyncExternalStore(moves.subscribe, moves.snapshot);
@@ -55,7 +55,7 @@ export function useTicketStatusMoves(
   </div> : null;
   return {
     busy,
-    moveItem: (item: MoveSource, status: TicketStatus) => moves.move(item, status, { write, read }),
+    moveItem: (item: MoveSource, status: TicketStatus, live?: () => boolean) => moves.move(item, status, { write: (from, to) => write(from, to, live), read }),
     recovery: notice(pending),
     recoveryFor: (id: string) => notice(pending.filter(entry => entry.item._id === id)),
   };

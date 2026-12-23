@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
 import { toast } from "sonner";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Notice } from "@/components/ui/notice";
@@ -6,9 +6,11 @@ import { statusMeta } from "@/components/ticket-status";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { Ticket } from "@/lib/types";
 import { AnswerView } from "@/features/questions/answer-view";
+import { forgetAnswersOf } from "@/features/questions/answers-given";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { archiveFailureDisposition, archiveReadDisposition } from "./customer-archive-recovery";
 import { useCustomerArchiveAdapter } from "./adapter";
+import { currentNotices, UNDO_MS } from "./operation-notices";
 import { TicketDetailPanel, type DetailNavigation } from "./ticket-detail-panel";
 
 export function CustomerTicketDialog(props: DetailNavigation & {
@@ -17,24 +19,47 @@ export function CustomerTicketDialog(props: DetailNavigation & {
   /** Set while a question set is being answered; it takes the detail's place. */
   answer?: Omit<ComponentProps<typeof AnswerView>, "ticket">;
 }) {
-  const [target, setTarget] = useState<Ticket>();
+  const { t } = useI18n();
+  const { archive, restore } = useCustomerArchiveAdapter();
+  const [target, setTarget] = useState<{ ticket: Ticket; failure?: unknown }>();
   const navigation = useRef(props);
   navigation.current = props;
   const unresolved = useRef(new Map<Ticket["_id"], number>());
   useEffect(() => {
-    setTarget(current => current?._id === props.ticketId ? current : undefined);
+    setTarget(current => current?.ticket._id === props.ticketId ? current : undefined);
   }, [props.ticketId]);
+
+  /** It leaves the list at once. The notice brings it back, and so does the archive under the list. */
+  function archived(ticket: Ticket, version: number, live: () => boolean) {
+    unresolved.current.delete(ticket._id);
+    forgetAnswersOf(ticket._id);
+    setTarget(undefined);
+    if (navigation.current.ticketId === ticket._id) navigation.current.onClose();
+    if (!live()) return;
+    const number = formatTicketNumber(ticket.ticketNumber, ticket.projectKey);
+    toast.success(t("archivedFromList", { ticket: number }), { duration: UNDO_MS, action: { label: t("undo"), onClick: () => {
+      void restore({ id: ticket._id, expectedVersion: version }).then(
+        () => { if (live()) toast.success(`${number} · ${t("ticketRestored")}`); },
+        error => { if (live()) toast.error(localizeError(error, t)); });
+    } } });
+  }
+
+  /** Only a result that is not certain needs the dialog. */
+  async function archiveNow(ticket: Ticket) {
+    if (unresolved.current.has(ticket._id)) { setTarget({ ticket }); return; }
+    const live = currentNotices();
+    try { archived(ticket, (await archive({ id: ticket._id, expectedVersion: ticket.version })).version, live); }
+    catch (failure) { if (navigation.current.ticketId === ticket._id) setTarget({ ticket, failure }); }
+  }
+
   return <>
     {props.answer && props.ticket ? <AnswerView {...props.answer} ticket={props.ticket} />
-      : <TicketDetailPanel {...props} role="customer" onArchiveRequest={setTarget} />}
-    {target && props.ticketId === target._id && <CustomerArchive key={target._id} ticket={target}
-      unresolvedVersion={unresolved.current.get(target._id)} onUncertain={version => {
-        if (version === undefined) unresolved.current.delete(target._id);
-        else unresolved.current.set(target._id, version);
-      }} onCancel={() => setTarget(undefined)} onArchived={() => {
-      setTarget(undefined);
-      if (navigation.current.ticketId === target._id) navigation.current.onClose();
-    }} />}
+      : <TicketDetailPanel {...props} role="customer" onArchiveRequest={archiveNow} />}
+    {target && props.ticketId === target.ticket._id && <CustomerArchive key={target.ticket._id} ticket={target.ticket} failure={target.failure}
+      unresolvedVersion={unresolved.current.get(target.ticket._id)} onUncertain={version => {
+        if (version === undefined) unresolved.current.delete(target.ticket._id);
+        else unresolved.current.set(target.ticket._id, version);
+      }} onCancel={() => setTarget(undefined)} onArchived={(version, live) => archived(target.ticket, version, live)} />}
   </>;
 }
 
@@ -42,9 +67,10 @@ type ArchivePrompt =
   | { state: "ready"; version: number; title: string; status: Ticket["status"]; updatedAt: number; reviewed?: "retry" | "review"; error?: string }
   | { state: "unknown" | "conflict" | "unavailable" | "archived"; version: number };
 
-function CustomerArchive({ ticket, unresolvedVersion, onUncertain, onCancel, onArchived }: {
-  ticket: Ticket; unresolvedVersion?: number; onUncertain: (version: number | undefined) => void;
-  onCancel: () => void; onArchived: () => void;
+/** What to do when archiving did not simply work: look at the issue again, then confirm. */
+function CustomerArchive({ ticket, failure, unresolvedVersion, onUncertain, onCancel, onArchived }: {
+  ticket: Ticket; failure?: unknown; unresolvedVersion?: number; onUncertain: (version: number | undefined) => void;
+  onCancel: () => void; onArchived: (version: number, live: () => boolean) => void;
 }) {
   const { t, formatDate } = useI18n();
   const { archive, read } = useCustomerArchiveAdapter();
@@ -56,18 +82,13 @@ function CustomerArchive({ ticket, unresolvedVersion, onUncertain, onCancel, onA
   const action = t("archiveTicketAction");
   const number = formatTicketNumber(ticket.ticketNumber, ticket.projectKey);
 
-  function done() {
-    onUncertain(undefined);
-    toast.success(t("archivedFromList", { ticket: number }));
-    onArchived();
-  }
-
   async function refresh(state: "unknown" | "conflict", version: number) {
     try {
       const latest = await read(ticket._id, ticket.projectId);
       const outcome = archiveReadDisposition(latest, version);
       if (outcome === "archived" && latest) {
         onUncertain(undefined);
+        forgetAnswersOf(ticket._id);
         setPrompt({ state: "archived", version: latest.version });
       } else if ((outcome === "review" || outcome === "retry") && latest?.lifecycle === "active") {
         onUncertain(undefined);
@@ -82,36 +103,47 @@ function CustomerArchive({ ticket, unresolvedVersion, onUncertain, onCancel, onA
 
   async function confirm() {
     if (working.current || prompt.state === "unavailable") return;
+    working.current = true;
+    const live = currentNotices();
     if (prompt.state === "archived") {
-      working.current = true;
-      onArchived();
+      // Who archived it is not known here, so no Undo is promised.
+      onArchived(prompt.version, () => false);
       return;
     }
-    working.current = true;
     setBusy(true);
     try {
       if (prompt.state !== "ready") {
         await refresh(prompt.state, prompt.version);
         return;
       }
-      await archive({ id: ticket._id, expectedVersion: prompt.version });
-      done();
-    } catch (error) {
-      const disposition = archiveFailureDisposition(error);
-      if (disposition === "conflict") await refresh("conflict", prompt.version);
-      else if (disposition === "unavailable") {
-        setPrompt({ state: "unavailable", version: prompt.version });
-      } else if (disposition === "rejected" && prompt.state === "ready") {
-        setPrompt({ ...prompt, error: localizeError(error, t) });
-      } else {
-        onUncertain(prompt.version);
-        await refresh("unknown", prompt.version);
-      }
-    } finally {
+      onArchived((await archive({ id: ticket._id, expectedVersion: prompt.version })).version, live);
+    } catch (error) { await recover(error); }
+    finally {
       working.current = false;
       setBusy(false);
     }
   }
+
+  async function recover(error: unknown) {
+    const disposition = archiveFailureDisposition(error);
+    if (disposition === "conflict") await refresh("conflict", prompt.version);
+    else if (disposition === "unavailable") {
+      setPrompt({ state: "unavailable", version: prompt.version });
+    } else if (disposition === "rejected" && prompt.state === "ready") {
+      setPrompt({ ...prompt, error: localizeError(error, t) });
+    } else {
+      onUncertain(prompt.version);
+      await refresh("unknown", prompt.version);
+    }
+  }
+
+  const begin = useEffectEvent(() => {
+    if (failure === undefined || working.current) return;
+    working.current = true;
+    setBusy(true);
+    void recover(failure).finally(() => { working.current = false; setBusy(false); });
+  });
+  useEffect(() => { begin(); }, []);
 
   const checkAgain = prompt.state === "unknown" || prompt.state === "conflict";
   return <AlertDialog open onOpenChange={open => { if (!open) onCancel(); }} title={action}

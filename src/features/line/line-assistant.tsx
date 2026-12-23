@@ -1,6 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { Undo2 } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { ConvexError } from "convex/values";
 import { toast } from "sonner";
+import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -12,12 +14,14 @@ import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { Surface } from "@/components/ui/surface";
 import { Textarea } from "@/components/ui/textarea";
+import { currentNotices } from "@/features/tickets/operation-notices";
+import { HeldAction, useSecondsLeft } from "@/lib/held-action";
 import type { ProjectSummary } from "@/lib/types";
 import {
   useLineAiReplies, useLineAiReviewActions, useLineAiReviews, useLineAiSettings, useLineAiSetupActions, type LineAiDraft,
 } from "./adapters/convex";
 
-const providerNames = {
+export const providerNames = {
   gemini: "Google Gemini", openrouter: "OpenRouter", claude: "Anthropic Claude", openai: "OpenAI",
 } as const;
 type Provider = keyof typeof providerNames;
@@ -62,13 +66,16 @@ const scanWarnings: Record<string, string> = {
 function useLineAiTask() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  /** Returns what went wrong, for a caller whose screen may have closed. */
   async function run(task: () => Promise<void>) {
     setBusy(true);
     setError("");
     try { await task(); }
     catch (failure) {
       const code = failure instanceof ConvexError ? failure.data?.code : undefined;
-      setError(errors[code] ?? "The action could not be completed.");
+      const text = errors[code] ?? "The action could not be completed.";
+      setError(text);
+      return text;
     } finally { setBusy(false); }
   }
   return { busy, error, run };
@@ -83,6 +90,11 @@ export function LineAiSetup({ projectId, settings, owner }: {
   const connection = settings.connection;
   const [provider, setProvider] = useState<Provider>(settings.connection?.provider ?? "gemini");
   const { busy, error, run } = useLineAiTask();
+  /** The connection the question is about. A key saved since is not the one to delete. */
+  const [disconnecting, setDisconnecting] = useState<number>();
+  const setPause = (paused: boolean) => {
+    if (connection) void run(async () => { await setPaused({ projectId, paused, expectedRevision: connection.revision }); });
+  };
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -116,14 +128,16 @@ export function LineAiSetup({ projectId, settings, owner }: {
       {provider === "gemini" && <p className="text-sm text-muted-foreground">Gemini 4 Neon requires paid Gemini API access.</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={busy}>{busy ? "Checking…" : "Test and save"}</Button>
-        {connection?.keyHint && <Button type="button" variant="outline" disabled={busy} onClick={() => void run(async () => {
-          await setPaused({ projectId, paused: connection.enabled, expectedRevision: connection.revision });
-        })}>{connection.enabled ? "Pause assistant" : "Resume assistant"}</Button>}
-        {connection?.keyHint && <Button type="button" variant="outline" disabled={busy}
-          onClick={() => void run(async () => { await disable({ projectId }); })}>Disconnect provider</Button>}
+        {connection?.keyHint && <Button type="button" variant="outline" disabled={busy} onClick={() => setPause(connection.enabled)}>{connection.enabled ? "Pause assistant" : "Resume assistant"}</Button>}
+        {connection?.keyHint && <Button type="button" variant="ghost" className="text-muted-foreground" disabled={busy}
+          onClick={() => setDisconnecting(connection.revision)}>Disconnect provider</Button>}
       </div>
     </form>}
     {error && <Notice>{error}</Notice>}
+    {connection && <AlertDialog open={disconnecting !== undefined} onOpenChange={open => { if (!open) setDisconnecting(undefined); }} title={`Disconnect ${providerNames[connection.provider]}?`}
+      description={`The API key is deleted and must be entered again to use it.${connection.enabled ? " To stop for a while, pause the assistant instead: the key is kept." : ""}`}
+      confirmLabel="Disconnect" onConfirm={() => void run(async () => { await disable({ projectId, expectedRevision: disconnecting }); })}
+      alternative={connection.enabled ? { label: "Pause assistant", onSelect: () => setPause(true) } : undefined} />}
   </Surface>;
 }
 
@@ -133,96 +147,174 @@ const replyStates = {
   limited: "LINE reached a limit. Check the rate and message quota before retrying.",
 };
 
-function ReviewSuggestion({ draft, onClose }: { draft: LineAiDraft; onClose: () => void }) {
-  const { approve, dismiss } = useLineAiReviewActions();
-  const { busy, error, run } = useLineAiTask();
-  const [mode, setMode] = useState<"create" | "close" | "clarify">(
-    draft.target ? "close" : draft.canCreate && draft.suggestion.intent === "create" ? "create" : "clarify",
-  );
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const reply = String(form.get("reply"));
-    // This form belongs to a specific version the approver can see.
-    const ticketVersion = draft.target?.version;
-    if (mode === "close" && ticketVersion === undefined) return;
-    void run(async () => {
-      await approve({
-        draftId: draft._id,
-        decision: mode === "create"
-          ? { type: "create", title: String(form.get("title")), description: String(form.get("description")), reply }
-          : mode === "close" && ticketVersion !== undefined
-            ? { type: "close", ticketVersion, reply }
-            : { type: "clarify", reply },
-      });
-      onClose();
-    });
-  }
-  return <form className="grid gap-3" onSubmit={submit}>
-    <p className="whitespace-pre-wrap break-words rounded-md bg-muted p-3 text-sm">{draft.text}</p>
-    {draft.warning && <p className="text-sm text-muted-foreground">
-      {scanWarnings[draft.warning] ?? "A model suggestion was unavailable."} Review the message and prepare a response.
-    </p>}
-    {!!draft.suggestion.evidence.length && <ul className="list-disc space-y-1 break-words pl-5 text-sm text-muted-foreground">
-      {draft.suggestion.evidence.map((item, index) => <li key={index}>{item}</li>)}
-    </ul>}
-    <Field label="Action">
-      <Select value={mode}
-        onChange={event => setMode(event.target.value as typeof mode)} disabled={busy}>
-        {draft.canCreate && <option value="create">Create Ticket</option>}
-        {draft.target && <option value="close">Close {draft.target.number}</option>}
-        <option value="clarify">Ask for clarification</option>
-      </Select>
-    </Field>
-    {mode === "close" && draft.target && <p className="text-sm">{draft.target.title} · Move to Done</p>}
-    {mode === "create" && <>
-      <Field label="Ticket title">
-        <Input name="title" defaultValue={draft.suggestion.title ?? ""} maxLength={100} required disabled={busy} />
-      </Field>
-      <Field label="Ticket description">
-        <Textarea name="description" defaultValue={draft.suggestion.description ?? draft.text} maxLength={10000}
-          required disabled={busy} />
-      </Field>
-    </>}
-    <Field label={`Reply to ${draft.chatName}`}>
-      <Textarea key={mode} name="reply" defaultValue={mode === "clarify" ? draft.suggestion.reply ?? draft.replies.clarify : draft.replies[mode]}
-        maxLength={1800} required disabled={busy} />
-    </Field>
-    <div className="flex flex-wrap gap-2">
-      <Button type="submit" disabled={busy || (mode === "close" && !draft.target)}>
-        {mode === "create" ? "Create and send" : mode === "close" ? "Close and send" : "Send reply"}
-      </Button>
-      <Button type="button" variant="outline" disabled={busy}
-        onClick={() => void run(async () => { await dismiss({ draftId: draft._id }); onClose(); })}>Dismiss</Button>
-    </div>
-    {error && <Notice>{error}</Notice>}
-  </form>;
+type Mode = "create" | "close" | "clarify";
+const actionNames = { create: "Create and send", close: "Close and send", clarify: "Send reply" };
+const heldText = {
+  create: (seconds: number) => `Creating the Ticket and replying in ${seconds} s`,
+  close: (seconds: number) => `Closing the Ticket and replying in ${seconds} s`,
+  clarify: (seconds: number) => `Replying in ${seconds} s`,
+};
+/** Dismissing erases the message, so it stays a little longer than a reply. */
+const DISMISS_MS = 10_000;
+
+/** By suggestion, so one that waits can still be undone after a look at another screen. */
+const decisions = new Map<string, HeldAction>();
+function decisionOn(draftId: string) {
+  const held = decisions.get(draftId) ?? new HeldAction();
+  decisions.set(draftId, held);
+  return held;
 }
 
-export function LineAiReviews({ projectId }: { projectId: ProjectSummary["_id"] }) {
+/** What closing ends, for the person who approves it. */
+const stillOpen = ({ unanswered, stepsLeft }: NonNullable<LineAiDraft["target"]>) => [
+  unanswered && `Withdraws ${unanswered} unanswered ${unanswered === 1 ? "question" : "questions"}`,
+  stepsLeft && `${stepsLeft} ${stepsLeft === 1 ? "step" : "steps"} not done`,
+].filter(Boolean);
+
+/** The reply as LINE shows it: the server puts the Ticket number in, or adds it at the end. */
+function shownReply(reply: string, number?: string) {
+  if (!number) return reply;
+  return reply.includes("{ticket}") ? reply.replace(/\{ticket\}/g, number) : `${reply}\n${number}`;
+}
+
+function Suggestion({ draft, projectKey, nextFocus }: { draft: LineAiDraft; projectKey: string; nextFocus: () => HTMLElement | null }) {
+  const { approve, dismiss } = useLineAiReviewActions();
+  const { error, run } = useLineAiTask();
+  const allowed = { create: draft.canCreate, close: !!draft.target, clarify: true };
+  const suggested = draft.target ? "close" : draft.canCreate && draft.suggestion.intent === "create" ? "create" : "clarify";
+  const [picked, setPicked] = useState<Mode>();
+  const mode = picked && allowed[picked] ? picked : suggested;
+  const [title, setTitle] = useState(draft.suggestion.title ?? "");
+  const [description, setDescription] = useState(draft.suggestion.description ?? draft.text);
+  const [replies, setReplies] = useState<Partial<Record<Mode, string>>>({});
+  const reply = replies[mode] ?? (mode === "clarify" ? draft.suggestion.reply ?? draft.replies.clarify : draft.replies[mode]);
+  const ready = Boolean(reply.trim() && (mode !== "create" || (title.trim() && description.trim())));
+  const [editing, setEditing] = useState(!ready);
+
+  const [held] = useState(() => decisionOn(draft._id));
+  const until = useSyncExternalStore(held.subscribe, held.getUntil);
+  const waiting = useSyncExternalStore(held.subscribe, held.isActive);
+  const doing = useSyncExternalStore(held.subscribe, held.getName) as Mode | "dismiss" | undefined ?? "create";
+  const root = useRef<HTMLDivElement>(null);
+  const primary = useRef<HTMLButtonElement>(null);
+  const undo = useRef<HTMLButtonElement>(null);
+  // The buttons take each other's place: Undo while it waits, the main one when it is back.
+  const wasWaiting = useRef(waiting);
+  useEffect(() => {
+    if (wasWaiting.current === waiting) return;
+    wasWaiting.current = waiting;
+    if (document.activeElement === document.body || root.current?.contains(document.activeElement)) (waiting ? undo : primary).current?.focus();
+  }, [waiting]);
+
+  const settle = (work: () => Promise<string | undefined>) => {
+    const live = currentNotices();
+    return async () => {
+      const failure = await run(async () => {
+        const done = await work();
+        if (done && live()) toast.success(done);
+        if (root.current?.contains(document.activeElement)) nextFocus()?.focus();
+      });
+      if (failure && !root.current && live()) toast.error(`${draft.chatName} · ${failure}`);
+      return !failure;
+    };
+  };
+  function send(event: FormEvent) {
+    event.preventDefault();
+    // The Ticket as the approver sees it now, not as it is when the wait ends.
+    const { target } = draft;
+    if (waiting || !ready || (mode === "close" && !target)) return;
+    setEditing(false);
+    held.start(settle(async () => {
+      const receipt = await approve({
+        draftId: draft._id,
+        decision: mode === "create" ? { type: "create", title, description, reply }
+          : mode === "close" && target ? { type: "close", ticketVersion: target.version, seen: target.open, reply }
+            : { type: "clarify", reply },
+      });
+      return mode === "clarify" ? "Reply queued" : `${receipt.number} ${mode === "create" ? "created" : "closed"} and reply queued`;
+    }), { name: mode });
+  }
+  function dismissSoon() {
+    setEditing(false);
+    held.start(settle(async () => { await dismiss({ draftId: draft._id }); return undefined; }), { wait: DISMISS_MS, mustRun: false, name: "dismiss" });
+  }
+
+  const name = title.trim() || "message";
+  const ends = mode === "close" && draft.target ? stillOpen(draft.target) : [];
+  return <div ref={root} className="grid gap-3 border-t pt-3">
+    {waiting ? <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+      <span role="status" className="sr-only">{doing === "dismiss" ? `Dismissed “${name}”` : `${actionNames[doing]}: waiting 5 seconds.`}</span>
+      <span aria-hidden className="min-w-0 tabular-nums [overflow-wrap:anywhere]">
+        {doing === "dismiss" ? `Dismissed “${name}”` : until === undefined ? "Sending…" : <Countdown until={until} text={heldText[doing]} />}
+      </span>
+      <Button ref={undo} type="button" size="sm" variant="ghost" className="text-primary" busy={until === undefined} onClick={held.stop}><Undo2 aria-hidden />Undo</Button>
+      {doing !== "dismiss" && until !== undefined && <Button type="button" size="sm" variant="ghost" onClick={() => void held.now()}>Send now</Button>}
+    </div> : <form className="grid gap-3" onSubmit={send}>
+      <p className="text-xs text-muted-foreground">{draft.chatName} · {new Date(draft.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</p>
+      <p className="whitespace-pre-wrap break-words rounded-md bg-muted p-3 text-sm">{draft.text}</p>
+      {draft.warning && <p className="text-sm text-muted-foreground">
+        {scanWarnings[draft.warning] ?? "A model suggestion was unavailable."} Review the message and prepare a response.
+      </p>}
+      {editing ? <>
+        <Field label="Action">
+          <Select value={mode} onChange={event => setPicked(event.target.value as Mode)}>
+            {draft.canCreate && <option value="create">Create Ticket</option>}
+            {draft.target && <option value="close">Close {draft.target.number}</option>}
+            <option value="clarify">Ask for clarification</option>
+          </Select>
+        </Field>
+        {mode === "create" && <>
+          <Field label="Ticket title">
+            <Input value={title} onChange={event => setTitle(event.target.value)} maxLength={100} required />
+          </Field>
+          <Field label="Ticket description">
+            <Textarea value={description} onChange={event => setDescription(event.target.value)} maxLength={10000} required />
+          </Field>
+        </>}
+        <Field label={`Reply to ${draft.chatName}`}>
+          <Textarea value={reply} onChange={event => setReplies({ ...replies, [mode]: event.target.value })} maxLength={1800} required />
+        </Field>
+      </> : <dl className="grid gap-x-3 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)] [&_dt]:text-muted-foreground">
+        {mode === "create" && <><dt>New Ticket</dt><dd className="[overflow-wrap:anywhere]"><strong className="font-semibold">{title}</strong>
+          {description.trim() !== draft.text.trim() && <span className="block whitespace-pre-wrap">{description}</span>}</dd></>}
+        {mode === "close" && draft.target && <><dt>Close {draft.target.number}</dt><dd className="[overflow-wrap:anywhere]">{[draft.target.title, "Move to Done", ...ends].join(" · ")}</dd></>}
+        <dt>Reply</dt><dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{shownReply(reply, mode === "create" ? `${projectKey}-…` : mode === "close" ? draft.target?.number : undefined)}</dd>
+      </dl>}
+      {editing && ends.length > 0 && <p className="text-sm text-muted-foreground">{ends.join(" · ")}</p>}
+      {!!draft.suggestion.evidence.length && <Disclosure title="Why this suggestion">
+        <ul className="list-disc space-y-1 break-words pl-5 text-sm text-muted-foreground">
+          {draft.suggestion.evidence.map((item, index) => <li key={index}>{item}</li>)}
+        </ul>
+      </Disclosure>}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button ref={primary} type="submit" className="w-full sm:w-auto sm:min-w-44" disabled={!ready}>{actionNames[mode]}</Button>
+        <Button type="button" variant="outline" aria-expanded={editing} disabled={editing && !ready} onClick={() => setEditing(!editing)}>{editing ? "Done" : "Edit"}</Button>
+        <Button type="button" variant="ghost" className="text-muted-foreground" onClick={dismissSoon}>Dismiss</Button>
+      </div>
+      {error && <Notice>{error}</Notice>}
+    </form>}
+  </div>;
+}
+
+function Countdown({ until, text }: { until: number; text: (seconds: number) => string }) {
+  return text(useSecondsLeft(until));
+}
+
+export function LineAiReviews({ projectId, projectKey, connected }: { projectId: ProjectSummary["_id"]; projectKey: string; connected: boolean }) {
   const { results, status, loadMore } = useLineAiReviews(projectId);
   const replies = useLineAiReplies(projectId);
   const drafts = results.filter(item => item.state === "review");
   const unavailableCount = results.length - drafts.length;
   const { retryReply } = useLineAiReviewActions();
   const { busy, error, run } = useLineAiTask();
-  const [openId, setOpenId] = useState<LineAiDraft["_id"]>();
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Before a provider is connected there is nothing to suggest, and connecting it comes first.
+  if (!connected && !results.length && !replies.results.length) return null;
   return <Surface as="section" className="grid gap-3">
-    <h3 className="font-semibold">LINE Ticket suggestions</h3>
+    <h3 ref={heading} tabIndex={-1} className="font-semibold outline-none">LINE Ticket suggestions{drafts.length > 0 && ` (${drafts.length}${status === "Exhausted" ? "" : "+"})`}</h3>
     {status === "LoadingFirstPage" && <Loading label="Loading suggestions…" />}
     {status === "Exhausted" && !results.length && <EmptyState title="No suggestions to review." />}
-    {drafts.map(draft => (
-      <div key={draft._id} className="grid gap-3 border-t pt-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="min-w-0 break-words text-sm">{draft.chatName} · {draft.suggestion.title ?? "Review message"}</span>
-          <Button type="button" size="sm" variant="outline" aria-expanded={openId === draft._id}
-            onClick={() => setOpenId(openId === draft._id ? undefined : draft._id)}>
-            {openId === draft._id ? "Hide" : "Review"}
-          </Button>
-        </div>
-        {openId === draft._id && <ReviewSuggestion key={draft.target?.version ?? "new"} draft={draft} onClose={() => setOpenId(undefined)} />}
-      </div>
-    ))}
+    {drafts.map(draft => <Suggestion key={draft._id} draft={draft} projectKey={projectKey} nextFocus={() => heading.current} />)}
     {unavailableCount > 0 && <Notice tone="info">
       {unavailableCount === 1 ? "One suggestion is" : `${unavailableCount} suggestions are`} unavailable because access changed or the request expired.
     </Notice>}

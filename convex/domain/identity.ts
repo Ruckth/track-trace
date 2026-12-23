@@ -7,7 +7,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { components } from "../_generated/api";
 import {
-  CHALLENGE_MAX_FAILURES, CHALLENGE_TTL_MS, GOOGLE_FLOW_TTL_MS, PROJECT_INVITE_TTL_MS, STAFF_INVITE_TTL_MS,
+  CHALLENGE_MAX_FAILURES, CHALLENGE_TTL_MS, GOOGLE_FLOW_TTL_MS, INVITE_LABEL_LIMIT, PROJECT_INVITE_TTL_MS, STAFF_INVITE_TTL_MS,
   canonicalRecoveryCode, challengeCodeDigest, constantTimeEquals, encodeRecoveryCode, formatRecoveryCode,
   accessTokenSessionId, googleFlowAdmissible, newInvitationSecret, randomBytes, recoveryCodeDigest, secretDigest, sha256Hex,
   normalizeUsername, PASSWORD_MIN_CODE_POINTS,
@@ -392,7 +392,8 @@ export async function projectInvitationBySecret(ctx: Ctx, secret: string) {
   return await ctx.db.query("projectInvitations").withIndex("by_secret", (q) => q.eq("secretDigest", digest)).unique();
 }
 
-export async function createProjectInvitation(ctx: MutationCtx, projectId: Id<"projects">, createdByStaffId: Id<"staff">) {
+export async function createProjectInvitation(ctx: MutationCtx, projectId: Id<"projects">, createdByStaffId: Id<"staff">, name?: string) {
+  const label = Array.from(name?.trim() ?? "").slice(0, INVITE_LABEL_LIMIT).join("");
   const epoch = await namedIdentityEpoch(ctx, "invitation");
   // The pilot allowlist bounds which Projects can enroll customers.
   const project = await activeDeploymentProject(ctx, projectId);
@@ -400,7 +401,7 @@ export async function createProjectInvitation(ctx: MutationCtx, projectId: Id<"p
   const secret = newInvitationSecret();
   const now = Date.now();
   const invitationId = await ctx.db.insert("projectInvitations", {
-    eligibilityConfirmed: true, projectId, secretDigest: await secretDigest("project-invite", secret), status: "pending",
+    eligibilityConfirmed: true, ...(label ? { label } : {}), projectId, secretDigest: await secretDigest("project-invite", secret), status: "pending",
     expiresAt: now + PROJECT_INVITE_TTL_MS, createdByStaffId, createdAt: now, updatedAt: now, ...epochStamp(epoch),
   });
   await audit(ctx, "project_invitation.created", { actorStaffId: createdByStaffId, detail: project.key });

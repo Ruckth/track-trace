@@ -53,6 +53,16 @@ const en = {
   restoreStillArchived: (ticket: string) => `${ticket} is still archived. Review it before trying again.`,
   restoreUnresolved: (ticket: string) => `Couldn't confirm whether ${ticket} was restored. Check your connection, then review the archive before trying again.`,
   // Detail
+  changedTo: (status: string) => `Changed to “${status}”`,
+  changed: { assignment: "Assignment changed", withdrawn: "Questions withdrawn" },
+  sendingIn: (seconds: number) => `Sending in ${seconds} s`,
+  replyHeld: "Reply goes in 5 seconds.",
+  dontSend: "Don’t send",
+  sendNow: "Send now",
+  unansweredTitle: (count: number): string => count === 1 ? "The customer has not answered 1 question" : `The customer has not answered ${count} questions`,
+  unansweredBody: (ticket: string) => `Resolving ${ticket} withdraws what is still open. Undo brings it back.`,
+  unsentTitle: "A reply was not sent",
+  unsentBody: "Signing out deletes it. Cancel to open its Ticket and send it again.",
   archiveTitle: (ticket: string) => `Archive ${ticket}?`,
   origin: { staff: "Opened by staff", customer: "Opened by customer" },
   via: { codex: "via Codex", line: "via LINE" },
@@ -135,6 +145,16 @@ const th: typeof en = {
   restoreConfirmed: ticket => `กู้คืน ${ticket} แล้ว`,
   restoreStillArchived: ticket => `${ticket} ยังอยู่ในคลัง ตรวจสอบก่อนลองอีกครั้ง`,
   restoreUnresolved: ticket => `ยืนยันไม่ได้ว่ากู้คืน ${ticket} สำเร็จหรือไม่ ตรวจสอบการเชื่อมต่อ แล้วดูคลังก่อนลองอีกครั้ง`,
+  changedTo: status => `เปลี่ยนเป็น “${status}” แล้ว`,
+  changed: { assignment: "เปลี่ยนการมอบหมายแล้ว", withdrawn: "ยกเลิกคำถามแล้ว" },
+  sendingIn: seconds => `ส่งใน ${seconds} วินาที`,
+  replyHeld: "จะส่งคำตอบใน 5 วินาที",
+  dontSend: "เลิกส่ง",
+  sendNow: "ส่งเลย",
+  unansweredTitle: count => `ลูกค้ายังไม่ได้ตอบ ${count} คำถาม`,
+  unansweredBody: ticket => `ถ้าปิด ${ticket} คำถามที่ยังเปิดอยู่จะถูกยกเลิก เปลี่ยนใจแล้วกดเลิกทำได้`,
+  unsentTitle: "มีข้อความที่ยังส่งไม่สำเร็จ",
+  unsentBody: "ถ้าออกจากระบบ ข้อความนี้จะหายไป กดยกเลิกเพื่อกลับไปส่งใหม่",
   archiveTitle: ticket => `เก็บ ${ticket} เข้าคลัง?`,
   origin: { staff: "สร้างโดยเจ้าหน้าที่", customer: "สร้างโดยลูกค้า" },
   via: { codex: "ผ่าน Codex", line: "ผ่าน LINE" },
@@ -168,4 +188,5 @@ const th: typeof en = {
 };
 
 export type StaffCopy = typeof en;
-export function useStaffCopy(): StaffCopy { const { language } = useI18n(); return language === "th" ? th : en; }
+export const staffCopy = { en, th };
+export function useStaffCopy(): StaffCopy { return staffCopy[useI18n().language]; }

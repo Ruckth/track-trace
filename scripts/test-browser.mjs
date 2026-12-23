@@ -7,9 +7,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { localDeploymentName } from "./dev-reset-target.mjs";
 import { localAppOrigins } from "./worktree-ports.mjs";
-import { EVIDENCE_DIR, log, readManifest, reset, sanitize, updateManifest } from "./browser-evidence.ts";
+import { EVIDENCE_DIR, log, readManifest, redact, reset, sanitize, updateManifest } from "./browser-evidence.ts";
 
 const SUITES = ["workflows", "composer", "workspace", "customer-queue", "explore"];
 const argv = process.argv.slice(2);
@@ -95,8 +96,15 @@ try {
   if (flag !== "false") throw new StageError(`MEDIA_CLEANUP_ENABLED must be "false" on the local backend, found "${flag}"`);
   // Local-only identity: the test provider stands in for Google, and the local
   // identity sender records codes instead of sending them.
-  for (const [key, value] of Object.entries({ ...FIXTURE_ENV, UPLOAD_CALLBACK_SECRET: "local-only-callback-fixture", TICKET_APP_ORIGINS: localAppOrigins() })) {
+  for (const [key, value] of Object.entries({ ...FIXTURE_ENV, UPLOAD_CALLBACK_SECRET: "local-only-callback-fixture", TICKET_APP_ORIGINS: localAppOrigins(), LINE_AI_ENABLED: "true" })) {
     await stage(`fixture-env-${key.toLowerCase().replaceAll("_", "-")}`, ["env", "set", key, value]);
+  }
+  // The LINE fixture bot is sealed with this key, so one that is already set stays.
+  const names = (await stage("env-names", ["env", "list", "--names-only"], { capture: true })).split(/\s+/);
+  if (!names.includes("LINE_SECRETS_KEY")) {
+    const key = randomBytes(32).toString("base64");
+    redact(key);
+    await stage("fixture-env-line-secrets-key", ["env", "set", "LINE_SECRETS_KEY", key]);
   }
   process.env.BROWSER_FIXTURE = JSON.stringify(JSON.parse(await stage("seed", ["run", "seed:run", JSON.stringify({ largeDataset: true })], { capture: true })));
   await stage(`suite-${suite}`, ["dev", "--once", "--typecheck", "disable", "--start", "pnpm exec tsx scripts/browser-tests.ts"]);

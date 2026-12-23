@@ -14,7 +14,7 @@ async function loadConvexHttpClient() {
   return (await import("convex/browser")).ConvexHttpClient;
 }
 
-/** The authorized current status and lifecycle by ID, or null when the Ticket is unavailable to this session. */
+/** The authorized current status, lifecycle, version and open work by ID, or null when the Ticket is unavailable to this session. */
 export function useFreshTicket() {
   const client = useConvex();
   // The one-off client carries the live session's access token as its auth header.
@@ -26,6 +26,6 @@ export function useFreshTicket() {
     });
     if (accessToken) reader.setAuth(accessToken);
     const result = await reader.query(api.tickets.getWorkspaceTicket, { projectId, ticket: id });
-    return result ? { status: result.status, lifecycle: result.lifecycle } : null;
+    return result ? { status: result.status, lifecycle: result.lifecycle, version: result.version, steps: result.steps, openAsks: result.openAsks } : null;
   }, [client, accessToken]);
 }

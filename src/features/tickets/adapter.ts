@@ -46,8 +46,14 @@ export function useWorkspaceTicket(ticket: string | null, projectId: Id<"project
 export function useCustomerArchiveAdapter() {
   const convex = useConvex();
   const archive = useMutation(api.tickets.archiveTicket);
-  return { archive, read: (id: Id<"tickets">, projectId: Id<"projects">) =>
+  const restore = useMutation(api.tickets.restoreOwnTicket);
+  return { archive, restore, read: (id: Id<"tickets">, projectId: Id<"projects">) =>
     convex.query(api.tickets.customerArchiveState, { id, projectId }) };
+}
+
+/** What this customer archived themselves and can bring back. */
+export function useOwnArchivedTickets(projectId: Id<"projects"> | undefined) {
+  return useQuery(api.tickets.ownArchivedTickets, projectId ? { projectId } : "skip");
 }
 
 export function useSelectedTicket(id: Id<"tickets"> | null) {

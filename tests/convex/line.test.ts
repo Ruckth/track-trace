@@ -187,6 +187,41 @@ test("a stale approval cannot approve a newer enrollment", async () => {
   expect((await f.rows()).chats[0].state).toBe("active");
 });
 
+test("an approval or a rejection can be taken back, and a rejected chat approved later", async () => {
+  const f = await fixture();
+  await f.send([group()]);
+  await f.processEvents();
+  const { _id: chatId, joinedAt } = (await f.rows()).chats[0];
+  const set = (state: "pending" | "rejected" | "muted" | "active", undoing?: number) =>
+    f.t.mutation(api.line.setChatState, { token: f.token, chatId, joinedAt, state, undoing });
+  const approve = (rejected?: boolean) => f.t.mutation(api.line.updateChat, {
+    token: f.token, chatId, approve: true, joinedAt, notify: "own", allowCreate: false, ownerCustomerId: f.customer.customerId, rejected,
+  });
+  await expect(set("pending")).rejects.toThrow("LINE_CHAT_STATE_CHANGED");
+  const approved = await approve();
+  await set("pending", approved.revision);
+  const back = (await f.rows()).chats[0];
+  expect(back).toMatchObject({ state: "pending", ownerCustomerId: f.customer.customerId, allowCreate: false });
+  for (const field of ["approvedAt", "approvedBy", "assistantEnabledAt", "assistantOptIn"]) expect(back).not.toHaveProperty(field);
+
+  const rejected = await set("rejected");
+  await set("pending", rejected.revision);
+  const again = await set("rejected");
+  // An old Undo names an earlier decision, so it leaves this one alone.
+  await expect(set("pending", rejected.revision)).rejects.toThrow("LINE_CHAT_STATE_CHANGED");
+  await expect(set("active")).rejects.toThrow("LINE_CHAT_STATE_CHANGED");
+  // Somebody who still sees the chat as new cannot approve over the rejection.
+  await expect(approve()).rejects.toThrow("LINE_CHAT_STATE_CHANGED");
+  expect((await f.rows()).chats[0].state).toBe("rejected");
+  await approve(true);
+  expect((await f.rows()).chats[0]).toMatchObject({ state: "active", approvedBy: f.staff.staffId });
+  // Somebody approved it since: Undo of the rejection leaves that alone.
+  await expect(set("pending", again.revision)).rejects.toThrow("LINE_CHAT_STATE_CHANGED");
+  await expect(set("pending")).rejects.toThrow("LINE_CHAT_STATE_CHANGED");
+  await set("muted");
+  await expect(set("pending")).rejects.toThrow("LINE_CHAT_STATE_CHANGED");
+});
+
 test("rejoin processed before the preceding leave clears approval and overrides", async () => {
   const f = await fixture();
   await f.send([group()]);

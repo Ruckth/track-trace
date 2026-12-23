@@ -57,17 +57,23 @@ export function TurnRow({ ticketId, kind, example, questionCount, title, meta, l
 }
 
 /** Yes or No for a question; thumbs for "Is it fixed?". Neither stands out: the team wants the true answer. */
-export function YesNoButtons({ fixed = false, busy, onAnswer }: {
-  fixed?: boolean; busy: boolean; onAnswer: (yes: boolean) => void;
+export function YesNoButtons({ fixed = false, current, focusCurrent = false, busy, onAnswer }: {
+  fixed?: boolean;
+  /** The answer already given, while it is being changed. */
+  current?: boolean;
+  /** They took the place of the button that was pressed. */
+  focusCurrent?: boolean;
+  busy: boolean; onAnswer: (yes: boolean) => void;
 }) {
   const copy = useQuestionCopy();
   const Yes = fixed ? ThumbsUp : Check;
   const No = fixed ? ThumbsDown : X;
-  const pill = "rounded-full bg-card/80 shadow-sm hover:bg-card active:bg-card";
+  const pill = "rounded-full bg-card/80 shadow-sm hover:bg-card active:bg-card aria-pressed:bg-primary/10 aria-pressed:ring-1 aria-pressed:ring-primary";
+  const pressed = (yes: boolean) => current === undefined ? undefined : current === yes;
   return <>
-    <Button type="button" variant="ghost" className={pill} busy={busy}
+    <Button type="button" variant="ghost" className={pill} busy={busy} aria-pressed={pressed(true)} autoFocus={focusCurrent && current === true}
       onClick={() => onAnswer(true)}><Yes aria-hidden className={cn(fixed ? "text-tone-emerald" : "text-primary")} />{fixed ? copy.fixedYes : copy.yes}</Button>
-    <Button type="button" variant="ghost" className={pill} busy={busy}
+    <Button type="button" variant="ghost" className={pill} busy={busy} aria-pressed={pressed(false)} autoFocus={focusCurrent && current === false}
       onClick={() => onAnswer(false)}><No aria-hidden className={cn(fixed ? "text-tone-red" : "text-primary")} />{fixed ? copy.fixedNo : copy.no}</Button>
   </>;
 }

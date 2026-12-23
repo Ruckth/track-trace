@@ -37,6 +37,8 @@ import { useTicketOperations } from "./use-ticket-operations";
 import { currentNotices } from "./operation-notices";
 import { TicketOperationFailure } from "./operations";
 import { useFreshTicket } from "./adapters/fresh-ticket-status";
+import { useHeldReplies } from "./reply-drafts";
+import { finishHeldActions } from "@/lib/held-action";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { useWorkspaceNavigation, type ListView } from "./use-workspace-navigation";
 import { StaffViewSwitcher, StaffWorkspaceNavigation, type ProjectTool } from "./staff-workspace-navigation";
@@ -81,8 +83,15 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const [defaultView] = useState<ListView>(() => window.matchMedia("(max-width: 639px)").matches ? "queue" : "board");
   const nav = useWorkspaceNavigation("staff", defaultView);
   const { projects, current: project, select: selectProject } = useCurrentProject(nav.project, nav.selectProject);
+  const heldReplies = useHeldReplies();
   // Saved searches never outlive the signed-in session that made them.
   const composer = useComposer(project, async () => { clearSavedSearches(); await onLogout(); });
+  async function signOut() {
+    // What did not go keeps the session, so it can be sent again. Its form or a toast says why.
+    if (!await finishHeldActions()) return;
+    if (heldReplies.anyUnsent() && !await ask({ title: staffCopy.unsentTitle, description: staffCopy.unsentBody, confirmLabel: t("signOut") })) return;
+    await composer.signOut();
+  }
   // New Ticket shows only when the composer can open: a current Project or a kept draft.
   const canCompose = Boolean(project || composer.owner);
   const composerLabel = composer.foreignDraft
@@ -103,12 +112,36 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const moves = useTicketStatusMoves(project?._id, operations.status);
   const { s: stepCopy } = useStepCopy();
   const { ask, prompt: resolvePrompt } = useConfirm();
+  /** Sends a reply that has to go first, then returns the Ticket as that left it. Throws when either did not work. */
+  async function afterHeldReply<Shown extends Pick<TicketSummary, "_id" | "projectId" | "version">>(shown: Shown, closing: boolean) {
+    const version = await heldReplies.sendBefore(shown._id, shown.version, closing);
+    if (version === undefined) return shown;
+    // Without this look the question that just went would be missing from what the change ends.
+    const fresh = await readTicket(shown.projectId, shown._id);
+    if (!fresh) throw new Error("TICKET_UNAVAILABLE");
+    return { ...shown, ...fresh, version };
+  }
   /** Every way to resolve a Ticket passes here, so work that is left is never closed by accident. */
-  async function moveItem(item: Parameters<typeof moves.moveItem>[0] & Pick<TicketSummary, "steps">, status: TicketStatus) {
+  async function moveItem(shown: Parameters<typeof moves.moveItem>[0] & Pick<TicketSummary, "status" | "steps">, status: TicketStatus) {
+    let item: typeof shown;
+    const live = currentNotices();
+    // The reply may ask something, and a resolved Ticket takes none.
+    try { item = await afterHeldReply(shown, status === "done"); }
+    catch (error) {
+      // The reply's form, or a toast without it, says already why it did not go.
+      if (live() && !heldReplies.didNotGo(shown._id)) toast.error(`${formatTicketNumber(shown.ticketNumber, shown.projectKey)} · ${localizeError(error, t)}`);
+      return null;
+    }
+    if (item !== shown && item.status === status) return null;
     const left = item.steps ? item.steps.total - item.steps.done : 0;
-    if (status === "done" && left > 0 && !await ask({ title: stepCopy.leftTitle(left),
-      description: stepCopy.leftHint(formatTicketNumber(item.ticketNumber, item.projectKey)), confirmLabel: stepCopy.leftConfirm })) return null;
-    return moves.moveItem(item, status);
+    const unanswered = item.openAsks?.reduce((total, asked) => total + asked.questionCount, 0) ?? 0;
+    const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
+    // Another Project is open by now, and this question is not about it.
+    if (status === "done" && (left > 0 || unanswered > 0) && (!live() || !await ask({
+      title: unanswered ? staffCopy.unansweredTitle(unanswered) : stepCopy.leftTitle(left),
+      description: unanswered ? [staffCopy.unansweredBody(reference), left > 0 && stepCopy.leftTitle(left)].filter(Boolean).join(" ") : stepCopy.leftHint(reference),
+      confirmLabel: stepCopy.leftConfirm, confirmVariant: "default" }))) return null;
+    return moves.moveItem(item, status, live);
   }
   const busy = useMemo(() => new Set([...moves.busy, ...restoring]), [moves.busy, restoring]);
   // The signed-in staff viewer and active Project list already gate routing navigation.
@@ -260,7 +293,8 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   }
   async function archiveItem(id: TicketId) {
     if (!selected || selected._id !== id) return;
-    await operations.archive(selected);
+    const live = currentNotices();
+    await operations.archive(await afterHeldReply(selected, true), false, live);
   }
   const afterSubmit = (id?: TicketId) => {
     const draftProject = composer.project;
@@ -309,7 +343,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
           </Button>
         </>}
         legacyToolsEnabled={legacyToolsEnabled} lineEnabled={lineEnabled} t3Available={t3Available}
-        onArchive={archived => withSearch(() => { void nav.setFilter(archived ? "archive" : undefined); })} onSelectProject={chooseProject} onTool={openTool} onLogout={composer.signOut} owner={owner} signedInAs={viewer.email} />
+        onArchive={archived => withSearch(() => { void nav.setFilter(archived ? "archive" : undefined); })} onSelectProject={chooseProject} onTool={openTool} onLogout={signOut} owner={owner} signedInAs={viewer.email} />
       </div>
       <div className="mx-auto w-full min-w-0 py-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pt-4">
         {composer.hasDraft && !composer.open && composer.owner && composer.project &&

@@ -67,9 +67,24 @@ export async function unreadAskAlerts(ctx: Reader, ticketId: Id<"tickets">, askI
   return items.filter(item => item.askId && askIds.includes(item.askId) && item.readAt === undefined);
 }
 
-/** A withdrawn question leaves nothing to open, so no dot should ask for it. */
+/** A withdrawn question leaves nothing to open, so no dot should ask for it. Returns the ones the customer could see, oldest first. */
 export async function dropUnreadAskAlerts(ctx: MutationCtx, ticketId: Id<"tickets">, askIds: Id<"customerAsks">[]) {
-  for (const item of await unreadAskAlerts(ctx, ticketId, askIds)) await ctx.db.delete(item._id);
+  const items = await unreadAskAlerts(ctx, ticketId, askIds);
+  const ticket = items.length ? await ctx.db.get(ticketId) : null;
+  const member = ticket?.ownerCustomerId ? await inboxMembership(ctx, ticket.projectId, ticket.ownerCustomerId) : null;
+  const visible = member && await customerInboxReader(ctx, member);
+  const dropped: ("ask" | "reminder")[] = [];
+  for (const item of items.reverse()) {
+    if (await visible?.(item)) dropped.push(item.kind === "reminder" ? "reminder" : "ask");
+    await ctx.db.delete(item._id);
+  }
+  return dropped;
+}
+
+/** A status change that was taken back is no longer news. */
+export async function dropUnreadUpdate(ctx: MutationCtx, ticketId: Id<"tickets">, eventId: Id<"ticketEvents">) {
+  const items = await ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(200);
+  for (const item of items) if (item.eventId === eventId && item.readAt === undefined) await ctx.db.delete(item._id);
 }
 
 /** Each change advances the generation, so re-enabling never revives items from before a withdrawal. */

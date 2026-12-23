@@ -1,4 +1,4 @@
-import { ArrowUp, Braces, CalendarClock, Check, CircleAlert, Eye, Plus, Trash2 } from "lucide-react";
+import { ArrowUp, Braces, CalendarClock, Check, CircleAlert, Eye, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
@@ -46,7 +46,7 @@ export function QuestionEditor({ ticketId, reference, initial, onClose, returnFo
     content: initial.content, saved: initial.saved,
     save: args => actions.saveDraft({ ticketId, ...args }),
   }));
-  const { content, saved, status, error } = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const { content, saved, status, error, canUndo, canRedo } = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const { questions } = content;
   const [selected, setSelected] = useState(0);
   const index = Math.min(selected, questions.length - 1);
@@ -168,6 +168,17 @@ export function QuestionEditor({ ticketId, reference, initial, onClose, returnFo
     }
   }
 
+  /** Takes one step back or forward, and shows the question it changed. */
+  function step(way: "undo" | "redo") {
+    const before = content.questions;
+    store[way]();
+    const after = store.getSnapshot().content.questions;
+    const changed = after.findIndex((item, at) => item !== before[at]);
+    if (changed >= 0) setSelected(changed);
+    else if (after.length < before.length) setSelected(after.length - 1);
+    setSendError("");
+  }
+
   function openJson() {
     setJson({ text: isBlank(content) ? "" : JSON.stringify({ ...(content.title.trim() ? { title: content.title.trim() } : {}),
       questions: questions.map(item => item.answer === "text" ? { ...item, options: undefined } : item) }, null, 2) });
@@ -195,10 +206,14 @@ export function QuestionEditor({ ticketId, reference, initial, onClose, returnFo
         <Input aria-label={copy.titleLabel} placeholder={copy.titlePlaceholder} maxLength={ASK_LIMITS.title} className="min-w-0 flex-1"
           value={content.title} onChange={event => store.dispatch({ type: "title", title: event.target.value })} />
         <span role="status" className={cn("flex shrink-0 items-center gap-1 text-xs", status === "error" || status === "conflict" ? "text-destructive" : "text-muted-foreground")}>
-          {status === "saving" || status === "dirty" ? <><Spinner aria-hidden />{copy.saving}</>
-            : status === "saved" ? <><Check aria-hidden className="size-3.5 text-tone-emerald" />{copy.saved}</>
+          {status === "saving" || status === "dirty" ? <><Spinner aria-hidden /><span className="max-sm:sr-only">{copy.saving}</span></>
+            : status === "saved" ? <><Check aria-hidden className="size-3.5 text-tone-emerald" /><span className="max-sm:sr-only">{copy.saved}</span></>
               : status === "error" || status === "conflict" ? <><CircleAlert aria-hidden className="size-3.5" />{copy.notSaved}</> : null}
         </span>
+        <div className="flex shrink-0">
+          <IconButton label={copy.undo} aria-disabled={!canUndo} onClick={() => step("undo")}><Undo2 aria-hidden /></IconButton>
+          <IconButton label={copy.redo} aria-disabled={!canRedo} onClick={() => step("redo")}><Redo2 aria-hidden /></IconButton>
+        </div>
         <IconButton className="shrink-0 lg:hidden" label={copy.preview} aria-pressed={preview} variant={preview ? "secondary" : "ghost"}
           onClick={() => setPreview(!preview)}><Eye aria-hidden /></IconButton>
       </div>
