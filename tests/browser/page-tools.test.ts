@@ -330,7 +330,7 @@ test("a screen of the app becomes the start of a design that plays", () => inFol
   const code = await readFile(file, "utf8");
   assert.ok(Buffer.byteLength(code) < 64 * 1024);
   assert.match(code, /z-index:\d{9,}[;}]/, "a number a style may have");
-  assert.match(code, /<path fill-rule="evenodd"/, "the hole in an icon");
+  assert.match(code, /<path[^>]* fill-rule="evenodd"/, "the hole in an icon");
   assert.doesNotMatch(code, /<script|\bon\w+=|https?:|class="wide"/, "looks, not code");
   // What somebody wrote since then is never overwritten.
   assert.equal((await failure(grabScreen("/", { ...options, name: "before" }, stage))).code, "PAGE_FILES_EXIST");

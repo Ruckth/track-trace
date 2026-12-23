@@ -65,6 +65,8 @@ for (const [language, viewport] of [["en", { width: 1280, height: 800 }], ["th",
       const pages = await openPart(detail, copy(language, "pagesTitle"));
       const row = pages.getByRole("listitem").filter({ hasText: title });
       await row.getByText(copy(language, "pageStaffOnly")).waitFor();
+      // From the top: a button that is half scrolled under the fixed bar would count as too small.
+      await pages.evaluate(part => { for (let area = part.parentElement; area; area = area.parentElement) area.scrollTop = 0; });
       await expectAccessible(page, `page rows ${language}`);
       await row.getByRole("button", { name: copy(language, "openPageNamed", { name: title }), exact: true }).click();
 
