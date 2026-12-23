@@ -126,7 +126,7 @@ export async function readTemplatePage(path: string, options: { stage?: PageStag
 }
 
 /** Whether the file names something on a screen, so pictures have to be taken or were taken. */
-const asksForPictures = (source: string) => /"target"\s*:/.test(source);
+const asksForPictures = (source: string) => /"target"\s*:|"act"\s*:\s*"attach"/.test(source);
 
 export function contentError(problems: readonly PageProblem[]) {
   return inputError("PAGE_CONTENT_INVALID", `Fix ${problems.length === 1 ? "this" : `these ${problems.length} things`} in the content file:\n${problemLines(problems).map(line => `  ${line}`).join("\n")}`);

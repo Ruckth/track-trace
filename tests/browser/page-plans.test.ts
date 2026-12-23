@@ -263,6 +263,18 @@ for (const engine of engines) test(`what moves, how it works and the build order
   assert.deepEqual(errors, []);
 });
 
+for (const engine of engines) test(`loaded ahead, out of sight, nothing starts and nothing breaks (${engine})`, async () => {
+  await sample("booking");
+  const { page, errors } = await open(engine, "booking", phone, true);
+  // The app loads a page before it is opened, in a frame that is not on the screen.
+  await page.evaluate(() => { const ahead = document.createElement("iframe"); ahead.style.display = "none"; ahead.setAttribute("sandbox", "allow-scripts"); ahead.src = document.querySelector("iframe")!.src; ahead.id = "ahead"; document.body.append(ahead); });
+  await page.waitForTimeout(3000);
+  const ahead = page.frameLocator("#ahead");
+  assert.equal(await ahead.locator(".nd.past").count(), 0);
+  assert.match((await ahead.locator(".dcap .n").textContent())!, /^1\/6/);
+  assert.deepEqual(errors, []);
+});
+
 test("the dot walks the way back, and scrolling away holds the player", async () => {
   await sample("booking");
   const { page, errors } = await open("chromium", "booking", { viewport: { width: 390, height: 700 } });
