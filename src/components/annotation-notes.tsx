@@ -3,11 +3,11 @@ import { Clock3, MapPin, MessageCircle, Pencil, RotateCcw, Trash2 } from "lucide
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button, IconButton } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
-import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { formatClock, type Annotation, type MediaItem } from "@/lib/types";
 import { localizeError, useI18n } from "@/lib/i18n";
-import { MEDIA_ANNOTATION_MAX_LENGTH, mediaUxCopy } from "@/lib/media-ux-copy";
+import { mediaUxCopy } from "@/lib/media-ux-copy";
+import { AnnotationEditField } from "./annotation-text-field";
 
 function labelChipClass(active = false, touchTarget = false) {
   return cn(
@@ -102,7 +102,6 @@ export function AnnotationList({
   const deleted = [...deletedAnnotations].sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0));
   const editingAnnotation = editingId ? annotations.find((item) => item.id === editingId) : undefined;
   const hasUnsavedEdit = Boolean(editingAnnotation && editText !== editingAnnotation.text);
-  const nearCharLimit = editText.length >= MEDIA_ANNOTATION_MAX_LENGTH - 200;
 
   function guardDirtyEdit(action: () => void) {
     if (savingEdit) return;
@@ -168,30 +167,14 @@ export function AnnotationList({
               <div className="min-w-0 flex-1">
                 {isEditing ? (
                   <div className="space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                      <label htmlFor={editFieldId} className="font-medium text-foreground">
-                        {t("editComment", { label: annotation.label })}
-                      </label>
-                      <span
-                        role={nearCharLimit ? "status" : undefined}
-                        className={cn(
-                          "tabular-nums",
-                          nearCharLimit && "font-medium text-tone-amber",
-                          editText.length >= MEDIA_ANNOTATION_MAX_LENGTH && "text-destructive",
-                        )}
-                      >
-                        {copy.characterCount(editText.length, MEDIA_ANNOTATION_MAX_LENGTH)}
-                      </span>
-                    </div>
-                    <Textarea
+                    <AnnotationEditField
                       id={editFieldId}
-                      ref={editInputRef}
-                      autoFocus
-                      rows={3}
-                      value={editText}
-                      maxLength={MEDIA_ANNOTATION_MAX_LENGTH}
+                      annotation={annotation}
+                      text={editText}
                       disabled={savingEdit}
-                      onChange={(event) => setEditText(event.target.value)}
+                      rows={3}
+                      inputRef={editInputRef}
+                      onChange={setEditText}
                     />
                     <div className="flex justify-end gap-1">
                       <Button
