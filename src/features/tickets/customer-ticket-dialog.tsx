@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
 import { toast } from "sonner";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Loading } from "@/components/ui/loading";
@@ -26,7 +26,7 @@ export function CustomerTicketDialog(props: DetailNavigation & {
   ticket: Ticket | null | undefined;
   ticketId: string | null;
   /** Set while a question set is being answered; it takes the detail's place. */
-  answer?: Omit<ComponentProps<typeof AnswerView>, "ticket">;
+  answer?: Omit<ComponentProps<typeof AnswerView>, "ticket" | "fallback">;
 }) {
   const { t } = useI18n();
   const { archive, restore } = useCustomerArchiveAdapter();
@@ -62,7 +62,7 @@ export function CustomerTicketDialog(props: DetailNavigation & {
   }
 
   return <>
-    {props.answer && props.ticket ? <Suspense fallback={<Loading rows={3} />}><AnswerView {...props.answer} ticket={props.ticket} /></Suspense>
+    {props.answer && props.ticket ? <AnswerView {...props.answer} ticket={props.ticket} fallback={<Loading rows={3} />} />
       : <TicketDetailPanel {...props} role="customer" onArchiveRequest={archiveNow} />}
     {target && props.ticketId === target.ticket._id && <CustomerArchive key={target.ticket._id} ticket={target.ticket} failure={target.failure}
       unresolvedVersion={unresolved.current.get(target.ticket._id)} onUncertain={version => {

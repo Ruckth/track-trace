@@ -1,5 +1,5 @@
 import { ArrowLeft, Maximize2, Minimize2, ChevronLeft, ChevronRight, MessageCircleQuestion } from "lucide-react";
-import { Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import type { MediaViewerHandle } from "@/components/media-viewer";
 import { TicketStatusMark } from "@/components/ticket-status-mark";
@@ -80,9 +80,7 @@ export function TicketDetailPanel(props: PanelProps) {
   </> : ticket && <CustomerStatus ticket={ticket} />;
   const content = <>
     {ticket && <TicketListNotice key={`notice-${ticketId}`} inResults={props.inResults} archived={ticket.lifecycle === "archived"} />}
-    {ticket ? <Suspense fallback={<Loading rows={2} />}>
-      <DetailContent key={ticket._id} {...props} ticket={ticket} onViewerChange={handle => { viewer.current = handle; }} heading={heading} />
-    </Suspense>
+    {ticket ? <DetailContent key={ticket._id} {...props} ticket={ticket} onViewerChange={handle => { viewer.current = handle; }} heading={heading} fallback={<Loading rows={2} />} />
       : ticket === undefined ? <Loading rows={2} /> : <Notice>{t("ticketMissing")}</Notice>}
   </>;
   if (inline) return <section id={props.role === "customer" ? "customer-ticket-detail" : "staff-ticket-detail"} tabIndex={-1} ref={panel} onKeyDown={event => {

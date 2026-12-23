@@ -246,9 +246,9 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
         {guided && <DisclosureRow className="-mx-2" parts={[options]} />}
       </div>}
       {mediaEnabled !== false && (!guided || currentStep === 2) && <div id={mediaId} role="group" aria-label={t("stepMedia")} tabIndex={-1} className="space-y-2">
-        {mediaEnabled ? <Suspense fallback={pickerLoading}><MediaUploadField items={items} ticketTitle={title} onRenameAttachment={owner.renameAttachment} onItemsChange={setItems} onFilesAdded={owner.addFiles}
+        {mediaEnabled ? <MediaUploadField fallback={pickerLoading} items={items} ticketTitle={title} onRenameAttachment={owner.renameAttachment} onItemsChange={setItems} onFilesAdded={owner.addFiles}
           onEditImage={setEditingItem} onPreviewItem={openMedia} onRequestRemove={requestPendingItemRemoval}
-          annotationCounts={annotationCounts} disabled={!active || editsDisabled} /></Suspense> : pickerLoading}
+          annotationCounts={annotationCounts} disabled={!active || editsDisabled} /> : pickerLoading}
         {items.length ? <p className="text-sm leading-5 text-muted-foreground">{annotations.length ? t("pinSummary", { count: annotations.length }) : t("pinHint")}</p> : null}
       </div>}
       {!guided && <DisclosureRow className="-mx-2" parts={[options]} />}
