@@ -13,7 +13,7 @@ import { stepSummary, type StepSummary } from "./step_summary";
 
 type PublicTag = Pick<Doc<"ticketTags">, "_id" | "name" | "color">;
 
-function ticketTagResolver(ctx: QueryCtx | MutationCtx) {
+export function ticketTagResolver(ctx: QueryCtx | MutationCtx) {
   // Share in-flight reads within this query, including IDs whose tag was deleted.
   const reads = new Map<Id<"ticketTags">, Promise<PublicTag | null>>();
   return async (row: Doc<"tickets">): Promise<PublicTag[]> => {
@@ -192,18 +192,23 @@ export const pageTicketDetails = {
   },
 };
 
+/** Active Tickets per status, summed across shards. Callers settle Project access. */
+export async function projectTotals(ctx: QueryCtx, projectId: Id<"projects">) {
+  const rows = await ctx.db.query("ticketTotals")
+    .withIndex("by_project_status_shard", q => q.eq("projectId", projectId))
+    .collect();
+  const totals: Record<string, number> = {};
+  for (const row of rows) {
+    totals[row.status] = (totals[row.status] ?? 0) + row.count;
+  }
+  return totals;
+}
+
 export const laneTotals = queryOperation({
   args: { projectId: v.id("projects") },
   handler: async (ctx, args) => {
     await requireUsableProject(ctx, ctx.actor, args.projectId);
-    const rows = await ctx.db.query("ticketTotals")
-      .withIndex("by_project_status_shard", q => q.eq("projectId", args.projectId))
-      .collect();
-    const totals: Record<string, number> = {};
-    for (const row of rows) {
-      totals[row.status] = (totals[row.status] ?? 0) + row.count;
-    }
-    return totals;
+    return await projectTotals(ctx, args.projectId);
   },
 });
 
@@ -218,7 +223,7 @@ export const customerQueueIndexReady = queryOperation({
 });
 
 const SEARCH_LIMIT = 50;
-const OPEN_STATUSES = ["new", "acknowledged", "in_progress", "waiting"] as const;
+export const OPEN_STATUSES = ["new", "acknowledged", "in_progress", "waiting"] as const;
 const CUSTOMER_ACTIVE_STATUSES = ["new", "acknowledged", "in_progress"] as const;
 
 /** The index ranks each status independently and does not expose comparable

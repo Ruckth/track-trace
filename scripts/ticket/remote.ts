@@ -18,7 +18,7 @@ import type { PageBundle } from "./pages";
 import type { PlanInput, StepUpdate } from "../../shared/ticket-steps";
 import { pageFormData } from "../../shared/ticket-pages";
 import type { AskQuestion } from "../../shared/customer-asks";
-import { toStoredTicketStatus, type TicketStatus } from "./status";
+import { toStoredTicketStatus, type TicketStatus } from "../../shared/ticket-status-words";
 
 export type TicketDocument = TicketDetail;
 export type TicketAsk = FunctionReturnType<typeof api.asks.get>;

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { FileConfigStore, loadOrCreateConfig } from "../scripts/ticket/config";
 import { deploymentUrl, normalizeDeploymentUrl } from "../scripts/ticket/deployment";
+import { defaultDeps } from "../scripts/ticket/environment";
 import { TicketCliError } from "../scripts/ticket/errors";
 import { MacOsKeychainCredentialStore, type ProcessResult } from "../scripts/ticket/keychain";
 
@@ -63,16 +64,17 @@ test("deployment selection prefers explicit and saved URLs while production rema
   assert.equal(deploymentUrl(config, "prod", undefined, { TICKET_CONVEX_PROD_URL: "https://prod.example.com" }), "https://prod.example.com");
 });
 
-test("a development URL from the environment follows a fixed variable precedence", () => {
+test("a new machine uses the recorded development deployment, never the app's own backend variables", () => {
   const unsaved = { version: 1 as const, clientId: "client", deployments: {} };
-  const environment = {
-    TICKET_CONVEX_URL: "https://ticket.example.com",
-    CONVEX_URL: "https://convex.example.com",
-    VITE_CONVEX_URL: "https://vite.example.com",
-  };
-  assert.equal(deploymentUrl(unsaved, "dev", undefined, environment), "https://ticket.example.com");
-  assert.equal(deploymentUrl(unsaved, "dev", undefined, { CONVEX_URL: environment.CONVEX_URL, VITE_CONVEX_URL: environment.VITE_CONVEX_URL }), "https://convex.example.com");
-  assert.equal(deploymentUrl(unsaved, "dev", undefined, { VITE_CONVEX_URL: environment.VITE_CONVEX_URL }), "https://vite.example.com");
+  // What `pnpm dev` writes while the disposable backend runs.
+  const environment = { CONVEX_URL: "http://127.0.0.1:4030", VITE_CONVEX_URL: "http://127.0.0.1:4030" };
+  const saved = { ...process.env };
+  try {
+    for (const override of ["", "https://ticket.example.com"]) {
+      Object.assign(process.env, environment, { TICKET_CONVEX_URL: override });
+      assert.match(deploymentUrl(unsaved, "dev", undefined, defaultDeps("dev").env), override ? /^https:\/\/ticket\.example\.com$/ : /^https:\/\/[a-z]+-[a-z]+-\d+\.convex\.cloud$/);
+    }
+  } finally { for (const key of ["CONVEX_URL", "VITE_CONVEX_URL", "TICKET_CONVEX_URL"]) if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key]; }
   assert.throws(() => deploymentUrl(unsaved, "prod", undefined, environment), (error: unknown) => error instanceof TicketCliError && error.code === "DEPLOYMENT_NOT_CONFIGURED");
 });
 

@@ -230,7 +230,7 @@ async function fixtureFor(flow, key) {
   return null;
 }
 
-/** What an agent sends with `pnpm ticket steps`: progress, a question, and a page to check. */
+/** What an agent sends with `./ticket steps`: progress, a question, and a page to check. */
 async function agentWorks(ticket) {
   const send = (target, state, more = {}) => convex.mutation(api.steps.update, { token: staff.token, ticket: ref(ticket), updates: [{ target, state }], ...more });
   const html = `<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0;font:15px/1.5 system-ui;background:#eef1f5;color:#1c2430}main{max-width:320px;margin:20px auto;background:#fff;border-radius:12px;padding:20px}p{display:flex;justify-content:space-between;margin:0;padding:6px 8px}#total{font-size:24px;font-weight:700}</style>

@@ -6,7 +6,7 @@ import { lineCaptureTables } from "./line_capture_schema";
 
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { T3_DOCTOR_AUDIENCE } from "../shared/t3-doctor";
+import { T3_DOCTOR_AUDIENCE, T3_TICKET_AUDIENCE } from "../shared/t3-doctor";
 import { assignment, classification, routingTables } from "./routing_schema";
 import { shopTables } from "./shop_schema";
 import { askTables, customerCheckValidator, latestReplyValidator, openAskValidator } from "./ask_schema";
@@ -123,6 +123,23 @@ const ticketStateValidator = v.object({
 
 const ticketCreatedVia = v.union(v.literal("codex"), v.literal("line"));
 
+export const ticketKeyPermission = v.union(v.literal("read"), v.literal("change"));
+const staffKeyFields = {
+  selector: v.string(),
+  digest: v.string(),
+  epochTag: v.string(),
+  deployment: v.string(),
+  staffId: v.string(),
+  generation: v.number(),
+  projectId: v.id("projects"),
+  machineLabel: v.string(),
+  createdAt: v.number(),
+  expiresAt: v.number(),
+  revokedAt: v.optional(v.number()),
+  revokedBy: v.optional(v.string()),
+  replacedKeyId: v.optional(v.id("t3DoctorKeys")),
+};
+
 const uploadIntentStatus = v.union(
   v.literal("pending"),
   v.literal("expiring"),
@@ -179,25 +196,12 @@ export default defineSchema({
     pilotEpoch: v.optional(v.string()), preferenceGeneration: v.optional(v.number()),
   }).index("by_member", ["memberId"]).index("by_ticket", ["ticketId"])
     .index("by_member_read", ["memberId", "readAt"]),
-  t3DoctorKeys: defineTable({
-    selector: v.string(),
-    digest: v.string(),
-    epochTag: v.string(),
-    audience: v.literal(T3_DOCTOR_AUDIENCE),
-    deployment: v.string(),
-    staffId: v.string(),
-    generation: v.number(),
-    projectId: v.id("projects"),
-    hostId: v.string(),
-    machineLabel: v.string(),
-    releaseId: v.string(),
-    combinationId: v.string(),
-    createdAt: v.number(),
-    expiresAt: v.number(),
-    revokedAt: v.optional(v.number()),
-    revokedBy: v.optional(v.string()),
-    replacedKeyId: v.optional(v.id("t3DoctorKeys")),
-  }).index("by_selector", ["selector"])
+  // Personal staff keys. The audience decides what a key opens.
+  t3DoctorKeys: defineTable(v.union(
+    v.object({ ...staffKeyFields, audience: v.literal(T3_DOCTOR_AUDIENCE), hostId: v.string(), releaseId: v.string(), combinationId: v.string() }),
+    // `sessionId` is the key's own audit identity; it can never sign in.
+    v.object({ ...staffKeyFields, audience: v.literal(T3_TICKET_AUDIENCE), permission: ticketKeyPermission, sessionId: v.id("sessionAdmissions") }),
+  )).index("by_selector", ["selector"])
     .index("by_staff_created", ["staffId", "createdAt"])
     .index("by_staff_active", ["staffId", "generation", "epochTag", "revokedAt", "expiresAt"]),
 
@@ -359,7 +363,8 @@ export default defineSchema({
     staffId: v.optional(v.id("staff")),
     customerId: v.optional(v.id("customers")),
     generation: v.number(),
-    method: v.union(v.literal("google"), v.literal("password"), v.literal("clerk")),
+    // "key" rows belong to a Ticket key: `authSessionId` is not a session, so no browser can use one.
+    method: v.union(v.literal("google"), v.literal("password"), v.literal("clerk"), v.literal("key")),
     // Named pilot epoch the session was admitted under; absent outside a pilot.
     pilotEpoch: v.optional(v.string()),
     createdAt: v.number(),

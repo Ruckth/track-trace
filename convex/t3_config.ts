@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isLoopbackOrigin } from "../shared/pilot-settings";
 import { t3HostPattern, t3ReleaseIdPattern } from "../shared/t3-doctor";
 
 export function httpsUrl(value: string) {
@@ -42,6 +43,25 @@ export function t3Runtime() {
       || new Set(release.combinations.map(combo => combo.id)).size !== release.combinations.length) return null;
     return { epoch, release, issuing: process.env.T3_DOCTOR_ISSUANCE_ENABLED === "true" };
   } catch { return null; }
+}
+
+/**
+ * Ticket keys share the key secret but need no signed T3 release, so they have
+ * their own switch. Keys are bound to this deployment's HTTP origin.
+ */
+export function ticketKeyRuntime() {
+  const epoch = process.env.T3_DOCTOR_EPOCH;
+  const site = process.env.CONVEX_SITE_URL;
+  if (process.env.TICKET_KEYS_ENABLED !== "true" || !epoch || !t3HostPattern.test(epoch) || !site) return null;
+  try {
+    const { origin, protocol } = new URL(site);
+    return protocol === "https:" || isLoopbackOrigin(site) ? { epoch, deployment: origin } : null;
+  } catch { return null; }
+}
+
+/** Whether any kind of key can be issued or replaced now. */
+export function keyIssuanceAvailable() {
+  return Boolean(t3Runtime()?.issuing || ticketKeyRuntime());
 }
 
 const encoder = new TextEncoder();

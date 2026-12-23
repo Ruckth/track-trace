@@ -48,8 +48,8 @@ export async function verifyPilotEvidence(stage: Stage, raw: string, observed: u
   if ("privacyNotices" in target && (observation.webNotices?.th !== target.privacyNotices.th
     || observation.webNotices?.en !== target.privacyNotices.en)) throw new Error("Deployed privacy notices do not match approval");
   for (const runtime of [observation.convex, observation.uploadRuntime]) {
-    for (const key of ["T3_DOCTOR_ENABLED", "T3_DOCTOR_ISSUANCE_ENABLED"]) {
-      if (runtime[key] !== null && runtime[key] !== "false") throw new Error("Doctor must be closed for the manual pilot");
+    for (const key of ["T3_DOCTOR_ENABLED", "T3_DOCTOR_ISSUANCE_ENABLED", "TICKET_KEYS_ENABLED"]) {
+      if (runtime[key] !== null && runtime[key] !== "false") throw new Error("Agent keys must be closed for the manual pilot");
     }
   }
   const traffic = stage === "open" ? "open" : "closed";

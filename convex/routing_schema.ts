@@ -52,6 +52,8 @@ export const routingTables = {
   ticketAssignmentEvents: defineTable({
     projectId: v.id("projects"), ticketId: v.id("tickets"), version: v.number(),
     staffId: v.string(), source: assignment.fields.source,
+    /** Names the Ticket key a change came through. Absent on rows from before keys existed. */
+    sessionId: v.optional(v.id("sessionAdmissions")),
     before: v.optional(assignment), after: assignment,
     createdAt: v.number(),
   }).index("by_ticket", ["ticketId", "createdAt"]).index("by_project", ["projectId", "createdAt"]),

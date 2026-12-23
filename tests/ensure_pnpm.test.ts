@@ -62,9 +62,9 @@ test("an unrecognised caller is allowed rather than guessed at", () => {
   assert.equal(runGuard({ npm_config_user_agent: "deno/2.0.0" }).status, 0);
 });
 
-test("Ticket instructions use pnpm's direct script shorthand without forwarding a separator", () => {
+test("Ticket instructions use the launcher and never forward a separator through pnpm", () => {
   const instructions = readFileSync(AGENT_INSTRUCTIONS, "utf8");
-  assert.match(instructions, /pnpm ticket create --title/);
-  assert.match(instructions, /`pnpm ticket --help`/);
+  assert.match(instructions, /^\.\/ticket create --project/m);
+  assert.match(instructions, /`\.\/ticket help <command>`/);
   assert.doesNotMatch(instructions, /pnpm run --silent ticket --/);
 });

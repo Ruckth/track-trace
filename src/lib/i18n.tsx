@@ -39,7 +39,7 @@ const en = {
   captureExpired: "Expired",
   captureWithdrawn: "Withdrawn",
 
-  connectT3: "T3 Code connection",
+  connectT3: "Connect an agent",
   inboxIntake: "Receive new Tickets for intake", inboxAssignments: "Receive assignment updates",
   inboxNew: "New Ticket for intake", inboxAssigned: "Assigned to you",
   ticketInbox: "Ticket inbox", statusInboxPreference: "Receive status updates for this Project",
@@ -631,7 +631,7 @@ const th: Record<keyof typeof en, string> = {
   captureExpired: "หมดอายุ",
   captureWithdrawn: "ยกเลิกข้อความแล้ว",
 
-  connectT3: "การเชื่อมต่อ T3 Code",
+  connectT3: "เชื่อมต่อเอเจนต์",
   inboxIntake: "รับการแจ้งเตือน Ticket ใหม่สำหรับทีมรับเรื่อง", inboxAssignments: "รับการแจ้งเตือนเมื่อได้รับมอบหมาย",
   inboxNew: "Ticket ใหม่สำหรับทีมรับเรื่อง", inboxAssigned: "มอบหมายให้คุณ",
   ticketInbox: "กล่องข้อความ Ticket", statusInboxPreference: "รับการแจ้งเตือนสถานะของโปรเจกต์นี้",

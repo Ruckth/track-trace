@@ -2,7 +2,7 @@
 // Each stage is labelled, timed and logged (sanitized) under the evidence
 // directory so a bootstrap failure before any page opens is still diagnosable.
 // Run with tsx: it imports the TypeScript evidence helpers.
-import { LOCAL_IDENTITY_PLACEHOLDERS } from "./local-identity-env.mjs";
+import { FIXTURE_ENV, LOCAL_IDENTITY_PLACEHOLDERS } from "./local-identity-env.mjs";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -95,7 +95,7 @@ try {
   if (flag !== "false") throw new StageError(`MEDIA_CLEANUP_ENABLED must be "false" on the local backend, found "${flag}"`);
   // Local-only identity: the test provider stands in for Google, and the local
   // identity sender records codes instead of sending them.
-  for (const [key, value] of Object.entries({ LOCAL_FIXTURES_ENABLED: "true", IDENTITY_SENDER: "local", IDENTITY_CODE_KEY: "local-only-identity-code-key-0123456789abcdef", UPLOAD_CALLBACK_SECRET: "local-only-callback-fixture", TICKET_APP_ORIGINS: localAppOrigins() })) {
+  for (const [key, value] of Object.entries({ ...FIXTURE_ENV, UPLOAD_CALLBACK_SECRET: "local-only-callback-fixture", TICKET_APP_ORIGINS: localAppOrigins() })) {
     await stage(`fixture-env-${key.toLowerCase().replaceAll("_", "-")}`, ["env", "set", key, value]);
   }
   process.env.BROWSER_FIXTURE = JSON.stringify(JSON.parse(await stage("seed", ["run", "seed:run", JSON.stringify({ largeDataset: true })], { capture: true })));

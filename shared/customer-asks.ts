@@ -226,7 +226,7 @@ export function answerText(question: AskQuestion, answer: AskAnswer | undefined,
   return (answer?.choices ?? []).map(id => id === ASK_OTHER && answer?.other || choiceLabel(question, id, words)).join(", ") || words.none;
 }
 
-/** Answers as data, the same from `pnpm ticket answers` and the staff "Copy JSON". */
+/** Answers as data, the same from `./ticket answers` and the staff "Copy JSON". */
 export function answersData(questions: AskQuestion[], answers: AskAnswer[] = []) {
   return questions.map(question => {
     const answer = answers.find(item => item.questionId === question.id);

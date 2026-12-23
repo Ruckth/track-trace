@@ -4,6 +4,9 @@
 // local test provider (LOCAL_FIXTURES_ENABLED) stands in. Never run against a
 // shared deployment: this goes only through the local-only wrapper.
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 export const LOCAL_IDENTITY_PLACEHOLDERS = {
   CLERK_ISSUER_URL: "https://clerk.invalid",
@@ -31,4 +34,31 @@ export function pushLocalWithIdentityEnv(cwd = process.cwd()) {
   if (spawnSync("pnpm", ["convex:local"], { cwd, stdio: "inherit" }).status === 0) return 0;
   ensureLocalIdentityEnv(cwd, { strict: true });
   return spawnSync("pnpm", ["convex:local"], { cwd, stdio: "inherit" }).status ?? 1;
+}
+
+/** What the local test provider, invitation codes and Ticket keys need; the same values as docs/ticket-cli.md. */
+export const FIXTURE_ENV = {
+  LOCAL_FIXTURES_ENABLED: "true", IDENTITY_SENDER: "local", IDENTITY_CODE_KEY: "local-only-identity-code-key-0123456789abcdef",
+  TICKET_KEYS_ENABLED: "true", T3_DOCTOR_EPOCH: "10ca1".repeat(12) + "10ca",
+};
+
+/**
+ * Adds the sample Projects, people and Tickets, so `./ticket --local` and the
+ * local sign-in work without more setup. Values already set here are kept.
+ */
+export function seedLocalFixtures(cwd = process.cwd()) {
+  const local = (...args) => spawnSync("pnpm", ["--silent", "convex:local", ...args], { cwd, encoding: "utf8" });
+  const listed = local("env", "list", "--names-only");
+  if (listed.status !== 0) return false;
+  const present = new Set(listed.stdout.split(/\s+/));
+  const missing = Object.entries(FIXTURE_ENV).filter(([name]) => !present.has(name));
+  if (missing.length) {
+    const directory = mkdtempSync(path.join(tmpdir(), "local-fixtures-"));
+    try {
+      const file = path.join(directory, "fixtures.env");
+      writeFileSync(file, missing.map(([name, value]) => `${name}=${value}\n`).join(""));
+      if (local("env", "set", "--from-file", file).status !== 0) return false;
+    } finally { rmSync(directory, { recursive: true, force: true }); }
+  }
+  return local("run", "seed:run", "{}").status === 0;
 }

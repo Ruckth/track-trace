@@ -72,6 +72,36 @@ authorization.
   so one staff member cannot adopt another's request ID.
 - **Viewer.** `identity:viewer` returns the browser principal or `null`.
 
+## Ticket keys
+
+A Ticket key lets an agent act for one staff member in one Project without a
+browser session. Setup and use are in
+[ticket-cli.md](ticket-cli.md#ticket-keys); the T3 Code connection key, which opens
+no Tickets, is in [t3-connection.md](t3-connection.md).
+
+- **One key system.** Both kinds are rows of `t3DoctorKeys`, told apart by
+  `audience`. The audience is part of the stored digest, so neither kind works as
+  the other. They share issuing by emailed code, expiry, rotation, revocation and
+  the limit of three active keys per person.
+- **Storage.** The key is shown once. The table holds a public selector and an
+  HMAC-SHA-256 digest keyed by `T3_DOCTOR_EPOCH`, never the key.
+- **Check.** `requireTicketKey` runs in the same transaction as the work, so
+  nothing is cached. The key must match, be unexpired and unrevoked, belong to this
+  deployment and the current `T3_DOCTOR_EPOCH`, and its holder must be active at
+  the same `generation` and pilot epoch. Its Project must be active. Every failure
+  is the same `401 KEY_REJECTED`.
+- **Limits.** `permission` is `read` or `change`. Calls run as `staffRole: "staff"`
+  even when the holder is an Owner, and `ctx.onlyProjectId` limits the agent
+  operations to the key's Project.
+- **Attribution.** Each key has its own `sessionAdmissions` row (`method: "key"`),
+  written once when it is issued. Ticket events, assignment events and messages
+  store it as their session, and staff see the key's name in the history, the
+  assignment history and the conversation. Customers never do. Convex Auth has no such
+  session, so it cannot sign in.
+- **Doors.** `POST /v1/agent` (CLI and SDK) and `POST /mcp` accept the key only in
+  the `Authorization` header, refuse query strings and unknown origins, and call
+  the internal functions in `convex/ticket_keys.ts`.
+
 ## Endpoint inventory
 
 `scripts/check-arch.ts` pins every public registration to its policy
@@ -120,6 +150,7 @@ None of these are set on any shared deployment by this change.
 | `AUTH_REDIRECT_ORIGINS` | Comma-separated exact app origins (and `http://127.0.0.1:4271` for the CLI). Default `http://localhost:5173`. |
 | `IDENTITY_SENDER=resend`, `RESEND_IDENTITY_API_KEY`, `IDENTITY_SENDER_FROM` | Restricted identity sender for invitation and action codes. Unset pauses staff invitations and sensitive staff changes (`IDENTITY_SENDER_UNAVAILABLE`). |
 | `IDENTITY_CODE_KEY` | ≥32-character key for the keyed digest of 8-digit codes. |
+| `TICKET_KEYS_ENABLED=true`, `T3_DOCTOR_EPOCH` | Switch on [Ticket keys](#ticket-keys). The second is 64 lowercase hex characters; replacing it ends every key. |
 | `OWNER_BOOTSTRAP_GOOGLE_SUBJECT` | Exact issuer-qualified Clerk subject of the first Owner, as shown by the pending identity. |
 
 The disposable local backend gets inert Clerk placeholders from

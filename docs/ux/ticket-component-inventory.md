@@ -121,7 +121,7 @@ dark, English and Thai), **C** `tests/browser/components.test.ts` (mounted harne
 | Routing fields & local rules | `ticket-routing-fields`, `routing-settings` | Live | R rules |
 | Routing suggestions & review | `routing-suggestions` | Live | R review |
 | Operations health & retry | `staff-health` | Live; requeue confirmation kept | W, A operations health |
-| T3 Code connection | `connect-t3-code` | Live; secrets masked | W T3 settings |
+| Agent connection | `connect-t3-code`, `ticket-key-form` | Live; a new key is shown once | W T3 settings, `ticket-key.test.ts` |
 
 Gallery-only overall: the three-step wizard illustration, generic unmounted
 number/range editors, sample data, synthetic action menus, simplified sign-in,

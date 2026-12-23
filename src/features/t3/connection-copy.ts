@@ -1,5 +1,22 @@
 const en = {
-  title: "Connect T3 Code",
+  title: "Connect an agent",
+  t3Title: "T3 Code on a Mac",
+  keyName: "Name",
+  agentName: "My agent",
+  permission: "What the agent may do",
+  read: "Read",
+  change: "Read and change",
+  readHint: "Finds and reads Tickets in this Project.",
+  changeHint: "Also changes and creates Tickets, and can reply to customers, under your name.",
+  createKey: "Create key",
+  dayCount: (days: string) => `${days} days`,
+  copy: "Copy",
+  copyFailed: "Copying did not work. Select the text instead.",
+  ticketSecretHint: "Shown once. Save it as a secret, never in a chat or in code.",
+  forCode: "Cloud, CI and Linux: save it as the secret",
+  forApps: "Claude: add a custom connector with this address and the header “Authorization: Bearer KEY”. Only on a personal plan: a team connector would share your key.",
+  finished: "Done",
+  confirmReplaceTicket: "The current key stops at once. Put the new one in its place.",
   project: "Project",
   host: "Execution host",
   selectHost: "Select a verified macOS setup",
@@ -33,6 +50,7 @@ const en = {
   expires: "Expires",
   failed: "The request could not be completed. Check your access or request a new code.",
   invalidProof: "The verification code is invalid or expired.",
+  tooManyCodes: "Too many codes. Try again in 15 minutes.",
   limit: "Revoke an existing key or wait for it to expire. Each staff account can have three active keys.",
   duplicate: "This host already has an active key. Rotate it or revoke it before issuing another.",
   secret: "Your personal key",
@@ -41,10 +59,28 @@ const en = {
   confirmRevoke: "Revocation immediately ends access through this key.",
   sameExpiry: "Keep current expiry",
   confirmRotate: "Rotation immediately replaces the existing key. Import the replacement on the same Mac.",
-} as const;
+};
+export type ConnectionCopy = typeof en;
 
-const th: Record<keyof typeof en, string> = {
-  title: "เชื่อมต่อ T3 Code",
+const th: ConnectionCopy = {
+  title: "เชื่อมต่อเอเจนต์",
+  t3Title: "T3 Code บน Mac",
+  keyName: "ชื่อ",
+  agentName: "เอเจนต์ของฉัน",
+  permission: "สิ่งที่เอเจนต์ทำได้",
+  read: "อ่าน",
+  change: "อ่านและแก้ไข",
+  readHint: "ค้นหาและอ่าน Ticket ในโปรเจกต์นี้",
+  changeHint: "แก้ไขและสร้าง Ticket รวมถึงตอบลูกค้าได้ ในชื่อของคุณ",
+  createKey: "สร้างคีย์",
+  dayCount: days => `${days} วัน`,
+  copy: "คัดลอก",
+  copyFailed: "คัดลอกไม่สำเร็จ ให้เลือกข้อความแทน",
+  ticketSecretHint: "แสดงเพียงครั้งเดียว ให้เก็บเป็นความลับ ห้ามใส่ในแชทหรือในโค้ด",
+  forCode: "คลาวด์, CI และ Linux: บันทึกเป็นความลับชื่อ",
+  forApps: "Claude: เพิ่ม custom connector ด้วยที่อยู่นี้ และใส่ header “Authorization: Bearer คีย์” ใช้เฉพาะแพ็กเกจส่วนตัว เพราะตัวเชื่อมต่อของทีมจะแชร์คีย์ของคุณ",
+  finished: "เสร็จแล้ว",
+  confirmReplaceTicket: "คีย์เดิมจะหยุดทำงานทันที ให้ใส่คีย์ใหม่แทน",
   project: "โปรเจกต์",
   host: "เครื่องที่ใช้รัน",
   selectHost: "เลือกการตั้งค่า macOS ที่ตรวจสอบแล้ว",
@@ -78,6 +114,7 @@ const th: Record<keyof typeof en, string> = {
   expires: "หมดอายุ",
   failed: "ดำเนินการไม่สำเร็จ ตรวจสอบสิทธิ์หรือขอรหัสใหม่",
   invalidProof: "รหัสยืนยันไม่ถูกต้องหรือหมดอายุ",
+  tooManyCodes: "ขอรหัสบ่อยเกินไป ลองใหม่ในอีก 15 นาที",
   limit: "เพิกถอนคีย์เดิมหรือรอให้หมดอายุ บัญชีพนักงานแต่ละบัญชีมีคีย์ที่ใช้งานได้สูงสุดสามคีย์",
   duplicate: "เครื่องนี้มีคีย์ที่ใช้งานอยู่แล้ว เปลี่ยนหรือเพิกถอนคีย์ก่อนออกคีย์ใหม่",
   secret: "คีย์ส่วนตัวของคุณ",
@@ -88,6 +125,6 @@ const th: Record<keyof typeof en, string> = {
   confirmRotate: "การเปลี่ยนคีย์จะยกเลิกคีย์เดิมทันที ให้นำเข้าคีย์ใหม่บน Mac เครื่องเดิม",
 };
 
-export function connectionCopy(language: string) {
+export function connectionCopy(language: string): ConnectionCopy {
   return language === "th" ? th : en;
 }

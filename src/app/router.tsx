@@ -262,7 +262,7 @@ function DocumentTitle({ pathname }: { pathname: string }) {
   useEffect(() => {
     if (pathname === APP_PATHS.customerHome) document.title = t("yourTickets");
     if (pathname === APP_PATHS.staffHome) document.title = t("internalBoard");
-    if (pathname === APP_PATHS.staffT3Settings) document.title = "T3 Code";
+    if (pathname === APP_PATHS.staffT3Settings) document.title = t("connectT3");
     if (pathname === APP_PATHS.staffLineSettings) document.title = "LINE";
     if (pathname === APP_PATHS.staffShop) document.title = t("yourShop");
   }, [pathname, t]);

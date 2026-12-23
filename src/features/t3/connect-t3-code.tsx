@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogFooter } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -12,12 +13,23 @@ import { useI18n } from "@/lib/i18n";
 import { T3_DAY_MS, T3_MAX_KEY_DAYS, t3HostPattern, t3ProofIntent, t3ProviderNames } from "../../../shared/t3-doctor";
 import { useT3Connection, type ConnectionChange, type RequestT3Proof } from "./adapters/connection";
 import { connectionCopy } from "./connection-copy";
-
+import { TicketKeyForm } from "./ticket-key-form";
 
 function errorCode(error: unknown) {
   if (typeof error !== "object" || error === null || !("data" in error)) return "";
   const data = error.data;
   return typeof data === "object" && data !== null && "code" in data ? data.code : "";
+}
+
+/** A value to put somewhere else, with one tap to copy it. */
+function CopyLine({ value, label, onProblem }: { value: string; label: string; onProblem: () => void }) {
+  const [copied, setCopied] = useState(false);
+  return <Surface className="flex items-center gap-3">
+    <output className="min-w-0 flex-1 break-all font-mono text-sm">{value}</output>
+    <Button size="sm" variant="outline" type="button" onClick={() => void navigator.clipboard.writeText(value).then(() => setCopied(true), onProblem)}>
+      {copied ? <Check aria-hidden /> : <Copy aria-hidden />}{label}
+    </Button>
+  </Surface>;
 }
 
 type Pending = { change: ConnectionChange; challengeId: string };
@@ -37,6 +49,8 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
   const [pending, setPending] = useState<Pending | null>(null);
   const [code, setCode] = useState("");
   const [bearer, setBearer] = useState("");
+  /** Whether the key in play opens Tickets, rather than connecting T3 Code. */
+  const [ticketKey, setTicketKey] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [problem, setProblem] = useState("");
@@ -60,8 +74,8 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
     try {
       const { challengeId } = await requestProof(t3ProofIntent(next));
       setPending({ change: next, challengeId });
-    } catch {
-      setProblem(copy.failed);
+    } catch (error) {
+      setProblem(errorCode(error) === "RATE_LIMITED" ? copy.tooManyCodes : copy.failed);
     } finally {
       setBusy(false);
     }
@@ -108,15 +122,18 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
     }
   }
 
-  return <section className="mx-auto grid w-full max-w-3xl gap-6 p-4 sm:p-6" aria-labelledby="t3-settings-title">
-    <header>
-      <h1 id="t3-settings-title" className="text-xl font-semibold">{copy.title}</h1>
-      {settings && <p className="mt-1 break-all text-sm text-muted-foreground">{settings.account}</p>}
-    </header>
-    {!settings ? <Loading label={copy.loading} /> : settings.issuing && release ? (
+  return <section className="mx-auto grid w-full max-w-3xl gap-6 p-4 sm:p-6" aria-label={copy.title}>
+    {settings && <p className="break-all text-sm text-muted-foreground">{settings.account}</p>}
+    {!settings && <Loading label={copy.loading} />}
+    {settings?.ticketKeys && <TicketKeyForm copy={copy} projects={settings.projects} busy={busy}
+      onIssue={next => { setTicketKey(true); setIntent(next); void challenge(next); }} />}
+    {settings && !settings.ticketKeys && !settings.issuing && <p>{copy.unavailable}</p>}
+    {settings?.issuing && release && <section className="grid gap-3" aria-label={copy.t3Title}>
+      {settings.ticketKeys && <h2 className="text-base font-semibold">{copy.t3Title}</h2>}
       <Surface as="form" className="grid gap-4" onSubmit={event => {
         event.preventDefault();
         if (busy || !project || !combination || !t3HostPattern.test(hostId) || !machineLabel.trim()) return;
+        setTicketKey(false);
         setIntent({ kind: "issue", projectId: project._id, hostId, machineLabel, days: Number(days), releaseId: release.id, combinationId: combination.id });
       }}>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -158,7 +175,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
           <Button type="button" variant="outline" disabled={!project || !combination} onClick={() => void copySetup()}>{copy.copyPrompt}</Button>
         </div>
       </Surface>
-    ) : <p>{copy.unavailable}</p>}
+    </section>}
     {status && <Notice tone="success">{status}</Notice>}
     {!intent && problem && <Notice>{problem}</Notice>}
     {settings && <div className="grid gap-3">
@@ -176,14 +193,14 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
               <p className="font-medium">{key.machineLabel} · {key.project ?? copy.unknown}</p>
               {team && <p className="break-all">{key.account ?? key.staffId}</p>}
               <p className="text-muted-foreground">
-                {labels[key.state]} · {copy.expires} <time dateTime={new Date(key.expiresAt).toISOString()}>
+                {key.permission ? copy[key.permission] : "T3 Code"} · {labels[key.state]} · {copy.expires} <time dateTime={new Date(key.expiresAt).toISOString()}>
                   {new Date(key.expiresAt).toLocaleDateString(language)}
                 </time>
               </p>
             </div>
             <div className="flex gap-2">
-              {settings.issuing && key.own && key.state === "available" && <Button size="sm" variant="outline" type="button"
-                onClick={() => { setRotationMax(Math.floor((key.expiresAt - Date.now()) / T3_DAY_MS)); setRotationDays(""); setIntent({ kind: "rotate", keyId: key.keyId }); }}>
+              {(key.permission ? settings.ticketKeys : settings.issuing) && key.own && key.state === "available" && <Button size="sm" variant="outline" type="button"
+                onClick={() => { setTicketKey(Boolean(key.permission)); setRotationMax(Math.floor((key.expiresAt - Date.now()) / T3_DAY_MS)); setRotationDays(""); setIntent({ kind: "rotate", keyId: key.keyId }); }}>
                 {copy.rotate}
               </Button>}
               {key.state !== "revoked" && <Button size="sm" variant="outline" type="button"
@@ -197,7 +214,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
     </div>}
 
     <Dialog open={Boolean(intent)} onOpenChange={open => { if (!open && !busy) resetProof(); }}
-      title={intent?.kind === "revoke" ? copy.revoke : intent?.kind === "rotate" ? copy.rotate : copy.issue}>
+      title={intent?.kind === "revoke" ? copy.revoke : intent?.kind === "rotate" ? copy.rotate : ticketKey ? copy.createKey : copy.issue}>
       {pending ? <form className="grid gap-3" onSubmit={apply}>
         <p>{copy.proof}</p>
         <Field label={copy.code}>
@@ -205,13 +222,13 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
         </Field>
         {problem && <Notice>{problem}</Notice>}
         <DialogFooter busy={busy} onCancel={resetProof}>
-          <Button type="submit" busy={busy}>{intent?.kind === "revoke" ? copy.revoke : intent?.kind === "rotate" ? copy.rotate : copy.issue}</Button>
+          <Button type="submit" busy={busy}>{intent?.kind === "revoke" ? copy.revoke : intent?.kind === "rotate" ? copy.rotate : ticketKey ? copy.createKey : copy.issue}</Button>
         </DialogFooter>
       </form> : intent && <form className="grid gap-3" onSubmit={event => {
         event.preventDefault();
         if (!busy) void challenge(intent.kind === "rotate" && rotationDays ? { ...intent, days: Number(rotationDays) } : intent);
       }}>
-        <p>{intent.kind === "revoke" ? copy.confirmRevoke : intent.kind === "rotate" ? copy.confirmRotate : copy.proofInstructions}</p>
+        <p>{intent.kind === "revoke" ? copy.confirmRevoke : intent.kind === "rotate" ? (ticketKey ? copy.confirmReplaceTicket : copy.confirmRotate) : copy.proofInstructions}</p>
         {intent.kind === "rotate" && rotationMax >= 1 && <Field className="max-w-44" label={copy.days}>
           <Input type="number" min={1} max={rotationMax} placeholder={copy.sameExpiry} value={rotationDays} onChange={event => setRotationDays(event.target.value)} />
         </Field>}
@@ -221,9 +238,17 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
         </DialogFooter>
       </form>}
     </Dialog>
-    <Dialog open={Boolean(bearer)} onOpenChange={() => {}} dismissible={false} title={copy.secret} description={copy.secretHint}>
-      <Surface className="mb-4"><output className="block break-all font-mono text-sm" onCopy={event => event.preventDefault()}>{bearer}</output></Surface>
-      <Button type="button" onClick={() => setBearer("")}>{copy.done}</Button>
+    <Dialog open={Boolean(bearer)} onOpenChange={() => {}} dismissible={false} title={copy.secret} description={ticketKey ? copy.ticketSecretHint : copy.secretHint}>
+      {ticketKey ? <div className="mb-4 grid gap-3 text-sm">
+        <CopyLine value={bearer} label={copy.copy} onProblem={() => setProblem(copy.copyFailed)} />
+        <p>{copy.forCode} <code>TICKET_KEY</code></p>
+        {settings?.ticketKeys && <>
+          <p>{copy.forApps}</p>
+          <CopyLine value={settings.ticketKeys.mcpUrl} label={copy.copy} onProblem={() => setProblem(copy.copyFailed)} />
+        </>}
+        {problem && <Notice>{problem}</Notice>}
+      </div> : <Surface className="mb-4"><output className="block break-all font-mono text-sm" onCopy={event => event.preventDefault()}>{bearer}</output></Surface>}
+      <Button type="button" onClick={() => { setBearer(""); setProblem(""); }}>{ticketKey ? copy.finished : copy.done}</Button>
     </Dialog>
   </section>;
 }

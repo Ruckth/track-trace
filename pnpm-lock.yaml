@@ -160,6 +160,9 @@ importers:
       convex-test:
         specifier: 0.0.71
         version: 0.0.71(convex@1.49.0(react@19.2.8))
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       eslint:
         specifier: 9.39.5
         version: 9.39.5(jiti@1.21.7)

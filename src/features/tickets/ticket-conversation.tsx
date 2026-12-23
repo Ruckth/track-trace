@@ -5,6 +5,7 @@ import { Loading } from "@/components/ui/loading";
 import { MediaThumbs } from "@/components/media-thumbs";
 import { ShortTime } from "@/components/short-time";
 import { useI18n } from "@/lib/i18n";
+import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
 import type { Id } from "@convex/_generated/dataModel";
 import { formatClock, type MediaItem, type Ticket } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -143,7 +144,7 @@ function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOp
   message: Message; viewerRole: Message["role"]; onReply?: () => void; onOpenAsk?: (askId: string) => void;
   onJump?: () => void; onOpenMedia: (key: string) => void; onOpenEvidence: (evidence: AvailableMessageEvidence) => void;
 }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDate, language } = useI18n();
   const author = (role: Message["role"]) => t(role === viewerRole && role === "customer" ? "threadYou" : role === "staff" ? "threadTeam" : "threadCustomer");
   const quote = message.quote;
   const quoteText = quote && [
@@ -152,7 +153,7 @@ function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOp
   ].filter(Boolean).join(" · ");
   return <li data-message-id={message._id} tabIndex={-1}
     className="min-w-0 py-2 focus-visible:rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
-    <Post label={author(message.role)} role={message.role} at={message._creationTime}
+    <Post label={message.keyName ? `${author(message.role)} · ${ticketHistoryCopy(language).key} ${message.keyName}` : author(message.role)} role={message.role} at={message._creationTime}
       action={onReply && <IconButton size="sm" className="text-muted-foreground" hint={t("threadReply")} onClick={onReply}
         label={t("threadReplyTo", { name: author(message.role), date: formatDate(message._creationTime) })}>
         <Reply aria-hidden />

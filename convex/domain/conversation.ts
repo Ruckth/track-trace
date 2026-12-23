@@ -8,6 +8,7 @@ import { mediaItemValidator, messageEvidenceValidator, messageLinkValidator } fr
 import { expectsPlainAnswer, requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
 import { messageAsk } from "./asks";
 import { recordCustomerAlert } from "./inbox";
+import { keyNameReader } from "./key_audit";
 import { notifyStaffReply } from "./staff_inbox";
 import { validateMediaItems } from "../../shared/media-policy";
 import { pageUrl } from "../../shared/ticket-pages";
@@ -115,7 +116,10 @@ export const pageMessages = queryOperation({
       .order("desc").paginate({ ...args.paginationOpts, maximumRowsRead: 30, maximumBytesRead: 256_000 });
     const legacyAccess = await hasLegacyAccess(ctx);
     const mediaByKey = new Map(legacyAccess ? ticket.media.map(item => [item.key, item]) : []);
+    // Staff see which replies an agent sent with a Ticket key. A customer reads every reply as the team's.
+    const keyName = ctx.actor.role === "staff" ? keyNameReader(ctx) : undefined;
     const page = await Promise.all(result.page.map(async row => {
+      const key = await keyName?.(row.authorSessionId);
       const quoted = row.inReplyTo ? await ctx.db.get(row.inReplyTo) : null;
       const ask = row.askId && await messageAsk(ctx, ticket._id, row.askId, ctx.actor.role);
       const quotedAsk = quoted?.askId && await messageAsk(ctx, ticket._id, quoted.askId, ctx.actor.role);
@@ -130,6 +134,7 @@ export const pageMessages = queryOperation({
       const requestReply = effectiveRequestReply(row);
       return {
         _id: row._id, _creationTime: row._creationTime, role: row.role, body: hidden(ask) ? "" : row.body,
+        ...(key ? { keyName: key } : {}),
         ...(ask ? { ask } : {}),
         ...(row.inReplyTo ? { inReplyTo: row.inReplyTo } : {}),
         ...(quote ? { quote } : {}),
@@ -142,6 +147,26 @@ export const pageMessages = queryOperation({
     return { ...result, page };
   },
 });
+
+/** The newest thread messages, oldest first, for one-shot staff tool reads. */
+export async function recentMessages(ctx: QueryCtx, ticket: Doc<"tickets">, limit: number) {
+  if (!ticket.ownerCustomerId || limit < 1) return { messages: [], hasMore: false };
+  const rows = await ctx.db.query("ticketMessages").withIndex("by_ticket", q => q.eq("ticketId", ticket._id))
+    .order("desc").take(limit + 1);
+  const legacyAccess = await hasLegacyAccess(ctx);
+  const mediaByKey = new Map(legacyAccess ? ticket.media.map(item => [item.key, item.name]) : []);
+  const messages = await Promise.all(rows.slice(0, limit).reverse().map(async row => {
+    const link = await hydrateLink(ctx, ticket._id, row.link, legacyAccess);
+    const files = (row.mediaKeys ?? []).flatMap(key => mediaByKey.get(key) ?? []);
+    return {
+      role: row.role, body: row.body, at: row._creationTime,
+      ...(link?.url ? { link: link.url } : {}),
+      ...(files.length ? { files } : {}),
+      ...(effectiveRequestReply(row) ? { asked: true as const } : {}),
+    };
+  }));
+  return { messages, hasMore: rows.length > limit };
+}
 
 export const openReplyRequest = queryOperation({
   args: { id: v.id("tickets") },
@@ -156,6 +181,12 @@ export const openReplyRequest = queryOperation({
     return { _id: row._id, body: row.body, ...(link ? { link } : {}) };
   },
 });
+
+/** The message this request id already sent on the Ticket: a repeated call is a retry. */
+export async function messageSentBy(ctx: QueryCtx, ticketId: Id<"tickets">, requestId: string) {
+  return await ctx.db.query("ticketMessages").withIndex("by_ticket_request", q =>
+    q.eq("ticketId", ticketId).eq("requestId", normalizeRequestId(requestId))).unique();
+}
 
 export const sendMessage = mutationOperation({
   args: {
@@ -200,8 +231,7 @@ export const sendMessage = mutationOperation({
     const mediaKeys = media.map(item => item.key);
     const requestId = normalizeRequestId(args.requestId);
 
-    const previous = await ctx.db.query("ticketMessages").withIndex("by_ticket_request", q =>
-      q.eq("ticketId", args.id).eq("requestId", requestId)).unique();
+    const previous = await messageSentBy(ctx, args.id, requestId);
     if (previous) {
       if (previous.role !== actor.role || previous.customerId !== actor.customerId || previous.staffId !== actor.staffId
         || previous.body !== body || previous.inReplyTo !== args.inReplyTo || effectiveRequestReply(previous) !== requestReply

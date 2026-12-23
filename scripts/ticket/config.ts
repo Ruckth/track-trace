@@ -84,7 +84,7 @@ export class FileConfigStore implements ConfigStore {
     return authError(
       "CONFIG_INVALID",
       `Ticket CLI configuration is invalid at ${this.path}.`,
-      "Repair or remove the file, then run `pnpm ticket login`.",
+      "Repair or remove the file, then run `./ticket login`.",
     );
   }
 }

@@ -49,7 +49,8 @@ export function TicketHistory({ id, staff }: { id: Id<"tickets">; staff: boolean
         return <li key={entry.event._id} className="break-words py-2 text-sm">
           {(index === 0 || day.format(events[index - 1].event.createdAt) !== date) &&
             <h3 className="mb-2 font-semibold">{date}</h3>}
-          {staff && <span className="mr-2 text-xs text-muted-foreground">{copy[entry.event.actorRole ?? "unknown"]}</span>}
+          {staff && <span className="mr-2 text-xs text-muted-foreground">{copy[entry.event.actorRole ?? "unknown"]}
+            {entry.kind === "ticket" && entry.event.keyName ? ` · ${copy.key} ${entry.event.keyName}` : ""}</span>}
           {entry.kind === "ticket"
             ? <TicketActivityEntry event={entry.event} tags={tags} tagsLoading={includeTags && tags === undefined} />
             : <AnnotationActivityEntry event={entry.event} />}

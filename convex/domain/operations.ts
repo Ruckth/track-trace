@@ -1,4 +1,5 @@
 import { patchMediaJob } from "./media_jobs";
+import { keyNameReader } from "./key_audit";
 import { queryOperation, mutationOperation } from "./operation";
 import { ticketDetail, resolveTicketTags } from "./reads";
 import { v } from "convex/values";
@@ -112,6 +113,14 @@ function publicTicketEvent(event: Doc<"ticketEvents">, mediaEnabled: boolean, ro
   };
 }
 
+/** Staff also see which Ticket key a change came through. */
+async function publicTicketEvents(ctx: QueryCtx, events: Doc<"ticketEvents">[], mediaEnabled: boolean, role: Actor<Id<"customers">>["role"]) {
+  const keyName = keyNameReader(ctx);
+  return await Promise.all(events.map(async event => ({
+    ...publicTicketEvent(event, mediaEnabled, role), keyName: role === "staff" ? await keyName(event.sessionId) : undefined,
+  })));
+}
+
 /** Loads an active ticket the actor is allowed to change. */
 export async function requireWritableTicket(
   ctx: MutationCtx,
@@ -198,11 +207,10 @@ export const listTicketActivity = queryOperation({
       .order("desc")
       .take(actor.role === "staff" ? visibleLimit : 120);
     const mediaEnabled = legacyMediaEnabled();
-    return events
+    return await publicTicketEvents(ctx, events
       .filter(event => (mediaEnabled || (event.action !== "media_attached" && event.action !== "annotation_changed"))
         && (actor.role === "staff" || (event.action !== "urgency_changed" && event.action !== "urgency_undone")))
-      .slice(0, visibleLimit)
-      .map(event => publicTicketEvent(event, mediaEnabled, actor.role));
+      .slice(0, visibleLimit), mediaEnabled, actor.role);
   },
 });
 
@@ -227,7 +235,7 @@ export const pageTicketActivity = queryOperation({
         role === "staff" ? true : q.and(q.neq(q.field("action"), "urgency_changed"), q.neq(q.field("action"), "urgency_undone")),
       ))
       .paginate(historyPageOptions(args.paginationOpts));
-    return { ...result, page: result.page.map(event => publicTicketEvent(event, mediaEnabled, role)) };
+    return { ...result, page: await publicTicketEvents(ctx, result.page, mediaEnabled, role) };
   },
 });
 

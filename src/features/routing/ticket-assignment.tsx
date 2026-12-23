@@ -13,6 +13,7 @@ import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { Surface } from "@/components/ui/surface";
 import { localizeError, useI18n } from "@/lib/i18n";
+import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
 import type { Ticket } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type { TicketRoutingClassification } from "../../../shared/ticket-routing";
@@ -215,7 +216,7 @@ function AssignmentEditor({ ticket, assignment, settings }: {
           <span className="font-medium text-foreground">{event.assignee ?? copy.unassigned}</span>
           {event.area && ` · ${settings.policy.areas.find(item => item.code === event.area)?.[language] ?? event.area}`}
           {event.held && ` · ${copy.held}`}
-          <div>{[event.reviewer, formatDate(event.date)].filter(Boolean).join(" · ")}</div>
+          <div>{[event.reviewer, event.keyName && `${ticketHistoryCopy(language).key} ${event.keyName}`, formatDate(event.date)].filter(Boolean).join(" · ")}</div>
         </li>)}
       </ul>
     </Disclosure>}

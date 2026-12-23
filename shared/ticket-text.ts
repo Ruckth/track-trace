@@ -1,0 +1,103 @@
+/**
+ * Compact text for agents. Lists are a header line plus one comma-separated line
+ * per Ticket with the title last, so nothing needs quoting. Customer text is
+ * always indented: it can never look like the tool's own output.
+ */
+import type { ChangedTicket, CreatedTicket, FoundTickets, Overview, Ticket, TicketPreview, TicketRow } from "./ticket-agent";
+
+const DAY = 86_400_000;
+
+function age(at: number, now: number) {
+  const past = Math.max(0, now - at);
+  if (past < 3_600_000) return `${Math.floor(past / 60_000)}m`;
+  if (past < 2 * DAY) return `${Math.floor(past / 3_600_000)}h`;
+  return `${Math.floor(past / DAY)}d`;
+}
+const stamp = (at: number) => `${new Date(at).toISOString().slice(0, 16)}Z`;
+const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
+const indented = (value: string) => value.split(/\r?\n/).map(line => `  ${line}`).join("\n");
+const size = (bytes: number) => bytes < 1_048_576 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1_048_576).toFixed(1)} MB`;
+
+const COLUMNS = "ref,status,version,urgency,assignee,tags,updated,title";
+function rowLine(row: TicketRow, now: number) {
+  return [row.ref, row.status, row.version, row.urgency ?? "", row.assignee ?? "", row.tags?.join(";") ?? "", age(row.updatedAt, now),
+    `${row.archived ? "[archived] " : ""}${oneLine(row.title)}`].join(",");
+}
+export const table = (rows: TicketRow[], now = Date.now()) => [COLUMNS, ...rows.map(row => rowLine(row, now))].join("\n");
+
+export function overviewText(result: Overview, deployment: string, now = Date.now()) {
+  const mine = result.mine.length
+    ? [`Open and assigned to you${result.mineHasMore ? " (latest 10; `find --assignee me --status open` lists all)" : ""}:`, table(result.mine, now)]
+    : ["No open Tickets are assigned to you."];
+  return [
+    `${deployment}: signed in as ${result.staff.name} (${result.staff.role})`,
+    "project,new,acknowledged,in_progress,waiting_for_customer,resolved,name",
+    ...result.projects.map(({ key, name, totals }) =>
+      [key, totals.new, totals.acknowledged, totals.in_progress, totals.waiting_for_customer, totals.resolved, oneLine(name)].join(",")),
+    ...mine,
+  ].join("\n");
+}
+
+export function foundText({ tickets, hasMore, after, search }: FoundTickets, now = Date.now()) {
+  if (!tickets.length) return "0 Tickets match.";
+  const count = `${tickets.length} Ticket${tickets.length === 1 ? "" : "s"}`;
+  const words = !search ? "" : search.matchedWords === search.words ? " with every word" : ` with ${search.matchedWords} of ${search.words} words`;
+  const rest = after ? `more: --after ${after}` : hasMore ? "more match, narrow the search" : search?.weakerHidden ? "weaker matches hidden, search fewer words to see them" : "no more";
+  return `${count}${words}; ${rest}\n${table(tickets, now)}`;
+}
+
+function detail(ticket: Ticket, descriptionChars: number) {
+  const facts = [
+    ticket.ref, ticket.status, `version ${ticket.version}`, ...(ticket.archived ? ["ARCHIVED"] : []),
+    ...(ticket.urgency === undefined ? [] : [`urgency ${ticket.urgency}`]), `assignee ${ticket.assignee ?? "none"}`,
+    ...(ticket.tags ? [`tags ${ticket.tags.join(";")}`] : []), `from ${ticket.origin}`, `created ${stamp(ticket.createdAt)}`, `updated ${stamp(ticket.updatedAt)}`,
+  ];
+  const lines = [facts.join(", "), `Title: ${oneLine(ticket.title)}`];
+  const description = ticket.description.trim();
+  if (description) lines.push("Description:", indented(description.slice(0, descriptionChars)));
+  if (description.length > descriptionChars) lines.push(`(${description.length - descriptionChars} more characters: get ${ticket.ref})`);
+  if (ticket.files.length) lines.push(`Files (${ticket.files.length}):`, ...ticket.files.map(file => `  ${oneLine(file.name)}, ${file.type}, ${size(file.size)}, ${file.url}`));
+  if (ticket.notes.length) lines.push(`Notes on files (${ticket.notes.length}):`, ...ticket.notes.map(note =>
+    `  ${oneLine(note.file)} ${"time" in note && note.time !== undefined ? `at ${note.time}s` : "x" in note ? `at ${note.x},${note.y}` : ""}: ${oneLine(`${note.label} ${note.text}`)}`));
+  if (ticket.messages.length) {
+    lines.push(`Messages (latest ${ticket.messages.length}${ticket.moreMessages ? "; --messages 30 for more" : ""}, oldest first):`);
+    for (const message of ticket.messages) {
+      const extra = [message.asked ? "asked for a reply" : "", message.files ? `${message.files} files` : "", message.link ?? ""].filter(Boolean).join(", ");
+      lines.push(`  [${stamp(message.at)} ${message.role}${extra ? `, ${extra}` : ""}]`, ...(message.body ? [indented(indented(message.body))] : []));
+    }
+  } else if (!ticket.canReply && !ticket.archived) lines.push("No customer is linked, so this Ticket takes no replies.");
+  if (ticket.pages.length) lines.push(`Pages (${ticket.pages.length}):`, ...ticket.pages.map(page => `  ${page.url} (${page.pageId})`));
+  if (ticket.history.length) lines.push("History (newest first):", ...ticket.history.map(event =>
+    `  ${stamp(event.at)} ${event.by}${event.key ? ` through key "${oneLine(event.key)}"` : ""} ${event.action}${event.from ? ` ${event.from} -> ${event.to}` : ""}`));
+  return lines.join("\n");
+}
+export const ticketsText = (tickets: Ticket[], descriptionChars = Infinity) => tickets.map(ticket => detail(ticket, descriptionChars)).join("\n\n");
+
+export function changedText(rows: ChangedTicket[], now = Date.now()) {
+  const same = rows.filter(row => !row.changed).map(row => row.ref);
+  const moved = rows.filter(row => row.previousStatus !== row.status).map(row => `${row.ref} ${row.previousStatus} -> ${row.status}`);
+  return [
+    `${rows.length - same.length} changed${same.length ? `, already so: ${same.join(", ")}` : ""}${moved.length ? ` (${moved.join("; ")})` : ""}`,
+    table(rows, now),
+  ].join("\n");
+}
+
+type Failure = { code: string; message: string; hint?: string; requestId?: string; cleanupUnknown?: boolean };
+export function errorText({ code, message, hint, requestId, cleanupUnknown }: Failure) {
+  return [`error ${code}: ${message}`, hint, requestId && `Retry with --request-id ${requestId}; a new id could create a duplicate.`,
+    cleanupUnknown && "Uploaded files could not be confirmed as removed."].filter(Boolean).join("\n");
+}
+
+/** Text for the existing create, image, page and session commands. */
+export const commandText = {
+  created: (value: CreatedTicket) =>
+    value.created ? `created ${value.ticket}, ${value.status}, version ${value.version}` : `${value.ticket} already existed for request ${value.requestId}; nothing was created`,
+  preview: ({ ticket }: TicketPreview) =>
+    [`valid, not created: project ${ticket.project ?? "(only one)"}, ${ticket.media.length} images`, `Title: ${oneLine(ticket.title)}`, ...(ticket.description ? ["Description:", indented(ticket.description)] : [])].join("\n"),
+  attached: ({ ticket }: { ticket: { ticket: string; version: number; mediaCount: number } }) => `${ticket.ticket} now has ${ticket.mediaCount} files, version ${ticket.version}`,
+  published: (page: { ticket: string; url: string; pageId: string; created: boolean; fileCount: number }) =>
+    `${page.url}\n${page.created ? "published" : "already published"} on ${page.ticket}, ${page.fileCount} files, page ${page.pageId}`,
+  pages: (value: { ticket: string; pages: Array<{ url: string; pageId: string; publishedAt: number }> }) =>
+    value.pages.length ? value.pages.map(page => `${page.url} (page ${page.pageId}, ${stamp(page.publishedAt)})`).join("\n") : `${value.ticket} has no published pages.`,
+  revoked: (value: { ticket: string; pageId: string }) => `page ${value.pageId} on ${value.ticket} no longer opens`,
+};

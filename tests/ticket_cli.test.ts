@@ -25,7 +25,7 @@ import { COMMAND_REGISTRY, commandDiscoveryOutput, humanHelp } from "../scripts/
 import type { TicketRef } from "../scripts/ticket/cli";
 import type { SessionTokens, TicketAttachInput, TicketDocument, TicketPagePublishInput, TicketRemote, TicketSteps } from "../scripts/ticket/remote";
 import { classifyRemoteError, runTicketCli, type TicketCliDeps } from "../scripts/ticket/run";
-import { toStoredTicketStatus, type TicketStatus } from "../scripts/ticket/status";
+import { toStoredTicketStatus, type TicketStatus } from "../shared/ticket-status-words";
 
 const HELP = humanHelp();
 
@@ -241,13 +241,13 @@ function fixture() {
   return { deps, remote, config, credentials };
 }
 
-test("the registry is the source for machine discovery, parsing, and pnpm-only human help", () => {
+test("the registry is the source for machine discovery, parsing, and launcher-only help", () => {
   const discovery = commandDiscoveryOutput();
   assert.deepEqual(discovery.commands.map((command) => command.name), COMMAND_REGISTRY.map((command) => command.name));
   assert.equal(parseTicketArgs(["commands"]).kind, "commands");
-  assert.match(HELP, /pnpm ticket commands/);
+  assert.match(HELP, /\.\/ticket commands/);
   assert.doesNotMatch(HELP, /\bnpm\b|\bnpx\b/);
-  assert.equal(discovery.commands.every((command) => command.usage.startsWith("pnpm ticket ")), true);
+  assert.equal(discovery.commands.every((command) => command.usage.startsWith("./ticket ")), true);
   assert.equal(discovery.commands.find((command) => command.name === "login")?.interactive, "browser-sign-in");
 });
 
@@ -271,7 +271,7 @@ test("the intended pnpm wrapper preserves exact stdout, stderr, and exit-code co
   assert.equal(success.stdout.trim().split("\n").length, 1);
   assert.equal(JSON.parse(success.stdout).ok, true);
 
-  const failure = spawnSync("pnpm", ["ticket", "get", "bad"], { cwd: process.cwd(), encoding: "utf8" });
+  const failure = spawnSync("pnpm", ["ticket", "get", "bad", "--format", "json"], { cwd: process.cwd(), encoding: "utf8" });
   assert.equal(failure.status, EXIT.invalidInput);
   assert.equal(failure.stdout, "");
   assert.equal(failure.stderr.trim().split("\n").length, 1);
@@ -370,7 +370,7 @@ test("login runs the named sign-in, persists URL/client id, and stores only the 
   const { deps, remote, config, credentials } = fixture();
   config.value = null;
   credentials.values = {};
-  deps.env.VITE_CONVEX_URL = "https://first.example.com";
+  deps.env.TICKET_CONVEX_URL = "https://first.example.com";
   const outcome = await runTicketCli(["login"], deps);
   assert.equal(outcome.exitCode, 0, outcome.stderr);
   assert.deepEqual(remote.calls[0], { method: "currentSession", args: ["https://first.example.com", "signed-in-access"] });
@@ -400,7 +400,7 @@ test("a sign-in that does not complete, or is not staff, stores nothing", async 
   assert.equal(pending.remote.calls.at(-1)?.method, "logout");
 });
 
-test("every authenticated run rotates the saved refresh credential before use", async () => {
+test("a run without a reusable access token rotates the saved refresh credential before use", async () => {
   const { deps, remote, credentials } = fixture();
   remote.refresh = async (url, refreshToken) => {
     remote.refreshes.push({ url, refreshToken });
@@ -410,7 +410,7 @@ test("every authenticated run rotates the saved refresh credential before use", 
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(remote.refreshes, [{ url: "https://dev.example.com", refreshToken: "saved-dev-token" }]);
   assert.deepEqual(credentials.values.dev, { token: "rotated-refresh", expiresAt: 30_000, url: "https://dev.example.com" });
-  assert.deepEqual(remote.calls.map(call => call.args[1]), ["run-access", "run-access"]);
+  assert.deepEqual(remote.calls.map(call => [call.method, call.args[1]]), [["list", "run-access"]]);
 });
 
 test("whoami reuses a persisted session across runs and logout revokes then deletes it", async () => {
@@ -484,7 +484,8 @@ test("missing, expired, invalid, mismatched, and non-staff sessions have stable 
 
   const invalid = fixture();
   invalid.remote.session = null;
-  assert.equal(JSON.parse((await runTicketCli(["list"], invalid.deps)).stderr).code, "SESSION_INVALID");
+  assert.equal(JSON.parse((await runTicketCli(["whoami"], invalid.deps)).stderr).code, "SESSION_INVALID");
+  assert.equal(invalid.credentials.values.dev, undefined);
 
   const revoked = fixture();
   revoked.remote.revoked = true;
@@ -497,6 +498,11 @@ test("missing, expired, invalid, mismatched, and non-staff sessions have stable 
 
   const customer = fixture();
   customer.remote.session = { role: "customer", name: "Alice", email: null };
+  assert.equal(JSON.parse((await runTicketCli(["whoami"], customer.deps)).stderr).code, "NOT_AUTHORIZED");
+  assert.equal(customer.credentials.values.dev, undefined);
+  // Other commands are refused by the deployment itself, without an extra identity read.
+  customer.credentials.values.dev = { token: "saved-dev-token", expiresAt: 20_000, url: "https://dev.example.com" };
+  customer.remote.list = async () => { throw new ConvexError({ code: "STAFF_ONLY" }); };
   assert.equal(JSON.parse((await runTicketCli(["list"], customer.deps)).stderr).code, "NOT_AUTHORIZED");
 });
 
@@ -558,7 +564,7 @@ test("attach uploads images through a verified intent and returns the updated Ti
   assert.equal(output.ticket.version, 1);
   assert.deepEqual(
     remote.calls.map((call) => call.method),
-    ["currentSession", "get", "createUploadIntent", "recordUploadedFile", "recordUploadedFile", "attachImages", "get"],
+    ["get", "createUploadIntent", "recordUploadedFile", "recordUploadedFile", "attachImages", "get"],
   );
 });
 
@@ -579,7 +585,7 @@ test("create with images creates the Ticket first then attaches media with the s
   assert.equal(JSON.parse(result.stdout).requestId, "create-images-0001");
   assert.deepEqual(
     remote.calls.map((call) => call.method),
-    ["currentSession", "create", "get", "createUploadIntent", "recordUploadedFile", "attachImages", "get"],
+    ["create", "get", "createUploadIntent", "recordUploadedFile", "attachImages", "get"],
   );
 });
 
@@ -655,7 +661,7 @@ test("version and authorization failures retain stable JSON and exit codes", asy
   const conflict = await runTicketCli(["update", "TKT-0007", "--title", "Changed", "--expected-version", "9"], deps);
   assert.equal(conflict.exitCode, EXIT.conflict);
   assert.equal(JSON.parse(conflict.stderr).code, "VERSION_CONFLICT");
-  assert.match(JSON.parse(conflict.stderr).hint, /pnpm ticket get/);
+  assert.match(JSON.parse(conflict.stderr).hint, /\.\/ticket get/);
   assert.equal(classifyRemoteError(new Error("STAFF_ONLY"), "dev").code, "NOT_AUTHORIZED");
   assert.equal(classifyRemoteError(new Error("TICKET_UNAVAILABLE"), "dev").code, "TICKET_NOT_FOUND");
   assert.equal(classifyRemoteError(new Error("UPLOAD_REQUEST_CONFLICT"), "dev").code, "UPLOAD_REQUEST_CONFLICT");
@@ -929,7 +935,7 @@ test("page commands parse as registry subcommands with help and discovery", () =
   assert.deepEqual(parseTicketArgs(["page", "revoke", "POS-0007", "--page", "abc"]), { kind: "pageRevoke", deployment: "dev", ref: { projectKey: "POS", ticketNumber: 7 }, pageId: "abc" });
   assert.deepEqual(parseTicketArgs(["page", "publish", "--help"]), { kind: "help", command: "page publish" });
   assert.deepEqual(parseTicketArgs(["help", "page", "publish"]), { kind: "help", command: "page publish" });
-  assert.match(humanHelp("page publish"), /pnpm ticket page publish <KEY-####> <path> \[options\]/);
+  assert.match(humanHelp("page publish"), /\.\/ticket page publish <KEY-####> <path> \[options\] --format json/);
   for (const argv of [["page"], ["page", "publish", "POS-0007"], ["page", "revoke", "POS-0007"], ["page", "bogus"]]) {
     assert.throws(() => parseTicketArgs(argv), (error: TicketCliError) => error.exitCode === EXIT.usage, argv.join(" "));
   }
