@@ -1,42 +1,48 @@
-import { Surface } from "@/components/ui/surface";
-import { StrictMode } from "react";
+import { StrictMode, useEffect, useState, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { BackendProvider } from "./app/convex-provider";
-import { AppRouter } from "./app/router";
-import { preloadWorkspace } from "./app/workspace-preload";
-import { Button } from "./components/ui/button";
-import { ErrorBoundary } from "./components/error-boundary";
-import { HintHost } from "./components/ui/hint";
-import { AudienceProvider, LanguageProvider, useI18n } from "./lib/i18n";
+import { preloadFiles } from "./app/first-files";
+import { PendingScreen } from "./app/pending-screen";
+import { startCopy } from "./app/start-copy";
+import { isCustomerPath, isPhone, preloadPlan } from "./app/workspace-plan";
+import { savedLanguage } from "./lib/language";
 import "./index.css";
 
-const convexUrl = import.meta.env.VITE_CONVEX_URL;
+// The first script is only React and the session. It runs while the app code is
+// still downloading, so the session check and the workspace files don't wait for it.
+// Keep imports here few: tests/first_load_budget.test.ts guards its size.
+const { pathname, search } = window.location;
+const plan = preloadPlan(pathname, search, isPhone());
+if (plan?.when === "now") preloadFiles(plan);
+const app = import("./app/app");
 
-function UnavailableWorkspace() {
-  const { t } = useI18n();
-  return <main className="aurora-canvas flex min-h-screen items-center justify-center p-6">
-    <Surface level="panel" className="max-w-md space-y-3">
-      <h1 className="text-xl font-semibold">{t("serviceUnavailable")}</h1>
-      <p>{t("serviceUnavailableHint")}</p>
-      <Button onClick={() => window.location.reload()}>{t("reload")}</Button>
-      {import.meta.env.DEV && <p className="text-sm text-muted-foreground"><code>VITE_CONVEX_URL</code></p>}
-    </Surface>
+const language = savedLanguage();
+const copy = startCopy[language];
+document.documentElement.lang = language;
+document.documentElement.classList.toggle("dark", !isCustomerPath(pathname));
+
+/** The app reports its own errors. This one is for files that never arrive, for example during a deployment. */
+function StartFailure() {
+  return <main className="aurora-canvas grid min-h-screen place-items-center p-6">
+    <div className="max-w-md space-y-3 rounded-2xl border border-border bg-card p-6 text-center">
+      <h1 className="text-xl font-semibold">{copy.appError}</h1>
+      <p role="alert" className="text-sm text-muted-foreground">{copy.appErrorDescription}</p>
+      <button type="button" className="min-h-control rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground" onClick={() => window.location.reload()}>{copy.reload}</button>
+    </div>
   </main>;
 }
 
-if (convexUrl) preloadWorkspace(window.location);
+/** Plain state rather than Suspense, which would hold the app back for up to 300 ms after the pending screen. */
+function Start() {
+  const [App, setApp] = useState<ComponentType>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { app.then(module => setApp(() => module.default), () => setFailed(true)); }, []);
+  if (failed) return <StartFailure />;
+  return App ? <App /> : <PendingScreen label={copy.checkingSession} />;
+}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <LanguageProvider>{convexUrl ? (
-      <BackendProvider>
-        <ErrorBoundary><AppRouter /></ErrorBoundary>
-      </BackendProvider>
-    ) : (
-      // No router runs here, so the address alone says who is reading.
-      <AudienceProvider audience={window.location.pathname.startsWith("/customer") ? "customer" : "staff"}>
-        <UnavailableWorkspace />
-      </AudienceProvider>
-    )}<HintHost /></LanguageProvider>
+    <BackendProvider><Start /></BackendProvider>
   </StrictMode>,
 );

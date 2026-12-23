@@ -1,9 +1,9 @@
 import { errorCode } from "../../shared/errors";
 import { customerCopy } from "./customer-copy";
 import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { saveLanguage, savedLanguage, type Language } from "./language";
 
-export type Language = "th" | "en";
-const STORAGE_KEY = "ease-pos-tracking-language";
+export { resolveLanguage, type Language } from "./language";
 
 const en = {
   captureNeedsDetails: "Needs details", captureUnavailable: "Group unavailable",
@@ -1202,15 +1202,6 @@ export type Audience = "staff" | "customer";
 type I18n = { language: Language; audience: Audience; setLanguage: (language: Language) => void; t: (key: Key, values?: Record<string, string | number>) => string; formatDate: (timestamp: number) => string };
 const I18nContext = createContext<I18n | null>(null);
 
-export function resolveLanguage(stored: string | null, preferred: readonly string[] = []): Language {
-  if (stored === "en" || stored === "th") return stored;
-  for (const locale of preferred) {
-    const language = locale.split("-")[0].toLowerCase();
-    if (language === "en" || language === "th") return language;
-  }
-  return "th";
-}
-
 export function translate(language: Language, key: Key, values: Record<string, string | number> = {}, audience: Audience = "staff") {
   const text = (audience === "customer" ? customerCopy[language][key] : undefined) ?? (language === "th" ? th : en)[key];
   return text.replace(/{{(\w+)}}/g, (_, name) => String(values[name] ?? ""));
@@ -1228,11 +1219,6 @@ export function formatLocalizedDate(language: Language, timestamp: number) {
   return formatter.format(timestamp);
 }
 
-function savedLanguage(): Language {
-  try { return resolveLanguage(window.localStorage.getItem(STORAGE_KEY), navigator.languages); }
-  catch { return resolveLanguage(null, navigator.languages); }
-}
-
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<Language>(savedLanguage);
   useLayoutEffect(() => { document.documentElement.lang = language; }, [language]);
@@ -1241,7 +1227,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     audience: "staff",
     setLanguage(next) {
       setLanguageState(next);
-      try { window.localStorage.setItem(STORAGE_KEY, next); } catch { /* Storage can be disabled for this tab. */ }
+      saveLanguage(next);
     },
     t(key, values = {}) { return translate(language, key, values); },
     formatDate(timestamp) { return formatLocalizedDate(language, timestamp); },

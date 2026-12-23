@@ -8,6 +8,7 @@ import { build, type Metafile } from "esbuild";
 // esbuild stands in for the production build here: it follows the same static
 // and lazy imports in under a second, but its totals differ from Vite's.
 // Raise a budget only for code the first screen really needs; otherwise load it lazily.
+const FIRST_SCRIPT_BYTES = 111_000;
 const SIGN_IN_BYTES = 256_000;
 const CUSTOMER_WORKSPACE_BYTES = 80_000;
 const STAFF_WORKSPACE_BYTES = 118_000;
@@ -34,18 +35,20 @@ const sources = (names: Iterable<string>) => [...names].flatMap(name => Object.k
 test("the first load of each screen stays within its budget", async () => {
   const result = await build({
     absWorkingDir: root, entryPoints: ["src/main.tsx"], outdir: "first-load", write: false, metafile: true,
-    bundle: true, splitting: true, format: "esm", minify: true, jsx: "automatic", target: "es2022", logLevel: "error",
+    bundle: true, splitting: true, format: "esm", minify: true, charset: "utf8", jsx: "automatic", target: "es2022", logLevel: "error",
     alias: { "@": "./src", "@convex": "./convex" }, loader: { ".webp": "file", ".css": "empty" },
     define: { "import.meta.env": JSON.stringify({ PROD: true, DEV: false, MODE: "production", VITE_CONVEX_URL: "https://example.invalid" }), "process.env.NODE_ENV": '"production"' },
   });
   outputs = result.metafile.outputs;
   for (const file of result.outputFiles) files.set(file.path, file.contents);
 
-  const main = firstLoad("src/main.tsx");
+  const first = firstLoad("src/main.tsx");
+  const main = firstLoad("src/app/app.tsx", new Set(first));
   const customer = firstLoad("src/app/customer-entry.tsx");
   const staff = firstLoad("src/app/staff-entry.tsx");
   const added = (names: Set<string>) => gzipBytes([...names].filter(name => !main.has(name)));
   for (const [screen, bytes, budget] of [
+    ["first script", gzipBytes(first), FIRST_SCRIPT_BYTES],
     ["sign-in", gzipBytes(main), SIGN_IN_BYTES],
     ["customer workspace", added(customer), CUSTOMER_WORKSPACE_BYTES],
     ["staff workspace", added(staff), STAFF_WORKSPACE_BYTES],
@@ -58,6 +61,8 @@ test("the first load of each screen stays within its budget", async () => {
   const onOpen = [/ticket-detail-content/, /answer-view/, /ticket-conversation/, /ticket-reply-form/, /node_modules\/image-size\//];
   // Image sizes are read in the upload worker; opening a Ticket only needs the limit.
   never(firstLoad("src/features/tickets/ticket-detail-content.tsx"), "Ticket detail", [/node_modules\/image-size\//]);
+  // It runs before everything else, so the words, the router and the shared controls wait for the app.
+  never(first, "first script", [/src\/lib\/i18n/, /-copy\.ts$(?<!start-copy\.ts)/, /src\/components\/(?!ui\/spinner-class)/, /src\/features\//, /@tanstack/, /@base-ui/, /tailwind-merge/, /node_modules\/sonner\//]);
   never(main, "sign-in", [/node_modules\/zod\//, /customer-portal/, /staff-workspace/]);
   never(customer, "customer workspace", [...onOpen, /staff-workspace/, /staff-board/, /project-dialogs/, /staff-asks/, /ticket-assignment/, /@dnd-kit/]);
   never(staff, "staff workspace", [...onOpen, /customer-portal/, /staff-board/, /@dnd-kit/]);

@@ -13,7 +13,6 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncEx
 import { Button } from "@/components/ui/button";
 import { WorkspaceError } from "@/components/error-boundary";
 import { AppToaster } from "@/components/ui/sonner";
-import { Spinner } from "@/components/ui/spinner";
 import { Surface } from "@/components/ui/surface";
 import { CustomerJoinPage, CustomerRecoverPage, CustomerSignInPage, PendingIdentityPage, StaffInvitePage, StaffSignInPage } from "@/components/auth-screens";
 import { APP_PATHS, homePathForRole, loginPathForRole, normalizePathname } from "@/lib/app-routes";
@@ -23,7 +22,9 @@ import {
   currentInvitation, guardSession, userIsSigningOut, syncInvitation, takeReturnTarget, useAuthState, useLeave, type AuthState,
 } from "./auth-store";
 import { useSessionActions } from "./adapter";
+import { PendingScreen } from "./pending-screen";
 import { guardRedirect } from "./route-guards";
+import { isCustomerPath } from "./workspace-plan";
 import { loadCustomerEntry, loadStaffEntry, preloadAfterSignInForm } from "./workspace-preload";
 import { customerWorkspaceSearch, parseWorkspaceSearch, staffWorkspaceSearch, stringifyWorkspaceSearch } from "./workspace-search";
 import { clearAnswerDrafts } from "@/features/questions/answer-drafts";
@@ -34,9 +35,7 @@ const RecoveryCodePanel = lazy(() => import("@/components/account-dialogs").then
 
 function Pending({ session = false }: { session?: boolean }) {
   const { t } = useI18n();
-  return <main className="aurora-canvas flex min-h-screen flex-col items-center justify-center gap-3" role="status">
-    <Spinner aria-hidden className="size-7 text-muted-foreground" /><span>{t(session ? "checkingSession" : "loadingWorkspace")}</span>
-  </main>;
+  return <PendingScreen role="status" label={t(session ? "checkingSession" : "loadingWorkspace")} />;
 }
 
 function focusHeading(node: HTMLHeadingElement | null) { node?.focus(); }
@@ -227,7 +226,7 @@ export function AppRouter() {
   const [expired, setExpired] = useState(() => new URLSearchParams(window.location.search).get("expired") === "1");
   const previous = useRef<AuthState | null>(null);
   const pathname = useSyncExternalStore(router.history.subscribe, () => router.history.location.pathname);
-  const customerRoute = pathname === APP_PATHS.customerHome || pathname.startsWith(APP_PATHS.customerHome + "/");
+  const customerRoute = isCustomerPath(pathname);
   const viewer = auth !== "loading" && auth.status === "signed-in" ? auth.viewer : undefined;
   const customerTheme = normalizePathname(pathname) === APP_PATHS.customerJoin
     || (viewer && viewer.kind !== "pending" ? viewer.kind === "customer" : customerRoute);

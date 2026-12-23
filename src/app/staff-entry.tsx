@@ -4,7 +4,7 @@ import { TicketReplyDraftProvider } from "@/features/tickets/reply-drafts";
 import { APP_PATHS, loginPathForRole } from "@/lib/app-routes";
 import { useLeave, useSessionExpiry } from "./auth-store";
 import { SessionBoundary } from "./session-boundary";
-import type { WorkspacePart } from "./workspace-preload";
+import type { WorkspacePart } from "./workspace-plan";
 import { preloadStaffBoard } from "@/components/ticket-explorer";
 import { preloadTicketDetail } from "@/features/tickets/ticket-detail-panel";
 

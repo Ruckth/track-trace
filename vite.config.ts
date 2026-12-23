@@ -2,6 +2,7 @@ import { validNoticeUrl } from "./shared/privacy-notice";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { firstFilesPlugin } from "./scripts/first-files";
 import { loadPorts } from "./scripts/worktree-ports.mjs";
 
 // This checkout's ports (.env.worktree in parallel worktrees, see AGENTS.md).
@@ -15,6 +16,7 @@ export default defineConfig({
         plugins: [["babel-plugin-react-compiler", { target: "19" }]],
       },
     }),
+    firstFilesPlugin(),
     {
       name: "pilot-privacy-notices",
       apply: "build",
