@@ -48,10 +48,12 @@ const everyKind = (steps: string[] = ["on", "tab:b", "text", "send"]) => draw(`k
 const play = (frame: FrameLocator | Page) => frame.locator(".live .ctl button").nth(1), next = (frame: FrameLocator | Page) => frame.locator(".live .ctl button").nth(2);
 const step = (frame: FrameLocator | Page) => frame.locator(".dcap .n");
 const at = (frame: FrameLocator | Page, count: string) => step(frame).filter({ hasText: new RegExp(`^${count}`) }).waitFor();
+/** A frame that is scrolled away draws nothing new, so it is asked by the clock and not once per drawing. */
+const ELSEWHERE = { polling: 100 };
 /** The design inside the page. */
 const inside = async (frame: FrameLocator | Page, device: "ph" | "pc" = "ph"): Promise<Frame> => {
   const design = await (await frame.locator(`.dev.${device} iframe`).elementHandle())!.contentFrame();
-  await design!.waitForFunction(() => !!document.querySelector("#app>*"));
+  await design!.waitForFunction(() => !!document.querySelector("#app>*"), undefined, ELSEWHERE);
   // The start script of a context does not reach these frames in every engine.
   await design!.evaluate("globalThis.__name = fn => fn");
   return design!;
@@ -146,7 +148,7 @@ for (const engine of engines) test(`a person can do it too (${engine})`, async (
   // Back is the same step as at first: nothing of the try is left.
   await frame.locator(".live .ctl button").first().click();
   await at(frame, "1/2");
-  await design.waitForFunction(() => document.querySelector("input")?.value === "");
+  await design.waitForFunction(() => document.querySelector("input")?.value === "", undefined, ELSEWHERE);
   assert.equal(await design.getByRole("switch").getAttribute("aria-checked"), "false");
   assert.deepEqual(errors, []);
 });
@@ -193,7 +195,7 @@ for (const engine of engines) test(`a choice changes the design, and the price c
   const choose = (question: string, answer: string) => page.locator(`fieldset[data-question="${question}"] label`, { has: page.locator(`[value="${answer}"]`) }).click();
   const before = await colour();
   await choose("look", "leaf");
-  await design.waitForFunction(old => document.documentElement.style.getPropertyValue("--p") !== old, before);
+  await design.waitForFunction(old => document.documentElement.style.getPropertyValue("--p") !== old, before, ELSEWHERE);
   // The answer shows on the screen where one sees it best, without the step that is not needed any more.
   await choose("how", "qr");
   await at(page, "4/5");

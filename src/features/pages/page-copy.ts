@@ -13,7 +13,7 @@ const en = {
   state: { customer: "Customer can open", link: "Anyone with the link" },
   seeChange: "See what changed",
   asksToo: (count: number) => count === 1 ? "1 question goes with it" : `${count} questions go with it`,
-  backToTicket: "Back to the Ticket", wholePlan: "Show the whole plan", backToQuestion: "Back to the question",
+  wholePlan: "Show the whole plan", backToQuestion: "Back to the question",
   answer: (count: number) => count === 1 ? "Answer 1 question" : `Answer ${count} questions`, yourAnswers: "See your answers",
 };
 type PageCopy = typeof en;
@@ -30,7 +30,7 @@ const th: PageCopy = {
   state: { customer: "ลูกค้าเปิดได้", link: "ทุกคนที่มีลิงก์" },
   seeChange: "ดูว่าเปลี่ยนอะไร",
   asksToo: count => `ส่งคำถาม ${count} ข้อไปด้วย`,
-  backToTicket: "กลับไปที่ Ticket", wholePlan: "ดูแผนทั้งหมด", backToQuestion: "กลับไปที่คำถาม",
+  wholePlan: "ดูแผนทั้งหมด", backToQuestion: "กลับไปที่คำถาม",
   answer: count => `ตอบ ${count} คำถาม`, yourAnswers: "ดูคำตอบของคุณ",
 };
 
