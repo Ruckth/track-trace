@@ -17,8 +17,9 @@ One rule for every action in the app:
   `ticket_routing:undoAssign` and `asks:undoWithdraw` check this themselves. Undoing an
   assignment gives the Ticket back to the same person even if they are away; the Ticket
   then says that its assignment needs a review. When the person changes, what the
-  customer wrote meanwhile (`customerNews` on the Ticket) becomes that person's alert.
-  A withdrawal remembers the unread alerts it removed, and its Undo brings back those.
+  customer said meanwhile (`customerNews` on the Ticket) becomes that person's alert.
+  A withdrawal remembers the unread alerts it removed that the customer could still see,
+  and its Undo brings back those.
 - **A customer's one-tap answer.** Yes/No and "Is it fixed?" keep their place and
   say "You answered: … · Change" (`src/features/questions/answers-given.ts`). A new
   visit starts clean. Once the team starts, the answer is locked.
@@ -43,10 +44,13 @@ and closing the page asks first until the message and its files have arrived.
 
 - Resolving or archiving a Ticket sends its held reply first and waits for its files.
   So does any status change when the reply carries files or a question, because those
-  change the Ticket too. A plain reply keeps waiting and can still be stopped. When
-  somebody else changed the Ticket meanwhile, the change is refused as usual.
+  change the Ticket too. A plain reply keeps waiting and can still be stopped. The
+  change then expects the version that the reply itself left behind, so the server
+  still refuses it when somebody else changed the Ticket meanwhile.
 - Signing out does so for every held action, LINE replies too, and stays signed in
   when one did not go. A staff reply that failed earlier is named before it is lost.
+- A reply that did not go says so wherever the person is by then, in another Project
+  too. The message names its Ticket.
 
 Customers' own replies are not held.
 A double click on Send still waits: Send now takes effect half a second later.
@@ -61,4 +65,5 @@ Revoking an invitation link, disabling a customer's access, removing a member,
 disconnecting the AI provider (with Pause as the main button), removing a LINE chat,
 revoking a page link, and resolving a Ticket that still has open questions or steps.
 Closing a Ticket from a LINE suggestion does not ask: the suggestion names the open
-questions and steps before the button, and the 5 seconds are there to stop it.
+questions and steps before the button, and the 5 seconds are there to stop it. When
+that open work changed meanwhile, the server refuses and the suggestion shows it anew.

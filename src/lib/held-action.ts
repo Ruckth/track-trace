@@ -7,10 +7,16 @@ export const DOUBLE_CLICK_MS = 500;
 
 /** Everything that waits or runs now, whichever screen it came from. */
 const active = new Set<HeldAction>();
-/** For signing out: what still waits needs the session. True when all of it went; an action that did not says so with `false`. */
+/**
+ * For signing out: what still waits needs the session, also what was started meanwhile.
+ * True when all of it went; an action that did not says so with `false`.
+ */
 export async function finishHeldActions() {
-  const results = await Promise.allSettled([...active].map(held => held.now()));
-  return results.every(result => result.status === "fulfilled" && result.value !== false);
+  while (active.size) {
+    const results = await Promise.allSettled([...active].map(held => held.now()));
+    if (results.some(result => result.status === "rejected" || result.value === false)) return false;
+  }
+  return true;
 }
 
 /**

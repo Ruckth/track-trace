@@ -75,6 +75,12 @@ test("a message on its way counts until it has arrived, and signing out waits fo
   second.start(async () => {});
   assert.equal(await finishHeldActions(), true);
   assert.equal(await finishHeldActions(), true, "nothing waits");
+
+  // Sent while signing out waits for another one.
+  const sent: string[] = [];
+  first.start(async () => { second.start(async () => { sent.push("second"); }); });
+  assert.equal(await finishHeldActions(), true);
+  assert.deepEqual([sent, second.isActive()], [["second"], false]);
 });
 
 test("leaving the page sends a message that waits, and leaves other held actions alone", async t => {

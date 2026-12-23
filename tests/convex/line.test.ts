@@ -217,6 +217,7 @@ test("an approval or a rejection can be taken back, and a rejected chat approved
   expect((await f.rows()).chats[0]).toMatchObject({ state: "active", approvedBy: f.staff.staffId });
   // Somebody approved it since: Undo of the rejection leaves that alone.
   await expect(set("pending", again.revision)).rejects.toThrow("LINE_CHAT_STATE_CHANGED");
+  await expect(set("pending")).rejects.toThrow("LINE_CHAT_STATE_CHANGED");
   await set("muted");
   await expect(set("pending")).rejects.toThrow("LINE_CHAT_STATE_CHANGED");
 });

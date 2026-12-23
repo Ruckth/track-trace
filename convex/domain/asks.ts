@@ -139,10 +139,10 @@ async function deliver(ctx: StaffWrite, ticket: Ticket, ask: Ask, questions: Ask
   await ctx.db.patch(ask._id, { state: "open", title, messageId, sentAt: now, updatedAt: now });
   await syncTurn(ctx, doc._id);
   await recordCustomerAlert(ctx, doc, { kind: "ask", askId: ask._id });
-  return { id: ask._id, revision: ask.revision, state: "open" as const, messageId };
+  return { id: ask._id, revision: ask.revision, state: "open" as const, messageId, moved: { from: ticket.version, to: doc.version } };
 }
 
-const sent = (ask: Ask) => ({ id: ask._id, revision: ask.revision, state: ask.state, messageId: ask.messageId! });
+const sent = (ask: Ask) => ({ id: ask._id, revision: ask.revision, state: ask.state, messageId: ask.messageId!, moved: undefined });
 
 export const saveDraft = mutationOperation({
   args: {

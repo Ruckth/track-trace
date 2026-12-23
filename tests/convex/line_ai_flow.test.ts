@@ -140,9 +140,14 @@ test("a signed request is scanned once and staff create and close one linked Tic
   await expect(f.t.mutation(api.line_ai_reviews.approve, {
     token: f.token, draftId: closure._id, decision: { type: "close", ticketVersion: 0, reply: closure.replies.close },
   })).rejects.toThrow("VERSION_CONFLICT");
-  await f.t.mutation(api.line_ai_reviews.approve, {
-    token: f.token, draftId: closure._id, decision: { type: "close", ticketVersion: 1, reply: closure.replies.close },
+  // Asked while the approval waited its 5 seconds. The Ticket waits already, so its version cannot tell.
+  await f.t.mutation(api.asks.sendYesNo, { token: f.token, ticketId, prompt: "And the till?", requestId: "second-ask" });
+  const close = (unanswered: number) => f.t.mutation(api.line_ai_reviews.approve, {
+    token: f.token, draftId: closure._id, decision: { type: "close", ticketVersion: 1, seen: { unanswered, stepsLeft: 0 }, reply: closure.replies.close },
   });
+  await expect(close(1)).rejects.toThrow("VERSION_CONFLICT");
+  expect(await f.tickets()).toMatchObject([{ status: "waiting", version: 1 }]);
+  await close(2);
   await f.runJobs();
   expect(await f.tickets()).toMatchObject([{ status: "done", version: 2 }]);
   expect(fake.push.mock.calls[2]?.[0]).toBe("Cgroup");

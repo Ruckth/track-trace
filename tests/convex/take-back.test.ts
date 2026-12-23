@@ -85,6 +85,17 @@ test("Undo of a withdrawal brings back the alerts it removed, and no others", as
   await read.undoWithdraw(other, await read.withdraw(other));
   expect(await read.alerts()).toEqual(alerts);
   expect(await read.t.query(api.inbox.unread, { token: TOKEN.customer, projectId: read.projectId })).toEqual([]);
+
+  // Archiving and restoring hid the alert from the customer, so Undo has none to give back.
+  const hidden = await setup();
+  const old = await hidden.ask();
+  await hidden.t.run(async ctx => {
+    const ticket = (await ctx.db.get(hidden.id))!;
+    await ctx.db.patch(hidden.id, { inboxVisibilityVersion: (ticket.inboxVisibilityVersion ?? 0) + 1 });
+  });
+  expect(await hidden.alerts()).toEqual([]);
+  await hidden.undoWithdraw(old, await hidden.withdraw(old));
+  expect(await hidden.alerts()).not.toContain("ask");
 });
 
 test("an old Undo leaves a later withdrawal alone", async () => {
@@ -216,6 +227,26 @@ test("Undo of an assignment passes on what the customer said meanwhile, once", a
   await say("Anyone there?");
   await undo(silent);
   expect((await replies(TOKEN.primary)).filter(item => !item.read)).toHaveLength(1);
+  await f.t.mutation(api.staff_inbox.markTicketRead, { token: TOKEN.primary, ticketId: f.id });
+
+  // An answer that was taken back leaves the message before it. The Ticket waits already, so asking leaves the assignment its latest change.
+  const asked = await f.ask();
+  const away = await assign(STAFF.backup);
+  await say("Now it is green.");
+  await f.t.mutation(api.asks.answer, { token: TOKEN.customer, id: asked, answers: [{ questionId: "q1", choices: ["yes"] }], requestId: "yes" });
+  await f.t.mutation(api.asks.retract, { token: TOKEN.customer, id: asked });
+  await undo(away);
+  const unread = async (token: string) => (await f.t.query(api.staff_inbox.page, { token, projectId: f.projectId, paginationOpts })).page
+    .filter(item => item.category === "reply" && !item.read).map(item => item.event);
+  expect(await unread(TOKEN.primary)).toEqual(["reply"]);
+
+  // Undoing that Undo passes on nothing from before it.
+  await f.t.mutation(api.staff_inbox.markTicketRead, { token: TOKEN.primary, ticketId: f.id });
+  const [latest] = (await f.t.query(api.ticket_routing.getAssignment, { token: TOKEN.owner, ticketId: f.id }))!.events;
+  await quiet(true);
+  await undo({ eventId: latest.id });
+  expect((await f.row()).assigneeStaffId).toBe(STAFF.backup);
+  expect(await unread(TOKEN.backup)).toEqual([]);
 });
 
 test("the customer's archive lists what they archived last, however much staff archived", async () => {

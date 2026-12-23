@@ -115,8 +115,9 @@ function NewChat({ chat, bot, assistant, decide, nextFocus }: {
       {intake && <ChatCaptureSwitch chat={chat} enabled={!!capture?.chats.some(item => item.chatId === chat._id && item.joinedAt === chat.joinedAt && item.enabled)} />}
       {canAssist && <>
         <Button type="button" className="w-full sm:w-auto sm:min-w-56" busy={busy} onClick={() => run(async () => {
+          const from = document.activeElement;
           await setAssistantEnabled({ ...target, enabled: true });
-          nextFocus?.()?.focus();
+          if (focusIsFree(from)) nextFocus?.()?.focus();
         })}>Turn on assistant</Button>
         <p className="text-xs text-muted-foreground">Tell the {place} first: messages to the bot are read by {assistant.provider}.</p>
       </>}

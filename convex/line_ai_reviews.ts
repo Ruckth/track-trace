@@ -2,7 +2,7 @@ import { paginationOptsValidator } from "convex/server";
 import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
-import type { QueryCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { actorFields } from "./authz";
 import { lineProject } from "./domain/line";
 import {
@@ -38,6 +38,12 @@ async function replyReceipt(ctx: Pick<QueryCtx, "db">, row: Doc<"lineAiReplies">
   };
 }
 
+/** What closing the Ticket ends. */
+async function openWork(ctx: QueryCtx | MutationCtx, ticket: Doc<"tickets">) {
+  const steps = await stepSummary(ctx, ticket, "staff");
+  return { unanswered: ticket.openAsks?.reduce((total, ask) => total + ask.questionCount, 0) ?? 0, stepsLeft: steps ? steps.total - steps.done : 0 };
+}
+
 const paginatedProject = { ...project, paginationOpts: paginationOptsValidator };
 const emptyPage: { page: never[]; isDone: true; continueCursor: string } = { page: [], isDone: true, continueCursor: "" };
 
@@ -61,7 +67,6 @@ export const list = staffQuery({
       const { intake, bot, chat, project } = current;
       const suggested = draft.suggestion;
       const target = suggested.intent === "close" && await linkedTicket(ctx, chat, project, suggested.ticketNumber);
-      const steps = target && await stepSummary(ctx, target, "staff");
       return {
         _id: draft._id, state: "review" as const, warning: draft.warning, createdAt: draft.createdAt,
         chatName: chat.displayNameOverride ?? chat.name, kind: chat.kind, text: intake.text,
@@ -70,8 +75,7 @@ export const list = staffQuery({
         target: target ? {
           number: formatTicketNumber(target.ticketNumber, target.projectKey),
           title: target.title, version: target.version,
-          unanswered: target.openAsks?.reduce((total, ask) => total + ask.questionCount, 0) ?? 0,
-          stepsLeft: steps ? steps.total - steps.done : 0,
+          ...await openWork(ctx, target),
         } : null,
       };
     }));
@@ -93,7 +97,9 @@ export const listReplies = staffQuery({
 
 const decision = v.union(
   v.object({ type: v.literal("create"), title: v.string(), description: v.string(), reply: v.string() }),
-  v.object({ type: v.literal("close"), ticketVersion: v.number(), reply: v.string() }),
+  v.object({ type: v.literal("close"), ticketVersion: v.number(), reply: v.string(),
+    /** The open work the approver saw. A new question or step can leave the version as it was. */
+    seen: v.optional(v.object({ unanswered: v.number(), stepsLeft: v.number() })) }),
   v.object({ type: v.literal("clarify"), reply: v.string() }),
 );
 
@@ -143,6 +149,8 @@ export const approve = staffMutation({
       const target = draft.suggestion.intent === "close"
         ? await linkedTicket(ctx, chat, project, draft.suggestion.ticketNumber) : null;
       if (!target) throw new Error("LINE_AI_TICKET_NOT_LINKED");
+      const open = await openWork(ctx, target);
+      if (decision.seen && (decision.seen.unanswered !== open.unanswered || decision.seen.stepsLeft !== open.stepsLeft)) throw new Error("VERSION_CONFLICT");
       await applyTicketChange(ctx, {
         doc: target, expectedVersion: decision.ticketVersion, changes: { status: "done" },
         action: "status_changed", author, now,

@@ -427,6 +427,17 @@ test("staff reply: it waits a moment, can be stopped, and goes when another Tick
     await question.getByRole("button", { name: copy("en", "cancel"), exact: true }).click();
     assert.equal(await statusOf(asking), "waiting");
     assert.deepEqual((await asksOf(asking)).map(ask => ask.state), ["open"]);
+
+    // This Ticket waits already. The question still goes before the change: later it would make the Ticket wait again.
+    await page.getByLabel(copy("en", "threadRequestReply"), { exact: true }).check();
+    await box.fill("Which till is it?");
+    await send.click();
+    await stop.waitFor();
+    await page.locator("#staff-ticket-detail").getByRole("button", { name: new RegExp(`^${copy("en", "queueResume")} · POS-`) }).click();
+    await until(async () => await statusOf(asking) === "in_progress", "the resumed status");
+    assert.ok((await bodies(asking)).includes("Which till is it?"));
+    await page.waitForTimeout(HOLD_MS + 500);
+    assert.equal(await statusOf(asking), "in_progress");
     assert.deepEqual(f.errors, []);
   } finally { await f.context.close(); }
 });

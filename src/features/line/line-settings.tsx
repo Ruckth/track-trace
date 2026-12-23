@@ -14,6 +14,7 @@ import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { Surface } from "@/components/ui/surface";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { focusIsFree } from "@/lib/focus";
 import type { ProjectSummary } from "@/lib/types";
 import { useCaptureSettings, useLineActions, useLineAiSettings, useLineBots, useLineChats, type LineBot, type LineChat } from "./adapters/convex";
 import { ChatCaptureSwitch, LineCapture } from "./line-capture";
@@ -153,8 +154,9 @@ function BotDetail({ bot, back, assistant }: { bot: LineBot; back: () => void; a
             <TableCell><Chip>{chat.state}</Chip></TableCell>
             <TableCell><div className="flex flex-wrap gap-1">
               {chat.state === "rejected" && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(async () => {
+                const from = document.activeElement;
                 await decide(chat, "active", () => actions.updateChat({ ...chatTarget(chat), ...chatSettings(chat), approve: true, rejected: true }));
-                document.getElementById(newChatId(chat))?.focus();
+                if (focusIsFree(from)) document.getElementById(newChatId(chat))?.focus();
               })}>Approve</Button>}
               {(chat.state === "active" || chat.state === "muted") && <>
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(chat)}>Edit</Button>

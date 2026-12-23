@@ -34,7 +34,7 @@ import { useDraftAdapter, useTicketCapabilities } from "./adapter";
 import type { useConversation, TicketMessage as Message } from "./adapters/conversation";
 import { useConversationPages } from "./adapters/pages";
 import { isDraftSubmitting, type DraftSnapshot } from "./draft";
-import type { QuotedTicketMessage, ReplyLink, TicketAnswer, TicketReplyDraft } from "./reply-drafts";
+import type { Delivery, QuotedTicketMessage, ReplyLink, TicketAnswer, TicketReplyDraft } from "./reply-drafts";
 
 const TicketPages = lazy(() => import("./ticket-pages").then(module => ({ default: module.TicketPages })));
 
@@ -144,7 +144,10 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     draft.send(() => deliver(boundAnswer), role === "staff" && !state.retryLocked);
   }
 
-  async function deliver(boundAnswer?: TicketAnswer): Promise<boolean> {
+  async function deliver(boundAnswer?: TicketAnswer): Promise<Delivery> {
+    // A retry may find that the first attempt went, which says nothing about the version.
+    const retry = state.retryLocked;
+    let moved: Delivery;
     const ok = await owner.submit({
       token: accessToken ?? "",
       mediaEnabled: mediaEnabled && state.items.length > 0,
@@ -152,15 +155,18 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
       noReceiptErrors: yesNo ? yesNoNoReceiptErrors : replyNoReceiptErrors,
       createTicket: async ({ requestId, description, media, uploadIntentId, uploadIntentSecret }) => {
         // A retry keeps the draft's requestId, so the question is asked once.
-        if (yesNo) { await sendYesNo({ ticketId: ticket._id, prompt: description, requestId }); return; }
+        if (yesNo) { moved = (await sendYesNo({ ticketId: ticket._id, prompt: description, requestId })).moved; return; }
+        const { version, status } = latest.current;
         await send({
-          id: ticket._id, expectedVersion: boundAnswer?.version ?? latest.current.version, body: description, requestId,
+          id: ticket._id, expectedVersion: boundAnswer?.version ?? version, body: description, requestId,
           inReplyTo: replyTo?._id, requestReply: role === "staff" ? requestReply : undefined, link,
           answeringRequest: role === "customer" ? Boolean(boundAnswer) : undefined,
           answerRequest: boundAnswer?.request,
           ...(evidence ? { evidence } : {}),
           ...(media.length ? { media, uploadIntentId, uploadIntentSecret } : {}),
         });
+        // Only a question or files check the version, and each moves it on by one.
+        if (!retry && (requestReply || media.length)) moved = { from: version, to: version + Number(requestReply && status !== "waiting") + Number(media.length > 0) };
       },
       onCleanupError: error => toast.error(localizeError(error, t)),
     });
@@ -171,7 +177,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
       draft.update({ answer: null });
     }
     if (!ok && !open.current) toast.error(`${formatTicketNumber(ticket.ticketNumber, ticket.projectKey)} · ${localizeError(owner.getSnapshot().error, t)}`);
-    return ok;
+    return ok && moved;
   }
 
   // A customer writes in one row: files, link, words, send. Staff have more tools, on a row of their own.

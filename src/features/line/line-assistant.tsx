@@ -220,15 +220,15 @@ function Suggestion({ draft, projectKey, nextFocus }: { draft: LineAiDraft; proj
   };
   function send(event: FormEvent) {
     event.preventDefault();
-    // The version the approver sees now, not the one there when the wait ends.
-    const ticketVersion = draft.target?.version;
-    if (waiting || !ready || (mode === "close" && ticketVersion === undefined)) return;
+    // The Ticket as the approver sees it now, not as it is when the wait ends.
+    const { target } = draft;
+    if (waiting || !ready || (mode === "close" && !target)) return;
     setEditing(false);
     held.start(settle(async () => {
       const receipt = await approve({
         draftId: draft._id,
         decision: mode === "create" ? { type: "create", title, description, reply }
-          : mode === "close" && ticketVersion !== undefined ? { type: "close", ticketVersion, reply }
+          : mode === "close" && target ? { type: "close", ticketVersion: target.version, seen: { unanswered: target.unanswered, stepsLeft: target.stepsLeft }, reply }
             : { type: "clarify", reply },
       });
       return mode === "clarify" ? "Reply queued" : `${receipt.number} ${mode === "create" ? "created" : "closed"} and reply queued`;
@@ -240,6 +240,7 @@ function Suggestion({ draft, projectKey, nextFocus }: { draft: LineAiDraft; proj
   }
 
   const name = title.trim() || "message";
+  const ends = mode === "close" && draft.target ? stillOpen(draft.target) : [];
   return <div ref={root} className="grid gap-3 border-t pt-3">
     {waiting ? <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
       <span role="status" className="sr-only">{doing === "dismiss" ? `Dismissed “${name}”` : `${actionNames[doing]}: waiting 5 seconds.`}</span>
@@ -276,9 +277,10 @@ function Suggestion({ draft, projectKey, nextFocus }: { draft: LineAiDraft; proj
       </> : <dl className="grid gap-x-3 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)] [&_dt]:text-muted-foreground">
         {mode === "create" && <><dt>New Ticket</dt><dd className="[overflow-wrap:anywhere]"><strong className="font-semibold">{title}</strong>
           {description.trim() !== draft.text.trim() && <span className="block whitespace-pre-wrap">{description}</span>}</dd></>}
-        {mode === "close" && draft.target && <><dt>Close {draft.target.number}</dt><dd className="[overflow-wrap:anywhere]">{[draft.target.title, "Move to Done", ...stillOpen(draft.target)].join(" · ")}</dd></>}
+        {mode === "close" && draft.target && <><dt>Close {draft.target.number}</dt><dd className="[overflow-wrap:anywhere]">{[draft.target.title, "Move to Done", ...ends].join(" · ")}</dd></>}
         <dt>Reply</dt><dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{shownReply(reply, mode === "create" ? `${projectKey}-…` : mode === "close" ? draft.target?.number : undefined)}</dd>
       </dl>}
+      {editing && ends.length > 0 && <p className="text-sm text-muted-foreground">{ends.join(" · ")}</p>}
       {!!draft.suggestion.evidence.length && <Disclosure title="Why this suggestion">
         <ul className="list-disc space-y-1 break-words pl-5 text-sm text-muted-foreground">
           {draft.suggestion.evidence.map((item, index) => <li key={index}>{item}</li>)}

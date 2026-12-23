@@ -113,12 +113,11 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const { s: stepCopy } = useStepCopy();
   const { ask, prompt: resolvePrompt } = useConfirm();
   /** Sends a reply that has to go first, then returns the Ticket as that left it. Throws when the reply did not go. */
-  async function afterHeldReply<Shown extends Pick<TicketSummary, "_id" | "projectId" | "status" | "version">>(shown: Shown, closing: boolean) {
-    const moved = await heldReplies.sendFirst(shown, closing);
-    if (moved === undefined) return shown;
+  async function afterHeldReply<Shown extends Pick<TicketSummary, "_id" | "projectId" | "version">>(shown: Shown, closing: boolean) {
+    const version = await heldReplies.sendBefore(shown._id, shown.version, closing);
+    if (version === undefined) return shown;
     const fresh = await readTicket(shown.projectId, shown._id).catch(() => null);
-    // Somebody else changed it meanwhile: with the version this person saw, the server refuses as it always does.
-    return fresh && fresh.version <= shown.version + moved ? { ...shown, ...fresh } : shown;
+    return { ...shown, ...fresh, version };
   }
   /** Every way to resolve a Ticket passes here, so work that is left is never closed by accident. */
   async function moveItem(shown: Parameters<typeof moves.moveItem>[0] & Pick<TicketSummary, "status" | "steps" | "openAsks">, status: TicketStatus) {

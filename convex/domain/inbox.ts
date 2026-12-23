@@ -67,11 +67,18 @@ export async function unreadAskAlerts(ctx: Reader, ticketId: Id<"tickets">, askI
   return items.filter(item => item.askId && askIds.includes(item.askId) && item.readAt === undefined);
 }
 
-/** A withdrawn question leaves nothing to open, so no dot should ask for it. Returns what was dropped, oldest first. */
+/** A withdrawn question leaves nothing to open, so no dot should ask for it. Returns the ones the customer could see, oldest first. */
 export async function dropUnreadAskAlerts(ctx: MutationCtx, ticketId: Id<"tickets">, askIds: Id<"customerAsks">[]) {
   const items = await unreadAskAlerts(ctx, ticketId, askIds);
-  for (const item of items) await ctx.db.delete(item._id);
-  return items.reverse().map(item => item.kind === "reminder" ? "reminder" as const : "ask" as const);
+  const ticket = items.length ? await ctx.db.get(ticketId) : null;
+  const member = ticket?.ownerCustomerId ? await inboxMembership(ctx, ticket.projectId, ticket.ownerCustomerId) : null;
+  const visible = member && await customerInboxReader(ctx, member);
+  const dropped: ("ask" | "reminder")[] = [];
+  for (const item of items.reverse()) {
+    if (await visible?.(item)) dropped.push(item.kind === "reminder" ? "reminder" : "ask");
+    await ctx.db.delete(item._id);
+  }
+  return dropped;
 }
 
 /** A status change that was taken back is no longer news. */

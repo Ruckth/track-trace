@@ -262,8 +262,8 @@ export default defineSchema({
     // Both absent when there is nothing to show.
     openAsks: v.optional(v.array(openAskValidator)),
     customerCheck: v.optional(customerCheckValidator),
-    // The customer's last message, answer or verdict, kept even when nobody was alerted, for an assignment that is undone.
-    customerNews: v.optional(v.object({ event: replyEvent, at: v.number() })),
+    // The customer's latest messages, answers and verdicts, also when nobody was alerted, for an assignment that is undone.
+    customerNews: v.optional(v.array(v.object({ event: replyEvent, at: v.number() }))),
     ownerCustomerId: v.optional(v.id("customers")),
     origin: actorRole,
     createdVia: v.optional(ticketCreatedVia),

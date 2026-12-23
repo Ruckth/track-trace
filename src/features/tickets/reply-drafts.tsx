@@ -3,7 +3,6 @@ import type { Id } from "@convex/_generated/dataModel";
 import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";
 import type { TicketMessage } from "./adapters/conversation";
 import { HeldAction } from "@/lib/held-action";
-import type { Ticket } from "@/lib/types";
 import { DisposableTicketDraft } from "./draft";
 
 export type ReplyLink = { kind: "external"; url: string } | { kind: "page"; pageId: Id<"ticketPages"> };
@@ -22,6 +21,9 @@ type ReplySelection = {
   answer?: TicketAnswer | null;
   submittedAnswer?: TicketAnswer;
 };
+
+/** False when the reply did not go. Otherwise how it moved its Ticket's version on, when that is known. */
+export type Delivery = false | { from: number; to: number } | undefined;
 
 export class TicketReplyDraft {
   readonly owner: DisposableTicketDraft;
@@ -48,14 +50,25 @@ export class TicketReplyDraft {
   getSendAt = () => this.held.getUntil();
   /** From Send until the server has it, files included. */
   isSending = this.held.isActive;
-  /** `deliver` resolves false when the reply did not go. */
-  send = (deliver: () => Promise<boolean>, hold: boolean) => {
+  send = (deliver: () => Promise<Delivery>, hold: boolean) => {
     this.held.start(async () => {
       const sent = await deliver();
-      this.failed = !sent;
+      this.failed = sent === false;
       return sent;
     });
     if (!hold) void this.held.now();
+  };
+  /**
+   * Before a change to the Ticket: sends the held reply, or waits for the one on its way. Returns the version the
+   * change should expect. That counts what the reply did itself and nothing else, so the server still refuses over
+   * somebody else's change. Undefined when nothing had to go first; throws why when it did not go.
+   * `closing`: the Ticket takes no reply afterwards. Any other change waits only for a question or files, which change the Ticket too.
+   */
+  sendBefore = async (version: number, closing: boolean) => {
+    if (!this.isSending() || !(closing || this.selection.requestReply || this.owner.getSnapshot().items.length)) return undefined;
+    const sent = await this.held.now() as Delivery;
+    if (sent === false) throw this.owner.getSnapshot().error;
+    return sent?.from === version ? sent.to : version;
   };
   /** The last one failed, and its words, files or link are still here. */
   didNotGo = () => this.failed && (this.owner.hasContent() || !!this.selection.link);
@@ -109,23 +122,11 @@ export function useTicketReplyDraft(id: Id<"tickets">, projectId: Id<"projects">
   return draft;
 }
 
-/** Staff replies still on their way out, for a change that would stop or outrun them. */
+/** Staff replies that a change to their Ticket, or signing out, would stop or outrun. */
 export function useHeldReplies() {
   const drafts = useContext(ReplyDrafts);
   return {
-    /**
-     * Sends the Ticket's held reply, or waits for the one on its way, and returns how many versions that moves the
-     * Ticket on. Undefined when nothing had to go first; throws why when it did not go, so the change can wait for it.
-     * `closing`: the Ticket takes no reply after this change. Any other change waits only for a reply that changes the Ticket too.
-     */
-    async sendFirst({ _id, status }: Pick<Ticket, "_id" | "status">, closing: boolean) {
-      const draft = drafts?.get(_id);
-      if (!draft?.isSending()) return undefined;
-      const moves = Number(draft.getSelection().requestReply && status !== "waiting") + Number(draft.owner.getSnapshot().items.length > 0);
-      if (!closing && !moves) return undefined;
-      if (await draft.sendNow() === false) throw draft.owner.getSnapshot().error;
-      return moves;
-    },
+    sendBefore: (id: Id<"tickets">, version: number, closing: boolean) => drafts?.get(id)?.sendBefore(version, closing),
     /** A reply was sent, did not arrive, and is still in its form. */
     anyUnsent: () => [...drafts?.values() ?? []].some(draft => draft.didNotGo()),
   };
