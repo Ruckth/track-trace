@@ -17,6 +17,8 @@ import { ingestCaptureMediaEvents } from "./line_capture_media_domain";
 import { hasLegacyAccess } from "./pilot_access";
 
 const event = v.object(inbound);
+/** How fresh the last webhook time in settings has to be. Writing it on every delivery made busy chats conflict. */
+const WEBHOOK_SEEN_MS = 60_000;
 const lookup = { slug: v.string() };
 
 const scheduleLineAiIntake: LineAiScheduleHook = async (ctx, { intakeId, availableAt }) => {
@@ -66,7 +68,7 @@ export const accept = internalJobMutation({
     // LINE can deliver once the endpoint is saved, before setup settles. Ask it to retry rather than drop the events.
     if (bot.state === "setup") return (events.length || (assistantEvents?.length ?? 0) || (captureEvents?.length ?? 0) || (mediaEvents?.length ?? 0)) ? 503 : 200;
     const now = Date.now();
-    await ctx.db.patch(botId, { lastWebhookAt: now });
+    if (now - (bot.lastWebhookAt ?? 0) >= WEBHOOK_SEEN_MS) await ctx.db.patch(botId, { lastWebhookAt: now });
     for (const fields of events) {
       if (await ctx.db.query("lineInboundEvents").withIndex("by_bot_event",
         q => q.eq("botId", botId).eq("webhookEventId", fields.webhookEventId)).unique()) continue;

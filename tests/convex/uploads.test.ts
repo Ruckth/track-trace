@@ -139,6 +139,17 @@ test("expired intents reserve late new files but replay an already attached rece
   expect(await snapshot()).toEqual(before);
 });
 
+test("retrying an upload near its deadline gives it the full time again", async () => {
+  const { t, intent, record, create } = await fixture();
+  const handle = await intent();
+  await t.run(ctx => ctx.db.patch(handle.intentId, { expiresAt: Date.now() + 1_000 }));
+  const retried = await intent();
+  expect(retried.intentId).toBe(handle.intentId);
+  vi.setSystemTime(Date.now() + 29 * 60_000);
+  expect(await record(retried)).toEqual({ state: "recorded" });
+  expect(await create(retried)).toBeTruthy();
+});
+
 test("callback response loss reconciles the committed registered mutation; unresolved writes never reserve deletion", async () => {
   const { t, intent, file, snapshot } = await fixture();
   const handle = await intent();

@@ -44,7 +44,8 @@ export const createUploadIntent = actorMutation({
     if (existing && existing.status === "pending" && existing.expiresAt > Date.now()) {
       // Ownership is durable; the privileged staff recording capability is bound
       // to the session which most recently acquired this intent.
-      await ctx.db.patch(existing._id, { sessionId: session._id });
+      // A retry starts the upload again, so it gets the full time again.
+      await ctx.db.patch(existing._id, { sessionId: session._id, expiresAt: Date.now() + INTENT_TTL_MS });
       return { intentId: existing._id, secret: existing.secret, ticketId: existing.ticketId, uploadedFiles: existing.uploadedFiles };
     }
     if (existing?.status === "attached" && existing.ticketId) {

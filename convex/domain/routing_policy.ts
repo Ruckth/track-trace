@@ -6,7 +6,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { area, classificationInput, rule, vocabularyEntry } from "../routing_schema";
 import { mutationOperation, queryOperation } from "./operation";
-import { requireRoutingStaff, routingStaffById, routingStaffDirectory, routingStaffForSession, type RoutingDb } from "./routing_identity";
+import { requireRoutingStaff, routingStaffById, routingStaffDirectory, routingStaffForSession, routingStaffReader, type RoutingDb } from "./routing_identity";
 import { findUsableProject, requireUsableProject } from "./projects";
 
 export type Policy = Omit<Doc<"ticketRoutingPolicies">, "_id" | "_creationTime">;
@@ -160,7 +160,7 @@ export const saveConfiguration = mutationOperation({
       members.forEach(id => allStaff.add(id));
     }
     if (allStaff.size > ROUTING_LIMITS.staff) throw new Error("ROUTING_LIMIT");
-    const identities = await Promise.all(Array.from(allStaff).map(id => routingStaffById(ctx, id)));
+    const identities = await Promise.all(Array.from(allStaff, routingStaffReader(ctx)));
     if (identities.some(person => !person?.active)) throw new Error("INELIGIBLE_ASSIGNEE");
     const codes = allowedRuleCodes(next);
     const distinct = new Set<string>();

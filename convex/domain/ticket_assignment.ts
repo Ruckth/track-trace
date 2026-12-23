@@ -7,7 +7,7 @@ import type { MutationCtx } from "../_generated/server";
 import { keyNameReader } from "./key_audit";
 import { mutationOperation, queryOperation } from "./operation";
 import { findUsableProject, requireUsableProject } from "./projects";
-import { requireRoutingStaff, routingStaffById, routingStaffForSession, type RoutingDb } from "./routing_identity";
+import { requireRoutingStaff, routingStaffForSession, routingStaffReader, type RoutingDb } from "./routing_identity";
 import { currentRoutingPolicy, eligibleStaff, rosterFor, type Policy } from "./routing_policy";
 
 export async function activeRoutingTicket(ctx: RoutingDb, ticketId: Id<"tickets">) {
@@ -73,9 +73,10 @@ export const getAssignment = queryOperation({
     if (!staff?.active) return null;
     const ticket = await ctx.db.get(ticketId);
     if (!ticket || ticket.lifecycle === "purging" || !await findUsableProject(ctx, ctx.actor, ticket.projectId)) return null;
+    const staffById = routingStaffReader(ctx);
     const [events, person, policy] = await Promise.all([
       ctx.db.query("ticketAssignmentEvents").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(20),
-      ticket.assigneeStaffId ? routingStaffById(ctx, ticket.assigneeStaffId) : null,
+      ticket.assigneeStaffId ? staffById(ticket.assigneeStaffId) : null,
       currentRoutingPolicy(ctx, ticket.projectId),
     ]);
     const keyName = keyNameReader(ctx);
@@ -88,9 +89,9 @@ export const getAssignment = queryOperation({
       ),
       events: await Promise.all(events.map(async event => ({
         id: event._id, date: event.createdAt, source: event.source, area: event.after.area,
-        held: event.after.held, reviewer: (await routingStaffById(ctx, event.staffId))?.name,
+        held: event.after.held, reviewer: (await staffById(event.staffId))?.name,
         keyName: event.sessionId && await keyName(event.sessionId),
-        assignee: event.after.assignee ? (await routingStaffById(ctx, event.after.assignee))?.name : undefined,
+        assignee: event.after.assignee ? (await staffById(event.after.assignee))?.name : undefined,
       }))),
     };
   },

@@ -17,7 +17,12 @@ type DraftSubmitDeps = Omit<SubmitTicketDeps, "signal" | "onSaving" | "onProgres
   createTicket: (args: Parameters<SubmitTicketDeps["createTicket"]>[0] & { projectId: Id<"projects"> }) => ReturnType<SubmitTicketDeps["createTicket"]>;
 };
 type ImageCrop = { x: number; y: number; width: number; height: number };
-type Resources = { prepareImage?: (file: File) => Promise<File>; createURL: (file: File) => string; revokeURL: (url: string) => void; requestKey: () => string; now: () => number };
+type Resources = {
+  prepareImage?: (file: File) => Promise<File>;
+  /** Starts preparing a photo while the person is still writing; submitting picks up the same work. */
+  warmImage?: (file: File) => void;
+  createURL: (file: File) => string; revokeURL: (url: string) => void; requestKey: () => string; now: () => number;
+};
 
 export function draftHasContent(
   snapshot: Pick<DraftSnapshot, "title" | "description" | "routingClassification" | "items" | "annotations">,
@@ -30,6 +35,8 @@ export function isDraftSubmitting(snapshot: Pick<DraftSnapshot, "stage">): boole
   return snapshot.stage !== null && snapshot.stage !== "confirmed";
 }
 
+const optimizeImage = async (file: File) => (await import("@/lib/optimize-image")).optimizeBrowserImage(file);
+
 /** A component-scoped, Project-bound owner. Disposal never deletes provider files. */
 export class DisposableTicketDraft {
   private state: DraftSnapshot;
@@ -41,7 +48,9 @@ export class DisposableTicketDraft {
   private reviewedFiles = new WeakSet<File>();
   get lastSubmittedId() { return this.state.confirmedId; }
   constructor(readonly projectId: Id<"projects">, private resources: Resources = {
-    prepareImage: async file => (await import("@/lib/optimize-image")).optimizeBrowserImage(file),
+    prepareImage: optimizeImage,
+    // A photo that cannot be prepared is reported when it is submitted.
+    warmImage: file => { optimizeImage(file).catch(() => undefined); },
     createURL: file => URL.createObjectURL(file), revokeURL: url => URL.revokeObjectURL(url),
     requestKey: () => crypto.randomUUID(), now: () => Date.now(),
   }) {
@@ -70,6 +79,7 @@ export class DisposableTicketDraft {
   addFiles = (files: File[]) => {
     if (!this.canEdit()) return;
     this.change({ items: [...this.state.items, ...files.map(file => ({ id: this.resources.requestKey(), file, previewUrl: this.resources.createURL(file), isVideo: file.type.startsWith("video/") }))] });
+    for (const file of files) if (!file.type.startsWith("video/")) this.resources.warmImage?.(file);
   };
   renameAttachment = (id: string, input?: string) => {
     if (!this.canEdit()) return;

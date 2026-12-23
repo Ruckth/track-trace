@@ -3,6 +3,7 @@ import { Loading } from "@/components/ui/loading";
 import { useI18n } from "@/lib/i18n";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { useStepCopy, type StepCopy } from "@/lib/step-copy";
+import { useMinute } from "@/lib/use-minute";
 import { useStepHistory, type StepEvent } from "./adapters/steps";
 
 function describe(event: StepEvent, s: StepCopy, name: (stored: string) => string) {
@@ -25,12 +26,13 @@ function describe(event: StepEvent, s: StepCopy, name: (stored: string) => strin
 export function StepHistory({ id }: { id: Id<"tickets"> }) {
   const { s, name } = useStepCopy();
   const { language } = useI18n();
+  const now = useMinute();
   const events = useStepHistory(id);
   if (!events) return <Loading />;
   if (!events.length) return <p className="text-control text-muted-foreground">{s.noHistory}</p>;
   return <ol className="grid gap-1.5 text-control">{events.map(event => <li key={event._id} className="flex flex-wrap items-baseline gap-x-1.5">
     <span className="font-medium">{event.agent ? s.agent : event.by ?? s.staff}</span>
     <span className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{describe(event, s, name)}{event.text && ` “${event.text}”`}</span>
-    <time className="ms-auto whitespace-nowrap text-xs text-muted-foreground" dateTime={new Date(event.createdAt).toISOString()}>{formatRelativeTime(event.createdAt, Date.now(), language)}</time>
+    <time className="ms-auto whitespace-nowrap text-xs text-muted-foreground" dateTime={new Date(event.createdAt).toISOString()}>{formatRelativeTime(event.createdAt, now, language)}</time>
   </li>)}</ol>;
 }

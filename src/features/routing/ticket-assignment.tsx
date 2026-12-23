@@ -22,10 +22,7 @@ import { useRoutingCopy } from "./routing-copy";
 import { RoutingClassificationFields } from "./ticket-routing-fields";
 
 type Assignment = NonNullable<ReturnType<typeof useRoutingAssignment>>;
-type AssignmentDraft = {
-  version: number; area: string; assignee: string; held: boolean;
-  classification: TicketRoutingClassification;
-};
+type AssignmentDraft = { area: string; assignee: string; held: boolean };
 
 /** The editor that the assignment control opens, what needs a look, and an archived Ticket's assignment. */
 export function TicketAssignment({ ticket, open }: { ticket: Ticket; open: boolean }) {
@@ -113,6 +110,17 @@ export function TicketAssignmentButton({ ticket, open, onToggle }: { ticket: Tic
   </DropdownMenu>;
 }
 
+/**
+ * Unsaved edits to one live value. They last until that value itself changes, so
+ * saving another part of the Ticket keeps them and somebody else's change shows.
+ */
+function useLiveDraft<Value extends object>(live: Value) {
+  const base = JSON.stringify(live);
+  const [draft, setDraft] = useState({ base, value: live });
+  if (draft.base !== base) setDraft({ base, value: live });
+  return [draft.value, (edits: Partial<Value>) => setDraft({ base, value: { ...draft.value, ...edits } })] as const;
+}
+
 function AssignmentEditor({ ticket, assignment, settings }: {
   ticket: Ticket; assignment: Assignment; settings: RoutingSettings;
 }) {
@@ -121,13 +129,10 @@ function AssignmentEditor({ ticket, assignment, settings }: {
   const { copy, language } = routing;
   const actions = useRoutingActions();
   const current: AssignmentDraft = {
-    version: assignment.version, area: assignment.value?.area ?? "", assignee: assignment.value?.assignee ?? "",
-    held: assignment.value?.held ?? false, classification: assignment.classification ?? { restricted: false },
+    area: assignment.value?.area ?? "", assignee: assignment.value?.assignee ?? "", held: assignment.value?.held ?? false,
   };
-  const [draft, setDraft] = useState(current);
-  const editor = draft.version === assignment.version ? draft : current;
-  const { area, assignee, held, classification } = editor;
-  const update = (values: Partial<typeof draft>) => setDraft({ ...editor, ...values });
+  const [{ area, assignee, held }, update] = useLiveDraft(current);
+  const [classification, setClassification] = useLiveDraft<TicketRoutingClassification>(assignment.classification ?? { restricted: false });
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -194,7 +199,7 @@ function AssignmentEditor({ ticket, assignment, settings }: {
             });
           }}>
             <RoutingClassificationFields products={settings.policy.products} symptoms={settings.policy.symptoms} value={classification}
-              disabled={busy} onChange={value => update({ classification: value })} />
+              disabled={busy} onChange={setClassification} />
             {assignment.classification && !assignment.classification.reviewed && <p className="text-sm text-muted-foreground">{copy.pendingReview}</p>}
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" disabled={busy}>{copy.saveClassification}</Button>

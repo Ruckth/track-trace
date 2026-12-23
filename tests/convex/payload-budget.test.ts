@@ -22,7 +22,9 @@ const CUSTOMER_PAGE_BYTES = 10_350;
 // Workspace detail for the newest seeded Ticket on the staff list.
 const WORKSPACE_TICKET_BYTES = 640;
 // First activity page for the same Ticket.
-const TICKET_ACTIVITY_BYTES = 1_555;
+const TICKET_ACTIVITY_BYTES = 1_520;
+// First activity page (30 events) for a Ticket with the longest description. Its text is in no status change.
+const LONG_TICKET_ACTIVITY_BYTES = 14_800;
 
 beforeEach(() => {
   vi.stubEnv("LOCAL_FIXTURES_ENABLED", "true");
@@ -66,12 +68,32 @@ test("Ticket workspace queries stay within their UTF-8 JSON payload budgets", as
     token: staff, id, paginationOpts: { numItems: 30, cursor: null },
   });
 
+  const { ticket: { _id: longId } } = await t.mutation(api.tickets.createTextTicket, {
+    token: customer, projectKey: "POS", requestId: "payload-long-ticket", title: "Long Ticket", description: "ก".repeat(10_000),
+  });
+  for (let index = 0; index < 32; index++) {
+    const row = (await t.query(api.tickets.getTicket, { token: staff, id: longId }))!;
+    await t.mutation(api.tickets.updateTicketStatus, {
+      token: staff, id: longId, expectedVersion: row.version, status: index % 2 ? "in_progress" : "waiting",
+    });
+  }
+  // A row written before descriptions left the audit trail has the text on every event.
+  await t.run(async ctx => {
+    const [older] = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", longId)).order("desc").take(1);
+    await ctx.db.patch(older._id, { before: { ...older.before!, description: "ก".repeat(10_000) }, after: { ...older.after!, description: "ก".repeat(10_000) } });
+  });
+  const longActivity = await t.query(api.tickets.pageTicketActivity, {
+    token: staff, id: longId, paginationOpts: { numItems: 30, cursor: null },
+  });
+  expect(longActivity.page).toHaveLength(30);
+
   const encoder = new TextEncoder();
   const sizes = [
     ...listPages,
     { query: "staff laneTotals", result: totals, ceiling: LANE_TOTALS_BYTES },
     { query: "staff getWorkspaceTicket", result: detail, ceiling: WORKSPACE_TICKET_BYTES },
     { query: "staff pageTicketActivity", result: activity, ceiling: TICKET_ACTIVITY_BYTES },
+    { query: "staff pageTicketActivity (long description)", result: longActivity, ceiling: LONG_TICKET_ACTIVITY_BYTES },
   ].map(({ query, result, ceiling }) => ({ query, bytes: encoder.encode(JSON.stringify(result)).length, ceiling }));
   const sizeSummary = sizes.map(({ query, bytes, ceiling }) => `${query}: ${bytes} B observed / ${ceiling} B ceiling`).join("\n");
   expect(sizes.every(({ bytes, ceiling }) => bytes <= ceiling), `Ticket query payloads\n${sizeSummary}`).toBe(true);

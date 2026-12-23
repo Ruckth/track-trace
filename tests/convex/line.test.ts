@@ -473,6 +473,18 @@ test("a rejoin recorded while LINE handles the leave is left for LINE's own leav
   expect((await f.rows()).chats[0]).toMatchObject({ state: "pending", joinedAt: now + 2 });
 });
 
+test("a busy chat writes the last webhook time at most once a minute", async () => {
+  const f = await fixture();
+  const seen = async (at: number) => {
+    vi.setSystemTime(at);
+    expect((await f.send([])).status).toBe(200);
+    return (await f.rows()).bot?.lastWebhookAt;
+  };
+  const first = (await seen(now + 1_000))!;
+  expect(await seen(first + 58_000)).toBe(first);
+  expect(await seen(first + 60_000)).toBeGreaterThanOrEqual(first + 60_000);
+});
+
 test("an interrupted credential update keeps asking LINE to retry after its lease", async () => {
   const f = await fixture();
   const pendingSecretCipher = await sealLineSecret("new-secret");

@@ -42,6 +42,7 @@ import type * as domain_operation from "../domain/operation.js";
 import type * as domain_operations from "../domain/operations.js";
 import type * as domain_pages from "../domain/pages.js";
 import type * as domain_projects from "../domain/projects.js";
+import type * as domain_read_once from "../domain/read_once.js";
 import type * as domain_reads from "../domain/reads.js";
 import type * as domain_requests from "../domain/requests.js";
 import type * as domain_routing_identity from "../domain/routing_identity.js";
@@ -166,6 +167,7 @@ declare const fullApi: ApiFromModules<{
   "domain/operations": typeof domain_operations;
   "domain/pages": typeof domain_pages;
   "domain/projects": typeof domain_projects;
+  "domain/read_once": typeof domain_read_once;
   "domain/reads": typeof domain_reads;
   "domain/requests": typeof domain_requests;
   "domain/routing_identity": typeof domain_routing_identity;

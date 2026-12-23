@@ -516,6 +516,50 @@ test("grouped timeline note close and Escape restore focus to the originating gr
   } finally { await context.close(); }
 });
 
+test("a video keeps the time picked since a note was shown or its move began", async () => {
+  const { context, page, errors } = await harness("case=viewer-grouped-video");
+  try {
+    const video = page.locator("video");
+    const time = () => video.evaluate((element: HTMLVideoElement) => element.currentTime);
+    const at = (seconds: number) => page.waitForFunction(value => Math.abs(document.querySelector("video")!.currentTime - value) < .05, seconds);
+    await video.evaluate((element: HTMLVideoElement) => element.readyState >= 1 || new Promise(ready => element.addEventListener("loadedmetadata", ready, { once: true })));
+    const show = page.getByRole("button", { name: "Show separate note" });
+    await show.click();
+    await at(.9);
+
+    // A live change to the notes while the note is still highlighted.
+    await video.evaluate((element: HTMLVideoElement) => { element.currentTime = .1; });
+    await page.evaluate(() => (window as unknown as { __bumpMediaHarness?: () => void }).__bumpMediaHarness?.());
+    await page.locator("#harness-revision").filter({ hasText: "1" }).waitFor();
+    assert.ok(await time() < .2, "a live change pulled the video back to the note");
+
+    await show.click();
+    await at(.9);
+    await page.getByRole("button", { name: copy("en", "repositionPin"), exact: true }).click();
+    const slider = page.getByRole("slider").first();
+    await slider.focus();
+    await page.keyboard.press("Home");
+    await at(0);
+    // The highlight ends three seconds after the note was shown.
+    await page.waitForTimeout(3_300);
+    assert.ok(await time() < .2, "the end of the highlight pulled the video back to the note");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("a relative time keeps counting on an open page", async () => {
+  const { context, page, errors } = await harness("case=updated-time");
+  try {
+    await page.clock.install();
+    await page.reload();
+    const shown = page.locator("#updated-time [aria-hidden]");
+    await shown.filter({ hasText: "now" }).waitFor();
+    await page.clock.fastForward(5 * 60_000);
+    await shown.filter({ hasText: /^5m/ }).waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test("offscreen thumbnails are inert and excluded from keyboard while visible thumbnails and main next/prev stay accessible", async () => {
   const { context, page, errors } = await harness("case=viewer-thumbnails", { width: 320, height: 640 });
   try {

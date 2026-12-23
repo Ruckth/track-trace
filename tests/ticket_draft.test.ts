@@ -243,6 +243,18 @@ test("submission uploads prepared images, never videos, and keeps the originals 
   assert.deepEqual(declared, [[{ name: "photo.webp", size: 4, type: "image/webp" }, { name: video.name, size: video.size, type: video.type }]]);
 });
 
+test("a photo starts preparing when it is added, a video never does", () => {
+  const warmed: File[] = [];
+  const draft = new DisposableTicketDraft("original-project" as Id<"projects">, {
+    warmImage: file => { warmed.push(file); }, createURL: file => `blob:${file.name}`, revokeURL: () => {}, requestKey: () => crypto.randomUUID(), now: () => 42,
+  });
+  const photo = new File(["photo"], "photo.jpg", { type: "image/jpeg" });
+  draft.addFiles([photo, new File(["video"], "clip.mp4", { type: "video/mp4" })]);
+  assert.deepEqual(warmed, [photo]);
+  assert.equal(draft.getSnapshot().items[0].file, photo);
+  draft.dispose();
+});
+
 test("renamed attachments keep the chosen stem through image preparation and retain the original preview", async () => {
   const prepared = new File(["webp"], "photo.webp", { type: "image/webp" });
   const { draft, image, video, declared, deps } = preparedFixture(async () => prepared);

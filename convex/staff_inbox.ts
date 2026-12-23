@@ -71,6 +71,8 @@ export const markRead = staffMutation({
 });
 
 const UNREAD_CAP = 10;
+/** Items hidden by a later reassignment stay unread, so older visible ones can sit behind many of them. */
+const UNREAD_SCAN = 200;
 
 /** Tickets with an unread item the reader can still see, counted up to 10. */
 export const unreadCount = staffQuery({
@@ -78,13 +80,13 @@ export const unreadCount = staffQuery({
   handler: async (ctx, args) => {
     const staffId = await recipient(ctx, ctx.session);
     if (!staffId || !await activeDeploymentProject(ctx, args.projectId)) return 0;
-    const rows = await ctx.db.query("staffInbox").withIndex("by_recipient_read", q =>
-      q.eq("projectId", args.projectId).eq("staffId", staffId).eq("readAt", undefined)).order("desc").take(50);
     const visible = await staffInboxReader(ctx, args.projectId, staffId);
     const tickets = new Set<string>();
-    for (const item of rows) {
+    let scanned = 0;
+    for await (const item of ctx.db.query("staffInbox").withIndex("by_recipient_read", q =>
+      q.eq("projectId", args.projectId).eq("staffId", staffId).eq("readAt", undefined)).order("desc")) {
       if (!tickets.has(item.ticketId) && await visible(item)) tickets.add(item.ticketId);
-      if (tickets.size === UNREAD_CAP) break;
+      if (tickets.size === UNREAD_CAP || ++scanned === UNREAD_SCAN) break;
     }
     return tickets.size;
   },

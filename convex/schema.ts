@@ -108,7 +108,8 @@ const replyEvent = v.union(v.literal("reply"), v.literal("answers"), v.literal("
 
 const ticketStateValidator = v.object({
   title: v.string(),
-  description: v.string(),
+  // Kept only where the text changed; older rows have it on every event.
+  description: v.optional(v.string()),
   status: ticketStatus,
   urgencyScore: v.optional(v.number()),
   version: v.number(),

@@ -33,10 +33,11 @@ async function allocateTicketNumber(ctx: MutationCtx, projectId: Id<"projects">)
   return counter.nextNumber;
 }
 
-export function ticketState(doc: Doc<"tickets">) {
+/** The audit-trail snapshot of a Ticket. A description can be long, so only a change to the text keeps it. */
+export function ticketState(doc: Doc<"tickets">, textChanged = false) {
   return {
     title: doc.title,
-    description: doc.description,
+    ...(textChanged ? { description: doc.description } : {}),
     status: doc.status,
     ...(doc.urgencyScore === undefined ? {} : { urgencyScore: doc.urgencyScore }),
     version: doc.version,
@@ -89,13 +90,14 @@ async function recordTicketEvent(
   return await ctx.db.insert("ticketEvents", input);
 }
 
-/** The audit-trail snapshot of a Ticket. */
 type TicketState = ReturnType<typeof ticketState>;
 
 /** Ticket fields that versioned state mutations may change. */
 type TicketChanges = Partial<
   Pick<Doc<"tickets">, "title" | "description" | "status" | "urgencyScore" | "media" | "annotations" | "archivedAt" | "lifecycle" | "tagIds">
 >;
+
+const changesText = (changes: TicketChanges) => changes.title !== undefined || changes.description !== undefined;
 
 type TicketChangeAction =
   | "tags_changed"
@@ -130,12 +132,13 @@ export function planTicketChange<Changes extends TicketChanges>(input: {
   now: number;
 }): TicketChangePlan<Changes> {
   const version = requireCurrentVersion(input.doc, input.expectedVersion) + 1;
+  const textChanged = changesText(input.changes);
   return {
     version,
     updatedAt: input.now,
     patch: { ...input.changes, version, updatedAt: input.now },
-    before: ticketState(input.doc),
-    after: ticketState({ ...input.doc, ...input.changes, version, updatedAt: input.now }),
+    before: ticketState(input.doc, textChanged),
+    after: ticketState({ ...input.doc, ...input.changes, version, updatedAt: input.now }, textChanged),
   };
 }
 
@@ -173,10 +176,11 @@ export async function applyTicketChange(
   if (input.changes.media !== undefined || input.changes.annotations !== undefined) requireLegacyMedia();
   if (input.changes.annotations) validateAnnotationBudget(input.changes.annotations);
   const plan = planTicketChange(input);
-  if (input.changes.title !== undefined || input.changes.description !== undefined) {
-    Object.assign(plan.patch, { searchText: `${plan.after.title} ${plan.after.description}` });
+  if (changesText(input.changes)) {
+    const { title, description } = { ...input.doc, ...input.changes };
+    Object.assign(plan.patch, { searchText: `${title} ${description}` });
   }
-  if (input.doc.routingClassification && (input.changes.title !== undefined || input.changes.description !== undefined
+  if (input.doc.routingClassification && (changesText(input.changes)
     || input.changes.media !== undefined || input.changes.annotations !== undefined)) {
     Object.assign(plan.patch, { routingClassification: {
       ...input.doc.routingClassification, reviewed: false,

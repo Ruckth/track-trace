@@ -94,10 +94,14 @@ function publicAnnotationEvent(event: Doc<"annotationEvents">, role: Actor<Id<"c
 }
 
 function publicTicketEvent(event: Doc<"ticketEvents">, mediaEnabled: boolean, role: Actor<Id<"customers">>["role"]) {
+  const textChanged = event.action === "edited" || event.action === "edit_undone";
   const state = (value: Doc<"ticketEvents">["before"]) => {
     if (!value) return value;
-    const { urgencyScore: _internalUrgency, ...customerSafe } = value;
-    const base = role === "staff" ? value : customerSafe;
+    const { description, ...rest } = value;
+    // Only a text change shows the description, which can be long.
+    const shown = textChanged ? value : rest;
+    const { urgencyScore: _internalUrgency, ...customerSafe } = shown;
+    const base = role === "staff" ? shown : customerSafe;
     return mediaEnabled ? base : { ...base, mediaCount: 0, annotationCount: 0 };
   };
   return {
@@ -520,13 +524,14 @@ export const undoTicketEdit = mutationOperation({
       throw new Error("EDIT_UNDO_UNAVAILABLE");
     }
     requireCurrentVersion(doc, args.expectedVersion);
-    if (doc.title !== event.after.title || doc.description !== event.after.description) {
+    const { title, description } = event.before;
+    if (description === undefined || doc.title !== event.after.title || doc.description !== event.after.description) {
       throw new Error("EDIT_UNDO_UNAVAILABLE");
     }
     const { version } = await applyTicketChange(ctx, {
       doc,
       expectedVersion: args.expectedVersion,
-      changes: { title: event.before.title, description: event.before.description },
+      changes: { title, description },
       action: "edit_undone",
       author: { sessionId: session._id, ...actorFields(actor) },
       sourceEventId: event._id,

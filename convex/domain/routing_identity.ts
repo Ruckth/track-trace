@@ -1,6 +1,7 @@
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { namedIdentityEpoch } from "../pilot_access";
+import { readOnce } from "./read_once";
 
 export type RoutingDb = Pick<QueryCtx | MutationCtx, "db">;
 export type NamedStaff = { staffId: string; name: string; role: "owner" | "staff"; active: boolean };
@@ -24,11 +25,19 @@ export async function routingStaffForSession(ctx: RoutingDb, session: Pick<Doc<"
   return session.staffId ? await routingStaffById(ctx, session.staffId) : null;
 }
 
-/** Stored routing IDs are strings; normalize them against `staff` before use. */
-export async function routingStaffById(ctx: RoutingDb, staffId: string): Promise<NamedStaff | null> {
-  const id = ctx.db.normalizeId("staff", staffId);
-  const row = id && await ctx.db.get(id);
-  return row ? named(row, await currentEpoch(ctx)) : null;
+/** Looks up several people in one call: each person, and the installed release, is read once. */
+export function routingStaffReader(ctx: RoutingDb) {
+  let lineage: ReturnType<typeof currentEpoch> | undefined;
+  return readOnce(async (staffId: string): Promise<NamedStaff | null> => {
+    // Stored routing IDs are strings; normalize them against `staff` before use.
+    const id = ctx.db.normalizeId("staff", staffId);
+    const row = id && await ctx.db.get(id);
+    return row ? named(row, await (lineage ??= currentEpoch(ctx))) : null;
+  });
+}
+
+export async function routingStaffById(ctx: RoutingDb, staffId: string) {
+  return await routingStaffReader(ctx)(staffId);
 }
 
 export async function routingStaffDirectory(ctx: RoutingDb, limit: number): Promise<NamedStaff[]> {

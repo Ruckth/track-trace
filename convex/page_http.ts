@@ -177,6 +177,9 @@ async function prepareFile(ctx: ActionCtx, file: SourceFile, prepared: boolean) 
   return { ...file, blob, size: blob.size, rasterType, sha256 };
 }
 
+/** Files of one page stored at the same time and recorded together; each step is a round trip. */
+const STORE_TOGETHER = 6;
+
 type PublishedPage = { _id: Id<"ticketPages">; ticket?: string; url?: string; entryPath: string; fileCount: number; totalBytes: number; publishedAt: number };
 function published(page: PublishedPage, created: boolean, requestId: string) {
   return { ok: true, ticket: page.ticket, ...(page.url ? { url: page.url } : {}), pageId: page._id, entry: page.entryPath,
@@ -245,10 +248,17 @@ export async function publishPage(ctx: ActionCtx, request: Request) {
       const expected = reservation.manifest.find(item => item.path === file.path);
       if (!expected || expected.sha256 !== file.sha256 || expected.size !== file.size) throw reject("PAGE_REQUEST_CONFLICT");
     }
-    for (const write of reservation.writes) {
-      const file = files.find(item => item.path === write.path)!;
-      const storageId = await ctx.storage.store(new Blob([file.blob], { type: write.contentType }));
-      await ctx.runMutation(internal.pages.recordStaged, { pageId, marker: write.marker, path: file.path, sha256: file.sha256, size: file.size, storageId });
+    for (let start = 0; start < reservation.writes.length; start += STORE_TOGETHER) {
+      const stores = await Promise.allSettled(reservation.writes.slice(start, start + STORE_TOGETHER).map(async write => {
+        const file = files.find(item => item.path === write.path)!;
+        return { marker: write.marker, path: file.path, sha256: file.sha256, size: file.size,
+          storageId: await ctx.storage.store(new Blob([file.blob], { type: write.contentType })) };
+      }));
+      // What was stored is recorded even when another file failed, so a retry sends only the missing ones.
+      const stored = stores.flatMap(store => store.status === "fulfilled" ? [store.value] : []);
+      if (stored.length) await ctx.runMutation(internal.pages.recordStaged, { pageId, files: stored });
+      const failed = stores.find(store => store.status === "rejected");
+      if (failed) throw failed.reason;
     }
     const page = await ctx.runMutation(internal.pages.commit, { pageId });
     return json(request, 201, published(page, true, requestId));

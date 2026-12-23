@@ -14,8 +14,14 @@ export const reserve = internalActorMutation({ name: "pages:reserve", ...pages.r
 export const commit = internalActorMutation({ name: "pages:commit", ...pages.commitPage });
 export const recordStaged = internalJobMutation({
   name: "pages:recordStaged",
-  args: { pageId: v.id("ticketPages"), marker: v.string(), path: v.string(), sha256: v.string(), size: v.number(), storageId: v.id("_storage") },
-  handler: (ctx, args) => pages.recordStagedFile(ctx, args),
+  args: { pageId: v.id("ticketPages"), files: v.array(v.object({
+    marker: v.string(), path: v.string(), sha256: v.string(), size: v.number(), storageId: v.id("_storage"),
+  })) },
+  handler: async (ctx, { pageId, files }) => {
+    const usable = [];
+    for (const file of files) usable.push(await pages.recordStagedFile(ctx, { pageId, ...file }));
+    return usable;
+  },
 });
 export const abandon = internalJobMutation({
   name: "pages:abandon", args: { pageId: v.id("ticketPages") },
