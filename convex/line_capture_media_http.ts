@@ -8,7 +8,7 @@ import { internal } from "./_generated/api";
 import type { ActionCtx } from "./_generated/server";
 import { errorCode } from "../shared/errors";
 import { lineCaptureMediaRoutes } from "./functions";
-import type { ResolvedStaffMedia } from "./line_capture_media_domain";
+import type { ResolvedStaffMedia } from "./domain/line_media_staff";
 
 function allowedOrigins(): string[] {
   return (process.env.TICKET_APP_ORIGINS ?? "")

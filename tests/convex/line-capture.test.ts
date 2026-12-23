@@ -10,8 +10,8 @@ const fake = vi.hoisted(() => ({
   count: vi.fn(), profile: vi.fn(), leave: vi.fn(), reply: vi.fn(), media: vi.fn(),
 }));
 vi.mock("../../convex/adapters/line", () => ({ createLine: () => fake, localLineFixtureToken: "fixture" }));
-vi.mock("../../convex/line_capture_media_domain", async importOriginal => ({
-  ...await importOriginal<typeof import("../../convex/line_capture_media_domain")>(), ingestCaptureMediaEvents: fake.media,
+vi.mock("../../convex/domain/line_media_match", async importOriginal => ({
+  ...await importOriginal<typeof import("../../convex/domain/line_media_match")>(), ingestCaptureMediaEvents: fake.media,
 }));
 
 const capture = api.line_capture;

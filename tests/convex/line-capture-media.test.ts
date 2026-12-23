@@ -2,18 +2,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import { localLineFixtureToken } from "../../convex/adapters/line";
 import { sealLineSecret } from "../../convex/line_crypto";
-import {
-  claimMediaForStaging,
-  expireStagedMedia,
-  ingestCaptureMediaEvents,
-  listIntakeMediaForStaff,
-  MEDIA_LEASE_MS,
-  reclaimFixtureMediaStorage,
-  reconcileMediaWrites,
-  recordStagedMedia,
-  reserveMediaWrite,
-  withdrawMediaByMessage,
-} from "../../convex/line_capture_media_domain";
+import { ingestCaptureMediaEvents } from "../../convex/domain/line_media_match";
+import { expireStagedMedia, reclaimFixtureMediaStorage, withdrawMediaByMessage } from "../../convex/domain/line_media_retire";
+import { listIntakeMediaForStaff } from "../../convex/domain/line_media_staff";
+import { claimMediaForStaging, MEDIA_LEASE_MS } from "../../convex/domain/line_media_staging";
+import { reconcileMediaWrites, recordStagedMedia, reserveMediaWrite } from "../../convex/domain/line_media_writes";
 import {
   fixtureJpegBytes,
   fixturePngBytes,
