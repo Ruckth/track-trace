@@ -21,6 +21,8 @@ export type WorkspaceSearch = {
   ask?: string;
   /** The page shown over its Ticket. */
   page?: string;
+  /** The step a link to a page names. The page itself remembers where a reader was. */
+  step?: string;
 };
 
 // Every page load reads the address first, so these stay plain functions: a
@@ -39,6 +41,7 @@ const commonSearch = {
   q: value => typeof value === "string" && value.length > 0 && value.length <= MAX_WORKSPACE_QUERY_LENGTH ? value : undefined,
   section: oneOf("media"),
   page: id,
+  step: value => typeof value === "string" && /^[1-9]\d{0,2}$/.test(value) ? value : undefined,
 } satisfies { [Key in keyof WorkspaceSearch]: Reader<WorkspaceSearch[Key]> };
 
 const staffSearch = {
@@ -91,7 +94,7 @@ export function projectWorkspaceSearch(search: WorkspaceSearch, project: string,
 export function resetWorkspaceFilters(search: WorkspaceSearch, defaultFilter: "active" | "all"): WorkspaceSearch {
   const current = search.filter ?? (search.archived ? "archive" : defaultFilter);
   if (current === "archive" || (!search.filter && !search.assignment)) return search;
-  const ticket = current === defaultFilter ? {} : { ticket: undefined, section: undefined, page: undefined };
+  const ticket = current === defaultFilter ? {} : { ticket: undefined, section: undefined, page: undefined, step: undefined };
   return { ...search, ...ticket, archived: undefined, filter: undefined, assignment: undefined };
 }
 

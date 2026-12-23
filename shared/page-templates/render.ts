@@ -1,8 +1,9 @@
 import { CLIENT, type ClientFile } from "./client.generated";
 import { boxKey, Drawing, type PagePictures } from "./draw";
 import { html, jsonScript, trusted, type Html } from "./html";
-import { pagePictures } from "./parse";
+import { pagePictures, viewsOf } from "./parse";
 import { drawChecks, drawCompare, drawLinks, drawNeeds, drawNumbers } from "./parts/facts";
+import { drawHelp, drawStart, drawStates } from "./parts/guide";
 import { drawSteps } from "./parts/steps";
 import { STYLES, type StyleFile } from "./styles.generated";
 import { LANGUAGE_NAMES, pageDate } from "./words";
@@ -14,6 +15,9 @@ type PartRule<T extends PartType> = { styles: readonly StyleFile[]; scripts: rea
 /** What each part needs. A page carries only the styles and scripts of the parts it has. */
 const PARTS: { [T in PartType]: PartRule<T> } = {
   steps: { styles: ["steps"], scripts: ["core", "deeds", "stage", "player"], draw: drawSteps },
+  start: { styles: ["start"], scripts: ["core"], draw: drawStart },
+  states: { styles: ["states"], scripts: [], draw: drawStates },
+  help: { styles: ["help"], scripts: ["core"], draw: drawHelp },
   compare: { styles: ["compare"], scripts: [], draw: drawCompare },
   numbers: { styles: ["numbers"], scripts: ["core", "numbers"], draw: drawNumbers },
   checks: { styles: ["checks"], scripts: [], draw: drawChecks },
@@ -27,7 +31,7 @@ export const firstPicture = (page: TemplatePage): string | undefined => pagePict
 /** A place whose colour the page needs: typed text is covered with it first. A new photo takes the colour beside it, because the list grows. */
 export type PaperPlace = { picture: string; box: Box; beside: boolean };
 export function paperPlaces(page: TemplatePage): PaperPlace[] {
-  const places = page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items.flatMap(step => step.moves.flatMap(move => move.on && (move.act === "type" || move.act === "attach") ? [{ picture: move.picture, box: move.on, beside: move.act === "attach" }] : []))) : []);
+  const places = page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items.flatMap(step => step.moves.flatMap(viewsOf).flatMap(({ picture, act, on }) => on && (act === "type" || act === "attach") ? [{ picture, box: on, beside: act === "attach" }] : []))) : []);
   return [...new Map(places.map(place => [`${place.picture} ${boxKey(place.box)}`, place])).values()];
 }
 
@@ -42,7 +46,9 @@ export function renderPage(page: TemplatePage, pictures: PagePictures): string {
   });
   const status = page.status && html`<ul class="stat">${page.status.map(item => html`<li${!item.done && html` class="wait"`}>${draw.icon(item.done ? "circle-check" : "circle-dashed")}<span>${draw.text(item.label)}<span class="vh">: ${draw.word(item.done ? "done" : "notDone")}</span></span></li>`)}</ul>`;
   const languages = draw.two && html`<span class="seg langs js-only" role="group"${draw.label("language")}>${draw.languages.map((language, index) => html`<button type="button" data-language="${language}" lang="${language}" aria-pressed="${index === 0 ? "true" : "false"}">${LANGUAGE_NAMES[language]}</button>`)}</span>`;
-  const body = html`<main class="page"><div class="in"><div class="top"><span>${draw.languages.map(language => draw.two ? html`<span lang="${language}">${pageDate(page.date, language)}</span>` : pageDate(page.date, language))}</span>${languages}</div><h1>${draw.text(page.title)}</h1><p class="sum">${draw.text(page.summary)}</p>${status}${blocks}</div></main>`;
+  // Somebody may want a guide on the wall beside the till.
+  const print = page.template === "guide" && html`<button class="sq print js-only" type="button"${draw.label("print")}>${draw.icon("printer")}</button>`;
+  const body = html`<main class="page"><div class="in"><div class="top"><span>${draw.languages.map(language => draw.two ? html`<span lang="${language}">${pageDate(page.date, language)}</span>` : pageDate(page.date, language))}</span><div class="tools">${print}${languages}</div></div><h1>${draw.text(page.title)}</h1><p class="sum">${draw.text(page.summary)}</p>${status}${blocks}</div></main>`;
 
   const used = new Set(page.parts.map(part => part.type));
   const styles = (["base", ...new Set([...used].flatMap(type => PARTS[type].styles))] as StyleFile[]).map(name => STYLES[name]).join("");
@@ -50,7 +56,7 @@ export function renderPage(page: TemplatePage, pictures: PagePictures): string {
   if (draw.two) wanted.add("core");
   // The files stand in the order they need each other.
   const scripts = wanted.size ? (Object.keys(CLIENT) as ClientFile[]).filter(name => wanted.has(name) || name === "boot").map(name => CLIENT[name]).join("") : "";
-  const shown = used.has("steps") ? new Set(page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items.flatMap(step => step.moves.map(move => move.picture))) : [])) : new Set<string>();
+  const shown = used.has("steps") ? new Set(page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items.flatMap(step => step.moves.flatMap(viewsOf).map(view => view.picture))) : [])) : new Set<string>();
   const data = Object.fromEntries([...shown].map(name => {
     const picture = draw.picture(name);
     return [name, { src: draw.isInside(name) ? "" : picture.src, w: picture.width, h: picture.height }];

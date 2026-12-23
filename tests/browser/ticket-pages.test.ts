@@ -14,13 +14,24 @@ const browsers = suiteBrowser();
 after(() => browsers.close());
 const example = new URL("../../scripts/ticket/examples/result/", import.meta.url);
 
-async function publish(token: string, id: Id<"tickets">, key = crypto.randomUUID()) {
+type Content = { template: string; parts: { type: string; sections?: { items: { moves: Record<string, unknown>[] }[] }[] }[] };
+/** The steps of the sample Result as a Guide in two sections and two languages. */
+function asGuide(content: Content) {
+  const steps = content.parts.find(part => part.type === "steps")!.sections!.flatMap(section => section.items), words = (th: string, en: string) => ({ th, en });
+  const items = steps.map(({ moves }, index) => ({ do: words(`ทำขั้น ${index + 1}`, `Do part ${index + 1}`), moves: moves.map(({ say: _say, ...move }) => move) }));
+  return { ...content, template: "guide", summary: words("ทำตามรูป", "Follow the pictures"), status: undefined, parts: [
+    { type: "start", items: [{ label: words("จ่ายเงิน", "Pay"), icon: "wallet", section: "pay" }] },
+    { type: "steps", sections: [{ name: words("ตั้งค่า", "Set it up"), items: items.slice(0, 3) }, { id: "pay", name: words("จ่ายเงิน", "Pay"), items: items.slice(3) }] },
+  ] };
+}
+
+async function publish(token: string, id: Id<"tickets">, key = crypto.randomUUID(), change: (content: Content) => object = content => content) {
   const { siteUrl } = await convex.query(api.pages.publishTarget, { token });
   const ticket = (await convex.query(api.tickets.getTicket, { token, id }))!, reference = formatTicketNumber(ticket.ticketNumber, ticket.projectKey);
   const names = ["before.avif", "pay.avif", "settings.avif", "slip.avif"];
   // A name of its own, so what an earlier test left on the Ticket is never mistaken for this page.
   const title = `Deposits ${crypto.randomUUID().slice(0, 8)}`;
-  const body = templateFormData(JSON.stringify({ ...JSON.parse(await readFile(new URL("result.json", example), "utf8")) as object, title }), await Promise.all(names.map(async path => ({ path, blob: new Blob([await readFile(new URL(path, example))]) }))));
+  const body = templateFormData(JSON.stringify({ ...change(JSON.parse(await readFile(new URL("result.json", example), "utf8")) as Content), title }), await Promise.all(names.map(async path => ({ path, blob: new Blob([await readFile(new URL(path, example))]) }))));
   const response = await fetch(`${siteUrl}/v1/tickets/${reference}/pages`, { method: "POST", body, headers: { Authorization: `Bearer ${token}`, "Idempotency-Key": key } });
   const page = await response.json() as { pageId: Id<"ticketPages">; appUrl: string; code?: string };
   assert.equal(response.status, 201, JSON.stringify(page));
@@ -171,7 +182,7 @@ for (const language of ["en", "th"] as const) {
       const viewer = customer.page.getByRole("dialog", { name: title });
       const shown = viewer.frameLocator("iframe");
       await shown.getByRole("heading", { level: 1, name: title }).waitFor();
-      assert.equal(await viewer.locator("iframe").getAttribute("src"), address);
+      assert.equal((await viewer.locator("iframe").getAttribute("src"))!.split("#")[0], address);
       await expectAccessible(customer.page, `open page ${language}`);
       assert.ok(await customer.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
@@ -215,3 +226,60 @@ for (const language of ["en", "th"] as const) {
     }
   });
 }
+
+test("a Guide opens in the app's language and colours, comes back to the same step, and leads to a new issue", { timeout: 90_000 }, async () => {
+  const id = seed.tickets[1], staffToken = seed.sessions[0], published = await publish(staffToken, id, undefined, asGuide), { title } = published;
+  await convex.mutation(api.pages.sharePage, { token: staffToken, id, pageId: published.pageId, audience: "customer", requestId: crypto.randomUUID(), silent: true });
+  const { page, context, errors } = await open(await browsers.get(), "customer", "en", undefined, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await page.emulateMedia({ colorScheme: "dark" });
+    const address = `${baseURL}/customer?project=${published.project}&ticket=${id}&page=${published.pageId}`;
+    await page.goto(address);
+    const viewer = page.getByRole("dialog", { name: title }), shown = viewer.frameLocator("iframe"), at = async (words: string) => {
+      const step = shown.locator(".cap .n");
+      await step.waitFor();
+      // Both languages are in the page; only the words on the screen count.
+      for (const end = Date.now() + 10_000; !(await step.innerText().catch(() => "")).startsWith(words);) { assert.ok(Date.now() < end, `${await step.innerText()} instead of ${words}`); await page.waitForTimeout(50); }
+    };
+    await at("1/5");
+    const root = shown.locator("html");
+    assert.deepEqual(await root.evaluate((html: HTMLElement) => [html.lang, html.dataset.theme, getComputedStyle(document.body).backgroundColor]), ["en", "light", "rgb(255, 255, 255)"], "the app is light, also on a dark phone");
+
+    // The shortcut jumps to its section, and the app remembers the place.
+    await shown.getByRole("link", { name: "Pay" }).tap();
+    await at("4/5 · Pay");
+    await shown.getByRole("button", { name: "ไทย" }).tap();
+    await shown.getByText("ทำขั้น 4").first().waitFor();
+    await page.waitForFunction(() => Object.values(localStorage).some(value => value.includes('"language":"th"')));
+    await page.reload();
+    await at("4/5 · จ่ายเงิน");
+    assert.equal(await root.getAttribute("lang"), "th", "the language the reader chose on this page");
+    // A link can name a step. After the end it starts from the beginning.
+    await page.goto(`${address}&step=2`);
+    await at("2/5");
+    await shown.getByRole("button", { name: /^ขั้นที่ 5/ }).tap();
+    await at("5/5");
+    await page.waitForFunction(() => !(localStorage.getItem("track-ease.pages") ?? "").includes('"step"'));
+    await page.goto(address);
+    await at("1/5");
+
+    // A picture that fails asks the app for more time first.
+    let broken = true;
+    await context.route(/\/p\/[^/]+\/[0-9a-f]{16}\.avif/, route => broken ? route.abort() : route.fallback());
+    await page.reload();
+    await at("1/5");
+    await shown.getByRole("button", { name: /^ขั้นที่ 5/ }).tap();
+    const retry = shown.getByRole("button", { name: "แตะเพื่อลองใหม่" });
+    await retry.waitFor();
+    broken = false;
+    const start = Date.now();
+    await retry.tap();
+    await retry.waitFor({ state: "hidden" });
+    await shown.locator(".lay.on img").evaluate((image: HTMLImageElement) => new Promise<void>(done => { if (image.naturalWidth) done(); else image.onload = () => done(); }));
+    assert.ok(Date.now() - start < 4500, "the app answered, so the page did not wait for its own limit");
+
+    await viewer.getByRole("button", { name: copy("en", "newTicket", undefined, "customer"), exact: true }).tap();
+    await page.getByRole("dialog", { name: copy("en", "newTicket", undefined, "customer") }).waitFor();
+    assert.deepEqual(real(errors).filter(message => !/ERR_FAILED/.test(message)), []);
+  } finally { await context.close(); }
+});

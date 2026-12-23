@@ -118,6 +118,13 @@ export class Checker {
     return [left, top, width, height];
   }
 
+  /** A guide is for customers, so every text can be read in Thai. A name or a number is the same for everybody. */
+  needsThai() {
+    for (const { at, words } of this.texts) {
+      if (typeof words === "object" ? words.th === undefined && Object.keys(words).length : !isThai(words) && /[a-z]{2,}(\W+[a-z]{2,}){2}/i.test(words)) this.fail(at, 'needs Thai. Give Thai text, or { "th": "…", "en": "…" }');
+    }
+  }
+
   /**
    * One language, or two with nothing left out. Plain text is the same for every
    * reader, so a name or a number needs no translation.

@@ -21,8 +21,9 @@ change its words and moves. `status`, `needs`, `numbers`, `compare` and `links` 
   `list:` `item:` `form:` `tabs:` `nav:`).
 - `open`: only when a step starts on another screen. Later steps go on where the last one ended.
   An address such as `/customer?project=POS`, or a prepared screen: `scene:home`,
-  `scene:question-waiting`, `scene:resolved`, `scene:with-photos` for a customer,
-  `scene:ticket-new`, `scene:ticket-steps` for staff.
+  `scene:question-waiting`, `scene:resolved` ("Is it fixed?"), `scene:confirmed` (fixed, and they
+  said yes), `scene:with-photos` for a customer; `scene:ticket-new`, `scene:ticket-answered` (the
+  customer replied), `scene:ticket-plan` (to approve), `scene:ticket-steps` for staff.
 - A choice can go on to the next question by itself. Then there is no `tap` on "Next".
 - `names` says `(icon only)` when a button has no words. Then say what the icon looks like in `do`.
 - `file`: `sample:slip` (a Thai transfer slip), `sample:screen` (a till with a printer error),

@@ -27,9 +27,13 @@ export async function playPage(browser: Browser, html: string, pictures: readonl
     const frame = page.frameLocator("iframe");
     await frame.locator("h1").waitFor();
     const thumbs = frame.locator(".th"), steps = await thumbs.count();
-    for (let index = 0; index < steps; index++) {
-      await thumbs.nth(index).click();
-      await frame.locator(".lay.on img").first().evaluate(image => (image as HTMLImageElement).decode()).catch(() => { problems.add(`step ${index + 1} shows no picture`); });
+    const languages = frame.locator("[data-language]"), inEnglish = await frame.locator("[data-moves-en]").count();
+    for (let language = 0; language < (inEnglish ? 2 : 1); language++) {
+      if (language) await languages.nth(language).click();
+      for (let index = 0; index < steps; index++) {
+        await thumbs.nth(index).click();
+        await frame.locator(".lay.on img").first().evaluate(image => (image as HTMLImageElement).decode()).catch(() => { problems.add(`step ${index + 1} shows no picture${language ? " in English" : ""}`); });
+      }
     }
     const wide = await frame.locator("html").evaluate(root => root.scrollWidth - innerWidth);
     if (wide > 1) problems.add(`the page is ${wide} points wider than a phone`);

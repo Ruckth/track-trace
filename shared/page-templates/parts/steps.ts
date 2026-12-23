@@ -3,7 +3,7 @@ import { html, jsonAttribute } from "../html";
 import type { IconName } from "../icon-names";
 import { TALL } from "../limits";
 import { PAGE_WORDS } from "../words";
-import type { Act, Step, StepsPart } from "../types";
+import type { Act, Step, StepsPart, View } from "../types";
 
 const ACT_ICONS: Record<Act, IconName> = {
   look: "eye", tap: "pointer", type: "keyboard", switch: "toggle-right", check: "square-check-big", pick: "circle-check",
@@ -22,9 +22,9 @@ function actIcon(draw: Drawing, picture: string, act: Act): IconName {
 }
 
 /** The part of the picture a step is about, with a frame around every place. */
-function still(draw: Drawing, step: Step) {
-  const name = step.moves[0].picture, picture = draw.picture(name), tall = isTall(draw, name), shape = tall ? 1.7 : 0.62;
-  const boxes = step.moves.filter(move => move.picture === name).map(move => move.spot);
+function still(draw: Drawing, step: Step, views: readonly View[]) {
+  const name = views[0].picture, picture = draw.picture(name), tall = isTall(draw, name), shape = tall ? 1.7 : 0.62;
+  const boxes = views.filter(view => view.picture === name).map(view => view.spot);
   const left = Math.min(...boxes.map(box => box[0])), top = Math.min(...boxes.map(box => box[1]));
   const right = Math.max(...boxes.map(box => box[0] + box[2])), bottom = Math.max(...boxes.map(box => box[1] + box[3]));
   let width = tall ? 100 : limit((right - left) * 1.25, 38, 100);
@@ -38,8 +38,11 @@ function still(draw: Drawing, step: Step) {
     boxes.map(box => html`<i style="left:${round((box[0] - x) / width * 100)}%;top:${round((box[1] - y) / height * 100)}%;width:${round(box[2] / width * 100)}%;height:${round(box[3] / height * 100)}%"></i>`)}</span>`;
 }
 
-function moves(draw: Drawing, step: Step) {
-  return jsonAttribute(step.moves.map(move => {
+const inEnglish = (step: Step) => step.moves.some(move => move.english);
+const english = (step: Step) => step.moves.map(move => move.english ?? move);
+
+function moves(draw: Drawing, views: readonly View[]) {
+  return jsonAttribute(views.map(move => {
     if (move.act !== "look") draw.need(actIcon(draw, move.picture, move.act));
     const paper = move.on && draw.picture(move.picture).papers?.[boxKey(move.on)];
     return { p: move.picture, s: move.spot, ...(move.act === "look" ? {} : { a: move.act }), ...(move.on ? { on: move.on } : {}), ...(move.from ? { f: move.from } : {}), ...(paper ? { paper } : {}), ...(move.was ? { was: move.was } : {}) };
@@ -54,7 +57,8 @@ export function drawSteps(draw: Drawing, part: StepsPart) {
   const lists = part.sections.map((section, index) => html`${section.name && html`<h3 class="sect">${draw.text(section.name)}</h3>`}<ol class="stills${section.items.every(step => isTall(draw, step.moves[0].picture)) ? " tall3" : ""}" start="${number + 1}">${
     section.items.map(step => {
       const where = step.where ?? section.name;
-      return html`<li data-section="${index}" data-moves='${moves(draw, step)}'>${still(draw, step)}<p class="n">${++number}/${steps.length}${where && html` · ${draw.text(where)}`}</p><p class="do">${draw.text(step.do)}</p>${
+      return html`<li id="step-${++number}" data-section="${index}" data-moves='${moves(draw, step.moves)}'${inEnglish(step) && html` data-moves-en='${moves(draw, english(step))}'`}>${
+        inEnglish(step) && draw.two ? draw.perLanguage(language => still(draw, step, language === "en" ? english(step) : step.moves)) : still(draw, step, step.moves)}<p class="n">${number}/${steps.length}${where && html` · ${draw.text(where)}`}</p><p class="do">${draw.text(step.do)}</p>${
         step.result && html`<p class="res">${draw.icon("circle-check")}<span>${draw.text(step.result)}</span></p>`}${step.more && html`<p class="note">${draw.text(step.more)}</p>`}<span class="says">${step.moves.map(move => html`<span>${move.say && draw.text(move.say)}</span>`)}</span></li>`;
     })}</ol>`);
   const thumb = (step: Step, index: number) => html`<button class="th" type="button"${draw.attributes({ "aria-label": language => `${PAGE_WORDS.step[language]} ${index + 1}: ${draw.plain(step.do, language)}` })}>${draw.icon(actIcon(draw, step.moves[0].picture, step.moves[0].act))}<b>${index + 1}</b></button>`;

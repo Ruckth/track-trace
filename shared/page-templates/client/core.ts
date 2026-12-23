@@ -3,10 +3,17 @@
  * files into one script per page, so they may import only each other, and every
  * top-level name must be used once across this folder.
  */
+import type { PageMessage } from "../../page-messages";
 import type { Box } from "../types";
 
 /** What the page's script needs to know about a picture: address, width and height. */
 export type Picture = { src: string; w: number; h: number };
+/** What the page and the app tell each other: `shared/page-messages.ts`. A page on its own has nobody to tell. */
+export const inApp = parent !== window;
+export const tellApp = (message: Omit<PageMessage, "page">) => { if (inApp) parent.postMessage({ page: 1, ...message } satisfies PageMessage, "*"); };
+/** Where to begin: the app remembers it, because a page here cannot store anything. */
+export const startPlace = new URLSearchParams(location.hash.slice(1));
+
 type Child = Node | string | null | undefined | false;
 
 export const partSetups: Record<string, (part: HTMLElement) => void> = {};

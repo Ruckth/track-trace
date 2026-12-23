@@ -4,7 +4,7 @@ import { join } from "node:path";
 import sharp, { type OverlayOptions } from "sharp";
 import { plainText } from "../../shared/page-templates/html";
 import { TALL } from "../../shared/page-templates/limits";
-import type { Box, Move, TemplatePage, Words } from "../../shared/page-templates/types";
+import type { Box, PageLanguage, TemplatePage, View, Words } from "../../shared/page-templates/types";
 
 type Picture = { name: string; bytes: Uint8Array; width: number; height: number };
 const TALL_WIDTH = 260, WIDE_WIDTH = 528, GAP = 8, LABEL = 48, SHEET_WIDTH = 5 * TALL_WIDTH + 4 * GAP;
@@ -12,7 +12,7 @@ const TALL_WIDTH = 260, WIDE_WIDTH = 528, GAP = 8, LABEL = 48, SHEET_WIDTH = 5 *
 const PER_SHEET = 20;
 
 const escape = (text: string) => text.replace(/[&<>]/g, letter => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[letter]!);
-const one = (words: Words | undefined) => plainText(words === undefined ? "" : typeof words === "string" ? words : words.th ?? words.en ?? "");
+const one = (words: Words | undefined, language: PageLanguage) => plainText(words === undefined ? "" : typeof words === "string" ? words : words[language] ?? words.th ?? words.en ?? "");
 
 /** Letters that fit in one line of the sheet; Thai vowels above and below take no room. */
 function cut(text: string, width: number) {
@@ -20,7 +20,7 @@ function cut(text: string, width: number) {
   return letters.length > fits ? `${letters.slice(0, fits - 1).join("")}…` : text;
 }
 
-function marks({ spot, on, from }: Move, width: number, height: number, [label, words]: readonly [string, string]) {
+function marks({ spot, on, from }: View, width: number, height: number, [label, words]: readonly [string, string]) {
   const frame = ([left, top, wide, high]: Box, colour: string, line: number, more = "") =>
     `<rect x="${left * width / 100}" y="${top * height / 100}" width="${wide * width / 100}" height="${high * height / 100}" rx="4" fill="none" stroke="${colour}" stroke-width="${line}" ${more}/>`;
   return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height + LABEL}">${frame(spot, "#e11d48", 3)}${on ? frame(on, "#2563eb", 1.5) : ""}${from ? frame(from, "#e11d48", 1.5, 'stroke-dasharray="4 3"') : ""}<rect y="${height}" width="${width}" height="${LABEL}" fill="#111827"/><g font-family="Thonburi,Noto Sans Thai,Helvetica,Arial,sans-serif"><text x="7" y="${height + 19}" font-size="14" fill="#fff">${escape(cut(label, width))}</text><text x="7" y="${height + 38}" font-size="12.5" fill="#cbd5e1">${escape(cut(words, width))}</text></g></svg>`);
@@ -29,7 +29,12 @@ function marks({ spot, on, from }: Move, width: number, height: number, [label, 
 /** Red: what the reader looks at. Blue: what changes. Dashed: the choice before. Below: the words of the page. */
 export async function drawSheets(page: TemplatePage, pictures: readonly Picture[], folder: string) {
   const steps = page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items) : []);
-  const moves = steps.flatMap((step, index) => step.moves.map((move, at) => ({ move, words: at < step.moves.length - 1 || step.result === undefined ? one(step.do) : `→ ${one(step.result)}`, label: `${index + 1}${step.moves.length > 1 ? "abcd"[at] : ""} ${move.act}${move.say === undefined ? "" : ` · ${one(move.say)}`}` })));
+  // First the whole page in Thai, then the English pictures when they are other ones.
+  const inEnglish = steps.some(step => step.moves.some(move => move.english));
+  const moves = page.languages.filter((language, index) => index === 0 || inEnglish).flatMap(language => steps.flatMap((step, index) => step.moves.map((move, at) => {
+    const view = language === "en" && move.english || move;
+    return { move: view, words: at < step.moves.length - 1 || step.result === undefined ? one(step.do, language) : `→ ${one(step.result, language)}`, label: `${index + 1}${step.moves.length > 1 ? "abcd"[at] : ""} ${view.act}${move.say === undefined ? "" : ` · ${one(move.say, language)}`}` };
+  })));
   const files: string[] = [];
   for (let start = 0; start < moves.length; start += PER_SHEET) {
     const cells = await Promise.all(moves.slice(start, start + PER_SHEET).map(async ({ move, label, words }) => {

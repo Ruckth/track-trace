@@ -100,7 +100,7 @@ test("Project switches clear the previous Project's selection and result context
 test("clearing filters restores the default status and assignment in one entry and keeps search, view and Archive", () => {
   const open = { project: "POS", q: "printer", view: "queue" as const, lane: "new" as const, ticket: "t1", section: "media" as const };
   assert.deepEqual(resetWorkspaceFilters({ ...open, filter: "done", assignment: "mine" }, "active"),
-    { project: "POS", q: "printer", view: "queue", lane: "new", ticket: undefined, section: undefined, page: undefined, archived: undefined, filter: undefined, assignment: undefined });
+    { project: "POS", q: "printer", view: "queue", lane: "new", ticket: undefined, section: undefined, page: undefined, step: undefined, archived: undefined, filter: undefined, assignment: undefined });
   // Assignment alone keeps the open Ticket, as choosing an assignment does.
   assert.deepEqual(resetWorkspaceFilters({ ...open, assignment: "unassigned" }, "active"), { ...open, archived: undefined, filter: undefined, assignment: undefined });
   // Board defaults to every status, so an explicit Active scope is the applied one.

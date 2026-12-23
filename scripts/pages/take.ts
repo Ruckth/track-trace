@@ -8,7 +8,7 @@ import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import type { Browser } from "playwright";
 import sharp from "sharp";
-import { TAKEN_FOLDER, type Act, type Box, type PageDevice, type PageLanguage, type Taken } from "../../shared/page-templates/types";
+import { TAKEN_FOLDER, type Act, type Box, type PageDevice, type PageLanguage, type PerLanguage, type Taken } from "../../shared/page-templates/types";
 import { TEMPLATE_LIMITS } from "../../shared/page-templates/limits";
 import { prepareTemplatePicture } from "../../shared/node/template-picture";
 import { sha256Hex } from "../../shared/ticket-pages";
@@ -19,20 +19,28 @@ import { readText, textPlace } from "./find-text";
 import { Screen, ScreenStop, startBrowser, type Measured, type ScreenMove } from "./screen";
 import { loadStage, type PageStage } from "./stage-file";
 
-type DraftMove = { act?: Act; picture?: string; target?: string; in?: string; value?: string; file?: string; taken?: Taken };
+type DraftMove = { act?: Act; picture?: string; target?: PerLanguage<string>; in?: PerLanguage<string>; value?: PerLanguage<string>; file?: string; taken?: PerLanguage<Taken> };
 type Draft = { screen?: { as?: string; device: PageDevice; lang?: PageLanguage }; parts: { sections?: { items: { open?: string; moves: DraftMove[] }[] }[] }[] };
 type Kept = { taken: Taken[]; warnings: string[] };
 type Memory = Record<string, Kept>;
 type Asked = { at: string; move: DraftMove };
-type Visit = { open: string; at: string; moves: Asked[] };
+type Visit = { open: string; at: string; moves: Asked[]; lang?: PageLanguage };
 
 /** Raise it when the same instructions give other pictures or places than before. */
 const TOOL = 1;
 const SAMPLES = ["slip", "screen", "counter"];
-const NAMES_SHOWN = 40;
+const NAMES_SHOWN = 70;
 const STOPPED = "stopped.jpg";
 const text = new TextEncoder();
 const keyOf = async (...parts: unknown[]) => (await sha256Hex(text.encode(JSON.stringify([TOOL, ...parts])))).slice(0, 24);
+
+/** What is written for one language, or for both. */
+function inLanguage(at: string, words: PerLanguage<string> | undefined, language: PageLanguage) {
+  if (words === undefined || typeof words === "string") return words?.trim();
+  const own = words[language];
+  if (own === undefined) throw new ScreenStop(`${at}: needs "${language}" too, because the pictures are taken in ${language === "th" ? "Thai" : "English"}`);
+  return own.trim();
+}
 
 /** The moves that need the app, one list per opened screen, and the ones that need words found on an own picture. */
 function wanted(draft: Draft) {
@@ -79,7 +87,7 @@ export type TakeResult = { source: string; warnings: { at: string; problem: stri
  * Fills in `taken` for every move that names a target. `look` is the folder that
  * keeps the pictures between two runs.
  */
-export async function takePictures(source: string, folder: string, look: string, options: { stage?: PageStage; browser?: () => Promise<Browser>; language: PageLanguage }): Promise<TakeResult> {
+export async function takePictures(source: string, folder: string, look: string, options: { stage?: PageStage; browser?: () => Promise<Browser>; languages: readonly PageLanguage[] }): Promise<TakeResult> {
   const draft = JSON.parse(source) as Draft, { visits, words } = wanted(draft);
   if (!visits.length && !words.length) return { source, warnings: [], took: 0 };
   const memoryFile = join(look, "taken.json"), pictures = join(look, TAKEN_FOLDER);
@@ -89,13 +97,15 @@ export async function takePictures(source: string, folder: string, look: string,
   const used: Memory = {}, stops: string[] = [], warnings: TakeResult["warnings"] = [];
   let took = 0;
   await rm(join(look, STOPPED), { force: true });
-  const fill = (moves: Asked[], kept: Kept) => {
-    moves.forEach(({ move }, index) => { move.taken = kept.taken[index]; });
-    for (const problem of kept.warnings) warnings.push({ at: moves[0].at.replace(/\.moves\[\d+\]$/, ""), problem });
+  // A page in two languages shows the app in both, unless it names one.
+  const languages = draft.screen?.lang ? [draft.screen.lang] : options.languages, both = languages.length > 1;
+  const fill = (moves: Asked[], kept: Kept, lang?: PageLanguage) => {
+    moves.forEach(({ move }, index) => { move.taken = lang ? { ...move.taken as Partial<Record<PageLanguage, Taken>>, [lang]: kept.taken[index] } : kept.taken[index]; });
+    for (const problem of kept.warnings) warnings.push({ at: (lang ? `${lang} ` : "") + moves[0].at.replace(/\.moves\[\d+\]$/, ""), problem });
   };
 
   for (const { at, move, picture } of words) {
-    const file = join(folder, ...picture.split("/")), name = move.target!.slice(5).trim(), act = move.act ?? "look";
+    const file = join(folder, ...picture.split("/")), name = inLanguage(at, move.target, languages[0])!.slice(5).trim(), act = move.act ?? "look";
     const key = await keyOf("text", name, act, await sha256Hex(new Uint8Array(await readFile(file))));
     try {
       if (!complete(memory[key], 1)) {
@@ -109,17 +119,17 @@ export async function takePictures(source: string, folder: string, look: string,
   }
 
   if (visits.length) {
-    const screen = draft.screen!, lang = screen.lang ?? options.language;
-    const work: { visit: Visit; key: string; moves: ScreenMove[] }[] = [];
-    for (const visit of visits) {
+    const screen = draft.screen!;
+    const work: { visit: Visit; key: string; moves: ScreenMove[]; lang: PageLanguage }[] = [];
+    for (const lang of languages) for (const visit of visits) {
       try {
         const moves: ScreenMove[] = [];
         for (const { at, move } of visit.moves) {
-          moves.push({ act: move.act ?? "look", target: move.target?.trim(), in: move.in?.trim(), value: move.value, ...(move.file === undefined ? {} : { file: await photo(at, move.file, folder).catch(error => { throw error instanceof ScreenStop ? new ScreenStop(`${at}: ${error.message}`) : error; }) }) });
+          moves.push({ act: move.act ?? "look", target: inLanguage(`${at}.target`, move.target, lang), in: inLanguage(`${at}.in`, move.in, lang), value: typeof move.value === "object" ? inLanguage(`${at}.value`, move.value, lang) : move.value, ...(move.file === undefined ? {} : { file: await photo(at, move.file, folder).catch(error => { throw error instanceof ScreenStop ? new ScreenStop(`${at}: ${error.message}`) : error; }) }) });
         }
         const key = await keyOf("screen", screen.as ?? "", screen.device, lang, visit.open, await Promise.all(moves.map(async ({ file, ...move }) => [move, file && await sha256Hex(new Uint8Array(file.bytes))])));
         const kept = memory[key];
-        if (complete(kept, moves.length)) { used[key] = kept; fill(visit.moves, kept); } else work.push({ visit, key, moves });
+        if (complete(kept, moves.length)) { used[key] = kept; fill(visit.moves, kept, both ? lang : undefined); } else work.push({ visit, key, moves, lang });
       } catch (error) { if (error instanceof ScreenStop) stops.push(error.message); else throw error; }
     }
     if (work.length) {
@@ -139,10 +149,10 @@ export async function takePictures(source: string, folder: string, look: string,
         return name;
       };
       try {
-        for (const { visit, key, moves } of work) {
+        for (const { visit, key, moves, lang } of work) {
           let at = visit.at, page: Screen | undefined;
           try {
-            const url = await Screen.address(stage, visit.open, lang), as = screen.as ?? stage.personFor?.(url.pathname), who = as ?? "";
+            const url = await Screen.address(stage, visit.open, lang), as = screen.as ?? stage.personFor?.(url.pathname), who = `${as ?? ""} ${lang}`;
             page = open.get(who) ?? await Screen.open(browser, stage, { as, device: screen.device, lang });
             open.set(who, page);
             await page.go(url);
@@ -156,7 +166,7 @@ export async function takePictures(source: string, folder: string, look: string,
               return { picture: await save(shot), spot, ...(act === moves[index].act ? {} : { act }), ...(on ? { on } : {}), ...(from ? { from } : {}), ...(was ? { was } : {}) };
             }));
             used[key] = { taken, warnings: [...new Set(measured.flatMap(item => item.warnings))] };
-            fill(visit.moves, used[key]);
+            fill(visit.moves, used[key], both ? lang : undefined);
             took += moves.length;
           } catch (error) {
             if (!(error instanceof ScreenStop)) throw error;
@@ -166,7 +176,7 @@ export async function takePictures(source: string, folder: string, look: string,
               more = `\n    on the screen now: ${names.slice(0, NAMES_SHOWN).join(" | ")}${names.length > NAMES_SHOWN ? ` | and ${names.length - NAMES_SHOWN} more` : ""}`;
               if (!stops.length) await writeFile(join(look, STOPPED), await sharp(await page.stopped()).resize({ width: 500, withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer());
             }
-            stops.push(`${at}: ${error.message}${more}`);
+            stops.push(`${at}${both ? ` (${lang})` : ""}: ${error.message}${more}`);
           }
         }
         await Promise.allSettled(saved.values());
@@ -198,12 +208,20 @@ export async function screenNames(address: string, options: { as?: string; devic
     const url = await Screen.address(project, address, options.lang), as = options.as ?? project.personFor?.(url.pathname);
     const screen = await Screen.open(browser, project, { as, device: options.device, lang: options.lang });
     await screen.go(url);
-    for (const target of options.taps) await screen.perform({ act: "tap", target });
+    for (const target of options.taps) {
+      const [, field, value] = /^(field:[^=]+)=([\s\S]*)$/.exec(target) ?? [];
+      await screen.perform(target.startsWith("file:") ? { act: "attach", file: await photo("--tap", target.slice(5), process.cwd()) } : field ? { act: "type", target: field, value } : { act: "tap", target });
+    }
     // The first names can come a moment after the page.
     let listed = await screen.listed();
     for (let tries = 0; tries < 20 && listed.names.length < 3; tries++) { await new Promise(done => setTimeout(done, 250)); listed = await screen.listed(); }
-    await screen.settle();
-    listed = await screen.listed();
+    // A part that loads later must not be missing.
+    for (let tries = 0, before = ""; tries < 10 && before !== JSON.stringify(listed); tries++) {
+      before = JSON.stringify(listed);
+      await new Promise(done => setTimeout(done, 300));
+      await screen.settle();
+      listed = await screen.listed();
+    }
     return { address: url.pathname + url.search, ...(as ? { as } : {}), device: options.device, lang: options.lang, scenes: Object.keys(project.scenes ?? {}), groups: listed.groups };
   } catch (error) {
     throw error instanceof ScreenStop ? inputError("PAGE_SCREEN_STOPPED", error.message) : error;

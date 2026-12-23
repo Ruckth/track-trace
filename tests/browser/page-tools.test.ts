@@ -40,6 +40,9 @@ const fixture = `<!doctype html><html lang="en"><meta name="viewport" content="w
 <section aria-label="Monday" style="height:20px"><button style="position:absolute;left:20px;top:680px">Edit</button></section><section aria-label="Tuesday" style="height:20px"><button style="position:absolute;left:120px;top:680px">Edit</button></section>
 <p style="position:absolute;left:20px;top:720px">Call 081 234 5678</p>
 <button aria-label="Open: Rent" style="position:absolute;left:220px;top:720px" onclick="this.remove()">Rent</button><button aria-label="Close" style="position:absolute;left:320px;top:720px;width:32px;height:32px"></button><div style="position:absolute;left:20px;top:760px"><div>Due</div><div>Friday</div></div>
+<button style="position:absolute;left:20px;top:820px" onclick="wait.disabled=true;setTimeout(()=>wait.disabled=false,400)">Send</button><button id="wait" style="position:absolute;left:120px;top:820px">Next</button>
+<section aria-label="Friday" style="height:20px"><button style="position:absolute;left:20px;top:860px">Copy</button><button style="position:absolute;left:120px;top:860px">Copy</button></section><section aria-label="Saturday" style="height:20px"><button style="position:absolute;left:220px;top:860px">Copy</button></section>
+<details style="position:absolute;left:20px;top:900px"><summary>Older bookings (2)</summary><p>March</p></details>
 <button style="position:absolute;left:20px;top:1300px;width:120px;height:44px">Far down</button>
 <script>const pick=button=>{for(const item of button.parentElement.children)item.ariaPressed=String(item===button)},chooser=document.getElementById("chooser"),added=input=>{const image=new Image;image.alt=input.files[0].name;image.src=URL.createObjectURL(input.files[0]);image.style="${at("photo")}";document.body.append(image)}</script>`;
 
@@ -141,6 +144,9 @@ test("it never guesses: every stop says what is there", () => inFolder(async fol
   assert.match(missing, /on the screen now: .*field:Shop name/);
   assert.ok(existsSync(path.join(folder, ".look/stopped.jpg")));
   assert.match(await stop({ act: "tap", target: "button:Edit" }), /"button:Edit" is there 2 times\. Add "in", for example "in": "/);
+  // Only a place that has exactly one of them is worth naming.
+  assert.match(await stop({ act: "tap", target: "button:Copy" }), /"button:Copy" is there 3 times\. Add "in", for example "in": "region:Saturday"$/m);
+  assert.match(await stop({ act: "tap", target: "button:Copy", in: "region:Friday" }), /"button:Copy" is there 2 times in "region:Friday"\. Add "in", for example "in": "region:Saturday"/);
   assert.match(await stop({ act: "tap", target: "button:Hidden thing" }), /something covers "button:Hidden thing"/);
   const gone = (await failure(take(folder, stage, content([[{ act: "tap", target: "button:Rent" }, { act: "tap", target: "button:Open: Rent" }]])))).message;
   assert.match(gone, /moves\[1\]: no "button:Open: Rent" on this screen/);
@@ -148,6 +154,8 @@ test("it never guesses: every stop says what is there", () => inFolder(async fol
   const found = await take(folder, stage, content([[{ act: "tap", target: "button:Edit", in: "region:Tuesday" }, { act: "tap", target: "button:Far down" }]]));
   assert.ok(movesOf(found.page)[0].spot[0] > 25, "the second one");
   assert.ok(movesOf(found.page)[1].spot[1] < 95, "it scrolls there first");
+  // A control that is busy for a moment, and a part that folds open.
+  assert.equal(movesOf((await take(folder, stage, content([[{ act: "tap", target: "button:Send" }, { act: "tap", target: "button:Next" }, { act: "tap", target: "button:Older bookings (2)" }]]))).page).length, 3);
   assert.match(found.warnings.map(item => item.problem).join(), /a phone number is on the screen \(081…\)/);
 }));
 
@@ -194,5 +202,14 @@ test("the names of a screen are ready to copy", async () => {
   for (const name of [">button:Save", ">field:Shop name", ">switch:Deposits", ">check:Cut and colour", "group:Size>button:Large", "region:Monday>button:Edit", ">text:Shop settings", ">image:Payment code"]) assert.ok(names.includes(name), `${name} in ${names.join(" | ")}`);
   assert.equal(listed.groups.flatMap(group => group.names).some(item => item.name === "button:Rent"), true, "what people read");
   assert.deepEqual(listed.groups.flatMap(group => group.names).filter(item => item.icon).map(item => item.name), ["button:Close"]);
+  assert.ok(names.includes(">button:Older bookings (2)"), "a part that folds open");
+  assert.equal(listed.groups.flatMap(group => group.names).find(item => item.name === "field:Shop name")?.shows, "Name");
   assert.ok(!names.some(name => name.includes("Due Friday")), "only words that can be a target");
+});
+
+test("the names of a screen that needs typing and a photo first", async () => {
+  const stage = { address: (await site()).url }, options = { device: "phone", lang: "en" } as const;
+  const listed = await screenNames("/", { ...options, taps: ["field:Shop name=A = B", "button:Choose a photo", "file:sample:slip"] }, stage);
+  assert.ok(listed.groups.flatMap(group => group.names).some(item => item.name === "image:slip.png"), "the photo is there");
+  assert.match((await failure(screenNames("/", { ...options, taps: ["field:Shop nam=A"] }, stage))).message, /no "field:Shop nam" on this screen\. Closest: "field:Shop name"/);
 });

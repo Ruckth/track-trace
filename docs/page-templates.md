@@ -6,6 +6,7 @@ are already there. Do not write HTML, styles or scripts for it.
 
 | Template | Use it for | Needs |
 | --- | --- | --- |
+| `guide` | How to do something, step by step. Always in Thai, with English beside it when you want | `steps` |
 | `result` | What changed after work is done | `checks`, and `steps` or `compare` |
 
 ## Make one
@@ -58,7 +59,10 @@ correct one, publish again and remove the old one. More in
 
 | Part | Fields |
 | --- | --- |
-| `steps` | `sections: [{ name?, items: [step] }]` |
+| `steps` | `sections: [{ id?, name?, items: [step] }]` |
+| `start` | `items: [{ label, more?, icon, section }]`, up to three shortcuts to a section `id` |
+| `states` | `items: [{ name, means, colour, icon }]`, what each status in the app means |
+| `help` | `items: [{ ask, answer, section? }]` |
 | `compare` | `items: [{ before: { picture, text }, after: { picture, text } }]` |
 | `numbers` | `items: [{ label, now, to, unit, note? }]` |
 | `checks` | `checked: [text]`, `notChecked: [text]`. `notChecked` is never empty: say what nobody looked at |
@@ -124,6 +128,11 @@ Instead of `picture`, `spot`, `on` and `from`, a move can name the thing on the 
   Nothing leaves the computer.
 - A phone number or an email address on the screen gives a warning.
 
+### In two languages
+
+A page in Thai and English without `lang` in `screen` is taken once per language. `target`, `in`
+and `value` can be `{ "th": …, "en": … }`. The reader's switch changes words and pictures together.
+
 ### Another project
 
 Put `page-stage.mjs` in its main folder. Only `127.0.0.1` and `localhost` are allowed, and
@@ -145,6 +154,19 @@ which only exists on the disposable backend.
 Use sample data in pictures. Never show a real customer, phone number or account.
 
 Limits are in `shared/page-templates/limits.ts`. They are short on purpose.
+
+## The page and the app
+
+A page runs in a locked frame and cannot store anything. `shared/page-messages.ts` has every
+message between the two:
+
+- The page says which step and language it shows. The app keeps that on the device, for the last
+  30 pages, and gives it back next time as `#step=4&language=th&theme=light`. Nobody but the
+  page reads what stands behind `#`.
+- The app passes its own light or dark theme, because it can differ from the phone's.
+- When a picture fails, **Tap to try again** asks the app for more time on the address first.
+- `?page=<id>&step=4` in an address of the app opens a page at a step.
+- **Print** on a guide loads every picture first. Paper shows all steps, white, in one language.
 
 ## Changing the drawing code
 

@@ -28,6 +28,7 @@ const shown = (path: string) => { const short = relative(process.cwd(), path); r
 export async function newPage(template: string, target: string, ownPictures = false) {
   if (!(TEMPLATES as readonly string[]).includes(template)) throw inputError("PAGE_TEMPLATE_UNKNOWN", `"${template}" is not a template.${suggestion(template, TEMPLATES)}`);
   const source = join(checkoutRoot(), "scripts/ticket/examples", ownPictures ? template : `${template}-app`), folder = resolve(target);
+  if (!existsSync(source)) throw inputError("PAGE_EXAMPLE_MISSING", `There is no example of a ${template} with pictures of your own. The steps are written like in: ./ticket page new result <folder> --own-pictures`);
   const files = (await readdir(source)).sort();
   const taken = files.filter(file => existsSync(join(folder, file)));
   if (taken.length) throw inputError("PAGE_FILES_EXIST", `${shown(folder)} already has ${taken.join(", ")}. Choose an empty folder.`);
@@ -81,7 +82,7 @@ export async function readTemplatePage(path: string, options: { stage?: PageStag
   const seen: PageProblem[] = [];
   if (asksForPictures(source)) {
     const { takePictures } = await import("../pages/take");
-    const result = await takePictures(source, folder, join(folder, LOOK_FOLDER), { ...options, language: draft.page?.languages[0] ?? "th" });
+    const result = await takePictures(source, folder, join(folder, LOOK_FOLDER), { ...options, languages: draft.page?.languages ?? ["th"] });
     ({ source, took } = result);
     seen.push(...result.warnings);
     for (const name of await readdir(join(folder, LOOK_FOLDER, TAKEN_FOLDER)).catch(() => [])) sizes[`${TAKEN_FOLDER}/${name}`] = { width: 0, height: 0 };
@@ -127,7 +128,8 @@ export async function checkPage(path: string, options: { stage?: PageStage } = {
   const checked = await readTemplatePage(path, options);
   const look = join(dirname(resolve(path)), LOOK_FOLDER), name = `${basename(path).replace(/\.json$/i, "")}.html`;
   await mkdir(look, { recursive: true });
-  const sheetBefore = await readFile(join(look, "sheet.jpg")).catch(() => undefined);
+  const sheetsNow = async () => (await Promise.all((await readdir(look)).filter(file => /^sheet.*\.jpg$/.test(file)).sort().map(async file => sha256Hex(new Uint8Array(await readFile(join(look, file))))))).join();
+  const sheetsBefore = await sheetsNow();
   // What was taken stays, so the next check is quick. Everything else is made again.
   for (const old of await readdir(look)) if (old !== TAKEN_FOLDER && old !== "taken.json") await rm(join(look, old), { recursive: true });
   await writeFile(join(look, ".gitignore"), "*\n");
@@ -141,7 +143,7 @@ export async function checkPage(path: string, options: { stage?: PageStage } = {
     template: checked.page.template, page: shown(join(look, name)),
     steps: steps.length, moves: steps.reduce((sum, step) => sum + step.moves.length, 0), pictures: checked.pictures.length,
     codeBytes: checked.codeBytes, pictureBytes: checked.pictures.reduce((sum, picture) => sum + picture.bytes.length, 0),
-    ...(sheets.length ? { sheet: sheets.map(sheet => shown(join(look, sheet))) } : {}), took: checked.took, sameSheet: sheetBefore !== undefined && sheets.length > 0 && sheetBefore.equals(await readFile(join(look, "sheet.jpg"))),
+    ...(sheets.length ? { sheet: sheets.map(sheet => shown(join(look, sheet))) } : {}), took: checked.took, sameSheet: sheetsBefore !== "" && sheetsBefore === await sheetsNow(),
     warnings: problemLines(checked.warnings), played,
   };
 }

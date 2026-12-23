@@ -1,5 +1,5 @@
 /** The step player. The steps are already in the page as a list; the player reads them from there. */
-import { calm, choose, find, findAll, isTall, limit, mayStart, onResize, onView, partSetups, pictureData, wordsOf, type Box } from "./core";
+import { calm, choose, find, findAll, isTall, limit, mayStart, onResize, onView, partSetups, pictureData, startPlace, tellApp, wordsOf, type Box } from "./core";
 import { createStage, type Shown } from "./stage";
 
 type MoveData = { p: string; s: Box; a?: string; on?: Box; f?: Box; paper?: string; was?: string };
@@ -10,20 +10,22 @@ const MOVE_MS = 2400;
 
 partSetups.steps = part => {
   const player = find(part, ".play"), stills = findAll(part, ".stills");
-  const steps: StepData[] = findAll(part, ".stills>li").map(item => {
-    const labels = findAll(item, ".says>span");
+  /** Pictures and places can be other ones in the English app. */
+  const readSteps = (): StepData[] => findAll(part, ".stills>li").map(item => {
+    const labels = findAll(item, ".says>span"), english = document.documentElement.lang === "en" ? item.dataset.movesEn : undefined;
     return {
-      item, words: find(item, ".do").textContent ?? "", section: Number(item.dataset.section),
-      moves: (JSON.parse(item.dataset.moves!) as MoveData[]).map(({ p, s, a, on, f, paper, was }, index) => ({
+      item, words: wordsOf(find(item, ".do")), section: Number(item.dataset.section),
+      moves: (JSON.parse(english ?? item.dataset.moves!) as MoveData[]).map(({ p, s, a, on, f, paper, was }, index) => ({
         picture: p, say: labels[index], shown: { act: a ?? "look", spot: s, on, from: f, paper, was },
       })),
     };
   });
+  let steps = readSteps();
   const loaded = new Set<string>();
   const stage = createStage(find(player, ".stage"), name => { loaded.add(name); cropThumbs(); }), caption = find(player, ".cap"), strip = find(player, ".thumbs");
   const bars = findAll(player, ".tl i"), thumbs = findAll<HTMLButtonElement>(player, ".th");
   const [back, playButton, next] = findAll<HTMLButtonElement>(player, ".ctl button");
-  let at = 0, move = 0, playing = false, started = false, timer = 0, width = 0;
+  let at = limit(Number(startPlace.get("step")) - 1 || 0, 0, steps.length - 1), move = 0, playing = false, started = false, timer = 0, width = 0;
 
   const label = () => {
     player.classList.toggle("playing", playing);
@@ -56,6 +58,7 @@ partSetups.steps = part => {
 
   function go(to: number) {
     clearTimeout(timer);
+    if (started) tellApp({ step: limit(to, 0, steps.length - 1) + 1, steps: steps.length });
     at = limit(to, 0, steps.length - 1);
     move = 0;
     const step = steps[at], picture = step.moves[0].picture;
@@ -104,6 +107,8 @@ partSetups.steps = part => {
   /** A small picture shows its own place once the picture is there; until then the number and the action. */
   function cropThumbs() {
     thumbs.forEach((thumb, index) => {
+      thumb.classList.remove("has");
+      thumb.style.background = "";
       const { picture: name, shown } = steps[index].moves[0], picture = pictureData[name], wide = thumb.clientWidth || 84;
       if (loaded.has(name)) {
         const k = limit(wide * 0.92 / (shown.spot[2] * picture.w / 100), wide / picture.w, Math.max(wide / picture.w, 0.45));
@@ -140,5 +145,19 @@ partSetups.steps = part => {
     started = true;
     if (mayStart()) go(at); else draw(true);
   });
-  addEventListener("language", () => { caption.replaceChildren(); if (started) { clearTimeout(timer); stop(); } describe(); draw(true, !started); });
+  // Shortcuts and answers lead to a step. In the list of all steps the link itself does it.
+  document.addEventListener("click", event => {
+    const link = (event.target as Element).closest<HTMLElement>("a[data-step]");
+    if (!link || player.hidden) return;
+    event.preventDefault();
+    // The keys go on from there too.
+    player.tabIndex = -1;
+    player.focus({ preventScroll: true });
+    player.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "start" });
+    hand(Number(link.dataset.step) - 1);
+  });
+  addEventListener("language", () => {
+    steps = readSteps();
+    move = Math.min(move, steps[at].moves.length - 1);
+    cropThumbs(); caption.replaceChildren(); if (started) { clearTimeout(timer); stop(); } describe(); draw(true, !started); });
 };

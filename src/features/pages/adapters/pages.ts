@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@convex/_generated/api";
@@ -51,7 +51,12 @@ export function usePage(id: Id<"tickets">, pageId: Id<"ticketPages">) {
     document.addEventListener("visibilitychange", back);
     return () => { active = false; clearInterval(timer); document.removeEventListener("visibilitychange", back); };
   }, [open, id, pageId, tries]);
-  return { ...state, retry: () => setTries(count => count + 1) };
+  /** More time for the address that is open, before a picture is asked for again. */
+  const renew = useCallback(async () => {
+    const now = await settled(open({ id, pageId }));
+    setState(before => next(before, now));
+  }, [open, id, pageId]);
+  return { ...state, renew, retry: () => setTries(count => count + 1) };
 }
 
 export const useSharePage = () => useMutation(api.pages.sharePage);

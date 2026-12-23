@@ -1,5 +1,6 @@
 /** The stage: one picture, a moving camera and one mark. Guide, Result and Check share it. */
-import { calm, find, icon, isTall, limit, make, makeSvg, pictureData, place, type Box, type Picture } from "./core";
+import type { PageMessage } from "../../page-messages";
+import { calm, find, icon, inApp, isTall, limit, make, makeSvg, pictureData, place, tellApp, type Box, type Picture } from "./core";
 import { deedsOf, type Deed } from "./deeds";
 
 export type Shown = Deed & { say?: string; /** First show the whole picture, then the place. */ cold?: boolean; /** Only show the place: no hand and no motion. */ quiet?: boolean; /** Actions on the same picture that come after this one. */ later?: Deed[] };
@@ -33,13 +34,18 @@ export function createStage(root: HTMLElement, onLoad: (name: string) => void = 
     made.set(name, element);
     return element;
   }
-  retry.addEventListener("click", () => {
-    const image = current && find<HTMLImageElement>(layer(current), "img");
-    if (!image) return;
-    retry.hidden = true;
+  const again = () => made.forEach((element, name) => {
+    if (!element.classList.contains("failed")) return;
+    const image = find<HTMLImageElement>(element, "img");
     image.src = "";
-    image.src = pictureData[current!].src;
+    image.src = pictureData[name].src;
   });
+  retry.addEventListener("click", () => {
+    retry.hidden = true;
+    // The address of a page ends after an hour. The app gives it more time first.
+    if (inApp) { tellApp({ renew: true }); window.setTimeout(again, 5000); } else again();
+  });
+  addEventListener("message", event => { if (event.source === parent && (event.data as PageMessage | null)?.renew) again(); });
 
   function move(element: HTMLElement, to: Camera, slowly: boolean) {
     element.style.transition = slowly ? "" : "none";

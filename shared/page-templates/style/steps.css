@@ -22,6 +22,7 @@
 .sc{overflow:hidden}.sc b{position:absolute;left:0;right:0;height:26%;top:-26%;border-bottom:3px solid #12a05f;background:linear-gradient(#12a05f00,#12a05f66);animation:scan 1.5s .8s cubic-bezier(.4,0,.6,1) both}@keyframes scan{to{top:100%}}
 .loupe{position:absolute;overflow:hidden;border-radius:14px;border:3px solid var(--mark);background:#fff;box-shadow:0 12px 40px #0005;animation:zoomin .45s .35s both}.loupe .lw{position:absolute}.loupe img{width:100%;max-width:none;display:block}@keyframes zoomin{from{opacity:0;transform:scale(.8)}to{opacity:1}}.beam{position:absolute;inset:0;width:100%;height:100%;animation:fade .4s .4s both}.beam polygon{fill:rgb(224 38 59/.13)}@keyframes fade{from{opacity:0}}
 /* player */
+.play:focus{outline:0}
 .tl{display:flex;gap:10px;padding:10px var(--pad)}.tl div{display:flex;gap:4px}.tl i{height:5px;flex:1;border-radius:3px;background:var(--line);overflow:hidden}.tl i::before{content:"";display:block;height:100%;width:0;background:var(--blue)}.tl i.past::before,.tl i.now::before{width:100%}.playing .tl i.now::before{animation:fill var(--d) linear both}@keyframes fill{from{width:0}}
 .side{display:grid;grid-template-columns:1fr auto;gap:12px 20px;align-items:start;margin-top:14px;padding-inline:var(--pad)}.cap{min-height:112px}.n{font-size:14px;color:var(--mut)}.cap .do{font-size:21px;line-height:1.4;margin-top:2px}.ctl{display:flex;gap:8px}
 .strip{padding-inline:var(--pad);min-width:0}
@@ -36,4 +37,4 @@
 @container(min-width:600px){.stills{grid-template-columns:1fr 1fr}.stills.tall3{grid-template-columns:repeat(3,1fr)}.sum:has(+.lift){padding-right:260px}.sum+.lift{margin-top:-40px}}
 @container(min-width:900px){.play{display:grid;grid-template-columns:minmax(0,1fr) 290px;column-gap:26px}.play .tl,.play .strip{grid-column:1/-1}.play .stage{border-radius:0 14px 14px 0;margin-top:4px}.side{grid-template-columns:1fr;align-content:center;padding-left:0}.cap{min-height:210px}.cap .do{font-size:24px}}
 @media(prefers-reduced-motion:reduce){.fg{display:none}}
-@media print{.play{display:none!important}.js .stills,.js .stills:not(.shown){display:grid}.js .sect:not(.shown){display:block}.stills{grid-template-columns:repeat(3,1fr);gap:16px}.stills li{break-inside:avoid}}
+@media print{[data-part=steps]{break-inside:auto!important}.play{display:none!important}.js .stills,.js .stills:not(.shown){display:grid}.js .sect:not(.shown){display:block}.stills{grid-template-columns:repeat(3,1fr);gap:16px}.stills li{break-inside:avoid}}

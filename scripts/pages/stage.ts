@@ -25,6 +25,7 @@ type UploadFile = { name: string; size: number; type: string };
 
 /** The sample photos by the name a screen shows for them. */
 const PHOTOS = { "error-screen.png": "screen", "counter.png": "counter", "extra.png": "slip", "screen.png": "screen", "slip.png": "slip" } as const;
+const SETUP = "Stop `pnpm dev`, run `pnpm agent:setup` once, then start it again.";
 /** The key of the sample Project. */
 const SHOP = "SHOP";
 export const samplePhoto = (root: string, name: string) => readFileSync(join(root, "scripts/pages/samples", `${name}.png`));
@@ -41,14 +42,17 @@ export function trackTraceStage(root: string) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- `anyApi` has no types to give back.
     query: (fn: unknown, { token, ...args }: Args): Promise<any> => client(token).query(fn as FunctionReference<"query">, args),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    mutation: (fn: unknown, { token, ...args }: Args): Promise<any> => client(token).mutation(fn as FunctionReference<"mutation">, args),
+    mutation: (fn: unknown, { token, ...args }: Args): Promise<any> => client(token).mutation(fn as FunctionReference<"mutation">, args).catch((error: Error) => {
+      if (error.message.includes("UPLOAD_CALLBACK_NOT_CONFIGURED")) throw new Error(`This checkout has no sample data yet. ${SETUP}`);
+      throw error;
+    }),
   };
   const authSuffix = convexURL.replace(/[^a-zA-Z0-9]/g, "");
   const photos: Record<string, Buffer> = Object.fromEntries(Object.entries(PHOTOS).map(([name, file]) => [name, samplePhoto(root, file)]));
 
   async function signIn(identity: Args): Promise<StageSession> {
     const result = await convex.mutation(api.auth.signInLocalFixture, identity).catch((error: Error) => {
-      throw new Error(`Local fixture sign-in failed. Configure and seed this worktree first (docs/ux/flow-audit.md). ${error.message.split("\n")[0].slice(0, 160)}`);
+      throw new Error(`Local fixture sign-in failed. ${SETUP} ${error.message.split("\n")[0].slice(0, 160)}`);
     }) as { status: string; tokens: { accessToken: string; refreshToken: string } };
     if (result.status !== "complete") throw new Error("Local fixture sign-in did not finish");
     return { token: result.tokens.accessToken, refresh: result.tokens.refreshToken };
@@ -187,6 +191,12 @@ export function trackTraceStage(root: string) {
     await send("tax-totals.build", "stuck", { question: "Is tax already inside the price?", choices: ["Inside", "On top"] });
   }
 
+  async function approvedPlan(staff: StageSession, ticket: Row) {
+    await planSteps(staff, ticket);
+    const { revision } = await convex.query(api.steps.forTicket, { token: staff.token, id: ticket._id }) as { revision: number };
+    await convex.mutation(api.steps.approve, { token: staff.token, id: ticket._id, revision });
+  }
+
   // Prepared screens.
 
   type Both = Record<PageLanguage, string>;
@@ -206,8 +216,7 @@ export function trackTraceStage(root: string) {
     today: { th: "วันนี้", en: "Today" }, week: { th: "ภายในสัปดาห์นี้", en: "This week" },
   } satisfies Record<string, Both>;
   type Scene = { person: "customer" | "staff"; make: (sessions: { staff: StageSession; customer: StageSession }, say: (key: keyof typeof SCENE_WORDS) => string, projectId: string) => Promise<Row> };
-  const SCENES: Record<string, Scene> = {
-    "question-waiting": { person: "customer", make: async (sessions, say, projectId) => {
+  const asked: Scene["make"] = async (sessions, say, projectId) => {
       const ticket = await newCustomerTicket(sessions, { projectId, title: say("printer"), description: say("printerMore"), status: "in_progress" });
       const draft = await convex.mutation(api.asks.saveDraft, { token: sessions.staff.token, ticketId: ticket._id, title: say("ask"), neededBy: Date.now() + 86_400_000, requestId: crypto.randomUUID(), questions: [
         { id: "q1", prompt: say("askWhich"), answer: "one", required: true, options: [{ id: "o1", label: "Epson TM-T82" }, { id: "o2", label: "Star TSP143" }] },
@@ -215,14 +224,33 @@ export function trackTraceStage(root: string) {
       ] }) as { id: string; revision: number };
       await convex.mutation(api.asks.send, { token: sessions.staff.token, id: draft.id, expectedRevision: draft.revision });
       return (await readTicket(sessions.staff.token, ticket._id))!;
-    } },
+  };
+  const SCENES: Record<string, Scene> = {
+    "question-waiting": { person: "customer", make: asked },
     resolved: { person: "customer", make: (sessions, say, projectId) => newCustomerTicket(sessions, { projectId, title: say("fixed"), description: say("fixedMore"), status: "done" }) },
+    // Fixed, and the customer said yes. Only now they can say that it happened again.
+    confirmed: { person: "customer", make: async (sessions, say, projectId) => {
+      const { _id, version } = await SCENES.resolved.make(sessions, say, projectId);
+      await convex.mutation(api.asks.confirmFixed, { token: sessions.customer.token, ticketId: _id, fixed: true, expectedVersion: version });
+      return (await readTicket(sessions.staff.token, _id))!;
+    } },
     "with-photos": { person: "customer", make: (sessions, say, projectId) => newCustomerTicket(sessions, {
       projectId, title: say("photo"), description: say("photoMore"), status: "new", photo: { name: "screen.png", note: say("photoNote"), x: 0.5, y: 0.45 } }) },
     "ticket-new": { person: "staff", make: (sessions, say, projectId) => newCustomerTicket(sessions, { projectId, title: say("printer"), description: say("printerMore"), status: "new" }) },
-    "ticket-steps": { person: "staff", make: async (sessions, say) => {
+    "ticket-answered": { person: "staff", make: async (sessions, say, projectId) => {
+      const ticket = await asked(sessions, say, projectId);
+      const [{ id }] = await convex.query(api.asks.forTicket, { token: sessions.customer.token, ticketId: ticket._id }) as { id: string }[];
+      await convex.mutation(api.asks.answer, { token: sessions.customer.token, id, requestId: crypto.randomUUID(), answers: [{ questionId: "q1", choices: ["o1"] }, { questionId: "q2", choices: ["o1"] }] });
+      return (await readTicket(sessions.staff.token, ticket._id))!;
+    } },
+    "ticket-plan": { person: "staff", make: async (sessions, say) => {
       const ticket = await newStaffTicket(sessions.staff, say("split"), say("splitMore"), SHOP);
       await planSteps(sessions.staff, ticket);
+      return (await readTicket(sessions.staff.token, ticket._id))!;
+    } },
+    "ticket-steps": { person: "staff", make: async (sessions, say) => {
+      const ticket = await newStaffTicket(sessions.staff, say("split"), say("splitMore"), SHOP);
+      await approvedPlan(sessions.staff, ticket);
       await agentWorks(sessions.staff, ticket);
       return (await readTicket(sessions.staff.token, ticket._id))!;
     } },
@@ -253,22 +281,27 @@ export function trackTraceStage(root: string) {
   }
   async function openScene(name: string, language: PageLanguage) {
     const [staff, customer] = await signedIn(() => Promise.all([signIn(STAGE_STAFF), signIn(STAGE_CUSTOMER)])), sessions = { staff, customer }, projectId = await sampleShop(staff, customer);
+    // Only sample Tickets in this language, and nothing an earlier page left behind.
+    const tidy = async (shown: ReadonlySet<string>) => {
+      const { page } = await convex.query(api.tickets.pageTickets, { token: staff.token, projectId, lifecycle: "active", paginationOpts: { numItems: 50, cursor: null } }) as { page: Row[] };
+      for (const { _id } of page) if (!shown.has(_id)) { const row = await readTicket(staff.token, _id); if (row) await archive(staff, row); }
+    };
     if (name !== "home") {
       const { person } = SCENES[name], row = await prepared(name, language, sessions, projectId);
+      if (person === "staff") await tidy(new Set([row._id, ...Object.entries(remembered()).filter(([key]) => key.startsWith(`${convexURL} `) && key.endsWith(` ${language}`)).map(([, { id }]) => id)]));
       return `/${person}?project=${SHOP}${person === "staff" ? "&view=queue" : ""}&ticket=${row._id}`;
     }
-    // The customer's first screen: three issues in three states, and nothing an earlier page left behind.
+    // The customer's first screen: three issues in three states.
     const shown = new Set<string>();
     for (const scene of ["resolved", "with-photos", "question-waiting"]) shown.add((await prepared(scene, language, sessions, projectId))._id);
-    const { page } = await convex.query(api.tickets.pageTickets, { token: customer.token, projectId, lifecycle: "active", paginationOpts: { numItems: 50, cursor: null } }) as { page: Row[] };
-    for (const { _id } of page) if (!shown.has(_id)) { const row = await readTicket(staff.token, _id); if (row) await archive(staff, row); }
+    await tidy(shown);
     return `/customer?project=${SHOP}`;
   }
 
   /** A plain sentence instead of a stack trace when the app is not there. */
   const signedIn = <T>(run: () => Promise<T>) => run().catch((error: Error): never => {
     throw new TicketCliError("PAGE_STAGE_CLOSED", "The local app does not answer, or it has no sample data yet.", EXIT.auth,
-      `In ${root}: start \`pnpm dev\`. New checkout: seed it once, see docs/ux/flow-audit.md. (${error.message})`);
+      `In ${root}: start \`pnpm dev\`. New checkout: ${SETUP} (${error.message})`);
   });
   async function person(role: "staff" | "customer", context: BrowserContext) {
     await useSessions(context, { [role]: await signedIn(() => signIn(role === "staff" ? STAGE_STAFF : STAGE_CUSTOMER)) });

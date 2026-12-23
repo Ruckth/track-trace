@@ -1,5 +1,6 @@
 /* Colour pairs are written as light-dark(light, dark) in :root only. The build turns them into a
    prefers-color-scheme rule, because light-dark() needs iOS 17.5. */
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 :root{color-scheme:light dark;
  --bg:light-dark(#fff,hsl(222 42% 10%));--soft:light-dark(hsl(216 53% 96%),hsl(218 32% 17%));--fg:light-dark(hsl(220 24% 12%),hsl(210 37% 96%));
  --mut:light-dark(hsl(221 24% 31%),hsl(213 29% 83%));--line:light-dark(hsl(216 20% 84%),hsl(215 24% 32%));
@@ -23,6 +24,7 @@ h2{font-size:19px;line-height:1.35;margin:0 0 14px}
 h3{font-size:17px;line-height:1.35;margin:0 0 6px}
 p{margin:0}
 .top{display:flex;gap:12px;justify-content:space-between;align-items:center;font-size:14px;color:var(--mut);margin-bottom:8px;min-height:44px}
+.tools{display:flex;gap:8px;align-items:center}
 .sum{margin-top:6px;max-width:60ch;color:var(--mut);font-size:17px}
 .block{margin-top:38px}.sum+.block{margin-top:20px}
 .head{display:flex;flex-wrap:wrap;gap:8px 14px;justify-content:space-between;align-items:center;margin-bottom:14px}.head h2{margin:0}
@@ -41,4 +43,4 @@ html:not(.js) .js-only{display:none!important}
 @media(pointer:coarse){.seg button{min-height:44px;min-width:44px;justify-content:center}}
 @container(max-width:599px){.in{--pad:16px;padding-block:12px 32px}h1{font-size:24px}.block{margin-top:32px}.sum{font-size:16px}}
 @media(prefers-reduced-motion:reduce){*,::before,::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important;transition-delay:0s!important}}
-@media print{:root{color-scheme:light}.js-only{display:none!important}.in{padding:0}.block{break-inside:avoid-page;margin-top:22px}h2,h3{break-after:avoid}a::after{content:" (" attr(href) ")";font-size:12px;word-break:break-all}}
+@media print{:root{color-scheme:light}*,::before,::after{transition:none!important}.js-only{display:none!important}.in{padding:0}.block{break-inside:avoid-page;margin-top:22px}h2,h3{break-after:avoid}a:not([data-step])::after{content:" (" attr(href) ")";font-size:12px;word-break:break-all}}

@@ -46,6 +46,22 @@ export class Drawing {
     return typeof words === "string" ? words : words[language] ?? words[this.language] ?? "";
   }
 
+  /** The number of the first step of a section, for a link to it. */
+  stepOf(section: string) {
+    const steps = this.page.parts.find(part => part.type === "steps");
+    let number = 1;
+    for (const item of steps?.type === "steps" ? steps.sections : []) {
+      if (item.id === section) return number;
+      number += item.items.length;
+    }
+    return 1;
+  }
+
+  /** The same markup once per language; only one of them shows. */
+  perLanguage(show: (language: PageLanguage) => Html) {
+    return html`${this.languages.map(language => html`<span lang="${language}">${show(language)}</span>`)}`;
+  }
+
   private each(words: Words, show: (text: string) => Html): Html {
     if (typeof words === "string" || !this.two) return show(this.in(words, this.language));
     return html`${this.languages.map(language => html`<span lang="${language}">${show(this.in(words, language))}</span>`)}`;

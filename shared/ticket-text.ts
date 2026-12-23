@@ -124,7 +124,7 @@ export const commandText = {
     `created ${page.file}${page.files.length > 1 ? ` and ${page.files.length - 1} sample pictures` : ""}\nhelp   ${page.help}\nnext   change the file, then ./ticket page check ${page.file}`,
   pageChecked: (page: { template: string; page: string; sheet?: string[]; steps: number; moves: number; pictures: number; took: number; sameSheet?: boolean; codeBytes: number; warnings: string[]; played: boolean }) =>
     [`ok     ${page.template}, ${[page.steps && `${page.steps} steps`, page.moves && `${page.moves} moves`, `${page.pictures} pictures`].filter(Boolean).join(", ")}, ${Math.ceil(page.codeBytes / 1024)} KB without pictures${page.took ? `, ${page.took} moves taken now` : page.moves ? ", nothing taken again" : ""}`,
-      ...(page.sheet ?? []).map((sheet, index) => `sheet  ${sheet}${index ? "" : page.sameSheet ? "   the same as before" : "   look at this once"}`), `page   ${page.page}`,
+      ...(page.sheet ?? []).map((sheet, index) => `sheet  ${sheet}${page.sameSheet ? "   the same as before" : "   look at this once"}`), `page   ${page.page}`,
       ...(page.played ? [] : ["warn   nothing was played: `pnpm exec playwright install chromium`"]), ...page.warnings.map(warning => `warn   ${warning}`)].join("\n"),
   pageNames: (screen: { address: string; as?: string; device: string; lang: string; scenes: string[]; groups: NameGroup[] }) =>
     [[screen.address, screen.as, screen.device, screen.lang].filter(Boolean).join("  "),

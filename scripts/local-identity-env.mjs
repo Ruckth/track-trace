@@ -36,10 +36,11 @@ export function pushLocalWithIdentityEnv(cwd = process.cwd()) {
   return spawnSync("pnpm", ["convex:local"], { cwd, stdio: "inherit" }).status ?? 1;
 }
 
-/** What the local test provider, invitation codes and Ticket keys need; the same values as docs/ticket-cli.md. */
+/** What the local test provider, invitation codes, Ticket keys and sample photos need; the same values as docs/ticket-cli.md. */
 export const FIXTURE_ENV = {
   LOCAL_FIXTURES_ENABLED: "true", IDENTITY_SENDER: "local", IDENTITY_CODE_KEY: "local-only-identity-code-key-0123456789abcdef",
   TICKET_KEYS_ENABLED: "true", T3_DOCTOR_EPOCH: "10ca1".repeat(12) + "10ca",
+  UPLOAD_CALLBACK_SECRET: "local-only-callback-fixture",
 };
 
 /**
