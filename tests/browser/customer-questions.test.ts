@@ -187,14 +187,17 @@ test("customer questions: the keyboard never moves by itself, answers can change
     await page.keyboard.press("ArrowDown");
     await page.waitForTimeout(800);
     await prompt(page, questions[0].prompt);
-    await button(view(page), words.next).press("Enter");
-    await prompt(page, questions[1].prompt);
-    // The next question takes focus.
-    await page.waitForFunction(() => document.activeElement?.tagName === "H3");
+    // The next question takes focus. A key pressed before that would go to its heading instead of the choice.
+    const next = async (index: number) => {
+      await button(view(page), words.next).press("Enter");
+      await prompt(page, questions[index].prompt);
+      await page.waitForFunction(text => document.activeElement?.tagName === "H3" && document.activeElement.textContent?.includes(text), questions[index].prompt);
+    };
+    await next(1);
     await choice(page, "Kitchen").press("Space");
-    await button(view(page), words.next).press("Enter");
+    await next(2);
     await choice(page, "QR").press("Space");
-    await button(view(page), words.next).press("Enter");
+    await next(3);
     await choice(page, "Afternoon").press("Space");
     await button(view(page), words.send).press("Enter");
     await view(page).getByText(words.sent, { exact: true }).waitFor();
