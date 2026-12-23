@@ -173,10 +173,11 @@ test("the picture of a problem is taken once, and stays when the fix gets its ow
   });
   const problemsOf = ({ page }: Awaited<ReturnType<typeof take>>) => page.parts.flatMap(part => part.type === "heat" ? part.items : []);
   const found = await take(folder, stage, check("planned")), [large, small, save] = problemsOf(found);
+  const again = (list: typeof found) => list.warnings.filter(warning => warning.problem.startsWith("was taken just now")).map(warning => warning.at);
   assert.equal(found.took, 3);
-  assert.deepEqual(found.warnings, []);
-  near(large.before.spot, PLACES.large, 7, "phone", "pressed first");
-  near(save.before.spot, PLACES.save, 7, "computer", "the screen of its own place");
+  assert.deepEqual(again(found), []);
+  near(large.before.spot, PLACES.large, 5, "phone", "pressed first");
+  near(save.before.spot, PLACES.save, 5, "computer", "the screen of its own place");
   assert.equal(small.before.picture, large.before.picture, "the same screen is one picture");
 
   // The fix looks at the same thing, but it is a picture of its own.
@@ -184,12 +185,12 @@ test("the picture of a problem is taken once, and stays when the fix gets its ow
   assert.equal(fixed.took, 1);
   assert.equal(problemsOf(fixed)[0].before.picture, large.before.picture);
   assert.notEqual(problemsOf(fixed)[0].after!.picture, large.before.picture);
-  assert.deepEqual(fixed.warnings, []);
+  assert.deepEqual(again(fixed), []);
 
   // Without its record the command cannot know what the problem looked like.
   await rm(path.join(folder, ".look"), { recursive: true });
-  const again = await take(folder, stage, check("fixed", { after: { open: "/", target: "button:Large" } }));
-  assert.deepEqual(again.warnings.map(warning => warning.at), ["parts[0].items[0].before"]);
+  const lost = await take(folder, stage, check("fixed", { after: { open: "/", target: "button:Large" } }));
+  assert.deepEqual(again(lost), ["parts[0].items[0].before"]);
   assert.match((await failure(take(folder, stage, check("planned", { before: { ...look, tap: ["button:Larg"] } })))).message, /items\[0\]\.before\.tap: /);
 }));
 

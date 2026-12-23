@@ -120,7 +120,7 @@ test("staff open a Check, see what is left and go back with one press", async ()
   const { page, context, token, errors } = await open(await browsers.get(), "staff", "en", undefined, { viewport: { width: 390, height: 844 } });
   try {
     const id = seed.tickets[1], published = await publish(token, id, undefined, () => checkContent()), { title } = published;
-    await page.goto(published.appUrl);
+    await page.goto(`${baseURL}/staff?project=${published.project}&ticket=${id}&page=${published.pageId}`);
     const viewer = page.getByRole("dialog", { name: title }), shown = viewer.frameLocator("iframe");
     await shown.getByText("22 problems found").waitFor();
     await shown.getByRole("button", { name: "After fixes" }).click();
