@@ -3,6 +3,7 @@ import type { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import type { AnnotationDraftInput, AnnotationUpdateInput } from "@/lib/types";
 import type { TicketStatus } from "@/lib/types";
+import type { TicketSummary } from "../../../shared/ticket-contracts";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { errorCode } from "../../../shared/errors";
 
@@ -57,11 +58,9 @@ export function ticketOperations(adapter: TicketAdapter, notices: OperationNotic
     }, live);
   return {
     edit: (item: TicketTarget, title: string, description: string) => announce(item, () => adapter.edit({ ...target(item), title, description }), "ticketUpdated", result => adapter.undoEdit({ eventId: result.eventId!, expectedVersion: result.version })),
-    /** `sendHeld`: a question on its way out makes the Ticket wait, so it goes before an Undo of Waiting, not after it. */
-    status: (item: TicketTarget, status: TicketStatus, live?: () => boolean, sendHeld?: (version: number) => Promise<unknown> | undefined) => announce(item, () => adapter.status({ ...target(item), status }), "statusUpdated", async result => {
-      if (status === "waiting") await sendHeld?.(result.version);
-      return await adapter.undoStatus({ eventId: result.eventId!, expectedVersion: result.version });
-    }, true, live),
+    status: (item: TicketTarget & Partial<Pick<TicketSummary, "openAsks">>, status: TicketStatus, live?: () => boolean) => announce(item, () => adapter.status({
+      ...target(item), status, ...(status === "done" && { seenAsks: item.openAsks?.map(ask => ask.id) ?? [] }),
+    }), "statusUpdated", result => adapter.undoStatus({ eventId: result.eventId!, expectedVersion: result.version }), true, live),
     urgency: (item: TicketTarget, urgencyScore: number | undefined) => announce(item, () => adapter.urgency({ ...target(item), urgencyScore }), "urgencySaved", result => adapter.undoUrgency({ eventId: result.eventId!, expectedVersion: result.version })),
     archive: (item: TicketTarget, customer = false, live?: () => boolean) => settle(() => adapter.archive(target(item)), result =>
       notices.success(customer ? "ticketDeleted" : "ticketArchived", reference(item), customer ? undefined : () => run(() => adapter.restore({ id: item._id, expectedVersion: result.version }))), live),

@@ -46,10 +46,13 @@ and closing the page asks first until the message and its files have arrived.
   So does any status change when the reply carries files or a question, because those
   change the Ticket too. A plain reply keeps waiting and can still be stopped. The
   change then expects the version that the reply itself left behind, so the server
-  still refuses it when somebody else changed the Ticket meanwhile.
-  Undo of a move to Waiting sends a held question first too, or it would make the
-  Ticket wait again. If the Ticket cannot be read again after that, resolving stops
-  and says so, because nobody has seen what it would end.
+  still refuses it when somebody else changed the Ticket meanwhile. If the Ticket
+  cannot be read again after that, resolving stops and says so, because nobody has
+  seen what it would end.
+- Resolving names the open questions the person saw, and the server refuses when there
+  is another one by then. Undo does not resolve over a question asked since either.
+- Undo leaves a held question waiting. It goes afterwards, and the Ticket waits for
+  the answer, as after any question.
 - Signing out does so for every held action, LINE replies too, and stays signed in
   when one did not go. A staff reply that failed earlier is named before it is lost.
 - A reply that did not go says so wherever the person is by then, in another Project

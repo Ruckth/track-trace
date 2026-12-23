@@ -410,6 +410,8 @@ export const updateTicketStatus = mutationOperation({
     id: v.id("tickets"),
     status: ticketStatus,
     expectedVersion: v.number(),
+    /** The open questions that whoever resolves it saw. A second question leaves the version as it was. */
+    seenAsks: v.optional(v.array(v.id("customerAsks"))),
   },
   handler: async (ctx, args) => {
     const { session, actor } = ctx;
@@ -417,6 +419,7 @@ export const updateTicketStatus = mutationOperation({
     if (!doc || doc.lifecycle !== "active" || !await projectInDeployment(ctx, doc.projectId)) throw new Error("TICKET_UNAVAILABLE");
     const currentVersion = requireCurrentVersion(doc, args.expectedVersion);
     if (doc.status === args.status) return { eventId: null, version: currentVersion };
+    if (args.status === "done" && args.seenAsks && doc.openAsks?.some(ask => !args.seenAsks!.includes(ask.id))) throw new Error("VERSION_CONFLICT");
 
     const { eventId, version } = await applyTicketChange(ctx, {
       doc,
@@ -497,7 +500,8 @@ export const undoTicketStatus = mutationOperation({
     const doc = await ctx.db.get(event.ticketId);
     if (!doc || doc.lifecycle !== "active" || !await projectInDeployment(ctx, doc.projectId)) throw new Error("TICKET_UNAVAILABLE");
     requireCurrentVersion(doc, args.expectedVersion);
-    if (doc.status !== event.after.status) throw new Error("STATUS_UNDO_UNAVAILABLE");
+    // A resolved Ticket has no open questions, so any there are now were asked since, and resolving would withdraw them.
+    if (doc.status !== event.after.status || (event.before.status === "done" && doc.openAsks?.length)) throw new Error("STATUS_UNDO_UNAVAILABLE");
 
     const { version } = await applyTicketChange(ctx, {
       doc,

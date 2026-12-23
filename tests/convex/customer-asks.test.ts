@@ -283,6 +283,29 @@ test("resolving withdraws open asks and locks answers; undo restores exactly tho
   expect(await f.get(answered)).toMatchObject({ locked: true });
 });
 
+test("neither resolving nor Undo withdraws a question that nobody saw", async () => {
+  const f = await setup();
+  const seen = await f.yesNo("Which till?");
+  const { version } = await f.ticket();
+  const resolve = (seenAsks: Id<"customerAsks">[]) => f.t.mutation(api.tickets.updateTicketStatus, { token: TOKEN.owner, id: f.ticketId, status: "done", expectedVersion: version, seenAsks });
+  // A colleague asks while the first question is being confirmed. The Ticket waits already, so its version stays.
+  const other = await f.yesNo("Which printer?");
+  expect((await f.ticket()).version).toBe(version);
+  await expect(resolve([seen])).rejects.toThrow("VERSION_CONFLICT");
+  expect(await f.get(other)).toMatchObject({ state: "open" });
+  await resolve([seen, other]);
+
+  // Opened again by mistake, and asked something before the Undo.
+  const reopened = await f.status("waiting");
+  const late = await f.yesNo("Does it print now?");
+  await expect(f.undo(reopened.eventId!)).rejects.toThrow("STATUS_UNDO_UNAVAILABLE");
+  expect(await f.get(late)).toMatchObject({ state: "open" });
+  await f.t.mutation(api.asks.withdraw, { token: TOKEN.owner, id: late });
+  expect((await f.ticket()).status).toBe("waiting");
+  await f.undo(reopened.eventId!);
+  expect((await f.ticket()).status).toBe("done");
+});
+
 test("withdrawing returns the Ticket where it was, unless something is left or was answered", async () => {
   const f = await setup();
   await f.status("acknowledged");
