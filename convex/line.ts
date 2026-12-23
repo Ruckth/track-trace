@@ -6,6 +6,7 @@ import { assertStaffActor } from "./authz";
 import { createLine } from "./adapters/line";
 import { currentAssistantOptIn, lineBot, lineChat, lineProject, publicBot, webhookUrl } from "./domain/line";
 import { currentLineLifecycle } from "./domain/line_ai_review";
+import { captureChatOptIn } from "./domain/line_capture";
 import { lineAiReleaseEnabled, readLineAiConnection } from "./domain/line_ai_settings";
 import { staffQuery, staffMutation, internalActorMutation, lineStaffAction } from "./functions";
 import { openLineSecret, sealLineSecret } from "./line_crypto";
@@ -60,7 +61,7 @@ export const updateChat = staffMutation({
   handler: async (ctx, { chatId, approve, joinedAt, ownerCustomerId, displayNameOverride, ...settings }) => {
     const current = await lineChat(ctx, chatId);
     if (current.joinedAt !== joinedAt) throw new Error("LINE_CHAT_ENROLLMENT_CHANGED");
-    if (approve ? current.state !== "pending" : !["active", "muted"].includes(current.state)) {
+    if (!(approve ? ["pending", "rejected"] : ["active", "muted"]).includes(current.state)) {
       throw new Error("LINE_CHAT_STATE_CHANGED");
     }
     if (ownerCustomerId && !await ctx.db.query("projectMembers").withIndex("by_project",
@@ -80,14 +81,21 @@ export const updateChat = staffMutation({
 
 export const setChatState = staffMutation({
   name: "line:setChatState",
-  args: { ...chat, joinedAt: v.number(), state: v.union(v.literal("rejected"), v.literal("muted"), v.literal("active")) },
-  handler: async (ctx, { chatId, joinedAt, state }) => {
+  args: { ...chat, joinedAt: v.number(), state: v.union(v.literal("pending"), v.literal("rejected"), v.literal("muted"), v.literal("active")),
+    /** Undo names the decision it takes back, so it never undoes somebody else's. */
+    undoing: v.optional(v.union(v.literal("active"), v.literal("rejected"))) },
+  handler: async (ctx, { chatId, joinedAt, state, undoing }) => {
     const current = await lineChat(ctx, chatId);
     if (current.joinedAt !== joinedAt) throw new Error("LINE_CHAT_ENROLLMENT_CHANGED");
-    const expected = { rejected: "pending", muted: "active", active: "muted" } as const;
-    if (current.state !== expected[state]) throw new Error("LINE_CHAT_STATE_CHANGED");
+    // Back to pending takes back an approval or a rejection.
+    const from = { pending: ["active", "rejected"], rejected: ["pending"], muted: ["active"], active: ["muted"] }[state];
+    if (!from.includes(current.state) || (undoing && undoing !== current.state)) throw new Error("LINE_CHAT_STATE_CHANGED");
+    // Approving it again asks for intake again.
+    const intake = state === "pending" && await captureChatOptIn(ctx, current);
+    if (intake) await ctx.db.delete(intake._id);
     await ctx.db.patch(chatId, {
-      state, assistantEnabled: false, assistantEnabledAt: undefined, assistantOptIn: undefined,
+      state, ...(state === "pending" ? { approvedAt: undefined, approvedBy: undefined } : {}),
+      assistantEnabled: false, assistantEnabledAt: undefined, assistantOptIn: undefined,
       assistantRevision: (current.assistantRevision ?? 0) + 1,
     });
   },

@@ -395,6 +395,8 @@ export default defineSchema({
     .index("by_expiry", ["expiresAt"]),
   projectInvitations: defineTable({
     eligibilityConfirmed: v.optional(v.literal(true)),
+    // Who the Owner made the link for. Only the Owner's list shows it.
+    label: v.optional(v.string()),
     projectId: v.id("projects"),
     secretDigest: v.string(),
     status: invitationStatus,

@@ -112,7 +112,10 @@ test("disable discards the key; only Owners manage and only staff read", async (
     await expect(f.t.mutation(api.line_ai_settings.disable, { token, projectId: f.projectId })).rejects.toThrow(code);
   }
   expect(scan).toHaveBeenCalledOnce();
-  const disabled = await f.t.mutation(api.line_ai_settings.disable, { token: f.owner.session, projectId: f.projectId });
+  // A key saved after the question was asked is not the one to delete.
+  await expect(f.t.mutation(api.line_ai_settings.disable, { token: f.owner.session, projectId: f.projectId, expectedRevision: 0 }))
+    .rejects.toThrow("LINE_AI_CONNECTION_CHANGED");
+  const disabled = await f.t.mutation(api.line_ai_settings.disable, { token: f.owner.session, projectId: f.projectId, expectedRevision: 1 });
   expect(disabled).toMatchObject({ enabled: false, keyHint: null, revision: 2 });
   const row = (await f.row())!;
   expect(row.keyCipher).toBeUndefined();

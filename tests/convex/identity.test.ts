@@ -645,6 +645,17 @@ test("Join replay requires the invitation redeemer's current membership in an ac
   await expect(join(alice, pending.secret)).rejects.toThrow("INVITE_REVOKED");
 });
 
+test("an invitation can carry a name that only the Owner's list shows", async () => {
+  const { t, owner, pos } = await world();
+  const create = (label?: string) => t.mutation(api.identity.createCustomerInvitation, { eligibilityConfirmed: true, token: owner.session, projectId: pos._id, label });
+  const named = await create("  Somchai, branch 2  ");
+  await create(" ");
+  await create("ก".repeat(80));
+  const list = await t.query(api.identity.listCustomerInvitations, { token: owner.session, projectId: pos._id });
+  expect(list.map(invite => invite.label).sort()).toEqual(["Somchai, branch 2", "ก".repeat(60), undefined]);
+  expect(JSON.stringify(await t.query(api.identity.previewCustomerInvitation, { invitation: named.secret }))).not.toContain("Somchai");
+});
+
 test("Owner cannot list or revoke a customer invitation when its Project is archived", async () => {
   const { t, owner, pos } = await world();
   const invitation = await t.mutation(api.identity.createCustomerInvitation, { eligibilityConfirmed: true, token: owner.session, projectId: pos._id });

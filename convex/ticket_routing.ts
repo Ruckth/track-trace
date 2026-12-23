@@ -8,6 +8,7 @@ export const getSettings = staffQuery({ name: "ticket_routing:getSettings", ...p
 export const saveConfiguration = staffMutation({ name: "ticket_routing:saveConfiguration", ...policy.saveConfiguration });
 export const setAvailability = staffMutation({ name: "ticket_routing:setAvailability", ...policy.setAvailability });
 export const assign = staffMutation({ name: "ticket_routing:assign", ...assignment.assign });
+export const undoAssign = staffMutation({ name: "ticket_routing:undoAssign", ...assignment.undoAssign });
 export const getAssignment = staffQuery({ name: "ticket_routing:getAssignment", ...assignment.getAssignment });
 export const classify = staffMutation({ name: "ticket_routing:classify", ...suggestions.classify });
 export const checkRule = staffMutation({ name: "ticket_routing:checkRule", ...suggestions.checkRule });

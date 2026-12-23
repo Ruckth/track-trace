@@ -430,8 +430,8 @@ export const sendChallengeCode = identityAction("send-challenge")({
 
 export const createCustomerInvitation = ownerMutation({
   name: "identity:createCustomerInvitation",
-  args: { projectId: v.id("projects"), eligibilityConfirmed: v.literal(true) },
-  handler: async (ctx, args) => await createProjectInvitation(ctx, args.projectId, ctx.actor.staffId!),
+  args: { projectId: v.id("projects"), eligibilityConfirmed: v.literal(true), label: v.optional(v.string()) },
+  handler: async (ctx, args) => await createProjectInvitation(ctx, args.projectId, ctx.actor.staffId!, args.label),
 });
 
 export const listCustomerInvitations = ownerQuery({
@@ -440,7 +440,7 @@ export const listCustomerInvitations = ownerQuery({
   handler: async (ctx, args) => {
     if (!await activeDeploymentProject(ctx, args.projectId)) throw new Error("PROJECT_NOT_FOUND");
     const rows = await ctx.db.query("projectInvitations").withIndex("by_project", (q) => q.eq("projectId", args.projectId).eq("status", "pending")).order("desc").take(50);
-    return rows.map((invite) => ({ invitationId: invite._id, expiresAt: invite.expiresAt, expired: invite.expiresAt <= Date.now(), createdAt: invite.createdAt }));
+    return rows.map(({ _id, label, expiresAt, createdAt }) => ({ invitationId: _id, label, expiresAt, expired: expiresAt <= Date.now(), createdAt }));
   },
 });
 

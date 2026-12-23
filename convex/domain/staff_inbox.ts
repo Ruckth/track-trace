@@ -95,6 +95,13 @@ export async function notifyStaffReply(ctx: MutationCtx, ticket: Doc<"tickets">,
   }
 }
 
+/** An assignment was undone: what the customer said meanwhile went to somebody else, so it goes to whoever is back. */
+export async function passOnReplies(ctx: MutationCtx, ticketId: Id<"tickets">, since: number) {
+  const recent = await ctx.db.query("staffInbox").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(100);
+  const missed = recent.find(item => item.category === "reply" && item._creationTime >= since);
+  if (missed) await notifyStaffReply(ctx, (await ctx.db.get(ticketId))!, missed.event ?? "reply");
+}
+
 /** Undo takes back that unread news and shows what it had replaced, so an earlier message is never lost. */
 export async function undoStaffReply(ctx: MutationCtx, ticketId: Id<"tickets">, event: ReplyEvent) {
   for (const item of await unreadReplies(ctx, ticketId)) {

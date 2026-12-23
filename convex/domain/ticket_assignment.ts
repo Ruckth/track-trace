@@ -1,4 +1,4 @@
-import { notifyAssignee } from "./staff_inbox";
+import { notifyAssignee, passOnReplies } from "./staff_inbox";
 import { openForStaff } from "./shop_rewards";
 import { v } from "convex/values";
 import { requireCurrentVersion } from "../../shared/ticket-state";
@@ -37,6 +37,7 @@ export async function assignManually(ctx: MutationCtx & { session: Doc<"sessionA
   const eventId = await ctx.db.insert("ticketAssignmentEvents", {
     projectId: ticket.projectId, ticketId: ticket._id, before: ticket.assignment, after,
     staffId: input.staffId, sessionId: ctx.session._id, source: after.source, version, createdAt: now,
+    previousAssigneeEventId: ticket.assigneeEventId,
   });
   // A changed assignee begins a new interval; items from an earlier one (A to B to A) stay hidden.
   const assigneeChanged = input.assignee !== ticket.assigneeStaffId;
@@ -63,6 +64,32 @@ export const assign = mutationOperation({
     await requireUsableProject(ctx, ctx.actor, ticket.projectId);
     const policy = await currentRoutingPolicy(ctx, ticket.projectId);
     return await assignManually(ctx, ticket, policy, expectedVersion, { area, assignee, held, staffId: staff.staffId }, Date.now());
+  },
+});
+
+/** Puts back who and what the Ticket was assigned to, while this is still its latest change. */
+export const undoAssign = mutationOperation({
+  args: { eventId: v.id("ticketAssignmentEvents") },
+  handler: async (ctx, { eventId }) => {
+    const staff = await requireRoutingStaff(ctx, ctx.session);
+    const event = await ctx.db.get(eventId);
+    if (!event) throw new Error("TICKET_UNAVAILABLE");
+    const ticket = await activeRoutingTicket(ctx, event.ticketId);
+    await requireUsableProject(ctx, ctx.actor, ticket.projectId);
+    const version = requireCurrentVersion(ticket, event.version) + 1;
+    const now = Date.now();
+    await ctx.db.insert("ticketAssignmentEvents", {
+      projectId: ticket.projectId, ticketId: ticket._id, before: ticket.assignment,
+      after: { ...(event.before ?? { held: false, source: "manual" as const }), staffId: staff.staffId, version },
+      staffId: staff.staffId, sessionId: ctx.session._id, source: "manual", version, createdAt: now,
+      previousAssigneeEventId: ticket.assigneeEventId,
+    });
+    // The earlier assignee gets their own interval back: nothing they already heard is sent again.
+    await ctx.db.patch(ticket._id, {
+      assignment: event.before, assigneeStaffId: event.before?.assignee, assigneeEventId: event.previousAssigneeEventId, version, updatedAt: now,
+    });
+    await passOnReplies(ctx, ticket._id, event.createdAt);
+    return { version };
   },
 });
 

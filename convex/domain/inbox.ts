@@ -72,6 +72,12 @@ export async function dropUnreadAskAlerts(ctx: MutationCtx, ticketId: Id<"ticket
   for (const item of await unreadAskAlerts(ctx, ticketId, askIds)) await ctx.db.delete(item._id);
 }
 
+/** A status change that was taken back is no longer news. */
+export async function dropUnreadUpdate(ctx: MutationCtx, ticketId: Id<"tickets">, eventId: Id<"ticketEvents">) {
+  const items = await ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(200);
+  for (const item of items) if (item.eventId === eventId && item.readAt === undefined) await ctx.db.delete(item._id);
+}
+
 /** Each change advances the generation, so re-enabling never revives items from before a withdrawal. */
 export async function setStatusInboxPreference(ctx: MutationCtx, member: Doc<"projectMembers">, enabled: boolean) {
   if ((member.statusInboxEnabled !== false) === enabled) return;

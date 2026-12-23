@@ -16,7 +16,7 @@ import {
 import { requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
 import { hashTicketRequest, normalizeRequestId } from "../ticket_requests";
 import { askQuestions, openAskSummaries, ticketAsks } from "./ask_hooks";
-import { dropUnreadAskAlerts, recordCustomerAlert, unreadAskAlerts } from "./inbox";
+import { dropUnreadAskAlerts, dropUnreadUpdate, recordCustomerAlert, unreadAskAlerts } from "./inbox";
 import { notifyStaffReply, undoStaffReply } from "./staff_inbox";
 import { readableTicket } from "./operations";
 import { findUsableProject } from "./projects";
@@ -258,7 +258,43 @@ export const withdraw = mutationOperation({
     if (ask.state === "withdrawn") return null;
     if (ask.state !== "open") throw new Error("ASK_CONFLICT");
     await withdrawOpen(ctx, ticket._id, ask._id);
-    return null;
+    return { version: (await ctx.db.get(ticket._id))!.version };
+  },
+});
+
+/** Undo for a withdrawal: the same question is open again, and a Ticket it had sent back to work waits again. */
+export const undoWithdraw = mutationOperation({
+  args: { id: v.id("customerAsks"), expectedVersion: v.number() },
+  handler: async (ctx, args) => {
+    assertStaffActor(ctx.actor);
+    const { ask, ticket } = await requireAsk(ctx, ctx.actor, args.id);
+    requireCurrentVersion(ticket, args.expectedVersion);
+    if (ask.state === "open") return { version: ticket.version };
+    if (ask.state !== "withdrawn" || ask.withdrawnReason !== "staff" || ticket.status === "done") throw new Error("ASK_CONFLICT");
+    // A question sent since took its place. On a Ticket that waits already, sending one leaves the version as it was.
+    if ((await ticketAsks(ctx, ticket._id)).some(row => row.sentAt !== undefined && row.sentAt > ask.withdrawnAt!)) throw new Error("ASK_CONFLICT");
+    if (ask.fromStep) {
+      // A step that has moved on, or asked again, has let go of this question.
+      const plan = await ctx.db.query("ticketStepPlans").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).unique();
+      if (!plan?.asks?.includes(ask._id)) throw new Error("ASK_CONFLICT");
+    }
+    if ((ticket.openAsks?.length ?? 0) >= ASK_LIMITS.openPerTicket) throw new Error("ASK_LIMIT");
+    const now = Date.now();
+    const settled = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").first();
+    if (settled?.action === "status_changed" && settled.createdAt === ask.withdrawnAt && settled.before?.status === "waiting"
+      && settled.after?.status === ticket.status) {
+      await applyTicketChange(ctx, {
+        doc: ticket, expectedVersion: ticket.version, changes: { status: "waiting" }, action: "status_undone",
+        author: { sessionId: ctx.session._id, ...actorFields(ctx.actor) }, sourceEventId: settled._id, now, silentForCustomer: true,
+      });
+      await dropUnreadUpdate(ctx, ticket._id, settled._id);
+    }
+    await ctx.db.patch(ask._id, { state: "open", withdrawnReason: undefined, withdrawnAt: undefined, updatedAt: now });
+    await syncTurn(ctx, ticket._id);
+    const doc = (await ctx.db.get(ticket._id))!;
+    // The withdrawal removed an alert the customer had not opened yet.
+    if (ask.firstOpenedAt === undefined) await recordCustomerAlert(ctx, doc, { kind: "ask", askId: ask._id });
+    return { version: doc.version };
   },
 });
 
@@ -375,7 +411,7 @@ export const answer = mutationOperation({
   },
 });
 
-/** Undo for an answer: the ask is open again, as if it had not been answered. */
+/** Undo for an answer: the ask is open again, as if it had not been answered. The app now changes answers instead; pages opened before that still call this. */
 export const retract = mutationOperation({
   args: { id: v.id("customerAsks") },
   handler: async (ctx, args) => {

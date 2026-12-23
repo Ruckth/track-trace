@@ -715,6 +715,8 @@ test("the text-only pilot can use every customer question operation", async () =
   await f.t.mutation(api.asks.answer, { token: customer, id: draft.id, answers: [{ questionId: "q1", text: "Two" }], requestId: "pilot-answer" });
   await f.t.mutation(api.asks.retract, { token: customer, id: draft.id });
   await f.t.mutation(api.asks.withdraw, { token: staff, id: draft.id });
+  await f.t.mutation(api.asks.undoWithdraw, { token: staff, id: draft.id, expectedVersion: await current() });
+  await f.t.mutation(api.asks.withdraw, { token: staff, id: draft.id });
   await f.t.mutation(api.asks.sendYesNo, { token: staff, ticketId: f.id, prompt: "Working?", requestId: "pilot-yesno" });
   expect(await f.t.query(api.asks.forTicket, { token: customer, ticketId: f.id })).toHaveLength(2);
   expect(await f.t.query(api.asks.get, { token: customer, id: draft.id })).toMatchObject({ state: "withdrawn" });

@@ -11,6 +11,7 @@ export const USERNAME_MAX = 32;
 export const DISPLAY_NAME_MAX = 80;
 export const STAFF_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const PROJECT_INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+export const INVITE_LABEL_LIMIT = 60;
 export const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 export const CHALLENGE_MAX_FAILURES = 5;
 export const GOOGLE_FLOW_TTL_MS = 15 * 60 * 1000;
