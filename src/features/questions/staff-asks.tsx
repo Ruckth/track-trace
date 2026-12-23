@@ -1,4 +1,4 @@
-import { BellRing, Braces, Check, ChevronRight, CircleSlash, Eye, EyeOff, Lock, PenLine, Pencil, Plus, ThumbsUp } from "lucide-react";
+import { BellRing, Braces, Check, ChevronRight, CircleSlash, Eye, EyeOff, FileCode2, Lock, PenLine, Pencil, Plus, ThumbsUp } from "lucide-react";
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
@@ -94,7 +94,10 @@ function AskBlock({ ticket, facts, children }: { ticket: Ticket; facts: ReactNod
     {(confirmed || open.length > 0 || answered.length > 0 || shownDrafts.length > 0) && <section ref={section} tabIndex={-1} aria-label={copy.questions} className="space-y-2 outline-none">
       {confirmed && <p role="status" className="flex items-center gap-1.5 text-control font-medium text-tone-emerald"><ThumbsUp aria-hidden className="size-4 shrink-0" />{copy.confirmedFix}</p>}
       {open.map(ask => <OpenAsk key={ask.id} ask={ask} ticket={ticket} now={now} onWithdrawn={leaveAsk} />)}
-      {shownDrafts.map(ask => <button key={ask.id} type="button" className={cn(askLine, "flex min-h-control w-full items-center gap-2 border-dashed border-border text-left text-control hover:bg-field focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring")}
+      {shownDrafts.map(ask => ask.pageId ? <div key={ask.id} className={cn(askLine, "flex min-h-control items-center gap-2 border-dashed border-border text-control")}>
+        <FileCode2 aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <p className="min-w-0 flex-1"><span className="line-clamp-1">{ask.title}</span><span className="block text-xs text-muted-foreground">{copy.withPage(ask.questionCount)}</span></p>
+      </div> : <button key={ask.id} type="button" className={cn(askLine, "flex min-h-control w-full items-center gap-2 border-dashed border-border text-left text-control hover:bg-field focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring")}
         aria-busy={opening === ask.id || undefined} onClick={() => { void continueDraft(ask.id); }}>
         <Pencil aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate">{ask.title || copy.questionCount(ask.questionCount)}</span>

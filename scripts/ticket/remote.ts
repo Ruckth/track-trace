@@ -96,7 +96,7 @@ export interface TicketRemote {
   publishTemplate(url: string, token: string, input: TicketTemplatePublishInput): Promise<TicketPagePublishResult>;
   publishStepPage(url: string, token: string, input: TicketPagePublishInput): Promise<Id<"ticketPages">>;
   listPages(url: string, token: string, id: TicketDocument["_id"]): Promise<TicketPage[]>;
-  sharePage(url: string, token: string, input: TicketPageShareInput): Promise<{ page: TicketPage; changed: boolean; told: boolean }>;
+  sharePage(url: string, token: string, input: TicketPageShareInput): Promise<{ page: TicketPage; changed: boolean; told: boolean; askId?: string }>;
   revokePage(url: string, token: string, pageId: string): Promise<boolean>;
   readSteps(url: string, token: string, ticket: string): Promise<TicketSteps>;
   saveSteps(url: string, token: string, input: PlanInput & { ticket: string; requestId: string }): Promise<FunctionReturnType<typeof api.steps.savePlan>>;

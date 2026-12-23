@@ -42,6 +42,8 @@ export const PAGE_WORDS = {
   work: { th: "ค่างาน", en: "Work" },
   perMonth: { th: "/เดือน", en: "/month" },
   perYear: { th: "/ปี", en: "/year" },
+  whichExtras: { th: "อยากเพิ่มอะไรบ้าง", en: "What would you like to add?" },
+  noExtra: { th: "ไม่เพิ่ม", en: "Without it" },
   everyMonth: { th: "ทุกเดือน", en: "Every month" },
   everyYear: { th: "ทุกปี", en: "Every year" },
   beforeVat: { th: "ก่อน VAT", en: "before VAT" },

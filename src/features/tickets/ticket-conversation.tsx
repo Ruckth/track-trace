@@ -11,7 +11,8 @@ import { formatClock, type MediaItem, type Ticket } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";
 import { TicketReplyForm } from "./ticket-reply-form";
-import { AskMessage } from "@/features/questions/ask-message";
+import { AskMessage, AskState } from "@/features/questions/ask-message";
+import { useQuestionCopy } from "@/features/questions/question-copy";
 import { useConversation, useOpenReplyRequest, type TicketMessage as Message } from "./adapters/conversation";
 import { useTicketReplyDraft, type QuotedTicketMessage } from "./reply-drafts";
 import { pageIcon } from "@/features/pages/page-icon";
@@ -54,8 +55,9 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenPage, o
   const mediaFromReplies = new Set(ticket.replyMediaKeys ?? []);
   const openingMedia = role === "customer" ? ticket.media.filter(file => !mediaFromReplies.has(file.key)) : [];
   // A question that still waits stands at the top of the page, so the thread does not repeat it.
+  // The questions of a plan came with its page, which is shown only here.
   const waitingAsks = new Set(ticket.openAsks?.map(ask => ask.id));
-  const shown = messages.results.filter(message => !message.ask || !waitingAsks.has(message.ask.id));
+  const shown = messages.results.filter(message => !message.ask || message.link || !waitingAsks.has(message.ask.id));
   const visibleIds = new Set(shown.map(message => message._id));
   const needsReply = role === "customer" && expectsPlainAnswer(ticket);
   const hasQuestion = needsReply && ticket.latestReply?.awaitingCustomer === true;
@@ -155,6 +157,8 @@ function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOp
     author(quote.role),
     quote.link?.kind === "page" ? pageName(quote.link.title, language) : quote.body || quote.link?.url || (quote.hasMedia && t("feedAttachmentReply")),
   ].filter(Boolean).join(" · ");
+  // A plan and its questions are one thing in one message.
+  const planShown = message.ask !== undefined && message.link?.kind === "page" && message.link.template !== undefined;
   return <li data-message-id={message._id} tabIndex={-1}
     className="min-w-0 py-2 focus-visible:rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
     <Post label={message.keyName ? `${author(message.role)} · ${ticketHistoryCopy[language].key} ${message.keyName}` : author(message.role)} role={message.role} at={message._creationTime}
@@ -166,10 +170,10 @@ function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOp
         ? <button type="button" onClick={onJump} className={cn(quoteStyle, quoteButton)}><span className="line-clamp-2">{quoteText}</span></button>
         : <p className={quoteStyle}><span className="line-clamp-2">{quoteText}</span></p>)}
       {message.evidence && <MessageEvidence evidence={message.evidence} onOpen={onOpenEvidence} />}
-      {message.ask && <AskMessage ask={message.ask} onOpen={onOpenAsk} />}
-      {!message.ask && message.body && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.body}</p>}
-      {message.link?.kind === "page" && message.link.template ? <SharedPageLink link={message.link} onOpen={onOpenPage} />
-        : message.link && <MessageLink link={message.link} onQuote={onReply} />}
+      {message.ask && !planShown && <AskMessage ask={message.ask} onOpen={onOpenAsk} />}
+      {(planShown ? message.ask?.state !== "withdrawn" && message.body !== message.ask?.title : !message.ask) && message.body && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.body}</p>}
+      {message.link?.kind === "page" && message.link.template ? <SharedPageLink link={message.link} ask={message.ask} onOpen={onOpenPage} onAnswer={onOpenAsk} />
+        : message.link && message.ask?.state !== "withdrawn" && <MessageLink link={message.link} onQuote={onReply} />}
       {message.media.length > 0 && <ul className="flex flex-wrap gap-2" aria-label={t("detailMedia", { count: message.media.length })}>
         {message.media.map(file => <li key={file.key} className="min-w-0 max-w-full">
           <ReplyMedia file={file} open={() => onOpenMedia(file.key)} />
@@ -180,14 +184,18 @@ function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOp
 }
 
 /** A template page the team shared: what it is called, how it looks, and one large button. */
-function SharedPageLink({ link, onOpen }: { link: Extract<NonNullable<Message["link"]>, { kind: "page" }>; onOpen?: (pageId: Id<"ticketPages">) => void }) {
+function SharedPageLink({ link, ask, onOpen, onAnswer }: { link: Extract<NonNullable<Message["link"]>, { kind: "page" }>; ask?: Message["ask"]; onOpen?: (pageId: Id<"ticketPages">) => void; onAnswer?: (askId: string) => void }) {
   const { t, language } = useI18n();
-  const name = pageName(link.title, language), Icon = pageIcon(link.template);
+  const name = pageName(link.title, language), Icon = pageIcon(link.template), questionCopy = useQuestionCopy();
   return <div className="flex min-w-0 items-center gap-3 rounded-lg border border-primary/20 bg-primary/5 p-2">
     {link.preview ? <img src={link.preview} alt="" width={56} height={56} className="size-14 shrink-0 rounded-md border border-border/60 object-cover" />
       : <span aria-hidden className="grid size-14 shrink-0 place-items-center rounded-md bg-primary/10 text-primary"><Icon className="size-6" /></span>}
-    <p className="min-w-0 flex-1 text-sm font-medium leading-5 [overflow-wrap:anywhere]">{name}</p>
-    {onOpen && <Button type="button" className="shrink-0" aria-label={t("openPageNamed", { name })} onClick={() => onOpen(link.pageId)}>{t("openPage")}</Button>}
+    <div className="min-w-0 flex-1">
+      <p className="text-sm font-medium leading-5 [overflow-wrap:anywhere]">{name}</p>
+      {ask && <AskState ask={ask} />}
+    </div>
+    {ask?.state === "open" && onAnswer ? <Button type="button" className="shrink-0" onClick={() => onAnswer(ask.id)}>{questionCopy.open}</Button>
+      : onOpen && <Button type="button" className="shrink-0" aria-label={t("openPageNamed", { name })} onClick={() => onOpen(link.pageId)}>{t("openPage")}</Button>}
   </div>;
 }
 

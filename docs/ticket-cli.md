@@ -402,7 +402,8 @@ Rules and limits are in [customer-questions.md](customer-questions.md).
 `answeredAt`, `changedAt`, `locked` and, per question, `question`, `choices`
 (`id` and `label`), `other`, `text` and `note`. A question asked from a step has
 `fromStep: true` and prints no reply: `./ticket steps` gives the answer once
-staff have used it.
+staff have used it. The questions of a [Plan](#template-pages) have its `pageId`; they are sent
+with `page share`, not with `ask`.
 
 ## Steps of a big Ticket
 
@@ -530,6 +531,10 @@ The server reads it again, draws the page and stores it. No HTML is sent.
   The message is sent once, when the page leaves staff only. Going from `customer` to
   `link` sends nothing. After a page is taken back, sharing it again gives a new link.
   A retry with the same `--request-id` changes nothing and prints the first answer.
+- A Plan with `decisions` brings [questions](customer-questions.md#the-questions-of-a-plan).
+  `page publish` prints how many (`questions`), and sharing it with the customer sends them in the same
+  message and prints their id as `ask`. `./ticket answers` prints the choices, with the `pageId`.
+  After an answer the page stays: taking it back or removing it returns `PAGE_ANSWERED` (exit 3).
 - `page list` shows its title and who sees it. `page revoke` removes it for good.
 - Limits: 120 pictures, 10 MiB, 20 template pages per Ticket, counted apart from HTML pages.
 - Mistakes in the content return `PAGE_CONTENT_INVALID` (exit 3) with every place at once.

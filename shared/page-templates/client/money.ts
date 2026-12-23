@@ -1,5 +1,5 @@
 /** The price counts again when somebody switches a row or chooses something else. */
-import { fits, onAnswers } from "./choices";
+import { chosenExtras, fits, isAsked, onAnswers } from "./choices";
 import { calm, find, findAll, partSetups } from "./core";
 import { baht, countPrice } from "./sums";
 
@@ -34,6 +34,12 @@ partSetups.money = part => {
     frame = requestAnimationFrame(step);
   }
   part.addEventListener("change", count);
-  onAnswers(count);
+  onAnswers(() => {
+    if (isAsked()) for (const row of rows) {
+      const input = find<HTMLInputElement>(row, "input");
+      if (input) { input.checked = chosenExtras()?.includes(row.dataset.id!) ?? input.defaultChecked; input.disabled = true; }
+    }
+    count();
+  });
   count();
 };

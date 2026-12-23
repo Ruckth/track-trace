@@ -1,5 +1,5 @@
 import { useRef, useState, useSyncExternalStore } from "react";
-import { Link2, Lock, Share2, UserRound, X } from "lucide-react";
+import { Link2, ListChecks, Lock, Share2, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import { currentNotices, UNDO_MS } from "@/features/tickets/operation-notices";
 import { HeldAction, useSecondsLeft } from "@/lib/held-action";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { useStaffCopy } from "@/lib/staff-copy";
+import { usePageQuestions } from "@/features/questions/adapters/staff-asks";
 import { useSharePage } from "./adapters/pages";
 import { usePageCopy } from "./page-copy";
 
@@ -45,6 +46,7 @@ export function SharePage({ ticketId, page, name, hasCustomer }: { ticketId: Id<
   const running = useSyncExternalStore(held.subscribe, held.isActive);
   const button = useRef<HTMLButtonElement>(null);
   const tells = now === "staff" && audience !== "staff" && hasCustomer;
+  const questions = usePageQuestions(ticketId, page._id, open && tells);
   const look = {
     customer: { Icon: UserRound, label: copy.customer, hint: copy.customerHint },
     link: { Icon: Link2, label: copy.link, hint: copy.linkHint },
@@ -58,14 +60,14 @@ export function SharePage({ ticketId, page, name, hasCustomer }: { ticketId: Id<
   }
 
   /** True when it worked. A failure says so wherever the person is by then. */
-  const change = (to: Audience, options: { message?: string; silent?: boolean }, done: () => void) => {
+  const change = (to: Audience, options: { message?: string; silent?: boolean; withdrawnAt?: number }, done: (withdrawnAt?: number) => void) => {
     const live = currentNotices();
     return share({ id: ticketId, pageId: page._id, audience: to, requestId: crypto.randomUUID(), ...options })
-      .then(() => { if (live()) done(); return true; }, (error: unknown) => { if (live()) toast.error(localizeError(error, t)); return false; });
+      .then(result => { if (live()) done(result.withdrawnAt); return true; }, (error: unknown) => { if (live()) toast.error(localizeError(error, t)); return false; });
   };
   const said = () => { toast.success(copy.shared); };
-  const takenBack = () => {
-    toast.success(copy.takenBack, { duration: UNDO_MS, action: { label: t("undo"), onClick: () => { void change(now, { silent: true }, said); } } });
+  const takenBack = (withdrawnAt?: number) => {
+    toast.success(copy.takenBack, { duration: UNDO_MS, action: { label: t("undo"), onClick: () => { void change(now, { silent: true, ...(withdrawnAt === undefined ? {} : { withdrawnAt }) }, said); } } });
   };
 
   function confirm() {
@@ -92,6 +94,7 @@ export function SharePage({ ticketId, page, name, hasCustomer }: { ticketId: Id<
         </div>
         {page.priced && audience === "link" && <Notice tone="warning">{copy.priceOpen}</Notice>}
         {!hasCustomer && <p className="text-xs text-muted-foreground">{copy.noCustomer}</p>}
+        {questions > 0 && <p className="flex items-center gap-2 text-sm font-medium"><ListChecks aria-hidden className="size-5 text-primary" />{copy.asksToo(questions)}</p>}
         {tells && <Field label={copy.message}>
           <Textarea rows={2} maxLength={2000} value={message} onChange={event => setMessage(event.target.value)} />
         </Field>}

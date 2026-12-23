@@ -15,6 +15,10 @@ import { isPageSource, outsideLine, PAGE_LIMITS, pageContentType, pageFingerprin
   type PageManifestEntry } from "../../shared/ticket-pages";
 import { pageAddress, pageFilesHost, pageFolder, pageFrames } from "./page_files";
 import { internal } from "../_generated/api";
+import { askQuestionValidator } from "../ask_schema";
+import { ASK_LIMITS } from "../../shared/customer-asks";
+import { draftForPage, endPageAsk, pageAskFor } from "./asks";
+import { ticketAsks } from "./ask_hooks";
 import { mutationOperation, queryOperation } from "./operation";
 import { readableTicket, requireWritableTicket } from "./operations";
 import { requireUsableProject } from "./projects";
@@ -37,7 +41,7 @@ type Ctx = QueryCtx | MutationCtx;
 type AnyActor = Actor<Id<"customers">>;
 
 const manifestValidator = v.array(v.object({ path: v.string(), size: v.number(), sha256: v.string(), rasterType: v.optional(v.string()) }));
-const templateValidator = v.object({ name: v.string(), title: v.union(v.string(), v.object({ th: v.string(), en: v.string() })), preview: v.optional(v.string()), priced: v.optional(v.literal(true)) });
+const templateValidator = v.object({ name: v.string(), title: v.union(v.string(), v.object({ th: v.string(), en: v.string() })), preview: v.optional(v.string()), priced: v.optional(v.literal(true)), asks: v.optional(v.literal(true)) });
 
 /** Everybody else reads a page's source as data, so its type says no more than that. */
 const storedType = (file: Pick<PageManifestEntry, "path" | "rasterType">) => file.rasterType ?? pageContentType(file.path) ?? "application/json; charset=utf-8";
@@ -267,6 +271,8 @@ export const reservePage = mutationOperation({
       return { state: "staging" as const, pageId: existing._id, folder: current.folder, manifest: current.manifest, staged: stagedView(current), writes: await claimWrites(ctx, current, now) };
     }
     await requireRoom();
+    // Its questions need a place too. Better to hear that before anything is stored.
+    if (args.template?.asks && (await ticketAsks(ctx, ticket._id)).length >= ASK_LIMITS.asksPerTicket) throw new Error("ASK_LIMIT");
     const pageId = await ctx.db.insert("ticketPages", {
       ticketId: ticket._id, projectId: ticket.projectId, requestId, ...actorFields(actor), sessionId: session._id,
       ...(audience ? { audience } : {}), ...(args.template ? { template: args.template.name, title: args.template.title, ...(args.template.preview ? { preview: args.template.preview } : {}), ...(args.template.priced ? { priced: true as const } : {}) } : {}), inputDigest, entryPath: bundle.entry, manifest, files: [], discarded: [], totalBytes: bundle.totalBytes,
@@ -315,7 +321,7 @@ export async function recordSentFiles(ctx: MutationCtx, pageId: Id<"ticketPages"
 }
 
 export const commitPage = mutationOperation({
-  args: { pageId: v.id("ticketPages") },
+  args: { pageId: v.id("ticketPages"), ask: v.optional(v.object({ title: v.string(), questions: v.array(askQuestionValidator) })) },
   handler: async (ctx, args) => {
     const row = await ctx.db.get(args.pageId);
     if (!row || !sameActor(row, ctx.actor)) throw new Error("TICKET_UNAVAILABLE");
@@ -328,6 +334,7 @@ export const commitPage = mutationOperation({
     const now = Date.now();
     const change = { publishedAt: now, updatedAt: now, ...(row.audience === undefined ? { shareKey: makeShareKey() } : {}) };
     await ctx.db.patch(row._id, { state: "published", ...change });
+    if (args.ask) await draftForPage(ctx, ticket, row._id, args.ask);
     return publishedPage(ticket, { ...row, ...change });
   },
 });
@@ -380,6 +387,7 @@ export const revokeTicketPage = mutationOperation({
     assertCanWriteTicket(ctx.actor, ticket);
     if (row.state === "revoked") return { revoked: false };
     if (row.state !== "published") throw new Error("PAGE_UNAVAILABLE");
+    if (row.template) await endPageAsk(ctx, row, true);
     await revoke(ctx, row);
     return { revoked: true };
   },
@@ -459,7 +467,7 @@ export const openPage = mutationOperation({
     const key = open?.key ?? makeShareKey();
     if (open) await ctx.db.patch(open._id, { expiresAt });
     else await ctx.db.insert("ticketPageViews", { ticketId: ticket._id, pageId: page._id, ...(staffId ? { staffId } : {}), ...(customerId ? { customerId } : {}), key, expiresAt });
-    return { url: await pageAddress(key, page.folder), title: page.title ?? page.entryPath, template: page.template ?? "" };
+    return { url: await pageAddress(key, page.folder), title: page.title ?? page.entryPath, template: page.template ?? "", askId: await pageAskFor(ctx, page) };
   },
 });
 

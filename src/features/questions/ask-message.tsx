@@ -18,15 +18,22 @@ function replyText(reply: NonNullable<MessageAsk["reply"]>, copy: QuestionCopy) 
   return reply.text;
 }
 
+function stateText(ask: MessageAsk, copy: QuestionCopy) {
+  const count = ask.kind === "yesno" ? undefined : ask.questionCount === 1 ? copy.oneQuestion : fill(copy.manyQuestions, { n: ask.questionCount });
+  return [count, ask.state === "answered" ? copy.answered : ask.state === "withdrawn" ? copy.withdrawn : copy.waiting].filter(Boolean).join(" · ");
+}
+
+/** How many questions, and whether they are answered. */
+export function AskState({ ask }: { ask: MessageAsk }) {
+  return <p className="text-xs text-muted-foreground">{stateText(ask, useQuestionCopy())}</p>;
+}
+
 /** An ask inside the conversation: one line, for both readers. A customer opens it from anywhere on the line. */
 export function AskMessage({ ask, onOpen }: { ask: MessageAsk; onOpen?: (askId: string) => void }) {
   const { audience } = useI18n();
   const copy = useQuestionCopy();
   if (ask.state === "withdrawn" && audience === "customer") return <p className="text-sm text-muted-foreground">{copy.withdrawnPost}</p>;
   const Icon = ask.kind === "yesno" ? MessageCircleQuestion : ListChecks;
-  const state = ask.state === "answered" ? copy.answered : ask.state === "withdrawn" ? copy.withdrawn : copy.waiting;
-  const count = ask.kind === "yesno" ? undefined
-    : ask.questionCount === 1 ? copy.oneQuestion : fill(copy.manyQuestions, { n: ask.questionCount });
   const reply = ask.reply && replyText(ask.reply, copy);
   const canOpen = onOpen && ask.state !== "withdrawn";
   return <div data-ask-message className={cn("relative flex min-w-0 items-start gap-2 text-sm", canOpen && "min-h-control items-center rounded-lg hover:bg-field")}>
@@ -34,7 +41,7 @@ export function AskMessage({ ask, onOpen }: { ask: MessageAsk; onOpen?: (askId: 
     <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">
       {canOpen ? <button type="button" className={cn("font-medium", stretchedTarget)} aria-label={`${ask.state === "answered" ? copy.view : copy.open}: ${ask.title}`}
         onClick={() => onOpen(ask.id)}>{ask.title}</button> : <span className="font-medium">{ask.title}</span>}
-      <span className="text-xs text-muted-foreground"> · {[count, state].filter(Boolean).join(" · ")}</span>
+      <span className="text-xs text-muted-foreground"> · {stateText(ask, copy)}</span>
       {reply && <span className="font-semibold"> · {reply}</span>}
     </p>
     {canOpen && <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />}

@@ -11,6 +11,7 @@ const en = {
   confirmedFix: "Customer confirmed the fix",
   late: "Late", today: "Today", tomorrow: "Tomorrow",
   questionCount: (count: number) => count === 1 ? "1 question" : `${count} questions`,
+  withPage: (count: number) => `${count === 1 ? "1 question" : `${count} questions`} · sent when you share the page`,
   // Editor
   editorTitle: (reference: string) => `Questions · ${reference}`,
   titlePlaceholder: "Title (optional)", titleLabel: "Title",
@@ -61,6 +62,7 @@ const th: typeof en = {
   confirmedFix: "ลูกค้ายืนยันว่าใช้ได้แล้ว",
   late: "เลยกำหนด", today: "วันนี้", tomorrow: "พรุ่งนี้",
   questionCount: count => `${count} ข้อ`,
+  withPage: count => `${count} คำถาม · ส่งเมื่อคุณแชร์หน้านี้`,
   editorTitle: reference => `คำถาม · ${reference}`,
   titlePlaceholder: "ชื่อชุดคำถาม (ไม่บังคับ)", titleLabel: "ชื่อชุดคำถาม",
   saving: "กำลังบันทึก…", saved: "บันทึกร่างแล้ว", notSaved: "ยังไม่ได้บันทึก",

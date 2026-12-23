@@ -152,6 +152,7 @@ export function answersOutput(deployment: Deployment, ticket: string, asks: Tick
     ask: ask.id, kind: ask.kind, state: ask.state, title: ask.title, neededBy: ask.neededBy ?? null,
     sentAt: ask.sentAt ?? null, answeredAt: ask.answeredAt ?? null, changedAt: ask.changedAt ?? null, locked: ask.locked,
     // Staff read the reply to a step's question first; what they use is the answer of the step.
+    ...(ask.pageId ? { pageId: ask.pageId } : {}),
     ...(ask.fromStep ? { fromStep: true as const } : {}),
     questions: answersData(ask.questions ?? [], ask.fromStep ? [] : ask.answers),
   })) };
@@ -162,16 +163,16 @@ function pageFacts({ pageId, url, entry, fileCount, totalBytes, template, title,
   return { ...(url ? { url } : {}), pageId, entry, fileCount, totalBytes, ...(template ? { template, title, audience: audience ?? "link", appUrl, ...(customerUrl ? { customerUrl } : {}) } : {}) };
 }
 
-export function pagePublishOutput(deployment: Deployment, ticket: string, page: TicketPagePublishResult, warnings: string[] = []) {
-  return { ok: true as const, deployment, ticket, ...pageFacts(page), created: page.created, requestId: page.requestId, ...(warnings.length ? { warnings } : {}) };
+export function pagePublishOutput(deployment: Deployment, ticket: string, page: TicketPagePublishResult, warnings: string[] = [], questions = 0) {
+  return { ok: true as const, deployment, ticket, ...pageFacts(page), created: page.created, requestId: page.requestId, ...(questions ? { questions } : {}), ...(warnings.length ? { warnings } : {}) };
 }
 
 export function pageListOutput(deployment: Deployment, ticket: string, pages: TicketPage[]) {
   return { ok: true as const, deployment, ticket, count: pages.length, pages: pages.map(page => ({ ...pageFacts(page), publishedAt: page.publishedAt })) };
 }
 
-/** `told`: the customer got the message now. A repeated call changes nothing and sends nothing. */
-export function pageShareOutput(deployment: Deployment, ticket: string, page: TicketPage, result: { changed: boolean; told: boolean; requestId: string }) {
+/** `told`: the customer got the message now, and with `ask` also the questions of the plan. A repeated call changes nothing and sends nothing. */
+export function pageShareOutput(deployment: Deployment, ticket: string, page: TicketPage, result: { changed: boolean; told: boolean; ask?: string; requestId: string }) {
   return { ok: true as const, deployment, ticket, ...pageFacts(page), ...result };
 }
 

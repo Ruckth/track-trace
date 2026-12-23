@@ -418,10 +418,10 @@ export async function executeTicketCommand(command: LiveTicketCommand, deps: Tic
       const ticket = formatTicketNumber(command.ref.ticketNumber, command.ref.projectKey);
       if (/\.json$/i.test(command.source)) {
         if (command.entry !== undefined) throw usageError("PAGE_ENTRY_UNUSED", "--entry is for a folder with HTML files. A template page has one content file.");
-        const [{ readTemplatePage }, { problemLines }] = await Promise.all([import("./page-template"), import("../../shared/page-templates/parse")]);
-        const { source, pictures, designs, warnings } = await readTemplatePage(command.source);
+        const [{ readTemplatePage }, { problemLines }, { pageQuestions }] = await Promise.all([import("./page-template"), import("../../shared/page-templates/parse"), import("../../shared/page-questions")]);
+        const { page, source, pictures, designs, warnings } = await readTemplatePage(command.source);
         const access = await sessions.access(target);
-        return pagePublishOutput(target, ticket, await deps.remote.publishTemplate(access.url, access.token, { ticket, requestId, source, pictures, designs }), problemLines(warnings));
+        return pagePublishOutput(target, ticket, await deps.remote.publishTemplate(access.url, access.token, { ticket, requestId, source, pictures, designs }), problemLines(warnings), pageQuestions(page)?.questions.length);
       }
       // Read and validate locally before authenticating, so file errors need no session.
       const { readPageBundle } = await import("./pages");
@@ -433,9 +433,9 @@ export async function executeTicketCommand(command: LiveTicketCommand, deps: Tic
       const requestId = trace.requestId = command.requestId ?? deps.newRequestId();
       const access = await sessions.access(target), { remote } = deps;
       const ticket = await requireTicket(remote, access, command.ref);
-      const { page, changed, told } = await remote.sharePage(access.url, access.token, { id: ticket._id, pageId: command.pageId, audience: command.audience, requestId,
+      const { page, changed, told, askId } = await remote.sharePage(access.url, access.token, { id: ticket._id, pageId: command.pageId, audience: command.audience, requestId,
         ...(command.message === undefined ? {} : { message: command.message }) });
-      return pageShareOutput(target, formatTicketNumber(ticket.ticketNumber, ticket.projectKey), page, { changed, told, requestId });
+      return pageShareOutput(target, formatTicketNumber(ticket.ticketNumber, ticket.projectKey), page, { changed, told, ...(askId ? { ask: askId } : {}), requestId });
     }
     default:
       return await runStaffCommand(command, await sessions.access(target), deps);

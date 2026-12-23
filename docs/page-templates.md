@@ -189,6 +189,9 @@ message between the two:
 - The app passes its own light or dark theme, because it can differ from the phone's.
 - When a picture fails, **Tap to try again** asks the app for more time on the address first.
 - `?page=<id>&step=4` in an address of the app opens a page at a step.
+- A plan does not ask by itself inside the app. The app asks the
+  [questions](customer-questions.md#the-questions-of-a-plan) and tells the page what is chosen, which
+  question is on the screen, and whether only the design has room. The page says when it is ready.
 - **Print** on a guide loads every picture first. Paper shows all steps, white, in one language.
 
 ## Changing the drawing code

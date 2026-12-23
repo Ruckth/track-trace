@@ -5,3 +5,9 @@
 @container(min-width:600px) and (max-width:899px){.asks:has(>:nth-child(4)){grid-template-columns:1fr 1fr}}
 @container(min-width:900px){.asks{grid-template-columns:repeat(var(--q),minmax(0,1fr))}}
 @media print{.unsure{display:none}.swt{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+/* The app asks: beside the page, or below it on a phone. Then only the design, or the price, stands above the question. */
+.asked [data-part=decisions]{display:none}.asked .it:has(input){cursor:default}
+.small,.small body{height:100%;overflow:hidden}.small .in{padding:0}.small .in>:not(.block),.small .block:not([data-part=design]),.small .block>.head,.small .samples,.small .strip,.small .walk,.small .tl2,.small .live .go{display:none}
+.small .block{margin:0}.small .dwrap{margin:0;border-radius:0}.small .live{display:grid!important;gap:0!important;height:100vh;align-content:start;grid-template-columns:minmax(0,1fr)!important}.small .live.beside{grid-template-columns:auto minmax(0,1fr)!important;align-items:center}
+.small .saybox{display:block!important;padding:8px 14px}.small .lead2{padding:0;margin:0;gap:8px}.small .dcap{display:block;min-height:0;flex-basis:100%}.small .live:not(.beside) .dcap{flex:1 1 0}.small .live:not(.beside) .ctl{width:auto}.small .dcap .n{float:none}.small .dev.ph.turn::after{display:none}.small .dcap .do{font-size:17px}.small .dcap .note{font-size:14px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.small.prices [data-part=design]{display:none}.small.prices [data-part=money]{display:block;padding:12px 16px}.small.prices,.small.prices body{overflow:auto}.small.prices .tot{order:-1;padding:12px 16px}.small.prices .tot .bigp{font-size:30px}.small.prices .pays{margin-top:8px}

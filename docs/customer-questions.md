@@ -37,6 +37,28 @@ The preview (`latestReply`) and the turn are worked out from the messages, answe
 and status events that still count (`currentReply`), never restored from a saved
 copy. So a withdrawn question or an undone answer leaves nothing behind.
 
+## The questions of a Plan
+
+A [Plan](page-templates.md) with `decisions` brings its questions along. They are an ordinary
+ask with a `pageId`, so states, alerts, locking and `./ticket answers` are the same. What differs:
+
+- Publishing the page saves the draft. Staff see it as "sent when you share the page". It cannot
+  be edited, removed or sent alone (`ASK_PAGE_PRIVATE`): the page is the source.
+- Sharing the page with the customer sends page and questions in one transaction, as one
+  message and one alert. When the questions cannot go out (`ASK_LIMIT`, `TICKET_RESOLVED`), the page
+  stays with staff.
+- Taking the page back withdraws open questions, and Undo opens the same ones. After an answer
+  the page can be neither taken back nor removed (`PAGE_ANSWERED`), because the answer is about it.
+- Price rows that can be switched on become one more question, "What would you like to add?".
+  A price alone asks nothing.
+- A question has one text for everybody, so a page in two languages asks in Thai.
+
+The customer answers in the app with the page beside the question: on a phone the design is
+above it. The page never sends an answer. The app tells it what is chosen (`PageShow` in
+`shared/page-messages.ts`) and it shows that; "Not sure" shows the plan as it was proposed.
+`shared/page-questions.ts` turns a plan into questions, and answers into what the page shows.
+Afterwards the page shows what was chosen to the customer and to staff.
+
 ## Limits
 
 10 questions, 2-6 options, 5 open asks and 5 drafts per Ticket, 50 asks per

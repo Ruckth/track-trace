@@ -178,7 +178,7 @@ function YourTurn({ rows, live, headingId, headingClass, selectedId, unread, onS
         : kind === "reply" ? (reply?.role === "staff" && reply.excerpt ? reply.excerpt : copy.sendUpdate) : row.title;
       const open = () => ask ? onOpenAsk(row._id, ask.id) : kind === "reply" ? onReply(row._id) : onSelect(row._id);
       const label = ask ? fill(copy.answerNamed, { x: title })
-        : [t("viewTicket", { ticket: formatTicketNumber(row.ticketNumber, row.projectKey) }), row.title, t("customerStateYourTurn")].join(", ");
+        : [t("viewTicket", { ticket: formatTicketNumber(row.ticketNumber, row.projectKey) }), row.title, ...(title === row.title ? [] : [title]), t("customerStateYourTurn")].join(", ");
       const current = now.get(row._id);
       const answers = given.filter(answer => answer.ticketId === row._id && answer.row && answerState(answer, current) !== "over");
       return <li key={row._id} className={cn(answers.length > 0 && waits.has(row._id) && "divide-y divide-border/60")}>

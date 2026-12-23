@@ -12,6 +12,8 @@ import sharp from "sharp";
 import { generated } from "../scripts/pages/build-client.mjs";
 import { readTemplatePage } from "../scripts/ticket/page-template";
 import { runTicketCli, type TicketCliDeps } from "../scripts/ticket/run";
+import { normalizeQuestions, questionProblems, type AskAnswer } from "../shared/customer-asks";
+import { pageChoices, pageQuestions } from "../shared/page-questions";
 import { baht, countPrice } from "../shared/page-templates/client/sums";
 import { nearlySamePixels } from "../shared/image-optimization";
 import { prepareTemplatePicture, templatePictureSize } from "../shared/node/template-picture";
@@ -284,6 +286,37 @@ test("a Plan needs something to try or a drawing of how it works", () => {
   assert.match(planProblems(plan(undefined, {}, { parts: [planPart("chips")] })).join(), /^parts: needs/);
   assert.match(planProblems(plan(undefined, {}, { parts: [...PLAN_PARTS(), planPart("chips")] })).join(), /parts\[8\]/);
   assert.match(problems(content({}, { parts: [...content().parts as Loose[], planPart("money")] })).join(), /"money" does not belong in a result/);
+});
+
+test("a Plan asks what the customer can answer in the app", () => {
+  const asked = pageQuestions(parsePage(plan(), files, { designs: { "design.html": DESIGN } }).page!)!;
+  assert.deepEqual(asked, { title: "Deposits", questions: [
+    { id: "how", prompt: "How do they pay?", answer: "one", required: true, options: [{ id: "qr", label: "QR" }, { id: "transfer", label: "Transfer", recommended: true }] },
+    { id: "extras", prompt: "What would you like to add?", answer: "many", required: false, options: [{ id: "line", label: "LINE", hint: "฿6,000", recommended: true }, { id: "care", label: "Support", hint: "฿900/month" }] },
+  ] });
+  // The rules for questions that staff write hold for these too.
+  assert.deepEqual([questionProblems(asked.questions), normalizeQuestions(asked.questions)], [[], asked.questions]);
+  const money = planPart("money"), items = money.items as Loose[];
+  const ask = (value: Loose) => pageQuestions(parsePage(value, files, { designs: { "design.html": DESIGN } }).page!)?.questions.at(-1);
+  assert.deepEqual(ask(plan("money", { items: items.slice(0, 2) })), { id: "extras", prompt: "What would you like to add?", answer: "one", required: false, options: [{ id: "line", label: "LINE", hint: "฿6,000", recommended: true }, { id: "none", label: "Without it" }] });
+  assert.equal(ask(plan("money", { items: items.slice(0, 1) }))?.id, "how");
+  assert.equal(ask(plan(undefined, {}, { parts: [planPart("flow"), { ...money, items: items.slice(0, 2) }] })), undefined, "a price alone asks nothing");
+  // One text for every reader: Thai, when the page has it.
+  const both = pageQuestions(parsePage(plan("decisions", { questions: [{ id: "how", prompt: { th: "จ่ายอย่างไร", en: "How do they pay?" }, options: [{ id: "qr", label: "QR" }, { id: "transfer", label: { th: "โอน", en: "Transfer" } }] }] }), files, { designs: { "design.html": DESIGN } }).page!)!;
+  assert.deepEqual([both.questions[0].prompt, both.questions[0].options[1].label], ["จ่ายอย่างไร", "โอน"]);
+
+  const many = Array.from({ length: 7 }, (_, index) => ({ id: `row${index}`, icon: "headset", label: `Row ${index}`, price: 100 }));
+  assert.match(planProblems(plan("money", { items: many })).join(), /items: has 7 rows people can switch on; with questions the limit is 6/);
+  assert.match(planProblems(plan("money", { items: [{ ...items[1], id: "none" }] })).join(), /items\[0\]\.id: "none" has a meaning of its own/);
+  assert.match(planProblems(plan("decisions", { questions: [{ ...(planPart("decisions").questions as Loose[])[0], id: "extras" }] })).join("\n"), /questions\[0\]\.id: "extras" is the question about the prices/);
+
+  const { questions } = asked, show = (...answers: AskAnswer[]) => pageChoices(questions, answers);
+  assert.deepEqual(show(), { answers: {} });
+  assert.deepEqual(show({ questionId: "how", choices: ["qr"] }, { questionId: "extras", choices: ["care"] }), { answers: { how: "qr" }, extras: ["care"] });
+  // Not sure, or something of their own: the page keeps what was proposed.
+  assert.deepEqual(show({ questionId: "how", choices: ["unsure"] }, { questionId: "extras", choices: ["unsure"] }), { answers: {} });
+  assert.deepEqual(show({ questionId: "how", choices: ["other"], other: "Cash" }, { questionId: "extras", choices: ["other"], other: "A printer" }), { answers: {}, extras: [] });
+  assert.deepEqual(show({ questionId: "extras", choices: [] }), { answers: {} });
 });
 
 test("names inside a Plan have to exist, and the closest one is named", () => {

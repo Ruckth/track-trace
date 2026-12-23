@@ -134,12 +134,13 @@ export const commandText = {
     [`added  screen "${grab.screen}" (${grab.on}) to ${grab.file}, ${Math.ceil(grab.bytes / 1024)} of ${grab.limit / 1024} KB${grab.pictures.length ? `, ${grab.pictures.length} pictures` : ""}`,
       `look   ${grab.look}   left the app, right the design${grab.different === undefined ? "" : `: ${grab.different}% is different`}`,
       ...(grab.names.length ? [`data-a ${grab.names.join(" | ")}`] : []), ...grab.warnings.map(warning => `warn   ${warning}`)].join("\n"),
-  published: (page: ShownPage & { ticket: string; created: boolean; fileCount: number; warnings?: string[] }) =>
+  published: (page: ShownPage & { ticket: string; created: boolean; fileCount: number; questions?: number; warnings?: string[] }) =>
     [pageAddress(page), `${page.created ? "published" : "already published"} on ${page.ticket}${page.audience ? ` for ${OPENS[page.audience]}` : ""}, ${page.fileCount} files, page ${page.pageId}`,
+      ...(page.questions ? [`${page.questions === 1 ? "1 question waits" : `${page.questions} questions wait`} with it. page share sends page and questions together; ./ticket answers ${page.ticket} prints what they choose`] : []),
       ...(page.warnings ?? []).map(warning => `warn   ${warning}`)].join("\n"),
   pages: (value: { ticket: string; pages: Array<ShownPage & { publishedAt: number }> }) =>
     value.pages.length ? value.pages.map(page => pageLine(page, stamp(page.publishedAt))).join("\n") : `${value.ticket} has no published pages.`,
-  sharedPage: (page: ShownPage & { ticket: string; changed: boolean; told: boolean }) =>
-    [pageAddress(page), `${page.changed ? "now opens" : "already opens"} for ${OPENS[page.audience ?? "link"]} on ${page.ticket}${page.told ? ". The customer got a message" : ""}`].join("\n"),
+  sharedPage: (page: ShownPage & { ticket: string; changed: boolean; told: boolean; ask?: string }) =>
+    [pageAddress(page), `${page.changed ? "now opens" : "already opens"} for ${OPENS[page.audience ?? "link"]} on ${page.ticket}${page.told ? `. The customer got a message${page.ask ? " with the questions" : ""}` : ""}`].join("\n"),
   revoked: (value: { ticket: string; pageId: string }) => `page ${value.pageId} on ${value.ticket} no longer opens`,
 };

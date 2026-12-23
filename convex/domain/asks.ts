@@ -84,7 +84,8 @@ function cleanTitle(title: string) {
 
 function requireRoom(asks: Ask[], draft: boolean) {
   if (asks.length >= ASK_LIMITS.asksPerTicket
-    || (draft && asks.filter(ask => ask.state === "draft").length >= ASK_LIMITS.draftsPerTicket)) throw new Error("ASK_LIMIT");
+    // Drafts of a page are counted with the pages.
+    || (draft && asks.filter(ask => ask.state === "draft" && !ask.pageId).length >= ASK_LIMITS.draftsPerTicket)) throw new Error("ASK_LIMIT");
 }
 
 /** Create retries compare the immutable input that made the row. */
@@ -98,7 +99,7 @@ async function createReplay(ctx: MutationCtx, ticketId: Id<"tickets">, requestId
 const digest = async (input: unknown) => (await hashTicketRequest(JSON.stringify(input))).inputDigest;
 
 async function insertAsk(ctx: MutationCtx, ticket: Ticket, input: {
-  kind: Ask["kind"]; title: string; questions: AskQuestion[]; neededBy?: number; requestId: string; inputDigest: string; fromStep?: true;
+  kind: Ask["kind"]; title: string; questions: AskQuestion[]; neededBy?: number; requestId: string; inputDigest: string; fromStep?: true; pageId?: Id<"ticketPages">;
   createdByStaffId?: Id<"staff">;
 }) {
   const now = Date.now();
@@ -113,8 +114,9 @@ async function insertAsk(ctx: MutationCtx, ticket: Ticket, input: {
 
 export type StaffWrite = MutationCtx & { actor: Caller; session: Doc<"sessionAdmissions"> };
 
-/** Sends a draft: the Ticket waits, the conversation gains one post and the customer hears about it. */
-async function deliver(ctx: StaffWrite, ticket: Ticket, ask: Ask, questions: AskQuestion[]) {
+/** Sends a draft: the Ticket waits, the conversation gains one post and the customer hears about it. A page and its questions are one post. */
+async function deliver(ctx: StaffWrite, ticket: Ticket, ask: Ask, questions: AskQuestion[],
+  post?: { body: string; link: { kind: "page"; pageId: Id<"ticketPages"> }; requestId: string }) {
   if (ticket.status === "done") throw new Error("TICKET_RESOLVED");
   if (ask.neededBy !== undefined && ask.neededBy < Date.now()) throw new Error("ASK_INVALID");
   if ((ticket.openAsks?.length ?? 0) >= ASK_LIMITS.openPerTicket) throw new Error("ASK_LIMIT");
@@ -134,9 +136,11 @@ async function deliver(ctx: StaffWrite, ticket: Ticket, ask: Ask, questions: Ask
   const body = ask.kind === "yesno" ? questions[0].prompt : title;
   const messageId = await ctx.db.insert("ticketMessages", {
     ticketId: doc._id, role: "staff", authorSessionId: session._id, staffId: actor.staffId,
-    body, requestId: `ask:${ask._id}`, requestReply: false, askId: ask._id,
+    body, requestId: `ask:${ask._id}`, ...post, requestReply: false, askId: ask._id,
   });
-  await ctx.db.patch(ask._id, { state: "open", title, messageId, sentAt: now, updatedAt: now });
+  // A page that was taken back can be shared again, and then its questions are new.
+  await ctx.db.patch(ask._id, { state: "open", title, messageId, sentAt: now, updatedAt: now,
+    firstOpenedAt: undefined, remindedAt: undefined, withdrawnAt: undefined, withdrawnReason: undefined, withdrawnAlerts: undefined });
   await syncTurn(ctx, doc._id);
   await recordCustomerAlert(ctx, doc, { kind: "ask", askId: ask._id });
   return { id: ask._id, revision: ask.revision, state: "open" as const, messageId, moved: { from: ticket.version, to: doc.version } };
@@ -171,6 +175,7 @@ export const saveDraft = mutationOperation({
     }
     const ask = await ctx.db.get(args.id);
     if (!ask || ask.ticketId !== ticket._id) throw unavailable();
+    if (ask.pageId) throw new Error("ASK_PAGE_PRIVATE");
     if (ask.state !== "draft" || ask.kind !== "questions" || args.expectedRevision !== ask.revision) throw new Error("ASK_CONFLICT");
     const set = (await ctx.db.query("questionSets").withIndex("by_ask", q => q.eq("askId", ask._id)).unique())!;
     const unchanged = ask.title === title && ask.neededBy === neededBy
@@ -183,19 +188,23 @@ export const saveDraft = mutationOperation({
   },
 });
 
+async function removeDraft(ctx: MutationCtx, ask: Ask) {
+  const set = await ctx.db.query("questionSets").withIndex("by_ask", q => q.eq("askId", ask._id)).unique();
+  if (set) await ctx.db.delete(set._id);
+  await ctx.db.delete(ask._id);
+}
+
 export const deleteDraft = mutationOperation({
   args: { id: v.id("customerAsks") },
   handler: async (ctx, args) => {
     assertStaffActor(ctx.actor);
     const { ask } = await requireAsk(ctx, ctx.actor, args.id);
+    if (ask.pageId) throw new Error("ASK_PAGE_PRIVATE");
     if (ask.state !== "draft") throw new Error("ASK_CONFLICT");
-    const set = await ctx.db.query("questionSets").withIndex("by_ask", q => q.eq("askId", ask._id)).unique();
-    if (set) await ctx.db.delete(set._id);
-    await ctx.db.delete(ask._id);
+    await removeDraft(ctx, ask);
     return null;
   },
 });
-
 export const send = mutationOperation({
   args: { id: v.id("customerAsks"), expectedRevision: v.number() },
   handler: async (ctx, args) => {
@@ -203,6 +212,7 @@ export const send = mutationOperation({
     const { ask, ticket } = await requireAsk(ctx, ctx.actor, args.id);
     if (args.expectedRevision !== ask.revision) throw new Error("ASK_CONFLICT");
     if (ask.state === "open") return sent(ask);
+    if (ask.pageId) throw new Error("ASK_PAGE_PRIVATE");
     if (ask.state !== "draft") throw new Error("ASK_CONFLICT");
     return await deliver(ctx, ticket, ask, await askQuestions(ctx, ask._id));
   },
@@ -272,32 +282,78 @@ export const undoWithdraw = mutationOperation({
     const { ask, ticket } = await requireAsk(ctx, ctx.actor, args.id);
     requireCurrentVersion(ticket, args.expectedVersion);
     if (ask.state === "open") return { version: ticket.version };
-    if (ask.state !== "withdrawn" || ask.withdrawnReason !== "staff" || ask.withdrawnAt !== args.withdrawnAt || ticket.status === "done") throw new Error("ASK_CONFLICT");
-    // A question sent since took its place.
-    if ((await ticketAsks(ctx, ticket._id)).some(row => row.sentAt !== undefined && row.sentAt > args.withdrawnAt)) throw new Error("ASK_CONFLICT");
-    if (ask.fromStep) {
-      // A step that has moved on, or asked again, has let go of this question.
-      const plan = await ctx.db.query("ticketStepPlans").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).unique();
-      if (!plan?.asks?.includes(ask._id)) throw new Error("ASK_CONFLICT");
-    }
-    if ((ticket.openAsks?.length ?? 0) >= ASK_LIMITS.openPerTicket) throw new Error("ASK_LIMIT");
-    const now = Date.now();
-    const settled = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").first();
-    if (settled?.action === "status_changed" && settled.createdAt === ask.withdrawnAt && settled.before?.status === "waiting"
-      && settled.after?.status === ticket.status) {
-      await applyTicketChange(ctx, {
-        doc: ticket, expectedVersion: ticket.version, changes: { status: "waiting" }, action: "status_undone",
-        author: { sessionId: ctx.session._id, ...actorFields(ctx.actor) }, sourceEventId: settled._id, now, silentForCustomer: true,
-      });
-      await dropUnreadUpdate(ctx, ticket._id, settled._id);
-    }
-    await ctx.db.patch(ask._id, { state: "open", withdrawnReason: undefined, withdrawnAt: undefined, withdrawnAlerts: undefined, updatedAt: now });
-    await syncTurn(ctx, ticket._id);
-    const doc = (await ctx.db.get(ticket._id))!;
-    for (const kind of ask.withdrawnAlerts ?? []) await recordCustomerAlert(ctx, doc, { kind, askId: ask._id });
-    return { version: doc.version };
+    return await reopen(ctx, ticket, ask, args.withdrawnAt);
   },
 });
+
+async function reopen(ctx: StaffWrite, ticket: Ticket, ask: Ask, withdrawnAt: number) {
+  if (ask.state !== "withdrawn" || ask.withdrawnReason !== "staff" || ask.withdrawnAt !== withdrawnAt || ticket.status === "done") throw new Error("ASK_CONFLICT");
+  // A question sent since took its place.
+  if ((await ticketAsks(ctx, ticket._id)).some(row => row.sentAt !== undefined && row.sentAt > withdrawnAt)) throw new Error("ASK_CONFLICT");
+  if (ask.fromStep) {
+    // A step that has moved on, or asked again, has let go of this question.
+    const plan = await ctx.db.query("ticketStepPlans").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).unique();
+    if (!plan?.asks?.includes(ask._id)) throw new Error("ASK_CONFLICT");
+  }
+  if ((ticket.openAsks?.length ?? 0) >= ASK_LIMITS.openPerTicket) throw new Error("ASK_LIMIT");
+  const now = Date.now();
+  const settled = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").first();
+  if (settled?.action === "status_changed" && settled.createdAt === ask.withdrawnAt && settled.before?.status === "waiting"
+    && settled.after?.status === ticket.status) {
+    await applyTicketChange(ctx, {
+      doc: ticket, expectedVersion: ticket.version, changes: { status: "waiting" }, action: "status_undone",
+      author: { sessionId: ctx.session._id, ...actorFields(ctx.actor) }, sourceEventId: settled._id, now, silentForCustomer: true,
+    });
+    await dropUnreadUpdate(ctx, ticket._id, settled._id);
+  }
+  await ctx.db.patch(ask._id, { state: "open", withdrawnReason: undefined, withdrawnAt: undefined, withdrawnAlerts: undefined, updatedAt: now });
+  await syncTurn(ctx, ticket._id);
+  const doc = (await ctx.db.get(ticket._id))!;
+  for (const kind of ask.withdrawnAlerts ?? []) await recordCustomerAlert(ctx, doc, { kind, askId: ask._id });
+  return { version: doc.version };
+}
+
+const ownAsk = async (ctx: QueryCtx | MutationCtx, page: Doc<"ticketPages">) => (await ticketAsks(ctx, page.ticketId)).find(ask => ask.pageId === page._id);
+
+/** The questions of a plan wait with it. They exist from the moment the page does, so sharing never finds them missing. */
+export async function draftForPage(ctx: StaffWrite, ticket: Ticket, pageId: Id<"ticketPages">, input: { title: string; questions: AskQuestion[] }) {
+  requireRoom(await ticketAsks(ctx, ticket._id), false);
+  const title = cleanTitle(input.title), questions = normalizeQuestions(input.questions);
+  await insertAsk(ctx, ticket, {
+    kind: "questions", title, questions, requestId: `page:${pageId}`, inputDigest: await digest(questions), createdByStaffId: ctx.actor.staffId, pageId,
+  });
+}
+
+/** What a page would ask when it is shared now; nothing while its questions are open or answered. */
+export async function askToSend(ctx: MutationCtx, page: Doc<"ticketPages">) {
+  const ask = await ownAsk(ctx, page);
+  return ask && (ask.state === "draft" || ask.state === "withdrawn") ? ask : undefined;
+}
+
+/** Page and questions go out together, as one message and one alert. */
+export async function sendForPage(ctx: StaffWrite, ticket: Ticket, ask: Ask, post: { body: string; requestId: string }) {
+  return await deliver(ctx, ticket, ask, await askQuestions(ctx, ask._id), { ...post, link: { kind: "page", pageId: ask.pageId! } });
+}
+
+/** The page closes, and its questions with it. An answer stands on what the customer saw, so then the page stays. */
+export async function endPageAsk(ctx: StaffWrite, page: Doc<"ticketPages">, removed: boolean) {
+  const ask = await ownAsk(ctx, page);
+  if (ask?.state === "answered") throw new Error("PAGE_ANSWERED");
+  if (ask?.state === "draft" && removed) await removeDraft(ctx, ask);
+  return ask?.state === "open" ? await withdrawOpen(ctx, page.ticketId, ask._id) : undefined;
+}
+
+/** Undo of a page that was taken back: its questions are open again. */
+export async function resumePageAsk(ctx: StaffWrite, ticket: Ticket, page: Doc<"ticketPages">, withdrawnAt: number) {
+  const ask = await ownAsk(ctx, page);
+  if (ask) await reopen(ctx, ticket, ask, withdrawnAt);
+}
+
+/** The questions a reader can answer, or has answered, on this page. */
+export async function pageAskFor(ctx: QueryCtx | MutationCtx, page: Doc<"ticketPages">) {
+  const ask = await ownAsk(ctx, page);
+  return ask?.state === "open" || ask?.state === "answered" ? ask._id : undefined;
+}
 
 /**
  * A step of a big Ticket passes its question on. The customer gets the question
@@ -489,6 +545,7 @@ function publicAsk(ask: Ask, role: Caller["role"]) {
     // A withdrawn question's wording is not repeated to the customer.
     title: role === "customer" && ask.state === "withdrawn" ? "" : ask.title,
     questionCount: ask.questionCount, locked: isLocked(ask),
+    ...(ask.pageId && (role === "staff" || ask.state !== "withdrawn") ? { pageId: ask.pageId } : {}),
     ...(ask.neededBy === undefined ? {} : { neededBy: ask.neededBy }),
     ...(ask.sentAt === undefined ? {} : { sentAt: ask.sentAt }),
     ...(ask.answeredAt === undefined ? {} : { answeredAt: ask.answeredAt }),

@@ -76,6 +76,7 @@ const INPUT_ERRORS: Record<string, { code: string; message: string }> = {
   ASK_ANSWER_INCOMPLETE: { code: "ASK_ANSWER_INCOMPLETE", message: "A required question has no answer." },
   ASK_UNAVAILABLE: { code: "ASK_UNAVAILABLE", message: "Questions are not available here. The Ticket must be active and have a customer owner." },
   ASK_LIMIT: { code: "ASK_LIMIT", message: `A Ticket can have at most ${ASK_LIMITS.openPerTicket} open asks, ${ASK_LIMITS.draftsPerTicket} drafts and ${ASK_LIMITS.asksPerTicket} asks in total.` },
+  ASK_PAGE_PRIVATE: { code: "ASK_PAGE_PRIVATE", message: "These questions belong to a page. Run page share to send them." },
   ASK_REMINDED: { code: "ASK_REMINDED", message: "A reminder was already sent in the last 24 hours." },
   ASK_WITHDRAWN: { code: "ASK_WITHDRAWN", message: "These questions were withdrawn." },
   ASK_LOCKED: { code: "ASK_LOCKED", message: "These answers can no longer change." },
@@ -91,6 +92,7 @@ const INPUT_ERRORS: Record<string, { code: string; message: string }> = {
   PAGE_FORM_INVALID: { code: "PAGE_FORM_INVALID", message: "The page upload request was malformed." },
   PAGE_LIMIT_REACHED: { code: "PAGE_LIMIT_REACHED", message: `A Ticket can have at most ${PAGE_LIMITS.maxPagesPerTicket} pages; revoke one first.` },
   PAGE_TEMPLATE_LIMIT_REACHED: { code: "PAGE_TEMPLATE_LIMIT_REACHED", message: `A Ticket can have at most ${PAGE_LIMITS.maxTemplatePagesPerTicket} template pages; revoke one first.` },
+  PAGE_ANSWERED: { code: "PAGE_ANSWERED", message: "The customer has answered on this page, so it cannot be taken back or removed." },
   PAGE_CONTENT_INVALID: { code: "PAGE_CONTENT_INVALID", message: "The deployment refused the content file. Run `./ticket page check` on it." },
   PAGE_STEP_LIMIT_REACHED: { code: "PAGE_STEP_LIMIT_REACHED", message: `Steps of one Ticket can show at most ${PAGE_LIMITS.maxStaffPagesPerTicket} pages; put several HTML files in one --pages folder.` },
 };
