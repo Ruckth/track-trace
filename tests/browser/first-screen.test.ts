@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Page } from "playwright";
 import { newContext } from "../../scripts/browser-evidence";
-import { baseURL, copy, suiteBrowser, type Language } from "./harness";
+import { authStorageKeys, baseURL, copy, suiteBrowser, type Language } from "./harness";
 
 const browsers = suiteBrowser();
 after(browsers.close);
@@ -74,5 +74,22 @@ test("switching to a language that cannot load keeps the current one, says so, a
     await choose(page, "EN");
     await signIn(page, "en").waitFor();
     assert.deepEqual(await documentLanguage(page), ["en", "en"]);
+  });
+});
+
+test("a visitor without a saved session gets the sign-in form before the server answers; a saved session waits for it", async () => {
+  await visit("en", async page => {
+    // The server never answers.
+    await page.routeWebSocket(url => url.pathname.endsWith("/sync"), () => undefined);
+    await page.goto(`${baseURL}/customer?project=POS`);
+    await page.waitForURL(url => url.pathname === "/customer/login" && url.searchParams.get("redirect") === "/customer?project=POS");
+    await signIn(page, "en").waitFor();
+    const jwt = [{ alg: "none" }, { sub: "someone", iat: 1, exp: 4_102_444_800 }].map(part => Buffer.from(JSON.stringify(part)).toString("base64url")).join(".") + ".x";
+    await page.evaluate(([key, value]) => sessionStorage.setItem(key, value), [authStorageKeys().jwt, jwt]);
+    await page.goto(`${baseURL}/customer?project=POS`);
+    await page.getByText(copy("en", "checkingSession"), { exact: true }).waitFor();
+    await page.waitForTimeout(1_000);
+    assert.equal(new URL(page.url()).pathname, "/customer");
+    assert.equal(await signIn(page, "en").count(), 0);
   });
 });

@@ -1,4 +1,4 @@
-import { useAction, useMutation, useQuery } from "convex/react";
+import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useAuthActions, useAuthToken } from "@convex-dev/auth/react";
 import { useOauth } from "@convex-dev/auth/methods/oauth/react";
 import { useOauthSignIn } from "@convex-dev/auth/methods/oauth/react";
@@ -8,8 +8,17 @@ import type { Id } from "@convex/_generated/dataModel";
 type TokenResult = { status: "complete"; tokens: { accessToken: string; refreshToken: string; refreshTokenExpiresAt: number; userId: string } }
   | { status: "error"; userError: { error: string; retryAfterMs?: number } };
 
-/** The live session's principal, or null when signed out, stale or disabled. */
-export function useViewer() { return useQuery(api.identity.viewer, {}); }
+/**
+ * The live session's principal, or null when signed out, stale or disabled.
+ * Without a saved session the server can only answer null, so a visitor sees
+ * the sign-in form without waiting for it.
+ */
+export function useViewer() {
+  const viewer = useQuery(api.identity.viewer, {});
+  const { isLoading } = useConvexAuth();
+  const token = useAuthToken();
+  return viewer === undefined && !isLoading && token === null ? null : viewer;
+}
 
 export function useSessionActions() {
   const { signOut } = useAuthActions();
