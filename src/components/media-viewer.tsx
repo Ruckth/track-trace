@@ -11,9 +11,8 @@ import {
 } from "@/components/ui/carousel";
 import { Textarea } from "@/components/ui/textarea";
 import { localizeError, useI18n } from "@/lib/i18n";
-import { MEDIA_ANNOTATION_MAX_LENGTH, mediaUxCopy } from "@/lib/media-ux-copy";
+import { mediaUxCopy } from "@/lib/media-ux-copy";
 import {
-  formatClock,
   isVideoMedia,
   type Annotation,
   type MediaItem,
@@ -22,7 +21,7 @@ import {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type { EmblaCarouselType } from "embla-carousel";
-import { MapPin, MessageCircle, MessageSquareText, PlayCircle, ZoomIn } from "lucide-react";
+import { MapPin, MessageCircle, MessageSquareText, ZoomIn } from "lucide-react";
 import {
   forwardRef,
   useCallback,
@@ -33,8 +32,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
+import { AnnotationDraftForm } from "./annotation-draft-form";
 import { PinDetails } from "./annotation-overlays";
-import { ImageInspectDialog, ImageSlide, VideoSlide } from "./media-slides";
+import { ImageInspectDialog } from "./image-inspect-dialog";
+import { ImageSlide, VideoSlide } from "./media-slides";
+import { MediaViewerThumbnails } from "./media-viewer-thumbnails";
 
 export type MediaViewerHandle = {
   focusMedia: (index: number) => void;
@@ -161,7 +164,6 @@ export const MediaViewer = forwardRef<
     (Boolean(movingId) || (annotateMode && (!draft || repositioning)));
   const noteUnavailableWhileEditing = editText !== null && (!selectedNote || readOnly);
   const dirty = Boolean(draftText.trim()) || (editText !== null && editText !== selectedNote?.text);
-  const nearCharLimit = draftText.length >= MEDIA_ANNOTATION_MAX_LENGTH - 200;
 
   const requestNoteChange = useCallback(
     (action: () => void) => {
@@ -171,6 +173,9 @@ export const MediaViewer = forwardRef<
     },
     [dirty, saving, panelBusy],
   );
+
+  // Kept stable, so typing a note does not draw the thumbnails again.
+  const showMedia = useCallback((index: number) => mainApi?.scrollTo(index), [mainApi]);
 
   const onSelect = useCallback(() => {
     if (!mainApi) return;
@@ -316,10 +321,6 @@ export const MediaViewer = forwardRef<
   );
 
   const carouselOpts = useMemo(() => ({ watchDrag }), [watchDrag]);
-  const thumbCarouselOpts = useMemo(
-    () => ({ containScroll: "keepSnaps" as const, dragFree: true, inViewThreshold: 0.5 }),
-    [],
-  );
 
   const handleVideoTimeChange = useCallback((key: string, time: number) => {
     videoTimesRef.current[key] = time;
@@ -492,15 +493,17 @@ export const MediaViewer = forwardRef<
     setActionError("");
     try {
       await onCreateAnnotation({ ...draft, text: draftText.trim() });
-      setSavedNoteIndex(draft.mediaIndex);
-      setDraft(null);
-      setDraftText("");
-      setDraftError("");
       // Leaving the input mounted or refocusing it would reopen the software keyboard.
-      if (!workspace || !window.matchMedia("(max-width: 639px)").matches) {
-        setAnnotateMode(false);
-        requestAnimationFrame(() => addButton.current?.focus({ preventScroll: true }));
-      }
+      const finished = !workspace || !window.matchMedia("(max-width: 639px)").matches;
+      // Rendered at once: Add note must be back on screen before it can take focus.
+      flushSync(() => {
+        setSavedNoteIndex(draft.mediaIndex);
+        setDraft(null);
+        setDraftText("");
+        setDraftError("");
+        if (finished) setAnnotateMode(false);
+      });
+      if (finished) addButton.current?.focus({ preventScroll: true });
     } catch (error) {
       setDraftError(localizeError(error, t));
     } finally {
@@ -521,12 +524,6 @@ export const MediaViewer = forwardRef<
   const placementStatus = activeIsVideo ? copy.videoModeStatus : copy.imageModeStatus;
   const modeStatusText = movingId ? copy.moveModeStatus : editingDraft ? copy.draftModeStatus : placementStatus;
   const noteSaved = savedNoteIndex === selectedIndex && !draft && !movingId;
-
-  const draftTargetCaption = draft
-    ? draft.time !== undefined
-      ? copy.videoTargetCaption(draft.mediaIndex + 1, formatClock(draft.time))
-      : copy.photoTargetCaption(draft.mediaIndex + 1)
-    : null;
 
   return (
     <fieldset
@@ -710,47 +707,14 @@ export const MediaViewer = forwardRef<
         ) : null}
       </Carousel>
 
-      {media.length > 1 ? (
-        <Carousel
-          className={cn("shrink-0", mediaLocked && "hidden")}
-          setApi={setThumbApi}
-          inertOffscreenSlides
-          opts={thumbCarouselOpts}
-        >
-          <CarouselContent className="-ml-2">
-            {media.map((item, index) => (
-              <CarouselItem key={item.key} slideIndex={index} className="basis-1/5 pl-2 sm:basis-1/6">
-                <button
-                  type="button"
-                  onClick={() => mainApi?.scrollTo(index)}
-                  disabled={mediaLocked}
-                  aria-current={index === selectedIndex ? "true" : undefined}
-                  aria-label={t("mediaNumber", { number: index + 1 })}
-                  className={cn(
-                    "relative block aspect-square w-full overflow-hidden rounded-md border-2 bg-black transition-all",
-                    workspace && "max-sm:aspect-auto max-sm:h-control",
-                    index === selectedIndex
-                      ? "border-primary opacity-100"
-                      : "border-transparent opacity-50 hover:opacity-80",
-                  )}
-                >
-                  {isVideoMedia(item) ? (
-                    <>
-                      <span className="sr-only">{item.name}</span>
-                      <PlayCircle
-                        aria-hidden="true"
-                        className="absolute left-1/2 top-1/2 size-5 -translate-x-1/2 -translate-y-1/2 text-white"
-                      />
-                    </>
-                  ) : (
-                    <img className="h-full w-full object-cover" src={item.url} alt="" loading="lazy" />
-                  )}
-                </button>
-              </CarouselItem>
-            ))}
-          </CarouselContent>
-        </Carousel>
-      ) : null}
+      <MediaViewerThumbnails
+        media={media}
+        selectedIndex={selectedIndex}
+        locked={mediaLocked}
+        workspace={workspace}
+        setApi={setThumbApi}
+        onSelect={showMedia}
+      />
 
       {noteUnavailableWhileEditing && (
         <div
@@ -813,69 +777,21 @@ export const MediaViewer = forwardRef<
       )}
 
       {draft && !repositioning && (
-        <div
-          className={cn(
-            "shrink-0 space-y-2 border-t pt-2",
-            workspace && "max-sm:max-h-[calc(100%-4rem)] max-sm:overflow-y-auto",
-          )}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            {draftTargetCaption ? <p className="text-sm text-muted-foreground">{draftTargetCaption}</p> : null}
-            <span
-              role={nearCharLimit ? "status" : undefined}
-              className={cn(
-                "ml-auto tabular-nums",
-                nearCharLimit && "font-medium text-tone-amber",
-                draftText.length >= MEDIA_ANNOTATION_MAX_LENGTH && "text-destructive",
-              )}
-            >
-              {copy.characterCount(draftText.length, MEDIA_ANNOTATION_MAX_LENGTH)}
-            </span>
-          </div>
-          <Textarea
-            ref={noteInput}
-            autoFocus
-            aria-label={t("describeIssue")}
-            disabled={saving} className="min-h-16"
-            maxLength={MEDIA_ANNOTATION_MAX_LENGTH}
-            rows={2}
-            value={draftText}
-            onChange={(event) => {
-              setDraftText(event.target.value);
-              if (draftError) setDraftError("");
-            }}
-            placeholder={t("describeIssue")}
-          />
-          {draftError ? (
-            <Notice>{draftError}</Notice>
-          ) : null}
-          <div className="flex flex-wrap justify-between gap-1">
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={saving}
-              onClick={() => {
-                noteInput.current?.blur();
-                setRepositioning(true);
-              }}
-            >
-              {t("repositionPin")}
-            </Button>
-            <div className="ml-auto flex gap-1">
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={saving}
-                onClick={() => requestNoteChange(finishPlacement)}
-              >
-                {t("cancel")}
-              </Button>
-              <Button busy={saving} type="button" disabled={!draftText.trim()} onClick={saveDraft}>
-                {t("savePin")}
-              </Button>
-            </div>
-          </div>
-        </div>
+        <AnnotationDraftForm
+          target={draft}
+          text={draftText}
+          error={draftError}
+          saving={saving}
+          workspace={workspace}
+          inputRef={noteInput}
+          onTextChange={(text) => {
+            setDraftText(text);
+            if (draftError) setDraftError("");
+          }}
+          onReposition={() => setRepositioning(true)}
+          onCancel={() => requestNoteChange(finishPlacement)}
+          onSave={() => void saveDraft()}
+        />
       )}
 
       {activeItem && !activeIsVideo && !activeMediaFailed ? (

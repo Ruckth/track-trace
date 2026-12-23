@@ -10,7 +10,11 @@ import {
   staffQuery,
 } from "./functions";
 import { openLineSecret } from "./line_crypto";
-import * as domain from "./line_capture_media_domain";
+import { retryMatchCaptureMedia } from "./domain/line_media_match";
+import * as retire from "./domain/line_media_retire";
+import * as staffMedia from "./domain/line_media_staff";
+import * as staging from "./domain/line_media_staging";
+import * as writes from "./domain/line_media_writes";
 import { fetchCapturedLineContent, validateCapturedImage } from "./line_capture_media_fetch";
 import {
   intakeMediaContentType,
@@ -23,25 +27,25 @@ const mediaIdArg = { mediaId: v.id("intakeMedia") };
 export const list = staffQuery({
   name: "line_capture_media:list",
   args: { intakeId: v.id("lineCaptureIntakes") },
-  handler: (ctx, { intakeId }) => domain.listIntakeMediaForStaff(ctx, { intakeId }),
+  handler: (ctx, { intakeId }) => staffMedia.listIntakeMediaForStaff(ctx, { intakeId }),
 });
 
 export const retryMatch = internalJobMutation({
   name: "line_capture_media:retryMatch",
   args: mediaIdArg,
-  handler: (ctx, { mediaId }) => domain.retryMatchCaptureMedia(ctx, { mediaId }),
+  handler: (ctx, { mediaId }) => retryMatchCaptureMedia(ctx, { mediaId }),
 });
 
 export const claimForStaging = internalJobMutation({
   name: "line_capture_media:claimForStaging",
   args: mediaIdArg,
-  handler: (ctx, { mediaId }) => domain.claimMediaForStaging(ctx, { mediaId }),
+  handler: (ctx, { mediaId }) => staging.claimMediaForStaging(ctx, { mediaId }),
 });
 
 export const authorizeFetch = internalJobQuery({
   name: "line_capture_media:authorizeFetch",
   args: { ...mediaIdArg, leaseId: v.string(), tokenCipher: v.string() },
-  handler: (ctx, args) => domain.authorizeMediaFetch(ctx, args),
+  handler: (ctx, args) => staging.authorizeMediaFetch(ctx, args),
 });
 
 export const reserveWrite = internalJobMutation({
@@ -53,7 +57,7 @@ export const reserveWrite = internalJobMutation({
     size: v.number(),
     contentType: intakeMediaContentType,
   },
-  handler: (ctx, args) => domain.reserveMediaWrite(ctx, args),
+  handler: (ctx, args) => writes.reserveMediaWrite(ctx, args),
 });
 
 export const recordStaged = internalJobMutation({
@@ -69,7 +73,7 @@ export const recordStaged = internalJobMutation({
     height: v.number(),
     storageId: v.id("_storage"),
   },
-  handler: (ctx, args) => domain.recordStagedMedia(ctx, args),
+  handler: (ctx, args) => writes.recordStagedMedia(ctx, args),
 });
 
 export const recordWarning = internalJobMutation({
@@ -80,13 +84,13 @@ export const recordWarning = internalJobMutation({
     warningCode: intakeMediaWarningCode,
     blockIntakeSet: v.optional(v.boolean()),
   },
-  handler: (ctx, args) => domain.recordMediaWarning(ctx, args),
+  handler: (ctx, args) => staging.recordMediaWarning(ctx, args),
 });
 
 export const failAttempt = internalJobMutation({
   name: "line_capture_media:failAttempt",
   args: { ...mediaIdArg, leaseId: v.string() },
-  handler: (ctx, args) => domain.failMediaAttempt(ctx, args),
+  handler: (ctx, args) => staging.failMediaAttempt(ctx, args),
 });
 
 /** Runs the bounded download, validation, reservation and private storage write for one item. */
@@ -173,42 +177,42 @@ export const stage = internalJobAction({
 export const withdrawByMessage = internalJobMutation({
   name: "line_capture_media:withdrawByMessage",
   args: { botId: v.id("lineBots"), messageId: v.string() },
-  handler: (ctx, args) => domain.withdrawMediaByMessage(ctx, args),
+  handler: (ctx, args) => retire.withdrawMediaByMessage(ctx, args),
 });
 
 export const withdrawForIntake = internalJobMutation({
   name: "line_capture_media:withdrawForIntake",
   args: { intakeId: v.id("lineCaptureIntakes") },
-  handler: (ctx, args) => domain.withdrawMediaForIntake(ctx, args),
+  handler: (ctx, args) => retire.withdrawMediaForIntake(ctx, args),
 });
 
 export const reconcileWrites = internalJobMutation({
   name: "line_capture_media:reconcileWrites",
   args: {},
-  handler: ctx => domain.reconcileDueMediaWrites(ctx),
+  handler: ctx => writes.reconcileDueMediaWrites(ctx),
 });
 
 export const expireMedia = internalJobMutation({
   name: "line_capture_media:expireMedia",
   args: { limit: v.optional(v.number()) },
-  handler: (ctx, { limit }) => domain.expireStagedMedia(ctx, { limit }),
+  handler: (ctx, { limit }) => retire.expireStagedMedia(ctx, { limit }),
 });
 
 export const recoverStaging = internalJobMutation({
   name: "line_capture_media:recoverStaging",
   args: { limit: v.optional(v.number()) },
-  handler: (ctx, { limit }) => domain.recoverStagedMedia(ctx, { limit }),
+  handler: (ctx, { limit }) => staging.recoverStagedMedia(ctx, { limit }),
 });
 
 export const reclaimFixture = internalJobMutation({
   name: "line_capture_media:reclaimFixture",
   args: { limit: v.optional(v.number()) },
-  handler: (ctx, { limit }) => domain.reclaimFixtureMediaStorage(ctx, { limit }),
+  handler: (ctx, { limit }) => retire.reclaimFixtureMediaStorage(ctx, { limit }),
 });
 
 /** Called by the private authenticated HTTP bytes route with forwarded Convex Auth JWT. */
 export const resolveForStaff = internalStaffQuery({
   name: "line_capture_media:resolveForStaff",
   args: { mediaId: v.string(), expectedRevision: v.optional(v.number()) },
-  handler: (ctx, args) => domain.resolveCapturedMediaForStaff(ctx, args),
+  handler: (ctx, args) => staffMedia.resolveCapturedMediaForStaff(ctx, args),
 });

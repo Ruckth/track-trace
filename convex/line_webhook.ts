@@ -13,7 +13,7 @@ import {
 } from "./domain/line_ai_intake";
 import { inbound } from "./line_schema";
 import { acceptLineCaptureEvents, captureMediaEvent, captureProject, lineCaptureEvent, trimLineCaptureEvents } from "./domain/line_capture";
-import { ingestCaptureMediaEvents } from "./line_capture_media_domain";
+import { ingestCaptureMediaEvents } from "./domain/line_media_match";
 import { hasLegacyAccess } from "./pilot_access";
 
 const event = v.object(inbound);

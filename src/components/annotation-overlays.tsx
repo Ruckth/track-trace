@@ -2,13 +2,25 @@ import type { AnnotationUpdateInput } from "@/lib/types";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button, IconButton } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
-import { Textarea } from "@/components/ui/textarea";
 import { localizeError, useI18n } from "@/lib/i18n";
-import { MEDIA_ANNOTATION_MAX_LENGTH, mediaUxCopy, pinAnchorPercent } from "@/lib/media-ux-copy";
+import { mediaUxCopy, pinAnchorPercent } from "@/lib/media-ux-copy";
 import { formatClock, type Annotation } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { MessageCircle, Move, Pencil, Trash2, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { AnnotationEditField } from "./annotation-text-field";
+
+/** Centres a pin on its point, and tucks it inward near an edge so it is never cut off. */
+function pinStyle(x: number, y: number): CSSProperties {
+  const anchorX = pinAnchorPercent(x);
+  const anchorY = pinAnchorPercent(y);
+  return {
+    left: `${x * 100}%`,
+    top: `${y * 100}%`,
+    translate: `${-anchorX}% ${-anchorY}%`,
+    transformOrigin: `${anchorX}% ${anchorY}%`,
+  };
+}
 
 export function PinMarker({
   annotation,
@@ -22,10 +34,6 @@ export function PinMarker({
   onClick: () => void;
 }) {
   const { t } = useI18n();
-  const x = annotation.x ?? 0;
-  const y = annotation.y ?? 0;
-  const anchorX = pinAnchorPercent(x);
-  const anchorY = pinAnchorPercent(y);
   return (
     <button
       type="button"
@@ -43,12 +51,7 @@ export function PinMarker({
         highlighted && "scale-125 ring-4 ring-media-mark/80",
         passive && "pointer-events-none opacity-70",
       )}
-      style={{
-        left: `${x * 100}%`,
-        top: `${y * 100}%`,
-        translate: `${-anchorX}% ${-anchorY}%`,
-        transformOrigin: `${anchorX}% ${anchorY}%`,
-      }}
+      style={pinStyle(annotation.x ?? 0, annotation.y ?? 0)}
     >
       {annotation.label}
     </button>
@@ -56,17 +59,10 @@ export function PinMarker({
 }
 
 export function DraftPin({ x, y }: { x: number; y: number }) {
-  const anchorX = pinAnchorPercent(x);
-  const anchorY = pinAnchorPercent(y);
   return (
     <span
       className="pointer-events-none absolute z-10 flex size-6 motion-safe:animate-pulse items-center justify-center rounded-full border-2 border-dashed border-white bg-primary/70 text-xs font-bold text-primary-foreground shadow-md"
-      style={{
-        left: `${x * 100}%`,
-        top: `${y * 100}%`,
-        translate: `${-anchorX}% ${-anchorY}%`,
-        transformOrigin: `${anchorX}% ${anchorY}%`,
-      }}
+      style={pinStyle(x, y)}
     >
       +
     </span>
@@ -139,8 +135,6 @@ export function PinDetails({
     }
   }
 
-  const nearLimit = (editText?.length ?? 0) >= MEDIA_ANNOTATION_MAX_LENGTH - 200;
-
   return (
     <div data-note-details="" tabIndex={-1} className="min-w-0 border-t pt-1 outline-none">
       <div className="flex flex-wrap items-center justify-between gap-1">
@@ -189,30 +183,15 @@ export function PinDetails({
       </div>
       {editText !== null && !readOnly ? (
         <div className="space-y-2 pt-1">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <label htmlFor={editFieldId} className="font-medium text-foreground">
-              {t("editComment", { label: annotation.label })}
-            </label>
-            <span
-              role={nearLimit ? "status" : undefined}
-              className={cn(
-                "tabular-nums",
-                nearLimit && "font-medium text-tone-amber",
-                editText.length >= MEDIA_ANNOTATION_MAX_LENGTH && "text-destructive",
-              )}
-            >
-              {copy.characterCount(editText.length, MEDIA_ANNOTATION_MAX_LENGTH)}
-            </span>
-          </div>
-          <Textarea
+          <AnnotationEditField
             id={editFieldId}
-            ref={editInputRef}
-            autoFocus
-            rows={2} className="min-h-16"
-            maxLength={MEDIA_ANNOTATION_MAX_LENGTH}
-            value={editText}
+            annotation={annotation}
+            text={editText}
             disabled={pending}
-            onChange={(event) => setEditText(event.target.value)}
+            rows={2}
+            className="min-h-16"
+            inputRef={editInputRef}
+            onChange={setEditText}
           />
           <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="ghost" disabled={pending} onClick={onCancelEdit}>
