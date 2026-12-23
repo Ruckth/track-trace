@@ -225,7 +225,7 @@ function Overlays() {
   </Section>;
 }
 
-void mount(<LanguageProvider>
+mount(<LanguageProvider>
   <main className="mx-auto grid max-w-4xl gap-3 p-3">
     <h1 className="text-lg font-semibold">Component gallery</h1>
     <Buttons />

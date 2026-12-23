@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { customerCopy } from "../../src/lib/customer-copy.ts?both";
 import { addText } from "../../src/lib/i18n";
-import { fetchText } from "../../src/lib/text-files";
+import { translations } from "../../src/lib/shared-copy.ts?both";
 
-/** Shows a test page once the shared text is in. src/main.tsx does the same for the app, in one language. */
-export async function mount(page: ReactNode) {
-  for (const language of ["en", "th"] as const) addText(language, await fetchText(language));
+/** Shows a test page with the text of both languages. The app fetches one; a test reads its page as soon as it has loaded. */
+export function mount(page: ReactNode) {
+  for (const language of ["en", "th"] as const) addText(language, { translations: translations[language], customerCopy: customerCopy[language] });
   createRoot(document.getElementById("root")!).render(page);
 }

@@ -328,4 +328,4 @@ function Harness() {
     <AppToaster theme={document.documentElement.classList.contains("dark") ? "dark" : "light"} />
   </main>;
 }
-void mount(<LanguageProvider><Harness /></LanguageProvider>);
+mount(<LanguageProvider><Harness /></LanguageProvider>);
