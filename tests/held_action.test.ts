@@ -62,8 +62,15 @@ test("a message on its way counts until it has arrived, and signing out waits fo
   assert.equal(second.isActive(), true);
   arrive("sent");
   assert.equal(await first.now(), "sent");
-  assert.deepEqual((await all).map(result => result.status), ["fulfilled", "rejected"]);
+  assert.equal(await all, false, "one failed");
   assert.deepEqual([first.isActive(), second.isActive()], [false, false]);
+
+  first.start(async () => false);
+  assert.equal(await finishHeldActions(), false, "one said it did not go");
+  first.start(async () => true);
+  second.start(async () => {});
+  assert.equal(await finishHeldActions(), true);
+  assert.equal(await finishHeldActions(), true, "nothing waits");
 });
 
 test("leaving the page sends a message that waits, and leaves other held actions alone", t => {

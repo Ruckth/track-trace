@@ -232,9 +232,10 @@ export const sendYesNo = mutationOperation({
 
 async function withdrawOpen(ctx: StaffWrite, ticketId: Id<"tickets">, askId: Id<"customerAsks">) {
   const now = Date.now();
-  await ctx.db.patch(askId, { state: "withdrawn", withdrawnReason: "staff", withdrawnAt: now, updatedAt: now });
-  await dropUnreadAskAlerts(ctx, ticketId, [askId]);
+  const withdrawnAlerts = await dropUnreadAskAlerts(ctx, ticketId, [askId]);
+  await ctx.db.patch(askId, { state: "withdrawn", withdrawnReason: "staff", withdrawnAt: now, withdrawnAlerts, updatedAt: now });
   await settleTurn(ctx, ticketId, now);
+  return now;
 }
 
 /** After a question ends, the Ticket's copies follow, and a Ticket that waited only for questions goes back to work. */
@@ -257,22 +258,23 @@ export const withdraw = mutationOperation({
     const { ask, ticket } = await requireAsk(ctx, ctx.actor, args.id);
     if (ask.state === "withdrawn") return null;
     if (ask.state !== "open") throw new Error("ASK_CONFLICT");
-    await withdrawOpen(ctx, ticket._id, ask._id);
-    return { version: (await ctx.db.get(ticket._id))!.version };
+    const withdrawnAt = await withdrawOpen(ctx, ticket._id, ask._id);
+    return { version: (await ctx.db.get(ticket._id))!.version, withdrawnAt };
   },
 });
 
 /** Undo for a withdrawal: the same question is open again, and a Ticket it had sent back to work waits again. */
 export const undoWithdraw = mutationOperation({
-  args: { id: v.id("customerAsks"), expectedVersion: v.number() },
+  // On a Ticket that waits already, a withdrawal leaves the version as it was, so its own time names it.
+  args: { id: v.id("customerAsks"), expectedVersion: v.number(), withdrawnAt: v.number() },
   handler: async (ctx, args) => {
     assertStaffActor(ctx.actor);
     const { ask, ticket } = await requireAsk(ctx, ctx.actor, args.id);
     requireCurrentVersion(ticket, args.expectedVersion);
     if (ask.state === "open") return { version: ticket.version };
-    if (ask.state !== "withdrawn" || ask.withdrawnReason !== "staff" || ticket.status === "done") throw new Error("ASK_CONFLICT");
-    // A question sent since took its place. On a Ticket that waits already, sending one leaves the version as it was.
-    if ((await ticketAsks(ctx, ticket._id)).some(row => row.sentAt !== undefined && row.sentAt > ask.withdrawnAt!)) throw new Error("ASK_CONFLICT");
+    if (ask.state !== "withdrawn" || ask.withdrawnReason !== "staff" || ask.withdrawnAt !== args.withdrawnAt || ticket.status === "done") throw new Error("ASK_CONFLICT");
+    // A question sent since took its place.
+    if ((await ticketAsks(ctx, ticket._id)).some(row => row.sentAt !== undefined && row.sentAt > args.withdrawnAt)) throw new Error("ASK_CONFLICT");
     if (ask.fromStep) {
       // A step that has moved on, or asked again, has let go of this question.
       const plan = await ctx.db.query("ticketStepPlans").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).unique();
@@ -289,11 +291,10 @@ export const undoWithdraw = mutationOperation({
       });
       await dropUnreadUpdate(ctx, ticket._id, settled._id);
     }
-    await ctx.db.patch(ask._id, { state: "open", withdrawnReason: undefined, withdrawnAt: undefined, updatedAt: now });
+    await ctx.db.patch(ask._id, { state: "open", withdrawnReason: undefined, withdrawnAt: undefined, withdrawnAlerts: undefined, updatedAt: now });
     await syncTurn(ctx, ticket._id);
     const doc = (await ctx.db.get(ticket._id))!;
-    // The withdrawal removed an alert the customer had not opened yet.
-    if (ask.firstOpenedAt === undefined) await recordCustomerAlert(ctx, doc, { kind: "ask", askId: ask._id });
+    for (const kind of ask.withdrawnAlerts ?? []) await recordCustomerAlert(ctx, doc, { kind, askId: ask._id });
     return { version: doc.version };
   },
 });

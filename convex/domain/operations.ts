@@ -659,7 +659,7 @@ export const restoreOwnTicket = mutationOperation({
 });
 
 const OWN_ARCHIVE_LIMIT = 20;
-/** Archived issues leave after the retention, so a customer rarely has more. */
+/** How far back it looks past the issues staff archived. */
 const OWN_ARCHIVE_SCAN = 200;
 
 /** The issues a customer archived themselves and can still bring back, newest first. */
@@ -668,12 +668,13 @@ export const ownArchivedTickets = queryOperation({
   handler: async (ctx, args) => {
     const customerId = assertCustomerActor(ctx.actor);
     if (!await findUsableProject(ctx, ctx.actor, args.projectId)) return [];
-    const rows = await ctx.db.query("tickets").withIndex("by_owner_project", q => q.eq("ownerCustomerId", customerId)
-      .eq("projectId", args.projectId).eq("lifecycle", "archived")).order("desc").take(OWN_ARCHIVE_SCAN);
-    const own: typeof rows = [];
-    for (const row of rows.sort((a, b) => b.archivedAt! - a.archivedAt!)) {
+    const archived = ctx.db.query("tickets").withIndex("by_owner_archived", q => q.eq("ownerCustomerId", customerId)
+      .eq("projectId", args.projectId).eq("lifecycle", "archived")).order("desc");
+    const own: Doc<"tickets">[] = [];
+    let scanned = 0;
+    for await (const row of archived) {
       if (await archivedByCustomer(ctx, row._id, customerId)) own.push(row);
-      if (own.length === OWN_ARCHIVE_LIMIT) break;
+      if (own.length === OWN_ARCHIVE_LIMIT || ++scanned === OWN_ARCHIVE_SCAN) break;
     }
     return own.map(row => ({
       _id: row._id, projectKey: row.projectKey, ticketNumber: row.ticketNumber, title: row.title, version: row.version,

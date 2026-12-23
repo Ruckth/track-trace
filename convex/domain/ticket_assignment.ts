@@ -88,7 +88,7 @@ export const undoAssign = mutationOperation({
     await ctx.db.patch(ticket._id, {
       assignment: event.before, assigneeStaffId: event.before?.assignee, assigneeEventId: event.previousAssigneeEventId, version, updatedAt: now,
     });
-    await passOnReplies(ctx, ticket._id, event.createdAt);
+    if (event.before?.assignee !== ticket.assigneeStaffId) await passOnReplies(ctx, ticket._id, event.createdAt);
     return { version };
   },
 });

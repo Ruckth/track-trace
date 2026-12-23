@@ -67,9 +67,11 @@ export async function unreadAskAlerts(ctx: Reader, ticketId: Id<"tickets">, askI
   return items.filter(item => item.askId && askIds.includes(item.askId) && item.readAt === undefined);
 }
 
-/** A withdrawn question leaves nothing to open, so no dot should ask for it. */
+/** A withdrawn question leaves nothing to open, so no dot should ask for it. Returns what was dropped, oldest first. */
 export async function dropUnreadAskAlerts(ctx: MutationCtx, ticketId: Id<"tickets">, askIds: Id<"customerAsks">[]) {
-  for (const item of await unreadAskAlerts(ctx, ticketId, askIds)) await ctx.db.delete(item._id);
+  const items = await unreadAskAlerts(ctx, ticketId, askIds);
+  for (const item of items) await ctx.db.delete(item._id);
+  return items.reverse().map(item => item.kind === "reminder" ? "reminder" as const : "ask" as const);
 }
 
 /** A status change that was taken back is no longer news. */

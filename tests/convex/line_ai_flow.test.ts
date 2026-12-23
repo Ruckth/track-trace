@@ -130,16 +130,21 @@ test("a signed request is scanned once and staff create and close one linked Tic
   fake.scan.mockResolvedValueOnce({ ...suggestion, intent: "close", title: null, description: null, ticketNumber: "POS-0001" });
   expect((await f.send([f.message("msg-2", "@POS Help POS-0001 is fixed")])).status).toBe(200);
   await f.runJobs(LINE_AI_FILE_WINDOW_MS + 1);
+  // Whoever approves the closing sees what it ends.
+  const [{ _id: ticketId }] = await f.tickets();
+  const { customerId: ownerCustomerId } = await f.t.mutation(fixtures.customer, { username: "shop", projectIds: [f.projectId] });
+  await f.t.run(({ db }) => db.patch(ticketId, { ownerCustomerId }));
+  await f.t.mutation(api.asks.sendYesNo, { token: f.token, ticketId, prompt: "Does it print now?", requestId: "open-ask" });
   const [closure] = (await f.review()).drafts;
-  expect(closure.target).toMatchObject({ number: "POS-0001", version: 0 });
+  expect(closure.target).toMatchObject({ number: "POS-0001", version: 1, unanswered: 1, stepsLeft: 0 });
   await expect(f.t.mutation(api.line_ai_reviews.approve, {
-    token: f.token, draftId: closure._id, decision: { type: "close", ticketVersion: 1, reply: closure.replies.close },
+    token: f.token, draftId: closure._id, decision: { type: "close", ticketVersion: 0, reply: closure.replies.close },
   })).rejects.toThrow("VERSION_CONFLICT");
   await f.t.mutation(api.line_ai_reviews.approve, {
-    token: f.token, draftId: closure._id, decision: { type: "close", ticketVersion: 0, reply: closure.replies.close },
+    token: f.token, draftId: closure._id, decision: { type: "close", ticketVersion: 1, reply: closure.replies.close },
   });
   await f.runJobs();
-  expect(await f.tickets()).toMatchObject([{ status: "done", version: 1 }]);
+  expect(await f.tickets()).toMatchObject([{ status: "done", version: 2 }]);
   expect(fake.push.mock.calls[2]?.[0]).toBe("Cgroup");
 });
 

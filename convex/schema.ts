@@ -262,6 +262,8 @@ export default defineSchema({
     // Both absent when there is nothing to show.
     openAsks: v.optional(v.array(openAskValidator)),
     customerCheck: v.optional(customerCheckValidator),
+    // The customer's last message, answer or verdict, kept even when nobody was alerted, for an assignment that is undone.
+    customerNews: v.optional(v.object({ event: replyEvent, at: v.number() })),
     ownerCustomerId: v.optional(v.id("customers")),
     origin: actorRole,
     createdVia: v.optional(ticketCreatedVia),
@@ -275,6 +277,7 @@ export default defineSchema({
     .index("by_project_lane", ["projectId", "lifecycle", "status", "ticketNumber"])
     .index("by_owner_project_group", ["ownerCustomerId", "projectId", "lifecycle", "customerQueueGroup", "ticketNumber"])
     .index("by_owner_project", ["ownerCustomerId", "projectId", "lifecycle", "ticketNumber"])
+    .index("by_owner_archived", ["ownerCustomerId", "projectId", "lifecycle", "archivedAt"])
     .index("by_project_ticket", ["projectKey", "ticketNumber"])
     .index("by_project_lifecycle", ["projectId", "lifecycle", "ticketNumber"])
     .searchIndex("search_text", { searchField: "searchText", filterFields: ["projectId", "ownerCustomerId", "lifecycle", "status", "assigneeStaffId"] }),

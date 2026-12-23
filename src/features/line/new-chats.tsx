@@ -21,36 +21,39 @@ export type AssistantState = {
 const chatName = (chat: LineChat) => chat.displayNameOverride ?? chat.name;
 /** A chat that leaves and joins again is a new decision. */
 const enrollment = (chat: LineChat) => `${chat._id}:${chat.joinedAt}`;
-type Decided = "active" | "rejected";
-const decision = (chat: LineChat, state: LineChat["state"]) => `${enrollment(chat)}:${state}`;
+const mark = (chat: LineChat, seen: LineChat["state"] | number) => `${enrollment(chat)}:${seen}`;
 /** The line that says what was decided, to move focus to. */
 export const newChatId = (chat: LineChat) => `line-chat-${chat._id}`;
 const kinds = { group: "Group", room: "Multi-person chat", user: "1:1 chat" };
 
 /** Splits off the chats that wait for a decision, and those decided just now, which still have a next step or an Undo. */
 export function useNewChats(chats: LineChat[] | undefined) {
-  const [kept, setKept] = useState<string[]>([]);
-  // Someone else's decision, or their next step, moves the chat to the ordinary list.
-  const isNew = (chat: LineChat) => chat.state === "pending" || (!chat.assistantEnabled && kept.includes(decision(chat, chat.state)));
+  // What this person decided: the state while it is saved, then the chat's revision, which any later change moves on.
+  const [mine, setMine] = useState<string[]>([]);
+  const isNew = (chat: LineChat) => chat.state === "pending"
+    || mine.some(key => key === mark(chat, chat.state) || key === mark(chat, chat.assistantRevision ?? 0));
   return {
     fresh: chats?.filter(isNew) ?? [],
     rest: chats?.filter(chat => !isNew(chat)),
-    keep: (chat: LineChat, state: Decided) => setKept(old => [...old, decision(chat, state)]),
-    settle: (chat: LineChat) => setKept(old => old.filter(key => !key.startsWith(enrollment(chat)))),
+    decide: (chat: LineChat, state: "active" | "rejected", write: () => Promise<{ revision: number }>) => {
+      const saving = mark(chat, state);
+      const saved = (...keys: string[]) => setMine(old => [...old.filter(key => key !== saving), ...keys]);
+      setMine(old => [...old, saving]);
+      return write().then(({ revision }) => saved(mark(chat, revision)), error => { saved(); throw error; });
+    },
   };
 }
 
 /** The same chats on the Project's own LINE page, so nobody has to open a bot to find them. */
 export function WaitingChats({ bot, assistant }: { bot: LineBot; assistant: AssistantState }) {
-  const { fresh, keep, settle } = useNewChats(useLineChats(bot._id));
-  return <NewChats chats={fresh} bot={bot} assistant={assistant} keep={keep} settle={settle} named />;
+  const { fresh, decide } = useNewChats(useLineChats(bot._id));
+  return <NewChats chats={fresh} bot={bot} assistant={assistant} decide={decide} named />;
 }
 
-type Keep = (chat: LineChat, state: Decided) => void;
-type Settle = (chat: LineChat) => void;
+type Decide = ReturnType<typeof useNewChats>["decide"];
 
 export function NewChats({ chats, bot, named = false, ...rest }: {
-  chats: LineChat[]; bot: LineBot; assistant: AssistantState; keep: Keep; settle: Settle; nextFocus?: () => HTMLElement | null; named?: boolean;
+  chats: LineChat[]; bot: LineBot; assistant: AssistantState; decide: Decide; nextFocus?: () => HTMLElement | null; named?: boolean;
 }) {
   if (!chats.length) return null;
   const waiting = chats.filter(chat => chat.state === "pending").length;
@@ -61,8 +64,8 @@ export function NewChats({ chats, bot, named = false, ...rest }: {
   </section>;
 }
 
-function NewChat({ chat, bot, assistant, keep, settle, nextFocus }: {
-  chat: LineChat; bot: LineBot; assistant: AssistantState; keep: Keep; settle: Settle; nextFocus?: () => HTMLElement | null;
+function NewChat({ chat, bot, assistant, decide, nextFocus }: {
+  chat: LineChat; bot: LineBot; assistant: AssistantState; decide: Decide; nextFocus?: () => HTMLElement | null;
 }) {
   const { updateChat, setChatState, setAssistantEnabled } = useLineActions();
   const capture = useCaptureSettings(bot.projectId);
@@ -74,15 +77,14 @@ function NewChat({ chat, bot, assistant, keep, settle, nextFocus }: {
   const target = chatTarget(chat);
   const place = chat.kind === "group" ? "group" : "chat";
   // The buttons change with the answer, so focus goes to the words that say what happened.
-  const decide = (write: () => Promise<unknown>, state?: Decided) => run(async () => {
-    if (state) keep(chat, state);
+  const change = (write: () => Promise<unknown>) => run(async () => {
     await write();
     answer.current?.focus();
   });
-  const approve = () => decide(() => updateChat({
-    ...target, ...chatSettings(chat), approve: true,
+  const approve = () => change(() => decide(chat, "active", () => updateChat({
+    ...target, ...chatSettings(chat), approve: true, rejected: chat.state === "rejected",
     ownerCustomerId: members ? members.find(member => member.customerId === owner)?.customerId : chat.ownerCustomerId,
-  }), "active");
+  })));
   const intake = capture?.projectEnabled && chat.kind === "group";
   const canAssist = !capture?.projectEnabled && assistant.ready && bot.state === "active";
   const next = intake ? "One step left: turn on intake for this group."
@@ -100,7 +102,7 @@ function NewChat({ chat, bot, assistant, keep, settle, nextFocus }: {
         </p>
       </div>
       {chat.state !== "pending" && <Button type="button" size="sm" variant="ghost" busy={busy} aria-label={`Undo: ${chatName(chat)} waits again`}
-        onClick={() => decide(() => setChatState({ ...target, state: "pending", undoing: chat.state === "active" ? "active" : "rejected" }))}><Undo2 aria-hidden />Undo</Button>}
+        onClick={() => change(() => setChatState({ ...target, state: "pending", undoing: chat.assistantRevision }))}><Undo2 aria-hidden />Undo</Button>}
     </div>
     <p ref={answer} id={newChatId(chat)} tabIndex={-1} className="text-sm outline-none">
       {chat.state === "pending" ? `Approve it so this ${place}’s requests can become Tickets.`
@@ -112,7 +114,6 @@ function NewChat({ chat, bot, assistant, keep, settle, nextFocus }: {
       {canAssist && <>
         <Button type="button" className="w-full sm:w-auto sm:min-w-56" busy={busy} onClick={() => run(async () => {
           await setAssistantEnabled({ ...target, enabled: true });
-          settle(chat);
           nextFocus?.()?.focus();
         })}>Turn on assistant</Button>
         <p className="text-xs text-muted-foreground">Tell the {place} first: messages to the bot are read by {assistant.provider}.</p>
@@ -122,7 +123,7 @@ function NewChat({ chat, bot, assistant, keep, settle, nextFocus }: {
         <Button type="button" className="w-full sm:w-auto sm:min-w-56" busy={busy} onClick={approve}><Check aria-hidden />Approve chat</Button>
         {chat.state === "pending"
           ? <Button type="button" variant="ghost" className="text-muted-foreground" disabled={busy}
-              onClick={() => decide(() => setChatState({ ...target, state: "rejected" }), "rejected")}>Reject</Button>
+              onClick={() => change(() => decide(chat, "rejected", () => setChatState({ ...target, state: "rejected" })))}>Reject</Button>
           : <Button type="button" variant="ghost" className="text-muted-foreground" disabled={busy} onClick={() => setRemoving(true)}>Remove</Button>}
       </div>
       <p className="text-xs text-muted-foreground">Nothing is sent to the {place}, and you can undo it.</p>

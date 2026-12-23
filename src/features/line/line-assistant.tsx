@@ -165,6 +165,12 @@ function decisionOn(draftId: string) {
   return held;
 }
 
+/** What closing ends, for the person who approves it. */
+const stillOpen = ({ unanswered, stepsLeft }: NonNullable<LineAiDraft["target"]>) => [
+  unanswered && `Withdraws ${unanswered} unanswered ${unanswered === 1 ? "question" : "questions"}`,
+  stepsLeft && `${stepsLeft} ${stepsLeft === 1 ? "step" : "steps"} not done`,
+].filter(Boolean);
+
 /** The reply as LINE shows it: the server puts the Ticket number in, or adds it at the end. */
 function shownReply(reply: string, number?: string) {
   if (!number) return reply;
@@ -209,6 +215,7 @@ function Suggestion({ draft, projectKey, nextFocus }: { draft: LineAiDraft; proj
         if (root.current?.contains(document.activeElement)) nextFocus()?.focus();
       });
       if (failure && !root.current && live()) toast.error(`${draft.chatName} · ${failure}`);
+      return !failure;
     };
   };
   function send(event: FormEvent) {
@@ -269,7 +276,7 @@ function Suggestion({ draft, projectKey, nextFocus }: { draft: LineAiDraft; proj
       </> : <dl className="grid gap-x-3 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)] [&_dt]:text-muted-foreground">
         {mode === "create" && <><dt>New Ticket</dt><dd className="[overflow-wrap:anywhere]"><strong className="font-semibold">{title}</strong>
           {description.trim() !== draft.text.trim() && <span className="block whitespace-pre-wrap">{description}</span>}</dd></>}
-        {mode === "close" && draft.target && <><dt>Close {draft.target.number}</dt><dd className="[overflow-wrap:anywhere]">{draft.target.title} · Move to Done</dd></>}
+        {mode === "close" && draft.target && <><dt>Close {draft.target.number}</dt><dd className="[overflow-wrap:anywhere]">{[draft.target.title, "Move to Done", ...stillOpen(draft.target)].join(" · ")}</dd></>}
         <dt>Reply</dt><dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{shownReply(reply, mode === "create" ? `${projectKey}-…` : mode === "close" ? draft.target?.number : undefined)}</dd>
       </dl>}
       {!!draft.suggestion.evidence.length && <Disclosure title="Why this suggestion">

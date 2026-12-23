@@ -116,7 +116,8 @@ test("taking back an approval ends intake, and approving again asks for it again
   const f = await setup();
   await f.enable();
   const target = { token: f.token, chatId: f.chat._id, joinedAt: f.chat.joinedAt };
-  await f.t.mutation(api.line.setChatState, { ...target, state: "pending", undoing: "active" });
+  const { assistantRevision } = (await f.t.run((ctx) => ctx.db.get(f.chat._id)))!;
+  await f.t.mutation(api.line.setChatState, { ...target, state: "pending", undoing: assistantRevision });
   await f.t.mutation(api.line.updateChat, { ...target, approve: true, notify: "own", allowCreate: true });
   expect((await f.t.query(capture.settings, { token: f.token, projectId: f.projectId })).chats).toEqual([]);
   await f.send([mention("m0", "after the second approval")]);

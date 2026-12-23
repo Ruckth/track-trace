@@ -23,9 +23,9 @@ async function setup() {
     return (await t.mutation(api.asks.sendYesNo, { token: TOKEN.owner, ticketId: id, prompt, requestId: `ask-${++sequence}` })).id;
   };
   const withdraw = async (askId: Id<"customerAsks">) => { tick(); return (await t.mutation(api.asks.withdraw, { token: TOKEN.owner, id: askId }))!; };
-  const undoWithdraw = async (askId: Id<"customerAsks">, expectedVersion: number, token = TOKEN.owner) => {
+  const undoWithdraw = async (askId: Id<"customerAsks">, gone: { version: number; withdrawnAt: number }, token = TOKEN.owner) => {
     tick();
-    return await t.mutation(api.asks.undoWithdraw, { token, id: askId, expectedVersion });
+    return await t.mutation(api.asks.undoWithdraw, { token, id: askId, expectedVersion: gone.version, withdrawnAt: gone.withdrawnAt });
   };
   const status = async (next: "acknowledged" | "in_progress" | "done") => {
     tick();
@@ -41,9 +41,9 @@ test("Undo gives the customer the same question back and the Ticket waits again"
   const id = await f.ask();
   const waiting = await f.row();
   const before = await f.alerts();
-  const { version } = await f.withdraw(id);
-  expect(await f.row()).toMatchObject({ status: "acknowledged", version });
-  await f.undoWithdraw(id, version);
+  const gone = await f.withdraw(id);
+  expect(await f.row()).toMatchObject({ status: "acknowledged", version: gone.version });
+  await f.undoWithdraw(id, gone);
 
   expect(await f.row()).toMatchObject({ status: "waiting", customerQueueGroup: "waiting", openAsks: waiting.openAsks, latestReply: waiting.latestReply });
   // One alert for the question, and no word of the change that was taken back.
@@ -51,32 +51,66 @@ test("Undo gives the customer the same question back and the Ticket waits again"
   await f.t.mutation(api.asks.answer, { token: TOKEN.customer, id, answers: [{ questionId: "q1", choices: ["yes"] }], requestId: "after-undo" });
   // Withdrawing again would still find where the Ticket came from.
   const next = await f.ask("And the printer?");
-  await f.withdraw(next);
+  const second = await f.withdraw(next);
   expect((await f.row()).status).toBe("waiting");
-  await expect(f.undoWithdraw(next, (await f.row()).version, TOKEN.customer)).rejects.toThrow("STAFF_ONLY");
+  await expect(f.undoWithdraw(next, second, TOKEN.customer)).rejects.toThrow("STAFF_ONLY");
 });
 
-test("a question the customer had opened comes back without a second alert", async () => {
+test("Undo of a withdrawal brings back the alerts it removed, and no others", async () => {
   const f = await setup();
+  const unread = async () => (await f.t.query(api.inbox.unread, { token: TOKEN.customer, projectId: f.projectId })).map(item => item.kind);
   const id = await f.ask();
   await f.t.mutation(api.asks.markSeen, { token: TOKEN.customer, id });
-  const { version } = await f.withdraw(id);
-  await f.undoWithdraw(id, version);
-  expect(await f.t.query(api.inbox.unread, { token: TOKEN.customer, projectId: f.projectId })).toEqual([]);
+  const opened = await f.withdraw(id);
+  await f.undoWithdraw(id, opened);
+  expect(await unread()).toEqual([]);
   // A second tap changes nothing.
-  expect(await f.undoWithdraw(id, (await f.row()).version)).toEqual({ version: (await f.row()).version });
+  expect(await f.undoWithdraw(id, { ...opened, version: (await f.row()).version })).toEqual({ version: (await f.row()).version });
+
+  // Reminded since: the reminder is what comes back.
+  f.tick();
+  await f.t.mutation(api.asks.remind, { token: TOKEN.owner, id });
+  const before = await f.alerts();
+  const reminded = await f.withdraw(id);
+  expect(await unread()).not.toContain("reminder");
+  await f.undoWithdraw(id, reminded);
+  expect(await unread()).toEqual(["reminder"]);
+  expect(await f.alerts()).toEqual(before);
+
+  // The alert was read, the question never opened.
+  const read = await setup();
+  const other = await read.ask();
+  await read.t.run(async ctx => { for (const item of await ctx.db.query("customerInbox").collect()) await ctx.db.patch(item._id, { readAt: Date.now() }); });
+  const alerts = await read.alerts();
+  await read.undoWithdraw(other, await read.withdraw(other));
+  expect(await read.alerts()).toEqual(alerts);
+  expect(await read.t.query(api.inbox.unread, { token: TOKEN.customer, projectId: read.projectId })).toEqual([]);
+});
+
+test("an old Undo leaves a later withdrawal alone", async () => {
+  const f = await setup();
+  await f.ask("Which printer?");
+  const id = await f.ask("Which till?");
+  const first = await f.withdraw(id);
+  await f.undoWithdraw(id, first);
+  const second = await f.withdraw(id);
+  // The Ticket waits all along, so its version cannot tell.
+  expect(second.version).toBe(first.version);
+  await expect(f.undoWithdraw(id, first)).rejects.toThrow("ASK_CONFLICT");
+  await f.undoWithdraw(id, second);
+  expect((await f.row()).openAsks).toHaveLength(2);
 });
 
 test("a withdrawal cannot be undone over a newer change, a resolved Ticket or a step that moved on", async () => {
   const f = await setup();
   const first = await f.ask();
-  const { version } = await f.withdraw(first);
+  const stale = await f.withdraw(first);
   await f.status("in_progress");
-  await expect(f.undoWithdraw(first, version)).rejects.toThrow("VERSION_CONFLICT");
+  await expect(f.undoWithdraw(first, stale)).rejects.toThrow("VERSION_CONFLICT");
   const second = await f.ask();
   await f.status("done");
   // Resolving ended this one; undoing the resolve is what brings it back.
-  await expect(f.undoWithdraw(second, (await f.row()).version)).rejects.toThrow("ASK_CONFLICT");
+  await expect(f.undoWithdraw(second, { version: (await f.row()).version, withdrawnAt: Date.now() })).rejects.toThrow("ASK_CONFLICT");
 
   // Asked again in other words. The Ticket waits all along, so its version cannot tell.
   const replaced = await setup();
@@ -85,7 +119,7 @@ test("a withdrawal cannot be undone over a newer change, a resolved Ticket or a 
   const gone = await replaced.withdraw(old);
   await replaced.ask("Which till number?");
   expect((await replaced.row()).version).toBe(gone.version);
-  await expect(replaced.undoWithdraw(old, gone.version)).rejects.toThrow("ASK_CONFLICT");
+  await expect(replaced.undoWithdraw(old, gone)).rejects.toThrow("ASK_CONFLICT");
 
   const steps = await setup();
   const { ticketNumber, projectKey } = await steps.row();
@@ -100,12 +134,12 @@ test("a withdrawal cannot be undone over a newer change, a resolved Ticket or a 
   await steps.t.mutation(api.steps.decide, { token, id: steps.id, part: "totals", step: "build", revision: (await build()).revision, decision: { kind: "ask" } });
   const [{ id: asked }] = await steps.t.query(api.asks.forTicket, { token, ticketId: steps.id });
   const taken = await steps.withdraw(asked);
-  await steps.undoWithdraw(asked, taken.version);
+  await steps.undoWithdraw(asked, taken);
   expect((await build()).ask).toMatchObject({ state: "open" });
 
   const again = await steps.withdraw(asked);
   await steps.t.mutation(api.steps.decide, { token, id: steps.id, part: "totals", step: "build", revision: (await build()).revision, decision: { kind: "answer", answer: "Yes" } });
-  await expect(steps.undoWithdraw(asked, again.version)).rejects.toThrow("ASK_CONFLICT");
+  await expect(steps.undoWithdraw(asked, again)).rejects.toThrow("ASK_CONFLICT");
 });
 
 test("Undo puts an assignment back with the first person's own alert", async () => {
@@ -140,37 +174,60 @@ test("Undo puts an assignment back with the first person's own alert", async () 
   expect((await f.t.query(api.ticket_routing.getAssignment, { token: TOKEN.owner, ticketId: fresh }))!.events).toHaveLength(2);
 });
 
-test("Undo of an assignment passes on what the customer said meanwhile", async () => {
+test("Undo of an assignment passes on what the customer said meanwhile, once", async () => {
   const f = await setup();
-  const assign = async (assignee?: string) => await f.t.mutation(api.ticket_routing.assign, {
-    token: TOKEN.owner, ticketId: f.id, area: "hardware", assignee, held: false, expectedVersion: (await f.row()).version,
+  const assign = async (assignee: string, held = false) => await f.t.mutation(api.ticket_routing.assign, {
+    token: TOKEN.owner, ticketId: f.id, area: "hardware", assignee, held, expectedVersion: (await f.row()).version,
   });
+  const undo = async ({ eventId }: { eventId: Id<"ticketAssignmentEvents"> }) => { f.tick(); await f.t.mutation(api.ticket_routing.undoAssign, { token: TOKEN.owner, eventId }); };
+  const say = async (body: string) => {
+    f.tick();
+    await f.t.mutation(api.conversations.send, { token: TOKEN.customer, id: f.id, expectedVersion: (await f.row()).version, body, requestId: body });
+  };
   const replies = async (token: string) => (await f.t.query(api.staff_inbox.page, { token, projectId: f.projectId, paginationOpts })).page
-    .filter(item => item.category === "reply").length;
+    .filter(item => item.category === "reply").map(({ id, read }) => ({ id, read }));
+  const quiet = (enabled: boolean) => f.t.mutation(api.staff_inbox.setPreference, { token: TOKEN.backup, projectId: f.projectId, category: "reply", enabled });
   await assign(STAFF.primary);
   const wrong = await assign(STAFF.backup);
-  f.tick();
-  await f.t.mutation(api.conversations.send, { token: TOKEN.customer, id: f.id, expectedVersion: (await f.row()).version, body: "It is stuck again.", requestId: "meanwhile" });
-  expect([await replies(TOKEN.primary), await replies(TOKEN.backup)]).toEqual([0, 1]);
-  await f.t.mutation(api.ticket_routing.undoAssign, { token: TOKEN.owner, eventId: wrong.eventId });
-  expect([await replies(TOKEN.primary), await replies(TOKEN.backup)]).toEqual([1, 0]);
+  await say("It is stuck again.");
+  expect([(await replies(TOKEN.primary)).length, (await replies(TOKEN.backup)).length]).toEqual([0, 1]);
+  await undo(wrong);
+  expect([(await replies(TOKEN.primary)).length, (await replies(TOKEN.backup)).length]).toEqual([1, 0]);
 
   // Nothing was said: nobody hears anything.
-  const again = await assign(STAFF.backup);
-  f.tick();
-  await f.t.mutation(api.ticket_routing.undoAssign, { token: TOKEN.owner, eventId: again.eventId });
-  expect(await replies(TOKEN.primary)).toBe(1);
+  await f.t.mutation(api.staff_inbox.markTicketRead, { token: TOKEN.primary, ticketId: f.id });
+  const heard = await replies(TOKEN.primary);
+  expect(heard).toMatchObject([{ read: true }]);
+  await undo(await assign(STAFF.backup));
+  expect(await replies(TOKEN.primary)).toEqual(heard);
+
+  // The same person all along, who read it: only the hold is undone.
+  const hold = await assign(STAFF.primary, true);
+  await say("Still stuck.");
+  await f.t.mutation(api.staff_inbox.markTicketRead, { token: TOKEN.primary, ticketId: f.id });
+  const own = await replies(TOKEN.primary);
+  await undo(hold);
+  expect(await replies(TOKEN.primary)).toEqual(own);
+  expect(own.every(item => item.read)).toBe(true);
+
+  // Whoever had it meanwhile takes no alerts, so nothing of theirs says that the customer wrote.
+  await quiet(false);
+  const silent = await assign(STAFF.backup);
+  await say("Anyone there?");
+  await undo(silent);
+  expect((await replies(TOKEN.primary)).filter(item => !item.read)).toHaveLength(1);
 });
 
-test("the customer's archive lists the newest archived, however old the issue is", async () => {
+test("the customer's archive lists what they archived last, however much staff archived", async () => {
   const f = await setup();
   const { t, projectId } = f;
-  const archive = async (id: Id<"tickets">, token: string) => {
-    f.tick();
-    await t.mutation(api.tickets.archiveTicket, { token, id, expectedVersion: 0 });
-  };
-  for (let index = 0; index < 21; index++) await archive(await f.create(`Newer ${index}`, TOKEN.customer), TOKEN.owner);
-  await archive(f.id, TOKEN.customer);
+  // A full look back of newer issues, all archived by staff.
+  await t.run(async ctx => {
+    const { _id, _creationTime, ...row } = (await ctx.db.get(f.id))!;
+    for (let index = 0; index < 200; index++) await ctx.db.insert("tickets", { ...row, ticketNumber: 1_000 + index, lifecycle: "archived", archivedAt: Date.now() });
+  });
+  f.tick();
+  await t.mutation(api.tickets.archiveTicket, { token: TOKEN.customer, id: f.id, expectedVersion: 0 });
   expect((await t.query(api.tickets.ownArchivedTickets, { token: TOKEN.customer, projectId })).map(row => row._id)).toEqual([f.id]);
 });
 

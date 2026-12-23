@@ -7,8 +7,11 @@ export const DOUBLE_CLICK_MS = 500;
 
 /** Everything that waits or runs now, whichever screen it came from. */
 const active = new Set<HeldAction>();
-/** For signing out: what still waits needs the session. */
-export const finishHeldActions = () => Promise.allSettled([...active].map(held => held.now()));
+/** For signing out: what still waits needs the session. True when all of it went; an action that did not says so with `false`. */
+export async function finishHeldActions() {
+  const results = await Promise.allSettled([...active].map(held => held.now()));
+  return results.every(result => result.status === "fulfilled" && result.value !== false);
+}
 
 /**
  * An action nobody can take back once it has run, such as a message a customer reads.

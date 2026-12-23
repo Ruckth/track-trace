@@ -144,7 +144,7 @@ function OpenAsk({ ask, ticket, now, onWithdrawn }: { ask: StaffAsk; ticket: Tic
     <IconButton label={reminded ? copy.reminded : copy.remind} aria-disabled={reminded || busy || undefined}
       onClick={() => { if (!reminded) void run(() => actions.remind({ id: ask.id }), copy.reminderSent); }}><BellRing aria-hidden /></IconButton>
     <IconButton label={copy.withdraw} aria-disabled={busy || undefined} onClick={() => { void run(async () => {
-      await change("withdrawn", () => actions.withdraw({ id: ask.id }), ({ version }) => actions.undoWithdraw({ id: ask.id, expectedVersion: version }));
+      await change("withdrawn", () => actions.withdraw({ id: ask.id }), ({ version, withdrawnAt }) => actions.undoWithdraw({ id: ask.id, expectedVersion: version, withdrawnAt }));
       onWithdrawn();
     }); }}><CircleSlash aria-hidden /></IconButton>
   </article>;

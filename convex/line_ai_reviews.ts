@@ -10,6 +10,7 @@ import {
   replyFreshnessMs, replyHistoryMs, reviewReplyDefaults, validatedLineReply,
 } from "./domain/line_ai_review";
 import { lineAiReleaseEnabled, matchesLineAiAuthorization } from "./domain/line_ai_settings";
+import { stepSummary } from "./domain/step_summary";
 import { applyTicketChange, createTicketRecord } from "./domain/tickets";
 import { staffMutation, staffQuery } from "./functions";
 import { hashTicketRequest } from "./ticket_requests";
@@ -60,6 +61,7 @@ export const list = staffQuery({
       const { intake, bot, chat, project } = current;
       const suggested = draft.suggestion;
       const target = suggested.intent === "close" && await linkedTicket(ctx, chat, project, suggested.ticketNumber);
+      const steps = target && await stepSummary(ctx, target, "staff");
       return {
         _id: draft._id, state: "review" as const, warning: draft.warning, createdAt: draft.createdAt,
         chatName: chat.displayNameOverride ?? chat.name, kind: chat.kind, text: intake.text,
@@ -68,6 +70,8 @@ export const list = staffQuery({
         target: target ? {
           number: formatTicketNumber(target.ticketNumber, target.projectKey),
           title: target.title, version: target.version,
+          unanswered: target.openAsks?.reduce((total, ask) => total + ask.questionCount, 0) ?? 0,
+          stepsLeft: steps ? steps.total - steps.done : 0,
         } : null,
       };
     }));

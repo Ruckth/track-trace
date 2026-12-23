@@ -37,7 +37,7 @@ import { useTicketOperations } from "./use-ticket-operations";
 import { currentNotices } from "./operation-notices";
 import { TicketOperationFailure } from "./operations";
 import { useFreshTicket } from "./adapters/fresh-ticket-status";
-import { useSendHeldReplies } from "./reply-drafts";
+import { useSendHeldReply } from "./reply-drafts";
 import { finishHeldActions } from "@/lib/held-action";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { useWorkspaceNavigation, type ListView } from "./use-workspace-navigation";
@@ -83,14 +83,12 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const [defaultView] = useState<ListView>(() => window.matchMedia("(max-width: 639px)").matches ? "queue" : "board");
   const nav = useWorkspaceNavigation("staff", defaultView);
   const { projects, current: project, select: selectProject } = useCurrentProject(nav.project, nav.selectProject);
-  const sendHeld = useSendHeldReplies();
+  const sendHeld = useSendHeldReply();
   // Saved searches never outlive the signed-in session that made them.
   const composer = useComposer(project, async () => { clearSavedSearches(); await onLogout(); });
   async function signOut() {
-    // A reply that did not go keeps the session, so it can be sent again. Its form or a toast says why.
-    try { await sendHeld(); } catch { return; }
-    await finishHeldActions();
-    await composer.signOut();
+    // What did not go keeps the session, so it can be sent again. Its form or a toast says why.
+    if (await finishHeldActions()) await composer.signOut();
   }
   // New Ticket shows only when the composer can open: a current Project or a kept draft.
   const canCompose = Boolean(project || composer.owner);

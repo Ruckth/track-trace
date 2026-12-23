@@ -56,6 +56,8 @@ export const askTables = {
     firstOpenedAt: v.optional(v.number()), remindedAt: v.optional(v.number()),
     answeredAt: v.optional(v.number()), changedAt: v.optional(v.number()), lockedAt: v.optional(v.number()),
     withdrawnAt: v.optional(v.number()), withdrawnReason: v.optional(v.union(v.literal("staff"), v.literal("resolved"))),
+    // Unread alerts the withdrawal removed, oldest first, so its Undo brings back those and no others.
+    withdrawnAlerts: v.optional(v.array(v.union(v.literal("ask"), v.literal("reminder")))),
     createdAt: v.number(), updatedAt: v.number(),
   }).index("by_ticket", ["ticketId", "state"]).index("by_ticket_request", ["ticketId", "requestId"]),
   // Never changes after sending.

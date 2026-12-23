@@ -102,16 +102,15 @@ export function useTicketReplyDraft(id: Id<"tickets">, projectId: Id<"projects">
 }
 
 /**
- * Sends replies still being held and waits for those on their way, before a change that would stop or
- * outrun them. True when there was one; throws why when one did not go, so the change can wait for it.
+ * Sends a Ticket's held reply, or waits for the one on its way, before a change that would stop or outrun it.
+ * True when there was one; throws why when it did not go, so the change can wait for it.
  */
-export function useSendHeldReplies() {
+export function useSendHeldReply() {
   const drafts = useContext(ReplyDrafts);
-  return async (id?: Id<"tickets">) => {
-    const sending = [...drafts ?? []].filter(([ticketId, draft]) => (!id || ticketId === id) && draft.isSending()).map(([, draft]) => draft);
-    const sent = await Promise.all(sending.map(draft => draft.sendNow()));
-    const stuck = sending.find((_, index) => sent[index] === false);
-    if (stuck) throw stuck.owner.getSnapshot().error;
-    return sending.length > 0;
+  return async (id: Id<"tickets">) => {
+    const draft = drafts?.get(id);
+    if (!draft?.isSending()) return false;
+    if (await draft.sendNow() === false) throw draft.owner.getSnapshot().error;
+    return true;
   };
 }

@@ -96,7 +96,7 @@ function ChatSettings({ chat, projectId, close }: { chat: LineChat; projectId: P
 
 function BotDetail({ bot, back, assistant }: { bot: LineBot; back: () => void; assistant: AssistantState }) {
   const all = useLineChats(bot._id);
-  const { fresh, rest: chats, keep, settle } = useNewChats(all);
+  const { fresh, rest: chats, decide } = useNewChats(all);
   const chatsHeading = useRef<HTMLHeadingElement>(null);
   const capture = useCaptureSettings(bot.projectId);
   const actions = useLineActions();
@@ -108,7 +108,7 @@ function BotDetail({ bot, back, assistant }: { bot: LineBot; back: () => void; a
   return <div className="space-y-5">
     <Button variant="ghost" onClick={back}>← LINE bots</Button>
     <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{bot.name}</h2><Chip>{bot.state}</Chip><span className="text-sm text-muted-foreground">{bot.basicId}</span></div>
-    <NewChats chats={fresh} bot={bot} assistant={assistant} keep={keep} settle={settle} nextFocus={() => chatsHeading.current} />
+    <NewChats chats={fresh} bot={bot} assistant={assistant} decide={decide} nextFocus={() => chatsHeading.current} />
     <Surface as="section" className="grid gap-3">
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
         <span>Last webhook {bot.lastWebhookAt ? new Date(bot.lastWebhookAt).toLocaleString() : "Never"}</span>
@@ -153,8 +153,7 @@ function BotDetail({ bot, back, assistant }: { bot: LineBot; back: () => void; a
             <TableCell><Chip>{chat.state}</Chip></TableCell>
             <TableCell><div className="flex flex-wrap gap-1">
               {chat.state === "rejected" && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(async () => {
-                keep(chat, "active");
-                await actions.updateChat({ ...chatTarget(chat), ...chatSettings(chat), approve: true });
+                await decide(chat, "active", () => actions.updateChat({ ...chatTarget(chat), ...chatSettings(chat), approve: true, rejected: true }));
                 document.getElementById(newChatId(chat))?.focus();
               })}>Approve</Button>}
               {(chat.state === "active" || chat.state === "muted") && <>
