@@ -24,8 +24,8 @@ partSetups.money = part => {
     const from = shown, started = performance.now();
     shown = sum.total;
     cancelAnimationFrame(frame);
-    big.textContent = baht(sum.total);
-    if (!from || from === sum.total || calm()) return;
+    // The end is not shown before the counting, or it would be there twice.
+    if (!from || from === sum.total || calm()) { big.textContent = baht(sum.total); return; }
     const step = (now: number) => {
       const t = Math.min(1, (now - started) / 450);
       big.textContent = t < 1 ? baht(Math.round((from + (sum.total - from) * (1 - (1 - t) ** 3)) / 100) * 100) : baht(sum.total);
