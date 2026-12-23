@@ -30,7 +30,7 @@ const th: typeof en = {
   dateHint: "รวมทั้งวันเริ่มต้นและวันสิ้นสุด ตามเขตเวลาของคุณ", semantics: "ตัวกรองใช้ร่วมกับคำค้นหา แต่ละตัวกรองแท็กจะตรงกับแท็กที่เลือกอย่างน้อยหนึ่งแท็ก",
   invalidDate: "เลือกวันที่ที่ถูกต้อง โดยวันสิ้นสุดไม่ก่อนวันเริ่มต้น", apply: "ใช้ตัวกรอง", cancel: "ยกเลิก", title: "หัวข้อ", ticketNumber: "หมายเลข Ticket",
   noResults: "ไม่พบ Ticket ที่ตรงกับตัวกรอง", results: "Ticket", page: "หน้า", of: "จาก", perPage: "แถวต่อหน้า", previous: "หน้าก่อนหน้า", next: "หน้าถัดไป",
-  first: "หน้าแรก", last: "หน้าสุดท้าย", open: "เปิด Ticket", archived: "เก็บถาวร", remove: "นำออก", sort: "เรียงตาม", ascending: "น้อยไปมาก", descending: "มากไปน้อย",
+  first: "หน้าแรก", last: "หน้าสุดท้าย", open: "เปิด Ticket", archived: "อยู่ในคลัง", remove: "นำออก", sort: "เรียงตาม", ascending: "น้อยไปมาก", descending: "มากไปน้อย",
 };
 export const explorerCopy = { en, th };
 export const useExplorerCopy = () => useCopy(explorerCopy);
