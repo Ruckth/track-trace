@@ -127,6 +127,7 @@ export function useHeldReplies() {
   const drafts = useContext(ReplyDrafts);
   return {
     sendBefore: (id: Id<"tickets">, version: number, closing: boolean) => drafts?.get(id)?.sendBefore(version, closing),
+    didNotGo: (id: Id<"tickets">) => drafts?.get(id)?.didNotGo() ?? false,
     /** A reply was sent, did not arrive, and is still in its form. */
     anyUnsent: () => [...drafts?.values() ?? []].some(draft => draft.didNotGo()),
   };

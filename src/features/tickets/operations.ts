@@ -57,7 +57,11 @@ export function ticketOperations(adapter: TicketAdapter, notices: OperationNotic
     }, live);
   return {
     edit: (item: TicketTarget, title: string, description: string) => announce(item, () => adapter.edit({ ...target(item), title, description }), "ticketUpdated", result => adapter.undoEdit({ eventId: result.eventId!, expectedVersion: result.version })),
-    status: (item: TicketTarget, status: TicketStatus, live?: () => boolean) => announce(item, () => adapter.status({ ...target(item), status }), "statusUpdated", result => adapter.undoStatus({ eventId: result.eventId!, expectedVersion: result.version }), true, live),
+    /** `sendHeld`: a question on its way out makes the Ticket wait, so it goes before an Undo of Waiting, not after it. */
+    status: (item: TicketTarget, status: TicketStatus, live?: () => boolean, sendHeld?: (version: number) => Promise<unknown> | undefined) => announce(item, () => adapter.status({ ...target(item), status }), "statusUpdated", async result => {
+      if (status === "waiting") await sendHeld?.(result.version);
+      return await adapter.undoStatus({ eventId: result.eventId!, expectedVersion: result.version });
+    }, true, live),
     urgency: (item: TicketTarget, urgencyScore: number | undefined) => announce(item, () => adapter.urgency({ ...target(item), urgencyScore }), "urgencySaved", result => adapter.undoUrgency({ eventId: result.eventId!, expectedVersion: result.version })),
     archive: (item: TicketTarget, customer = false, live?: () => boolean) => settle(() => adapter.archive(target(item)), result =>
       notices.success(customer ? "ticketDeleted" : "ticketArchived", reference(item), customer ? undefined : () => run(() => adapter.restore({ id: item._id, expectedVersion: result.version }))), live),

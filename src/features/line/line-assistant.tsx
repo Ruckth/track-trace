@@ -228,7 +228,7 @@ function Suggestion({ draft, projectKey, nextFocus }: { draft: LineAiDraft; proj
       const receipt = await approve({
         draftId: draft._id,
         decision: mode === "create" ? { type: "create", title, description, reply }
-          : mode === "close" && target ? { type: "close", ticketVersion: target.version, seen: { unanswered: target.unanswered, stepsLeft: target.stepsLeft }, reply }
+          : mode === "close" && target ? { type: "close", ticketVersion: target.version, seen: target.open, reply }
             : { type: "clarify", reply },
       });
       return mode === "clarify" ? "Reply queued" : `${receipt.number} ${mode === "create" ? "created" : "closed"} and reply queued`;

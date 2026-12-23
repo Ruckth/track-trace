@@ -140,14 +140,18 @@ test("a signed request is scanned once and staff create and close one linked Tic
   await expect(f.t.mutation(api.line_ai_reviews.approve, {
     token: f.token, draftId: closure._id, decision: { type: "close", ticketVersion: 0, reply: closure.replies.close },
   })).rejects.toThrow("VERSION_CONFLICT");
-  // Asked while the approval waited its 5 seconds. The Ticket waits already, so its version cannot tell.
+  // Another question took its place while the approval waited its 5 seconds. Neither the version nor the count can tell.
+  const [{ id: asked }] = await f.t.query(api.asks.forTicket, { token: f.token, ticketId });
   await f.t.mutation(api.asks.sendYesNo, { token: f.token, ticketId, prompt: "And the till?", requestId: "second-ask" });
-  const close = (unanswered: number) => f.t.mutation(api.line_ai_reviews.approve, {
-    token: f.token, draftId: closure._id, decision: { type: "close", ticketVersion: 1, seen: { unanswered, stepsLeft: 0 }, reply: closure.replies.close },
+  await f.t.mutation(api.asks.withdraw, { token: f.token, id: asked });
+  const close = (open: string) => f.t.mutation(api.line_ai_reviews.approve, {
+    token: f.token, draftId: closure._id, decision: { type: "close", ticketVersion: 1, seen: open, reply: closure.replies.close },
   });
-  await expect(close(1)).rejects.toThrow("VERSION_CONFLICT");
+  const { target } = (await f.review()).drafts[0];
+  expect(target).toMatchObject({ version: 1, unanswered: 1 });
+  await expect(close(closure.target!.open)).rejects.toThrow("VERSION_CONFLICT");
   expect(await f.tickets()).toMatchObject([{ status: "waiting", version: 1 }]);
-  await close(2);
+  await close(target!.open);
   await f.runJobs();
   expect(await f.tickets()).toMatchObject([{ status: "done", version: 2 }]);
   expect(fake.push.mock.calls[2]?.[0]).toBe("Cgroup");

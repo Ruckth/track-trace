@@ -222,3 +222,23 @@ test("the latest status change can be undone beside the Ticket after its toast h
   assert.equal(lastChange(ticketId), undefined, "a Project switch or sign-out ends the offer");
   assert.ok(told >= 4);
 });
+
+test("Undo of Waiting first sends a question that is still on its way out; other Undos leave it waiting", async () => {
+  const h = harness();
+  const sent: number[] = [];
+  const sendHeld = async (version: number) => { sent.push(version); };
+  await h.operations.status(item, "waiting", undefined, sendHeld);
+  assert.deepEqual(sent, []);
+  press(h.toasts.at(-1)!.options?.action);
+  await settle();
+  assert.deepEqual([sent, h.undos()], [[5], 1]);
+  await h.operations.status(item, "in_progress", undefined, sendHeld);
+  press(h.toasts.at(-1)!.options?.action);
+  await settle();
+  assert.deepEqual([sent, h.undos()], [[5], 2]);
+
+  await h.operations.status(item, "waiting", undefined, async () => { throw new Error("offline"); });
+  press(h.toasts.at(-1)!.options?.action);
+  await settle();
+  assert.deepEqual([h.toasts.at(-1)!.title, h.undos()], ["POS-0012 · Failed", 2]);
+});

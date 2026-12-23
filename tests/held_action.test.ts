@@ -81,6 +81,14 @@ test("a message on its way counts until it has arrived, and signing out waits fo
   first.start(async () => { second.start(async () => { sent.push("second"); }); });
   assert.equal(await finishHeldActions(), true);
   assert.deepEqual([sent, second.isActive()], [["second"], false]);
+  // One that fails before the other has arrived counts too.
+  first.start(() => new Promise<string>(resolve => { arrive = resolve; }));
+  const leaving = finishHeldActions();
+  second.start(async () => { throw new Error("offline"); });
+  await second.now().catch(() => {});
+  assert.equal(second.isActive(), false);
+  arrive("sent");
+  assert.equal(await leaving, false);
 });
 
 test("leaving the page sends a message that waits, and leaves other held actions alone", async t => {

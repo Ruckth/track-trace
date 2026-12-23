@@ -406,7 +406,7 @@ export const answer = mutationOperation({
     await seen(ctx, ask);
     await syncTurn(ctx, ticket._id);
     // A changed answer is one piece of news, not two.
-    if (row) await undoStaffReply(ctx, ticket._id, "answers");
+    if (row) await undoStaffReply(ctx, ticket._id, "answers", ask.changedAt ?? ask.answeredAt);
     await notifyStaffReply(ctx, ticket, "answers");
     return result(row?.submittedAt ?? now, row ? now : undefined);
   },
@@ -425,7 +425,7 @@ export const retract = mutationOperation({
     await ctx.db.delete((await answersRow(ctx, ask._id))!._id);
     await ctx.db.patch(ask._id, { state: "open", answeredAt: undefined, changedAt: undefined, updatedAt: Date.now() });
     await syncTurn(ctx, ticket._id);
-    await undoStaffReply(ctx, ticket._id, "answers");
+    await undoStaffReply(ctx, ticket._id, "answers", ask.changedAt ?? ask.answeredAt);
     return null;
   },
 });

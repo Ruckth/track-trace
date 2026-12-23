@@ -109,22 +109,29 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const desktop = useMediaQuery("(min-width: 1024px)");
   const [restoring, setRestoring] = useState<Set<string>>(() => new Set());
   const inFlight = useRef(new Set<string>());
-  const moves = useTicketStatusMoves(project?._id, operations.status);
+  const moves = useTicketStatusMoves(project?._id, (item, status, live) =>
+    operations.status(item, status, live, version => heldReplies.sendBefore(item._id, version, false)));
   const { s: stepCopy } = useStepCopy();
   const { ask, prompt: resolvePrompt } = useConfirm();
-  /** Sends a reply that has to go first, then returns the Ticket as that left it. Throws when the reply did not go. */
+  /** Sends a reply that has to go first, then returns the Ticket as that left it. Throws when either did not work. */
   async function afterHeldReply<Shown extends Pick<TicketSummary, "_id" | "projectId" | "version">>(shown: Shown, closing: boolean) {
     const version = await heldReplies.sendBefore(shown._id, shown.version, closing);
     if (version === undefined) return shown;
-    const fresh = await readTicket(shown.projectId, shown._id).catch(() => null);
+    // Without this look the question that just went would be missing from what the change ends.
+    const fresh = await readTicket(shown.projectId, shown._id);
     return { ...shown, ...fresh, version };
   }
   /** Every way to resolve a Ticket passes here, so work that is left is never closed by accident. */
   async function moveItem(shown: Parameters<typeof moves.moveItem>[0] & Pick<TicketSummary, "status" | "steps" | "openAsks">, status: TicketStatus) {
     let item: typeof shown;
     const live = currentNotices();
-    // The reply may ask something, and a resolved Ticket takes none. Its form, or a toast without it, says why it did not go.
-    try { item = await afterHeldReply(shown, status === "done"); } catch { return null; }
+    // The reply may ask something, and a resolved Ticket takes none.
+    try { item = await afterHeldReply(shown, status === "done"); }
+    catch (error) {
+      // The reply's form, or a toast without it, says already why it did not go.
+      if (live() && !heldReplies.didNotGo(shown._id)) toast.error(`${formatTicketNumber(shown.ticketNumber, shown.projectKey)} · ${localizeError(error, t)}`);
+      return null;
+    }
     if (item !== shown && item.status === status) return null;
     const left = item.steps ? item.steps.total - item.steps.done : 0;
     const unanswered = item.openAsks?.reduce((total, asked) => total + asked.questionCount, 0) ?? 0;

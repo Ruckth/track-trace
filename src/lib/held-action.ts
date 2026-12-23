@@ -7,16 +7,16 @@ export const DOUBLE_CLICK_MS = 500;
 
 /** Everything that waits or runs now, whichever screen it came from. */
 const active = new Set<HeldAction>();
+/** How many did not go so far, whether they failed or said so with `false`. */
+let missed = 0;
 /**
  * For signing out: what still waits needs the session, also what was started meanwhile.
- * True when all of it went; an action that did not says so with `false`.
+ * True when all of it went.
  */
 export async function finishHeldActions() {
-  while (active.size) {
-    const results = await Promise.allSettled([...active].map(held => held.now()));
-    if (results.some(result => result.status === "rejected" || result.value === false)) return false;
-  }
-  return true;
+  const before = missed;
+  while (active.size) await Promise.allSettled([...active].map(held => held.now()));
+  return missed === before;
 }
 
 /**
@@ -69,12 +69,13 @@ export class HeldAction {
     this.release();
     const running = this.running = action();
     this.set(undefined);
-    const end = () => {
+    const end = (went: unknown) => {
+      if (went === false) missed++;
       this.running = undefined;
       this.end();
       this.set(undefined);
     };
-    running.then(end, end);
+    running.then(end, () => end(false));
     return running;
   };
 

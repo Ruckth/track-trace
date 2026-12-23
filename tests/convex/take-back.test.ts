@@ -229,15 +229,23 @@ test("Undo of an assignment passes on what the customer said meanwhile, once", a
   expect((await replies(TOKEN.primary)).filter(item => !item.read)).toHaveLength(1);
   await f.t.mutation(api.staff_inbox.markTicketRead, { token: TOKEN.primary, ticketId: f.id });
 
-  // An answer that was taken back leaves the message before it. The Ticket waits already, so asking leaves the assignment its latest change.
-  const asked = await f.ask();
-  const away = await assign(STAFF.backup);
-  await say("Now it is green.");
-  await f.t.mutation(api.asks.answer, { token: TOKEN.customer, id: asked, answers: [{ questionId: "q1", choices: ["yes"] }], requestId: "yes" });
-  await f.t.mutation(api.asks.retract, { token: TOKEN.customer, id: asked });
-  await undo(away);
+  // Taking back an earlier answer leaves the message and the answer that came later. The Ticket waits already, so its version stays.
+  const [early, later] = [await f.ask("Which till?"), await f.ask("Which printer?")];
+  const answer = async (id: Id<"customerAsks">) => {
+    f.tick();
+    await f.t.mutation(api.asks.answer, { token: TOKEN.customer, id, answers: [{ questionId: "q1", choices: ["yes"] }], requestId: `answer-${id}` });
+  };
+  const retract = (id: Id<"customerAsks">) => f.t.mutation(api.asks.retract, { token: TOKEN.customer, id });
   const unread = async (token: string) => (await f.t.query(api.staff_inbox.page, { token, projectId: f.projectId, paginationOpts })).page
     .filter(item => item.category === "reply" && !item.read).map(item => item.event);
+  await answer(early);
+  const away = await assign(STAFF.backup);
+  await say("Now it is green.");
+  await answer(later);
+  await retract(early);
+  await undo(away);
+  expect(await unread(TOKEN.primary)).toEqual(["answers"]);
+  await retract(later);
   expect(await unread(TOKEN.primary)).toEqual(["reply"]);
 
   // Undoing that Undo passes on nothing from before it.

@@ -38,10 +38,14 @@ async function replyReceipt(ctx: Pick<QueryCtx, "db">, row: Doc<"lineAiReplies">
   };
 }
 
-/** What closing the Ticket ends. */
+/** What closing the Ticket ends. `open` differs whenever that does, also when one question takes the place of another. */
 async function openWork(ctx: QueryCtx | MutationCtx, ticket: Doc<"tickets">) {
   const steps = await stepSummary(ctx, ticket, "staff");
-  return { unanswered: ticket.openAsks?.reduce((total, ask) => total + ask.questionCount, 0) ?? 0, stepsLeft: steps ? steps.total - steps.done : 0 };
+  const asks = ticket.openAsks ?? [];
+  return {
+    unanswered: asks.reduce((total, ask) => total + ask.questionCount, 0), stepsLeft: steps ? steps.total - steps.done : 0,
+    open: [...asks.map(ask => ask.id), steps?.done, steps?.total].join(" "),
+  };
 }
 
 const paginatedProject = { ...project, paginationOpts: paginationOptsValidator };
@@ -98,8 +102,8 @@ export const listReplies = staffQuery({
 const decision = v.union(
   v.object({ type: v.literal("create"), title: v.string(), description: v.string(), reply: v.string() }),
   v.object({ type: v.literal("close"), ticketVersion: v.number(), reply: v.string(),
-    /** The open work the approver saw. A new question or step can leave the version as it was. */
-    seen: v.optional(v.object({ unanswered: v.number(), stepsLeft: v.number() })) }),
+    /** The `open` work the approver saw. A new question or step can leave the version as it was. */
+    seen: v.optional(v.string()) }),
   v.object({ type: v.literal("clarify"), reply: v.string() }),
 );
 
@@ -149,8 +153,7 @@ export const approve = staffMutation({
       const target = draft.suggestion.intent === "close"
         ? await linkedTicket(ctx, chat, project, draft.suggestion.ticketNumber) : null;
       if (!target) throw new Error("LINE_AI_TICKET_NOT_LINKED");
-      const open = await openWork(ctx, target);
-      if (decision.seen && (decision.seen.unanswered !== open.unanswered || decision.seen.stepsLeft !== open.stepsLeft)) throw new Error("VERSION_CONFLICT");
+      if (decision.seen !== undefined && decision.seen !== (await openWork(ctx, target)).open) throw new Error("VERSION_CONFLICT");
       await applyTicketChange(ctx, {
         doc: target, expectedVersion: decision.ticketVersion, changes: { status: "done" },
         action: "status_changed", author, now,

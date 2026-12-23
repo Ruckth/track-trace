@@ -107,10 +107,10 @@ export async function passOnReplies(ctx: MutationCtx, ticketId: Id<"tickets">, s
   for (const { event, at } of ticket.customerNews ?? []) if (at >= since) await alertStaff(ctx, ticket, event);
 }
 
-/** Undo takes back that unread news and shows what it had replaced, so an earlier message is never lost. */
-export async function undoStaffReply(ctx: MutationCtx, ticketId: Id<"tickets">, event: ReplyEvent) {
+/** Undo takes back that unread news and shows what it had replaced, so an earlier message is never lost. `at`: when it was said, or the latest. */
+export async function undoStaffReply(ctx: MutationCtx, ticketId: Id<"tickets">, event: ReplyEvent, at?: number) {
   const said = (await ctx.db.get(ticketId))?.customerNews ?? [];
-  const taken = said.map(item => item.event).lastIndexOf(event);
+  const taken = said.map(item => item.event === event && (at === undefined || item.at === at)).lastIndexOf(true);
   if (taken >= 0) await ctx.db.patch(ticketId, { customerNews: said.filter((_, index) => index !== taken) });
   for (const item of await unreadReplies(ctx, ticketId)) {
     const news = replyNews(item);
