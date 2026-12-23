@@ -716,3 +716,24 @@ test("delayed note save prevents duplicate submissions and preserves draft text 
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
+
+test("saving a note returns keyboard focus to Add note, even when the next frame comes first", async () => {
+  const { context, page, errors } = await harness("case=viewer-delayed-save");
+  try {
+    const addNote = page.getByRole("button", { name: copy("en", "addPin"), exact: true });
+    await addNote.click();
+    await page.keyboard.press("Enter");
+    await page.getByPlaceholder(copy("en", "describeIssue")).fill("Keep my place");
+    await page.getByRole("button", { name: copy("en", "savePin"), exact: true }).click();
+    await page.locator("#save-calls").filter({ hasText: "1" }).waitFor();
+    // The browser may draw a frame before React has put Add note back. Force that order.
+    await page.evaluate(() => {
+      const schedule = window.requestAnimationFrame;
+      window.requestAnimationFrame = callback => { window.requestAnimationFrame = schedule; callback(performance.now()); return 0; };
+      (window as unknown as { __mediaSaveControl: { resolveNext: () => void } }).__mediaSaveControl.resolveNext();
+    });
+    await page.locator('button[data-pin-id="saved-1"]').waitFor();
+    await page.waitForFunction(button => button === document.activeElement, await addNote.elementHandle());
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});

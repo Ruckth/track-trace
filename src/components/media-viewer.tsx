@@ -32,6 +32,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { AnnotationDraftForm } from "./annotation-draft-form";
 import { PinDetails } from "./annotation-overlays";
 import { ImageInspectDialog } from "./image-inspect-dialog";
@@ -492,15 +493,17 @@ export const MediaViewer = forwardRef<
     setActionError("");
     try {
       await onCreateAnnotation({ ...draft, text: draftText.trim() });
-      setSavedNoteIndex(draft.mediaIndex);
-      setDraft(null);
-      setDraftText("");
-      setDraftError("");
       // Leaving the input mounted or refocusing it would reopen the software keyboard.
-      if (!workspace || !window.matchMedia("(max-width: 639px)").matches) {
-        setAnnotateMode(false);
-        requestAnimationFrame(() => addButton.current?.focus({ preventScroll: true }));
-      }
+      const finished = !workspace || !window.matchMedia("(max-width: 639px)").matches;
+      // Rendered at once: Add note must be back on screen before it can take focus.
+      flushSync(() => {
+        setSavedNoteIndex(draft.mediaIndex);
+        setDraft(null);
+        setDraftText("");
+        setDraftError("");
+        if (finished) setAnnotateMode(false);
+      });
+      if (finished) addButton.current?.focus({ preventScroll: true });
     } catch (error) {
       setDraftError(localizeError(error, t));
     } finally {
