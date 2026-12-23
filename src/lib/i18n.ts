@@ -243,6 +243,8 @@ const errorKeys: Record<string, TranslationKey> = {
   PAGE_FORM_INVALID: "pageFilesInvalid",
   PAGE_ENTRY_INVALID: "pageEntryInvalid",
   PAGE_LIMIT_REACHED: "pageLimit",
+  PAGE_TEMPLATE_LIMIT_REACHED: "pageTemplateLimit",
+  PAGE_CONTENT_INVALID: "pageContentInvalid",
   PAGE_PUBLISH_UNKNOWN: "pagePublishRetry",
   PAGE_UPLOAD_INCOMPLETE: "pagePublishRetry",
   PAGE_UPLOAD_EXPIRED: "pagePublishRetry",

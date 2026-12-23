@@ -13,9 +13,10 @@ are already there. Do not write HTML, styles or scripts for it.
 ```bash
 ./ticket page new result ./my-result          # an example to change
 ./ticket page check ./my-result/result.json   # every mistake at once, then the drawn page
+./ticket page publish POS-0007 ./my-result/result.json
 ```
 
-Both commands work on this computer only. They need no sign-in and send nothing.
+The first two commands work on this computer only. They need no sign-in and send nothing.
 `page check` writes the page to `.look/` next to your file. Open it in a browser once.
 Your own files never change.
 
@@ -25,6 +26,11 @@ A mistake names its place and the closest right word (`PAGE_CONTENT_INVALID`, ex
 parts[0].sections[0].items[2].moves[0].spot: goes past the right edge (97 + 8 > 100)
 parts[0].sections[0].items[0].moves[0].act: "swich" is not a known action. Did you mean "switch"?
 ```
+
+After `page publish` the page is on the Ticket, under **Pages**, for staff only. The answer
+has `appUrl`, the address that opens it in the app. Published pages do not change: to
+correct one, publish again and remove the old one. More in
+[ticket-cli.md](ticket-cli.md#template-pages).
 
 ## The content file
 
@@ -93,6 +99,8 @@ Limits are in `shared/page-templates/limits.ts`. They are short on purpose.
 | `shared/page-templates/client/`, `style/` | Motion and styles. Each page carries only what its parts use |
 | `shared/node/template-picture.ts` | Size, format and background colours of a picture |
 | `scripts/ticket/page-template.ts` | The commands |
+| `convex/page_drawing.ts` | The same drawing on the server, when a page is published |
+| `src/features/pages/page-viewer.tsx` | The page inside the app |
 
 After a change in `client/`, `style/` or `icon-names.ts` run `pnpm pages:build` and commit
 the `*.generated.ts` files; a test fails when they are old. The words are in the HTML

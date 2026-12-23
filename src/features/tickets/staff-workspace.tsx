@@ -55,6 +55,7 @@ const LineSettings = lazy(() => import("@/features/line/line-settings").then(mod
 const ConnectT3Code = lazy(() => import("@/features/t3/connect-t3-code").then(module => ({ default: module.ConnectT3Code })));
 const RoutingWorkspace = lazy(() => import("@/features/routing/routing-workspace").then(module => ({ default: module.RoutingWorkspace })));
 const StaffHealth = lazy(() => import("@/features/operations/staff-health").then(module => ({ default: module.StaffHealth })));
+const PageViewer = lazy(() => import("@/features/pages/page-viewer").then(module => ({ default: module.PageViewer })));
 const TeamAdministration = lazy(() => import("@/components/account-dialogs").then(module => ({ default: module.TeamAdministration })));
 
 type TicketId = Id<"tickets">;
@@ -326,7 +327,10 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     onToggleFocus={nav.view === "focus" ? nav.leaveFocus : nav.enterFocus}
     statusRecovery={selectedId ? moves.recoveryFor(selectedId) : null} statusBusy={Boolean(selected && busy.has(selected._id))}
     onPrevious={previous ? () => nav.changeTicket(previous) : undefined} onNext={next ? () => nav.changeTicket(next) : undefined}
-    initialSection={nav.section} onMove={(_id, status) => { if (selected) void moveItem(selected, status); }} onArchive={archiveItem} onRestore={restoreItem} />;
+    initialSection={nav.section} onMove={(_id, status) => { if (selected) void moveItem(selected, status); }} onArchive={archiveItem} onRestore={restoreItem}
+    onOpenPage={nav.openPage} overlay={selected && nav.page && <Suspense fallback={null}>
+      <PageViewer key={nav.page} ticketId={selected._id} pageId={nav.page as Id<"ticketPages">} onClose={nav.closePage} />
+    </Suspense>} />;
 
   return <main className="aurora-canvas min-h-screen">
     <a href={`#${skipTarget}`} className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-background focus:p-3 focus:ring-2" onClick={event => {

@@ -499,6 +499,28 @@ link can open the page.
   access before reading the upload and again when committing the page. Archive hides every
   page of the Ticket; restore brings the same links back. Revocation is permanent.
 
+### Template pages
+
+`page publish` also takes the JSON content file of a [template page](page-templates.md).
+The server reads it again, draws the page and stores it. No HTML is sent.
+
+```bash
+./ticket page publish POS-0007 ./my-result/result.json
+```
+
+```json
+{"ok":true,"deployment":"dev","ticket":"POS-0007","title":"Deposits when booking","template":"result","audience":"staff","appUrl":"https://<app>/staff?project=POS&ticket=…&page=…","pageId":"kh7…","entry":"index.html","fileCount":5,"totalBytes":142000,"created":true,"requestId":"…"}
+```
+
+- A template page starts with **only staff**. It has no link for others; `appUrl` opens
+  it inside the app for a signed-in staff member. A customer sees nothing of it.
+- `page list` shows its title and who sees it. `page revoke` removes it for good.
+- Limits: 120 pictures, 10 MiB, 20 template pages per Ticket, counted apart from HTML pages.
+- Mistakes in the content return `PAGE_CONTENT_INVALID` (exit 3) with every place at once.
+- `DEPLOYMENT_OUTDATED` or `PAGE_HOST_NOT_CONFIGURED` (exit 4) mean that this deployment
+  cannot store template pages yet. HTML pages still work there.
+- Its files are behind the page Worker: [page-files.md](page-files.md).
+
 ### HTTP API
 
 The CLI and the Ticket UI share one route on the deployment's HTTP host
@@ -514,6 +536,10 @@ entry    = reports/index.html
 manifest = [{"part":"f0","path":"reports/index.html"},{"part":"f1","path":"assets/site.css"}]
 f0, f1   = file bytes (each field exactly once)
 ```
+
+For a template page, send `page` (the text of the content file) instead of `entry`, and in
+`manifest` only its pictures, each with the path the content file uses. A `400` for the
+content carries `"problems": ["parts[0]…: …"]`.
 
 The route verifies the access token like any browser call and forwards that
 identity to every internal step, so the live session and admission are checked

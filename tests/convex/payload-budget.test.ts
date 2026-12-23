@@ -109,3 +109,27 @@ test("Ticket workspace queries stay within their UTF-8 JSON payload budgets", as
   expect(detail?._id).toBe(id);
   expect(activity.page.length).toBeGreaterThan(0);
 });
+
+// A Ticket with every template page it may have, each with the longest title in both languages and all its pictures.
+const TEMPLATE_LIST_BYTES = 8_700;
+
+test("a full list of template pages carries titles, never the files behind them", async () => {
+  const t = identityTest(modules);
+  const seed = await t.mutation(internal.seed.install, {});
+  const [staff, customer] = seed.sessions, id = seed.tickets[1];
+  await t.run(async ctx => {
+    const { projectId } = (await ctx.db.get(id))!;
+    const files = Array.from({ length: 121 }, (_, index) => ({ path: `${String(index).padStart(16, "0")}.avif`, sha256: "a".repeat(64), size: 80_000, contentType: "image/avif" }));
+    for (let index = 0; index < 20; index++) await ctx.db.insert("ticketPages", {
+      ticketId: id, projectId, requestId: `page-${index}`, actorRole: "staff", sessionId: (await ctx.db.query("sessionAdmissions").first())!._id, inputDigest: "b".repeat(64), entryPath: "index.html", state: "published",
+      audience: "staff", template: "result", title: { th: "ก".repeat(60), en: "E".repeat(60) }, folder: `pages/${index}/${"c".repeat(16)}`,
+      manifest: [], files, discarded: [], totalBytes: 9_000_000, createdAt: index, updatedAt: index, expiresAt: index, publishedAt: index,
+    });
+  });
+  const list = await t.query(api.pages.listTicketPages, { token: staff, id });
+  expect(list).toHaveLength(20);
+  const bytes = new TextEncoder().encode(JSON.stringify(list)).length;
+  expect(bytes, `${bytes} B observed`).toBeLessThanOrEqual(TEMPLATE_LIST_BYTES);
+  expect(JSON.stringify(list)).not.toContain(".avif");
+  expect(await t.query(api.pages.listTicketPages, { token: customer, id })).toEqual([]);
+});

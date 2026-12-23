@@ -1,5 +1,5 @@
 import { AlertDialog } from "@/components/ui/alert-dialog";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants, IconButton } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
@@ -7,11 +7,12 @@ import { Select } from "@/components/ui/select";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { Id } from "@convex/_generated/dataModel";
 import type { Ticket } from "@/lib/types";
-import { Copy, ExternalLink, FileCode2, FolderOpen, Link2Off, Upload, X } from "lucide-react";
+import { Copy, ExternalLink, FileCode2, FolderOpen, Link2Off, Trash2, Upload, X } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
-import { defaultPageEntry, isHiddenPagePath, isPageHtml } from "../../../shared/ticket-pages";
+import { defaultPageEntry, isHiddenPagePath, isPageHtml, pageName } from "../../../shared/ticket-pages";
+import { pageIcon } from "@/features/pages/page-icon";
 import { publishTicketPage, useTicketPages, type TicketPage } from "./adapters/pages";
 import { publishPageSelection, type PageSelection } from "./page-publish";
 
@@ -36,12 +37,14 @@ async function preparePageAssetLazy(file: File, type: Parameters<typeof import("
   return (await import("@/lib/optimize-image")).preparePageAsset(file, type);
 }
 
-export function TicketPages({ ticket, staff, onPublished, onPublishingChange }: {
+export function TicketPages({ ticket, staff, onOpenPage, onPublished, onPublishingChange }: {
   ticket: Ticket; staff: boolean;
+  /** Shows a template page over the Ticket. */
+  onOpenPage?: (pageId: Id<"ticketPages">) => void;
   onPublished?: (pageId: Id<"ticketPages">) => void;
   onPublishingChange?: (active: boolean) => void;
 }) {
-  const { t, formatDate } = useI18n();
+  const { t, language, formatDate } = useI18n();
   const canPublish = staff && ticket.lifecycle === "active";
   const { pages, target, revoke, accessToken } = useTicketPages(ticket._id, canPublish, !onPublished);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -49,6 +52,7 @@ export function TicketPages({ ticket, staff, onPublished, onPublishingChange }: 
   const [error, setError] = useState("");
   const [revoking, setRevoking] = useState<TicketPage | null>(null);
   const entryId = useId();
+  const nameOf = (page: TicketPage) => page.title === undefined ? page.entryPath : pageName(page.title, language);
   const htmlPaths = selection?.files.map(file => file.path).filter(isPageHtml) ?? [];
 
   function choose(list: FileList | null, folder: boolean) {
@@ -96,9 +100,10 @@ export function TicketPages({ ticket, staff, onPublished, onPublishingChange }: 
   }
 
   async function confirmRevoke(page: TicketPage) {
+    const done = t(page.template ? "pageRemoved" : "linkRevoked");
     try {
       await revoke({ pageId: page._id });
-      toast.success(t("linkRevoked"));
+      toast.success(done);
     } catch (failed) {
       setError(localizeError(failed, t));
     }
@@ -110,7 +115,8 @@ export function TicketPages({ ticket, staff, onPublished, onPublishingChange }: 
 
       {pages?.length ? (
         <ul className="divide-y">
-          {pages.map(page => (
+          {pages.map(page => page.template ? <TemplateRow key={page._id} page={page} name={nameOf(page)} onOpen={onOpenPage && ticket.lifecycle === "active" ? () => onOpenPage(page._id) : undefined}
+            onRemove={canPublish ? () => setRevoking(page) : undefined} /> : (
             <li key={page._id} className="space-y-2 py-2.5">
               <div className="min-w-0">
                 <p className="truncate font-mono text-sm font-medium" title={page.entryPath}>{page.entryPath}</p>
@@ -123,7 +129,7 @@ export function TicketPages({ ticket, staff, onPublished, onPublishingChange }: 
                   className={buttonVariants({ variant: "outline", size: "sm" })}>
                   <ExternalLink /> {t("openPage")}
                 </a>
-                <Button type="button" variant="outline" size="sm" aria-label={t("copyLinkNamed", { name: page.entryPath })} onClick={() => void copy(page.url)}>
+                <Button type="button" variant="outline" size="sm" aria-label={t("copyLinkNamed", { name: page.entryPath })} onClick={() => { if (page.url) void copy(page.url); }}>
                   <Copy /> {t("copyLink")}
                 </Button>
                 <Button type="button" variant="outline" size="sm" className="text-destructive hover:text-destructive"
@@ -181,11 +187,26 @@ export function TicketPages({ ticket, staff, onPublished, onPublishingChange }: 
       <AlertDialog
         open={revoking !== null}
         onOpenChange={open => { if (!open) setRevoking(null); }}
-        title={t("revokeLink")}
-        description={t("revokeLinkConfirm", { name: revoking?.entryPath ?? "" })}
-        confirmLabel={t("revokeLink")}
+        title={t(revoking?.template ? "removePage" : "revokeLink")}
+        description={t(revoking?.template ? "removePageConfirm" : "revokeLinkConfirm", { name: revoking ? nameOf(revoking) : "" })}
+        confirmLabel={t(revoking?.template ? "removePage" : "revokeLink")}
         onConfirm={() => { if (revoking) void confirmRevoke(revoking); }}
       />
     </div>
   );
+}
+
+/** A page made from a template: its name, who can open it, and one large button. */
+function TemplateRow({ page, name, onOpen, onRemove }: { page: TicketPage; name: string; onOpen?: () => void; onRemove?: () => void }) {
+  const { t, formatDate } = useI18n();
+  const Icon = pageIcon(page.template);
+  return <li className="flex min-w-0 items-center gap-2.5 py-2.5">
+    <Icon aria-hidden className="size-5 shrink-0 text-primary" />
+    <div className="min-w-0 flex-1">
+      <p className="break-words text-sm font-medium leading-5">{name}</p>
+      <p className="text-xs leading-5 text-muted-foreground">{page.audience === "staff" ? `${t("pageStaffOnly")} · ` : ""}{formatDate(page.publishedAt)}</p>
+    </div>
+    {onOpen && <Button type="button" variant="outline" size="sm" aria-label={t("openPageNamed", { name })} onClick={onOpen}>{t("openPage")}</Button>}
+    {onRemove && <IconButton size="sm" className="text-muted-foreground" label={t("removePageNamed", { name })} onClick={onRemove}><Trash2 /></IconButton>}
+  </li>;
 }

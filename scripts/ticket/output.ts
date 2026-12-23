@@ -11,7 +11,7 @@ import { formatTicketNumber } from "../../shared/ticket-numbers";
 import type { TicketContent } from "../../convex/ticket_requests";
 import type { Deployment } from "./deployment";
 import type { TicketCliError } from "./errors";
-import type { CurrentSession, TicketAsk, TicketDocument } from "./remote";
+import type { CurrentSession, TicketAsk, TicketDocument, TicketPage, TicketPagePublishResult } from "./remote";
 import { toPublicTicketStatus } from "../../shared/ticket-status-words";
 
 /** One compact JSON object plus the trailing newline. */
@@ -157,16 +157,17 @@ export function answersOutput(deployment: Deployment, ticket: string, asks: Tick
   })) };
 }
 
-type PublishedPage = { pageId: string; url: string; entry: string; fileCount: number; totalBytes: number; publishedAt: number };
-
-export function pagePublishOutput(deployment: Deployment, ticket: string, page: PublishedPage & { created: boolean; requestId: string }) {
-  return { ok: true as const, deployment, ticket, url: page.url, pageId: page.pageId, entry: page.entry,
-    fileCount: page.fileCount, totalBytes: page.totalBytes, created: page.created, requestId: page.requestId };
+/** Only a page with an address for everybody has a `url`. A template page also says who may open it, and where staff see it. */
+function pageFacts({ pageId, url, entry, fileCount, totalBytes, template, title, audience, appUrl }: TicketPage) {
+  return { ...(url ? { url } : {}), pageId, entry, fileCount, totalBytes, ...(template ? { template, title, audience, appUrl } : {}) };
 }
 
-export function pageListOutput(deployment: Deployment, ticket: string, pages: PublishedPage[]) {
-  return { ok: true as const, deployment, ticket, count: pages.length, pages: pages.map(page => ({
-    pageId: page.pageId, url: page.url, entry: page.entry, fileCount: page.fileCount, totalBytes: page.totalBytes, publishedAt: page.publishedAt })) };
+export function pagePublishOutput(deployment: Deployment, ticket: string, page: TicketPagePublishResult, warnings: string[] = []) {
+  return { ok: true as const, deployment, ticket, ...pageFacts(page), created: page.created, requestId: page.requestId, ...(warnings.length ? { warnings } : {}) };
+}
+
+export function pageListOutput(deployment: Deployment, ticket: string, pages: TicketPage[]) {
+  return { ok: true as const, deployment, ticket, count: pages.length, pages: pages.map(page => ({ ...pageFacts(page), publishedAt: page.publishedAt })) };
 }
 
 export function pageRevokeOutput(deployment: Deployment, ticket: string, pageId: string, revoked: boolean) {

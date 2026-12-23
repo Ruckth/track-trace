@@ -18,10 +18,11 @@ declare module "@tanstack/react-router" {
     /** The issue whose page is one step back, when a question was opened from it. */
     workspaceAskFromTicket?: string;
     workspaceStaffQueryId?: string;
+    workspacePagePushed?: boolean;
   }
 }
 
-const closedTicket = { ticket: undefined, section: undefined, ask: undefined };
+const closedTicket = { ticket: undefined, section: undefined, ask: undefined, page: undefined };
 
 function workspaceSearch(role: "staff" | "customer", search: Record<string, unknown>): WorkspaceSearch {
   return role === "staff" ? staffWorkspaceSearch(search) : customerWorkspaceSearch(search);
@@ -51,6 +52,7 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
     openedFromList?: boolean;
     askPushed?: boolean;
     askFromTicket?: string;
+    pagePushed?: boolean;
     privateQuery?: string;
   }) => {
     const current = router.state.location;
@@ -77,6 +79,7 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
         options?.replace ? previous.workspaceTicketFromList : undefined : undefined,
       workspaceAskPushed: next.ask ? options?.askPushed || (options?.replace ? previous.workspaceAskPushed : undefined) : undefined,
       workspaceAskFromTicket: next.ask ? options?.askFromTicket ?? (options?.replace ? previous.workspaceAskFromTicket : undefined) : undefined,
+      workspacePagePushed: next.page ? options?.pagePushed || (options?.replace ? previous.workspacePagePushed : undefined) : undefined,
     });
     return router.navigate({ to, search: to === APP_PATHS.staffLineSettings && previous.project === next.project
       ? { ...next, bot: current.search.bot } : next, state, replace: options?.replace, resetScroll: false });
@@ -147,9 +150,16 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
     leaveFocus: () => update(search => ({ ...search, view: listView }), { replace: true }),
     openTicket: (id: Id<"tickets">, section?: "media", newProject?: { key: string; view?: ListView }) =>
       update(search => ({
-        ...(newProject ? projectWorkspaceSearch(search, newProject.key, newProject.view) : search), ticket: id, section, ask: undefined,
+        ...(newProject ? projectWorkspaceSearch(search, newProject.key, newProject.view) : search), ticket: id, section, ask: undefined, page: undefined,
       }), { replace: Boolean(ticket && !newProject), openedFromList: !ticket && !newProject }),
-    changeTicket: (id: Id<"tickets">) => update(search => ({ ...search, ticket: id, section: undefined, ask: undefined }), { replace: true }),
+    changeTicket: (id: Id<"tickets">) => update(search => ({ ...search, ticket: id, section: undefined, ask: undefined, page: undefined }), { replace: true }),
+    page: ticket ? search.page : undefined,
+    openPage: (page: Id<"ticketPages">) => update(search => ({ ...search, page }), { pagePushed: true }),
+    /** Back to the Ticket; an address that named the page lands there too. */
+    closePage: () => {
+      if (location.state.workspacePagePushed) router.history.back();
+      else update(search => ({ ...search, page: undefined }), { replace: true });
+    },
     ask: ticket ? search.ask : undefined,
     /** Opens one question set; `replace` moves on to the next one without a new history entry. */
     openAsk: (id: Id<"tickets">, ask: string, options?: { replace?: boolean }) =>

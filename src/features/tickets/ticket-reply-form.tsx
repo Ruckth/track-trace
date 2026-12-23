@@ -79,6 +79,8 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   const [pageUploadBusy, setPageUploadBusy] = useState(false);
   const [sent, setSent] = useState<"replySent" | "questionSent">();
   const pages = useConversationPages(ticket._id, role === "staff" && mediaEnabled && (pickingPage || link?.kind === "page"));
+  // A page only staff can open cannot go to the customer in a reply.
+  const linkable = pages?.filter(page => page.url);
   const activeAnnotations = (ticket.annotations ?? []).filter(isActiveAnnotation);
   const progress = state.progress;
   const busy = isDraftSubmitting(state);
@@ -277,8 +279,8 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
             owner.setError(null);
             setSent(undefined);
           }}>
-          <option value="">{t(!pages ? "syncing" : pages.length ? "threadSelectPage" : "threadPublishFirst")}</option>
-          {pages?.map(page => <option key={page._id} value={page._id}>{page.entryPath} · {formatDate(page.publishedAt)}</option>)}
+          <option value="">{t(!pages ? "syncing" : linkable?.length ? "threadSelectPage" : "threadPublishFirst")}</option>
+          {linkable?.map(page => <option key={page._id} value={page._id}>{page.entryPath} · {formatDate(page.publishedAt)}</option>)}
         </Select>
       </Field>
       <Button type="button" variant="outline" onClick={() => setPublishingPage(true)}>{t("publishPage")}</Button>

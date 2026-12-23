@@ -37,6 +37,10 @@ export type DetailNavigation = {
   /** Customer only: opened to write the reply the team asked for. */
   focusReply?: boolean;
   onReplyFocused?: () => void;
+  /** Opens a template page over this Ticket. */
+  onOpenPage?: (pageId: Id<"ticketPages">) => void;
+  /** What lies over this Ticket, such as an open page. Inside, so closing it never closes the Ticket too. */
+  overlay?: ReactNode;
 };
 export type StaffDetailActions = {
   statusBusy?: boolean;
@@ -82,6 +86,7 @@ export function TicketDetailPanel(props: PanelProps) {
     {ticket && <TicketListNotice key={`notice-${ticketId}`} inResults={props.inResults} archived={ticket.lifecycle === "archived"} />}
     {ticket ? <DetailContent key={ticket._id} {...props} ticket={ticket} onViewerChange={handle => { viewer.current = handle; }} heading={heading} fallback={<Loading rows={2} />} />
       : ticket === undefined ? <Loading rows={2} /> : <Notice>{t("ticketMissing")}</Notice>}
+    {ticket && props.overlay}
   </>;
   if (inline) return <section id={props.role === "customer" ? "customer-ticket-detail" : "staff-ticket-detail"} tabIndex={-1} ref={panel} onKeyDown={event => {
     if (event.key === "Escape" && !event.defaultPrevented && !(event.target as Element).closest("[role=dialog], [role=alertdialog]")) {

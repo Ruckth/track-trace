@@ -26,7 +26,7 @@ const STAFF_ONLY_KEYS: readonly TranslationKey[] = [
   // Operations health.
   "healthSuperseded", "healthPurge", "healthPurgeBlocked", "healthPurgeConfirm", "healthRepairRequired",
   // Project administration and hosted-page publishing.
-  "newProjectDescription", "noProjectsStaff", "projectMembersDescription", "pageLimit",
+  "newProjectDescription", "noProjectsStaff", "projectMembersDescription", "pageLimit", "pageTemplateLimit",
 ];
 
 const mentionsTicket = (key: TranslationKey) => languages.some(language => forbidden.test(translations[language][key] ?? ""));

@@ -432,11 +432,15 @@ export function ticketKeyMutation<A extends PropertyValidators, R>(definition: D
   }), "ticketKeyMutation");
 }
 
-/** Hosted Ticket pages: publishing checks the forwarded JWT; serving is the capability-URL reader. */
+/**
+ * Hosted Ticket pages: publishing checks the forwarded JWT; serving is the capability-URL reader.
+ * Only the page Worker asks `view`, with the secret both sides hold.
+ */
 export const pageRoutes = {
   publish: { pathPrefix: "/v1/tickets/", method: "POST" satisfies RoutableMethod, credentialClass: "convex-auth", operation: "pages:publish" },
   preflight: { pathPrefix: "/v1/tickets/", method: "OPTIONS" satisfies RoutableMethod, credentialClass: "cors", operation: "pages:preflight" },
   serve: { pathPrefix: "/p/", method: "GET" satisfies RoutableMethod, credentialClass: "share-key", operation: "pages:serve" },
+  view: { pathPrefix: "/v1/page-views/", method: "GET" satisfies RoutableMethod, credentialClass: "page-worker", operation: "pages:view" },
 } as const;
 
 export const lineWebhookRoute = {

@@ -260,10 +260,10 @@ export const COMMAND_REGISTRY = [
   },
   {
     name: "page publish",
-    summary: "Publish an HTML file or folder as a hosted page on a Ticket and print its link.",
+    summary: "Publish a template's content file, or an HTML file or folder, as a page on a Ticket and print where it opens.",
     authentication: "staff",
     interactive: false,
-    arguments: [TICKET_ARGUMENT, { name: "path", description: "An HTML file, or a folder containing the entry HTML and its assets.", required: true }],
+    arguments: [TICKET_ARGUMENT, { name: "path", description: "A template's .json content file, an HTML file, or a folder containing the entry HTML and its assets.", required: true }],
     options: [
       { name: "--entry", value: "relative-path", description: "Entry HTML inside the folder; required when it is ambiguous." },
       { name: "--request-id", value: "id", description: "Retry key; generated when omitted. Reuse it to retry the same page." },

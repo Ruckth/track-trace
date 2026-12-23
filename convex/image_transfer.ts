@@ -13,11 +13,15 @@ const CHUNK_BYTES = 512 * 1024;
 // transfers are paced to about half of that so the page's own writes still fit.
 const spaceChunkWrites = () => new Promise<void>(resolve => setTimeout(resolve, 250));
 
+export const INLINE_BYTES = 3 * 1024 * 1024;
+
+/** `room` is what is left of the inline budget when one call carries several images. */
 export async function packImage(
   ctx: ActionCtx,
   bytes: ArrayBuffer,
+  room = INLINE_BYTES,
 ): Promise<Transfer> {
-  if (bytes.byteLength <= 3 * 1024 * 1024) return bytes;
+  if (bytes.byteLength <= room) return bytes;
   const chunks: Id<"imageChunks">[] = [];
   for (let start = 0; start < bytes.byteLength; start += CHUNK_BYTES) {
     if (start) await spaceChunkWrites();

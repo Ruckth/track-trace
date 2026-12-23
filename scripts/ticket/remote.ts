@@ -9,6 +9,7 @@
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { ConvexHttpClient } from "convex/browser";
 import { ConvexError } from "convex/values";
+import { errorCode } from "../../shared/errors";
 import { api } from "../../convex/_generated/api";
 import type { TicketDetail } from "../../shared/ticket-contracts";
 import type { Id } from "../../convex/_generated/dataModel";
@@ -16,7 +17,7 @@ import type { TicketRef } from "./cli";
 import type { TicketMediaItem } from "./images";
 import type { PageBundle } from "./pages";
 import type { PlanInput, StepUpdate } from "../../shared/ticket-steps";
-import { pageFormData } from "../../shared/ticket-pages";
+import { pageFormData, templateFormData, type PageAudience, type PageTitle } from "../../shared/ticket-pages";
 import type { AskQuestion } from "../../shared/customer-asks";
 import { toStoredTicketStatus, type TicketStatus } from "../../shared/ticket-status-words";
 
@@ -52,8 +53,11 @@ export type TicketAttachInput = TicketUploadCredentials & {
   media: TicketMediaItem[];
 };
 
-export type TicketPage = { pageId: string; url: string; entry: string; fileCount: number; totalBytes: number; publishedAt: number };
+export type TicketPage = { pageId: string; url?: string; entry: string; fileCount: number; totalBytes: number; publishedAt: number;
+  /** Only for a template page: `appUrl` is where staff open it. */
+  template?: string; title?: PageTitle; audience?: PageAudience; appUrl?: string };
 export type TicketPagePublishInput = { ticket: string; requestId: string; bundle: PageBundle };
+export type TicketTemplatePublishInput = { ticket: string; requestId: string; source: string; pictures: Array<{ name: string; bytes: Uint8Array }> };
 export type TicketPagePublishResult = TicketPage & { created: boolean; requestId: string };
 
 export type TicketSteps = FunctionReturnType<typeof api.steps.read>;
@@ -87,6 +91,7 @@ export interface TicketRemote {
   listAsks(url: string, token: string, id: TicketDocument["_id"]): Promise<TicketAsk[]>;
   publishPage(url: string, token: string, input: TicketPagePublishInput): Promise<TicketPagePublishResult>;
   /** A page only staff can open, for a step to link to. */
+  publishTemplate(url: string, token: string, input: TicketTemplatePublishInput): Promise<TicketPagePublishResult>;
   publishStepPage(url: string, token: string, input: TicketPagePublishInput): Promise<Id<"ticketPages">>;
   listPages(url: string, token: string, id: TicketDocument["_id"]): Promise<TicketPage[]>;
   revokePage(url: string, token: string, pageId: string): Promise<boolean>;
@@ -105,6 +110,8 @@ type ArchivedVisibility = { before: boolean; after: boolean };
 const WITHIN_ACTIVE: ArchivedVisibility = { before: false, after: false };
 const ARCHIVING: ArchivedVisibility = { before: false, after: true };
 const RESTORING: ArchivedVisibility = { before: true, after: false };
+
+const bundleForm = (bundle: PageBundle) => pageFormData(bundle.entry, bundle.files.map(file => ({ path: file.path, blob: new Blob([file.bytes as BlobPart]) })));
 
 export class ConvexTicketRemote implements TicketRemote {
   /** A fresh client per call: the access JWT travels only as its auth header. */
@@ -256,28 +263,41 @@ export class ConvexTicketRemote implements TicketRemote {
    * read from the deployment, so local and hosted backends need no extra setting.
    */
   async publishPage(url: string, token: string, input: TicketPagePublishInput) {
-    return await this.sendPage<TicketPagePublishResult>(url, token, input);
+    return await this.sendPage<TicketPagePublishResult>(url, token, input, bundleForm(input.bundle));
+  }
+
+  /** The content file and its pictures. The deployment checks them and draws the page itself. */
+  async publishTemplate(url: string, token: string, input: TicketTemplatePublishInput) {
+    const form = templateFormData(input.source, input.pictures.map(picture => ({ path: picture.name, blob: new Blob([picture.bytes as BlobPart]) })));
+    try { return await this.sendPage<TicketPagePublishResult>(url, token, input, form); }
+    catch (error) {
+      // A deployment from before template pages does not know the `page` field.
+      throw errorCode(error) === "PAGE_FORM_INVALID" ? new ConvexError({ code: "PAGE_TEMPLATES_MISSING" }) : error;
+    }
   }
 
   async publishStepPage(url: string, token: string, input: TicketPagePublishInput) {
-    return (await this.sendPage<{ pageId: string }>(url, token, input, { "X-Ticket-Page-Audience": "staff" })).pageId as Id<"ticketPages">;
+    return (await this.sendPage<{ pageId: string }>(url, token, input, bundleForm(input.bundle), { "X-Ticket-Page-Audience": "staff" })).pageId as Id<"ticketPages">;
   }
 
-  private async sendPage<Result>(url: string, token: string, input: TicketPagePublishInput, extra: Record<string, string> = {}): Promise<Result> {
+  private async sendPage<Result>(url: string, token: string, input: { ticket: string; requestId: string }, form: FormData, extra: Record<string, string> = {}): Promise<Result> {
     const { siteUrl } = await this.client(url, token).query(api.pages.publishTarget, {});
-    const form = pageFormData(input.bundle.entry, input.bundle.files.map(file => ({ path: file.path, blob: new Blob([file.bytes as BlobPart]) })));
     const response = await fetch(`${siteUrl}/v1/tickets/${encodeURIComponent(input.ticket)}/pages`, {
       method: "POST", headers: { Authorization: `Bearer ${token}`, "X-Ticket-Image-Policy": "v1", "Idempotency-Key": input.requestId, ...extra }, body: form,
     });
-    const body = await response.json().catch(() => null) as ({ ok: true } & Result) | { ok: false; code?: string } | null;
-    if (!response.ok || !body?.ok) throw new ConvexError({ code: body && !body.ok && body.code ? body.code : "PAGE_PUBLISH_UNKNOWN" });
+    const body = await response.json().catch(() => null) as ({ ok: true } & Result) | { ok: false; code?: string; problems?: string[] } | null;
+    if (!response.ok || !body?.ok) {
+      const refused = body && !body.ok ? body : undefined;
+      throw new ConvexError({ code: refused?.code || "PAGE_PUBLISH_UNKNOWN",
+        ...(refused?.problems?.length ? { detail: `The deployment refused the content file:\n${refused.problems.map(line => `  ${line}`).join("\n")}` } : {}) });
+    }
     const { ok: _ok, ...page } = body;
     return page as Result;
   }
 
   async listPages(url: string, token: string, id: TicketDocument["_id"]) {
     const pages = await this.client(url, token).query(api.pages.listTicketPages, { id });
-    return pages.map(page => ({ pageId: page._id, url: page.url, entry: page.entryPath, fileCount: page.fileCount, totalBytes: page.totalBytes, publishedAt: page.publishedAt }));
+    return pages.map(({ _id, entryPath, ...page }) => ({ ...page, pageId: _id, entry: entryPath }));
   }
 
   async revokePage(url: string, token: string, pageId: string) {

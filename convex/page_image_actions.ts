@@ -1,6 +1,6 @@
 "use node";
 
-import { imageTransfer, packImage, unpackImage } from "./image_transfer";
+import { imageTransfer, INLINE_BYTES, packImage, unpackImage } from "./image_transfer";
 import { ConvexError, v } from "convex/values";
 import { internalJobAction } from "./functions";
 import {
@@ -9,6 +9,8 @@ import {
   PAGE_LIMITS,
 } from "../shared/ticket-pages";
 import { optimizeImage } from "../shared/node/optimize-image";
+import { prepareTemplatePicture } from "../shared/node/template-picture";
+import type { Box } from "../shared/page-templates/types";
 import { validatePreparedRaster } from "../shared/node/validate-raster";
 import { optimizeEmbeddedImages } from "../shared/html-images";
 import { inspectRaster } from "../shared/image-optimization";
@@ -83,5 +85,33 @@ export const prepare = internalJobAction({
       rasterType: output.rasterType,
       bytes: output.bytes ? await packImage(ctx, output.bytes) : undefined,
     };
+  },
+});
+
+type Transfer = Awaited<ReturnType<typeof packImage>>;
+export type TemplatePictureResult = { name: string } & (
+  | { error: string }
+  | { bytes: Transfer; type: "image/avif" | "image/webp"; width: number; height: number; papers: Record<string, string> }
+);
+
+/** Pictures of a template page: another size rule than HTML pages, and the colour around the places the page covers. */
+export const prepareTemplate = internalJobAction({
+  name: "page_image_actions:prepareTemplate",
+  args: { pictures: v.array(v.object({ name: v.string(), bytes: imageTransfer,
+    places: v.array(v.object({ box: v.array(v.number()), beside: v.boolean() })) })) },
+  handler: async (ctx, { pictures }): Promise<TemplatePictureResult[]> => {
+    const results: TemplatePictureResult[] = [];
+    let room = INLINE_BYTES;
+    // One after another: each picture is a few megabytes of pixels while it is open.
+    for (const { name, bytes, places } of pictures) {
+      const source = new Uint8Array(await unpackImage(ctx, bytes));
+      try {
+        const { bytes: done, type, width, height, papers } = await prepareTemplatePicture(source, places.map(place => ({ box: place.box as Box, beside: place.beside })));
+        const packed = await packImage(ctx, done.buffer, room);
+        if (!Array.isArray(packed)) room -= packed.byteLength;
+        results.push({ name, bytes: packed, type, width, height, papers });
+      } catch (error) { results.push({ name, error: error instanceof Error ? error.message : "" }); }
+    }
+    return results;
   },
 });

@@ -29,6 +29,8 @@ type DialogProps = {
   workspace?: boolean;
   /** With placement "fullscreen": room for two columns side by side. */
   wide?: boolean;
+  /** With placement "fullscreen": the content takes everything below the header, edge to edge, and scrolls itself. */
+  fill?: boolean;
   placement?: "center" | "side" | "fullscreen";
   children: React.ReactNode;
 };
@@ -72,7 +74,7 @@ function useStickyEdge(enabled: boolean) {
   return setEdge;
 }
 
-export function Dialog({ open, onOpenChange, title, description, actions, dismissible = true, keepMounted = false, mobileFullScreen = false, mobileWorkspace = false, workspace = false, wide = false, placement = "center", initialFocus, returnFocus, clearHeader = false, children }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, actions, dismissible = true, keepMounted = false, mobileFullScreen = false, mobileWorkspace = false, workspace = false, wide = false, fill = false, placement = "center", initialFocus, returnFocus, clearHeader = false, children }: DialogProps) {
   const { t } = useI18n();
   const finalFocus = useReturnFocus(open, returnFocus);
   const stickyEdge = useStickyEdge(clearHeader);
@@ -117,6 +119,7 @@ export function Dialog({ open, onOpenChange, title, description, actions, dismis
             : placement === "center" && "sm:bottom-auto sm:left-1/2 sm:right-auto sm:top-1/2 sm:w-[calc(100%-2rem)] sm:max-w-3xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:max-h-[calc(100dvh-2rem)]",
           mobileWorkspace && "max-sm:inset-x-0 max-sm:bottom-auto max-sm:top-[var(--dialog-top,0px)] max-sm:flex max-sm:h-[var(--dialog-height,100dvh)] max-sm:max-h-none max-sm:flex-col max-sm:overflow-hidden max-sm:rounded-none",
           workspace && placement === "fullscreen" && "sm:flex sm:flex-col sm:overflow-hidden",
+          fill && "flex h-dvh flex-col overflow-hidden",
           "motion-safe:transition-[transform,opacity] data-ending-style:opacity-0 data-starting-style:opacity-0",
         )}>
           <div ref={stickyEdge} className={cn("aurora-dialog-edge sticky top-0 z-20 flex shrink-0 items-center justify-between gap-3 border-b border-border/50 py-1.5 pe-2 ps-4", mobileWorkspace && "max-sm:pb-1 max-sm:ps-3 max-sm:pt-[calc(.25rem+env(safe-area-inset-top))]")}>
@@ -130,7 +133,7 @@ export function Dialog({ open, onOpenChange, title, description, actions, dismis
               <X aria-hidden />
             </BaseDialog.Close>
           </div>
-          <div className={cn("aurora-dialog-body p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]", placement === "fullscreen" && "mx-auto max-w-4xl", wide && "max-w-6xl", workspace && placement === "fullscreen" && "sm:flex sm:min-h-0 sm:w-full sm:flex-1 sm:flex-col", mobileWorkspace && "w-full max-sm:flex max-sm:min-h-0 max-sm:flex-1 max-sm:flex-col max-sm:overflow-y-auto max-sm:px-3 max-sm:pt-2 max-sm:pb-[calc(.5rem+env(safe-area-inset-bottom))]")}>{children}</div>
+          <div className={fill ? "flex min-h-0 flex-1 flex-col" : cn("aurora-dialog-body p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]", placement === "fullscreen" && "mx-auto max-w-4xl", wide && "max-w-6xl", workspace && placement === "fullscreen" && "sm:flex sm:min-h-0 sm:w-full sm:flex-1 sm:flex-col", mobileWorkspace && "w-full max-sm:flex max-sm:min-h-0 max-sm:flex-1 max-sm:flex-col max-sm:overflow-y-auto max-sm:px-3 max-sm:pt-2 max-sm:pb-[calc(.5rem+env(safe-area-inset-bottom))]")}>{children}</div>
         </BaseDialog.Popup>
       </BaseDialog.Portal>
     </BaseDialog.Root>

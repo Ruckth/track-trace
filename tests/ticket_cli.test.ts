@@ -9,9 +9,10 @@ import { ConvexTicketRemote } from "../scripts/ticket/remote";
 import * as uploadHandlers from "../convex/uploads";
 import * as pageHandlers from "../convex/pages";
 import * as stepHandlers from "../convex/steps";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { ValidatorJSON } from "convex/values";
 import { ConvexError } from "convex/values";
 import assert from "node:assert/strict";
@@ -23,9 +24,10 @@ import { EXIT, TicketCliError, remoteError, internalError } from "../scripts/tic
 import type { CredentialStore, StoredCredential } from "../scripts/ticket/keychain";
 import { COMMAND_REGISTRY, commandDiscoveryOutput, humanHelp } from "../scripts/ticket/registry";
 import type { TicketRef } from "../scripts/ticket/cli";
-import type { SessionTokens, TicketAttachInput, TicketDocument, TicketPagePublishInput, TicketRemote, TicketSteps } from "../scripts/ticket/remote";
+import type { SessionTokens, TicketAttachInput, TicketDocument, TicketPagePublishInput, TicketTemplatePublishInput, TicketRemote, TicketSteps } from "../scripts/ticket/remote";
 import { classifyRemoteError, runTicketCli, type TicketCliDeps } from "../scripts/ticket/run";
 import { toStoredTicketStatus, type TicketStatus } from "../shared/ticket-status-words";
+import { commandText } from "../shared/ticket-text";
 
 const HELP = humanHelp();
 
@@ -192,6 +194,12 @@ class FakeRemote implements TicketRemote {
     this.record("publishPage", url, token, input);
     if (this.pageError) throw this.pageError;
     return { ...this.pages[0], entry: input.bundle.entry, fileCount: input.bundle.files.length, totalBytes: input.bundle.totalBytes, created: true, requestId: input.requestId };
+  }
+  async publishTemplate(url: string, token: string, input: TicketTemplatePublishInput) {
+    this.record("publishTemplate", url, token, input);
+    if (this.pageError) throw this.pageError;
+    return { pageId: "page-id", entry: "index.html", fileCount: input.pictures.length + 1, totalBytes: 10, publishedAt: 1, template: "result", title: { th: "มัดจำ", en: "Deposits" },
+      audience: "staff" as const, appUrl: "https://app.example/staff?project=TKT&ticket=t&page=page-id", created: true, requestId: input.requestId };
   }
   async publishStepPage(url: string, token: string, input: TicketPagePublishInput) { this.record("publishStepPage", url, token, input); return "p1" as Awaited<ReturnType<TicketRemote["publishStepPage"]>>; }
   async listPages(url: string, token: string, id: TicketDocument["_id"]) { this.record("listPages", url, token, id); return this.pages; }
@@ -962,6 +970,37 @@ test("page publish reads a nested folder, validates locally and reports the link
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("page publish takes a template's content file: it is checked here, sent with prepared pictures, and starts with staff", async () => {
+  const { deps, remote } = fixture();
+  const example = fileURLToPath(new URL("../scripts/ticket/examples/result/result.json", import.meta.url));
+  const outcome = await runTicketCli(["page", "publish", "TKT-0007", example, "--request-id", "again"], deps);
+  assert.equal(outcome.exitCode, 0, outcome.stderr);
+  assert.deepEqual(JSON.parse(outcome.stdout), { ok: true, deployment: "dev", ticket: "TKT-0007", pageId: "page-id", entry: "index.html", fileCount: 5, totalBytes: 10,
+    template: "result", title: { th: "มัดจำ", en: "Deposits" }, audience: "staff", appUrl: "https://app.example/staff?project=TKT&ticket=t&page=page-id", created: true, requestId: "again" });
+  const input = remote.calls.find(call => call.method === "publishTemplate")!.args[2] as TicketTemplatePublishInput;
+  assert.equal(input.source, readFileSync(example, "utf8"));
+  assert.deepEqual(input.pictures.map(picture => picture.name).sort(), ["before.avif", "pay.avif", "settings.avif", "slip.avif"]);
+  assert.equal(commandText.published(JSON.parse(outcome.stdout)), "https://app.example/staff?project=TKT&ticket=t&page=page-id\npublished on TKT-0007 for staff only, 5 files, page page-id");
+  assert.equal(commandText.pages({ ticket: "TKT-0007", pages: [{ ...JSON.parse(outcome.stdout), publishedAt: 0 }, { pageId: "p2", url: "https://site.example/p/k/a.html", publishedAt: 0 }] }).replace(/1970-01-01[^)]*/g, "then"),
+    "https://app.example/staff?project=TKT&ticket=t&page=page-id (Deposits, staff only, page page-id, then)\nhttps://site.example/p/k/a.html (page p2, then)");
+
+  // A mistake stops it before anybody signs in or anything is sent.
+  const dir = pageFolder({ "wrong.json": '{ "template": "result" }' }), signedOut = fixture();
+  signedOut.credentials.values = {};
+  try {
+    const wrong = await runTicketCli(["page", "publish", "TKT-0007", join(dir, "wrong.json")], signedOut.deps);
+    assert.deepEqual([wrong.exitCode, JSON.parse(wrong.stderr).code, signedOut.remote.calls], [EXIT.invalidInput, "PAGE_CONTENT_INVALID", []]);
+    const entry = await runTicketCli(["page", "publish", "TKT-0007", join(dir, "wrong.json"), "--entry", "a.html"], signedOut.deps);
+    assert.deepEqual([entry.exitCode, JSON.parse(entry.stderr).code], [EXIT.usage, "PAGE_ENTRY_UNUSED"]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+
+  const says = async (error: Error) => { remote.pageError = error; const { exitCode, stderr } = await runTicketCli(["page", "publish", "TKT-0007", example], deps); return [exitCode, JSON.parse(stderr).code, JSON.parse(stderr).message]; };
+  assert.deepEqual((await says(new ConvexError({ code: "PAGE_TEMPLATES_MISSING" }))).slice(0, 2), [EXIT.remote, "DEPLOYMENT_OUTDATED"]);
+  assert.deepEqual((await says(new ConvexError({ code: "PAGE_HOST_NOT_CONFIGURED" }))).slice(0, 2), [EXIT.auth, "PAGE_HOST_NOT_CONFIGURED"]);
+  assert.deepEqual(await says(new ConvexError({ code: "PAGE_TEMPLATE_LIMIT_REACHED" })), [EXIT.invalidInput, "PAGE_TEMPLATE_LIMIT_REACHED", "A Ticket can have at most 20 template pages; revoke one first."]);
+  assert.deepEqual(await says(new ConvexError({ code: "PAGE_CONTENT_INVALID", detail: "The deployment refused the content file:\n  title: is missing" })), [EXIT.invalidInput, "PAGE_CONTENT_INVALID", "The deployment refused the content file:\n  title: is missing"]);
+});
+
 test("page publish rejects unsafe bundles before authentication and maps page conflicts", async () => {
   const { deps, remote, credentials } = fixture();
   credentials.values = {};
@@ -1026,6 +1065,13 @@ test("the page transport sends one bounded multipart request with bearer and ide
     assert.equal(form.get("entry"), "a b.html");
     assert.deepEqual(JSON.parse(String(form.get("manifest"))), [{ part: "f0", path: "a b.html" }, { part: "f1", path: "img/x.png" }]);
     assert.equal((form.get("f1") as File).size, 1);
+    await new ConvexTicketRemote().publishTemplate("https://fixture.convex.cloud", "staff", { ticket: "TKT-0007", requestId: "t", source: '{"a":1}', pictures: [{ name: "a b.avif", bytes: new Uint8Array([3]) }] });
+    const template = sent?.init.body as FormData;
+    assert.deepEqual([template.get("page"), template.get("entry"), JSON.parse(String(template.get("manifest")))], ['{"a":1}', null, [{ part: "f0", path: "a b.avif" }]]);
+    // A deployment from before template pages does not know the field.
+    const refusing = (body: object) => { globalThis.fetch = async () => new Response(JSON.stringify({ ok: false, ...body }), { status: 400 }); return new ConvexTicketRemote().publishTemplate("https://fixture.convex.cloud", "staff", { ticket: "TKT-0007", requestId: "t", source: "{}", pictures: [] }); };
+    await assert.rejects(refusing({ code: "PAGE_FORM_INVALID" }), (error: ConvexError<{ code: string }>) => error.data.code === "PAGE_TEMPLATES_MISSING");
+    await assert.rejects(refusing({ code: "PAGE_CONTENT_INVALID", problems: ["title: is missing"] }), (error: ConvexError<{ detail: string }>) => error.data.detail.endsWith("\n  title: is missing"));
     globalThis.fetch = async () => new Response(JSON.stringify({ ok: false, code: "PAGE_TOO_LARGE" }), { status: 413 });
     await assert.rejects(new ConvexTicketRemote().publishPage("https://fixture.convex.cloud", "staff", { ticket: "TKT-0007", requestId: "r", bundle }),
       (error: ConvexError<{ code: string }>) => error.data.code === "PAGE_TOO_LARGE");

@@ -3,6 +3,7 @@
  * per Ticket with the title last, so nothing needs quoting. Customer text is
  * always indented: it can never look like the tool's own output.
  */
+import { pageName, type PageAudience, type PageTitle } from "./ticket-pages";
 import type { ChangedTicket, CreatedTicket, FoundTickets, Overview, Ticket, TicketPreview, TicketRow } from "./ticket-agent";
 
 const DAY = 86_400_000;
@@ -66,7 +67,7 @@ function detail(ticket: Ticket, descriptionChars: number) {
       lines.push(`  [${stamp(message.at)} ${message.role}${extra ? `, ${extra}` : ""}]`, ...(message.body ? [indented(indented(message.body))] : []));
     }
   } else if (!ticket.canReply && !ticket.archived) lines.push("No customer is linked, so this Ticket takes no replies.");
-  if (ticket.pages.length) lines.push(`Pages (${ticket.pages.length}):`, ...ticket.pages.map(page => `  ${page.url} (${page.pageId})`));
+  if (ticket.pages.length) lines.push(`Pages (${ticket.pages.length}):`, ...ticket.pages.map(page => `  ${pageLine(page)}`));
   if (ticket.history.length) lines.push("History (newest first):", ...ticket.history.map(event =>
     `  ${stamp(event.at)} ${event.by}${event.key ? ` through key "${oneLine(event.key)}"` : ""} ${event.action}${event.from ? ` ${event.from} -> ${event.to}` : ""}`));
   return lines.join("\n");
@@ -88,6 +89,12 @@ export function errorText({ code, message, hint, requestId, cleanupUnknown }: Fa
     cleanupUnknown && "Uploaded files could not be confirmed as removed."].filter(Boolean).join("\n");
 }
 
+type ShownPage = { pageId: string; url?: string; appUrl?: string; audience?: PageAudience; title?: PageTitle };
+const OPENS: Record<PageAudience, string> = { staff: "staff only", customer: "staff and the customer" };
+const pageAddress = (page: ShownPage) => page.url ?? page.appUrl ?? "(open it on the Ticket)";
+const pageLine = (page: ShownPage, ...more: string[]) =>
+  `${pageAddress(page)} (${[page.title && oneLine(pageName(page.title)), page.audience && OPENS[page.audience], `page ${page.pageId}`, ...more].filter(Boolean).join(", ")})`;
+
 /** Text for the existing create, image, page and session commands. */
 export const commandText = {
   created: (value: CreatedTicket) =>
@@ -100,9 +107,10 @@ export const commandText = {
   pageChecked: (page: { template: string; page: string; steps: number; moves: number; pictures: number; codeBytes: number; warnings: string[] }) =>
     [`ok     ${page.template}, ${[page.steps && `${page.steps} steps`, page.moves && `${page.moves} moves`, `${page.pictures} pictures`].filter(Boolean).join(", ")}, ${Math.ceil(page.codeBytes / 1024)} KB without pictures`,
       `page   ${page.page}`, ...page.warnings.map(warning => `warn   ${warning}`)].join("\n"),
-  published: (page: { ticket: string; url: string; pageId: string; created: boolean; fileCount: number }) =>
-    `${page.url}\n${page.created ? "published" : "already published"} on ${page.ticket}, ${page.fileCount} files, page ${page.pageId}`,
-  pages: (value: { ticket: string; pages: Array<{ url: string; pageId: string; publishedAt: number }> }) =>
-    value.pages.length ? value.pages.map(page => `${page.url} (page ${page.pageId}, ${stamp(page.publishedAt)})`).join("\n") : `${value.ticket} has no published pages.`,
+  published: (page: ShownPage & { ticket: string; created: boolean; fileCount: number; warnings?: string[] }) =>
+    [pageAddress(page), `${page.created ? "published" : "already published"} on ${page.ticket}${page.audience ? ` for ${OPENS[page.audience]}` : ""}, ${page.fileCount} files, page ${page.pageId}`,
+      ...(page.warnings ?? []).map(warning => `warn   ${warning}`)].join("\n"),
+  pages: (value: { ticket: string; pages: Array<ShownPage & { publishedAt: number }> }) =>
+    value.pages.length ? value.pages.map(page => pageLine(page, stamp(page.publishedAt))).join("\n") : `${value.ticket} has no published pages.`,
   revoked: (value: { ticket: string; pageId: string }) => `page ${value.pageId} on ${value.ticket} no longer opens`,
 };

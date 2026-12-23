@@ -1,7 +1,7 @@
 /**
  * Hosted Ticket pages: reservation, staging, atomic publication, revocation and
- * reclaim. HTTP routes stage bytes in Convex File Storage; this module owns every
- * row transition and checks Ticket write access, Project access and lifecycle on
+ * reclaim. HTTP routes stage bytes in Convex File Storage, or behind the page
+ * Worker for a template page; this module owns every row transition and checks Ticket write access, Project access and lifecycle on
  * reservation and again on commit.
  */
 import { v } from "convex/values";
@@ -10,8 +10,11 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { actorFields, assertCanWriteTicket, type Actor } from "../authz";
 import { normalizeRequestId } from "../ticket_requests";
 import { formatTicketNumber, parseTicketReference } from "../../shared/ticket-numbers";
-import { PAGE_LIMITS, pageContentType, pageFingerprintInput, pageUrl, sha256Hex, validatePageBundle,
+import type { PageView } from "../../shared/page-pass";
+import { isPageSource, PAGE_LIMITS, pageContentType, pageFingerprintInput, pageUrl, sha256Hex, validatePageBundle, validateTemplateFiles,
   type PageManifestEntry } from "../../shared/ticket-pages";
+import { pageAddress, pageFilesHost, pageFolder, pageFrames } from "./page_files";
+import { internal } from "../_generated/api";
 import { mutationOperation, queryOperation } from "./operation";
 import { readableTicket, requireWritableTicket } from "./operations";
 import { requireUsableProject } from "./projects";
@@ -34,6 +37,10 @@ type Ctx = QueryCtx | MutationCtx;
 type AnyActor = Actor<Id<"customers">>;
 
 const manifestValidator = v.array(v.object({ path: v.string(), size: v.number(), sha256: v.string(), rasterType: v.optional(v.string()) }));
+const templateValidator = v.object({ name: v.string(), title: v.union(v.string(), v.object({ th: v.string(), en: v.string() })) });
+
+/** Everybody else reads a page's source as data, so its type says no more than that. */
+const storedType = (file: Pick<PageManifestEntry, "path" | "rasterType">) => file.rasterType ?? pageContentType(file.path) ?? "application/json; charset=utf-8";
 
 export function siteUrl() {
   const url = process.env.CONVEX_SITE_URL;
@@ -41,24 +48,28 @@ export function siteUrl() {
   return url.replace(/\/+$/, "");
 }
 
-function pageFacts(ticket: Doc<"tickets"> | null, row: Doc<"ticketPages">) {
+/** The address anyone may open. Only a page shared that way has one. */
+function linkOf(row: Doc<"ticketPages">) {
+  if (row.audience !== undefined || !row.shareKey) return undefined;
+  const site = row.folder ? pageFilesHost()?.url : siteUrl();
+  return site && pageUrl(site, row.shareKey, row.entryPath);
+}
+
+/** What a list or the publisher gets. No `url`: there is no address for everybody. `appUrl` is where staff see it, signed in. */
+function publishedPage(ticket: Doc<"tickets">, row: Doc<"ticketPages">, staff = true) {
+  const url = linkOf(row), [app] = pageFrames();
   return {
     _id: row._id,
     entryPath: row.entryPath,
-    fileCount: row.files.length,
+    fileCount: row.manifest.filter(file => !isPageSource(file.path)).length,
     totalBytes: row.totalBytes,
     publishedAt: row.publishedAt ?? row.createdAt,
-    ...(ticket ? { ticket: formatTicketNumber(ticket.ticketNumber, ticket.projectKey) } : {}),
+    ticket: formatTicketNumber(ticket.ticketNumber, ticket.projectKey),
+    ...(url ? { url } : {}),
+    ...(row.audience ? { audience: row.audience } : {}),
+    ...(row.template && row.title !== undefined ? { template: row.template, title: row.title, ...(app && staff ? { appUrl: `${app}/staff?project=${ticket.projectKey}&ticket=${row.ticketId}&page=${row._id}` } : {}) } : {}),
   };
 }
-
-function publicPage(ticket: Doc<"tickets"> | null, row: Doc<"ticketPages">) {
-  return { ...pageFacts(ticket, row), url: pageUrl(siteUrl(), row.shareKey!, row.entryPath) };
-}
-
-/** What the publisher gets back. A staff-only page has no address of its own. */
-const publishedPage = (ticket: Doc<"tickets">, row: Doc<"ticketPages">): ReturnType<typeof pageFacts> & { url?: string } =>
-  row.audience ? pageFacts(ticket, row) : publicPage(ticket, row);
 
 /** Private per-write marker carried in the stored blob's content type. Never served. */
 export function pageWriteType(marker: string) {
@@ -119,7 +130,8 @@ type PageWrite = NonNullable<Doc<"ticketPages">["writes"]>[number];
  */
 async function claimWrites(ctx: MutationCtx, row: Doc<"ticketPages">, now: number) {
   const open = row.writes ?? [];
-  const missing = row.manifest.filter(entry => !row.files.some(file => file.path === entry.path));
+  // A file for R2 needs no marker: its place there is known, so it is simply sent again.
+  const missing = row.manifest.filter(entry => (!row.folder || isPageSource(entry.path)) && !row.files.some(file => file.path === entry.path));
   if (open.length + missing.length > MAX_OPEN_WRITES) throw new Error("PAGE_UPLOAD_BUSY");
   const claimed: PageWrite[] = missing.map(({path, size, sha256}) => ({ path, size, sha256, marker: makeWriteMarker(), claimedAt: now, scannedTo: now - 1_000 }));
   await ctx.db.patch(row._id, { writes: [...open, ...claimed], writeCheckAt: row.writeCheckAt ?? now + PAGE_WRITE_WINDOW_MS });
@@ -160,7 +172,7 @@ export async function reconcilePageWrites(ctx: MutationCtx, pageId: Id<"ticketPa
     const expected = row.manifest.find(entry => entry.path === write.path);
     const usable = row.state === "staging" && expected?.sha256 === write.sha256 && expected.size === write.size
       && blob.size === write.size && blob.sha256 === hexToBase64(write.sha256) && !files.some(file => file.path === write.path);
-    if (usable) files.push({ path: write.path, sha256: write.sha256, size: write.size, contentType: expected?.rasterType ?? pageContentType(write.path)!, storageId: blob._id });
+    if (usable) files.push({ path: write.path, sha256: write.sha256, size: write.size, contentType: storedType(expected), storageId: blob._id });
     else discarded.push(blob._id);
   }
   await ctx.db.patch(row._id, {
@@ -203,26 +215,31 @@ export const authorizePublish = mutationOperation({
 
 export const reservePage = mutationOperation({
   args: { ticket: v.string(), requestId: v.string(), entry: v.string(), manifest: manifestValidator, sourceDigest:v.optional(v.string()),
-    audience: v.optional(v.literal("staff")) },
+    audience: v.optional(v.literal("staff")), template: v.optional(templateValidator) },
   handler: async (ctx, args) => {
     const { actor, session } = ctx;
+    // A template page starts with staff. Sharing it is a step of its own.
+    const audience = args.template ? "staff" as const : args.audience;
     const requestId = normalizeRequestId(args.requestId);
     const located = await ticketByReference(ctx, args.ticket);
     const ticket = await requirePublishableTicket(ctx, actor, located._id);
-    const bundle = validatePageBundle(args.entry, args.manifest);
+    const bundle = args.template ? validateTemplateFiles(args.manifest) : validatePageBundle(args.entry, args.manifest);
     if (bundle.files.some(file => !/^[0-9a-f]{64}$/.test(file.sha256))) throw new Error("PAGE_FILE_INVALID");
     const manifest: PageManifestEntry[] = bundle.files.map(({ path, size, sha256, rasterType }) => ({ path, size, sha256, rasterType }));
-    const inputDigest = args.sourceDigest ?? await sha256Hex(new TextEncoder().encode(pageFingerprintInput({ ticketId: ticket._id, entry: bundle.entry, files: manifest, audience: args.audience })));
+    const inputDigest = args.sourceDigest ?? await sha256Hex(new TextEncoder().encode(pageFingerprintInput({ ticketId: ticket._id, entry: bundle.entry, files: manifest, audience })));
     const now = Date.now();
     const requireRoom = async () => {
-      const limit = args.audience ? PAGE_LIMITS.maxStaffPagesPerTicket : PAGE_LIMITS.maxPagesPerTicket;
-      const inState = (state: "published" | "staging") => ctx.db.query("ticketPages")
-        .withIndex("by_ticket_audience", q => q.eq("ticketId", ticket._id).eq("audience", args.audience).eq("state", state)).take(limit);
+      const [limit, full] = args.template ? [PAGE_LIMITS.maxTemplatePagesPerTicket, "PAGE_TEMPLATE_LIMIT_REACHED"]
+        : audience ? [PAGE_LIMITS.maxStaffPagesPerTicket, "PAGE_STEP_LIMIT_REACHED"] : [PAGE_LIMITS.maxPagesPerTicket, "PAGE_LIMIT_REACHED"];
+      const inState = (state: "published" | "staging") => ctx.db.query("ticketPages").withIndex("by_ticket_kind", q => {
+        const rows = q.eq("ticketId", ticket._id).eq("state", state);
+        return args.template ? rows.gt("template", undefined) : rows.eq("template", undefined).eq("audience", audience);
+      }).take(limit);
       const published = await inState("published");
       const staging = await inState("staging");
       // Pages whose step was never saved make room first; a newer one may still be about to be linked.
-      const retired = args.audience ? await retireUnlinkedPages(ctx, published.filter(row => row.updatedAt <= now - STAGING_TTL_MS)) : 0;
-      if (published.length - retired + staging.length >= limit) throw new Error(args.audience ? "PAGE_STEP_LIMIT_REACHED" : "PAGE_LIMIT_REACHED");
+      const retired = audience && !args.template ? await retireUnlinkedPages(ctx, published.filter(row => row.updatedAt <= now - STAGING_TTL_MS)) : 0;
+      if (published.length - retired + staging.length >= limit) throw new Error(full);
     };
     const existing = await ctx.db.query("ticketPages").withIndex("by_request", q => q.eq("requestId", requestId)).unique();
     if (existing) {
@@ -230,24 +247,29 @@ export const reservePage = mutationOperation({
       if (!sameActor(existing, actor)) throw new Error("TICKET_UNAVAILABLE");
       if (existing.ticketId !== ticket._id || existing.inputDigest !== inputDigest) throw new Error("PAGE_REQUEST_CONFLICT");
       if (existing.state === "published") return { state: "published" as const, pageId: existing._id, page: publishedPage(ticket, existing) };
-      // Revoking a shared link is final. A staff-only page retired with its step may be linked again.
-      if (existing.state === "revoked" && !existing.audience) throw new Error("PAGE_REVOKED");
+      // Removing a page is final. Only a page retired with its step may be linked again.
+      if (existing.state === "revoked" && (existing.template || existing.audience !== "staff")) throw new Error("PAGE_REVOKED");
+      // What is sent now could be removed with the old files.
+      if (existing.clearingUntil !== undefined && existing.clearingUntil > now) throw new Error("PAGE_UPLOAD_BUSY");
       // An upload still in progress already has its place; any other page needs a free one.
       if (existing.state !== "staging") await requireRoom();
       // Retry of an interrupted or abandoned upload: keep recorded blobs, extend staging,
       // then adopt any blob an interrupted run stored but never recorded.
       await ctx.db.patch(existing._id, { state: "staging", revokedAt: undefined, sessionId: session._id, expiresAt: now + STAGING_TTL_MS,
-        reclaimAfter: existing.discarded.length ? existing.reclaimAfter ?? now : undefined, updatedAt: now });
+        reclaimAfter: existing.discarded.length ? existing.reclaimAfter ?? now : undefined, clearingUntil: undefined, updatedAt: now });
       const current = (await reconcilePageWrites(ctx, existing._id))!;
-      return { state: "staging" as const, pageId: existing._id, manifest: current.manifest, staged: stagedView(current), writes: await claimWrites(ctx, current, now) };
+      return { state: "staging" as const, pageId: existing._id, folder: current.folder, manifest: current.manifest, staged: stagedView(current), writes: await claimWrites(ctx, current, now) };
     }
     await requireRoom();
     const pageId = await ctx.db.insert("ticketPages", {
       ticketId: ticket._id, projectId: ticket.projectId, requestId, ...actorFields(actor), sessionId: session._id,
-      ...(args.audience ? { audience: args.audience } : {}), inputDigest, entryPath: bundle.entry, manifest, files: [], discarded: [], totalBytes: bundle.totalBytes,
+      ...(audience ? { audience } : {}), ...(args.template ? { template: args.template.name, title: args.template.title } : {}), inputDigest, entryPath: bundle.entry, manifest, files: [], discarded: [], totalBytes: bundle.totalBytes,
       state: "staging", expiresAt: now + STAGING_TTL_MS, createdAt: now, updatedAt: now,
     });
-    return { state: "staging" as const, pageId, manifest, staged: [], writes: await claimWrites(ctx, (await ctx.db.get(pageId))!, now) };
+    // The page's own id and content name its folder, so nothing ever lands in the folder of another version.
+    const folder = args.template && pageFolder(pageId, await sha256Hex(new TextEncoder().encode(JSON.stringify(manifest.map(file => [file.path, file.sha256])))));
+    if (folder) await ctx.db.patch(pageId, { folder });
+    return { state: "staging" as const, pageId, folder, manifest, staged: [], writes: await claimWrites(ctx, (await ctx.db.get(pageId))!, now) };
   },
 });
 
@@ -273,8 +295,17 @@ export async function recordStagedFile(ctx: MutationCtx, args: { pageId: Id<"tic
     return false;
   }
   await ctx.db.patch(row._id, { ...claim, files: [...row.files, { path: args.path, sha256: args.sha256, size: args.size,
-    contentType: expected.rasterType ?? pageContentType(args.path)!, storageId: args.storageId }], updatedAt: now });
+    contentType: storedType(expected), storageId: args.storageId }], updatedAt: now });
   return true;
+}
+
+/** Files the page Worker confirmed. What was not recorded here is known from the manifest, so nothing gets lost. */
+export async function recordSentFiles(ctx: MutationCtx, pageId: Id<"ticketPages">, paths: string[]) {
+  const row = await ctx.db.get(pageId);
+  if (!row?.folder || row.state !== "staging") return;
+  const sent = row.manifest.filter(file => paths.includes(file.path) && !isPageSource(file.path) && !row.files.some(known => known.path === file.path));
+  await ctx.db.patch(row._id, { updatedAt: Date.now(),
+    files: [...row.files, ...sent.map(file => ({ path: file.path, size: file.size, sha256: file.sha256, contentType: storedType(file) }))] });
 }
 
 export const commitPage = mutationOperation({
@@ -289,7 +320,7 @@ export const commitPage = mutationOperation({
       row.files.some(file => file.path === expected.path && file.sha256 === expected.sha256 && file.size === expected.size));
     if (!complete) throw new Error("PAGE_UPLOAD_INCOMPLETE");
     const now = Date.now();
-    const change = { publishedAt: now, updatedAt: now, ...(row.audience ? {} : { shareKey: makeShareKey() }) };
+    const change = { publishedAt: now, updatedAt: now, ...(row.audience === undefined ? { shareKey: makeShareKey() } : {}) };
     await ctx.db.patch(row._id, { state: "published", ...change });
     return publishedPage(ticket, { ...row, ...change });
   },
@@ -309,10 +340,15 @@ export const listTicketPages = queryOperation({
   handler: async (ctx, args) => {
     const ticket = await readableTicket(ctx, ctx.actor, args.id);
     if (!ticket) return [];
-    // Staff-only pages belong to steps and are never listed here, for staff or customers.
-    const rows = await ctx.db.query("ticketPages").withIndex("by_ticket_audience", q => q.eq("ticketId", ticket._id).eq("audience", undefined).eq("state", "published"))
-      .order("desc").take(PAGE_LIMITS.maxPagesPerTicket);
-    return rows.map(row => publicPage(null, row));
+    const published = () => ctx.db.query("ticketPages");
+    // Pages behind a step show with their step and are never listed here, for staff or customers.
+    const [html, templates] = await Promise.all([
+      published().withIndex("by_ticket_kind", q => q.eq("ticketId", ticket._id).eq("state", "published").eq("template", undefined).eq("audience", undefined))
+        .order("desc").take(PAGE_LIMITS.maxPagesPerTicket),
+      published().withIndex("by_ticket_kind", q => q.eq("ticketId", ticket._id).eq("state", "published").gt("template", undefined)).take(PAGE_LIMITS.maxTemplatePagesPerTicket),
+    ]);
+    const staff = ctx.actor.role === "staff";
+    return [...html, ...templates.filter(row => staff || row.audience !== "staff")].map(row => ({ ...publishedPage(ticket, row, staff), ticket: undefined })).sort((a, b) => b.publishedAt - a.publishedAt);
   },
 });
 
@@ -346,11 +382,11 @@ async function isLinked(ctx: MutationCtx, pageId: Id<"ticketPages">) {
   return false;
 }
 
-/** Staff-only pages live as long as a step links to them. */
+/** Pages made for a step live as long as a step links to them. A template page stays until somebody removes it. */
 export async function retireUnlinkedPages(ctx: MutationCtx, rows: Array<Doc<"ticketPages"> | null>) {
   let retired = 0;
   for (const row of rows) {
-    if (row?.audience !== "staff" || row.state !== "published") continue;
+    if (row?.audience !== "staff" || row.template || row.state !== "published") continue;
     if (await isLinked(ctx, row._id)) continue;
     await revoke(ctx, row);
     retired++;
@@ -370,7 +406,7 @@ export const openStaffPage = mutationOperation({
     const { actorStaffId: staffId } = actorFields(ctx.actor) as { actorStaffId?: Id<"staff"> };
     const ticket = ctx.actor.role === "staff" ? await readableTicket(ctx, ctx.actor, args.id) : null;
     const page = ticket ? await ctx.db.get(args.pageId) : null;
-    if (!ticket || ticket.lifecycle !== "active" || page?.ticketId !== ticket._id || page.audience !== "staff" || page.state !== "published"
+    if (!ticket || ticket.lifecycle !== "active" || page?.ticketId !== ticket._id || page.audience !== "staff" || page.folder || page.state !== "published"
       || !page.files.some(file => file.path === args.path)) return null;
     const now = Date.now();
     const mine = await ctx.db.query("ticketPageViews").withIndex("by_viewer", q => q.eq("pageId", page._id).eq("staffId", staffId)).take(10);
@@ -382,7 +418,38 @@ export const openStaffPage = mutationOperation({
   },
 });
 
-/** The page behind a share link, or behind a staff member's viewing address. */
+/**
+ * A private address for a template page. The pass in it opens the page at once; from
+ * the second minute on the Worker asks `pageView` below. While the page is open the
+ * app calls this again: the address that is in use gets a new hour, so pictures that
+ * load late still arrive.
+ */
+export const openPage = mutationOperation({
+  args: { id: v.id("tickets"), pageId: v.id("ticketPages") },
+  handler: async (ctx, args) => {
+    const { actorStaffId: staffId } = actorFields(ctx.actor) as { actorStaffId?: Id<"staff"> };
+    const ticket = ctx.actor.role === "staff" ? await readableTicket(ctx, ctx.actor, args.id) : null;
+    const page = ticket ? await ctx.db.get(args.pageId) : null;
+    if (!ticket || ticket.lifecycle !== "active" || page?.ticketId !== ticket._id || !page.folder || page.state !== "published") return null;
+    const now = Date.now(), expiresAt = now + VIEW_TTL_MS;
+    const mine = await ctx.db.query("ticketPageViews").withIndex("by_viewer", q => q.eq("pageId", page._id).eq("staffId", staffId)).take(10);
+    const [open] = mine.filter(view => view.expiresAt > now);
+    for (const view of mine) if (view !== open) await ctx.db.delete(view._id);
+    const key = open?.key ?? makeShareKey();
+    if (open) await ctx.db.patch(open._id, { expiresAt });
+    else await ctx.db.insert("ticketPageViews", { ticketId: ticket._id, pageId: page._id, ...(staffId ? { staffId } : {}), key, expiresAt });
+    return { url: await pageAddress(key, page.folder), title: page.title ?? page.entryPath, template: page.template ?? "" };
+  },
+});
+
+/** The published page behind a share link, or behind one person's own address, while its Ticket is active. */
+async function openedPage(ctx: QueryCtx, key: string) {
+  const served = await servedPage(ctx, key);
+  if (served?.row.state !== "published") return null;
+  const ticket = await ctx.db.get(served.row.ticketId);
+  return ticket?.lifecycle === "active" ? served : null;
+}
+
 async function servedPage(ctx: QueryCtx, key: string) {
   const shared = await ctx.db.query("ticketPages").withIndex("by_share_key", q => q.eq("shareKey", key)).unique();
   if (shared) return { row: shared, framed: false };
@@ -396,14 +463,19 @@ async function servedPage(ctx: QueryCtx, key: string) {
 
 /** Every HTML and asset read rechecks publication, revocation and Ticket lifecycle. */
 export async function resolveServedFile(ctx: QueryCtx, shareKey: string, path: string | undefined) {
-  const served = await servedPage(ctx, shareKey);
-  if (served?.row.state !== "published") return null;
+  const served = await openedPage(ctx, shareKey);
+  // The files of a template page are at the page Worker. What Convex keeps of it is its source, for staff only.
+  if (!served || served.row.folder) return null;
   const { row, framed } = served;
-  const ticket = await ctx.db.get(row.ticketId);
-  if (!ticket || ticket.lifecycle !== "active") return null;
   if (path === undefined) return { redirect: row.entryPath, framed };
   const file = row.files.find(item => item.path === path);
   return file ? { storageId: file.storageId, contentType: file.contentType, sha256: file.sha256, framed } : null;
+}
+
+/** The page Worker's question: may this address open, where are its files, and who may frame it? */
+export async function pageView(ctx: QueryCtx, key: string): Promise<PageView | null> {
+  const served = await openedPage(ctx, key);
+  return served?.row.folder ? { folder: served.row.folder, frames: served.framed ? pageFrames() : [] } : null;
 }
 
 /** Expiry only records the reservation as abandoned; it never deletes bytes. */
@@ -417,20 +489,49 @@ export async function expireStagingPages(ctx: MutationCtx) {
 /**
  * Deletes only blobs recorded on a page row, behind MEDIA_CLEANUP_ENABLED (legacy deployments only).
  * Published and staging rows lose only their discarded duplicates. Unresolved
- * writes stay on the row until reconciliation records or drops them.
+ * writes stay on the row until reconciliation records or drops them. A mutation
+ * cannot reach R2, so a finished template page is handed to `page_files:clear`.
  */
 export async function reclaimPageStorage(ctx: MutationCtx) {
   if (!await mediaCleanupEnabled(ctx)) return 0;
   const now = Date.now();
   const rows = await ctx.db.query("ticketPages").withIndex("by_reclaim", q => q.gte("reclaimAfter", 0).lte("reclaimAfter", now)).take(PAGE_SWEEP_LIMIT);
   for (const row of rows) {
-    const terminal = row.state === "revoked" || row.state === "abandoned";
-    for (const storageId of [...row.discarded, ...(terminal ? row.files.map(file => file.storageId) : [])]) {
-      if (await ctx.db.system.get(storageId)) await ctx.storage.delete(storageId);
+    const terminal = isEnded(row);
+    if (terminal && row.folder) {
+      // A publish that still runs may be sending files, so its folder waits until that cannot be true.
+      const start = row.updatedAt + PAGE_WRITE_WINDOW_MS;
+      if (start > now) { await ctx.db.patch(row._id, { reclaimAfter: start }); continue; }
+      // Comes back by itself when the action does not finish.
+      await ctx.db.patch(row._id, { reclaimAfter: now + PAGE_WRITE_WINDOW_MS, clearingUntil: now + PAGE_WRITE_WINDOW_MS });
+      await ctx.scheduler.runAfter(0, internal.page_files.clear, { pageId: row._id });
+      continue;
     }
+    await deleteStored(ctx, [...row.discarded, ...(terminal ? row.files.flatMap(file => file.storageId ?? []) : [])]);
     await ctx.db.patch(row._id, { discarded: [], ...(terminal ? { files: [] } : {}), reclaimAfter: undefined, updatedAt: now });
   }
   return rows.length;
+}
+
+const isEnded = (row: Doc<"ticketPages">) => row.state === "revoked" || row.state === "abandoned";
+
+async function deleteStored(ctx: MutationCtx, ids: Id<"_storage">[]) {
+  for (const id of ids) if (await ctx.db.system.get(id)) await ctx.storage.delete(id);
+}
+
+/** What `page_files:clear` removes: every name the page could have in R2, stored or not. */
+export async function clearablePage(ctx: QueryCtx, pageId: Id<"ticketPages">) {
+  const row = await ctx.db.get(pageId);
+  if (!row?.folder || !isEnded(row) || row.clearingUntil === undefined) return null;
+  return { folder: row.folder, paths: row.manifest.map(file => file.path).filter(path => !isPageSource(path)) };
+}
+
+/** R2 is empty now; the source in Convex goes with it. */
+export async function finishClearing(ctx: MutationCtx, pageId: Id<"ticketPages">) {
+  const row = await ctx.db.get(pageId);
+  if (!row || !isEnded(row) || row.clearingUntil === undefined) return;
+  await deleteStored(ctx, [...row.discarded, ...row.files.flatMap(file => file.storageId ?? [])]);
+  await ctx.db.patch(row._id, { discarded: [], files: [], reclaimAfter: undefined, clearingUntil: undefined, updatedAt: Date.now() });
 }
 
 /**

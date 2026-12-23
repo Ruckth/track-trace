@@ -228,7 +228,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
         </Suspense>}
       </Disclosure>}
       <DisclosureRow className="-mx-2" parts={[
-        { id: "pages", title: t("pagesTitle"), icon: <FileCode2 aria-hidden />, content: <div className="px-2"><Suspense fallback={<Loading />}><TicketPages ticket={ticket} staff={staff} /></Suspense></div> },
+        { id: "pages", title: t("pagesTitle"), icon: <FileCode2 aria-hidden />, content: <div className="px-2"><Suspense fallback={<Loading />}><TicketPages ticket={ticket} staff={staff} onOpenPage={props.onOpenPage} /></Suspense></div> },
         { id: "history", title: t("detailHistory"), icon: <History aria-hidden />, content: <div className="space-y-2 px-2">
           <p className="text-xs text-muted-foreground">
             {staff ? <>{staffCopy.origin[ticket.origin]}{ticket.createdVia ? ` ${staffCopy.via[ticket.createdVia]}` : ""}</> : t("threadPrivate")}

@@ -149,6 +149,8 @@ const uploadIntentStatus = v.union(
   v.literal("cleaned"),
 );
 
+/** One text, or Thai and English. */
+const pageTitle = v.union(v.string(), v.object({ th: v.string(), en: v.string() }));
 const pageManifestEntry = v.object({ rasterType: v.optional(v.string()), path: v.string(), size: v.number(), sha256: v.string() });
 
 // Historical attribution and outstanding media reservations keep their original session reference.
@@ -570,8 +572,8 @@ export default defineSchema({
     key: v.string(),
     count: v.number(),
   }).index("by_key", ["key"]),
-  // A hosted page published from a Ticket. Bytes live in Convex File Storage;
-  // `files` is the durable ownership record of every blob this row staged.
+  // A hosted page published from a Ticket. `files` is the durable ownership record
+  // of every file this row stored: in Convex File Storage, or in R2 (`folder`).
   ticketPages: defineTable({
     ticketId: v.id("tickets"),
     projectId: v.id("projects"),
@@ -580,12 +582,21 @@ export default defineSchema({
     actorCustomerId: v.optional(v.id("customers")),
     actorStaffId: v.optional(v.id("staff")),
     sessionId: sessionReference,
-    // Only staff open it, from a step; it never gets a share link. Absent: anyone with the link.
-    audience: v.optional(v.literal("staff")),
+    // Who opens it. Only a page anyone with the link may open has a share key; that is the absent value.
+    audience: v.optional(v.union(v.literal("staff"), v.literal("customer"))),
+    // Drawn from one content file (docs/page-templates.md). Absent: an HTML page.
+    template: v.optional(v.string()),
+    title: v.optional(pageTitle),
+    // Where the page Worker finds the files. Absent: every file is in Convex. `.source/` always is.
+    folder: v.optional(v.string()),
+    // An action is removing the folder until then, so the page cannot be sent again now.
+    clearingUntil: v.optional(v.number()),
     inputDigest: v.string(),
     entryPath: v.string(),
     manifest: v.array(pageManifestEntry),
-    files: v.array(v.object({ path: v.string(), size: v.number(), sha256: v.string(), contentType: v.string(), storageId: v.id("_storage") })),
+    files: v.array(v.object({ path: v.string(), size: v.number(), sha256: v.string(), contentType: v.string(),
+      // Absent: the file is in R2, in `folder`.
+      storageId: v.optional(v.id("_storage")) })),
     // Blobs recorded after the row stopped staging, or duplicates of a staged path.
     discarded: v.array(v.id("_storage")),
     // Ownership proof issued before each blob is stored: the blob carries the
@@ -607,7 +618,7 @@ export default defineSchema({
   }).index("by_request", ["requestId"])
     .index("by_share_key", ["shareKey"])
     .index("by_ticket", ["ticketId", "state", "createdAt"])
-    .index("by_ticket_audience", ["ticketId", "audience", "state", "createdAt"])
+    .index("by_ticket_kind", ["ticketId", "state", "template", "audience", "createdAt"])
     .index("by_state_expires", ["state", "expiresAt"])
     .index("by_reclaim", ["reclaimAfter"])
     .index("by_write_check", ["writeCheckAt"]),

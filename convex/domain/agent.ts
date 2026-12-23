@@ -299,7 +299,8 @@ export const read = queryOperation({
           label: note.label, text: note.text, file: media[note.mediaIndex]?.name ?? "",
           ...(note.kind === "time" ? { time: note.time } : { x: note.x, y: note.y }),
         })),
-        pages: pages.map(page => ({ pageId: page._id, url: page.url, entry: page.entryPath })),
+        pages: pages.map(({ _id, entryPath, url, appUrl, audience, template, title }) => ({ pageId: _id, entry: entryPath,
+          ...(url ? { url } : {}), ...(template ? { template, title, appUrl, audience } : {}) })),
         history: await Promise.all(events.map(async event => ({
           at: event.createdAt, action: event.action, by: event.actorRole, key: await keyName(event.sessionId),
           ...(event.before && event.after && event.before.status !== event.after.status ? { from: event.before.status, to: event.after.status } : {}),

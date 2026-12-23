@@ -1,9 +1,11 @@
+import type { PageTitle } from "../ticket-pages";
 import { suggestion } from "../ticket-steps";
 import { Checker } from "./checker";
+import { plainText } from "./html";
 import { TEMPLATE_LIMITS as LIMIT } from "./limits";
 import {
   ACTS, type Act, type Box, type ChecksPart, type ComparePart, type LinksPart, type Move, type NeedsPart, type NumbersPart,
-  type PagePart, type ParsedPage, type PartType, type PictureSize, type Shot, type Step, type StepsPart, type TemplateName, type TemplatePage,
+  type PageLanguage, type PagePart, type ParsedPage, type PartType, type PictureSize, type Shot, type Step, type StepsPart, type TemplateName, type TemplatePage,
 } from "./types";
 
 export const TEMPLATES: readonly TemplateName[] = ["result"];
@@ -235,6 +237,13 @@ function failed(check: Checker, at: string, problem: string): ParsedPage {
 /** `parts[0].items[1].spot: goes past the right edge (97 + 8 > 100)` */
 export function problemLines(problems: readonly { at: string; problem: string }[]) {
   return problems.map(({ at, problem }) => `${at}: ${problem}`);
+}
+
+/** The page's name for lists and tabs, without the marks for bold and code. */
+export function pageTitle({ title, languages }: TemplatePage): PageTitle {
+  if (typeof title === "string") return plainText(title);
+  const words = (language: PageLanguage) => plainText(title[language] ?? title[languages[0]] ?? "");
+  return languages.length === 2 ? { th: words("th"), en: words("en") } : words(languages[0]);
 }
 
 /** Every picture a page shows, in reading order. */
