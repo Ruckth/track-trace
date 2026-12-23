@@ -162,7 +162,7 @@ test("it never guesses: every stop says what is there", () => inFolder(async fol
 
 test("the picture of a problem is taken once, and stays when the fix gets its own", () => inFolder(async folder => {
   const stage = { address: (await site()).url };
-  const look = { open: "/", tap: ["button:Large"], target: "button:Large" };
+  const look = { open: "/", tap: ["switch:Deposits"], target: "button:Large" };
   const check = (status: string, more: Draft = {}) => JSON.stringify({
     template: "check", version: 1, title: "Tools", summary: "What the command took.", date: "2026-12-24", screen: { device: "phone", lang: "en" },
     parts: [{ type: "heat", places: [{ id: "shop", name: "Shop" }, { id: "desk", name: "Desk", screen: { device: "computer", lang: "en" } }], kinds: [{ id: "use", name: "Easy" }], items: [
