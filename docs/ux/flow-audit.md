@@ -1,6 +1,6 @@
 # User-flow audit
 
-A repeatable check that the 9 core Ticket flows stay easy for a first-time user.
+A repeatable check that the 10 core Ticket flows stay easy for a first-time user.
 Run it after any change to the customer or staff workspace, and keep every flow
 at **8/10 or higher**.
 
@@ -22,9 +22,25 @@ writes a video per flow plus a screenshot and step log per step to
 `test-results/ux-audit/` (gitignored). It only talks to loopback ports and never
 reaches shared development or production.
 
+It also checks each case and prints a table, saved as `summary.md` in the same
+folder. The command fails when a case:
+
+- stops before the end;
+- needs more activations than its budget (`budgets` in `scripts/ux-audit/record.mjs`);
+- logs a page error;
+- shows a screen wider than the window;
+- on a phone, has a control smaller than 44×44 px, counting the label or row that also reacts to the tap.
+
+Each workspace is opened once before the first case, so the first load does not
+count. A step that times out on a busy computer is tried again, up to three
+times in all; the table shows how many attempts each case took. Any other
+failure stops the case at once. The table finds mistakes; it does not score.
+Score from the videos and screenshots.
+
 - `AUDIT_CASES=F1,F3` or `AUDIT_CASES=F1-phone-th,F5-desktop-en` runs a subset.
 - `AUDIT_OUTPUT=<dir>` writes somewhere else.
 - `AUDIT_HOLD_MS=<ms>` changes the pause between steps (default 600).
+- `AUDIT_TIMEOUT_MS=<ms>` changes how long one step may take (default 10000).
 
 ## The 10 flows
 
@@ -62,38 +78,30 @@ Write findings as `[blocker|major|minor|polish] description — file:line — su
 
 ## Latest result (23 December 2026)
 
-Recorded after the compact pass over the customer and staff screens. 22 of 24 cases
-ran through at once. Both F4 cases stopped at the last step because the recorder
-looked for the "Reply sent" chip, which is gone from the customer's list; with
-that check updated both ran through. F2 and F4 on the phone were recorded once
-more after the New issue form got shorter.
+Recorded after the fixes below. All 30 cases ran through on the first attempt and
+stayed within their budgets, with no page errors and nothing wider than the screen.
+The new size check found two phone buttons that were too small: the note number inside
+a description, and the × that removes a part of a plan. Both react to 44×44 px now, and
+those cases were recorded again.
 
 | F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | F9 | F10 |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 9.5 | 9.0 | 9.3 | 9.4 | 9.1 | 9.1 | 8.7 | 8.5 | 9.0 | 9.0 |
+| 9.5 | 9.0 | 9.4 | 9.4 | 9.4 | 9.3 | 8.8 | 8.6 | 9.0 | 9.2 |
 
-Recorded again the same day after **Connect an agent** joined the staff menu: all
-30 cases ran through and the screens in these flows are the same, so the scores stand.
+Changed in this pass:
+- F3: issues nobody has started are under **Sent**, apart from **We're on it**.
+- F4: "Question sent. This Ticket is waiting for the customer." goes away when the answer arrives.
+- F5: the Thai status tabs fit on one line. On a phone, "Customer replied", steps and tags have their own line in the list.
+- F6: the old description is hidden while the text is edited.
+- F7: the Thai button for archiving is a verb, and no longer the name of the Archive list. An archived Ticket says in plain words when it may be deleted.
+- F10: "Later" stays on the line of the answers on a small phone.
 
-Recorded once more after the Undo pass ([undo.md](../undo.md)): all 30 cases ran through.
-Three scores moved: F4 9.3, because a staff reply now waits five seconds and can be
-stopped; F5 9.3, because Undo stays beside the Ticket's status after the notice is gone;
-F8 8.6, because an invitation link can carry a name and revoking it asks first.
-
-Changes since 22 December:
-- F1: sending opens the new issue; there is no "sent" screen or separate Preview.
-- F2: one file count instead of three. The form with three photos fits a phone screen.
-- F3: an open issue has a single bar on phones, and Archive is one tap.
-- F4: the customer's reply box is one row: files, link, words, send.
-- F5: a Ticket opens without empty boxes, and one menu choice hands it over.
-- F9: the staff Ticket shows the answers as one line per question.
-- F10 is new: six activations from the list to Resolved, in both languages.
+Kept on purpose:
+- F2: on a phone, the photo stays ready for the next note after "Save note", with "Done" beside it.
+- F4: a Ticket stays in "Waiting" after the customer answers, until staff resume work. The list says "Customer replied".
 
 Open polish items:
-- F5: the Thai "in progress" label takes two lines in the phone status tabs, so that bar is slightly taller than in English.
-- F5: on a phone, a list row with "Customer replied" and files puts its facts on up to four short lines beside the action.
-- F6: while the text is edited, the old description still shows below the editor.
+- F4: on a phone, a waiting Ticket with files puts its last count on a second line.
 - F8: customers join through single-use invitation links; there is no direct add by email.
 - F9: staff write the set by hand or paste JSON; there are no saved sets to start from.
-- F10: on a small phone "Later" may take a line of its own.
 - Thai wording for steps has not been read by a native speaker.

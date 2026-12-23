@@ -1,7 +1,8 @@
-// Records the 9 audited user flows (docs/ux/flow-audit.md). Run: pnpm ux:audit
+// Records and checks the 10 audited user flows (docs/ux/flow-audit.md). Run: pnpm ux:audit
 // Start pnpm dev with an empty UPLOADTHING_TOKEN; seed this checkout first.
 // AUDIT_CASES=F1,F3 or F1-phone-th,F3-desktop-en selects cases. AUDIT_OUTPUT
-// can point at a new round directory. This runner writes only loopback fixtures.
+// can point at a new round directory. AUDIT_TIMEOUT_MS is how long a step may take.
+// This runner writes only loopback fixtures.
 import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
@@ -37,6 +38,11 @@ const authSuffix = convexURL.replace(/[^a-zA-Z0-9]/g, "");
 const allowedPorts = Object.values(ports).map(String);
 const output = resolve(process.env.AUDIT_OUTPUT ?? join(root, "test-results/ux-audit"));
 const only = (process.env.AUDIT_CASES ?? "").split(",").filter(Boolean);
+const patience = Number(process.env.AUDIT_TIMEOUT_MS ?? 10_000);
+const ATTEMPTS = 3;
+/** The most activations a flow may need: [desktop, phone]. Raise one only when the flow really asks for more. */
+const budgets = { F1: [3, 3], F2: [13, 13], F3: [3, 3], F4: [6, 6], F5: [7, 7], F6: [11, 11], F7: [9, 11], F8: [16, 16], F9: [15, 16], F10: [6, 6] };
+const MIN_TARGET = 44;
 async function session(identity) {
   const result = await convex.mutation(api.auth.signInLocalFixture, identity).catch(error => {
     throw new Error("Local fixture sign-in failed. Configure and seed this worktree first (docs/ux/flow-audit.md).", { cause: error });
@@ -80,11 +86,27 @@ const ref = row => row.projectKey + "-" + String(row.ticketNumber).padStart(4, "
 const scan = page => page.evaluate(() => {
   const dialog = [...document.querySelectorAll('[role="dialog"],[role="alertdialog"]')].at(-1);
   const scope = dialog ?? document.body;
-  const visible = element => element.getBoundingClientRect().width > 0 && !element.closest("[inert]");
+  // A notice stacked behind another one cannot be pressed until the stack opens.
+  const visible = element => element.getBoundingClientRect().width > 0 && !element.closest('[inert], [data-sonner-toast][data-expanded="false"][data-front="false"]');
   const label = element => element?.getAttribute("aria-label") || element?.innerText?.trim().replace(/\s+/g, " ").slice(0, 100) || element?.id || element?.tagName;
   const box = element => {
     const { x, y, width, height } = element.getBoundingClientRect();
     return [x, y, width, height].map(Math.round);
+  };
+  // What a finger can hit: a label around its field, or the area that a control's ::after adds around it.
+  const target = element => {
+    const label = element.matches("input, select, textarea") && element.closest("label");
+    if (label) return box(label);
+    const after = getComputedStyle(element, "::after");
+    if (after.content === "none" || after.position !== "absolute" || after.pointerEvents === "none") return box(element);
+    const own = element.getBoundingClientRect();
+    // Offsets count from inside the border.
+    const parent = getComputedStyle(element).position === "static" ? element.offsetParent ?? element : element;
+    const around = parent.getBoundingClientRect(), edges = getComputedStyle(parent);
+    const [top, right, bottom, left] = ["top", "right", "bottom", "left"]
+      .map(side => (parseFloat(after[side]) || 0) + (parseFloat(edges[`border-${side}-width`]) || 0));
+    const x = Math.min(own.left, around.left + left), y = Math.min(own.top, around.top + top);
+    return [x, y, Math.max(own.right, around.right - right) - x, Math.max(own.bottom, around.bottom - bottom) - y].map(Math.round);
   };
   const focus = document.activeElement;
   return {
@@ -95,7 +117,7 @@ const scan = page => page.evaluate(() => {
     dialogBox: dialog ? box(dialog) : null,
     focus: label(focus), focusVisible: focus?.matches(":focus-visible"),
     controls: [...scope.querySelectorAll("button, input:not([type=hidden]), textarea, select, summary, [role=tab]")]
-      .filter(visible).slice(0, 75).map(element => [label(element), box(element)]),
+      .filter(element => visible(element) && !element.closest('[aria-hidden="true"]')).slice(0, 75).map(element => [label(element), target(element)]),
     overflow: [...scope.querySelectorAll("div, section")].filter(element => {
       const { overflowX } = getComputedStyle(element);
       return visible(element) && ["scroll", "auto"].includes(overflowX) && element.scrollWidth - element.clientWidth > 2;
@@ -246,9 +268,8 @@ async function agentWorks(ticket) {
   await send("tax-totals.build", "stuck", { question: "Is tax already inside the price?", choices: ["Inside", "On top"] });
 }
 
-async function record(flow, device, language, run) {
+async function record(flow, device, language, run, attempt) {
   const key = [flow, device, language].join("-");
-  if (only.length && !only.includes(key) && !only.includes(flow)) return;
   [staff, customer] = await Promise.all([
     session({ email: "owner@local.test" }), session({ username: "alice" }),
   ]);
@@ -295,7 +316,7 @@ async function record(flow, device, language, run) {
   const videos = [[entryPage.video(), ["F4", "F9"].includes(flow) ? "staff.webm" : "flow.webm"]];
   function usePage(nextPage) {
     page = nextPage;
-    page.setDefaultTimeout(3800);
+    page.setDefaultTimeout(patience);
     page.on("pageerror", error => obs.errors.push(error.message));
   }
   // Words follow the open workspace: customers read their own copy.
@@ -307,7 +328,7 @@ async function record(flow, device, language, run) {
   const projectPicker = () => page.getByRole("button", { name: new RegExp("^" + t("chooseProject") + ":") });
   const detailBack = () => b(flow === "F5" && page === entryPage ? "closeDialog" : "detailBack");
   const dialog = () => page.getByRole("dialog").last();
-  const obs = { flow, device, language, viewport, activations: 0, steps: [], notes: {}, errors: [] };
+  const obs = { flow, device, language, viewport, attempt, activations: 0, steps: [], notes: {}, errors: [] };
   usePage(entryPage);
   let started = performance.now();
   let captureTime = 0;
@@ -317,7 +338,7 @@ async function record(flow, device, language, run) {
     const time = performance.now();
     const filename = String(++stepCount).padStart(2, "0") + "-" + label + ".png";
     await page.waitForTimeout(Number(process.env.AUDIT_HOLD_MS ?? 600));
-    await page.screenshot({ path: join(folder, filename), timeout: 5500 });
+    await page.screenshot({ path: join(folder, filename), timeout: patience });
     const state = await scan(page);
     obs.steps.push({ label, filename, note, atMs: Math.round(time - started - captureTime), activations: obs.activations, ...state });
     captureTime += performance.now() - time;
@@ -378,7 +399,7 @@ async function record(flow, device, language, run) {
   }
   try {
     await page.goto(baseURL + "/" + role + "?project=POS" + (flow === "F5" ? "&view=board" : ""));
-    await b("newTicket").waitFor({ timeout: 15000 });
+    await b("newTicket").waitFor({ timeout: patience * 2 });
     if (role === "customer") await page.locator("#customer-results-heading").waitFor({ state: "attached" });
     else if (flow === "F5") await page.getByRole(phone ? "button" : "heading", { name: new RegExp("^" + t("new") + "(?:,|$)") }).first().waitFor();
     started = performance.now();
@@ -395,7 +416,42 @@ async function record(flow, device, language, run) {
     for (const [video, name] of videos) await rename(await video.path(), join(folder, name));
     await writeFile(join(folder, "steps.json"), JSON.stringify(obs, null, 2));
     console.log(key, JSON.stringify(obs.primary), obs.failure ? "INTERRUPTED " + obs.failure.split("\n")[0] : "", JSON.stringify(obs.notes));
-    if (obs.failure) process.exitCode = 1;
+  }
+  return obs;
+}
+
+/** What the recording proves without anyone looking at it. */
+function problems(obs) {
+  const [desktop, phone] = budgets[obs.flow];
+  const budget = obs.device === "phone" ? phone : desktop;
+  const wide = obs.steps.filter(step => step.documentWidth > obs.viewport.width).map(step => step.label);
+  const small = obs.device === "phone" ? [...new Set(obs.steps.flatMap(step => step.controls
+    .filter(([, [, , width, height]]) => Math.min(width, height) < MIN_TARGET).map(([name, [, , width, height]]) => `${name} (${width}×${height})`)))] : [];
+  return [
+    obs.failure && "stopped: " + obs.failure.split("\n")[0],
+    obs.primary.activations > budget && `${obs.primary.activations} activations, budget ${budget}`,
+    obs.errors.length > 0 && "page errors: " + [...new Set(obs.errors)].join("; "),
+    wide.length > 0 && "wider than the screen: " + wide.join(", "),
+    small.length > 0 && `targets under ${MIN_TARGET}px: ` + small.join(", "),
+  ].filter(Boolean);
+}
+
+/** Loads both workspaces once, so the first case does not pay for the dev server's cold start. */
+async function warmUp() {
+  for (const [role, credentials] of [["customer", customer], ["staff", staff]]) {
+    const context = await browser.newContext();
+    await network(context, false);
+    await context.addInitScript(({ token, refresh, authSuffix }) => {
+      sessionStorage.setItem("__convexAuthJWT_" + authSuffix, token);
+      sessionStorage.setItem("__convexAuthRefreshToken_" + authSuffix, refresh);
+      localStorage.setItem("ease-pos-tracking-language", "en");
+    }, { ...credentials, authSuffix });
+    const page = await context.newPage();
+    await page.goto(`${baseURL}/${role}?project=POS`, { timeout: 60_000 });
+    await page.getByRole("button", { name: translate("en", "newTicket", {}, role), exact: true }).first().waitFor({ timeout: 60_000 });
+    await page.locator("button[data-ticket-id]").first().click({ timeout: 60_000 });
+    await page.getByRole("heading", { level: 2 }).first().waitFor({ timeout: 60_000 });
+    await context.close();
   }
 }
 
@@ -701,7 +757,7 @@ const flows = {
     await hit(byRef(reference));
     await shot("ticket-open");
     await hit(b("detailActions"));
-    const archive = b("archive");
+    const archive = b("archiveAction");
     const confirm = page.getByRole("alertdialog");
     await hit(archive);
     await confirm.waitFor();
@@ -711,7 +767,7 @@ const flows = {
     await confirm.waitFor({ state: "hidden" });
     await shot("archive-cancelled");
     await hit(archive);
-    await hit(confirm.getByRole("button", { name: t("archive"), exact: true }));
+    await hit(confirm.getByRole("button", { name: t("archiveAction"), exact: true }));
     await page.getByText(reference + " · " + t("ticketArchived"), { exact: true }).waitFor();
     if (await b("detailBack").isVisible()) {
       await shot("archived-detail-remains-open");
@@ -903,18 +959,29 @@ const flows = {
   },
 };
 
+const lines = ["| Case | Attempts | Activations | Seconds | Problems |", "|---|---:|---:|---:|---|"];
 try {
+  await warmUp();
   for (const [flow, run] of Object.entries(flows)) {
     for (const language of (["F1", "F3", "F5", "F9", "F10"].includes(flow) ? ["en", "th"] : ["en"])) {
       for (const device of ["desktop", "phone"]) {
-        try { await record(flow, device, language, run); }
-        catch (error) {
-          console.error([flow, device, language].join("-"), error.message);
-          process.exitCode = 1;
-        }
+        const key = [flow, device, language].join("-");
+        if (only.length && !only.includes(key) && !only.includes(flow)) continue;
+        let obs, found = [], attempt = 0;
+        try {
+          // A busy computer can stop any step, so only a time-out earns another try. The summary shows how many it took.
+          do obs = await record(flow, device, language, run, ++attempt);
+          while (/Timeout .* exceeded/.test(obs.failure ?? "") && attempt < ATTEMPTS);
+          found = problems(obs);
+        } catch (error) { found = ["stopped: " + error.message.split("\n")[0]]; }
+        if (found.length) process.exitCode = 1;
+        lines.push(`| ${key} | ${attempt} | ${obs?.primary.activations ?? "–"} | ${obs ? (obs.primary.milliseconds / 1000).toFixed(1) : "–"} | ${found.join("<br>").replaceAll("|", "\\|") || "none"} |`);
       }
     }
   }
 } finally {
   await browser.close();
+  await mkdir(output, { recursive: true });
+  await writeFile(join(output, "summary.md"), lines.join("\n") + "\n");
+  console.log("\n" + lines.join("\n"));
 }

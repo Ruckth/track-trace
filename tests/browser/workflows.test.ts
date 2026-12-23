@@ -7,6 +7,7 @@ import { after } from "node:test";
 import type { BrowserContext, Locator, Page, Request } from "playwright";
 import { api, internal } from "../../convex/_generated/api";
 import { questionCopy } from "../../src/features/questions/question-copy";
+import { staffInvitationIntent } from "../../shared/staff-invitation-intent";
 import { DOUBLE_CLICK_MS } from "../../src/lib/held-action";
 import { staffCopy } from "../../src/lib/staff-copy";
 import type { Id } from "../../convex/_generated/dataModel";
@@ -344,6 +345,8 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     await customerRow.click();
     await staff.page.getByText(reply, { exact: true }).waitFor();
     await staff.page.getByText(copy(language, "threadCustomerReplied"), { exact: true }).first().waitFor();
+    // The answer is here, so nothing still says the Ticket waits for the customer.
+    await staff.page.getByText(copy(language, "questionSent"), { exact: true }).waitFor({ state: "hidden" });
     const external = staff.page.getByRole("link", { name: copy(language, "threadOpenLinkNamed", { name: "example.com" }), exact: true });
     assert.equal(await external.getAttribute("href"), "https://example.com/device");
     assert.equal(await external.getAttribute("rel"), "noopener noreferrer");
@@ -1847,6 +1850,64 @@ test("Thai keyboard customer recovery returns to sign-in and resumes Join with t
     await checkInMemoryOnly();
     assert.deepEqual(documentRequests, [joinPath]);
   } finally { await context.close(); }
+});
+
+test("Someone signed in without a role reads the wording for the workspace they opened, then accepts a staff invitation", async () => {
+  const admin = localIdentityAdmin();
+  const { ownerEmail, candidate } = await admin(internal.seed.installBrowserStaffAccounts, {});
+  const owner = await convex.mutation(api.auth.signInLocalFixture, { email: ownerEmail });
+  if (owner.status !== "complete") throw new Error("Owner fixture failed to sign in");
+  for (const tokens of [owner.tokens, candidate]) {
+    redact(tokens.accessToken);
+    redact(tokens.refreshToken);
+  }
+  async function readCode(to: string, purpose: string) {
+    const delivery = await admin(internal.identity.readLocalDelivery, { to });
+    if (!delivery) throw new Error("Local verification delivery missing");
+    assert.equal(delivery.purpose, purpose);
+    redact(delivery.code);
+    return delivery.code;
+  }
+  const token = owner.tokens.accessToken;
+  await convex.action(api.identity.sendChallengeCode, {
+    token, purpose: "staff-invite-create", target: staffInvitationIntent(candidate.email, "staff"),
+  });
+  const invited = await convex.mutation(api.identity.inviteStaff, {
+    token, email: candidate.email, role: "staff", proof: { code: await readCode(ownerEmail, "staff-invite-create") },
+  });
+  if (!invited.ok) throw new Error("Staff invitation was not created");
+  redact(invited.secret);
+
+  const context = await newContext(await browsers.get());
+  await context.addInitScript(({ keys: { jwt, refresh }, accessToken, refreshToken }) => {
+    if (sessionStorage.getItem(jwt)) return;
+    sessionStorage.setItem(jwt, accessToken);
+    sessionStorage.setItem(refresh, refreshToken);
+    localStorage.setItem("ease-pos-tracking-language", "en");
+  }, { keys: authStorageKeys(), accessToken: candidate.accessToken, refreshToken: candidate.refreshToken });
+  try {
+    const page = await context.newPage();
+    await page.goto(baseURL + "/customer/login");
+    await page.getByRole("heading", { name: copy("en", "pendingCustomerTitle"), exact: true }).waitFor();
+    await page.getByText(copy("en", "pendingCustomerDescription", { email: candidate.email }), { exact: true }).waitFor();
+    assert.equal(await page.getByText(candidate.subject, { exact: true }).count(), 0, "a customer never reads the account ID kept for the Owner");
+    await page.goto(baseURL + "/staff/login");
+    await page.getByRole("heading", { name: copy("en", "pendingTitle"), exact: true }).waitFor();
+
+    await page.goto(`${baseURL}/staff/invite#invite=${invited.secret}`);
+    await page.getByRole("button", { name: copy("en", "sendCode"), exact: true }).click();
+    const code = page.getByRole("textbox", { name: copy("en", "verificationCode"), exact: true });
+    await code.waitFor();
+    await code.fill(await readCode(candidate.email, "staff-invite"));
+    await page.getByRole("button", { name: copy("en", "acceptInvite"), exact: true }).click();
+    await page.getByText(copy("en", "inviteAccepted"), { exact: true }).waitFor();
+    // Accepting changes who is signed in. The message has to outlast that, not turn into "invitation not found".
+    await page.waitForTimeout(1_000);
+    assert.equal(await page.getByText(copy("en", "inviteAccepted"), { exact: true }).isVisible(), true);
+    assert.equal(await page.getByText(copy("en", "inviteNotFound"), { exact: true }).count(), 0);
+  } finally {
+    await context.close();
+  }
 });
 
 test("Owner verifies staff invitation creation and reissue, then replaces and revokes an exact Google account", async () => {

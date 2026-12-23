@@ -20,7 +20,7 @@ const ask = (id: string, sentAt: number, neededBy?: number): OpenAsk =>
   ({ id: id as Id<"customerAsks">, kind: "questions", title: id, questionCount: 2, sentAt, neededBy });
 const ids = (rows: TicketSummary[]) => rows.map(item => item._id as string);
 
-test("home splits issues into Your turn, We're on it and Fixed", () => {
+test("home splits issues into Your turn, Sent, We're on it and Fixed", () => {
   const rows = [
     row("sent", "new", 1), row("working", "in_progress", 5), row("fixed", "done", 2),
     row("check", "done", 3, { customerCheck: "asked" }), row("confirmed", "done", 4, { customerCheck: "confirmed" }),
@@ -29,7 +29,8 @@ test("home splits issues into Your turn, We're on it and Fixed", () => {
   ];
   const sections = homeSections(rows);
   assert.deepEqual(ids(sections.yourTurn), ["waiting", "asked", "check"]);
-  assert.deepEqual(ids(sections.working), ["replied", "working", "sent"]);
+  assert.deepEqual(ids(sections.sent), ["sent"]);
+  assert.deepEqual(ids(sections.working), ["replied", "working"]);
   assert.deepEqual(ids(sections.fixed), ["confirmed", "fixed"]);
   assert.equal(rows[0]._id, "sent", "sorting must not mutate subscription data");
   assert.deepEqual(ids(homeSections([rows[1], rows[1]]).working), ["working"], "an issue appears once");

@@ -29,7 +29,7 @@ async function land(href: string, auth: Auth) {
 }
 
 test("the code-based tree keeps main's URL paths and their guards", async () => {
-  assert.deepEqual(await land("/", out), { href: "/staff/login", matches: ["__root__", "/staff/login"] });
+  assert.deepEqual(await land("/", out), { href: "/customer/login", matches: ["__root__", "/customer/login"] });
   assert.deepEqual(await land("/customer/register", out), { href: "/customer/login", matches: ["__root__", "/customer/login"] });
   for (const path of ["/customer/join", "/customer/recover", "/staff/invite"]) {
     assert.deepEqual(await land(path, out), { href: path, matches: ["__root__", path] });

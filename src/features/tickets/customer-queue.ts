@@ -26,8 +26,8 @@ const neededBy = (row: TicketSummary) => Math.min(...(row.openAsks ?? []).map(as
 const newestFirst = (a: TicketSummary, b: TicketSummary) => activityAt(b) - activityAt(a) || String(a._id).localeCompare(String(b._id));
 
 /**
- * The home list: what waits for the customer, what waits for the team, and what
- * is fixed. Each issue appears once, whichever group delivered it.
+ * The home list: what waits for the customer, what was sent, what the team is on,
+ * and what is fixed. Each issue appears once, whichever group delivered it.
  */
 export function homeSections(rows: TicketSummary[]) {
   const unique = [...new Map(rows.map(row => [row._id, row])).values()];
@@ -37,7 +37,8 @@ export function homeSections(rows: TicketSummary[]) {
       const first = neededBy(a), second = neededBy(b);
       return first === second ? newestFirst(a, b) : first - second;
     }),
-    working: inState("sent", "working").sort(newestFirst),
+    sent: inState("sent").sort(newestFirst),
+    working: inState("working").sort(newestFirst),
     fixed: inState("fixed").sort(newestFirst),
   };
 }

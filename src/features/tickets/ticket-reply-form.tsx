@@ -2,6 +2,7 @@ import { Check, FileCode2, Link2, MapPin, MessageCircleQuestion, PenLine, Paperc
 import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from "react";
 import { toast } from "sonner";
 import { useAccessToken } from "@/app/adapter";
+import { customerReplied } from "@/components/ticket-customer-reply";
 import { stretchedTarget } from "@/components/ticket-row";
 import { Button, IconButton } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
@@ -367,7 +368,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
       <Button type="button" variant="ghost" size="sm" className="ms-auto" onClick={owner.cancel}>{t("cancelUpload")}</Button>
     </div>}
     <p role="status" className="text-sm text-muted-foreground">
-      {state.retryLocked ? t("threadRetry") : !writable ? t("threadClosed") : sent ? t(sent) : null}
+      {state.retryLocked ? t("threadRetry") : !writable ? t("threadClosed") : sent && !(sent === "questionSent" && customerReplied(ticket)) ? t(sent) : null}
     </p>
   </form>{prompt}</>;
 }

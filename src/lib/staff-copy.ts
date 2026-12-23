@@ -44,8 +44,8 @@ const en = {
   // Archive
   archiveEmpty: "No archived Tickets in this Project.",
   archiveSearchEmpty: "No archived Tickets match this search.",
-  purgeFrom: (date: string) => `Eligible for permanent deletion from ${date}. Restorable until a purge job claims it.`,
-  purgeNow: "Eligible for permanent deletion now. Restorable until a purge job claims it.",
+  purgeFrom: (date: string) => `May be deleted for good from ${date}. You can restore it until that happens.`,
+  purgeNow: "May be deleted for good at any time. You can restore it until that happens.",
   purgeUnknown: "Archive date unavailable.",
   purgeBlocked: "Permanent deletion is blocked until file ownership is repaired. Restore remains available.",
   restoring: "Restoring…",

@@ -32,8 +32,8 @@ test("signed-out deep links keep their path and query for after sign-in", () => 
   assert.equal(guardRedirect("/staff", "", "signed-out"), loginWith("/staff/login", "/staff"));
 });
 
-test("root, retired and unknown paths keep main's redirects", () => {
-  assert.equal(guardRedirect("/", "", "signed-out"), "/staff/login");
+test("root opens customer sign in; retired and unknown paths keep their redirects", () => {
+  assert.equal(guardRedirect("/", "", "signed-out"), "/customer/login");
   assert.equal(guardRedirect("/customer/register", "", "signed-out"), "/customer/login");
   assert.equal(guardRedirect("/missing", "?x=1", "signed-out"), null);
   assert.equal(guardRedirect("/customer/missing", "", "signed-out"), null);

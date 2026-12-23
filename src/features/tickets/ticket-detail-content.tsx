@@ -149,7 +149,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
   const description = <>
     <TicketTagList tags={ticket.tags} />
     {archived && <p className="text-sm font-medium">{t("archivedOn", { date: formatDate(ticket.archivedAt ?? ticket.updatedAt) })}</p>}
-    {ticket.description ? <DescriptionWithTags text={ticket.description} annotations={annotations} onFocus={focusPin} />
+    {staff && edit === "content" ? null : ticket.description ? <DescriptionWithTags text={ticket.description} annotations={annotations} onFocus={focusPin} />
       : <p className="text-sm text-muted-foreground">{t("noDescription")}</p>}
   </>;
 
@@ -238,7 +238,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
         </div> },
         ...(archived || !staff ? [] : [{ id: "more", title: t("detailActions"), icon: <Ellipsis aria-hidden />, content: <div className="space-y-3 px-2">
           <Disclosure lazy title={t("ticketTags")}><TicketTagEditor item={ticket} /></Disclosure>
-          <Button type="button" variant="outline" disabled={busy} className="text-destructive" onClick={() => setConfirming(true)}>{t("archive")}</Button>
+          <Button type="button" variant="outline" disabled={busy} className="text-destructive" onClick={() => setConfirming(true)}>{t("archiveAction")}</Button>
           {error && <Notice>{error}</Notice>}
         </div> }]),
       ]}>
@@ -252,11 +252,11 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
           };
           if (viewer.current) viewer.current.requestClose(request);
           else request();
-        }}><Archive aria-hidden />{t("archive")}</Button>}
+        }}><Archive aria-hidden />{t("archiveAction")}</Button>}
       </DisclosureRow>
     </div>
     {staff && <AlertDialog open={confirming} onOpenChange={setConfirming} title={staffCopy.archiveTitle(number)}
-      description={t("archiveConfirm")} confirmLabel={t("archive")}
+      description={t("archiveConfirm")} confirmLabel={t("archiveAction")}
       onConfirm={() => {
         if (viewer.current) viewer.current.requestClose(() => { void changeLifecycle(); });
         else void changeLifecycle();

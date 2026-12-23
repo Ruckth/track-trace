@@ -76,10 +76,11 @@ export function resolveAppRoute(pathname: string, session: RouteSession): AppRou
       return { page: "customer-login" };
     case APP_PATHS.customerRecover:
       return { page: "customer-recover" };
+    // Most people with the plain address are customers. Staff sign in is one tap away.
+    case APP_PATHS.root:
     case APP_PATHS.customerHome:
       return { page: "redirect", to: APP_PATHS.customerLogin };
     case APP_PATHS.staffHome:
-    case APP_PATHS.root:
       return { page: "redirect", to: APP_PATHS.staffLogin };
     case "/customer/register":
       return { page: "redirect", to: APP_PATHS.customerLogin };

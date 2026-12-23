@@ -47,7 +47,7 @@ export function PinMarker({
       aria-label={`${t("comment", { label: annotation.label })}: ${annotation.text}`}
       className={cn(
         "absolute z-10 flex size-9 items-center justify-center rounded-full annotation-glass-marker border border-white/70 text-xs font-bold text-primary-foreground shadow-md transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80",
-        "[@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-1",
+        "[@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-[5px]",
         highlighted && "scale-125 ring-4 ring-media-mark/80",
         passive && "pointer-events-none opacity-70",
       )}
