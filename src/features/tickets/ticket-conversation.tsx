@@ -14,6 +14,8 @@ import { TicketReplyForm } from "./ticket-reply-form";
 import { AskMessage } from "@/features/questions/ask-message";
 import { useConversation, useOpenReplyRequest, type TicketMessage as Message } from "./adapters/conversation";
 import { useTicketReplyDraft, type QuotedTicketMessage } from "./reply-drafts";
+import { pageIcon } from "@/features/pages/page-icon";
+import { pageName } from "../../../shared/ticket-pages";
 import { expectsPlainAnswer } from "../../../shared/ticket-state";
 
 export type AvailableMessageEvidence = Extract<NonNullable<Message["evidence"]>, { available: true }>;
@@ -21,6 +23,8 @@ export type AvailableMessageEvidence = Extract<NonNullable<Message["evidence"]>,
 type Props = {
   ticket: Ticket;
   onOpenMedia: (key: string) => void;
+  /** Opens a template page over the Ticket. */
+  onOpenPage?: (pageId: Id<"ticketPages">) => void;
   onOpenEvidence: (evidence: AvailableMessageEvidence) => void;
   evidenceRequest?: { item: MessageEvidenceInput; nonce: number } | null;
 } & (
@@ -33,7 +37,7 @@ export function TicketConversation(props: Props) {
   return <ConversationThread key={props.ticket._id} {...props} />;
 }
 
-function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidence, evidenceRequest, onOpenAsk, focusReply: replyWanted, onReplyFocused }: Props) {
+function ConversationThread({ ticket, role, children, onOpenMedia, onOpenPage, onOpenEvidence, evidenceRequest, onOpenAsk, focusReply: replyWanted, onReplyFocused }: Props) {
   const { t } = useI18n();
   const id = useId();
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -107,7 +111,7 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenEvidenc
         {[...shown].reverse().map(message => <ThreadMessage key={message._id}
           message={message} viewerRole={role} onOpenAsk={onOpenAsk} onReply={canQuote ? () => focusReply(message) : undefined}
           onJump={message.inReplyTo && visibleIds.has(message.inReplyTo) ? () => focusMessage(message.inReplyTo!) : undefined}
-          onOpenMedia={onOpenMedia} onOpenEvidence={onOpenEvidence} />)}
+          onOpenMedia={onOpenMedia} onOpenPage={onOpenPage} onOpenEvidence={onOpenEvidence} />)}
       </ol>}
       <TicketReplyForm draft={replyDraft} state={draft} ticket={ticket} role={role} writable={writable} divided={role === "customer" || shown.length > 0}
         textarea={textarea} send={send} needsAnswer={needsReply} currentAnswer={currentAnswer} question={question} questionLast={Boolean(question) && shown[0]?._id === question?._id}
@@ -140,16 +144,16 @@ function Post({ label, role, at, action, children }: { label: string; role: Mess
 const quoteStyle = "block w-full rounded-r-md border-l-2 border-primary/50 bg-primary/5 px-2 py-1 text-start text-xs text-muted-foreground";
 const quoteButton = "transition-colors hover:bg-primary/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-control";
 
-function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOpenEvidence, onOpenAsk }: {
+function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOpenPage, onOpenEvidence, onOpenAsk }: {
   message: Message; viewerRole: Message["role"]; onReply?: () => void; onOpenAsk?: (askId: string) => void;
-  onJump?: () => void; onOpenMedia: (key: string) => void; onOpenEvidence: (evidence: AvailableMessageEvidence) => void;
+  onJump?: () => void; onOpenPage?: Props["onOpenPage"]; onOpenMedia: (key: string) => void; onOpenEvidence: (evidence: AvailableMessageEvidence) => void;
 }) {
   const { t, formatDate, language } = useI18n();
   const author = (role: Message["role"]) => t(role === viewerRole && role === "customer" ? "threadYou" : role === "staff" ? "threadTeam" : "threadCustomer");
   const quote = message.quote;
   const quoteText = quote && [
     author(quote.role),
-    quote.link?.kind === "page" ? quote.link.title : quote.body || quote.link?.url || (quote.hasMedia && t("feedAttachmentReply")),
+    quote.link?.kind === "page" ? pageName(quote.link.title, language) : quote.body || quote.link?.url || (quote.hasMedia && t("feedAttachmentReply")),
   ].filter(Boolean).join(" · ");
   return <li data-message-id={message._id} tabIndex={-1}
     className="min-w-0 py-2 focus-visible:rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
@@ -164,7 +168,8 @@ function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOp
       {message.evidence && <MessageEvidence evidence={message.evidence} onOpen={onOpenEvidence} />}
       {message.ask && <AskMessage ask={message.ask} onOpen={onOpenAsk} />}
       {!message.ask && message.body && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.body}</p>}
-      {message.link && <MessageLink link={message.link} onQuote={onReply} />}
+      {message.link?.kind === "page" && message.link.template ? <SharedPageLink link={message.link} onOpen={onOpenPage} />
+        : message.link && <MessageLink link={message.link} onQuote={onReply} />}
       {message.media.length > 0 && <ul className="flex flex-wrap gap-2" aria-label={t("detailMedia", { count: message.media.length })}>
         {message.media.map(file => <li key={file.key} className="min-w-0 max-w-full">
           <ReplyMedia file={file} open={() => onOpenMedia(file.key)} />
@@ -174,11 +179,23 @@ function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOp
   </li>;
 }
 
+/** A template page the team shared: what it is called, how it looks, and one large button. */
+function SharedPageLink({ link, onOpen }: { link: Extract<NonNullable<Message["link"]>, { kind: "page" }>; onOpen?: (pageId: Id<"ticketPages">) => void }) {
+  const { t, language } = useI18n();
+  const name = pageName(link.title, language), Icon = pageIcon(link.template);
+  return <div className="flex min-w-0 items-center gap-3 rounded-lg border border-primary/20 bg-primary/5 p-2">
+    {link.preview ? <img src={link.preview} alt="" width={56} height={56} className="size-14 shrink-0 rounded-md border border-border/60 object-cover" />
+      : <span aria-hidden className="grid size-14 shrink-0 place-items-center rounded-md bg-primary/10 text-primary"><Icon className="size-6" /></span>}
+    <p className="min-w-0 flex-1 text-sm font-medium leading-5 [overflow-wrap:anywhere]">{name}</p>
+    {onOpen && <Button type="button" className="shrink-0" aria-label={t("openPageNamed", { name })} onClick={() => onOpen(link.pageId)}>{t("openPage")}</Button>}
+  </div>;
+}
+
 function MessageLink({ link, onQuote }: { link: NonNullable<Message["link"]>; onQuote?: () => void }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const hosted = link.kind === "page";
   const external = link.kind === "external" ? new URL(link.url) : undefined;
-  const title = external?.hostname || (link.kind === "page" && link.title) || t("threadHostedPage");
+  const title = external?.hostname || (link.kind === "page" && pageName(link.title, language)) || t("threadHostedPage");
   return <div className={cn("min-w-0 rounded-lg border p-2", hosted ? "border-primary/20 bg-primary/5" : "bg-muted/40")}>
     <div className="flex min-w-0 items-start gap-2">
       {hosted ? <FileCode2 className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden /> : <Link2 className="mt-0.5 size-4 shrink-0" aria-hidden />}

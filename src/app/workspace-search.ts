@@ -19,7 +19,7 @@ export type WorkspaceSearch = {
   panel?: "health";
   /** Customer only: the open question set, answered over its issue. */
   ask?: string;
-  /** Staff only: the page shown over its Ticket. */
+  /** The page shown over its Ticket. */
   page?: string;
 };
 
@@ -38,6 +38,7 @@ const commonSearch = {
   ticket: id,
   q: value => typeof value === "string" && value.length > 0 && value.length <= MAX_WORKSPACE_QUERY_LENGTH ? value : undefined,
   section: oneOf("media"),
+  page: id,
 } satisfies { [Key in keyof WorkspaceSearch]: Reader<WorkspaceSearch[Key]> };
 
 const staffSearch = {
@@ -48,7 +49,6 @@ const staffSearch = {
   archived: value => value === "true" || value === true ? true : undefined,
   lane: oneOf(...workspaceStatuses),
   panel: oneOf("health"),
-  page: id,
 } satisfies { [Key in keyof WorkspaceSearch]: Reader<WorkspaceSearch[Key]> };
 // Old `?filter=` links still open the home list; the parameter is dropped.
 const customerSearch = { ...commonSearch, ask: id } satisfies { [Key in keyof WorkspaceSearch]: Reader<WorkspaceSearch[Key]> };

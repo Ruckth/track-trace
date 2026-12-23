@@ -1,13 +1,17 @@
 import { v } from "convex/values";
 import { actorMutation, actorQuery, internalActorMutation, internalJobMutation, internalJobQuery, staffMutation } from "./functions";
 import * as pages from "./domain/pages";
+import * as sharing from "./domain/page_share";
 
 export const listTicketPages = actorQuery({ name: "pages:listTicketPages", ...pages.listTicketPages });
+export const newestPage = actorQuery({ name: "pages:newestPage", ...pages.newestPage });
 export const revokeTicketPage = actorMutation({ name: "pages:revokeTicketPage", ...pages.revokeTicketPage });
 /** Staff-only pages behind a step: a short-lived address for the signed-in staff member. */
 export const openStaffPage = staffMutation({ name: "pages:openStaffPage", ...pages.openStaffPage });
 /** A template page inside the app: a private address for the signed-in person. */
-export const openPage = staffMutation({ name: "pages:openPage", ...pages.openPage });
+export const openPage = actorMutation({ name: "pages:openPage", ...pages.openPage });
+/** Who may open a template page. Sharing it tells the customer once. */
+export const sharePage = staffMutation({ name: "pages:sharePage", ...sharing.sharePage });
 /** The page host for clients that publish through the HTTP route. */
 export const publishTarget = actorQuery({ name: "pages:publishTarget", args: {}, handler: () => ({ siteUrl: pages.siteUrl() }) });
 

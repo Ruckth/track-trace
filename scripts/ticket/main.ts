@@ -23,6 +23,7 @@ const OTHER_COMMANDS = [
   ["ask <TICKET> <questions.json> [--send] [--needed-by <date>]  |  answers <TICKET>", "Questions for the customer and their answers. Prints JSON. Send only when the user asked for it."],
   ["page new result <folder>  |  page check <file.json>", "Make a template page: an example to change, then every mistake at once and the drawn page. See docs/page-templates.md."],
   ["page publish <TICKET> <file.json|html|folder>", "Publish a page on a Ticket. A template (.json) starts with staff only."],
+  ["page share <TICKET> --page <id> --with customer|link|staff", "Choose who can open a template page. The customer gets a message at once; staff takes the page back."],
   ["page list <TICKET>  |  page revoke <TICKET> --page <id>", "List or withdraw published pages."],
   ["run <file.mjs|->", "Run JavaScript with `tt`, the SDK client, for loops and joins in one call."],
   ["login | whoami | logout", "Staff session in the macOS Keychain. Login opens the browser and waits up to 5 minutes for a person."],
@@ -150,6 +151,7 @@ async function contractText(argv: string[], target: Deployment): Promise<Outcome
     "page check": () => commandText.pageChecked(value as never),
     "page publish": () => commandText.published(value as never),
     "page list": () => commandText.pages(value as never),
+    "page share": () => commandText.sharedPage(value as never),
     "page revoke": () => commandText.revoked(value as never),
   };
   const name = argv[0] === "page" ? `page ${argv[1]}` : argv[0];

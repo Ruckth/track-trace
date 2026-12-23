@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
@@ -22,12 +22,20 @@ function next(before: State, now: State): State {
 }
 
 /**
+ * The address of the page that `PageAhead` loaded, for as long as its Ticket is on
+ * the screen. Opening the page then needs no trip to the server first, and the
+ * browser finds the pictures it already has under the same address.
+ */
+let ahead: { pageId: Id<"ticketPages">; page: OpenedPage; at: number } | undefined;
+const loadedAhead = (pageId: Id<"ticketPages">) => ahead?.pageId === pageId && Date.now() - ahead.at < RENEW_MS ? ahead.page : undefined;
+
+/**
  * Opens a template page. The first address stays for as long as it works, so the
  * page does not load again and the browser can use the pictures it already has.
  */
 export function usePage(id: Id<"tickets">, pageId: Id<"ticketPages">) {
   const open = useMutation(api.pages.openPage);
-  const [state, setState] = useState<State>({});
+  const [state, setState] = useState<State>(() => ({ page: loadedAhead(pageId) }));
   const [tries, setTries] = useState(0);
   useEffect(() => {
     let active = true, askedAt = 0;
@@ -44,4 +52,35 @@ export function usePage(id: Id<"tickets">, pageId: Id<"ticketPages">) {
     return () => { active = false; clearInterval(timer); document.removeEventListener("visibilitychange", back); };
   }, [open, id, pageId, tries]);
   return { ...state, retry: () => setTries(count => count + 1) };
+}
+
+export const useSharePage = () => useMutation(api.pages.sharePage);
+
+/** The newest template page this person may open on the Ticket. */
+export function useNewestPage(id: Id<"tickets">, enabled: boolean) {
+  return useQuery(api.pages.newestPage, enabled ? { id } : "skip") ?? undefined;
+}
+
+/** The Ticket's own requests and pictures come first. */
+const QUIET_MS = 1500;
+const savesData = () => Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData);
+
+/** The address to load out of sight once the Ticket has been open for a moment. Never with data saving. */
+export function usePageAhead(id: Id<"tickets">, pageId: Id<"ticketPages">) {
+  const open = useMutation(api.pages.openPage);
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    if (savesData()) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      if (document.visibilityState !== "visible") return;
+      void settled(open({ id, pageId })).then(({ page }) => {
+        if (!active || !page) return;
+        ahead = { pageId, page, at: Date.now() };
+        setUrl(page.url);
+      });
+    }, QUIET_MS);
+    return () => { active = false; clearTimeout(timer); ahead = undefined; };
+  }, [open, id, pageId]);
+  return url;
 }

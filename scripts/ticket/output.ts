@@ -158,8 +158,8 @@ export function answersOutput(deployment: Deployment, ticket: string, asks: Tick
 }
 
 /** Only a page with an address for everybody has a `url`. A template page also says who may open it, and where staff see it. */
-function pageFacts({ pageId, url, entry, fileCount, totalBytes, template, title, audience, appUrl }: TicketPage) {
-  return { ...(url ? { url } : {}), pageId, entry, fileCount, totalBytes, ...(template ? { template, title, audience, appUrl } : {}) };
+function pageFacts({ pageId, url, entry, fileCount, totalBytes, template, title, audience, appUrl, customerUrl }: TicketPage) {
+  return { ...(url ? { url } : {}), pageId, entry, fileCount, totalBytes, ...(template ? { template, title, audience: audience ?? "link", appUrl, ...(customerUrl ? { customerUrl } : {}) } : {}) };
 }
 
 export function pagePublishOutput(deployment: Deployment, ticket: string, page: TicketPagePublishResult, warnings: string[] = []) {
@@ -168,6 +168,11 @@ export function pagePublishOutput(deployment: Deployment, ticket: string, page: 
 
 export function pageListOutput(deployment: Deployment, ticket: string, pages: TicketPage[]) {
   return { ok: true as const, deployment, ticket, count: pages.length, pages: pages.map(page => ({ ...pageFacts(page), publishedAt: page.publishedAt })) };
+}
+
+/** `told`: the customer got the message now. A repeated call changes nothing and sends nothing. */
+export function pageShareOutput(deployment: Deployment, ticket: string, page: TicketPage, result: { changed: boolean; told: boolean; requestId: string }) {
+  return { ok: true as const, deployment, ticket, ...pageFacts(page), ...result };
 }
 
 export function pageRevokeOutput(deployment: Deployment, ticket: string, pageId: string, revoked: boolean) {

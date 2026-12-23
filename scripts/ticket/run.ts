@@ -43,6 +43,7 @@ import {
   pageListOutput,
   pagePublishOutput,
   pageRevokeOutput,
+  pageShareOutput,
   ticketOutput,
   whoamiOutput,
 } from "./output";
@@ -75,7 +76,7 @@ type TicketCliOutcome = { exitCode: number; stdout: string; stderr: string };
  * separately because their idempotency key must exist before authentication, so
  * a failed run can still report which key was in play.
  */
-type StaffCommand = Exclude<TicketCommand, { kind: "help" | "commands" | "login" | "logout" | "whoami" | "create" | "attach" | "ask" | "pagePublish" | "steps" | "pageNew" | "pageCheck" }>;
+type StaffCommand = Exclude<TicketCommand, { kind: "help" | "commands" | "login" | "logout" | "whoami" | "create" | "attach" | "ask" | "pagePublish" | "pageShare" | "steps" | "pageNew" | "pageCheck" }>;
 
 function uploadRequestId(requestId: string) {
   return createHash("sha256").update(`ticket-images\0${requestId}`).digest("hex");
@@ -191,6 +192,10 @@ const REMOTE_ERROR_RULES: ReadonlyArray<{ codes: string[]; toError: (target: Dep
     codes: ["PAGE_HOST_NOT_CONFIGURED"],
     toError: target => new TicketCliError("PAGE_HOST_NOT_CONFIGURED", "This deployment has no place for the files of template pages yet.", EXIT.auth,
       target === "local" ? "Start this checkout with `pnpm dev`; it also starts the page Worker." : "Set PAGE_FILES_URL and PAGE_FILES_SECRET, see docs/page-files.md."),
+  },
+  {
+    codes: ["PAGE_NO_CUSTOMER"],
+    toError: () => inputError("PAGE_NO_CUSTOMER", "This Ticket has no customer. Use --with link, or leave the page with staff."),
   },
   {
     codes: ["PAGE_UPLOAD_EXPIRED", "PAGE_UPLOAD_INCOMPLETE", "PAGE_UPLOAD_BUSY", "PAGE_PUBLISH_UNKNOWN"],
@@ -423,6 +428,14 @@ export async function executeTicketCommand(command: LiveTicketCommand, deps: Tic
       const bundle = await readPageBundle(command.source, command.entry);
       const access = await sessions.access(target);
       return pagePublishOutput(target, ticket, await deps.remote.publishPage(access.url, access.token, { ticket, requestId, bundle }));
+    }
+    case "pageShare": {
+      const requestId = trace.requestId = command.requestId ?? deps.newRequestId();
+      const access = await sessions.access(target), { remote } = deps;
+      const ticket = await requireTicket(remote, access, command.ref);
+      const { page, changed, told } = await remote.sharePage(access.url, access.token, { id: ticket._id, pageId: command.pageId, audience: command.audience, requestId,
+        ...(command.message === undefined ? {} : { message: command.message }) });
+      return pageShareOutput(target, formatTicketNumber(ticket.ticketNumber, ticket.projectKey), page, { changed, told, requestId });
     }
     default:
       return await runStaffCommand(command, await sessions.access(target), deps);

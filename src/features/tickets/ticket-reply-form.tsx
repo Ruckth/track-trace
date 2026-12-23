@@ -20,6 +20,7 @@ import { localizeError, useI18n } from "@/lib/i18n";
 import { useStaffAskActions } from "@/features/questions/adapters/staff-asks";
 import { useStaffQuestionCopy } from "@/features/questions/staff-question-copy";
 import { ASK_LIMITS } from "../../../shared/customer-asks";
+import { pageName } from "../../../shared/ticket-pages";
 import { DOUBLE_CLICK_MS, HOLD_MS, useSecondsLeft } from "@/lib/held-action";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { formatClock, isActiveAnnotation, type Ticket } from "@/lib/types";
@@ -58,7 +59,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   needsAnswer: boolean; currentAnswer?: TicketAnswer; question?: QuotedTicketMessage | null; onAnswer: () => void; draft: TicketReplyDraft; state: DraftSnapshot; ticket: Ticket; role: Message["role"]; writable: boolean;
   textarea: RefObject<HTMLTextAreaElement | null>; send: ReturnType<typeof useConversation>["send"];
 }) {
-  const { t, formatDate } = useI18n();
+  const { t, language, formatDate } = useI18n();
   const { createUploadIntent } = useDraftAdapter();
   const accessToken = useAccessToken();
   const mediaEnabled = useTicketCapabilities()?.mediaEnabled === true;
@@ -101,7 +102,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   const extras = Boolean(state.items.length || link || replyTo || evidence);
   const yesNo = role === "staff" && requestReply && wantsYesNo === true && !extras;
   const tooLong = yesNo && state.description.trim().length > ASK_LIMITS.prompt;
-  const quoteLabel = replyTo && (replyTo.link?.kind === "page" ? replyTo.link.title : replyTo.body || replyTo.link?.url || t("threadReply"));
+  const quoteLabel = replyTo && (replyTo.link?.kind === "page" ? pageName(replyTo.link.title, language) : replyTo.body || replyTo.link?.url || t("threadReply"));
 
   function addFiles(files: FileList) {
     if (!canEdit || !mediaEnabled || !files.length) return;
@@ -280,7 +281,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
             setSent(undefined);
           }}>
           <option value="">{t(!pages ? "syncing" : linkable?.length ? "threadSelectPage" : "threadPublishFirst")}</option>
-          {linkable?.map(page => <option key={page._id} value={page._id}>{page.entryPath} · {formatDate(page.publishedAt)}</option>)}
+          {linkable?.map(page => <option key={page._id} value={page._id}>{page.title === undefined ? page.entryPath : pageName(page.title, language)} · {formatDate(page.publishedAt)}</option>)}
         </Select>
       </Field>
       <Button type="button" variant="outline" onClick={() => setPublishingPage(true)}>{t("publishPage")}</Button>

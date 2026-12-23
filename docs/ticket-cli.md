@@ -512,8 +512,24 @@ The server reads it again, draws the page and stores it. No HTML is sent.
 {"ok":true,"deployment":"dev","ticket":"POS-0007","title":"Deposits when booking","template":"result","audience":"staff","appUrl":"https://<app>/staff?project=POS&ticket=…&page=…","pageId":"kh7…","entry":"index.html","fileCount":5,"totalBytes":142000,"created":true,"requestId":"…"}
 ```
 
-- A template page starts with **only staff**. It has no link for others; `appUrl` opens
-  it inside the app for a signed-in staff member. A customer sees nothing of it.
+- A template page starts with **only staff**. `appUrl` opens it inside the app for a
+  signed-in staff member. A customer sees nothing of it.
+- Only a person decides that others may read a page. Run `page share` when they ask for it:
+
+```bash
+./ticket page share POS-0007 --page <pageId> --with customer --message "Deposits are ready to try."
+./ticket page share POS-0007 --page <pageId> --with staff     # take it back
+```
+
+  | `--with` | Who can open it | What the customer gets |
+  | --- | --- | --- |
+  | `customer` | The Ticket's customer, signed in | One message with the page, and an alert |
+  | `link` | Anyone with the link that the answer prints as `url` | The same, when the Ticket has a customer |
+  | `staff` | Staff only, as at the start | Nothing. The message stays and says that the page is not available |
+
+  The message is sent once, when the page leaves staff only. Going from `customer` to
+  `link` sends nothing. After a page is taken back, sharing it again gives a new link.
+  A retry with the same `--request-id` changes nothing and prints the first answer.
 - `page list` shows its title and who sees it. `page revoke` removes it for good.
 - Limits: 120 pictures, 10 MiB, 20 template pages per Ticket, counted apart from HTML pages.
 - Mistakes in the content return `PAGE_CONTENT_INVALID` (exit 3) with every place at once.

@@ -29,6 +29,8 @@ import { useWorkspaceNavigation } from "./use-workspace-navigation";
 
 const CustomerAccount = lazy(() => import("@/components/account-dialogs").then(module => ({ default: module.CustomerAccount })));
 
+const PageViewer = lazy(() => import("@/features/pages/page-viewer").then(module => ({ default: module.PageViewer })));
+
 export function CustomerPortal({ viewer, onLogout }: {
   viewer: { customerId: string; username: string; displayName: string; email?: string | null; clerkManaged?: boolean; needsRecoveryCode: boolean }; onLogout: () => Promise<void>;
 }) {
@@ -166,6 +168,9 @@ export function CustomerPortal({ viewer, onLogout }: {
           inline initialSection={navigation.section}
           answer={selected && projectId && navigation.ask ? { customerId: viewer.customerId, projectId, askId: navigation.ask,
             onBack: navigation.closeAsk, onConversation: () => navigation.openConversation(selected._id), onNext: (ticketId, askId) => navigation.openAsk(ticketId, askId, { replace: true }) } : undefined}
+          onOpenPage={navigation.openPage} overlay={selected && navigation.page && !navigation.ask && <Suspense fallback={null}>
+            <PageViewer key={navigation.page} ticket={selected} staff={false} pageId={navigation.page as Id<"ticketPages">} onClose={navigation.closePage} />
+          </Suspense>}
           onOpenAsk={askId => { if (selectedId) navigation.openAsk(selectedId, askId); }}
           focusReply={Boolean(selectedId) && replyTo === selectedId} onReplyFocused={() => setReplyTo(undefined)} />
       </div>

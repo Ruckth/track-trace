@@ -1,8 +1,10 @@
-import { RotateCcw } from "lucide-react";
+import type { ReactNode } from "react";
+import { RotateCcw, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Ticket } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { openAsksInOrder } from "@/features/tickets/customer-queue";
+import { usePageCopy } from "@/features/pages/page-copy";
 import { answerState } from "./answers-given";
 import { useAnswersGiven, useQuickAnswers } from "./fix-check";
 import { GivenAnswer } from "./given-answer";
@@ -11,14 +13,12 @@ import { NeededBy } from "./needed-by-chip";
 import { TurnRow, YesNoButtons } from "./turn-row";
 
 /** At the top of an issue: what it needs from the customer now. */
-export function IssueAsks({ ticket, onOpenAsk }: { ticket: Ticket; onOpenAsk: (askId: string) => void }) {
-  const copy = useQuestionCopy();
+export function IssueAsks({ ticket, onOpenAsk, onSeeChange }: { ticket: Ticket; onOpenAsk: (askId: string) => void; /** The page that shows what the team changed. */ onSeeChange?: () => void }) {
+  const copy = useQuestionCopy(), pageCopy = usePageCopy();
   const quick = useQuickAnswers();
   const asks = openAsksInOrder(ticket.openAsks);
   const given = useAnswersGiven().filter(answer => answer.ticketId === ticket._id && answerState(answer, ticket) !== "over");
   const answered = given.filter(answer => answer.ask);
-  const check = given.find(answer => !answer.ask);
-  const checking = ticket.status === "done" && ticket.customerCheck === "asked";
   if (!asks.length && !given.length && ticket.status !== "done") return null;
   return <section aria-label={copy.questions} className={cn(asks.length + answered.length > 0 && "-mx-1 divide-y divide-border/60 overflow-hidden rounded-lg bg-primary/5")}>
     {answered.map(answer => {
@@ -33,13 +33,30 @@ export function IssueAsks({ ticket, onOpenAsk }: { ticket: Ticket; onOpenAsk: (a
         {ask.remindedAt !== undefined && <span className="font-medium text-foreground">{copy.reminder}</span>}
       </>}
       buttons={ask.kind === "yesno" && <YesNoButtons busy={quick.busy(ask.id)} onAnswer={yes => void quick.yesNo(ticket, ask, yes)} />} />)}
+    <FixedCheck ticket={ticket}>
+      {onSeeChange && <Button type="button" variant="outline" className="rounded-full" onClick={onSeeChange}><Sparkles aria-hidden className="text-primary" />{pageCopy.seeChange}</Button>}
+    </FixedCheck>
+  </section>;
+}
+
+/** "Is it fixed?" on an issue that is done, the answer once it is given, and later a way to say that it came back. */
+export function FixedCheck({ ticket, children }: { ticket: Ticket; children?: ReactNode }) {
+  const copy = useQuestionCopy();
+  const quick = useQuickAnswers();
+  const check = useAnswersGiven().find(answer => answer.ticketId === ticket._id && !answer.ask && answerState(answer, ticket) !== "over");
+  const checking = ticket.status === "done" && ticket.customerCheck === "asked";
+  return <>
     {checking && <div role="group" aria-label={copy.isItFixed} className="flex flex-wrap items-center gap-1.5 rounded-lg bg-tone-emerald/10 py-1.5 pe-1.5 ps-3">
       <p className="me-auto text-sm font-semibold text-tone-emerald">{copy.isItFixed}</p>
+      {children}
       <YesNoButtons fixed busy={quick.busy(ticket._id)} onAnswer={yes => void quick.fixed(ticket, yes)} />
     </div>}
     {check ? <div role="group" aria-label={copy.isItFixed} className="flex flex-wrap items-center gap-1.5">
       <GivenAnswer answer={check} locked={answerState(check, ticket) === "locked"} busy={quick.busy(ticket._id)} onAnswer={yes => quick.fixed(ticket, yes, check.row)} />
-    </div> : ticket.status === "done" && !checking && <Button type="button" size="sm" variant="ghost" className="-ms-2 text-primary" busy={quick.busy(ticket._id)}
-      onClick={() => void quick.fixed(ticket, false)}><RotateCcw aria-hidden />{copy.happenedAgain}</Button>}
-  </section>;
+    </div> : ticket.status === "done" && !checking && <div className="flex flex-wrap items-center gap-1.5">
+      <Button type="button" size="sm" variant="ghost" className="-ms-2 text-primary" busy={quick.busy(ticket._id)}
+        onClick={() => void quick.fixed(ticket, false)}><RotateCcw aria-hidden />{copy.happenedAgain}</Button>
+      {children}
+    </div>}
+  </>;
 }

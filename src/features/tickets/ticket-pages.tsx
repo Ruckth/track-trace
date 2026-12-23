@@ -8,11 +8,13 @@ import { localizeError, useI18n } from "@/lib/i18n";
 import type { Id } from "@convex/_generated/dataModel";
 import type { Ticket } from "@/lib/types";
 import { Copy, ExternalLink, FileCode2, FolderOpen, Link2Off, Trash2, Upload, X } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
-import { defaultPageEntry, isHiddenPagePath, isPageHtml, pageName } from "../../../shared/ticket-pages";
+import { defaultPageEntry, isHiddenPagePath, isPageHtml, outsideLine, pageName } from "../../../shared/ticket-pages";
+import { usePageCopy } from "@/features/pages/page-copy";
 import { pageIcon } from "@/features/pages/page-icon";
+import { SharePage } from "@/features/pages/share-page";
 import { publishTicketPage, useTicketPages, type TicketPage } from "./adapters/pages";
 import { publishPageSelection, type PageSelection } from "./page-publish";
 
@@ -116,7 +118,8 @@ export function TicketPages({ ticket, staff, onOpenPage, onPublished, onPublishi
       {pages?.length ? (
         <ul className="divide-y">
           {pages.map(page => page.template ? <TemplateRow key={page._id} page={page} name={nameOf(page)} onOpen={onOpenPage && ticket.lifecycle === "active" ? () => onOpenPage(page._id) : undefined}
-            onRemove={canPublish ? () => setRevoking(page) : undefined} /> : (
+            onRemove={canPublish ? () => setRevoking(page) : undefined} onCopy={linkOf(page) ? () => void copy(linkOf(page)!) : undefined}
+            share={canPublish && <SharePage ticketId={ticket._id} page={page} name={nameOf(page)} hasCustomer={Boolean(ticket.hasCustomerOwner)} />} /> : (
             <li key={page._id} className="space-y-2 py-2.5">
               <div className="min-w-0">
                 <p className="truncate font-mono text-sm font-medium" title={page.entryPath}>{page.entryPath}</p>
@@ -196,17 +199,27 @@ export function TicketPages({ ticket, staff, onOpenPage, onPublished, onPublishi
   );
 }
 
-/** A page made from a template: its name, who can open it, and one large button. */
-function TemplateRow({ page, name, onOpen, onRemove }: { page: TicketPage; name: string; onOpen?: () => void; onRemove?: () => void }) {
+/** What "Copy link" gives: an address for everyone, or the place where the customer finds the page after signing in. */
+const linkOf = (page: TicketPage) => page.url ? outsideLine(page.url) : page.customerUrl;
+
+/** A page made from a template: its name, who can open it, and what to do with it. */
+function TemplateRow({ page, name, share, onOpen, onCopy, onRemove }: { page: TicketPage; name: string; share: ReactNode; onOpen?: () => void; onCopy?: () => void; onRemove?: () => void }) {
   const { t, formatDate } = useI18n();
+  const copy = usePageCopy();
   const Icon = pageIcon(page.template);
-  return <li className="flex min-w-0 items-center gap-2.5 py-2.5">
+  // A customer sees only what they can open, so nothing needs to be said about that.
+  const who = !share ? "" : page.audience === "staff" ? t("pageStaffOnly") : copy.state[page.audience ?? "link"];
+  return <li className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-2.5">
     <Icon aria-hidden className="size-5 shrink-0 text-primary" />
-    <div className="min-w-0 flex-1">
+    <div className="min-w-0 flex-1 basis-40 ps-0.5">
       <p className="break-words text-sm font-medium leading-5">{name}</p>
-      <p className="text-xs leading-5 text-muted-foreground">{page.audience === "staff" ? `${t("pageStaffOnly")} · ` : ""}{formatDate(page.publishedAt)}</p>
+      <p className="text-xs leading-5 text-muted-foreground">{who && <><span className={page.audience === "staff" ? undefined : "font-medium text-foreground"}>{who}</span> · </>}{formatDate(page.publishedAt)}</p>
     </div>
-    {onOpen && <Button type="button" variant="outline" size="sm" aria-label={t("openPageNamed", { name })} onClick={onOpen}>{t("openPage")}</Button>}
-    {onRemove && <IconButton size="sm" className="text-muted-foreground" label={t("removePageNamed", { name })} onClick={onRemove}><Trash2 /></IconButton>}
+    <div className="ms-auto flex flex-wrap items-center gap-2">
+      {onOpen && <Button type="button" variant="outline" size="sm" aria-label={t("openPageNamed", { name })} onClick={onOpen}>{t("openPage")}</Button>}
+      {share}
+      {onCopy && <IconButton size="sm" className="text-muted-foreground" label={t("copyLinkNamed", { name })} onClick={onCopy}><Copy /></IconButton>}
+      {onRemove && <IconButton size="sm" className="text-muted-foreground" label={t("removePageNamed", { name })} onClick={onRemove}><Trash2 /></IconButton>}
+    </div>
   </li>;
 }

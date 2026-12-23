@@ -1,3 +1,4 @@
+import type { ShareAudience } from "./cli";
 /**
  * The Ticket SDK for agents and scripts.
  *
@@ -21,7 +22,7 @@ import { validated } from "./errors";
 import { defaultDeps } from "./environment";
 import { callWithKey, ticketKey } from "./key";
 import { classifyRemoteError, executeTicketCommand, type LiveTicketCommand, type RunTrace, type TicketCliDeps } from "./run";
-import type { attachmentOutput, createOutput, dryRunOutput, pageListOutput, pagePublishOutput, pageRevokeOutput } from "./output";
+import type { attachmentOutput, createOutput, dryRunOutput, pageListOutput, pagePublishOutput, pageRevokeOutput, pageShareOutput } from "./output";
 import { TicketSessions } from "./session";
 
 export type * from "../../shared/ticket-agent";
@@ -84,6 +85,10 @@ export class TicketClient extends AgentTickets {
 
   async pages(ref: string) {
     return await this.command<ReturnType<typeof pageListOutput>>({ kind: "pageList", deployment: this.deployment, ref: ticketRef(ref) });
+  }
+
+  async sharePage(ref: string, pageId: string, audience: ShareAudience, options: { message?: string; requestId?: string } = {}) {
+    return await this.command<ReturnType<typeof pageShareOutput>>(defined({ kind: "pageShare" as const, deployment: this.deployment, ref: ticketRef(ref), pageId, audience, ...options }));
   }
 
   async revokePage(ref: string, pageId: string) {

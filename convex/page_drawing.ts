@@ -24,7 +24,7 @@ export class PageContentError extends Error {
 }
 
 export type DrawnFile = { path: string; blob: Blob; size: number; sha256: string; rasterType?: string };
-export type DrawnPage = { template: { name: string; title: PageTitle }; files: DrawnFile[] };
+export type DrawnPage = { template: { name: string; title: PageTitle; preview?: string }; files: DrawnFile[] };
 
 /** Small pictures share a call; the calls run side by side. */
 const TOGETHER = 6, TOGETHER_BYTES = 1024 * 1024, CALLS = 3;
@@ -51,6 +51,7 @@ export async function drawPage(ctx: ActionCtx, source: string, sent: readonly { 
   // Only pictures the page shows are kept.
   const queue = pagePictures(page).map(name => sent.find(file => file.path === name)!);
   const files = new Map<string, DrawnFile>(), forPage: Record<string, PagePicture> = {}, names: Record<string, string> = {}, problems: PageProblem[] = [];
+  let preview: string | undefined;
 
   async function keep(result: TemplatePictureResult) {
     if ("error" in result) { problems.push({ at: result.name, problem: PICTURE_PROBLEMS[result.error] ?? "could not be read as a picture" }); return; }
@@ -59,6 +60,7 @@ export async function drawPage(ctx: ActionCtx, source: string, sent: readonly { 
     // The same picture under two names is stored once.
     files.set(path, { path, blob: new Blob([bytes]), size: bytes.length, sha256: hash, rasterType: type });
     names[name] = path;
+    preview ??= result.preview;
     forPage[name] = { src: path, ...(name === inside ? { data: `data:${type};base64,${base64(bytes)}` } : {}), width, height, papers };
   }
   async function work() {
@@ -66,7 +68,7 @@ export async function drawPage(ctx: ActionCtx, source: string, sent: readonly { 
       const batch = queue.splice(0, 1);
       for (let bytes = batch[0].blob.size; queue.length && batch.length < TOGETHER && bytes + queue[0].blob.size <= TOGETHER_BYTES; bytes += batch.at(-1)!.blob.size) batch.push(queue.shift()!);
       const pictures = [];
-      for (const { path, blob } of batch) pictures.push({ name: path, bytes: await packImage(ctx, await blob.arrayBuffer(), INLINE_BYTES),
+      for (const { path, blob } of batch) pictures.push({ name: path, bytes: await packImage(ctx, await blob.arrayBuffer(), INLINE_BYTES), ...(path === inside ? { preview: true } : {}),
         places: places.filter(place => place.picture === path).map(({ box, beside }) => ({ box: [...box], beside })) });
       for (const result of await ctx.runAction(internal.page_image_actions.prepareTemplate, { pictures })) await keep(result);
     }
@@ -78,7 +80,7 @@ export async function drawPage(ctx: ActionCtx, source: string, sent: readonly { 
   // The order of the files is part of the page's identity, so it may not depend on which call came back first.
   const pictures = [...files.values()].sort((a, b) => a.path < b.path ? -1 : 1);
   return {
-    template: { name: page.template, title: pageTitle(page) },
+    template: { name: page.template, title: pageTitle(page), ...(preview ? { preview } : {}) },
     files: [
       ...pictures,
       await storedFile(TEMPLATE_ENTRY, encoder.encode(renderPage(page, forPage))),

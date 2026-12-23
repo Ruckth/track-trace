@@ -35,6 +35,8 @@ import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStepCopy } from "@/lib/step-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
 import type { PanelProps } from "./ticket-detail-panel";
+import { useNewestPage } from "@/features/pages/adapters/pages";
+import { PageAhead } from "@/features/pages/page-ahead";
 import { IssueAsks } from "@/features/questions/issue-asks";
 import { StaffAsks } from "@/features/questions/staff-asks";
 import { StaffTicketRead } from "./ticket-inbox";
@@ -73,6 +75,9 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
   const urgencyButton = useRef<HTMLButtonElement>(null);
   const replyDraft = useTicketReplyDraft(ticket._id, ticket.projectId);
   const quoteUnlocked = useSyncExternalStore(replyDraft.subscribe, replyDraft.canQuote);
+  // An archived Ticket opens no pages.
+  const openPage = archived ? undefined : props.onOpenPage;
+  const newest = useNewestPage(ticket._id, openPage !== undefined);
   const canQuoteEvidence = ticket.hasCustomerOwner && !archived && ticket.status !== "done" && quoteUnlocked;
 
   useEffect(() => {
@@ -196,10 +201,10 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
       {archived ? <div className="space-y-1">
         <Button disabled={busy} onClick={changeLifecycle}><RotateCcw />{busy ? staffCopy.restoring : t("restore")}</Button>
         {error && <Notice>{error}</Notice>}
-      </div> : <TicketConversation ticket={ticket} role="staff" onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest} />}
+      </div> : <TicketConversation ticket={ticket} role="staff" onOpenPage={openPage} onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest} />}
     </> : <>
-      {!archived && props.onOpenAsk && <IssueAsks ticket={ticket} onOpenAsk={props.onOpenAsk} />}
-      <TicketConversation ticket={ticket} role="customer" onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest}
+      {!archived && props.onOpenAsk && <IssueAsks ticket={ticket} onOpenAsk={props.onOpenAsk} onSeeChange={newest?.template === "result" ? () => openPage?.(newest.pageId) : undefined} />}
+      <TicketConversation ticket={ticket} role="customer" onOpenPage={openPage} onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest}
         onOpenAsk={props.onOpenAsk} focusReply={props.focusReply} onReplyFocused={props.onReplyFocused}>{description}</TicketConversation>
     </>}
     <div className="border-t border-border/60 pt-1.5">
@@ -255,6 +260,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
         }}><Archive aria-hidden />{t("archiveAction")}</Button>}
       </DisclosureRow>
     </div>
+    {newest && <PageAhead key={newest.pageId} ticketId={ticket._id} pageId={newest.pageId} />}
     {staff && <AlertDialog open={confirming} onOpenChange={setConfirming} title={staffCopy.archiveTitle(number)}
       description={t("archiveConfirm")} confirmLabel={t("archiveAction")}
       onConfirm={() => {

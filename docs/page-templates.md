@@ -28,7 +28,8 @@ parts[0].sections[0].items[0].moves[0].act: "swich" is not a known action. Did y
 ```
 
 After `page publish` the page is on the Ticket, under **Pages**, for staff only. The answer
-has `appUrl`, the address that opens it in the app. Published pages do not change: to
+has `appUrl`, the address that opens it in the app. A person looks at it and presses
+**Share**, or asks you to run [`page share`](ticket-cli.md#template-pages). Published pages do not change: to
 correct one, publish again and remove the old one. More in
 [ticket-cli.md](ticket-cli.md#template-pages).
 

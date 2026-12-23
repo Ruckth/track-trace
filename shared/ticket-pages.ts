@@ -243,3 +243,6 @@ function filledForm(name: "entry" | "page", value: string, files: Array<{ path: 
   files.forEach((file, index) => form.set(`f${index}`, file.blob, file.path.split("/").at(-1)));
   return form;
 }
+
+/** LINE opens an address with this in the phone's own browser, where a customer is signed in and downloads work. */
+export const outsideLine = (url: string) => `${url}${url.includes("?") ? "&" : "?"}openExternalBrowser=1`;

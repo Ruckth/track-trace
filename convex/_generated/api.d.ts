@@ -47,6 +47,7 @@ import type * as domain_media_jobs from "../domain/media_jobs.js";
 import type * as domain_operation from "../domain/operation.js";
 import type * as domain_operations from "../domain/operations.js";
 import type * as domain_page_files from "../domain/page_files.js";
+import type * as domain_page_share from "../domain/page_share.js";
 import type * as domain_pages from "../domain/pages.js";
 import type * as domain_projects from "../domain/projects.js";
 import type * as domain_read_once from "../domain/read_once.js";
@@ -180,6 +181,7 @@ declare const fullApi: ApiFromModules<{
   "domain/operation": typeof domain_operation;
   "domain/operations": typeof domain_operations;
   "domain/page_files": typeof domain_page_files;
+  "domain/page_share": typeof domain_page_share;
   "domain/pages": typeof domain_pages;
   "domain/projects": typeof domain_projects;
   "domain/read_once": typeof domain_read_once;

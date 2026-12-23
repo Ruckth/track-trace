@@ -1,0 +1,29 @@
+import { useCopy } from "@/lib/i18n";
+
+const en = {
+  share: "Share", shareNamed: (name: string) => `Share ${name}`, shareTitle: "Who can open this page?",
+  customer: "The customer", customerHint: "Gets a message with the page",
+  link: "Anyone with the link", linkHint: "No sign-in. The customer gets a message too",
+  staff: "Only staff", staffHint: "The page closes for everyone else",
+  noCustomer: "There is no customer to share with.",
+  message: "Message (optional)",
+  takeBack: "Take back", takenBack: "Only staff can open the page now", shared: "Page shared",
+  held: "The page goes out in 5 seconds.",
+  state: { customer: "Customer can open", link: "Anyone with the link" },
+  seeChange: "See what changed",
+};
+type PageCopy = typeof en;
+const th: PageCopy = {
+  share: "แชร์", shareNamed: name => `แชร์ ${name}`, shareTitle: "ใครเปิดหน้านี้ได้บ้าง",
+  customer: "ลูกค้า", customerHint: "ลูกค้าจะได้รับข้อความพร้อมหน้านี้",
+  link: "ทุกคนที่มีลิงก์", linkHint: "ไม่ต้องเข้าสู่ระบบ ลูกค้าได้รับข้อความด้วย",
+  staff: "เฉพาะเจ้าหน้าที่", staffHint: "คนอื่นจะเปิดหน้านี้ไม่ได้",
+  noCustomer: "ยังไม่มีลูกค้าให้แชร์",
+  message: "ข้อความ (ไม่บังคับ)",
+  takeBack: "เลิกแชร์", takenBack: "ตอนนี้เปิดได้เฉพาะเจ้าหน้าที่", shared: "แชร์หน้าแล้ว",
+  held: "หน้านี้จะถูกส่งใน 5 วินาที",
+  state: { customer: "ลูกค้าเปิดได้", link: "ทุกคนที่มีลิงก์" },
+  seeChange: "ดูว่าเปลี่ยนอะไร",
+};
+
+export const usePageCopy = () => useCopy({ en, th });

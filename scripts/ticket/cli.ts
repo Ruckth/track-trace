@@ -43,7 +43,11 @@ export type TicketCommand =
   | { kind: "pageCheck"; file: string }
   | { kind: "pagePublish"; deployment: Deployment; ref: TicketRef; source: string; entry?: string; requestId?: string }
   | { kind: "pageList"; deployment: Deployment; ref: TicketRef }
+  | { kind: "pageShare"; deployment: Deployment; ref: TicketRef; pageId: string; audience: ShareAudience; message?: string; requestId?: string }
   | { kind: "pageRevoke"; deployment: Deployment; ref: TicketRef; pageId: string };
+
+const SHARE_AUDIENCES = ["customer", "link", "staff"] as const;
+export type ShareAudience = (typeof SHARE_AUDIENCES)[number];
 
 /** A single Ticket plus the optimistic-lock version every write must carry. */
 type VersionedTicket = { deployment: Deployment; ref: TicketRef; expectedVersion: number };
@@ -334,6 +338,17 @@ function buildCommand(input: CommandInput): TicketCommand {
     }
     case "page list":
       return { kind: "pageList", deployment, ref: input.ticketRef() };
+    case "page share": {
+      const audience = SHARE_AUDIENCES.find(name => name === input.text("--with"));
+      if (!audience) throw usageError("PAGE_AUDIENCE_INVALID", `--with must be one of: ${SHARE_AUDIENCES.join(", ")}.`);
+      const message = input.text("--message"), requestId = input.text("--request-id");
+      if (message !== undefined && audience === "staff") throw usageError("PAGE_MESSAGE_UNUSED", "Taking a page back sends no message.");
+      return {
+        kind: "pageShare", deployment, ref: input.ticketRef(), pageId: input.text("--page")!, audience,
+        ...(message === undefined ? {} : { message }),
+        ...(requestId === undefined ? {} : { requestId: validated(() => normalizeRequestId(requestId)) }),
+      };
+    }
     case "page revoke":
       return { kind: "pageRevoke", deployment, ref: input.ticketRef(), pageId: input.text("--page")! };
     default:

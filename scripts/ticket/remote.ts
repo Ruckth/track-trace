@@ -16,6 +16,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import type { TicketRef } from "./cli";
 import type { TicketMediaItem } from "./images";
 import type { PageBundle } from "./pages";
+import type { ShareAudience } from "./cli";
 import type { PlanInput, StepUpdate } from "../../shared/ticket-steps";
 import { pageFormData, templateFormData, type PageAudience, type PageTitle } from "../../shared/ticket-pages";
 import type { AskQuestion } from "../../shared/customer-asks";
@@ -55,7 +56,8 @@ export type TicketAttachInput = TicketUploadCredentials & {
 
 export type TicketPage = { pageId: string; url?: string; entry: string; fileCount: number; totalBytes: number; publishedAt: number;
   /** Only for a template page: `appUrl` is where staff open it. */
-  template?: string; title?: PageTitle; audience?: PageAudience; appUrl?: string };
+  template?: string; title?: PageTitle; audience?: PageAudience; appUrl?: string; customerUrl?: string };
+export type TicketPageShareInput = { id: TicketDocument["_id"]; pageId: string; audience: ShareAudience; requestId: string; message?: string };
 export type TicketPagePublishInput = { ticket: string; requestId: string; bundle: PageBundle };
 export type TicketTemplatePublishInput = { ticket: string; requestId: string; source: string; pictures: Array<{ name: string; bytes: Uint8Array }> };
 export type TicketPagePublishResult = TicketPage & { created: boolean; requestId: string };
@@ -94,6 +96,7 @@ export interface TicketRemote {
   publishTemplate(url: string, token: string, input: TicketTemplatePublishInput): Promise<TicketPagePublishResult>;
   publishStepPage(url: string, token: string, input: TicketPagePublishInput): Promise<Id<"ticketPages">>;
   listPages(url: string, token: string, id: TicketDocument["_id"]): Promise<TicketPage[]>;
+  sharePage(url: string, token: string, input: TicketPageShareInput): Promise<{ page: TicketPage; changed: boolean; told: boolean }>;
   revokePage(url: string, token: string, pageId: string): Promise<boolean>;
   readSteps(url: string, token: string, ticket: string): Promise<TicketSteps>;
   saveSteps(url: string, token: string, input: PlanInput & { ticket: string; requestId: string }): Promise<FunctionReturnType<typeof api.steps.savePlan>>;
@@ -111,6 +114,7 @@ const WITHIN_ACTIVE: ArchivedVisibility = { before: false, after: false };
 const ARCHIVING: ArchivedVisibility = { before: false, after: true };
 const RESTORING: ArchivedVisibility = { before: true, after: false };
 
+const listedPage = <Page extends { _id: string; entryPath: string }>({ _id, entryPath, ...page }: Page) => ({ ...page, pageId: _id, entry: entryPath });
 const bundleForm = (bundle: PageBundle) => pageFormData(bundle.entry, bundle.files.map(file => ({ path: file.path, blob: new Blob([file.bytes as BlobPart]) })));
 
 export class ConvexTicketRemote implements TicketRemote {
@@ -297,7 +301,12 @@ export class ConvexTicketRemote implements TicketRemote {
 
   async listPages(url: string, token: string, id: TicketDocument["_id"]) {
     const pages = await this.client(url, token).query(api.pages.listTicketPages, { id });
-    return pages.map(({ _id, entryPath, ...page }) => ({ ...page, pageId: _id, entry: entryPath }));
+    return pages.map(listedPage);
+  }
+
+  async sharePage(url: string, token: string, { pageId, ...input }: TicketPageShareInput) {
+    const { page, ...result } = await this.client(url, token).mutation(api.pages.sharePage, { ...input, pageId: pageId as Id<"ticketPages"> });
+    return { ...result, page: listedPage(page) };
   }
 
   async revokePage(url: string, token: string, pageId: string) {

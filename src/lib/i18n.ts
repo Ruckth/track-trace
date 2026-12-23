@@ -254,6 +254,7 @@ const errorKeys: Record<string, TranslationKey> = {
   PAGE_HOST_NOT_CONFIGURED: "pageHostUnavailable",
   ORIGIN_NOT_ALLOWED: "pageHostUnavailable",
   PAGE_UNAVAILABLE: "pageUnavailable",
+  PAGE_NO_CUSTOMER: "pageNoCustomer",
   AUTH_REQUIRED: "sessionExpired",
   ASK_INVALID: "askInvalid",
   ASK_TOO_LARGE: "askTooLarge",
