@@ -23,7 +23,8 @@ type DraftMove = { act?: Act; picture?: string; target?: PerLanguage<string>; in
 type DraftScreen = { as?: string; device: PageDevice; lang?: PageLanguage };
 type DraftLook = DraftMove & { open?: string; tap?: PerLanguage<string>[] };
 type Draft = { screen?: DraftScreen; parts: { sections?: { items: { open?: string; moves: DraftMove[] }[] }[]; type?: string; places?: { id: string; screen?: DraftScreen }[]; items?: { place?: string; status?: string; before?: DraftLook; after?: DraftLook }[] }[] };
-type Kept = { taken: Taken[]; warnings: string[] };
+/** `loose`: for each move, the places on its picture that are other ones each time. */
+type Kept = { taken: Taken[]; warnings: string[]; loose?: Box[][] };
 type Memory = Record<string, Kept>;
 type Asked = { at: string; move: DraftMove };
 /** One screen that is opened, and what happens there. A problem of a Check has only one thing to look at, after `taps`. */
@@ -92,15 +93,101 @@ async function placeBefore(shot: Buffer, [left, top, width, height]: Box) {
   return data.length <= TEMPLATE_LIMITS.was ? data : undefined;
 }
 
-export type TakeResult = { source: string; warnings: { at: string; problem: string }[]; took: number };
+const inPhoto = "missing:";
+/** The words on an own picture, by the picture itself. */
+const wordsKey = async (move: DraftMove, name: string, file: string) => await keyOf("text", name, move.act ?? "look", await sha256Hex(new Uint8Array(await readFile(file))));
+
+type Work = { visit: Visit; key: string; moves: ScreenMove[]; taps: string[]; lang: PageLanguage; both: boolean; /** Why it cannot be done now: a photo is not there. */ stop?: string };
+/** A page in two languages shows the app in both, unless it names one. */
+const languagesOf = (screen: DraftScreen | undefined, languages: readonly PageLanguage[]) => screen?.lang ? [screen.lang] : languages;
+
+/** Every screen to open, once per language, with the name it is remembered by. */
+async function screensOf(draft: Draft, visits: Visit[], folder: string, languages: readonly PageLanguage[], stops: string[]) {
+  const all: Work[] = [];
+  for (const lang of ["th", "en"] as const) for (const visit of visits) {
+    const screen = visit.screen ?? draft.screen!, wantedIn = languagesOf(screen, languages);
+    if (!wantedIn.includes(lang)) continue;
+    try {
+      const moves: ScreenMove[] = [], photos: unknown[] = [];
+      let stop: string | undefined;
+      for (const { at, move } of visit.moves) {
+        const words = { act: move.act ?? "look", target: inLanguage(`${at}.target`, move.target, lang), in: inLanguage(`${at}.in`, move.in, lang), value: typeof move.value === "object" ? inLanguage(`${at}.value`, move.value, lang) : move.value };
+        const file = move.file === undefined ? undefined : await photo(at, move.file, folder).catch((error: unknown) => {
+          if (!(error instanceof ScreenStop)) throw error;
+          stop ??= `${at}: ${error.message}`;
+          return undefined;
+        });
+        moves.push({ ...words, ...(file ? { file } : {}) });
+        photos.push([words, file ? await sha256Hex(new Uint8Array(file.bytes)) : move.file && inPhoto + move.file]);
+      }
+      const taps = (visit.look?.taps ?? []).map((tap, index) => inLanguage(`${visit.moves[0].at}.tap[${index}]`, tap, lang)!);
+      // The picture of a problem is a record: what is asked for after the fix never takes its place.
+      const key = await keyOf("screen", screen.as ?? "", screen.device, lang, visit.open, photos, ...(visit.look ? [visit.look.side, taps] : []));
+      all.push({ visit, key, moves, taps, lang, both: wantedIn.length > 1, ...(stop ? { stop } : {}) });
+    } catch (error) { if (error instanceof ScreenStop) stops.push(error.message); else throw error; }
+  }
+  return all;
+}
+
+/**
+ * Puts the pictures of a published page back where `takePictures` keeps them, and takes
+ * the measured places out of its content file. So the next check takes nothing again.
+ * `missing`: photos that were attached on a screen. The page never had them.
+ */
+export async function rememberTaken(source: string, folder: string, look: string, languages: readonly PageLanguage[]) {
+  const draft = JSON.parse(source) as Draft, { visits, words } = wanted(draft), memory: Memory = {}, missing = new Set<string>();
+  for (const { at, move, picture } of words) {
+    const name = inLanguage(at, move.target, languagesOf(draft.screen, languages)[0])!.slice(5).trim();
+    if (move.taken) memory[await wordsKey(move, name, join(folder, ...picture.split("/")))] = { taken: [move.taken as Taken], warnings: [] };
+  }
+  for (const { visit, key, lang, both } of await screensOf(draft, visits, folder, languages, [])) {
+    const taken = visit.moves.map(({ move }) => both ? (move.taken as Partial<Record<PageLanguage, Taken>> | undefined)?.[lang] : move.taken as Taken | undefined);
+    if (taken.every(item => item !== undefined)) memory[key] = { taken, warnings: [] };
+    for (const { move } of visit.moves) if (move.file && !move.file.startsWith("sample:") && !existsSync(join(folder, move.file))) missing.add(move.file);
+  }
+  for (const { move } of [...words, ...visits.flatMap(visit => visit.moves)]) delete move.taken;
+  await mkdir(look, { recursive: true });
+  await writeFile(join(look, "taken.json"), JSON.stringify(memory));
+  return { source: JSON.stringify(draft), missing: [...missing] };
+}
+
+/** A pixel is another one from this difference in a colour on; compression alone stays below it. */
+const OTHER = 40;
+/** So many other pixels are a change somebody can see: less than one letter on a phone. */
+const SEEN = 30;
+
+/** Whether two pictures of the same move show the same thing to a reader. */
+async function sameLook(look: string, before: Taken, now: Taken, loose: readonly Box[]) {
+  if ((before.act ?? "") !== (now.act ?? "") || before.spot.some((value, index) => Math.abs(value - now.spot[index]) > 1)) return false;
+  if (before.picture === now.picture) return true;
+  const [a, b] = await Promise.all([before, now].map(item => sharp(join(look, item.picture)).removeAlpha().raw().toBuffer({ resolveWithObject: true })));
+  const { width, height } = a.info;
+  if (width !== b.info.width || height !== b.info.height) return false;
+  const skip = new Uint8Array(width * height);
+  for (const [left, top, wide, high] of loose) {
+    const from = Math.floor(left / 100 * width), to = Math.ceil((left + wide) / 100 * width);
+    for (let y = Math.floor(top / 100 * height); y < Math.min(height, Math.ceil((top + high) / 100 * height)); y++) skip.fill(1, y * width + from, y * width + Math.min(width, to));
+  }
+  let other = 0;
+  for (let at = 0; at < skip.length; at++) {
+    if (skip[at]) continue;
+    const p = at * 3;
+    if (Math.max(Math.abs(a.data[p] - b.data[p]), Math.abs(a.data[p + 1] - b.data[p + 1]), Math.abs(a.data[p + 2] - b.data[p + 2])) > OTHER && ++other > SEEN) return false;
+  }
+  return true;
+}
+
+/** `changed`: after a retake, the moves whose picture is another one now. */
+export type TakeResult = { source: string; warnings: { at: string; problem: string }[]; took: number; changed?: string[] };
 
 /**
  * Fills in `taken` for every move that names a target. `look` is the folder that
- * keeps the pictures between two runs.
+ * keeps the pictures between two runs. `retake` opens every screen again and keeps
+ * the old picture where nothing changed for a reader.
  */
-export async function takePictures(source: string, folder: string, look: string, options: { stage?: PageStage; browser?: () => Promise<Browser>; languages: readonly PageLanguage[] }): Promise<TakeResult> {
+export async function takePictures(source: string, folder: string, look: string, options: { stage?: PageStage; browser?: () => Promise<Browser>; languages: readonly PageLanguage[]; retake?: boolean }): Promise<TakeResult> {
   const draft = JSON.parse(source) as Draft, { visits, words } = wanted(draft);
-  if (!visits.length && !words.length) return { source, warnings: [], took: 0 };
+  if (!visits.length && !words.length) return { source, warnings: [], took: 0, ...(options.retake ? { changed: [] } : {}) };
   const memoryFile = join(look, "taken.json"), pictures = join(look, TAKEN_FOLDER);
   let memory: Memory = {};
   try { memory = JSON.parse(await readFile(memoryFile, "utf8")) as Memory; } catch { /* Nothing was taken yet. */ }
@@ -108,16 +195,14 @@ export async function takePictures(source: string, folder: string, look: string,
   const used: Memory = {}, stops: string[] = [], warnings: TakeResult["warnings"] = [];
   let took = 0;
   await rm(join(look, STOPPED), { force: true });
-  // A page in two languages shows the app in both, unless it names one.
-  const languagesOf = (screen: DraftScreen | undefined) => screen?.lang ? [screen.lang] : options.languages, languages = languagesOf(draft.screen);
+  const languages = languagesOf(draft.screen, options.languages), changed = new Set<string>();
   const fill = (moves: Asked[], kept: Kept, lang?: PageLanguage) => {
     moves.forEach(({ move }, index) => { move.taken = lang ? { ...move.taken as Partial<Record<PageLanguage, Taken>>, [lang]: kept.taken[index] } : kept.taken[index]; });
     for (const problem of kept.warnings) warnings.push({ at: (lang ? `${lang} ` : "") + moves[0].at.replace(/\.moves\[\d+\]$/, ""), problem });
   };
 
   for (const { at, move, picture } of words) {
-    const file = join(folder, ...picture.split("/")), name = inLanguage(at, move.target, languages[0])!.slice(5).trim(), act = move.act ?? "look";
-    const key = await keyOf("text", name, act, await sha256Hex(new Uint8Array(await readFile(file))));
+    const file = join(folder, ...picture.split("/")), name = inLanguage(at, move.target, languages[0])!.slice(5).trim(), act = move.act ?? "look", key = await wordsKey(move, name, file);
     try {
       if (!complete(memory[key], 1)) {
         const box = textPlace(name, await readText(file, name)), pad = (value: number, size: number, by: number) => [Math.max(0, value - by), Math.min(100, value + size + by)];
@@ -131,21 +216,13 @@ export async function takePictures(source: string, folder: string, look: string,
 
   if (visits.length) {
     const screenOf = (visit: Visit) => visit.screen ?? draft.screen!;
-    const work: { visit: Visit; key: string; moves: ScreenMove[]; taps: string[]; lang: PageLanguage; both: boolean }[] = [];
-    for (const lang of ["th", "en"] as const) for (const visit of visits) {
-      const screen = screenOf(visit), wantedIn = languagesOf(screen), both = wantedIn.length > 1;
-      if (!wantedIn.includes(lang)) continue;
-      try {
-        const moves: ScreenMove[] = [];
-        for (const { at, move } of visit.moves) {
-          moves.push({ act: move.act ?? "look", target: inLanguage(`${at}.target`, move.target, lang), in: inLanguage(`${at}.in`, move.in, lang), value: typeof move.value === "object" ? inLanguage(`${at}.value`, move.value, lang) : move.value, ...(move.file === undefined ? {} : { file: await photo(at, move.file, folder).catch(error => { throw error instanceof ScreenStop ? new ScreenStop(`${at}: ${error.message}`) : error; }) }) });
-        }
-        const taps = (visit.look?.taps ?? []).map((tap, index) => inLanguage(`${visit.moves[0].at}.tap[${index}]`, tap, lang)!);
-        // The picture of a problem is a record: what is asked for after the fix never takes its place.
-        const key = await keyOf("screen", screen.as ?? "", screen.device, lang, visit.open, await Promise.all(moves.map(async ({ file, ...move }) => [move, file && await sha256Hex(new Uint8Array(file.bytes))])), ...(visit.look ? [visit.look.side, taps] : []));
-        const kept = memory[key];
-        if (complete(kept, moves.length)) { used[key] = kept; fill(visit.moves, kept, both ? lang : undefined); } else work.push({ visit, key, moves, taps, lang, both });
-      } catch (error) { if (error instanceof ScreenStop) stops.push(error.message); else throw error; }
+    const work: Work[] = [];
+    for (const screen of await screensOf(draft, visits, folder, options.languages, stops)) {
+      const { visit, key, moves, lang, both, stop } = screen, kept = memory[key];
+      // The record of a problem is never taken again.
+      const again = options.retake && !stop && visit.look?.side !== "before";
+      if (complete(kept, moves.length) && !again) { used[key] = kept; fill(visit.moves, kept, both ? lang : undefined); }
+      else if (stop) stops.push(stop); else work.push(screen);
     }
     if (work.length) {
       const stage = options.stage ?? await loadStage();
@@ -189,7 +266,12 @@ export async function takePictures(source: string, folder: string, look: string,
               const was = before && on ? await placeBefore(before, on) : undefined;
               return { picture: await save(shot), spot, ...(act === moves[index].act ? {} : { act }), ...(on ? { on } : {}), ...(from ? { from } : {}), ...(was ? { was } : {}) };
             }));
-            used[key] = { taken, warnings: [...new Set(measured.flatMap(item => item.warnings))] };
+            const old = options.retake && complete(memory[key], moves.length) ? memory[key] : undefined, loose = measured.map(item => item.loose);
+            if (old) for (const [index, now] of taken.entries()) {
+              if (await sameLook(look, old.taken[index], now, [...loose[index], ...old.loose?.[index] ?? []])) { taken[index] = old.taken[index]; loose[index] = old.loose?.[index] ?? loose[index]; }
+              else changed.add(visit.moves[index].at);
+            } else for (const { at } of visit.moves) changed.add(at);
+            used[key] = { taken, warnings: [...new Set(measured.flatMap(item => item.warnings))], loose };
             fill(visit.moves, used[key], both ? lang : undefined);
             took += moves.length;
             if (visit.look?.side === "before" && visit.look.solved) warnings.push({ at: visit.moves[0].at, problem: "was taken just now, but the problem is not \"planned\" any more. Look at the sheet: does it still show the problem?" });
@@ -224,7 +306,7 @@ export async function takePictures(source: string, folder: string, look: string,
   if (stops.length) {
     throw inputError("PAGE_SCREEN_STOPPED", `The pictures stopped at ${stops.length === 1 ? "this place" : `these ${stops.length} places`}:\n${stops.map(stop => `  ${stop}`).join("\n")}${existsSync(join(look, STOPPED)) ? `\n  picture: ${join(look, STOPPED)}` : ""}`);
   }
-  return { source: JSON.stringify(draft), warnings, took };
+  return { source: JSON.stringify(draft), warnings, took, ...(options.retake ? { changed: [...changed] } : {}) };
 }
 
 /** Every name, once the screen has loaded. */

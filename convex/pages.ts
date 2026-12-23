@@ -17,6 +17,7 @@ export const publishTarget = actorQuery({ name: "pages:publishTarget", args: {},
 
 export const authorize = internalActorMutation({ name: "pages:authorize", ...pages.authorizePublish });
 export const reserve = internalActorMutation({ name: "pages:reserve", ...pages.reservePage });
+export const source = internalActorMutation({ name: "pages:source", ...pages.pageSource });
 export const commit = internalActorMutation({ name: "pages:commit", ...pages.commitPage });
 export const recordStaged = internalJobMutation({
   name: "pages:recordStaged",

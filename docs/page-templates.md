@@ -133,6 +133,18 @@ Instead of `picture`, `spot`, `on` and `from`, a move can name the thing on the 
   Nothing leaves the computer.
 - A phone number or an email address on the screen gives a warning.
 
+### When the app changes
+
+`--retake` on `page check` or `page publish` opens every screen again. Where a reader would see no
+difference, the old picture stays, so the page changes only where the app did. The command names
+those steps. Times, dates and Ticket numbers are other ones each time and do not count. The picture
+of a problem of a Check is a record and is never taken again.
+
+`page publish --replace <page>` puts the result under the same link; `page get` brings a published
+page back into a folder, ready for that. See [ticket-cli.md](ticket-cli.md#template-pages). A photo
+that a step only attached on a screen is not part of the page, so `page get` names it as missing.
+The pictures are fine without it until that screen is taken again.
+
 ### In two languages
 
 A page in Thai and English without `lang` in `screen` is taken once per language. `target`, `in`

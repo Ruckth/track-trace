@@ -551,3 +551,113 @@ test("a Plan that nobody saw is removed together with its questions", async () =
   expect(await f.ownAsk()).toEqual([]);
   expect(await f.t.run(async ctx => (await ctx.db.query("questionSets").collect()).filter(row => row.ticketId === f.id))).toEqual([]);
 }, 30_000);
+
+const replacing = (pageId: string) => ({ "X-Ticket-Page-Replace": pageId });
+const retitled = (title: string) => content(page => { page.title = title; });
+
+test("a new version keeps the page: same id, same readers, same link, and nobody is told", async () => {
+  const f = await fixture(), { pageId } = await f.publish();
+  const share = (audience: "staff" | "customer" | "link", requestId: string) => f.t.mutation(api.pages.sharePage, { token: f.staff, id: f.id, pageId, audience, requestId });
+  await share("customer", "go");
+  const link = (await share("link", "link")).page.url!, before = (await f.page(pageId))!;
+  const messages = () => f.t.run(async ctx => (await ctx.db.query("ticketMessages").collect()).length), said = await messages();
+  const update = (title = "Second", key = "two", id: string = pageId) => f.send(templateFormData(retitled(title), pictures), key, replacing(id));
+
+  const second = await update();
+  expect(second).toMatchObject({ status: 201, created: true, pageId, title: "Second", url: link });
+  const after = (await f.page(pageId))!;
+  expect(after).toMatchObject({ state: "published", title: "Second", shareKey: before.shareKey, createdAt: before.createdAt });
+  expect(after.folder).not.toBe(before.folder);
+  expect(await f.open(pageId)).toMatchObject({ version: after.publishedAt, title: "Second" });
+  expect(after.files.map(file => file.path).filter(path => path !== PAGE_SOURCE).every(path => bucket.has(`${after.folder}/${path}`))).toBe(true);
+  expect(await f.list(f.staff)).toHaveLength(1);
+  expect(await messages()).toBe(said);
+  // The link asks for the new files now.
+  const key = new URL(link).pathname.split("/")[2], path = pageViewPath(key);
+  expect(await (await f.t.raw.fetch(path, { headers: await signRequest(SECRET, { method: "GET", path }) })).json()).toMatchObject({ folder: after.folder });
+
+  // The same command again changes nothing; the first publish still finds its page; other content or another page needs a new key.
+  expect(await update()).toMatchObject({ status: 200, created: false, pageId, title: "Second" });
+  expect(await f.publish()).toMatchObject({ status: 200, created: false, pageId });
+  expect(await update("Third")).toMatchObject({ status: 409, code: "PAGE_REQUEST_CONFLICT" });
+  expect(await f.send(templateFormData(retitled("Second"), pictures), "two")).toMatchObject({ status: 409, code: "PAGE_REQUEST_CONFLICT" });
+  expect(await update("Third", "three")).toMatchObject({ status: 201, pageId, title: "Third" });
+  expect((await f.page(pageId))!.folder).not.toBe(after.folder);
+}, 30_000);
+
+test("only the old files of a replaced page are removed", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
+  const f = await fixture(), { pageId } = await f.publish(), old = (await f.page(pageId))!;
+  await f.send(templateFormData(retitled("Second"), pictures), "two", replacing(pageId));
+  const now = (await f.page(pageId))!, source = (row: typeof now) => row.files.find(file => file.path === PAGE_SOURCE)!.storageId!;
+  vi.stubEnv("MEDIA_CLEANUP_ENABLED", "true");
+  vi.advanceTimersByTime(PAGE_WRITE_WINDOW_MS + 1_000);
+  await f.t.mutation(internal.pages.reclaim, {});
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  await f.t.mutation(internal.pages.reclaim, {});
+  await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect([...bucket.keys()].filter(name => name.startsWith(old.folder!))).toEqual([]);
+  expect([...bucket.keys()].filter(name => name.startsWith(now.folder!))).toHaveLength(now.files.length - 1);
+  expect(await f.t.run(async ctx => [await ctx.db.system.get(source(old)), (await ctx.db.system.get(source(now)))?._id])).toEqual([null, source(now)]);
+}, 30_000);
+
+test("a new version is refused before anything is stored when it is not for this page", async () => {
+  const f = await fixture(), { pageId } = await f.publish(), stored = puts.length;
+  const update = (id: string, token = f.staff, body = templateFormData(retitled("Second"), pictures)) => f.send(body, crypto.randomUUID(), replacing(id), token);
+  const html = pageFormData("index.html", [{ path: "index.html", blob: new Blob(["<h1>Mine</h1>"]) }]);
+  const own = await f.send(pageFormData("index.html", [{ path: "index.html", blob: new Blob(["<h1>Mine</h1>"]) }]), "html");
+  for (const [answer, code] of [
+    [await update("nothing"), "PAGE_UNAVAILABLE"], [await update(own.pageId), "PAGE_UNAVAILABLE"], [await update(pageId, f.staff, html), "INVALID_INPUT"], [await update(pageId, f.alice), "TICKET_UNAVAILABLE"],
+  ] as const) expect(answer.code).toBe(code);
+  const plan = readFileSync(new URL("../fixtures/page-plans/booking.json", import.meta.url), "utf8"), design = readFileSync(new URL("../fixtures/page-plans/booking.html", import.meta.url));
+  const files = [...["n-1.png", "n-2.png", "n-3.png", "n-cover.png"].map(path => ({ path, blob: pictures[1].blob })), { path: "booking.html", blob: new Blob([design]) }];
+  expect(await update(pageId, f.staff, templateFormData(plan, files))).toMatchObject({ status: 409, code: "PAGE_REPLACE_KIND" });
+  await f.t.mutation(api.pages.revokeTicketPage, { token: f.staff, pageId });
+  expect(await update(pageId)).toMatchObject({ status: 404, code: "PAGE_UNAVAILABLE" });
+  expect(puts).toHaveLength(stored);
+}, 30_000);
+
+test("a Plan is replaced with its questions until the customer has them", async () => {
+  const f = await planFixture(), read = (name: string) => readFileSync(new URL(`../fixtures/page-plans/${name}`, import.meta.url), "utf8");
+  const files = [...["n-1.png", "n-2.png", "n-3.png", "n-cover.png"].map(path => ({ path, blob: pictures[1].blob })), { path: "booking.html", blob: new Blob([read("booking.html")]) }];
+  const update = (key: string, change: (text: string) => string = text => text) => f.send(templateFormData(change(read("booking.json")), files), key, replacing(f.pageId));
+  const renamed = (text: string) => text.split("LINE reminder").join("Reminder by LINE");
+  const [draft] = await f.ownAsk(), options = async () => (await f.t.query(api.asks.get, { token: f.staff, id: draft._id })).questions![4].options.map(option => option.label);
+  expect(await update("two", renamed)).toMatchObject({ status: 201, pageId: f.pageId });
+  expect(await f.ownAsk()).toMatchObject([{ _id: draft._id, state: "draft", revision: 2 }]);
+  expect((await options())[0]).toBe("Reminder by LINE");
+
+  await f.share("customer", "go");
+  // Same questions, other pictures or words: fine. Other questions: the customer is reading them.
+  expect(await update("three", text => renamed(text).replace("Take a deposit when customers book", "Take a deposit"))).toMatchObject({ status: 201 });
+  expect(await update("four")).toMatchObject({ status: 409, code: "PAGE_ASK_OPEN" });
+  expect((await options())[0]).toBe("Reminder by LINE");
+  expect(await f.page(f.pageId)).toMatchObject({ audience: "customer", title: "Take a deposit" });
+
+  // Taken back, changed and shared again: the new questions go out. The Undo of the take-back is over.
+  const back = await f.share("staff", "back") as { withdrawnAt?: number };
+  expect(await update("five")).toMatchObject({ status: 201 });
+  await expect(f.share("customer", "undo", { silent: true, withdrawnAt: back.withdrawnAt })).rejects.toThrow("ASK_CONFLICT");
+  expect(await f.share("customer", "again")).toMatchObject({ told: true, askId: draft._id });
+  expect((await options())[0]).toBe("LINE reminder");
+  await f.t.mutation(api.asks.answer, { token: f.alice, id: draft._id, answers: f.answers(), requestId: "answer" });
+  expect(await update("six", renamed)).toMatchObject({ status: 409, code: "PAGE_ANSWERED" });
+  expect(await update("seven")).toMatchObject({ status: 409, code: "PAGE_ANSWERED" });
+}, 60_000);
+
+test("staff get back what was sent, and nobody else does", async () => {
+  const f = await fixture(), { pageId } = await f.publish();
+  const source = async (token?: string, id: string = pageId, ticket = f.ticket) => {
+    const response = await f.t.raw.withIdentity({ subject: token ?? f.staff }).fetch(`/v1/tickets/${ticket}/pages/${id}/source`, { headers: token === undefined ? {} : { Authorization: `Bearer ${token}` } });
+    return { status: response.status, ...await response.json() as { content?: string; template?: string; pictures?: Record<string, string>; code?: string } };
+  };
+  const answer = await source(f.staff);
+  expect(answer).toMatchObject({ status: 200, template: "result", content: content() });
+  const row = (await f.page(pageId))!;
+  expect(Object.keys(answer.pictures!).sort()).toEqual([...NAMES].sort());
+  expect(Object.values(answer.pictures!).every(name => bucket.has(`${row.folder}/${name}`))).toBe(true);
+  expect(await source()).toMatchObject({ status: 401 });
+  await f.t.mutation(api.pages.sharePage, { token: f.staff, id: f.id, pageId, audience: "customer", requestId: "go" });
+  for (const token of [f.alice, f.bob]) expect(await source(token)).toMatchObject({ status: 404, code: "TICKET_UNAVAILABLE" });
+  expect(await source(f.staff, "nothing")).toMatchObject({ status: 404, code: "PAGE_UNAVAILABLE" });
+}, 30_000);

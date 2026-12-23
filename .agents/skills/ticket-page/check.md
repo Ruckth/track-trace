@@ -26,7 +26,7 @@ Never write a total. The page counts and sorts, worst first. `half` counts as le
 1. Keep `before` exactly as it is. Its picture was taken when the problem was there and stays in
    `.look/`. The command warns when it had to take it again: then use a picture of your own.
 2. Change `status` and `fix`, and add `after`.
-3. `check`, look at the sheet, `publish` again.
+3. `check`, look at the sheet, then `publish … --replace <pageId>`: the same link shows what is left.
 
 Your own pictures: `"before": { "picture": "old.png", "spot": [left, top, width, height] }` in
 percent, or `"target": "text:…"` on a Mac.

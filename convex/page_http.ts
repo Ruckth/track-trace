@@ -21,6 +21,7 @@ const STATUS: Record<string, number> = {
   AUTH_REQUIRED: 401, SESSION_EXPIRED: 401, ORIGIN_NOT_ALLOWED: 403, LEGACY_ACCESS_DISABLED: 403,
   TICKET_UNAVAILABLE: 404, PROJECT_NOT_FOUND: 404,
   PAGE_REQUEST_CONFLICT: 409, PAGE_REVOKED: 409, PAGE_LIMIT_REACHED: 409, PAGE_TEMPLATE_LIMIT_REACHED: 409, PAGE_STEP_LIMIT_REACHED: 409, ASK_LIMIT: 409,
+  PAGE_ANSWERED: 409, PAGE_ASK_OPEN: 409, PAGE_REPLACE_KIND: 409, PAGE_PRICE_SHARED: 409, PAGE_UNAVAILABLE: 404,
   PAGE_UPLOAD_EXPIRED: 409, PAGE_UPLOAD_INCOMPLETE: 409, PAGE_UPLOAD_BUSY: 409,
   PAGE_TOO_LARGE: 413, PAGE_HOST_NOT_CONFIGURED: 500, PAGE_PUBLISH_UNKNOWN: 503,
 };
@@ -98,6 +99,20 @@ async function boundedForm(request: Request) {
   } catch {
     throw reject(total > PAGE_LIMITS.maxRequestBytes ? "PAGE_TOO_LARGE" : "PAGE_FORM_INVALID");
   }
+}
+
+/** Lets the rest of a refused upload arrive, and keeps none of it. */
+async function dropBody(request: Request) {
+  if (!request.body || request.bodyUsed || Number(request.headers.get("content-length")) > PAGE_LIMITS.maxRequestBytes) return;
+  try {
+    const reader = request.body.getReader();
+    for (let total = 0; total <= PAGE_LIMITS.maxRequestBytes;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      total += value.byteLength;
+    }
+    await reader.cancel();
+  } catch { /* The sender is gone. */ }
 }
 
 type SourceFile = { path: string; size: number; blob: Blob; sha256: string };
@@ -247,24 +262,28 @@ async function requireIdentity(ctx: ActionCtx, request: Request) {
  * files not yet recorded. A link exists only after the commit mutation.
  */
 export async function publishPage(ctx: ActionCtx, request: Request) {
-  let pageId: Id<"ticketPages"> | undefined;
+  let pageId: Id<"ticketPages"> | undefined, known = false;
   try {
     if (!originAllowed(request)) throw reject("ORIGIN_NOT_ALLOWED");
     const match = /^\/v1\/tickets\/([^/]+)\/pages\/?$/.exec(new URL(request.url).pathname);
     if (!match) return json(request, 404, { ok: false, code: "NOT_FOUND" });
     await requireIdentity(ctx, request);
+    known = true;
     const requestId = request.headers.get("idempotency-key");
     if (!requestId) throw reject("REQUIRED_REQUEST_ID");
     // Only non-browser clients can send this: it is not among the allowed CORS headers.
     const audience = request.headers.get("x-ticket-page-audience") ?? undefined;
     if (audience !== undefined && audience !== "staff") throw reject("INVALID_INPUT");
-    let ticket: string;
-    try { ticket = decodeURIComponent(match[1]); } catch { throw reject("TICKET_UNAVAILABLE"); }
+    /** The page this is a new version of. */
+    const replace = request.headers.get("x-ticket-page-replace") ?? undefined;
+    const ticket = ticketIn(match[1]);
     // Session, Ticket write access, Project access and lifecycle come before any
     // body is read or hashed; reserve and commit check them again.
-    const previous = await ctx.runMutation(internal.pages.authorize, { ticket, requestId });
+    const previous = await ctx.runMutation(internal.pages.authorize, { ticket, requestId, ...(replace === undefined ? {} : { replaces: replace }) });
     const source = await readBundle(request);
     const isTemplate = source.page !== undefined;
+    // Pictures and words of an HTML page may be named anywhere, so only a page we draw can change under its address.
+    if (previous.replaces && !isTemplate) throw reject("INVALID_INPUT");
     const prepared = isTemplate || request.headers.get("x-ticket-image-policy") === "v1";
     if (source.page !== undefined) {
       const bytes = new TextEncoder().encode(source.page);
@@ -290,7 +309,7 @@ export async function publishPage(ctx: ActionCtx, request: Request) {
       files = await prepareFiles(ctx, source.files, prepared);
       manifest = files.map(({ path, size, sha256, rasterType }) => ({ path, size, sha256, rasterType }));
     }
-    const reservation = await ctx.runMutation(internal.pages.reserve, { ticket, requestId, entry: source.entry, manifest, sourceDigest, ...(audience ? { audience } : {}), ...(drawn ? { template: { ...drawn.template, ...(drawn.ask ? { asks: true as const } : {}) } } : {}) });
+    const reservation = await ctx.runMutation(internal.pages.reserve, { ticket, requestId, entry: source.entry, manifest, sourceDigest, ...(audience ? { audience } : {}), ...(previous.replaces ? { replaces: previous.replaces } : {}), ...(drawn ? { template: { ...drawn.template, ...(drawn.ask ? { asks: true as const } : {}) } } : {}) });
     if (reservation.state === "published") {
       return json(request, 200, published(reservation.page, false, requestId));
     }
@@ -325,6 +344,8 @@ export async function publishPage(ctx: ActionCtx, request: Request) {
     return json(request, 201, published(page, true, requestId));
   } catch (error) {
     const code = error instanceof PublishError ? error.message : errorCode(error);
+    // An answer while files are still arriving can close the connection before it is read.
+    if (known) await dropBody(request);
     // Only a definitive domain rejection ends staging. An unknown outcome keeps the
     // reservation for a same-key retry, then expiry reconciles it.
     if (pageId && error instanceof ConvexError && code && code !== "INTERNAL_ERROR") {
@@ -338,6 +359,28 @@ export async function publishPage(ctx: ActionCtx, request: Request) {
       return failure(request, "PAGE_PUBLISH_UNKNOWN");
     }
     return failure(request, code, error instanceof PageContentError ? error.problems : undefined);
+  }
+}
+
+function ticketIn(segment: string) {
+  try { return decodeURIComponent(segment); } catch { throw reject("TICKET_UNAVAILABLE"); }
+}
+
+/**
+ * `GET /v1/tickets/{ticket}/pages/{page}/source`: what staff sent to make a template
+ * page. Its pictures are behind the page's own address (`pages:openPage`).
+ */
+export async function pageSource(ctx: ActionCtx, request: Request) {
+  try {
+    const match = /^\/v1\/tickets\/([^/]+)\/pages\/([^/]+)\/source$/.exec(new URL(request.url).pathname);
+    if (!match) return json(request, 404, { ok: false, code: "NOT_FOUND" });
+    await requireIdentity(ctx, request);
+    const page = await ctx.runMutation(internal.pages.source, { ticket: ticketIn(match[1]), pageId: match[2] });
+    const stored = await ctx.storage.get(page.source);
+    if (!stored) throw reject("PAGE_UNAVAILABLE");
+    return json(request, 200, { ok: true, template: page.template, ...JSON.parse(await stored.text()) as object });
+  } catch (error) {
+    return failure(request, (error instanceof PublishError ? error.message : errorCode(error)) || "INTERNAL_ERROR");
   }
 }
 

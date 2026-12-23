@@ -79,7 +79,7 @@ export class TicketClient extends AgentTickets {
       images: input.image, expectedVersion: input.expectedVersion, requestId: input.requestId }));
   }
 
-  async publishPage(ref: string, source: string, options: { entry?: string; requestId?: string } = {}) {
+  async publishPage(ref: string, source: string, options: { entry?: string; replace?: string; retake?: boolean; requestId?: string } = {}) {
     return await this.command<ReturnType<typeof pagePublishOutput>>(defined({ kind: "pagePublish" as const, deployment: this.deployment, ref: ticketRef(ref), source, ...options }));
   }
 

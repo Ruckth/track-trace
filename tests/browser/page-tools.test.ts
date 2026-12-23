@@ -3,17 +3,18 @@
 // proves the numbers; the component gallery proves it on real controls.
 import assert from "node:assert/strict";
 import { existsSync, statSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test as nodeTest } from "node:test";
 import { capture } from "../../scripts/browser-evidence";
+import sharp from "sharp";
 import type { PageStage } from "../../scripts/pages/stage-file";
 import { grabScreen } from "../../scripts/pages/grab";
 import { screenNames } from "../../scripts/pages/take";
-import { checkPage, readTemplatePage } from "../../scripts/ticket/page-template";
+import { checkPage, readTemplatePage, writePage } from "../../scripts/ticket/page-template";
 import type { Box, Move, PageDevice } from "../../shared/page-templates/types";
 import { baseURL, copy, type Language } from "./harness";
 
@@ -162,7 +163,7 @@ test("it never guesses: every stop says what is there", () => inFolder(async fol
 
 test("the picture of a problem is taken once, and stays when the fix gets its own", () => inFolder(async folder => {
   const stage = { address: (await site()).url };
-  const look = { open: "/", tap: ["button:Large"], target: "button:Large" };
+  const look = { open: "/", tap: ["switch:Deposits"], target: "button:Large" };
   const check = (status: string, more: Draft = {}) => JSON.stringify({
     template: "check", version: 1, title: "Tools", summary: "What the command took.", date: "2026-12-24", screen: { device: "phone", lang: "en" },
     parts: [{ type: "heat", places: [{ id: "shop", name: "Shop" }, { id: "desk", name: "Desk", screen: { device: "computer", lang: "en" } }], kinds: [{ id: "use", name: "Easy" }], items: [
@@ -192,6 +193,71 @@ test("the picture of a problem is taken once, and stays when the fix gets its ow
   const lost = await take(folder, stage, check("fixed", { after: { open: "/", target: "button:Large" } }));
   assert.deepEqual(again(lost), ["parts[0].items[0].before"]);
   assert.match((await failure(take(folder, stage, check("planned", { before: { ...look, tap: ["button:Larg"] } })))).message, /items\[0\]\.before\.tap: /);
+}));
+
+/** Two screens of an app that shows the time and a new Ticket number whenever it opens. */
+async function livingApp(run: (stage: PageStage, app: { button: string; busy: number }) => Promise<void>) {
+  const app = { button: "Send", busy: 0 };
+  let visits = 0;
+  const instance = createServer(({ url }, response) => {
+    visits++;
+    response.setHeader("Content-Type", "text/html; charset=utf-8").end(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Fixture</title><style>body{margin:20px;font:18px/28px Arial,sans-serif}button{font:inherit;height:44px}</style>
+<h1>Bookings</h1><p>Ticket POS-${String(1000 + visits * 37)} at ${10 + visits % 12}:${String(10 + visits * 7 % 50)}</p><p>${visits % 2 ? "just now" : "yesterday"}</p>
+<div id="more" class="spinner">Loading</div><script>setTimeout(()=>{more.className="";more.textContent="Everything is here"},${app.busy})</script>
+<p>${url === "/two" ? `<button>${app.button}</button>` : "<button>Open</button>"}</p>`);
+  });
+  await new Promise<void>(resolve => instance.listen(0, "127.0.0.1", resolve));
+  try { await run({ address: `http://127.0.0.1:${(instance.address() as AddressInfo).port}` }, app); } finally { instance.close(); }
+}
+const twoScreens = (second: string) => JSON.stringify({
+  template: "result", version: 1, title: "Tools", summary: "What the command took.", date: "2026-12-24", screen: { device: "phone", lang: "en" },
+  parts: [{ type: "steps", sections: [{ items: [{ open: "/", do: "Press **Open**", moves: [{ act: "tap", target: "button:Open" }] }, { open: "/two", do: "Press **Send**", moves: [{ act: "look", target: second }] }] }] }, { type: "checks", checked: ["Yes"], notChecked: ["No"] }],
+});
+
+test("a retake names only the step whose screen has changed, and keeps every other picture", () => livingApp((stage, app) => inFolder(async folder => {
+  const file = path.join(folder, "page.json"), again = (retake = true) => readTemplatePage(file, { stage, retake });
+  await writeFile(file, twoScreens("text:Everything is here"));
+  // A screen that is still loading is not a picture yet.
+  app.busy = 1200;
+  const first = await again(false);
+  assert.deepEqual([first.took, first.changed], [2, undefined]);
+  app.busy = 0;
+  const same = await again();
+  assert.deepEqual([same.took, same.changed], [2, []], "the time and the number of a Ticket are no change");
+  assert.deepEqual(same.pictures.map(picture => picture.file), first.pictures.map(picture => picture.file));
+  assert.equal(same.html, first.html);
+
+  app.button = "Send it";
+  const changed = await again();
+  assert.deepEqual(changed.changed, ['parts[0].sections[0].items[1].moves[0] "Press Send"']);
+  assert.equal(changed.pictures[0].file, first.pictures[0].file);
+  assert.notEqual(changed.pictures[1].file, first.pictures[1].file);
+  assert.deepEqual([(await again(false)).took, (await again()).changed], [0, []], "the new picture is the one to compare with now");
+  // A thing that is gone still stops, and says what is there.
+  await writeFile(file, twoScreens("button:Send it"));
+  await again(false);
+  app.button = "Deliver";
+  assert.match((await failure(again())).message, /items\[1\]\.moves\[0\].*Deliver/s);
+})));
+
+test("a page that comes back takes nothing again and is the same page", () => inFolder(async folder => {
+  const stage = { address: (await site()).url }, own = path.join(folder, "own.png"), fresh = path.join(folder, "back");
+  await writeFile(own, await sharp({ create: { width: 90, height: 60, channels: 3, background: "#a33" } }).png().toBuffer());
+  const sent = await take(folder, stage, content([[{ act: "type", target: "field:Shop name", value: "New" }, { act: "tap", target: "button:Choose a photo" }, { act: "attach", file: "own.png" }], [{ act: "switch", target: "switch:Deposits" }]]));
+  const files = new Map(sent.pictures.map(picture => [picture.file, picture.bytes])), source = { template: "result", content: sent.source, pictures: Object.fromEntries(sent.pictures.map(picture => [picture.name, picture.file])) };
+  const written = await writePage(source, fresh, async name => files.get(name)!);
+  assert.deepEqual(written.missing, ["own.png"], "a photo that was only attached was never part of the page");
+  const text = await readFile(path.join(fresh, "result.json"), "utf8");
+  assert.doesNotMatch(text, /taken/);
+  const back = await readTemplatePage(path.join(fresh, "result.json"), { stage });
+  assert.deepEqual([back.took, back.html, back.source], [0, sent.html, sent.source]);
+  // Other words need no screen; another name on that screen needs the photo.
+  await writeFile(path.join(fresh, "result.json"), text.replace("Step 2", "Turn it on"));
+  assert.equal((await readTemplatePage(path.join(fresh, "result.json"), { stage })).took, 0);
+  await writeFile(path.join(fresh, "result.json"), text.replace('"New"', '"Newer"'));
+  assert.match((await failure(readTemplatePage(path.join(fresh, "result.json"), { stage }))).message, /"own\.png" is not a PNG/);
+  await copyFile(own, path.join(fresh, "own.png"));
+  assert.equal((await readTemplatePage(path.join(fresh, "result.json"), { stage })).took, 4);
 }));
 
 test("only this computer, and a clear word when the app is not running", () => inFolder(async folder => {

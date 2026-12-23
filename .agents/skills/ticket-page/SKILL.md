@@ -46,9 +46,21 @@ followed. In another project, call it with its full path.
 - On the sheet, look at three things: the red frame is on the right thing, the words under the
   picture are true for that picture, and no real person's data is there.
 
+## A page that is there already
+
+```bash
+./ticket page publish POS-0007 ./my-page/guide.json --replace <pageId> --retake   # the app changed
+./ticket page get POS-0007 --page <pageId> --out ./my-page                        # no folder? get it first
+```
+
+- `--replace` keeps the link and the readers, and sends no message. `pageId` is in `page list`.
+- `--retake` looks at every screen again and prints `changed` for each step that is different.
+  Read those steps: are their words still true? If not, change the words and run it again.
+- After an answer of the customer a page cannot change any more. Publish a new one.
+
 ## Rules
 
-- Publish only when somebody asked for a page on that Ticket. Give them the address from
+- Publish or replace only when somebody asked for it on that Ticket. Give them the address from
   `appUrl`.
 - `page share` sends the customer a message at once. Run it only when a person asks you to
   share the page.

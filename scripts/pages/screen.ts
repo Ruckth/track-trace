@@ -14,7 +14,7 @@ type Rect = { x: number; y: number; width: number; height: number };
 type Role = Parameters<Page["getByRole"]>[0];
 export type ScreenOptions = { as?: string; device: PageDevice; lang: PageLanguage };
 export type ScreenMove = { act: Act; target?: string; in?: string; value?: string; file?: { name: string; bytes: Buffer } };
-export type Measured = { act: Act; shot: Buffer; spot: Box; on?: Box; from?: Box; /** The whole screen before the action. */ before?: Buffer; warnings: string[] };
+export type Measured = { act: Act; shot: Buffer; spot: Box; on?: Box; from?: Box; /** The whole screen before the action. */ before?: Buffer; /** Words that are other ones the next time, such as the time. */ loose: Box[]; warnings: string[] };
 
 const DEVICES = {
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
@@ -117,9 +117,21 @@ export class Screen {
     if (answer && answer.status() >= 400) throw new ScreenStop(`${url.pathname} answers ${answer.status()}`);
     this.fresh = true;
     await this.still();
+    await this.arrived();
   }
 
-  /** Waits until nothing moves, nothing loads and every picture is there. Three seconds at most. A busy button may stay busy. */
+  /** Small things of a new screen, such as a dot for news, come a moment after the rest. */
+  private async arrived(quiet = 400, most = 3000) {
+    await this.page.evaluate(([quiet, most]) => new Promise<void>(done => {
+      const finish = () => { watch.disconnect(); clearTimeout(timer); clearTimeout(end); done(); };
+      const watch = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(finish, quiet); }), end = setTimeout(finish, most);
+      let timer = setTimeout(finish, quiet);
+      watch.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+    }), [quiet, most] as const);
+    await this.still();
+  }
+
+  /** Waits until nothing moves, nothing loads and every picture is there. Three seconds at most, eight while a part of the screen says it is loading. A busy button may stay busy. */
   private async still(most = 3000) {
     await this.page.evaluate(most => document.fonts.ready.then(() => new Promise<void>(done => {
       const ends = performance.now() + most;
@@ -127,11 +139,13 @@ export class Screen {
       const look = () => {
         const parts = [...document.querySelectorAll("button,input,textarea,img,a,h1,h2,h3,p,[role]")].slice(0, 400);
         const now = parts.map(part => { const box = part.getBoundingClientRect(); return `${box.x},${box.y},${box.width}`; }).join();
-        const busy = document.querySelector("[aria-busy=true]:not(button)") || [...document.images].some(image => !image.complete && image.getBoundingClientRect().top < innerHeight)
+        const loading = [...document.querySelectorAll("[aria-busy=true],[role=progressbar]:not([aria-valuenow]),[class*=spinner i],[class*=loader i],[class*=skeleton i],[class*=animate-spin],[class*=animate-pulse]")]
+          .some(part => !part.closest("button") && part.getClientRects().length > 0);
+        const busy = loading || [...document.images].some(image => !image.complete && image.getBoundingClientRect().top < innerHeight)
           || document.getAnimations().some(animation => animation.playState === "running" && Number.isFinite(Number(animation.effect?.getComputedTiming().endTime)));
         same = now === last && !busy ? same + 1 : 0;
         last = now;
-        if (same >= 5 || performance.now() > ends) done(); else requestAnimationFrame(look);
+        if (same >= 5 || performance.now() > (loading ? ends + 5000 : ends)) done(); else requestAnimationFrame(look);
       };
       look();
     })), most);
@@ -266,6 +280,20 @@ export class Screen {
   private photo(clean = false) {
     return this.page.screenshot({ animations: "disabled", caret: "hide", ...(clean ? { style: "::placeholder{color:transparent!important}" } : {}) });
   }
+  /** The picture, and where it has times, dates and numbers of Tickets: they change by themselves. */
+  private async picture() {
+    const loose = await this.page.evaluate(() => {
+      const other = /\d{1,2}[:.]\d{2}(?!\d)|\b[A-Z]{2,}-?\d{3,}|\d+\s*(?:sec|min|hour|day|week|month|ago|วินาที|นาที|ชั่วโมง|ชม|วัน|สัปดาห์|เดือน)|\d{1,2}\s*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|ม\.ค|ก\.พ|มี\.ค|เม\.ย|พ\.ค|มิ\.ย|ก\.ค|ส\.ค|ก\.ย|ต\.ค|พ\.ย|ธ\.ค)|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s*\d|\d{1,4}[-/]\d{1,2}[-/]\d{1,4}|just now|yesterday|today|เมื่อสักครู่|เมื่อวาน|วันนี้/i;
+      const found: { x: number; y: number; width: number; height: number }[] = [], walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), range = document.createRange();
+      for (let node = walk.nextNode(); node && found.length < 60; node = walk.nextNode()) {
+        if (!other.test(node.textContent!) && !node.parentElement!.closest("time")) continue;
+        range.selectNodeContents(node);
+        for (const { x, y, width, height } of range.getClientRects()) if (width > 2 && height > 2 && x < innerWidth && y < innerHeight && x + width > 0 && y + height > 0) found.push({ x, y, width, height });
+      }
+      return found;
+    });
+    return { shot: await this.photo(), loose: loose.map(box => this.around(box, 4)) };
+  }
   private async press(locator: Locator) {
     const label = await locator.evaluate(element => element.matches("input") && !!element.closest("label"));
     // A drawn tick box covers its input, so a person presses the label.
@@ -320,8 +348,8 @@ export class Screen {
       await this.still(250);
     } else if (act === "copy") on = await this.body(found, text);
     if (!text) await this.uncovered(found, target!);
-    const box = await this.body(found, text), shot = await this.photo();
-    const measured: Measured = { act: done, shot, spot: this.around(box), ...(on ? { on: this.percent(on) } : {}), ...(from ? { from: this.around(from, 3) } : {}), ...(before ? { before } : {}), warnings: await this.warnings() };
+    const box = await this.body(found, text);
+    const measured: Measured = { act: done, ...await this.picture(), spot: this.around(box), ...(on ? { on: this.percent(on) } : {}), ...(from ? { from: this.around(from, 3) } : {}), ...(before ? { before } : {}), warnings: await this.warnings() };
     if (act === "tap" || act === "copy" && !text) await this.press(found);
     return measured;
   }
@@ -352,13 +380,13 @@ export class Screen {
       if (!appeared) throw new ScreenStop('no new photo came up. Name it with "target", for example "image:slip.png"');
       shown = this.page.locator(`[${mark}]`);
       await this.show(shown);
-      const box = await this.body(shown), measured = { act: "attach" as const, shot: await this.photo(), spot: this.around(box), on: this.percent(box), before, warnings: await this.warnings() };
+      const box = await this.body(shown), measured = { act: "attach" as const, ...await this.picture(), spot: this.around(box), on: this.percent(box), before, warnings: await this.warnings() };
       await shown.evaluate((element, mark) => element.removeAttribute(mark), mark);
       return measured;
     }
     await this.show(shown);
     const box = await this.body(shown);
-    return { act: "attach", shot: await this.photo(), spot: this.around(box), on: this.percent(box), before, warnings: await this.warnings() };
+    return { act: "attach", ...await this.picture(), spot: this.around(box), on: this.percent(box), before, warnings: await this.warnings() };
   }
 
   private async warnings() {

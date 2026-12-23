@@ -17,7 +17,7 @@ import { pageAddress, pageFilesHost, pageFolder, pageFrames } from "./page_files
 import { internal } from "../_generated/api";
 import { askQuestionValidator } from "../ask_schema";
 import { ASK_LIMITS } from "../../shared/customer-asks";
-import { draftForPage, endPageAsk, pageAskFor } from "./asks";
+import { draftForPage, endPageAsk, pageAskFor, replacePageAsk, requireReplaceableAsk } from "./asks";
 import { ticketAsks } from "./ask_hooks";
 import { mutationOperation, queryOperation } from "./operation";
 import { readableTicket, requireWritableTicket } from "./operations";
@@ -203,34 +203,61 @@ function stagedView(row: Doc<"ticketPages">) {
   return row.files.map(file => ({ path: file.path, sha256: file.sha256 }));
 }
 
+/**
+ * The page a new version is for. It stays the same kind of page, and a page anybody
+ * with the link can open never gains a price this way: that needs somebody's second look.
+ */
+async function requireReplaceable(ctx: MutationCtx, ticketId: Id<"tickets">, pageId: Id<"ticketPages">, next?: { name: string; priced?: true; asks?: true }) {
+  const page = await ctx.db.get(pageId);
+  if (page?.ticketId !== ticketId || !page.template || !page.folder || page.state !== "published") throw new Error("PAGE_UNAVAILABLE");
+  if (next && next.name !== page.template) throw new Error("PAGE_REPLACE_KIND");
+  if (next?.priced && !page.priced && page.audience === undefined) throw new Error("PAGE_PRICE_SHARED");
+  await requireReplaceableAsk(ctx, page, next ? next.asks === true : true);
+  return page;
+}
+
+/** What a finished request made: its own page, or a new version of an older one. */
+async function finishedPage(ctx: MutationCtx, row: Doc<"ticketPages">) {
+  if (row.state === "published") return row;
+  if (row.state !== "revoked" || !row.replaces) return null;
+  const page = await ctx.db.get(row.replaces);
+  if (page?.state !== "published") throw new Error("PAGE_REVOKED");
+  return page;
+}
+
 /** Runs before the HTTP route reads or hashes any request body. */
 export const authorizePublish = mutationOperation({
-  args: { ticket: v.string(), requestId: v.string() },
+  args: { ticket: v.string(), requestId: v.string(), replaces: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const ticket = await ticketByReference(ctx, args.ticket);
     await requirePublishableTicket(ctx, ctx.actor, ticket._id);
+    const replaces = args.replaces === undefined ? undefined : ctx.db.normalizeId("ticketPages", args.replaces);
+    if (replaces === null) throw new Error("PAGE_UNAVAILABLE");
     const requestId = normalizeRequestId(args.requestId);
     const row = await ctx.db.query("ticketPages").withIndex("by_request", q => q.eq("requestId", requestId)).unique();
     if (row && !sameActor(row, ctx.actor)) throw new Error("TICKET_UNAVAILABLE");
-    if (row && row.ticketId !== ticket._id) throw new Error("PAGE_REQUEST_CONFLICT");
+    if (row && (row.ticketId !== ticket._id || row.replaces !== replaces)) throw new Error("PAGE_REQUEST_CONFLICT");
+    const finished = row && await finishedPage(ctx, row);
+    if (replaces && !finished) await requireReplaceable(ctx, ticket._id, replaces);
     // A repeated command found this page again: it is about to be linked, so it is not an old one.
     if (row?.audience && row.state === "published") await ctx.db.patch(row._id, { updatedAt: Date.now() });
     return {
-      ticketId: ticket._id, digest: row?.inputDigest,
+      ticketId: ticket._id, digest: row?.inputDigest, replaces,
       manifest: row?.manifest ?? null,
-      published: row?.state === "published" ? publishedPage(ticket, row) : null,
+      published: finished ? publishedPage(ticket, finished) : null,
     };
   },
 });
 
 export const reservePage = mutationOperation({
   args: { ticket: v.string(), requestId: v.string(), entry: v.string(), manifest: manifestValidator, sourceDigest:v.optional(v.string()),
-    audience: v.optional(v.literal("staff")), template: v.optional(templateValidator) },
+    audience: v.optional(v.literal("staff")), template: v.optional(templateValidator), replaces: v.optional(v.id("ticketPages")) },
   handler: async (ctx, args) => {
     const { actor, session } = ctx;
     // A template page starts with staff. Sharing it is a step of its own.
     const audience = args.template ? "staff" as const : args.audience;
-    const requestId = normalizeRequestId(args.requestId);
+    const { replaces } = args, requestId = normalizeRequestId(args.requestId);
+    if (replaces && !args.template) throw new Error("INVALID_INPUT");
     const located = await ticketByReference(ctx, args.ticket);
     const ticket = await requirePublishableTicket(ctx, actor, located._id);
     const bundle = args.template ? validateTemplateFiles(args.manifest) : validatePageBundle(args.entry, args.manifest);
@@ -239,6 +266,8 @@ export const reservePage = mutationOperation({
     const inputDigest = args.sourceDigest ?? await sha256Hex(new TextEncoder().encode(pageFingerprintInput({ ticketId: ticket._id, entry: bundle.entry, files: manifest, audience })));
     const now = Date.now();
     const requireRoom = async () => {
+      // A new version takes the place of the old one.
+      if (replaces) { await requireReplaceable(ctx, ticket._id, replaces, args.template); return; }
       const [limit, full] = args.template ? [PAGE_LIMITS.maxTemplatePagesPerTicket, "PAGE_TEMPLATE_LIMIT_REACHED"]
         : audience ? [PAGE_LIMITS.maxStaffPagesPerTicket, "PAGE_STEP_LIMIT_REACHED"] : [PAGE_LIMITS.maxPagesPerTicket, "PAGE_LIMIT_REACHED"];
       const inState = (state: "published" | "staging") => ctx.db.query("ticketPages").withIndex("by_ticket_kind", q => {
@@ -255,8 +284,9 @@ export const reservePage = mutationOperation({
     if (existing) {
       // No content comparison or result is exposed to another actor.
       if (!sameActor(existing, actor)) throw new Error("TICKET_UNAVAILABLE");
-      if (existing.ticketId !== ticket._id || existing.inputDigest !== inputDigest) throw new Error("PAGE_REQUEST_CONFLICT");
-      if (existing.state === "published") return { state: "published" as const, pageId: existing._id, page: publishedPage(ticket, existing) };
+      if (existing.ticketId !== ticket._id || existing.inputDigest !== inputDigest || existing.replaces !== replaces) throw new Error("PAGE_REQUEST_CONFLICT");
+      const finished = await finishedPage(ctx, existing);
+      if (finished) return { state: "published" as const, pageId: finished._id, page: publishedPage(ticket, finished) };
       // Removing a page is final. Only a page retired with its step may be linked again.
       if (existing.state === "revoked" && (existing.template || existing.audience !== "staff")) throw new Error("PAGE_REVOKED");
       // What is sent now could be removed with the old files.
@@ -272,10 +302,10 @@ export const reservePage = mutationOperation({
     }
     await requireRoom();
     // Its questions need a place too. Better to hear that before anything is stored.
-    if (args.template?.asks && (await ticketAsks(ctx, ticket._id)).length >= ASK_LIMITS.asksPerTicket) throw new Error("ASK_LIMIT");
+    if (args.template?.asks && !replaces && (await ticketAsks(ctx, ticket._id)).length >= ASK_LIMITS.asksPerTicket) throw new Error("ASK_LIMIT");
     const pageId = await ctx.db.insert("ticketPages", {
       ticketId: ticket._id, projectId: ticket.projectId, requestId, ...actorFields(actor), sessionId: session._id,
-      ...(audience ? { audience } : {}), ...(args.template ? { template: args.template.name, title: args.template.title, ...(args.template.preview ? { preview: args.template.preview } : {}), ...(args.template.priced ? { priced: true as const } : {}) } : {}), inputDigest, entryPath: bundle.entry, manifest, files: [], discarded: [], totalBytes: bundle.totalBytes,
+      ...(replaces ? { replaces } : {}), ...(audience ? { audience } : {}), ...(args.template ? { template: args.template.name, title: args.template.title, ...(args.template.preview ? { preview: args.template.preview } : {}), ...(args.template.priced ? { priced: true as const } : {}) } : {}), inputDigest, entryPath: bundle.entry, manifest, files: [], discarded: [], totalBytes: bundle.totalBytes,
       state: "staging", expiresAt: now + STAGING_TTL_MS, createdAt: now, updatedAt: now,
     });
     // The page's own id and content name its folder, so nothing ever lands in the folder of another version.
@@ -326,16 +356,42 @@ export const commitPage = mutationOperation({
     const row = await ctx.db.get(args.pageId);
     if (!row || !sameActor(row, ctx.actor)) throw new Error("TICKET_UNAVAILABLE");
     const ticket = await requirePublishableTicket(ctx, ctx.actor, row.ticketId);
-    if (row.state === "published") return publishedPage(ticket, row);
+    const finished = await finishedPage(ctx, row);
+    if (finished) return publishedPage(ticket, finished);
     if (row.state !== "staging") throw new Error(row.state === "revoked" ? "PAGE_REVOKED" : "PAGE_UPLOAD_EXPIRED");
     const complete = row.files.length === row.manifest.length && row.manifest.every(expected =>
       row.files.some(file => file.path === expected.path && file.sha256 === expected.sha256 && file.size === expected.size));
     if (!complete) throw new Error("PAGE_UPLOAD_INCOMPLETE");
+    if (row.replaces) return publishedPage(ticket, await replaceVersion(ctx, ticket, row, row.replaces, args.ask));
     const now = Date.now();
     const change = { publishedAt: now, updatedAt: now, ...(row.audience === undefined ? { shareKey: makeShareKey() } : {}) };
     await ctx.db.patch(row._id, { state: "published", ...change });
     if (args.ask) await draftForPage(ctx, ticket, row._id, args.ask);
     return publishedPage(ticket, { ...row, ...change });
+  },
+});
+
+/** The page gets the new files under its own id, for the same readers, and `next` ends with the old ones. Nobody is told. */
+async function replaceVersion(ctx: Parameters<typeof replacePageAsk>[0], ticket: Doc<"tickets">, next: Doc<"ticketPages">, pageId: Id<"ticketPages">, ask: Parameters<typeof replacePageAsk>[3]) {
+  const page = await requireReplaceable(ctx, ticket._id, pageId, { name: next.template!, priced: next.priced, asks: ask && true }), now = Date.now();
+  await replacePageAsk(ctx, ticket, page, ask);
+  const version = ({ folder, entryPath, manifest, files, totalBytes, title, preview, priced }: Doc<"ticketPages">) => ({ folder, entryPath, manifest, files, totalBytes, title, preview, priced });
+  await ctx.db.patch(next._id, { ...version(page), state: "revoked", revokedAt: now, reclaimAfter: now, updatedAt: now });
+  await ctx.db.patch(page._id, { ...version(next), publishedAt: now, updatedAt: now });
+  return (await ctx.db.get(page._id))!;
+}
+
+/** The content file of a template page as it was sent, with its pictures by name, for staff who go on with it. */
+export const pageSource = mutationOperation({
+  args: { ticket: v.string(), pageId: v.string() },
+  handler: async (ctx, args) => {
+    await requireLegacyAccess(ctx);
+    const ticket = ctx.actor.role === "staff" ? await readableTicket(ctx, ctx.actor, (await ticketByReference(ctx, args.ticket))._id) : null;
+    const id = ctx.db.normalizeId("ticketPages", args.pageId), page = id && await ctx.db.get(id);
+    if (!ticket) throw new Error("TICKET_UNAVAILABLE");
+    const source = page?.files.find(file => isPageSource(file.path))?.storageId;
+    if (page?.ticketId !== ticket._id || !page.template || page.state !== "published" || !source) throw new Error("PAGE_UNAVAILABLE");
+    return { source, template: page.template };
   },
 });
 
@@ -467,7 +523,7 @@ export const openPage = mutationOperation({
     const key = open?.key ?? makeShareKey();
     if (open) await ctx.db.patch(open._id, { expiresAt });
     else await ctx.db.insert("ticketPageViews", { ticketId: ticket._id, pageId: page._id, ...(staffId ? { staffId } : {}), ...(customerId ? { customerId } : {}), key, expiresAt });
-    return { url: await pageAddress(key, page.folder), title: page.title ?? page.entryPath, template: page.template ?? "", askId: await pageAskFor(ctx, page) };
+    return { url: await pageAddress(key, page.folder), title: page.title ?? page.entryPath, template: page.template ?? "", version: page.publishedAt, askId: await pageAskFor(ctx, page) };
   },
 });
 

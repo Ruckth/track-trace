@@ -38,7 +38,7 @@ async function asPlan() {
   return { content: JSON.parse(await readFile(new URL("booking.json", plans), "utf8")) as object, files: [...pictures, { path: "booking.html", bytes: await readFile(new URL("booking.html", plans)) }] };
 }
 
-async function publish(token: string, id: Id<"tickets">, key = crypto.randomUUID(), change: (content: Content) => object = content => content, plan?: Awaited<ReturnType<typeof asPlan>>) {
+async function publish(token: string, id: Id<"tickets">, key = crypto.randomUUID(), change: (content: Content) => object = content => content, plan?: Awaited<ReturnType<typeof asPlan>>, replace?: Id<"ticketPages">) {
   const { siteUrl } = await convex.query(api.pages.publishTarget, { token });
   const ticket = (await convex.query(api.tickets.getTicket, { token, id }))!, reference = formatTicketNumber(ticket.ticketNumber, ticket.projectKey);
   const names = ["before.avif", "pay.avif", "settings.avif", "slip.avif"];
@@ -47,7 +47,7 @@ async function publish(token: string, id: Id<"tickets">, key = crypto.randomUUID
   const files = plan?.files ?? await Promise.all(names.map(async path => ({ path, bytes: await readFile(new URL(path, example)) })));
   const content = plan?.content ?? change(JSON.parse(await readFile(new URL("result.json", example), "utf8")) as Content);
   const body = templateFormData(JSON.stringify({ ...content, title }), files.map(({ path, bytes }) => ({ path, blob: new Blob([new Uint8Array(bytes)]) })));
-  const response = await fetch(`${siteUrl}/v1/tickets/${reference}/pages`, { method: "POST", body, headers: { Authorization: `Bearer ${token}`, "Idempotency-Key": key } });
+  const response = await fetch(`${siteUrl}/v1/tickets/${reference}/pages`, { method: "POST", body, headers: { Authorization: `Bearer ${token}`, "Idempotency-Key": key, ...(replace ? { "X-Ticket-Page-Replace": replace } : {}) } });
   const page = await response.json() as { pageId: Id<"ticketPages">; appUrl: string; code?: string };
   assert.equal(response.status, 201, JSON.stringify(page));
   return { ...page, title, reference, project: ticket.projectKey };
@@ -128,6 +128,32 @@ test("staff open a Check, see what is left and go back with one press", async ()
     await viewer.getByRole("button", { name: "Back to the Ticket" }).click();
     await viewer.waitFor({ state: "hidden" });
     await page.locator("#staff-ticket-detail").waitFor();
+    assert.deepEqual(real(errors), []);
+  } finally { await context.close(); }
+});
+
+test("a page that is open changes to its new version, for the customer too, and its link stays", async () => {
+  const staff = seed.sessions[0], id = seed.tickets[1], first = await publish(staff, id);
+  const share = (audience: "customer" | "link") => convex.mutation(api.pages.sharePage, { token: staff, id, pageId: first.pageId, audience, requestId: crypto.randomUUID() });
+  await share("customer");
+  const link = (await share("link")).page.url!;
+  const { page, context, errors } = await open(await browsers.get(), "customer", "en", undefined, { viewport: { width: 390, height: 844 } });
+  try {
+    await page.goto(`${baseURL}/customer?project=${first.project}&ticket=${id}&page=${first.pageId}`);
+    const shown = page.getByRole("dialog", { name: first.title }).frameLocator("iframe");
+    await shown.getByRole("heading", { name: first.title }).waitFor();
+    const second = await publish(staff, id, undefined, undefined, undefined, first.pageId);
+    assert.equal(second.pageId, first.pageId);
+    const newer = page.getByRole("dialog", { name: second.title }).frameLocator("iframe");
+    await newer.getByRole("heading", { name: second.title }).waitFor();
+    await newer.locator(".lay.on img").first().evaluate((image: HTMLImageElement) => image.decode());
+    // The address that was given out shows the new one as well. The Worker may remember the old one for a moment.
+    const other = await context.newPage();
+    for (const ends = Date.now() + 20_000; ; await other.waitForTimeout(500)) {
+      await other.goto(link);
+      if (await other.getByRole("heading", { name: second.title }).count() || Date.now() > ends) break;
+    }
+    assert.equal(await other.getByRole("heading", { name: second.title }).count(), 1);
     assert.deepEqual(real(errors), []);
   } finally { await context.close(); }
 });

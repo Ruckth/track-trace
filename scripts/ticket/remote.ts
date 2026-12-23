@@ -16,6 +16,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import type { TicketRef } from "./cli";
 import type { TicketMediaItem } from "./images";
 import type { PageBundle } from "./pages";
+import type { PageSource } from "./page-template";
 import type { ShareAudience } from "./cli";
 import type { PlanInput, StepUpdate } from "../../shared/ticket-steps";
 import { pageFormData, templateFormData, type PageAudience, type PageTitle } from "../../shared/ticket-pages";
@@ -59,7 +60,8 @@ export type TicketPage = { pageId: string; url?: string; entry: string; fileCoun
   template?: string; title?: PageTitle; audience?: PageAudience; appUrl?: string; customerUrl?: string };
 export type TicketPageShareInput = { id: TicketDocument["_id"]; pageId: string; audience: ShareAudience; requestId: string; message?: string };
 export type TicketPagePublishInput = { ticket: string; requestId: string; bundle: PageBundle };
-export type TicketTemplatePublishInput = { ticket: string; requestId: string; source: string; pictures: Array<{ name: string; bytes: Uint8Array }>; designs?: Array<{ name: string; code: string }> };
+export type TicketTemplatePublishInput = { ticket: string; requestId: string; source: string; pictures: Array<{ name: string; bytes: Uint8Array }>; designs?: Array<{ name: string; code: string }>; /** The page that gets this as its new version. */ replace?: string };
+export type TicketPageSource = PageSource & { /** Reads one of its files. */ picture: (file: string) => Promise<Uint8Array> };
 export type TicketPagePublishResult = TicketPage & { created: boolean; requestId: string };
 
 export type TicketSteps = FunctionReturnType<typeof api.steps.read>;
@@ -96,6 +98,7 @@ export interface TicketRemote {
   publishTemplate(url: string, token: string, input: TicketTemplatePublishInput): Promise<TicketPagePublishResult>;
   publishStepPage(url: string, token: string, input: TicketPagePublishInput): Promise<Id<"ticketPages">>;
   listPages(url: string, token: string, id: TicketDocument["_id"]): Promise<TicketPage[]>;
+  readPage(url: string, token: string, input: { id: TicketDocument["_id"]; ticket: string; pageId: string }): Promise<TicketPageSource>;
   sharePage(url: string, token: string, input: TicketPageShareInput): Promise<{ page: TicketPage; changed: boolean; told: boolean; askId?: string }>;
   revokePage(url: string, token: string, pageId: string): Promise<boolean>;
   readSteps(url: string, token: string, ticket: string): Promise<TicketSteps>;
@@ -273,7 +276,7 @@ export class ConvexTicketRemote implements TicketRemote {
   /** The content file and its pictures. The deployment checks them and draws the page itself. */
   async publishTemplate(url: string, token: string, input: TicketTemplatePublishInput) {
     const form = templateFormData(input.source, [...input.pictures.map(picture => ({ path: picture.name, blob: new Blob([picture.bytes as BlobPart]) })), ...(input.designs ?? []).map(design => ({ path: design.name, blob: new Blob([design.code]) }))]);
-    try { return await this.sendPage<TicketPagePublishResult>(url, token, input, form); }
+    try { return await this.sendPage<TicketPagePublishResult>(url, token, input, form, input.replace === undefined ? {} : { "X-Ticket-Page-Replace": input.replace }); }
     catch (error) {
       // A deployment from before template pages does not know the `page` field.
       throw errorCode(error) === "PAGE_FORM_INVALID" ? new ConvexError({ code: "PAGE_TEMPLATES_MISSING" }) : error;
@@ -302,6 +305,22 @@ export class ConvexTicketRemote implements TicketRemote {
   async listPages(url: string, token: string, id: TicketDocument["_id"]) {
     const pages = await this.client(url, token).query(api.pages.listTicketPages, { id });
     return pages.map(listedPage);
+  }
+
+  /** The content file comes from the deployment, the pictures from where readers get them. */
+  async readPage(url: string, token: string, { id, ticket, pageId }: { id: TicketDocument["_id"]; ticket: string; pageId: string }) {
+    const client = this.client(url, token), { siteUrl } = await client.query(api.pages.publishTarget, {});
+    const response = await fetch(`${siteUrl}/v1/tickets/${encodeURIComponent(ticket)}/pages/${encodeURIComponent(pageId)}/source`, { headers: { Authorization: `Bearer ${token}` } });
+    const source = await response.json().catch(() => null) as ({ ok: true } & PageSource) | { ok: false; code?: string } | null;
+    if (!response.ok || !source?.ok) throw new ConvexError({ code: source && !source.ok && source.code || "REMOTE_CALL_FAILED" });
+    const opened = await client.mutation(api.pages.openPage, { id, pageId: pageId as Id<"ticketPages"> });
+    if (!opened) throw new ConvexError({ code: "PAGE_UNAVAILABLE" });
+    const { ok: _ok, ...page } = source;
+    return { ...page, picture: async (file: string) => {
+      const answer = await fetch(new URL(encodeURIComponent(file), opened.url));
+      if (!answer.ok) throw new ConvexError({ code: "PAGE_UNAVAILABLE" });
+      return new Uint8Array(await answer.arrayBuffer());
+    } };
   }
 
   async sharePage(url: string, token: string, { pageId, ...input }: TicketPageShareInput) {

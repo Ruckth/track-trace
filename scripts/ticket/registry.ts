@@ -256,7 +256,7 @@ export const COMMAND_REGISTRY = [
     authentication: "none",
     interactive: false,
     arguments: [{ name: "file.json", description: "The content file. Its pictures are next to it.", required: true }],
-    options: [],
+    options: [{ name: "--retake", description: "Look at every screen again and name only the steps where something changed. Pictures of a problem before its fix stay." }],
   },
   {
     name: "page names",
@@ -295,6 +295,8 @@ export const COMMAND_REGISTRY = [
     arguments: [TICKET_ARGUMENT, { name: "path", description: "A template's .json content file, an HTML file, or a folder containing the entry HTML and its assets.", required: true }],
     options: [
       { name: "--entry", value: "relative-path", description: "Entry HTML inside the folder; required when it is ambiguous." },
+      { name: "--replace", value: "page-id", description: "Put a template's content file in place of this page. Its link and its readers stay, and nobody gets a message." },
+      { name: "--retake", description: "Before that, look at every screen again. With --replace, one command updates a guide after a screen changed." },
       { name: "--request-id", value: "id", description: "Retry key; generated when omitted. Reuse it to retry the same page." },
       PROD,
       LOCAL,
@@ -307,6 +309,19 @@ export const COMMAND_REGISTRY = [
     interactive: false,
     arguments: [TICKET_ARGUMENT],
     options: [PROD, LOCAL],
+  },
+  {
+    name: "page get",
+    summary: "Write a published template page back into a folder: its content file, pictures and design, to change and publish again.",
+    authentication: "staff",
+    interactive: false,
+    arguments: [TICKET_ARGUMENT],
+    options: [
+      { name: "--page", value: "page-id", description: "Page id from page publish or page list.", required: true },
+      { name: "--out", value: "folder", description: "An empty or new folder.", required: true },
+      PROD,
+      LOCAL,
+    ],
   },
   {
     name: "page share",

@@ -41,10 +41,11 @@ export type TicketCommand =
   | { kind: "answers"; deployment: Deployment; ref: TicketRef }
   | (StepsCommand & { deployment: Deployment; ref: TicketRef })
   | { kind: "pageNew"; template: string; folder: string; ownPictures: boolean }
-  | { kind: "pageCheck"; file: string }
+  | { kind: "pageCheck"; file: string; retake?: boolean }
   | { kind: "pageNames"; address: string; as?: string; device: PageDevice; lang: PageLanguage; taps: string[] }
   | { kind: "pageGrab"; address: string; out: string; name: string; as?: string; device: PageDevice; lang: PageLanguage; taps: string[]; part?: string }
-  | { kind: "pagePublish"; deployment: Deployment; ref: TicketRef; source: string; entry?: string; requestId?: string }
+  | { kind: "pagePublish"; deployment: Deployment; ref: TicketRef; source: string; entry?: string; replace?: string; retake?: boolean; requestId?: string }
+  | { kind: "pageGet"; deployment: Deployment; ref: TicketRef; pageId: string; out: string }
   | { kind: "pageList"; deployment: Deployment; ref: TicketRef }
   | { kind: "pageShare"; deployment: Deployment; ref: TicketRef; pageId: string; audience: ShareAudience; message?: string; requestId?: string }
   | { kind: "pageRevoke"; deployment: Deployment; ref: TicketRef; pageId: string };
@@ -337,7 +338,7 @@ function buildCommand(input: CommandInput): TicketCommand {
     case "page new":
       return { kind: "pageNew", template: input.positional(0), folder: input.positional(1), ownPictures: input.flag("--own-pictures") };
     case "page check":
-      return { kind: "pageCheck", file: input.positional(0) };
+      return { kind: "pageCheck", file: input.positional(0), ...(input.flag("--retake") ? { retake: true } : {}) };
     case "page names":
       return { kind: "pageNames", ...pageScreen(input) };
     case "page grab": {
@@ -346,14 +347,16 @@ function buildCommand(input: CommandInput): TicketCommand {
       return { kind: "pageGrab", ...pageScreen(input), out, name: input.text("--name") ?? "screen", ...(part === undefined ? {} : { part }) };
     }
     case "page publish": {
-      const entry = input.text("--entry");
+      const entry = input.text("--entry"), replace = input.text("--replace");
       const requestId = input.text("--request-id");
       return {
-        kind: "pagePublish", deployment, ref: input.ticketRef(), source: input.positional(1),
-        ...(entry === undefined ? {} : { entry }),
+        kind: "pagePublish", deployment, ref: input.ticketRef(), source: input.positional(1), ...(input.flag("--retake") ? { retake: true } : {}),
+        ...(entry === undefined ? {} : { entry }), ...(replace === undefined ? {} : { replace }),
         ...(requestId === undefined ? {} : { requestId: validated(() => normalizeRequestId(requestId)) }),
       };
     }
+    case "page get":
+      return { kind: "pageGet", deployment, ref: input.ticketRef(), pageId: input.text("--page")!, out: input.text("--out")! };
     case "page list":
       return { kind: "pageList", deployment, ref: input.ticketRef() };
     case "page share": {

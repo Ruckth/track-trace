@@ -14,11 +14,11 @@ const keyOf = (page: OpenedPage) => new URL(page.url).pathname.split("/")[2]?.sp
 type State = { page?: OpenedPage | null; error?: unknown };
 const settled = (opening: Promise<OpenedPage | null>): Promise<State> => opening.then(page => ({ page }), (error: unknown) => ({ error }));
 
-/** The page on the screen stays while its address works, and while a new try fails. */
+/** The page on the screen stays while its address works and it is the newest version, and while a new try fails. */
 function next(before: State, now: State): State {
   if (!before.page) return now;
   if (now.page === undefined) return before;
-  return now.page && keyOf(now.page) === keyOf(before.page) ? before : now;
+  return now.page && now.page.version === before.page.version && keyOf(now.page) === keyOf(before.page) ? before : now;
 }
 
 /**
@@ -32,8 +32,9 @@ const loadedAhead = (pageId: Id<"ticketPages">) => ahead?.pageId === pageId && D
 /**
  * Opens a template page. The first address stays for as long as it works, so the
  * page does not load again and the browser can use the pictures it already has.
+ * `version`: the newest one there is, where that is known. The page changes to it.
  */
-export function usePage(id: Id<"tickets">, pageId: Id<"ticketPages">) {
+export function usePage(id: Id<"tickets">, pageId: Id<"ticketPages">, version?: number) {
   const open = useMutation(api.pages.openPage);
   const [state, setState] = useState<State>(() => ({ page: loadedAhead(pageId) }));
   const [tries, setTries] = useState(0);
@@ -56,6 +57,8 @@ export function usePage(id: Id<"tickets">, pageId: Id<"ticketPages">) {
     const now = await settled(open({ id, pageId }));
     setState(before => next(before, now));
   }, [open, id, pageId]);
+  const shown = state.page?.version, old = shown !== undefined && version !== undefined && version > shown;
+  useEffect(() => { if (old) void renew(); }, [old, renew]);
   return { ...state, renew, retry: () => setTries(count => count + 1) };
 }
 

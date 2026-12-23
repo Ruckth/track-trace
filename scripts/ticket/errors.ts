@@ -92,7 +92,10 @@ const INPUT_ERRORS: Record<string, { code: string; message: string }> = {
   PAGE_FORM_INVALID: { code: "PAGE_FORM_INVALID", message: "The page upload request was malformed." },
   PAGE_LIMIT_REACHED: { code: "PAGE_LIMIT_REACHED", message: `A Ticket can have at most ${PAGE_LIMITS.maxPagesPerTicket} pages; revoke one first.` },
   PAGE_TEMPLATE_LIMIT_REACHED: { code: "PAGE_TEMPLATE_LIMIT_REACHED", message: `A Ticket can have at most ${PAGE_LIMITS.maxTemplatePagesPerTicket} template pages; revoke one first.` },
-  PAGE_ANSWERED: { code: "PAGE_ANSWERED", message: "The customer has answered on this page, so it cannot be taken back or removed." },
+  PAGE_ANSWERED: { code: "PAGE_ANSWERED", message: "The customer has answered on this page, so it cannot be replaced, taken back or removed. Publish a new page." },
+  PAGE_ASK_OPEN: { code: "PAGE_ASK_OPEN", message: "The customer is reading the questions of this plan, and the new version asks something else. Take the page back first: page share --with staff." },
+  PAGE_REPLACE_KIND: { code: "PAGE_REPLACE_KIND", message: "The page to replace is made with another template. Check the page id with page list." },
+  PAGE_PRICE_SHARED: { code: "PAGE_PRICE_SHARED", message: "Anyone with the link can open this page, and the new version shows a price. Publish it as a new page, or take this one back first." },
   PAGE_CONTENT_INVALID: { code: "PAGE_CONTENT_INVALID", message: "The deployment refused the content file. Run `./ticket page check` on it." },
   PAGE_STEP_LIMIT_REACHED: { code: "PAGE_STEP_LIMIT_REACHED", message: `Steps of one Ticket can show at most ${PAGE_LIMITS.maxStaffPagesPerTicket} pages; put several HTML files in one --pages folder.` },
 };
