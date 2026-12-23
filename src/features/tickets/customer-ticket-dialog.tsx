@@ -88,6 +88,7 @@ function CustomerArchive({ ticket, failure, unresolvedVersion, onUncertain, onCa
       const outcome = archiveReadDisposition(latest, version);
       if (outcome === "archived" && latest) {
         onUncertain(undefined);
+        forgetAnswersOf(ticket._id);
         setPrompt({ state: "archived", version: latest.version });
       } else if ((outcome === "review" || outcome === "retry") && latest?.lifecycle === "active") {
         onUncertain(undefined);

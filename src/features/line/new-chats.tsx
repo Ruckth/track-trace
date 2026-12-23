@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { Surface } from "@/components/ui/surface";
+import { focusIsFree } from "@/lib/focus";
 import { useCaptureSettings, useLineActions, useLineChats, type LineBot, type LineChat } from "./adapters/convex";
 import { ChatCaptureSwitch } from "./line-capture";
 import { chatSettings, chatTarget, useTask } from "./line-task";
@@ -78,8 +79,9 @@ function NewChat({ chat, bot, assistant, decide, nextFocus }: {
   const place = chat.kind === "group" ? "group" : "chat";
   // The buttons change with the answer, so focus goes to the words that say what happened.
   const change = (write: () => Promise<unknown>) => run(async () => {
+    const from = document.activeElement;
     await write();
-    answer.current?.focus();
+    if (focusIsFree(from)) answer.current?.focus();
   });
   const approve = () => change(() => decide(chat, "active", () => updateChat({
     ...target, ...chatSettings(chat), approve: true, rejected: chat.state === "rejected",

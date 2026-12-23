@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { useUnread } from "@/features/questions/adapters/customer-asks";
-import { answerState, type AnswerGiven } from "@/features/questions/answers-given";
+import { answerState, keepLocks, type AnswerGiven } from "@/features/questions/answers-given";
 import { useAnswersGiven, useQuickAnswers } from "@/features/questions/fix-check";
 import { GivenAnswer, NotFixedNote } from "@/features/questions/given-answer";
 import { fill, useQuestionCopy } from "@/features/questions/question-copy";
@@ -62,6 +62,7 @@ export function CustomerHome({ project, email, composerLabel, onNewTicket, selec
 
   const given = useAnswersGiven();
   const live = useMemo(() => [...waiting.results, ...active.results, ...done.results], [waiting.results, active.results, done.results]);
+  useEffect(() => keepLocks(live), [live]);
   const sections = useMemo(() => homeSections(withAnswers(live, given, project?._id)), [live, given, project?._id]);
   const [fixedShown, setFixedShown] = useState(FIXED_FIRST);
   const fixed = sections.fixed.slice(0, fixedShown);

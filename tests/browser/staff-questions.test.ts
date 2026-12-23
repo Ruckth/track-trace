@@ -389,6 +389,29 @@ test("staff reply: it waits a moment, can be stopped, and goes when another Tick
     await until(async () => await statusOf(other) === "done", "the resolved status");
     assert.deepEqual(await bodies(other), ["Fixed. Please try again."]);
 
+    // Any other change leaves the reply waiting, so it can still be stopped.
+    const kept = await customerTicket(`Kept ${crypto.randomUUID().slice(0, 8)}`);
+    await page.goto(`${baseURL}/staff?project=POS&view=queue&ticket=${kept}`);
+    await page.getByRole("heading", { name: /^Kept / }).waitFor();
+    await box.fill("Looking into it.");
+    await send.click();
+    await page.locator("#staff-ticket-detail").getByRole("button", { name: new RegExp(`^${copy("en", "queueAcknowledge")} · POS-`) }).click();
+    await until(async () => await statusOf(kept) === "acknowledged", "the acknowledged status");
+    await stop.click();
+    assert.deepEqual(await bodies(kept), []);
+
+    // A colleague resolves it while the reply waits. Signing out says that the reply did not go.
+    await send.click();
+    await stop.waitFor();
+    await convex.mutation(api.tickets.updateTicketStatus, { token: staffToken(), id: kept, status: "done", expectedVersion: (await convex.query(api.tickets.getTicket, { token: staffToken(), id: kept }))!.version });
+    await stop.waitFor({ state: "hidden", timeout: HOLD_MS + 5_000 });
+    await page.getByRole("button", { name: copy("en", "queueMore"), exact: true }).click();
+    await page.getByRole("menuitem", { name: copy("en", "signOut"), exact: true }).click();
+    const unsent = page.getByRole("alertdialog", { name: staffCopy.en.unsentTitle });
+    await unsent.waitFor();
+    await unsent.getByRole("button", { name: copy("en", "cancel"), exact: true }).click();
+    assert.equal(await box.inputValue(), "Looking into it.");
+
     // A question on its way out is asked first, so resolving says that nobody has answered it.
     const asking = await customerTicket(`Asking ${crypto.randomUUID().slice(0, 8)}`);
     await convex.mutation(api.tickets.updateTicketStatus, { token: staffToken(), id: asking, status: "in_progress", expectedVersion: (await convex.query(api.tickets.getTicket, { token: staffToken(), id: asking }))!.version });

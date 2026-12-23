@@ -20,8 +20,9 @@ export function rememberChange(ticketId: string, change: LastChange) {
   changes.set(ticketId, change);
   emit();
 }
-export function forgetChange(ticketId: string) {
-  if (changes.delete(ticketId)) emit();
+/** Undo of an older change leaves the offer of a newer one. */
+export function forgetChange(ticketId: string, version: number) {
+  if (changes.get(ticketId)?.version === version && changes.delete(ticketId)) emit();
 }
 export function forgetChanges() {
   changes.clear();

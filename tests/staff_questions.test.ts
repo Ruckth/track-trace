@@ -123,6 +123,19 @@ test("saves run one at a time and each carries the revision before it", async ()
   assert.equal(calls.length, 2, "unchanged text is not saved again");
 });
 
+test("going back to the saved text after a lost save is saved again, not taken for saved", async () => {
+  // The server wrote "b" and its answer was lost, so it refuses the revision before it.
+  const { store, calls, type } = fixture([undefined!, async () => { throw new Error("Connection lost"); }, async () => { throw Object.assign(new Error(), { data: { code: "ASK_CONFLICT" } }); }]);
+  type("a");
+  await store.flush();
+  store.dispatch({ type: "title", title: "b" });
+  assert.equal(await store.flush(), false);
+  store.undo();
+  assert.equal(await store.flush(), false);
+  assert.deepEqual(calls.map(call => call.title), ["", "b", ""]);
+  assert.equal(store.getSnapshot().status, "conflict");
+});
+
 test("an unknown create outcome is retried exactly, then the newer text is saved", async () => {
   const { store, calls, type } = fixture([async () => { throw new Error("Connection lost"); }]);
   type("first");

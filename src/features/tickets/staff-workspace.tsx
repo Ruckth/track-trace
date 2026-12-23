@@ -37,7 +37,7 @@ import { useTicketOperations } from "./use-ticket-operations";
 import { currentNotices } from "./operation-notices";
 import { TicketOperationFailure } from "./operations";
 import { useFreshTicket } from "./adapters/fresh-ticket-status";
-import { useSendHeldReply } from "./reply-drafts";
+import { useHeldReplies } from "./reply-drafts";
 import { finishHeldActions } from "@/lib/held-action";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { useWorkspaceNavigation, type ListView } from "./use-workspace-navigation";
@@ -83,12 +83,14 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const [defaultView] = useState<ListView>(() => window.matchMedia("(max-width: 639px)").matches ? "queue" : "board");
   const nav = useWorkspaceNavigation("staff", defaultView);
   const { projects, current: project, select: selectProject } = useCurrentProject(nav.project, nav.selectProject);
-  const sendHeld = useSendHeldReply();
+  const heldReplies = useHeldReplies();
   // Saved searches never outlive the signed-in session that made them.
   const composer = useComposer(project, async () => { clearSavedSearches(); await onLogout(); });
   async function signOut() {
     // What did not go keeps the session, so it can be sent again. Its form or a toast says why.
-    if (await finishHeldActions()) await composer.signOut();
+    if (!await finishHeldActions()) return;
+    if (heldReplies.anyUnsent() && !await ask({ title: staffCopy.unsentTitle, description: staffCopy.unsentBody, confirmLabel: t("signOut") })) return;
+    await composer.signOut();
   }
   // New Ticket shows only when the composer can open: a current Project or a kept draft.
   const canCompose = Boolean(project || composer.owner);
@@ -110,26 +112,30 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const moves = useTicketStatusMoves(project?._id, operations.status);
   const { s: stepCopy } = useStepCopy();
   const { ask, prompt: resolvePrompt } = useConfirm();
-  /** Sends a reply still on its way out, then returns the Ticket as that left it. Throws when the reply did not go. */
-  async function afterHeldReply<Shown extends Pick<TicketSummary, "_id" | "projectId">>(shown: Shown) {
-    if (!await sendHeld(shown._id)) return shown;
+  /** Sends a reply that has to go first, then returns the Ticket as that left it. Throws when the reply did not go. */
+  async function afterHeldReply<Shown extends Pick<TicketSummary, "_id" | "projectId" | "status" | "version">>(shown: Shown, closing: boolean) {
+    const moved = await heldReplies.sendFirst(shown, closing);
+    if (moved === undefined) return shown;
     const fresh = await readTicket(shown.projectId, shown._id).catch(() => null);
-    return fresh ? { ...shown, ...fresh } : shown;
+    // Somebody else changed it meanwhile: with the version this person saw, the server refuses as it always does.
+    return fresh && fresh.version <= shown.version + moved ? { ...shown, ...fresh } : shown;
   }
   /** Every way to resolve a Ticket passes here, so work that is left is never closed by accident. */
   async function moveItem(shown: Parameters<typeof moves.moveItem>[0] & Pick<TicketSummary, "status" | "steps" | "openAsks">, status: TicketStatus) {
     let item: typeof shown;
+    const live = currentNotices();
     // The reply may ask something, and a resolved Ticket takes none. Its form, or a toast without it, says why it did not go.
-    try { item = await afterHeldReply(shown); } catch { return null; }
+    try { item = await afterHeldReply(shown, status === "done"); } catch { return null; }
     if (item !== shown && item.status === status) return null;
     const left = item.steps ? item.steps.total - item.steps.done : 0;
     const unanswered = item.openAsks?.reduce((total, asked) => total + asked.questionCount, 0) ?? 0;
     const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
-    if (status === "done" && (left > 0 || unanswered > 0) && !await ask({
+    // Another Project is open by now, and this question is not about it.
+    if (status === "done" && (left > 0 || unanswered > 0) && (!live() || !await ask({
       title: unanswered ? staffCopy.unansweredTitle(unanswered) : stepCopy.leftTitle(left),
       description: unanswered ? [staffCopy.unansweredBody(reference), left > 0 && stepCopy.leftTitle(left)].filter(Boolean).join(" ") : stepCopy.leftHint(reference),
-      confirmLabel: stepCopy.leftConfirm, confirmVariant: "default" })) return null;
-    return moves.moveItem(item, status);
+      confirmLabel: stepCopy.leftConfirm, confirmVariant: "default" }))) return null;
+    return moves.moveItem(item, status, live);
   }
   const busy = useMemo(() => new Set([...moves.busy, ...restoring]), [moves.busy, restoring]);
   // The signed-in staff viewer and active Project list already gate routing navigation.
@@ -281,7 +287,8 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   }
   async function archiveItem(id: TicketId) {
     if (!selected || selected._id !== id) return;
-    await operations.archive(await afterHeldReply(selected));
+    const live = currentNotices();
+    await operations.archive(await afterHeldReply(selected, true), false, live);
   }
   const afterSubmit = (id?: TicketId) => {
     const draftProject = composer.project;

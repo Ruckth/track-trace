@@ -7,7 +7,7 @@ import type { TicketSummary } from "../shared/ticket-contracts";
 import {
   customerQueuePageArgs, homeSections, nextAsk, openAsksInOrder, showSearch, unreadReasons, withAnswers,
 } from "../src/features/tickets/customer-queue";
-import { answersGiven, answerState, forgetAnswersOf, rememberAnswer, type AnswerGiven } from "../src/features/questions/answers-given";
+import { answersGiven, answerState, forgetAnswers, forgetAnswersOf, keepLocks, rememberAnswer, type AnswerGiven } from "../src/features/questions/answers-given";
 
 function row(id: string, status: TicketSummary["status"], createdAt: number, extra: Partial<TicketSummary> = {}): TicketSummary {
   return { _id: id as Id<"tickets">, projectId: "project" as Id<"projects">, projectKey: "POS", ticketNumber: createdAt,
@@ -89,6 +89,15 @@ test("an answered issue keeps its place until the team moves on, and never hides
   assert.equal(answerState(given, next), "open");
   assert.deepEqual(ids(homeSections(withAnswers(others, [{ ...given, row: undefined }], projectId)).yourTurn), ["newer", "older"]);
   assert.deepEqual(ids(homeSections(withAnswers(others, [given], "other" as Id<"projects">)).yourTurn), ["newer", "older"]);
+
+  // Staff started and then asked something else: the first answer was used, so it does not open again.
+  rememberAnswer(given);
+  keepLocks([after]);
+  assert.equal(answersGiven()[0], given);
+  keepLocks([{ ...after, status: "in_progress" }]);
+  assert.equal(answerState(answersGiven()[0], after), "locked");
+  assert.equal(answerState(answersGiven()[0], next), "over");
+  forgetAnswers();
 
   const check: AnswerGiven = { key: "drawer", ticketId: was._id, yes: true, status: "done", version: 3 };
   assert.equal(answerState(check, row("drawer", "done", 5, { customerCheck: "confirmed" })), "open");

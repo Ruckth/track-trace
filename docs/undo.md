@@ -39,9 +39,16 @@ One rule for every action in the app:
 `HeldAction` (`src/lib/held-action.ts`) waits 5 seconds and offers a way to stop, or
 to send now. Staff replies and LINE replies use it. Opening another screen does not
 stop the message. Hiding the page sends it, because a phone may drop a hidden page,
-and closing the page asks first. Resolving or archiving a Ticket sends its held reply
-first and waits for its files; signing out does so for every held action, LINE
-replies too, and stays signed in when one did not go. Customers' own replies are not held.
+and closing the page asks first until the message and its files have arrived.
+
+- Resolving or archiving a Ticket sends its held reply first and waits for its files.
+  So does any status change when the reply carries files or a question, because those
+  change the Ticket too. A plain reply keeps waiting and can still be stopped. When
+  somebody else changed the Ticket meanwhile, the change is refused as usual.
+- Signing out does so for every held action, LINE replies too, and stays signed in
+  when one did not go. A staff reply that failed earlier is named before it is lost.
+
+Customers' own replies are not held.
 A double click on Send still waits: Send now takes effect half a second later.
 
 Dismissing a LINE suggestion waits 10 seconds in the browser, because the server

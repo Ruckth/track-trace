@@ -44,24 +44,23 @@ export function ticketOperations(adapter: TicketAdapter, notices: OperationNotic
   }
   const target = (item: TicketTarget) => ({ id: item._id, expectedVersion: item.version });
   const reference = (item: TicketTarget) => formatTicketNumber(item.ticketNumber, item.projectKey);
-  /** Runs the write, then its notice, unless notices were dismissed while it was saving. */
-  async function settle<T>(call: () => Promise<T>, notify: (result: T) => void) {
-    const current = notices.current?.();
+  /** Runs the write, then its notice, unless notices were dismissed since `current` was taken: at the write, or earlier when it had to wait. */
+  async function settle<T>(call: () => Promise<T>, notify: (result: T) => void, current = notices.current?.()) {
     const result = await run(call);
     if (current?.() ?? true) notify(result);
     return result;
   }
-  const announce = <T extends { version: number; eventId?: string | null }>(item: TicketTarget, call: () => Promise<T>, message: OperationMessage, undo: (result: T) => Promise<{ version: number } | null>, detailed = false) =>
+  const announce = <T extends { version: number; eventId?: string | null }>(item: TicketTarget, call: () => Promise<T>, message: OperationMessage, undo: (result: T) => Promise<{ version: number } | null>, detailed = false, live?: () => boolean) =>
     settle(call, result => {
       if (result.eventId) notices.success(message, reference(item), () => run(() => undo(result)),
         detailed ? { ticketId: item._id, version: result.version } : undefined);
-    });
+    }, live);
   return {
     edit: (item: TicketTarget, title: string, description: string) => announce(item, () => adapter.edit({ ...target(item), title, description }), "ticketUpdated", result => adapter.undoEdit({ eventId: result.eventId!, expectedVersion: result.version })),
-    status: (item: TicketTarget, status: TicketStatus) => announce(item, () => adapter.status({ ...target(item), status }), "statusUpdated", result => adapter.undoStatus({ eventId: result.eventId!, expectedVersion: result.version }), true),
+    status: (item: TicketTarget, status: TicketStatus, live?: () => boolean) => announce(item, () => adapter.status({ ...target(item), status }), "statusUpdated", result => adapter.undoStatus({ eventId: result.eventId!, expectedVersion: result.version }), true, live),
     urgency: (item: TicketTarget, urgencyScore: number | undefined) => announce(item, () => adapter.urgency({ ...target(item), urgencyScore }), "urgencySaved", result => adapter.undoUrgency({ eventId: result.eventId!, expectedVersion: result.version })),
-    archive: (item: TicketTarget, customer = false) => settle(() => adapter.archive(target(item)), result =>
-      notices.success(customer ? "ticketDeleted" : "ticketArchived", reference(item), customer ? undefined : () => run(() => adapter.restore({ id: item._id, expectedVersion: result.version })))),
+    archive: (item: TicketTarget, customer = false, live?: () => boolean) => settle(() => adapter.archive(target(item)), result =>
+      notices.success(customer ? "ticketDeleted" : "ticketArchived", reference(item), customer ? undefined : () => run(() => adapter.restore({ id: item._id, expectedVersion: result.version }))), live),
     restore: (item: TicketTarget) => settle(() => adapter.restore(target(item)), () => notices.success("ticketRestored", reference(item))),
     addAnnotation: (item: TicketTarget, input: AnnotationDraftInput) => run(() => adapter.addAnnotation({ ...target(item), ...input })),
     updateAnnotation: (item: TicketTarget, input: AnnotationUpdateInput) => announce(item, () => adapter.updateAnnotation({ ...target(item), ...input }), "commentUpdated", result => adapter.undoAnnotation({ eventId: result.eventId!, expectedVersion: result.version })),

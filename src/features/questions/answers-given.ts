@@ -15,7 +15,7 @@ export type AnswerGiven = {
   /** The issue as the answer left it. A different status means the team has moved on. */
   status: TicketSummary["status"];
   version: number;
-  /** The server said it can no longer change. */
+  /** It can no longer change: the server said so, or the team was seen starting work. */
   locked?: true;
   /** What they added after "Not yet". */
   note?: string;
@@ -60,4 +60,10 @@ export function answerState(answer: AnswerGiven, live: Live | undefined): "open"
     || (!answer.ask && answer.yes && live.customerCheck !== "confirmed")));
   if (live && customerTicketState(live) === "your_turn" && (locked || !answer.ask)) return "over";
   return locked ? "locked" : "open";
+}
+
+/** Once the team has moved on an answer stays locked, also when the issue waits again for something newer. */
+export function keepLocks(rows: readonly TicketSummary[]) {
+  const passed = given.filter(answer => !answer.locked && rows.some(row => row._id === answer.ticketId && answerState(answer, row) !== "open"));
+  if (passed.length) set(given.map(answer => passed.includes(answer) ? { ...answer, locked: true } : answer));
 }

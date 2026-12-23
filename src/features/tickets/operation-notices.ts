@@ -69,7 +69,7 @@ export function createOperationNotices(toaster: Toaster, words: NoticeWords, rew
       const end = () => { showing = false; };
       const takeBack = undo && (() => {
         end();
-        if (detail) forgetChange(detail.ticketId);
+        if (detail) forgetChange(detail.ticketId, detail.version);
         return undo().then(after => {
           if (!reward || !detail || !after) return;
           const undone = { ticketId: detail.ticketId, version: after.version };

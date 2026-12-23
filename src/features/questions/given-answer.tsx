@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { focusIsFree } from "@/lib/focus";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { useSendMessage } from "@/features/tickets/adapters/conversation";
 import { changeAnswer, type AnswerGiven } from "./answers-given";
@@ -17,11 +18,12 @@ export function GivenAnswer({ answer, locked, busy, onAnswer }: {
   const [changing, setChanging] = useState(false);
   // Change and the two answers take each other's place, and the focus goes along.
   const [returned, setReturned] = useState(false);
-  const back = () => { setReturned(true); setChanging(false); };
+  const back = (from: Element | null) => { setReturned(focusIsFree(from)); setChanging(false); };
   const fixed = !answer.ask;
   if (changing && !locked) return <YesNoButtons fixed={fixed} current={answer.yes} focusCurrent busy={busy} onAnswer={yes => {
-    if (yes === answer.yes) back();
-    else void onAnswer(yes).then(back);
+    const from = document.activeElement;
+    if (yes === answer.yes) back(from);
+    else void onAnswer(yes).then(() => back(from));
   }} />;
   const said = fixed ? (answer.yes ? copy.fixedYes : copy.fixedNo) : answer.yes ? copy.yes : copy.no;
   return <span className="flex min-w-0 flex-wrap items-center justify-end gap-x-1 text-control">
@@ -56,7 +58,7 @@ export function NotFixedNote({ answer }: { answer: AnswerGiven }) {
 
   if (answer.note) return <p role="status" className="px-1 pb-2 text-xs text-muted-foreground [overflow-wrap:anywhere] sm:px-3">{fill(copy.noteSent, { x: answer.note })}</p>;
   return <form className="flex items-center gap-1.5 px-1 pb-2 sm:px-3" onSubmit={event => { void submit(event); }}>
-    <Input aria-label={copy.howIsItNow} placeholder={copy.howIsItNow} maxLength={2000} value={text} onChange={event => setText(event.target.value)} />
+    <Input aria-label={copy.howIsItNow} placeholder={copy.howIsItNow} maxLength={2000} value={text} readOnly={busy} onChange={event => setText(event.target.value)} />
     <Button type="submit" variant="outline" busy={busy} aria-disabled={!text.trim() || undefined}>{copy.send}</Button>
   </form>;
 }

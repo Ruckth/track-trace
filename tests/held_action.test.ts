@@ -35,11 +35,15 @@ test("a held action runs once, after the wait, and can be stopped or sent at onc
   assert.deepEqual(ran, []);
   mock.timers.tick(1);
   assert.deepEqual(ran, ["first"], "one at a time");
+  assert.equal(page.asksBeforeClosing(), true, "it is on its way, not there yet");
+  await held.now();
   assert.equal(page.asksBeforeClosing(), false);
-  assert.deepEqual(seen, [true, false]);
+  assert.deepEqual([held.isActive(), seen[0], seen.at(-1)], [false, true, false]);
 
   held.start(run("stopped"));
+  assert.equal(held.isActive(), true);
   held.stop();
+  assert.equal(page.asksBeforeClosing(), false);
   mock.timers.tick(HOLD_MS);
   await held.now();
   assert.deepEqual(ran, ["first"]);
@@ -73,7 +77,7 @@ test("a message on its way counts until it has arrived, and signing out waits fo
   assert.equal(await finishHeldActions(), true, "nothing waits");
 });
 
-test("leaving the page sends a message that waits, and leaves other held actions alone", t => {
+test("leaving the page sends a message that waits, and leaves other held actions alone", async t => {
   mock.timers.enable({ apis: ["setTimeout", "Date"] });
   t.after(() => { mock.timers.reset(); Reflect.deleteProperty(globalThis, "window"); Reflect.deleteProperty(globalThis, "document"); });
   const page = fakePage();
@@ -86,6 +90,7 @@ test("leaving the page sends a message that waits, and leaves other held actions
   assert.equal(page.asksBeforeClosing(), true, "the other message still waits");
   page.hide();
   assert.deepEqual(ran, ["other"]);
+  await other.now();
   assert.equal(page.asksBeforeClosing(), false);
   mock.timers.tick(10_000);
   assert.deepEqual(ran, ["other", "dismissal"]);

@@ -5,9 +5,11 @@ import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { dayLabel } from "@/lib/activity-time";
+import { focusIsFree } from "@/lib/focus";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { useCustomerArchiveAdapter, useOwnArchivedTickets } from "./adapter";
+import { currentNotices } from "./operation-notices";
 
 type Archived = NonNullable<ReturnType<typeof useOwnArchivedTickets>>[number];
 
@@ -26,12 +28,14 @@ export function CustomerArchiveList({ projectId }: { projectId: Id<"projects"> |
 
   async function bringBack(item: Archived, reference: string) {
     if (busy) return;
+    const from = document.activeElement;
+    const live = currentNotices();
     setBusy(item._id);
     try {
       await restore({ id: item._id, expectedVersion: item.version });
-      toast.success(`${reference} · ${t("ticketRestored")}`);
-      focusList(summary.current);
-    } catch (error) { toast.error(localizeError(error, t)); }
+      if (live()) toast.success(`${reference} · ${t("ticketRestored")}`);
+      if (focusIsFree(from)) focusList(summary.current);
+    } catch (error) { if (live()) toast.error(localizeError(error, t)); }
     setBusy(undefined);
   }
 

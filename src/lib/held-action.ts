@@ -53,7 +53,7 @@ export class HeldAction {
   stop = () => {
     if (!this.action) return;
     this.release();
-    active.delete(this);
+    this.end();
     this.set(undefined);
   };
   /** Runs it without the rest of the wait. Resolves with its result, also when it had started already. */
@@ -65,7 +65,7 @@ export class HeldAction {
     this.set(undefined);
     const end = () => {
       this.running = undefined;
-      active.delete(this);
+      this.end();
       this.set(undefined);
     };
     running.then(end, end);
@@ -74,9 +74,13 @@ export class HeldAction {
 
   private release() {
     clearTimeout(this.timer);
-    globalThis.window?.removeEventListener("beforeunload", this.warn);
     globalThis.document?.removeEventListener("visibilitychange", this.hide);
     this.action = undefined;
+  }
+  /** Closing the page asks until here: files may still upload long after the wait. */
+  private end() {
+    globalThis.window?.removeEventListener("beforeunload", this.warn);
+    active.delete(this);
   }
 
   // Its own function, so one action that ends does not stop the warning of another.

@@ -151,7 +151,9 @@ export class QuestionDraftStore<Id extends string = string> {
         this.change({ saved: { id: result.id, revision: result.revision }, status: result.state === "draft" ? "dirty" : "conflict" });
       } catch (error) {
         const code = errorCode(error);
-        // A named refusal wrote nothing; an unknown failure may have, so keep the first save as it was.
+        // A named refusal wrote nothing; an unknown failure may have. So the first save is kept as it was,
+        // and going back to the text saved before is saved again instead of taken for saved.
+        if (!code) this.savedKey = undefined;
         if (code && !this.state.saved) {
           this.create = undefined;
           if (code === "REQUEST_ID_CONFLICT") this.requestId = this.newRequestId();

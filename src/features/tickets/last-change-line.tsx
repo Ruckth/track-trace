@@ -3,6 +3,7 @@ import { useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { statusMeta } from "@/components/ticket-status";
 import { Button } from "@/components/ui/button";
+import { focusIsFree } from "@/lib/focus";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { useStaffCopy } from "@/lib/staff-copy";
 import type { Ticket } from "@/lib/types";
@@ -22,11 +23,12 @@ export function LastChangeLine({ ticket, returnFocus }: { ticket: Ticket; return
     <span role="status" className="min-w-0 text-control text-muted-foreground">{text}</span>
     <Button type="button" size="sm" variant="ghost" className="px-1.5 text-primary" busy={busy} onClick={async () => {
       if (busy) return;
+      const from = document.activeElement;
       setBusy(true);
       toast.dismiss(statusToastId({ ticketId: ticket._id, version: change.version }));
       await change.undo();
       setBusy(false);
-      returnFocus()?.focus({ preventScroll: true });
+      if (focusIsFree(from)) returnFocus()?.focus({ preventScroll: true });
     }}><Undo2 aria-hidden />{t("undo")}</Button>
   </div>;
 }
@@ -41,7 +43,7 @@ export function useUndoableChange(ticket: Pick<Ticket, "_id" | "ticketNumber" | 
     if (!done || !live()) return;
     const reference = formatTicketNumber(ticket.ticketNumber, ticket.projectKey);
     const takeBack = async () => {
-      forgetChange(ticket._id);
+      forgetChange(ticket._id, done.version);
       try { await undo(done); }
       catch (error) { if (live()) toast.error(`${reference} · ${localizeError(error, t)}`); }
     };
