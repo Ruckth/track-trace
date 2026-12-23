@@ -15,6 +15,7 @@ import { Surface } from "@/components/ui/surface";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
 import type { Ticket } from "@/lib/types";
+import { useUndoableChange } from "@/features/tickets/last-change-line";
 import { cn } from "@/lib/utils";
 import type { TicketRoutingClassification } from "../../../shared/ticket-routing";
 import { type RoutingSettings, useRoutingActions, useRoutingAssignment, useRoutingSettings } from "./adapters/convex";
@@ -67,7 +68,8 @@ export function TicketAssignmentButton({ ticket, open, onToggle }: { ticket: Tic
   const settings = useRoutingSettings(ticket.projectId);
   const assignment = useRoutingAssignment(ticket._id);
   const routing = useRoutingCopy();
-  const { assign } = useRoutingActions();
+  const { assign, undoAssign } = useRoutingActions();
+  const change = useUndoableChange(ticket);
   const [busy, setBusy] = useState(false);
   if (!settings || !assignment) return null;
   const { copy } = routing;
@@ -80,7 +82,7 @@ export function TicketAssignmentButton({ ticket, open, onToggle }: { ticket: Tic
     if (busy || !assignment || next === current) return;
     const value = { area: assignment.value?.area, assignee: next || undefined, held: assignment.value?.held ?? false };
     setBusy(true);
-    try { await assign({ ticketId: ticket._id, expectedVersion: assignment.version, ...value }); }
+    try { await change("assignment", () => assign({ ticketId: ticket._id, expectedVersion: assignment.version, ...value }), ({ eventId }) => undoAssign({ eventId })); }
     catch (error) { toast.error(localizeError(error, t)); }
     setBusy(false);
   }
@@ -128,6 +130,7 @@ function AssignmentEditor({ ticket, assignment, settings }: {
   const routing = useRoutingCopy();
   const { copy, language } = routing;
   const actions = useRoutingActions();
+  const change = useUndoableChange(ticket);
   const current: AssignmentDraft = {
     area: assignment.value?.area ?? "", assignee: assignment.value?.assignee ?? "", held: assignment.value?.held ?? false,
   };
@@ -151,7 +154,7 @@ function AssignmentEditor({ ticket, assignment, settings }: {
   function save(event: FormEvent) {
     event.preventDefault();
     void run(async () => {
-      await actions.assign({ ...args, area: area || undefined, assignee: assignee || undefined, held });
+      await change("assignment", () => actions.assign({ ...args, area: area || undefined, assignee: assignee || undefined, held }), ({ eventId }) => actions.undoAssign({ eventId }));
       return copy.saved;
     });
   }

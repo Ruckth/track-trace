@@ -17,6 +17,7 @@ import { clearAnswerDraft, loadAnswerDraft, saveAnswerDraft, type AnswerDraft } 
 import {
   answersById, collectAnswers, fillRecommended, firstProblem, hasAnswer, recommendable, shouldAdvance, type Answers,
 } from "./answer-logic";
+import { forgetAnswer } from "./answers-given";
 import { neededByLabel } from "./needed-by";
 import { answerWords, fill, useQuestionCopy, type QuestionCopy } from "./question-copy";
 import { ExamplePreview, previewText, QuestionView } from "./question-view";
@@ -201,6 +202,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
     try {
       await actions.answer({ id: ask.id, answers: list, requestId: request.current.id });
       clearAnswerDraft(customerId, askId);
+      forgetAnswer(ask.id);
       setSaved(false);
       setFilled(undefined);
       setEditing(false);

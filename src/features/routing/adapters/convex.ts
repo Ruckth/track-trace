@@ -19,6 +19,7 @@ export function useRoutingSuggestionQueue(projectId: Id<"projects">, policyGener
 export function useRoutingActions() {
   return {
     assign: useMutation(api.ticket_routing.assign),
+    undoAssign: useMutation(api.ticket_routing.undoAssign),
     classify: useMutation(api.ticket_routing.classify),
     checkRule: useMutation(api.ticket_routing.checkRule),
     review: useMutation(api.ticket_routing.reviewSuggestion),

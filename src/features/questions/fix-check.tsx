@@ -1,52 +1,73 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
 import { currentNotices } from "@/features/tickets/operation-notices";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { yesNoQuestions } from "../../../shared/customer-asks";
+import { errorCode } from "../../../shared/errors";
+import type { TicketSummary } from "../../../shared/ticket-contracts";
 import { useCustomerAskActions } from "./adapters/customer-asks";
-import { useQuestionCopy } from "./question-copy";
+import { answersGiven, changeAnswer, forgetAnswer, onAnswersGiven, rememberAnswer, type AnswerGiven } from "./answers-given";
 
-const UNDO_TIME = 6_000;
 /** The one question behind a yes/no ask has a fixed id. */
 const YES_NO_ID = yesNoQuestions("")[0].id;
 
+export const useAnswersGiven = () => useSyncExternalStore(onAnswersGiven, answersGiven);
+
+type Issue = Pick<TicketSummary, "_id" | "version" | "status">;
+
+/** After an answer its buttons are gone, so the focus goes to the answer that replaced them. */
+function focusAnswer(key: string) {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (document.activeElement && document.activeElement !== document.body) return;
+    // The list may show the same answer behind an open issue.
+    [...document.querySelectorAll<HTMLElement>(`[data-answer="${CSS.escape(key)}"]`)].reverse()
+      .find(node => node.getClientRects().length && !node.closest("[inert], [aria-hidden=true]"))?.focus({ preventScroll: true });
+  }));
+}
+
 /**
- * The answers given straight from the list: yes/no and "Is it fixed?". Each
- * shows a toast whose Undo puts the question back for six seconds.
+ * The answers given straight from a list: yes/no and "Is it fixed?". The same
+ * calls change an answer that was already given, until the team has moved on.
  */
 export function useQuickAnswers() {
   const { t } = useI18n();
-  const copy = useQuestionCopy();
   const actions = useCustomerAskActions();
   // Each line is busy on its own: a second answer does not wait for the first.
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 
-  async function run(key: string, message: string, act: () => Promise<() => Promise<unknown>>) {
-    if (busy.has(key)) return false;
+  async function run(key: string, act: () => Promise<AnswerGiven>) {
+    if (busy.has(key)) return;
     setBusy(keys => new Set([...keys, key]));
     const live = currentNotices();
-    const fail = (error: unknown) => { if (live()) toast.error(localizeError(error, t)); };
-    let done = false;
     try {
-      const undo = await act();
-      done = true;
-      if (live()) toast.success(message, { duration: UNDO_TIME, action: { label: t("undo"), onClick: () => { void undo().catch(fail); } } });
-    } catch (error) { fail(error); }
+      const answer = await act();
+      if (live()) rememberAnswer(answer);
+    } catch (error) {
+      const code = errorCode(error);
+      if (answersGiven().some(item => item.key === key) && (code === "ASK_LOCKED" || code === "STATUS_UNDO_UNAVAILABLE")) changeAnswer(key, { locked: true });
+      else if (live()) toast.error(localizeError(error, t));
+    }
     setBusy(keys => new Set([...keys].filter(item => item !== key)));
-    return done;
+    focusAnswer(key);
   }
 
   return {
     busy: (key: string) => busy.has(key),
-    yesNo: (askId: string, yes: boolean) => run(askId, copy.answerSent, async () => {
-      const id = askId as Id<"customerAsks">;
-      await actions.answer({ id, answers: [{ questionId: YES_NO_ID, choices: [yes ? "yes" : "no"] }], requestId: crypto.randomUUID() });
-      return () => actions.retract({ id });
+    yesNo: (issue: Issue, ask: NonNullable<AnswerGiven["ask"]>, yes: boolean, row?: TicketSummary) => run(ask.id, async () => {
+      await actions.answer({ id: ask.id as Id<"customerAsks">, answers: [{ questionId: YES_NO_ID, choices: [yes ? "yes" : "no"] }], requestId: crypto.randomUUID() });
+      return { key: ask.id, ticketId: issue._id, ask, yes, status: issue.status, version: issue.version, row };
     }),
-    fixed: (ticket: { _id: Id<"tickets">; version: number }, fixed: boolean) => run(ticket._id, fixed ? copy.thanksFixed : copy.lookAgain, async () => {
-      const { version } = await actions.confirmFixed({ ticketId: ticket._id, fixed, expectedVersion: ticket.version });
-      return () => actions.undoConfirmFixed({ ticketId: ticket._id, expectedVersion: version });
+    fixed: (issue: Issue, yes: boolean, row?: TicketSummary) => run(issue._id, async () => {
+      const ticketId = issue._id;
+      let { version } = issue;
+      if (yes && issue.status !== "done") {
+        // "Not yet" had reopened the issue. Taking that back comes first, and asks the question again.
+        ({ version } = await actions.undoConfirmFixed({ ticketId, expectedVersion: version }));
+        forgetAnswer(ticketId);
+      }
+      ({ version } = await actions.confirmFixed({ ticketId, fixed: yes, expectedVersion: version }));
+      return { key: ticketId, ticketId, yes, status: yes ? "done" : "in_progress", version, row };
     }),
   };
 }

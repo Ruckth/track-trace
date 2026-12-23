@@ -6,6 +6,8 @@ import { ChevronDown, FolderKanban, Plus, Trash2, UsersRound } from "lucide-reac
 import type { Id } from "../../convex/_generated/dataModel";
 import { projectKeyExample, suggestProjectKey } from "../../shared/ticket-numbers";
 import { AlertDialog } from "@/components/ui/alert-dialog";
+import { useConfirm } from "@/components/ui/confirm";
+import { dayLabel } from "@/lib/activity-time";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { Button, IconButton } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
@@ -236,13 +238,15 @@ export function ProjectMembersDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const s = useStaffCopy();
+  const { ask, prompt } = useConfirm();
   const { members, invitations, createInvitation, revokeInvitation, removeMember, setAccess } = useProjectMembers(project._id, open, owner);
   const [removing, setRemoving] = useState<{ customerId: Id<"customers">; displayName: string } | null>(null);
   const [removeResult, setRemoveResult] = useState<{ customerId: Id<"customers">; message: string; failed: boolean } | null>(null);
   const [eligible, setEligible] = useState(false);
   const [link, setLink] = useState("");
+  const [inviteFor, setInviteFor] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function run(work: () => Promise<void>) {
@@ -252,10 +256,25 @@ export function ProjectMembersDialog({
   }
   const onInvite = () => run(async () => {
     if (!eligible) return;
-    const created = await createInvitation({ projectId: project._id, eligibilityConfirmed: true });
+    const created = await createInvitation({ projectId: project._id, eligibilityConfirmed: true, label: inviteFor.trim() || undefined });
     setEligible(false);
+    setInviteFor("");
     setLink(`${window.location.origin}/customer/join#invite=${encodeURIComponent(created.secret)}`);
   });
+  async function onRevoke(invite: NonNullable<typeof invitations>[number]) {
+    if (!invite.expired && !await ask({ title: invite.label ? t("revokeInviteTitle", { name: invite.label }) : t("revokeUnnamedTitle"),
+      description: t("revokeInviteBody"), confirmLabel: t("revokeLink") })) return;
+    await run(async () => { await revokeInvitation({ invitationId: invite.invitationId }); });
+  }
+  async function onAccess(member: NonNullable<typeof members>[number]) {
+    const disabling = member.status === "active";
+    if (disabling && !await ask({ title: t("disableAccessTitle", { name: member.displayName }), description: t("disableAccessBody", { name: member.displayName }),
+      confirmLabel: t("disableAccess") })) return;
+    await run(async () => {
+      await setAccess({ customerId: member.customerId, status: disabling ? "disabled" : "active" });
+      toast.success(t("accessUpdated"));
+    });
+  }
   // Confirmed removal reports beside the member row; a failure keeps that row and its selection.
   const onRemove = async (member: { customerId: Id<"customers">; displayName: string }) => {
     setBusy(true);
@@ -272,7 +291,7 @@ export function ProjectMembersDialog({
   return (
     <Dialog
       open={open}
-      onOpenChange={next => { if (!next) { setEligible(false); setLink(""); } onOpenChange(next); }}
+      onOpenChange={next => { if (!next) { setEligible(false); setLink(""); setInviteFor(""); } onOpenChange(next); }}
       title={t("projectMembersTitle", { name: project.name })}
       description={t("projectMembersDescription")}
     >
@@ -281,6 +300,9 @@ export function ProjectMembersDialog({
         <Choice className="items-start py-2" checked={eligible} disabled={busy} onChange={event => setEligible(event.target.checked)}>
           {t("confirmCustomerEligibility")}
         </Choice>
+        <Field label={t("inviteFor")} hint={t("inviteForHint")}>
+          <Input value={inviteFor} maxLength={60} autoComplete="off" disabled={busy} onChange={event => setInviteFor(event.target.value)} />
+        </Field>
         <Button busy={busy} type="button" disabled={!eligible} onClick={() => void onInvite()}>
           <Plus />{t("createInviteLink")}
         </Button>
@@ -288,13 +310,21 @@ export function ProjectMembersDialog({
           <output className="block break-all rounded bg-muted p-2 font-mono text-xs">{link}</output>
           <Button type="button" variant="outline" onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success(t("linkCopied")), () => undefined)}>{t("copyLink")}</Button>
         </Surface> : null}
-        {invitations?.length ? <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span>{t("invitationsPending", { count: String(invitations.length) })}</span>
-          {invitations.map(invite => <Button key={invite.invitationId} type="button" size="sm" variant="ghost" disabled={busy}
-            onClick={() => void run(async () => { await revokeInvitation({ invitationId: invite.invitationId }); })}>
-            {t("revoke")}{invite.expired ? ` (${t("expired")})` : ""}
-          </Button>)}
-        </div> : null}
+        {invitations?.length ? <>
+          <h3 className="text-sm font-medium">{t("invitationsPending", { count: String(invitations.length) })}</h3>
+          <Surface as="ul" level="list">
+            {invitations.map(invite => <li key={invite.invitationId} className="flex flex-wrap items-center justify-between gap-x-3 px-3 py-2">
+              <span className="min-w-0 text-sm [overflow-wrap:anywhere]">
+                {invite.label ?? <span className="text-muted-foreground">{t("inviteUnnamed")}</span>}
+                <span className="block text-xs text-muted-foreground">
+                  {t(invite.expired ? "inviteDatesExpired" : "inviteDates", { created: dayLabel(language, invite.createdAt), expires: dayLabel(language, invite.expiresAt) })}
+                </span>
+              </span>
+              <Button type="button" size="sm" variant="ghost" disabled={busy} aria-label={`${t("revokeLink")}: ${invite.label ?? t("inviteUnnamed")}`}
+                onClick={() => void onRevoke(invite)}>{t("revokeLink")}</Button>
+            </li>)}
+          </Surface>
+        </> : null}
       </section> : null}
       <div className="mt-4">
         {members === undefined ? (
@@ -311,10 +341,7 @@ export function ProjectMembersDialog({
                 </span>
                 {owner ? <span className="flex shrink-0 gap-1">
                   <Button type="button" variant="ghost" size="sm" disabled={busy}
-                    onClick={() => void run(async () => {
-                      await setAccess({ customerId: member.customerId, status: member.status === "active" ? "disabled" : "active" });
-                      toast.success(t("accessUpdated"));
-                    })}>
+                    onClick={() => void onAccess(member)}>
                     {t(member.status === "active" ? "disableAccess" : "enableAccess")}
                   </Button>
                   <IconButton disabled={busy}
@@ -333,6 +360,7 @@ export function ProjectMembersDialog({
         title={removing ? s.removeTitle(removing.displayName, `${project.name} (${project.key})`) : s.removeConfirm}
         description={s.removeBody} confirmLabel={s.removeConfirm}
         onConfirm={() => { const member = removing; setRemoving(null); if (member) void onRemove(member); }} />
+      {prompt}
     </Dialog>
   );
 }

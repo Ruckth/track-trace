@@ -156,6 +156,44 @@ test("a conflict stops saving, keeps the text, and can become a new draft", asyn
   assert.equal(calls.length, 3, "a loaded version is already saved");
 });
 
+test("undo steps back through edits and redo returns them, with typing in one field as one step", async () => {
+  const { store, calls, type } = fixture();
+  const { undo, redo } = store;
+  const prompts = () => store.getSnapshot().content.questions.map(item => item.prompt);
+  const steps = () => [store.getSnapshot().canUndo, store.getSnapshot().canRedo];
+  assert.deepEqual(steps(), [false, false]);
+  undo();
+  assert.equal(store.getSnapshot().status, "idle", "nothing to undo changes nothing");
+
+  type("Which");
+  type("Which printer?");
+  store.dispatch({ type: "add" });
+  store.dispatch({ type: "prompt", index: 1, prompt: "Since when?" });
+  store.dispatch({ type: "delete", index: 0 });
+  assert.deepEqual(prompts(), ["Since when?"]);
+  undo();
+  assert.deepEqual(prompts(), ["Which printer?", "Since when?"], "a deleted question returns whole");
+  undo();
+  undo();
+  assert.deepEqual([prompts(), steps()], [["Which printer?"], [true, true]]);
+  undo();
+  assert.deepEqual([prompts(), steps()], [[""], [false, true]]);
+  redo();
+  assert.deepEqual(prompts(), ["Which printer?"]);
+
+  // What is shown is what is saved, and new typing after an undo is its own step.
+  await store.flush();
+  assert.equal(calls.at(-1)!.questions[0].prompt, "Which printer?");
+  type("Which scanner?");
+  assert.deepEqual(steps(), [true, false], "a new edit ends redo");
+  undo();
+  await store.flush();
+  assert.equal(calls.at(-1)!.questions[0].prompt, "Which printer?");
+
+  store.load(editorContent("Theirs", emptyContent().questions), { id: "ask1", revision: 9 });
+  assert.deepEqual(steps(), [false, false], "a loaded version starts its own history");
+});
+
 test("English and Thai staff question words have the same keys, and none are empty", () => {
   assert.deepEqual(Object.keys(staffQuestionCopy.th).sort(), Object.keys(staffQuestionCopy.en).sort());
   for (const words of Object.values(staffQuestionCopy)) {

@@ -15,6 +15,7 @@ export function useStaffAskActions() {
     send: useMutation(api.asks.send),
     sendYesNo: useMutation(api.asks.sendYesNo),
     withdraw: useMutation(api.asks.withdraw),
+    undoWithdraw: useMutation(api.asks.undoWithdraw),
     remind: useMutation(api.asks.remind),
     /** Read once: an ask that has gone must not break the screen that asked. */
     get: (id: Id<"customerAsks">) => convex.query(api.asks.get, { id }),

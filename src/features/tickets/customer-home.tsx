@@ -9,7 +9,9 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { useUnread } from "@/features/questions/adapters/customer-asks";
-import { useQuickAnswers } from "@/features/questions/fix-check";
+import { answerState, type AnswerGiven } from "@/features/questions/answers-given";
+import { useAnswersGiven, useQuickAnswers } from "@/features/questions/fix-check";
+import { GivenAnswer, NotFixedNote } from "@/features/questions/given-answer";
 import { fill, useQuestionCopy } from "@/features/questions/question-copy";
 import { NeededBy } from "@/features/questions/needed-by-chip";
 import { TurnRow, YesNoButtons, type TurnKind } from "@/features/questions/turn-row";
@@ -20,7 +22,8 @@ import { isTicketSearchWithinLimits, type TicketSummary } from "../../../shared/
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { customerTicketState } from "../../../shared/ticket-state";
 import { useCustomerTickets, useCustomerTicketSearch } from "./adapter";
-import { homeSections, neighbor, openAsksInOrder, showSearch, unreadReasons } from "./customer-queue";
+import { homeSections, openAsksInOrder, showSearch, unreadReasons, withAnswers } from "./customer-queue";
+import { CustomerArchiveList } from "./customer-archive";
 import { CustomerTicketRow } from "./customer-ticket-row";
 import { TicketSearchInput } from "./ticket-search-input";
 
@@ -57,8 +60,9 @@ export function CustomerHome({ project, email, composerLabel, onNewTicket, selec
     if (waitingStatus === "CanLoadMore" && waitingCount < WAITING_BOUND) loadWaiting(20);
   }, [waitingStatus, waitingCount, loadWaiting]);
 
-  const sections = useMemo(() => homeSections([...waiting.results, ...active.results, ...done.results]),
-    [waiting.results, active.results, done.results]);
+  const given = useAnswersGiven();
+  const live = useMemo(() => [...waiting.results, ...active.results, ...done.results], [waiting.results, active.results, done.results]);
+  const sections = useMemo(() => homeSections(withAnswers(live, given, project?._id)), [live, given, project?._id]);
   const [fixedShown, setFixedShown] = useState(FIXED_FIRST);
   const fixed = sections.fixed.slice(0, fixedShown);
   const moreFixed = sections.fixed.length > fixed.length || done.status === "CanLoadMore" || done.status === "LoadingMore";
@@ -130,7 +134,7 @@ export function CustomerHome({ project, email, composerLabel, onNewTicket, selec
       <EmptyState heading={3} title={t("myTicketsEmpty")} hint={t("myTicketsEmptyHint")}
         action={<Button variant="outline" onClick={onNewTicket}><Plus aria-hidden />{composerLabel}</Button>} />
     </div> : <>
-      {sections.yourTurn.length > 0 && <YourTurn rows={sections.yourTurn} headingId={headingId("yourTurn")} headingClass={headingClass}
+      {sections.yourTurn.length > 0 && <YourTurn rows={sections.yourTurn} live={live} headingId={headingId("yourTurn")} headingClass={headingClass}
         selectedId={selectedId} unread={unread} {...actions} />}
       {(sections.working.length > 0 || active.status === "CanLoadMore") && <div data-home-section="working">
         <h2 id={headingId("working")} tabIndex={-1} className={headingClass}>{t("customerStateWorking")}</h2>
@@ -148,33 +152,31 @@ export function CustomerHome({ project, email, composerLabel, onNewTicket, selec
       </div>}
       {sections.yourTurn.length > 0 && reminder}
     </>}
+    {!searching && loaded && <CustomerArchiveList projectId={project?._id} />}
   </section>;
 }
 
-function YourTurn({ rows, headingId, headingClass, selectedId, unread, onSelect, onOpenAsk, onReply }: HomeActions & {
-  rows: TicketSummary[]; headingId: string; headingClass: string; selectedId: Id<"tickets"> | null;
+function YourTurn({ rows, live, headingId, headingClass, selectedId, unread, onSelect, onOpenAsk, onReply }: HomeActions & {
+  rows: TicketSummary[];
+  /** The issues as they are now. A row that was just answered shows how it was. */
+  live: TicketSummary[]; headingId: string; headingClass: string; selectedId: Id<"tickets"> | null;
   unread: ReturnType<typeof unreadReasons>;
 }) {
   const { t } = useI18n();
   const copy = useQuestionCopy();
   const quick = useQuickAnswers();
-
-  /** A quick answer takes its row away; focus goes to the next one. */
-  async function answered(id: Id<"tickets">, answer: Promise<boolean>) {
-    const next = neighbor(rows.map(row => row._id), id);
-    if (!await answer) return;
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (document.activeElement && document.activeElement !== document.body && document.activeElement.isConnected) return;
-      const target = (next && document.querySelector<HTMLElement>(`[data-turn-row] [data-ticket-id="${CSS.escape(next)}"]`))
-        || document.getElementById("customer-results-heading") || document.getElementById("customer-tickets-heading");
-      target?.focus({ preventScroll: true });
-    }));
-  }
+  const given = useAnswersGiven();
+  const now = new Map(live.map(row => [row._id, row]));
+  const turns = rows.filter(row => {
+    const current = now.get(row._id);
+    return current && customerTicketState(current) === "your_turn";
+  });
+  const waits = new Set(turns.map(row => row._id));
 
   return <div data-home-section="your-turn">
     <h2 id={headingId} tabIndex={-1} className={headingClass}>
       {t("customerStateYourTurn")}
-      <span className="rounded-full bg-primary px-2 text-xs font-semibold tabular-nums text-primary-foreground">{rows.length}</span>
+      {turns.length > 0 && <span className="rounded-full bg-primary px-2 text-xs font-semibold tabular-nums text-primary-foreground">{turns.length}</span>}
     </h2>
     <TicketList>{rows.map(row => {
       const asks = openAsksInOrder(row.openAsks);
@@ -188,8 +190,12 @@ function YourTurn({ rows, headingId, headingClass, selectedId, unread, onSelect,
       const open = () => ask ? onOpenAsk(row._id, ask.id) : kind === "reply" ? onReply(row._id) : onSelect(row._id);
       const label = ask ? fill(copy.answerNamed, { x: title })
         : [t("viewTicket", { ticket: formatTicketNumber(row.ticketNumber, row.projectKey) }), row.title, t("customerStateYourTurn")].join(", ");
-      return <li key={row._id}>
-        <TurnRow ticketId={row._id} kind={kind} example={ask?.example} questionCount={ask?.questionCount} title={title} label={label} selected={row._id === selectedId} onOpen={open}
+      const current = now.get(row._id);
+      const answers = given.filter(answer => answer.ticketId === row._id && answer.row && answerState(answer, current) !== "over");
+      return <li key={row._id} className={cn(answers.length > 0 && waits.has(row._id) && "divide-y divide-border/60")}>
+        {answers.map(answer => <AnsweredTurn key={answer.key} answer={answer} row={row} current={current} selected={row._id === selectedId} quick={quick}
+          onOpen={() => answer.ask ? onOpenAsk(row._id, answer.ask.id) : onSelect(row._id)} />)}
+        {waits.has(row._id) && <TurnRow ticketId={row._id} kind={kind} example={ask?.example} questionCount={ask?.questionCount} title={title} label={label} selected={row._id === selectedId} onOpen={open}
           meta={<>
             {kind === "fixed" ? <span className="font-semibold text-tone-emerald">{copy.isItFixed}</span>
               // Leaves room for the unread dot, which would otherwise drop to a line of its own.
@@ -202,9 +208,30 @@ function YourTurn({ rows, headingId, headingClass, selectedId, unread, onSelect,
             </span>}
             {ask?.remindedAt !== undefined && <span className="font-semibold text-primary">{copy.reminder}</span>}
           </>}
-          buttons={kind === "yesno" && ask ? <YesNoButtons busy={quick.busy(ask.id)} onAnswer={yes => void answered(row._id, quick.yesNo(ask.id, yes))} />
-            : kind === "fixed" && <YesNoButtons fixed busy={quick.busy(row._id)} onAnswer={yes => void answered(row._id, quick.fixed(row, yes))} />} />
+          buttons={kind === "yesno" && ask ? <YesNoButtons busy={quick.busy(ask.id)} onAnswer={yes => void quick.yesNo(row, ask, yes, row)} />
+            : kind === "fixed" && <YesNoButtons fixed busy={quick.busy(row._id)} onAnswer={yes => void quick.fixed(row, yes, row)} />} />}
       </li>;
     })}</TicketList>
+  </div>;
+}
+
+/** An answer given from the list, in the place its question had. */
+function AnsweredTurn({ answer, row, current, selected, quick, onOpen }: {
+  answer: AnswerGiven; row: TicketSummary;
+  /** The issue as it is now, once the list has it. */
+  current: TicketSummary | undefined; selected: boolean; quick: ReturnType<typeof useQuickAnswers>; onOpen: () => void;
+}) {
+  const { t } = useI18n();
+  const copy = useQuestionCopy();
+  const { ask } = answer;
+  const issue = current ?? { _id: row._id, version: answer.version, status: answer.status };
+  const locked = answerState(answer, current) === "locked";
+  return <div data-answered>
+    <TurnRow ticketId={row._id} kind={ask ? "yesno" : "fixed"} example={ask?.example} title={ask?.title ?? row.title} selected={selected}
+      label={ask?.title ?? [t("viewTicket", { ticket: formatTicketNumber(row.ticketNumber, row.projectKey) }), row.title].join(", ")} onOpen={onOpen}
+      meta={ask ? <span className="line-clamp-1 min-w-0">{row.title}</span> : <span className="font-semibold text-tone-emerald">{copy.isItFixed}</span>}
+      buttons={<GivenAnswer answer={answer} locked={locked} busy={quick.busy(answer.key)}
+        onAnswer={yes => ask ? quick.yesNo(issue, ask, yes, answer.row) : quick.fixed(issue, yes, answer.row)} />} />
+    {!ask && !answer.yes && !locked && <NotFixedNote answer={answer} />}
   </div>;
 }

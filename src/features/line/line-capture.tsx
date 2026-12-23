@@ -15,6 +15,7 @@ import { formatTicketNumber, parseTicketReference } from "../../../shared/ticket
 import { MAX_DESCRIPTION_LENGTH, MAX_TITLE_LENGTH } from "../../../shared/ticket-state";
 import { useCaptureActions, useCaptureIntakes, useCaptureLinkTarget, useCaptureSettings, type CaptureIntake, type LineChat } from "./adapters/convex";
 import { CaptureMedia } from "./capture-media";
+import { chatTarget } from "./line-task";
 
 type Mode = "create" | "link" | "dismiss";
 
@@ -148,7 +149,7 @@ export function ChatCaptureSwitch({ chat, enabled }: { chat: LineChat; enabled: 
   const { t } = useI18n();
   const { setChat } = useCaptureActions();
   return <CaptureSwitch enabled={enabled} label={t("captureGroupSwitch")}
-    change={() => setChat({ chatId: chat._id, joinedAt: chat.joinedAt, enabled: !enabled })} />;
+    change={() => setChat({ ...chatTarget(chat), enabled: !enabled })} />;
 }
 
 export function LineCapture({ project, owner }: { project: ProjectSummary; owner: boolean }) {

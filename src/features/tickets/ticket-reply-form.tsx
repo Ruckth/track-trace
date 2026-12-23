@@ -1,5 +1,5 @@
 import { Check, FileCode2, Link2, MapPin, MessageCircleQuestion, PenLine, Paperclip, PlayCircle, Send, X } from "lucide-react";
-import { lazy, Suspense, useId, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from "react";
 import { toast } from "sonner";
 import { useAccessToken } from "@/app/adapter";
 import { stretchedTarget } from "@/components/ticket-row";
@@ -19,6 +19,8 @@ import { localizeError, useI18n } from "@/lib/i18n";
 import { useStaffAskActions } from "@/features/questions/adapters/staff-asks";
 import { useStaffQuestionCopy } from "@/features/questions/staff-question-copy";
 import { ASK_LIMITS } from "../../../shared/customer-asks";
+import { DOUBLE_CLICK_MS, HOLD_MS, useSecondsLeft } from "@/lib/held-action";
+import { useStaffCopy } from "@/lib/staff-copy";
 import { formatClock, isActiveAnnotation, type Ticket } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { errorCode } from "../../../shared/errors";
@@ -26,6 +28,7 @@ import { IMAGE_SOURCE_BYTES } from "../../../shared/image-optimization";
 import { validateFiles } from "../../../shared/media-policy";
 import { MEDIA_POLICY } from "../../../shared/ticket-contracts";
 import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";
+import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { MAX_TICKET_REPLY_LINK_LENGTH, normalizeTicketReplyUrl } from "../../../shared/ticket-reply-link";
 import { useDraftAdapter, useTicketCapabilities } from "./adapter";
 import type { useConversation, TicketMessage as Message } from "./adapters/conversation";
@@ -63,6 +66,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   const { ask, prompt } = useConfirm();
   const { owner } = draft;
   const staffCopy = useStaffQuestionCopy();
+  const words = useStaffCopy();
   const { sendYesNo } = useStaffAskActions();
   const { replyTo, evidence, link, requestReply, yesNo: wantsYesNo, answer, submittedAnswer } = useSyncExternalStore(draft.subscribe, draft.getSelection);
   const setEvidence = (next?: MessageEvidenceInput) => draft.update({ evidence: next });
@@ -77,7 +81,16 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   const activeAnnotations = (ticket.annotations ?? []).filter(isActiveAnnotation);
   const progress = state.progress;
   const busy = isDraftSubmitting(state);
-  const locked = busy || state.retryLocked;
+  const sendAt = useSyncExternalStore(draft.subscribe, draft.getSendAt);
+  const locked = busy || state.retryLocked || sendAt !== undefined;
+  // A held reply goes with the Ticket as it is then, and may go after this form has closed.
+  const latest = useRef(ticket);
+  const open = useRef(false);
+  useEffect(() => { latest.current = ticket; }, [ticket]);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
   const canEdit = writable && !locked && (!needsAnswer || Boolean(answer ?? currentAnswer));
   const canSubmit = state.retryLocked || (writable && (!needsAnswer || (answer !== null && Boolean(answer ?? currentAnswer))));
   const hasReply = Boolean(state.description.trim() || link || state.items.length);
@@ -115,13 +128,23 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     } catch { owner.setError(new Error("INVALID_LINK")); return false; }
   }
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
+    if (sendAt !== undefined) {
+      // Send turned into Send now under the pointer: a double click still means Send.
+      if (sendAt - Date.now() < HOLD_MS - DOUBLE_CLICK_MS) void draft.sendNow();
+      return;
+    }
     if (!canSubmit || busy || !hasReply || tooLong || linkField !== undefined || pickingPage || pickingEvidence) return;
     setSent(undefined);
     const selectedAnswer = answer === undefined ? currentAnswer : answer ?? undefined;
     const boundAnswer = state.retryLocked ? submittedAnswer : selectedAnswer;
     if (!state.retryLocked) draft.update({ submittedAnswer: boundAnswer });
+    // A customer reads a staff reply at once, so it waits a moment first. A retry has waited already.
+    draft.send(() => deliver(boundAnswer), role === "staff" && !state.retryLocked);
+  }
+
+  async function deliver(boundAnswer?: TicketAnswer): Promise<boolean> {
     const ok = await owner.submit({
       token: accessToken ?? "",
       mediaEnabled: mediaEnabled && state.items.length > 0,
@@ -131,7 +154,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
         // A retry keeps the draft's requestId, so the question is asked once.
         if (yesNo) { await sendYesNo({ ticketId: ticket._id, prompt: description, requestId }); return; }
         await send({
-          id: ticket._id, expectedVersion: boundAnswer?.version ?? ticket.version, body: description, requestId,
+          id: ticket._id, expectedVersion: boundAnswer?.version ?? latest.current.version, body: description, requestId,
           inReplyTo: replyTo?._id, requestReply: role === "staff" ? requestReply : undefined, link,
           answeringRequest: role === "customer" ? Boolean(boundAnswer) : undefined,
           answerRequest: boundAnswer?.request,
@@ -147,6 +170,8 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     } else if (errorCode(owner.getSnapshot().error) === "VERSION_CONFLICT") {
       draft.update({ answer: null });
     }
+    if (!ok && !open.current) toast.error(`${formatTicketNumber(ticket.ticketNumber, ticket.projectKey)} · ${localizeError(owner.getSnapshot().error, t)}`);
+    return ok;
   }
 
   // A customer writes in one row: files, link, words, send. Staff have more tools, on a row of their own.
@@ -179,8 +204,8 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
       if (!state.description && !link && /^https:\/\/\S+$/i.test(text) && addLink(text)) event.preventDefault();
     }} />;
   const submitButton = <Button type="submit" size={customer ? "default" : "sm"} className={customer ? "max-sm:size-control max-sm:min-w-control max-sm:p-0" : "ml-auto"}
-    disabled={!canSubmit || busy || !hasReply || tooLong || linkField !== undefined || pickingPage || pickingEvidence}>
-    <Send aria-hidden className={customer ? undefined : "max-sm:hidden"} /><span className={customer ? "max-sm:sr-only" : undefined}>{t("sendReply")}</span>
+    disabled={sendAt === undefined && (!canSubmit || busy || !hasReply || tooLong || linkField !== undefined || pickingPage || pickingEvidence)}>
+    <Send aria-hidden className={customer ? undefined : "max-sm:hidden"} /><span className={customer ? "max-sm:sr-only" : undefined}>{sendAt === undefined ? t("sendReply") : words.sendNow}</span>
   </Button>;
 
   // The customer's own page already says "Fixed" at the top.
@@ -315,12 +340,14 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
       </p>}
     </div>}
     {role === "staff" && <div className="flex flex-wrap items-center gap-1">
+      {sendAt !== undefined ? <HeldReply until={sendAt} onStop={() => { draft.dontSend(); textarea.current?.focus(); }} /> : <>
       {attach}{cite}{addAddress}
       {choosing && mediaEnabled && <Button type="button" size="sm" variant="ghost" className={replyAction} disabled={!canEdit} hint={t("threadAttachPage")} onClick={() => setPickingPage(true)}>
         <FileCode2 aria-hidden /><span className="max-sm:sr-only">{t("threadAttachPage")}</span>
       </Button>}
       <Choice className="px-1.5 text-muted-foreground" checked={requestReply} disabled={!canEdit}
         onChange={event => draft.update({ requestReply: event.target.checked })}><span title={t("threadRequestReplyHint")}>{t("threadRequestReply")}</span></Choice>
+      </>}
       {submitButton}
     </div>}
     {state.retryLocked && !busy && <Button type="button" variant="outline" size="sm" onClick={async () => {
@@ -337,6 +364,17 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
       {state.retryLocked ? t("threadRetry") : !writable ? t("threadClosed") : sent ? t(sent) : null}
     </p>
   </form>{prompt}</>;
+}
+
+/** The last moment to stop a reply before the customer reads it. */
+function HeldReply({ until, onStop }: { until: number; onStop: () => void }) {
+  const copy = useStaffCopy();
+  const seconds = useSecondsLeft(until);
+  return <>
+    <span role="status" className="sr-only">{copy.replyHeld}</span>
+    <span aria-hidden className="px-1.5 text-control tabular-nums text-muted-foreground">{copy.sendingIn(seconds)}</span>
+    <Button type="button" size="sm" variant="outline" onClick={onStop}><X aria-hidden />{copy.dontSend}</Button>
+  </>;
 }
 
 function ComposerEvidenceQuote({ ticket, evidence, canEdit, onRemove }: {

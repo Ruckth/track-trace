@@ -2,10 +2,10 @@ import { BellRing, Braces, Check, ChevronRight, CircleSlash, Eye, EyeOff, Lock, 
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
-import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button, IconButton } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Disclosure } from "@/components/ui/disclosure";
+import { useUndoableChange } from "@/features/tickets/last-change-line";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { Ticket } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -79,6 +79,13 @@ function AskBlock({ ticket, facts, children }: { ticket: Ticket; facts: ReactNod
     if (ask.state === "draft") setEditor({ content: editorContent(ask.title, ask.questions ?? [], ask.neededBy), saved: { id: ask.id, revision: ask.revision! } });
   }
 
+  /** The question that had the focus is gone; what is left of the list, or the way to ask again, has it now. */
+  function leaveAsk() {
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) (section.current ?? create.current)?.focus({ preventScroll: true });
+    });
+  }
+
   const shownDrafts = resolved ? [] : drafts;
   return <>
     <Facts>{facts}{canCreate && <Button type="button" size="sm" variant="ghost" className="px-1.5 text-primary" ref={create}
@@ -86,7 +93,7 @@ function AskBlock({ ticket, facts, children }: { ticket: Ticket; facts: ReactNod
     {children}
     {(confirmed || open.length > 0 || answered.length > 0 || shownDrafts.length > 0) && <section ref={section} tabIndex={-1} aria-label={copy.questions} className="space-y-2 outline-none">
       {confirmed && <p role="status" className="flex items-center gap-1.5 text-control font-medium text-tone-emerald"><ThumbsUp aria-hidden className="size-4 shrink-0" />{copy.confirmedFix}</p>}
-      {open.map(ask => <OpenAsk key={ask.id} ask={ask} now={now} />)}
+      {open.map(ask => <OpenAsk key={ask.id} ask={ask} ticket={ticket} now={now} onWithdrawn={leaveAsk} />)}
       {shownDrafts.map(ask => <button key={ask.id} type="button" className={cn(askLine, "flex min-h-control w-full items-center gap-2 border-dashed border-border text-left text-control hover:bg-field focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring")}
         aria-busy={opening === ask.id || undefined} onClick={() => { void continueDraft(ask.id); }}>
         <Pencil aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -107,12 +114,12 @@ function AskBlock({ ticket, facts, children }: { ticket: Ticket; facts: ReactNod
 /** A question set hangs on a colored line: amber while it waits, green once it is answered. */
 const askLine = "min-w-0 rounded-r-md border-l-2 ps-2.5";
 
-function OpenAsk({ ask, now }: { ask: StaffAsk; now: number }) {
+function OpenAsk({ ask, ticket, now, onWithdrawn }: { ask: StaffAsk; ticket: Ticket; now: number; onWithdrawn: () => void }) {
   const { t } = useI18n();
   const copy = useStaffQuestionCopy();
   const actions = useStaffAskActions();
+  const change = useUndoableChange(ticket);
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState(false);
   const reminded = ask.remindedAt !== undefined && now - ask.remindedAt < ASK_LIMITS.reminderMs;
 
   async function run(action: () => Promise<unknown>, done?: string) {
@@ -136,9 +143,10 @@ function OpenAsk({ ask, now }: { ask: StaffAsk; now: number }) {
     </div>
     <IconButton label={reminded ? copy.reminded : copy.remind} aria-disabled={reminded || busy || undefined}
       onClick={() => { if (!reminded) void run(() => actions.remind({ id: ask.id }), copy.reminderSent); }}><BellRing aria-hidden /></IconButton>
-    <IconButton label={copy.withdraw} onClick={() => setConfirming(true)}><CircleSlash aria-hidden /></IconButton>
-    <AlertDialog open={confirming} onOpenChange={setConfirming} title={copy.withdrawTitle} description={copy.withdrawBody}
-      confirmLabel={copy.withdraw} onConfirm={() => { void run(() => actions.withdraw({ id: ask.id })); }} />
+    <IconButton label={copy.withdraw} aria-disabled={busy || undefined} onClick={() => { void run(async () => {
+      await change("withdrawn", () => actions.withdraw({ id: ask.id }), ({ version }) => actions.undoWithdraw({ id: ask.id, expectedVersion: version }));
+      onWithdrawn();
+    }); }}><CircleSlash aria-hidden /></IconButton>
   </article>;
 }
 

@@ -5,6 +5,7 @@ import { useChangePassword, useConfirmRecoveryEnrollment, useCreateRecoveryCode,
 import { PrivacyNoticeLink } from "@/components/privacy-notice-link";
 import { PasswordInput } from "@/components/auth-screens";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
@@ -184,6 +185,7 @@ function GoogleBindingForm({ member, ownAccount, onRequest, onCancel }: {
 
 export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
   const { t } = useI18n();
+  const { ask, prompt } = useConfirm();
   const admin = useTeamAdministration(true);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"staff" | "owner">("staff");
@@ -352,11 +354,15 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
                   },
                 });
               }}>{t("reissue")}</Button>
-              <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => { await admin.revoke({ invitationId: invite.invitationId }); })}>{t("revoke")}</Button>
+              <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={async () => {
+                if (!invite.expired && !await ask({ title: t("revokeInviteTitle", { name: invite.email }), description: t("revokeInviteBody"), confirmLabel: t("revokeLink") })) return;
+                await run(async () => { await admin.revoke({ invitationId: invite.invitationId }); });
+              }}>{t("revokeLink")}</Button>
             </span>
           </li>)}
         </Surface>
       </section> : null}
+      {prompt}
     </div>
   );
 }

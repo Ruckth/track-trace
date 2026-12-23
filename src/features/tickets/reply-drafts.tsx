@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import type { Id } from "@convex/_generated/dataModel";
 import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";
 import type { TicketMessage } from "./adapters/conversation";
+import { HeldAction } from "@/lib/held-action";
 import { DisposableTicketDraft } from "./draft";
 
 export type ReplyLink = { kind: "external"; url: string } | { kind: "page"; pageId: Id<"ticketPages"> };
@@ -25,17 +26,36 @@ export class TicketReplyDraft {
   readonly owner: DisposableTicketDraft;
   private selection: ReplySelection = { requestReply: false };
   private listeners = new Set<() => void>();
+  /** A staff reply on its way out. It goes even when another Ticket is opened. */
+  private held = new HeldAction();
 
   constructor(projectId: Id<"projects">) {
     this.owner = new DisposableTicketDraft(projectId);
+    this.owner.subscribe(() => this.emit());
+    this.held.subscribe(() => this.emit());
   }
 
   getSelection = () => this.selection;
 
   canQuote = () => {
     const { retryLocked } = this.owner.getSnapshot();
-    return !this.owner.isSubmitting() && !retryLocked;
+    return !this.owner.isSubmitting() && !retryLocked && !this.held.getUntil();
   };
+
+  /** When a held reply goes, or undefined. */
+  getSendAt = () => this.held.getUntil();
+  /** From Send until the server has it, files included. */
+  isSending = this.held.isActive;
+  /** `deliver` resolves false when the reply did not go. */
+  send = (deliver: () => Promise<boolean>, hold: boolean) => {
+    this.held.start(deliver);
+    if (!hold) void this.held.now();
+  };
+  dontSend = () => this.held.stop();
+  sendNow = () => this.held.now();
+  dispose = () => { this.held.stop(); this.owner.dispose(); };
+
+  private emit() { this.listeners.forEach(listener => listener()); }
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -44,7 +64,7 @@ export class TicketReplyDraft {
 
   update = (selection: Partial<ReplySelection>) => {
     this.selection = { ...this.selection, ...selection };
-    this.listeners.forEach(listener => listener());
+    this.emit();
   };
 
   clear = () => this.update({ replyTo: undefined, evidence: undefined, link: undefined, requestReply: false, yesNo: undefined, answer: undefined, submittedAnswer: undefined });
@@ -61,7 +81,7 @@ export function TicketReplyDraftProvider({ children }: { children: ReactNode }) 
     const mounted = ++active.generation;
     return () => queueMicrotask(() => {
       if (mounted !== active.generation) return;
-      for (const draft of drafts.values()) draft.owner.dispose();
+      for (const draft of drafts.values()) draft.dispose();
       drafts.clear();
     });
   }, [drafts]);
@@ -79,4 +99,19 @@ export function useTicketReplyDraft(id: Id<"tickets">, projectId: Id<"projects">
     return created;
   });
   return draft;
+}
+
+/**
+ * Sends replies still being held and waits for those on their way, before a change that would stop or
+ * outrun them. True when there was one; throws why when one did not go, so the change can wait for it.
+ */
+export function useSendHeldReplies() {
+  const drafts = useContext(ReplyDrafts);
+  return async (id?: Id<"tickets">) => {
+    const sending = [...drafts ?? []].filter(([ticketId, draft]) => (!id || ticketId === id) && draft.isSending()).map(([, draft]) => draft);
+    const sent = await Promise.all(sending.map(draft => draft.sendNow()));
+    const stuck = sending.find((_, index) => sent[index] === false);
+    if (stuck) throw stuck.owner.getSnapshot().error;
+    return sending.length > 0;
+  };
 }

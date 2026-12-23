@@ -5,6 +5,7 @@ import type { Id } from "../convex/_generated/dataModel";
 import type { StatusReward } from "../shared/shop-contracts";
 import { rewardCopy } from "../src/features/shop/reward-copy";
 import { createOperationNotices, dismissNotices, type Toaster } from "../src/features/tickets/operation-notices";
+import { lastChange, onLastChange } from "../src/features/tickets/last-change";
 import { ticketOperations, type StatusDetail, type TicketAdapter } from "../src/features/tickets/operations";
 
 const ticketId = "ticket-1" as Id<"tickets">;
@@ -174,4 +175,24 @@ test("a Project switch or sign-out hides the toasts on screen at once", () => {
   dismissNotices({ dismiss: () => { dismissed++; } }, page);
   assert.deepEqual(shown.map(toast => toast.dataset.cleared), ["", ""]);
   assert.equal(dismissed, 1);
+});
+
+test("the latest status change can be undone beside the Ticket after its toast has gone", async t => {
+  t.after(() => dismissNotices({ dismiss: () => {} }, undefined));
+  const h = harness();
+  let told = 0;
+  t.after(onLastChange(() => { told++; }));
+  await h.operations.status(item, "waiting");
+  const change = lastChange(ticketId);
+  assert.deepEqual([change?.kind, change?.version, h.toasts[0].options?.duration], ["status", 5, 10_000]);
+  await change!.undo();
+  await settle();
+  assert.deepEqual(h.asked.at(-1), { ticketId, version: 6 }, "the same undo as the toast");
+  assert.equal(lastChange(ticketId), undefined, "one change, one undo");
+
+  await h.operations.status(item, "waiting");
+  assert.ok(lastChange(ticketId));
+  dismissNotices({ dismiss: () => {} }, undefined);
+  assert.equal(lastChange(ticketId), undefined, "a Project switch or sign-out ends the offer");
+  assert.ok(told >= 4);
 });

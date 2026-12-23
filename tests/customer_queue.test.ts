@@ -5,8 +5,9 @@ import test from "node:test";
 import type { Id } from "../convex/_generated/dataModel";
 import type { TicketSummary } from "../shared/ticket-contracts";
 import {
-  customerQueuePageArgs, homeSections, neighbor, nextAsk, openAsksInOrder, showSearch, unreadReasons,
+  customerQueuePageArgs, homeSections, nextAsk, openAsksInOrder, showSearch, unreadReasons, withAnswers,
 } from "../src/features/tickets/customer-queue";
+import { answersGiven, answerState, forgetAnswersOf, rememberAnswer, type AnswerGiven } from "../src/features/questions/answers-given";
 
 function row(id: string, status: TicketSummary["status"], createdAt: number, extra: Partial<TicketSummary> = {}): TicketSummary {
   return { _id: id as Id<"tickets">, projectId: "project" as Id<"projects">, projectKey: "POS", ticketNumber: createdAt,
@@ -67,11 +68,35 @@ test("each issue shows one unread reason, the newest", () => {
   assert.deepEqual([...reasons], [["a", "newReply"], ["b", "fixedNews"], ["c", "updated"], ["d", "newQuestions"], ["e", "reminder"]]);
 });
 
-test("focus goes to the next card, else the one before", () => {
-  assert.equal(neighbor(["a", "b", "c"], "b"), "c");
-  assert.equal(neighbor(["a", "b"], "b"), "a");
-  assert.equal(neighbor(["a"], "a"), undefined);
-  assert.equal(neighbor(["a"], "x"), undefined);
+test("an answered issue keeps its place until the team moves on, and never hides a new question", () => {
+  const projectId = "project" as Id<"projects">;
+  const question: OpenAsk = { ...ask("q", 1), kind: "yesno", questionCount: 1 };
+  const was = row("drawer", "waiting", 5, { openAsks: [question] });
+  const after = row("drawer", "waiting", 5, { latestReply: { role: "customer", at: 9, excerpt: "Yes", awaitingCustomer: false, answeredCustomerRequest: true } });
+  const given: AnswerGiven = { key: "q", ticketId: was._id, ask: question, yes: true, status: "waiting", version: 0, row: was };
+  const others = [row("newer", "waiting", 9), row("older", "waiting", 1)];
+  const home = (rows: TicketSummary[], answers = [given]) => homeSections(withAnswers([...others, ...rows], answers, projectId));
+  // Same place as before the answer, and nowhere else.
+  assert.deepEqual(ids(home([after]).yourTurn), ["newer", "drawer", "older"]);
+  assert.deepEqual(ids(home([after]).working), []);
+  assert.equal(answerState(given, after), "open");
+  // Staff start: it stays readable, and can no longer change.
+  assert.equal(answerState(given, { ...after, status: "in_progress" }), "locked");
+  assert.equal(answerState({ ...given, locked: true }, after), "locked");
+  // A second question on the same issue is shown as itself, with the first answer still open to change.
+  const next = { ...after, openAsks: [{ ...question, id: "q2" as OpenAsk["id"] }] };
+  assert.equal(home([next]).yourTurn.find(item => item._id === was._id), next);
+  assert.equal(answerState(given, next), "open");
+  assert.deepEqual(ids(homeSections(withAnswers(others, [{ ...given, row: undefined }], projectId)).yourTurn), ["newer", "older"]);
+  assert.deepEqual(ids(homeSections(withAnswers(others, [given], "other" as Id<"projects">)).yourTurn), ["newer", "older"]);
+
+  const check: AnswerGiven = { key: "drawer", ticketId: was._id, yes: true, status: "done", version: 3 };
+  assert.equal(answerState(check, row("drawer", "done", 5, { customerCheck: "confirmed" })), "open");
+  assert.equal(answerState(check, row("drawer", "in_progress", 5)), "locked");
+  // Fixed again after "Not yet": the new check replaces the old answer.
+  assert.equal(answerState({ ...check, yes: false, status: "in_progress" }, row("drawer", "in_progress", 5)), "open");
+  assert.equal(answerState({ ...check, yes: false, status: "in_progress" }, row("drawer", "done", 5, { customerCheck: "asked" })), "over");
+  assert.equal(answerState(check, undefined), "open");
 });
 
 test("customer queue page arguments subscribe directly per group with zero readiness gating", () => {
@@ -97,4 +122,13 @@ test("customer queue adapter subscribes directly to pageTickets without readines
   assert.equal(body.includes("legacyCustomerGroup"), false, "useCustomerTickets must not gate on legacyCustomerGroup");
   assert.equal((body.match(/usePaginatedQuery\(/g) ?? []).length, 1, "useCustomerTickets must mount one pageTickets subscription");
   assert.equal((body.match(/useQuery\(/g) ?? []).length, 0, "useCustomerTickets must not mount extra useQuery calls");
+});
+
+test("an archived issue takes its answers off the list", () => {
+  const answer = (key: string, ticketId: string): AnswerGiven => ({ key, ticketId: ticketId as Id<"tickets">, yes: true, status: "waiting", version: 1 });
+  rememberAnswer(answer("ask", "archived"));
+  rememberAnswer(answer("archived", "archived"));
+  rememberAnswer(answer("other", "kept"));
+  forgetAnswersOf("archived");
+  assert.deepEqual(answersGiven().map(item => item.key), ["other"]);
 });

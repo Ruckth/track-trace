@@ -18,7 +18,7 @@ const en = {
   late: "Late", today: "Today", tomorrow: "Tomorrow", neededBy: "Needed by {x}",
   conversation: "Conversation", answerNamed: "Answer: {x}", results: "Search results", showMore: "Show more", sendUpdate: "Send us an update",
   newReply: "New reply", newQuestions: "New questions", fixedNews: "Fixed", reminder: "Reminder", updated: "Updated",
-  answerSent: "Answer sent", thanksFixed: "Thanks for confirming", lookAgain: "We’ll look again",
+  youAnswered: "You answered: {x}", howIsItNow: "How is it now? (optional)", noteSent: "Sent to the team: {x}",
   open: "Answer", view: "View", answered: "Answered", withdrawn: "Withdrawn", waiting: "Waiting",
   withdrawnPost: "The team withdrew a question.",
 };
@@ -41,7 +41,7 @@ const th: QuestionCopy = {
   late: "เลยกำหนด", today: "วันนี้", tomorrow: "พรุ่งนี้", neededBy: "ภายใน{x}",
   conversation: "บทสนทนา", answerNamed: "ตอบ: {x}", results: "ผลการค้นหา", showMore: "ดูเพิ่ม", sendUpdate: "ส่งข้อมูลเพิ่มให้ทีม",
   newReply: "คำตอบใหม่", newQuestions: "คำถามใหม่", fixedNews: "แก้ไขแล้ว", reminder: "เตือนอีกครั้ง", updated: "มีอัปเดต",
-  answerSent: "ส่งคำตอบแล้ว", thanksFixed: "ขอบคุณที่ยืนยัน", lookAgain: "ทีมจะดูให้อีกครั้ง",
+  youAnswered: "คุณตอบ: {x}", howIsItNow: "ตอนนี้เป็นอย่างไร (ไม่บังคับ)", noteSent: "ส่งให้ทีมแล้ว: {x}",
   open: "ตอบ", view: "ดู", answered: "ตอบแล้ว", withdrawn: "ยกเลิกแล้ว", waiting: "รอคำตอบ",
   withdrawnPost: "ทีมงานยกเลิกคำถามหนึ่งข้อ",
 };

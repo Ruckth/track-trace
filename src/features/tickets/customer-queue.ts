@@ -1,5 +1,6 @@
 import type { Id } from "@convex/_generated/dataModel";
 import type { TicketSummary } from "../../../shared/ticket-contracts";
+import { answerState, type AnswerGiven } from "@/features/questions/answers-given";
 import { customerTicketState } from "../../../shared/ticket-state";
 
 export type CustomerQueueGroup = "active" | "waiting" | "done";
@@ -41,6 +42,17 @@ export function homeSections(rows: TicketSummary[]) {
   };
 }
 
+/** An issue answered from the list keeps its place in Your turn, as it was then, so the answer can be seen and changed there. */
+export function withAnswers(rows: TicketSummary[], given: readonly AnswerGiven[], projectId: Id<"projects"> | undefined) {
+  const shown = new Map(rows.map(row => [row._id, row]));
+  for (const answer of given) {
+    const live = rows.find(row => row._id === answer.ticketId);
+    if (answer.row?.projectId === projectId && answer.row && !(live && customerTicketState(live) === "your_turn")
+      && answerState(answer, live) !== "over") shown.set(answer.ticketId, answer.row);
+  }
+  return [...shown.values()];
+}
+
 /** The next open ask in the Project once one has been answered. */
 export function nextAsk(rows: TicketSummary[], currentAskId: string): { ticketId: Id<"tickets">; askId: OpenAsk["id"] } | undefined {
   for (const row of homeSections(rows).yourTurn) {
@@ -65,10 +77,4 @@ export function unreadReasons(items: UnreadItem[]) {
       : item.kind === "reminder" ? "reminder" : item.status === "done" ? "fixedNews" : "updated");
   }
   return reasons;
-}
-
-/** Where focus goes when a row leaves a list: the one after it, else the one before. */
-export function neighbor<T>(ids: T[], leaving: T): T | undefined {
-  const index = ids.indexOf(leaving);
-  return index < 0 ? undefined : ids[index + 1] ?? ids[index - 1];
 }

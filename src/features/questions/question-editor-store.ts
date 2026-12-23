@@ -9,7 +9,17 @@ import { editorReducer, isBlank, savePayload, type EditorAction, type EditorCont
 export type SaveArgs<Id extends string> = ReturnType<typeof savePayload> & { id?: Id; expectedRevision?: number; requestId: string };
 export type SavedDraft<Id extends string> = { id: Id; revision: number };
 export type DraftStatus = "idle" | "dirty" | "saving" | "saved" | "error" | "conflict";
-export type DraftState<Id extends string> = { content: EditorContent; saved?: SavedDraft<Id>; status: DraftStatus; error?: unknown };
+export type DraftState<Id extends string> = { content: EditorContent; saved?: SavedDraft<Id>; status: DraftStatus; error?: unknown; canUndo: boolean; canRedo: boolean };
+
+/** Typing in one field is one step to undo; everything else is a step of its own. */
+function stepKey(action: EditorAction) {
+  if (action.type === "title") return "title";
+  if (action.type === "prompt") return `prompt.${action.index}`;
+  if (action.type === "label" || action.type === "hint") return `${action.type}.${action.index}.${action.option}`;
+  if (action.type === "case") return `case.${action.index}.${action.value?.kind}`;
+  if (action.type === "example") return `example.${action.index}.${action.option}.${action.value?.kind}`;
+  return undefined;
+}
 
 export class QuestionDraftStore<Id extends string = string> {
   private state: DraftState<Id>;
@@ -21,12 +31,15 @@ export class QuestionDraftStore<Id extends string = string> {
   private requestId: string;
   /** The first save exactly as sent, so a retry after an unknown outcome replays it. */
   private create: SaveArgs<Id> | undefined;
+  private past: EditorContent[] = [];
+  private future: EditorContent[] = [];
+  private lastStep: string | undefined;
 
   constructor(private options: {
     save: (args: SaveArgs<Id>) => Promise<{ id: Id; revision: number; state: string }>;
     content: EditorContent; saved?: SavedDraft<Id>; delay?: number; requestKey?: () => string;
   }) {
-    this.state = { content: options.content, saved: options.saved, status: options.saved ? "saved" : "idle" };
+    this.state = { content: options.content, saved: options.saved, status: options.saved ? "saved" : "idle", canUndo: false, canRedo: false };
     this.savedKey = options.saved && this.key(options.content);
     this.requestId = this.newRequestId();
   }
@@ -40,9 +53,15 @@ export class QuestionDraftStore<Id extends string = string> {
   dispatch = (action: EditorAction) => {
     const content = editorReducer(this.state.content, action);
     if (content === this.state.content) return;
-    this.change({ content, status: this.state.status === "conflict" ? "conflict" : "dirty" });
-    this.schedule();
+    const step = stepKey(action);
+    if (!step || step !== this.lastStep) this.past.push(this.state.content);
+    this.lastStep = step;
+    this.future = [];
+    this.edit(content);
   };
+
+  undo = () => this.step(this.past, this.future);
+  redo = () => this.step(this.future, this.past);
 
   /** Saves what is there now. Resolves false when something could not be saved. */
   flush = (): Promise<boolean> => {
@@ -66,7 +85,10 @@ export class QuestionDraftStore<Id extends string = string> {
   load = (content: EditorContent, saved: SavedDraft<Id>) => {
     clearTimeout(this.timer);
     this.savedKey = this.key(content);
-    this.change({ content, saved, status: "saved", error: undefined });
+    this.past = [];
+    this.future = [];
+    this.lastStep = undefined;
+    this.change({ content, saved, status: "saved", error: undefined, canUndo: false, canRedo: false });
   };
 
   /** Keeps the writer's text as another draft and leaves the other one alone. */
@@ -82,6 +104,18 @@ export class QuestionDraftStore<Id extends string = string> {
   private key(content: EditorContent) {
     try { return JSON.stringify(savePayload(content)); }
     catch { return undefined; }
+  }
+  private step(from: EditorContent[], to: EditorContent[]) {
+    const content = from.pop();
+    if (!content) return;
+    to.push(this.state.content);
+    this.lastStep = undefined;
+    this.edit(content);
+  }
+  private edit(content: EditorContent) {
+    this.change({ content, status: this.state.status === "conflict" ? "conflict" : "dirty",
+      canUndo: this.past.length > 0, canRedo: this.future.length > 0 });
+    this.schedule();
   }
   private change(patch: Partial<DraftState<Id>>) {
     this.state = { ...this.state, ...patch };
