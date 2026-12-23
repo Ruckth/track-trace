@@ -8,8 +8,9 @@ import type { TicketSummary } from "../../../shared/ticket-contracts";
 import { useRoutingSettings } from "@/features/routing/adapters/convex";
 import { useRoutingCopy } from "@/features/routing/routing-copy";
 import { ShopChip, ShopDialog } from "@/features/shop/shop-entry";
-import { NewProjectDialog, NoProjects, ProjectMembersDialog, useCurrentProject } from "@/components/project-controls";
-import { TicketExplorer, TicketFilterFields, useTicketFilterRules } from "@/components/ticket-explorer";
+import { NoProjects, useCurrentProject } from "@/components/project-controls";
+import { NewProjectDialog, ProjectMembersDialog } from "@/components/project-dialogs";
+import { preloadStaffBoard, TicketExplorer, TicketFilterFields, useTicketFilterRules } from "@/components/ticket-explorer";
 import { TicketFilterPopover } from "@/components/ticket-filter-popover";
 import { statuses } from "@/components/ticket-status";
 import { Button } from "@/components/ui/button";
@@ -32,6 +33,8 @@ import { queueNeighbors } from "@/lib/staff-ticket-queue";
 import { useStaffTickets, useTicketCapabilities, useTicketTags, useWorkspaceTicket } from "./adapter";
 import { SubmitTicket } from "./staff-composer";
 import { StaffTicketDialog } from "./staff-ticket-dialog";
+import { preloadTicketDetail } from "./ticket-detail-panel";
+import { preloadDraftFiles } from "./ticket-composer";
 import { useComposer } from "./use-composer";
 import { useTicketOperations } from "./use-ticket-operations";
 import { currentNotices } from "./operation-notices";
@@ -199,6 +202,12 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const listView = showArchived && nav.listView === "board" ? "table" : nav.listView;
   const assignmentFilter = !showArchived && project ? nav.assignment : undefined;
   const data = useStaffTickets(exactProject ? project._id : undefined, listView, filter, query, assignmentFilter);
+  const listed = Boolean(project) && !data.loading;
+  useEffect(() => {
+    // What is on screen comes first: on a slow line a Ticket's code must not compete with
+    // the board's, or with the file section of a New Ticket window that is already open.
+    if (listed) void Promise.all([listView === "board" && preloadStaffBoard(), composer.open && preloadDraftFiles()]).then(preloadTicketDetail);
+  }, [listed, listView, composer.open]);
   const totals = data.totals ? openAndDone(data.totals) : null;
   const tags = useMemo(() => Array.from(new Map(data.items.flatMap(item => item.tags.map(tag => [tag._id, tag] as const))).values()), [data.items]);
   const rules = useTicketFilterRules(project?._id ?? "");

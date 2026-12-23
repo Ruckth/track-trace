@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BackendProvider } from "./app/convex-provider";
 import { AppRouter } from "./app/router";
+import { preloadWorkspace } from "./app/workspace-preload";
 import { Button } from "./components/ui/button";
 import { ErrorBoundary } from "./components/error-boundary";
 import { HintHost } from "./components/ui/hint";
@@ -22,6 +23,8 @@ function UnavailableWorkspace() {
     </Surface>
   </main>;
 }
+
+if (convexUrl) preloadWorkspace(window.location);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -1,6 +1,6 @@
 import type { Language } from "@/lib/i18n";
 import type { Annotation } from "@/lib/types";
-import { IMAGE_SOURCE_BYTES } from "../../shared/image-optimization";
+import { IMAGE_SOURCE_BYTES } from "../../shared/image-limits";
 import { MEDIA_POLICY } from "../../shared/ticket-contracts";
 
 export const MEDIA_IMAGE_LIMIT = MEDIA_POLICY.image.maxCount;

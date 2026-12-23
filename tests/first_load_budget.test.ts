@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import test from "node:test";
+import { gzipSync } from "node:zlib";
+import { build, type Metafile } from "esbuild";
+
+// What each screen must download before it can show anything, in gzip bytes.
+// esbuild stands in for the production build here: it follows the same static
+// and lazy imports in under a second, but its totals differ from Vite's.
+// Raise a budget only for code the first screen really needs; otherwise load it lazily.
+const SIGN_IN_BYTES = 256_000;
+const CUSTOMER_WORKSPACE_BYTES = 80_000;
+const STAFF_WORKSPACE_BYTES = 118_000;
+
+const root = path.resolve(import.meta.dirname, "..");
+const files = new Map<string, Uint8Array>();
+let outputs: Metafile["outputs"];
+
+/** Every file loaded with `entry`, following static imports only. */
+function firstLoad(entry: string, seen = new Set<string>()) {
+  const start = Object.keys(outputs).find(name => outputs[name].entryPoint === entry);
+  assert.ok(start, `${entry} is not a separate chunk`);
+  const visit = (name: string) => {
+    if (seen.has(name)) return;
+    seen.add(name);
+    for (const item of outputs[name].imports) if (item.kind === "import-statement" && !item.external) visit(item.path);
+  };
+  visit(start);
+  return seen;
+}
+const gzipBytes = (names: Iterable<string>) => [...names].reduce((sum, name) => sum + gzipSync(files.get(path.resolve(root, name))!).length, 0);
+const sources = (names: Iterable<string>) => [...names].flatMap(name => Object.keys(outputs[name].inputs));
+
+test("the first load of each screen stays within its budget", async () => {
+  const result = await build({
+    absWorkingDir: root, entryPoints: ["src/main.tsx"], outdir: "first-load", write: false, metafile: true,
+    bundle: true, splitting: true, format: "esm", minify: true, jsx: "automatic", target: "es2022", logLevel: "error",
+    alias: { "@": "./src", "@convex": "./convex" }, loader: { ".webp": "file", ".css": "empty" },
+    define: { "import.meta.env": JSON.stringify({ PROD: true, DEV: false, MODE: "production", VITE_CONVEX_URL: "https://example.invalid" }), "process.env.NODE_ENV": '"production"' },
+  });
+  outputs = result.metafile.outputs;
+  for (const file of result.outputFiles) files.set(file.path, file.contents);
+
+  const main = firstLoad("src/main.tsx");
+  const customer = firstLoad("src/app/customer-entry.tsx");
+  const staff = firstLoad("src/app/staff-entry.tsx");
+  const added = (names: Set<string>) => gzipBytes([...names].filter(name => !main.has(name)));
+  for (const [screen, bytes, budget] of [
+    ["sign-in", gzipBytes(main), SIGN_IN_BYTES],
+    ["customer workspace", added(customer), CUSTOMER_WORKSPACE_BYTES],
+    ["staff workspace", added(staff), STAFF_WORKSPACE_BYTES],
+  ] as const) assert.ok(bytes <= budget, `${screen} downloads ${bytes} B gzip, over its ${budget} B budget`);
+
+  // Named, because a small slip here hides inside the headroom above.
+  const never = (names: Set<string>, screen: string, patterns: RegExp[]) => {
+    for (const pattern of patterns) assert.deepEqual(sources(names).filter(source => pattern.test(source)), [], `${screen} loads ${pattern}`);
+  };
+  const onOpen = [/ticket-detail-content/, /answer-view/, /ticket-conversation/, /ticket-reply-form/, /node_modules\/image-size\//];
+  // Image sizes are read in the upload worker; opening a Ticket only needs the limit.
+  never(firstLoad("src/features/tickets/ticket-detail-content.tsx"), "Ticket detail", [/node_modules\/image-size\//]);
+  never(main, "sign-in", [/node_modules\/zod\//, /customer-portal/, /staff-workspace/]);
+  never(customer, "customer workspace", [...onOpen, /staff-workspace/, /staff-board/, /project-dialogs/, /staff-asks/, /ticket-assignment/, /@dnd-kit/]);
+  never(staff, "staff workspace", [...onOpen, /customer-portal/, /staff-board/, /@dnd-kit/]);
+});

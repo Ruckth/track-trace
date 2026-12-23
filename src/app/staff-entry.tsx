@@ -4,8 +4,16 @@ import { TicketReplyDraftProvider } from "@/features/tickets/reply-drafts";
 import { APP_PATHS, loginPathForRole } from "@/lib/app-routes";
 import { useLeave, useSessionExpiry } from "./auth-store";
 import { SessionBoundary } from "./session-boundary";
+import type { WorkspacePart } from "./workspace-preload";
+import { preloadStaffBoard } from "@/components/ticket-explorer";
+import { preloadTicketDetail } from "@/features/tickets/ticket-detail-panel";
 
 const route = getRouteApi("/staff");
+
+export function preloadParts(parts: WorkspacePart[]) {
+  if (parts.includes("board")) void preloadStaffBoard();
+  if (parts.includes("ticket")) void preloadTicketDetail();
+}
 
 /** Lazy staff chunk: the board and drag-and-drop never load for customers. */
 export function StaffEntry() {

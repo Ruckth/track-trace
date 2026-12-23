@@ -42,6 +42,13 @@ test("defaults and unusable parameters are omitted without dropping valid siblin
   );
 });
 
+test("an unusable value stays present as undefined, so the router drops the raw one", () => {
+  // TanStack Router spreads the validated search over the raw one.
+  assert.deepStrictEqual(Object.entries(staffWorkspaceSearch({ project: "1", archived: false, view: null, unknown: "x" })),
+    [["project", undefined], ["view", undefined], ["archived", undefined]]);
+  assert.deepStrictEqual(Object.entries(customerWorkspaceSearch({ ticket: "a\n", lane: "new" })), [["ticket", undefined]]);
+});
+
 test("query text round-trips literally, including JSON-like and localized values", () => {
   for (const q of ["007", "null", "false", '"printer"', '{"look":"up"}', "  เครื่องพิมพ์ + & #  ", "a".repeat(MAX_WORKSPACE_QUERY_LENGTH)]) {
     const search = staffWorkspaceSearch(parseWorkspaceSearch(stringifyWorkspaceSearch({ q })));

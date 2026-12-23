@@ -4,8 +4,16 @@ import { TicketReplyDraftProvider } from "@/features/tickets/reply-drafts";
 import { loginPathForRole } from "@/lib/app-routes";
 import { useLeave, useSessionExpiry } from "./auth-store";
 import { SessionBoundary } from "./session-boundary";
+import type { WorkspacePart } from "./workspace-preload";
+import { preloadAnswerView } from "@/features/tickets/customer-ticket-dialog";
+import { preloadTicketDetail } from "@/features/tickets/ticket-detail-panel";
 
 const route = getRouteApi("/customer");
+
+export function preloadParts(parts: WorkspacePart[]) {
+  if (parts.includes("ticket")) void preloadTicketDetail();
+  if (parts.includes("answer")) void preloadAnswerView();
+}
 
 /** Lazy customer chunk, independent of the staff board. */
 export function CustomerEntry() {

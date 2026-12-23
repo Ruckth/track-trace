@@ -1,44 +1,66 @@
-import { z } from "zod";
-
 export const MAX_WORKSPACE_QUERY_LENGTH = 200;
 export const DEFAULT_STAFF_LANE = "new";
 export const workspaceStatuses = ["new", "acknowledged", "in_progress", "waiting", "done"] as const;
 const listViews = ["queue", "board", "table"] as const;
+const staffFilters = ["active", "all", ...workspaceStatuses, "archive"] as const;
 export type ListView = typeof listViews[number];
 export type WorkspaceView = ListView | "focus";
 
-const commonSearch = {
-  project: z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9]{1,9}$/).optional().catch(undefined),
-  // The scoped Convex read resolves external references and enforces access.
-  ticket: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).optional().catch(undefined),
-  q: z.string().min(1).max(MAX_WORKSPACE_QUERY_LENGTH).optional().catch(undefined),
-  section: z.literal("media").optional().catch(undefined),
+export type WorkspaceSearch = {
+  project?: string;
+  ticket?: string;
+  q?: string;
+  section?: "media";
+  view?: WorkspaceView;
+  filter?: typeof staffFilters[number];
+  assignment?: "mine" | "unassigned";
+  archived?: true;
+  lane?: typeof workspaceStatuses[number];
+  panel?: "health";
+  /** Customer only: the open question set, answered over its issue. */
+  ask?: string;
 };
 
-const staffSearchSchema = z.object({
-  ...commonSearch,
-  view: z.enum([...listViews, "focus"]).optional().catch(undefined),
-  filter: z.enum(["active", "all", ...workspaceStatuses, "archive"]).optional().catch(undefined),
-  assignment: z.enum(["mine", "unassigned"]).optional().catch(undefined),
-  archived: z.union([z.literal("true"), z.literal(true)]).transform(() => true as const).optional().catch(undefined),
-  lane: z.enum(workspaceStatuses).optional().catch(undefined),
-  panel: z.literal("health").optional().catch(undefined),
-});
-// Old `?filter=` links still open the home list; the parameter is dropped.
-const customerSearchSchema = z.object({
-  ...commonSearch,
-  /** The open question set, answered over its issue. */
-  ask: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).optional().catch(undefined),
-});
+// Every page load reads the address first, so these stay plain functions: a
+// schema library here would be downloaded before anyone can sign in.
+type Reader<Value> = (value: unknown) => Value | undefined;
+const oneOf = <const Values extends readonly unknown[]>(...values: Values): Reader<Values[number]> => value => values.includes(value) ? value : undefined;
+const id: Reader<string> = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value) ? value : undefined;
 
-export type WorkspaceSearch = z.output<typeof staffSearchSchema> & { ask?: string };
+const commonSearch = {
+  project: value => {
+    const key = typeof value === "string" ? value.trim().toUpperCase() : "";
+    return /^[A-Z][A-Z0-9]{1,9}$/.test(key) ? key : undefined;
+  },
+  // The scoped Convex read resolves external references and enforces access.
+  ticket: id,
+  q: value => typeof value === "string" && value.length > 0 && value.length <= MAX_WORKSPACE_QUERY_LENGTH ? value : undefined,
+  section: oneOf("media"),
+} satisfies { [Key in keyof WorkspaceSearch]: Reader<WorkspaceSearch[Key]> };
+
+const staffSearch = {
+  ...commonSearch,
+  view: oneOf(...listViews, "focus"),
+  filter: oneOf(...staffFilters),
+  assignment: oneOf("mine", "unassigned"),
+  archived: value => value === "true" || value === true ? true : undefined,
+  lane: oneOf(...workspaceStatuses),
+  panel: oneOf("health"),
+} satisfies { [Key in keyof WorkspaceSearch]: Reader<WorkspaceSearch[Key]> };
+// Old `?filter=` links still open the home list; the parameter is dropped.
+const customerSearch = { ...commonSearch, ask: id } satisfies { [Key in keyof WorkspaceSearch]: Reader<WorkspaceSearch[Key]> };
+
+/** Keeps known parameters. An unusable value stays present as undefined, so it overrides the raw one in the router. */
+function readSearch(readers: Record<string, Reader<unknown>>, search: Record<string, unknown>): WorkspaceSearch {
+  return Object.fromEntries(Object.entries(readers).filter(([key]) => key in search).map(([key, read]) => [key, read(search[key])]));
+}
 
 export function staffWorkspaceSearch(search: Record<string, unknown>): WorkspaceSearch {
-  return staffSearchSchema.parse(search);
+  return readSearch(staffSearch, search);
 }
 
 export function customerWorkspaceSearch(search: Record<string, unknown>): WorkspaceSearch {
-  return customerSearchSchema.parse(search);
+  return readSearch(customerSearch, search);
 }
 
 /** A different Project starts with its own view and a fresh result set. */

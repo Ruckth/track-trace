@@ -1,6 +1,7 @@
 import { imageSize } from "image-size";
+import { IMAGE_SOURCE_BYTES } from "./image-limits.js";
 
-export const IMAGE_SOURCE_BYTES = 20 * 1024 * 1024;
+export { IMAGE_SOURCE_BYTES };
 export const IMAGE_SOURCE_PIXELS = 40_000_000;
 export const IMAGE_WIDTH = 1920;
 export const IMAGE_HEIGHT = 1080;
