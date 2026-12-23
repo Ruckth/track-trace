@@ -10,9 +10,9 @@ import { emptyTable, languageFile } from "../scripts/text-files";
 // and lazy imports in under a second, but its totals differ from Vite's.
 // Raise a budget only for code the first screen really needs; otherwise load it lazily.
 const FIRST_SCRIPT_BYTES = 113_000;
-const SIGN_IN_BYTES = 243_000;
-const CUSTOMER_WORKSPACE_BYTES = 72_500;
-const STAFF_WORKSPACE_BYTES = 109_000;
+const SIGN_IN_BYTES = 242_500;
+const CUSTOMER_WORKSPACE_BYTES = 72_000;
+const STAFF_WORKSPACE_BYTES = 108_000;
 
 const root = path.resolve(import.meta.dirname, "..");
 const files = new Map<string, Uint8Array>();
