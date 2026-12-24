@@ -43,9 +43,8 @@ partSetups.heat = part => {
   }
 
   function draw() {
-    const row = rows[at], level = find(row, ".level").cloneNode(true) as HTMLElement, status = find(row, ".now");
-    level.classList.add(row.dataset.level!);
-    const state = make("p", "lvl", level, (later || !twoMoments) && status.cloneNode(true));
+    const row = rows[at], status = find(row, ".now");
+    const state = make("p", "lvl", find(row, ".level").cloneNode(true), (later || !twoMoments) && status.cloneNode(true));
     what.replaceChildren(copy(row, ".at", "n"), copy(row, ".name", "do"), state, copy(row, later ? ".fixing" : ".problem", "text"), ...twoMoments ? [] : [copy(row, ".fixing", "text plan")]);
     describeCell();
     if (twoMoments) flip.className = `go flip ${later ? "quiet back" : row.dataset.status === "planned" ? "plan" : "fix"}`;

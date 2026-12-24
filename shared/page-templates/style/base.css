@@ -1,5 +1,7 @@
 /* Colour pairs are written as light-dark(light, dark) in :root only. The build turns them into a
-   prefers-color-scheme rule, because light-dark() needs iOS 17.5. */
+   prefers-color-scheme rule, because light-dark() needs iOS 17.5.
+   Only a button that does something has a filled background. Boxes, tables and what is chosen get a thin
+   line; colour stays in small marks. tests/browser/plain.ts measures it. */
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 :root{color-scheme:light dark;
  --bg:light-dark(#fff,hsl(222 42% 10%));--soft:light-dark(hsl(216 53% 96%),hsl(218 32% 17%));--fg:light-dark(hsl(220 24% 12%),hsl(210 37% 96%));
@@ -15,7 +17,7 @@ button,summary{font:inherit;cursor:pointer}button{color:inherit}
 :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 svg.ic{width:1em;height:1em;font-size:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .sprite{position:absolute;width:0;height:0}
-code{font:.92em ui-monospace,Menlo,monospace;background:var(--soft);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+code{font:.92em ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
 .page{container-type:inline-size}
 .in{padding:26px var(--pad) 40px;max-width:1240px;margin:0 auto}
 .bleed{margin-inline:calc(-1*var(--pad))}
@@ -29,7 +31,7 @@ p{margin:0}
 .block{margin-top:38px}.sum+.block{margin-top:20px}
 .head{display:flex;flex-wrap:wrap;gap:8px 14px;justify-content:space-between;align-items:center;margin-bottom:14px}.head h2{margin:0}
 .stat{display:flex;flex-wrap:wrap;gap:6px 18px;margin:12px 0 0;padding:0;list-style:none;font-size:14px;font-weight:600}.stat li{display:inline-flex;gap:6px;align-items:center}.stat .ic{font-size:17px;color:var(--green)}.stat .wait .ic{color:var(--amber)}
-.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}.seg button{border:0;background:none;font-size:14px;min-height:34px;padding:0 11px;display:inline-flex;gap:6px;align-items:center}.seg button+button{border-left:1px solid var(--line)}.seg button[aria-pressed=true]{background:var(--blue);color:var(--onblue)}.seg button:focus-visible{outline-offset:-4px}.seg .ic{font-size:16px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}.seg button{border:0;background:none;font-size:14px;min-height:34px;padding:0 11px;display:inline-flex;gap:6px;align-items:center}.seg button+button{border-left:1px solid var(--line)}.seg button[aria-pressed=true]{color:var(--blue);border-radius:8px;box-shadow:inset 0 0 0 2px var(--blue)}.seg button:focus-visible{outline-offset:-4px}.seg .ic{font-size:16px}
 .go{border:0;border-radius:9px;background:var(--blue);color:var(--onblue);font-weight:600;min-height:44px;padding:0 18px;display:inline-flex;gap:8px;align-items:center;justify-content:center;white-space:nowrap}.go:disabled{background:var(--line);color:var(--mut);cursor:default}.go.quiet{background:none;color:var(--blue);box-shadow:inset 0 0 0 1px var(--line)}.go .ic{font-size:17px}.go>span{display:inline-flex;gap:8px;align-items:center}
 .sq{border:1px solid var(--line);background:none;border-radius:9px;width:44px;height:44px;display:grid;place-items:center;flex:none}.sq:disabled{opacity:.35;cursor:default}
 .res{color:var(--green);font-weight:600;margin-top:5px;display:flex;gap:7px;align-items:center}.res .ic{font-size:18px}

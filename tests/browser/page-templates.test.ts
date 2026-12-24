@@ -12,6 +12,7 @@ import { renderPage } from "../../shared/page-templates/render";
 import type { Step, StepsPart, TemplatePage } from "../../shared/page-templates/types";
 import { expectAccessible } from "./a11y";
 import { browser, computer, documents, engines, files, open, phone, site } from "./drawn-pages";
+import { expectPlain, filledBoxes } from "./plain";
 
 const test = (name: string, run: () => Promise<void>) => nodeTest(`template page: ${name}`, () => capture("page-templates", name, run));
 
@@ -117,10 +118,12 @@ for (const [device, options] of [["phone", phone], ["computer", computer]] as co
     const { page, errors } = await open("chromium", "sample", { ...options, colorScheme, reducedMotion: "reduce" });
     await page.locator(".cap .do").waitFor();
     await expectAccessible(page, `Result ${device} ${colorScheme}`);
+    await expectPlain(page, `Result ${device} ${colorScheme}`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "nothing is wider than the screen");
     await page.getByRole("button", { name: "All steps" }).click();
     assert.equal(await page.locator(".stills.shown li").count(), 5);
     await expectAccessible(page, `Result ${device} ${colorScheme}, all steps`);
+    await expectPlain(page, `Result ${device} ${colorScheme}, all steps`);
     assert.deepEqual(errors, []);
   });
 }
@@ -194,6 +197,7 @@ test("the language switch changes words, labels and the page's language", async 
   await page.getByRole("heading", { name: "มัดจำตอนจอง" }).waitFor();
   await page.getByRole("button", { name: "ขั้นถัดไป" }).waitFor();
   await expectAccessible(page, "Result in Thai");
+  await expectPlain(page, "Result in Thai");
   await page.getByRole("button", { name: "EN", exact: true }).click();
   await page.getByRole("heading", { name: "Deposits when booking" }).waitFor();
   await page.getByRole("button", { name: "Next step" }).waitFor();
@@ -263,8 +267,10 @@ for (const [device, colorScheme] of [[phone, "light"], [computer, "dark"]] as co
   const { page, errors } = await open("chromium", "guide", { ...device, colorScheme, reducedMotion: "reduce" });
   await page.locator(".cap .do").waitFor();
   await expectAccessible(page, `Guide in Thai, ${colorScheme}`);
+  await expectPlain(page, `Guide in Thai, ${colorScheme}`);
   await page.getByRole("button", { name: "EN", exact: true }).click();
   await expectAccessible(page, `Guide in English, ${colorScheme}`);
+  await expectPlain(page, `Guide in English, ${colorScheme}`);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
   await page.evaluate(() => { window.print = () => { document.title = "printed"; }; });
@@ -282,6 +288,15 @@ for (const [device, colorScheme] of [[phone, "light"], [computer, "dark"]] as co
   await page.evaluate(() => dispatchEvent(new Event("afterprint")));
   assert.equal(await page.locator("details[open]").count(), 0);
   assert.deepEqual(errors, []);
+});
+
+test("a filled box is found, and an action button is not", async () => {
+  await publish("guide", asGuide);
+  const { page } = await open("chromium", "guide", { ...computer, colorScheme: "dark", reducedMotion: "reduce" });
+  await page.locator(".cap .do").waitFor();
+  assert.deepEqual(await filledBoxes(page), []);
+  await page.addStyleTag({ content: ".q{background:#4d4517}.states li::before{content:'';width:60px;height:20px;background:linear-gradient(red,red)}" });
+  assert.deepEqual((await filledBoxes(page)).map(box => box.replace(/ \(.*/, "")), ["states: li.green::before is filled", "states: li.amber::before is filled", "help: details.q is filled"]);
 });
 
 test("the app says where a guide begins", async () => {
