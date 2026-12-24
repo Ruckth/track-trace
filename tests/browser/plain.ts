@@ -9,8 +9,8 @@ import type { Page } from "playwright";
 const MARK = 40;
 /** Up to this height it is a line, like a progress bar. */
 const LINE = 8;
-/** What may be filled, and what holds a picture or a design of the reader's own app. */
-const FILLED = "a.go,button.go,.retry,input", PICTURES = ".stage,.th,.still,.dev,.thm,img,svg";
+/** What may be filled: buttons, switches and the sign of an app a message can go to. And what holds a picture or a design of the reader's own app. */
+const FILLED = "a.go,button.go,.retry,input,.app i", PICTURES = ".stage,.th,.still,.dev,.thm,img,svg";
 
 /** The filled boxes that show now, with their part and size. */
 export const filledBoxes = (page: Page) => page.evaluate(async ({ MARK, LINE, FILLED, PICTURES }) => {

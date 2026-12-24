@@ -28,7 +28,7 @@ const PARTS: { [T in PartType]: PartRule<T> } = {
   help: { styles: ["proof", "help"], scripts: ["core", "help"], draw: drawHelp, more: part => part.items.some(item => item.look) && CAMERA },
   compare: { styles: ["compare"], scripts: [], draw: drawCompare },
   numbers: { styles: ["numbers"], scripts: ["core", "numbers"], draw: drawNumbers },
-  tasks: { styles: ["proof", "fold", "tasks"], scripts: ["core"], draw: drawTasks, more: part => part.items.some(item => "say" in item) && { styles: [], scripts: ["tasks"] } },
+  tasks: { styles: ["proof", "fold", "tasks"], scripts: ["core"], draw: drawTasks, more: part => part.items.some(item => "say" in item) && { styles: [], scripts: ["apps", "tasks"] } },
   pairs: { styles: ["stage", "cam", "proof", "pairs"], scripts: ["core", "deeds", "stage", "cam", "pairs"], draw: drawPairs },
   match: { styles: ["fold", "match"], scripts: ["core"], draw: drawMatch },
   heat: { styles: ["stage", "heat", "tech"], scripts: ["core", "deeds", "stage", "heat"], draw: drawHeat },

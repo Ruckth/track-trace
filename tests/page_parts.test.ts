@@ -6,6 +6,7 @@ import test from "node:test";
 import { fillFromSteps } from "../scripts/ticket/page-steps";
 import type { TicketSteps } from "../scripts/ticket/remote";
 import type { PagePictures } from "../shared/page-templates/draw";
+import { appLink, lineOnComputer } from "../shared/page-templates/client/apps";
 import { looksOf } from "../shared/page-templates/looks";
 import { pagePictures, parsePage, problemLines } from "../shared/page-templates/parse";
 import { renderPage } from "../shared/page-templates/render";
@@ -171,17 +172,30 @@ test("tasks: the page says it in words, and a message keeps its lines", () => {
   const say = { to: "Mali", text: "Hello & welcome,\n**please** set the key." };
   const drawn = draw(tasks(job("key", { say }), job("ask"), job("setup", { after: ["key", "ask"], sub: [{ what: "Kinds", done: 45, of: 120 }, { what: "VAT", done: true }] }), gate({ stop: { idea: "One total" }, back: undefined }), job("first")));
   for (const words of ["Not ready yet", "3 tasks and 2 answers left", "Can start now", "Waits for 2 tasks", "75 of 120 left", "2 answers missing", "For example: One total", "No answer yet", "Waits for the yes"]) assert.ok(drawn.includes(words), words);
-  const link = /<a class="go send" href="([^"]+)" target="_blank" rel="noopener noreferrer">/.exec(drawn)![1];
-  assert.equal(new URL(link).origin + new URL(link).pathname, "https://line.me/R/share");
-  assert.equal(new URL(link).searchParams.get("text"), "Hello & welcome,\nplease set the key.");
+  assert.match(drawn, /<button class="go share js-only"[^>]*>.*?Share the message for Mali/);
   assert.match(drawn, /<p class="msg">Hello &amp; welcome,\nplease set the key\.<\/p>/);
   // A page without this part has nothing of it.
   assert.doesNotMatch(draw(help(CASE)), /\.road/);
-  // Without a message there is nothing to copy, but the page still follows the look of the app.
+  // One sheet for every message, and none while its task still waits.
+  const sheets = (...items: Loose[]) => draw(tasks(...items)).split("<dialog ").length - 1;
+  assert.deepEqual([sheets(job("a", { say }), job("b", { say })), sheets(job("a"), job("b", { after: ["a"], say }))], [1, 0]);
+  // Without a message there is nothing to share, but the page still follows the look of the app.
   const quiet = renderPage(parsePage(file(tasks(job("a"), job("b")), "plan", []), files).page!, pictures);
   assert.deepEqual([quiet.includes("startPlace"), quiet.includes("partSetups.tasks"), drawn.includes("partSetups.tasks")], [true, false, true]);
   for (const [n, words] of [[1, "1 task left"], [2, "2 tasks left"]] as const) assert.ok(draw(tasks(...Array.from({ length: n }, (_, i) => job(`t${i}`)), gate())).includes(words), words);
   staysText(text => tasks({ id: "a", title: text, who: [text.slice(0, 24)], doneWhen: text, sub: [{ what: text, done: 1, of: 2, note: text }], say: { to: text.slice(0, 24), text } }, { gate: text, decides: text, stop: { idea: text } }));
+});
+
+test("a text goes whole into each app's address", () => {
+  const text = "เรียนคุณ Mali & ทีม\n50% = 1+1?", at = (link: string) => new URL(link);
+  for (const [app, place] of [["line", "https://line.me/R/share"], ["whatsapp", "https://wa.me/"]] as const) {
+    const url = at(appLink[app](text));
+    assert.deepEqual([url.origin + url.pathname, [...url.searchParams]], [place, [["text", text]]]);
+  }
+  assert.equal(decodeURIComponent(appLink.email(text)), `mailto:?body=${text.replace("\n", "\r\n")}`);
+  // Mail apps show a plus sign as it is, so a space may not become one.
+  assert.equal(appLink.email("a b", "c&d e"), "mailto:?subject=c%26d%20e&body=a%20b");
+  assert.deepEqual([...at(lineOnComputer("https://a.example/p/1?x=1&y=2", "Go & see")).searchParams], [["url", "https://a.example/p/1?x=1&y=2"], ["text", "Go & see"]]);
 });
 
 test("tasks: what is finished, waiting or cut is never hidden or counted wrong", () => {

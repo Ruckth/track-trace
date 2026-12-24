@@ -2,7 +2,7 @@
 export const OWN_ICONS = [
   "chevron-left", "chevron-right", "circle-check", "circle-dashed", "copy", "eye", "external-link", "hand", "image-plus", "keyboard",
   "layout-grid", "mouse-pointer-click", "pause", "play", "pointer", "printer", "scan-line", "square-check-big", "toggle-right", "chevron-down",
-  "arrow-right", "circle-slash", "clock", "flag", "lock", "monitor", "rotate-ccw", "smartphone", "wrench", "check", "circle-dot-dashed", "sparkles", "search", "undo-2", "list",
+  "arrow-right", "circle-slash", "clock", "flag", "lock", "monitor", "rotate-ccw", "smartphone", "wrench", "check", "circle-dot-dashed", "sparkles", "search", "undo-2", "list", "share-2", "ellipsis", "x",
 ] as const;
 /** Shapes a content file may choose. */
 export const PAGE_ICONS = [

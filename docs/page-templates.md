@@ -200,9 +200,13 @@ The page counts what can start now, what waits and what is left; nobody writes t
 Ticket, and `page check --ticket POS-0042` does the same without sending anything. A skipped step does not
 count, and one that waits for a check is not done. Your file never changes, so the next publish is up to date.
 
-On a phone the message opens in LINE, and a small button copies it. LINE's link does not work on a
-computer, so a computer only copies. The app's locked frame refuses the browser's new way to copy, so
-the page uses the old one. A page gives nobody a right: a person cannot tick a task on it.
+A task with a message has one share button. It opens a sheet with the message and the apps it can go to:
+LINE, WhatsApp, Email, Copy, and More for the phone's own list. The app opens with the text ready and the
+person picks the chat; the page sends nothing itself. An app shows only where it works: LINE's address for
+a text works on phones only, and More needs a browser that can share. The app's locked frame allows that
+with `PAGE_ALLOW`; it refuses the browser's new way to copy, so the page uses the old one. Without a script
+and on paper the message stands in the task. The addresses are in `client/apps.ts`, and the staff window
+**Share** sends the link of a whole page with the same ones. A page gives nobody a right: a person cannot tick a task on it.
 
 ## If this happens
 

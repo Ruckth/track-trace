@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { after } from "node:test";
 import { chromium, firefox, webkit, type Browser, type BrowserContextOptions } from "playwright";
 import { newContext } from "../../scripts/browser-evidence";
-import { pageSecurityHeaders, TEMPLATE_SANDBOX } from "../../shared/ticket-pages";
+import { PAGE_ALLOW, pageSecurityHeaders, TEMPLATE_SANDBOX } from "../../shared/ticket-pages";
 
 const ENGINES = { chromium, firefox, webkit };
 export type Engine = keyof typeof ENGINES;
@@ -27,7 +27,7 @@ export function site() {
       const [, , name = "", file = ""] = new URL(request.url!, "http://127.0.0.1").pathname.split("/");
       const host = `http://127.0.0.1:${(instance.address() as AddressInfo).port}`;
       if (name === "frame") {
-        response.setHeader("Content-Type", "text/html").end(`<!doctype html><html lang="en"><title>Frame</title><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}</style><iframe title="Page" sandbox="${TEMPLATE_SANDBOX}" src="/p/${file}/index.html"></iframe><script>said=[];addEventListener("message",event=>said.push(event.data))</script>`);
+        response.setHeader("Content-Type", "text/html").end(`<!doctype html><html lang="en"><title>Frame</title><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}</style><iframe title="Page" sandbox="${TEMPLATE_SANDBOX}" allow="${PAGE_ALLOW}" src="/p/${file}/index.html"></iframe><script>said=[];addEventListener("message",event=>said.push(event.data))</script>`);
         return;
       }
       for (const [key, value] of Object.entries(pageSecurityHeaders(host, name, [host], TEMPLATE_SANDBOX))) response.setHeader(key, value);
