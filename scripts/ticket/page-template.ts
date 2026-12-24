@@ -123,14 +123,16 @@ export async function readTemplatePage(path: string, options: { stage?: PageStag
   const html = renderPage(page, forPage);
   const first = inside && forPage[inside].data;
   const used = page.parts.flatMap(part => part.type === "design" ? [{ name: part.file, code: part.code }] : []);
-  return { page, source, took, ...(changed ? { changed: changed.map(at => shownPlace(source, at)) } : {}), html, pictures, designs: used, warnings, codeBytes: gzipSync(first ? html.split(first).join("") : html).length };
+  const codeBytes = gzipSync(first ? html.split(first).join("") : html).length, most = TEMPLATE_LIMITS.pageBytes[page.template];
+  if (codeBytes > most) warnings.push({ at: "parts", problem: `make a page of ${Math.ceil(codeBytes / 1024)} KB without its pictures; up to ${most / 1024} KB opens quickly on a phone. Take out a part, or make a second page` });
+  return { page, source, took, ...(changed ? { changed: changed.map(at => shownPlace(source, at)) } : {}), html, pictures, designs: used, warnings, codeBytes };
 }
 
 /** The step or the problem behind `parts[0].sections[0].items[2].moves[0]`, in the words of the file. */
 function shownPlace(source: string, at: string) {
-  const item = at.replace(/\.(moves\[\d+\]|before|after)$/, "");
-  const found = item.split(/[.[\]]+/).filter(Boolean).reduce<unknown>((value, key) => (value as Record<string, unknown> | undefined)?.[key], JSON.parse(source)) as { do?: unknown; label?: unknown } | undefined;
-  const words = found?.do ?? found?.label, text = typeof words === "string" ? words : words ? String(Object.values(words)[0]) : "";
+  const item = at.replace(/\.(moves\[\d+\]|before|after|look|here|there)$/, "");
+  const found = item.split(/[.[\]]+/).filter(Boolean).reduce<unknown>((value, key) => (value as Record<string, unknown> | undefined)?.[key], JSON.parse(source)) as { do?: unknown; label?: unknown; ask?: unknown } | undefined;
+  const words = found?.do ?? found?.label ?? found?.ask, text = typeof words === "string" ? words : words ? String(Object.values(words)[0]) : "";
   return `${at}${text ? ` "${text.replace(/\*\*/g, "")}"` : ""}`;
 }
 

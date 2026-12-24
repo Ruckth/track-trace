@@ -78,6 +78,8 @@ export async function drawSheets(page: TemplatePage, pictures: readonly Picture[
     moves.push({ move: item.before, words: one(item.problem, language), label });
     if (item.after) moves.push({ move: item.after, words: one(item.fix, language), label: `→ ${item.status}` });
   });
+  // One place for each answer, with what the page says about it.
+  for (const part of page.parts) if (part.type === "help") for (const { ask, answer, look } of part.items) if (look) moves.push({ move: look, words: one(answer, language), label: one(ask, language) });
   const files: string[] = [];
   for (let start = 0; start < moves.length; start += PER_SHEET) {
     const cells = await Promise.all(moves.slice(start, start + PER_SHEET).map(async ({ move, label, words }) => {

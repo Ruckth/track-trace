@@ -1,10 +1,10 @@
-/** The parts around the steps of a guide: where to start, what a status means, and answers. */
+/** The parts around the steps of a guide: where to start, and what a status means. */
 import type { Drawing } from "../draw";
 import { html } from "../html";
-import type { HelpPart, StartPart, StatesPart } from "../types";
+import type { StartPart, StatesPart } from "../types";
 
 /** A link to a step. It also works without the page's script, because every step is in the list. */
-const toStep = (draw: Drawing, section: string) => {
+export const toStep = (draw: Drawing, section: string) => {
   const step = draw.stepOf(section);
   return html`href="#step-${step}" data-step="${step}"`;
 };
@@ -15,8 +15,4 @@ export function drawStart(draw: Drawing, part: StartPart) {
 
 export function drawStates(draw: Drawing, part: StatesPart) {
   return html`${draw.heading(part.heading)}<ul class="states">${part.items.map(item => html`<li class="${item.colour}">${draw.icon(item.icon)}<div><b>${draw.text(item.name)}</b><span>${draw.text(item.means)}</span></div></li>`)}</ul>`;
-}
-
-export function drawHelp(draw: Drawing, part: HelpPart) {
-  return html`${draw.heading(part.heading)}<div class="helps">${part.items.map(item => html`<details class="q"><summary>${draw.icon("circle-help")}<span>${draw.text(item.ask)}</span>${draw.icon("chevron-down")}</summary><p>${draw.text(item.answer)}</p>${item.section !== undefined && html`<p><a ${toStep(draw, item.section)}>${draw.word("showMe")}${draw.icon("chevron-right")}</a></p>`}</details>`)}</div>`;
 }

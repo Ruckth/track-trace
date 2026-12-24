@@ -5,10 +5,12 @@ import { plainText } from "./html";
 import { PAGE_ICONS } from "./icon-names";
 import { TEMPLATE_LIMITS as LIMIT } from "./limits";
 import { heatOrder } from "./heat";
+import { looksOf } from "./looks";
 import { HEAT_FIELDS, readHeat } from "./parse-heat";
+import { readHelp } from "./parse-help";
 import { checkPlan, PLAN_PARTS } from "./parse-plan";
 import {
-  ACTS, AREA_KINDS, LANGUAGES, PAGE_DEVICES, STATE_COLOURS, TARGET_KINDS, type Act, type Box, type ChecksPart, type ComparePart, type HelpPart, type LinksPart, type Look, type Move, type NeedsPart, type NumbersPart,
+  ACTS, AREA_KINDS, LANGUAGES, PAGE_DEVICES, STATE_COLOURS, TARGET_KINDS, type Act, type Box, type ChecksPart, type ComparePart, type LinksPart, type Look, type Move, type NeedsPart, type NumbersPart,
   type PageLanguage, type PagePart, type ParsedPage, type PartType, type PictureSize, type Shot, type StartPart, type StatesPart, type Step, type StepsPart, type TemplateName, type TemplatePage, type View,
 } from "./types";
 
@@ -18,7 +20,7 @@ type PartRule = "must" | "optional";
 /** Which parts a template may have. */
 export const TEMPLATE_PARTS: Record<TemplateName, Partial<Record<PartType, PartRule>>> = {
   guide: { steps: "must", start: "optional", states: "optional", help: "optional" },
-  plan: { design: "optional", decisions: "optional", merge: "optional", flow: "optional", numbers: "optional", stages: "optional", money: "optional", chips: "optional", tech: "optional" },
+  plan: { design: "optional", decisions: "optional", merge: "optional", flow: "optional", numbers: "optional", stages: "optional", money: "optional", chips: "optional", tech: "optional", help: "optional" },
   result: { steps: "optional", merge: "optional", compare: "optional", numbers: "optional", checks: "must", needs: "optional", links: "optional" },
   check: { heat: "must", checks: "must", needs: "optional", links: "optional" },
 };
@@ -53,6 +55,7 @@ class PageReader extends Checker {
   /** The picture an agent gave, which later moves of the step use too. */
   private own: string | undefined;
   private opened = false;
+  canHaveSteps = true;
   private readonly sectionIds = new Set<string>();
   private readonly toSections: { at: string; id: string }[] = [];
 
@@ -294,15 +297,7 @@ const PARTS: { [K in PartType]: Reader<Extract<PagePart, { type: K }>> } = {
       };
     }),
   }) },
-  help: { fields: ["items"], read: (check, at, input): Omit<HelpPart, "type" | "heading"> => ({
-    items: check.list(`${at}.items`, input.items, { max: LIMIT.helps }, (value, place) => {
-      const item = check.fields(place, value, ["ask", "answer", "section"]);
-      return {
-        ask: check.words(`${place}.ask`, item.ask, LIMIT.ask), answer: check.words(`${place}.answer`, item.answer, LIMIT.answer),
-        ...(item.section === undefined ? {} : { section: check.toSection(`${place}.section`, item.section) }),
-      };
-    }),
-  }) },
+  help: { fields: ["items"], read: readHelp },
   ...PLAN_PARTS,
   heat: { fields: HEAT_FIELDS, read: readHeat },
   compare: { fields: ["items"], read: (check, at, input): Omit<ComparePart, "type" | "heading"> => ({
@@ -365,6 +360,7 @@ function pageDate(check: Checker, value: unknown) {
 function parts(check: PageReader, template: TemplateName, value: unknown): PagePart[] {
   const rules = TEMPLATE_PARTS[template];
   const allowed = Object.keys(rules) as PartType[];
+  check.canHaveSteps = !!rules.steps;
   const seen = new Set<PartType>(), places = new Map<PagePart, string>();
   const read = check.list("parts", value, { max: LIMIT.parts }, (item, at): PagePart | undefined => {
     const type = item && typeof item === "object" && !Array.isArray(item) ? (item as { type?: unknown }).type : undefined;
@@ -450,12 +446,12 @@ export const viewsOf = (move: Look): View[] => move.english ? [move, move.englis
 /** Every place the page can point at, in reading order. These pictures are shown on a stage. */
 export function partViews(part: PagePart): View[] {
   if (part.type === "steps") return part.sections.flatMap(section => section.items.flatMap(item => item.moves.flatMap(viewsOf)));
-  return part.type === "heat" ? heatOrder(part).flatMap(item => [item.before, ...item.after ? [item.after] : []].flatMap(viewsOf)) : [];
+  if (part.type === "heat") return heatOrder(part).flatMap(item => [item.before, ...item.after ? [item.after] : []].flatMap(viewsOf));
+  return looksOf(part).flatMap(({ look }) => viewsOf(look));
 }
 
 /** Every picture a page shows, in reading order. */
 export function pagePictures(page: TemplatePage): string[] {
-  const names = page.parts.flatMap(part => part.type === "steps" || part.type === "heat" ? partViews(part).map(view => view.picture)
-    : part.type === "compare" ? part.items.flatMap(item => [item.before.picture, item.after.picture]) : part.type === "design" ? part.pictures : []);
+  const names = page.parts.flatMap(part => part.type === "compare" ? part.items.flatMap(item => [item.before.picture, item.after.picture]) : part.type === "design" ? part.pictures : partViews(part).map(view => view.picture));
   return [...new Set(names)];
 }

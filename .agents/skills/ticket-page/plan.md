@@ -80,6 +80,7 @@ hand or a cursor yourself.
 | `stages` | `items: [{ icon, title, get, done }]` |
 | `money` | `vat`, `items: [{ id, icon, label, hint?, price, per?, fixed? or on? or when? }]`, `pay: [{ share, label }]`, `note?` |
 | `numbers` | `items: [{ label, now, to, unit, note? }]`, only numbers somebody measured |
+| `help` | `items: [{ ask, answer, icon?, steps?, look?, tested?, open? }]`, see below |
 | `chips`, `tech` | `items: [{ icon, label }]`, `rows: [{ what, how }]` |
 
 - `do` names what a person does on that screen, in order, by its `data-a`. An empty list means time passes.
@@ -95,6 +96,23 @@ hand or a cursor yourself.
   the page says nothing about VAT, so ask. A price with `when` shows only after that choice: write
   the prices in the `hint` of the options too when people should compare them.
 - The language comes from the words. Two languages: every text as `{ "th": "…", "en": "…" }`.
+
+## If this happens
+
+`help` answers "what do I do in this case?". One case, one question, in the words of the person who has it.
+
+```json
+{ "ask": "Paid in two ways", "icon": "wallet", "answer": "Type it in by hand", "tested": false,
+  "steps": ["Make the document", "Come back and press **Done**"],
+  "look": { "picture": "todo.png", "spot": [90, 60, 5, 5] },
+  "open": { "ask": "Who types it in?", "who": "The shop" } }
+```
+
+- `answer` is the short result, `steps` (up to 4) the way there, `look` the one place to press. On the app:
+  `"look": { "open": "scene:home", "tap": ["button:New issue"], "target": "field:Details" }`, and the page
+  needs `"screen": { "as": "customer", "device": "phone" }`.
+- `tested` is `true` only when somebody did it and saw it work. Write `false` when nobody did.
+- `open` is a question nobody has answered. Do not guess the answer: name who can give it.
 
 `page check` plays every way and every choice, names a `data-a` that is not there, and puts all
 screens on `.look/design.jpg`, also what looks different with another choice. It shows how each screen starts, and only the design;

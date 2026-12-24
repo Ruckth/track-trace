@@ -55,6 +55,12 @@ export async function playPage(browser: Browser, html: string, pictures: readonl
         if (index < found - 1) await frame.locator(".info .ctl button").nth(moment ? 0 : 1).click();
       }
     }
+    // Every answer, with its picture. On a phone a second press closes it again.
+    const asks = frame.locator(".ask button"), answers = await asks.count();
+    for (let index = 0; index < answers; index++) {
+      if (await asks.nth(index).getAttribute("aria-expanded") !== "true") await asks.nth(index).click();
+      if (await frame.locator(".then.now[data-view]").count()) await frame.locator(".then.now .lay.on img").evaluate(image => (image as HTMLImageElement).decode()).catch(() => { problems.add(`answer ${index + 1} shows no picture`); });
+    }
     const wide = await frame.locator("html").evaluate(root => root.scrollWidth - innerWidth);
     if (wide > 1) problems.add(`the page is ${wide} points wider than a phone`);
   } catch (error) {
