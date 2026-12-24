@@ -7,6 +7,7 @@ import { capture } from "../../scripts/browser-evidence";
 import { checkContent, drawCheck, samplePictures } from "../check-sample";
 import { expectAccessible } from "./a11y";
 import { computer, documents, engines, files, open, phone } from "./drawn-pages";
+import { expectPlain } from "./plain";
 
 const test = (name: string, run: () => Promise<void>) => nodeTest(`check page: ${name}`, () => capture("page-checks", name, run));
 
@@ -86,9 +87,11 @@ for (const [device, options] of [["phone", phone], ["computer", computer]] as co
     const { page, errors } = await open("chromium", "check", { ...options, colorScheme, reducedMotion: "reduce" });
     await page.locator(".what .do").waitFor();
     await expectAccessible(page, `Check ${device} ${colorScheme}`);
+    await expectPlain(page, `Check ${device} ${colorScheme}`);
     await page.getByRole("button", { name: "After fixes" }).click();
     await page.getByText("All as a list").first().click();
     await expectAccessible(page, `Check ${device} ${colorScheme}, after the fixes, with the list`);
+    await expectPlain(page, `Check ${device} ${colorScheme}, after the fixes, with the list`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "nothing is wider than the screen");
     assert.deepEqual(errors, []);
   });

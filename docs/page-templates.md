@@ -174,8 +174,8 @@ Limits are in `shared/page-templates/limits.ts`. They are short on purpose.
 
 ## What is wrong: the table of a Check
 
-A row is a screen, a column is a kind of problem. A cell shows its worst problem by name and
-colour. Pressing it shows the screen with the place marked. **After fixes** shows what is left.
+A row is a screen, a column is a kind of problem. A cell shows its worst problem by name, with one,
+two or three small bars for its level. Pressing it shows the screen with the place marked. **After fixes** shows what is left.
 
 ```json
 { "type": "heat", "note": "Fixes are in pull request #12.",
@@ -254,6 +254,12 @@ message between the two:
 | `shared/page-templates/design/` | What every design file gets: helper and styles |
 | `convex/page_drawing.ts` | The same drawing on the server, when a page is published |
 | `src/features/pages/page-viewer.tsx` | The page inside the app |
+
+**Pages stay calm.** Only a button that does something, and a switch, has a filled background. Boxes,
+tables and what is chosen get a thin line. Colour stays in small marks: an icon, a number, the bars of a
+level, a line up to 8 px. Coloured boxes turn muddy in the dark look. `expectPlain` in
+`tests/browser/plain.ts` measures every page in both looks and names each filled box; call it for a new part.
+Pictures and the design of a Plan are not part of this rule.
 
 After a change in `client/`, `style/`, `design/` or `icon-names.ts` run `pnpm pages:build` and commit
 the `*.generated.ts` files; a test fails when they are old. The words are in the HTML

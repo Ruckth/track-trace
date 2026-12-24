@@ -22,7 +22,7 @@ export function drawHeat(draw: Drawing, part: HeatPart) {
   const count = (moment: "wf" | "wa", now: readonly HeatItem[]) => {
     const parts = [...HEAT_LEVELS.map(level => ({ level: level as string, n: now.filter(item => item.level === level).length, sign: bars(level), name: draw.word(level) })),
       { level: "ok", n: items.length - now.length, sign: draw.icon("check"), name: draw.word("fixed") }].filter(item => item.n);
-    return html`<div class="${moment}"><div class="bars" aria-hidden="true">${parts.map(({ level, n }) => html`<i class="${level}" style="flex:${n}"></i>`)}</div><ul class="lab">${parts.map(({ level, n, sign, name }) => html`<li><i class="${level}"></i>${sign}<span>${n} ${name}</span></li>`)}</ul></div>`;
+    return html`<div class="${moment}"><div class="bars" aria-hidden="true">${parts.map(({ level, n }) => html`<i class="${level}" style="flex:${n}"></i>`)}</div><ul class="lab">${parts.map(({ n, sign, name }) => html`<li>${sign}<span>${n} ${name}</span></li>`)}</ul></div>`;
   };
 
   /** The worst problem of a cell by its name, the others by their number or, with more room, by name too. */
@@ -34,9 +34,9 @@ export function drawHeat(draw: Drawing, part: HeatPart) {
     return html`<span class="${moment}">${bars(top.level)}<b>${draw.text(top.label)}</b>${more}<span class="vh"> (${draw.word(top.level)})</span></span>`;
   };
   const cell = (list: readonly HeatItem[]) => {
-    if (!list.length) return html`<td class="f-ok a-ok"><span class="c okay">${draw.word("fine")}</span></td>`;
+    if (!list.length) return html`<td><span class="c okay">${draw.word("fine")}</span></td>`;
     const now = list.filter(isLeft);
-    return html`<td class="f-${list[0].level} a-${now[0]?.level ?? "ok"}"><button class="c" type="button" aria-pressed="false" data-found="${number.get(list[0])}" data-left="${number.get(now[0] ?? list[0])}">${inCell("wf", list)}${inCell("wa", now)}</button></td>`;
+    return html`<td><button class="c" type="button" aria-pressed="false" data-found="${number.get(list[0])}" data-left="${number.get(now[0] ?? list[0])}">${inCell("wf", list)}${inCell("wa", now)}</button></td>`;
   };
   const table = html`<table class="ht"><caption class="vh">${draw.word("byScreen")}</caption><thead><tr><th scope="col">${draw.word("screen")}</th>${part.kinds.map(kind => html`<th scope="col">${draw.text(kind.name)}</th>`)}<th scope="col" class="tt"><span class="wf">${draw.word("found")}</span><span class="wa">${draw.word("left")}</span></th></tr></thead><tbody>${rows.map(({ place, cells }) => {
     const all = cells.flat(), rest = all.filter(isLeft).length, picture = all[0]?.before.picture, size = picture ? draw.picture(picture) : undefined;
@@ -48,7 +48,7 @@ export function drawHeat(draw: Drawing, part: HeatPart) {
   const places = new Map(part.places.map(place => [place.id, place]));
   const list = html`<details class="tech all"><summary>${draw.icon("list")}<span>${draw.word("allProblems")} (${items.length})</span>${draw.icon("chevron-down")}</summary><div class="wrap" tabindex="0" role="region"${draw.label("allProblems")}><table><thead><tr>${(["where", "problem", "level", "fix"] as const).map(word => html`<th scope="col">${draw.word(word)}</th>`)}</tr></thead><tbody>${items.map(item => {
     const place = places.get(item.place)!;
-    return html`<tr data-cell="${item.place} ${item.kind}" data-level="${item.level}" data-status="${item.status}" data-views='${views(item)}'${(item.before.english || item.after?.english) && html` data-views-en='${views(item, true)}'`}><td><span class="at">${draw.text(place.name)}${place.who && html` · ${draw.text(place.who)}`}</span></td><td><b class="name">${draw.text(item.label)}</b> <span class="problem">${draw.text(item.problem)}</span></td><td><span class="level">${bars(item.level)}<span>${draw.word(item.level)}</span></span></td><td><b class="now ${item.status}">${status(item)}</b> <span class="fixing">${draw.text(item.fix)}</span></td></tr>`;
+    return html`<tr data-cell="${item.place} ${item.kind}" data-status="${item.status}" data-views='${views(item)}'${(item.before.english || item.after?.english) && html` data-views-en='${views(item, true)}'`}><td><span class="at">${draw.text(place.name)}${place.who && html` · ${draw.text(place.who)}`}</span></td><td><b class="name">${draw.text(item.label)}</b> <span class="problem">${draw.text(item.problem)}</span></td><td><span class="level">${bars(item.level)}<span>${draw.word(item.level)}</span></span></td><td><b class="now ${item.status}">${status(item)}</b> <span class="fixing">${draw.text(item.fix)}</span></td></tr>`;
   })}</tbody></table></div></details>`;
 
   // Before anybody fixed something there is only one moment, and the plan stands right under the problem.

@@ -14,6 +14,7 @@ import { renderPage } from "../../shared/page-templates/render";
 import type { TemplatePage } from "../../shared/page-templates/types";
 import { expectAccessible } from "./a11y";
 import { browser, computer, documents, engines, files, open, phone } from "./drawn-pages";
+import { expectPlain } from "./plain";
 
 const test = (name: string, run: () => Promise<void>) => nodeTest(`plan page: ${name}`, () => capture("page-plans", name, run));
 const fixtures = new URL("../fixtures/page-plans/", import.meta.url);
@@ -319,6 +320,7 @@ for (const engine of engines) test(`what moves, how it works and the build order
   assert.deepEqual(await lists(), [[], ["Photo", "Reply", "Slip"]]);
   assert.equal(await height(), high, "nothing below it jumps");
   assert.match(await page.locator(".side1.from").innerText(), /Empty copy/);
+  await expectPlain(page, "Combine");
 
   const caption = page.locator(".say2"), here = page.locator(".nd[aria-current]");
   await buttons("Wrong").click();
@@ -392,6 +394,7 @@ for (const [device, options] of [["phone", phone], ["computer", computer]] as co
   await at(page, "1/6");
   await inside(page);
   await expectAccessible(page, `Plan ${device} ${colorScheme}`);
+  await expectPlain(page, `Plan ${device} ${colorScheme}`);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (device === "phone") {
     const high = await page.locator(".live").evaluate(live => live.querySelector(".lead2")!.getBoundingClientRect().bottom - live.getBoundingClientRect().top);
