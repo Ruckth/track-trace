@@ -9,7 +9,7 @@ import { test } from "node:test";
 import sharp from "sharp";
 import { parsePage, problemLines } from "../shared/page-templates/parse";
 import { renderPage } from "../shared/page-templates/render";
-import { textPlace } from "../scripts/pages/find-text";
+import { readText, textPlace } from "../scripts/pages/find-text";
 import { closestNames, ScreenStop } from "../scripts/pages/screen";
 import { localAddress } from "../scripts/pages/stage-file";
 import { readTemplatePage } from "../scripts/ticket/page-template";
@@ -79,6 +79,16 @@ test("words on an own picture: one place, or a clear stop", () => {
   const stop = (words: string, list: typeof found) => { try { textPlace(words, list); } catch (error) { assert.ok(error instanceof ScreenStop); return error.message; } assert.fail("it must stop"); };
   assert.match(stop("Save", [found[0], found[0]]), /is on this picture 2 times\. Write "spot"/);
   assert.match(stop("Cancl", [{ text: "Cancel", exact: false }] as typeof found), /no "text:Cancl" on this picture\. Closest: "text:Cancel"/);
+});
+
+test("a Mac does not take a part of a number for the number", { skip: process.platform !== "darwin" && "needs the text recognition of macOS" }, async () => {
+  const folder = await mkdtemp(join(tmpdir(), "page-number-")), file = join(folder, "own.png");
+  try {
+    for (const [shown, asked, there] of [["-1,500.00", "500.00", false], ["(500.00)", "500.00", false], ["17,055.00", "7,055.00", false], ["-฿500.00", "500.00", false], ["-฿500.00", "฿500.00", false], ["(฿500.00)", "500.00", false], ["Total: - 500.00", "500.00", false], ["500.00-", "500.00", false], ["Cash ฿500.00", "500.00", true], ["Total 500.00 THB", "500.00", true], ["(500.00)", "(500.00)", true]] as const) {
+      await writeFile(file, await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="780" height="300"><rect width="780" height="300" fill="#fff"/><text x="60" y="160" font-family="Arial" font-size="52">${shown}</text></svg>`)).png().toBuffer());
+      assert.equal((await readText(file, asked)).some(item => item.box), there, `${asked} in ${shown}`);
+    }
+  } finally { await rm(folder, { recursive: true, force: true }); }
 });
 
 test("a Mac finds words in Thai and English on an own picture", { skip: process.platform !== "darwin" && "needs the text recognition of macOS" }, async () => {

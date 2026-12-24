@@ -236,10 +236,10 @@ both pictures. Up to six cases with up to five facts each.
 | `cases` | `name`, `tested`, `facts`, `result`, and `sent?` and `kept?`: what goes over and what stays |
 | `facts` | `label`, `here` and `there` |
 | `here`, `there` | A place, written as the `look` of a question, or `{ "none": "No document yet" }` |
-| `shows` | The words that stand there. Left out: the name in `target` |
+| `shows` | The words that stand there. Left out: the name in `target`, but only of a `text:`, `button:`, `link:` or `tab:`. A field, a switch and the others need it |
 
 The sign between them is worked out: `=` for the same words or the same number, `≠` in red for two numbers
-that differ, `→` for other words, `…` when one side has nothing. A case is `tested` only when somebody
+that differ, `→` for other words, `…` when one side has nothing. With two languages, the one that differs decides. A case is `tested` only when somebody
 looked at both sides; a tested case with `≠` gives a warning. Another system is not our app, so its
 pictures are your own files.
 
@@ -260,7 +260,10 @@ amount. `page check` reads the two CSV files next to the content file and prints
 
 - **Only the named columns are read.** Names and phone numbers in other columns reach neither the page nor
   the server nor the output. Never name a column with people.
-- A wrong column, a broken number or more than half without a partner stops the command.
+- A wrong column, a broken number or more than half without a partner stops the command. So does a line that
+  was cut in the wrong place: more cells than the head, a lost quote, or `1.500`, which can be 1.50 or 1,500.
+- A line with an amount but without a number stands on the page as only on that side. A line that says "Total"
+  and adds up the lines above it is left out, and the command says so.
 - Up to 500 rows that agree are listed. Above that, only their number and total stay. At most 200 wrong rows.
 - The command adds `read` to the copy it sends; your file stays as it is. The server checks each row and counts
   again. A page that was fetched back has no CSV files: then the old rows are used, and a warning names their date.

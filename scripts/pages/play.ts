@@ -7,8 +7,8 @@ export type PageFile = { file: string; type: string; bytes: Uint8Array };
 const SITE = "http://page.invalid";
 
 /** Opens the page in a frame like the app's own, without a server. Everything that goes wrong lands in `problems`. */
-export async function openPage(browser: Browser, html: string, pictures: readonly PageFile[], problems: Set<string>, { width = 390, height = 844, calm = false } = {}) {
-  const context = await browser.newContext({ viewport: { width, height }, reducedMotion: calm ? "reduce" : "no-preference" });
+export async function openPage(browser: Browser, html: string, pictures: readonly PageFile[], problems: Set<string>, { width = 390, height = 844, calm = false, touch = false } = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, reducedMotion: calm ? "reduce" : "no-preference", hasTouch: touch });
   await context.route("**/*", route => {
     const url = new URL(route.request().url()), name = url.pathname.split("/").pop()!;
     if (url.origin !== SITE) return url.protocol === "data:" ? route.continue() : route.abort();
@@ -84,7 +84,7 @@ const WORDS = "[data-part=tasks],[data-part=match],[data-part=help]";
 /** Each of those parts on a phone with everything open, because a person first sees it closed. */
 export async function photographWords(browser: Browser, html: string, pictures: readonly PageFile[]) {
   // The player reports what goes wrong; here it would only be said twice.
-  const { context, page, open } = await openPage(browser, html, pictures, new Set(), { calm: true });
+  const { context, page, open } = await openPage(browser, html, pictures, new Set(), { calm: true, touch: true });
   try {
     const frame = await open(), parts = frame.locator(WORDS);
     if (!await parts.count()) return [];

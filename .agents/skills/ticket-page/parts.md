@@ -30,7 +30,8 @@
 - `doneWhen` is something a person can see. `who` is a person or a role.
 - A `gate` is a point where somebody says yes, at most 3. Nobody decided yet? Write `{ "idea": "…" }`. Never
   write an answer nobody gave. `open: true` only after somebody said yes.
-- `say` is a message ready to send, at most 400 characters. Write it as that person should read it.
+- `say` is a message ready to send, at most 400 characters. Write it as that person should read it. It shows
+  once the task can start.
 - The Ticket has a plan in `./ticket steps`? Write `"step": "receipt"` or `"receipt.test"` on a task or a `sub`
   instead of `done`, and check with `./ticket page check … --ticket POS-0042`. Publishing fills it in again.
 - `needs` and `tasks` never stand on one page. `needs` is for one to three simple things.
@@ -66,9 +67,10 @@ One case, one question, in the words of the person who has it.
 ```
 
 - `here` and `there` are places like the `look` of `help`: your own picture, or our app with `open` and `target`.
-  With `spot` also write `shows`: exactly the words in that place. One side has nothing? `{ "none": "No document yet" }`.
+  With `spot`, and on our app for `field:`, `switch:`, `check:`, `radio:`, `menu:` and `image:`, also write `shows`:
+  exactly the words in that place. One side has nothing? `{ "none": "No document yet" }`.
 - Never write whether they agree. The page compares what both sides show and draws `=`, `≠`, `→` or `…`.
-- `tested` is `true` only when somebody saw both screens for this case. `result`, `sent` and `kept` may be left out.
+- `tested` is `true` only when somebody saw both screens for this case. `sent` and `kept` may be left out.
 - The same word is there more than once, such as an amount? Use `spot` with `shows` for the one you mean.
 - One case is one situation: paid, held back, cancelled. Up to 6, each with 1 to 5 facts.
 - Use sample data on the pictures. A real person's name on one side is on the page too.
@@ -90,4 +92,5 @@ write an amount or a total.
 - `skip` drops rows that do not count, such as cancelled ones. The page says how many. Skip the same on both sides.
 - `fix.missing` stands on every row that only one side has, so write it for both sides: "Look on the other side".
 - One number has several lines? `"sum": true` adds them. An `.xlsx` file must be saved as CSV first.
+- `check` warns when a line has no number: it stands on the page as only on that side. Is it no document? `skip` it.
 - `page check` prints `match  6 of 7, ฿450.00 apart`. Say so to the person who asked, also when it is not good news.

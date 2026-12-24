@@ -175,11 +175,41 @@ test("tasks: the page says it in words, and a message keeps its lines", () => {
   assert.equal(new URL(link).origin + new URL(link).pathname, "https://line.me/R/share");
   assert.equal(new URL(link).searchParams.get("text"), "Hello & welcome,\nplease set the key.");
   assert.match(drawn, /<p class="msg">Hello &amp; welcome,\nplease set the key\.<\/p>/);
-  // The script is only for copying, and a page without this part has nothing of it.
+  // A page without this part has nothing of it.
   assert.doesNotMatch(draw(help(CASE)), /\.road/);
-  assert.equal(renderPage(parsePage(file(tasks(job("a"), job("b")), "plan", []), files).page!, pictures).split("<script").length - 1, 0);
+  // Without a message there is nothing to copy, but the page still follows the look of the app.
+  const quiet = renderPage(parsePage(file(tasks(job("a"), job("b")), "plan", []), files).page!, pictures);
+  assert.deepEqual([quiet.includes("startPlace"), quiet.includes("partSetups.tasks"), drawn.includes("partSetups.tasks")], [true, false, true]);
   for (const [n, words] of [[1, "1 task left"], [2, "2 tasks left"]] as const) assert.ok(draw(tasks(...Array.from({ length: n }, (_, i) => job(`t${i}`)), gate())).includes(words), words);
   staysText(text => tasks({ id: "a", title: text, who: [text.slice(0, 24)], doneWhen: text, sub: [{ what: text, done: 1, of: 2, note: text }], say: { to: text.slice(0, 24), text } }, { gate: text, decides: text, stop: { idea: text } }));
+});
+
+test("tasks: what is finished, waiting or cut is never hidden or counted wrong", () => {
+  // An open gate is a yes, not a task.
+  const drawn = draw(tasks(job("a", { done: true }), job("b", { done: true }), gate({ open: true }), job("c")));
+  for (const words of ["1 of 3 tasks left", "2 done"]) assert.ok(drawn.includes(words), words);
+  assert.doesNotMatch(draw(tasks(gate({ open: true }), job("a"))), /0 done/);
+  assert.deepEqual(problems(tasks(job("a", { done: true, sub: [{ what: "Items", done: 45, of: 120 }] }), job("b"))), [`${T}[0].sub[0]: is not finished, but its task is done, and the page folds a finished task away. Which one is right?`]);
+  assert.deepEqual(problems(tasks(job("a", { done: true, sub: [{ what: "Items", done: 120, of: 120 }, { what: "VAT", done: true }] }), job("b"))), []);
+  const say = { to: "Ann", text: "Hello" };
+  assert.deepEqual(warnings(tasks(job("a", { say }), job("b", { after: ["a"], say }))), [`${T}[1].say: does not show yet: the message comes with the task once it can start`]);
+  assert.match(draw(tasks(job("a"), job("b", { after: ["a", "a"] }))), /Waits for 1 task\b/);
+  assert.deepEqual(problems(tasks(job("a", { say: { to: "Ann", text: "Hello \ud83d" } }), job("b"))), [`${T}[0].say.text: has half a letter in it, such as an emoji that was cut. Write it again`]);
+  assert.deepEqual(problems(tasks(job("a", { say: { to: "Ann", text: "Hello 😀" } }), job("b"))), []);
+  const two = (th: string, en: string) => ({ th, en }), who = two("มะลิ", "Beam");
+  const both = renderPage(parsePage({ ...file(tasks({ id: "a", title: two("ก", "a"), who: [who], doneWhen: two("ก", "a") }, { id: "b", title: two("ข", "b") }), "plan", []), title: two("ก", "a"), summary: two("ก", "a") }, files).page!, pictures);
+  assert.match(both, /<i><span lang="th">ม<\/span><span lang="en">B<\/span><\/i>/);
+});
+
+test("tasks: steps that finish in another order do not stop a page", () => {
+  const plan = { approvedAt: 1, kinds: [{ key: "screens", name: "Screens", steps: [{ key: "build", name: "Build" }, { key: "test", name: "Test" }] }], parts: [{ key: "receipt", name: "receipt", kind: "screens", steps: [{ key: "build", state: "check" }, { key: "test", state: "done" }] }] };
+  const filled = (...items: Loose[]) => read(fillFromSteps(JSON.stringify(file(tasks(...items), "plan", [])), { ticket: "POS-0042", plan } as unknown as TicketSteps).source);
+  const build = job("build", { step: "receipt.build" }), test = job("test", { step: "receipt.test", after: ["build"] });
+  const { problems, warnings } = filled(build, test);
+  assert.deepEqual([problemLines(problems), problemLines(warnings)], [[], [`${T}[1]: is done, but "build" is not (from the step "receipt.build" of the Ticket). The page shows both that way`]]);
+  // Whether the small parts or the task are right, the Ticket knows better than this file.
+  assert.match(problemLines(filled(job("test", { step: "receipt.test", sub: [{ what: "Items", done: 45, of: 120 }] }), build).warnings).join(), /sub\[0\]: is not finished, but its task is done \(from the step "receipt\.test" of the Ticket\)/);
+  assert.deepEqual(problemLines(filled(build, gate({ open: true })).problems), [`${T}[1]: cannot be open: "build" is not done (from the step "receipt.build" of the Ticket)`]);
 });
 
 const A = { picture: "a.png", spot }, B = { picture: "b.png", spot };
@@ -194,7 +224,16 @@ test("pairs: the sign comes from what both sides show", () => {
     ["RCT-1", "RCT-1", "="], ["10,755.00", "10755", "="], ["฿60", "60.00 บาท", "="], ["60.00", "**60.00**", "="],
     ["60", "61", "≠"], ["(60)", "60", "≠"], ["-5", "5", "≠"], ["10,755.00", "10,575.00", "≠"],
     ["Transfer", "Savings 1234567890", "→"], ["0012", "12", "→"], ["1,23", "123", "→"], ["60", "Paid", "→"],
+    ["THB 10,755.00", "THB 17,055.00", "≠"], ["10,755.-", "10755 บาท", "="], ["−500.00", "500.00", "≠"], ["−500.00", "(500)", "="], ["+60", "60", "="], ["$60", "$70", "≠"], ["$60", "฿60", "→"], ["$60", "60", "="],
+    ["20261224123456789012", "20261224123456789013", "≠"], ["9007199254740993", "9007199254740992", "≠"], ["1.500", "1.50", "→"], ["1,500.10", "1500.1", "="], ["-0", "0", "="],
   ] as const) assert.equal(sign(here, there), is, `${here} and ${there}`);
+  // What differs for one reader decides, also when the first language agrees.
+  const words = (here: unknown, there: unknown) => signOf({ here: { shows: here }, there: { shows: there } } as unknown as PairsPart["cases"][0]["facts"][0]);
+  assert.equal(words({ th: "100 บาท", en: "100 baht" }, { th: "100 บาท", en: "900 baht" }), "≠");
+  assert.equal(words("100", { th: "100", en: "900" }), "≠");
+  assert.equal(words({ th: "โอน", en: "Transfer" }, { th: "โอน", en: "Bank" }), "→");
+  assert.equal(words({ th: "โอน", en: "Transfer" }, { th: "โอน", en: "Transfer" }), "=");
+  assert.equal(words({ th: "100" }, "100"), "=");
   const none = page(pairs(kase({}, { label: "Before", here: { ...A, shows: "Held" }, there: { none: "No document yet" } }))).parts[0] as PairsPart;
   assert.equal(signOf(none.cases[0].facts[0]), "…");
 });
@@ -217,6 +256,9 @@ test("pairs: the words come from the target, and the command knows both places",
   assert.deepEqual((page(part).parts[0] as PairsPart).cases[0].facts[0].here, { ...taken, act: "look", shows: "10,755.00" });
   assert.deepEqual(looksOf(part).map(({ at, side }) => [at, side]), [[".cases[0].facts[0].here", "here"], [".cases[0].facts[0].there", "there"]]);
   assert.match(problems(pairs(kase({}, { label: "Total", here: find(`text:${"long ".repeat(12)}`), there: { ...B, shows: "60" } }))).join(), /here\.shows: is missing: the name in "target" is too long/);
+  // The name of a field is not the amount in it.
+  for (const target of ["field:Total", "switch:Tax included", { th: "field:ยอด", en: "field:Total" }]) assert.match(problems(pairs(kase({}, { label: "Total", here: find(target), there: find("text:60") }))).join(), /here\.shows: is missing: what stands in it now/);
+  assert.doesNotMatch(problems(pairs(kase({}, { label: "Total", here: find("field:Total", { shows: "60" }), there: find("text:60") }))).join(), /shows/);
   // One side has nothing to look at, so only one picture is taken.
   assert.equal(looksOf(pairs(kase({}, { label: "Total", here: { none: "-" }, there: { ...B, shows: "60" } }))).length, 1);
   assert.deepEqual(pagePictures(page(pairs(kase()))), ["a.png", "b.png"]);

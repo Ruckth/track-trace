@@ -166,7 +166,7 @@ test("a phone sends the message in LINE, and a refused copy opens it", async () 
 });
 
 for (const [colorScheme, device] of LOOKS) test(`what is left is accessible and plain (${device === phone ? "phone" : "computer"}, ${colorScheme})`, async () => {
-  const ready = { ...TASKS, items: TASKS.items.map(item => "gate" in item ? { ...item, stop: "One total is wrong", back: "Close the menu" } : item.id === "first" ? item : { ...item, done: true }) };
+  const ready = { ...TASKS, items: TASKS.items.map(item => "gate" in item ? { ...item, stop: "One total is wrong", back: "Close the menu" } : item.id === "first" ? item : { ...item, done: true, sub: item.sub?.map(sub => sub.of ? { ...sub, done: sub.of } : sub) }) };
   for (const [name, part] of [["tasks", TASKS], ["tasks-ready", ready]] as const) {
     await publish(name, [part]);
     const { page, errors } = await open("chromium", name, { ...device, colorScheme, reducedMotion: "reduce" });
