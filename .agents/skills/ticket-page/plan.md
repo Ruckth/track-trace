@@ -1,0 +1,65 @@
+# Plan: what we will build, before it is built
+
+For the person who has to say yes. They try the design, choose, and see what it does and costs.
+`page new plan` writes a complete example that runs: `plan.json` and `design.html`. Change both.
+A Plan needs `design` or `flow`. Every other part is optional; use only what helps to decide.
+
+## Start from the real screen
+
+When the app already has the screen, do not draw it again:
+
+```bash
+./ticket page grab scene:ticket-new --out ./my-plan --name ticket --device computer
+```
+
+It adds the screen to `design.html` as `<template data-screen="ticket">`, with small pictures and a
+`data-a` name on every button and field, and prints those names. `--name` is the name in
+`screens`. `--part "dialog:…"` takes one part, `--tap` presses something first. Then change only
+what is new in that HTML. No script is needed: the last name in `do` leads to the next screen, and
+`data-go="other"` on a button leads to another one. Use `draw()` when more has to change.
+
+## `design.html`
+
+One file, at most 64 KB, everything inside it. Pictures are `{{name.png}}`, next to the file.
+
+| You write | It does |
+| --- | --- |
+| `const START = { … }` | What the design remembers at first. Every step starts from it plus its `set` |
+| `const ACT = { pay: value => share({ at: "done" }) }` | One line per action. `share` changes the state on both devices |
+| `function draw() { put(html) }` | Draws the whole screen each time. Only what changed is touched |
+| `data-a="pay"`, `data-a="time:2"` | A person can press it. The second one calls `time("2")` |
+| `data-fill="มะลิ ตัวอย่าง"` on a field | What the player types. A field calls its action with the text |
+| `data-busy="กำลังส่ง…"` | The button is busy for a moment, then it acts |
+| `data-k="sum"` | Glows once when its text changes |
+| `data-s="pay"` | Another value: a new screen that comes in, not the old one changed |
+
+You also have `state` (`at` is the screen, `answers` the choices), `device`, `language`, `still`,
+`svg(path, size)`, `bar()` (clock and battery) and these classes: `ph` `btn` `btn line` `row` `col`
+`mut` `tag amber|green|red|grey|soft` `in` `pop` `slide` `dots` `hl` `sheet` `shade` `dialog` `toast`.
+`--p` and `--s` are the main and the soft colour.
+
+The motion comes from the element: a field is typed into, a `role="switch"`, tab or `aria-pressed`
+choice changes at once, a button is pressed, something outside the view is swiped to. Never draw a
+hand or a cursor yourself.
+
+## The parts, each at most once
+
+| Part | Fields |
+| --- | --- |
+| `design` | `file`, `screens: { id: { on: "phone" or "computer", name, note, set?, do?, when? } }`, `routes: [{ name, icon, path: [id or { id, note?, set?, do? }], when? }]`, `size?` |
+| `decisions` | `questions: [{ id, prompt, show?, options: [{ id, label, hint?, icon? or colour?, recommended? }] }]` |
+| `merge` | `from`, `to`: `{ name, note? }`, `has: [text]`, `items: [text]`, `after?`, `rules: [{ do: "moves" or "first" or "stays", what }]` |
+| `flow` | `lanes: [text]`, `nodes: [{ id, lane, icon, label, note }]`, `routes: [{ label, path: [id], back? }]` |
+| `stages` | `items: [{ icon, title, get, done }]` |
+| `money` | `vat`, `items: [{ id, icon, label, hint?, price, per?, fixed? or on? or when? }]`, `pay: [{ share, label }]`, `note?` |
+| `numbers`, `chips` (`icon`, `label`), `tech` (`what`, `how`) | `items`, for `tech` it is `rows` |
+
+- `do` names what a person does on that screen, in order, by its `data-a`. An empty list means time passes.
+- Always show one way where it says no: a wrong slip, no money, no internet.
+- `when: { "how": "qr" }` shows a screen, a way or a price only with that answer.
+- A question is something only they can decide. At most three, each with what you recommend.
+- `money`: only prices somebody gave you. The page counts the total.
+
+`page check` plays every way and every choice, names a `data-a` that is not there, and puts all
+screens on `.look/design.jpg`. Look at it once: is it the right app, is every word true, is no real
+person's data there?

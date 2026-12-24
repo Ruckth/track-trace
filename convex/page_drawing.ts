@@ -9,10 +9,10 @@ import { INLINE_BYTES, packImage, unpackImage } from "./image_transfer";
 import type { TemplatePictureResult } from "./page_image_actions";
 import { IMAGE_ERRORS } from "../shared/image-optimization";
 import type { PagePicture } from "../shared/page-templates/draw";
-import { pagePictures, pageTitle, parsePage, problemLines } from "../shared/page-templates/parse";
+import { hasPrice, pagePictures, pageTitle, parsePage, problemLines } from "../shared/page-templates/parse";
 import { firstPicture, paperPlaces, renderPage } from "../shared/page-templates/render";
 import type { PageProblem } from "../shared/page-templates/types";
-import { PAGE_SOURCE, sha256Hex, TEMPLATE_ENTRY, type PageTitle } from "../shared/ticket-pages";
+import { isPageHtml, PAGE_SOURCE, sha256Hex, TEMPLATE_ENTRY, type PageTitle } from "../shared/ticket-pages";
 
 /** Mistakes in the content file, each with its place, for whoever wrote it. */
 export class PageContentError extends Error {
@@ -24,7 +24,7 @@ export class PageContentError extends Error {
 }
 
 export type DrawnFile = { path: string; blob: Blob; size: number; sha256: string; rasterType?: string };
-export type DrawnPage = { template: { name: string; title: PageTitle; preview?: string }; files: DrawnFile[] };
+export type DrawnPage = { template: { name: string; title: PageTitle; preview?: string; priced?: true }; files: DrawnFile[] };
 
 /** Small pictures share a call; the calls run side by side. */
 const TOGETHER = 6, TOGETHER_BYTES = 1024 * 1024, CALLS = 3;
@@ -45,7 +45,9 @@ async function storedFile(path: string, bytes: Uint8Array<ArrayBuffer>, rasterTy
 }
 
 export async function drawPage(ctx: ActionCtx, source: string, sent: readonly { path: string; blob: Blob }[]): Promise<DrawnPage> {
-  const parsed = parsePage(source, Object.fromEntries(sent.map(file => [file.path, { width: 0, height: 0 }])));
+  // A plan has one file of code for its live design. It is only ever shown inside a locked frame of the page.
+  const designs = Object.fromEntries(await Promise.all(sent.filter(file => isPageHtml(file.path)).map(async file => [file.path, await file.blob.text()] as const)));
+  const parsed = parsePage(source, Object.fromEntries(sent.filter(file => !isPageHtml(file.path)).map(file => [file.path, { width: 0, height: 0 }])), { designs });
   if (!parsed.page) throw new PageContentError(parsed.problems);
   const { page } = parsed, inside = firstPicture(page), places = paperPlaces(page);
   // Only pictures the page shows are kept.
@@ -76,16 +78,16 @@ export async function drawPage(ctx: ActionCtx, source: string, sent: readonly { 
   await Promise.all(Array.from({ length: CALLS }, work));
   if (problems.length) throw new PageContentError(problems);
 
-  const encoder = new TextEncoder();
+  const encoder = new TextEncoder(), used = page.parts.filter(part => part.type === "design");
   // The order of the files is part of the page's identity, so it may not depend on which call came back first.
   const pictures = [...files.values()].sort((a, b) => a.path < b.path ? -1 : 1);
   return {
-    template: { name: page.template, title: pageTitle(page), ...(preview ? { preview } : {}) },
+    template: { name: page.template, title: pageTitle(page), ...(preview ? { preview } : {}), ...(hasPrice(page) ? { priced: true as const } : {}) },
     files: [
       ...pictures,
       await storedFile(TEMPLATE_ENTRY, encoder.encode(renderPage(page, forPage))),
-      // Everything needed to draw it again: the content file as it was sent, and which picture became which file.
-      await storedFile(PAGE_SOURCE, encoder.encode(JSON.stringify({ content: source, pictures: Object.fromEntries(Object.entries(names).sort(([a], [b]) => a < b ? -1 : 1)) }))),
+      // Everything needed to draw it again: the content file and the design as they were sent, and which picture became which file.
+      await storedFile(PAGE_SOURCE, encoder.encode(JSON.stringify({ content: source, pictures: Object.fromEntries(Object.entries(names).sort(([a], [b]) => a < b ? -1 : 1)), ...(used.length ? { designs: Object.fromEntries(used.map(part => [part.file, part.code])) } : {}) }))),
     ],
   };
 }

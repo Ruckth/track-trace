@@ -151,6 +151,7 @@ async function contractText(argv: string[], target: Deployment): Promise<Outcome
     "page new": () => commandText.pageStarted(value as never),
     "page check": () => commandText.pageChecked(value as never),
     "page names": () => commandText.pageNames(value as never),
+    "page grab": () => commandText.pageGrabbed(value as never),
     "page publish": () => commandText.published(value as never),
     "page list": () => commandText.pages(value as never),
     "page share": () => commandText.sharedPage(value as never),

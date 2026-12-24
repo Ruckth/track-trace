@@ -121,7 +121,7 @@ export const commandText = {
     [`valid, not created: project ${ticket.project ?? "(only one)"}, ${ticket.media.length} images`, `Title: ${oneLine(ticket.title)}`, ...(ticket.description ? ["Description:", indented(ticket.description)] : [])].join("\n"),
   attached: ({ ticket }: { ticket: { ticket: string; version: number; mediaCount: number } }) => `${ticket.ticket} now has ${ticket.mediaCount} files, version ${ticket.version}`,
   pageStarted: (page: { file: string; files: string[]; help: string }) =>
-    `created ${page.file}${page.files.length > 1 ? ` and ${page.files.length - 1} sample pictures` : ""}\nhelp   ${page.help}\nnext   change the file, then ./ticket page check ${page.file}`,
+    `created ${page.file}${page.files.includes("design.html") ? " and design.html" : page.files.length > 1 ? ` and ${page.files.length - 1} sample pictures` : ""}\nhelp   ${page.help}\nnext   change the file, then ./ticket page check ${page.file}`,
   pageChecked: (page: { template: string; page: string; sheet?: string[]; steps: number; moves: number; pictures: number; took: number; sameSheet?: boolean; codeBytes: number; warnings: string[]; played: boolean }) =>
     [`ok     ${page.template}, ${[page.steps && `${page.steps} steps`, page.moves && `${page.moves} moves`, `${page.pictures} pictures`].filter(Boolean).join(", ")}, ${Math.ceil(page.codeBytes / 1024)} KB without pictures${page.took ? `, ${page.took} moves taken now` : page.moves ? ", nothing taken again" : ""}`,
       ...(page.sheet ?? []).map((sheet, index) => `sheet  ${sheet}${page.sameSheet ? "   the same as before" : "   look at this once"}`), `page   ${page.page}`,
@@ -130,6 +130,10 @@ export const commandText = {
     [[screen.address, screen.as, screen.device, screen.lang].filter(Boolean).join("  "),
       ...nameLines(screen.groups),
       ...(screen.scenes.length ? [`prepared screens: ${screen.scenes.map(name => `scene:${name}`).join(", ")}`] : [])].join("\n"),
+  pageGrabbed: (grab: { file: string; screen: string; on: string; bytes: number; limit: number; pictures: string[]; names: string[]; different?: number; look: string; warnings: string[] }) =>
+    [`added  screen "${grab.screen}" (${grab.on}) to ${grab.file}, ${Math.ceil(grab.bytes / 1024)} of ${grab.limit / 1024} KB${grab.pictures.length ? `, ${grab.pictures.length} pictures` : ""}`,
+      `look   ${grab.look}   left the app, right the design${grab.different === undefined ? "" : `: ${grab.different}% is different`}`,
+      ...(grab.names.length ? [`data-a ${grab.names.join(" | ")}`] : []), ...grab.warnings.map(warning => `warn   ${warning}`)].join("\n"),
   published: (page: ShownPage & { ticket: string; created: boolean; fileCount: number; warnings?: string[] }) =>
     [pageAddress(page), `${page.created ? "published" : "already published"} on ${page.ticket}${page.audience ? ` for ${OPENS[page.audience]}` : ""}, ${page.fileCount} files, page ${page.pageId}`,
       ...(page.warnings ?? []).map(warning => `warn   ${warning}`)].join("\n"),

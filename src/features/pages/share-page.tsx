@@ -5,6 +5,7 @@ import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
 import { Dialog, DialogFooter } from "@/components/ui/dialog";
+import { Notice } from "@/components/ui/notice";
 import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { currentNotices, UNDO_MS } from "@/features/tickets/operation-notices";
@@ -15,7 +16,7 @@ import { useSharePage } from "./adapters/pages";
 import { usePageCopy } from "./page-copy";
 
 type Audience = "customer" | "link" | "staff";
-export type SharedPage = { _id: Id<"ticketPages">; template?: string; audience?: "staff" | "customer" };
+export type SharedPage = { _id: Id<"ticketPages">; template?: string; audience?: "staff" | "customer"; priced?: true };
 /** A page without an audience of its own opens for anyone with the link. */
 const audienceOf = (page: SharedPage): Audience => page.audience ?? "link";
 
@@ -89,6 +90,7 @@ export function SharePage({ ticketId, page, name, hasCustomer }: { ticketId: Id<
             </Choice>;
           })}
         </div>
+        {page.priced && audience === "link" && <Notice tone="warning">{copy.priceOpen}</Notice>}
         {!hasCustomer && <p className="text-xs text-muted-foreground">{copy.noCustomer}</p>}
         {tells && <Field label={copy.message}>
           <Textarea rows={2} maxLength={2000} value={message} onChange={event => setMessage(event.target.value)} />

@@ -1,0 +1,3 @@
+.lead2{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;justify-content:space-between;margin-top:12px}
+.ctl{display:flex;gap:8px}
+@container(max-width:599px){.lead2{margin-top:10px;gap:8px}}

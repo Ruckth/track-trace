@@ -4,6 +4,7 @@ import { html, jsonScript, trusted, type Html } from "./html";
 import { pagePictures, viewsOf } from "./parse";
 import { drawChecks, drawCompare, drawLinks, drawNeeds, drawNumbers } from "./parts/facts";
 import { drawHelp, drawStart, drawStates } from "./parts/guide";
+import { drawChips, drawDecisions, drawDesign, drawFlow, drawMerge, drawMoney, drawStages, drawTech } from "./parts/plan";
 import { drawSteps } from "./parts/steps";
 import { STYLES, type StyleFile } from "./styles.generated";
 import { LANGUAGE_NAMES, pageDate } from "./words";
@@ -23,10 +24,18 @@ const PARTS: { [T in PartType]: PartRule<T> } = {
   checks: { styles: ["checks"], scripts: [], draw: drawChecks },
   needs: { styles: ["needs"], scripts: [], draw: drawNeeds },
   links: { styles: ["links"], scripts: [], draw: drawLinks },
+  design: { styles: ["design", "lead"], scripts: ["core", "choices", "design"], draw: drawDesign },
+  decisions: { styles: ["decisions"], scripts: ["core", "choices"], draw: drawDecisions },
+  merge: { styles: ["merge"], scripts: ["core", "merge"], draw: drawMerge },
+  flow: { styles: ["flow", "lead"], scripts: ["core", "choices", "flow"], draw: drawFlow },
+  stages: { styles: ["stages"], scripts: ["core", "stages"], draw: drawStages },
+  money: { styles: ["money"], scripts: ["core", "choices", "sums", "money"], draw: drawMoney },
+  chips: { styles: ["chips"], scripts: [], draw: drawChips },
+  tech: { styles: ["tech"], scripts: ["core"], draw: drawTech },
 };
 
-/** The picture that is part of the page file itself, so the first thing a reader sees needs no second trip. */
-export const firstPicture = (page: TemplatePage): string | undefined => pagePictures(page)[0];
+/** The picture that is part of the page file itself, so the first thing a reader sees needs no second trip. A design gets its pictures by address. */
+export const firstPicture = (page: TemplatePage): string | undefined => pagePictures({ ...page, parts: page.parts.filter(part => part.type !== "design") })[0];
 
 /** A place whose colour the page needs: typed text is covered with it first. A new photo takes the colour beside it, because the list grows. */
 export type PaperPlace = { picture: string; box: Box; beside: boolean };

@@ -1,7 +1,7 @@
 // What a content file may ask of the app, and what the page tools do with it. The
 // browser part is in tests/browser/page-tools.test.ts.
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -105,8 +105,10 @@ test("the skill is short, both programs find it, and its example is right", () =
   for (const [, file] of skill.matchAll(/\]\((\w+\.md)\)/g)) {
     assert.ok(existsSync(join(folder, file)), file);
     // The example that `page new` writes for it names things on the app's screens, and nothing measured.
-    const example = readFileSync(join(root, `scripts/ticket/examples/${file.replace(".md", "-app")}`, file.replace(".md", ".json")), "utf8");
-    assert.deepEqual(problemLines(parsePage(example, {}, { toTake: true }).problems), [], file);
-    assert.doesNotMatch(example, /"(?:spot|on|from|picture|taken)":/);
+    const examples = join(root, `scripts/ticket/examples/${file.replace(".md", "-app")}`), example = readFileSync(join(examples, file.replace(".md", ".json")), "utf8");
+    const designs = Object.fromEntries(readdirSync(examples).filter(name => name.endsWith(".html")).map(name => [name, readFileSync(join(examples, name), "utf8")]));
+    assert.deepEqual(problemLines(parsePage(example, {}, { toTake: true, designs }).problems), [], file);
+    // A place is always a list of numbers. The screens of a plan also have an "on": the device.
+    assert.doesNotMatch(example, /"(?:spot|on|from)":\s*\[|"(?:picture|taken)":/);
   }
 });

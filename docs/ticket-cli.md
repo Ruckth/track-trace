@@ -120,7 +120,7 @@ Removing either setting closes both addresses. Rules and storage are in
 | `update <TICKET...>` | `--status`, `--assignee`, `--urgency 1-100\|none`, `--tag`, `--untag` (one name each; repeat for more), `--archive`, `--restore`, `--title`, `--description`, `--expected-version`. |
 | `reply <TICKET> <text>` | Message to the customer. `--ask` waits for their answer, `--status` applies in the same transaction, `--link`, `--request-id`. A retry with the same id changes nothing that was already done, the status included. |
 | `attach`, `page publish`, `page share`, `page list`, `page revoke` | Images and [hosted pages](#hosted-pages). |
-| `page new`, `page names`, `page check` | [Template pages](page-templates.md): one content file becomes a page, with pictures taken from the app on this computer. |
+| `page new`, `page names`, `page grab`, `page check` | [Template pages](page-templates.md): one content file becomes a page, with pictures taken from the app on this computer. |
 | `steps`, `ask`, `answers` | [Steps](#steps-of-a-big-ticket) and [customer questions](#customer-questions). They print compact JSON. |
 | `run <file.mjs\|->` | JavaScript with `tt`, the SDK client. If it fails, what it printed before is still shown. |
 | `login`, `whoami`, `logout` | The [staff session](#sign-in-and-session-storage). |

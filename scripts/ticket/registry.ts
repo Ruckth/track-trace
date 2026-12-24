@@ -245,7 +245,7 @@ export const COMMAND_REGISTRY = [
     authentication: "none",
     interactive: false,
     arguments: [
-      { name: "template", description: "result.", required: true },
+      { name: "template", description: "guide, plan or result.", required: true },
       { name: "folder", description: "Where to put the content file.", required: true },
     ],
     options: [{ name: "--own-pictures", description: "An example with picture files of your own instead of names on the app's screens." }],
@@ -269,6 +269,22 @@ export const COMMAND_REGISTRY = [
       { name: "--device", value: "phone|computer", description: "Default: phone." },
       { name: "--lang", value: "th|en", description: "Default: th." },
       { name: "--tap", value: "button:Name", description: "Press this first, for example to open a dialog; repeat in order. \"field:Name=words\" types, \"file:sample:slip\" attaches.", repeatable: true },
+    ],
+  },
+  {
+    name: "page grab",
+    summary: "Copy a screen of the local app into the design file of a plan, as plain HTML to change. Every button and field gets a data-a name.",
+    authentication: "none",
+    interactive: false,
+    arguments: [{ name: "address", description: "An address in the app such as /customer, or a prepared screen such as scene:resolved.", required: true }],
+    options: [
+      { name: "--out", value: "folder", description: "The folder of the plan. The screen is added to design.html there." },
+      { name: "--name", value: "screen", description: "The name of the screen in the plan. Default: screen." },
+      { name: "--part", value: "dialog:Name", description: "Only this part of the screen: dialog:, region:, group:, list:, item: or form: and its name." },
+      { name: "--as", value: "person", description: "Who is signed in: customer or staff. Track Trace takes it from the address." },
+      { name: "--device", value: "phone|computer", description: "Default: phone." },
+      { name: "--lang", value: "th|en", description: "Default: th." },
+      { name: "--tap", value: "button:Name", description: "Press this first; repeat in order. Written like in page names.", repeatable: true },
     ],
   },
   {

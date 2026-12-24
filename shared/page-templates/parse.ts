@@ -4,18 +4,20 @@ import { Checker } from "./checker";
 import { plainText } from "./html";
 import { PAGE_ICONS } from "./icon-names";
 import { TEMPLATE_LIMITS as LIMIT } from "./limits";
+import { checkPlan, PLAN_PARTS } from "./parse-plan";
 import {
   ACTS, AREA_KINDS, LANGUAGES, PAGE_DEVICES, STATE_COLOURS, TARGET_KINDS, type Act, type Box, type ChecksPart, type ComparePart, type HelpPart, type LinksPart, type Move, type NeedsPart, type NumbersPart,
   type PageLanguage, type PagePart, type ParsedPage, type PartType, type PictureSize, type Shot, type StartPart, type StatesPart, type Step, type StepsPart, type TemplateName, type TemplatePage, type View,
 } from "./types";
 
-export const TEMPLATES: readonly TemplateName[] = ["guide", "result"];
+export const TEMPLATES: readonly TemplateName[] = ["guide", "plan", "result"];
 
 type PartRule = "must" | "optional";
 /** Which parts a template may have. */
 export const TEMPLATE_PARTS: Record<TemplateName, Partial<Record<PartType, PartRule>>> = {
   guide: { steps: "must", start: "optional", states: "optional", help: "optional" },
-  result: { steps: "optional", compare: "optional", numbers: "optional", checks: "must", needs: "optional", links: "optional" },
+  plan: { design: "optional", decisions: "optional", merge: "optional", flow: "optional", numbers: "optional", stages: "optional", money: "optional", chips: "optional", tech: "optional" },
+  result: { steps: "optional", merge: "optional", compare: "optional", numbers: "optional", checks: "must", needs: "optional", links: "optional" },
 };
 
 /** Which extra places an action needs. */
@@ -34,6 +36,8 @@ const PLACES: Record<Act, { on: PartRule | "never"; from: "optional" | "never" }
 const has = (object: object, key: string) => Object.prototype.hasOwnProperty.call(object, key);
 
 export type PictureSizes = Readonly<Record<string, PictureSize>>;
+/** The text of every design file next to the content file. */
+export type DesignFiles = Readonly<Record<string, string>>;
 
 /** Actions that change a control. On an own picture nobody can find the control by its text. */
 const CONTROLS: readonly Act[] = ["switch", "check", "attach"];
@@ -49,7 +53,10 @@ class PageReader extends Checker {
   private readonly sectionIds = new Set<string>();
   private readonly toSections: { at: string; id: string }[] = [];
 
-  constructor(private readonly files: PictureSizes, private readonly toTake: boolean) { super(); }
+  constructor(private readonly files: PictureSizes, private readonly designs: DesignFiles, private readonly toTake: boolean) { super(); }
+
+  design(name: string) { return has(this.designs, name) ? this.designs[name] : undefined; }
+  designNames() { return Object.keys(this.designs); }
 
   /** Who looks at the app, on what, and in which language. */
   readScreen(value: unknown) {
@@ -271,6 +278,7 @@ const PARTS: { [K in PartType]: Reader<Extract<PagePart, { type: K }>> } = {
       };
     }),
   }) },
+  ...PLAN_PARTS,
   compare: { fields: ["items"], read: (check, at, input): Omit<ComparePart, "type" | "heading"> => ({
     items: check.list(`${at}.items`, input.items, { max: LIMIT.compares }, (value, place) => {
       const item = check.fields(place, value, ["before", "after"]);
@@ -331,7 +339,7 @@ function pageDate(check: Checker, value: unknown) {
 function parts(check: PageReader, template: TemplateName, value: unknown): PagePart[] {
   const rules = TEMPLATE_PARTS[template];
   const allowed = Object.keys(rules) as PartType[];
-  const seen = new Set<PartType>();
+  const seen = new Set<PartType>(), places = new Map<PagePart, string>();
   const read = check.list("parts", value, { max: LIMIT.parts }, (item, at): PagePart | undefined => {
     const type = item && typeof item === "object" && !Array.isArray(item) ? (item as { type?: unknown }).type : undefined;
     if (item && typeof item === "object" && !Array.isArray(item) && type !== undefined && has(PARTS, String(type)) && !allowed.includes(type as PartType)) {
@@ -345,10 +353,14 @@ function parts(check: PageReader, template: TemplateName, value: unknown): PageP
     seen.add(known);
     const rule = PARTS[known];
     const input = check.fields(at, item, ["type", "heading", ...rule.fields]);
-    return { type: known, ...check.optional(at, input, { heading: LIMIT.heading }), ...rule.read(check, at, input) } as PagePart;
+    const part = { type: known, ...check.optional(at, input, { heading: LIMIT.heading }), ...rule.read(check, at, input) } as PagePart;
+    places.set(part, at);
+    return part;
   }).filter((part): part is PagePart => !!part);
   if (Array.isArray(value)) for (const type of allowed) if (rules[type] === "must" && !seen.has(type)) check.fail("parts", `needs a "${type}" part`);
   if (template === "result" && Array.isArray(value) && !seen.has("steps") && !seen.has("compare")) check.fail("parts", 'needs "steps" or "compare". A page is never only text');
+  if (template === "plan" && Array.isArray(value) && !seen.has("design") && !seen.has("flow")) check.fail("parts", 'needs "design" or "flow". A page is never only text');
+  checkPlan(check, read, places);
   return read;
 }
 
@@ -356,8 +368,8 @@ function parts(check: PageReader, template: TemplateName, value: unknown): PageP
  * Checks a content file against the pictures that come with it. Pure, so the
  * command and the server give the same answer.
  */
-export function parsePage(source: unknown, files: PictureSizes, { toTake = false }: { /** Before the command took its pictures: only the instructions are checked. */ toTake?: boolean } = {}): ParsedPage {
-  const check = new PageReader(files, toTake);
+export function parsePage(source: unknown, files: PictureSizes, { toTake = false, designs = {} }: { designs?: DesignFiles; /** Before the command took its pictures: only the instructions are checked. */ toTake?: boolean } = {}): ParsedPage {
+  const check = new PageReader(files, designs, toTake);
   let json = source;
   if (typeof source === "string") {
     if (new TextEncoder().encode(source).length > LIMIT.jsonBytes) return failed(check, "", `is larger than ${LIMIT.jsonBytes / 1024} KB`);
@@ -403,12 +415,15 @@ export function pageTitle({ title, languages }: TemplatePage): PageTitle {
   return languages.length === 2 ? { th: words("th"), en: words("en") } : words(languages[0]);
 }
 
+/** Whether a page says what something costs. Who can open it deserves a second look then. */
+export const hasPrice = (page: TemplatePage) => page.parts.some(part => part.type === "money");
+
 /** What a move looks like in each language of the page. */
 export const viewsOf = (move: Move): View[] => move.english ? [move, move.english] : [move];
 
 /** Every picture a page shows, in reading order. */
 export function pagePictures(page: TemplatePage): string[] {
   const names = page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items.flatMap(item => item.moves.flatMap(move => viewsOf(move).map(view => view.picture))))
-    : part.type === "compare" ? part.items.flatMap(item => [item.before.picture, item.after.picture]) : []);
+    : part.type === "compare" ? part.items.flatMap(item => [item.before.picture, item.after.picture]) : part.type === "design" ? part.pictures : []);
   return [...new Set(names)];
 }

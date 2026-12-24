@@ -37,7 +37,7 @@ type Ctx = QueryCtx | MutationCtx;
 type AnyActor = Actor<Id<"customers">>;
 
 const manifestValidator = v.array(v.object({ path: v.string(), size: v.number(), sha256: v.string(), rasterType: v.optional(v.string()) }));
-const templateValidator = v.object({ name: v.string(), title: v.union(v.string(), v.object({ th: v.string(), en: v.string() })), preview: v.optional(v.string()) });
+const templateValidator = v.object({ name: v.string(), title: v.union(v.string(), v.object({ th: v.string(), en: v.string() })), preview: v.optional(v.string()), priced: v.optional(v.literal(true)) });
 
 /** Everybody else reads a page's source as data, so its type says no more than that. */
 const storedType = (file: Pick<PageManifestEntry, "path" | "rasterType">) => file.rasterType ?? pageContentType(file.path) ?? "application/json; charset=utf-8";
@@ -73,7 +73,7 @@ export function publishedPage(ticket: Doc<"tickets">, row: Doc<"ticketPages">, s
     ticket: formatTicketNumber(ticket.ticketNumber, ticket.projectKey),
     ...(url ? { url } : {}),
     ...(row.audience ? { audience: row.audience } : {}),
-    ...(row.template && row.title !== undefined ? { template: row.template, title: row.title, ...(app && staff ? { appUrl: `${app}/staff${place}` } : {}), ...(app && staff && row.audience === "customer" ? { customerUrl: outsideLine(`${app}/customer${place}`) } : {}) } : {}),
+    ...(row.template && row.title !== undefined ? { template: row.template, title: row.title, ...(staff && row.priced ? { priced: true as const } : {}), ...(app && staff ? { appUrl: `${app}/staff${place}` } : {}), ...(app && staff && row.audience === "customer" ? { customerUrl: outsideLine(`${app}/customer${place}`) } : {}) } : {}),
   };
 }
 
@@ -269,7 +269,7 @@ export const reservePage = mutationOperation({
     await requireRoom();
     const pageId = await ctx.db.insert("ticketPages", {
       ticketId: ticket._id, projectId: ticket.projectId, requestId, ...actorFields(actor), sessionId: session._id,
-      ...(audience ? { audience } : {}), ...(args.template ? { template: args.template.name, title: args.template.title, ...(args.template.preview ? { preview: args.template.preview } : {}) } : {}), inputDigest, entryPath: bundle.entry, manifest, files: [], discarded: [], totalBytes: bundle.totalBytes,
+      ...(audience ? { audience } : {}), ...(args.template ? { template: args.template.name, title: args.template.title, ...(args.template.preview ? { preview: args.template.preview } : {}), ...(args.template.priced ? { priced: true as const } : {}) } : {}), inputDigest, entryPath: bundle.entry, manifest, files: [], discarded: [], totalBytes: bundle.totalBytes,
       state: "staging", expiresAt: now + STAGING_TTL_MS, createdAt: now, updatedAt: now,
     });
     // The page's own id and content name its folder, so nothing ever lands in the folder of another version.

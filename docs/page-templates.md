@@ -2,11 +2,13 @@
 
 A template page explains work with real pictures. You write one JSON content file;
 the drawing code makes the page: layout, motion, dark mode, print and accessibility
-are already there. Do not write HTML, styles or scripts for it.
+are already there. Do not write HTML, styles or scripts for it. Only the live design of a
+Plan is a small HTML file of your own.
 
 | Template | Use it for | Needs |
 | --- | --- | --- |
 | `guide` | How to do something, step by step. Always in Thai, with English beside it when you want | `steps` |
+| `plan` | What will be built: a design to try, choices, how it works, what it costs | `design` or `flow` |
 | `result` | What changed after work is done | `checks`, and `steps` or `compare` |
 
 ## Make one
@@ -23,7 +25,8 @@ The first two commands work on this computer only and send nothing. `page check`
 2. takes the pictures the file asks for on the app that runs here (`pnpm dev`) and measures
    every place, see [Pictures from the app](#pictures-from-the-app),
 3. draws the page the server will draw, and plays it once in a locked frame on a phone size,
-4. makes one sheet with every move and its mark: `.look/sheet.jpg`.
+4. makes one sheet with every move and its mark: `.look/sheet.jpg`. For a design it plays every
+   way and every choice, and puts all screens on `.look/design.jpg`.
 
 Everything it makes goes to `.look/` next to your file. Your own files never change. Agents
 read the short version, [`.agents/skills/ticket-page`](../.agents/skills/ticket-page/SKILL.md).
@@ -155,6 +158,26 @@ Use sample data in pictures. Never show a real customer, phone number or account
 
 Limits are in `shared/page-templates/limits.ts`. They are short on purpose.
 
+## The live design of a Plan
+
+`design.html` stands next to `plan.json`. [plan.md](../.agents/skills/ticket-page/plan.md) has the
+fields and what the file can use. `./ticket page grab <screen> --out <folder> --name <id>` copies a
+real screen into it: only styles that matter, pictures made small, a `data-a` name on everything
+that can be pressed, at most 64 KB together. It tells how many points look different from the app.
+
+- The page puts the code in front of every step in the same state: `START` of the design, then every
+  `set` of the way so far. So a step looks the same from both sides.
+- The design runs in a frame inside the page with `sandbox="allow-scripts"`: no address of its own,
+  no storage, no network. It gets the state and says what the person did. The page listens only to its
+  own two frames, and all they can do is show another step. A design from another agent can
+  therefore show wrong things, but not read or send anything.
+- The kind of motion comes from the element (`design/helper.ts`), so a field is typed into and a
+  switch slides. Nobody chooses a motion in the JSON file.
+- Choices and switches of a page stay in the page. They are sent nowhere.
+- Prices are counted by `client/sums.ts`, on the server and in the page, in satang. The last payment
+  takes what rounding leaves. A page with a price warns before anybody with the link can open it.
+- What was sent is kept in the page's source, with the design, so the page can be drawn again.
+
 ## The page and the app
 
 A page runs in a locked frame and cannot store anything. `shared/page-messages.ts` has every
@@ -180,11 +203,13 @@ message between the two:
 | `scripts/ticket/page-template.ts` | The commands |
 | `scripts/pages/screen.ts`, `take.ts` | Finds a thing, does the action, takes the picture and measures it |
 | `scripts/pages/stage.ts`, `stage-file.ts` | Opens Track Trace's screens, or another project's |
-| `scripts/pages/sheet.ts`, `play.ts` | The sheet, and the check that the page plays |
+| `scripts/pages/sheet.ts`, `play.ts`, `play-design.ts` | The sheets, and the check that the page and its design play |
+| `scripts/pages/grab.ts`, `copy-screen.ts` | A real screen as the start of a design |
+| `shared/page-templates/design/` | What every design file gets: helper and styles |
 | `convex/page_drawing.ts` | The same drawing on the server, when a page is published |
 | `src/features/pages/page-viewer.tsx` | The page inside the app |
 
-After a change in `client/`, `style/` or `icon-names.ts` run `pnpm pages:build` and commit
+After a change in `client/`, `style/`, `design/` or `icon-names.ts` run `pnpm pages:build` and commit
 the `*.generated.ts` files; a test fails when they are old. The words are in the HTML
 itself, so a page also works on paper and without its script. The oldest phones are iOS 16.4
 and Chrome 111: write colour pairs as `light-dark()` in a `:root` rule only, the build

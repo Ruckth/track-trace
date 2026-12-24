@@ -1,0 +1,294 @@
+{
+ "template": "plan",
+ "version": 1,
+ "title": "Page templates for Tickets",
+ "summary": "The agent sends only the content. Track Trace draws the page, so it looks good and opens fast every time.",
+ "date": "2026-12-23",
+ "parts": [
+  {
+   "type": "design",
+   "heading": "Try the design",
+   "file": "ticket.html",
+   "screens": {
+    "share": {
+     "on": "computer",
+     "name": "Share the Plan",
+     "note": "Staff only, until you press Share.",
+     "do": [
+      "share"
+     ]
+    },
+    "issue": {
+     "on": "phone",
+     "name": "The customer sees it",
+     "note": "Inside their issue, with a picture.",
+     "do": [
+      "open"
+     ]
+    },
+    "choose": {
+     "on": "phone",
+     "name": "The customer answers",
+     "note": "The price changes with the answer.",
+     "set": {
+      "how": ""
+     },
+     "do": [
+      "how:qr",
+      "how:bank",
+      "send"
+     ]
+    },
+    "answered": {
+     "on": "computer",
+     "name": "The answer arrives",
+     "note": "In the Ticket, not in a chat."
+    },
+    "done": {
+     "on": "computer",
+     "name": "Share the Result",
+     "note": "The agent made the page.",
+     "do": [
+      "result"
+     ]
+    },
+    "see": {
+     "on": "phone",
+     "name": "The customer sees what changed",
+     "note": "One change at a time."
+    }
+   },
+   "routes": [
+    {
+     "name": "Plan",
+     "icon": "map",
+     "path": [
+      "share",
+      "issue",
+      "choose",
+      "answered"
+     ]
+    },
+    {
+     "name": "Result",
+     "icon": "circle-check",
+     "path": [
+      "done",
+      "see"
+     ]
+    }
+   ]
+  },
+  {
+   "type": "flow",
+   "heading": "How a page is made",
+   "lanes": [
+    "Agent",
+    "Track Trace",
+    "Reader"
+   ],
+   "nodes": [
+    {
+     "id": "write",
+     "lane": 0,
+     "icon": "file-text",
+     "label": "Writes content",
+     "note": "Text, choices and picture names. No page code."
+    },
+    {
+     "id": "check",
+     "lane": 1,
+     "icon": "shield-check",
+     "label": "Checks it",
+     "note": "Same rules on the agent's computer and on the server."
+    },
+    {
+     "id": "save",
+     "lane": 1,
+     "icon": "database",
+     "label": "Saves it",
+     "note": "On the Ticket, next to today's hosted pages."
+    },
+    {
+     "id": "draw",
+     "lane": 1,
+     "icon": "layout-template",
+     "label": "Draws it",
+     "note": "With our own code, so the browser can keep it."
+    },
+    {
+     "id": "open",
+     "lane": 2,
+     "icon": "smartphone",
+     "label": "Opens it",
+     "note": "In the Ticket, or from a link."
+    }
+   ],
+   "routes": [
+    {
+     "label": "Good file",
+     "path": [
+      "write",
+      "check",
+      "save",
+      "draw",
+      "open"
+     ]
+    },
+    {
+     "label": "File with a mistake",
+     "path": [
+      "write",
+      "check",
+      "write",
+      "check",
+      "save",
+      "draw",
+      "open"
+     ],
+     "back": "It names the exact part to fix. Nothing is published."
+    }
+   ]
+  },
+  {
+   "type": "numbers",
+   "heading": "What gets better",
+   "items": [
+    {
+     "label": "Your biggest guide",
+     "now": 22.8,
+     "to": 2.6,
+     "unit": "MB"
+    },
+    {
+     "label": "Files one guide can hold",
+     "now": 50,
+     "to": 120,
+     "unit": "files",
+     "note": "That guide has 85 pictures"
+    }
+   ]
+  },
+  {
+   "type": "stages",
+   "heading": "Build order",
+   "items": [
+    {
+     "icon": "list-checks",
+     "title": "Base + Result",
+     "get": "Publish and open the first template.",
+     "done": "Three real Tickets have a Result page."
+    },
+    {
+     "icon": "book-open",
+     "title": "Guide",
+     "get": "The step player, in Thai and English.",
+     "done": "Your class booking guide works on a phone."
+    },
+    {
+     "icon": "map",
+     "title": "Plan",
+     "get": "Live design, choices, diagram and price.",
+     "done": "An answer on the page shows in the Ticket."
+    },
+    {
+     "icon": "search-check",
+     "title": "Check",
+     "get": "Heat table and marked screens.",
+     "done": "Customers cannot open a staff page."
+    },
+    {
+     "icon": "layers",
+     "title": "Flexible",
+     "get": "Move, hide and add parts yourself.",
+     "done": "Old pages still look the same."
+    }
+   ]
+  },
+  {
+   "type": "decisions",
+   "heading": "Your decisions",
+   "questions": [
+    {
+     "id": "staff",
+     "prompt": "Who can open a Check page?",
+     "options": [
+      {
+       "id": "staff",
+       "icon": "lock",
+       "label": "Staff only",
+       "hint": "You can still share one",
+       "recommended": true
+      },
+      {
+       "id": "link",
+       "icon": "link",
+       "label": "Anyone with the link"
+      }
+     ]
+    },
+    {
+     "id": "who",
+     "prompt": "Who can answer a Plan?",
+     "options": [
+      {
+       "id": "signed",
+       "icon": "user-check",
+       "label": "The signed-in customer",
+       "recommended": true
+      },
+      {
+       "id": "any",
+       "icon": "link",
+       "label": "Anyone with the link"
+      }
+     ]
+    },
+    {
+     "id": "thai",
+     "prompt": "Which language must a Guide have?",
+     "options": [
+      {
+       "id": "th",
+       "icon": "languages",
+       "label": "Thai",
+       "hint": "English is optional",
+       "recommended": true
+      },
+      {
+       "id": "both",
+       "icon": "book-open",
+       "label": "Thai and English"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "tech",
+   "heading": "Technical details",
+   "rows": [
+    {
+     "what": "`shared/page-templates.ts`",
+     "how": "New. Parts, limits and checks used by the server, the CLI and the screens."
+    },
+    {
+     "what": "`ticketPages`",
+     "how": "Two optional fields: template and version. Old pages are not touched."
+    },
+    {
+     "what": "Publish route and CLI",
+     "how": "`page publish` accepts a content file. `page template` prints an empty one. `--dry-run` checks without sending."
+    },
+    {
+     "what": "`/p/<key>` in the app",
+     "how": "A small separate page, so customers don't load the whole workspace."
+    },
+    {
+     "what": "Live design",
+     "how": "One small HTML file, in the same sandbox as hosted pages today."
+    }
+   ]
+  }
+ ]
+}

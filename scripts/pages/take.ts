@@ -201,6 +201,29 @@ export async function takePictures(source: string, folder: string, look: string,
   return { source: JSON.stringify(draft), warnings, took };
 }
 
+/** Every name, once the screen has loaded. */
+export async function namesWhenReady(screen: Screen) {
+  // The first names can come a moment after the page.
+  let listed = await screen.listed();
+  for (let tries = 0; tries < 20 && listed.names.length < 3; tries++) { await new Promise(done => setTimeout(done, 250)); listed = await screen.listed(); }
+  // A part that loads later must not be missing.
+  for (let tries = 0, before = ""; tries < 10 && before !== JSON.stringify(listed); tries++) {
+    before = JSON.stringify(listed);
+    await new Promise(done => setTimeout(done, 300));
+    await screen.settle();
+    listed = await screen.listed();
+  }
+  return listed;
+}
+
+/** What stands in `--tap`: press something, type into a field, or attach a photo. */
+export async function doTaps(screen: Screen, taps: readonly string[]) {
+  for (const target of taps) {
+    const [, field, value] = /^(field:[^=]+)=([\s\S]*)$/.exec(target) ?? [];
+    await screen.perform(target.startsWith("file:") ? { act: "attach", file: await photo("--tap", target.slice(5), process.cwd()) } : field ? { act: "type", target: field, value } : { act: "tap", target });
+  }
+}
+
 /** The names on one screen, ready to copy into a page file. */
 export async function screenNames(address: string, options: { as?: string; device: PageDevice; lang: PageLanguage; taps: string[] }, stage?: PageStage) {
   const project = stage ?? await loadStage(), browser = await startBrowser();
@@ -208,20 +231,8 @@ export async function screenNames(address: string, options: { as?: string; devic
     const url = await Screen.address(project, address, options.lang), as = options.as ?? project.personFor?.(url.pathname);
     const screen = await Screen.open(browser, project, { as, device: options.device, lang: options.lang });
     await screen.go(url);
-    for (const target of options.taps) {
-      const [, field, value] = /^(field:[^=]+)=([\s\S]*)$/.exec(target) ?? [];
-      await screen.perform(target.startsWith("file:") ? { act: "attach", file: await photo("--tap", target.slice(5), process.cwd()) } : field ? { act: "type", target: field, value } : { act: "tap", target });
-    }
-    // The first names can come a moment after the page.
-    let listed = await screen.listed();
-    for (let tries = 0; tries < 20 && listed.names.length < 3; tries++) { await new Promise(done => setTimeout(done, 250)); listed = await screen.listed(); }
-    // A part that loads later must not be missing.
-    for (let tries = 0, before = ""; tries < 10 && before !== JSON.stringify(listed); tries++) {
-      before = JSON.stringify(listed);
-      await new Promise(done => setTimeout(done, 300));
-      await screen.settle();
-      listed = await screen.listed();
-    }
+    await doTaps(screen, options.taps);
+    const listed = await namesWhenReady(screen);
     return { address: url.pathname + url.search, ...(as ? { as } : {}), device: options.device, lang: options.lang, scenes: Object.keys(project.scenes ?? {}), groups: listed.groups };
   } catch (error) {
     throw error instanceof ScreenStop ? inputError("PAGE_SCREEN_STOPPED", error.message) : error;

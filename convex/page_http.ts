@@ -12,6 +12,7 @@ import { errorCode } from "../shared/errors";
 import { localFixturesEnabled } from "./local_fixtures";
 import { pageFilesHost, pageFrames, storePageFile } from "./domain/page_files";
 import { drawPage, PageContentError, type DrawnPage } from "./page_drawing";
+import { TEMPLATE_LIMITS } from "../shared/page-templates/limits";
 import { checkRequest } from "../shared/page-pass";
 import { pageFingerprintInput, isPageHtml, isPageSource, normalizePagePath, pageContentType, PAGE_LIMITS, PAGE_SOURCE, pageSecurityHeaders, SHARE_KEY_PATTERN, SPOT_STYLE, parseServedPath,
   sha256Hex, TEMPLATE_ENTRY, validatePageBundle, encodePagePath, type PageAudience, type PageTitle } from "../shared/ticket-pages";
@@ -108,7 +109,9 @@ async function readBundle(request: Request): Promise<Source> {
   // Every field appears once: a repeated part could otherwise smuggle unhashed bytes.
   const keys: string[] = [];
   form.forEach((_value, key) => { keys.push(key); });
-  const page = form.get("page");
+  const sent = form.get("page");
+  // A form writes every line end as CRLF. The content is kept the way its file has it.
+  const page = typeof sent === "string" ? sent.replace(/\r\n/g, "\n") : sent;
   const maxFiles = page === null ? PAGE_LIMITS.maxFiles : PAGE_LIMITS.maxTemplateFiles;
   if (keys.length > maxFiles + 2 || new Set(keys).size !== keys.length) throw reject("PAGE_FORM_INVALID");
   const entry = page === null ? form.get("entry") : TEMPLATE_ENTRY;
@@ -128,7 +131,7 @@ async function readBundle(request: Request): Promise<Source> {
     return { path: item.path as string, size: blob.size, blob };
   });
   if (keys.some(key => !FIELDS.includes(key) && !parts.has(key))) throw reject("PAGE_FORM_INVALID");
-  const bundle = page === null ? validatePageBundle(entry, files) : { entry, files: validatePictures(files) };
+  const bundle = page === null ? validatePageBundle(entry, files) : { entry, files: validateTemplateInput(files, page) };
   const sources: SourceFile[] = [];
   for (const file of bundle.files) {
     sources.push({ ...file, sha256: await sha256Hex(await file.blob.arrayBuffer()) });
@@ -137,11 +140,14 @@ async function readBundle(request: Request): Promise<Source> {
 }
 const FIELDS = ["entry", "page", "manifest"];
 
-/** The pictures of a content file keep the paths it uses for them. Their bytes are checked when they are prepared. */
-function validatePictures<T extends { path: string }>(files: T[]) {
+/** The pictures of a content file, and at most one design, keep the paths it uses for them. Their bytes are checked when they are prepared. */
+function validateTemplateInput<T extends { path: string; size: number }>(files: T[], content: string) {
   const named = files.map(file => ({ ...file, path: normalizePagePath(file.path) }));
   if (new Set(named.map(file => file.path)).size !== named.length) throw reject("PAGE_PATH_DUPLICATE");
-  if (named.some(file => !pageContentType(file.path)?.startsWith("image/"))) throw reject("PAGE_FILE_TYPE_UNSUPPORTED");
+  const designs = named.filter(file => isPageHtml(file.path));
+  if (designs.some(file => file.size > TEMPLATE_LIMITS.designBytes)) throw reject("PAGE_TOO_LARGE");
+  // Only a page with a live design has any use for code.
+  if (designs.length > (/"type"\s*:\s*"design"/.test(content) ? 1 : 0) || named.some(file => !designs.includes(file) && !pageContentType(file.path)?.startsWith("image/"))) throw reject("PAGE_FILE_TYPE_UNSUPPORTED");
   return named;
 }
 

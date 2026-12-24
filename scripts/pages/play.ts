@@ -2,30 +2,40 @@
 import type { Browser } from "playwright";
 import { pageSecurityHeaders } from "../../shared/ticket-pages";
 
-type File = { file: string; type: string; bytes: Uint8Array };
+export type PageFile = { file: string; type: string; bytes: Uint8Array };
 /** Never asked for: every address here is answered below. */
 const SITE = "http://page.invalid";
 
-export async function playPage(browser: Browser, html: string, pictures: readonly File[]) {
-  const problems = new Set<string>(), context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  try {
-    await context.route("**/*", route => {
-      const url = new URL(route.request().url()), name = url.pathname.split("/").pop()!;
-      if (url.origin !== SITE) return url.protocol === "data:" ? route.continue() : route.abort();
-      if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: `<!doctype html><title>Page</title><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}</style><iframe title="Page" sandbox="allow-scripts" src="/p/check/index.html"></iframe>` });
-      const headers = Object.fromEntries(Object.entries(pageSecurityHeaders(SITE, "check", [SITE])));
-      if (name === "index.html") return route.fulfill({ headers, contentType: "text/html; charset=utf-8", body: html });
-      const picture = pictures.find(item => item.file === name);
-      if (!picture) { problems.add(`the page asks for "${name}", which is not there`); return route.fulfill({ status: 404, headers }); }
-      return route.fulfill({ headers, contentType: picture.type, body: Buffer.from(picture.bytes) });
-    });
-    const page = await context.newPage();
-    page.setDefaultTimeout(8_000);
-    page.on("pageerror", error => { problems.add(error.message.split("\n")[0]); });
-    page.on("console", message => { if (message.type() === "error" && !/service ?worker/i.test(message.text())) problems.add(message.text().split("\n")[0].slice(0, 200)); });
+/** Opens the page in a frame like the app's own, without a server. Everything that goes wrong lands in `problems`. */
+export async function openPage(browser: Browser, html: string, pictures: readonly PageFile[], problems: Set<string>, { width = 390, height = 844, calm = false } = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, reducedMotion: calm ? "reduce" : "no-preference" });
+  await context.route("**/*", route => {
+    const url = new URL(route.request().url()), name = url.pathname.split("/").pop()!;
+    if (url.origin !== SITE) return url.protocol === "data:" ? route.continue() : route.abort();
+    if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: `<!doctype html><title>Page</title><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}</style><iframe title="Page" sandbox="allow-scripts" src="/p/check/index.html"></iframe>` });
+    const headers = Object.fromEntries(Object.entries(pageSecurityHeaders(SITE, "check", [SITE])));
+    if (name === "index.html") return route.fulfill({ headers, contentType: "text/html; charset=utf-8", body: html });
+    const picture = pictures.find(item => item.file === name);
+    if (!picture) { problems.add(`the page asks for "${name}", which is not there`); return route.fulfill({ status: 404, headers }); }
+    return route.fulfill({ headers, contentType: picture.type, body: Buffer.from(picture.bytes) });
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  page.on("pageerror", error => { problems.add(error.message.split("\n")[0]); });
+  page.on("console", message => { if (message.type() === "error" && !/service ?worker/i.test(message.text())) problems.add(message.text().split("\n")[0].slice(0, 200)); });
+  const open = async () => {
     await page.goto(`${SITE}/`);
-    const frame = page.frameLocator("iframe");
+    const frame = page.frameLocator("iframe").first();
     await frame.locator("h1").waitFor();
+    return frame;
+  };
+  return { context, page, open };
+}
+
+export async function playPage(browser: Browser, html: string, pictures: readonly PageFile[]) {
+  const problems = new Set<string>(), { context, open } = await openPage(browser, html, pictures, problems);
+  try {
+    const frame = await open();
     const thumbs = frame.locator(".th"), steps = await thumbs.count();
     const languages = frame.locator("[data-language]"), inEnglish = await frame.locator("[data-moves-en]").count();
     for (let language = 0; language < (inEnglish ? 2 : 1); language++) {

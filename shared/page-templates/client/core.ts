@@ -60,7 +60,8 @@ export function onView(element: Element, run: (visible: boolean) => void) {
   let shown = false;
   new IntersectionObserver(entries => {
     const entry = entries[entries.length - 1];
-    const enough = entry.intersectionRatio >= 0.6 || entry.intersectionRect.height >= innerHeight * 0.7;
+    // The app loads a page ahead without giving it any room; nothing starts there.
+    const enough = entry.intersectionRect.height > 0 && (entry.intersectionRatio >= 0.6 || entry.intersectionRect.height >= innerHeight * 0.7);
     if (enough && !shown) { shown = true; run(true); } else if (shown && entry.intersectionRatio < 0.25) { shown = false; run(false); }
   }, { threshold: [0, 0.2, 0.4, 0.6, 0.8, 1] }).observe(element);
 }

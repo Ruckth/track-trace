@@ -7,6 +7,7 @@ import type { Browser, BrowserContext, FileChooser, Locator, Page } from "playwr
 import type { Act, AreaKind, Box, PageDevice, PageLanguage, TargetKind } from "../../shared/page-templates/types";
 import { letterDistance } from "../../shared/ticket-steps";
 import { EXIT, TicketCliError } from "../ticket/errors";
+import { copyScreen, type CopiedScreen } from "./copy-screen";
 import { localAddress, personNamed, type PageStage } from "./stage-file";
 
 type Rect = { x: number; y: number; width: number; height: number };
@@ -34,6 +35,8 @@ const FIRST_WAIT = 8_000, WAIT = 6_000;
 
 /** The page file asks for something the screen does not have. */
 export class ScreenStop extends Error {}
+
+export type ScreenCopy = CopiedScreen;
 
 export async function startBrowser(): Promise<Browser> {
   const { chromium } = await import("playwright");
@@ -67,9 +70,10 @@ export class Screen {
   private chooser: FileChooser | undefined;
   private constructor(private readonly stage: PageStage, private readonly context: BrowserContext, private readonly page: Page, private readonly options: ScreenOptions) {}
 
-  static async open(browser: Browser, stage: PageStage, options: ScreenOptions) {
+  /** `size`: another screen than the usual one of that device. */
+  static async open(browser: Browser, stage: PageStage, options: ScreenOptions, size?: { width: number; height: number }) {
     const context = await browser.newContext({
-      ...DEVICES[options.device], locale: options.lang === "th" ? "th-TH" : "en-US", timezoneId: "Asia/Bangkok", reducedMotion: "reduce", colorScheme: "light",
+      ...DEVICES[options.device], ...(size ? { viewport: size, deviceScaleFactor: 1 } : {}), locale: options.lang === "th" ? "th-TH" : "en-US", timezoneId: "Asia/Bangkok", reducedMotion: "reduce", colorScheme: "light",
     });
     try {
       // The first route that was added is asked last, so a stage can still answer its own addresses.
@@ -428,6 +432,34 @@ export class Screen {
       // Words that cannot be pressed come last, because a long list is cut.
       names: [...names.filter(name => !name.startsWith("text:")), ...names.filter(name => name.startsWith("text:"))],
     };
+  }
+
+  /** The screen, or one part of it, as plain HTML with its own small styles. */
+  async copy(letter: string, base: string, part?: string): Promise<{ copy: CopiedScreen; shot: Buffer; pictures: { bytes: Buffer; width: number; height: number }[]; warnings: string[] }> {
+    const area = await this.area(part), root = part === undefined ? this.page.locator("body") : area as Locator;
+    if (part !== undefined) await this.show(root);
+    await this.still();
+    const shot = await (part === undefined ? this.photo() : root.screenshot({ animations: "disabled", caret: "hide" })), copy = await root.evaluate(copyScreen, { letter, base });
+    const pictures = await Promise.all(copy.pictures.map(async ({ src, width, height }) => {
+      // The page itself can read what only it knows; everything else is asked for like the browser did.
+      const bytes = /^(data|blob):/.test(src) ? Buffer.from(await this.page.evaluate(async src => [...new Uint8Array(await (await fetch(src)).arrayBuffer())], src)) : await this.context.request.get(src).then(answer => answer.body());
+      return { bytes, width: Math.max(1, width), height: Math.max(1, height) };
+    }));
+    return { copy, shot, pictures, warnings: await this.warnings() };
+  }
+  /** Draws other HTML on a screen of the same kind. */
+  async redraw(html: string, viewport: { width: number; height: number }) {
+    const page = await this.context.newPage();
+    try {
+      await page.setViewportSize(viewport);
+      await page.setContent(html);
+      await page.evaluate(async () => {
+        const behind = [...document.querySelectorAll("style")].flatMap(style => [...style.textContent!.matchAll(/url\("?([^")]+)"?\)/g)].map(match => Object.assign(new Image(), { src: match[1] })));
+        await Promise.all([...document.images, ...behind].map(image => image.decode().catch(() => {})));
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      });
+      return await page.screenshot({ animations: "disabled", caret: "hide" });
+    } finally { await page.close(); }
   }
 
   settle() { return this.still(); }

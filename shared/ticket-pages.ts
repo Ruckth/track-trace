@@ -231,9 +231,9 @@ export function pageFormData(entry: string, files: Array<{ path: string; blob: B
   return filledForm("entry", entry, files);
 }
 
-/** A template page: `page` holds the text of its content file, and the parts are its pictures. */
-export function templateFormData(source: string, pictures: Array<{ path: string; blob: Blob }>) {
-  return filledForm("page", source, pictures);
+/** A template page: `page` holds the text of its content file, and the parts are its pictures and its design file. */
+export function templateFormData(source: string, files: Array<{ path: string; blob: Blob }>) {
+  return filledForm("page", source, files);
 }
 
 function filledForm(name: "entry" | "page", value: string, files: Array<{ path: string; blob: Blob }>) {
