@@ -41,7 +41,7 @@ export type TicketCommand =
   | { kind: "answers"; deployment: Deployment; ref: TicketRef }
   | (StepsCommand & { deployment: Deployment; ref: TicketRef })
   | { kind: "pageNew"; template: string; folder: string; ownPictures: boolean }
-  | { kind: "pageCheck"; file: string; retake?: boolean }
+  | { kind: "pageCheck"; file: string; retake?: boolean; /** The Ticket whose steps fill the tasks of the page. */ from?: { deployment: Deployment; ref: TicketRef } }
   | { kind: "pageNames"; address: string; as?: string; device: PageDevice; lang: PageLanguage; taps: string[] }
   | { kind: "pageGrab"; address: string; out: string; name: string; as?: string; device: PageDevice; lang: PageLanguage; taps: string[]; part?: string }
   | { kind: "pagePublish"; deployment: Deployment; ref: TicketRef; source: string; entry?: string; replace?: string; retake?: boolean; requestId?: string }
@@ -174,8 +174,7 @@ class CommandInput {
     return { deployment: this.deployment, ref: this.ticketRef(), expectedVersion: this.expectedVersion() };
   }
 
-  ticketRef(): TicketRef {
-    const value = this.scanned.positionals[0] ?? "";
+  ticketRef(value = this.scanned.positionals[0] ?? ""): TicketRef {
     const ref = parseTicketReference(value);
     if (!ref) throw inputError("INVALID_TICKET", `"${value}" is not a Ticket reference. Expected KEY-####, for example TKT-0007.`);
     return ref;
@@ -338,7 +337,7 @@ function buildCommand(input: CommandInput): TicketCommand {
     case "page new":
       return { kind: "pageNew", template: input.positional(0), folder: input.positional(1), ownPictures: input.flag("--own-pictures") };
     case "page check":
-      return { kind: "pageCheck", file: input.positional(0), ...(input.flag("--retake") ? { retake: true } : {}) };
+      return { kind: "pageCheck", file: input.positional(0), ...(input.flag("--retake") ? { retake: true } : {}), ...(input.text("--ticket") === undefined ? {} : { from: { deployment, ref: input.ticketRef(input.text("--ticket")) } }) };
     case "page names":
       return { kind: "pageNames", ...pageScreen(input) };
     case "page grab": {

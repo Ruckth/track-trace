@@ -19,6 +19,8 @@ import { firstPicture, paperPlaces, renderPage } from "../../shared/page-templat
 import { TAKEN_FOLDER, type PageLanguage, type PageProblem, type PictureSize, type TemplateName, type TemplatePage } from "../../shared/page-templates/types";
 import type { PageStage } from "../pages/stage-file";
 import { inputError, mapInputError } from "./errors";
+import { fillFromSteps, followsSteps } from "./page-steps";
+import type { TicketSteps } from "./remote";
 import { checkoutRoot } from "./environment";
 
 /** Everything the command makes goes here. The agent's own files never change. */
@@ -69,6 +71,8 @@ export type PreparedPicture = { name: string; file: string; type: string; bytes:
 export type DesignCode = { name: string; code: string };
 export type CheckedPage = { page: TemplatePage; source: string; html: string; pictures: PreparedPicture[]; /** The design file the page uses. */ designs: DesignCode[]; warnings: PageProblem[]; codeBytes: number };
 
+type ReadOptions = { stage?: PageStage; /** Every screen is looked at again. */ retake?: boolean; /** The steps of the Ticket, asked only when the file follows them. */ steps?: () => Promise<TicketSteps> };
+
 /** The pictures the command took earlier. */
 const takenPath = (folder: string, name: string) => join(folder, LOOK_FOLDER, ...name.split("/"));
 const isTaken = (name: string) => name.startsWith(`${TAKEN_FOLDER}/`);
@@ -78,18 +82,23 @@ const isTaken = (name: string) => name.startsWith(`${TAKEN_FOLDER}/`);
  * that names controls of the app gets its pictures first; the returned `source`
  * then has every measured place, so the server needs no browser.
  */
-export async function readTemplatePage(path: string, options: { stage?: PageStage; /** Every screen is looked at again. */ retake?: boolean } = {}): Promise<CheckedPage & { took: number; changed?: string[] }> {
+export async function readTemplatePage(path: string, options: ReadOptions = {}): Promise<CheckedPage & { took: number; changed?: string[] }> {
   const file = resolve(path), stat = await lstat(file).catch(() => null);
   if (!stat?.isFile()) throw inputError("PAGE_SOURCE_NOT_FOUND", `"${path}" is not a JSON file.`);
   if (stat.size > TEMPLATE_LIMITS.jsonBytes) throw contentError([{ at: "file", problem: `is larger than ${TEMPLATE_LIMITS.jsonBytes / 1024} KB` }]);
   let source = await readFile(file, "utf8");
-  const folder = dirname(file);
+  const folder = dirname(file), seen: PageProblem[] = [];
+  if (followsSteps(source)) {
+    const filled = fillFromSteps(source, await options.steps?.());
+    if (filled.problems.length) throw contentError(filled.problems);
+    ({ source } = filled);
+    seen.push(...filled.warnings);
+  }
   const sizes: Record<string, PictureSize> = {};
   for (const name of await picturesBeside(folder)) sizes[name] = { width: 0, height: 0 };
   const designs = await designsBeside(folder), draft = parsePage(source, sizes, { toTake: true, designs });
   if (draft.problems.length) throw contentError(draft.problems);
   let took = 0, changed: string[] | undefined = options.retake ? [] : undefined;
-  const seen: PageProblem[] = [];
   if (asksForPictures(source)) {
     const { takePictures } = await import("../pages/take");
     const result = await takePictures(source, folder, join(folder, LOOK_FOLDER), { ...options, languages: draft.page?.languages ?? ["th"] });
@@ -155,7 +164,7 @@ const forLooking = ({ page, html, pictures }: CheckedPage) => pictures.filter(pi
   .reduce((text, picture) => text.split(picture.file).join(`data:${picture.type};base64,${Buffer.from(picture.bytes).toString("base64")}`), html);
 
 /** Draws the page next to its content file, exactly as it will be published. */
-export async function checkPage(path: string, options: { stage?: PageStage; retake?: boolean } = {}) {
+export async function checkPage(path: string, options: ReadOptions = {}) {
   const checked = await readTemplatePage(path, options);
   const look = join(dirname(resolve(path)), LOOK_FOLDER), name = `${basename(path).replace(/\.json$/i, "")}.html`;
   await mkdir(look, { recursive: true });

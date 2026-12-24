@@ -3,6 +3,8 @@
 // say and what the page works out. How they look is in tests/browser/page-parts.test.ts.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { fillFromSteps } from "../scripts/ticket/page-steps";
+import type { TicketSteps } from "../scripts/ticket/remote";
 import type { PagePictures } from "../shared/page-templates/draw";
 import { looksOf } from "../shared/page-templates/looks";
 import { pagePictures, parsePage, problemLines } from "../shared/page-templates/parse";
@@ -220,4 +222,30 @@ test("pairs: stands in a Guide, a Plan and a Result, and makes them more than te
   assert.equal(drawn.split("function createStage").length - 1, 1);
   assert.doesNotMatch(draw(help(CASE)), /\.duo/);
   staysText(text => ({ ...pairs({ name: text.slice(0, 30), tested: true, facts: [{ label: text.slice(0, 30), here: { ...A, shows: text }, there: { none: text } }], result: text, sent: text, kept: text }, kase()), sides: [text.slice(0, 20), text.slice(0, 20)] }));
+});
+
+test("tasks: what is done comes from the steps of the Ticket", () => {
+  const kinds = [{ key: "screens", name: "Screens", steps: [{ key: "design", name: "Design" }, { key: "build", name: "Build" }, { key: "test", name: "Test" }] }];
+  const part = (key: string, ...states: string[]) => ({ key, name: key, kind: "screens", steps: states.map((state, index) => ({ key: kinds[0].steps[index].key, state })) });
+  const steps = (approvedAt: number | null = 1) => ({ ticket: "POS-0042", plan: { approvedAt, kinds, parts: [part("receipt", "done", "done", "skip"), part("totals", "done", "check", "stuck"), part("extra", "skip", "skip", "skip")] } }) as unknown as TicketSteps;
+  const source = JSON.stringify(file(tasks(
+    job("a", { step: "receipt" }), job("b", { step: "Totals", done: true, sub: [{ what: "All", step: "screens" }, { what: "One", step: "totals.build", done: 4, of: 9 }, { what: "Mine", done: 1, of: 2 }, { what: "Skipped", step: "extra" }] }), job("c", { done: true })), "plan", []));
+  const filled = fillFromSteps(source, steps());
+  assert.deepEqual([filled.problems, filled.warnings], [[], []]);
+  const [a, b, c] = (JSON.parse(filled.source) as { parts: { items: Loose[] }[] }).parts[0].items;
+  assert.deepEqual([a.done, b.done, c.done], [true, false, true]);
+  // A step that waits for a check is not done, and a skipped one does not count.
+  assert.deepEqual((b.sub as Loose[]).map(({ done, of }) => [done, of]), [[3, 5], [false, undefined], [1, 2], [true, undefined]]);
+  assert.deepEqual(problemLines(read(filled.source).problems), []);
+  assert.ok(!draw(JSON.parse(filled.source).parts[0]).includes("totals.build"));
+
+  const at = "parts[0]", lines = (given: TicketSteps | undefined, text = source) => { const { warnings, problems } = fillFromSteps(text, given); return [problemLines(problems), problemLines(warnings)]; };
+  assert.deepEqual(lines(undefined), [[], [`${at}: 5 things follow the steps of a Ticket. Add --ticket <TICKET> to fill in what is done`]]);
+  assert.deepEqual(lines({ ticket: "POS-0042", plan: null } as unknown as TicketSteps), [[`${at}: follows the steps of POS-0042, but it has none. Save them first: ./ticket steps POS-0042 --plan steps.json`], []]);
+  assert.deepEqual(lines(steps(null)), [[], [`${at}: the steps of POS-0042 still wait for staff to approve them`]]);
+  assert.deepEqual(lines(steps(), source.replace("totals.build", "totals.biuld")), [[`${at}.items[1].sub[1].step: "totals.biuld" is not in this plan. Did you mean "totals.build"?`], []]);
+  // Without the Ticket the page still draws; nothing counts as done by itself.
+  assert.deepEqual(problemLines(read(source).problems), []);
+  assert.deepEqual(problems(tasks(job("a", { step: "a b" }), job("b"))), [`${T}[0].step: must be a part, a kind or one step of the Ticket, for example "receipt" or "receipt.test"`]);
+  assert.deepEqual(lines(steps(), "{ not json"), [[], []]);
 });

@@ -7,13 +7,20 @@ import type { GateAnswer, GateItem, SubTask, TaskItem, TasksPart } from "./types
 
 type Fields = Record<string, unknown>;
 
+/** The steps of a Ticket this follows, as in `./ticket steps`. The command fills in what is done, so it may be left out here. */
+function follows(check: PlanReader, at: string, { step }: Fields) {
+  if (step !== undefined && (typeof step !== "string" || !/^\S{1,120}$/.test(step))) check.fail(`${at}.step`, 'must be a part, a kind or one step of the Ticket, for example "receipt" or "receipt.test"');
+  return step !== undefined;
+}
+
 /** Yes or no, or a number out of `of`. */
 function subTask(check: PlanReader, at: string, value: unknown): SubTask {
-  const item = check.fields(at, value, ["what", "done", "of", "note"]), what = { what: check.words(`${at}.what`, item.what, LIMIT.taskSub), ...check.optional(at, item, { note: LIMIT.taskSub }) };
+  const item = check.fields(at, value, ["what", "done", "of", "note", "step"]), what = { what: check.words(`${at}.what`, item.what, LIMIT.taskSub), ...check.optional(at, item, { note: LIMIT.taskSub }) };
   if (typeof item.done !== "number") {
     if (item.of !== undefined) check.fail(`${at}.done`, 'must be a number, because "of" is one');
-    return { ...what, done: check.flag(`${at}.done`, item.done) };
+    return { ...what, done: follows(check, at, item) && item.done === undefined ? false : check.flag(`${at}.done`, item.done) };
   }
+  follows(check, at, item);
   const done = check.number(`${at}.done`, item.done), of = item.of === undefined ? 0 : check.number(`${at}.of`, item.of, { min: 1 });
   if (item.of === undefined) check.fail(`${at}.of`, "is missing. Say out of how many");
   else if (done > of) check.fail(`${at}.done`, `is ${done} of ${of}`);
@@ -33,7 +40,8 @@ function gate(check: PlanReader, at: string, value: Fields): GateItem {
 }
 
 function task(check: PlanReader, at: string, value: unknown, ids: Set<string>): TaskItem {
-  const item = check.fields(at, value, ["id", "title", "who", "doneWhen", "done", "after", "sub", "say"]);
+  const item = check.fields(at, value, ["id", "title", "who", "doneWhen", "done", "after", "sub", "say", "step"]);
+  follows(check, at, item);
   const say = item.say === undefined ? undefined : check.fields(`${at}.say`, item.say, ["to", "text"]);
   return {
     id: shortName(check, `${at}.id`, item.id, ids), title: check.words(`${at}.title`, item.title, LIMIT.taskTitle),

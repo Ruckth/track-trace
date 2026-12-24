@@ -545,7 +545,8 @@ The server reads it again, draws the page and stores it. No HTML is sent.
   `--replace` keeps the page id, the link and who can open it. Nobody gets a message. A page that
   is open in the app changes at once; behind a link it takes up to a minute. `--retake` looks at
   every screen first and prints a line for each step where something changed; a time, a date or a
-  Ticket number does not count. `page check --retake` does the same and sends nothing.
+  Ticket number does not count. `page check --retake` does the same and sends nothing. When tasks of the page follow the
+  steps of the Ticket, publishing fills them in; `page check --ticket POS-0007` shows it first.
   `page get` writes the content file, the pictures and the design into an empty folder.
 - `--replace` is refused (exit 3, and nothing is stored) after an answer (`PAGE_ANSWERED`); while the
   customer has other questions of this plan open (`PAGE_ASK_OPEN`: take the page back first); when the

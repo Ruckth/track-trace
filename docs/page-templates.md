@@ -186,6 +186,7 @@ The page counts what can start now, what waits and what is left; nobody writes t
 | `who`, `doneWhen` | One to three people or roles, and how anybody can see that it is finished |
 | `done`, `after` | `true` when it is finished, and the `id` of what must be finished first |
 | `sub` | Up to six small parts: `what`, `done` (yes or no, or a number with `of`), `note?` |
+| `step` | Instead of `done`: a part, a kind or one step of `./ticket steps`, such as `receipt` or `receipt.test` |
 | `say` | A message ready to send: `to`, and `text` with line breaks |
 
 | A gate | Meaning |
@@ -193,6 +194,10 @@ The page counts what can start now, what waits and what is left; nobody writes t
 | `gate` | What a person says yes to |
 | `decides`, `stop`, `back` | Who says yes, when we stop, how we go back. Text, or `{ "idea": "…" }` when nobody decided yet |
 | `open` | `true` once somebody said yes. Refused while a task before it is left or an answer is only an idea |
+
+`step` also works on a small part; with several steps it fills `done` and `of`. `page publish` reads the steps of its
+Ticket, and `page check --ticket POS-0042` does the same without sending anything. A skipped step does not
+count, and one that waits for a check is not done. Your file never changes, so the next publish is up to date.
 
 On a phone the message opens in LINE, and a small button copies it. LINE's link does not work on a
 computer, so a computer only copies. The app's locked frame refuses the browser's new way to copy, so

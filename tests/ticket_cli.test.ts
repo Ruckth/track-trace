@@ -1331,3 +1331,27 @@ test("ticket steps sends one change, reports its request id and explains a typo"
   remote.stepError = new ConvexError({ code: "STEP_PLAN_NOT_APPROVED" });
   assert.match(JSON.parse((await run("receipt.test=done")).stderr).message, /have not approved/);
 });
+
+test("a page that follows the steps of its Ticket is filled from them, and nobody else signs in", async () => {
+  const { deps, remote } = fixture(), kinds = [{ key: "screens", name: "Screens", steps: [{ key: "build", name: "Build" }, { key: "test", name: "Test" }] }];
+  remote.steps = { ...remote.steps, plan: { revision: 1, approvedAt: 1, kinds, counts: { done: 1, in_progress: 0, check: 0, stuck: 0, todo: 1 }, total: 2,
+    parts: [{ key: "receipt", name: "Receipt", kind: "screens", steps: [{ key: "build", state: "done", revision: 0, updatedAt: 0 }, { key: "test", state: "todo", revision: 0, updatedAt: 0 }] }] } };
+  const plan = { template: "plan", version: 1, title: "Go live", summary: "What is left.", date: "2026-12-24", parts: [{ type: "tasks", items: [
+    { id: "build", title: "Build it", step: "receipt.build" }, { id: "all", title: "Finish it", who: ["Ann"], doneWhen: "It prints", sub: [{ what: "Steps", step: "receipt" }] }] }] };
+  const dir = pageFolder({ "plan.json": JSON.stringify(plan) }), file = join(dir, "plan.json");
+  try {
+    const alone = JSON.parse((await runTicketCli(["page", "check", file], deps)).stdout) as { warnings: string[] };
+    assert.match(alone.warnings.join(), /2 things follow the steps of a Ticket\. Add --ticket/);
+    assert.equal(remote.calls.length, 0);
+    const checked = await runTicketCli(["page", "check", file, "--ticket", "TKT-0007"], deps);
+    assert.equal(checked.exitCode, EXIT.ok, checked.stderr);
+    assert.deepEqual([(JSON.parse(checked.stdout) as { warnings: string[] }).warnings, remote.calls.find(call => call.method === "readSteps")!.args[2]], [[], "TKT-0007"]);
+    assert.match(readFileSync(join(dir, ".look/plan.html"), "utf8"), /1 of 2 left/);
+    assert.equal((await runTicketCli(["page", "publish", "TKT-0007", file], deps)).exitCode, EXIT.ok);
+    const { source } = remote.calls.find(call => call.method === "publishTemplate")!.args[2] as TicketTemplatePublishInput, { items } = (JSON.parse(source) as { parts: [{ items: { done?: boolean; sub?: object[] }[] }] }).parts[0];
+    assert.deepEqual([items[0].done, items[1].done, items[1].sub], [true, undefined, [{ what: "Steps", step: "receipt", done: 1, of: 2 }]]);
+    assert.equal(readFileSync(file, "utf8"), JSON.stringify(plan));
+    const typo = await runTicketCli(["page", "check", file, "--ticket", "7"], deps);
+    assert.equal(JSON.parse(typo.stderr).code, "INVALID_TICKET");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

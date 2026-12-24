@@ -29,6 +29,8 @@
 - A `gate` is a point where somebody says yes, at most 3. Nobody decided yet? Write `{ "idea": "…" }`. Never
   write an answer nobody gave. `open: true` only after somebody said yes.
 - `say` is a message ready to send, at most 400 characters. Write it as that person should read it.
+- The Ticket has a plan in `./ticket steps`? Write `"step": "receipt"` or `"receipt.test"` on a task or a `sub`
+  instead of `done`, and check with `./ticket page check … --ticket POS-0042`. Publishing fills it in again.
 - `needs` and `tasks` never stand on one page. `needs` is for one to three simple things.
 
 ## If this happens: `help`

@@ -358,10 +358,17 @@ async function runSteps(command: Extract<TicketCommand, { kind: "steps" }>, deps
 /** A command that reaches the deployment, after parsing. */
 export type LiveTicketCommand = Exclude<TicketCommand, { kind: "help" | "commands" | "pageNew" | "pageCheck" | "pageNames" | "pageGrab" }>;
 
-/** Template pages are made on this computer: no session, no deployment. */
-async function runPageTemplate(command: Extract<TicketCommand, { kind: "pageNew" | "pageCheck" | "pageNames" | "pageGrab" }>) {
+/** The steps of a Ticket, read only when a page follows them. */
+const stepsReader = (deps: TicketCliDeps, sessions: TicketSessions, { deployment, ref }: { deployment: Deployment; ref: TicketRef }) => async () => {
+  if (ticketKey(deps.env)) throw keyUnsupported("page check --ticket");
+  const { url, token } = await sessions.access(deployment);
+  return await deps.remote.readSteps(url, token, formatTicketNumber(ref.ticketNumber, ref.projectKey));
+};
+
+/** Template pages are made on this computer: no session, no deployment. Only `page check --ticket` reads the steps of a Ticket. */
+async function runPageTemplate(command: Extract<TicketCommand, { kind: "pageNew" | "pageCheck" | "pageNames" | "pageGrab" }>, deps: TicketCliDeps) {
   const pages = await import("./page-template");
-  return { ok: true as const, ...await (command.kind === "pageNew" ? pages.newPage(command.template, command.folder, command.ownPictures) : command.kind === "pageCheck" ? pages.checkPage(command.file, command) : command.kind === "pageNames" ? pages.pageNames(command.address, command) : pages.pageGrab(command.address, command)) };
+  return { ok: true as const, ...await (command.kind === "pageNew" ? pages.newPage(command.template, command.folder, command.ownPictures) : command.kind === "pageCheck" ? pages.checkPage(command.file, { ...command, ...(command.from ? { steps: stepsReader(deps, new TicketSessions(deps), command.from) } : {}) }) : command.kind === "pageNames" ? pages.pageNames(command.address, command) : pages.pageGrab(command.address, command)) };
 }
 
 /** What a failed run must still report so the caller can retry it safely. */
@@ -419,7 +426,7 @@ export async function executeTicketCommand(command: LiveTicketCommand, deps: Tic
       if (/\.json$/i.test(command.source)) {
         if (command.entry !== undefined) throw usageError("PAGE_ENTRY_UNUSED", "--entry is for a folder with HTML files. A template page has one content file.");
         const [{ readTemplatePage }, { problemLines }, { pageQuestions }] = await Promise.all([import("./page-template"), import("../../shared/page-templates/parse"), import("../../shared/page-questions")]);
-        const { page, source, pictures, designs, warnings, changed } = await readTemplatePage(command.source, command);
+        const { page, source, pictures, designs, warnings, changed } = await readTemplatePage(command.source, { ...command, steps: stepsReader(deps, sessions, { deployment: target, ref: command.ref }) });
         const access = await sessions.access(target);
         return pagePublishOutput(target, ticket, await deps.remote.publishTemplate(access.url, access.token, { ticket, requestId, source, pictures, designs, ...(command.replace === undefined ? {} : { replace: command.replace }) }),
           { warnings: problemLines(warnings), questions: pageQuestions(page)?.questions.length, replaced: command.replace !== undefined, changed });
@@ -459,7 +466,8 @@ export async function runTicketCli(argv: string[], deps: TicketCliDeps): Promise
     const command = parseTicketArgs(argv);
     if (command.kind === "help") return succeed(`${humanHelp(command.command)}\n`);
     if (command.kind === "commands") return succeed(jsonLine(commandDiscoveryOutput()));
-    if (command.kind === "pageNew" || command.kind === "pageCheck" || command.kind === "pageNames" || command.kind === "pageGrab") return succeed(jsonLine(await runPageTemplate(command)));
+    if (command.kind === "pageCheck") target = command.from?.deployment;
+    if (command.kind === "pageNew" || command.kind === "pageCheck" || command.kind === "pageNames" || command.kind === "pageGrab") return succeed(jsonLine(await runPageTemplate(command, deps)));
     target = command.deployment;
     return succeed(jsonLine(await executeTicketCommand(command, deps, trace)));
   } catch (error) {
