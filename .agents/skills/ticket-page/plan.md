@@ -83,6 +83,7 @@ hand or a cursor yourself.
 | `tasks` | What is left before it can start, who does it, and who says yes: [parts.md](parts.md) |
 | `help` | What to do in this case: [parts.md](parts.md) |
 | `pairs` | The same fact in two systems: [parts.md](parts.md) |
+| `match` | Whether every amount in two exports agrees: [parts.md](parts.md) |
 | `chips`, `tech` | `items: [{ icon, label }]`, `rows: [{ what, how }]` |
 
 - `do` names what a person does on that screen, in order, by its `data-a`. An empty list means time passes.

@@ -286,3 +286,41 @@ test("every fact is there to read without a script and on paper", async () => {
     for (const words of ["Paid", "Held back", "Number", "Total", "61.00", "No document yet", "Nothing gets lost"]) assert.equal(await reader.getByText(words, { exact: true }).last().isVisible(), true, words);
   }
 });
+
+const rows = (n: number, change: (index: number) => unknown[] | undefined = () => undefined) => Array.from({ length: n }, (_, index) => change(index) ?? [`INV-2601-AB01-${1000 + index}`, [1075500, null, "Transfer"], [1075500, `CA2026120${100 + index}`, "Savings"]]);
+const matchOf = (list: unknown[]) => ({ type: "match", heading: "Does every amount agree?", sides: ["Shop", "Books"], here: { file: "a.csv", key: "No", amount: "Total", skip: { State: ["Cancelled"] } }, there: { file: "b.csv", key: "Ref", amount: "Total" },
+  fix: { amount: "Open the document and correct it", missing: "Look in the list of what to do", twice: "Cancel one of them" }, read: { date: "2026-12-24", skipped: [1, 0], rows: list } });
+const WRONG = matchOf(rows(80, index => index < 9 ? [`INV-2601-AB01-${index}`, [1250000 + index], [1205000, `CA20261209${index}`]] : index < 12 ? [`INV-2601-AB01-${index}`, [1190000], null] : index === 12 ? ["INV-2601-AB01-twice", [6000], [12000, "CA2026120999", null, 2]] : undefined));
+
+for (const [colorScheme, device] of LOOKS) test(`every amount is accessible and plain (${device === phone ? "phone" : "computer"}, ${colorScheme})`, async () => {
+  for (const [name, part] of [["match", matchOf(rows(7))], ["match-wrong", WRONG]] as const) {
+    await publish(name, [flow, part]);
+    const { page, errors } = await open("chromium", name, { ...device, colorScheme, reducedMotion: "reduce" });
+    await page.evaluate(() => document.querySelectorAll("details").forEach(item => { item.open = true; }));
+    await expectAccessible(page, `${name} ${colorScheme}`);
+    await expectPlain(page, `${name} ${colorScheme}`);
+    assert.ok(await fits(page));
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
+    // A number and its amount stay on one line.
+    assert.deepEqual(await page.locator(".row").evaluateAll(items => items.filter(item => item.getBoundingClientRect().height > 30).map(item => item.textContent)), []);
+    assert.deepEqual(errors, []);
+  }
+});
+
+test("good rows fold, wrong ones stay open, and paper shows all of them", async () => {
+  await publish("match-wrong", [flow, WRONG]);
+  const { page } = await open("chromium", "match-wrong", { ...phone, javaScriptEnabled: false });
+  assert.match(await page.locator(".score").innerText(), /67\/80/);
+  assert.equal(await page.locator(".wrongs li:visible").count(), 10);
+  assert.match(await page.locator(".wrongs li").first().innerText(), /2 times in Books · Cancel one of them/);
+  assert.equal(await page.locator(".goods li:visible").count(), 0);
+  await page.getByText("See 3 more").click();
+  await page.getByText("See 67 that match").click();
+  assert.equal(await page.locator(".wrongs li:visible").count(), 13);
+  assert.equal(await page.locator(".goods li:visible").count(), 67);
+  assert.equal(await page.getByText("Not counted: Shop 1 row (Cancelled)").isVisible(), true);
+  const paper = (await open("chromium", "match-wrong", computer)).page;
+  await paper.emulateMedia({ media: "print" });
+  assert.equal(await paper.locator(".goods li:visible,.wrongs li:visible").count(), 80);
+});

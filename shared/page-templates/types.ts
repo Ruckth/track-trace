@@ -153,6 +153,14 @@ export type PairSide = (Look & { shows: Words }) | { none: Words };
 export type PairFact = { label: Words; here: PairSide; there: PairSide };
 export type PairCase = { name: Words; /** Whether somebody looked at both sides. */ tested: boolean; facts: PairFact[]; result: Words; sent?: Words; kept?: Words };
 export type PairsPart = { type: "pairs"; heading?: Words; sides: [Words, Words]; cases: PairCase[] };
+/** One export: the column both files share, the amount, and what else may leave the computer. */
+export type MatchFile = { file: string; key: string; amount: string; name?: string; note?: string; /** Rows that do not count, by column and value. */ skip?: Record<string, string[]>; /** Several lines belong to one number. */ sum?: boolean };
+/** Satang, then the other number, the note, and how often it is there when that is more than once. */
+export type MatchSide = [amount: number, name?: string | null, note?: string | null, times?: number];
+export type MatchRow = [key: string, here: MatchSide | null, there: MatchSide | null];
+/** What the command read. `same`: rows that agree when they are too many to list. */
+export type MatchRead = { date: string; skipped: [number, number]; rows: MatchRow[]; same?: { count: number; amount: number } };
+export type MatchPart = { type: "match"; heading?: Words; sides: [Words, Words]; here: MatchFile; there: MatchFile; fix: { amount?: Words; missing?: Words; twice?: Words }; read: MatchRead };
 export type HeatItem = {
   place: string; kind: string; level: HeatLevel; label: Words; problem: Words; fix: Words; status: HeatStatus;
   before: Look; /** Always there for what is fixed, also when it is half fixed. */ after?: Look;
@@ -164,7 +172,7 @@ export type HeatPart = {
 };
 
 export type PagePart = StepsPart | StartPart | StatesPart | HelpPart | ComparePart | NumbersPart | ChecksPart | NeedsPart | LinksPart
-  | TasksPart | PairsPart | HeatPart | DesignPart | DecisionsPart | MergePart | FlowPart | StagesPart | MoneyPart | ChipsPart | TechPart;
+  | TasksPart | PairsPart | MatchPart | HeatPart | DesignPart | DecisionsPart | MergePart | FlowPart | StagesPart | MoneyPart | ChipsPart | TechPart;
 export type PartType = PagePart["type"];
 
 export type TemplateName = "guide" | "plan" | "result" | "check";

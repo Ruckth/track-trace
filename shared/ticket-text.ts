@@ -3,6 +3,7 @@
  * per Ticket with the title last, so nothing needs quoting. Customer text is
  * always indented: it can never look like the tool's own output.
  */
+import { baht } from "./page-templates/match";
 import { pageName, type PageAudience, type PageTitle } from "./ticket-pages";
 import type { ChangedTicket, CreatedTicket, FoundTickets, Overview, Ticket, TicketPreview, TicketRow } from "./ticket-agent";
 
@@ -125,8 +126,9 @@ export const commandText = {
   attached: ({ ticket }: { ticket: { ticket: string; version: number; mediaCount: number } }) => `${ticket.ticket} now has ${ticket.mediaCount} files, version ${ticket.version}`,
   pageStarted: (page: { file: string; files: string[]; help: string }) =>
     `created ${page.file}${page.files.includes("design.html") ? " and design.html" : page.files.length > 1 ? ` and ${page.files.length - 1} sample pictures` : ""}\nhelp   ${page.help}\nnext   change the file, then ./ticket page check ${page.file}`,
-  pageChecked: (page: { template: string; page: string; sheet?: string[]; steps: number; moves: number; found?: number; left?: number; pictures: number; took: number; kept?: true; changed?: string[]; sameSheet?: boolean; codeBytes: number; warnings: string[]; played: boolean }) =>
+  pageChecked: (page: { template: string; page: string; sheet?: string[]; steps: number; moves: number; found?: number; left?: number; match?: { same: number; of: number; apart: number }; pictures: number; took: number; kept?: true; changed?: string[]; sameSheet?: boolean; codeBytes: number; warnings: string[]; played: boolean }) =>
     [`ok     ${page.template}, ${[page.steps && `${page.steps} steps`, page.moves && `${page.moves} moves`, page.found && `${page.found} problems with ${page.left} left`, `${page.pictures} ${page.found ? "different pictures" : "pictures"}`].filter(Boolean).join(", ")}, ${Math.ceil(page.codeBytes / 1024)} KB without pictures${page.took ? `, ${page.took} ${page.moves ? "moves" : "places"} taken now` : page.kept ? ", nothing taken again" : ""}`, ...changedLines(page.changed),
+      ...(page.match ? [`match  ${page.match.same} of ${page.match.of}${page.match.same === page.match.of ? "" : `, ${baht(page.match.apart)} apart`}`] : []),
       ...(page.sheet ?? []).map((sheet, index) => `sheet  ${sheet}${page.sameSheet ? "   the same as before" : "   look at this once"}`), `page   ${page.page}`,
       ...(page.played ? [] : ["warn   nothing was played: `pnpm exec playwright install chromium`"]), ...page.warnings.map(warning => `warn   ${warning}`)].join("\n"),
   pageNames: (screen: { address: string; as?: string; device: string; lang: string; scenes: string[]; groups: NameGroup[] }) =>

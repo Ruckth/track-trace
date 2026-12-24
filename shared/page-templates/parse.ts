@@ -8,6 +8,7 @@ import { heatOrder } from "./heat";
 import { looksOf } from "./looks";
 import { HEAT_FIELDS, readHeat } from "./parse-heat";
 import { readHelp } from "./parse-help";
+import { readMatch } from "./parse-match";
 import { readPairs } from "./parse-pairs";
 import { checkPlan, PLAN_PARTS } from "./parse-plan";
 import { readTasks } from "./parse-tasks";
@@ -22,14 +23,14 @@ type PartRule = "must" | "optional";
 /** Which parts a template may have. */
 export const TEMPLATE_PARTS: Record<TemplateName, Partial<Record<PartType, PartRule>>> = {
   guide: { steps: "must", start: "optional", states: "optional", help: "optional", pairs: "optional" },
-  plan: { design: "optional", decisions: "optional", merge: "optional", flow: "optional", numbers: "optional", stages: "optional", money: "optional", chips: "optional", tech: "optional", help: "optional", tasks: "optional", pairs: "optional" },
-  result: { steps: "optional", merge: "optional", compare: "optional", numbers: "optional", checks: "must", needs: "optional", links: "optional", tasks: "optional", pairs: "optional" },
-  check: { heat: "must", checks: "must", needs: "optional", links: "optional" },
+  plan: { design: "optional", decisions: "optional", merge: "optional", flow: "optional", numbers: "optional", stages: "optional", money: "optional", chips: "optional", tech: "optional", help: "optional", tasks: "optional", pairs: "optional", match: "optional" },
+  result: { steps: "optional", merge: "optional", compare: "optional", numbers: "optional", checks: "must", needs: "optional", links: "optional", tasks: "optional", pairs: "optional", match: "optional" },
+  check: { heat: "must", checks: "must", needs: "optional", links: "optional", match: "optional" },
 };
 
 /** One of these makes a Plan, or a Result, more than text. */
 const PLAN_SHOWS: readonly PartType[] = ["design", "flow", "tasks", "pairs"];
-const RESULT_SHOWS: readonly PartType[] = ["steps", "compare", "pairs"];
+const RESULT_SHOWS: readonly PartType[] = ["steps", "compare", "pairs", "match"];
 const oneOf = (types: readonly PartType[]) => types.map(type => `"${type}"`).join(", ").replace(/, (?=[^,]*$)/, " or ");
 
 /** Which extra places an action needs. */
@@ -66,7 +67,7 @@ class PageReader extends Checker {
   private readonly sectionIds = new Set<string>();
   private readonly toSections: { at: string; id: string }[] = [];
 
-  constructor(private readonly files: PictureSizes, private readonly designs: DesignFiles, private readonly toTake: boolean) { super(); }
+  constructor(private readonly files: PictureSizes, private readonly designs: DesignFiles, readonly toTake: boolean) { super(); }
 
   design(name: string) { return has(this.designs, name) ? this.designs[name] : undefined; }
   designNames() { return Object.keys(this.designs); }
@@ -309,6 +310,7 @@ const PARTS: { [K in PartType]: Reader<Extract<PagePart, { type: K }>> } = {
   ...PLAN_PARTS,
   tasks: { fields: ["items"], read: readTasks },
   pairs: { fields: ["sides", "cases"], read: readPairs },
+  match: { fields: ["sides", "here", "there", "fix", "read"], read: readMatch },
   heat: { fields: HEAT_FIELDS, read: readHeat },
   compare: { fields: ["items"], read: (check, at, input): Omit<ComparePart, "type" | "heading"> => ({
     items: check.list(`${at}.items`, input.items, { max: LIMIT.compares }, (value, place) => {

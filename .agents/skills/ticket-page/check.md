@@ -46,3 +46,5 @@ percent, or `"target": "text:…"` on a Mac.
 - `checks` says how you looked and, in `notChecked`, what nobody looked at. It is never empty.
 - Say only what the picture shows.
 - The page starts with staff only. Whether the customer sees it is for a person to decide.
+
+Two systems should have the same amounts? The part `match` counts it from two exports: [parts.md](parts.md).
