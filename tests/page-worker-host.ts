@@ -15,7 +15,7 @@ export async function startPageWorker({ rememberSeconds = 60 } = {}) {
   const convex = { views, asked: 0, unsigned: 0, answer: undefined as number | undefined };
   const server = createServer(async (request, response) => {
     convex.asked++;
-    const headers = new Headers(Object.entries(request.headers).flatMap(([name, value]) => typeof value === "string" ? [[name, value]] : []));
+    const headers = new Headers(Object.entries(request.headers).flatMap<[string, string]>(([name, value]) => typeof value === "string" ? [[name, value]] : []));
     if (!await checkRequest(SECRET, new Request(`http://convex.test${request.url}`, { headers }))) { convex.unsigned++; response.writeHead(403).end(); return; }
     if (convex.answer) { response.writeHead(convex.answer, convex.answer === 302 ? { location: "https://example.com/" } : {}).end(); return; }
     const view = views.get(request.url!.replace("/v1/page-views/", ""));
