@@ -154,7 +154,7 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
       }), { replace: Boolean(ticket && !newProject), openedFromList: !ticket && !newProject }),
     changeTicket: (id: Id<"tickets">) => update(search => ({ ...search, ticket: id, section: undefined, ask: undefined, page: undefined }), { replace: true }),
     page: ticket ? search.page : undefined,
-    openPage: (page: Id<"ticketPages">) => update(search => ({ ...search, page }), { pagePushed: true }),
+    openPage: (page: Id<"ticketPages">) => update(search => ({ ...search, page, ask: undefined }), { pagePushed: true }),
     /** Back to the Ticket; an address that named the page lands there too. */
     closePage: () => {
       if (location.state.workspacePagePushed) router.history.back();
@@ -163,7 +163,7 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
     ask: ticket ? search.ask : undefined,
     /** Opens one question set; `replace` moves on to the next one without a new history entry. */
     openAsk: (id: Id<"tickets">, ask: string, options?: { replace?: boolean }) =>
-      update(search => ({ ...search, ticket: id, section: undefined, ask }),
+      update(search => ({ ...search, ticket: id, section: undefined, page: undefined, ask }),
         { replace: options?.replace, askPushed: !options?.replace, openedFromList: !ticket, askFromTicket: !options?.replace && ticket === id ? id : undefined }),
     /** From a question to the messages of its issue, without a second history entry for that issue. */
     openConversation: (id: Id<"tickets">) => {

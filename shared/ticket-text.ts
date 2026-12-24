@@ -89,9 +89,9 @@ export function errorText({ code, message, hint, requestId, cleanupUnknown }: Fa
     cleanupUnknown && "Uploaded files could not be confirmed as removed."].filter(Boolean).join("\n");
 }
 
-type ShownPage = { pageId: string; url?: string; appUrl?: string; audience?: PageAudience; title?: PageTitle };
-const OPENS: Record<PageAudience, string> = { staff: "staff only", customer: "staff and the customer" };
-const pageAddress = (page: ShownPage) => page.url ?? page.appUrl ?? "(open it on the Ticket)";
+type ShownPage = { pageId: string; url?: string; appUrl?: string; customerUrl?: string; audience?: PageAudience | "link"; title?: PageTitle };
+const OPENS: Record<PageAudience | "link", string> = { staff: "staff only", customer: "staff and the customer", link: "anyone with the link" };
+const pageAddress = (page: ShownPage) => page.url ?? page.customerUrl ?? page.appUrl ?? "(open it on the Ticket)";
 const pageLine = (page: ShownPage, ...more: string[]) =>
   `${pageAddress(page)} (${[page.title && oneLine(pageName(page.title)), page.audience && OPENS[page.audience], `page ${page.pageId}`, ...more].filter(Boolean).join(", ")})`;
 
@@ -112,5 +112,7 @@ export const commandText = {
       ...(page.warnings ?? []).map(warning => `warn   ${warning}`)].join("\n"),
   pages: (value: { ticket: string; pages: Array<ShownPage & { publishedAt: number }> }) =>
     value.pages.length ? value.pages.map(page => pageLine(page, stamp(page.publishedAt))).join("\n") : `${value.ticket} has no published pages.`,
+  sharedPage: (page: ShownPage & { ticket: string; changed: boolean; told: boolean }) =>
+    [pageAddress(page), `${page.changed ? "now opens" : "already opens"} for ${OPENS[page.audience ?? "link"]} on ${page.ticket}${page.told ? ". The customer got a message" : ""}`].join("\n"),
   revoked: (value: { ticket: string; pageId: string }) => `page ${value.pageId} on ${value.ticket} no longer opens`,
 };

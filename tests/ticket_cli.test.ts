@@ -203,6 +203,13 @@ class FakeRemote implements TicketRemote {
   }
   async publishStepPage(url: string, token: string, input: TicketPagePublishInput) { this.record("publishStepPage", url, token, input); return "p1" as Awaited<ReturnType<TicketRemote["publishStepPage"]>>; }
   async listPages(url: string, token: string, id: TicketDocument["_id"]) { this.record("listPages", url, token, id); return this.pages; }
+  async sharePage(url: string, token: string, input: Parameters<TicketRemote["sharePage"]>[2]) {
+    this.record("sharePage", url, token, input);
+    if (this.pageError) throw this.pageError;
+    const page = { pageId: input.pageId, entry: "index.html", fileCount: 5, totalBytes: 10, publishedAt: 1, template: "result", title: "Deposits", appUrl: "https://app.example/staff?page=page-id" };
+    if (input.audience === "link") return { page: { ...page, url: "https://pages.example/p/key/index.html" }, changed: true, told: true };
+    return { page: { ...page, audience: input.audience, ...(input.audience === "customer" ? { customerUrl: "https://app.example/customer?page=page-id&openExternalBrowser=1" } : {}) }, changed: true, told: input.audience !== "staff" };
+  }
   async revokePage(url: string, token: string, pageId: string) { this.record("revokePage", url, token, pageId); return true; }
   steps: TicketSteps = { ticket: "TKT-0007", title: "Printer jams", status: "in_progress", plan: null };
   stepError: Error | null = null;
@@ -855,6 +862,7 @@ test("every CLI transport call satisfies the real registered argument validators
     if (method === "pageTicketDetails") return { page: [ticket()], isDone: true, continueCursor: "" };
     if (method === "listTicketPages") return [];
     if (method === "revokeTicketPage") return { revoked: true };
+    if (method === "sharePage") return { page: { _id: "page-id", entryPath: "index.html" }, changed: true, told: true };
     return ticket();
   };
   ConvexHttpClient.prototype.query = async (reference, ...args) => invoke(reference, args[0]) as never;
@@ -888,7 +896,8 @@ test("every CLI transport call satisfies the real registered argument validators
     await remote.readSteps(url, token, "TKT-0007");
     await remote.saveSteps(url, token, { ticket: "TKT-0007", requestId: "request", kinds: [], parts: [] });
     await remote.updateSteps(url, token, { ticket: "TKT-0007", requestId: "request", updates: [{ target: "all", state: "done" }] });
-    assert.equal(called.size, 23);
+    await remote.sharePage(url, token, { id: "id" as never, pageId: "page-id", audience: "customer", requestId: "request" });
+    assert.equal(called.size, 24);
   } finally {
     ConvexHttpClient.prototype.query = originalQuery;
     ConvexHttpClient.prototype.mutation = originalMutation;
@@ -1040,6 +1049,25 @@ test("page list and revoke resolve the Ticket reference and refuse pages from ot
   assert.equal(other.exitCode, EXIT.invalidInput);
   assert.equal(JSON.parse(other.stderr).code, "PAGE_NOT_FOUND");
   assert.equal(remote.calls.filter(call => call.method === "revokePage").length, 1);
+});
+
+test("page share names who can open the page, sends one message key, and never shares by accident", async () => {
+  const { deps, remote } = fixture();
+  const share = async (...args: string[]) => {
+    const outcome = await runTicketCli(["page", "share", "TKT-0007", "--page", "page-id", ...args], deps);
+    return { exit: outcome.exitCode, ...JSON.parse(outcome.stdout || outcome.stderr) as { audience?: string; code?: string; requestId?: string } };
+  };
+  assert.deepEqual(await share("--with", "customer", "--message", "Please look", "--request-id", "once"), { exit: 0, ok: true, deployment: "dev", ticket: "TKT-0007",
+    pageId: "page-id", entry: "index.html", fileCount: 5, totalBytes: 10, template: "result", title: "Deposits", audience: "customer", appUrl: "https://app.example/staff?page=page-id",
+    customerUrl: "https://app.example/customer?page=page-id&openExternalBrowser=1", changed: true, told: true, requestId: "once" });
+  assert.deepEqual(remote.calls.at(-1)!.args.at(-1), { id: "ticket-id", pageId: "page-id", audience: "customer", requestId: "once", message: "Please look" });
+  assert.equal((await share("--with", "link")).audience, "link");
+  assert.deepEqual([(await share("--with", "staff")).audience, remote.calls.at(-1)!.args.at(-1)], ["staff", { id: "ticket-id", pageId: "page-id", audience: "staff", requestId: "generated-request-id" }]);
+  const calls = remote.calls.length;
+  assert.deepEqual([(await share("--with", "everyone")).code, (await share()).exit, (await share("--with", "staff", "--message", "x")).code], ["PAGE_AUDIENCE_INVALID", EXIT.usage, "PAGE_MESSAGE_UNUSED"]);
+  assert.equal(remote.calls.length, calls);
+  remote.pageError = new ConvexError({ code: "PAGE_NO_CUSTOMER" });
+  assert.deepEqual([(await share("--with", "customer")).code, (await share("--with", "customer")).requestId], ["PAGE_NO_CUSTOMER", "generated-request-id"]);
 });
 
 test("the page transport sends one bounded multipart request with bearer and idempotency headers", async () => {

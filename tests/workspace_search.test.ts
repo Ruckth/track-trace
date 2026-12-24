@@ -24,15 +24,15 @@ test("customer links restore their Ticket and drop the old filter and staff-only
   );
 });
 
-test("a staff link can name the page shown over its Ticket; it leaves with the Ticket", () => {
+test("a link can name the page shown over its Ticket; it leaves with the Ticket", () => {
   const link = staffWorkspaceSearch(parseWorkspaceSearch("?project=POS&ticket=abc123&page=kh7page"));
   assert.deepEqual(link, { project: "POS", ticket: "abc123", page: "kh7page" });
   assert.equal(stringifyWorkspaceSearch(link), "?project=POS&ticket=abc123&page=kh7page");
   assert.deepEqual(staffWorkspaceSearch({ page: "../x" }), { page: undefined });
   assert.deepEqual(projectWorkspaceSearch(link, "TKT"), { project: "TKT", view: undefined, panel: undefined });
   assert.equal(resetWorkspaceFilters({ ...link, filter: "done" }, "active").page, undefined);
-  // Customers have no such pages yet.
-  assert.deepEqual(customerWorkspaceSearch(parseWorkspaceSearch("?ticket=abc123&page=kh7page")), { ticket: "abc123" });
+  // What a customer copies for LINE carries one more parameter, which is dropped here.
+  assert.deepEqual(customerWorkspaceSearch(parseWorkspaceSearch("?ticket=abc123&page=kh7page&openExternalBrowser=1")), { ticket: "abc123", page: "kh7page" });
 });
 
 test("defaults and unusable parameters are omitted without dropping valid siblings", () => {

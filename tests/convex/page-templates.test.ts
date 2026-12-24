@@ -63,7 +63,7 @@ async function fixture() {
   };
   const page = (pageId: Id<"ticketPages">) => t.run(ctx => ctx.db.get(pageId));
   const list = (token: string) => t.query(api.pages.listTicketPages, { token, id });
-  return { t, staff, alice, bob, id, ticket, send, publish, open, ask, page, list };
+  return { t, staff, alice, bob, id, other: seed.tickets[0], ticket, send, publish, open, ask, page, list };
 }
 
 test("a Result is drawn, stored behind the Worker, and only staff see and open it", async () => {
@@ -105,7 +105,8 @@ test("a Result is drawn, stored behind the Worker, and only staff see and open i
   // The same key at Convex's own address gives nothing: neither the page nor its source.
   for (const path of ["index.html", "", ".source/page.json", "%2Esource/page.json"]) expect((await f.t.raw.fetch(`/p/${pass!.key}/${path}`)).status, path).toBe(404);
 
-  for (const token of [f.alice, f.bob]) await expect(f.open(page.pageId, token)).rejects.toThrow("STAFF_ONLY");
+  for (const token of [f.alice, f.bob]) expect(await f.open(page.pageId, token)).toBeNull();
+  expect(await f.t.run(async ctx => (await ctx.db.query("ticketPageViews").collect()).filter(item => item.customerId))).toEqual([]);
   await expect(f.t.raw.mutation(api.pages.openPage, { id: f.id, pageId: page.pageId })).rejects.toThrow();
   await expect(f.t.mutation(api.pages.revokeTicketPage, { token: f.alice, pageId: page.pageId })).rejects.toThrow("PAGE_UNAVAILABLE");
   await expect(f.t.mutation(api.conversations.send, { token: f.staff, id: f.id, body: "Look", requestId: "r", expectedVersion: 0, requestReply: false, link: { kind: "page", pageId: page.pageId } })).rejects.toThrow("PAGE_UNAVAILABLE");
@@ -283,3 +284,118 @@ test("files are removed at Cloudflare and in Convex, only behind the cleanup swi
   await sweep();
   expect([...bucket.keys()].filter(name => name.startsWith(stopped.folder!))).toHaveLength(5);
 }, 30_000);
+
+test("sharing tells the customer once, opens the page for them alone, and taking back closes it", async () => {
+  const f = await fixture();
+  const { pageId } = await f.publish();
+  const share = (audience: "staff" | "customer" | "link", requestId: string = audience, extra: { message?: string; silent?: boolean } = {}, token = f.staff) =>
+    f.t.mutation(api.pages.sharePage, { token, id: f.id, pageId, audience, requestId, ...extra });
+  const thread = async (token: string) => (await f.t.query(api.conversations.page, { token, id: f.id, paginationOpts: { numItems: 30, cursor: null } })).page;
+  const alerts = () => f.t.run(async ctx => (await ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", f.id)).collect()).filter(item => item.kind === "reply").length);
+
+  // Nobody but staff before Share, and nobody but staff can share.
+  expect(await f.open(pageId, f.alice)).toBeNull();
+  await expect(share("customer", "no", {}, f.alice)).rejects.toThrow();
+  const before = (await f.t.run(ctx => ctx.db.get(f.id)))!;
+  expect(await share("customer", "go", { message: "  Here it is " })).toMatchObject({ changed: true, told: true,
+    page: { audience: "customer", customerUrl: `${APP}/customer?project=${f.ticket.split("-")[0]}&ticket=${f.id}&page=${pageId}&openExternalBrowser=1` } });
+  // A repeated call is a retry: nothing is sent or changed again, also with another key.
+  expect(await share("customer", "go", { message: "Here it is" })).toMatchObject({ changed: false, told: false });
+  await expect(share("customer", "go", { message: "Other words" })).rejects.toThrow("REQUEST_ID_CONFLICT");
+  expect(await share("customer", "again")).toMatchObject({ changed: false, told: false });
+  const [message, ...older] = await thread(f.alice);
+  expect(message).toMatchObject({ role: "staff", body: "Here it is", requestReply: false, link: { kind: "page", pageId, title: "Deposits when booking", template: "result" } });
+  const { preview } = message.link as { preview: string };
+  expect(preview).toMatch(/^data:image\/webp;base64,/);
+  expect(preview.length).toBeLessThan(6_000);
+  expect(older.filter(item => item.link)).toEqual([]);
+  expect(await alerts()).toBe(1);
+  const after = (await f.t.run(ctx => ctx.db.get(f.id)))!;
+  expect(after).toMatchObject({ status: before.status, version: before.version, latestReply: { role: "staff", awaitingCustomer: false, hasLink: true } });
+
+  // The Ticket's own customer opens it. Another customer gets nothing.
+  const opened = (await f.open(pageId, f.alice))!;
+  expect((await f.ask(opened.url)).status).toBe(200);
+  expect(await f.t.query(api.pages.newestPage, { token: f.alice, id: f.id })).toEqual({ pageId, template: "result", title: "Deposits when booking" });
+  expect((await f.list(f.alice)).map(row => [row._id, row.audience, "appUrl" in row, "customerUrl" in row])).toEqual([[pageId, "customer", false, false]]);
+  expect(await f.open(pageId, f.bob)).toBeNull();
+  expect(await f.t.query(api.pages.newestPage, { token: f.bob, id: f.id })).toBeNull();
+  expect(await f.list(f.bob)).toEqual([]);
+  // Staff and the customer have an address each.
+  const staffView = (await f.open(pageId))!;
+  expect(new URL(staffView.url).pathname.split(".")[0]).not.toBe(new URL(opened.url).pathname.split(".")[0]);
+  await expect(f.t.mutation(api.pages.revokeTicketPage, { token: f.alice, pageId })).rejects.toThrow("PAGE_UNAVAILABLE");
+
+  // Taken back: no new address, and the Worker's next question about the open one is a no. Staff keep theirs.
+  expect(await share("staff", "back")).toMatchObject({ changed: true, told: false });
+  expect(await f.open(pageId, f.alice)).toBeNull();
+  expect((await f.ask(opened.url)).status).toBe(404);
+  expect((await f.ask(staffView.url)).status).toBe(200);
+  expect((await thread(f.alice))[0].link).toEqual({ kind: "page", pageId, title: "" });
+  expect((await thread(f.staff))[0].link).toMatchObject({ template: "result" });
+  // Undo opens it again without a second message.
+  expect(await share("customer", "undo", { silent: true })).toMatchObject({ changed: true, told: false });
+  expect((await f.ask(opened.url)).status).toBe(200);
+  expect(await alerts()).toBe(1);
+  // An old retry of the first share after a take-back does not share again.
+  await share("staff", "back 2");
+  expect(await share("customer", "go", { message: "Here it is" })).toMatchObject({ changed: false, page: { audience: "staff" } });
+});
+
+test("a private address stops when the Ticket changes hands or its customer is turned off", async () => {
+  const f = await fixture();
+  const { pageId } = await f.publish();
+  await f.t.mutation(api.pages.sharePage, { token: f.staff, id: f.id, pageId, audience: "customer", requestId: "go" });
+  const { url } = (await f.open(pageId, f.alice))!;
+  const owner = (await f.t.run(ctx => ctx.db.get(f.id)))!.ownerCustomerId!;
+  const set = (change: object, id: Id<"tickets"> | Id<"customers"> = f.id) => f.t.run(ctx => ctx.db.patch(id as Id<"tickets">, change));
+  expect((await f.ask(url)).status).toBe(200);
+  const other = (await f.t.run(ctx => ctx.db.query("customers").collect())).find(item => item._id !== owner)!._id;
+  await set({ ownerCustomerId: other });
+  expect((await f.ask(url)).status).toBe(404);
+  await set({ ownerCustomerId: owner });
+  expect((await f.ask(url)).status).toBe(200);
+  await set({ status: "disabled" }, owner);
+  expect((await f.ask(url)).status).toBe(404);
+});
+
+test("a page open for two hours keeps its address, and one that is closed ends within the hour", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const f = await fixture();
+  const { pageId } = await f.publish();
+  await f.t.mutation(api.pages.sharePage, { token: f.staff, id: f.id, pageId, audience: "customer", requestId: "go" });
+  const start = Date.now(), { url } = (await f.open(pageId, f.alice))!;
+  const key = (address: string) => new URL(address).pathname.split("/")[2].split(".")[0];
+  for (let minutes = 20; minutes <= 120; minutes += 20) {
+    vi.setSystemTime(start + minutes * 60_000);
+    expect(key((await f.open(pageId, f.alice))!.url)).toBe(key(url));
+    expect((await f.ask(url)).status).toBe(200);
+  }
+  vi.setSystemTime(Date.now() + VIEW_TTL_MS + 1);
+  expect((await f.ask(url)).status).toBe(404);
+});
+
+test("a link opens for anyone until it is changed, and a Ticket that is done can still get a page", async () => {
+  const f = await fixture();
+  const { pageId } = await f.publish();
+  const share = (audience: "staff" | "customer" | "link", requestId: string) => f.t.mutation(api.pages.sharePage, { token: f.staff, id: f.id, pageId, audience, requestId });
+  const row = (await f.t.run(ctx => ctx.db.get(f.id)))!;
+  await f.t.mutation(api.tickets.updateTicketStatus, { token: f.staff, id: f.id, expectedVersion: row.version, status: "done" });
+  const first = await share("link", "link");
+  expect(first).toMatchObject({ told: true, page: { url: expect.stringMatching(new RegExp(`^${WORKER}/p/[\\w-]{43}/index\\.html$`)) as string } });
+  expect((await f.t.run(ctx => ctx.db.get(f.id)))!.status).toBe("done");
+  const askKey = async (url: string) => {
+    const path = pageViewPath(new URL(url).pathname.split("/")[2]);
+    const response = await f.t.raw.fetch(path, { headers: await signRequest(SECRET, { method: "GET", path }) });
+    return [response.status, response.status === 200 ? (await response.json() as { frames: string[] }).frames : undefined];
+  };
+  // Nobody may frame it, and inside the app it opens with a private address like any other page.
+  expect(await askKey(first.page.url!)).toEqual([200, []]);
+  expect((await f.open(pageId, f.alice))!.url).not.toContain(new URL(first.page.url!).pathname.split("/")[2]);
+  // To the customer only: the link ends at once, and nobody is told twice.
+  expect(await share("customer", "customer")).toMatchObject({ changed: true, told: false });
+  expect((await askKey(first.page.url!))[0]).toBe(404);
+  const second = await share("link", "link 2");
+  expect(second.page.url).not.toBe(first.page.url);
+  await expect(f.t.mutation(api.pages.sharePage, { token: f.staff, id: f.other, pageId, audience: "staff", requestId: "other" })).rejects.toThrow("PAGE_UNAVAILABLE");
+});

@@ -11,14 +11,14 @@ import { actorFields, assertCanWriteTicket, type Actor } from "../authz";
 import { normalizeRequestId } from "../ticket_requests";
 import { formatTicketNumber, parseTicketReference } from "../../shared/ticket-numbers";
 import type { PageView } from "../../shared/page-pass";
-import { isPageSource, PAGE_LIMITS, pageContentType, pageFingerprintInput, pageUrl, sha256Hex, validatePageBundle, validateTemplateFiles,
+import { isPageSource, outsideLine, PAGE_LIMITS, pageContentType, pageFingerprintInput, pageUrl, sha256Hex, validatePageBundle, validateTemplateFiles,
   type PageManifestEntry } from "../../shared/ticket-pages";
 import { pageAddress, pageFilesHost, pageFolder, pageFrames } from "./page_files";
 import { internal } from "../_generated/api";
 import { mutationOperation, queryOperation } from "./operation";
 import { readableTicket, requireWritableTicket } from "./operations";
 import { requireUsableProject } from "./projects";
-import { mediaCleanupEnabled, requireLegacyAccess } from "../pilot_access";
+import { hasLegacyAccess, mediaCleanupEnabled, requireLegacyAccess } from "../pilot_access";
 
 export const STAGING_TTL_MS = 15 * 60 * 1000;
 export const PAGE_SWEEP_LIMIT = 10;
@@ -37,7 +37,7 @@ type Ctx = QueryCtx | MutationCtx;
 type AnyActor = Actor<Id<"customers">>;
 
 const manifestValidator = v.array(v.object({ path: v.string(), size: v.number(), sha256: v.string(), rasterType: v.optional(v.string()) }));
-const templateValidator = v.object({ name: v.string(), title: v.union(v.string(), v.object({ th: v.string(), en: v.string() })) });
+const templateValidator = v.object({ name: v.string(), title: v.union(v.string(), v.object({ th: v.string(), en: v.string() })), preview: v.optional(v.string()) });
 
 /** Everybody else reads a page's source as data, so its type says no more than that. */
 const storedType = (file: Pick<PageManifestEntry, "path" | "rasterType">) => file.rasterType ?? pageContentType(file.path) ?? "application/json; charset=utf-8";
@@ -48,16 +48,22 @@ export function siteUrl() {
   return url.replace(/\/+$/, "");
 }
 
+/** Whether this side of a Ticket may know of the page at all. */
+export const pageVisible = (row: Doc<"ticketPages">, reader: "staff" | "customer") => row.template ? reader === "staff" || row.audience !== "staff" : row.audience === undefined;
+
 /** The address anyone may open. Only a page shared that way has one. */
-function linkOf(row: Doc<"ticketPages">) {
+export function pageLink(row: Doc<"ticketPages">) {
   if (row.audience !== undefined || !row.shareKey) return undefined;
   const site = row.folder ? pageFilesHost()?.url : siteUrl();
   return site && pageUrl(site, row.shareKey, row.entryPath);
 }
 
-/** What a list or the publisher gets. No `url`: there is no address for everybody. `appUrl` is where staff see it, signed in. */
-function publishedPage(ticket: Doc<"tickets">, row: Doc<"ticketPages">, staff = true) {
-  const url = linkOf(row), [app] = pageFrames();
+/**
+ * What a list or the publisher gets. No `url`: there is no address for everybody.
+ * `appUrl` is where staff see it, signed in, and `customerUrl` where its customer does.
+ */
+export function publishedPage(ticket: Doc<"tickets">, row: Doc<"ticketPages">, staff = true) {
+  const url = pageLink(row), [app] = pageFrames(), place = `?project=${ticket.projectKey}&ticket=${row.ticketId}&page=${row._id}`;
   return {
     _id: row._id,
     entryPath: row.entryPath,
@@ -67,7 +73,7 @@ function publishedPage(ticket: Doc<"tickets">, row: Doc<"ticketPages">, staff = 
     ticket: formatTicketNumber(ticket.ticketNumber, ticket.projectKey),
     ...(url ? { url } : {}),
     ...(row.audience ? { audience: row.audience } : {}),
-    ...(row.template && row.title !== undefined ? { template: row.template, title: row.title, ...(app && staff ? { appUrl: `${app}/staff?project=${ticket.projectKey}&ticket=${row.ticketId}&page=${row._id}` } : {}) } : {}),
+    ...(row.template && row.title !== undefined ? { template: row.template, title: row.title, ...(app && staff ? { appUrl: `${app}/staff${place}` } : {}), ...(app && staff && row.audience === "customer" ? { customerUrl: outsideLine(`${app}/customer${place}`) } : {}) } : {}),
   };
 }
 
@@ -263,7 +269,7 @@ export const reservePage = mutationOperation({
     await requireRoom();
     const pageId = await ctx.db.insert("ticketPages", {
       ticketId: ticket._id, projectId: ticket.projectId, requestId, ...actorFields(actor), sessionId: session._id,
-      ...(audience ? { audience } : {}), ...(args.template ? { template: args.template.name, title: args.template.title } : {}), inputDigest, entryPath: bundle.entry, manifest, files: [], discarded: [], totalBytes: bundle.totalBytes,
+      ...(audience ? { audience } : {}), ...(args.template ? { template: args.template.name, title: args.template.title, ...(args.template.preview ? { preview: args.template.preview } : {}) } : {}), inputDigest, entryPath: bundle.entry, manifest, files: [], discarded: [], totalBytes: bundle.totalBytes,
       state: "staging", expiresAt: now + STAGING_TTL_MS, createdAt: now, updatedAt: now,
     });
     // The page's own id and content name its folder, so nothing ever lands in the folder of another version.
@@ -348,7 +354,20 @@ export const listTicketPages = queryOperation({
       published().withIndex("by_ticket_kind", q => q.eq("ticketId", ticket._id).eq("state", "published").gt("template", undefined)).take(PAGE_LIMITS.maxTemplatePagesPerTicket),
     ]);
     const staff = ctx.actor.role === "staff";
-    return [...html, ...templates.filter(row => staff || row.audience !== "staff")].map(row => ({ ...publishedPage(ticket, row, staff), ticket: undefined })).sort((a, b) => b.publishedAt - a.publishedAt);
+    return [...html, ...templates.filter(row => pageVisible(row, ctx.actor.role))].map(row => ({ ...publishedPage(ticket, row, staff), ticket: undefined })).sort((a, b) => b.publishedAt - a.publishedAt);
+  },
+});
+
+/** The newest template page this person may open, for the Ticket they are reading. */
+export const newestPage = queryOperation({
+  args: { id: v.id("tickets") },
+  handler: async (ctx, args) => {
+    const ticket = await hasLegacyAccess(ctx) ? await readableTicket(ctx, ctx.actor, args.id) : null;
+    if (!ticket || ticket.lifecycle !== "active") return null;
+    for await (const row of ctx.db.query("ticketPages").withIndex("by_ticket", q => q.eq("ticketId", ticket._id).eq("state", "published")).order("desc")) {
+      if (row.template && row.title !== undefined && pageVisible(row, ctx.actor.role)) return { pageId: row._id, template: row.template, title: row.title };
+    }
+    return null;
   },
 });
 
@@ -357,7 +376,7 @@ export const revokeTicketPage = mutationOperation({
   handler: async (ctx, args) => {
     const row = await ctx.db.get(args.pageId);
     const ticket = row ? await readableTicket(ctx, ctx.actor, row.ticketId) : null;
-    if (!row || !ticket || (row.audience && ctx.actor.role !== "staff")) throw new Error("PAGE_UNAVAILABLE");
+    if (!row || !ticket || ((row.audience || row.template) && ctx.actor.role !== "staff")) throw new Error("PAGE_UNAVAILABLE");
     assertCanWriteTicket(ctx.actor, ticket);
     if (row.state === "revoked") return { revoked: false };
     if (row.state !== "published") throw new Error("PAGE_UNAVAILABLE");
@@ -427,17 +446,19 @@ export const openStaffPage = mutationOperation({
 export const openPage = mutationOperation({
   args: { id: v.id("tickets"), pageId: v.id("ticketPages") },
   handler: async (ctx, args) => {
-    const { actorStaffId: staffId } = actorFields(ctx.actor) as { actorStaffId?: Id<"staff"> };
-    const ticket = ctx.actor.role === "staff" ? await readableTicket(ctx, ctx.actor, args.id) : null;
-    const page = ticket ? await ctx.db.get(args.pageId) : null;
-    if (!ticket || ticket.lifecycle !== "active" || page?.ticketId !== ticket._id || !page.folder || page.state !== "published") return null;
+    const { staffId, customerId } = ctx.actor as { staffId?: Id<"staff">; customerId?: Id<"customers"> };
+    const ticket = await readableTicket(ctx, ctx.actor, args.id);
+    const page = ticket && await hasLegacyAccess(ctx) ? await ctx.db.get(args.pageId) : null;
+    if (!ticket || ticket.lifecycle !== "active" || page?.ticketId !== ticket._id || !page.folder || page.state !== "published" || !pageVisible(page, ctx.actor.role)) return null;
     const now = Date.now(), expiresAt = now + VIEW_TTL_MS;
-    const mine = await ctx.db.query("ticketPageViews").withIndex("by_viewer", q => q.eq("pageId", page._id).eq("staffId", staffId)).take(10);
+    const views = ctx.db.query("ticketPageViews");
+    const mine = await (customerId ? views.withIndex("by_customer", q => q.eq("pageId", page._id).eq("customerId", customerId))
+      : views.withIndex("by_viewer", q => q.eq("pageId", page._id).eq("staffId", staffId)).filter(q => q.eq(q.field("customerId"), undefined))).take(10);
     const [open] = mine.filter(view => view.expiresAt > now);
     for (const view of mine) if (view !== open) await ctx.db.delete(view._id);
     const key = open?.key ?? makeShareKey();
     if (open) await ctx.db.patch(open._id, { expiresAt });
-    else await ctx.db.insert("ticketPageViews", { ticketId: ticket._id, pageId: page._id, ...(staffId ? { staffId } : {}), key, expiresAt });
+    else await ctx.db.insert("ticketPageViews", { ticketId: ticket._id, pageId: page._id, ...(staffId ? { staffId } : {}), ...(customerId ? { customerId } : {}), key, expiresAt });
     return { url: await pageAddress(key, page.folder), title: page.title ?? page.entryPath, template: page.template ?? "" };
   },
 });
@@ -458,7 +479,13 @@ async function servedPage(ctx: QueryCtx, key: string) {
   // Access that ended since then ends here too.
   if (view.staffId && (await ctx.db.get(view.staffId))?.status !== "active") return null;
   const row = await ctx.db.get(view.pageId);
-  return row && { row, framed: true };
+  if (!row || view.customerId && !(pageVisible(row, "customer") && await ownsTicket(ctx, view.customerId, view.ticketId))) return null;
+  return { row, framed: true };
+}
+
+/** The same rule as `readableTicket`, for a customer who is not signed in on this request. */
+async function ownsTicket(ctx: QueryCtx, customerId: Id<"customers">, ticketId: Id<"tickets">) {
+  return (await ctx.db.get(customerId))?.status === "active" && await readableTicket(ctx, { role: "customer", customerId }, ticketId) !== null;
 }
 
 /** Every HTML and asset read rechecks publication, revocation and Ticket lifecycle. */

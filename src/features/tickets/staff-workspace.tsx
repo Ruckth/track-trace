@@ -329,7 +329,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     onPrevious={previous ? () => nav.changeTicket(previous) : undefined} onNext={next ? () => nav.changeTicket(next) : undefined}
     initialSection={nav.section} onMove={(_id, status) => { if (selected) void moveItem(selected, status); }} onArchive={archiveItem} onRestore={restoreItem}
     onOpenPage={nav.openPage} overlay={selected && nav.page && <Suspense fallback={null}>
-      <PageViewer key={nav.page} ticketId={selected._id} pageId={nav.page as Id<"ticketPages">} onClose={nav.closePage} />
+      <PageViewer key={nav.page} ticket={selected} staff pageId={nav.page as Id<"ticketPages">} onClose={nav.closePage} />
     </Suspense>} />;
 
   return <main className="aurora-canvas min-h-screen">

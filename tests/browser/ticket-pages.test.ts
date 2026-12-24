@@ -18,25 +18,26 @@ async function publish(token: string, id: Id<"tickets">, key = crypto.randomUUID
   const { siteUrl } = await convex.query(api.pages.publishTarget, { token });
   const ticket = (await convex.query(api.tickets.getTicket, { token, id }))!, reference = formatTicketNumber(ticket.ticketNumber, ticket.projectKey);
   const names = ["before.avif", "pay.avif", "settings.avif", "slip.avif"];
-  const body = templateFormData(await readFile(new URL("result.json", example), "utf8"), await Promise.all(names.map(async path => ({ path, blob: new Blob([await readFile(new URL(path, example))]) }))));
+  // A name of its own, so what an earlier test left on the Ticket is never mistaken for this page.
+  const title = `Deposits ${crypto.randomUUID().slice(0, 8)}`;
+  const body = templateFormData(JSON.stringify({ ...JSON.parse(await readFile(new URL("result.json", example), "utf8")) as object, title }), await Promise.all(names.map(async path => ({ path, blob: new Blob([await readFile(new URL(path, example))]) }))));
   const response = await fetch(`${siteUrl}/v1/tickets/${reference}/pages`, { method: "POST", body, headers: { Authorization: `Bearer ${token}`, "Idempotency-Key": key } });
   const page = await response.json() as { pageId: Id<"ticketPages">; appUrl: string; code?: string };
   assert.equal(response.status, 201, JSON.stringify(page));
-  return { ...page, reference, project: ticket.projectKey };
+  return { ...page, title, reference, project: ticket.projectKey };
 }
 
-const title = "Deposits when booking";
 /** Playwright's own service-worker probe cannot run inside the locked frame (see hostedPageErrors). */
 const real = (errors: string[]) => errors.filter(message => !/Service worker is disabled because the context is sandboxed/.test(message));
 for (const [language, viewport] of [["en", { width: 1280, height: 800 }], ["th", { width: 390, height: 844 }]] as const satisfies [Language, object][]) {
   test(`staff open a Result over its Ticket and Back closes it (${language})`, async () => {
     const { page, context, token, errors } = await open(await browsers.get(), "staff", language, undefined, { viewport });
     try {
-      const id = seed.tickets[1], published = await publish(token, id);
+      const id = seed.tickets[1], published = await publish(token, id), { title } = published;
       await page.goto(`${baseURL}/staff?project=${published.project}&view=queue&ticket=${id}`);
       const detail = page.locator("#staff-ticket-detail");
-      await openPart(detail, copy(language, "pagesTitle"));
-      const row = detail.getByRole("listitem").filter({ hasText: title }).first();
+      const pages = await openPart(detail, copy(language, "pagesTitle"));
+      const row = pages.getByRole("listitem").filter({ hasText: title });
       await row.getByText(copy(language, "pageStaffOnly")).waitFor();
       await expectAccessible(page, `page rows ${language}`);
       await row.getByRole("button", { name: copy(language, "openPageNamed", { name: title }), exact: true }).click();
@@ -49,8 +50,8 @@ for (const [language, viewport] of [["en", { width: 1280, height: 800 }], ["th",
       await shown.getByRole("heading", { level: 1, name: title }).waitFor();
       // Every picture arrives through the Worker, also the ones the first pass did not wait for.
       await shown.locator("img").first().waitFor();
-      const src = (await frame.getAttribute("src"))!;
-      const inside = page.frames().find(item => item.url() === src)!;
+      // The same page may also be loaded out of sight, so ask for the frame on the screen.
+      const inside = (await (await frame.elementHandle())!.contentFrame())!;
       await inside.waitForFunction(() => [...document.images].filter(image => image.src).every(image => { image.loading = "eager"; return image.complete && image.naturalWidth > 0; }));
       const box = (await frame.boundingBox())!;
       assert.ok(box.width >= viewport.width - 2 && box.height > viewport.height - 80, `the page takes the screen: ${JSON.stringify(box)}`);
@@ -76,13 +77,14 @@ for (const [language, viewport] of [["en", { width: 1280, height: 800 }], ["th",
       await page.goto(`${baseURL}/staff?project=${published.project}&view=queue&ticket=${id}`);
 
       // Taken away: the open page's address ends, and a new one is refused.
-      await openPart(detail, copy(language, "pagesTitle"));
-      await detail.getByRole("listitem").filter({ hasText: title }).first().getByRole("button", { name: copy(language, "removePageNamed", { name: title }), exact: true }).click();
+      // The page loaded again, so its parts have other ids than before.
+      const pagesNow = await openPart(detail, copy(language, "pagesTitle"));
+      await pagesNow.getByRole("button", { name: copy(language, "removePageNamed", { name: title }), exact: true }).click();
       await answer(page, copy(language, "removePage"), "confirm");
       await page.getByText(copy(language, "pageRemoved")).waitFor();
       assert.equal(await convex.mutation(api.pages.openPage, { token, id, pageId: published.pageId }), null);
       await page.goto(published.appUrl.replace(/^https?:\/\/[^/]+/, baseURL));
-      await page.getByRole("dialog").getByText(copy(language, "pageUnavailable")).waitFor();
+      await page.getByRole("dialog", { name: copy(language, "pagesTitle"), exact: true }).getByText(copy(language, "pageUnavailable")).waitFor();
       assert.deepEqual(real(errors), []);
     } finally { await context.close(); }
   });
@@ -90,18 +92,126 @@ for (const [language, viewport] of [["en", { width: 1280, height: 800 }], ["th",
 
 test("a customer sees no trace of a Result that only staff can open", async () => {
   const staff = seed.sessions[0], id = seed.tickets[1];
-  const published = await publish(staff, id);
+  const published = await publish(staff, id), { title } = published;
   const { page, context, token, errors } = await open(await browsers.get(), "customer");
   try {
     assert.deepEqual((await convex.query(api.pages.listTicketPages, { token, id })).filter(row => row._id === published.pageId), []);
-    await assert.rejects(convex.mutation(api.pages.openPage, { token, id, pageId: published.pageId }));
+    assert.equal(await convex.mutation(api.pages.openPage, { token, id, pageId: published.pageId }), null);
     await page.goto(`${baseURL}/customer?project=${published.project}&ticket=${id}&page=${published.pageId}`);
     const detail = page.locator("#customer-ticket-detail");
     await detail.waitFor();
+    // The address says that nothing opens here, and not what it was.
+    const closed = page.getByRole("dialog", { name: copy("en", "pagesTitle", undefined, "customer") });
+    await closed.getByText(copy("en", "pageUnavailable", undefined, "customer")).waitFor();
+    assert.equal(await page.getByText(title).count(), 0);
+    await closed.getByRole("button", { name: copy("en", "closeDialog", undefined, "customer") }).click();
     await openPart(detail, copy("en", "pagesTitle", undefined, "customer"));
     await detail.getByText(copy("en", "customerPagesHint", undefined, "customer")).waitFor();
     assert.equal(await detail.getByText(title).count(), 0);
-    assert.equal(await page.getByRole("dialog").count(), 0);
+    assert.equal(await page.locator("iframe").count(), 0);
     assert.deepEqual(real(errors), []);
   } finally { await context.close(); }
 });
+
+const WORDS = {
+  en: { share: "Share", customer: /^The customer/, confirm: "Share", stop: "Don’t send", staff: /^Only staff/, takeBack: "Take back", takenBack: "Only staff can open the page now", state: "Customer can open", shared: "Page shared", seeChange: "See what changed", isItFixed: "Is it fixed?", fixedYes: "Yes" },
+  th: { share: "แชร์", customer: /^ลูกค้า/, confirm: "แชร์", stop: "เลิกส่ง", staff: /^เฉพาะเจ้าหน้าที่/, takeBack: "เลิกแชร์", takenBack: "ตอนนี้เปิดได้เฉพาะเจ้าหน้าที่", state: "ลูกค้าเปิดได้", shared: "แชร์หน้าแล้ว", seeChange: "ดูว่าเปลี่ยนอะไร", isItFixed: "ใช้ได้แล้วไหม", fixedYes: "ได้แล้ว" },
+} as const;
+
+for (const language of ["en", "th"] as const) {
+  test(`a Result is shared after a moment, opened by its customer on a phone, and taken back (${language})`, { timeout: 90_000 }, async () => {
+    const words = WORDS[language], browser = await browsers.get(), id = seed.tickets[1], staffToken = seed.sessions[0];
+    // Pages of earlier tests would be the newest one.
+    for (const old of await convex.query(api.pages.listTicketPages, { token: staffToken, id })) if (old.template) await convex.mutation(api.pages.revokeTicketPage, { token: staffToken, pageId: old._id });
+    const published = await publish(staffToken, id), { title } = published, shareName = `${words.share} ${title}`;
+    const staff = await open(browser, "staff", language, undefined, { viewport: { width: 1280, height: 800 } });
+    const customer = await open(browser, "customer", language, undefined, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const said = (key: Parameters<typeof copy>[1], values?: Record<string, string>) => copy(language, key, values, "customer");
+      const thread = async () => (await convex.query(api.conversations.page, { token: customer.token, id, paginationOpts: { numItems: 30, cursor: null } })).page.filter(item => item.link?.kind === "page" && item.link.pageId === published.pageId).length;
+      await customer.page.goto(`${baseURL}/customer?project=${published.project}&ticket=${id}`);
+      const issue = customer.page.locator("#customer-ticket-detail");
+      await issue.getByRole("heading", { level: 2 }).waitFor();
+
+      await staff.page.goto(`${baseURL}/staff?project=${published.project}&view=queue&ticket=${id}`);
+      const detail = staff.page.locator("#staff-ticket-detail");
+      const pages = await openPart(detail, copy(language, "pagesTitle"));
+      const row = pages.getByRole("listitem").filter({ hasText: title });
+      const share = async () => {
+        await row.getByRole("button", { name: shareName, exact: true }).click();
+        const dialog = staff.page.getByRole("dialog");
+        assert.ok(await dialog.getByRole("radio", { name: words.customer }).isChecked(), "the customer comes first");
+        return dialog;
+      };
+      const first = await share();
+      await expectAccessible(staff.page, `share dialog ${language}`);
+      await first.getByRole("button", { name: words.confirm, exact: true }).click();
+      // Stopped in time: nobody was told.
+      await row.getByRole("button", { name: words.stop }).click();
+      await row.getByRole("button", { name: shareName, exact: true }).waitFor();
+      assert.equal(await thread(), 0);
+      assert.equal(await convex.mutation(api.pages.openPage, { token: customer.token, id, pageId: published.pageId }), null);
+
+      await (await share()).getByRole("button", { name: words.confirm, exact: true }).click();
+      await row.getByText(words.state).waitFor({ timeout: 15_000 });
+      assert.equal(await thread(), 1);
+
+      // The customer gets it without a reload, in a message with a picture and one large button.
+      const message = issue.locator("[data-message-id]").filter({ hasText: title });
+      const button = message.getByRole("button", { name: said("openPageNamed", { name: title }), exact: true });
+      await button.waitFor();
+      assert.ok(await message.locator("img").evaluate((image: HTMLImageElement) => image.decode().then(() => image.naturalWidth === 144)));
+      assert.ok((await button.boundingBox())!.height >= 44);
+      await expectAccessible(customer.page, `shared page message ${language}`);
+      // While the message is being read, the page is loaded out of sight.
+      const ahead = customer.page.locator("iframe[data-page-ahead]");
+      await ahead.waitFor({ state: "attached" });
+      const address = (await ahead.getAttribute("src"))!;
+      await button.tap();
+      const viewer = customer.page.getByRole("dialog", { name: title });
+      const shown = viewer.frameLocator("iframe");
+      await shown.getByRole("heading", { level: 1, name: title }).waitFor();
+      assert.equal(await viewer.locator("iframe").getAttribute("src"), address);
+      await expectAccessible(customer.page, `open page ${language}`);
+      assert.ok(await customer.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+      // Print is allowed from inside the locked frame.
+      const inside = (await (await viewer.locator("iframe").elementHandle())!.contentFrame())!;
+      assert.ok(await inside.evaluate(() => new Promise<boolean>(resolve => { addEventListener("beforeprint", () => resolve(true)); setTimeout(() => resolve(false), 3000); print(); })), "print opens");
+
+      await customer.page.goBack();
+      await viewer.waitFor({ state: "hidden" });
+      await button.waitFor();
+      assert.doesNotMatch(customer.page.url(), /[?&]page=/);
+
+      // Done: the result is one tap away from "Is it fixed?", and the question is under the page.
+      const before = (await convex.query(api.tickets.getTicket, { token: staffToken, id }))!;
+      await convex.mutation(api.tickets.updateTicketStatus, { token: staffToken, id, expectedVersion: before.version, status: "done" });
+      await issue.getByRole("group", { name: words.isItFixed }).getByRole("button", { name: words.seeChange }).tap();
+      await viewer.getByRole("group", { name: words.isItFixed }).getByRole("button", { name: words.fixedYes, exact: true }).tap();
+      await viewer.getByText(words.isItFixed).waitFor({ state: "hidden" });
+      await expectAccessible(customer.page, `answered under the page ${language}`);
+      assert.equal((await convex.query(api.tickets.getTicket, { token: staffToken, id }))!.customerCheck, "confirmed");
+
+      // Taken back while it is open: the message stays and says so, and nobody was told a second time.
+      const shared = await (async () => { await row.getByRole("button", { name: shareName, exact: true }).click(); return staff.page.getByRole("dialog"); })();
+      await shared.getByRole("radio", { name: words.staff }).check();
+      await shared.getByRole("button", { name: words.takeBack, exact: true }).click();
+      await staff.page.getByText(words.takenBack).waitFor();
+      await row.getByText(copy(language, "pageStaffOnly")).waitFor();
+      await viewer.getByRole("button", { name: said("closeDialog") }).tap();
+      await issue.getByText(said("threadPageUnavailable")).first().waitFor();
+      assert.equal(await ahead.count(), 0);
+      // Undo opens it again, silently.
+      await staff.page.getByRole("button", { name: copy(language, "undo") }).click();
+      await row.getByText(words.state).waitFor();
+      await button.waitFor();
+      assert.equal(await thread(), 1);
+      assert.deepEqual([...real(staff.errors), ...real(customer.errors)], []);
+    } finally {
+      await staff.context.close(); await customer.context.close();
+      const row = (await convex.query(api.tickets.getTicket, { token: staffToken, id }))!;
+      if (row.status === "done") await convex.mutation(api.tickets.updateTicketStatus, { token: staffToken, id, expectedVersion: row.version, status: "in_progress" });
+    }
+  });
+}

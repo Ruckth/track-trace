@@ -54,6 +54,12 @@ export function templatePictureSize(width: number, height: number) {
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
+/** The top of a picture as a data address of about 2 KB, for a message that names the page. */
+export async function smallPreview(picture: Uint8Array<ArrayBuffer>) {
+  const small = await sharp(Buffer.from(picture.buffer, picture.byteOffset, picture.byteLength)).resize({ width: 144, height: 144, fit: "cover", position: "top" }).webp({ quality: 60 }).toBuffer();
+  return `data:image/webp;base64,${small.toString("base64")}`;
+}
+
 /**
  * One picture for a template page: full size, AVIF with full colour, or lossless
  * WebP when AVIF would change it. An AVIF that is already clean and small enough

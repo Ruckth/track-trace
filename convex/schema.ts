@@ -587,6 +587,8 @@ export default defineSchema({
     // Drawn from one content file (docs/page-templates.md). Absent: an HTML page.
     template: v.optional(v.string()),
     title: v.optional(pageTitle),
+    // Its first picture as a data address of about 2 KB, for the message that shares it.
+    preview: v.optional(v.string()),
     // Where the page Worker finds the files. Absent: every file is in Convex. `.source/` always is.
     folder: v.optional(v.string()),
     // An action is removing the folder until then, so the page cannot be sent again now.

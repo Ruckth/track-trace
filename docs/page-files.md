@@ -30,9 +30,15 @@ about Tickets.
 | --- | --- |
 | `index.html` and its pictures | `.source/page.json`, the content file. It is never served |
 
-- **Staff open a page in the app.** `pages:openPage` checks the person and gives an address
-  for one hour. The app asks again every 20 minutes while the page is open. Who may see
-  the Ticket is checked again each time the Worker asks.
+- **Staff and the Ticket's customer open a page in the app.** `pages:openPage` checks the
+  person and gives an address for one hour. The app asks again every 20 minutes while the
+  page is open. Who may see the Ticket is checked again each time the Worker asks, so an
+  address stops when the Ticket gets another customer.
+- **Sharing** (`pages:sharePage`) changes only who may open the page. The files stay where
+  they are. "Anyone with the link" has a key of its own, and taking the page back throws
+  the key away.
+- **The newest page loads ahead**, out of sight, 1.5 seconds after its Ticket opened. Opening
+  it then shows at once. It does not load ahead with data saving on.
 - **A publish that stops halfway** keeps what arrived. The same request ID sends only the rest.
 - **Removing files** is part of `pages:reclaim` and waits for `MEDIA_CLEANUP_ENABLED=true`.
   `page_files:clear` deletes the folder at Cloudflare first and then what Convex keeps, and

@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { actorFields } from "../authz";
+import { actorFields, type Actor } from "../authz";
 import { hasLegacyAccess, requireLegacyMedia } from "../pilot_access";
 import { mediaItemValidator, messageEvidenceValidator, messageLinkValidator } from "../schema";
 import { expectsPlainAnswer, requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
@@ -11,14 +11,14 @@ import { recordCustomerAlert } from "./inbox";
 import { keyNameReader } from "./key_audit";
 import { notifyStaffReply } from "./staff_inbox";
 import { validateMediaItems } from "../../shared/media-policy";
-import { pageUrl } from "../../shared/ticket-pages";
+import type { PageTitle } from "../../shared/ticket-pages";
 import { messageEvidenceKey, normalizeMessageEvidence } from "../../shared/ticket-evidence";
 import { normalizeTicketReplyUrl } from "../../shared/ticket-reply-link";
 import { normalizeRequestId } from "../ticket_requests";
 import { attachIntentAssets, requireOwnedUploadIntent, verifyAssetReceipts, verifyPendingUploadIntent } from "./media";
 import { readableTicket } from "./operations";
 import { ticketExcerpt } from "./reads";
-import { siteUrl } from "./pages";
+import { pageLink, pageVisible } from "./pages";
 import { requireUsableProject } from "./projects";
 import { applyTicketChange } from "./tickets";
 import { latestStaffRequest } from "./turn";
@@ -32,7 +32,8 @@ type StoredLink = NonNullable<Message["link"]>;
 type StoredEvidence = NonNullable<Message["evidence"]>;
 export type HydratedLink =
   | { kind: "external"; url: string }
-  | { kind: "page"; pageId: Id<"ticketPages">; title: string; url?: string };
+  /** `template`: opens inside the app. Without it only `url` opens the page. Neither: this reader cannot open it now. */
+  | { kind: "page"; pageId: Id<"ticketPages">; title: PageTitle; url?: string; template?: string; preview?: string };
 
 export type HydratedEvidence =
   | { kind: "media"; available: true; mediaKey: string; mediaName: string; mediaType: string }
@@ -88,18 +89,20 @@ function hydrateEvidence(ticket: Doc<"tickets">, evidence: StoredEvidence | unde
   };
 }
 
-async function hydrateLink(ctx: QueryCtx, ticketId: Id<"tickets">, link: StoredLink | undefined, hostedPagesEnabled: boolean): Promise<HydratedLink | undefined> {
+async function hydrateLink(ctx: QueryCtx, ticketId: Id<"tickets">, link: StoredLink | undefined, hostedPagesEnabled: boolean, reader: "staff" | "customer"): Promise<HydratedLink | undefined> {
   if (!link) return undefined;
   if (link.kind === "external") return { kind: "external", url: link.url };
   if (!hostedPagesEnabled) return undefined;
   const page = await ctx.db.get(link.pageId);
   // Only this Ticket's own pages are hydrated; anything else reads as unavailable.
-  if (!page || page.ticketId !== ticketId || page.audience) return { kind: "page", pageId: link.pageId, title: "" };
+  if (!page || page.ticketId !== ticketId || !pageVisible(page, reader)) return { kind: "page", pageId: link.pageId, title: "" };
+  const open = page.state === "published";
   let url: string | undefined;
-  if (page.state === "published" && page.shareKey) {
-    try { url = pageUrl(siteUrl(), page.shareKey, page.entryPath); } catch { url = undefined; }
+  if (open) {
+    try { url = pageLink(page); } catch { url = undefined; }
   }
-  return { kind: "page", pageId: page._id, title: page.entryPath, ...(url ? { url } : {}) };
+  return { kind: "page", pageId: page._id, title: page.title ?? page.entryPath, ...(url ? { url } : {}),
+    ...(open && page.template ? { template: page.template, ...(page.preview ? { preview: page.preview } : {}) } : {}) };
 }
 
 export const pageMessages = queryOperation({
@@ -126,10 +129,10 @@ export const pageMessages = queryOperation({
       const hidden = (value: typeof ask) => ctx.actor.role === "customer" && value?.state === "withdrawn";
       const quote = quoted && quoted.ticketId === ticket._id ? {
         id: quoted._id, role: quoted.role, body: hidden(quotedAsk) ? "" : ticketExcerpt(quoted.body, QUOTE_EXCERPT),
-        ...(quoted.link ? { link: await hydrateLink(ctx, ticket._id, quoted.link, legacyAccess) } : {}),
+        ...(quoted.link ? { link: await hydrateLink(ctx, ticket._id, quoted.link, legacyAccess, ctx.actor.role) } : {}),
         ...(quoted.mediaKeys?.some(key => mediaByKey.has(key)) ? { hasMedia: true } : {}),
       } : undefined;
-      const link = await hydrateLink(ctx, ticket._id, row.link, legacyAccess);
+      const link = await hydrateLink(ctx, ticket._id, row.link, legacyAccess, ctx.actor.role);
       const evidence = hydrateEvidence(ticket, row.evidence, legacyAccess);
       const requestReply = effectiveRequestReply(row);
       return {
@@ -156,7 +159,7 @@ export async function recentMessages(ctx: QueryCtx, ticket: Doc<"tickets">, limi
   const legacyAccess = await hasLegacyAccess(ctx);
   const mediaByKey = new Map(legacyAccess ? ticket.media.map(item => [item.key, item.name]) : []);
   const messages = await Promise.all(rows.slice(0, limit).reverse().map(async row => {
-    const link = await hydrateLink(ctx, ticket._id, row.link, legacyAccess);
+    const link = await hydrateLink(ctx, ticket._id, row.link, legacyAccess, "staff");
     const files = (row.mediaKeys ?? []).flatMap(key => mediaByKey.get(key) ?? []);
     return {
       role: row.role, body: row.body, at: row._creationTime,
@@ -177,7 +180,7 @@ export const openReplyRequest = queryOperation({
     if (!project || project.archivedAt !== undefined) return null;
     const row = await latestStaffRequest(ctx, id);
     if (!row) return null;
-    const link = row.link && await hydrateLink(ctx, id, row.link, await hasLegacyAccess(ctx));
+    const link = row.link && await hydrateLink(ctx, id, row.link, await hasLegacyAccess(ctx), ctx.actor.role);
     return { _id: row._id, body: row.body, ...(link ? { link } : {}) };
   },
 });
@@ -330,3 +333,23 @@ export const sendMessage = mutationOperation({
     });
   },
 });
+
+/**
+ * A message the team posts together with something else it does, such as sharing a
+ * page. It asks for nothing, so the Ticket keeps its status, version and turn, and a
+ * Ticket that is done may get one. The caller has checked the request id.
+ */
+export async function postTeamMessage(ctx: MutationCtx & { actor: Actor<Id<"customers">, Id<"staff">>; session: Doc<"sessionAdmissions"> }, ticket: Doc<"tickets">,
+  { body, link, requestId }: { body: string; link: StoredLink; requestId: string }) {
+  const waiting = ticket.status === "waiting" ? ticket.latestReply : undefined;
+  const latestReply = {
+    role: "staff" as const, at: Date.now(), excerpt: ticketExcerpt(body), hasLink: true,
+    ...(waiting?.answeredCustomerRequest ? { answeredCustomerRequest: true } : {}),
+    awaitingCustomer: waiting?.awaitingCustomer === true,
+  };
+  await ctx.db.patch(ticket._id, { latestReply, customerQueueGroup: ticketCustomerQueueGroup({ ...ticket, latestReply }) });
+  await recordCustomerAlert(ctx, ticket, { kind: "reply" });
+  return await ctx.db.insert("ticketMessages", {
+    ticketId: ticket._id, role: "staff", authorSessionId: ctx.session._id, staffId: ctx.actor.staffId, body, requestId, link, requestReply: false,
+  });
+}

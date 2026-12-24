@@ -58,6 +58,9 @@ and closing the page asks first until the message and its files have arrived.
 - A reply that did not go says so wherever the person is by then, in another Project
   too. The message names its Ticket.
 
+Sharing a template page is held too, because the customer gets a message with it. Taking
+the page back happens at once and offers Undo, which shares it again without a second message.
+
 Customers' own replies are not held.
 A double click on Send still waits: Send now takes effect half a second later.
 
