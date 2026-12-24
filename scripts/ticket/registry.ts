@@ -268,7 +268,7 @@ export const COMMAND_REGISTRY = [
       { name: "--as", value: "person", description: "Who is signed in: customer or staff. Track Trace takes it from the address." },
       { name: "--device", value: "phone|computer", description: "Default: phone." },
       { name: "--lang", value: "th|en", description: "Default: th." },
-      { name: "--tap", value: "button:Name", description: "Press this first, for example to open a dialog; repeat in order.", repeatable: true },
+      { name: "--tap", value: "button:Name", description: "Press this first, for example to open a dialog; repeat in order. \"field:Name=words\" types, \"file:sample:slip\" attaches.", repeatable: true },
     ],
   },
   {

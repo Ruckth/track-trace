@@ -17,6 +17,8 @@ export const PAGE_WORDS = {
   howToRead: { th: "วิธีดู", en: "How to read it" },
   step: { th: "ขั้นที่", en: "Step" },
   steps: { th: "ขั้นตอน", en: "Steps" },
+  print: { th: "พิมพ์", en: "Print" },
+  showMe: { th: "ดูวิธีทำ", en: "Show me how" },
   language: { th: "ภาษา", en: "Language" },
   retry: { th: "แตะเพื่อลองใหม่", en: "Tap to try again" },
   done: { th: "เสร็จแล้ว", en: "Done" },

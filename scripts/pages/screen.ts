@@ -139,7 +139,10 @@ export class Screen {
   /** People read other words on some controls than a screen reader says; both are right. */
   private readAs(scope: Page | Locator, roles: readonly Role[], name: string) {
     const text = this.page.getByText(name, { exact: true });
-    return roles.map(role => scope.getByRole(role).filter({ has: text }).or(scope.getByRole(role).and(text))).reduce((all, one) => all.or(one));
+    const inside = roles.map(role => scope.getByRole(role).filter({ has: text }).or(scope.getByRole(role).and(text))).reduce((all, one) => all.or(one));
+    // A part that folds open is pressed like a button, but has no such role.
+    const folds = scope.locator("summary");
+    return roles.includes("button") ? inside.or(folds.filter({ has: text })).or(folds.and(text)) : inside;
   }
   private async visible(locator: Locator) {
     const shown: Locator[] = [];
@@ -170,12 +173,17 @@ export class Screen {
     let shown = await this.visible(all);
     if (!shown.length) shown = await this.visible(words);
     if (shown.length === 1) {
-      if (kind !== "text" && kind !== "image" && !await shown[0].isEnabled()) throw new ScreenStop(`"${target}" cannot be pressed now`);
+      if (kind !== "text" && kind !== "image") {
+        // It can still be busy with what was pressed before.
+        for (const end = Date.now() + WAIT; !await shown[0].isEnabled(); await new Promise(done => setTimeout(done, 100))) if (Date.now() > end) throw new ScreenStop(`"${target}" cannot be pressed now`);
+      }
       return shown[0];
     }
-    const { names, areas } = await this.listed();
+    const { names, groups } = await this.listed();
     if (!shown.length) throw new ScreenStop(`no "${target}" on this screen.${closestNames(target, names)}`);
-    throw new ScreenStop(`"${target}" is there ${shown.length} times. Add "in"${areas.length ? `, for example "in": ${JSON.stringify(areas[0])}` : ""}`);
+    // Only a part with exactly one of them helps.
+    const parts = groups.filter(group => group.area && group.area !== area && group.names.some(item => item.name === target && item.count === 1)).slice(0, 3);
+    throw new ScreenStop(`"${target}" is there ${shown.length} times${area ? ` in "${area}"` : ""}. ${parts.length ? `Add "in", for example ${parts.map(part => `"in": ${JSON.stringify(part.area)}`).join(" or ")}` : "No part of the screen has only one. Name something beside it, or the row it is in"}`);
   }
 
   private percent(box: Rect): Box {
@@ -365,6 +373,7 @@ export class Screen {
     for (const line of (await this.page.locator("body").ariaSnapshot()).split("\n")) {
       const [, spaces, rest] = /^( *)- (.*)$/.exec(line) ?? [];
       if (rest === undefined) continue;
+      if (rest.startsWith("/placeholder: ")) { if (last?.item.name.startsWith("field:")) last.item.shows = rest.slice(14).replace(/^"(.*)"$/, "$1"); continue; }
       // The whole part before the value is quoted when a name has a colon.
       const part = rest.startsWith("'") ? rest.slice(1).replace(/''/g, "\0").replace("'", "").replace(/\0/g, "'") : rest, depth = spaces.length;
       const [, role, name, value = ""] = /^([a-z]+)(?: ("(?:[^"\\]|\\.)*"))?(?: \[[^\]]*\])*:? ?(.*)$/.exec(part) ?? [];
@@ -375,7 +384,10 @@ export class Screen {
       let words = "";
       try { words = name ? (JSON.parse(name) as string).trim() : ""; } catch { continue; }
       if (last && !KIND_OF.has(role) && text) { if (!last.item.name.startsWith("field:")) last.item.shows ??= text; continue; }
-      const area = AREA_OF.get(role), kind = KIND_OF.get(role) ?? (role === "heading" || ["text", "paragraph", "strong", "emphasis"].includes(role) ? "text" : undefined);
+      // A closed part that can fold open: all it shows is the line that opens it.
+      const folded = role === "group" && !words && text;
+      if (folded) words = text;
+      const area = folded ? undefined : AREA_OF.get(role), kind = folded ? "button" : KIND_OF.get(role) ?? (role === "heading" || ["text", "paragraph", "strong", "emphasis"].includes(role) ? "text" : undefined);
       if (area && words) open.push({ depth, area: `${area}:${words}` });
       if (kind === "text" && !words && text && text.length <= 40) plain.add(`text:${words = text}`);
       if (!kind || !words) continue;
@@ -391,9 +403,10 @@ export class Screen {
     const missing = (await Promise.all([...plain].map(async name => await this.page.getByText(name.slice(5), { exact: true }).count() ? [] : [name]))).flat();
     for (const items of groups.values()) for (const name of missing) items.delete(name);
     const all = [...groups.values()].flatMap(items => [...items.values()]), taken = new Map<string, number>();
-    for (const { name, shows } of all) for (const key of new Set([name, shows && `${name.slice(0, name.indexOf(":"))}:${shows}`])) if (key) taken.set(key, (taken.get(key) ?? 0) + 1);
+    for (const { name, shows } of all) for (const key of new Set([name, shows && !name.startsWith("field:") && `${name.slice(0, name.indexOf(":"))}:${shows}`])) if (key) taken.set(key, (taken.get(key) ?? 0) + 1);
     await Promise.all(all.map(async item => {
       const [kind, words] = split(item.name) as readonly [TargetKind, string];
+      if (item.shows && kind === "field") return;
       if (item.shows) {
         const read = `${kind}:${item.shows}`;
         if (/\p{L}{2}/u.test(item.shows) && item.count === 1 && taken.get(read) === 1) { item.name = read; delete item.shows; }

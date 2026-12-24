@@ -2,17 +2,19 @@ import type { PageTitle } from "../ticket-pages";
 import { suggestion } from "../ticket-steps";
 import { Checker } from "./checker";
 import { plainText } from "./html";
+import { PAGE_ICONS } from "./icon-names";
 import { TEMPLATE_LIMITS as LIMIT } from "./limits";
 import {
-  ACTS, AREA_KINDS, LANGUAGES, PAGE_DEVICES, TARGET_KINDS, type Act, type Box, type ChecksPart, type ComparePart, type LinksPart, type Move, type NeedsPart, type NumbersPart,
-  type PageLanguage, type PagePart, type ParsedPage, type PartType, type PictureSize, type Shot, type Step, type StepsPart, type TemplateName, type TemplatePage,
+  ACTS, AREA_KINDS, LANGUAGES, PAGE_DEVICES, STATE_COLOURS, TARGET_KINDS, type Act, type Box, type ChecksPart, type ComparePart, type HelpPart, type LinksPart, type Move, type NeedsPart, type NumbersPart,
+  type PageLanguage, type PagePart, type ParsedPage, type PartType, type PictureSize, type Shot, type StartPart, type StatesPart, type Step, type StepsPart, type TemplateName, type TemplatePage, type View,
 } from "./types";
 
-export const TEMPLATES: readonly TemplateName[] = ["result"];
+export const TEMPLATES: readonly TemplateName[] = ["guide", "result"];
 
 type PartRule = "must" | "optional";
 /** Which parts a template may have. */
 export const TEMPLATE_PARTS: Record<TemplateName, Partial<Record<PartType, PartRule>>> = {
+  guide: { steps: "must", start: "optional", states: "optional", help: "optional" },
   result: { steps: "optional", compare: "optional", numbers: "optional", checks: "must", needs: "optional", links: "optional" },
 };
 
@@ -44,6 +46,8 @@ class PageReader extends Checker {
   /** The picture an agent gave, which later moves of the step use too. */
   private own: string | undefined;
   private opened = false;
+  private readonly sectionIds = new Set<string>();
+  private readonly toSections: { at: string; id: string }[] = [];
 
   constructor(private readonly files: PictureSizes, private readonly toTake: boolean) { super(); }
 
@@ -60,6 +64,32 @@ class PageReader extends Checker {
   private name(at: string, value: unknown, limit: number) {
     if (typeof value !== "string" || !value.trim()) this.fail(at, "must be text");
     else if (value.length > limit) this.fail(at, `is ${value.length} characters; the limit is ${limit}`);
+  }
+
+  /** The same for both languages, or one entry per language. */
+  private each(at: string, value: unknown, read: (at: string, value: unknown) => void) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) { read(at, value); return; }
+    const given = this.fields(at, value, LANGUAGES);
+    for (const language of LANGUAGES) if (given[language] !== undefined) read(`${at}.${language}`, given[language]);
+    if (!Object.keys(given).length) this.fail(at, 'needs "th" or "en"');
+  }
+
+  sectionId(at: string, value: unknown) {
+    if (value === undefined) return undefined;
+    if (typeof value !== "string" || value.length > LIMIT.sectionId || !/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(value)) { this.fail(at, `must be a short name such as "send-issue": small letters, numbers and "-", at most ${LIMIT.sectionId}`); return undefined; }
+    if (this.sectionIds.has(value)) this.fail(at, `"${value}" is there twice`);
+    this.sectionIds.add(value);
+    return value;
+  }
+  /** A jump to a section. The sections can stand further down in the file, so they are compared at the end. */
+  toSection(at: string, value: unknown) {
+    if (typeof value === "string" && value) this.toSections.push({ at, id: value });
+    else this.fail(at, value === undefined ? 'is missing. Write the "id" of a section' : 'must be the "id" of a section');
+    return String(value);
+  }
+  checkSections() {
+    const ids = [...this.sectionIds];
+    for (const { at, id } of this.toSections) if (!this.sectionIds.has(id)) this.fail(at, ids.length ? `"${id}" is not the "id" of a section.${suggestion(id, ids)}` : `needs a section with "id": "${id}"`);
   }
 
   /** `button:Save`: what it is, and its exact name on the screen. */
@@ -89,15 +119,15 @@ class PageReader extends Checker {
     }
     const own = this.own !== undefined;
     for (const key of MEASURED) if (input[key] !== undefined) this.fail(`${at}.${key}`, 'is measured by the command. Leave it out, or leave out "target"');
-    if (input.target !== undefined) this.target(`${at}.target`, input.target, own ? ["text"] : TARGET_KINDS, own ? "text:Save" : "button:Save");
-    if (input.in !== undefined) this.target(`${at}.in`, input.in, AREA_KINDS, "dialog:New issue");
+    if (input.target !== undefined) this.each(`${at}.target`, input.target, (place, value) => this.target(place, value, own ? ["text"] : TARGET_KINDS, own ? "text:Save" : "button:Save"));
+    if (input.in !== undefined) this.each(`${at}.in`, input.in, (place, value) => this.target(place, value, AREA_KINDS, "dialog:New issue"));
     if (own) {
       for (const key of ["in", "value", "file"]) if (input[key] !== undefined) this.fail(`${at}.${key}`, "is only used on a screen of the app, not on your own picture");
       if (CONTROLS.includes(act)) this.fail(`${at}.target`, `cannot find what changes for "${act}" on your own picture. Write "spot" and "on"`);
     } else {
       if (!this.screen) { this.screen = true; this.fail("screen", 'is missing. The command needs it to open the app: { "as": "customer", "device": "phone" }'); }
       if (!this.opened) { this.opened = true; this.fail(at.replace(/\.moves\[\d+\]$/, ".open"), 'is missing. The first step says where it starts, for example "/customer"'); }
-      if (act === "type") this.name(`${at}.value`, input.value, LIMIT.value);
+      if (act === "type") this.each(`${at}.value`, input.value, (place, value) => this.name(place, value, LIMIT.value));
       else if (input.value !== undefined) this.fail(`${at}.value`, 'is only for "type"');
       if (act === "attach") this.name(`${at}.file`, input.file, LIMIT.target);
       else if (input.file !== undefined) this.fail(`${at}.file`, 'is only for "attach"');
@@ -106,13 +136,22 @@ class PageReader extends Checker {
       if (!this.toTake) this.fail(at, "has no picture yet. Run ./ticket page check first");
       return null;
     }
-    const taken = this.fields(`${at}.taken`, input.taken, ["picture", "spot", "act", "on", "from", "was"]);
-    const picture = this.picture(`${at}.taken.picture`, taken.picture), spot = this.box(`${at}.taken.spot`, taken.spot);
-    const done = taken.act === undefined ? act : this.choice(`${at}.taken.act`, taken.act, ACTS, "action") ?? act;
-    const on = taken.on === undefined ? undefined : this.box(`${at}.taken.on`, taken.on, spot), from = taken.from === undefined ? undefined : this.box(`${at}.taken.from`, taken.from);
-    if (PLACES[done].on === "must" && !on) this.fail(`${at}.taken.on`, "is missing");
+    const both = input.taken as Partial<Record<PageLanguage, unknown>>;
+    if (typeof both !== "object" || both === null || both.th === undefined && both.en === undefined) return this.taken(`${at}.taken`, both, act);
+    this.fields(`${at}.taken`, both, LANGUAGES);
+    const thai = this.taken(`${at}.taken.th`, both.th, act), english = this.taken(`${at}.taken.en`, both.en, act);
+    return thai && english ? { ...thai, english } : null;
+  }
+
+  /** What the command measured on one screen. */
+  private taken(at: string, value: unknown, act: Act): View | null {
+    const taken = this.fields(at, value, ["picture", "spot", "act", "on", "from", "was"]);
+    const picture = this.picture(`${at}.picture`, taken.picture), spot = this.box(`${at}.spot`, taken.spot);
+    const done = taken.act === undefined ? act : this.choice(`${at}.act`, taken.act, ACTS, "action") ?? act;
+    const on = taken.on === undefined ? undefined : this.box(`${at}.on`, taken.on, spot), from = taken.from === undefined ? undefined : this.box(`${at}.from`, taken.from);
+    if (PLACES[done].on === "must" && !on) this.fail(`${at}.on`, "is missing");
     const was = taken.was;
-    if (was !== undefined && (typeof was !== "string" || was.length > LIMIT.was || !/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(was))) this.fail(`${at}.taken.was`, "is not a small WebP image");
+    if (was !== undefined && (typeof was !== "string" || was.length > LIMIT.was || !/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(was))) this.fail(`${at}.was`, "is not a small WebP image");
     return spot ? { picture, spot, act: done, ...(on ? { on } : {}), ...(from ? { from } : {}), ...(typeof was === "string" ? { was } : {}) } : null;
   }
 
@@ -196,15 +235,42 @@ type Reader<T extends PagePart> = { fields: readonly string[]; read: (check: Pag
 const PARTS: { [K in PartType]: Reader<Extract<PagePart, { type: K }>> } = {
   steps: { fields: ["sections"], read: (check, at, input): Omit<StepsPart, "type" | "heading"> => {
     const sections = check.list(`${at}.sections`, input.sections, { max: LIMIT.sections }, (value, place) => {
-      const section = check.fields(place, value, ["name", "items"]);
+      const section = check.fields(place, value, ["id", "name", "items"]), id = check.sectionId(`${place}.id`, section.id);
       const items = check.list(`${place}.items`, section.items, { max: LIMIT.steps }, (item, step) => check.step(step, item));
       if (items.length > LIMIT.sectionSteps) check.warn(`${place}.items`, `has ${items.length} steps. Up to ${LIMIT.sectionSteps} are easier to follow; make a second section`);
-      return { ...check.optional(place, section, { name: LIMIT.heading }), items };
+      return { ...(id ? { id } : {}), ...check.optional(place, section, { name: LIMIT.heading }), items };
     });
     const total = sections.reduce((sum, section) => sum + section.items.length, 0);
     if (total > LIMIT.steps) check.fail(`${at}.sections`, `have ${total} steps together; the limit is ${LIMIT.steps}`);
     return { sections };
   } },
+  start: { fields: ["items"], read: (check, at, input): Omit<StartPart, "type" | "heading"> => ({
+    items: check.list(`${at}.items`, input.items, { max: LIMIT.starts }, (value, place) => {
+      const item = check.fields(place, value, ["label", "more", "icon", "section"]);
+      return {
+        label: check.words(`${place}.label`, item.label, LIMIT.startLabel), ...check.optional(place, item, { more: LIMIT.startMore }),
+        icon: check.choice(`${place}.icon`, item.icon, PAGE_ICONS, "icon") ?? "circle", section: check.toSection(`${place}.section`, item.section),
+      };
+    }),
+  }) },
+  states: { fields: ["items"], read: (check, at, input): Omit<StatesPart, "type" | "heading"> => ({
+    items: check.list(`${at}.items`, input.items, { max: LIMIT.states }, (value, place) => {
+      const item = check.fields(place, value, ["name", "means", "colour", "icon"]);
+      return {
+        name: check.words(`${place}.name`, item.name, LIMIT.stateName), means: check.words(`${place}.means`, item.means, LIMIT.stateMeans),
+        colour: check.choice(`${place}.colour`, item.colour, STATE_COLOURS, "colour") ?? "grey", icon: check.choice(`${place}.icon`, item.icon, PAGE_ICONS, "icon") ?? "circle",
+      };
+    }),
+  }) },
+  help: { fields: ["items"], read: (check, at, input): Omit<HelpPart, "type" | "heading"> => ({
+    items: check.list(`${at}.items`, input.items, { max: LIMIT.helps }, (value, place) => {
+      const item = check.fields(place, value, ["ask", "answer", "section"]);
+      return {
+        ask: check.words(`${place}.ask`, item.ask, LIMIT.ask), answer: check.words(`${place}.answer`, item.answer, LIMIT.answer),
+        ...(item.section === undefined ? {} : { section: check.toSection(`${place}.section`, item.section) }),
+      };
+    }),
+  }) },
   compare: { fields: ["items"], read: (check, at, input): Omit<ComparePart, "type" | "heading"> => ({
     items: check.list(`${at}.items`, input.items, { max: LIMIT.compares }, (value, place) => {
       const item = check.fields(place, value, ["before", "after"]);
@@ -310,7 +376,10 @@ export function parsePage(source: unknown, files: PictureSizes, { toTake = false
     return { label: check.words(`${at}.label`, item.label, LIMIT.status), done: check.flag(`${at}.done`, item.done) };
   });
   const list = template ? parts(check, template, input.parts) : [];
+  check.checkSections();
+  if (template === "guide") check.needsThai();
   const languages = check.languages();
+  if (template === "guide" && !check.problems.length && languages[0] !== "th") check.fail("title", 'needs Thai. A guide is always in Thai, with English beside it when you want');
   check.countPictures();
   if (!template || check.problems.length) return { page: undefined, problems: check.problems, warnings: check.warnings };
   const page: TemplatePage = { template, version: 1, title, summary, date, ...(status ? { status } : {}), parts: list, languages };
@@ -334,9 +403,12 @@ export function pageTitle({ title, languages }: TemplatePage): PageTitle {
   return languages.length === 2 ? { th: words("th"), en: words("en") } : words(languages[0]);
 }
 
+/** What a move looks like in each language of the page. */
+export const viewsOf = (move: Move): View[] => move.english ? [move, move.english] : [move];
+
 /** Every picture a page shows, in reading order. */
 export function pagePictures(page: TemplatePage): string[] {
-  const names = page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items.flatMap(item => item.moves.map(move => move.picture)))
+  const names = page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items.flatMap(item => item.moves.flatMap(move => viewsOf(move).map(view => view.picture))))
     : part.type === "compare" ? part.items.flatMap(item => [item.before.picture, item.after.picture]) : []);
   return [...new Set(names)];
 }

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, test as nodeTest } from "node:test";
-import { chromium, firefox, webkit, type Browser, type BrowserContextOptions, type Page } from "playwright";
+import { chromium, firefox, webkit, type Browser, type BrowserContextOptions, type Locator, type Page } from "playwright";
 import sharp from "sharp";
 import { capture, newContext } from "../../scripts/browser-evidence";
 import { readTemplatePage } from "../../scripts/ticket/page-template";
@@ -49,7 +49,7 @@ function site() {
       const [, , name = "", file = ""] = new URL(request.url!, "http://127.0.0.1").pathname.split("/");
       const host = `http://127.0.0.1:${(instance.address() as AddressInfo).port}`;
       if (name === "frame") {
-        response.setHeader("Content-Type", "text/html").end(`<!doctype html><html lang="en"><title>Frame</title><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}</style><iframe title="Page" sandbox="allow-scripts" src="/p/${file}/index.html"></iframe>`);
+        response.setHeader("Content-Type", "text/html").end(`<!doctype html><html lang="en"><title>Frame</title><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}</style><iframe title="Page" sandbox="allow-scripts allow-modals" src="/p/${file}/index.html"></iframe><script>said=[];addEventListener("message",event=>said.push(event.data))</script>`);
         return;
       }
       for (const [key, value] of Object.entries(pageSecurityHeaders(host, name, [host]))) response.setHeader(key, value);
@@ -249,4 +249,98 @@ test("the language switch changes words, labels and the page's language", async 
   await page.getByRole("button", { name: "Next step" }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.lang), "en");
   assert.deepEqual(errors, []);
+});
+
+/** Both languages are in the page, so only the words on the screen count. */
+async function reads(locator: Locator, words: string) {
+  for (const end = Date.now() + 10_000; await locator.innerText() !== words;) {
+    assert.ok(Date.now() < end, `"${await locator.innerText()}" instead of "${words}"`);
+    await new Promise(done => setTimeout(done, 50));
+  }
+}
+
+/** The sample as a guide: two sections, two languages, and other pictures for English. */
+function asGuide(page: TemplatePage): TemplatePage {
+  const words = (th: string, en: string) => ({ th, en }), steps = page.parts.find((part): part is StepsPart => part.type === "steps")!;
+  const items = steps.sections.flatMap(section => section.items).map((step, index): Step => ({
+    do: words(`ทำขั้นที่ **${index + 1}**`, `Do part **${index + 1}**`),
+    moves: step.moves.map(move => ({ ...move, say: words("ตรงนี้", "Here"), ...(index === 0 ? { english: { picture: "pay.avif", spot: [10, 20, 30, 10], act: "tap" } as const } : {}) })),
+  }));
+  return { ...page, template: "guide", title: words("วิธีรับมัดจำ", "How to take a deposit"), summary: words("ทำตามรูป", "Follow the pictures"), languages: ["th", "en"], status: undefined, parts: [
+    { type: "start", items: [{ label: words("จ่ายเงิน", "Pay"), icon: "wallet", section: "pay" }, { label: words("ตั้งค่า", "Set it up"), icon: "settings", section: "set" }] },
+    { type: "steps", sections: [{ id: "set", name: words("ตั้งค่า", "Set it up"), items: items.slice(0, 3) }, { id: "pay", name: words("จ่ายเงิน", "Pay"), items: items.slice(3) }] },
+    { type: "states", heading: words("สถานะ", "Statuses"), items: [{ name: words("จ่ายแล้ว", "Paid"), means: words("ร้านได้เงินแล้ว", "The shop has the money"), colour: "green", icon: "circle-check" }, { name: words("รอจ่าย", "Waiting"), means: words("ลูกค้ายังไม่จ่าย", "The customer did not pay yet"), colour: "amber", icon: "clock" }] },
+    { type: "help", heading: words("ถ้าติดขัด", "If you are stuck"), items: [{ ask: words("จ่ายไม่ได้", "The payment fails"), answer: words("ลองสแกนอีกครั้ง", "Scan it again"), section: "pay" }] },
+  ] };
+}
+
+for (const engine of engines) test(`a guide in two languages, by touch and by keyboard (${engine})`, async () => {
+  await publish("guide", asGuide);
+  const { page, errors } = await open(engine, "guide", { ...phone, hasTouch: true }, true);
+  const frame = page.frameLocator("iframe"), at = (words: string) => reads(frame.locator(".cap .n"), words);
+  await at("1/5 · ตั้งค่า");
+  const thai = await frame.locator(".lay.on img").getAttribute("src");
+  await frame.getByRole("button", { name: "EN", exact: true }).tap();
+  await at("1/5 · Set it up");
+  assert.notEqual(await frame.locator(".lay.on img").getAttribute("src"), thai, "the picture of the English app");
+  // Every step by its name, forward and back.
+  for (const step of [2, 5, 3, 1, 4]) {
+    await frame.getByRole("button", { name: `Step ${step}: Do part ${step}` }).tap();
+    await at(`${step}/5 · ${step > 3 ? "Pay" : "Set it up"}`);
+  }
+  await frame.getByRole("link", { name: "Set it up" }).tap();
+  await at("1/5 · Set it up");
+  await frame.getByText("The payment fails").tap();
+  await frame.getByRole("link", { name: "Show me how" }).focus();
+  await page.keyboard.press("Enter");
+  await at("4/5 · Pay");
+  await page.keyboard.press("ArrowRight");
+  await at("5/5 · Pay");
+  // The list of all steps shows the same pictures, and the shortcut still works there.
+  await frame.getByRole("button", { name: "All steps" }).tap();
+  assert.equal(await frame.locator(".stills li:visible").count(), 5);
+  assert.equal(await frame.locator(".still:visible").count(), 5, "one language");
+  await frame.getByRole("link", { name: "Pay" }).tap();
+  await frame.locator("#step-4").evaluate(async item => { while (item.getBoundingClientRect().top > innerHeight / 2) await new Promise(requestAnimationFrame); });
+  const said = await page.evaluate(() => (globalThis as unknown as { said: { page: number; step?: number; steps?: number; language?: string }[] }).said);
+  assert.ok(said.some(message => message.language === "en"));
+  assert.deepEqual(said.filter(message => message.step).at(-1), { page: 1, step: 5, steps: 5 });
+  assert.deepEqual(errors, []);
+});
+
+for (const [device, colorScheme] of [[phone, "light"], [computer, "dark"]] as const) test(`a guide is accessible and prints every step (${colorScheme})`, async () => {
+  await publish("guide", asGuide);
+  const { page, errors } = await open("chromium", "guide", { ...device, colorScheme, reducedMotion: "reduce" });
+  await page.locator(".cap .do").waitFor();
+  await expectAccessible(page, `Guide in Thai, ${colorScheme}`);
+  await page.getByRole("button", { name: "EN", exact: true }).click();
+  await expectAccessible(page, `Guide in English, ${colorScheme}`);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  await page.evaluate(() => { window.print = () => { document.title = "printed"; }; });
+  await page.getByRole("button", { name: "Print" }).click();
+  await page.waitForFunction(() => document.title === "printed");
+  await page.emulateMedia({ media: "print" });
+  await page.evaluate(() => dispatchEvent(new Event("beforeprint")));
+  const sheet = await page.evaluate(() => ({
+    pictures: [...document.querySelectorAll<HTMLImageElement>(".still img")].filter(image => image.getClientRects().length).map(image => image.complete && image.naturalWidth > 0),
+    cut: [...document.querySelectorAll(".stills li")].filter(item => getComputedStyle(item).breakInside !== "avoid" || item.getBoundingClientRect().height > 900).length,
+    answer: document.querySelector(".q p")!.getClientRects().length > 0, buttons: [...document.querySelectorAll("button")].filter(button => button.getClientRects().length).length,
+    paper: getComputedStyle(document.body).backgroundColor,
+  }));
+  assert.deepEqual(sheet, { pictures: [true, true, true, true, true], cut: 0, answer: true, buttons: 0, paper: "rgb(255, 255, 255)" });
+  await page.evaluate(() => dispatchEvent(new Event("afterprint")));
+  assert.equal(await page.locator("details[open]").count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test("the app says where a guide begins", async () => {
+  await publish("guide", asGuide);
+  const context = await newContext(await browser("chromium"), phone), page = await context.newPage();
+  await page.goto(`${(await site()).url}/p/guide/index.html#step=4&language=en&theme=dark`);
+  await reads(page.locator(".cap .n"), "4/5 · Pay");
+  assert.notEqual(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(255, 255, 255)");
+  // Nonsense changes nothing.
+  await page.goto(`${(await site()).url}/p/guide/index.html?again#step=999&language=xx`);
+  await reads(page.locator(".cap .n"), "5/5 · จ่ายเงิน");
 });

@@ -22,7 +22,7 @@ declare module "@tanstack/react-router" {
   }
 }
 
-const closedTicket = { ticket: undefined, section: undefined, ask: undefined, page: undefined };
+const closedTicket = { ticket: undefined, section: undefined, ask: undefined, page: undefined, step: undefined };
 
 function workspaceSearch(role: "staff" | "customer", search: Record<string, unknown>): WorkspaceSearch {
   return role === "staff" ? staffWorkspaceSearch(search) : customerWorkspaceSearch(search);
@@ -150,20 +150,22 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
     leaveFocus: () => update(search => ({ ...search, view: listView }), { replace: true }),
     openTicket: (id: Id<"tickets">, section?: "media", newProject?: { key: string; view?: ListView }) =>
       update(search => ({
-        ...(newProject ? projectWorkspaceSearch(search, newProject.key, newProject.view) : search), ticket: id, section, ask: undefined, page: undefined,
+        ...(newProject ? projectWorkspaceSearch(search, newProject.key, newProject.view) : search), ticket: id, section, ask: undefined, page: undefined, step: undefined,
       }), { replace: Boolean(ticket && !newProject), openedFromList: !ticket && !newProject }),
-    changeTicket: (id: Id<"tickets">) => update(search => ({ ...search, ticket: id, section: undefined, ask: undefined, page: undefined }), { replace: true }),
+    changeTicket: (id: Id<"tickets">) => update(search => ({ ...search, ticket: id, section: undefined, ask: undefined, page: undefined, step: undefined }), { replace: true }),
     page: ticket ? search.page : undefined,
-    openPage: (page: Id<"ticketPages">) => update(search => ({ ...search, page, ask: undefined }), { pagePushed: true }),
+    /** The step of the page that a link named. */
+    step: search.step,
+    openPage: (page: Id<"ticketPages">) => update(search => ({ ...search, page, step: undefined, ask: undefined }), { pagePushed: true }),
     /** Back to the Ticket; an address that named the page lands there too. */
     closePage: () => {
       if (location.state.workspacePagePushed) router.history.back();
-      else update(search => ({ ...search, page: undefined }), { replace: true });
+      else update(search => ({ ...search, page: undefined, step: undefined }), { replace: true });
     },
     ask: ticket ? search.ask : undefined,
     /** Opens one question set; `replace` moves on to the next one without a new history entry. */
     openAsk: (id: Id<"tickets">, ask: string, options?: { replace?: boolean }) =>
-      update(search => ({ ...search, ticket: id, section: undefined, page: undefined, ask }),
+      update(search => ({ ...search, ticket: id, section: undefined, page: undefined, step: undefined, ask }),
         { replace: options?.replace, askPushed: !options?.replace, openedFromList: !ticket, askFromTicket: !options?.replace && ticket === id ? id : undefined }),
     /** From a question to the messages of its issue, without a second history entry for that issue. */
     openConversation: (id: Id<"tickets">) => {

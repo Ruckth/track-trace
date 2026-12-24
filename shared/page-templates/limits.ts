@@ -20,6 +20,17 @@ export const TEMPLATE_LIMITS = {
   url: 500,
   parts: 12,
   sections: 12,
+  starts: 3,
+  states: 10,
+  helps: 12,
+  /** A shortcut, a status, a question and its answer. */
+  startLabel: 40,
+  startMore: 60,
+  stateName: 32,
+  stateMeans: 90,
+  ask: 80,
+  answer: 160,
+  sectionId: 30,
   steps: 100,
   /** More steps than this in one section is a warning, not an error. */
   sectionSteps: 12,

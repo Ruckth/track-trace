@@ -1,6 +1,6 @@
 ---
 name: ticket-page
-description: Makes a page with real pictures for a Track Trace Ticket from one JSON file, for example what changed after work is done. Use when somebody asks for a page, a result page or pictures of finished work on a Ticket.
+description: Makes a page with real pictures for a Track Trace Ticket from one JSON file, for example a how-to guide or what changed after work is done. Use when somebody asks for a page, a guide, a result page or pictures of finished work on a Ticket.
 ---
 
 # Ticket page
@@ -13,6 +13,7 @@ write HTML, capture scripts or positions.
 
 | Somebody asks for | Template | Read |
 | --- | --- | --- |
+| How do I …? A manual, a guide, training | `guide` | [guide.md](guide.md) |
 | What changed, what was done, proof of finished work | `result` | [result.md](result.md) |
 
 Read only the file of the template you need. Another kind of page: publish your own HTML
@@ -31,7 +32,8 @@ followed. In another project, call it with its full path.
 ```
 
 - The app must run: `pnpm dev`. Unsure about a name? `./ticket page names scene:home` lists
-  the names on a screen; `--tap "button:Name"` presses something first, `--lang en` and `--device
+  the names on a screen; `--tap "button:Name"` presses something first (`--tap
+  "field:Name=words"` types, `--tap "file:sample:slip"` attaches), `--lang en` and `--device
   computer` change the screen. Or just run `check`: it
   stops at a wrong name and shows the right ones.
 - `check` names every mistake at once. When a name is wrong it stops and lists the names that

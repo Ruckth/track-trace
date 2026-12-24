@@ -56,7 +56,8 @@ function splitColours(name, css) {
   })}}`);
   const rest = light.replace(/\/\*[\s\S]*?\*\//g, "");
   if (rest.includes("light-dark(")) throw new Error(`${name}.css uses light-dark() outside a :root custom property`);
-  return dark.length ? `${light}\n@media(prefers-color-scheme:dark){:root{${dark.join(";")}}}` : light;
+  // The app can ask for its own theme, which can differ from the phone's.
+  return dark.length ? `${light}\n@media(prefers-color-scheme:dark){:root:not([data-theme=light]){${dark.join(";")}}}:root[data-theme=dark]{${dark.join(";")}}` : light;
 }
 
 async function styles() {

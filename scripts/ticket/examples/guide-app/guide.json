@@ -1,0 +1,34 @@
+{
+  "template": "guide", "version": 1,
+  "title": { "th": "วิธีใช้ Track Trace", "en": "How to use Track Trace" },
+  "summary": { "th": "แจ้งปัญหา แล้วดูว่าถึงไหนแล้ว", "en": "Tell us about a problem and see where it is" },
+  "date": "2026-12-24",
+  "screen": { "as": "customer", "device": "phone" },
+  "parts": [
+    { "type": "start", "items": [
+      { "label": { "th": "แจ้งปัญหา", "en": "Send an issue" }, "icon": "plus", "section": "send" },
+      { "label": { "th": "ตอบทีมงาน", "en": "Answer us" }, "icon": "message-circle", "section": "answer" }
+    ] },
+    { "type": "steps", "sections": [
+      { "id": "send", "name": { "th": "แจ้งปัญหา", "en": "Send an issue" }, "items": [
+        { "open": "scene:home", "do": { "th": "กด **แจ้งปัญหา**", "en": "Tap **New issue**" },
+          "moves": [{ "act": "tap", "target": { "th": "button:แจ้งปัญหา", "en": "button:New issue" }, "say": { "th": "กดปุ่ม", "en": "Tap here" } }] },
+        { "do": { "th": "พิมพ์ **หัวข้อ** สั้น ๆ", "en": "Type a short **topic**" },
+          "moves": [{ "act": "type", "target": { "th": "field:หัวข้อ", "en": "field:Topic" }, "value": { "th": "เครื่องพิมพ์ไม่ทำงาน", "en": "The printer stopped" }, "say": { "th": "พิมพ์หัวข้อ", "en": "The topic" } }] },
+        { "do": { "th": "กด **ส่งเรื่อง**", "en": "Tap **Send**" }, "result": { "th": "ทีมงานเห็นเรื่องทันที", "en": "We see it at once" },
+          "moves": [{ "act": "tap", "target": { "th": "button:ส่งเรื่อง", "en": "button:Send" }, "say": { "th": "กดส่ง", "en": "Send" } }] }
+      ] },
+      { "id": "answer", "name": { "th": "ตอบทีมงาน", "en": "Answer us" }, "items": [
+        { "open": "scene:home", "do": { "th": "เปิดเรื่องที่ **รอคุณตอบ**", "en": "Open an issue under **Your turn**" },
+          "moves": [{ "act": "tap", "target": { "th": "button:เครื่องพิมพ์ใบเสร็จไม่ทำงาน", "en": "button:The receipt printer stopped" }, "say": { "th": "กดเปิด", "en": "Open it" } }] }
+      ] }
+    ] },
+    { "type": "states", "heading": { "th": "สถานะบอกอะไร", "en": "What a status means" }, "items": [
+      { "name": { "th": "ส่งแล้ว", "en": "Sent" }, "means": { "th": "ทีมงานได้รับแล้ว", "en": "We have it" }, "colour": "grey", "icon": "circle" },
+      { "name": { "th": "รอคุณตอบ", "en": "Your turn" }, "means": { "th": "ทีมงานมีคำถามถึงคุณ", "en": "We have a question for you" }, "colour": "amber", "icon": "message-circle" }
+    ] },
+    { "type": "help", "heading": { "th": "ถ้าติดขัด", "en": "If you are stuck" }, "items": [
+      { "ask": { "th": "ส่งแล้วจะเพิ่มข้อมูลได้ไหม", "en": "Can I add something later?" }, "answer": { "th": "ได้ เปิดเรื่องแล้วพิมพ์ข้อความด้านล่าง", "en": "Yes. Open the issue and write a message at the bottom." }, "section": "answer" }
+    ] }
+  ]
+}

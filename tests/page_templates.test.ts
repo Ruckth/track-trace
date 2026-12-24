@@ -141,6 +141,49 @@ test("two languages leave nothing out", () => {
   assert.match(drawn, /23 ธ\.ค\. 2569/);
 });
 
+/** A guide in two languages, with its own pictures for each. */
+function guide(change: Loose = {}, step: Loose = {}): Loose {
+  const words = (th: string, en: string) => ({ th, en });
+  return {
+    template: "guide", version: 1, title: words("วิธีใช้", "How to use it"), summary: words("ทำตามรูป", "Follow the pictures"), date: "2026-12-24", screen: { as: "customer", device: "phone" },
+    parts: [
+      { type: "start", items: [{ label: words("ส่งเรื่อง", "Send it"), icon: "send", section: "send-it" }] },
+      { type: "steps", sections: [
+        { name: words("เริ่ม", "Start"), items: [{ do: words("เปิดแอป", "Open the app"), moves: [{ picture: "a.png", spot }] }, { do: words("ดูหน้าแรก", "Look at the home screen"), moves: [{ picture: "a.png", spot }] }] },
+        { id: "send-it", name: words("ส่งเรื่อง", "Send it"), items: [{ open: "/customer", do: words("กด **ส่ง**", "Tap **Send**"), moves: [{ act: "tap", target: words("button:ส่ง", "button:Send"), taken: { th: { picture: "a.png", spot }, en: { picture: "b.png", spot: [20, 20, 10, 10] } } }], ...step }] },
+      ] },
+      { type: "states", items: [{ name: words("ส่งแล้ว", "Sent"), means: words("ได้รับแล้ว", "We have it"), colour: "green", icon: "circle-check" }] },
+      { type: "help", items: [{ ask: words("ส่งไม่ได้", "It does not send"), answer: words("ลองอีกครั้ง", "Try again"), section: "send-it" }] },
+    ], ...change,
+  };
+}
+const guideParts = (index: number, change: Loose) => { const all = guide().parts as Loose[]; all[index] = { ...all[index], ...change }; return guide({ parts: all }); };
+
+test("a Guide has a picture for each language, and jumps to its sections", () => {
+  const parsed = page(guide());
+  assert.deepEqual(parsed.languages, ["th", "en"]);
+  assert.deepEqual(pagePictures(parsed), ["a.png", "b.png"]);
+  const html = renderPage(parsed, pictures);
+  assert.match(html, /id="step-3" data-section="1" data-moves='[^']*"p":"a\.png"[^']*' data-moves-en='[^']*"p":"b\.png"/);
+  assert.equal(html.match(/href="#step-3" data-step="3"/g)?.length, 2, "a shortcut and an answer");
+  assert.match(html, /class="sq print js-only"/);
+  for (const hidden of ["button:Send", "send-it", "/customer"]) assert.ok(!html.includes(hidden), hidden);
+});
+
+test("a Guide is always in Thai, and names what does not fit", () => {
+  const without = guide({ title: "How to use the app" });
+  assert.deepEqual(problems(without), ['title: needs Thai. Give Thai text, or { "th": "…", "en": "…" }']);
+  assert.match(problems(guide({ summary: { en: "Follow the pictures" } }))[0], /^summary: needs Thai/);
+  // A name or a number is the same for every reader.
+  assert.deepEqual(problems(guide({ title: "Track Trace" })), []);
+  assert.deepEqual(problems(guideParts(0, { items: [{ label: { th: "ส่ง", en: "Send" }, icon: "send", section: "send-itt" }] })), ['parts[0].items[0].section: "send-itt" is not the "id" of a section. Did you mean "send-it"?']);
+  assert.match(problems(guideParts(0, { items: [{ label: { th: "ส่ง", en: "Send" }, icon: "sned", section: "send-it" }] }))[0], /"sned" is not a known icon\. Did you mean "send"\?/);
+  assert.match(problems(guideParts(2, { items: [{ name: { th: "ส่ง", en: "Sent" }, means: { th: "ได้", en: "Yes" }, colour: "purple", icon: "circle" }] }))[0], /"purple" is not a known colour/);
+  assert.match(problems(guide({ parts: (guide().parts as Loose[]).filter(part => part.type !== "steps") }))[0], /^parts: needs a "steps" part|needs a section/);
+  assert.match(problems(guide({ parts: [...guide().parts as Loose[], { type: "checks", checked: ["ได้"], notChecked: ["ไม่"] }] }))[0], /"checks" does not belong in a guide/);
+  assert.match(problems(guide({}, { moves: [{ act: "tap", target: { th: "button:ส่ง", en: "Send" }, taken: { th: { picture: "a.png", spot } } }] })).join("\n"), /target\.en: must be a kind and a name[\s\S]*taken\.en: is missing/);
+});
+
 test("text from the content file never becomes markup", () => {
   /** The same page with one text in every place a text can be. */
   const everywhere = (text: string, both: string | { th: string; en: string } = { th: text, en: text }) => {
