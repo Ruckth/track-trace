@@ -36,6 +36,8 @@ partSetups.tasks = part => {
     for (const [app, link] of Object.entries(appLink)) find<HTMLAnchorElement>(sheet, `[data-app=${app}]`).href = link(wordsOf(shown));
     say();
     sheet.showModal();
+    // Otherwise the first app has the focus, and on an iPhone it looks chosen.
+    sheet.focus();
   });
   copy.addEventListener("click", () => {
     const done = copyText(wordsOf(shown), sheet);

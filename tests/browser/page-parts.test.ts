@@ -139,6 +139,9 @@ for (const engine of engines) test(`a message is shared from one button and copi
   const share = frame.getByRole("button", { name: "แชร์ข้อความถึง Mali" }).first();
   await share.click();
   assert.equal(await sheet.locator(".msg").innerText(), SAY);
+  assert.equal(await sheet.evaluate(sheet => sheet === document.activeElement), true, "no app looks chosen");
+  // Safari opens no other app from inside the locked frame, unless the link asks for a new window.
+  assert.deepEqual(await sheet.locator("a").evaluateAll(links => links.map(link => (link as HTMLAnchorElement).target)), ["_blank", "_blank", "_blank"]);
   const apps = await shown(frame);
   assert.deepEqual(apps.filter(app => app !== "more"), ["whatsapp", "email", "copy"], "LINE's address does not work on a computer");
   const [whatsapp, email] = await Promise.all(["whatsapp", "email"].map(app => sheet.locator(`[data-app=${app}]`).getAttribute("href")));
