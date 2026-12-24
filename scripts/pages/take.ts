@@ -34,7 +34,7 @@ type Asked = { at: string; move: DraftMove };
 type Visit = { open: string; at: string; moves: Asked[]; screen?: DraftScreen; look?: { side: string; taps: PerLanguage<string>[]; solved: boolean } };
 
 /** Raise it when the same instructions give other pictures or places than before. */
-const TOOL = 1;
+const TOOL = 2;
 const SAMPLES = ["slip", "screen", "counter"];
 const NAMES_SHOWN = 70;
 const STOPPED = "stopped.jpg";

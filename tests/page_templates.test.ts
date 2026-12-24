@@ -107,7 +107,7 @@ test("all mistakes come back together", () => {
 
 test("a Result shows something and says what nobody checked", () => {
   const checks = { type: "checks", checked: ["Tests"], notChecked: ["Phone"] };
-  assert.deepEqual(problems(content({}, { parts: [checks] })), ['parts: needs "steps" or "compare". A page is never only text']);
+  assert.deepEqual(problems(content({}, { parts: [checks] })), ['parts: needs "steps", "compare" or "pairs". A page is never only text']);
   assert.deepEqual(problems(content({}, { parts: [{ ...checks, notChecked: [] }, { type: "compare", items: [{ before: { picture: "a.png", text: "a" }, after: { picture: "b.png", text: "b" } }] }] })),
     ["parts[0].notChecked: can never be empty. Say what nobody looked at yet"]);
   const steps = (content().parts as Loose[])[0];

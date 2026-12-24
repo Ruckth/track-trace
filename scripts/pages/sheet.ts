@@ -35,12 +35,13 @@ function marks({ spot, on, from }: View, width: number, height: number, [label, 
 const lines = (width: number, height: number, label: string, more: string) => `<rect y="${height}" width="${width}" height="${LABEL}" fill="#111827"/><g font-family="Thonburi,Noto Sans Thai,Helvetica,Arial,sans-serif"><text x="7" y="${height + 19}" font-size="14" fill="#fff">${escape(wrapped(label, width, 1)[0])}</text>${wrapped(more, width, 3).map((line, index) => `<text x="7" y="${height + 38 + index * 17}" font-size="12.5" fill="#cbd5e1">${escape(line)}</text>`).join("")}</g>`;
 const words = (width: number, height: number, label: string, more: string) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height + LABEL}">${lines(width, height, label, more)}</svg>`);
 
-type Cell = { input: Buffer; width: number; height: number };
+type Cell = { input: Buffer; width: number; height: number; /** Stands beside the cell before it. */ beside?: boolean };
 async function putTogether(cells: readonly Cell[], file: string) {
   const placed: OverlayOptions[] = [];
   let left = 0, top = 0, row = 0, widest = 0;
-  for (const { input, width, height } of cells) {
-    if (left && left + width > SHEET_WIDTH) { left = 0; top += row + GAP; row = 0; }
+  for (const [index, { input, width, height }] of cells.entries()) {
+    const next = cells[index + 1];
+    if (left && left + width + (next?.beside ? GAP + next.width : 0) > SHEET_WIDTH) { left = 0; top += row + GAP; row = 0; }
     placed.push({ input, left, top });
     left += width + GAP;
     row = Math.max(row, height);
@@ -67,7 +68,7 @@ export async function drawSheets(page: TemplatePage, pictures: readonly Picture[
   const steps = page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items) : []);
   // First the whole page in Thai, then the English pictures when they are other ones.
   const inEnglish = steps.some(step => step.moves.some(move => move.english));
-  const moves = page.languages.filter((language, index) => index === 0 || inEnglish).flatMap(language => steps.flatMap((step, index) => step.moves.map((move, at) => {
+  const moves: { move: View; words: string; label: string; beside?: boolean }[] = page.languages.filter((language, index) => index === 0 || inEnglish).flatMap(language => steps.flatMap((step, index) => step.moves.map((move, at) => {
     const view = language === "en" && move.english || move;
     return { move: view, words: at < step.moves.length - 1 || step.result === undefined ? one(step.do, language) : `→ ${one(step.result, language)}`, label: `${index + 1}${step.moves.length > 1 ? "abcd"[at] : ""} ${view.act}${move.say === undefined ? "" : ` · ${one(move.say, language)}`}` };
   })));
@@ -80,13 +81,22 @@ export async function drawSheets(page: TemplatePage, pictures: readonly Picture[
   });
   // One place for each answer, with what the page says about it.
   for (const part of page.parts) if (part.type === "help") for (const { ask, answer, look } of part.items) if (look) moves.push({ move: look, words: one(answer, language), label: one(ask, language) });
+  // The same fact in both systems, side by side.
+  for (const part of page.parts) if (part.type === "pairs") for (const item of part.cases) for (const fact of item.facts) {
+    let beside = false;
+    [fact.here, fact.there].forEach((side, index) => {
+      if ("none" in side) return;
+      moves.push({ move: side, words: one(side.shows, language), label: `${one(item.name, language)} · ${one(fact.label, language)} · ${one(part.sides[index], language)}`, beside });
+      beside = true;
+    });
+  }
   const files: string[] = [];
   for (let start = 0; start < moves.length; start += PER_SHEET) {
-    const cells = await Promise.all(moves.slice(start, start + PER_SHEET).map(async ({ move, label, words }) => {
+    const cells = await Promise.all(moves.slice(start, start + PER_SHEET).map(async ({ move, label, words, beside }) => {
       const picture = pictures.find(item => item.name === move.picture)!, tall = picture.height > picture.width * TALL;
       const width = tall ? TALL_WIDTH : WIDE_WIDTH, height = Math.round(width * picture.height / picture.width);
       const input = await sharp(picture.bytes).resize(width, height).extend({ bottom: LABEL, background: "#111827" }).composite([{ input: marks(move, width, height, [label, words]) }]).png().toBuffer();
-      return { input, width, height: height + LABEL };
+      return { input, width, height: height + LABEL, beside };
     }));
     const file = files.length ? `sheet-${files.length + 1}.jpg` : "sheet.jpg";
     await putTogether(cells, join(folder, file));

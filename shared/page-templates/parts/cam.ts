@@ -18,8 +18,8 @@ export function lookData(look: Look) {
   return html` data-view='${view(look)}'${look.english && html` data-view-en='${view(look.english)}'`}`;
 }
 
-/** The camera. The page's script puts it where a place is shown. A press shows the whole screen, another one the place again. */
-export const drawCam = (draw: Drawing) => html`<div class="cam js-only">${drawStage(draw)}<button class="zoom" type="button" aria-pressed="false"${draw.label("wholeScreen")}><span>${draw.icon("search")}</span></button></div>`;
+/** The camera. The page's script puts it where a place is shown. A press shows the whole screen, another one the place again. `of`: whose screen, when there are two. */
+export const drawCam = (draw: Drawing, of?: Words) => html`<div class="cam js-only">${drawStage(draw)}<button class="zoom" type="button" aria-pressed="false"${!of && draw.label("wholeScreen")}><span class="mag">${draw.icon("search")}</span>${of && html`<span class="vh">${draw.text(of)}: ${draw.word("wholeScreen")}</span>`}</button></div>`;
 
 /** Whether somebody tried it. */
 export const drawTested = (draw: Drawing, tested: boolean | undefined) => tested !== undefined && html`<span class="tag ${tested ? "yes" : "no"}">${draw.icon(tested ? "circle-check" : "circle-dashed")}${draw.word(tested ? "tested" : "notTried")}</span>`;

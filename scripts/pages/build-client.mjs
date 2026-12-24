@@ -13,7 +13,7 @@ const folder = path.join(root, "shared/page-templates");
 /** The oldest phones we support: iOS 16.4 and Chrome 111. */
 const target = ["chrome111", "safari16.4", "firefox114"];
 /** Each file stands after the ones it uses. `boot` starts the page, so it is last. */
-const CLIENT_ORDER = ["core", "deeds", "stage", "player", "cam", "help", "tasks", "heat", "numbers", "choices", "design", "merge", "flow", "stages", "sums", "money", "boot"];
+const CLIENT_ORDER = ["core", "deeds", "stage", "player", "cam", "help", "tasks", "pairs", "heat", "numbers", "choices", "design", "merge", "flow", "stages", "sums", "money", "boot"];
 const HEADER = "// Written by scripts/pages/build-client.mjs. Run `pnpm pages:build` after a change; do not edit.\n";
 
 const read = (...parts) => readFileSync(path.join(folder, ...parts), "utf8");

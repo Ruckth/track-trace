@@ -21,7 +21,8 @@ in two languages that runs. Moves (`act`, `target`, `in`, `value`, `file`, `open
 | `steps` (must) | `sections: [{ id?, name, items: [step] }]`. A step: `do`, `moves`, and `open?`, `more?`, `result?` |
 | `start` | `items: [{ label, more?, icon, section }]`, up to 3 tasks people come for. `section` is an `id` |
 | `states` | `items: [{ name, means, colour, icon }]`. `colour`: `grey` `blue` `amber` `green` `red` |
-| `help` | `items: [{ ask, answer, icon?, steps?, look?, tested?, section? }]`. `section` adds "Show me how". The rest is in [plan.md](plan.md), "If this happens" |
+| `help` | `items: [{ ask, answer, icon?, steps?, look?, tested?, section? }]`. `section` adds "Show me how". The rest is in [parts.md](parts.md) |
+| `pairs` | The same fact in two systems: [parts.md](parts.md) |
 
 `icon`: `archive` `bell` `camera` `circle` `circle-check` `circle-dashed` `circle-help` `circle-x`
 `clock` `folder` `hand` `inbox` `list` `loader` `lock` `log-in` `message-circle` `package` `plus`

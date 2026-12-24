@@ -8,6 +8,7 @@ import { heatOrder } from "./heat";
 import { looksOf } from "./looks";
 import { HEAT_FIELDS, readHeat } from "./parse-heat";
 import { readHelp } from "./parse-help";
+import { readPairs } from "./parse-pairs";
 import { checkPlan, PLAN_PARTS } from "./parse-plan";
 import { readTasks } from "./parse-tasks";
 import {
@@ -20,14 +21,15 @@ export const TEMPLATES: readonly TemplateName[] = ["guide", "plan", "result", "c
 type PartRule = "must" | "optional";
 /** Which parts a template may have. */
 export const TEMPLATE_PARTS: Record<TemplateName, Partial<Record<PartType, PartRule>>> = {
-  guide: { steps: "must", start: "optional", states: "optional", help: "optional" },
-  plan: { design: "optional", decisions: "optional", merge: "optional", flow: "optional", numbers: "optional", stages: "optional", money: "optional", chips: "optional", tech: "optional", help: "optional", tasks: "optional" },
-  result: { steps: "optional", merge: "optional", compare: "optional", numbers: "optional", checks: "must", needs: "optional", links: "optional", tasks: "optional" },
+  guide: { steps: "must", start: "optional", states: "optional", help: "optional", pairs: "optional" },
+  plan: { design: "optional", decisions: "optional", merge: "optional", flow: "optional", numbers: "optional", stages: "optional", money: "optional", chips: "optional", tech: "optional", help: "optional", tasks: "optional", pairs: "optional" },
+  result: { steps: "optional", merge: "optional", compare: "optional", numbers: "optional", checks: "must", needs: "optional", links: "optional", tasks: "optional", pairs: "optional" },
   check: { heat: "must", checks: "must", needs: "optional", links: "optional" },
 };
 
-/** One of these makes a Plan more than text. */
-const PLAN_SHOWS: readonly PartType[] = ["design", "flow", "tasks"];
+/** One of these makes a Plan, or a Result, more than text. */
+const PLAN_SHOWS: readonly PartType[] = ["design", "flow", "tasks", "pairs"];
+const RESULT_SHOWS: readonly PartType[] = ["steps", "compare", "pairs"];
 const oneOf = (types: readonly PartType[]) => types.map(type => `"${type}"`).join(", ").replace(/, (?=[^,]*$)/, " or ");
 
 /** Which extra places an action needs. */
@@ -215,8 +217,9 @@ class PageReader extends Checker {
     return spot && { picture, spot, act, ...(on ? { on } : {}), ...(from ? { from } : {}), ...(say === undefined ? {} : { say }) };
   }
 
-  look(at: string, value: unknown, ownScreen: boolean): Look | undefined {
-    const input = this.fields(at, value, ["open", "tap", "target", "in", "picture", "spot", "taken"]);
+  /** `more`: what else this part writes beside the place. */
+  look(at: string, value: unknown, ownScreen: boolean, more: readonly string[] = []): Look | undefined {
+    const input = this.fields(at, value, ["open", "tap", "target", "in", "picture", "spot", "taken", ...more]);
     if (input.picture !== undefined || input.target === undefined) {
       for (const key of ["open", "tap"]) if (input[key] !== undefined) this.fail(`${at}.${key}`, input.picture === undefined ? 'needs a "target": the thing to look at' : "is only used on a screen of the app, not on your own picture");
     } else {
@@ -305,6 +308,7 @@ const PARTS: { [K in PartType]: Reader<Extract<PagePart, { type: K }>> } = {
   help: { fields: ["items"], read: readHelp },
   ...PLAN_PARTS,
   tasks: { fields: ["items"], read: readTasks },
+  pairs: { fields: ["sides", "cases"], read: readPairs },
   heat: { fields: HEAT_FIELDS, read: readHeat },
   compare: { fields: ["items"], read: (check, at, input): Omit<ComparePart, "type" | "heading"> => ({
     items: check.list(`${at}.items`, input.items, { max: LIMIT.compares }, (value, place) => {
@@ -386,8 +390,8 @@ function parts(check: PageReader, template: TemplateName, value: unknown): PageP
     return part;
   }).filter((part): part is PagePart => !!part);
   if (Array.isArray(value)) for (const type of allowed) if (rules[type] === "must" && !seen.has(type)) check.fail("parts", `needs a "${type}" part`);
-  if (template === "result" && Array.isArray(value) && !seen.has("steps") && !seen.has("compare")) check.fail("parts", 'needs "steps" or "compare". A page is never only text');
-  if (template === "plan" && Array.isArray(value) && !PLAN_SHOWS.some(type => seen.has(type))) check.fail("parts", `needs ${oneOf(PLAN_SHOWS)}. A page is never only text`);
+  const shows = template === "result" ? RESULT_SHOWS : template === "plan" ? PLAN_SHOWS : undefined;
+  if (shows && Array.isArray(value) && !shows.some(type => seen.has(type))) check.fail("parts", `needs ${oneOf(shows)}. A page is never only text`);
   const needs = read.find(part => part.type === "needs");
   if (needs && seen.has("tasks")) check.fail(places.get(needs)!, '"needs" and "tasks" both say what is left. Keep "tasks"');
   checkPlan(check, read, places);

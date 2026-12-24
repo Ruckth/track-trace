@@ -46,6 +46,15 @@ export const TEMPLATE_LIMITS = {
   taskMessage: 400,
   gate: 40,
   gateAnswer: 100,
+  /** Two sides: the systems, the cases, their facts, and the words under a picture. */
+  pairSystem: 24,
+  pairCases: 6,
+  pairName: 32,
+  pairFacts: 5,
+  pairLabel: 32,
+  pairShows: 40,
+  pairNone: 60,
+  pairText: 120,
   steps: 100,
   /** More steps than this in one section is a warning, not an error. */
   sectionSteps: 12,
