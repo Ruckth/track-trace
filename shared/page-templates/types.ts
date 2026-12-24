@@ -148,6 +148,11 @@ export const HEAT_STATUSES = ["fixed", "half", "planned"] as const;
 export type HeatStatus = (typeof HEAT_STATUSES)[number];
 /** A screen with one place on it, in each language of the app when they are different pictures. */
 export type Look = View & { english?: View };
+/** One fact, where it stands in two systems. */
+export type PairSide = (Look & { shows: Words }) | { none: Words };
+export type PairFact = { label: Words; here: PairSide; there: PairSide };
+export type PairCase = { name: Words; /** Whether somebody looked at both sides. */ tested: boolean; facts: PairFact[]; result: Words; sent?: Words; kept?: Words };
+export type PairsPart = { type: "pairs"; heading?: Words; sides: [Words, Words]; cases: PairCase[] };
 export type HeatItem = {
   place: string; kind: string; level: HeatLevel; label: Words; problem: Words; fix: Words; status: HeatStatus;
   before: Look; /** Always there for what is fixed, also when it is half fixed. */ after?: Look;
@@ -159,7 +164,7 @@ export type HeatPart = {
 };
 
 export type PagePart = StepsPart | StartPart | StatesPart | HelpPart | ComparePart | NumbersPart | ChecksPart | NeedsPart | LinksPart
-  | TasksPart | HeatPart | DesignPart | DecisionsPart | MergePart | FlowPart | StagesPart | MoneyPart | ChipsPart | TechPart;
+  | TasksPart | PairsPart | HeatPart | DesignPart | DecisionsPart | MergePart | FlowPart | StagesPart | MoneyPart | ChipsPart | TechPart;
 export type PartType = PagePart["type"];
 
 export type TemplateName = "guide" | "plan" | "result" | "check";

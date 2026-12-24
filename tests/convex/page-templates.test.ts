@@ -665,9 +665,10 @@ test("staff get back what was sent, and nobody else does", async () => {
 const PARTS = [
   { type: "tasks", items: [{ id: "key", title: "Paste the key", who: ["Ann"], doneWhen: "It works", say: { to: "Ann", text: "Hello" } }, { gate: "Open the shop", stop: { idea: "One total is wrong" } }, { id: "first", title: "Send the first day" }] },
   { type: "help", items: [{ ask: "Paid in two ways", answer: "Type it in by hand", tested: false, steps: ["Press **Done**"], look: { picture: "pay.avif", spot: [10, 30, 50, 8] }, open: { ask: "Who?", who: "Ann" } }] },
+  { type: "pairs", sides: ["Shop", "Books"], cases: [{ name: "Paid", tested: true, result: "One is one", facts: [{ label: "Total", here: { picture: "pay.avif", spot: [10, 30, 50, 8], shows: "60.00" }, there: { picture: "before.avif", spot: [10, 30, 50, 8], shows: "60" } }] }] },
 ];
 /** The words that only counting or drawing gives. */
-const SHOWN = ["1 task and 3 answers left", "Waits for the yes", "https://line.me/R/share?text=Hello", "Not tried yet"];
+const SHOWN = ["1 task and 3 answers left", "Waits for the yes", "https://line.me/R/share?text=Hello", "Not tried yet", "The same"];
 
 test("a Plan made of the parts that say what to do is drawn, stored and given back", async () => {
   const f = await fixture();

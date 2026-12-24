@@ -4,6 +4,7 @@
 | --- | --- | --- |
 | Who has to do what now, and what stops us from opening? | `tasks` | Plan, Result |
 | What do I do in this case? | `help` | Plan, Guide |
+| Does it look the same in both systems? | `pairs` | Plan, Guide, Result |
 
 ## What is left: `tasks`
 
@@ -45,3 +46,22 @@ One case, one question, in the words of the person who has it.
   needs `"screen": { "as": "customer", "device": "phone" }`.
 - `tested` is `true` only when somebody did it and saw it work. Write `false` when nobody did.
 - `open` is a question nobody has answered. Do not guess the answer: name who can give it.
+
+## Two sides: `pairs`
+
+```json
+{ "type": "pairs", "sides": ["Our app", "The books"], "cases": [
+  { "name": "Paid", "tested": true, "result": "One receipt is one document", "sent": "Items, price", "kept": "Names",
+    "facts": [
+      { "label": "Total", "here": { "picture": "receipt.png", "target": "text:10,755.00" },
+        "there": { "picture": "document.png", "target": "text:10,755.00" } },
+      { "label": "Money", "here": { "picture": "receipt.png", "target": "text:Transfer" },
+        "there": { "picture": "document.png", "spot": [18.8, 86.3, 12, 2.9], "shows": "Savings" } }] }] }
+```
+
+- `here` and `there` are places like the `look` of `help`: your own picture, or our app with `open` and `target`.
+  With `spot` also write `shows`: exactly the words in that place. One side has nothing? `{ "none": "No document yet" }`.
+- Never write whether they agree. The page compares what both sides show and draws `=`, `≠`, `→` or `…`.
+- `tested` is `true` only when somebody saw both screens for this case.
+- One case is one situation: paid, held back, cancelled. Up to 6, each with 1 to 5 facts.
+- Use sample data on the pictures. A real person's name on one side is on the page too.

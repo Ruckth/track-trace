@@ -1,5 +1,5 @@
 .cam{position:relative}.cam .stage{border:1px solid var(--line);border-radius:12px;aspect-ratio:2/1}.cam .ring{box-shadow:0 0 0 2px #fffc}
 /* The whole picture can be pressed; the mark in the corner says so. */
-.zoom{position:absolute;inset:0;z-index:4;width:100%;border:0;padding:0;background:none;border-radius:12px;cursor:zoom-in}.zoom[aria-pressed=true]{cursor:zoom-out}.zoom span{position:absolute;right:8px;bottom:8px;width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:rgb(15 20 30/.78);color:#fff}.zoom .ic{font-size:16px}
+.zoom{position:absolute;inset:0;z-index:4;width:100%;border:0;padding:0;background:none;border-radius:12px;cursor:zoom-in}.zoom[aria-pressed=true]{cursor:zoom-out}.zoom .mag{position:absolute;right:8px;bottom:8px;width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:rgb(15 20 30/.78);color:#fff}.zoom .ic{font-size:16px}
 @media screen{.js .pic .still{display:none}}
 @media print{.cam{display:none!important}}

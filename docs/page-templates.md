@@ -67,6 +67,7 @@ correct one, publish again and remove the old one. More in
 | `start` | `items: [{ label, more?, icon, section }]`, up to three shortcuts to a section `id` |
 | `states` | `items: [{ name, means, colour, icon }]`, what each status in the app means |
 | `help` | `items: [{ ask, answer, icon?, tested?, steps?, look?, open?, section? }]`: see [If this happens](#if-this-happens) |
+| `pairs` | `sides`, `cases`: see [Two sides](#two-sides) |
 | `heat` | `places`, `kinds`, `items` and `note?`: see [What is wrong](#what-is-wrong-the-table-of-a-check) |
 | `compare` | `items: [{ before: { picture, text }, after: { picture, text } }]` |
 | `numbers` | `items: [{ label, now, to, unit, note? }]` |
@@ -217,6 +218,24 @@ beside the list on a computer.
 | `open` | A question nobody can answer yet, and who should |
 | `section` | Only in a Guide: "Show me how" jumps to that section |
 
+## Two sides
+
+`pairs` stands in a Guide, a Plan and a Result: the same fact in two systems, with the place marked on
+both pictures. Up to six cases with up to five facts each.
+
+| Field | Meaning |
+| --- | --- |
+| `sides` | The names of the two systems |
+| `cases` | `name`, `tested`, `facts`, `result`, and `sent?` and `kept?`: what goes over and what stays |
+| `facts` | `label`, `here` and `there` |
+| `here`, `there` | A place, written as the `look` of a question, or `{ "none": "No document yet" }` |
+| `shows` | The words that stand there. Left out: the name in `target` |
+
+The sign between them is worked out: `=` for the same words or the same number, `≠` in red for two numbers
+that differ, `→` for other words, `…` when one side has nothing. A case is `tested` only when somebody
+looked at both sides; a tested case with `≠` gives a warning. Another system is not our app, so its
+pictures are your own files.
+
 ## What is wrong: the table of a Check
 
 A row is a screen, a column is a kind of problem. A cell shows its worst problem by name, with one,
@@ -287,7 +306,7 @@ message between the two:
 | --- | --- |
 | `shared/page-templates/parse.ts`, `checker.ts`, `limits.ts` | What a content file may say, and the message for each mistake |
 | `shared/page-templates/html.ts` | The only way to make HTML. It escapes everything |
-| `shared/page-templates/heat.ts`, `tasks.ts` | The order and the count of problems, and of what is left |
+| `shared/page-templates/heat.ts`, `tasks.ts`, `pairs.ts` | The order and the count of problems, what is left, and the sign between two sides |
 | `shared/page-templates/looks.ts` | Where each part keeps its places on a screen |
 | `shared/page-templates/render.ts`, `parts/`, `draw.ts` | One HTML text from a page and its pictures |
 | `shared/page-templates/client/`, `style/` | Motion and styles. Each page carries only what its parts use |

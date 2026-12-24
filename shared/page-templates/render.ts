@@ -6,6 +6,7 @@ import { drawChecks, drawCompare, drawLinks, drawNeeds, drawNumbers } from "./pa
 import { drawHeat } from "./parts/heat";
 import { drawStart, drawStates } from "./parts/guide";
 import { drawHelp } from "./parts/help";
+import { drawPairs } from "./parts/pairs";
 import { drawChips, drawDecisions, drawDesign, drawFlow, drawMerge, drawMoney, drawStages, drawTech } from "./parts/plan";
 import { drawSteps } from "./parts/steps";
 import { drawTasks } from "./parts/tasks";
@@ -27,6 +28,7 @@ const PARTS: { [T in PartType]: PartRule<T> } = {
   compare: { styles: ["compare"], scripts: [], draw: drawCompare },
   numbers: { styles: ["numbers"], scripts: ["core", "numbers"], draw: drawNumbers },
   tasks: { styles: ["proof", "tasks"], scripts: [], draw: drawTasks, more: part => part.items.some(item => "say" in item) && { styles: [], scripts: ["core", "tasks"] } },
+  pairs: { styles: ["stage", "cam", "proof", "pairs"], scripts: ["core", "deeds", "stage", "cam", "pairs"], draw: drawPairs },
   heat: { styles: ["stage", "heat", "tech"], scripts: ["core", "deeds", "stage", "heat"], draw: drawHeat },
   checks: { styles: ["checks"], scripts: [], draw: drawChecks },
   needs: { styles: ["needs"], scripts: [], draw: drawNeeds },

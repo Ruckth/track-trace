@@ -192,3 +192,97 @@ test("what is left is complete without a script and on paper", async () => {
   assert.equal(await page.locator(".msg:visible").count(), 2);
   assert.equal(await page.getByText("Release it").isVisible(), true);
 });
+
+const seen = (picture: string, spot: number[], shows: string) => ({ picture, spot, shows });
+const PAIRS = { type: "pairs", heading: "Two sides", sides: ["Shop", "Books"], cases: [
+  { name: "Paid", tested: true, result: "One receipt is one document", sent: "Items, price", kept: "Names", facts: [
+    { label: "Number", here: seen("pay.avif", [10, 30, 50, 8], "RCT-1"), there: seen("before.avif", [60, 20, 20, 10], "RCT-1") },
+    { label: "Total", here: seen("pay.avif", [20, 60, 30, 6], "60.00"), there: seen("before.avif", [10, 70, 20, 10], "61.00") }] },
+  { name: "Held back", tested: false, result: "Nothing gets lost", facts: [{ label: "Before", here: seen("settings.avif", [10, 30, 50, 8], "Held"), there: { none: "No document yet" } }] },
+] };
+/** How far the mark is from the place it should show, in points of the picture as it stands on the screen. */
+const markAway = (stage: ReturnType<Page["locator"]>, spot: number[]) => stage.evaluate((stage, [left, top, width, height]) => {
+  const image = stage.querySelector(".lay.on")!.getBoundingClientRect(), ring = stage.querySelector(".ring")!.getBoundingClientRect();
+  return Math.max(Math.abs((ring.left + ring.right) / 2 - image.left - (left + width / 2) / 100 * image.width), Math.abs((ring.top + ring.bottom) / 2 - image.top - (top + height / 2) / 100 * image.height));
+}, spot);
+
+for (const engine of engines) test(`one fact stands on both sides (${engine})`, async () => {
+  await publish("pairs", [PAIRS]);
+  for (const device of [phone, computer]) {
+    const { page, errors } = await open(engine, "pairs", { ...device, reducedMotion: "reduce" }, true), frame = page.frameLocator("iframe"), stages = frame.locator(".duo .stage"), sign = frame.locator(".case.now .fact.now > .eq");
+    for (const [index, fact] of PAIRS.cases[0].facts.entries()) {
+      await frame.getByRole("button", { name: fact.label }).click();
+      for (const [side, place] of [fact.here, fact.there].entries()) {
+        const stage = stages.nth(side);
+        await stage.locator(".lay.on img").evaluate(image => (image as HTMLImageElement).decode());
+        // The mark follows its picture, on a busy computer a moment later.
+        let away = Infinity;
+        for (let tries = 0; tries < 50 && away >= 3; tries++) { if (tries) await page.waitForTimeout(100); away = await markAway(stage, (place as { spot: number[] }).spot); }
+        assert.ok(away < 3, `${fact.label}, side ${side + 1}: ${away} points away`);
+      }
+      assert.match(await sign.innerText(), index ? /≠\s*Different/ : /=\s*The same/);
+      // The sign stands between the pictures and covers neither.
+      const [a, b, s] = await Promise.all([stages.nth(0), stages.nth(1), sign].map(async item => (await item.boundingBox())!));
+      if (device === phone) assert.ok(s.y >= a.y + a.height && s.y + s.height <= b.y, "between them, from top to bottom");
+      else assert.ok(s.x >= a.x + a.width && s.x + s.width <= b.x && Math.abs(a.y - b.y) < 1, "between them, side by side");
+    }
+    // The number that differs can be seen on the case and on the fact before anybody opens them.
+    assert.match(await frame.getByRole("button", { name: "Paid" }).innerText(), /≠/);
+    await frame.getByRole("button", { name: "Held back" }).click();
+    assert.equal(await frame.getByText("No document yet").isVisible(), true);
+    assert.equal(await stages.nth(1).isVisible(), false);
+    assert.equal(await stages.nth(0).isVisible(), true);
+    // Back to the fact that was open, and the whole screen of one side only.
+    await frame.getByRole("button", { name: "Paid" }).click();
+    assert.equal(await frame.getByRole("button", { name: "Total" }).getAttribute("aria-pressed"), "true");
+    await frame.getByRole("button", { name: "Books: Whole screen" }).click();
+    assert.deepEqual(await stages.locator(".ring").evaluateAll(rings => rings.map(ring => (ring as HTMLElement).style.opacity)), ["1", "0"]);
+    assert.deepEqual(errors, []);
+  }
+});
+
+for (const [colorScheme, device] of LOOKS) test(`two sides are accessible and plain (${device === phone ? "phone" : "computer"}, ${colorScheme})`, async () => {
+  await publish("pairs", [PAIRS]);
+  const { page, errors } = await open("chromium", "pairs", { ...device, colorScheme, reducedMotion: "reduce" });
+  for (const { name, facts } of PAIRS.cases) {
+    await page.getByRole("button", { name }).click();
+    for (const { label } of facts) {
+      if (facts.length > 1) await page.getByRole("button", { name: label }).click();
+      await expectAccessible(page, `${name}, ${label}, ${colorScheme}`);
+      await expectPlain(page, `${name}, ${label}, ${colorScheme}`);
+      assert.ok(await fits(page));
+    }
+  }
+  await page.setViewportSize({ width: 360, height: 740 });
+  assert.ok(await fits(page));
+  assert.deepEqual(errors, []);
+});
+
+test("a picture that does not load can be tried again, on its own side", async () => {
+  await publish("pairs-retry", [PAIRS]);
+  const context = (await open("chromium", "help", phone)).page.context(), page = await context.newPage();
+  const file = (await samplePictures).find(picture => picture.name === "before.avif")!.file;
+  let broken = true;
+  await page.route(`**/${file}`, route => broken ? route.abort() : route.continue());
+  await page.goto((await context.pages()[0].evaluate(() => location.href)).replace("/help/", "/pairs-retry/"));
+  const retry = page.locator(".duo .retry:visible");
+  await retry.waitFor();
+  assert.equal(await retry.count(), 1);
+  broken = false;
+  await retry.click();
+  await page.locator(".duo .at").nth(1).locator(".lay.on:not(.failed) img").evaluate(image => (image as HTMLImageElement).decode());
+  assert.equal(await retry.count(), 0);
+});
+
+test("every fact is there to read without a script and on paper", async () => {
+  await publish("pairs", [PAIRS]);
+  const still = (await open("chromium", "pairs", { ...computer, javaScriptEnabled: false })).page, { page } = await open("chromium", "pairs", phone);
+  await page.evaluate(() => dispatchEvent(new Event("beforeprint")));
+  await page.emulateMedia({ media: "print" });
+  for (const reader of [still, page]) {
+    assert.equal(await reader.locator(".fact:visible").count(), 3);
+    assert.equal(await reader.locator(".half .still:visible").count(), 5);
+    assert.equal(await reader.locator(".cam:visible,.picks:visible,.facts:visible").count(), 0);
+    for (const words of ["Paid", "Held back", "Number", "Total", "61.00", "No document yet", "Nothing gets lost"]) assert.equal(await reader.getByText(words, { exact: true }).last().isVisible(), true, words);
+  }
+});

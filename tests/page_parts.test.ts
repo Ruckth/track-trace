@@ -7,8 +7,9 @@ import type { PagePictures } from "../shared/page-templates/draw";
 import { looksOf } from "../shared/page-templates/looks";
 import { pagePictures, parsePage, problemLines } from "../shared/page-templates/parse";
 import { renderPage } from "../shared/page-templates/render";
+import { signOf } from "../shared/page-templates/pairs";
 import { countTasks, findCircle, type TaskHead } from "../shared/page-templates/tasks";
-import type { HelpPart, TasksPart, TemplateName, TemplatePage } from "../shared/page-templates/types";
+import type { HelpPart, PairsPart, TasksPart, TemplateName, TemplatePage } from "../shared/page-templates/types";
 
 type Loose = Record<string, unknown>;
 const size = { width: 780, height: 1688 }, files = { "a.png": size, "b.png": { width: 1280, height: 800 } };
@@ -146,7 +147,7 @@ test("tasks: each mistake names its place and what to do", () => {
 test("tasks: a Plan can be only this, and what is forgotten gives a warning", () => {
   const alone = (part: Loose) => problemLines(read(file(part, "plan", [])).problems);
   assert.deepEqual(alone(tasks(job("a"), job("b"))), []);
-  assert.deepEqual(alone(help(CASE)), ['parts: needs "design", "flow" or "tasks". A page is never only text']);
+  assert.deepEqual(alone(help(CASE)), ['parts: needs "design", "flow", "tasks" or "pairs". A page is never only text']);
   assert.deepEqual(warnings(tasks(job("a", { who: undefined, doneWhen: undefined }), gate({ back: undefined }), job("b", { who: undefined }))), [
     `${T}[1]: has no "back". How do people go back when it goes wrong?`, `${T}[0]: can start now, but has no "who" and no "doneWhen"`,
   ]);
@@ -166,4 +167,57 @@ test("tasks: the page says it in words, and a message keeps its lines", () => {
   assert.equal(renderPage(parsePage(file(tasks(job("a"), job("b")), "plan", []), files).page!, pictures).split("<script").length - 1, 0);
   for (const [n, words] of [[1, "1 task left"], [2, "2 tasks left"]] as const) assert.ok(draw(tasks(...Array.from({ length: n }, (_, i) => job(`t${i}`)), gate())).includes(words), words);
   staysText(text => tasks({ id: "a", title: text, who: [text.slice(0, 24)], doneWhen: text, sub: [{ what: text, done: 1, of: 2, note: text }], say: { to: text.slice(0, 24), text } }, { gate: text, decides: text, stop: { idea: text } }));
+});
+
+const A = { picture: "a.png", spot }, B = { picture: "b.png", spot };
+const fact = (here: string, there: string, label = "Total"): Loose => ({ label, here: { ...A, shows: here }, there: { ...B, shows: there } });
+const kase = (change: Loose = {}, ...facts: Loose[]): Loose => ({ name: "Paid", tested: true, facts: facts.length ? facts : [fact("60.00", "60.00")], result: "One receipt is one document", ...change });
+const pairs = (...cases: Loose[]) => ({ type: "pairs", sides: ["Shop", "Books"], cases });
+const FIRST = "parts[0].cases[0]";
+
+test("pairs: the sign comes from what both sides show", () => {
+  const sign = (here: string, there: string) => signOf((page(pairs(kase({ tested: false }, fact(here, there)))).parts[0] as PairsPart).cases[0].facts[0]);
+  for (const [here, there, is] of [
+    ["RCT-1", "RCT-1", "="], ["10,755.00", "10755", "="], ["฿60", "60.00 บาท", "="], ["60.00", "**60.00**", "="],
+    ["60", "61", "≠"], ["(60)", "60", "≠"], ["-5", "5", "≠"], ["10,755.00", "10,575.00", "≠"],
+    ["Transfer", "Savings 1234567890", "→"], ["0012", "12", "→"], ["1,23", "123", "→"], ["60", "Paid", "→"],
+  ] as const) assert.equal(sign(here, there), is, `${here} and ${there}`);
+  const none = page(pairs(kase({}, { label: "Before", here: { ...A, shows: "Held" }, there: { none: "No document yet" } }))).parts[0] as PairsPart;
+  assert.equal(signOf(none.cases[0].facts[0]), "…");
+});
+
+test("pairs: each mistake names its place, and a tested case that differs is a warning", () => {
+  assert.deepEqual(problems(pairs(kase({ tested: undefined }))), [`${FIRST}.tested: is missing. Did somebody look at both sides? Write true or false`]);
+  assert.deepEqual(problems(pairs(kase({}, { label: "Total", here: A, there: { ...B, shows: "60" } }))), [`${FIRST}.facts[0].here.shows: is missing: the words that stand in this place on the picture`]);
+  assert.deepEqual(problems(pairs(kase({}, { label: "Total", here: { none: "-" }, there: { none: "-" } }))), [`${FIRST}.facts[0]: shows nothing on both sides. One side needs a picture`]);
+  assert.deepEqual(problems(pairs(kase({}, { label: "Total", here: { none: "-", picture: "a.png" }, there: { ...B, shows: "60" } }))), [`${FIRST}.facts[0].here.picture: is not a known field. Choose from: none.`]);
+  assert.match(problems({ ...pairs(kase()), sides: ["Shop"] }).join(), /parts\[0\]\.sides/);
+  assert.match(problems(pairs(kase({}, ...Array.from({ length: 6 }, () => fact("1", "1"))))).join(), /facts: has 6/);
+  assert.deepEqual(warnings(pairs(kase({}, fact("60.00", "61.00")))), [`${FIRST}.facts[0]: is tested, but the numbers differ: 60.00 and 61.00`]);
+  assert.deepEqual(warnings(pairs(kase({ tested: false }, fact("60.00", "61.00")))), []);
+  assert.deepEqual(warnings(pairs(kase({}, { label: "Total", here: { ...A, shows: "60" }, there: { ...A, shows: "60" } }))), [`${FIRST}.facts[0]: shows the same place of the same picture on both sides`]);
+});
+
+test("pairs: the words come from the target, and the command knows both places", () => {
+  const taken = { picture: "a.png", spot }, find = (target: unknown, more: Loose = {}) => ({ picture: "a.png", target, taken, ...more });
+  const part = pairs(kase({}, { label: "Total", here: find("text:10,755.00"), there: find("text:Transfer", { shows: "Paid in" }) }));
+  assert.deepEqual((page(part).parts[0] as PairsPart).cases[0].facts[0].here, { ...taken, act: "look", shows: "10,755.00" });
+  assert.deepEqual(looksOf(part).map(({ at, side }) => [at, side]), [[".cases[0].facts[0].here", "here"], [".cases[0].facts[0].there", "there"]]);
+  assert.match(problems(pairs(kase({}, { label: "Total", here: find(`text:${"long ".repeat(12)}`), there: { ...B, shows: "60" } }))).join(), /here\.shows: is missing: the name in "target" is too long/);
+  // One side has nothing to look at, so only one picture is taken.
+  assert.equal(looksOf(pairs(kase({}, { label: "Total", here: { none: "-" }, there: { ...B, shows: "60" } }))).length, 1);
+  assert.deepEqual(pagePictures(page(pairs(kase()))), ["a.png", "b.png"]);
+});
+
+test("pairs: stands in a Guide, a Plan and a Result, and makes them more than text", () => {
+  assert.deepEqual(problemLines(read(file(pairs(kase()), "plan", [])).problems), []);
+  assert.deepEqual(problemLines(read(file(pairs(kase()), "result", [checks])).problems), []);
+  assert.deepEqual(problems(pairs(kase({ name: "จ่ายแล้ว", result: "ใบเสร็จ 1 ใบ เป็นเอกสาร 1 ใบ" })), "guide"), []);
+  assert.match(problems(pairs(kase()), "check").join(), /"pairs" does not belong in a check/);
+  const drawn = draw(pairs(kase({ sent: "Items", kept: "Names" }, fact("60", "61"), fact("a", "a")), kase({ name: "Held", tested: false })), "result");
+  for (const words of ["ไม่ตรงกัน", "ตรงกัน", "ยังไม่ได้ลองจริง", "ทดสอบแล้ว", "ส่ง: Items", "ไม่ส่ง: Names"]) assert.ok(drawn.replace(/<(style|script)[\s\S]*?<\/\1>|<[^>]+>/g, "").includes(words), words);
+  // Two cameras and the player of the steps share one stage.
+  assert.equal(drawn.split("function createStage").length - 1, 1);
+  assert.doesNotMatch(draw(help(CASE)), /\.duo/);
+  staysText(text => ({ ...pairs({ name: text.slice(0, 30), tested: true, facts: [{ label: text.slice(0, 30), here: { ...A, shows: text }, there: { none: text } }], result: text, sent: text, kept: text }, kase()), sides: [text.slice(0, 20), text.slice(0, 20)] }));
 });

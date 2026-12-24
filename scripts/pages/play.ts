@@ -61,6 +61,16 @@ export async function playPage(browser: Browser, html: string, pictures: readonl
       if (await asks.nth(index).getAttribute("aria-expanded") !== "true") await asks.nth(index).click();
       if (await frame.locator(".then.now[data-view]").count()) await frame.locator(".then.now .lay.on img").evaluate(image => (image as HTMLImageElement).decode()).catch(() => { problems.add(`answer ${index + 1} shows no picture`); });
     }
+    // Every case and every fact, on both sides.
+    const picks = frame.locator(".picks button"), cases = await frame.locator(".case").count();
+    for (let index = 0; index < cases; index++) {
+      if (await picks.count()) await picks.nth(index).click();
+      const facts = frame.locator(".case.now .facts button"), many = await facts.count();
+      for (let fact = 0; fact < Math.max(1, many); fact++) {
+        if (many) await facts.nth(fact).click();
+        for (const image of await frame.locator(".duo .cam:not([hidden]) .lay.on img").all()) await image.evaluate(image => (image as HTMLImageElement).decode()).catch(() => { problems.add(`case ${index + 1} shows no picture for fact ${fact + 1}`); });
+      }
+    }
     const wide = await frame.locator("html").evaluate(root => root.scrollWidth - innerWidth);
     if (wide > 1) problems.add(`the page is ${wide} points wider than a phone`);
   } catch (error) {

@@ -42,9 +42,10 @@ change its words and moves. `status`, `needs`, `numbers`, `compare` and `links` 
 | `checks` | `checked: [text]`, `notChecked: [text]`. `notChecked` is never empty |
 | `needs` | `items: [{ what, why? }]`, one to three simple things |
 | `tasks` | Instead of `needs`, when people wait for each other or somebody has to say yes: [parts.md](parts.md) |
+| `pairs` | The same fact in two systems: [parts.md](parts.md) |
 | `links` | `items: [{ label, url }]` |
 
-A Result needs `checks`, and `steps` or `compare`.
+A Result needs `checks`, and `steps`, `compare` or `pairs`.
 
 ## Your own pictures
 

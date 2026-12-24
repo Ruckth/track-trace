@@ -5,6 +5,7 @@ import type { Look, PartType } from "./types";
 const LOOKS: Partial<Record<PartType, readonly (string | readonly string[])[]>> = {
   heat: ["items", "*", ["before", "after"]],
   help: ["items", "*", "look"],
+  pairs: ["cases", "*", "facts", "*", ["here", "there"]],
 };
 
 export type LookPlace<T, Item> = { /** After the place of the part: `.items[0].before`. */ at: string; side: string; look: T; /** What the place belongs to. */ item: Item };
@@ -17,5 +18,5 @@ export function looksOf<T = Look, Item = unknown>(part: { type?: string }): Look
     if (!value || typeof value !== "object") return [];
     return [way].flat().map(key => ({ at: `${at}.${key}`, side: key, value: (value as Record<string, unknown>)[key], item }));
   });
-  return found.flatMap(({ at, side, value, item }) => value && typeof value === "object" ? [{ at, side, look: value as T, item: item as Item }] : []);
+  return found.flatMap(({ at, side, value, item }) => value && typeof value === "object" && !("none" in value) ? [{ at, side, look: value as T, item: item as Item }] : []);
 }
