@@ -13,6 +13,7 @@ import { normalizeRequestId, type TicketContent } from "../../convex/ticket_requ
 import { normalizeProjectKey, parseTicketReference } from "../../shared/ticket-numbers";
 import type { Deployment } from "./deployment";
 import { inputError, usageError, validated } from "./errors";
+import { LANGUAGES, PAGE_DEVICES, type PageDevice, type PageLanguage } from "../../shared/page-templates/types";
 import { commandDefinition, type CommandOption, type TicketCommandDefinition } from "./registry";
 import { isTicketStatus, type TicketStatus } from "../../shared/ticket-status-words";
 import { stepsCommand, type StepsCommand } from "./steps";
@@ -39,8 +40,9 @@ export type TicketCommand =
   | { kind: "ask"; deployment: Deployment; ref: TicketRef; file: string; send: boolean; neededBy?: number; requestId?: string }
   | { kind: "answers"; deployment: Deployment; ref: TicketRef }
   | (StepsCommand & { deployment: Deployment; ref: TicketRef })
-  | { kind: "pageNew"; template: string; folder: string }
+  | { kind: "pageNew"; template: string; folder: string; ownPictures: boolean }
   | { kind: "pageCheck"; file: string }
+  | { kind: "pageNames"; address: string; as?: string; device: PageDevice; lang: PageLanguage; taps: string[] }
   | { kind: "pagePublish"; deployment: Deployment; ref: TicketRef; source: string; entry?: string; requestId?: string }
   | { kind: "pageList"; deployment: Deployment; ref: TicketRef }
   | { kind: "pageShare"; deployment: Deployment; ref: TicketRef; pageId: string; audience: ShareAudience; message?: string; requestId?: string }
@@ -324,9 +326,15 @@ function buildCommand(input: CommandInput): TicketCommand {
     case "steps":
       return { deployment, ref: input.ticketRef(), ...stepsCommand(input) };
     case "page new":
-      return { kind: "pageNew", template: input.positional(0), folder: input.positional(1) };
+      return { kind: "pageNew", template: input.positional(0), folder: input.positional(1), ownPictures: input.flag("--own-pictures") };
     case "page check":
       return { kind: "pageCheck", file: input.positional(0) };
+    case "page names": {
+      const as = input.text("--as"), device = input.text("--device") ?? "phone", lang = input.text("--lang") ?? "th";
+      if (!(PAGE_DEVICES as readonly string[]).includes(device)) throw inputError("INVALID_DEVICE", `--device is one of: ${PAGE_DEVICES.join(", ")}.`);
+      if (!(LANGUAGES as readonly string[]).includes(lang)) throw inputError("INVALID_LANGUAGE", `--lang is one of: ${LANGUAGES.join(", ")}.`);
+      return { kind: "pageNames", address: input.positional(0), ...(as === undefined ? {} : { as }), device: device as PageDevice, lang: lang as PageLanguage, taps: input.texts("--tap") };
+    }
     case "page publish": {
       const entry = input.text("--entry");
       const requestId = input.text("--request-id");

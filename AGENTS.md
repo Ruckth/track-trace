@@ -83,8 +83,11 @@ one or two.
 - On Linux, in CI or in the cloud there is no saved sign-in. Set `TICKET_KEY` to a
   Ticket key the user made in the app under **More → Connect an agent**. Never
   print it, commit it or put it in a URL.
-- Create a Ticket, reply to a customer or publish a page only when the user asks
-  for it. Tell them the reference or link it prints.
+- Create a Ticket, reply to a customer, publish or share a page only when the user
+  asks for it. Tell them the reference or link it prints.
+- For a page that shows what changed, with real pictures, use the skill
+  [`ticket-page`](.agents/skills/ticket-page/SKILL.md): you write one JSON file and
+  `./ticket page check` takes the pictures. No capture scripts, no HTML.
 - Change many Tickets by listing them in one `update`: all change or none do. No
   read is needed first; only `--title` and `--description` need
   `--expected-version` from `get`.

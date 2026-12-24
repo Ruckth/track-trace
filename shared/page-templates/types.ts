@@ -24,8 +24,28 @@ export type Move = {
   on?: Box;
   /** The choice before, for `pick`. */
   from?: Box;
+  /** The place of `on` before the action, as a small image, when the command took the picture. */
+  was?: string;
   say?: Words;
 };
+
+/**
+ * How `page check` takes the pictures by itself. These fields stay in the saved
+ * content file, so a page can be taken again later. The drawn page never has them.
+ */
+export const PAGE_DEVICES = ["phone", "computer"] as const;
+export type PageDevice = (typeof PAGE_DEVICES)[number];
+export type PageScreen = { as?: string; device: PageDevice; lang?: PageLanguage };
+/** What a thing on the screen is, before its name: `button:Save`. */
+export const TARGET_KINDS = ["button", "field", "switch", "check", "radio", "tab", "link", "menu", "image", "text"] as const;
+export type TargetKind = (typeof TARGET_KINDS)[number];
+/** The part of the screen to look in, when a name is there twice. */
+export const AREA_KINDS = ["dialog", "region", "group", "list", "item", "form", "tabs", "nav"] as const;
+export type AreaKind = (typeof AREA_KINDS)[number];
+/** What the command measured for one move. It is written by the command, never by hand. */
+export type Taken = { picture: string; spot: Box; act?: Act; on?: Box; from?: Box; was?: string };
+/** Pictures the command took are here, apart from the agent's own ones. */
+export const TAKEN_FOLDER = "taken";
 
 export type Step = { where?: Words; do: Words; more?: Words; result?: Words; alt?: Words; moves: Move[] };
 export type StepSection = { name?: Words; items: Step[] };

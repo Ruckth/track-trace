@@ -64,7 +64,7 @@ const files = ["counter.png", "receipt-printer-front-panel-during-evening-close-
 export function AttachmentsExample() {
   const [items, setItems] = useState(files);
   return <div style={{ maxWidth: 560 }}>
-    <MediaUploadField items={items} ticketTitle="Receipt printer" annotationCounts={{ "file-1": 2 }} onItemsChange={setItems} onFilesAdded={() => undefined}
+    <MediaUploadField items={items} ticketTitle="Receipt printer" annotationCounts={{ "file-1": 2 }} onItemsChange={setItems} onFilesAdded={added => setItems(current => [...current, ...added.map(file => ({ id: `file-${file.name}`, file, previewUrl: URL.createObjectURL(file), isVideo: false }) as PendingMedia)])}
       onRenameAttachment={() => undefined} onPreviewItem={() => undefined} onEditImage={() => undefined}
       onRequestRemove={item => setItems(current => current.filter(file => file.id !== item.id))} />
   </div>;

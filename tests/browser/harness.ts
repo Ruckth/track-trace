@@ -30,6 +30,15 @@ export const convex = {
   mutation: <F extends FunctionReference<"mutation">>(ref: F, { token, ...args }: WithToken<F>) => client(token).mutation(ref, args as FunctionArgs<F>),
   action: <F extends FunctionReference<"action">>(ref: F, { token, ...args }: WithToken<F>) => client(token).action(ref, args as FunctionArgs<F>),
 };
+/**
+ * `page check` keeps a sample Project on a backend where somebody made pictures. These
+ * tests count Projects, so its customer leaves it; the next `page check` invites them again.
+ */
+for (const project of (await convex.query(api.projects.listProjects, { token: seed.sessions[0] })).filter(item => item.key === "SHOP")) {
+  for (const { customerId } of await convex.query(api.projects.listProjectMembers, { token: seed.sessions[0], projectId: project._id })) {
+    await convex.mutation(api.projects.removeProjectMember, { token: seed.sessions[0], projectId: project._id, customerId });
+  }
+}
 /** Only the local evidence runner can read synthetic proof email and prepare Google fixtures. */
 export function localIdentityAdmin() {
   const file = new URL("../../.convex/local/default/config.json", import.meta.url);

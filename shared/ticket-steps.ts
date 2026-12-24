@@ -142,7 +142,8 @@ export function parsePlanFile(value: unknown): PlanInput {
   return validatePlan({ kinds, parts });
 }
 
-function distance(a: string, b: string) {
+/** How many letters differ. */
+export function letterDistance(a: string, b: string) {
   let row = Array.from({ length: b.length + 1 }, (_, index) => index);
   for (let i = 1; i <= a.length; i += 1) {
     const next = [i];
@@ -154,7 +155,7 @@ function distance(a: string, b: string) {
 
 /** ` Did you mean "x"?` for a close word, otherwise the choices. */
 export function suggestion(word: string, options: readonly string[]) {
-  const best = options.map(option => ({ option, far: distance(word.toLowerCase(), option.toLowerCase()) })).sort((a, b) => a.far - b.far)[0];
+  const best = options.map(option => ({ option, far: letterDistance(word.toLowerCase(), option.toLowerCase()) })).sort((a, b) => a.far - b.far)[0];
   if (best && best.far <= Math.max(2, Math.floor(word.length / 3))) return ` Did you mean "${best.option}"?`;
   return options.length ? ` Choose from: ${options.slice(0, 12).join(", ")}.` : "";
 }

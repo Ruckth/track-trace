@@ -7,35 +7,24 @@ import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { ConvexHttpClient } from "convex/browser";
 import { anyApi as api } from "convex/server";
 import { readPortsFile } from "../worktree-ports.mjs";
-import { pageFormData } from "../../shared/ticket-pages.ts";
-import { parsePlanFile } from "../../shared/ticket-steps.ts";
+import * as stageFile from "../pages/stage.ts";
 import * as i18n from "../../src/lib/i18n.ts";
 import * as questionWords from "../../src/features/questions/question-copy.ts";
 import * as staffWords from "../../src/features/questions/staff-question-copy.ts";
 
 const root = process.cwd();
+const { trackTraceStage, STAGE_STAFF, STAGE_CUSTOMER } = stageFile.trackTraceStage ? stageFile : stageFile.default;
 const translate = i18n.translate ?? i18n.default.translate;
 const { questionCopy } = questionWords.questionCopy ? questionWords : questionWords.default;
 const { staffQuestionCopy } = staffWords.staffQuestionCopy ? staffWords : staffWords.default;
 const ports = readPortsFile(root);
 assert.ok(ports?.VITE_PORT && ports.CONVEX_CLOUD_PORT && ports.CONVEX_SITE_PORT && ports.UPLOAD_API_PORT,
   "Run pnpm agent:setup in an isolated worktree first");
-const baseURL = "http://127.0.0.1:" + ports.VITE_PORT;
-const convexURL = "http://127.0.0.1:" + ports.CONVEX_CLOUD_PORT;
-function client(token) {
-  const local = new ConvexHttpClient(convexURL);
-  if (token) local.setAuth(token);
-  return local;
-}
-const convex = {
-  query: (fn, { token, ...args }) => client(token).query(fn, args),
-  mutation: (fn, { token, ...args }) => client(token).mutation(fn, args),
-};
-const authSuffix = convexURL.replace(/[^a-zA-Z0-9]/g, "");
-const allowedPorts = Object.values(ports).map(String);
+const tt = trackTraceStage(root);
+const { baseURL, convex, photos } = tt;
+const signIn = () => Promise.all([tt.signIn(STAGE_STAFF), tt.signIn(STAGE_CUSTOMER)]);
 const output = resolve(process.env.AUDIT_OUTPUT ?? join(root, "test-results/ux-audit"));
 const only = (process.env.AUDIT_CASES ?? "").split(",").filter(Boolean);
 const patience = Number(process.env.AUDIT_TIMEOUT_MS ?? 10_000);
@@ -43,46 +32,9 @@ const ATTEMPTS = 3;
 /** The most activations a flow may need: [desktop, phone]. Raise one only when the flow really asks for more. */
 const budgets = { F1: [3, 3], F2: [13, 13], F3: [3, 3], F4: [6, 6], F5: [7, 7], F6: [11, 11], F7: [9, 11], F8: [16, 16], F9: [15, 16], F10: [6, 6] };
 const MIN_TARGET = 44;
-async function session(identity) {
-  const result = await convex.mutation(api.auth.signInLocalFixture, identity).catch(error => {
-    throw new Error("Local fixture sign-in failed. Configure and seed this worktree first (docs/ux/flow-audit.md).", { cause: error });
-  });
-  assert.equal(result.status, "complete");
-  return { token: result.tokens.accessToken, refresh: result.tokens.refreshToken };
-}
-let staff = await session({ email: "owner@local.test" });
-let customer = await session({ username: "alice" });
+let [staff, customer] = await signIn();
 const browser = await chromium.launch({ headless: true, args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
-const photos = Object.fromEntries(await (async () => {
-  const page = await browser.newPage();
-  try {
-    return await page.evaluate(() => [
-      ["error-screen.png", "#122635", "#e86060", "CHECKOUT ERROR", "Payment terminal offline"],
-      ["counter.png", "#233b37", "#4da58e", "SALES COUNTER", "Register 04 • Lobby"],
-      ["extra.png", "#253353", "#6086dc", "EXTRA VIEW", "Receipt printer"],
-    ].map(([name, bg, accent, heading, detail]) => {
-      const canvas = document.createElement("canvas");
-      canvas.width = 720;
-      canvas.height = 480;
-      const ctx = canvas.getContext("2d");
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, 720, 480);
-      ctx.fillStyle = "#f6f7f9";
-      ctx.fillRect(80, 70, 560, 335);
-      ctx.fillStyle = accent;
-      ctx.fillRect(80, 70, 560, 30);
-      ctx.fillRect(122, 275, 220, 54);
-      ctx.fillStyle = "#222";
-      ctx.font = "bold 38px sans-serif";
-      ctx.fillText(heading, 122, 190);
-      ctx.font = "26px sans-serif";
-      ctx.fillText(detail, 122, 238);
-      return [name, canvas.toDataURL("image/png").split(",")[1]];
-    }));
-  } finally { await page.close(); }
-})());
-
-const ref = row => row.projectKey + "-" + String(row.ticketNumber).padStart(4, "0");
+const ref = tt.referenceOf;
 const scan = page => page.evaluate(() => {
   const dialog = [...document.querySelectorAll('[role="dialog"],[role="alertdialog"]')].at(-1);
   const scope = dialog ?? document.body;
@@ -124,104 +76,18 @@ const scan = page => page.evaluate(() => {
     }).slice(0, 10).map(element => [element.getAttribute("aria-label"), element.clientWidth, element.scrollWidth]),
   };
 });
-const read = id => convex.query(api.tickets.getTicket, { token: staff.token, id });
+const read = id => tt.readTicket(staff.token, id);
 const searchTitle = (token, title) => convex.query(api.tickets.searchTickets, {
   token, projectId, search: title, lifecycle: "active",
 }).then(result => result.matches.find(match => match.title === title));
-const projects = await convex.query(api.projects.listProjects, { token: staff.token });
-const projectId = projects.find(project => project.key === "POS")?._id;
-assert.ok(projectId, "Seed POS fixtures before recording");
-
-async function newStaffTicket(title) {
-  const ticket = await convex.mutation(api.tickets.createTextTicket, {
-    token: staff.token, projectKey: "POS", title, description: "The register disconnects from the printer after each restart.",
-    requestId: crypto.randomUUID(),
-  });
-  return read(ticket.ticket._id);
-}
-
-async function newCustomerFixture(title, status, withMedia) {
-  const requestId = crypto.randomUUID();
-  const name = "error-screen.png";
-  const data = Buffer.from(photos[name], "base64");
-  const file = { name, size: data.length, type: "image/png" };
-  const files = withMedia ? [file] : [];
-  const intent = await convex.mutation(api.uploads.createUploadIntent, {
-    token: customer.token, idempotencyKey: requestId, files,
-  });
-  const media = [];
-  if (withMedia) {
-    const recorded = { ...file, key: "ux-audit-" + crypto.randomUUID(), url: "https://fixture.invalid/" + name };
-    await convex.mutation(api.uploads.recordUploadedFile, {
-      callbackToken: "local-only-callback-fixture", intentId: intent.intentId, secret: intent.secret, file: recorded,
-    });
-    media.push({ key: recorded.key, url: recorded.url, name, type: file.type, size: file.size });
-  }
-  const ticket = await convex.mutation(api.tickets.createTicket, {
-    token: customer.token, projectId, title, description: withMedia
-      ? "The terminal stopped accepting payments after the update. The error message is shown in note [1]."
-      : "The payment terminal disconnects when I try to pay. Is another screenshot needed?",
-    media, annotations: withMedia ? [{ mediaIndex: 0, kind: "point", x: 0.42, y: 0.37, text: "This message appears after tapping Pay." }] : [],
-    requestId, uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret,
-  });
-  const row = await read(ticket);
-  if (status !== "new") await convex.mutation(api.tickets.updateTicketStatus, {
-    token: staff.token, id: row._id, status, expectedVersion: row.version,
-  });
-  return read(row._id);
-}
-
-async function network(context, useReceipts) {
-  await context.route("**/*", async route => {
-    const url = new URL(route.request().url());
-    if (url.hostname === "fixture.invalid") {
-      const encoded = photos[url.pathname.slice(1)];
-      return encoded ? route.fulfill({ contentType: "image/png", body: Buffer.from(encoded, "base64") }) : route.abort();
-    }
-    if (/^\/api\/uploadthing/.test(url.pathname)) return route.abort();
-    if (url.hostname === "127.0.0.1" && allowedPorts.includes(url.port)) return route.continue();
-    if (["data:", "blob:"].includes(url.protocol)) return route.continue();
-    return route.abort();
-  });
-  await context.routeWebSocket("**/*", socket => {
-    const url = new URL(socket.url());
-    if (url.hostname !== "127.0.0.1" || url.port !== String(ports.CONVEX_CLOUD_PORT)) {
-      socket.close();
-      return;
-    }
-    const server = socket.connectToServer();
-    if (!useReceipts || !url.pathname.endsWith("/sync")) return;
-    const intents = new Map();
-    socket.onMessage(raw => {
-      const message = JSON.parse(String(raw));
-      if (message.type === "Mutation" && message.udfPath === "uploads:createUploadIntent") {
-        intents.set(message.requestId, message.args[0].files ?? []);
-      }
-      server.send(raw);
-    });
-    let incoming = Promise.resolve();
-    server.onMessage(raw => {
-      incoming = incoming.then(async () => {
-        const message = JSON.parse(String(raw));
-        const files = message.type === "MutationResponse" && intents.get(message.requestId);
-        if (!message.success || !files || message.result.ticketId) return socket.send(raw);
-        intents.delete(message.requestId);
-        const uploadedFiles = [];
-        for (const file of files) {
-          const recorded = { ...file, key: "ux-audit-" + crypto.randomUUID(), url: "https://fixture.invalid/" + file.name };
-          await convex.mutation(api.uploads.recordUploadedFile, {
-            callbackToken: "local-only-callback-fixture", intentId: message.result.intentId, secret: message.result.secret, file: recorded,
-          });
-          uploadedFiles.push(recorded);
-        }
-        socket.send(JSON.stringify({ ...message, result: { ...message.result, uploadedFiles } }));
-      }).catch(error => {
-        console.error("Fixture callback:", error.message);
-        socket.close();
-      });
-    });
-  });
-}
+const projectId = await tt.posProject(staff.token);
+const newStaffTicket = title => tt.newStaffTicket(staff, title);
+const newCustomerFixture = (title, status, withMedia) => tt.newCustomerTicket({ staff, customer }, {
+  projectId, title, status, description: withMedia
+    ? "The terminal stopped accepting payments after the update. The error message is shown in note [1]."
+    : "The payment terminal disconnects when I try to pay. Is another screenshot needed?",
+  ...(withMedia ? { photo: { name: "error-screen.png", x: 0.42, y: 0.37, note: "This message appears after tapping Pay." } } : {}),
+});
 
 const short = crypto.randomUUID().slice(0, 6);
 const fixtures = {};
@@ -245,34 +111,15 @@ async function fixtureFor(flow, key) {
   if (flow === "F6" || flow === "F7") return newStaffTicket((flow === "F6" ? "Receipt printer needs triage " : "Archive rehearsal ") + key + " " + short);
   if (flow === "F10") {
     const ticket = await newStaffTicket("Split bills in the browser " + key + " " + short);
-    await convex.mutation(api.steps.savePlan, { token: staff.token, ticket: ref(ticket),
-      ...parsePlanFile({ screens: { parts: { Receipt: ["Design"], "Split bill": [] } }, server: { parts: ["Tax totals"] } }) });
+    await tt.planSteps(staff, ticket);
     return ticket;
   }
   return null;
 }
 
-/** What an agent sends with `./ticket steps`: progress, a question, and a page to check. */
-async function agentWorks(ticket) {
-  const send = (target, state, more = {}) => convex.mutation(api.steps.update, { token: staff.token, ticket: ref(ticket), updates: [{ target, state }], ...more });
-  const html = `<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0;font:15px/1.5 system-ui;background:#eef1f5;color:#1c2430}main{max-width:320px;margin:20px auto;background:#fff;border-radius:12px;padding:20px}p{display:flex;justify-content:space-between;margin:0;padding:6px 8px}#total{font-size:24px;font-weight:700}</style>
-    <main><p>Pad thai<span>80</span></p><p>Iced tea<span>35</span></p><p id="tax">Tax 7%<span>8.05</span></p><p id="total">Total<span>123.05</span></p></main>`;
-  const response = await fetch(`http://127.0.0.1:${ports.CONVEX_SITE_PORT}/v1/tickets/${ref(ticket)}/pages`, { method: "POST", body: pageFormData("receipt.html", [{ path: "receipt.html", blob: new Blob([html]) }]),
-    headers: { Authorization: "Bearer " + staff.token, "Idempotency-Key": crypto.randomUUID(), "X-Ticket-Image-Policy": "v1", "X-Ticket-Page-Audience": "staff" } });
-  const { pageId } = await response.json();
-  assert.ok(pageId, "The step page was not saved");
-  const spot = name => ({ kind: "page", pageId, path: "receipt.html", spot: name });
-  await send("screens.design", "done");
-  await send("receipt.build", "done");
-  await send("receipt.test", "check", { say: "Each guest gets their own total and tax.", links: [spot("total"), spot("tax")] });
-  await send("tax-totals.build", "stuck", { question: "Is tax already inside the price?", choices: ["Inside", "On top"] });
-}
-
 async function record(flow, device, language, run, attempt) {
   const key = [flow, device, language].join("-");
-  [staff, customer] = await Promise.all([
-    session({ email: "owner@local.test" }), session({ username: "alice" }),
-  ]);
+  [staff, customer] = await signIn();
   const fixture = await fixtureFor(flow, key);
   const folder = join(output, flow, device + "-" + language);
   await mkdir(folder, { recursive: true });
@@ -288,17 +135,11 @@ async function record(flow, device, language, run, attempt) {
     recordVideo: { dir: folder, size: viewport },
     permissions: ["clipboard-read", "clipboard-write"],
   });
-  await network(context, flow === "F2");
+  await tt.network(context, { uploads: flow === "F2" });
+  await tt.useSessions(context, { staff, customer });
+  await tt.useLanguage(context, language);
   await context.addInitScript("globalThis.__name = fn => fn");
-  await context.addInitScript(({ tokens, language, authSuffix, baseURL }) => {
-    if (location.origin !== baseURL) return;
-    if (!sessionStorage.getItem("audit-fixture-initialized")) {
-      const credentials = location.pathname.startsWith("/staff") ? tokens.staff : tokens.customer;
-      sessionStorage.setItem("__convexAuthJWT_" + authSuffix, credentials.token);
-      sessionStorage.setItem("__convexAuthRefreshToken_" + authSuffix, credentials.refresh);
-      sessionStorage.setItem("audit-fixture-initialized", "1");
-    }
-    localStorage.setItem("ease-pos-tracking-language", language);
+  await context.addInitScript(() => {
     document.addEventListener("pointerdown", event => {
       if (!document.body) return;
       const dot = document.createElement("div");
@@ -310,7 +151,7 @@ async function record(flow, device, language, run, attempt) {
       document.body.append(dot);
       setTimeout(() => dot.remove(), 250);
     }, { capture: true, passive: true });
-  }, { tokens: { staff, customer }, language, authSuffix, baseURL });
+  });
   const entryPage = await context.newPage();
   let page = entryPage;
   const videos = [[entryPage.video(), ["F4", "F9"].includes(flow) ? "staff.webm" : "flow.webm"]];
@@ -389,7 +230,7 @@ async function record(flow, device, language, run, attempt) {
       data.items.add(new File([bytes], name, { type: "image/png" }));
       if (type === "paste") element.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
       else element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }));
-    }, { name, type, base64: photos[name] });
+    }, { name, type, base64: photos[name].toString("base64") });
   }
   const scrollTo = locator => locator.scrollIntoViewIfNeeded();
   async function inspectFocus(label, locator) {
@@ -440,12 +281,9 @@ function problems(obs) {
 async function warmUp() {
   for (const [role, credentials] of [["customer", customer], ["staff", staff]]) {
     const context = await browser.newContext();
-    await network(context, false);
-    await context.addInitScript(({ token, refresh, authSuffix }) => {
-      sessionStorage.setItem("__convexAuthJWT_" + authSuffix, token);
-      sessionStorage.setItem("__convexAuthRefreshToken_" + authSuffix, refresh);
-      localStorage.setItem("ease-pos-tracking-language", "en");
-    }, { ...credentials, authSuffix });
+    await tt.network(context, { uploads: false });
+    await tt.useSessions(context, { [role]: credentials });
+    await tt.useLanguage(context, "en");
     const page = await context.newPage();
     await page.goto(`${baseURL}/${role}?project=POS`, { timeout: 60_000 });
     await page.getByRole("button", { name: translate("en", "newTicket", {}, role), exact: true }).first().waitFor({ timeout: 60_000 });
@@ -493,7 +331,7 @@ const flows = {
     await shot("limits-before-selection", "Limits and choose, paste and drop instructions appear on the media step.");
     const chooser = page.waitForEvent("filechooser");
     await hit(b("chooseFiles"));
-    await (await chooser).setFiles({ name: "error-screen.png", mimeType: "image/png", buffer: Buffer.from(photos["error-screen.png"], "base64") });
+    await (await chooser).setFiles({ name: "error-screen.png", mimeType: "image/png", buffer: photos["error-screen.png"] });
     await shot("file-chosen");
     await injectFile("counter.png", "paste", dialog().locator('[data-slot="media-upload-dropzone"]'));
     await b("openMedia", { name: "counter.png" }).waitFor();
@@ -937,7 +775,7 @@ const flows = {
     await steps.getByRole("button", { name: words.approve }).waitFor();
     await shot("plan-to-approve");
     await hit(steps.getByRole("button", { name: words.approve }));
-    await agentWorks(fixture);
+    await tt.agentWorks(staff, fixture);
     const tab = steps.getByRole("button", { name: `2 ${words.needs}` });
     await tab.waitFor();
     await shot("map-and-two-things-wait");
