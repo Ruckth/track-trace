@@ -71,6 +71,9 @@ hand or a cursor yourself.
 
 ## The parts, each at most once
 
+A plan of what is left to do needs no design: delete `design.html` and every part of the example, and
+start from `tasks` in [parts.md](parts.md).
+
 | Part | Fields |
 | --- | --- |
 | `design` | `file`, `screens: { id: { on: "phone" or "computer", name, note, set?, do?, when? } }`, `routes: [{ name, icon, path: [id or { id, note?, set?, do? }], when? }]`, `size?` |

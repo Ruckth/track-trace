@@ -256,7 +256,8 @@ export const COMMAND_REGISTRY = [
     authentication: "none",
     interactive: false,
     arguments: [{ name: "file.json", description: "The content file. Its pictures are next to it.", required: true }],
-    options: [{ name: "--retake", description: "Look at every screen again and name only the steps where something changed. Pictures of a problem before its fix stay." }],
+    options: [{ name: "--retake", description: "Look at every screen again and name only the steps where something changed. Pictures of a problem before its fix stay." },
+      { name: "--ticket", value: "KEY-0007", description: "Fill the tasks that name a \"step\" from the steps of this Ticket. Only then it signs in." }, PROD, LOCAL],
   },
   {
     name: "page names",

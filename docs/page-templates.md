@@ -27,7 +27,8 @@ The first two commands work on this computer only and send nothing. `page check`
    every place, see [Pictures from the app](#pictures-from-the-app),
 3. draws the page the server will draw, and plays it once in a locked frame on a phone size,
 4. makes one sheet with every move and its mark: `.look/sheet.jpg`. For a design it plays every
-   way and every choice, and puts all screens on `.look/design.jpg`.
+   way and every choice, and puts all screens on `.look/design.jpg`. `tasks`, `help` and `match`
+   stand on `.look/words.jpg` as on a phone, with everything open.
 
 Everything it makes goes to `.look/` next to your file. Your own files never change. Agents
 read the short version, [`.agents/skills/ticket-page`](../.agents/skills/ticket-page/SKILL.md).
@@ -186,6 +187,7 @@ The page counts what can start now, what waits and what is left; nobody writes t
 | `who`, `doneWhen` | One to three people or roles, and how anybody can see that it is finished |
 | `done`, `after` | `true` when it is finished, and the `id` of what must be finished first |
 | `sub` | Up to six small parts: `what`, `done` (yes or no, or a number with `of`), `note?` |
+| `step` | Instead of `done`: a part, a kind or one step of `./ticket steps`, such as `receipt` or `receipt.test` |
 | `say` | A message ready to send: `to`, and `text` with line breaks |
 
 | A gate | Meaning |
@@ -193,6 +195,10 @@ The page counts what can start now, what waits and what is left; nobody writes t
 | `gate` | What a person says yes to |
 | `decides`, `stop`, `back` | Who says yes, when we stop, how we go back. Text, or `{ "idea": "…" }` when nobody decided yet |
 | `open` | `true` once somebody said yes. Refused while a task before it is left or an answer is only an idea |
+
+`step` also works on a small part; with several steps it fills `done` and `of`. `page publish` reads the steps of its
+Ticket, and `page check --ticket POS-0042` does the same without sending anything. A skipped step does not
+count, and one that waits for a check is not done. Your file never changes, so the next publish is up to date.
 
 On a phone the message opens in LINE, and a small button copies it. LINE's link does not work on a
 computer, so a computer only copies. The app's locked frame refuses the browser's new way to copy, so
@@ -216,7 +222,7 @@ beside the list on a computer.
 | `steps` | What to do, in order, up to four |
 | `look` | One place on a screen: your own `picture`, or `open` and `target` on the app, as in a Check |
 | `tested` | `true` says "Tested", `false` says "Not tried yet". Left out: the page says nothing about it |
-| `open` | A question nobody can answer yet, and who should |
+| `open` | A question nobody can answer yet, and who should. Nobody knows what to do at all: leave `answer` out |
 | `section` | Only in a Guide: "Show me how" jumps to that section |
 
 ## Two sides
@@ -230,10 +236,10 @@ both pictures. Up to six cases with up to five facts each.
 | `cases` | `name`, `tested`, `facts`, `result`, and `sent?` and `kept?`: what goes over and what stays |
 | `facts` | `label`, `here` and `there` |
 | `here`, `there` | A place, written as the `look` of a question, or `{ "none": "No document yet" }` |
-| `shows` | The words that stand there. Left out: the name in `target` |
+| `shows` | The words that stand there. Left out: the name in `target`, but only of a `text:`, `button:`, `link:` or `tab:`. A field, a switch and the others need it |
 
 The sign between them is worked out: `=` for the same words or the same number, `≠` in red for two numbers
-that differ, `→` for other words, `…` when one side has nothing. A case is `tested` only when somebody
+that differ, `→` for other words, `…` when one side has nothing. With two languages, the one that differs decides. A case is `tested` only when somebody
 looked at both sides; a tested case with `≠` gives a warning. Another system is not our app, so its
 pictures are your own files.
 
@@ -254,7 +260,10 @@ amount. `page check` reads the two CSV files next to the content file and prints
 
 - **Only the named columns are read.** Names and phone numbers in other columns reach neither the page nor
   the server nor the output. Never name a column with people.
-- A wrong column, a broken number or more than half without a partner stops the command.
+- A wrong column, a broken number or more than half without a partner stops the command. So does a line that
+  was cut in the wrong place: more cells than the head, a lost quote, or `1.500`, which can be 1.50 or 1,500.
+- A line with an amount but without a number stands on the page as only on that side. A line that says "Total"
+  and adds up the lines above it is left out, and the command says so.
 - Up to 500 rows that agree are listed. Above that, only their number and total stay. At most 200 wrong rows.
 - The command adds `read` to the copy it sends; your file stays as it is. The server checks each row and counts
   again. A page that was fetched back has no CSV files: then the old rows are used, and a warning names their date.
@@ -374,6 +383,11 @@ of these tasks and only the skill. Compare with the last numbers. 24 December 20
 | Check with 6 problems | 9 (6) | 2 | 106 s | Totals and marks right |
 | Plan from a real screen, first try | 21 (no goal) | 5 | 205 s | Plays through |
 | Plan from a real screen, after the help was clearer | 14 (no goal) | 3 | 168 s | Plays through |
+| Plan of what is left, Thai: `tasks`, `help` | 11 (no goal) | 3 | 115 s | Right; one answer made up, because `help` asked for one |
+| Result with `pairs` and `match`, Thai | 10 (no goal) | 1 | 92 s | Both differences of the exports found and told |
+
+In both of the last two the agent wrote its own script to see the page. Now `check` makes `words.jpg`, and
+`help` takes a question without an answer. They ran while the computer had other work.
 
 All finished without help and without a capture script. The goals for the number of calls are not
 reached yet. Calls count reading the skill.

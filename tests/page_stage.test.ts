@@ -9,7 +9,7 @@ import { test } from "node:test";
 import sharp from "sharp";
 import { parsePage, problemLines } from "../shared/page-templates/parse";
 import { renderPage } from "../shared/page-templates/render";
-import { textPlace } from "../scripts/pages/find-text";
+import { readText, textPlace } from "../scripts/pages/find-text";
 import { closestNames, ScreenStop } from "../scripts/pages/screen";
 import { localAddress } from "../scripts/pages/stage-file";
 import { readTemplatePage } from "../scripts/ticket/page-template";
@@ -81,6 +81,16 @@ test("words on an own picture: one place, or a clear stop", () => {
   assert.match(stop("Cancl", [{ text: "Cancel", exact: false }] as typeof found), /no "text:Cancl" on this picture\. Closest: "text:Cancel"/);
 });
 
+test("a Mac does not take a part of a number for the number", { skip: process.platform !== "darwin" && "needs the text recognition of macOS" }, async () => {
+  const folder = await mkdtemp(join(tmpdir(), "page-number-")), file = join(folder, "own.png");
+  try {
+    for (const [shown, asked, there] of [["-1,500.00", "500.00", false], ["(500.00)", "500.00", false], ["17,055.00", "7,055.00", false], ["-฿500.00", "500.00", false], ["-฿500.00", "฿500.00", false], ["(฿500.00)", "500.00", false], ["Total: - 500.00", "500.00", false], ["500.00-", "500.00", false], ["Cash ฿500.00", "500.00", true], ["Total 500.00 THB", "500.00", true], ["(500.00)", "(500.00)", true]] as const) {
+      await writeFile(file, await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="780" height="300"><rect width="780" height="300" fill="#fff"/><text x="60" y="160" font-family="Arial" font-size="52">${shown}</text></svg>`)).png().toBuffer());
+      assert.equal((await readText(file, asked)).some(item => item.box), there, `${asked} in ${shown}`);
+    }
+  } finally { await rm(folder, { recursive: true, force: true }); }
+});
+
 test("a Mac finds words in Thai and English on an own picture", { skip: process.platform !== "darwin" && "needs the text recognition of macOS" }, async () => {
   const folder = await mkdtemp(join(tmpdir(), "page-text-"));
   try {
@@ -104,6 +114,15 @@ test("the skill is short, both programs find it, and its example is right", () =
   assert.ok(lstatSync(link).isSymbolicLink() && existsSync(join(link, "SKILL.md")), readlinkSync(link));
   for (const [, file] of skill.matchAll(/\]\((\w+\.md)\)/g)) {
     assert.ok(existsSync(join(folder, file)), file);
+    // Parts of several templates have no example folder: the ones in the text make one right page together.
+    if (file === "parts.md") {
+      const parts = [...readFileSync(join(folder, file), "utf8").matchAll(/```json\n([\s\S]*?)\n```/g)].map(([, code]) => JSON.parse(code) as { type?: string }).map(part => part.type ? part : { type: "help", items: [part] });
+      assert.deepEqual(parts.map(part => part.type), ["tasks", "help", "pairs", "match"]);
+      const pictures = Object.fromEntries(["todo.png", "receipt.png", "document.png"].map(name => [name, { width: 1280, height: 800 }]));
+      const page = JSON.stringify({ template: "plan", version: 1, title: "Parts", summary: "All of them.", date: "2026-12-24", parts });
+      assert.deepEqual(problemLines(parsePage(page, pictures, { toTake: true }).problems), [], file);
+      continue;
+    }
     // The example that `page new` writes for it names things on the app's screens, and nothing measured.
     const examples = join(root, `scripts/ticket/examples/${file.replace(".md", "-app")}`), example = readFileSync(join(examples, file.replace(".md", ".json")), "utf8");
     const designs = Object.fromEntries(readdirSync(examples).filter(name => name.endsWith(".html")).map(name => [name, readFileSync(join(examples, name), "utf8")]));
