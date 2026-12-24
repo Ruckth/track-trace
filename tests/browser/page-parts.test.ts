@@ -215,8 +215,10 @@ for (const engine of engines) test(`one fact stands on both sides (${engine})`, 
       for (const [side, place] of [fact.here, fact.there].entries()) {
         const stage = stages.nth(side);
         await stage.locator(".lay.on img").evaluate(image => (image as HTMLImageElement).decode());
-        await page.waitForTimeout(100);
-        assert.ok(await markAway(stage, (place as { spot: number[] }).spot) < 3, `${fact.label}, side ${side + 1}`);
+        // The mark follows its picture, on a busy computer a moment later.
+        let away = Infinity;
+        for (let tries = 0; tries < 50 && away >= 3; tries++) { if (tries) await page.waitForTimeout(100); away = await markAway(stage, (place as { spot: number[] }).spot); }
+        assert.ok(away < 3, `${fact.label}, side ${side + 1}: ${away} points away`);
       }
       assert.match(await sign.innerText(), index ? /≠\s*Different/ : /=\s*The same/);
       // The sign stands between the pictures and covers neither.
