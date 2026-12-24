@@ -11,6 +11,8 @@ type Picture = { name: string; bytes: Uint8Array; width: number; height: number 
 const TALL_WIDTH = 260, WIDE_WIDTH = 528, GAP = 8, LABEL = 82, SHEET_WIDTH = 5 * TALL_WIDTH + 4 * GAP;
 /** More than this is too small to judge on one picture. */
 const PER_SHEET = 20;
+/** A longer part goes on in the next column. */
+const COLUMN = 1400, CUT_AGAIN = 40, COLUMNS = 4;
 
 const escape = (text: string) => text.replace(/[&<>]/g, letter => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[letter]!);
 const one = (words: Words | undefined, language: PageLanguage) => plainText(words === undefined ? "" : typeof words === "string" ? words : words[language] ?? words.th ?? words.en ?? "");
@@ -36,12 +38,12 @@ const lines = (width: number, height: number, label: string, more: string) => `<
 const words = (width: number, height: number, label: string, more: string) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height + LABEL}">${lines(width, height, label, more)}</svg>`);
 
 type Cell = { input: Buffer; width: number; height: number; /** Stands beside the cell before it. */ beside?: boolean };
-async function putTogether(cells: readonly Cell[], file: string) {
+async function putTogether(cells: readonly Cell[], file: string, most = SHEET_WIDTH) {
   const placed: OverlayOptions[] = [];
   let left = 0, top = 0, row = 0, widest = 0;
   for (const [index, { input, width, height }] of cells.entries()) {
     const next = cells[index + 1];
-    if (left && left + width + (next?.beside ? GAP + next.width : 0) > SHEET_WIDTH) { left = 0; top += row + GAP; row = 0; }
+    if (left && left + width + (next?.beside ? GAP + next.width : 0) > most) { left = 0; top += row + GAP; row = 0; }
     placed.push({ input, left, top });
     left += width + GAP;
     row = Math.max(row, height);
@@ -63,6 +65,26 @@ export async function drawDesignSheet(page: TemplatePage, shots: readonly { scre
   return ["design.jpg"];
 }
 
+/** Parts that are words more than pictures, as a phone shows them, in columns. */
+export async function drawWordsSheet(shots: readonly Buffer[], folder: string) {
+  const cells: Cell[] = [];
+  for (const shot of shots) {
+    const { width, height } = await sharp(shot).metadata();
+    // A little of the end stands at the top of the next column, so no line is lost in the cut.
+    for (let top = 0; top === 0 || top + CUT_AGAIN < height!; top += COLUMN - CUT_AGAIN) {
+      const tall = Math.min(COLUMN, height! - top);
+      cells.push({ input: await sharp(shot).extract({ left: 0, top, width: width!, height: tall }).png().toBuffer(), width: width!, height: tall });
+    }
+  }
+  const files: string[] = [];
+  for (let start = 0; start < cells.length; start += COLUMNS) {
+    const file = files.length ? `words-${files.length + 1}.jpg` : "words.jpg";
+    await putTogether(cells.slice(start, start + COLUMNS), join(folder, file), COLUMNS * (390 + GAP));
+    files.push(file);
+  }
+  return files;
+}
+
 /** Red: what the reader looks at. Blue: what changes. Dashed: the choice before. Below: the words of the page. */
 export async function drawSheets(page: TemplatePage, pictures: readonly Picture[], folder: string) {
   const steps = page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items) : []);
@@ -80,7 +102,7 @@ export async function drawSheets(page: TemplatePage, pictures: readonly Picture[
     if (item.after) moves.push({ move: item.after, words: one(item.fix, language), label: `→ ${item.status}` });
   });
   // One place for each answer, with what the page says about it.
-  for (const part of page.parts) if (part.type === "help") for (const { ask, answer, look } of part.items) if (look) moves.push({ move: look, words: one(answer, language), label: one(ask, language) });
+  for (const part of page.parts) if (part.type === "help") for (const { ask, answer, open, look } of part.items) if (look) moves.push({ move: look, words: one(answer ?? open?.ask, language), label: one(ask, language) });
   // The same fact in both systems, side by side.
   for (const part of page.parts) if (part.type === "pairs") for (const item of part.cases) for (const fact of item.facts) {
     let beside = false;

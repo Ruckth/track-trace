@@ -78,3 +78,25 @@ export async function playPage(browser: Browser, html: string, pictures: readonl
   } finally { await context.close(); }
   return [...problems];
 }
+
+/** What a page says beside its pictures. */
+const WORDS = "[data-part=tasks],[data-part=match],[data-part=help]";
+/** Each of those parts on a phone with everything open, because a person first sees it closed. */
+export async function photographWords(browser: Browser, html: string, pictures: readonly PageFile[]) {
+  // The player reports what goes wrong; here it would only be said twice.
+  const { context, page, open } = await openPage(browser, html, pictures, new Set(), { calm: true });
+  try {
+    const frame = await open(), parts = frame.locator(WORDS);
+    if (!await parts.count()) return [];
+    await frame.locator("html").evaluate(root => {
+      for (const fold of root.querySelectorAll("details")) fold.open = true;
+      for (const answer of root.querySelectorAll<HTMLElement>(".then")) answer.style.display = "grid";
+      // The places of the answers are on the sheet already.
+      for (const place of root.querySelectorAll<HTMLElement>(".then .pic")) place.style.display = "none";
+    });
+    await page.setViewportSize({ width: 390, height: Math.min(16_000, await frame.locator("html").evaluate(root => root.scrollHeight)) });
+    const shots: Buffer[] = [];
+    for (const part of await parts.all()) shots.push(await part.screenshot());
+    return shots;
+  } finally { await context.close(); }
+}

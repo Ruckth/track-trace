@@ -69,7 +69,7 @@ export type StartPart = { type: "start"; heading?: Words; items: { label: Words;
 export type StatesPart = { type: "states"; heading?: Words; items: { name: Words; means: Words; colour: StateColour; icon: PageIcon }[] };
 /** If this happens: a question, its answer, and what to do. */
 export type HelpItem = {
-  ask: Words; answer: Words; icon?: PageIcon; steps?: Words[]; look?: Look; section?: string;
+  ask: Words; /** Left out only when nobody knows it yet and `open` says who can. */ answer?: Words; icon?: PageIcon; steps?: Words[]; look?: Look; section?: string;
   /** Left out: the page says nothing about it. */
   tested?: boolean;
   /** What nobody can answer yet, and who should. */

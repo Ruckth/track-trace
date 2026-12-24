@@ -80,6 +80,17 @@ test("help: a Guide of before is still right, and an answer leads to a section",
   assert.match(problems(help({ ask: "จ่ายไม่ได้", answer: "ลองอีกครั้ง", section: "pya" }), "guide").join(), /"pya" is not the "id" of a section\. Did you mean "pay"\?/);
 });
 
+test("help: nobody knows the answer yet, so the page says only who can", () => {
+  const nobody = { ask: "The printer is offline", open: { ask: "Who do we call?", who: "Beam" } };
+  assert.equal("answer" in (page(help(nobody)).parts[0] as HelpPart).items[0], false);
+  const drawn = draw(help(nobody));
+  assert.match(drawn, /Who do we call\?/);
+  assert.doesNotMatch(drawn, /class="so"|undefined/);
+  const at = "parts[0].items[0]";
+  assert.deepEqual(problems(help({ ask: "The printer is offline" })), [`${at}.answer: is missing. Nobody knows it yet? Write "open" with who can say`]);
+  assert.deepEqual(problems(help({ ...nobody, tested: true })), [`${at}.tested: cannot be true without an answer`]);
+});
+
 test("help: the camera comes only with a picture", () => {
   assert.doesNotMatch(draw(help({ ask: "A", answer: "B" })), /\.stage|class="cam/);
   assert.match(draw(help(CASE)), /\.stage/);

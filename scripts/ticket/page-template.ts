@@ -168,16 +168,16 @@ export async function checkPage(path: string, options: ReadOptions = {}) {
   const checked = await readTemplatePage(path, options);
   const look = join(dirname(resolve(path)), LOOK_FOLDER), name = `${basename(path).replace(/\.json$/i, "")}.html`;
   await mkdir(look, { recursive: true });
-  const sheetsNow = async () => (await Promise.all((await readdir(look)).filter(file => /^(sheet.*|design)\.jpg$/.test(file)).sort().map(async file => sha256Hex(new Uint8Array(await readFile(join(look, file))))))).join();
+  const sheetsNow = async () => (await Promise.all((await readdir(look)).filter(file => /^(sheet.*|design|words.*)\.jpg$/.test(file)).sort().map(async file => sha256Hex(new Uint8Array(await readFile(join(look, file))))))).join();
   const sheetsBefore = await sheetsNow();
   // What was taken stays, so the next check is quick. Everything else is made again.
   for (const old of await readdir(look)) if (old !== TAKEN_FOLDER && old !== "taken.json") await rm(join(look, old), { recursive: true });
   await writeFile(join(look, ".gitignore"), "*\n");
   await writeFile(join(look, name), forLooking(checked));
   for (const picture of checked.pictures) await writeFile(join(look, picture.file), picture.bytes);
-  const { drawSheets, drawDesignSheet } = await import("../pages/sheet");
-  const [sheets, { played, problems, warnings, shots }] = await Promise.all([drawSheets(checked.page, checked.pictures, look), play(checked)]);
-  sheets.push(...await drawDesignSheet(checked.page, shots, look));
+  const { drawSheets, drawDesignSheet, drawWordsSheet } = await import("../pages/sheet");
+  const [sheets, { played, problems, warnings, shots, words }] = await Promise.all([drawSheets(checked.page, checked.pictures, look), play(checked)]);
+  sheets.push(...await drawDesignSheet(checked.page, shots, look), ...await drawWordsSheet(words, look));
   if (problems.length) throw inputError("PAGE_DOES_NOT_PLAY", `The page is drawn, but it does not play:\n${problems.map(problem => `  ${problem}`).join("\n")}\n  page: ${shown(join(look, name))}`);
   const steps = checked.page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items) : []);
   const matched = checked.page.parts.flatMap(part => part.type === "match" ? [countMatch(part)] : [])[0];
@@ -219,12 +219,12 @@ export async function writePage(source: PageSource, target: string, picture: (fi
 
 /** Without the browser the page is still right; it only was not seen moving. */
 async function play({ html, pictures, page }: CheckedPage) {
-  const [{ startBrowser }, { playPage }, { playDesign }] = await Promise.all([import("../pages/screen"), import("../pages/play"), import("../pages/play-design")]);
+  const [{ startBrowser }, { playPage, photographWords }, { playDesign }] = await Promise.all([import("../pages/screen"), import("../pages/play"), import("../pages/play-design")]);
   const browser = await startBrowser().catch(() => undefined);
-  if (!browser) return { played: false, problems: [], warnings: [], shots: [] };
+  if (!browser) return { played: false, problems: [], warnings: [], shots: [], words: [] };
   try {
-    const [problems, design] = await Promise.all([playPage(browser, html, pictures), playDesign(browser, html, pictures, page)]);
-    return { played: true, problems: [...new Set([...problems, ...design.problems])], warnings: design.warnings, shots: design.shots };
+    const [problems, design, words] = await Promise.all([playPage(browser, html, pictures), playDesign(browser, html, pictures, page), photographWords(browser, html, pictures)]);
+    return { played: true, problems: [...new Set([...problems, ...design.problems])], warnings: design.warnings, shots: design.shots, words };
   } finally { await browser.close(); }
 }
 

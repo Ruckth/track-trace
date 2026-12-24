@@ -18,7 +18,8 @@ write HTML, capture scripts or positions. Only a plan has one HTML file, its des
 | What changed, what was done, proof of finished work | `result` | [result.md](result.md) |
 | What is wrong on these screens? An audit, a review, a test of an app with several problems | `check` | [check.md](check.md) |
 
-Read only the file of the template you need; `guide` and `check` use the moves of `result.md` too. Another kind of page: publish your own HTML
+Read only the file of the template you need; `guide` and `check` use the moves of `result.md` too. What is
+left to do, what to do in a case, or whether two systems agree: also [parts.md](parts.md). Another kind of page: publish your own HTML
 with `page publish <TICKET> page.html`.
 
 ## Four calls
@@ -29,7 +30,7 @@ followed. In another project, call it with its full path.
 ```bash
 ./ticket page new result ./my-page            # 1. an example to change
 ./ticket page check ./my-page/result.json     # 2. takes the pictures, plays the page, makes one sheet
-#                                               3. look at .look/sheet.jpg once
+#                                               3. look once at each picture it names after "sheet"
 ./ticket page publish POS-0007 ./my-page/result.json   # 4. for staff only at first
 ```
 
@@ -48,8 +49,10 @@ and delete the samples. Then no app has to run.
   prepared screen (`scene:…`) starts clean again each time.
 - `.look/` belongs to the command, which empties it. Keep nothing of your own there.
 - On the sheet, look at three things: the red frame is on the right thing, the words under the
-  picture are true for that picture, and no real person's data is there. The sheet has only the
-  moves. Compare the words of the other parts, such as `help`, with the pictures yourself.
+  picture are true for that picture, and no real person's data is there. A real name on your own
+  picture? Cut it off or cover it in a copy, or ask for another picture.
+- `words.jpg` shows `tasks`, `help` and `match` on a phone with everything open. Readers first see
+  messages and all but the first case closed. Read it as the person who gets the page.
 
 ## A page that is there already
 

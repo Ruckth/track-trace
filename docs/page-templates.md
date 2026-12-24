@@ -27,7 +27,8 @@ The first two commands work on this computer only and send nothing. `page check`
    every place, see [Pictures from the app](#pictures-from-the-app),
 3. draws the page the server will draw, and plays it once in a locked frame on a phone size,
 4. makes one sheet with every move and its mark: `.look/sheet.jpg`. For a design it plays every
-   way and every choice, and puts all screens on `.look/design.jpg`.
+   way and every choice, and puts all screens on `.look/design.jpg`. `tasks`, `help` and `match`
+   stand on `.look/words.jpg` as on a phone, with everything open.
 
 Everything it makes goes to `.look/` next to your file. Your own files never change. Agents
 read the short version, [`.agents/skills/ticket-page`](../.agents/skills/ticket-page/SKILL.md).
@@ -221,7 +222,7 @@ beside the list on a computer.
 | `steps` | What to do, in order, up to four |
 | `look` | One place on a screen: your own `picture`, or `open` and `target` on the app, as in a Check |
 | `tested` | `true` says "Tested", `false` says "Not tried yet". Left out: the page says nothing about it |
-| `open` | A question nobody can answer yet, and who should |
+| `open` | A question nobody can answer yet, and who should. Nobody knows what to do at all: leave `answer` out |
 | `section` | Only in a Guide: "Show me how" jumps to that section |
 
 ## Two sides
@@ -379,6 +380,11 @@ of these tasks and only the skill. Compare with the last numbers. 24 December 20
 | Check with 6 problems | 9 (6) | 2 | 106 s | Totals and marks right |
 | Plan from a real screen, first try | 21 (no goal) | 5 | 205 s | Plays through |
 | Plan from a real screen, after the help was clearer | 14 (no goal) | 3 | 168 s | Plays through |
+| Plan of what is left, Thai: `tasks`, `help` | 11 (no goal) | 3 | 115 s | Right; one answer made up, because `help` asked for one |
+| Result with `pairs` and `match`, Thai | 10 (no goal) | 1 | 92 s | Both differences of the exports found and told |
+
+In both of the last two the agent wrote its own script to see the page. Now `check` makes `words.jpg`, and
+`help` takes a question without an answer. They ran while the computer had other work.
 
 All finished without help and without a capture script. The goals for the number of calls are not
 reached yet. Calls count reading the skill.

@@ -279,6 +279,21 @@ test("one check takes, plays and makes the sheet", () => inFolder(async folder =
   assert.equal(await readFile(file, "utf8"), content(EVERY_ACT), "the agent's own file stays as it was");
 }));
 
+test("the parts that are words get their own picture, with everything open", () => inFolder(async folder => {
+  const file = path.join(folder, "page.json"), say = { to: "The shop", text: "Hello,\nplease paste the key." };
+  const words = async (...parts: object[]) => {
+    await writeFile(file, JSON.stringify({ template: "plan", version: 1, title: "What is left", summary: "Two things.", date: "2026-12-24", parts }));
+    const result = await checkPage(file);
+    assert.deepEqual([result.played, result.sheet?.map(name => path.basename(name))], [true, ["words.jpg"]]);
+    return (await sharp(await readFile(path.join(folder, ".look/words.jpg"))).metadata());
+  };
+  const tasks = (count: number) => ({ type: "tasks", items: Array.from({ length: count }, (_, index) => ({ id: `t${index}`, title: `Task ${index}`, who: ["The shop"], say })) });
+  const help = { type: "help", items: [{ ask: "Paper is out", answer: "Change the roll" }, { ask: "It is offline", open: { ask: "Who do we call?", who: "Beam" } }] };
+  const short = await words(tasks(2), help), long = await words(tasks(12), help);
+  assert.ok(short.width! > 390 && short.width! < 800, "two parts, two columns");
+  assert.ok(long.width! > short.width! && long.height! <= 1400, "a long part goes on in the next column");
+}));
+
 /** The production controls, as the app draws them. */
 for (const [language, device] of [["th", "phone"], ["en", "computer"]] as const) {
   test(`the app's own controls are found and marked (${language}, ${device})`, () => inFolder(async folder => {
