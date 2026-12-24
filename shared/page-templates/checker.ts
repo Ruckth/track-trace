@@ -72,6 +72,8 @@ export class Checker {
       this.fail(at, "must be text");
       return "";
     }
+    // A text cut at a length can end in half an emoji. No browser can send that on.
+    if (/\p{Surrogate}/u.test(value)) this.fail(at, "has half a letter in it, such as an emoji that was cut. Write it again");
     const text = value.normalize("NFC").trim();
     if (!text) this.fail(at, "is empty");
     const length = readLength(text);

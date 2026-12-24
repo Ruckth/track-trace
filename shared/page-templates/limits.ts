@@ -35,6 +35,17 @@ export const TEMPLATE_LIMITS = {
   openAsk: 90,
   person: 24,
   sectionId: 30,
+  /** What is left: tasks, their small parts, a message to send, and what a gate asks. */
+  tasks: 20,
+  gates: 3,
+  taskTitle: 60,
+  taskPeople: 3,
+  taskDoneWhen: 100,
+  taskSubs: 6,
+  taskSub: 60,
+  taskMessage: 400,
+  gate: 40,
+  gateAnswer: 100,
   steps: 100,
   /** More steps than this in one section is a warning, not an error. */
   sectionSteps: 12,

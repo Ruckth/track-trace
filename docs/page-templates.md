@@ -72,6 +72,7 @@ correct one, publish again and remove the old one. More in
 | `numbers` | `items: [{ label, now, to, unit, note? }]` |
 | `checks` | `checked: [text]`, `notChecked: [text]`. `notChecked` is never empty: say what nobody looked at |
 | `needs` | `items: [{ what, why? }]`, what a person still has to do |
+| `tasks` | `items: [task or gate]`: see [What is left](#what-is-left). Never together with `needs` |
 | `links` | `items: [{ label, url }]`, `https://` only |
 
 Every part may have a `heading`, and each part can be there once.
@@ -172,6 +173,29 @@ Use sample data in pictures. Never show a real customer, phone number or account
 
 Limits are in `shared/page-templates/limits.ts`. They are short on purpose.
 
+## What is left
+
+`tasks` stands in a Plan and in a Result: 2 to 20 tasks, and up to three gates where somebody says yes.
+The page counts what can start now, what waits and what is left; nobody writes that.
+
+| A task | Meaning |
+| --- | --- |
+| `id`, `title` | A short name for `after`, and what to do |
+| `who`, `doneWhen` | One to three people or roles, and how anybody can see that it is finished |
+| `done`, `after` | `true` when it is finished, and the `id` of what must be finished first |
+| `sub` | Up to six small parts: `what`, `done` (yes or no, or a number with `of`), `note?` |
+| `say` | A message ready to send: `to`, and `text` with line breaks |
+
+| A gate | Meaning |
+| --- | --- |
+| `gate` | What a person says yes to |
+| `decides`, `stop`, `back` | Who says yes, when we stop, how we go back. Text, or `{ "idea": "…" }` when nobody decided yet |
+| `open` | `true` once somebody said yes. Refused while a task before it is left or an answer is only an idea |
+
+On a phone the message opens in LINE, and a small button copies it. LINE's link does not work on a
+computer, so a computer only copies. The app's locked frame refuses the browser's new way to copy, so
+the page uses the old one. A page gives nobody a right: a person cannot tick a task on it.
+
 ## If this happens
 
 `help` stands in a Guide and in a Plan. One question is open at a time: under the question on a phone,
@@ -263,7 +287,8 @@ message between the two:
 | --- | --- |
 | `shared/page-templates/parse.ts`, `checker.ts`, `limits.ts` | What a content file may say, and the message for each mistake |
 | `shared/page-templates/html.ts` | The only way to make HTML. It escapes everything |
-| `shared/page-templates/heat.ts` | The order and the count of problems |
+| `shared/page-templates/heat.ts`, `tasks.ts` | The order and the count of problems, and of what is left |
+| `shared/page-templates/looks.ts` | Where each part keeps its places on a screen |
 | `shared/page-templates/render.ts`, `parts/`, `draw.ts` | One HTML text from a page and its pictures |
 | `shared/page-templates/client/`, `style/` | Motion and styles. Each page carries only what its parts use |
 | `shared/node/template-picture.ts` | Size, format and background colours of a picture |

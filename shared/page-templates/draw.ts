@@ -1,7 +1,7 @@
 import { html, plainText, richText, trusted, type Html } from "./html";
 import type { IconName } from "./icon-names";
 import { ICONS } from "./icons.generated";
-import { PAGE_WORDS, type PageWord } from "./words";
+import { PAGE_COUNTS, PAGE_WORDS, type PageCount, type PageWord } from "./words";
 import type { Box, PageLanguage, TemplatePage, Words } from "./types";
 
 /**
@@ -71,6 +71,12 @@ export class Drawing {
   text(words: Words) { return this.each(words, richText); }
   /** One of the page's own words. */
   word(word: PageWord) { return this.each(PAGE_WORDS[word], text => html`${text}`); }
+
+  /** One of the page's own sentences with numbers in it: they stand in another place in each language. */
+  count(sentence: PageCount, ...numbers: number[]) {
+    const say = (language: PageLanguage) => PAGE_COUNTS[sentence][language](...numbers as [number, number]);
+    return this.each({ th: say("th"), en: say("en") }, text => html`${text}`);
+  }
 
   /** Attributes such as `aria-label`. With two languages the page's script can change them. */
   attributes(values: Record<string, Words | ((language: PageLanguage) => string)>) {

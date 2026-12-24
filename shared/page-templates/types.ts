@@ -129,6 +129,18 @@ export type MoneyPer = (typeof MONEY_PER)[number];
 export type ChipsPart = { type: "chips"; heading?: Words; items: { icon: PageIcon; label: Words }[] };
 export type TechPart = { type: "tech"; heading?: Words; rows: { what: Words; how: Words }[] };
 
+/** What is left before something can open. `now` and `waiting` are counted in `tasks.ts`, never written. */
+export type SubTask = { what: Words; /** Yes or no, or so many out of `of`. */ done: boolean | number; of?: number; note?: Words };
+export type TaskItem = {
+  id: string; title: Words; who: Words[]; doneWhen?: Words; done: boolean; after: string[]; sub: SubTask[];
+  /** A message somebody can send, with its line breaks. */
+  say?: { to: Words; text: Words };
+};
+/** `idea`: somebody thought of it, but nobody decided. */
+export type GateAnswer = { words: Words; idea: boolean };
+export type GateItem = { gate: Words; decides?: GateAnswer; stop?: GateAnswer; back?: GateAnswer; open: boolean };
+export type TasksPart = { type: "tasks"; heading?: Words; items: (TaskItem | GateItem)[] };
+
 /** How much a problem hurts. */
 export const HEAT_LEVELS = ["serious", "medium", "small"] as const;
 export type HeatLevel = (typeof HEAT_LEVELS)[number];
@@ -147,7 +159,7 @@ export type HeatPart = {
 };
 
 export type PagePart = StepsPart | StartPart | StatesPart | HelpPart | ComparePart | NumbersPart | ChecksPart | NeedsPart | LinksPart
-  | HeatPart | DesignPart | DecisionsPart | MergePart | FlowPart | StagesPart | MoneyPart | ChipsPart | TechPart;
+  | TasksPart | HeatPart | DesignPart | DecisionsPart | MergePart | FlowPart | StagesPart | MoneyPart | ChipsPart | TechPart;
 export type PartType = PagePart["type"];
 
 export type TemplateName = "guide" | "plan" | "result" | "check";

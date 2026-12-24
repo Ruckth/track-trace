@@ -661,3 +661,21 @@ test("staff get back what was sent, and nobody else does", async () => {
   for (const token of [f.alice, f.bob]) expect(await source(token)).toMatchObject({ status: 404, code: "TICKET_UNAVAILABLE" });
   expect(await source(f.staff, "nothing")).toMatchObject({ status: 404, code: "PAGE_UNAVAILABLE" });
 }, 30_000);
+
+const PARTS = [
+  { type: "tasks", items: [{ id: "key", title: "Paste the key", who: ["Ann"], doneWhen: "It works", say: { to: "Ann", text: "Hello" } }, { gate: "Open the shop", stop: { idea: "One total is wrong" } }, { id: "first", title: "Send the first day" }] },
+  { type: "help", items: [{ ask: "Paid in two ways", answer: "Type it in by hand", tested: false, steps: ["Press **Done**"], look: { picture: "pay.avif", spot: [10, 30, 50, 8] }, open: { ask: "Who?", who: "Ann" } }] },
+];
+/** The words that only counting or drawing gives. */
+const SHOWN = ["1 task and 3 answers left", "Waits for the yes", "https://line.me/R/share?text=Hello", "Not tried yet"];
+
+test("a Plan made of the parts that say what to do is drawn, stored and given back", async () => {
+  const f = await fixture();
+  const source = JSON.stringify({ template: "plan", version: 1, title: "Go live", summary: "What is left.", date: "2026-12-24", parts: PARTS });
+  const page = await f.publish(source, "parts", pictures);
+  expect(page).toMatchObject({ status: 201, template: "plan", audience: "staff" });
+  const row = (await f.page(page.pageId))!, html = new TextDecoder().decode(bucket.get(`${row.folder}/index.html`)!.bytes);
+  for (const words of SHOWN) expect(html).toContain(words);
+  const response = await f.t.raw.withIdentity({ subject: f.staff }).fetch(`/v1/tickets/${f.ticket}/pages/${page.pageId}/source`, { headers: { Authorization: `Bearer ${f.staff}` } });
+  expect(await response.json()).toMatchObject({ content: source, template: "plan" });
+});
