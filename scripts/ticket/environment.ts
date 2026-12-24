@@ -19,7 +19,7 @@ import type { TicketCliDeps } from "./run";
 const LOCAL_OWNER = "owner@local.test";
 
 /** The launcher passes the checkout it belongs to, so commands work from any folder. */
-const checkoutRoot = () => process.env.TICKET_ROOT ?? process.cwd();
+export const checkoutRoot = () => process.env.TICKET_ROOT ?? process.cwd();
 
 /**
  * Fixture sessions for the disposable backend. They authenticate nothing else,

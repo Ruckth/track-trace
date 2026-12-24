@@ -1,0 +1,178 @@
+{
+  "template": "result",
+  "version": 1,
+  "title": "Deposits when booking",
+  "summary": "Customers can now pay a deposit on their phone. The shop sees the slip.",
+  "date": "2026-12-23",
+  "status": [
+    {
+      "label": "Merged",
+      "done": true
+    },
+    {
+      "label": "Live",
+      "done": false
+    }
+  ],
+  "parts": [
+    {
+      "type": "steps",
+      "heading": "How it works now",
+      "sections": [
+        {
+          "name": "The shop",
+          "items": [
+            {
+              "do": "Switch on **Take a deposit**",
+              "moves": [
+                {
+                  "picture": "settings.avif",
+                  "act": "switch",
+                  "spot": [77.2, 10.9, 15.9, 5],
+                  "on": [78.7, 11.6, 12.8, 3.6],
+                  "say": "Switch it on"
+                }
+              ]
+            },
+            {
+              "do": "Set the **amount** and the **services**",
+              "more": "Choose “All” to take it for every service.",
+              "moves": [
+                {
+                  "picture": "settings.avif",
+                  "act": "type",
+                  "spot": [8.5, 25.4, 83.1, 5.7],
+                  "on": [11.3, 26.6, 9.2, 3.3],
+                  "say": "Type 200"
+                },
+                {
+                  "act": "pick",
+                  "from": [8.5, 40.6, 40.5, 5.7],
+                  "spot": [51, 40.6, 40.5, 5.7],
+                  "say": "Only some"
+                },
+                {
+                  "act": "check",
+                  "spot": [8.5, 47.7, 83.1, 5.2],
+                  "on": [8.5, 48.9, 6.2, 2.8],
+                  "say": "Tick the service"
+                }
+              ]
+            },
+            {
+              "do": "Press **Save**",
+              "result": "New bookings ask for a deposit",
+              "moves": [
+                {
+                  "picture": "settings.avif",
+                  "act": "tap",
+                  "spot": [4.1, 56.6, 91.8, 5.9],
+                  "say": "Save"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "The customer",
+          "items": [
+            {
+              "do": "**Scan** the code, or **copy** the account number",
+              "moves": [
+                {
+                  "picture": "pay.avif",
+                  "act": "scan",
+                  "spot": [8.5, 27.6, 48.7, 22.5],
+                  "say": "Scan"
+                },
+                {
+                  "act": "copy",
+                  "spot": [6.9, 60, 86.2, 5.2],
+                  "on": [7.7, 60.7, 33.5, 3.7],
+                  "say": "Copy the number"
+                }
+              ]
+            },
+            {
+              "do": "Add the **slip** and send it",
+              "result": "The shop gets it at once",
+              "moves": [
+                {
+                  "picture": "slip.avif",
+                  "act": "attach",
+                  "spot": [7.4, 14.1, 25.6, 15.2],
+                  "on": [8.5, 14.5, 23.6, 14.2],
+                  "say": "Add the photo"
+                },
+                {
+                  "act": "tap",
+                  "spot": [4.1, 32.4, 91.8, 5.9],
+                  "say": "Send"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "compare",
+      "heading": "What changed",
+      "items": [
+        {
+          "before": {
+            "picture": "before.avif",
+            "text": "Deposits by phone"
+          },
+          "after": {
+            "picture": "settings.avif",
+            "text": "Deposits in the app"
+          }
+        }
+      ]
+    },
+    {
+      "type": "numbers",
+      "heading": "What gets better",
+      "items": [
+        {
+          "label": "Time to take one deposit",
+          "now": 6,
+          "to": 1,
+          "unit": "min",
+          "note": "Measured with three sample bookings"
+        }
+      ]
+    },
+    {
+      "type": "checks",
+      "heading": "Checks",
+      "checked": [
+        "The full test suite passed.",
+        "A sample booking went from start to end on a phone."
+      ],
+      "notChecked": [
+        "A real payment."
+      ]
+    },
+    {
+      "type": "needs",
+      "heading": "Needs you",
+      "items": [
+        {
+          "what": "Add the shop's real account number.",
+          "why": "Only the shop owner can do it."
+        }
+      ]
+    },
+    {
+      "type": "links",
+      "items": [
+        {
+          "label": "The change in the code",
+          "url": "https://example.com/changes/1"
+        }
+      ]
+    }
+  ]
+}

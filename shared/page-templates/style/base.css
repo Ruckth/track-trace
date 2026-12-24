@@ -1,0 +1,44 @@
+/* Colour pairs are written as light-dark(light, dark) in :root only. The build turns them into a
+   prefers-color-scheme rule, because light-dark() needs iOS 17.5. */
+:root{color-scheme:light dark;
+ --bg:light-dark(#fff,hsl(222 42% 10%));--soft:light-dark(hsl(216 53% 96%),hsl(218 32% 17%));--fg:light-dark(hsl(220 24% 12%),hsl(210 37% 96%));
+ --mut:light-dark(hsl(221 24% 31%),hsl(213 29% 83%));--line:light-dark(hsl(216 20% 84%),hsl(215 24% 32%));
+ --blue:light-dark(hsl(213 83% 38%),hsl(191 80% 69%));--onblue:light-dark(#fff,hsl(217 54% 11%));
+ --green:light-dark(hsl(142 72% 24%),hsl(142 77% 73%));--amber:light-dark(hsl(24 86% 31%),hsl(46 97% 65%));--red:light-dark(hsl(0 76% 39%),hsl(0 94% 82%));
+ --mark:#e0263b;--ease:cubic-bezier(.45,.05,.2,1);--pad:24px}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,"Sukhumvit Set",Thonburi,sans-serif}
+button,summary{font:inherit;cursor:pointer}button{color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+svg.ic{width:1em;height:1em;font-size:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sprite{position:absolute;width:0;height:0}
+code{font:.92em ui-monospace,Menlo,monospace;background:var(--soft);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.page{container-type:inline-size}
+.in{padding:26px var(--pad) 40px;max-width:1240px;margin:0 auto}
+.bleed{margin-inline:calc(-1*var(--pad))}
+h1{font-size:27px;line-height:1.25;letter-spacing:-.015em;margin:0;text-wrap:balance}
+h2{font-size:19px;line-height:1.35;margin:0 0 14px}
+h3{font-size:17px;line-height:1.35;margin:0 0 6px}
+p{margin:0}
+.top{display:flex;gap:12px;justify-content:space-between;align-items:center;font-size:14px;color:var(--mut);margin-bottom:8px;min-height:44px}
+.sum{margin-top:6px;max-width:60ch;color:var(--mut);font-size:17px}
+.block{margin-top:38px}.sum+.block{margin-top:20px}
+.head{display:flex;flex-wrap:wrap;gap:8px 14px;justify-content:space-between;align-items:center;margin-bottom:14px}.head h2{margin:0}
+.stat{display:flex;flex-wrap:wrap;gap:6px 18px;margin:12px 0 0;padding:0;list-style:none;font-size:14px;font-weight:600}.stat li{display:inline-flex;gap:6px;align-items:center}.stat .ic{font-size:17px;color:var(--green)}.stat .wait .ic{color:var(--amber)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}.seg button{border:0;background:none;font-size:14px;min-height:34px;padding:0 11px;display:inline-flex;gap:6px;align-items:center}.seg button+button{border-left:1px solid var(--line)}.seg button[aria-pressed=true]{background:var(--blue);color:var(--onblue)}.seg button:focus-visible{outline-offset:-4px}.seg .ic{font-size:16px}
+.go{border:0;border-radius:9px;background:var(--blue);color:var(--onblue);font-weight:600;min-height:44px;padding:0 18px;display:inline-flex;gap:8px;align-items:center;justify-content:center;white-space:nowrap}.go:disabled{background:var(--line);color:var(--mut);cursor:default}.go.quiet{background:none;color:var(--blue);box-shadow:inset 0 0 0 1px var(--line)}.go .ic{font-size:17px}.go>span{display:inline-flex;gap:8px;align-items:center}
+.sq{border:1px solid var(--line);background:none;border-radius:9px;width:44px;height:44px;display:grid;place-items:center;flex:none}.sq:disabled{opacity:.35;cursor:default}
+.res{color:var(--green);font-weight:600;margin-top:5px;display:flex;gap:7px;align-items:center}.res .ic{font-size:18px}
+.note{font-size:15px;color:var(--mut);margin-top:4px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+/* Both languages are in the page. Only one shows. */
+:root[lang=th] span[lang=en],:root[lang=en] span[lang=th]{display:none}
+:lang(th){letter-spacing:normal}h1:lang(th),h2:lang(th),h3:lang(th),.do:lang(th){line-height:1.6}body:lang(th),p:lang(th),li:lang(th){line-height:1.7}
+/* Without a script there is nothing to press, so the buttons stay away and every step shows. */
+html:not(.js) .js-only{display:none!important}
+@media(pointer:coarse){.seg button{min-height:44px;min-width:44px;justify-content:center}}
+@container(max-width:599px){.in{--pad:16px;padding-block:12px 32px}h1{font-size:24px}.block{margin-top:32px}.sum{font-size:16px}}
+@media(prefers-reduced-motion:reduce){*,::before,::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important;transition-delay:0s!important}}
+@media print{:root{color-scheme:light}.js-only{display:none!important}.in{padding:0}.block{break-inside:avoid-page;margin-top:22px}h2,h3{break-after:avoid}a::after{content:" (" attr(href) ")";font-size:12px;word-break:break-all}}

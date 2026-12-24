@@ -1,0 +1,2 @@
+.two{display:grid;gap:22px}.two ul{list-style:none;margin:0;padding:0}.two li{display:grid;grid-template-columns:20px 1fr;gap:9px;padding:6px 0;font-size:15px}.two .ic{margin-top:2px;color:var(--green)}.two .no .ic{color:var(--amber)}
+@container(min-width:600px){.two{grid-template-columns:1fr 1fr}}

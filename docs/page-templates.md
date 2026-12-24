@@ -1,0 +1,106 @@
+# Page templates
+
+A template page explains work with real pictures. You write one JSON content file;
+the drawing code makes the page: layout, motion, dark mode, print and accessibility
+are already there. Do not write HTML, styles or scripts for it.
+
+| Template | Use it for | Needs |
+| --- | --- | --- |
+| `result` | What changed after work is done | `checks`, and `steps` or `compare` |
+
+## Make one
+
+```bash
+./ticket page new result ./my-result          # an example to change
+./ticket page check ./my-result/result.json   # every mistake at once, then the drawn page
+```
+
+Both commands work on this computer only. They need no sign-in and send nothing.
+`page check` writes the page to `.look/` next to your file. Open it in a browser once.
+Your own files never change.
+
+A mistake names its place and the closest right word (`PAGE_CONTENT_INVALID`, exit 3):
+
+```
+parts[0].sections[0].items[2].moves[0].spot: goes past the right edge (97 + 8 > 100)
+parts[0].sections[0].items[0].moves[0].act: "swich" is not a known action. Did you mean "switch"?
+```
+
+## The content file
+
+```json
+{ "template": "result", "version": 1,
+  "title": "Deposits when booking", "summary": "Customers pay a deposit on their phone.",
+  "date": "2026-12-23",
+  "status": [{ "label": "Merged", "done": true }, { "label": "Live", "done": false }],
+  "parts": [ … ] }
+```
+
+- Text is a string, or `{ "th": "…", "en": "…" }`. As soon as one text has both
+  languages, every translated text needs both. Names and numbers may stay plain.
+- `**bold**` and `` `code` `` are the only marks. Everything else is shown as it is.
+- Pictures are paths next to the JSON file: PNG, JPEG, WebP or AVIF. The command makes
+  them small. A phone picture may be up to 1080 × 2400 pixels, a wide one 1920 × 1200.
+
+| Part | Fields |
+| --- | --- |
+| `steps` | `sections: [{ name?, items: [step] }]` |
+| `compare` | `items: [{ before: { picture, text }, after: { picture, text } }]` |
+| `numbers` | `items: [{ label, now, to, unit, note? }]` |
+| `checks` | `checked: [text]`, `notChecked: [text]`. `notChecked` is never empty: say what nobody looked at |
+| `needs` | `items: [{ what, why? }]`, what a person still has to do |
+| `links` | `items: [{ label, url }]`, `https://` only |
+
+Every part may have a `heading`, and each part can be there once.
+
+A step is `{ do, moves, where?, more?, result?, alt? }`. Up to four moves:
+
+| Field | Meaning |
+| --- | --- |
+| `picture` | Left out: the picture of the move before |
+| `spot` | The frame around the place: `[left, top, width, height]` in percent of the picture |
+| `act` | What the person does. Left out: they only look |
+| `on` | The exact place that changes: the typed text, the switch, the box, the number, the photo |
+| `from` | Only for `pick`: the choice before |
+| `say` | A short label, at most 24 characters |
+
+| `act` | What the reader sees | `on` | `from` |
+| --- | --- | --- | --- |
+| – | The camera moves there | – | – |
+| `tap` | A finger on a phone picture, a mouse arrow on a wide one | – | – |
+| `type` | Letters come one by one | must | – |
+| `switch` | The knob slides | must | – |
+| `check` | The tick appears | must | – |
+| `pick` | The frame slides from the old choice to the new one | – | optional |
+| `copy` | The number is selected and lifts | must | – |
+| `attach` | The photo drops into its place | must | – |
+| `scan` | A line goes over the code | optional | – |
+
+**Take the picture after the action**: the text is typed, the box is ticked. The page
+covers that place and then shows it, so the end is always the true picture.
+
+Use sample data in pictures. Never show a real customer, phone number or account.
+
+Limits are in `shared/page-templates/limits.ts`. They are short on purpose.
+
+## Changing the drawing code
+
+| File | Job |
+| --- | --- |
+| `shared/page-templates/parse.ts`, `checker.ts`, `limits.ts` | What a content file may say, and the message for each mistake |
+| `shared/page-templates/html.ts` | The only way to make HTML. It escapes everything |
+| `shared/page-templates/render.ts`, `parts/`, `draw.ts` | One HTML text from a page and its pictures |
+| `shared/page-templates/client/`, `style/` | Motion and styles. Each page carries only what its parts use |
+| `shared/node/template-picture.ts` | Size, format and background colours of a picture |
+| `scripts/ticket/page-template.ts` | The commands |
+
+After a change in `client/`, `style/` or `icon-names.ts` run `pnpm pages:build` and commit
+the `*.generated.ts` files; a test fails when they are old. The words are in the HTML
+itself, so a page also works on paper and without its script. The oldest phones are iOS 16.4
+and Chrome 111: write colour pairs as `light-dark()` in a `:root` rule only, the build
+turns them into a rule those phones know.
+
+```bash
+pnpm test:one tests/page_templates.test.ts
+pnpm test:browser --grep "template page"      # Chromium, Firefox and WebKit
+```

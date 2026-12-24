@@ -1,0 +1,4 @@
+:root{--bar:light-dark(#9aa5b8,#66748c)}
+.nums{display:grid;gap:24px 32px}.nums p{font-weight:600}.nums .r{display:grid;grid-template-columns:52px 1fr;gap:10px;align-items:center;font-size:14px;color:var(--mut);margin-top:7px}.nums .bx{display:flex;gap:9px;align-items:center;color:var(--fg);font-weight:600;white-space:nowrap}.nums .bx i{height:18px;border-radius:0 4px 4px 0;width:var(--v);min-width:2px;background:var(--bar);transition:width .9s var(--ease)}.nums .bx i.wait{width:0}.nums .new .bx i{background:var(--blue)}.nums small{color:var(--mut);display:block;margin-top:6px;font-size:14px}
+@container(min-width:600px){.nums{grid-template-columns:1fr 1fr}}
+@media print{.nums .bx i.wait{width:var(--v)}.nums .bx i{print-color-adjust:exact;-webkit-print-color-adjust:exact}}

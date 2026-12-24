@@ -95,6 +95,11 @@ export const commandText = {
   preview: ({ ticket }: TicketPreview) =>
     [`valid, not created: project ${ticket.project ?? "(only one)"}, ${ticket.media.length} images`, `Title: ${oneLine(ticket.title)}`, ...(ticket.description ? ["Description:", indented(ticket.description)] : [])].join("\n"),
   attached: ({ ticket }: { ticket: { ticket: string; version: number; mediaCount: number } }) => `${ticket.ticket} now has ${ticket.mediaCount} files, version ${ticket.version}`,
+  pageStarted: (page: { file: string; files: string[]; help: string }) =>
+    `created ${page.file} and ${page.files.length - 1} sample pictures\nhelp   ${page.help}\nnext   change the file, then ./ticket page check ${page.file}`,
+  pageChecked: (page: { template: string; page: string; steps: number; moves: number; pictures: number; codeBytes: number; warnings: string[] }) =>
+    [`ok     ${page.template}, ${[page.steps && `${page.steps} steps`, page.moves && `${page.moves} moves`, `${page.pictures} pictures`].filter(Boolean).join(", ")}, ${Math.ceil(page.codeBytes / 1024)} KB without pictures`,
+      `page   ${page.page}`, ...page.warnings.map(warning => `warn   ${warning}`)].join("\n"),
   published: (page: { ticket: string; url: string; pageId: string; created: boolean; fileCount: number }) =>
     `${page.url}\n${page.created ? "published" : "already published"} on ${page.ticket}, ${page.fileCount} files, page ${page.pageId}`,
   pages: (value: { ticket: string; pages: Array<{ url: string; pageId: string; publishedAt: number }> }) =>

@@ -43,8 +43,9 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Install Chromium for the locked Playwright version
-        run: pnpm exec playwright install --with-deps chromium
+      # Template pages are checked in every engine a phone may have; they run in the composer shard.
+      - name: Install the browsers for the locked Playwright version
+        run: pnpm exec playwright install --with-deps chromium ${{ matrix.suite == 'composer' && 'firefox webkit' || '' }}
       # Each shard seeds its own disposable Convex backend.
       - name: Browser workflows
         run: pnpm test:browser --suite "$BROWSER_SUITE"

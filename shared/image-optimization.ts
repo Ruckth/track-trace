@@ -120,6 +120,23 @@ export function faithfulPixels(
 }
 
 /**
+ * The strict comparison with a very small allowance: `stray` is the share of
+ * colour values that may move more than 24 levels. For large screenshots, where
+ * a handful of values at thin lines would otherwise refuse a good encoding.
+ */
+export function nearlySamePixels(reference: Uint8Array | Uint8ClampedArray, pixels: Uint8Array | Uint8ClampedArray, stray: number) {
+  if (pixels.length !== reference.length) return false;
+  let squared = 0;
+  let over = 0;
+  for (let i = 0; i < pixels.length; i++) {
+    const delta = reference[i] - pixels[i];
+    if (Math.abs(delta) > 24) over++;
+    squared += delta * delta;
+  }
+  return over <= pixels.length * stray && squared <= pixels.length * 12;
+}
+
+/**
  * How to judge candidates for one resized reference (RGBA rows of `width`).
  *
  * Camera photos have sensor noise and gradients, so horizontally neighbouring

@@ -34,6 +34,7 @@
     "test:visual": "tsx scripts/visual-pilot.ts",
     "test:preview": "node --test scripts/preview/router.test.mjs",
     "browser:evidence": "tsx scripts/browser-evidence-cli.ts",
+    "pages:build": "node scripts/pages/build-client.mjs",
     "check:arch": "pnpm test:one tests/architecture.test.ts tests/function_policies.test.ts",
     "lint": "eslint \"src/**/*.{ts,tsx}\" --max-warnings=0",
     "test:mutation": "node scripts/test-ticket-mutations.mjs",

@@ -1,0 +1,63 @@
+import { CLIENT, type ClientFile } from "./client.generated";
+import { boxKey, Drawing, type PagePictures } from "./draw";
+import { html, jsonScript, trusted, type Html } from "./html";
+import { pagePictures } from "./parse";
+import { drawChecks, drawCompare, drawLinks, drawNeeds, drawNumbers } from "./parts/facts";
+import { drawSteps } from "./parts/steps";
+import { STYLES, type StyleFile } from "./styles.generated";
+import { LANGUAGE_NAMES, pageDate } from "./words";
+import type { Box, PagePart, PartType, TemplatePage } from "./types";
+
+type Part<T extends PartType> = Extract<PagePart, { type: T }>;
+type PartRule<T extends PartType> = { styles: readonly StyleFile[]; scripts: readonly ClientFile[]; draw: (draw: Drawing, part: Part<T>) => Html };
+
+/** What each part needs. A page carries only the styles and scripts of the parts it has. */
+const PARTS: { [T in PartType]: PartRule<T> } = {
+  steps: { styles: ["steps"], scripts: ["core", "deeds", "stage", "player"], draw: drawSteps },
+  compare: { styles: ["compare"], scripts: [], draw: drawCompare },
+  numbers: { styles: ["numbers"], scripts: ["core", "numbers"], draw: drawNumbers },
+  checks: { styles: ["checks"], scripts: [], draw: drawChecks },
+  needs: { styles: ["needs"], scripts: [], draw: drawNeeds },
+  links: { styles: ["links"], scripts: [], draw: drawLinks },
+};
+
+/** The picture that is part of the page file itself, so the first thing a reader sees needs no second trip. */
+export const firstPicture = (page: TemplatePage): string | undefined => pagePictures(page)[0];
+
+/** A place whose colour the page needs: typed text is covered with it first. A new photo takes the colour beside it, because the list grows. */
+export type PaperPlace = { picture: string; box: Box; beside: boolean };
+export function paperPlaces(page: TemplatePage): PaperPlace[] {
+  const places = page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items.flatMap(step => step.moves.flatMap(move => move.on && (move.act === "type" || move.act === "attach") ? [{ picture: move.picture, box: move.on, beside: move.act === "attach" }] : []))) : []);
+  return [...new Map(places.map(place => [`${place.picture} ${boxKey(place.box)}`, place])).values()];
+}
+
+/** Draws the whole page as one HTML file. The same input always gives the same text. */
+export function renderPage(page: TemplatePage, pictures: PagePictures): string {
+  const draw = new Drawing(page, pictures);
+  const blocks = page.parts.map((part, index) => {
+    const rule = PARTS[part.type] as PartRule<PartType>;
+    // Without a heading of its own, the first player shares the line of the summary.
+    const lift = index === 0 && part.type === "steps" && !part.heading && !page.status;
+    return html`<section class="block${lift ? " lift" : ""}" data-part="${part.type}">${rule.draw(draw, part as Part<PartType>)}</section>`;
+  });
+  const status = page.status && html`<ul class="stat">${page.status.map(item => html`<li${!item.done && html` class="wait"`}>${draw.icon(item.done ? "circle-check" : "circle-dashed")}<span>${draw.text(item.label)}<span class="vh">: ${draw.word(item.done ? "done" : "notDone")}</span></span></li>`)}</ul>`;
+  const languages = draw.two && html`<span class="seg langs js-only" role="group"${draw.label("language")}>${draw.languages.map((language, index) => html`<button type="button" data-language="${language}" lang="${language}" aria-pressed="${index === 0 ? "true" : "false"}">${LANGUAGE_NAMES[language]}</button>`)}</span>`;
+  const body = html`<main class="page"><div class="in"><div class="top"><span>${draw.languages.map(language => draw.two ? html`<span lang="${language}">${pageDate(page.date, language)}</span>` : pageDate(page.date, language))}</span>${languages}</div><h1>${draw.text(page.title)}</h1><p class="sum">${draw.text(page.summary)}</p>${status}${blocks}</div></main>`;
+
+  const used = new Set(page.parts.map(part => part.type));
+  const styles = (["base", ...new Set([...used].flatMap(type => PARTS[type].styles))] as StyleFile[]).map(name => STYLES[name]).join("");
+  const wanted = new Set<ClientFile>([...used].flatMap(type => PARTS[type].scripts));
+  if (draw.two) wanted.add("core");
+  // The files stand in the order they need each other.
+  const scripts = wanted.size ? (Object.keys(CLIENT) as ClientFile[]).filter(name => wanted.has(name) || name === "boot").map(name => CLIENT[name]).join("") : "";
+  const shown = used.has("steps") ? new Set(page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items.flatMap(step => step.moves.map(move => move.picture))) : [])) : new Set<string>();
+  const data = Object.fromEntries([...shown].map(name => {
+    const picture = draw.picture(name);
+    return [name, { src: draw.isInside(name) ? "" : picture.src, w: picture.width, h: picture.height }];
+  }));
+  return html`<!doctype html>
+<html lang="${draw.language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${draw.plain(page.title, draw.language)}</title><style>${trusted(styles)}</style>${scripts && html`<script>document.documentElement.className="js"</script>`}</head>
+<body>${draw.sprite()}${body}
+${scripts && html`<script type="application/json" id="pictures">${jsonScript(data)}</script><script>${trusted(`(()=>{${scripts}})()`)}</script>`}</body></html>
+`.text;
+}
