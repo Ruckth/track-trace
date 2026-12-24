@@ -91,6 +91,8 @@ export async function photographWords(browser: Browser, html: string, pictures: 
     await frame.locator("html").evaluate(root => {
       for (const fold of root.querySelectorAll("details")) fold.open = true;
       for (const answer of root.querySelectorAll<HTMLElement>(".then")) answer.style.display = "grid";
+      // A message stands behind its share button.
+      for (const message of root.querySelectorAll<HTMLElement>("[data-part=tasks] .plain")) message.style.setProperty("display", "block", "important");
       // The places of the answers are on the sheet already.
       for (const place of root.querySelectorAll<HTMLElement>(".then .pic")) place.style.display = "none";
     });

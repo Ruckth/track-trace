@@ -129,14 +129,43 @@ const TASKS = { type: "tasks", heading: "What is left", items: [
   { id: "first", title: "Send the first day", who: ["Accountant"], doneWhen: "Both sides agree" },
 ] };
 
-for (const engine of engines) test(`a message is copied whole, or sent in LINE on a phone (${engine})`, async () => {
+const shown = (frame: Page | FrameLocator) => frame.locator(".sheet .app:visible").evaluateAll(apps => apps.map(app => (app as HTMLElement).dataset.app));
+
+for (const engine of engines) test(`a message is shared from one button and copied whole (${engine})`, async () => {
   await publish("tasks", [TASKS]);
-  const { page, errors } = await open(engine, "tasks", computer, true), frame = page.frameLocator("iframe");
+  const { page, errors } = await open(engine, "tasks", computer, true), frame = page.frameLocator("iframe"), sheet = frame.getByRole("dialog", { name: "ข้อความถึง Mali" });
   assert.match(await frame.locator(".how").innerText(), /ยังไม่พร้อม\s*เหลือ 3 งาน กับ 2 คำตอบ/);
-  const card = frame.locator(".card").first();
-  assert.equal(await frame.locator(".send:visible").count(), 0, "LINE's link does not work on a computer");
-  await card.getByRole("button", { name: "คัดลอกข้อความถึง Mali" }).click();
-  await card.locator(".said .yes").waitFor();
+  assert.equal(await frame.locator(".msg:visible").count(), 0, "the words stay away until somebody wants them");
+  const share = frame.getByRole("button", { name: "แชร์ข้อความถึง Mali" }).first();
+  await share.focus();
+  await page.keyboard.press("Enter");
+  await sheet.waitFor();
+  assert.equal(await sheet.locator(".msg").innerText(), SAY);
+  assert.equal(await sheet.evaluate(sheet => sheet === document.activeElement), true, "no app looks chosen");
+  // Safari opens no other app from inside the locked frame, unless the link asks for a new window.
+  assert.deepEqual(await sheet.locator("a").evaluateAll(links => links.map(link => (link as HTMLAnchorElement).target)), ["_blank", "_blank", "_blank"]);
+  const apps = await shown(frame);
+  assert.deepEqual(apps.filter(app => app !== "more"), ["whatsapp", "email", "copy"], "LINE's address does not work on a computer");
+  const [whatsapp, email] = await Promise.all(["whatsapp", "email"].map(app => sheet.locator(`[data-app=${app}]`).getAttribute("href")));
+  assert.equal(new URL(whatsapp!).searchParams.get("text"), SAY);
+  assert.equal(decodeURIComponent(email!), `mailto:?body=${SAY.replace(/\n/g, "\r\n")}`);
+  await sheet.getByRole("button", { name: "คัดลอก" }).click();
+  await sheet.locator(".said .yes").waitFor();
+  // Escape and a press beside it close it, and the button has the focus again.
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "hidden" });
+  if (engine !== "webkit") assert.equal(await share.evaluate(button => button === document.activeElement), true);
+  await share.click();
+  assert.equal(await sheet.locator(".said .yes").isVisible(), false, "what was copied before says nothing about now");
+  const box = (await sheet.boundingBox())!;
+  await page.mouse.click(box.x + 4, box.y + 4);
+  assert.equal(await sheet.isVisible(), true, "its own edge does not close it");
+  await page.mouse.click(5, 5);
+  await sheet.waitFor({ state: "hidden" });
+  // Another task has another message.
+  await frame.getByRole("button", { name: "แชร์ข้อความถึง Mali" }).nth(1).click();
+  assert.equal(await sheet.locator(".msg").innerText(), "Who types them in?");
+  await sheet.getByRole("button", { name: "ปิด" }).click();
   // Pasted somewhere else it is still the same text.
   await page.evaluate(() => { const box = document.createElement("textarea"); box.id = "paste"; document.body.prepend(box); box.focus(); });
   await page.locator("#paste").click();
@@ -146,22 +175,58 @@ for (const engine of engines) test(`a message is copied whole, or sent in LINE o
   assert.deepEqual(errors, []);
 });
 
-test("a phone sends the message in LINE, and a refused copy opens it", async () => {
+test("a phone also offers LINE and its own menu, and a refused copy selects the message", async () => {
   await publish("tasks", [TASKS]);
-  const { page, errors } = await open("chromium", "tasks", { ...phone, hasTouch: true, isMobile: true }), card = page.locator(".card").first();
-  const link = card.getByRole("link", { name: "ส่ง LINE ถึง Mali" });
-  assert.equal(await link.isVisible(), true);
-  assert.equal(new URL((await link.getAttribute("href"))!).searchParams.get("text"), SAY);
+  const { page, errors } = await open("chromium", "tasks", { ...phone, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+  // This browser has no menu of its own to share with. As text, because the test runner adds names to functions.
+  await page.addInitScript({ content: `navigator.canShare = data => data.text.includes("เจ้าของร้าน"); navigator.share = data => { sharedData = data; return Promise.reject(new DOMException("", window.refuse ?? "AbortError")); };` });
+  await page.reload();
+  const button = page.getByRole("button", { name: "แชร์ข้อความถึง Mali" }).first(), sheet = page.getByRole("dialog"), app = (name: string) => sheet.locator(`[data-app=${name}]`);
+  await button.tap();
+  assert.deepEqual(await shown(page), ["line", "whatsapp", "email", "copy", "more"]);
+  for (const item of await sheet.locator(".app,.sq").all()) { const { width, height } = (await item.boundingBox())!; assert.ok(width >= 44 && height >= 44, "large enough for a finger"); }
+  const box = (await sheet.boundingBox())!;
+  assert.ok(Math.abs(box.y + box.height - phone.viewport.height) < 2 && Math.abs(box.width - phone.viewport.width) < 2, "from the bottom, as wide as the phone");
+  assert.equal(new URL((await app("line").getAttribute("href"))!).searchParams.get("text"), SAY);
   await page.context().route("https://line.me/**", route => route.fulfill({ body: "LINE" }));
-  const [chat] = await Promise.all([page.context().waitForEvent("page"), link.tap()]);
+  const [chat] = await Promise.all([page.context().waitForEvent("page"), app("line").tap()]);
   assert.equal(new URL(chat.url()).origin, "https://line.me");
-  const copy = card.getByRole("button", { name: "คัดลอกข้อความถึง Mali" }), size = (await copy.boundingBox())!;
-  assert.ok(size.width >= 44 && size.width < 60 && size.height >= 44, "a small button beside it");
-  await page.evaluate(() => { document.execCommand = () => false; });
-  await copy.tap();
-  await card.locator(".said .no").waitFor();
-  assert.equal(await card.locator(".msg").isVisible(), true);
-  assert.equal(await page.evaluate(() => getSelection()!.toString().replace(/\r/g, "")), SAY);
+  await app("more").tap();
+  assert.deepEqual(await page.evaluate(() => (window as { sharedData?: ShareData }).sharedData), { text: SAY });
+  assert.equal(await sheet.locator(".said .no").isVisible(), false, "somebody who changes their mind did nothing wrong");
+  const selected = () => page.evaluate(() => getSelection()!.toString().replace(/\r/g, ""));
+  await page.evaluate(() => { Object.assign(window, { refuse: "NotAllowedError" }); });
+  await app("more").tap();
+  await sheet.locator(".said .no").waitFor();
+  assert.equal(await selected(), SAY);
+  await page.evaluate(() => { getSelection()!.removeAllRanges(); document.execCommand = () => false; });
+  await app("copy").tap();
+  await sheet.locator(".said .no").waitFor();
+  assert.equal(await selected(), SAY);
+  await page.evaluate(() => { getSelection()!.removeAllRanges(); document.execCommand = () => { throw new DOMException("", "NotAllowedError"); }; });
+  await app("copy").tap();
+  assert.equal(await selected(), SAY);
+  assert.equal(await sheet.locator("textarea").count(), 0);
+  await sheet.locator(".sq").tap();
+  await page.locator(".share").nth(1).tap();
+  assert.equal(await app("more").isVisible(), false, "the device cannot share this message");
+  assert.deepEqual(errors, []);
+});
+
+for (const [colorScheme, device] of LOOKS) test(`the share sheet is accessible and fits (${device === phone ? "phone" : "computer"}, ${colorScheme})`, async () => {
+  const long = { ...TASKS, items: [{ id: "a", title: "Ask", who: ["Mali"], doneWhen: "We know", say: { to: "Mali", text: "ข้อความยาวมาก ".repeat(28).trim() } }, { id: "b", title: "Then", after: ["a"] }] };
+  await publish("tasks-long", [long]);
+  const { page, errors } = await open("chromium", "tasks-long", { ...device, colorScheme, reducedMotion: "reduce" });
+  await page.locator(".share").click();
+  await expectAccessible(page, `share ${colorScheme}`);
+  await expectPlain(page, `share ${colorScheme}`);
+  // The smallest phone, also on its side: everything can be reached.
+  for (const viewport of [{ width: 320, height: 568 }, { width: 568, height: 320 }]) {
+    await page.setViewportSize(viewport);
+    assert.ok(await fits(page));
+    await page.locator("[data-app=copy]").scrollIntoViewIfNeeded();
+    assert.equal(await page.locator("[data-app=copy]").evaluate(app => { const box = app.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight && app.contains(document.elementFromPoint(box.x + box.width / 2, box.y + 20)); }), true);
+  }
   assert.deepEqual(errors, []);
 });
 
@@ -183,13 +248,14 @@ for (const [colorScheme, device] of LOOKS) test(`what is left is accessible and 
 test("what is left is complete without a script and on paper", async () => {
   await publish("tasks", [TASKS]);
   const still = (await open("chromium", "tasks", { ...computer, javaScriptEnabled: false })).page;
-  assert.equal(await still.locator(".copy:visible").count(), 0);
+  assert.equal(await still.locator(".share:visible,.sheet:visible").count(), 0);
+  assert.equal(await still.locator(".msg:visible").count(), 2);
   await still.getByText("เสร็จแล้ว 2 งาน").click();
   assert.equal(await still.getByText("Release it").isVisible(), true);
   const { page } = await open("chromium", "tasks", phone);
   await page.evaluate(() => dispatchEvent(new Event("beforeprint")));
   await page.emulateMedia({ media: "print" });
-  assert.equal(await page.locator(".send:visible,.copy:visible").count(), 0);
+  assert.equal(await page.locator(".share:visible,.sheet:visible").count(), 0);
   assert.equal(await page.locator(".msg:visible").count(), 2);
   assert.equal(await page.getByText("Release it").isVisible(), true);
 });

@@ -15,11 +15,15 @@ import { useStaffCopy } from "@/lib/staff-copy";
 import { usePageQuestions } from "@/features/questions/adapters/staff-asks";
 import { useSharePage } from "./adapters/pages";
 import { usePageCopy } from "./page-copy";
+import { ShareApps } from "./share-apps";
+import { outsideLine } from "../../../shared/ticket-pages";
 
 type Audience = "customer" | "link" | "staff";
-export type SharedPage = { _id: Id<"ticketPages">; template?: string; audience?: "staff" | "customer"; priced?: true };
+export type SharedPage = { _id: Id<"ticketPages">; template?: string; audience?: "staff" | "customer"; priced?: true; url?: string; customerUrl?: string };
 /** A page without an audience of its own opens for anyone with the link. */
 const audienceOf = (page: SharedPage): Audience => page.audience ?? "link";
+/** What is sent or copied: an address for everyone, or the place where the customer finds the page after signing in. */
+export const linkOf = (page: SharedPage) => page.url ? outsideLine(page.url) : page.customerUrl;
 
 /** By page, so a share that waits can still be stopped after a look at another screen. */
 const shares = new Map<string, HeldAction>();
@@ -37,7 +41,7 @@ export function SharePage({ ticketId, page, name, hasCustomer }: { ticketId: Id<
   const { t } = useI18n();
   const copy = usePageCopy();
   const share = useSharePage();
-  const now = audienceOf(page), choices: Audience[] = hasCustomer ? ["customer", "link", "staff"] : ["link", "staff"];
+  const now = audienceOf(page), url = now === "link" && page.url ? outsideLine(page.url) : undefined, choices: Audience[] = hasCustomer ? ["customer", "link", "staff"] : ["link", "staff"];
   const [open, setOpen] = useState(false);
   const [audience, setAudience] = useState<Audience>(now);
   const [message, setMessage] = useState("");
@@ -65,17 +69,20 @@ export function SharePage({ ticketId, page, name, hasCustomer }: { ticketId: Id<
     return share({ id: ticketId, pageId: page._id, audience: to, requestId: crypto.randomUUID(), ...options })
       .then(result => { if (live()) done(result.withdrawnAt); return true; }, (error: unknown) => { if (live()) toast.error(localizeError(error, t)); return false; });
   };
-  const said = () => { toast.success(copy.shared); };
+  /** The link is there only now, so the next step is offered here. Not after the person went to another screen. */
+  const said = (to: Audience) => () => {
+    toast.success(copy.shared, to === "link" && button.current ? { action: { label: copy.sendTo, onClick: () => button.current?.click() } } : undefined);
+  };
   const takenBack = (withdrawnAt?: number) => {
-    toast.success(copy.takenBack, { duration: UNDO_MS, action: { label: t("undo"), onClick: () => { void change(now, { silent: true, ...(withdrawnAt === undefined ? {} : { withdrawnAt }) }, said); } } });
+    toast.success(copy.takenBack, { duration: UNDO_MS, action: { label: t("undo"), onClick: () => { void change(now, { silent: true, ...(withdrawnAt === undefined ? {} : { withdrawnAt }) }, said(now)); } } });
   };
 
   function confirm() {
     setOpen(false);
     if (audience === now) return;
     const words = message.trim();
-    if (tells) held.start(() => change(audience, words ? { message: words } : {}, said));
-    else void change(audience, {}, audience === "staff" ? takenBack : said);
+    if (tells) held.start(() => change(audience, words ? { message: words } : {}, said(audience)));
+    else void change(audience, {}, audience === "staff" ? takenBack : said(audience));
   }
 
   return <>
@@ -98,6 +105,7 @@ export function SharePage({ ticketId, page, name, hasCustomer }: { ticketId: Id<
         {tells && <Field label={copy.message}>
           <Textarea rows={2} maxLength={2000} value={message} onChange={event => setMessage(event.target.value)} />
         </Field>}
+        {audience === now && url && <ShareApps url={url} name={name} />}
         <DialogFooter onCancel={() => setOpen(false)}>
           <Button type="submit" disabled={audience === now}>{audience === "staff" ? copy.takeBack : copy.share}</Button>
         </DialogFooter>

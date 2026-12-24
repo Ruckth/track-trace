@@ -180,6 +180,11 @@ export function parseServedPath(pathname: string) {
  * shows it needs the same words.
  */
 export const TEMPLATE_SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals";
+/**
+ * The phone's own share menu, for a message a page shows. It opens only after a press. The page has no
+ * origin of its own, so there is no narrower name than `*` for it.
+ */
+export const PAGE_ALLOW = "web-share *";
 
 /**
  * Uploaded pages run in an opaque-origin sandbox on the Convex HTTP host. Only

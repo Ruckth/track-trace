@@ -11,10 +11,11 @@ import { Copy, ExternalLink, FileCode2, FolderOpen, Link2Off, Trash2, Upload, X 
 import { useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
-import { defaultPageEntry, isHiddenPagePath, isPageHtml, outsideLine, pageName } from "../../../shared/ticket-pages";
+import { defaultPageEntry, isHiddenPagePath, isPageHtml, pageName } from "../../../shared/ticket-pages";
 import { usePageCopy } from "@/features/pages/page-copy";
 import { pageIcon } from "@/features/pages/page-icon";
-import { SharePage } from "@/features/pages/share-page";
+import { useCopyPageLink } from "@/features/pages/share-apps";
+import { linkOf, SharePage } from "@/features/pages/share-page";
 import { publishTicketPage, useTicketPages, type TicketPage } from "./adapters/pages";
 import { publishPageSelection, type PageSelection } from "./page-publish";
 
@@ -47,6 +48,7 @@ export function TicketPages({ ticket, staff, onOpenPage, onPublished, onPublishi
   onPublishingChange?: (active: boolean) => void;
 }) {
   const { t, language, formatDate } = useI18n();
+  const copy = useCopyPageLink();
   const canPublish = staff && ticket.lifecycle === "active";
   const { pages, target, revoke, accessToken } = useTicketPages(ticket._id, canPublish, !onPublished);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -90,15 +92,6 @@ export function TicketPages({ ticket, staff, onOpenPage, onPublished, onPublishi
     }
     setPublishing(false);
     onPublishingChange?.(false);
-  }
-
-  async function copy(url: string) {
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success(t("linkCopied"));
-    } catch {
-      toast.error(t("linkCopyFailed"));
-    }
   }
 
   async function confirmRevoke(page: TicketPage) {
@@ -198,9 +191,6 @@ export function TicketPages({ ticket, staff, onOpenPage, onPublished, onPublishi
     </div>
   );
 }
-
-/** What "Copy link" gives: an address for everyone, or the place where the customer finds the page after signing in. */
-const linkOf = (page: TicketPage) => page.url ? outsideLine(page.url) : page.customerUrl;
 
 /** A page made from a template: its name, who can open it, and what to do with it. */
 function TemplateRow({ page, name, share, onOpen, onCopy, onRemove }: { page: TicketPage; name: string; share: ReactNode; onOpen?: () => void; onCopy?: () => void; onRemove?: () => void }) {

@@ -1,4 +1,5 @@
 /** What is left, as one road: finished work folds away, what can start now comes first, and a gate says what is missing for a yes. */
+import { BRANDS } from "../brands";
 import type { Drawing } from "../draw";
 import { html, type Html } from "../html";
 import type { IconName } from "../icon-names";
@@ -9,8 +10,6 @@ import type { PageWord } from "../words";
 const GATE: Record<(typeof GATE_ANSWERS)[number], { word: PageWord; icon: IconName }> = {
   decides: { word: "whoSaysYes", icon: "user-check" }, stop: { word: "whenStop", icon: "hand" }, back: { word: "howBack", icon: "rotate-ccw" },
 };
-/** LINE opens its list of chats with this text in the box. Nothing is sent until the person chooses one. */
-const lineLink = (text: string) => `https://line.me/R/share?text=${encodeURIComponent(text)}`;
 
 function head(draw: Drawing, now: TaskHead) {
   const [icon, title, more] = now.state === "notReady" ? ["circle-dashed", draw.word("notReady"), draw.count("leftBefore", now.tasks, now.answers)] as const
@@ -29,13 +28,19 @@ function subs(draw: Drawing, list: readonly SubTask[]) {
   return !!list.length && html`<ul class="sub">${list.map(item => html`<li${all(item) && html` class="yes"`}>${draw.icon(all(item) ? "circle-check" : "circle")}<div>${draw.text(item.what)}${item.of !== undefined && !all(item) && html` <span class="so-far">${draw.count("partLeft", item.of - Number(item.done), item.of)}</span><span class="bar"><i style="width:${Math.round(Number(item.done) / item.of * 1000) / 10}%"></i></span>`}<span class="vh"> (${draw.word(all(item) ? "done" : "notDone")})</span>${item.note && html`<small>${draw.text(item.note)}</small>`}</div></li>`)}</ul>`;
 }
 
-/** A message as it is sent: line breaks stay, and there are no marks. */
-function message(draw: Drawing, { to, text }: NonNullable<TaskItem["say"]>) {
-  const each = (show: (words: string) => Html) => typeof text === "string" || !draw.two ? show(draw.plain(text, draw.language)) : draw.perLanguage(language => show(draw.plain(text, language)));
-  return html`<div class="tell">${each(words => html`<a class="go send" href="${lineLink(words)}" target="_blank" rel="noopener noreferrer">${draw.icon("message-circle")}<span>${draw.word("sendLine")} ${draw.text(to)}</span></a>`)}<button class="go copy js-only" type="button">${draw.icon("copy")}<span>${draw.word("copyFor")} ${draw.text(to)}</span></button></div><p class="said" role="status"><span class="yes" hidden>${draw.word("copied")}</span><span class="no" hidden>${draw.word("copyByHand")}</span></p><details class="fold"><summary>${draw.word("seeMessage")}${draw.icon("chevron-down")}</summary><p class="msg">${each(words => html`${words}`)}</p></details>`;
-}
+/** A message as it is sent: line breaks stay, and there are no marks. With a script it opens behind the share button. */
+const message = (draw: Drawing, { to, text }: NonNullable<TaskItem["say"]>) => html`<div class="plain"><p class="until">${draw.word("messageFor")} <span class="to">${draw.text(to)}</span></p><p class="msg">${typeof text === "string" || !draw.two ? draw.plain(text, draw.language) : draw.perLanguage(language => html`${draw.plain(text, language)}`)}</p></div>`;
 
-const card = (draw: Drawing, { task }: TaskState) => html`<div class="card">${people(draw, task.who)}<b>${draw.text(task.title)}</b>${until(draw, task)}${subs(draw, task.sub)}${task.say && message(draw, task.say)}</div>`;
+const card = (draw: Drawing, { task }: TaskState) => html`<div class="card">${people(draw, task.who)}<div class="ttl"><b>${draw.text(task.title)}</b>${task.say && html`<button class="go share js-only" type="button" aria-haspopup="dialog">${draw.icon("share-2")}<span class="vh">${draw.word("shareFor")} ${draw.text(task.say.to)}</span></button>`}</div>${until(draw, task)}${subs(draw, task.sub)}${task.say && message(draw, task.say)}</div>`;
+
+/**
+ * Where a message can go. One for the whole part: the script puts the message of a task into it.
+ * Email also asks for a new window, because Safari opens no other app from inside a locked frame.
+ */
+function sheet(draw: Drawing) {
+  const app = (name: keyof typeof BRANDS, label: string) => html`<a class="app" data-app="${name}" target="_blank" rel="noopener noreferrer"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${BRANDS[name]}"/></svg></i>${label}</a>`;
+  return html`<dialog class="sheet" aria-labelledby="sheet-to" tabindex="-1"><p class="for" id="sheet-to">${draw.word("messageFor")} <span class="to"></span></p><p class="msg"></p><div class="apps">${app("line", "LINE")}${app("whatsapp", "WhatsApp")}<a class="app" data-app="email" target="_blank" rel="noopener noreferrer"><i>${draw.icon("mail")}</i><span>${draw.word("email")}</span></a><button class="app" data-app="copy" type="button"><i>${draw.icon("copy")}</i><span>${draw.word("copy")}</span></button><button class="app" data-app="more" type="button" hidden><i>${draw.icon("ellipsis")}</i><span>${draw.word("moreApps")}</span></button></div><p class="said" role="status"><span class="yes" hidden>${draw.word("copied")}</span><span class="no" hidden>${draw.word("copyByHand")}</span></p><button class="sq" type="button">${draw.icon("x")}<span class="vh">${draw.word("close")}</span></button></dialog>`;
+}
 
 const waiting = (draw: Drawing, { task, waitsFor }: TaskState) => html`<li class="wait"><span class="dot">${draw.icon("clock")}</span><h3><span>${draw.text(task.title)}</span>${people(draw, task.who)}</h3><p class="until">${waitsFor ? draw.count("waitsFor", waitsFor) : draw.word("waitsYes")}</p>${until(draw, task)}${subs(draw, task.sub)}</li>`;
 
@@ -51,5 +56,5 @@ export function drawTasks(draw: Drawing, part: TasksPart) {
   const passed = html`<ul>${done.map(row => html`<li>${draw.text(title(row))}</li>`)}</ul>`;
   return html`${draw.heading(part.heading)}${head(draw, how)}<ol class="road">${!!done.length && html`<li class="done"><span class="dot">${draw.icon("check")}</span>${finished ? html`<details class="fold"><summary>${draw.count("finished", finished)}${draw.icon("chevron-down")}</summary>${passed}</details>` : passed}</li>`}${
     !!now.length && html`<li class="now"><span class="dot">${draw.icon("flag")}</span><h3>${draw.word("canStart")}</h3><div class="cards">${now.map(row => card(draw, row))}</div></li>`}${
-    rows.map(row => "gate" in row ? row.state !== "open" && gate(draw, row) : row.state === "waiting" && waiting(draw, row))}</ol>`;
+    rows.map(row => "gate" in row ? row.state !== "open" && gate(draw, row) : row.state === "waiting" && waiting(draw, row))}</ol>${now.some(row => row.task.say) && sheet(draw)}`;
 }

@@ -109,11 +109,14 @@ export const PAGE_WORDS = {
   idea: { th: "เช่น", en: "For example:" },
   noAnswer: { th: "ยังไม่มีคำตอบ", en: "No answer yet" },
   allAnswers: { th: "มีคำตอบครบ", en: "All answered" },
-  sendLine: { th: "ส่ง LINE ถึง", en: "Send in LINE to" },
-  copyFor: { th: "คัดลอกข้อความถึง", en: "Copy the message for" },
+  shareFor: { th: "แชร์ข้อความถึง", en: "Share the message for" },
+  messageFor: { th: "ข้อความถึง", en: "Message for" },
+  email: { th: "อีเมล", en: "Email" },
+  copy: { th: "คัดลอก", en: "Copy" },
+  moreApps: { th: "อื่น ๆ", en: "More" },
+  close: { th: "ปิด", en: "Close" },
   copied: { th: "คัดลอกแล้ว", en: "Copied" },
-  copyByHand: { th: "คัดลอกเองจากข้อความด้านล่าง", en: "Copy it yourself from the message below" },
-  seeMessage: { th: "ดูข้อความ", en: "See the message" },
+  copyByHand: { th: "คัดลอกเองจากข้อความด้านบน", en: "Copy it yourself from the message above" },
   newTab: { th: "เปิดแท็บใหม่", en: "opens in a new tab" },
 } as const satisfies Record<string, Record<PageLanguage, string>>;
 export type PageWord = keyof typeof PAGE_WORDS;

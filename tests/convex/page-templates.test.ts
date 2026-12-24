@@ -669,7 +669,7 @@ const PARTS = [
   { type: "match", sides: ["Shop", "Books"], here: { file: "a.csv", key: "No", amount: "Total" }, there: { file: "b.csv", key: "Ref", amount: "Total" }, read: { date: "2026-12-24", skipped: [0, 0], rows: [["R-1", [6000], [6000]], ["R-2", [100], [150]]] } },
 ];
 /** The words that only counting or drawing gives. */
-const SHOWN = ["1 task and 3 answers left", "Waits for the yes", "https://line.me/R/share?text=Hello", "Not tried yet", "The same", "1/2", "฿0.50"];
+const SHOWN = ["1 task and 3 answers left", "Waits for the yes", "Share the message for Ann", "Not tried yet", "The same", "1/2", "฿0.50"];
 
 test("a Plan made of the parts that say what to do is drawn, stored and given back", async () => {
   const f = await fixture();

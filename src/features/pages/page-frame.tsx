@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import { useI18n } from "@/lib/i18n";
 import { placeHash, readPageMessage, type PageShow } from "../../../shared/page-messages";
-import { TEMPLATE_SANDBOX } from "../../../shared/ticket-pages";
+import { PAGE_ALLOW, TEMPLATE_SANDBOX } from "../../../shared/ticket-pages";
 import { loadPlace, savePlace } from "./page-place";
 
 /** The page in its locked frame. It says where the reader is; the app remembers it and gives it back next time. */
@@ -34,5 +34,5 @@ export function PageFrame({ pageId, url, title, step, show, onRenew }: {
     window.addEventListener("message", listen);
     return () => window.removeEventListener("message", listen);
   }, []);
-  return <iframe ref={frame} title={title} src={url + begin} sandbox={TEMPLATE_SANDBOX} referrerPolicy="no-referrer" className="block min-h-0 w-full flex-1 border-0" />;
+  return <iframe ref={frame} title={title} src={url + begin} sandbox={TEMPLATE_SANDBOX} allow={PAGE_ALLOW} referrerPolicy="no-referrer" className="block min-h-0 w-full flex-1 border-0" />;
 }
