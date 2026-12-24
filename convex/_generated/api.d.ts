@@ -103,6 +103,7 @@ import type * as local_smoke from "../local_smoke.js";
 import type * as login_guard from "../login_guard.js";
 import type * as mcp_protocol from "../mcp_protocol.js";
 import type * as media_job_actions from "../media_job_actions.js";
+import type * as page_drawing from "../page_drawing.js";
 import type * as page_files from "../page_files.js";
 import type * as page_http from "../page_http.js";
 import type * as page_image_actions from "../page_image_actions.js";
@@ -235,6 +236,7 @@ declare const fullApi: ApiFromModules<{
   login_guard: typeof login_guard;
   mcp_protocol: typeof mcp_protocol;
   media_job_actions: typeof media_job_actions;
+  page_drawing: typeof page_drawing;
   page_files: typeof page_files;
   page_http: typeof page_http;
   page_image_actions: typeof page_image_actions;

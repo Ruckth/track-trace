@@ -50,8 +50,11 @@ async function main() {
     const started = Date.now();
     start(["vite", "--host", "127.0.0.1"]);
     start(["tsx", "server/index.ts"]);
+    start(["node", "scripts/pages/worker.mjs"]);
     let readiness = 1;
-    try { await Promise.all([ready(baseURL, 200), ready(`http://127.0.0.1:${ports.UPLOAD_API_PORT}/health`, 200)]); readiness = 0; }
+    try { await Promise.all([ready(baseURL, 200), ready(`http://127.0.0.1:${ports.UPLOAD_API_PORT}/health`, 200),
+      // The page Worker answers, and knows nothing about this address.
+      ready(`http://127.0.0.1:${ports.PAGE_FILES_PORT}/`, 404)]); readiness = 0; }
     finally { updateManifest(manifest => { manifest.stages.push({ name: "servers-ready", exitCode: readiness, durationMs: Date.now() - started }); }); }
     if (suite === "explore") process.exitCode = await run("explore", ["tsx", "--tsconfig", "tsconfig.test.json", "tests/browser/explore-draft.ts"]);
     else {
@@ -73,7 +76,7 @@ async function main() {
           "tests/browser/page-templates.test.ts",
           "tests/browser/page-worker.test.ts",
         ] : []),
-        ...(suite !== "composer" ? ["tests/browser/workflows.test.ts", "tests/browser/staff-questions.test.ts", "tests/browser/steps.test.ts", "tests/browser/ticket-key.test.ts", "tests/browser/line.test.ts", customerQueue, customerQuestions] : []),
+        ...(suite !== "composer" ? ["tests/browser/workflows.test.ts", "tests/browser/staff-questions.test.ts", "tests/browser/steps.test.ts", "tests/browser/ticket-key.test.ts", "tests/browser/line.test.ts", "tests/browser/ticket-pages.test.ts", customerQueue, customerQuestions] : []),
         // Before/after screenshots of real routes run only when a label is given.
         ...(suite !== "workspace" && process.env.EVIDENCE_LABEL ? ["tests/browser/evidence.test.ts"] : []),
       ];

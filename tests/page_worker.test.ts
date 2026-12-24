@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 import { deletePageFiles, pageAddress, pageFilesHost, pageFolder, pageFrames, storePageFile } from "../convex/domain/page_files";
 import { checkRequest, makePass, PASS_SECONDS, readPass, signRequest } from "../shared/page-pass";
-import { sha256Hex } from "../shared/ticket-pages";
+import { sha256Hex, TEMPLATE_SANDBOX } from "../shared/ticket-pages";
 import { newKey, SECRET, startPageWorker } from "./page-worker-host";
 
 let host: Awaited<ReturnType<typeof startPageWorker>>;
@@ -35,7 +35,7 @@ test("a stored page opens at once, and only the app may frame it", async () => {
   assert.equal(page.headers.get("content-type"), "text/html; charset=utf-8");
   assert.equal(page.headers.get("cache-control"), "no-store");
   const policy = page.headers.get("content-security-policy")!;
-  assert.match(policy, /sandbox allow-scripts/);
+  assert.equal(policy.split("; ")[0], `sandbox ${TEMPLATE_SANDBOX}`);
   assert.match(policy, /frame-ancestors https:\/\/tickets\.example$/);
   // Its own files load, and nothing else from the same host.
   assert.ok(policy.includes(`img-src data: blob: ${address.replace(/index\.html$/, "")};`));
@@ -198,3 +198,20 @@ test("passes and signatures read back what was signed", async () => {
 });
 
 test("the Worker stays small", () => assert.ok(host.size < 30_000, `${host.size} bytes`));
+
+test("a file is sent again when Cloudflare stumbles, and not when it refuses", async () => {
+  const real = globalThis.fetch;
+  let tries = 0;
+  const stumble = (statuses: number[]) => { tries = 0; globalThis.fetch = (async (...args: Parameters<typeof fetch>) => { const status = statuses[tries++]; return status ? new Response(null, { status }) : await real(...args); }) as typeof fetch; };
+  try {
+    stumble([500, 429]);
+    await store("again.avif", picture, "image/avif");
+    assert.equal(tries, 3);
+    stumble([503, 503, 503, 503]);
+    await assert.rejects(store("again.avif", picture, "image/avif"), /PAGE_FILE_NOT_STORED: 503/);
+    assert.equal(tries, 3);
+    stumble([403]);
+    await assert.rejects(store("again.avif", picture, "image/avif"), /PAGE_FILE_NOT_STORED: 403/);
+    assert.equal(tries, 1);
+  } finally { globalThis.fetch = real; }
+});

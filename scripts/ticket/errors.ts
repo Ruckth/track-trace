@@ -90,6 +90,8 @@ const INPUT_ERRORS: Record<string, { code: string; message: string }> = {
   PAGE_ENTRY_INVALID: { code: "PAGE_ENTRY_INVALID", message: "--entry must name an .html or .htm file inside the page." },
   PAGE_FORM_INVALID: { code: "PAGE_FORM_INVALID", message: "The page upload request was malformed." },
   PAGE_LIMIT_REACHED: { code: "PAGE_LIMIT_REACHED", message: `A Ticket can have at most ${PAGE_LIMITS.maxPagesPerTicket} pages; revoke one first.` },
+  PAGE_TEMPLATE_LIMIT_REACHED: { code: "PAGE_TEMPLATE_LIMIT_REACHED", message: `A Ticket can have at most ${PAGE_LIMITS.maxTemplatePagesPerTicket} template pages; revoke one first.` },
+  PAGE_CONTENT_INVALID: { code: "PAGE_CONTENT_INVALID", message: "The deployment refused the content file. Run `./ticket page check` on it." },
   PAGE_STEP_LIMIT_REACHED: { code: "PAGE_STEP_LIMIT_REACHED", message: `Steps of one Ticket can show at most ${PAGE_LIMITS.maxStaffPagesPerTicket} pages; put several HTML files in one --pages folder.` },
 };
 

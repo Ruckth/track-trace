@@ -15,6 +15,10 @@ export const PAGE_LIMITS = {
   maxPagesPerTicket: 20,
   /** Pages only staff see, linked from steps. Pages no step links to any more are retired. */
   maxStaffPagesPerTicket: 60,
+  /** Template pages of one Ticket, whoever may open them. Counted apart from the two above. */
+  maxTemplatePagesPerTicket: 20,
+  /** Files of one template page: its pictures, the drawn page and what it was made from. */
+  maxTemplateFiles: 120,
 } as const;
 
 const TYPES: Record<string, string> = {
@@ -96,6 +100,29 @@ export function validatePageBundle<T extends PageFileInput>(entry: string, files
   return { entry: entryPath, files: normalized, totalBytes: total };
 }
 
+/** Who may open a page. Absent: anyone with the link. */
+export type PageAudience = "staff" | "customer";
+/** A page's name: one text, or Thai and English. */
+export type PageTitle = string | { th: string; en: string };
+export const pageName = (title: PageTitle, language: "th" | "en" = "en") => typeof title === "string" ? title : title[language];
+
+/** What a template page was made from. Kept in Convex for staff, never served and never sent to Cloudflare. */
+export const PAGE_SOURCE = ".source/page.json";
+export const isPageSource = (path: string) => path.startsWith(".source/");
+export const TEMPLATE_ENTRY = "index.html";
+
+/** The files of a template page have names only the server gives: hashes, the page, and its source. */
+export function validateTemplateFiles<T extends PageFileInput>(files: T[]) {
+  if (files.length > PAGE_LIMITS.maxTemplateFiles) throw new Error("PAGE_FILE_LIMIT");
+  const paths = new Set(files.map(file => file.path));
+  if (paths.size !== files.length) throw new Error("PAGE_PATH_DUPLICATE");
+  if (!paths.has(TEMPLATE_ENTRY) || !paths.has(PAGE_SOURCE) || files.some(file => !Number.isSafeInteger(file.size) || file.size < 1
+    || ![TEMPLATE_ENTRY, PAGE_SOURCE].includes(file.path) && !/^[0-9a-f]{16}\.(avif|webp)$/.test(file.path))) throw new Error("PAGE_FILE_INVALID");
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+  if (totalBytes > PAGE_LIMITS.maxTotalBytes) throw new Error("PAGE_TOO_LARGE");
+  return { entry: TEMPLATE_ENTRY, files, totalBytes };
+}
+
 /** The only HTML file, else a root `index.html`; otherwise the uploader must choose. */
 export function defaultPageEntry(paths: string[]) {
   const html = paths.filter(isPageHtml);
@@ -148,14 +175,21 @@ export function parseServedPath(pathname: string) {
 }
 
 /**
+ * A template page is drawn by our own code, so it may do a little more than an HTML
+ * page from an agent: its links open in a new tab, and it can print. The frame that
+ * shows it needs the same words.
+ */
+export const TEMPLATE_SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals";
+
+/**
  * Uploaded pages run in an opaque-origin sandbox on the Convex HTTP host. Only
  * inline code, embedded data and files under this page's own URL prefix load.
  * Only a staff viewing address names `framedBy`: the Ticket app shows it in a frame.
  */
-export function pageSecurityHeaders(siteUrl: string, shareKey: string, framedBy: readonly string[] = []): Record<string, string> {
+export function pageSecurityHeaders(siteUrl: string, shareKey: string, framedBy: readonly string[] = [], sandbox = "allow-scripts"): Record<string, string> {
   const prefix = `${siteUrl.replace(/\/+$/, "")}/p/${shareKey}/`;
   const csp = [
-    "sandbox allow-scripts",
+    `sandbox ${sandbox}`,
     "default-src 'none'",
     `script-src 'unsafe-inline' ${prefix}`,
     `style-src 'unsafe-inline' ${prefix}`,
@@ -194,8 +228,17 @@ export const isPageSpot = (value: string) => value.length <= 80 && /^[\p{L}\p{M}
  * `entry`, a `manifest` mapping part names to relative paths, and one part per file.
  */
 export function pageFormData(entry: string, files: Array<{ path: string; blob: Blob }>) {
+  return filledForm("entry", entry, files);
+}
+
+/** A template page: `page` holds the text of its content file, and the parts are its pictures. */
+export function templateFormData(source: string, pictures: Array<{ path: string; blob: Blob }>) {
+  return filledForm("page", source, pictures);
+}
+
+function filledForm(name: "entry" | "page", value: string, files: Array<{ path: string; blob: Blob }>) {
   const form = new FormData();
-  form.set("entry", entry);
+  form.set(name, value);
   form.set("manifest", JSON.stringify(files.map((file, index) => ({ part: `f${index}`, path: file.path }))));
   files.forEach((file, index) => form.set(`f${index}`, file.blob, file.path.split("/").at(-1)));
   return form;

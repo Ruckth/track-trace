@@ -1,6 +1,19 @@
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import { sha256Hex } from "../shared/ticket-pages";
 import { deletePageFiles, pageAddress, pageFilesHost, pageFolder, storePageFile } from "./domain/page_files";
 import { internalJobAction } from "./functions";
+
+/** Removes the files of a page that ended. Started only by the gated `pages:reclaim`, which starts it again if it fails. */
+export const clear = internalJobAction({
+  name: "page_files:clear", args: { pageId: v.id("ticketPages") },
+  handler: async (ctx, { pageId }) => {
+    const page = await ctx.runQuery(internal.pages.clearable, { pageId });
+    if (!page) return;
+    await deletePageFiles(page.folder, page.paths);
+    await ctx.runMutation(internal.pages.cleared, { pageId });
+  },
+});
 
 /**
  * Tells a deployment's owner whether Convex and the page Worker work together:

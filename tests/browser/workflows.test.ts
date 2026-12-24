@@ -257,7 +257,7 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
       await staff.page.getByRole("button", { name: copy(language, "threadRemoveLink"), exact: true }).waitFor();
     }
     const [published] = await convex.query(api.pages.listTicketPages, { token: staff.token, id });
-    assert.ok(published?.url.includes("/p/"));
+    assert.ok(published?.url?.includes("/p/"));
     const hostedUrl = published.url;
     if (language === "th") {
       await staff.page.getByRole("combobox", { name: copy(language, "threadAttachPage"), exact: true }).selectOption(published._id);

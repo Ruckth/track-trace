@@ -22,7 +22,7 @@ const OTHER_COMMANDS = [
   ["steps <TICKET> [target=state...] [--open] [--plan <steps.json>] [--say <text>] [--ask <question>]", "Read, plan or update the steps of a big Ticket. Prints JSON."],
   ["ask <TICKET> <questions.json> [--send] [--needed-by <date>]  |  answers <TICKET>", "Questions for the customer and their answers. Prints JSON. Send only when the user asked for it."],
   ["page new result <folder>  |  page check <file.json>", "Make a template page: an example to change, then every mistake at once and the drawn page. See docs/page-templates.md."],
-  ["page publish <TICKET> <file|folder> [--entry <html>]", "Publish HTML on a Ticket and print its link."],
+  ["page publish <TICKET> <file.json|html|folder>", "Publish a page on a Ticket. A template (.json) starts with staff only."],
   ["page list <TICKET>  |  page revoke <TICKET> --page <id>", "List or withdraw published pages."],
   ["run <file.mjs|->", "Run JavaScript with `tt`, the SDK client, for loops and joins in one call."],
   ["login | whoami | logout", "Staff session in the macOS Keychain. Login opens the browser and waits up to 5 minutes for a person."],

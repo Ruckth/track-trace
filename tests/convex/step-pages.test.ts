@@ -155,7 +155,7 @@ test("repeating a command keeps the page it found; a removed part keeps none; a 
   expect(await f.state(first.pageId)).toBe("revoked");
 
   await f.t.run(async ctx => {
-    const { _id, _creationTime, ...copy } = (await ctx.db.query("ticketPages").withIndex("by_ticket_audience", q => q.eq("ticketId", f.id).eq("audience", "staff").eq("state", "published")).first())!;
+    const { _id, _creationTime, ...copy } = (await ctx.db.query("ticketPages").withIndex("by_ticket_kind", q => q.eq("ticketId", f.id).eq("state", "published").eq("template", undefined).eq("audience", "staff")).first())!;
     for (let index = 0; index < PAGE_LIMITS.maxStaffPagesPerTicket; index++) await ctx.db.insert("ticketPages", { ...copy, requestId: `copy-${index}`, updatedAt: Date.now() });
   });
   expect((await f.publish()).code).toBe("PAGE_STEP_LIMIT_REACHED");

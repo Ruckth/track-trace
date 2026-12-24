@@ -24,6 +24,22 @@ about Tickets.
 | Convex does not answer | The page stays closed (503) |
 | Publish, delete | Convex sends `PUT /files/{folder}/{path}` or `DELETE /files/{folder}`, signed. R2 checks the SHA-256 of every file |
 
+## What Convex keeps
+
+| In R2, folder `pages/{id}/{16 hex}` | In Convex |
+| --- | --- |
+| `index.html` and its pictures | `.source/page.json`, the content file. It is never served |
+
+- **Staff open a page in the app.** `pages:openPage` checks the person and gives an address
+  for one hour. The app asks again every 20 minutes while the page is open. Who may see
+  the Ticket is checked again each time the Worker asks.
+- **A publish that stops halfway** keeps what arrived. The same request ID sends only the rest.
+- **Removing files** is part of `pages:reclaim` and waits for `MEDIA_CLEANUP_ENABLED=true`.
+  `page_files:clear` deletes the folder at Cloudflare first and then what Convex keeps, and
+  is started again if it fails. A template page on a live Ticket is never removed by itself.
+
+## Settings and code
+
 - One secret, `PAGE_FILES_SECRET`, the same in Convex and in the Worker and at least 32
   characters. There are no R2 keys. A signature covers method, path, content hash, type and
   time, and is refused after 60 seconds.

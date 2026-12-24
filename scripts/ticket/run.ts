@@ -26,6 +26,7 @@ import {
   SERVER_INPUT_ERROR_CODES,
   stepInputError,
   TicketCliError,
+  usageError,
 } from "./errors";
 import type { CredentialStore } from "./keychain";
 import {
@@ -181,6 +182,15 @@ const REMOTE_ERROR_RULES: ReadonlyArray<{ codes: string[]; toError: (target: Dep
   {
     codes: ["PAGE_UNAVAILABLE"],
     toError: () => inputError("PAGE_NOT_FOUND", "The page does not exist on this Ticket or is no longer published."),
+  },
+  {
+    codes: ["PAGE_TEMPLATES_MISSING"],
+    toError: () => new TicketCliError("DEPLOYMENT_OUTDATED", "This deployment cannot take template pages yet.", EXIT.remote, "Deploy the current Convex functions. HTML pages work as before."),
+  },
+  {
+    codes: ["PAGE_HOST_NOT_CONFIGURED"],
+    toError: target => new TicketCliError("PAGE_HOST_NOT_CONFIGURED", "This deployment has no place for the files of template pages yet.", EXIT.auth,
+      target === "local" ? "Start this checkout with `pnpm dev`; it also starts the page Worker." : "Set PAGE_FILES_URL and PAGE_FILES_SECRET, see docs/page-files.md."),
   },
   {
     codes: ["PAGE_UPLOAD_EXPIRED", "PAGE_UPLOAD_INCOMPLETE", "PAGE_UPLOAD_BUSY", "PAGE_PUBLISH_UNKNOWN"],
@@ -400,11 +410,18 @@ export async function executeTicketCommand(command: LiveTicketCommand, deps: Tic
       return await runSteps(command, deps, trace, sessions);
     case "pagePublish": {
       const requestId = trace.requestId = command.requestId ?? deps.newRequestId();
+      const ticket = formatTicketNumber(command.ref.ticketNumber, command.ref.projectKey);
+      if (/\.json$/i.test(command.source)) {
+        if (command.entry !== undefined) throw usageError("PAGE_ENTRY_UNUSED", "--entry is for a folder with HTML files. A template page has one content file.");
+        const [{ readTemplatePage }, { problemLines }] = await Promise.all([import("./page-template"), import("../../shared/page-templates/parse")]);
+        const { source, pictures, warnings } = await readTemplatePage(command.source);
+        const access = await sessions.access(target);
+        return pagePublishOutput(target, ticket, await deps.remote.publishTemplate(access.url, access.token, { ticket, requestId, source, pictures }), problemLines(warnings));
+      }
       // Read and validate locally before authenticating, so file errors need no session.
       const { readPageBundle } = await import("./pages");
       const bundle = await readPageBundle(command.source, command.entry);
       const access = await sessions.access(target);
-      const ticket = formatTicketNumber(command.ref.ticketNumber, command.ref.projectKey);
       return pagePublishOutput(target, ticket, await deps.remote.publishPage(access.url, access.token, { ticket, requestId, bundle }));
     }
     default:

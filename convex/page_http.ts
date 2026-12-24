@@ -10,12 +10,16 @@ import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { errorCode } from "../shared/errors";
 import { localFixturesEnabled } from "./local_fixtures";
-import { pageFingerprintInput, isPageHtml, pageContentType, PAGE_LIMITS, pageSecurityHeaders, SPOT_STYLE, parseServedPath, sha256Hex, validatePageBundle, encodePagePath } from "../shared/ticket-pages";
+import { pageFilesHost, pageFrames, storePageFile } from "./domain/page_files";
+import { drawPage, PageContentError, type DrawnPage } from "./page_drawing";
+import { checkRequest } from "../shared/page-pass";
+import { pageFingerprintInput, isPageHtml, isPageSource, normalizePagePath, pageContentType, PAGE_LIMITS, PAGE_SOURCE, pageSecurityHeaders, SHARE_KEY_PATTERN, SPOT_STYLE, parseServedPath,
+  sha256Hex, TEMPLATE_ENTRY, validatePageBundle, encodePagePath, type PageAudience, type PageTitle } from "../shared/ticket-pages";
 
 const STATUS: Record<string, number> = {
   AUTH_REQUIRED: 401, SESSION_EXPIRED: 401, ORIGIN_NOT_ALLOWED: 403, LEGACY_ACCESS_DISABLED: 403,
   TICKET_UNAVAILABLE: 404, PROJECT_NOT_FOUND: 404,
-  PAGE_REQUEST_CONFLICT: 409, PAGE_REVOKED: 409, PAGE_LIMIT_REACHED: 409, PAGE_STEP_LIMIT_REACHED: 409,
+  PAGE_REQUEST_CONFLICT: 409, PAGE_REVOKED: 409, PAGE_LIMIT_REACHED: 409, PAGE_TEMPLATE_LIMIT_REACHED: 409, PAGE_STEP_LIMIT_REACHED: 409,
   PAGE_UPLOAD_EXPIRED: 409, PAGE_UPLOAD_INCOMPLETE: 409, PAGE_UPLOAD_BUSY: 409,
   PAGE_TOO_LARGE: 413, PAGE_HOST_NOT_CONFIGURED: 500, PAGE_PUBLISH_UNKNOWN: 503,
 };
@@ -23,10 +27,8 @@ const STATUS: Record<string, number> = {
 /** Outcomes a client resolves by retrying with the same Idempotency-Key. */
 const RETRYABLE = new Set(["PAGE_PUBLISH_UNKNOWN", "PAGE_UPLOAD_INCOMPLETE", "PAGE_UPLOAD_EXPIRED", "PAGE_UPLOAD_BUSY"]);
 
-/** Exact browser origins allowed to publish, from TICKET_APP_ORIGINS. */
-function allowedOrigins() {
-  return (process.env.TICKET_APP_ORIGINS ?? "").split(",").map(origin => origin.trim().replace(/\/+$/, "")).filter(Boolean);
-}
+/** Exact browser origins allowed to publish, from TICKET_APP_ORIGINS. The same ones may frame a page. */
+const allowedOrigins = pageFrames;
 
 function corsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get("origin");
@@ -46,10 +48,10 @@ function json(request: Request, status: number, body: unknown) {
   } });
 }
 
-function failure(request: Request, code: string) {
+function failure(request: Request, code: string, problems?: string[]) {
   const status = STATUS[code] ?? (code.startsWith("PAGE_") || code.endsWith("REQUEST_ID") || code === "REQUEST_ID_TOO_LONG" || code === "INVALID_INPUT" ? 400 : 500);
   const retryable = RETRYABLE.has(code);
-  const response = json(request, status, { ok: false, code, ...(retryable ? { retryable } : {}) });
+  const response = json(request, status, { ok: false, code, ...(retryable ? { retryable } : {}), ...(problems ? { problems } : {}) });
   if (status === 503) response.headers.set("Retry-After", "2");
   return response;
 }
@@ -97,34 +99,50 @@ async function boundedForm(request: Request) {
   }
 }
 
-async function readBundle(request: Request) {
+type SourceFile = { path: string; size: number; blob: Blob; sha256: string };
+/** `page`: the text of a content file. The files are its pictures and the page is still to be drawn. */
+type Source = { entry: string; files: SourceFile[]; page?: string };
+
+async function readBundle(request: Request): Promise<Source> {
   const form = await boundedForm(request);
   // Every field appears once: a repeated part could otherwise smuggle unhashed bytes.
   const keys: string[] = [];
   form.forEach((_value, key) => { keys.push(key); });
-  if (keys.length > PAGE_LIMITS.maxFiles + 2 || new Set(keys).size !== keys.length) throw reject("PAGE_FORM_INVALID");
-  const entry = form.get("entry");
+  const page = form.get("page");
+  const maxFiles = page === null ? PAGE_LIMITS.maxFiles : PAGE_LIMITS.maxTemplateFiles;
+  if (keys.length > maxFiles + 2 || new Set(keys).size !== keys.length) throw reject("PAGE_FORM_INVALID");
+  const entry = page === null ? form.get("entry") : TEMPLATE_ENTRY;
   const manifestText = form.get("manifest");
+  if (page !== null && (typeof page !== "string" || form.has("entry"))) throw reject("PAGE_FORM_INVALID");
   if (typeof entry !== "string" || typeof manifestText !== "string") throw reject("PAGE_FORM_INVALID");
   let manifest: unknown;
   try { manifest = JSON.parse(manifestText); } catch { throw reject("PAGE_FORM_INVALID"); }
-  if (!Array.isArray(manifest) || manifest.length > PAGE_LIMITS.maxFiles) throw reject(Array.isArray(manifest) ? "PAGE_FILE_LIMIT" : "PAGE_FORM_INVALID");
+  if (!Array.isArray(manifest) || manifest.length > maxFiles) throw reject(Array.isArray(manifest) ? "PAGE_FILE_LIMIT" : "PAGE_FORM_INVALID");
   const parts = new Set<string>();
   const files = manifest.map(item => {
     if (!item || typeof item !== "object" || typeof item.part !== "string" || typeof item.path !== "string"
-      || item.part.length > 16 || ["entry", "manifest"].includes(item.part) || parts.has(item.part)) throw reject("PAGE_FORM_INVALID");
+      || item.part.length > 16 || FIELDS.includes(item.part) || parts.has(item.part)) throw reject("PAGE_FORM_INVALID");
     parts.add(item.part);
     const blob = form.get(item.part);
     if (!blob || typeof blob === "string") throw reject("PAGE_FORM_INVALID");
     return { path: item.path as string, size: blob.size, blob };
   });
-  if (keys.some(key => key !== "entry" && key !== "manifest" && !parts.has(key))) throw reject("PAGE_FORM_INVALID");
-  const bundle = validatePageBundle(entry, files);
-  const sources = [];
+  if (keys.some(key => !FIELDS.includes(key) && !parts.has(key))) throw reject("PAGE_FORM_INVALID");
+  const bundle = page === null ? validatePageBundle(entry, files) : { entry, files: validatePictures(files) };
+  const sources: SourceFile[] = [];
   for (const file of bundle.files) {
     sources.push({ ...file, sha256: await sha256Hex(await file.blob.arrayBuffer()) });
   }
-  return { entry: bundle.entry, files: sources };
+  return { entry: bundle.entry, files: sources, ...(page === null ? {} : { page }) };
+}
+const FIELDS = ["entry", "page", "manifest"];
+
+/** The pictures of a content file keep the paths it uses for them. Their bytes are checked when they are prepared. */
+function validatePictures<T extends { path: string }>(files: T[]) {
+  const named = files.map(file => ({ ...file, path: normalizePagePath(file.path) }));
+  if (new Set(named.map(file => file.path)).size !== named.length) throw reject("PAGE_PATH_DUPLICATE");
+  if (named.some(file => !pageContentType(file.path)?.startsWith("image/"))) throw reject("PAGE_FILE_TYPE_UNSUPPORTED");
+  return named;
 }
 
 /**
@@ -132,8 +150,7 @@ async function readBundle(request: Request) {
  * client: they are validated, not re-encoded. Without it, each raster and each
  * literal base64 `img src` goes through the Sharp pipeline once.
  */
-type SourceFile = Awaited<ReturnType<typeof readBundle>>["files"][number];
-type PreparedFile = Awaited<ReturnType<typeof prepareFile>>;
+type PreparedFile = SourceFile & { rasterType?: string };
 
 async function prepareFiles(ctx: ActionCtx, remaining: SourceFile[], prepared: boolean) {
   const files: PreparedFile[] = [];
@@ -180,10 +197,31 @@ async function prepareFile(ctx: ActionCtx, file: SourceFile, prepared: boolean) 
 /** Files of one page stored at the same time and recorded together; each step is a round trip. */
 const STORE_TOGETHER = 6;
 
-type PublishedPage = { _id: Id<"ticketPages">; ticket?: string; url?: string; entryPath: string; fileCount: number; totalBytes: number; publishedAt: number };
-function published(page: PublishedPage, created: boolean, requestId: string) {
-  return { ok: true, ticket: page.ticket, ...(page.url ? { url: page.url } : {}), pageId: page._id, entry: page.entryPath,
-    fileCount: page.fileCount, totalBytes: page.totalBytes, publishedAt: page.publishedAt, created, requestId: requestId.trim() };
+/** Sends every file of a template page, a few at a time, and records what arrived even when one failed. */
+async function storeTemplate(ctx: ActionCtx, pageId: Id<"ticketPages">, folder: string, files: PreparedFile[], writes: { path: string; marker: string; contentType: string }[]) {
+  const sent: string[] = [], stored: { marker: string; path: string; sha256: string; size: number; storageId: Id<"_storage"> }[] = [];
+  const queue = [...files];
+  let failed: { reason: unknown } | undefined;
+  await Promise.all(Array.from({ length: STORE_TOGETHER }, async () => {
+    for (let file = queue.shift(); file && !failed; file = queue.shift()) {
+      const { path, sha256, size, blob } = file, write = writes.find(item => item.path === path);
+      try {
+        if (write) stored.push({ marker: write.marker, path, sha256, size, storageId: await ctx.storage.store(new Blob([blob], { type: write.contentType })) });
+        else if (!isPageSource(path)) {
+          await storePageFile(folder, { path, sha256, contentType: file.rasterType ?? pageContentType(path), bytes: blob });
+          sent.push(path);
+        }
+      } catch (reason) { failed ??= { reason }; }
+    }
+  }));
+  if (sent.length || stored.length) await ctx.runMutation(internal.pages.recordStaged, { pageId, files: stored, sent });
+  if (failed) throw failed.reason;
+}
+
+type PublishedPage = { _id: Id<"ticketPages">; ticket?: string; url?: string; entryPath: string; fileCount: number; totalBytes: number; publishedAt: number;
+  audience?: PageAudience; template?: string; title?: PageTitle; appUrl?: string };
+function published({ _id, entryPath, ...page }: PublishedPage, created: boolean, requestId: string) {
+  return { ok: true, ...page, pageId: _id, entry: entryPath, created, requestId: requestId.trim() };
 }
 
 /**
@@ -220,24 +258,38 @@ export async function publishPage(ctx: ActionCtx, request: Request) {
     // body is read or hashed; reserve and commit check them again.
     const previous = await ctx.runMutation(internal.pages.authorize, { ticket, requestId });
     const source = await readBundle(request);
-    const prepared = request.headers.get("x-ticket-image-policy") === "v1";
+    const isTemplate = source.page !== undefined;
+    const prepared = isTemplate || request.headers.get("x-ticket-image-policy") === "v1";
+    if (source.page !== undefined) {
+      const bytes = new TextEncoder().encode(source.page);
+      source.files.push({ path: PAGE_SOURCE, size: bytes.length, sha256: await sha256Hex(bytes), blob: new Blob([bytes]) });
+    }
     const sourceDigest = await sha256Hex(new TextEncoder().encode(pageFingerprintInput({
-      ticketId: previous.ticketId, entry: source.entry, files: source.files, ...(prepared ? {} : { imagePolicy: "server" as const }), audience,
+      ticketId: previous.ticketId, entry: source.entry, files: source.files, ...(prepared ? {} : { imagePolicy: "server" as const }),
+      // A template page always starts with staff and may be shared later, so who sees it is not part of what was sent.
+      audience: isTemplate ? undefined : audience,
     })));
     if (previous.digest && previous.digest !== sourceDigest) throw reject("PAGE_REQUEST_CONFLICT");
     if (previous.published) return json(request, 200, published(previous.published, false, requestId));
     let files: PreparedFile[] = [];
     let manifest = previous.manifest;
-    if (!manifest) {
+    let drawn: DrawnPage | undefined;
+    if (source.page !== undefined) {
+      if (!pageFilesHost()) throw reject("PAGE_HOST_NOT_CONFIGURED");
+      // Also on a retry: the drawing needs the size of every picture.
+      drawn = await drawPage(ctx, source.page, source.files.filter(file => !isPageSource(file.path)));
+      files = drawn.files;
+      manifest = files.map(({ path, size, sha256, rasterType }) => ({ path, size, sha256, rasterType }));
+    } else if (!manifest) {
       files = await prepareFiles(ctx, source.files, prepared);
       manifest = files.map(({ path, size, sha256, rasterType }) => ({ path, size, sha256, rasterType }));
     }
-    const reservation = await ctx.runMutation(internal.pages.reserve, { ticket, requestId, entry: source.entry, manifest, sourceDigest, ...(audience ? { audience } : {}) });
+    const reservation = await ctx.runMutation(internal.pages.reserve, { ticket, requestId, entry: source.entry, manifest, sourceDigest, ...(audience ? { audience } : {}), ...(drawn ? { template: drawn.template } : {}) });
     if (reservation.state === "published") {
       return json(request, 200, published(reservation.page, false, requestId));
     }
     pageId = reservation.pageId;
-    if (previous.manifest) {
+    if (!drawn && previous.manifest) {
       const missing = new Set(reservation.writes.map(write => write.path));
       const remaining = source.files.splice(0).filter(file => missing.has(file.path));
       files = await prepareFiles(ctx, remaining, prepared);
@@ -248,7 +300,10 @@ export async function publishPage(ctx: ActionCtx, request: Request) {
       const expected = reservation.manifest.find(item => item.path === file.path);
       if (!expected || expected.sha256 !== file.sha256 || expected.size !== file.size) throw reject("PAGE_REQUEST_CONFLICT");
     }
-    for (let start = 0; start < reservation.writes.length; start += STORE_TOGETHER) {
+    if (reservation.folder) {
+      const staged = new Set(reservation.staged.map(file => file.path));
+      await storeTemplate(ctx, pageId, reservation.folder, files.filter(file => !staged.has(file.path)), reservation.writes);
+    } else for (let start = 0; start < reservation.writes.length; start += STORE_TOGETHER) {
       const stores = await Promise.allSettled(reservation.writes.slice(start, start + STORE_TOGETHER).map(async write => {
         const file = files.find(item => item.path === write.path)!;
         return { marker: write.marker, path: file.path, sha256: file.sha256, size: file.size,
@@ -276,8 +331,18 @@ export async function publishPage(ctx: ActionCtx, request: Request) {
         ...(localFixturesEnabled() && error instanceof Error ? { message: error.message } : {}) });
       return failure(request, "PAGE_PUBLISH_UNKNOWN");
     }
-    return failure(request, code);
+    return failure(request, code, error instanceof PageContentError ? error.problems : undefined);
   }
+}
+
+/** `GET /v1/page-views/{key}`: only the page Worker asks, and every request is signed. See docs/page-files.md. */
+export async function answerPageView(ctx: ActionCtx, request: Request) {
+  const answer = (status: number, body?: unknown) => new Response(body ? JSON.stringify(body) : null, { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+  const host = pageFilesHost();
+  if (!host || !await checkRequest(host.secret, request)) return answer(403);
+  const key = new URL(request.url).pathname.split("/")[3] ?? "";
+  const view = SHARE_KEY_PATTERN.test(key) ? await ctx.runQuery(internal.pages.view, { key }) : null;
+  return view ? answer(200, view) : answer(404);
 }
 
 function unavailable(headers: Record<string, string>) {

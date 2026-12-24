@@ -76,10 +76,11 @@ export const stepTables = {
     pageId: v.optional(v.id("ticketPages")), createdAt: v.number() })
     .index("by_ticket", ["ticketId", "part", "step"])
     .index("by_page", ["pageId"]),
-  // Short-lived addresses, one staff member each, for the staff-only pages behind steps.
-  ticketPageViews: defineTable({ ticketId, pageId: v.id("ticketPages"), staffId: v.optional(v.id("staff")), key: v.string(), expiresAt: v.number() })
+  // Short-lived addresses, one person each, for pages opened inside the app.
+  ticketPageViews: defineTable({ ticketId, pageId: v.id("ticketPages"), staffId: v.optional(v.id("staff")), customerId: v.optional(v.id("customers")), key: v.string(), expiresAt: v.number() })
     .index("by_key", ["key"])
     .index("by_viewer", ["pageId", "staffId", "expiresAt"])
+    .index("by_customer", ["pageId", "customerId", "expiresAt"])
     .index("by_ticket", ["ticketId"]),
   ticketStepEvents: defineTable({
     ticketId,

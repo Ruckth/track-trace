@@ -19,6 +19,8 @@ export type WorkspaceSearch = {
   panel?: "health";
   /** Customer only: the open question set, answered over its issue. */
   ask?: string;
+  /** Staff only: the page shown over its Ticket. */
+  page?: string;
 };
 
 // Every page load reads the address first, so these stay plain functions: a
@@ -46,6 +48,7 @@ const staffSearch = {
   archived: value => value === "true" || value === true ? true : undefined,
   lane: oneOf(...workspaceStatuses),
   panel: oneOf("health"),
+  page: id,
 } satisfies { [Key in keyof WorkspaceSearch]: Reader<WorkspaceSearch[Key]> };
 // Old `?filter=` links still open the home list; the parameter is dropped.
 const customerSearch = { ...commonSearch, ask: id } satisfies { [Key in keyof WorkspaceSearch]: Reader<WorkspaceSearch[Key]> };
@@ -88,7 +91,7 @@ export function projectWorkspaceSearch(search: WorkspaceSearch, project: string,
 export function resetWorkspaceFilters(search: WorkspaceSearch, defaultFilter: "active" | "all"): WorkspaceSearch {
   const current = search.filter ?? (search.archived ? "archive" : defaultFilter);
   if (current === "archive" || (!search.filter && !search.assignment)) return search;
-  const ticket = current === defaultFilter ? {} : { ticket: undefined, section: undefined };
+  const ticket = current === defaultFilter ? {} : { ticket: undefined, section: undefined, page: undefined };
   return { ...search, ...ticket, archived: undefined, filter: undefined, assignment: undefined };
 }
 

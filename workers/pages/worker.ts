@@ -5,7 +5,7 @@
  * pages and knows nothing about Tickets. See docs/page-files.md.
  */
 import { checkRequest, PAGE_FOLDER, pageViewPath, readPass, signRequest, type PageView } from "../../shared/page-pass";
-import { isPageHtml, normalizePagePath, pageSecurityHeaders, sha256Hex } from "../../shared/ticket-pages";
+import { isPageHtml, normalizePagePath, pageSecurityHeaders, sha256Hex, TEMPLATE_SANDBOX } from "../../shared/ticket-pages";
 
 /** The few things we use of Cloudflare's R2 binding. */
 type StoredFile = { size: number; httpEtag: string; httpMetadata?: { contentType?: string }; body?: ReadableStream };
@@ -66,7 +66,7 @@ async function serve(request: Request, url: URL, env: PageWorkerEnv) {
 
   const file = await env.PAGES.get(`${view.folder}/${path}`, { onlyIf: request.headers });
   if (!file) return closed(locked, 404);
-  const headers = pageSecurityHeaders(url.origin, segment, view.frames);
+  const headers = pageSecurityHeaders(url.origin, segment, view.frames, TEMPLATE_SANDBOX);
   // Pictures are named after their content, so a stored copy is always right. The page itself is never stored.
   if (!isPageHtml(path)) headers["Cache-Control"] = "private, max-age=3600, immutable";
   headers["ETag"] = file.httpEtag;
