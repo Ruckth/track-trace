@@ -1,7 +1,9 @@
 # Check: what is wrong, and what is left
 
 For the team, after somebody looked through several screens. One table: screens down, kinds of
-problem across. `page new check` writes an example that runs: change its words and names.
+problem across. `page new check` writes an example that runs: change its words and names. Its words
+are Thai. For an English page write all of them in English; the screens are then English too, and
+`names` needs `--lang en`.
 
 ```json
 { "place": "form", "kind": "use", "level": "medium", "status": "planned",
@@ -19,14 +21,20 @@ problem across. `page new check` writes an example that runs: change its words a
 | `before` | `open`, `target`, and `tap` for what to press first (`"field:Name=words"` types). Kinds of names: [result.md](result.md), "A move" |
 | `after` | The same, for `fixed` and `half` |
 
-Never write a total. The page counts and sorts, worst first. `half` counts as left.
+Never write a total. The page counts, and `half` counts as left. Problems on the same screen share
+one picture. The sheet goes screen by screen, in the order of the page.
+
+- Nobody said how to fix it? Write your own idea in `fix`, and say in `summary` that the fixes are
+  ideas.
+- Is a problem not true on the picture, or less serious than you were told? Write what the picture
+  shows, and tell the person who asked.
 
 ## After a fix
 
 1. Keep `before` exactly as it is. Its picture was taken when the problem was there and stays in
    `.look/`. The command warns when it had to take it again: then use a picture of your own.
 2. Change `status` and `fix`, and add `after`.
-3. `check`, look at the sheet, `publish` again.
+3. `check`, look at the sheet, then `publish … --replace <pageId>`: the same link shows what is left.
 
 Your own pictures: `"before": { "picture": "old.png", "spot": [left, top, width, height] }` in
 percent, or `"target": "text:…"` on a Mac.

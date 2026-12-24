@@ -76,7 +76,7 @@ type TicketCliOutcome = { exitCode: number; stdout: string; stderr: string };
  * separately because their idempotency key must exist before authentication, so
  * a failed run can still report which key was in play.
  */
-type StaffCommand = Exclude<TicketCommand, { kind: "help" | "commands" | "login" | "logout" | "whoami" | "create" | "attach" | "ask" | "pagePublish" | "pageShare" | "steps" | "pageNew" | "pageCheck" | "pageNames" | "pageGrab" }>;
+type StaffCommand = Exclude<TicketCommand, { kind: "help" | "commands" | "login" | "logout" | "whoami" | "create" | "attach" | "ask" | "pagePublish" | "pageShare" | "pageGet" | "steps" | "pageNew" | "pageCheck" | "pageNames" | "pageGrab" }>;
 
 function uploadRequestId(requestId: string) {
   return createHash("sha256").update(`ticket-images\0${requestId}`).digest("hex");
@@ -361,7 +361,7 @@ export type LiveTicketCommand = Exclude<TicketCommand, { kind: "help" | "command
 /** Template pages are made on this computer: no session, no deployment. */
 async function runPageTemplate(command: Extract<TicketCommand, { kind: "pageNew" | "pageCheck" | "pageNames" | "pageGrab" }>) {
   const pages = await import("./page-template");
-  return { ok: true as const, ...await (command.kind === "pageNew" ? pages.newPage(command.template, command.folder, command.ownPictures) : command.kind === "pageCheck" ? pages.checkPage(command.file) : command.kind === "pageNames" ? pages.pageNames(command.address, command) : pages.pageGrab(command.address, command)) };
+  return { ok: true as const, ...await (command.kind === "pageNew" ? pages.newPage(command.template, command.folder, command.ownPictures) : command.kind === "pageCheck" ? pages.checkPage(command.file, command) : command.kind === "pageNames" ? pages.pageNames(command.address, command) : pages.pageGrab(command.address, command)) };
 }
 
 /** What a failed run must still report so the caller can retry it safely. */
@@ -419,15 +419,22 @@ export async function executeTicketCommand(command: LiveTicketCommand, deps: Tic
       if (/\.json$/i.test(command.source)) {
         if (command.entry !== undefined) throw usageError("PAGE_ENTRY_UNUSED", "--entry is for a folder with HTML files. A template page has one content file.");
         const [{ readTemplatePage }, { problemLines }, { pageQuestions }] = await Promise.all([import("./page-template"), import("../../shared/page-templates/parse"), import("../../shared/page-questions")]);
-        const { page, source, pictures, designs, warnings } = await readTemplatePage(command.source);
+        const { page, source, pictures, designs, warnings, changed } = await readTemplatePage(command.source, command);
         const access = await sessions.access(target);
-        return pagePublishOutput(target, ticket, await deps.remote.publishTemplate(access.url, access.token, { ticket, requestId, source, pictures, designs }), problemLines(warnings), pageQuestions(page)?.questions.length);
+        return pagePublishOutput(target, ticket, await deps.remote.publishTemplate(access.url, access.token, { ticket, requestId, source, pictures, designs, ...(command.replace === undefined ? {} : { replace: command.replace }) }),
+          { warnings: problemLines(warnings), questions: pageQuestions(page)?.questions.length, replaced: command.replace !== undefined, changed });
       }
+      if (command.replace !== undefined || command.retake) throw usageError("PAGE_TEMPLATE_ONLY", "--replace and --retake are for a template's .json content file. Publish an HTML page again and revoke the old one.");
       // Read and validate locally before authenticating, so file errors need no session.
       const { readPageBundle } = await import("./pages");
       const bundle = await readPageBundle(command.source, command.entry);
       const access = await sessions.access(target);
       return pagePublishOutput(target, ticket, await deps.remote.publishPage(access.url, access.token, { ticket, requestId, bundle }));
+    }
+    case "pageGet": {
+      const access = await sessions.access(target), ticket = await requireTicket(deps.remote, access, command.ref);
+      const { picture, ...source } = await deps.remote.readPage(access.url, access.token, { id: ticket._id, ticket: formatTicketNumber(ticket.ticketNumber, ticket.projectKey), pageId: command.pageId });
+      return { ok: true as const, deployment: target, pageId: command.pageId, ...await (await import("./page-template")).writePage(source, command.out, picture) };
     }
     case "pageShare": {
       const requestId = trace.requestId = command.requestId ?? deps.newRequestId();

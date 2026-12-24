@@ -7,6 +7,7 @@ import type { Deployment } from "./deployment";
 import { EXIT, inputError, internalError, TicketCliError, usageError } from "./errors";
 import { defaultDeps } from "./environment";
 import { operationNamed, OPERATIONS, type Operation } from "../../shared/ticket-tools";
+import { commandDefinition, usageFor } from "./registry";
 import { runTicketCli } from "./run";
 import { runScript } from "./script";
 import { TicketClient, TicketError } from "./sdk";
@@ -23,7 +24,8 @@ const OTHER_COMMANDS = [
   ["ask <TICKET> <questions.json> [--send] [--needed-by <date>]  |  answers <TICKET>", "Questions for the customer and their answers. Prints JSON. Send only when the user asked for it."],
   ["page new result <folder>  |  page check <file.json>", "Make a template page: an example to change, then pictures from the local app, every mistake at once, and one sheet to look at. See .agents/skills/ticket-page."],
   ["page names <address> [--tap <button:Name>]...", "The names on a screen of the local app, ready to copy into a content file."],
-  ["page publish <TICKET> <file.json|html|folder>", "Publish a page on a Ticket. A template (.json) starts with staff only."],
+  ["page publish <TICKET> <file.json|html|folder>", "Publish a page on a Ticket. A template (.json) starts with staff only. --replace <id> puts it under the link of an older page; --retake looks at every screen again first."],
+  ["page get <TICKET> --page <id> --out <folder>", "Write a published template page back into a folder, to change and publish again."],
   ["page share <TICKET> --page <id> --with customer|link|staff", "Choose who can open a template page. The customer gets a message at once; staff takes the page back."],
   ["page list <TICKET>  |  page revoke <TICKET> --page <id>", "List or withdraw published pages."],
   ["run <file.mjs|->", "Run JavaScript with `tt`, the SDK client, for loops and joins in one call."],
@@ -43,7 +45,9 @@ function signature({ name, fields }: Operation) {
   return [name === "home" ? "" : name, ...parts].filter(Boolean).join(" ");
 }
 
-function helpText(command?: string) {
+function helpText(command?: string, under?: string) {
+  const definition = under && !under.startsWith("-") ? commandDefinition(`${command} ${under}`) : undefined;
+  if (definition) return [usageFor(definition), definition.summary, ...[...definition.arguments, ...definition.options].map(item => `  ${item.name}${"value" in item && item.value ? ` <${item.value}>` : ""}: ${item.description}`)].join("\n");
   const chosen = command && operationNamed(ALIASES[command]?.name ?? command);
   if (chosen) {
     return [`${PROGRAM} ${signature(chosen)}`, chosen.summary,
@@ -153,6 +157,7 @@ async function contractText(argv: string[], target: Deployment): Promise<Outcome
     "page names": () => commandText.pageNames(value as never),
     "page grab": () => commandText.pageGrabbed(value as never),
     "page publish": () => commandText.published(value as never),
+    "page get": () => commandText.pageWritten(value as never),
     "page list": () => commandText.pages(value as never),
     "page share": () => commandText.sharedPage(value as never),
     "page revoke": () => commandText.revoked(value as never),
@@ -178,8 +183,8 @@ export async function ticketMain(argv: string[], deps: MainDeps = {}): Promise<O
     const { rest, json, target } = globalOptions(argv);
     if (json) return await runTicketCli(target === "dev" ? rest : [...rest, `--${target}`], defaultDeps(target));
     const [first = "home", ...args] = rest;
-    if (first === "help" || first === "--help" || first === "-h") return ok(helpText(args[0]));
-    if (args.includes("--help") || args.includes("-h")) return ok(helpText(first));
+    if (first === "help" || first === "--help" || first === "-h") return ok(helpText(args[0], args[1]));
+    if (args.includes("--help") || args.includes("-h")) return ok(helpText(first, args[0]));
     if (first === "run") {
       if (args.length !== 1) throw usageError("SCRIPT_REQUIRED", `Usage: ${PROGRAM} run <file.mjs|->`);
       const source = args[0] === "-" ? await (deps.stdin ?? readStdin)() : await readFile(args[0], "utf8").catch(() => { throw inputError("SCRIPT_NOT_FOUND", `${args[0]} could not be read.`); });

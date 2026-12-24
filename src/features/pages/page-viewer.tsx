@@ -23,8 +23,8 @@ export function PageViewer({ ticket, pageId, step, staff, back, onNewIssue, onOp
 }) {
   const { t, language } = useI18n();
   const copy = usePageCopy();
-  const { page, error, retry, renew } = usePage(ticket._id, pageId);
-  const listed = useConversationPages(ticket._id, staff)?.find(item => item._id === pageId);
+  const listed = useConversationPages(ticket._id, true)?.find(item => item._id === pageId);
+  const { page, error, retry, renew } = usePage(ticket._id, pageId, listed?.publishedAt);
   const title = page ? pageName(page.title, language) : t("pagesTitle");
   const ask = usePageAsk(page?.askId);
   const live = ask?.state === "open" || ask?.state === "answered" ? ask : undefined, answered = live?.state === "answered";
@@ -35,7 +35,7 @@ export function PageViewer({ ticket, pageId, step, staff, back, onNewIssue, onOp
     : live && onOpenAsk ? <Button type="button" variant={answered ? "outline" : "default"} className="w-full" onClick={() => onOpenAsk(live.id)}><ListChecks aria-hidden />{answered ? copy.yourAnswers : copy.answer(live.questionCount)}</Button>
     : page?.template === "guide" && onNewIssue && <Button type="button" className="w-full" onClick={onNewIssue}><Plus aria-hidden />{t("newTicket")}</Button>);
   return <Dialog open fill placement="fullscreen" title={title} onOpenChange={open => { if (!open) onClose(); }}
-    actions={listed && page && <SharePage ticketId={ticket._id} page={listed} name={title} hasCustomer={Boolean(ticket.hasCustomerOwner)} />}>
+    actions={staff && listed && page && <SharePage ticketId={ticket._id} page={listed} name={title} hasCustomer={Boolean(ticket.hasCustomerOwner)} />}>
     {page ? <PageFrame key={page.url} pageId={pageId} url={page.url} title={title} step={step} show={show} onRenew={renew} />
       : <div className="space-y-3 p-4">
         {page === null ? <Notice>{t("pageUnavailable")}</Notice> : error ? <>

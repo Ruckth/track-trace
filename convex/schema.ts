@@ -595,6 +595,9 @@ export default defineSchema({
     folder: v.optional(v.string()),
     // An action is removing the folder until then, so the page cannot be sent again now.
     clearingUntil: v.optional(v.number()),
+    // A new version of that page. Once stored, the two change files: the page keeps its id, its readers and its link,
+    // and this row ends with the old files, so the usual cleanup removes them.
+    replaces: v.optional(v.id("ticketPages")),
     inputDigest: v.string(),
     entryPath: v.string(),
     manifest: v.array(pageManifestEntry),

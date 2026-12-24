@@ -40,6 +40,9 @@ about Tickets.
 - **The newest page loads ahead**, out of sight, 1.5 seconds after its Ticket opened. Opening
   it then shows at once. It does not load ahead with data saving on.
 - **A publish that stops halfway** keeps what arrived. The same request ID sends only the rest.
+- **A new version of a page** is stored in a folder of its own first. Then the two change
+  places in one step: the page keeps its id, its key and its readers, and the old folder is
+  removed like that of a removed page. An address in use follows within a minute.
 - **Removing files** is part of `pages:reclaim` and waits for `MEDIA_CLEANUP_ENABLED=true`.
   `page_files:clear` deletes the folder at Cloudflare first and then what Convex keeps, and
   is started again if it fails. A template page on a live Ticket is never removed by itself.

@@ -119,7 +119,7 @@ Removing either setting closes both addresses. Rules and storage are in
 | `create` | `--title`, `--description`, `--project`, `--image`, `--dry-run`, `--request-id`. |
 | `update <TICKET...>` | `--status`, `--assignee`, `--urgency 1-100\|none`, `--tag`, `--untag` (one name each; repeat for more), `--archive`, `--restore`, `--title`, `--description`, `--expected-version`. |
 | `reply <TICKET> <text>` | Message to the customer. `--ask` waits for their answer, `--status` applies in the same transaction, `--link`, `--request-id`. A retry with the same id changes nothing that was already done, the status included. |
-| `attach`, `page publish`, `page share`, `page list`, `page revoke` | Images and [hosted pages](#hosted-pages). |
+| `attach`, `page publish`, `page get`, `page share`, `page list`, `page revoke` | Images and [hosted pages](#hosted-pages). |
 | `page new`, `page names`, `page grab`, `page check` | [Template pages](page-templates.md): one content file becomes a page, with pictures taken from the app on this computer. |
 | `steps`, `ask`, `answers` | [Steps](#steps-of-a-big-ticket) and [customer questions](#customer-questions). They print compact JSON. |
 | `run <file.mjs\|->` | JavaScript with `tt`, the SDK client. If it fails, what it printed before is still shown. |
@@ -534,7 +534,23 @@ The server reads it again, draws the page and stores it. No HTML is sent.
 - A Plan with `decisions` brings [questions](customer-questions.md#the-questions-of-a-plan).
   `page publish` prints how many (`questions`), and sharing it with the customer sends them in the same
   message and prints their id as `ask`. `./ticket answers` prints the choices, with the `pageId`.
-  After an answer the page stays: taking it back or removing it returns `PAGE_ANSWERED` (exit 3).
+  After an answer the page stays: replacing it, taking it back or removing it returns `PAGE_ANSWERED` (exit 3).
+- The app changed, or some words were wrong? Put a new version in the place of the old one:
+
+```bash
+./ticket page publish POS-0007 ./my-guide/guide.json --replace <pageId> --retake
+./ticket page get POS-0007 --page <pageId> --out ./my-guide     # when the folder is gone
+```
+
+  `--replace` keeps the page id, the link and who can open it. Nobody gets a message. A page that
+  is open in the app changes at once; behind a link it takes up to a minute. `--retake` looks at
+  every screen first and prints a line for each step where something changed; a time, a date or a
+  Ticket number does not count. `page check --retake` does the same and sends nothing.
+  `page get` writes the content file, the pictures and the design into an empty folder.
+- `--replace` is refused (exit 3, and nothing is stored) after an answer (`PAGE_ANSWERED`); while the
+  customer has other questions of this plan open (`PAGE_ASK_OPEN`: take the page back first); when the
+  page is made with another template (`PAGE_REPLACE_KIND`); and when anyone with the link can open the
+  page and only the new version shows a price (`PAGE_PRICE_SHARED`).
 - `page list` shows its title and who sees it. `page revoke` removes it for good.
 - Limits: 120 pictures, 10 MiB, 20 template pages per Ticket, counted apart from HTML pages.
 - Mistakes in the content return `PAGE_CONTENT_INVALID` (exit 3) with every place at once.
@@ -560,7 +576,12 @@ f0, f1   = file bytes (each field exactly once)
 
 For a template page, send `page` (the text of the content file) instead of `entry`, and in
 `manifest` only its pictures, each with the path the content file uses. A `400` for the
-content carries `"problems": ["parts[0]…: …"]`.
+content carries `"problems": ["parts[0]…: …"]`. The header `X-Ticket-Page-Replace: <page id>`
+makes it the new version of that page.
+
+`GET /v1/tickets/{ticket}/pages/{page}/source`, with the same `Authorization` of a staff session,
+returns `{ template, content, pictures, designs? }`: the content file as it was sent, and for each
+picture its file behind the page's own address.
 
 The route verifies the access token like any browser call and forwards that
 identity to every internal step, so the live session and admission are checked

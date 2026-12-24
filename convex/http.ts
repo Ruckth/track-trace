@@ -1,7 +1,7 @@
 import { httpRouter } from "convex/server";
 import { lineCaptureMediaHttp, lineWebhookHttp, pageHttp } from "./functions";
 import { preflightCapturedMedia, serveCapturedMedia } from "./line_capture_media_http";
-import { answerPageView, publishPage, publishPreflight, servePage } from "./page_http";
+import { answerPageView, pageSource, publishPage, publishPreflight, servePage } from "./page_http";
 import { doctorRoute } from "./t3_doctor";
 import { callRoute, mcpEndRoute, mcpRoute, mcpStreamRoute } from "./ticket_key_http";
 import { receiveLineWebhook } from "./line_webhook";
@@ -16,4 +16,5 @@ http.route(pageHttp("publish", publishPage));
 http.route(pageHttp("preflight", publishPreflight));
 http.route(pageHttp("serve", servePage));
 http.route(pageHttp("view", answerPageView));
+http.route(pageHttp("source", pageSource));
 export default http;

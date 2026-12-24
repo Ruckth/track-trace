@@ -9,7 +9,7 @@ import { ConvexTicketRemote } from "../scripts/ticket/remote";
 import * as uploadHandlers from "../convex/uploads";
 import * as pageHandlers from "../convex/pages";
 import * as stepHandlers from "../convex/steps";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +28,7 @@ import type { SessionTokens, TicketAttachInput, TicketDocument, TicketPagePublis
 import { classifyRemoteError, runTicketCli, type TicketCliDeps } from "../scripts/ticket/run";
 import { toStoredTicketStatus, type TicketStatus } from "../shared/ticket-status-words";
 import { commandText } from "../shared/ticket-text";
+import type { PageSource } from "../scripts/ticket/page-template";
 
 const HELP = humanHelp();
 
@@ -100,6 +101,7 @@ function validateArgs(registration: object, args: unknown) {
   check(JSON.parse((registration as { exportArgs(): string }).exportArgs()), args);
 }
 
+const EXAMPLE = fileURLToPath(new URL("../scripts/ticket/examples/result/", import.meta.url));
 class FakeRemote implements TicketRemote {
   calls: Array<{ method: string; args: unknown[] }> = [];
   session: Awaited<ReturnType<TicketRemote["currentSession"]>> = { role: "staff", name: "Fixture Staff", email: "staff@example.com" };
@@ -203,6 +205,12 @@ class FakeRemote implements TicketRemote {
   }
   async publishStepPage(url: string, token: string, input: TicketPagePublishInput) { this.record("publishStepPage", url, token, input); return "p1" as Awaited<ReturnType<TicketRemote["publishStepPage"]>>; }
   async listPages(url: string, token: string, id: TicketDocument["_id"]) { this.record("listPages", url, token, id); return this.pages; }
+  source: PageSource = { template: "result", content: "{}", pictures: {} };
+  async readPage(url: string, token: string, input: Parameters<TicketRemote["readPage"]>[2]) {
+    this.record("readPage", url, token, input);
+    if (this.pageError) throw this.pageError;
+    return { ...this.source, picture: async (file: string) => new Uint8Array(readFileSync(join(EXAMPLE, file))) };
+  }
   async sharePage(url: string, token: string, input: Parameters<TicketRemote["sharePage"]>[2]) {
     this.record("sharePage", url, token, input);
     if (this.pageError) throw this.pageError;
@@ -1003,11 +1011,47 @@ test("page publish takes a template's content file: it is checked here, sent wit
     assert.deepEqual([entry.exitCode, JSON.parse(entry.stderr).code], [EXIT.usage, "PAGE_ENTRY_UNUSED"]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 
+  // The same page gets it as its new version. An HTML page has no such thing.
+  const newer = await runTicketCli(["page", "publish", "TKT-0007", example, "--replace", "page-id"], deps);
+  assert.equal(JSON.parse(newer.stdout).replaced, true, newer.stderr);
+  assert.equal((remote.calls.filter(call => call.method === "publishTemplate").at(-1)!.args[2] as TicketTemplatePublishInput).replace, "page-id");
+  assert.match(commandText.published(JSON.parse(newer.stdout)), /\nnew version, same link, on TKT-0007 for staff only, 5 files, page page-id$/);
+  const html = pageFolder({ "page.html": "<p>ok</p>" });
+  try {
+    for (const flag of [["--replace", "page-id"], ["--retake"]]) assert.equal(JSON.parse((await runTicketCli(["page", "publish", "TKT-0007", html, ...flag], deps)).stderr).code, "PAGE_TEMPLATE_ONLY");
+  } finally { rmSync(html, { recursive: true, force: true }); }
+
   const says = async (error: Error) => { remote.pageError = error; const { exitCode, stderr } = await runTicketCli(["page", "publish", "TKT-0007", example], deps); return [exitCode, JSON.parse(stderr).code, JSON.parse(stderr).message]; };
   assert.deepEqual((await says(new ConvexError({ code: "PAGE_TEMPLATES_MISSING" }))).slice(0, 2), [EXIT.remote, "DEPLOYMENT_OUTDATED"]);
   assert.deepEqual((await says(new ConvexError({ code: "PAGE_HOST_NOT_CONFIGURED" }))).slice(0, 2), [EXIT.auth, "PAGE_HOST_NOT_CONFIGURED"]);
   assert.deepEqual(await says(new ConvexError({ code: "PAGE_TEMPLATE_LIMIT_REACHED" })), [EXIT.invalidInput, "PAGE_TEMPLATE_LIMIT_REACHED", "A Ticket can have at most 20 template pages; revoke one first."]);
   assert.deepEqual(await says(new ConvexError({ code: "PAGE_CONTENT_INVALID", detail: "The deployment refused the content file:\n  title: is missing" })), [EXIT.invalidInput, "PAGE_CONTENT_INVALID", "The deployment refused the content file:\n  title: is missing"]);
+});
+
+test("page get writes a page the way it was sent, never over other files, and it can be published again without a change", async () => {
+  const { deps, remote } = fixture(), root = pageFolder({ "full/result.json": "{}" }), out = join(root, "page"), content = readFileSync(join(EXAMPLE, "result.json"), "utf8");
+  // The names of the pictures are the ones the file uses; behind the page they have others.
+  remote.source = { template: "result", content, pictures: { "before.avif": "before.avif", "pay.avif": "pay.avif", "settings.avif": "settings.avif", "slip.avif": "slip.avif" } };
+  const get = async (folder: string) => { const { exitCode, stdout, stderr } = await runTicketCli(["page", "get", "TKT-0007", "--page", "page-id", "--out", folder], deps); return { exitCode, stderr, ...JSON.parse(stdout || stderr) as { code?: string; files?: string[] } }; };
+  try {
+    const written = await get(out);
+    assert.equal(written.exitCode, 0, written.stderr);
+    assert.deepEqual(written.files, ["result.json", "before.avif", "pay.avif", "settings.avif", "slip.avif"]);
+    assert.deepEqual(JSON.parse(readFileSync(join(out, "result.json"), "utf8")), JSON.parse(content));
+    assert.match(readFileSync(join(out, "result.json"), "utf8"), /"spot": \[[\d., ]+\]/, "a place stays on one line");
+    assert.deepEqual([(await get(out)).code, (await get(join(root, "full"))).code], ["PAGE_FILES_EXIST", "PAGE_FILES_EXIST"]);
+    await runTicketCli(["page", "publish", "TKT-0007", join(EXAMPLE, "result.json")], deps);
+    await runTicketCli(["page", "publish", "TKT-0007", join(out, "result.json")], deps);
+    const [first, again] = remote.calls.filter(call => call.method === "publishTemplate").map(call => call.args[2] as TicketTemplatePublishInput);
+    assert.deepEqual(again.pictures, first.pictures);
+    assert.deepEqual(JSON.parse(again.source), JSON.parse(first.source));
+    // A name that leads out of the folder writes nothing, and a page that is gone says so.
+    remote.source = { template: "result", content, pictures: { "../out.avif": "slip.avif" } };
+    assert.equal((await get(join(root, "third"))).exitCode, EXIT.invalidInput);
+    assert.deepEqual([existsSync(join(root, "out.avif")), existsSync(join(root, "third"))], [false, false]);
+    remote.pageError = new ConvexError({ code: "PAGE_UNAVAILABLE" });
+    assert.equal((await get(join(root, "third"))).code, "PAGE_NOT_FOUND");
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test("page publish rejects unsafe bundles before authentication and maps page conflicts", async () => {

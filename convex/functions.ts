@@ -440,6 +440,7 @@ export const pageRoutes = {
   publish: { pathPrefix: "/v1/tickets/", method: "POST" satisfies RoutableMethod, credentialClass: "convex-auth", operation: "pages:publish" },
   preflight: { pathPrefix: "/v1/tickets/", method: "OPTIONS" satisfies RoutableMethod, credentialClass: "cors", operation: "pages:preflight" },
   serve: { pathPrefix: "/p/", method: "GET" satisfies RoutableMethod, credentialClass: "share-key", operation: "pages:serve" },
+  source: { pathPrefix: "/v1/tickets/", method: "GET" satisfies RoutableMethod, credentialClass: "convex-auth", operation: "pages:source" },
   view: { pathPrefix: "/v1/page-views/", method: "GET" satisfies RoutableMethod, credentialClass: "page-worker", operation: "pages:view" },
 } as const;
 

@@ -343,6 +343,32 @@ export async function endPageAsk(ctx: StaffWrite, page: Doc<"ticketPages">, remo
   return ask?.state === "open" ? await withdrawOpen(ctx, page.ticketId, ask._id) : undefined;
 }
 
+const setOf = async (ctx: MutationCtx, askId: Id<"customerAsks">) => (await ctx.db.query("questionSets").withIndex("by_ask", q => q.eq("askId", askId)).unique())!;
+
+/** A new version of a page brings its own questions. What the customer is reading, or has answered, never changes under them. */
+export async function replacePageAsk(ctx: StaffWrite, ticket: Ticket, page: Doc<"ticketPages">, input: { title: string; questions: AskQuestion[] } | undefined) {
+  const ask = await ownAsk(ctx, page);
+  if (!ask) return input && await draftForPage(ctx, ticket, page._id, input);
+  const questions = input && normalizeQuestions(input.questions), set = await setOf(ctx, ask._id);
+  if (ask.state === "open") {
+    if (JSON.stringify(normalizeQuestions(set.questions)) !== JSON.stringify(questions)) throw new Error("PAGE_ASK_OPEN");
+  } else if (questions) {
+    const now = Date.now();
+    // The new time closes the Undo of an earlier take-back: it would open other questions than the ones it closed.
+    await ctx.db.patch(ask._id, { title: cleanTitle(input.title), questionCount: questions.length, inputDigest: await digest(questions), revision: ask.revision + 1, updatedAt: now,
+      ...(ask.state === "withdrawn" ? { withdrawnAt: now } : {}) });
+    await ctx.db.patch(set._id, { questions });
+  } else if (ask.state === "draft") await removeDraft(ctx, ask);
+  else await ctx.db.patch(ask._id, { pageId: undefined });
+}
+
+/** What can be said before the new version is stored. */
+export async function requireReplaceableAsk(ctx: MutationCtx, page: Doc<"ticketPages">, asks: boolean) {
+  const ask = await ownAsk(ctx, page);
+  if (ask?.state === "answered") throw new Error("PAGE_ANSWERED");
+  if (ask?.state === "open" && !asks) throw new Error("PAGE_ASK_OPEN");
+}
+
 /** Undo of a page that was taken back: its questions are open again. */
 export async function resumePageAsk(ctx: StaffWrite, ticket: Ticket, page: Doc<"ticketPages">, withdrawnAt: number) {
   const ask = await ownAsk(ctx, page);

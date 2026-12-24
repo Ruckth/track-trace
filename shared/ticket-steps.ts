@@ -157,7 +157,7 @@ export function letterDistance(a: string, b: string) {
 export function suggestion(word: string, options: readonly string[]) {
   const best = options.map(option => ({ option, far: letterDistance(word.toLowerCase(), option.toLowerCase()) })).sort((a, b) => a.far - b.far)[0];
   if (best && best.far <= Math.max(2, Math.floor(word.length / 3))) return ` Did you mean "${best.option}"?`;
-  return options.length ? ` Choose from: ${options.slice(0, 12).join(", ")}.` : "";
+  return options.length ? ` Choose from: ${options.slice(0, 12).join(", ")}${options.length > 12 ? `, and ${options.length - 12} more` : ""}.` : "";
 }
 
 export type StepUpdate = { target: string; state: StepState };

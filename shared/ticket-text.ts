@@ -95,6 +95,9 @@ const pageAddress = (page: ShownPage) => page.url ?? page.customerUrl ?? page.ap
 const pageLine = (page: ShownPage, ...more: string[]) =>
   `${pageAddress(page)} (${[page.title && oneLine(pageName(page.title)), page.audience && OPENS[page.audience], `page ${page.pageId}`, ...more].filter(Boolean).join(", ")})`;
 
+/** What a retake found, one line for each step. */
+const changedLines = (changed: string[] | undefined) => !changed ? [] : changed.length ? changed.map(place => `changed ${place}`) : ["same   no screen of this page has changed"];
+
 /** Text for the existing create, image, page and session commands. */
 type NameGroup = { area: string; names: { name: string; count: number; shows?: string; icon?: boolean }[] };
 /** A long list says the same thing many times; a few of its rows are enough to see how it is named. */
@@ -122,8 +125,8 @@ export const commandText = {
   attached: ({ ticket }: { ticket: { ticket: string; version: number; mediaCount: number } }) => `${ticket.ticket} now has ${ticket.mediaCount} files, version ${ticket.version}`,
   pageStarted: (page: { file: string; files: string[]; help: string }) =>
     `created ${page.file}${page.files.includes("design.html") ? " and design.html" : page.files.length > 1 ? ` and ${page.files.length - 1} sample pictures` : ""}\nhelp   ${page.help}\nnext   change the file, then ./ticket page check ${page.file}`,
-  pageChecked: (page: { template: string; page: string; sheet?: string[]; steps: number; moves: number; found?: number; left?: number; pictures: number; took: number; sameSheet?: boolean; codeBytes: number; warnings: string[]; played: boolean }) =>
-    [`ok     ${page.template}, ${[page.steps && `${page.steps} steps`, page.moves && `${page.moves} moves`, page.found && `${page.found} problems with ${page.left} left`, `${page.pictures} pictures`].filter(Boolean).join(", ")}, ${Math.ceil(page.codeBytes / 1024)} KB without pictures${page.took ? `, ${page.took} ${page.moves ? "moves" : "places"} taken now` : page.moves ? ", nothing taken again" : ""}`,
+  pageChecked: (page: { template: string; page: string; sheet?: string[]; steps: number; moves: number; found?: number; left?: number; pictures: number; took: number; kept?: true; changed?: string[]; sameSheet?: boolean; codeBytes: number; warnings: string[]; played: boolean }) =>
+    [`ok     ${page.template}, ${[page.steps && `${page.steps} steps`, page.moves && `${page.moves} moves`, page.found && `${page.found} problems with ${page.left} left`, `${page.pictures} ${page.found ? "different pictures" : "pictures"}`].filter(Boolean).join(", ")}, ${Math.ceil(page.codeBytes / 1024)} KB without pictures${page.took ? `, ${page.took} ${page.moves ? "moves" : "places"} taken now` : page.kept ? ", nothing taken again" : ""}`, ...changedLines(page.changed),
       ...(page.sheet ?? []).map((sheet, index) => `sheet  ${sheet}${page.sameSheet ? "   the same as before" : "   look at this once"}`), `page   ${page.page}`,
       ...(page.played ? [] : ["warn   nothing was played: `pnpm exec playwright install chromium`"]), ...page.warnings.map(warning => `warn   ${warning}`)].join("\n"),
   pageNames: (screen: { address: string; as?: string; device: string; lang: string; scenes: string[]; groups: NameGroup[] }) =>
@@ -134,10 +137,14 @@ export const commandText = {
     [`added  screen "${grab.screen}" (${grab.on}) to ${grab.file}, ${Math.ceil(grab.bytes / 1024)} of ${grab.limit / 1024} KB${grab.pictures.length ? `, ${grab.pictures.length} pictures` : ""}`,
       `look   ${grab.look}   left the app, right the design${grab.different === undefined ? "" : `: ${grab.different}% is different`}`,
       ...(grab.names.length ? [`data-a ${grab.names.join(" | ")}`] : []), ...grab.warnings.map(warning => `warn   ${warning}`)].join("\n"),
-  published: (page: ShownPage & { ticket: string; created: boolean; fileCount: number; questions?: number; warnings?: string[] }) =>
-    [pageAddress(page), `${page.created ? "published" : "already published"} on ${page.ticket}${page.audience ? ` for ${OPENS[page.audience]}` : ""}, ${page.fileCount} files, page ${page.pageId}`,
-      ...(page.questions ? [`${page.questions === 1 ? "1 question waits" : `${page.questions} questions wait`} with it. page share sends page and questions together; ./ticket answers ${page.ticket} prints what they choose`] : []),
+  published: (page: ShownPage & { ticket: string; created: boolean; fileCount: number; replaced?: boolean; changed?: string[]; questions?: number; warnings?: string[] }) =>
+    [pageAddress(page), ...changedLines(page.changed), `${page.created ? page.replaced ? "new version, same link," : "published" : "already published"} on ${page.ticket}${page.audience ? ` for ${OPENS[page.audience]}` : ""}, ${page.fileCount} files, page ${page.pageId}`,
+      ...(page.questions && page.audience === "staff" ? [`${page.questions === 1 ? "1 question waits" : `${page.questions} questions wait`} with it. page share sends page and questions together; ./ticket answers ${page.ticket} prints what they choose`] : []),
       ...(page.warnings ?? []).map(warning => `warn   ${warning}`)].join("\n"),
+  pageWritten: (page: { file: string; files: string[]; pictures: number; help: string; missing?: string[] }) =>
+    [`wrote  ${page.file}, ${page.pictures} pictures${page.files.some(file => file.endsWith(".html")) ? " and its design" : ""}`, `help   ${page.help}`,
+      ...(page.missing ?? []).map(name => `warn   the page never had the photo ${name}; put it there before its screen is taken again`),
+      `next   change the file, then ./ticket page check ${page.file}`].join("\n"),
   pages: (value: { ticket: string; pages: Array<ShownPage & { publishedAt: number }> }) =>
     value.pages.length ? value.pages.map(page => pageLine(page, stamp(page.publishedAt))).join("\n") : `${value.ticket} has no published pages.`,
   sharedPage: (page: ShownPage & { ticket: string; changed: boolean; told: boolean; ask?: string }) =>

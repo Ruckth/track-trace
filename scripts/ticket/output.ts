@@ -163,8 +163,8 @@ function pageFacts({ pageId, url, entry, fileCount, totalBytes, template, title,
   return { ...(url ? { url } : {}), pageId, entry, fileCount, totalBytes, ...(template ? { template, title, audience: audience ?? "link", appUrl, ...(customerUrl ? { customerUrl } : {}) } : {}) };
 }
 
-export function pagePublishOutput(deployment: Deployment, ticket: string, page: TicketPagePublishResult, warnings: string[] = [], questions = 0) {
-  return { ok: true as const, deployment, ticket, ...pageFacts(page), created: page.created, requestId: page.requestId, ...(questions ? { questions } : {}), ...(warnings.length ? { warnings } : {}) };
+export function pagePublishOutput(deployment: Deployment, ticket: string, page: TicketPagePublishResult, { warnings = [], questions = 0, replaced, changed }: { warnings?: string[]; questions?: number; replaced?: boolean; changed?: string[] } = {}) {
+  return { ok: true as const, deployment, ticket, ...pageFacts(page), created: page.created, requestId: page.requestId, ...(replaced ? { replaced } : {}), ...(changed ? { changed } : {}), ...(questions ? { questions } : {}), ...(warnings.length ? { warnings } : {}) };
 }
 
 export function pageListOutput(deployment: Deployment, ticket: string, pages: TicketPage[]) {

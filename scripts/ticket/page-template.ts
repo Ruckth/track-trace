@@ -7,7 +7,7 @@ import { copyFile, lstat, mkdir, readdir, readFile, rm, writeFile } from "node:f
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { IMAGE_SOURCE_BYTES } from "../../shared/image-optimization";
-import { sha256Hex } from "../../shared/ticket-pages";
+import { normalizePagePath, sha256Hex } from "../../shared/ticket-pages";
 import { suggestion } from "../../shared/ticket-steps";
 import { prepareTemplatePicture } from "../../shared/node/template-picture";
 import type { PagePicture } from "../../shared/page-templates/draw";
@@ -77,7 +77,7 @@ const isTaken = (name: string) => name.startsWith(`${TAKEN_FOLDER}/`);
  * that names controls of the app gets its pictures first; the returned `source`
  * then has every measured place, so the server needs no browser.
  */
-export async function readTemplatePage(path: string, options: { stage?: PageStage } = {}): Promise<CheckedPage & { took: number }> {
+export async function readTemplatePage(path: string, options: { stage?: PageStage; /** Every screen is looked at again. */ retake?: boolean } = {}): Promise<CheckedPage & { took: number; changed?: string[] }> {
   const file = resolve(path), stat = await lstat(file).catch(() => null);
   if (!stat?.isFile()) throw inputError("PAGE_SOURCE_NOT_FOUND", `"${path}" is not a JSON file.`);
   if (stat.size > TEMPLATE_LIMITS.jsonBytes) throw contentError([{ at: "file", problem: `is larger than ${TEMPLATE_LIMITS.jsonBytes / 1024} KB` }]);
@@ -87,12 +87,12 @@ export async function readTemplatePage(path: string, options: { stage?: PageStag
   for (const name of await picturesBeside(folder)) sizes[name] = { width: 0, height: 0 };
   const designs = await designsBeside(folder), draft = parsePage(source, sizes, { toTake: true, designs });
   if (draft.problems.length) throw contentError(draft.problems);
-  let took = 0;
+  let took = 0, changed: string[] | undefined = options.retake ? [] : undefined;
   const seen: PageProblem[] = [];
   if (asksForPictures(source)) {
     const { takePictures } = await import("../pages/take");
     const result = await takePictures(source, folder, join(folder, LOOK_FOLDER), { ...options, languages: draft.page?.languages ?? ["th"] });
-    ({ source, took } = result);
+    ({ source, took, changed } = result);
     seen.push(...result.warnings);
     for (const name of await readdir(join(folder, LOOK_FOLDER, TAKEN_FOLDER)).catch(() => [])) sizes[`${TAKEN_FOLDER}/${name}`] = { width: 0, height: 0 };
   }
@@ -123,7 +123,15 @@ export async function readTemplatePage(path: string, options: { stage?: PageStag
   const html = renderPage(page, forPage);
   const first = inside && forPage[inside].data;
   const used = page.parts.flatMap(part => part.type === "design" ? [{ name: part.file, code: part.code }] : []);
-  return { page, source, took, html, pictures, designs: used, warnings, codeBytes: gzipSync(first ? html.split(first).join("") : html).length };
+  return { page, source, took, ...(changed ? { changed: changed.map(at => shownPlace(source, at)) } : {}), html, pictures, designs: used, warnings, codeBytes: gzipSync(first ? html.split(first).join("") : html).length };
+}
+
+/** The step or the problem behind `parts[0].sections[0].items[2].moves[0]`, in the words of the file. */
+function shownPlace(source: string, at: string) {
+  const item = at.replace(/\.(moves\[\d+\]|before|after)$/, "");
+  const found = item.split(/[.[\]]+/).filter(Boolean).reduce<unknown>((value, key) => (value as Record<string, unknown> | undefined)?.[key], JSON.parse(source)) as { do?: unknown; label?: unknown } | undefined;
+  const words = found?.do ?? found?.label, text = typeof words === "string" ? words : words ? String(Object.values(words)[0]) : "";
+  return `${at}${text ? ` "${text.replace(/\*\*/g, "")}"` : ""}`;
 }
 
 /** Whether the file names something on a screen, so pictures have to be taken or were taken. */
@@ -138,7 +146,7 @@ const forLooking = ({ page, html, pictures }: CheckedPage) => pictures.filter(pi
   .reduce((text, picture) => text.split(picture.file).join(`data:${picture.type};base64,${Buffer.from(picture.bytes).toString("base64")}`), html);
 
 /** Draws the page next to its content file, exactly as it will be published. */
-export async function checkPage(path: string, options: { stage?: PageStage } = {}) {
+export async function checkPage(path: string, options: { stage?: PageStage; retake?: boolean } = {}) {
   const checked = await readTemplatePage(path, options);
   const look = join(dirname(resolve(path)), LOOK_FOLDER), name = `${basename(path).replace(/\.json$/i, "")}.html`;
   await mkdir(look, { recursive: true });
@@ -159,9 +167,35 @@ export async function checkPage(path: string, options: { stage?: PageStage } = {
     template: checked.page.template, page: shown(join(look, name)),
     steps: steps.length, moves: steps.reduce((sum, step) => sum + step.moves.length, 0), ...(problemsFound.length ? { found: problemsFound.length, left: problemsFound.filter(isLeft).length } : {}), pictures: checked.pictures.length,
     codeBytes: checked.codeBytes, pictureBytes: checked.pictures.reduce((sum, picture) => sum + picture.bytes.length, 0),
-    ...(sheets.length ? { sheet: sheets.map(sheet => shown(join(look, sheet))) } : {}), took: checked.took, sameSheet: sheetsBefore !== "" && sheetsBefore === await sheetsNow(),
+    ...(sheets.length ? { sheet: sheets.map(sheet => shown(join(look, sheet))) } : {}), took: checked.took, ...(!checked.took && checked.pictures.some(picture => isTaken(picture.name)) ? { kept: true as const } : {}), ...(checked.changed ? { changed: checked.changed } : {}), sameSheet: sheetsBefore !== "" && sheetsBefore === await sheetsNow(),
     warnings: [...problemLines(checked.warnings), ...warnings], played,
   };
+}
+
+export type PageSource = { template: string; content: string; pictures: Record<string, string>; designs?: Record<string, string> };
+
+/**
+ * Writes a published page back into a folder: the content file, its pictures and its
+ * design. Pictures the command took go where it keeps them, so `page check` takes
+ * nothing again until the file or the app changes.
+ */
+export async function writePage(source: PageSource, target: string, picture: (file: string) => Promise<Uint8Array>) {
+  const folder = resolve(target), designs = Object.entries(source.designs ?? {}), pictures = Object.entries(source.pictures), file = `${source.template}.json`;
+  const pathOf = (name: string) => isTaken(name) ? takenPath(folder, normalizePagePath(name)) : join(folder, ...normalizePagePath(name).split("/"));
+  if (!(TEMPLATES as readonly string[]).includes(source.template) || pictures.some(([name]) => !PICTURE.test(name)) || designs.some(([name]) => !/\.html$/i.test(name))) throw inputError("PAGE_TEMPLATE_UNKNOWN", "This page was made with a newer version of Track Trace. Update this folder first.");
+  const names = [file, ...[...pictures, ...designs].map(([name]) => name).filter(name => !isTaken(name))], there = [...names, LOOK_FOLDER].filter(name => existsSync(join(folder, name)));
+  if (there.length) throw inputError("PAGE_FILES_EXIST", `${shown(folder)} already has ${there.slice(0, 5).join(", ")}. Choose an empty folder.`);
+  // Everything is here before anything is written.
+  const queue = [...pictures], loaded: { path: string; bytes: Uint8Array | string }[] = designs.map(([name, code]) => ({ path: pathOf(name), bytes: code }));
+  await Promise.all(Array.from({ length: 6 }, async () => { for (let next = queue.shift(); next; next = queue.shift()) loaded.push({ path: pathOf(next[0]), bytes: await picture(next[1]) }); }));
+  for (const { path, bytes } of loaded) { await mkdir(dirname(path), { recursive: true }); await writeFile(path, bytes); }
+  const { page } = parsePage(source.content, Object.fromEntries(pictures.map(([name]) => [name, { width: 0, height: 0 }])), { designs: source.designs ?? {} });
+  const { rememberTaken } = await import("../pages/take"), look = join(folder, LOOK_FOLDER);
+  const { source: content, missing } = await rememberTaken(source.content, folder, look, page?.languages ?? ["th"]);
+  await writeFile(join(look, ".gitignore"), "*\n");
+  // Places stay on one line, as people write them.
+  await writeFile(join(folder, file), `${JSON.stringify(JSON.parse(content), null, 2).replace(/\[\n\s*((?:-?[\d.]+(?:,\n\s*)?)+)\n\s*\]/g, (_all, numbers: string) => `[${numbers.replace(/,\n\s*/g, ", ")}]`)}\n`);
+  return { template: source.template as TemplateName, file: shown(join(folder, file)), files: names, pictures: pictures.length, help: helpFile(source.template), ...(missing.length ? { missing } : {}) };
 }
 
 /** Without the browser the page is still right; it only was not seen moving. */

@@ -51,7 +51,7 @@ export async function grabScreen(address: string, options: GrabOptions, stage?: 
 
     const seen = await screen.redraw(designPage(part, name, pictures), size);
     const different = options.part ? undefined : await differentPixels(shot, seen), look = join(folder, ".look", `grab-${name}.png`);
-    await sharp({ create: { width: size.width * 2 + 10, height: size.height, channels: 3, background: "#888" } }).composite([{ input: await flat(shot, size).png().toBuffer(), left: 0, top: 0 }, { input: await flat(seen, size).png().toBuffer(), left: size.width + 10, top: 0 }]).png().toFile(look);
+    await sharp({ create: { width: size.width * 2 + 10, height: size.height, channels: 3, background: "#888" } }).composite([{ input: await (options.part ? sharp(shot).resize(size.width, size.height, { fit: "inside" }) : flat(shot, size)).png().toBuffer(), left: 0, top: 0 }, { input: await flat(seen, size).png().toBuffer(), left: size.width + 10, top: 0 }]).png().toFile(look);
     const bytes = Buffer.byteLength(old + part), short = (path: string) => { const from = relative(process.cwd(), path); return from.startsWith("..") ? path : from; };
     if (bytes > TEMPLATE_LIMITS.designBytes) warnings.push(`${DESIGN_FILE} is ${Math.ceil(bytes / 1024)} KB now; the limit is ${TEMPLATE_LIMITS.designBytes / 1024} KB. Take one part with --part, or delete rows nobody needs`);
     return { file: short(file), screen: name, on: device, bytes, limit: TEMPLATE_LIMITS.designBytes, pictures: pictures.filter(picture => picture.bytes.length).map(picture => picture.file), names: copy.names, ...(different === undefined ? {} : { different }), look: short(look), warnings };

@@ -18,7 +18,7 @@ write HTML, capture scripts or positions. Only a plan has one HTML file, its des
 | What changed, what was done, proof of finished work | `result` | [result.md](result.md) |
 | What is wrong on these screens? An audit, a review, a test of an app with several problems | `check` | [check.md](check.md) |
 
-Read only the file of the template you need. Another kind of page: publish your own HTML
+Read only the file of the template you need; `guide` and `check` use the moves of `result.md` too. Another kind of page: publish your own HTML
 with `page publish <TICKET> page.html`.
 
 ## Four calls
@@ -33,9 +33,12 @@ followed. In another project, call it with its full path.
 ./ticket page publish POS-0007 ./my-page/result.json   # 4. for staff only at first
 ```
 
+Pictures you have already? Start with `page new result ./my-page --own-pictures`, put yours there
+and delete the samples. Then no app has to run.
+
 - The app must run: `pnpm dev`. Unsure about a name? `./ticket page names scene:home` lists
   the names on a screen; `--tap "button:Name"` presses something first (`--tap
-  "field:Name=words"` types, `--tap "file:sample:slip"` attaches), `--lang en` and `--device
+  "field:Name=words"` types, `--tap "file:sample:slip"` attaches, after a tap on the button that chooses the file), `--lang en` and `--device
   computer` change the screen. Or just run `check`: it
   stops at a wrong name and shows the right ones.
 - `check` names every mistake at once. When a name is wrong it stops and lists the names that
@@ -43,12 +46,26 @@ followed. In another project, call it with its full path.
   again; a changed name takes its screen again, from its `open` on.
 - `check` and `names --tap` really press the buttons, on sample data in this checkout only. A
   prepared screen (`scene:…`) starts clean again each time.
+- `.look/` belongs to the command, which empties it. Keep nothing of your own there.
 - On the sheet, look at three things: the red frame is on the right thing, the words under the
-  picture are true for that picture, and no real person's data is there.
+  picture are true for that picture, and no real person's data is there. The sheet has only the
+  moves. Compare the words of the other parts, such as `help`, with the pictures yourself.
+
+## A page that is there already
+
+```bash
+./ticket page publish POS-0007 ./my-page/guide.json --replace <pageId> --retake   # the app changed
+./ticket page get POS-0007 --page <pageId> --out ./my-page                        # no folder? get it first
+```
+
+- `--replace` keeps the link and the readers, and sends no message. `pageId` is in `page list`.
+- `--retake` looks at every screen again and prints `changed` for each step that is different.
+  Read those steps: are their words still true? If not, change the words and run it again.
+- After an answer of the customer a page cannot change any more. Publish a new one.
 
 ## Rules
 
-- Publish only when somebody asked for a page on that Ticket. Give them the address from
+- Publish or replace only when somebody asked for it on that Ticket. Give them the address from
   `appUrl`.
 - `page share` sends the customer a message at once. Run it only when a person asks you to
   share the page.
