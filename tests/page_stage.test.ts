@@ -104,6 +104,15 @@ test("the skill is short, both programs find it, and its example is right", () =
   assert.ok(lstatSync(link).isSymbolicLink() && existsSync(join(link, "SKILL.md")), readlinkSync(link));
   for (const [, file] of skill.matchAll(/\]\((\w+\.md)\)/g)) {
     assert.ok(existsSync(join(folder, file)), file);
+    // Parts of several templates have no example folder: the ones in the text make one right page together.
+    if (file === "parts.md") {
+      const parts = [...readFileSync(join(folder, file), "utf8").matchAll(/```json\n([\s\S]*?)\n```/g)].map(([, code]) => JSON.parse(code) as { type?: string }).map(part => part.type ? part : { type: "help", items: [part] });
+      assert.deepEqual(parts.map(part => part.type), ["tasks", "help", "pairs", "match"]);
+      const pictures = Object.fromEntries(["todo.png", "receipt.png", "document.png"].map(name => [name, { width: 1280, height: 800 }]));
+      const page = JSON.stringify({ template: "plan", version: 1, title: "Parts", summary: "All of them.", date: "2026-12-24", parts });
+      assert.deepEqual(problemLines(parsePage(page, pictures, { toTake: true }).problems), [], file);
+      continue;
+    }
     // The example that `page new` writes for it names things on the app's screens, and nothing measured.
     const examples = join(root, `scripts/ticket/examples/${file.replace(".md", "-app")}`), example = readFileSync(join(examples, file.replace(".md", ".json")), "utf8");
     const designs = Object.fromEntries(readdirSync(examples).filter(name => name.endsWith(".html")).map(name => [name, readFileSync(join(examples, name), "utf8")]));

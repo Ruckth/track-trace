@@ -59,11 +59,12 @@ for (const engine of engines) test(`the answer opens under its question on a pho
 
   await page.setViewportSize(computer.viewport);
   await answer.waitFor();
-  await frame.locator("body").evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  // WebKit keeps the scroll of the phone for a while, also when nothing is left to scroll.
+  await frame.locator("body").evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => { scrollTo(0, 0); requestAnimationFrame(done); }))));
   const first = await place("Paid in one way");
   await ask("No answer from the bank").tap();
   const beside = (await answer.boundingBox())!, last = await place("Zero baht");
-  assert.ok(beside.x > first.x + first.width && Math.abs(beside.y - first.y) < 2, "beside the list");
+  assert.ok(beside.x > first.x + first.width && Math.abs(beside.y - first.y) < 2, `beside the list: ${JSON.stringify([first, beside, await place("Paid in one way")])}`);
   assert.equal((await place("Paid in one way")).y, first.y);
   assert.equal(await ask("No answer from the bank").getAttribute("aria-expanded"), "true");
   await ask("Paid in two ways").tap();
