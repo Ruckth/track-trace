@@ -1,7 +1,6 @@
 import { CLIENT, type ClientFile } from "./client.generated";
 import { boxKey, Drawing, type PagePictures } from "./draw";
 import { html, jsonScript, trusted, type Html } from "./html";
-import { looksOf } from "./looks";
 import { pagePictures, partViews } from "./parse";
 import { drawChecks, drawCompare, drawLinks, drawNeeds, drawNumbers } from "./parts/facts";
 import { drawHeat } from "./parts/heat";
@@ -9,26 +8,25 @@ import { drawStart, drawStates } from "./parts/guide";
 import { drawHelp } from "./parts/help";
 import { drawChips, drawDecisions, drawDesign, drawFlow, drawMerge, drawMoney, drawStages, drawTech } from "./parts/plan";
 import { drawSteps } from "./parts/steps";
+import { drawTasks } from "./parts/tasks";
 import { STYLES, type StyleFile } from "./styles.generated";
 import { LANGUAGE_NAMES, pageDate } from "./words";
 import type { Box, PagePart, PartType, TemplatePage } from "./types";
 
 type Part<T extends PartType> = Extract<PagePart, { type: T }>;
-type PartRule<T extends PartType> = {
-  styles: readonly StyleFile[]; scripts: readonly ClientFile[]; draw: (draw: Drawing, part: Part<T>) => Html;
-  /** Only when this part shows a place on a screen. */
-  looking?: { styles: readonly StyleFile[]; scripts: readonly ClientFile[] };
-};
-const CAMERA = { styles: ["stage", "cam"], scripts: ["deeds", "stage", "cam"] } as const;
+type Needs = { styles: readonly StyleFile[]; scripts: readonly ClientFile[] };
+type PartRule<T extends PartType> = Needs & { draw: (draw: Drawing, part: Part<T>) => Html; /** What only some of these parts need. */ more?: (part: Part<T>) => Needs | false };
+const CAMERA: Needs = { styles: ["stage", "cam"], scripts: ["deeds", "stage", "cam"] };
 
 /** What each part needs. A page carries only the styles and scripts of the parts it has. */
 const PARTS: { [T in PartType]: PartRule<T> } = {
   steps: { styles: ["stage", "steps"], scripts: ["core", "deeds", "stage", "player"], draw: drawSteps },
   start: { styles: ["start"], scripts: ["core"], draw: drawStart },
   states: { styles: ["states"], scripts: [], draw: drawStates },
-  help: { styles: ["proof", "help"], scripts: ["core", "help"], draw: drawHelp, looking: CAMERA },
+  help: { styles: ["proof", "help"], scripts: ["core", "help"], draw: drawHelp, more: part => part.items.some(item => item.look) && CAMERA },
   compare: { styles: ["compare"], scripts: [], draw: drawCompare },
   numbers: { styles: ["numbers"], scripts: ["core", "numbers"], draw: drawNumbers },
+  tasks: { styles: ["proof", "tasks"], scripts: [], draw: drawTasks, more: part => part.items.some(item => "say" in item) && { styles: [], scripts: ["core", "tasks"] } },
   heat: { styles: ["stage", "heat", "tech"], scripts: ["core", "deeds", "stage", "heat"], draw: drawHeat },
   checks: { styles: ["checks"], scripts: [], draw: drawChecks },
   needs: { styles: ["needs"], scripts: [], draw: drawNeeds },
@@ -68,7 +66,7 @@ export function renderPage(page: TemplatePage, pictures: PagePictures): string {
   const print = page.template === "guide" && html`<button class="sq print js-only" type="button"${draw.label("print")}>${draw.icon("printer")}</button>`;
   const body = html`<main class="page"><div class="in"><div class="top"><span>${draw.languages.map(language => draw.two ? html`<span lang="${language}">${pageDate(page.date, language)}</span>` : pageDate(page.date, language))}</span><div class="tools">${print}${languages}</div></div><h1>${draw.text(page.title)}</h1><p class="sum">${draw.text(page.summary)}</p>${status}${blocks}</div></main>`;
 
-  const needs = page.parts.flatMap(part => { const rule = PARTS[part.type]; return rule.looking && looksOf(part).length ? [rule, rule.looking] : [rule]; });
+  const needs = page.parts.flatMap(part => { const rule = PARTS[part.type] as PartRule<PartType>; return [rule, rule.more?.(part as Part<PartType>) || []].flat(); });
   const styles = (["base", ...new Set(needs.flatMap(rule => rule.styles))] as StyleFile[]).map(name => STYLES[name]).join("");
   const wanted = new Set<ClientFile>(needs.flatMap(rule => rule.scripts));
   if (draw.two) wanted.add("core");

@@ -40,7 +40,8 @@ change its words and moves. `status`, `needs`, `numbers`, `compare` and `links` 
 | `compare` | `items: [{ before: { picture, text }, after: { picture, text } }]`, your own pictures |
 | `numbers` | `items: [{ label, now, to, unit, note? }]`, only numbers somebody measured |
 | `checks` | `checked: [text]`, `notChecked: [text]`. `notChecked` is never empty |
-| `needs` | `items: [{ what, why? }]` |
+| `needs` | `items: [{ what, why? }]`, one to three simple things |
+| `tasks` | Instead of `needs`, when people wait for each other or somebody has to say yes: [parts.md](parts.md) |
 | `links` | `items: [{ label, url }]` |
 
 A Result needs `checks`, and `steps` or `compare`.

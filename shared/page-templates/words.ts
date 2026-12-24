@@ -83,9 +83,41 @@ export const PAGE_WORDS = {
   notTried: { th: "ยังไม่ได้ลองจริง", en: "Not tried yet" },
   answerFrom: { th: "รอคำตอบจาก", en: "Waiting for" },
   wholeScreen: { th: "ดูทั้งหน้าจอ", en: "Whole screen" },
+  notReady: { th: "ยังไม่พร้อม", en: "Not ready yet" },
+  ready: { th: "พร้อมแล้ว", en: "Ready" },
+  yesNow: { th: "รอคนบอกว่าเปิดได้", en: "Somebody can say yes now" },
+  allDone: { th: "เสร็จทุกงานแล้ว", en: "All done" },
+  canStart: { th: "ทำได้เลยตอนนี้", en: "Can start now" },
+  waitsYes: { th: "รอเปิดก่อน", en: "Waits for the yes" },
+  whoSaysYes: { th: "ใครบอกว่าเปิดได้", en: "Who says yes?" },
+  whenStop: { th: "หยุดเมื่อไร", en: "When do we stop?" },
+  howBack: { th: "ถอยกลับอย่างไร", en: "How do we go back?" },
+  idea: { th: "เช่น", en: "For example:" },
+  noAnswer: { th: "ยังไม่มีคำตอบ", en: "No answer yet" },
+  allAnswers: { th: "มีคำตอบครบ", en: "All answered" },
+  sendLine: { th: "ส่ง LINE ถึง", en: "Send in LINE to" },
+  copyFor: { th: "คัดลอกข้อความถึง", en: "Copy the message for" },
+  copied: { th: "คัดลอกแล้ว", en: "Copied" },
+  copyByHand: { th: "คัดลอกเองจากข้อความด้านล่าง", en: "Copy it yourself from the message below" },
+  seeMessage: { th: "ดูข้อความ", en: "See the message" },
   newTab: { th: "เปิดแท็บใหม่", en: "opens in a new tab" },
 } as const satisfies Record<string, Record<PageLanguage, string>>;
 export type PageWord = keyof typeof PAGE_WORDS;
+
+const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+/** The page's own sentences with numbers in them. */
+export const PAGE_COUNTS = {
+  finished: { th: (n: number) => `เสร็จแล้ว ${n} งาน`, en: (n: number) => `${n} done` },
+  waitsFor: { th: (n: number) => `รออีก ${n} งาน`, en: (n: number) => `Waits for ${many(n, "task")}` },
+  leftOf: { th: (n: number, of: number) => `เหลือ ${n} จาก ${of} งาน`, en: (n: number, of: number) => `${n} of ${many(of, "task")} left` },
+  leftBefore: {
+    th: (tasks: number, answers: number) => `เหลือ ${[tasks && `${tasks} งาน`, answers && `${answers} คำตอบ`].filter(Boolean).join(" กับ ")}`,
+    en: (tasks: number, answers: number) => `${[tasks && many(tasks, "task"), answers && many(answers, "answer")].filter(Boolean).join(" and ")} left`,
+  },
+  partLeft: { th: (n: number, of: number) => `เหลือ ${n} จาก ${of}`, en: (n: number, of: number) => `${n} of ${of} left` },
+  answersMissing: { th: (n: number) => `ขาด ${n} คำตอบ`, en: (n: number) => `${many(n, "answer")} missing` },
+} as const satisfies Record<string, Record<PageLanguage, (...numbers: [number, number]) => string>>;
+export type PageCount = keyof typeof PAGE_COUNTS;
 
 export const LANGUAGE_NAMES: Record<PageLanguage, string> = { th: "ไทย", en: "EN" };
 

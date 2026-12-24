@@ -7,7 +7,8 @@ import type { PagePictures } from "../shared/page-templates/draw";
 import { looksOf } from "../shared/page-templates/looks";
 import { pagePictures, parsePage, problemLines } from "../shared/page-templates/parse";
 import { renderPage } from "../shared/page-templates/render";
-import type { HelpPart, TemplateName, TemplatePage } from "../shared/page-templates/types";
+import { countTasks, findCircle, type TaskHead } from "../shared/page-templates/tasks";
+import type { HelpPart, TasksPart, TemplateName, TemplatePage } from "../shared/page-templates/types";
 
 type Loose = Record<string, unknown>;
 const size = { width: 780, height: 1688 }, files = { "a.png": size, "b.png": { width: 1280, height: 800 } };
@@ -90,4 +91,79 @@ test("the places of a part are found with their way in the file, before and afte
   // Before and after stand together, as people read them.
   assert.deepEqual(looksOf({ type: "heat", items: [{ before: {}, after: {} }, { before: {} }] } as { type: string }).map(({ at }) => at), [".items[0].before", ".items[0].after", ".items[1].before"]);
   assert.deepEqual([looksOf({ type: "steps" }), looksOf({ type: "help", items: "no" } as { type: string }), looksOf({})], [[], [], []]);
+});
+
+const tasks = (...items: Loose[]) => ({ type: "tasks", items });
+const job = (id: string, change: Loose = {}): Loose => ({ id, title: id, who: ["Ann"], doneWhen: "It works", ...change });
+const ANSWERS = { decides: "Ann", stop: "One total is wrong", back: "Close the menu" };
+const gate = (change: Loose = {}): Loose => ({ gate: "Open the shop", ...ANSWERS, ...change });
+const T = "parts[0].items";
+
+test("tasks: what is now, waiting and ready is counted from the order", () => {
+  /** Tasks as `a` now, `a+` done, `a<b` after b. Gates as `|` with three answers, `|?` with ideas, `|!` open. */
+  const count = (words: string) => {
+    const items = words.split(" ").map(word => word.startsWith("|") ? gate(word === "|?" ? { stop: { idea: "?" }, back: { idea: "?" } } : word === "|!" ? { open: true } : {})
+      : job(word.replace(/[+<].*/, ""), { ...(word.includes("+") ? { done: true } : {}), ...(word.includes("<") ? { after: word.split("<")[1].split(",") } : {}) }));
+    const { rows, head } = countTasks(page(tasks(...items)).parts[0] as TasksPart);
+    return [rows.map(row => "gate" in row ? row.state : `${row.state}${row.waitsFor || ""}`).join(" "), head] as const;
+  };
+  const cases: [string, string, TaskHead][] = [
+    ["a b<a", "now waiting1", { state: "left", tasks: 2, of: 2 }],
+    ["a+ b<a c", "done now now", { state: "left", tasks: 2, of: 3 }],
+    ["a+ b+", "done done", { state: "allDone" }],
+    ["a b c<a,b | d", "now now waiting2 closed waiting", { state: "notReady", tasks: 3, answers: 0 }],
+    ["a+ |? d", "done closed waiting", { state: "notReady", tasks: 0, answers: 2 }],
+    ["a+ | d", "done ready waiting", { state: "ready" }],
+    ["a+ |! d", "done open now", { state: "left", tasks: 1, of: 2 }],
+    // The second gate is never ready while the first one is closed.
+    ["a |? b |", "now closed waiting closed", { state: "notReady", tasks: 1, answers: 2 }],
+    ["a+ |! b |? c", "done open now closed waiting", { state: "notReady", tasks: 1, answers: 2 }],
+    ["a+ |! b+", "done open done", { state: "allDone" }],
+  ];
+  for (const [words, rows, head] of cases) assert.deepEqual(count(words), [rows, head], words);
+  assert.deepEqual(findCircle([{ id: "x", after: ["key"] }, { id: "key", after: ["setup"] }, { id: "setup", after: ["key"] }]), ["key", "setup", "key"]);
+  assert.equal(findCircle([{ id: "a", after: ["b", "c"] }, { id: "b", after: ["c"] }, { id: "c", after: [] }]), undefined);
+});
+
+test("tasks: each mistake names its place and what to do", () => {
+  assert.deepEqual(problems(tasks(job("key"), job("setup", { after: ["kye"] }))), [`${T}[1].after[0]: "kye" is not one of the tasks. Did you mean "key"?`]);
+  assert.deepEqual(problems(tasks(job("key", { after: ["setup"] }), job("setup", { after: ["key"] }))), [`${T}[0].after: goes in a circle: key → setup → key`]);
+  assert.deepEqual(problems(tasks(job("key"), job("setup", { after: ["key"], done: true }))), [`${T}[1]: is done, but "key" is not. Which one is right?`]);
+  assert.deepEqual(problems(tasks(job("key", { after: ["first"] }), gate(), job("first"))), [`${T}[0].after[0]: waits for "first", which comes after the gate`]);
+  assert.deepEqual(problems(tasks(job("key", { done: true }), gate({ open: true, back: { idea: "Close it" } }))), [`${T}[1]: cannot be open: "back" is only an idea`]);
+  assert.deepEqual(problems(tasks(job("key"), gate({ open: true }))), [`${T}[1]: cannot be open: "key" is not done`]);
+  assert.deepEqual(problems(tasks(job("key", { done: true }), gate(), gate({ open: true }))), [`${T}[2]: cannot be open: the gate before it is not`]);
+  assert.deepEqual(problems(tasks(job("a", { sub: [{ what: "Kinds", done: 300, of: 120 }] }), job("b"))), [`${T}[0].sub[0].done: is 300 of 120`]);
+  assert.deepEqual(problems(tasks(job("a", { sub: [{ what: "Kinds", done: 3 }] }), job("b"))), [`${T}[0].sub[0].of: is missing. Say out of how many`]);
+  assert.deepEqual(problems(tasks(job("a", { sub: [{ what: "Kinds", done: true, of: 3 }] }), job("b"))), [`${T}[0].sub[0].done: must be a number, because "of" is one`]);
+  assert.deepEqual(problems(tasks(job("a"), job("a"))), [`${T}[1].id: "a" is there twice`]);
+  assert.deepEqual(problems(tasks(gate(), gate(), gate(), gate())), [`${T}: has 4 gates; the limit is 3`]);
+  assert.deepEqual(problems(tasks(job("a", { say: { to: "Ann", text: "x".repeat(401) } }), job("b"))), [`${T}[0].say.text: is 401 characters; the limit is 400`]);
+  const both = { ...file(tasks(job("a"), job("b")), "result"), parts: [tasks(job("a"), job("b")), { type: "needs", items: [{ what: "Pay" }] }, ...BESIDE.result] };
+  assert.deepEqual(problemLines(read(both).problems), ['parts[1]: "needs" and "tasks" both say what is left. Keep "tasks"']);
+});
+
+test("tasks: a Plan can be only this, and what is forgotten gives a warning", () => {
+  const alone = (part: Loose) => problemLines(read(file(part, "plan", [])).problems);
+  assert.deepEqual(alone(tasks(job("a"), job("b"))), []);
+  assert.deepEqual(alone(help(CASE)), ['parts: needs "design", "flow" or "tasks". A page is never only text']);
+  assert.deepEqual(warnings(tasks(job("a", { who: undefined, doneWhen: undefined }), gate({ back: undefined }), job("b", { who: undefined }))), [
+    `${T}[1]: has no "back". How do people go back when it goes wrong?`, `${T}[0]: can start now, but has no "who" and no "doneWhen"`,
+  ]);
+  assert.match(warnings(tasks(job("a"), gate(), job("b", { done: true }))).join(), /is done, but the gate before it is not open/);
+});
+
+test("tasks: the page says it in words, and a message keeps its lines", () => {
+  const say = { to: "Mali", text: "Hello & welcome,\n**please** set the key." };
+  const drawn = draw(tasks(job("key", { say }), job("ask"), job("setup", { after: ["key", "ask"], sub: [{ what: "Kinds", done: 45, of: 120 }, { what: "VAT", done: true }] }), gate({ stop: { idea: "One total" }, back: undefined }), job("first")));
+  for (const words of ["Not ready yet", "3 tasks and 2 answers left", "Can start now", "Waits for 2 tasks", "75 of 120 left", "2 answers missing", "For example: One total", "No answer yet", "Waits for the yes"]) assert.ok(drawn.includes(words), words);
+  const link = /<a class="go send" href="([^"]+)" target="_blank" rel="noopener noreferrer">/.exec(drawn)![1];
+  assert.equal(new URL(link).origin + new URL(link).pathname, "https://line.me/R/share");
+  assert.equal(new URL(link).searchParams.get("text"), "Hello & welcome,\nplease set the key.");
+  assert.match(drawn, /<p class="msg">Hello &amp; welcome,\nplease set the key\.<\/p>/);
+  // The script is only for copying, and a page without this part has nothing of it.
+  assert.doesNotMatch(draw(help(CASE)), /\.road/);
+  assert.equal(renderPage(parsePage(file(tasks(job("a"), job("b")), "plan", []), files).page!, pictures).split("<script").length - 1, 0);
+  for (const [n, words] of [[1, "1 task left"], [2, "2 tasks left"]] as const) assert.ok(draw(tasks(...Array.from({ length: n }, (_, i) => job(`t${i}`)), gate())).includes(words), words);
+  staysText(text => tasks({ id: "a", title: text, who: [text.slice(0, 24)], doneWhen: text, sub: [{ what: text, done: 1, of: 2, note: text }], say: { to: text.slice(0, 24), text } }, { gate: text, decides: text, stop: { idea: text } }));
 });

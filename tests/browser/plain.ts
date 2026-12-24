@@ -10,7 +10,7 @@ const MARK = 40;
 /** Up to this height it is a line, like a progress bar. */
 const LINE = 8;
 /** What may be filled, and what holds a picture or a design of the reader's own app. */
-const FILLED = ".go,.retry,input", PICTURES = ".stage,.th,.still,.dev,.thm,img,svg";
+const FILLED = "a.go,button.go,.retry,input", PICTURES = ".stage,.th,.still,.dev,.thm,img,svg";
 
 /** The filled boxes that show now, with their part and size. */
 export const filledBoxes = (page: Page) => page.evaluate(async ({ MARK, LINE, FILLED, PICTURES }) => {
@@ -19,9 +19,9 @@ export const filledBoxes = (page: Page) => page.evaluate(async ({ MARK, LINE, FI
   const paper = getComputedStyle(document.body).backgroundColor;
   return [...new Set([...document.querySelectorAll("body *")].filter(element => element.getClientRects().length && !element.closest(PICTURES) && !element.matches(FILLED)).flatMap(element => ["", "::before", "::after"].flatMap(which => {
     const style = getComputedStyle(element, which || null), box = element.getBoundingClientRect();
-    if (style.visibility === "hidden" || (which && ["none", "normal"].includes(style.content))) return [];
+    if (style.visibility === "hidden" || style.display === "none" || (which && ["none", "normal"].includes(style.content))) return [];
     const width = which ? parseFloat(style.width) : box.width, height = which ? parseFloat(style.height) : box.height, colour = style.backgroundColor;
-    const filled = style.backgroundImage !== "none" || !(colour === paper || colour === "transparent" || /[,/] ?0\)$/.test(colour));
+    const filled = style.backgroundImage !== "none" || !(colour === paper || colour === "transparent" || /^rgba\(.*, 0\)$|\/ 0\)$/.test(colour));
     if (!filled || Math.min(width, height) <= LINE || Math.max(width, height) <= MARK) return [];
     return [`${element.closest("[data-part]")?.getAttribute("data-part") ?? "page"}: ${element.tagName.toLowerCase()}${[...element.classList].map(name => `.${name}`).join("")}${which} is filled (${Math.round(width)} × ${Math.round(height)})`];
   })))];
