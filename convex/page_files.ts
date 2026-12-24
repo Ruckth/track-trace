@@ -1,0 +1,34 @@
+import { sha256Hex } from "../shared/ticket-pages";
+import { deletePageFiles, pageAddress, pageFilesHost, pageFolder, storePageFile } from "./domain/page_files";
+import { internalJobAction } from "./functions";
+
+/**
+ * Tells a deployment's owner whether Convex and the page Worker work together:
+ * the same secret, a bucket, and a Worker that asks this deployment. It stores
+ * one small sample file and removes it again.
+ *   pnpm convex:local run page_files:check
+ */
+export const check = internalJobAction({
+  name: "page_files:check", args: {},
+  handler: async (): Promise<{ ok: boolean; result: Record<string, string> }> => {
+    if (!pageFilesHost()) return { ok: false, result: { settings: "PAGE_FILES_URL or PAGE_FILES_SECRET is missing" } };
+    const text = `<!doctype html><title>Sample</title><p>${crypto.randomUUID()}</p>`, bytes = new TextEncoder().encode(text);
+    const sha256 = await sha256Hex(bytes), folder = pageFolder("check", sha256), file = "index.html";
+    const key = (await sha256Hex(crypto.getRandomValues(new Uint8Array(32)))).slice(0, 43);
+    const result: Record<string, string> = {};
+    const step = async (name: string, expected: number, run: () => Promise<Response | void>) => {
+      try {
+        const response = await run();
+        const right = !response || response.status === expected && (expected !== 200 || await response.text() === text);
+        result[name] = right ? "ok" : `answered ${response.status} instead of ${expected}`;
+      } catch (error) { result[name] = error instanceof Error ? error.message : "failed"; }
+    };
+    await step("store", 201, () => storePageFile(folder, { path: file, sha256, contentType: "text/html; charset=utf-8", bytes: new Blob([bytes]) }));
+    await step("open with a pass", 200, async () => fetch(await pageAddress(key, folder)));
+    // No page has this key, so after the pass this deployment says no.
+    await step("closed when Convex says no", 404, async () => fetch(await pageAddress(key, folder, [], -1)));
+    await step("delete", 204, () => deletePageFiles(folder, [file]));
+    await step("gone", 404, async () => fetch(await pageAddress(key, folder)));
+    return { ok: Object.values(result).every(value => value === "ok"), result };
+  },
+});

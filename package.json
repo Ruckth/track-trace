@@ -96,6 +96,7 @@
     "eslint": "9.39.5",
     "eslint-plugin-react-hooks": "7.1.1",
     "fast-check": "4.10.2",
+    "miniflare": "5.20261216.0",
     "pixelmatch": "8.0.0",
     "playwright": "^1.61.1",
     "pngjs": "7.0.0",
@@ -104,6 +105,7 @@
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vite": "^6.0.5",
-    "vitest": "3.2.7"
+    "vitest": "3.2.7",
+    "wrangler": "4.176.0"
   }
 }

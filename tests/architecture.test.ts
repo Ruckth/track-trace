@@ -26,6 +26,9 @@ test("negative fixtures reject every forbidden dependency, including aliases and
     ["convex/x.ts", "server/x.ts", "../server/x"],
     ["api/x.ts", "src/x.ts", "../src/x"],
     ["server/x.ts", "src/x.ts", "@/x"],
+    ["workers/pages/x.ts", "convex/domain/x.ts", "../../convex/domain/x"],
+    ["workers/pages/x.ts", "server/x.ts", "../../server/x"],
+    ["convex/x.ts", "workers/pages/x.ts", "../workers/pages/x"],
   ];
   for (const [from, to, spec] of forbidden) {
     for (const statement of [`import { x } from "${spec}";`, `export { x } from "${spec}";`, `export * from "${spec}";`, `const x = import("${spec}");`]) {

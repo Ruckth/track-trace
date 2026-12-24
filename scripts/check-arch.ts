@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { httpRouteManifest, registrationPolicy } from "../convex/functions";
 
 export function sourceFiles(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap(item => item.name === "_generated" ? [] : item.isDirectory()
+  return readdirSync(dir, { withFileTypes: true }).flatMap(item => item.name === "_generated" || item.name.startsWith(".") ? [] : item.isDirectory()
     ? sourceFiles(resolve(dir, item.name)) : /\.(?:[cm]?[jt]s|tsx|jsx)$/.test(item.name) && !/\.d\.[cm]?ts$/.test(item.name) ? [resolve(dir, item.name)] : []);
 }
 
@@ -111,6 +111,9 @@ export function architectureErrors(root: string, sources: Map<string, string>, a
         if (from.startsWith("src/") && /^convex\/(react|browser|server)(\/|$)/.test(edge.spec) && !edge.typeOnly && (!adapter(from) || edge.reexport)) rule = "browser adapter";
         if (from.startsWith("convex/") && /^(src|server)\//.test(to)) rule = "Convex boundary";
         if (/^(api|server)\//.test(from) && to.startsWith("src/")) rule = "server boundary";
+        // The page Worker is a small program of its own: it may use shared code and nothing else, no package either.
+        if (from.startsWith("workers/") && !/^(shared|workers)\//.test(to)) rule = "Worker boundary";
+        if (!from.startsWith("workers/") && to.startsWith("workers/") && !edge.typeOnly) rule = "Worker boundary";
         if (from.startsWith("scripts/") && edge.spec === "convex/browser" && !edge.typeOnly && !SCRIPT_TRANSPORTS.has(from)) rule = "use connectTickets from scripts/ticket/sdk.ts";
         if (from.startsWith("convex/") && from !== "convex/functions.ts" && !edge.typeOnly && /^convex\/_generated\/server\./.test(to)) rule = "registration constructor";
         // Raw generic constructors are never imported outside the policy module.
@@ -125,7 +128,7 @@ export function architectureErrors(root: string, sources: Map<string, string>, a
 }
 
 export function checkArchitecture(root: string) {
-  const sources = new Map(["shared", "src", "convex", "server", "api", "scripts"].flatMap(dir => sourceFiles(resolve(root, dir)))
+  const sources = new Map(["shared", "src", "convex", "server", "api", "scripts", "workers"].flatMap(dir => sourceFiles(resolve(root, dir)))
     .map(file => [file, readFileSync(file, "utf8")]));
   // Generated modules are terminal transport contracts, not application entry points.
   for (const file of readdirSync(resolve(root, "convex/_generated"))) {

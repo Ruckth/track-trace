@@ -12,6 +12,6 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["vite.config.ts", "api/**/*.ts", "scripts/**/*.ts", "server/**/*.ts", "convex/**/*.ts", "shared/**/*.ts",
+  "include": ["vite.config.ts", "api/**/*.ts", "scripts/**/*.ts", "server/**/*.ts", "convex/**/*.ts", "shared/**/*.ts", "workers/**/*.ts",
     "src/lib/customer-copy.ts", "src/lib/language.ts", "src/lib/shared-copy.ts", "src/lib/text-files.ts"]
 }
