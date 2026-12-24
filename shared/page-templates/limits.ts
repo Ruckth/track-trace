@@ -30,6 +30,10 @@ export const TEMPLATE_LIMITS = {
   stateMeans: 90,
   ask: 80,
   answer: 160,
+  /** What to do after a question, what nobody knows yet, and the name of a person. */
+  helpSteps: 4,
+  openAsk: 90,
+  person: 24,
   sectionId: 30,
   steps: 100,
   /** More steps than this in one section is a warning, not an error. */
@@ -91,6 +95,8 @@ export const TEMPLATE_LIMITS = {
   /** The small image of one place before its action. */
   was: 8 * 1024,
   jsonBytes: 200 * 1024,
+  /** The drawn page, packed and without its pictures. More is a warning: it opens slowly on a phone. */
+  pageBytes: { guide: 30 * 1024, plan: 45 * 1024, result: 30 * 1024, check: 30 * 1024 },
 } as const;
 
 /** A picture on a template page keeps enough pixels to stay sharp when the page zooms in. */

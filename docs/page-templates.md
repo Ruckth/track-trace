@@ -66,7 +66,7 @@ correct one, publish again and remove the old one. More in
 | `steps` | `sections: [{ id?, name?, items: [step] }]` |
 | `start` | `items: [{ label, more?, icon, section }]`, up to three shortcuts to a section `id` |
 | `states` | `items: [{ name, means, colour, icon }]`, what each status in the app means |
-| `help` | `items: [{ ask, answer, section? }]` |
+| `help` | `items: [{ ask, answer, icon?, tested?, steps?, look?, open?, section? }]`: see [If this happens](#if-this-happens) |
 | `heat` | `places`, `kinds`, `items` and `note?`: see [What is wrong](#what-is-wrong-the-table-of-a-check) |
 | `compare` | `items: [{ before: { picture, text }, after: { picture, text } }]` |
 | `numbers` | `items: [{ label, now, to, unit, note? }]` |
@@ -171,6 +171,27 @@ which only exists on the disposable backend.
 Use sample data in pictures. Never show a real customer, phone number or account.
 
 Limits are in `shared/page-templates/limits.ts`. They are short on purpose.
+
+## If this happens
+
+`help` stands in a Guide and in a Plan. One question is open at a time: under the question on a phone,
+beside the list on a computer.
+
+```json
+{ "type": "help", "items": [{ "ask": "Paid in two ways", "icon": "wallet",
+  "answer": "Type it in by hand", "tested": false,
+  "steps": ["Make the document", "Come back and press **Done**"],
+  "look": { "picture": "todo.png", "target": "text:Done" },
+  "open": { "ask": "Who types it in?", "who": "The shop" } }] }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `steps` | What to do, in order, up to four |
+| `look` | One place on a screen: your own `picture`, or `open` and `target` on the app, as in a Check |
+| `tested` | `true` says "Tested", `false` says "Not tried yet". Left out: the page says nothing about it |
+| `open` | A question nobody can answer yet, and who should |
+| `section` | Only in a Guide: "Show me how" jumps to that section |
 
 ## What is wrong: the table of a Check
 

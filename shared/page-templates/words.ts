@@ -79,6 +79,10 @@ export const PAGE_WORDS = {
   sameCell: { th: "ปัญหาในช่องเดียวกัน", en: "Problems in the same place" },
   done: { th: "เสร็จแล้ว", en: "Done" },
   notDone: { th: "ยังไม่เสร็จ", en: "Not yet" },
+  tested: { th: "ทดสอบแล้ว", en: "Tested" },
+  notTried: { th: "ยังไม่ได้ลองจริง", en: "Not tried yet" },
+  answerFrom: { th: "รอคำตอบจาก", en: "Waiting for" },
+  wholeScreen: { th: "ดูทั้งหน้าจอ", en: "Whole screen" },
   newTab: { th: "เปิดแท็บใหม่", en: "opens in a new tab" },
 } as const satisfies Record<string, Record<PageLanguage, string>>;
 export type PageWord = keyof typeof PAGE_WORDS;

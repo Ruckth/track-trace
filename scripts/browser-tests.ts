@@ -75,6 +75,7 @@ async function main() {
           "tests/browser/encoders.test.ts",
           "tests/browser/page-templates.test.ts",
           "tests/browser/page-plans.test.ts",
+          "tests/browser/page-parts.test.ts",
           "tests/browser/page-checks.test.ts",
           "tests/browser/page-worker.test.ts",
           "tests/browser/page-tools.test.ts",

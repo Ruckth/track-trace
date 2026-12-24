@@ -10,6 +10,7 @@ import type { Browser } from "playwright";
 import sharp from "sharp";
 import { TAKEN_FOLDER, type Act, type Box, type PageDevice, type PageLanguage, type PerLanguage, type Taken } from "../../shared/page-templates/types";
 import { TEMPLATE_LIMITS } from "../../shared/page-templates/limits";
+import { looksOf } from "../../shared/page-templates/looks";
 import { prepareTemplatePicture } from "../../shared/node/template-picture";
 import { sha256Hex } from "../../shared/ticket-pages";
 import { suggestion } from "../../shared/ticket-steps";
@@ -22,13 +23,15 @@ import { loadStage, type PageStage } from "./stage-file";
 type DraftMove = { act?: Act; picture?: string; target?: PerLanguage<string>; in?: PerLanguage<string>; value?: PerLanguage<string>; file?: string; taken?: PerLanguage<Taken> };
 type DraftScreen = { as?: string; device: PageDevice; lang?: PageLanguage };
 type DraftLook = DraftMove & { open?: string; tap?: PerLanguage<string>[] };
-type Draft = { screen?: DraftScreen; parts: { sections?: { items: { open?: string; moves: DraftMove[] }[] }[]; type?: string; places?: { id: string; screen?: DraftScreen }[]; items?: { place?: string; status?: string; before?: DraftLook; after?: DraftLook }[] }[] };
+/** A problem of a Check knows its screen and whether it is solved. */
+type DraftItem = { place?: string; status?: string };
+type Draft = { screen?: DraftScreen; parts: { sections?: { items: { open?: string; moves: DraftMove[] }[] }[]; type?: string; places?: { id: string; screen?: DraftScreen }[] }[] };
 /** `loose`: for each move, the places on its picture that are other ones each time. */
 type Kept = { taken: Taken[]; warnings: string[]; loose?: Box[][] };
 type Memory = Record<string, Kept>;
 type Asked = { at: string; move: DraftMove };
-/** One screen that is opened, and what happens there. A problem of a Check has only one thing to look at, after `taps`. */
-type Visit = { open: string; at: string; moves: Asked[]; screen?: DraftScreen; look?: { side: "before" | "after"; taps: PerLanguage<string>[]; solved: boolean } };
+/** One screen that is opened, and what happens there. A place that a part looks at is one thing, after `taps`. */
+type Visit = { open: string; at: string; moves: Asked[]; screen?: DraftScreen; look?: { side: string; taps: PerLanguage<string>[]; solved: boolean } };
 
 /** Raise it when the same instructions give other pictures or places than before. */
 const TOOL = 1;
@@ -60,13 +63,11 @@ function wanted(draft: Draft) {
       if (own !== undefined) words.push({ ...asked, picture: own }); else visits[visits.length - 1].moves.push(asked);
     });
   })));
-  draft.parts.forEach((part, p) => part.type === "heat" && part.items?.forEach((item, i) => {
-    for (const side of ["before", "after"] as const) {
-      const move = item[side], at = `parts[${p}].items[${i}].${side}`;
-      if (move?.target === undefined) continue;
-      if (move.picture !== undefined) words.push({ at, move, picture: move.picture });
-      else visits.push({ open: move.open!, at: `${at}.open`, moves: [{ at, move }], screen: part.places?.find(place => place.id === item.place)?.screen, look: { side, taps: move.tap ?? [], solved: item.status !== "planned" } });
-    }
+  draft.parts.forEach((part, p) => looksOf<DraftLook, DraftItem>(part).forEach(({ at: inside, side, look: move, item }) => {
+    const at = `parts[${p}]${inside}`;
+    if (move.target === undefined) return;
+    if (move.picture !== undefined) words.push({ at, move, picture: move.picture });
+    else visits.push({ open: move.open!, at: `${at}.open`, moves: [{ at, move }], screen: part.places?.find(place => place.id === item.place)?.screen, look: { side, taps: move.tap ?? [], solved: part.type === "heat" && item.status !== "planned" } });
   }));
   return { visits: visits.filter(visit => visit.moves.length), words };
 }

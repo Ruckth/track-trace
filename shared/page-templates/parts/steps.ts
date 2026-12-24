@@ -3,7 +3,7 @@ import { html, jsonAttribute } from "../html";
 import type { IconName } from "../icon-names";
 import { TALL } from "../limits";
 import { PAGE_WORDS } from "../words";
-import type { Act, Step, StepsPart, View } from "../types";
+import type { Act, Box, Step, StepsPart, View, Words } from "../types";
 
 const ACT_ICONS: Record<Act, IconName> = {
   look: "eye", tap: "pointer", type: "keyboard", switch: "toggle-right", check: "square-check-big", pick: "circle-check",
@@ -23,8 +23,13 @@ function actIcon(draw: Drawing, picture: string, act: Act): IconName {
 
 /** The part of the picture a step is about, with a frame around every place. */
 function still(draw: Drawing, step: Step, views: readonly View[]) {
-  const name = views[0].picture, picture = draw.picture(name), tall = isTall(draw, name), shape = tall ? 1.7 : 0.62;
-  const boxes = views.filter(view => view.picture === name).map(view => view.spot);
+  const name = views[0].picture;
+  return drawStill(draw, name, views.filter(view => view.picture === name).map(view => view.spot), step.alt ?? step.do);
+}
+
+/** `shapes`: height by width of the part that shows, for a phone picture and for a wide one. */
+export function drawStill(draw: Drawing, name: string, boxes: readonly Box[], alt: Words, shapes = { tall: 1.7, wide: 0.62 }) {
+  const picture = draw.picture(name), tall = isTall(draw, name), shape = tall ? shapes.tall : shapes.wide;
   const left = Math.min(...boxes.map(box => box[0])), top = Math.min(...boxes.map(box => box[1]));
   const right = Math.max(...boxes.map(box => box[0] + box[2])), bottom = Math.max(...boxes.map(box => box[1] + box[3]));
   let width = tall ? 100 : limit((right - left) * 1.25, 38, 100);
@@ -34,7 +39,7 @@ function still(draw: Drawing, step: Step, views: readonly View[]) {
     width = Math.min(100, height * picture.height / picture.width / shape);
   }
   const x = limit((left + right) / 2 - width / 2, 0, 100 - width), y = limit((top + bottom) / 2 - height / 2, 0, Math.max(0, 100 - height));
-  return html`<span class="still" style="aspect-ratio:${round(1 / shape)}"><img src="${draw.source(name)}" data-picture="${name}" loading="lazy" decoding="async"${draw.attributes({ alt: step.alt ?? step.do })} style="width:${round(1e4 / width)}%;left:${round(-x / width * 100)}%;top:${round(-y / height * 100)}%">${
+  return html`<span class="still" style="aspect-ratio:${round(1 / shape)}"><img src="${draw.source(name)}" data-picture="${name}" loading="lazy" decoding="async"${draw.attributes({ alt })} style="width:${round(1e4 / width)}%;left:${round(-x / width * 100)}%;top:${round(-y / height * 100)}%">${
     boxes.map(box => html`<i style="left:${round((box[0] - x) / width * 100)}%;top:${round((box[1] - y) / height * 100)}%;width:${round(box[2] / width * 100)}%;height:${round(box[3] / height * 100)}%"></i>`)}</span>`;
 }
 

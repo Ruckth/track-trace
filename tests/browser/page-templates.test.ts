@@ -244,7 +244,8 @@ for (const engine of engines) test(`a guide in two languages, by touch and by ke
   }
   await frame.getByRole("link", { name: "Set it up" }).tap();
   await at("1/5 · Set it up");
-  await frame.getByText("The payment fails").tap();
+  // The first answer is open already.
+  assert.equal(await frame.getByRole("button", { name: "The payment fails" }).getAttribute("aria-expanded"), "true");
   await frame.getByRole("link", { name: "Show me how" }).focus();
   await page.keyboard.press("Enter");
   await at("4/5 · Pay");
@@ -281,12 +282,13 @@ for (const [device, colorScheme] of [[phone, "light"], [computer, "dark"]] as co
   const sheet = await page.evaluate(() => ({
     pictures: [...document.querySelectorAll<HTMLImageElement>(".still img")].filter(image => image.getClientRects().length).map(image => image.complete && image.naturalWidth > 0),
     cut: [...document.querySelectorAll(".stills li")].filter(item => getComputedStyle(item).breakInside !== "avoid" || item.getBoundingClientRect().height > 900).length,
-    answer: document.querySelector(".q p")!.getClientRects().length > 0, buttons: [...document.querySelectorAll("button")].filter(button => button.getClientRects().length).length,
+    answer: document.querySelector(".then p")!.getClientRects().length > 0, buttons: [...document.querySelectorAll("button:not(.ask button)")].filter(button => button.getClientRects().length).length,
     paper: getComputedStyle(document.body).backgroundColor,
   }));
   assert.deepEqual(sheet, { pictures: [true, true, true, true, true], cut: 0, answer: true, buttons: 0, paper: "rgb(255, 255, 255)" });
   await page.evaluate(() => dispatchEvent(new Event("afterprint")));
   assert.equal(await page.locator("details[open]").count(), 0);
+  assert.equal(await page.locator(".then.now").count(), 1);
   assert.deepEqual(errors, []);
 });
 
@@ -295,8 +297,8 @@ test("a filled box is found, and an action button is not", async () => {
   const { page } = await open("chromium", "guide", { ...computer, colorScheme: "dark", reducedMotion: "reduce" });
   await page.locator(".cap .do").waitFor();
   assert.deepEqual(await filledBoxes(page), []);
-  await page.addStyleTag({ content: ".q{background:#4d4517}.states li::before{content:'';width:60px;height:20px;background:linear-gradient(red,red)}" });
-  assert.deepEqual((await filledBoxes(page)).map(box => box.replace(/ \(.*/, "")), ["states: li.green::before is filled", "states: li.amber::before is filled", "help: details.q is filled"]);
+  await page.addStyleTag({ content: ".then{background:#4d4517}.states li::before{content:'';width:60px;height:20px;background:linear-gradient(red,red)}" });
+  assert.deepEqual((await filledBoxes(page)).map(box => box.replace(/ \(.*/, "")), ["states: li.green::before is filled", "states: li.amber::before is filled", "help: div.then.now is filled"]);
 });
 
 test("the app says where a guide begins", async () => {
