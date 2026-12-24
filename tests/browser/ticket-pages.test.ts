@@ -11,6 +11,7 @@ import { questionCopy } from "../../src/features/questions/question-copy";
 import { api } from "../../convex/_generated/api";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { TEMPLATE_SANDBOX, templateFormData } from "../../shared/ticket-pages";
+import { checkContent } from "../check-sample";
 import { expectAccessible } from "./a11y";
 import { answer, baseURL, convex, copy, open, openPart, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
 
@@ -114,6 +115,22 @@ for (const [language, viewport] of [["en", { width: 1280, height: 800 }], ["th",
     } finally { await context.close(); }
   });
 }
+
+test("staff open a Check, see what is left and go back with one press", async () => {
+  const { page, context, token, errors } = await open(await browsers.get(), "staff", "en", undefined, { viewport: { width: 390, height: 844 } });
+  try {
+    const id = seed.tickets[1], published = await publish(token, id, undefined, () => checkContent()), { title } = published;
+    await page.goto(`${baseURL}/staff?project=${published.project}&ticket=${id}&page=${published.pageId}`);
+    const viewer = page.getByRole("dialog", { name: title }), shown = viewer.frameLocator("iframe");
+    await shown.getByText("22 problems found").waitFor();
+    await shown.getByRole("button", { name: "After fixes" }).click();
+    await shown.getByText("3 left of 22").waitFor();
+    await viewer.getByRole("button", { name: "Back to the Ticket" }).click();
+    await viewer.waitFor({ state: "hidden" });
+    await page.locator("#staff-ticket-detail").waitFor();
+    assert.deepEqual(real(errors), []);
+  } finally { await context.close(); }
+});
 
 test("a customer sees no trace of a Result that only staff can open", async () => {
   const staff = seed.sessions[0], id = seed.tickets[1];

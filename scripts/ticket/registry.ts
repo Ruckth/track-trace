@@ -245,7 +245,7 @@ export const COMMAND_REGISTRY = [
     authentication: "none",
     interactive: false,
     arguments: [
-      { name: "template", description: "guide, plan or result.", required: true },
+      { name: "template", description: "guide, plan, result or check.", required: true },
       { name: "folder", description: "Where to put the content file.", required: true },
     ],
     options: [{ name: "--own-pictures", description: "An example with picture files of your own instead of names on the app's screens." }],

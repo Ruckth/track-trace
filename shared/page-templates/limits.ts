@@ -74,6 +74,16 @@ export const TEMPLATE_LIMITS = {
   payments: 4,
   chips: 12,
   techRows: 12,
+  /** What is wrong: the table and one problem. */
+  heatPlaces: 12,
+  heatKinds: 6,
+  heatItems: 60,
+  heatName: 40,
+  heatKind: 24,
+  heatLabel: 24,
+  heatText: 140,
+  /** What the command presses before it looks. */
+  taps: 6,
   /** A name on the screen, a typed value and an address in the app. */
   target: 160,
   value: 300,

@@ -1,0 +1,28 @@
+{
+  "template": "check", "version": 1,
+  "title": "ตรวจหน้าจอแจ้งปัญหา", "summary": "ดูว่าลูกค้าแจ้งปัญหาเองได้ไหม และเจ้าหน้าที่หาเรื่องเจอไหม", "date": "2026-12-24",
+  "screen": { "as": "customer", "device": "phone", "lang": "th" },
+  "parts": [
+    { "type": "heat",
+      "places": [
+        { "id": "home", "name": "หน้าแรก", "who": "ลูกค้า" },
+        { "id": "form", "name": "ฟอร์มแจ้งปัญหา", "who": "ลูกค้า" },
+        { "id": "queue", "name": "คิว Ticket", "who": "เจ้าหน้าที่", "screen": { "as": "staff", "device": "computer", "lang": "th" } }
+      ],
+      "kinds": [
+        { "id": "read", "name": "อ่านง่าย" }, { "id": "use", "name": "ใช้ง่าย" }, { "id": "missing", "name": "ครบ" }
+      ],
+      "items": [
+        { "place": "home", "kind": "read", "level": "small", "status": "planned", "label": "ไอคอนไม่มีชื่อ",
+          "problem": "ไอคอนมุมขวาบนไม่บอกว่าเปลี่ยนภาษาได้ที่นี่", "fix": "เขียนชื่อปุ่มไว้ข้างไอคอน",
+          "before": { "open": "scene:home", "target": "button:บัญชีและภาษา" } },
+        { "place": "form", "kind": "use", "level": "medium", "status": "planned", "label": "ถามหลายข้อพร้อมกัน",
+          "problem": "ช่องรายละเอียดถามสามข้อในช่องเดียว", "fix": "ถามทีละข้อ แต่ละข้อมีช่องของตัวเอง",
+          "before": { "open": "scene:home", "tap": ["button:แจ้งปัญหา"], "target": "field:รายละเอียด (ไม่บังคับ)" } },
+        { "place": "queue", "kind": "missing", "level": "small", "status": "planned", "label": "ไม่บอกว่าค้นอะไรได้",
+          "problem": "ช่องนี้เขียนแค่ “ค้นหา” ไม่บอกว่าค้นอะไรได้", "fix": "เขียนตัวอย่างไว้ในช่อง",
+          "before": { "open": "scene:ticket-new", "target": "field:ค้นหา Ticket ใน SHOP" } }
+      ] },
+    { "type": "checks", "checked": ["สามหน้าจอ กับข้อมูลตัวอย่าง ภาษาไทย"], "notChecked": ["ภาษาอังกฤษ", "ไอโฟนรุ่นเก่า"] }
+  ]
+}

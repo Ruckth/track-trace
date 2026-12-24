@@ -45,6 +45,16 @@ export async function playPage(browser: Browser, html: string, pictures: readonl
         await frame.locator(".lay.on img").first().evaluate(image => (image as HTMLImageElement).decode()).catch(() => { problems.add(`step ${index + 1} shows no picture${language ? " in English" : ""}`); });
       }
     }
+    // A Check: every problem, when it was found and after the fixes.
+    const found = await frame.locator("[data-part=heat] .all tbody tr").count();
+    // First through all of them, then back again with the fixes.
+    for (const moment of found ? await frame.locator(".when").count() ? [0, 1] : [0] : []) {
+      if (moment) await frame.locator(".when button").nth(1).click();
+      for (let index = 0; index < found; index++) {
+        await frame.locator(".lay.on img").first().evaluate(image => (image as HTMLImageElement).decode()).catch(() => { problems.add(`problem ${moment ? found - index : index + 1} shows no picture${moment ? " after the fixes" : ""}`); });
+        if (index < found - 1) await frame.locator(".info .ctl button").nth(moment ? 0 : 1).click();
+      }
+    }
     const wide = await frame.locator("html").evaluate(root => root.scrollWidth - innerWidth);
     if (wide > 1) problems.add(`the page is ${wide} points wider than a phone`);
   } catch (error) {

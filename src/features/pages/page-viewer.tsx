@@ -18,8 +18,8 @@ import { PageFrame } from "./page-frame";
 import { SharePage } from "./share-page";
 
 /** A template page over the Ticket, on the whole screen. Back and the close button lead to the Ticket. */
-export function PageViewer({ ticket, pageId, step, staff, onNewIssue, onOpenAsk, onClose }: {
-  ticket: Ticket; pageId: Id<"ticketPages">; step?: string; staff: boolean; onNewIssue?: () => void; /** Answers the questions of a plan. */ onOpenAsk?: (askId: string) => void; onClose: () => void;
+export function PageViewer({ ticket, pageId, step, staff, back, onNewIssue, onOpenAsk, onClose }: {
+  ticket: Ticket; pageId: Id<"ticketPages">; step?: string; staff: boolean; /** Words for the way back to the Ticket, for staff. */ back?: string; onNewIssue?: () => void; /** Answers the questions of a plan. */ onOpenAsk?: (askId: string) => void; onClose: () => void;
 }) {
   const { t, language } = useI18n();
   const copy = usePageCopy();
@@ -31,7 +31,7 @@ export function PageViewer({ ticket, pageId, step, staff, onNewIssue, onOpenAsk,
   // Staff can try the choices themselves until the customer has answered. After that everybody sees the plan that was chosen.
   const show = live && (answered || onOpenAsk) ? { page: 1 as const, ...pageChoices(live.questions ?? [], live.answers ?? []) } : undefined;
   // What the reader can do next, right under what they just read.
-  const next: ReactNode = !staff && (page?.template === "result" ? <FixedCheck ticket={ticket} />
+  const next: ReactNode = staff ? page?.template === "check" && back && <Button type="button" variant="outline" className="w-full" onClick={onClose}>{back}</Button> : (page?.template === "result" ? <FixedCheck ticket={ticket} />
     : live && onOpenAsk ? <Button type="button" variant={answered ? "outline" : "default"} className="w-full" onClick={() => onOpenAsk(live.id)}><ListChecks aria-hidden />{answered ? copy.yourAnswers : copy.answer(live.questionCount)}</Button>
     : page?.template === "guide" && onNewIssue && <Button type="button" className="w-full" onClick={onNewIssue}><Plus aria-hidden />{t("newTicket")}</Button>);
   return <Dialog open fill placement="fullscreen" title={title} onOpenChange={open => { if (!open) onClose(); }}

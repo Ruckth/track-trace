@@ -93,6 +93,7 @@ const en = {
   requeuePurgeConfirm: "Requeue deletion",
   purgeTicket: (reference: string) => `Ticket ${reference}`,
   openArchived: "Open in archive",
+  backToTicket: "Back to the Ticket",
 };
 
 const th: typeof en = {
@@ -181,6 +182,7 @@ const th: typeof en = {
   requeuePurgeConfirm: "จัดคิวการลบ",
   purgeTicket: reference => `Ticket ${reference}`,
   openArchived: "เปิดในคลัง",
+  backToTicket: "กลับไปที่ Ticket",
 };
 
 export type StaffCopy = typeof en;

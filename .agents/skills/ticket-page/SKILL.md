@@ -1,6 +1,6 @@
 ---
 name: ticket-page
-description: Makes a page for a Track Trace Ticket from one JSON file, for example a how-to guide, a plan with a design people can try, or what changed after work is done. Use when somebody asks for a page, a guide, a plan, a design to look at, a result page or pictures of finished work on a Ticket.
+description: Makes a page for a Track Trace Ticket from one JSON file, for example a how-to guide, a plan with a design people can try, a check of what is wrong on some screens, or what changed after work is done. Use when somebody asks for a page, a guide, a plan, a design to look at, an audit, a result page or pictures of finished work on a Ticket.
 ---
 
 # Ticket page
@@ -16,6 +16,7 @@ write HTML, capture scripts or positions. Only a plan has one HTML file, its des
 | How do I …? A manual, a guide, training | `guide` | [guide.md](guide.md) |
 | What will it look like, what will you build, what does it cost? A design to try, a choice to make | `plan` | [plan.md](plan.md) |
 | What changed, what was done, proof of finished work | `result` | [result.md](result.md) |
+| What is wrong on these screens? An audit, a review, a test of an app with several problems | `check` | [check.md](check.md) |
 
 Read only the file of the template you need. Another kind of page: publish your own HTML
 with `page publish <TICKET> page.html`.

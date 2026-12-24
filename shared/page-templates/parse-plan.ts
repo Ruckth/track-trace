@@ -20,7 +20,7 @@ type PlanPart = DesignPart | DecisionsPart | MergePart | FlowPart | StagesPart |
 const icon = (check: Checker, at: string, value: unknown) => check.choice(`${at}.icon`, value, PAGE_ICONS, "icon") ?? "circle";
 
 /** A short name inside the file. It is never shown. */
-function id(check: Checker, at: string, value: unknown, seen?: Set<string>) {
+export function shortName(check: Checker, at: string, value: unknown, seen?: Set<string>) {
   if (typeof value !== "string" || value.length > LIMIT.id || !/^[A-Za-z][A-Za-z0-9_-]*$/.test(value)) {
     check.fail(at, value === undefined ? "is missing" : `must be a short name such as "pay": letters, numbers, "-" and "_", at most ${LIMIT.id}`);
     return "";
@@ -88,7 +88,7 @@ export function readDesign(check: PlanReader, at: string, input: Fields): Omit<D
     if (entries.length > LIMIT.designScreens) check.fail(`${at}.screens`, `has ${entries.length} screens; the limit is ${LIMIT.designScreens}`);
     for (const [name, value] of entries.slice(0, LIMIT.designScreens)) {
       const place = `${at}.screens.${name}`, screen = check.fields(place, value, ["on", "name", "note", "set", "do", "when"]);
-      id(check, place, name);
+      shortName(check, place, name);
       const set = state(check, `${place}.set`, screen.set), list = todo(check, `${place}.do`, screen.do), only = when(check, `${place}.when`, screen.when);
       screens[name] = {
         on: check.choice(`${place}.on`, screen.on, PAGE_DEVICES, "device") ?? "phone",
@@ -122,10 +122,10 @@ function readDecisions(check: PlanReader, at: string, input: Fields): Omit<Decis
     const question = check.fields(place, value, ["id", "prompt", "show", "options"]), options = new Set<string>();
     if (question.show !== undefined && typeof question.show !== "string") check.fail(`${place}.show`, "must be the name of a screen");
     return {
-      id: id(check, `${place}.id`, question.id, seen), prompt: check.words(`${place}.prompt`, question.prompt, LIMIT.prompt),
+      id: shortName(check, `${place}.id`, question.id, seen), prompt: check.words(`${place}.prompt`, question.prompt, LIMIT.prompt),
       ...(typeof question.show === "string" ? { show: question.show } : {}),
       options: check.list(`${place}.options`, question.options, { min: 2, max: LIMIT.options }, (item, spot) => {
-        const option = check.fields(spot, item, ["id", "label", "hint", "icon", "colour", "recommended"]), name = id(check, `${spot}.id`, option.id, options);
+        const option = check.fields(spot, item, ["id", "label", "hint", "icon", "colour", "recommended"]), name = shortName(check, `${spot}.id`, option.id, options);
         if (name === "unsure" || name === "other") check.fail(`${spot}.id`, `"${name}" is always there by itself`);
         if (option.colour !== undefined && (typeof option.colour !== "string" || !/^#[0-9a-f]{6}$/i.test(option.colour))) check.fail(`${spot}.colour`, 'must be a colour such as "#a8325f"');
         return {
@@ -159,7 +159,7 @@ function readFlow(check: PlanReader, at: string, input: Fields): Omit<FlowPart, 
   const nodes = check.list(`${at}.nodes`, input.nodes, { min: 2, max: LIMIT.nodes }, (value, place) => {
     const node = check.fields(place, value, ["id", "lane", "icon", "label", "note"]), lane = check.number(`${place}.lane`, node.lane, { max: Math.max(0, lanes.length - 1) });
     if (!Number.isInteger(lane)) check.fail(`${place}.lane`, "must be a whole number: 0 is the first lane");
-    return { id: id(check, `${place}.id`, node.id, seen), lane, icon: icon(check, place, node.icon), label: check.words(`${place}.label`, node.label, LIMIT.nodeLabel), note: check.words(`${place}.note`, node.note, LIMIT.screenNote) };
+    return { id: shortName(check, `${place}.id`, node.id, seen), lane, icon: icon(check, place, node.icon), label: check.words(`${place}.label`, node.label, LIMIT.nodeLabel), note: check.words(`${place}.note`, node.note, LIMIT.screenNote) };
   });
   const order = nodes.map(node => node.id), used = new Set<string>();
   const routes = check.list(`${at}.routes`, input.routes, { max: LIMIT.flowRoutes }, (value, place) => {
@@ -189,7 +189,7 @@ function readMoney(check: PlanReader, at: string, input: Fields): Omit<MoneyPart
     if (fixed && item.on !== undefined) check.fail(`${place}.on`, 'is not used with "fixed": it is always included');
     if (only && (fixed || item.on !== undefined)) check.fail(`${place}.when`, 'follows an answer, so leave out "fixed" and "on"');
     return {
-      id: id(check, `${place}.id`, item.id, seen), icon: icon(check, place, item.icon), label: check.words(`${place}.label`, item.label, LIMIT.optionLabel), ...check.optional(place, item, { hint: LIMIT.optionHint }),
+      id: shortName(check, `${place}.id`, item.id, seen), icon: icon(check, place, item.icon), label: check.words(`${place}.label`, item.label, LIMIT.optionLabel), ...check.optional(place, item, { hint: LIMIT.optionHint }),
       price, fixed, on: item.on === undefined ? false : check.flag(`${place}.on`, item.on),
       ...(item.per === undefined ? {} : { per: check.choice(`${place}.per`, item.per, MONEY_PER, "period") ?? "month" as const }), ...(only ? { when: only } : {}),
     };

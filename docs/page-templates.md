@@ -10,6 +10,7 @@ Plan is a small HTML file of your own.
 | `guide` | How to do something, step by step. Always in Thai, with English beside it when you want | `steps` |
 | `plan` | What will be built: a design to try, choices, how it works, what it costs | `design` or `flow` |
 | `result` | What changed after work is done | `checks`, and `steps` or `compare` |
+| `check` | What is wrong on some screens, and what is left after the fixes | `heat` and `checks` |
 
 ## Make one
 
@@ -66,6 +67,7 @@ correct one, publish again and remove the old one. More in
 | `start` | `items: [{ label, more?, icon, section }]`, up to three shortcuts to a section `id` |
 | `states` | `items: [{ name, means, colour, icon }]`, what each status in the app means |
 | `help` | `items: [{ ask, answer, section? }]` |
+| `heat` | `places`, `kinds`, `items` and `note?`: see [What is wrong](#what-is-wrong-the-table-of-a-check) |
 | `compare` | `items: [{ before: { picture, text }, after: { picture, text } }]` |
 | `numbers` | `items: [{ label, now, to, unit, note? }]` |
 | `checks` | `checked: [text]`, `notChecked: [text]`. `notChecked` is never empty: say what nobody looked at |
@@ -158,6 +160,34 @@ Use sample data in pictures. Never show a real customer, phone number or account
 
 Limits are in `shared/page-templates/limits.ts`. They are short on purpose.
 
+## What is wrong: the table of a Check
+
+A row is a screen, a column is a kind of problem. A cell shows its worst problem by name and
+colour. Pressing it shows the screen with the place marked. **After fixes** shows what is left.
+
+```json
+{ "type": "heat", "note": "Fixes are in pull request #12.",
+  "places": [{ "id": "queue", "name": "Queue", "who": "Staff", "screen": { "as": "staff", "device": "computer" } }],
+  "kinds": [{ "id": "read", "name": "Easy to read" }],
+  "items": [{ "place": "queue", "kind": "read", "level": "serious", "status": "fixed",
+    "label": "Price cut off", "problem": "The last digits are missing.", "fix": "The whole price fits.",
+    "before": { "picture": "queue-before.png", "spot": [60, 20, 18, 6] },
+    "after": { "open": "/staff", "tap": ["button:Filters"], "target": "text:฿1,200" } }] }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `level` | `serious`, `medium` or `small` |
+| `status` | `fixed`, `half` (some of it) or `planned`. `fixed` and `half` need `after` |
+| `before`, `after` | Your own `picture` with a `spot`, or `open` and `target` on the app. `tap` presses things first |
+| `screen` on a place | Only when somebody else, or another device, looks at that screen |
+
+- The page counts and sorts: worst screen first, worst problem first. `half` still counts as left.
+- A cell without a problem says OK. Only list a kind of problem when you looked for it on every screen.
+- While nothing is fixed, the page has one moment and shows the plan under each problem.
+- The picture of a problem is a record. It is taken once and stays in `.look/`, also after the
+  fix. When it is taken new and the problem is not `planned` any more, the command warns.
+
 ## The live design of a Plan
 
 `design.html` stands next to `plan.json`. [plan.md](../.agents/skills/ticket-page/plan.md) has the
@@ -200,6 +230,7 @@ message between the two:
 | --- | --- |
 | `shared/page-templates/parse.ts`, `checker.ts`, `limits.ts` | What a content file may say, and the message for each mistake |
 | `shared/page-templates/html.ts` | The only way to make HTML. It escapes everything |
+| `shared/page-templates/heat.ts` | The order and the count of problems |
 | `shared/page-templates/render.ts`, `parts/`, `draw.ts` | One HTML text from a page and its pictures |
 | `shared/page-templates/client/`, `style/` | Motion and styles. Each page carries only what its parts use |
 | `shared/node/template-picture.ts` | Size, format and background colours of a picture |

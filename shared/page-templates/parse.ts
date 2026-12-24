@@ -4,13 +4,15 @@ import { Checker } from "./checker";
 import { plainText } from "./html";
 import { PAGE_ICONS } from "./icon-names";
 import { TEMPLATE_LIMITS as LIMIT } from "./limits";
+import { heatOrder } from "./heat";
+import { HEAT_FIELDS, readHeat } from "./parse-heat";
 import { checkPlan, PLAN_PARTS } from "./parse-plan";
 import {
-  ACTS, AREA_KINDS, LANGUAGES, PAGE_DEVICES, STATE_COLOURS, TARGET_KINDS, type Act, type Box, type ChecksPart, type ComparePart, type HelpPart, type LinksPart, type Move, type NeedsPart, type NumbersPart,
+  ACTS, AREA_KINDS, LANGUAGES, PAGE_DEVICES, STATE_COLOURS, TARGET_KINDS, type Act, type Box, type ChecksPart, type ComparePart, type HelpPart, type LinksPart, type Look, type Move, type NeedsPart, type NumbersPart,
   type PageLanguage, type PagePart, type ParsedPage, type PartType, type PictureSize, type Shot, type StartPart, type StatesPart, type Step, type StepsPart, type TemplateName, type TemplatePage, type View,
 } from "./types";
 
-export const TEMPLATES: readonly TemplateName[] = ["guide", "plan", "result"];
+export const TEMPLATES: readonly TemplateName[] = ["guide", "plan", "result", "check"];
 
 type PartRule = "must" | "optional";
 /** Which parts a template may have. */
@@ -18,6 +20,7 @@ export const TEMPLATE_PARTS: Record<TemplateName, Partial<Record<PartType, PartR
   guide: { steps: "must", start: "optional", states: "optional", help: "optional" },
   plan: { design: "optional", decisions: "optional", merge: "optional", flow: "optional", numbers: "optional", stages: "optional", money: "optional", chips: "optional", tech: "optional" },
   result: { steps: "optional", merge: "optional", compare: "optional", numbers: "optional", checks: "must", needs: "optional", links: "optional" },
+  check: { heat: "must", checks: "must", needs: "optional", links: "optional" },
 };
 
 /** Which extra places an action needs. */
@@ -58,14 +61,16 @@ class PageReader extends Checker {
   design(name: string) { return has(this.designs, name) ? this.designs[name] : undefined; }
   designNames() { return Object.keys(this.designs); }
 
-  /** Who looks at the app, on what, and in which language. */
   readScreen(value: unknown) {
     if (value === undefined) return;
     this.screen = true;
-    const input = this.fields("screen", value, ["as", "device", "lang"]);
-    this.choice("screen.device", input.device, PAGE_DEVICES, "device");
-    if (input.as !== undefined) this.name("screen.as", input.as, 40);
-    if (input.lang !== undefined) this.choice("screen.lang", input.lang, LANGUAGES, "language");
+    this.screenFields("screen", value);
+  }
+  screenFields(at: string, value: unknown) {
+    const input = this.fields(at, value, ["as", "device", "lang"]);
+    this.choice(`${at}.device`, input.device, PAGE_DEVICES, "device");
+    if (input.as !== undefined) this.name(`${at}.as`, input.as, 40);
+    if (input.lang !== undefined) this.choice(`${at}.lang`, input.lang, LANGUAGES, "language");
   }
 
   private name(at: string, value: unknown, limit: number) {
@@ -202,6 +207,26 @@ class PageReader extends Checker {
     return spot && { picture, spot, act, ...(on ? { on } : {}), ...(from ? { from } : {}), ...(say === undefined ? {} : { say }) };
   }
 
+  look(at: string, value: unknown, ownScreen: boolean): Look | undefined {
+    const input = this.fields(at, value, ["open", "tap", "target", "in", "picture", "spot", "taken"]);
+    if (input.picture !== undefined || input.target === undefined) {
+      for (const key of ["open", "tap"]) if (input[key] !== undefined) this.fail(`${at}.${key}`, input.picture === undefined ? 'needs a "target": the thing to look at' : "is only used on a screen of the app, not on your own picture");
+    } else {
+      if (input.open === undefined) this.fail(`${at}.open`, 'is missing. Say where it is, for example "/customer"');
+      if (input.tap !== undefined) this.list(`${at}.tap`, input.tap, { max: LIMIT.taps }, (item, place) => this.each(place, item, (where, name) => this.target(where, name, [...TARGET_KINDS, "file"], "button:Settings")));
+    }
+    this.open(`${at}.open`, input.open);
+    this.opened = true;
+    if (input.picture !== undefined) this.own = input.target === undefined ? String(input.picture) : this.picture(`${at}.picture`, input.picture);
+    const screen = this.screen;
+    if (ownScreen) this.screen = true;
+    const taken = this.takenMove(at, input, "look");
+    if (ownScreen) this.screen = screen;
+    if (taken !== undefined) return taken ?? undefined;
+    const picture = this.picture(`${at}.picture`, input.picture), spot = this.box(`${at}.spot`, input.spot);
+    return spot && { picture, spot, act: "look" };
+  }
+
   step(at: string, value: unknown): Step {
     const input = this.fields(at, value, ["open", "where", "do", "more", "result", "alt", "moves"]);
     this.open(`${at}.open`, input.open);
@@ -279,6 +304,7 @@ const PARTS: { [K in PartType]: Reader<Extract<PagePart, { type: K }>> } = {
     }),
   }) },
   ...PLAN_PARTS,
+  heat: { fields: HEAT_FIELDS, read: readHeat },
   compare: { fields: ["items"], read: (check, at, input): Omit<ComparePart, "type" | "heading"> => ({
     items: check.list(`${at}.items`, input.items, { max: LIMIT.compares }, (value, place) => {
       const item = check.fields(place, value, ["before", "after"]);
@@ -419,11 +445,17 @@ export function pageTitle({ title, languages }: TemplatePage): PageTitle {
 export const hasPrice = (page: TemplatePage) => page.parts.some(part => part.type === "money");
 
 /** What a move looks like in each language of the page. */
-export const viewsOf = (move: Move): View[] => move.english ? [move, move.english] : [move];
+export const viewsOf = (move: Look): View[] => move.english ? [move, move.english] : [move];
+
+/** Every place the page can point at, in reading order. These pictures are shown on a stage. */
+export function partViews(part: PagePart): View[] {
+  if (part.type === "steps") return part.sections.flatMap(section => section.items.flatMap(item => item.moves.flatMap(viewsOf)));
+  return part.type === "heat" ? heatOrder(part).flatMap(item => [item.before, ...item.after ? [item.after] : []].flatMap(viewsOf)) : [];
+}
 
 /** Every picture a page shows, in reading order. */
 export function pagePictures(page: TemplatePage): string[] {
-  const names = page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items.flatMap(item => item.moves.flatMap(move => viewsOf(move).map(view => view.picture))))
+  const names = page.parts.flatMap(part => part.type === "steps" || part.type === "heat" ? partViews(part).map(view => view.picture)
     : part.type === "compare" ? part.items.flatMap(item => [item.before.picture, item.after.picture]) : part.type === "design" ? part.pictures : []);
   return [...new Set(names)];
 }

@@ -1,8 +1,9 @@
 import { CLIENT, type ClientFile } from "./client.generated";
 import { boxKey, Drawing, type PagePictures } from "./draw";
 import { html, jsonScript, trusted, type Html } from "./html";
-import { pagePictures, viewsOf } from "./parse";
+import { pagePictures, partViews } from "./parse";
 import { drawChecks, drawCompare, drawLinks, drawNeeds, drawNumbers } from "./parts/facts";
+import { drawHeat } from "./parts/heat";
 import { drawHelp, drawStart, drawStates } from "./parts/guide";
 import { drawChips, drawDecisions, drawDesign, drawFlow, drawMerge, drawMoney, drawStages, drawTech } from "./parts/plan";
 import { drawSteps } from "./parts/steps";
@@ -15,12 +16,13 @@ type PartRule<T extends PartType> = { styles: readonly StyleFile[]; scripts: rea
 
 /** What each part needs. A page carries only the styles and scripts of the parts it has. */
 const PARTS: { [T in PartType]: PartRule<T> } = {
-  steps: { styles: ["steps"], scripts: ["core", "deeds", "stage", "player"], draw: drawSteps },
+  steps: { styles: ["stage", "steps"], scripts: ["core", "deeds", "stage", "player"], draw: drawSteps },
   start: { styles: ["start"], scripts: ["core"], draw: drawStart },
   states: { styles: ["states"], scripts: [], draw: drawStates },
   help: { styles: ["help"], scripts: ["core"], draw: drawHelp },
   compare: { styles: ["compare"], scripts: [], draw: drawCompare },
   numbers: { styles: ["numbers"], scripts: ["core", "numbers"], draw: drawNumbers },
+  heat: { styles: ["stage", "heat", "tech"], scripts: ["core", "deeds", "stage", "heat"], draw: drawHeat },
   checks: { styles: ["checks"], scripts: [], draw: drawChecks },
   needs: { styles: ["needs"], scripts: [], draw: drawNeeds },
   links: { styles: ["links"], scripts: [], draw: drawLinks },
@@ -40,7 +42,7 @@ export const firstPicture = (page: TemplatePage): string | undefined => pagePict
 /** A place whose colour the page needs: typed text is covered with it first. A new photo takes the colour beside it, because the list grows. */
 export type PaperPlace = { picture: string; box: Box; beside: boolean };
 export function paperPlaces(page: TemplatePage): PaperPlace[] {
-  const places = page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items.flatMap(step => step.moves.flatMap(viewsOf).flatMap(({ picture, act, on }) => on && (act === "type" || act === "attach") ? [{ picture, box: on, beside: act === "attach" }] : []))) : []);
+  const places = page.parts.flatMap(part => partViews(part).flatMap(({ picture, act, on }) => on && (act === "type" || act === "attach") ? [{ picture, box: on, beside: act === "attach" }] : []));
   return [...new Map(places.map(place => [`${place.picture} ${boxKey(place.box)}`, place])).values()];
 }
 
@@ -65,7 +67,7 @@ export function renderPage(page: TemplatePage, pictures: PagePictures): string {
   if (draw.two) wanted.add("core");
   // The files stand in the order they need each other.
   const scripts = wanted.size ? (Object.keys(CLIENT) as ClientFile[]).filter(name => wanted.has(name) || name === "boot").map(name => CLIENT[name]).join("") : "";
-  const shown = used.has("steps") ? new Set(page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items.flatMap(step => step.moves.flatMap(viewsOf).map(view => view.picture))) : [])) : new Set<string>();
+  const shown = new Set(page.parts.flatMap(part => partViews(part).map(view => view.picture)));
   const data = Object.fromEntries([...shown].map(name => {
     const picture = draw.picture(name);
     return [name, { src: draw.isInside(name) ? "" : picture.src, w: picture.width, h: picture.height }];
