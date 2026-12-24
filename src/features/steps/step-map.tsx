@@ -24,13 +24,13 @@ const WORDS = 6;
 type Actions = { mode: "view"; filter: ShownState | null; onOpen: (cell: CellId) => void }
   | { mode: "edit"; onSkip: (cell: CellId, skip: boolean) => void; onRemove: (part: StepPart) => void };
 
-/** One table per kind of work: parts down the side, their steps across, one colored square each. */
+/** One table per kind of work: parts down the side, their steps across, one square with a mark each. */
 export function StepMap({ plan, ...actions }: { plan: StepPlan } & Actions) {
   const used = plan.kinds.filter(kind => plan.parts.some(part => part.kind === kind.key));
   const most = Math.max(...used.map(kind => kind.steps.length), 5);
-  const solid = most > WORDS ? "wide" : actions.mode === "edit" ? "pairs" : undefined;
+  const compact = most > WORDS ? "wide" : actions.mode === "edit" ? "pairs" : undefined;
   const filter = actions.mode === "view" ? actions.filter : null;
-  return <div className="step-map" data-solid={solid} data-filter={filter ?? undefined}>
+  return <div className="step-map" data-compact={compact} data-filter={filter ?? undefined}>
     {used.map(kind => <KindTable key={kind.key} kind={kind} parts={plan.parts.filter(part => part.kind === kind.key)} most={most} actions={actions} />)}
   </div>;
 }
