@@ -201,12 +201,13 @@ Ticket, and `page check --ticket POS-0042` does the same without sending anythin
 count, and one that waits for a check is not done. Your file never changes, so the next publish is up to date.
 
 A task with a message has one share button. It opens a sheet with the message and the apps it can go to:
-LINE, WhatsApp, Email, Copy, and More for the phone's own list. The app opens with the text ready and the
-person picks the chat; the page sends nothing itself. An app shows only where it works: LINE's address for
+LINE, WhatsApp, Email, Copy, and More for the phone's own list. Opening the picker keeps the message on the device.
+Choosing LINE or WhatsApp gives that service the text before the person picks a chat and sends it. An app shows only where it works: LINE's address for
 a text works on phones only, and More needs a browser that can share. The app's locked frame allows that
 with `PAGE_ALLOW`; it refuses the browser's new way to copy, so the page uses the old one. Without a script
 and on paper the message stands in the task. The addresses are in `client/apps.ts`, and the staff window
-**Share** sends the link of a whole page with the same ones. A page gives nobody a right: a person cannot tick a task on it.
+**Share** offers the same apps only after staff choose **Anyone with the link**.
+Customer-only pages still require sign-in. Copying always takes an explicit press. A page gives nobody a right: a person cannot tick a task on it.
 
 ## If this happens
 

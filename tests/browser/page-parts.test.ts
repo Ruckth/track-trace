@@ -137,7 +137,9 @@ for (const engine of engines) test(`a message is shared from one button and copi
   assert.match(await frame.locator(".how").innerText(), /ยังไม่พร้อม\s*เหลือ 3 งาน กับ 2 คำตอบ/);
   assert.equal(await frame.locator(".msg:visible").count(), 0, "the words stay away until somebody wants them");
   const share = frame.getByRole("button", { name: "แชร์ข้อความถึง Mali" }).first();
-  await share.click();
+  await share.focus();
+  await page.keyboard.press("Enter");
+  await sheet.waitFor();
   assert.equal(await sheet.locator(".msg").innerText(), SAY);
   assert.equal(await sheet.evaluate(sheet => sheet === document.activeElement), true, "no app looks chosen");
   // Safari opens no other app from inside the locked frame, unless the link asks for a new window.
@@ -177,7 +179,7 @@ test("a phone also offers LINE and its own menu, and a refused copy selects the 
   await publish("tasks", [TASKS]);
   const { page, errors } = await open("chromium", "tasks", { ...phone, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
   // This browser has no menu of its own to share with. As text, because the test runner adds names to functions.
-  await page.addInitScript({ content: `navigator.canShare = () => true; navigator.share = data => { sharedData = data; return Promise.reject(new DOMException("", window.refuse ?? "AbortError")); };` });
+  await page.addInitScript({ content: `navigator.canShare = data => data.text.includes("เจ้าของร้าน"); navigator.share = data => { sharedData = data; return Promise.reject(new DOMException("", window.refuse ?? "AbortError")); };` });
   await page.reload();
   const button = page.getByRole("button", { name: "แชร์ข้อความถึง Mali" }).first(), sheet = page.getByRole("dialog"), app = (name: string) => sheet.locator(`[data-app=${name}]`);
   await button.tap();
@@ -201,6 +203,13 @@ test("a phone also offers LINE and its own menu, and a refused copy selects the 
   await app("copy").tap();
   await sheet.locator(".said .no").waitFor();
   assert.equal(await selected(), SAY);
+  await page.evaluate(() => { getSelection()!.removeAllRanges(); document.execCommand = () => { throw new DOMException("", "NotAllowedError"); }; });
+  await app("copy").tap();
+  assert.equal(await selected(), SAY);
+  assert.equal(await sheet.locator("textarea").count(), 0);
+  await sheet.locator(".sq").tap();
+  await page.locator(".share").nth(1).tap();
+  assert.equal(await app("more").isVisible(), false, "the device cannot share this message");
   assert.deepEqual(errors, []);
 });
 

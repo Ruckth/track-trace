@@ -10,7 +10,7 @@ import { pageChoices } from "../../shared/page-questions";
 import { questionCopy } from "../../src/features/questions/question-copy";
 import { api } from "../../convex/_generated/api";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
-import { TEMPLATE_SANDBOX, templateFormData } from "../../shared/ticket-pages";
+import { outsideLine, TEMPLATE_SANDBOX, templateFormData } from "../../shared/ticket-pages";
 import { checkContent } from "../check-sample";
 import { expectAccessible } from "./a11y";
 import { answer, baseURL, convex, copy, open, openPart, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
@@ -184,8 +184,8 @@ test("a customer sees no trace of a Result that only staff can open", async () =
 });
 
 const WORDS = {
-  en: { share: "Share", customer: /^The customer/, confirm: "Share", stop: "Don’t send", staff: /^Only staff/, takeBack: "Take back", takenBack: "Only staff can open the page now", state: "Customer can open", shared: "Page shared", sendTo: "Send the link", email: "Email", copy: "Copy", seeChange: "See what changed", isItFixed: "Is it fixed?", fixedYes: "Yes" },
-  th: { share: "แชร์", customer: /^ลูกค้า/, confirm: "แชร์", stop: "เลิกส่ง", staff: /^เฉพาะเจ้าหน้าที่/, takeBack: "เลิกแชร์", takenBack: "ตอนนี้เปิดได้เฉพาะเจ้าหน้าที่", state: "ลูกค้าเปิดได้", shared: "แชร์หน้าแล้ว", sendTo: "ส่งลิงก์", email: "อีเมล", copy: "คัดลอก", seeChange: "ดูว่าเปลี่ยนอะไร", isItFixed: "ใช้ได้แล้วไหม", fixedYes: "ได้แล้ว" },
+  en: { share: "Share", customer: /^The customer/, confirm: "Share", stop: "Don’t send", staff: /^Only staff/, takeBack: "Take back", takenBack: "Only staff can open the page now", state: "Customer can open", shared: "Page shared", link: /^Anyone with the link/, more: "More", failed: /Couldn’t open the share menu/, sendTo: "Send the link", email: "Email", copy: "Copy", seeChange: "See what changed", isItFixed: "Is it fixed?", fixedYes: "Yes" },
+  th: { share: "แชร์", customer: /^ลูกค้า/, confirm: "แชร์", stop: "เลิกส่ง", staff: /^เฉพาะเจ้าหน้าที่/, takeBack: "เลิกแชร์", takenBack: "ตอนนี้เปิดได้เฉพาะเจ้าหน้าที่", state: "ลูกค้าเปิดได้", shared: "แชร์หน้าแล้ว", link: /^ทุกคนที่มีลิงก์/, more: "อื่น ๆ", failed: /เปิดเมนูแชร์ไม่ได้/, sendTo: "ส่งลิงก์", email: "อีเมล", copy: "คัดลอก", seeChange: "ดูว่าเปลี่ยนอะไร", isItFixed: "ใช้ได้แล้วไหม", fixedYes: "ได้แล้ว" },
 } as const;
 
 for (const language of ["en", "th"] as const) {
@@ -226,25 +226,40 @@ for (const language of ["en", "th"] as const) {
       await row.getByText(words.state).waitFor({ timeout: 15_000 });
       assert.equal(await thread(), 1);
 
-      // The link can go on with any app: offered right after sharing, and there again in the same window.
+      // Only a public link can go to another app. Choosing the radio alone grants no access.
+      const apps = staff.page.getByRole("dialog").getByRole("group", { name: words.sendTo });
+      const dialog = await share();
+      assert.equal(await apps.count(), 0);
+      await dialog.getByRole("radio", { name: words.link }).check();
+      assert.equal(await apps.count(), 0);
+      await staff.page.evaluate(() => {
+        navigator.canShare = data => !!data?.url;
+        navigator.share = () => Promise.reject(new DOMException("", "NotAllowedError"));
+      });
+      await dialog.getByRole("button", { name: words.confirm, exact: true }).click();
       await staff.page.getByRole("button", { name: words.sendTo, exact: true }).click();
-      const apps = staff.page.getByRole("dialog").getByRole("group", { name: words.sendTo }), place = `ticket=${id}&page=${published.pageId}`;
+      await apps.waitFor();
+      const current = (await convex.query(api.pages.listTicketPages, { token: staffToken, id })).find(page => page._id === published.pageId)!;
+      const url = outsideLine(current.url!);
       const href = async (name: string) => new URL((await apps.getByRole("link", { name }).getAttribute("href"))!);
-      const [line, whatsapp, email] = [await href("LINE"), await href("WhatsApp"), await href(words.email)];
-      assert.equal(line.origin, "https://social-plugins.line.me", "LINE opens its website on a computer");
-      assert.ok(line.searchParams.get("url")!.includes(place) && line.searchParams.get("text") === title);
-      assert.ok(whatsapp.searchParams.get("text")!.startsWith(`${title}\n`) && whatsapp.searchParams.get("text")!.includes(place));
-      assert.ok(email.protocol === "mailto:" && email.searchParams.get("subject") === title && email.searchParams.get("body")!.includes(place));
+      const [whatsapp, email] = [await href("WhatsApp"), await href(words.email)];
+      assert.equal(await apps.getByRole("link", { name: "LINE" }).count(), 0);
+      assert.equal(whatsapp.searchParams.get("text"), `${title}\n${url}`);
+      assert.ok(email.protocol === "mailto:" && email.searchParams.get("subject") === title && email.searchParams.get("body") === url);
       await expectAccessible(staff.page, `share with an app ${language}`);
       await staff.context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(baseURL).origin });
+      await staff.page.evaluate(() => navigator.clipboard.writeText("keep this"));
+      await apps.getByRole("button", { name: words.more, exact: true }).click();
+      await staff.page.getByText(words.failed).waitFor();
+      assert.equal(await staff.page.evaluate(() => navigator.clipboard.readText()), "keep this");
       await apps.getByRole("button", { name: words.copy, exact: true }).click();
-      assert.ok((await staff.page.evaluate(() => navigator.clipboard.readText())).includes(place));
+      assert.equal(await staff.page.evaluate(() => navigator.clipboard.readText()), url);
       await staff.page.getByText(copy(language, "linkCopied")).waitFor();
-      // Only what is shared now has a link to send.
-      await staff.page.getByRole("dialog").getByRole("radio", { name: words.staff }).check();
+      await dialog.getByRole("radio", { name: words.customer }).check();
       assert.equal(await apps.count(), 0);
-      await staff.page.keyboard.press("Escape");
-      await staff.page.getByRole("dialog").waitFor({ state: "hidden" });
+      await dialog.getByRole("button", { name: words.confirm, exact: true }).click();
+      await row.getByText(words.state).waitFor();
+      assert.equal(await thread(), 1);
 
       // The customer gets it without a reload, in a message with a picture and one large button.
       const message = issue.locator("[data-message-id]").filter({ hasText: title });

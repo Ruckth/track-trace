@@ -5,18 +5,9 @@
 .done .fold summary{margin-top:-7px}.done .fold ul{list-style:none;margin:0;padding:0 0 4px;display:grid;gap:3px;font-size:15px;color:var(--mut)}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:10px;margin-top:8px}.card{border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;gap:7px;align-content:start;min-width:0}.ttl b{font-size:18px;line-height:1.4;min-width:0}.ttl b:lang(th){line-height:1.55}
 .who{display:inline-flex;gap:8px;align-items:center;font-size:14px;font-weight:600;line-height:1.4}.avs{display:inline-flex}.avs i{width:26px;height:26px;border-radius:50%;background:var(--bg);display:grid;place-items:center;font-style:normal;font-size:13px;font-weight:700;line-height:1;box-shadow:inset 0 0 0 1px var(--line)}.avs i+i{margin-left:-7px}
-.ttl{display:flex;gap:12px;align-items:center;justify-content:space-between}.share{width:48px;height:48px;border-radius:50%;padding:0;flex:none}.msg{white-space:pre-line;font-size:15px;border-left:3px solid var(--line);padding-left:12px;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
+.ttl{display:flex;gap:12px;align-items:center;justify-content:space-between}
 .sub{list-style:none;margin:5px 0 0;padding:0;display:grid;gap:8px;font-size:15px}.sub li{display:grid;grid-template-columns:18px 1fr;gap:9px;line-height:1.5}.sub li:lang(th){line-height:1.6}.sub .ic{font-size:17px;margin-top:3px;color:var(--mut)}.sub .yes .ic{color:var(--green)}.so-far{color:var(--mut)}.bar{display:block;height:6px;border-radius:3px;background:var(--line);margin:5px 0 3px;overflow:hidden;max-width:340px}.bar i{display:block;height:100%;background:var(--blue)}.sub small{display:block;font-size:14px;color:var(--mut)}
 .three{display:grid;gap:8px;margin-top:9px}.three>div{border:1.5px dashed var(--amber);border-radius:11px;padding:10px 13px;font-size:15px}.three>.yes{border:1px solid var(--line)}.three b{display:flex;gap:8px;align-items:center}.three .ic{font-size:18px;color:var(--amber)}.three .yes .ic{color:var(--green)}.three p{color:var(--mut)}.three .yes p{color:inherit}
-/* A message and the apps it can go to: from the bottom on a phone, in the middle of a computer. */
-.sheet{width:min(100% - 32px,420px);border:1px solid var(--line);border-radius:18px;padding:18px;background:var(--bg);color:var(--fg);outline:0}.sheet::backdrop{background:#0008}.sheet[open]{animation:sheet .22s var(--ease)}@keyframes sheet{from{opacity:0;transform:translateY(16px)}}html:has(.sheet[open]){overflow:hidden}
-.for{font-weight:600;min-height:28px;margin:0 44px 8px 0}.sheet .sq{position:absolute;top:8px;right:8px;border:0;color:var(--mut)}
-.apps{display:flex;justify-content:center;gap:4px;margin-top:18px}.app{flex:1 1 0;max-width:84px;min-width:0;display:grid;justify-items:center;align-content:start;gap:5px;border:0;background:none;padding:2px 0;color:inherit;font-size:13px;font-weight:600;line-height:1.5;text-decoration:none;cursor:pointer;border-radius:10px}
-.app i{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;box-shadow:inset 0 0 0 1px var(--line)}.app svg{width:27px;height:27px}.app svg:not(.ic){fill:#fff}.app svg.ic{width:22px;height:22px}[data-app=line] i{background:#06c755;box-shadow:none}[data-app=whatsapp] i{background:#25d366;box-shadow:none}
-.said{min-height:26px;margin-top:12px;text-align:center;font-size:15px;font-weight:600}.said .yes{color:var(--green)}.said .no{color:var(--amber)}
-/* LINE's address is known to its app on a phone only. */
-@media(hover:hover) and (pointer:fine){[data-app=line]{display:none}}
-@media(max-width:599px){.sheet{width:100%;max-width:none;margin:auto 0 0;border-width:1px 0 0;border-radius:18px 18px 0 0;padding-bottom:calc(12px + env(safe-area-inset-bottom))}}
 @container(min-width:600px){.three{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @container(max-width:599px){.road{--dot:26px}.road>li{padding-left:calc(var(--dot) + 11px)}.how b{font-size:20px}}
-@media print{.sheet{display:none!important}.road>li,.card{break-inside:avoid}}
+@media print{.road>li,.card{break-inside:avoid}}

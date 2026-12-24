@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { Link2, ListChecks, Lock, Share2, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
@@ -41,7 +41,7 @@ export function SharePage({ ticketId, page, name, hasCustomer }: { ticketId: Id<
   const { t } = useI18n();
   const copy = usePageCopy();
   const share = useSharePage();
-  const now = audienceOf(page), url = now === "staff" ? undefined : linkOf(page), choices: Audience[] = hasCustomer ? ["customer", "link", "staff"] : ["link", "staff"];
+  const now = audienceOf(page), url = now === "link" && page.url ? outsideLine(page.url) : undefined, choices: Audience[] = hasCustomer ? ["customer", "link", "staff"] : ["link", "staff"];
   const [open, setOpen] = useState(false);
   const [audience, setAudience] = useState<Audience>(now);
   const [message, setMessage] = useState("");
@@ -49,8 +49,6 @@ export function SharePage({ ticketId, page, name, hasCustomer }: { ticketId: Id<
   const until = useSyncExternalStore(held.subscribe, held.getUntil);
   const running = useSyncExternalStore(held.subscribe, held.isActive);
   const button = useRef<HTMLButtonElement>(null);
-  const mounted = useRef(false);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const tells = now === "staff" && audience !== "staff" && hasCustomer;
   const questions = usePageQuestions(ticketId, page._id, open && tells);
   const look = {
@@ -73,7 +71,7 @@ export function SharePage({ ticketId, page, name, hasCustomer }: { ticketId: Id<
   };
   /** The link is there only now, so the next step is offered here. Not after the person went to another screen. */
   const said = (to: Audience) => () => {
-    toast.success(copy.shared, mounted.current ? { action: { label: copy.sendTo, onClick: () => { setAudience(to); setOpen(true); } } } : undefined);
+    toast.success(copy.shared, to === "link" && button.current ? { action: { label: copy.sendTo, onClick: () => button.current?.click() } } : undefined);
   };
   const takenBack = (withdrawnAt?: number) => {
     toast.success(copy.takenBack, { duration: UNDO_MS, action: { label: t("undo"), onClick: () => { void change(now, { silent: true, ...(withdrawnAt === undefined ? {} : { withdrawnAt }) }, said(now)); } } });

@@ -1,0 +1,11 @@
+/* A message and the apps it can go to: from the bottom on a phone, in the middle of a computer. */
+.share{width:48px;height:48px;border-radius:50%;padding:0;flex:none}.msg{white-space:pre-line;font-size:15px;border-left:3px solid var(--line);padding-left:12px;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
+.sheet{width:min(100% - 32px,420px);border:1px solid var(--line);border-radius:18px;padding:18px;background:var(--bg);color:var(--fg);outline:0}.sheet::backdrop{background:#0008}.sheet[open]{animation:sheet .22s var(--ease)}@keyframes sheet{from{opacity:0;transform:translateY(16px)}}html:has(.sheet[open]){overflow:hidden}
+.for{font-weight:600;min-height:28px;margin:0 44px 8px 0}.sheet .sq{position:absolute;top:8px;right:8px;border:0;color:var(--mut)}
+.apps{display:flex;justify-content:center;gap:4px;margin-top:18px}.app{flex:1 1 0;max-width:84px;min-width:0;display:grid;justify-items:center;align-content:start;gap:5px;border:0;background:none;padding:2px 0;color:inherit;font-size:13px;font-weight:600;line-height:1.5;text-decoration:none;cursor:pointer;border-radius:10px}
+.app i{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;box-shadow:inset 0 0 0 1px var(--line)}.app svg{width:27px;height:27px}.app svg:not(.ic){fill:#fff}.app svg.ic{width:22px;height:22px}[data-app=line] i{background:#06c755;box-shadow:none}[data-app=whatsapp] i{background:#25d366;box-shadow:none}
+.said{min-height:26px;margin-top:12px;text-align:center;font-size:15px;font-weight:600}.said .yes{color:var(--green)}.said .no{color:var(--amber)}
+/* LINE's address is known to its app on a phone only. */
+@media(hover:hover) and (pointer:fine){[data-app=line]{display:none}}
+@media(max-width:599px){.sheet{width:100%;max-width:none;margin:auto 0 0;border-width:1px 0 0;border-radius:18px 18px 0 0;padding-bottom:calc(12px + env(safe-area-inset-bottom))}}
+@media print{.sheet{display:none!important}}

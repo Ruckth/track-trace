@@ -11,6 +11,7 @@ import { drawPairs } from "./parts/pairs";
 import { drawChips, drawDecisions, drawDesign, drawFlow, drawMerge, drawMoney, drawStages, drawTech } from "./parts/plan";
 import { drawSteps } from "./parts/steps";
 import { drawTasks } from "./parts/tasks";
+import { countTasks } from "./tasks";
 import { STYLES, type StyleFile } from "./styles.generated";
 import { LANGUAGE_NAMES, pageDate } from "./words";
 import type { Box, PagePart, PartType, TemplatePage } from "./types";
@@ -28,7 +29,7 @@ const PARTS: { [T in PartType]: PartRule<T> } = {
   help: { styles: ["proof", "help"], scripts: ["core", "help"], draw: drawHelp, more: part => part.items.some(item => item.look) && CAMERA },
   compare: { styles: ["compare"], scripts: [], draw: drawCompare },
   numbers: { styles: ["numbers"], scripts: ["core", "numbers"], draw: drawNumbers },
-  tasks: { styles: ["proof", "fold", "tasks"], scripts: ["core"], draw: drawTasks, more: part => part.items.some(item => "say" in item) && { styles: [], scripts: ["apps", "tasks"] } },
+  tasks: { styles: ["proof", "fold", "tasks"], scripts: ["core"], draw: drawTasks, more: part => countTasks(part).rows.some(row => row.state === "now" && !!row.task.say) && { styles: ["share"], scripts: ["apps", "tasks"] } },
   pairs: { styles: ["stage", "cam", "proof", "pairs"], scripts: ["core", "deeds", "stage", "cam", "pairs"], draw: drawPairs },
   match: { styles: ["fold", "match"], scripts: ["core"], draw: drawMatch },
   heat: { styles: ["stage", "heat", "tech"], scripts: ["core", "deeds", "stage", "heat"], draw: drawHeat },

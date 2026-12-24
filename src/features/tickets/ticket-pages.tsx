@@ -14,6 +14,7 @@ import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { defaultPageEntry, isHiddenPagePath, isPageHtml, pageName } from "../../../shared/ticket-pages";
 import { usePageCopy } from "@/features/pages/page-copy";
 import { pageIcon } from "@/features/pages/page-icon";
+import { useCopyPageLink } from "@/features/pages/share-apps";
 import { linkOf, SharePage } from "@/features/pages/share-page";
 import { publishTicketPage, useTicketPages, type TicketPage } from "./adapters/pages";
 import { publishPageSelection, type PageSelection } from "./page-publish";
@@ -47,6 +48,7 @@ export function TicketPages({ ticket, staff, onOpenPage, onPublished, onPublishi
   onPublishingChange?: (active: boolean) => void;
 }) {
   const { t, language, formatDate } = useI18n();
+  const copy = useCopyPageLink();
   const canPublish = staff && ticket.lifecycle === "active";
   const { pages, target, revoke, accessToken } = useTicketPages(ticket._id, canPublish, !onPublished);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -90,15 +92,6 @@ export function TicketPages({ ticket, staff, onOpenPage, onPublished, onPublishi
     }
     setPublishing(false);
     onPublishingChange?.(false);
-  }
-
-  async function copy(url: string) {
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success(t("linkCopied"));
-    } catch {
-      toast.error(t("linkCopyFailed"));
-    }
   }
 
   async function confirmRevoke(page: TicketPage) {

@@ -6,7 +6,7 @@ import test from "node:test";
 import { fillFromSteps } from "../scripts/ticket/page-steps";
 import type { TicketSteps } from "../scripts/ticket/remote";
 import type { PagePictures } from "../shared/page-templates/draw";
-import { appLink, lineOnComputer } from "../shared/page-templates/client/apps";
+import { appLink } from "../shared/page-templates/client/apps";
 import { looksOf } from "../shared/page-templates/looks";
 import { pagePictures, parsePage, problemLines } from "../shared/page-templates/parse";
 import { renderPage } from "../shared/page-templates/render";
@@ -179,6 +179,9 @@ test("tasks: the page says it in words, and a message keeps its lines", () => {
   // One sheet for every message, and none while its task still waits.
   const sheets = (...items: Loose[]) => draw(tasks(...items)).split("<dialog ").length - 1;
   assert.deepEqual([sheets(job("a", { say }), job("b", { say })), sheets(job("a"), job("b", { after: ["a"], say }))], [1, 0]);
+  for (const inactive of [job("b", { say, done: true }), job("b", { after: ["a"], say })]) {
+    assert.doesNotMatch(draw(tasks(job("a"), inactive)), /partSetups\.tasks|line\.me\/R|\.sheet\{/);
+  }
   // Without a message there is nothing to share, but the page still follows the look of the app.
   const quiet = renderPage(parsePage(file(tasks(job("a"), job("b")), "plan", []), files).page!, pictures);
   assert.deepEqual([quiet.includes("startPlace"), quiet.includes("partSetups.tasks"), drawn.includes("partSetups.tasks")], [true, false, true]);
@@ -195,7 +198,6 @@ test("a text goes whole into each app's address", () => {
   assert.equal(decodeURIComponent(appLink.email(text)), `mailto:?body=${text.replace("\n", "\r\n")}`);
   // Mail apps show a plus sign as it is, so a space may not become one.
   assert.equal(appLink.email("a b", "c&d e"), "mailto:?subject=c%26d%20e&body=a%20b");
-  assert.deepEqual([...at(lineOnComputer("https://a.example/p/1?x=1&y=2", "Go & see")).searchParams], [["url", "https://a.example/p/1?x=1&y=2"], ["text", "Go & see"]]);
 });
 
 test("tasks: what is finished, waiting or cut is never hidden or counted wrong", () => {
