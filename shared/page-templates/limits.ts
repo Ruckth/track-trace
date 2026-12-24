@@ -55,6 +55,14 @@ export const TEMPLATE_LIMITS = {
   pairShows: 40,
   pairNone: 60,
   pairText: 120,
+  /** Match: the files, a name or a number in them, and how many rows a page lists. */
+  matchBytes: 5 * 1024 * 1024,
+  matchLines: 50_000,
+  matchText: 60,
+  matchSkips: 10,
+  matchFix: 100,
+  matchRows: 500,
+  matchWrong: 200,
   steps: 100,
   /** More steps than this in one section is a warning, not an error. */
   sectionSteps: 12,

@@ -666,15 +666,18 @@ const PARTS = [
   { type: "tasks", items: [{ id: "key", title: "Paste the key", who: ["Ann"], doneWhen: "It works", say: { to: "Ann", text: "Hello" } }, { gate: "Open the shop", stop: { idea: "One total is wrong" } }, { id: "first", title: "Send the first day" }] },
   { type: "help", items: [{ ask: "Paid in two ways", answer: "Type it in by hand", tested: false, steps: ["Press **Done**"], look: { picture: "pay.avif", spot: [10, 30, 50, 8] }, open: { ask: "Who?", who: "Ann" } }] },
   { type: "pairs", sides: ["Shop", "Books"], cases: [{ name: "Paid", tested: true, result: "One is one", facts: [{ label: "Total", here: { picture: "pay.avif", spot: [10, 30, 50, 8], shows: "60.00" }, there: { picture: "before.avif", spot: [10, 30, 50, 8], shows: "60" } }] }] },
+  { type: "match", sides: ["Shop", "Books"], here: { file: "a.csv", key: "No", amount: "Total" }, there: { file: "b.csv", key: "Ref", amount: "Total" }, read: { date: "2026-12-24", skipped: [0, 0], rows: [["R-1", [6000], [6000]], ["R-2", [100], [150]]] } },
 ];
 /** The words that only counting or drawing gives. */
-const SHOWN = ["1 task and 3 answers left", "Waits for the yes", "https://line.me/R/share?text=Hello", "Not tried yet", "The same"];
+const SHOWN = ["1 task and 3 answers left", "Waits for the yes", "https://line.me/R/share?text=Hello", "Not tried yet", "The same", "1/2", "฿0.50"];
 
 test("a Plan made of the parts that say what to do is drawn, stored and given back", async () => {
   const f = await fixture();
   const source = JSON.stringify({ template: "plan", version: 1, title: "Go live", summary: "What is left.", date: "2026-12-24", parts: PARTS });
   const page = await f.publish(source, "parts", pictures);
   expect(page).toMatchObject({ status: 201, template: "plan", audience: "staff" });
+  // Rows that were changed on the way are refused; a total cannot be sent at all.
+  expect(await f.publish(source.replace("[100]", "[1.5]"), "changed", pictures)).toMatchObject({ code: "PAGE_CONTENT_INVALID", problems: [expect.stringContaining("parts[3].read.rows[1]")] });
   const row = (await f.page(page.pageId))!, html = new TextDecoder().decode(bucket.get(`${row.folder}/index.html`)!.bytes);
   for (const words of SHOWN) expect(html).toContain(words);
   const response = await f.t.raw.withIdentity({ subject: f.staff }).fetch(`/v1/tickets/${f.ticket}/pages/${page.pageId}/source`, { headers: { Authorization: `Bearer ${f.staff}` } });

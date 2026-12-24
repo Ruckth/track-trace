@@ -68,6 +68,7 @@ correct one, publish again and remove the old one. More in
 | `states` | `items: [{ name, means, colour, icon }]`, what each status in the app means |
 | `help` | `items: [{ ask, answer, icon?, tested?, steps?, look?, open?, section? }]`: see [If this happens](#if-this-happens) |
 | `pairs` | `sides`, `cases`: see [Two sides](#two-sides) |
+| `match` | `sides`, `here`, `there`, `fix?`: see [Every amount](#every-amount) |
 | `heat` | `places`, `kinds`, `items` and `note?`: see [What is wrong](#what-is-wrong-the-table-of-a-check) |
 | `compare` | `items: [{ before: { picture, text }, after: { picture, text } }]` |
 | `numbers` | `items: [{ label, now, to, unit, note? }]` |
@@ -236,6 +237,28 @@ that differ, `→` for other words, `…` when one side has nothing. A case is `
 looked at both sides; a tested case with `≠` gives a warning. Another system is not our app, so its
 pictures are your own files.
 
+## Every amount
+
+`match` stands in a Result, a Check and a Plan: two exports, joined by a column both have. Nobody types an
+amount. `page check` reads the two CSV files next to the content file and prints `match  6 of 7, ฿450.00 apart`.
+
+| Field of `here` and `there` | Meaning |
+| --- | --- |
+| `file` | A CSV file, up to 5 MB and 50,000 rows. UTF-8, Excel's UTF-16 or the old Thai encoding; comma, semicolon or tab |
+| `key`, `amount` | The column both files share, and the amount in baht |
+| `name`, `note` | One more column each to show: the number in the other system, the way of paying |
+| `skip` | Rows that do not count, for example `{ "State": ["Cancelled"] }`. The page says how many |
+| `sum` | `true` when one number has several lines in the file |
+
+`fix` says what to do when an `amount` differs, one side is `missing`, or a number is there `twice`.
+
+- **Only the named columns are read.** Names and phone numbers in other columns reach neither the page nor
+  the server nor the output. Never name a column with people.
+- A wrong column, a broken number or more than half without a partner stops the command.
+- Up to 500 rows that agree are listed. Above that, only their number and total stay. At most 200 wrong rows.
+- The command adds `read` to the copy it sends; your file stays as it is. The server checks each row and counts
+  again. A page that was fetched back has no CSV files: then the old rows are used, and a warning names their date.
+
 ## What is wrong: the table of a Check
 
 A row is a screen, a column is a kind of problem. A cell shows its worst problem by name, with one,
@@ -306,7 +329,7 @@ message between the two:
 | --- | --- |
 | `shared/page-templates/parse.ts`, `checker.ts`, `limits.ts` | What a content file may say, and the message for each mistake |
 | `shared/page-templates/html.ts` | The only way to make HTML. It escapes everything |
-| `shared/page-templates/heat.ts`, `tasks.ts`, `pairs.ts` | The order and the count of problems, what is left, and the sign between two sides |
+| `shared/page-templates/heat.ts`, `tasks.ts`, `pairs.ts`, `match.ts` | The order and the count of problems, what is left, the sign between two sides, and the count of a match |
 | `shared/page-templates/looks.ts` | Where each part keeps its places on a screen |
 | `shared/page-templates/render.ts`, `parts/`, `draw.ts` | One HTML text from a page and its pictures |
 | `shared/page-templates/client/`, `style/` | Motion and styles. Each page carries only what its parts use |
@@ -315,6 +338,7 @@ message between the two:
 | `scripts/pages/screen.ts`, `take.ts` | Finds a thing, does the action, takes the picture and measures it |
 | `scripts/pages/stage.ts`, `stage-file.ts` | Opens Track Trace's screens, or another project's |
 | `scripts/pages/sheet.ts`, `play.ts`, `play-design.ts` | The sheets, and the check that the page and its design play |
+| `scripts/pages/match.ts` | Reads the two CSV files of a match |
 | `scripts/pages/grab.ts`, `copy-screen.ts` | A real screen as the start of a design |
 | `shared/page-templates/design/` | What every design file gets: helper and styles |
 | `convex/page_drawing.ts` | The same drawing on the server, when a page is published |

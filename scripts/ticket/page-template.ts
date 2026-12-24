@@ -13,6 +13,7 @@ import { prepareTemplatePicture } from "../../shared/node/template-picture";
 import type { PagePicture } from "../../shared/page-templates/draw";
 import { isLeft } from "../../shared/page-templates/heat";
 import { TEMPLATE_LIMITS } from "../../shared/page-templates/limits";
+import { countMatch } from "../../shared/page-templates/match";
 import { pagePictures, parsePage, problemLines, TEMPLATES } from "../../shared/page-templates/parse";
 import { firstPicture, paperPlaces, renderPage } from "../../shared/page-templates/render";
 import { TAKEN_FOLDER, type PageLanguage, type PageProblem, type PictureSize, type TemplateName, type TemplatePage } from "../../shared/page-templates/types";
@@ -96,6 +97,12 @@ export async function readTemplatePage(path: string, options: { stage?: PageStag
     seen.push(...result.warnings);
     for (const name of await readdir(join(folder, LOOK_FOLDER, TAKEN_FOLDER)).catch(() => [])) sizes[`${TAKEN_FOLDER}/${name}`] = { width: 0, height: 0 };
   }
+  if (draft.page?.parts.some(part => part.type === "match")) {
+    const { readMatches } = await import("../pages/match"), result = await readMatches(source, folder);
+    if (result.problems.length) throw contentError(result.problems);
+    ({ source } = result);
+    seen.push(...result.warnings);
+  }
   const parsed = parsePage(source, sizes, { designs });
   if (!parsed.page) throw contentError(parsed.problems);
   const { page } = parsed, warnings = [...parsed.warnings, ...seen], places = paperPlaces(page), names = pagePictures(page);
@@ -164,10 +171,11 @@ export async function checkPage(path: string, options: { stage?: PageStage; reta
   sheets.push(...await drawDesignSheet(checked.page, shots, look));
   if (problems.length) throw inputError("PAGE_DOES_NOT_PLAY", `The page is drawn, but it does not play:\n${problems.map(problem => `  ${problem}`).join("\n")}\n  page: ${shown(join(look, name))}`);
   const steps = checked.page.parts.flatMap(part => part.type === "steps" ? part.sections.flatMap(section => section.items) : []);
+  const matched = checked.page.parts.flatMap(part => part.type === "match" ? [countMatch(part)] : [])[0];
   const problemsFound = checked.page.parts.flatMap(part => part.type === "heat" ? part.items : []);
   return {
     template: checked.page.template, page: shown(join(look, name)),
-    steps: steps.length, moves: steps.reduce((sum, step) => sum + step.moves.length, 0), ...(problemsFound.length ? { found: problemsFound.length, left: problemsFound.filter(isLeft).length } : {}), pictures: checked.pictures.length,
+    steps: steps.length, moves: steps.reduce((sum, step) => sum + step.moves.length, 0), ...(problemsFound.length ? { found: problemsFound.length, left: problemsFound.filter(isLeft).length } : {}), ...(matched ? { match: { same: matched.same, of: matched.of, apart: matched.apart } } : {}), pictures: checked.pictures.length,
     codeBytes: checked.codeBytes, pictureBytes: checked.pictures.reduce((sum, picture) => sum + picture.bytes.length, 0),
     ...(sheets.length ? { sheet: sheets.map(sheet => shown(join(look, sheet))) } : {}), took: checked.took, ...(!checked.took && checked.pictures.some(picture => isTaken(picture.name)) ? { kept: true as const } : {}), ...(checked.changed ? { changed: checked.changed } : {}), sameSheet: sheetsBefore !== "" && sheetsBefore === await sheetsNow(),
     warnings: [...problemLines(checked.warnings), ...warnings], played,

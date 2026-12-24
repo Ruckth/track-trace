@@ -5,6 +5,7 @@
 | Who has to do what now, and what stops us from opening? | `tasks` | Plan, Result |
 | What do I do in this case? | `help` | Plan, Guide |
 | Does it look the same in both systems? | `pairs` | Plan, Guide, Result |
+| Does every amount agree? | `match` | Result, Check, Plan |
 
 ## What is left: `tasks`
 
@@ -65,3 +66,21 @@ One case, one question, in the words of the person who has it.
 - `tested` is `true` only when somebody saw both screens for this case.
 - One case is one situation: paid, held back, cancelled. Up to 6, each with 1 to 5 facts.
 - Use sample data on the pictures. A real person's name on one side is on the page too.
+
+## Every amount: `match`
+
+Two CSV exports next to the content file, joined by the column both have. The command reads them; you never
+write an amount or a total.
+
+```json
+{ "type": "match", "sides": ["Our app", "The books"],
+  "here": { "file": "receipts.csv", "key": "Receipt no", "amount": "Total", "note": "Paid by", "skip": { "State": ["Cancelled"] } },
+  "there": { "file": "documents.csv", "key": "Reference", "amount": "Total", "name": "Document no" },
+  "fix": { "amount": "Open the document and correct it", "missing": "Look in To do", "twice": "Cancel one of them" } }
+```
+
+- Look at the first lines of both files to copy the column names. Name only `key`, `amount`, and one `name` and
+  `note` when they help. Never name a column with people: no other column leaves this computer.
+- `skip` drops rows that do not count, such as cancelled ones. The page says how many. Skip the same on both sides.
+- One number has several lines? `"sum": true` adds them. An `.xlsx` file must be saved as CSV first.
+- `page check` prints `match  6 of 7, ฿450.00 apart`. Say so to the person who asked, also when it is not good news.
