@@ -1,10 +1,17 @@
 import { useEffect } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation, useQueries, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 
 export function useAsk(id: string) {
   return useQuery(api.asks.get, { id });
+}
+
+/** The questions of an open page. When they cannot be read any more, the page stays as it is. */
+export function usePageAsk(id: string | undefined) {
+  const { ask } = useQueries(id === undefined ? {} : { ask: { query: api.asks.get, args: { id } } }) as { ask?: FunctionReturnType<typeof api.asks.get> | Error };
+  return ask instanceof Error ? undefined : ask;
 }
 
 export function useCustomerAskActions() {

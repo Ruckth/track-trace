@@ -262,6 +262,8 @@ const errorKeys: Record<string, TranslationKey> = {
   ASK_ANSWER_INCOMPLETE: "askAnswerIncomplete",
   ASK_UNAVAILABLE: "askUnavailable",
   ASK_CONFLICT: "askConflict",
+  ASK_PAGE_PRIVATE: "askWithPage",
+  PAGE_ANSWERED: "pageAnswered",
   ASK_LIMIT: "askLimit",
   ASK_REMINDED: "askReminded",
   ASK_WITHDRAWN: "askWithdrawn",

@@ -1,33 +1,42 @@
 import type { ReactNode } from "react";
-import { Plus } from "lucide-react";
+import { ListChecks, Plus } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { FixedCheck } from "@/features/questions/issue-asks";
+import { usePageAsk } from "@/features/questions/adapters/customer-asks";
 import { useConversationPages } from "@/features/tickets/adapters/pages";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { Ticket } from "@/lib/types";
+import { pageChoices } from "../../../shared/page-questions";
 import { pageName } from "../../../shared/ticket-pages";
 import { usePage } from "./adapters/pages";
+import { usePageCopy } from "./page-copy";
 import { PageFrame } from "./page-frame";
 import { SharePage } from "./share-page";
 
 /** A template page over the Ticket, on the whole screen. Back and the close button lead to the Ticket. */
-export function PageViewer({ ticket, pageId, step, staff, onNewIssue, onClose }: {
-  ticket: Ticket; pageId: Id<"ticketPages">; step?: string; staff: boolean; onNewIssue?: () => void; onClose: () => void;
+export function PageViewer({ ticket, pageId, step, staff, onNewIssue, onOpenAsk, onClose }: {
+  ticket: Ticket; pageId: Id<"ticketPages">; step?: string; staff: boolean; onNewIssue?: () => void; /** Answers the questions of a plan. */ onOpenAsk?: (askId: string) => void; onClose: () => void;
 }) {
   const { t, language } = useI18n();
+  const copy = usePageCopy();
   const { page, error, retry, renew } = usePage(ticket._id, pageId);
   const listed = useConversationPages(ticket._id, staff)?.find(item => item._id === pageId);
   const title = page ? pageName(page.title, language) : t("pagesTitle");
+  const ask = usePageAsk(page?.askId);
+  const live = ask?.state === "open" || ask?.state === "answered" ? ask : undefined, answered = live?.state === "answered";
+  // Staff can try the choices themselves until the customer has answered. After that everybody sees the plan that was chosen.
+  const show = live && (answered || onOpenAsk) ? { page: 1 as const, ...pageChoices(live.questions ?? [], live.answers ?? []) } : undefined;
   // What the reader can do next, right under what they just read.
   const next: ReactNode = !staff && (page?.template === "result" ? <FixedCheck ticket={ticket} />
+    : live && onOpenAsk ? <Button type="button" variant={answered ? "outline" : "default"} className="w-full" onClick={() => onOpenAsk(live.id)}><ListChecks aria-hidden />{answered ? copy.yourAnswers : copy.answer(live.questionCount)}</Button>
     : page?.template === "guide" && onNewIssue && <Button type="button" className="w-full" onClick={onNewIssue}><Plus aria-hidden />{t("newTicket")}</Button>);
   return <Dialog open fill placement="fullscreen" title={title} onOpenChange={open => { if (!open) onClose(); }}
     actions={listed && page && <SharePage ticketId={ticket._id} page={listed} name={title} hasCustomer={Boolean(ticket.hasCustomerOwner)} />}>
-    {page ? <PageFrame key={page.url} pageId={pageId} url={page.url} title={title} step={step} onRenew={renew} />
+    {page ? <PageFrame key={page.url} pageId={pageId} url={page.url} title={title} step={step} show={show} onRenew={renew} />
       : <div className="space-y-3 p-4">
         {page === null ? <Notice>{t("pageUnavailable")}</Notice> : error ? <>
           <Notice>{localizeError(error, t)}</Notice>

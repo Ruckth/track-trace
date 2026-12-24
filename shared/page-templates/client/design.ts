@@ -3,7 +3,7 @@
  * computer. The page plays the case the reader picked, step by step, and follows
  * when the reader presses something in the design itself.
  */
-import { answers, fits, onAnswers } from "./choices";
+import { answers, fits, isSmall, onAnswers } from "./choices";
 import { calm, choose, find, findAll, icon, limit, make, mayStart, onResize, onView, partSetups, place } from "./core";
 
 type Device = "phone" | "computer";
@@ -220,6 +220,18 @@ partSetups.design = part => {
   function arrange() {
     if (!width) return;
     const wide = width >= 900, middle = width >= 600, onPhone = active === "phone", [phoneW, phoneH] = PHONE, [pcW, pcH] = middle || fixed ? WIDE_SCREEN : NARROW_SCREEN;
+    live.classList.toggle("beside", onPhone);
+    if (isSmall()) {
+      // The device takes the height there is. A phone leaves room for the words at its side.
+      const zoom = onPhone ? Math.min((innerHeight - 34) / phoneH, (width * 0.55) / phoneW) : Math.min((width - 34) / WIDE_SCREEN[0], (innerHeight - 130) / WIDE_SCREEN[1]);
+      const [w, h] = onPhone ? PHONE : WIDE_SCREEN, boxWide = onPhone ? w * zoom + 34 : width, boxHigh = onPhone ? innerHeight : h * zoom + 40;
+      place(box, { width: boxWide, height: boxHigh });
+      findAll(other, "[data-to]").forEach(item => { item.hidden = item.dataset.to === active; });
+      devices.forEach(device => { bodies[device].classList.toggle("away", device !== active); });
+      put(active, w, h, zoom, [(boxWide - w * zoom - 14) / 2, (boxHigh - h * zoom - (onPhone ? 14 : 33)) / 2]);
+      return;
+    }
+    box.style.removeProperty("width");
     let high: number, phoneZoom: number, pcZoom: number, phoneAt: number[], pcAt: number[];
     if (alone || !middle) {
       phoneZoom = alone && width >= 440 ? Math.min((width - 44) / phoneW, 690 / phoneH, 1) : Math.min((width - 34) / phoneW, limit((innerHeight - 190) / phoneH, 0.62, 1));
@@ -248,17 +260,18 @@ partSetups.design = part => {
       }
     }
     place(box, { height: high });
-    for (const [device, w, h, zoom, [x, y]] of [["phone", phoneW, phoneH, phoneZoom, phoneAt], ["computer", pcW, pcH, pcZoom, pcAt]] as const) {
-      if (!frames[device]) continue;
-      place(bodies[device], { left: x, top: y });
-      place(views[device], { width: w * zoom, height: h * zoom });
-      place(frames[device], { width: w, height: h, transform: `scale(${zoom})` });
-      bodies[device].classList.toggle("turn", device === active);
-      swaps[device].hidden = device === active;
-    }
+    if (frames.phone) put("phone", phoneW, phoneH, phoneZoom, phoneAt);
+    if (frames.computer) put("computer", pcW, pcH, pcZoom, pcAt);
+  }
+  function put(device: Device, w: number, h: number, zoom: number, [x, y]: number[]) {
+    place(bodies[device], { left: x, top: y });
+    place(views[device], { width: w * zoom, height: h * zoom });
+    place(frames[device], { width: w, height: h, transform: `scale(${zoom})` });
+    bodies[device].classList.toggle("turn", device === active);
+    swaps[device].hidden = device === active;
   }
   function resize() {
-    const now = box.clientWidth, old = width;
+    const now = isSmall() ? innerWidth : box.clientWidth, old = width;
     if (!now || now === old) return;
     width = now;
     box.classList.add("snap");
@@ -284,6 +297,8 @@ partSetups.design = part => {
   resize();
   takeRoute(0);
   onResize(box, resize);
+  addEventListener("small", () => { box.style.removeProperty("width"); width = 0; resize(); });
+  addEventListener("resize", () => { if (isSmall()) { width = innerWidth; arrange(); } });
   // It plays once by itself, when most of it is on the screen. Scrolling away holds it.
   onView(box, seen => {
     visible = seen;

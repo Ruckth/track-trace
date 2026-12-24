@@ -47,6 +47,8 @@ export const askTables = {
     title: v.string(), questionCount: v.number(), revision: v.number(), requestId: v.string(),
     // A step of a big Ticket passed this question on. Only staff learn that.
     fromStep: v.optional(v.literal(true)),
+    // The questions of a plan page. They go out when staff share the page, and never without it.
+    pageId: v.optional(v.id("ticketPages")),
     // The step is done with the answer. It cannot change any more and is no longer news.
     usedAt: v.optional(v.number()),
     // Digest of the input that created the row, so a retry survives later edits.

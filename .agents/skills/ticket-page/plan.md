@@ -57,7 +57,10 @@ hand or a cursor yourself.
 - `do` names what a person does on that screen, in order, by its `data-a`. An empty list means time passes.
 - Always show one way where it says no: a wrong slip, no money, no internet.
 - `when: { "how": "qr" }` shows a screen, a way or a price only with that answer.
-- A question is something only they can decide. At most three, each with what you recommend.
+- A question is something only they can decide. At most three, each with what you recommend. The app asks
+  them beside the page once a person shares it, and `./ticket answers <TICKET>` prints the choices.
+- Price rows with neither `fixed` nor `when` become one more question. After an answer the page cannot
+  change or go away.
 - `money`: only prices somebody gave you. The page counts the total.
 
 `page check` plays every way and every choice, names a `data-a` that is not there, and puts all

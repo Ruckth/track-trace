@@ -5,6 +5,9 @@ import { readFile } from "node:fs/promises";
 import { after } from "node:test";
 import sharp from "sharp";
 import type { Id } from "../../convex/_generated/dataModel";
+import type { Locator } from "playwright";
+import { pageChoices } from "../../shared/page-questions";
+import { questionCopy } from "../../src/features/questions/question-copy";
 import { api } from "../../convex/_generated/api";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { TEMPLATE_SANDBOX, templateFormData } from "../../shared/ticket-pages";
@@ -324,4 +327,109 @@ for (const [language, viewport] of [["th", { width: 390, height: 844 }], ["en", 
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepEqual(real(errors), []);
   } finally { await context.close(); }
+});
+
+for (const [language, viewport] of [["en", { width: 390, height: 844 }], ["th", { width: 1280, height: 800 }]] as const satisfies [Language, object][]) test(`a customer tries a Plan while answering its questions (${language})`, { timeout: 120_000 }, async () => {
+  const phone = viewport.width < 600, [staffToken, alice] = seed.sessions, words = questionCopy[language], pageWords = WORDS[language];
+  // An issue of its own: the answers move it, and other tests count what waits.
+  const { projectId } = (await convex.query(api.tickets.getTicket, { token: staffToken, id: seed.tickets[1] }))!;
+  const id = await convex.mutation(api.tickets.createTicket, { token: alice, projectId, title: `Deposits please ${language}`, description: "Can customers pay first?", media: [], requestId: crypto.randomUUID() });
+  const published = await publish(staffToken, id, undefined, undefined, await asPlan()), { title } = published;
+  await convex.mutation(api.pages.sharePage, { token: staffToken, id, pageId: published.pageId, audience: "customer", requestId: crypto.randomUUID() });
+  const { page, context, errors } = await open(await browsers.get(), "customer", language, undefined, { viewport, ...(phone ? { hasTouch: true, isMobile: true } : {}) });
+  const staff = await open(await browsers.get(), "staff", language, undefined, { viewport: { width: 1280, height: 800 } });
+  try {
+    await page.goto(`${baseURL}/customer?project=${published.project}&ticket=${id}`);
+    const issue = page.locator("#customer-ticket-detail"), message = issue.locator("[data-message-id]").filter({ hasText: title });
+    // One message for both: the page, and how many questions wait.
+    await message.getByText(words.manyQuestions.replace("{n}", "5")).waitFor();
+    assert.equal(await issue.locator("[data-message-id]").count(), 1);
+    await expectAccessible(page, `plan message ${language}`);
+    await message.getByRole("button", { name: words.open, exact: true }).click();
+
+    const view = page.locator("[data-answer-view]"), pane = view.locator("[data-answer-page]"), shown = pane.locator("iframe").contentFrame(), design = shown.locator(".dev.ph iframe").contentFrame();
+    const choice = (label: string) => view.locator("label[data-slot=choice]").filter({ hasText: label }), press = (name: string) => view.getByRole("button", { name, exact: true }).click();
+    const question = (text: string) => view.getByRole("heading", { name: text, exact: true }).waitFor();
+    await question("Which services take a deposit?");
+    await design.getByText("Choose a service").waitFor();
+    // The design and the whole question are on the screen together.
+    const place = async (target: Locator) => (await target.boundingBox())!;
+    const box = await place(pane), below = await place(choice("All"));
+    if (phone) assert.ok(box.y + box.height <= below.y && below.y + below.height < 780, "the design above, the answers in reach");
+    else assert.ok(box.x === 0 && box.width > 800 && box.height === 800 && below.x > box.width, "the whole page beside the question");
+    assert.equal(await shown.locator("[data-part=decisions]").isVisible(), false, "it is asked once");
+    await expectAccessible(page, `answering a plan ${language}`);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+    await choice("All").click();
+    // The answer first shows what it does; the next question waits for the reader.
+    await page.waitForTimeout(900);
+    await question("Which services take a deposit?");
+    await press(words.next);
+    await question("How do customers pay it?");
+    await design.getByText("Pay the deposit").waitFor();
+    await choice("QR code").click();
+    await design.getByText("Scan to pay").waitFor();
+    // "Not sure" is an answer too, and shows the plan as it was proposed.
+    await choice(words.unsure).click();
+    await design.getByText("Pay the deposit").waitFor();
+    await choice("QR code").click();
+    await design.getByText("Scan to pay").waitFor();
+    await press(words.next);
+    await question("How much?");
+    if (phone) {
+      // Writing needs the room of the design for the keyboard.
+      await choice(words.other).click();
+      await view.locator("textarea, input:not([type=radio], [type=checkbox])").first().fill("300");
+      await pane.waitFor({ state: "hidden" });
+      await choice("Half the price").click();
+      await pane.waitFor();
+      await press(language === "th" ? "ดูแผนทั้งหมด" : "Show the whole plan");
+      await shown.getByRole("heading", { level: 1, name: title }).waitFor();
+      await press(language === "th" ? "กลับไปที่คำถาม" : "Back to the question");
+      await question("How much?");
+    } else await choice("Half the price").click();
+    await press(words.next);
+    await choice("Leaf").click();
+    await press(words.next);
+    await choice("QR payment").click();
+    await shown.locator(".bigp", { hasText: "฿32,100" }).waitFor();
+    await choice("LINE reminder").click();
+    await shown.locator(".bigp", { hasText: "฿38,520" }).waitFor();
+    await choice("LINE reminder").click();
+    await shown.locator(".bigp", { hasText: "฿32,100" }).waitFor();
+    await press(words.send);
+    await view.getByText(words.sent, { exact: true }).waitFor();
+    await expectAccessible(page, `answered a plan ${language}`);
+
+    // Changed later: the price of the new choice, and Send again.
+    await press(words.change);
+    await question("Which services take a deposit?");
+    await view.getByRole("button", { name: words.questionNumber.replace("{n}", "5") }).click();
+    await choice("Support").click();
+    await shown.locator("[data-line=month]", { hasText: "฿900" }).waitFor();
+    await press(words.send);
+    await view.getByText(words.sent, { exact: true }).waitFor();
+    const [ask] = await convex.query(api.asks.forTicket, { token: staffToken, ticketId: id });
+    assert.deepEqual(pageChoices(ask.questions!, ask.answers!), { answers: { which: "all", how: "qr", much: "half", look: "leaf" }, extras: ["qr", "care"] });
+
+    // The page now shows what was chosen, to the customer and to staff.
+    await page.goto(`${baseURL}/customer?project=${published.project}&ticket=${id}&page=${published.pageId}`);
+    const viewer = page.getByRole("dialog", { name: title }), theirs = viewer.locator("iframe").contentFrame();
+    await theirs.locator(".it[data-id=care]:not(.off)").waitFor();
+    assert.equal(await theirs.locator("[data-part=decisions]").isVisible(), false);
+    await viewer.getByRole("button", { name: language === "th" ? "ดูคำตอบของคุณ" : "See your answers" }).click();
+    await view.getByText("QR code").waitFor();
+    await staff.page.goto(published.appUrl.replace(/^https?:\/\/[^/]+/, baseURL));
+    const staffViewer = staff.page.getByRole("dialog", { name: title });
+    await staffViewer.locator("iframe").contentFrame().locator(".it[data-id=care]:not(.off)").waitFor();
+
+    // An answer stands on this page, so the page stays.
+    await staffViewer.getByRole("button", { name: `${pageWords.share} ${title}`, exact: true }).click();
+    const dialog = staff.page.getByRole("dialog").last();
+    await dialog.getByRole("radio", { name: pageWords.staff }).check();
+    await dialog.getByRole("button", { name: pageWords.takeBack, exact: true }).click();
+    await staff.page.getByText(copy(language, "pageAnswered")).waitFor();
+    assert.deepEqual([...real(errors), ...real(staff.errors)], []);
+  } finally { await context.close(); await staff.context.close(); await convex.mutation(api.tickets.archiveTicket, { token: staffToken, id, expectedVersion: (await convex.query(api.tickets.getTicket, { token: staffToken, id }))!.version }); }
 });

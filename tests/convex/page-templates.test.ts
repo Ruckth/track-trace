@@ -7,6 +7,7 @@ import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { PAGE_WRITE_WINDOW_MS, STAGING_TTL_MS, VIEW_TTL_MS } from "../../convex/domain/pages";
 import { checkRequest, pageViewPath, readPass, signRequest } from "../../shared/page-pass";
+import { pageChoices } from "../../shared/page-questions";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { PAGE_LIMITS, PAGE_SOURCE, pageFormData, sha256Hex, templateFormData } from "../../shared/ticket-pages";
 import { identityTest } from "./identity-harness";
@@ -431,3 +432,122 @@ test("a link opens for anyone until it is changed, and a Ticket that is done can
   expect(second.page.url).not.toBe(first.page.url);
   await expect(f.t.mutation(api.pages.sharePage, { token: f.staff, id: f.other, pageId, audience: "staff", requestId: "other" })).rejects.toThrow("PAGE_UNAVAILABLE");
 });
+
+/** A Plan with its questions, and what the tests below need to know about them. */
+async function planFixture() {
+  const f = await fixture(), read = (name: string) => readFileSync(new URL(`../fixtures/page-plans/${name}`, import.meta.url), "utf8");
+  const files = [...["n-1.png", "n-2.png", "n-3.png", "n-cover.png"].map(path => ({ path, blob: pictures[1].blob })), { path: "booking.html", blob: new Blob([read("booking.html")]) }];
+  const plan = (key = "plan") => f.publish(read("booking.json"), key, files);
+  const { pageId } = await plan();
+  const share = (audience: "staff" | "customer" | "link", requestId: string, extra: { message?: string; silent?: boolean; withdrawnAt?: number } = {}) =>
+    f.t.mutation(api.pages.sharePage, { token: f.staff, id: f.id, pageId, audience, requestId, ...extra });
+  const asks = (token = f.staff) => f.t.query(api.asks.forTicket, { token, ticketId: f.id });
+  const ownAsk = async () => (await f.t.run(ctx => ctx.db.query("customerAsks").collect())).filter(ask => ask.pageId === pageId);
+  const thread = async (token = f.alice) => (await f.t.query(api.conversations.page, { token, id: f.id, paginationOpts: { numItems: 30, cursor: null } })).page.filter(item => item.ask || item.link);
+  const alerts = async () => (await f.t.run(ctx => ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", f.id)).collect())).map(item => item.kind);
+  const ticket = async () => (await f.t.run(ctx => ctx.db.get(f.id)))!;
+  const answers = (extra: Array<{ questionId: string; choices: string[] }> = []) => [
+    { questionId: "which", choices: ["all"] }, { questionId: "how", choices: ["qr"] }, { questionId: "much", choices: ["unsure"] }, { questionId: "look", choices: ["leaf"] }, ...extra,
+  ];
+  return { ...f, plan, pageId, share, asks, ownAsk, thread, alerts, ticket, answers };
+}
+
+test("a Plan brings its questions along: page and questions go out together, in one message", async () => {
+  const f = await planFixture();
+  const [draft, ...more] = await f.ownAsk();
+  expect(more).toEqual([]);
+  expect(draft).toMatchObject({ state: "draft", kind: "questions", title: "Take a deposit when customers book", questionCount: 5 });
+  // The same publish again does not ask twice, and staff cannot send, change or remove the questions alone.
+  expect(await f.plan()).toMatchObject({ created: false, pageId: f.pageId });
+  expect(await f.ownAsk()).toHaveLength(1);
+  const full = await f.t.query(api.asks.get, { token: f.staff, id: draft._id });
+  expect(full).toMatchObject({ pageId: f.pageId, state: "draft" });
+  expect(full.questions!.map(question => [question.id, question.answer, question.required])).toEqual([["which", "one", true], ["how", "one", true], ["much", "one", true], ["look", "one", true], ["extras", "many", false]]);
+  expect(full.questions![4].options).toEqual([
+    { id: "line", label: "LINE reminder", hint: "฿6,000 · The day before", recommended: true },
+    { id: "qr", label: "QR payment", hint: "฿12,000 · Confirms by itself" },
+    { id: "care", label: "Support", hint: "฿900/month · Any time you need it" },
+  ]);
+  for (const change of [
+    () => f.t.mutation(api.asks.send, { token: f.staff, id: draft._id, expectedRevision: 1 }),
+    () => f.t.mutation(api.asks.deleteDraft, { token: f.staff, id: draft._id }),
+    () => f.t.mutation(api.asks.saveDraft, { token: f.staff, ticketId: f.id, id: draft._id, title: "Other", questions: [], expectedRevision: 1, requestId: "edit" }),
+  ]) await expect(change()).rejects.toThrow("ASK_PAGE_PRIVATE");
+  expect(await f.asks(f.alice)).toEqual([]);
+
+  expect(await f.share("customer", "go", { message: "Please choose" })).toMatchObject({ changed: true, told: true, askId: draft._id });
+  expect(await f.share("customer", "go", { message: "Please choose" })).toMatchObject({ changed: false, told: false });
+  await expect(f.share("customer", "go", { message: "Other words" })).rejects.toThrow("REQUEST_ID_CONFLICT");
+  expect(await f.share("link", "wider")).toMatchObject({ changed: true, told: false });
+  expect(await f.thread()).toMatchObject([{ body: "Please choose", link: { kind: "page", pageId: f.pageId, template: "plan" }, ask: { id: draft._id, state: "open", questionCount: 5 } }]);
+  expect(await f.thread()).toHaveLength(1);
+  expect(await f.alerts()).toEqual(["ask"]);
+  expect(await f.ticket()).toMatchObject({ status: "waiting", openAsks: [{ id: draft._id }] });
+  expect(await f.open(f.pageId, f.alice)).toMatchObject({ askId: draft._id });
+  expect(await f.asks(f.alice)).toMatchObject([{ id: draft._id, pageId: f.pageId, state: "open" }]);
+}, 30_000);
+
+test("when the questions cannot go out, the page stays with staff", async () => {
+  const f = await planFixture();
+  for (let index = 0; index < 5; index++) await f.t.mutation(api.asks.sendYesNo, { token: f.staff, ticketId: f.id, prompt: `Question ${index}?`, requestId: `open-${index}` });
+  await expect(f.share("customer", "full")).rejects.toThrow("ASK_LIMIT");
+  expect(await f.page(f.pageId)).toMatchObject({ audience: "staff" });
+  expect(await f.open(f.pageId, f.alice)).toBeNull();
+  expect(await f.ownAsk()).toMatchObject([{ state: "draft" }]);
+  expect((await f.thread()).filter(item => item.link)).toEqual([]);
+}, 30_000);
+
+test("only the Ticket's customer answers a Plan, and after an answer it stays", async () => {
+  const f = await planFixture(), id = (await f.ownAsk())[0]._id;
+  await f.share("customer", "go");
+  // Without words of their own the message is the title.
+  expect((await f.thread())[0].body).toBe("Take a deposit when customers book");
+  const answer = (token: string, requestId: string, extra?: Parameters<typeof f.answers>[0]) => f.t.mutation(api.asks.answer, { token, id, answers: f.answers(extra), requestId });
+  await expect(answer(f.bob, "bob")).rejects.toThrow("ASK_UNAVAILABLE");
+  await expect(f.t.query(api.asks.get, { token: f.bob, id })).rejects.toThrow("ASK_UNAVAILABLE");
+  await expect(answer(f.alice, "price", [{ questionId: "extras", choices: ["base"] }])).rejects.toThrow("ASK_INVALID");
+  await answer(f.alice, "alice", [{ questionId: "extras", choices: ["qr", "care"] }]);
+  // Changed once more: Undo and Change belong to the customer until the work starts.
+  await answer(f.alice, "alice 2", [{ questionId: "extras", choices: ["qr"] }]);
+  const saved = (await f.asks())[0];
+  expect(saved).toMatchObject({ state: "answered", pageId: f.pageId, changedAt: expect.any(Number) });
+  expect(pageChoices(saved.questions!, saved.answers!)).toEqual({ answers: { which: "all", how: "qr", look: "leaf" }, extras: ["qr"] });
+  await expect(f.share("staff", "back")).rejects.toThrow("PAGE_ANSWERED");
+  await expect(f.t.mutation(api.pages.revokeTicketPage, { token: f.staff, pageId: f.pageId })).rejects.toThrow("PAGE_ANSWERED");
+  expect(await f.page(f.pageId)).toMatchObject({ state: "published", audience: "customer" });
+  expect(await f.open(f.pageId, f.alice)).toMatchObject({ askId: id });
+}, 30_000);
+
+test("taking a Plan back withdraws its questions; Undo opens the same ones, and a new share asks again", async () => {
+  const f = await planFixture(), before = await f.ticket(), id = (await f.ownAsk())[0]._id;
+  await f.share("customer", "go");
+  const back = await f.share("staff", "back") as { withdrawnAt?: number };
+  expect(back).toMatchObject({ changed: true, told: false, withdrawnAt: expect.any(Number) });
+  expect(await f.ownAsk()).toMatchObject([{ state: "withdrawn" }]);
+  expect(await f.ticket()).toMatchObject({ status: before.status });
+  expect((await f.ticket()).openAsks).toBeUndefined();
+  await expect(f.t.mutation(api.asks.answer, { token: f.alice, id, answers: f.answers(), requestId: "late" })).rejects.toThrow("ASK_WITHDRAWN");
+  // The customer reads neither the page nor the wording of what was taken back.
+  expect(JSON.stringify(await f.thread())).not.toContain("deposit");
+
+  expect(await f.share("customer", "undo", { silent: true, withdrawnAt: back.withdrawnAt })).toMatchObject({ changed: true, told: false });
+  expect(await f.ownAsk()).toMatchObject([{ state: "open" }]);
+  expect(await f.ticket()).toMatchObject({ status: "waiting" });
+  expect(await f.thread()).toHaveLength(1);
+
+  await f.share("staff", "back 2");
+  expect(await f.share("customer", "again")).toMatchObject({ told: true, askId: id });
+  expect(await f.ownAsk()).toMatchObject([{ state: "open" }]);
+  expect(await f.thread()).toHaveLength(2);
+  // Removing a page that nobody answered removes its questions from the customer too.
+  await f.t.mutation(api.pages.revokeTicketPage, { token: f.staff, pageId: f.pageId });
+  expect(await f.ownAsk()).toMatchObject([{ state: "withdrawn" }]);
+  expect(await f.asks(f.alice)).toEqual([expect.objectContaining({ state: "withdrawn", title: "" })]);
+}, 30_000);
+
+test("a Plan that nobody saw is removed together with its questions", async () => {
+  const f = await planFixture();
+  await f.t.mutation(api.pages.revokeTicketPage, { token: f.staff, pageId: f.pageId });
+  expect(await f.ownAsk()).toEqual([]);
+  expect(await f.t.run(async ctx => (await ctx.db.query("questionSets").collect()).filter(row => row.ticketId === f.id))).toEqual([]);
+}, 30_000);

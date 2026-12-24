@@ -208,7 +208,7 @@ class FakeRemote implements TicketRemote {
     if (this.pageError) throw this.pageError;
     const page = { pageId: input.pageId, entry: "index.html", fileCount: 5, totalBytes: 10, publishedAt: 1, template: "result", title: "Deposits", appUrl: "https://app.example/staff?page=page-id" };
     if (input.audience === "link") return { page: { ...page, url: "https://pages.example/p/key/index.html" }, changed: true, told: true };
-    return { page: { ...page, audience: input.audience, ...(input.audience === "customer" ? { customerUrl: "https://app.example/customer?page=page-id&openExternalBrowser=1" } : {}) }, changed: true, told: input.audience !== "staff" };
+    return { ...(this.asks[0] && input.audience === "customer" ? { askId: this.asks[0].id } : {}), page: { ...page, audience: input.audience, ...(input.audience === "customer" ? { customerUrl: "https://app.example/customer?page=page-id&openExternalBrowser=1" } : {}) }, changed: true, told: input.audience !== "staff" };
   }
   async revokePage(url: string, token: string, pageId: string) { this.record("revokePage", url, token, pageId); return true; }
   steps: TicketSteps = { ticket: "TKT-0007", title: "Printer jams", status: "in_progress", plan: null };
@@ -1068,6 +1068,32 @@ test("page share names who can open the page, sends one message key, and never s
   assert.equal(remote.calls.length, calls);
   remote.pageError = new ConvexError({ code: "PAGE_NO_CUSTOMER" });
   assert.deepEqual([(await share("--with", "customer")).code, (await share("--with", "customer")).requestId], ["PAGE_NO_CUSTOMER", "generated-request-id"]);
+});
+
+test("a plan's questions are counted on publish, sent with page share and read with answers", async () => {
+  const { deps, remote } = fixture(), dir = pageFolder({ "design.html": "<script>const START={};const ACT={};function draw(){put(`<p>Form</p>`)}</script>", "plan.json": JSON.stringify({
+    template: "plan", version: 1, title: "Deposits", summary: "Pay first.", date: "2026-12-24", parts: [
+      { type: "design", file: "design.html", screens: { form: { on: "phone", name: "Form", note: "Fill it in." } }, routes: [{ name: "Works", path: ["form"] }] },
+      { type: "decisions", questions: [{ id: "how", prompt: "How do they pay?", options: [{ id: "qr", label: "QR" }, { id: "slip", label: "Slip" }] }] },
+      { type: "money", items: [{ id: "line", icon: "message-circle", label: "LINE", price: 6000 }] },
+    ] }) });
+  const run = async (...args: string[]) => { const outcome = await runTicketCli(args, deps); assert.equal(outcome.exitCode, 0, outcome.stderr); return JSON.parse(outcome.stdout); };
+  try {
+    const published = await run("page", "publish", "TKT-0007", join(dir, "plan.json"));
+    assert.equal(published.questions, 2);
+    assert.match(commandText.published(published), /\n2 questions wait with it\. page share sends page and questions together; \.\/ticket answers TKT-0007 prints what they choose$/m);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+  remote.asks = [{ id: "ask-id" as never, ticketId: "ticket-id" as never, pageId: "page-id" as never, kind: "questions", state: "answered", title: "Deposits", questionCount: 1, locked: false, answeredAt: 5,
+    questions: [{ id: "how", prompt: "How do they pay?", answer: "one", required: true, options: [{ id: "qr", label: "QR" }, { id: "slip", label: "Slip" }] }], answers: [{ questionId: "how", choices: ["qr"], note: "Soon" }] }];
+  const shared = await run("page", "share", "TKT-0007", "--page", "page-id", "--with", "customer");
+  assert.equal(shared.ask, "ask-id");
+  assert.match(commandText.sharedPage(shared), /The customer got a message with the questions$/);
+  const { asks: [ask] } = await run("answers", "TKT-0007");
+  assert.deepEqual([ask.pageId, ask.state, ask.questions[0].choices, ask.questions[0].note], ["page-id", "answered", [{ id: "qr", label: "QR" }], "Soon"]);
+
+  remote.pageError = new ConvexError({ code: "PAGE_ANSWERED" });
+  const refused = await runTicketCli(["page", "share", "TKT-0007", "--page", "page-id", "--with", "staff"], deps);
+  assert.deepEqual([refused.exitCode, JSON.parse(refused.stderr).code], [EXIT.invalidInput, "PAGE_ANSWERED"]);
 });
 
 test("the page transport sends one bounded multipart request with bearer and idempotency headers", async () => {

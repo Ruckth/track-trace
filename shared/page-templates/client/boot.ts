@@ -43,3 +43,4 @@ printButton?.addEventListener("click", () => {
 });
 
 for (const part of findAll(document, "[data-part]")) partSetups[part.dataset.part!]?.(part);
+tellApp({ ready: true });

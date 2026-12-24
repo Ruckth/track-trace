@@ -243,7 +243,12 @@ export function checkPlan(check: Checker, parts: readonly PagePart[], places: Re
   }
   flow?.routes.forEach((route, index) => fits(`${at(flow)}.routes[${index}]`, route.when));
   money?.items.forEach((item, index) => fits(`${at(money)}.items[${index}]`, item.when));
+  // The app asks these too, so a plan can ask no more than one customer question can hold.
+  const extras = questions.length ? money?.items.filter(item => !item.fixed && !item.when) ?? [] : [];
+  if (extras.length > LIMIT.options) check.fail(`${at(money!)}.items`, `has ${extras.length} rows people can switch on; with questions the limit is ${LIMIT.options}`);
+  money?.items.forEach((item, index) => { if (["unsure", "other", "none"].includes(item.id)) check.fail(`${at(money)}.items[${index}].id`, `"${item.id}" has a meaning of its own; use another name`); });
   questions.forEach((question, index) => {
+    if (question.id === "extras") check.fail(`${at(decisions!)}.questions[${index}].id`, '"extras" is the question about the prices; use another name');
     if (question.show === undefined) return;
     const names = Object.keys(design?.screens ?? {});
     if (!names.includes(question.show)) check.fail(`${at(decisions!)}.questions[${index}].show`, `"${question.show}" is not one of the screens.${suggestion(question.show, names)}`);

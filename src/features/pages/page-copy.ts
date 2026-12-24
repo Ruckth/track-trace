@@ -12,6 +12,9 @@ const en = {
   held: "The page goes out in 5 seconds.",
   state: { customer: "Customer can open", link: "Anyone with the link" },
   seeChange: "See what changed",
+  asksToo: (count: number) => count === 1 ? "1 question goes with it" : `${count} questions go with it`,
+  wholePlan: "Show the whole plan", backToQuestion: "Back to the question",
+  answer: (count: number) => count === 1 ? "Answer 1 question" : `Answer ${count} questions`, yourAnswers: "See your answers",
 };
 type PageCopy = typeof en;
 const th: PageCopy = {
@@ -26,6 +29,9 @@ const th: PageCopy = {
   held: "หน้านี้จะถูกส่งใน 5 วินาที",
   state: { customer: "ลูกค้าเปิดได้", link: "ทุกคนที่มีลิงก์" },
   seeChange: "ดูว่าเปลี่ยนอะไร",
+  asksToo: count => `ส่งคำถาม ${count} ข้อไปด้วย`,
+  wholePlan: "ดูแผนทั้งหมด", backToQuestion: "กลับไปที่คำถาม",
+  answer: count => `ตอบ ${count} คำถาม`, yourAnswers: "ดูคำตอบของคุณ",
 };
 
 export const usePageCopy = () => useCopy({ en, th });

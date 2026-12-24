@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Check, MessageCircle, NotebookPen, Star, Undo2 } from "lucide-react";
-import { Component, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button, IconButton } from "@/components/ui/button";
@@ -21,6 +21,8 @@ import { forgetAnswer } from "./answers-given";
 import { neededByLabel } from "./needed-by";
 import { answerWords, fill, useQuestionCopy, type QuestionCopy } from "./question-copy";
 import { ExamplePreview, previewText, QuestionView } from "./question-view";
+
+const AnswerPage = lazy(() => import("@/features/pages/answer-page").then(module => ({ default: module.AnswerPage })));
 
 const ADVANCE_PAUSE = 350;
 /** High-contrast modes drop backgrounds, and these bars are nothing else. */
@@ -72,10 +74,12 @@ function AnswerLoader(props: Props) {
 }
 
 /** One line of controls, a scrolling body that starts with what this is about, and a bottom bar that stays in reach. */
-function Shell({ title, sub, onBack, onConversation, progress, footer, bodyRef, children }: {
+function Shell({ title, sub, onBack, onConversation, progress, footer, bodyRef, pane, children }: {
   title: string; sub?: ReactNode; onBack: () => void; progress?: ReactNode; footer?: ReactNode;
   /** The messages behind the questions. */
   onConversation?: () => void;
+  /** The page the questions belong to. */
+  pane?: ReactNode;
   bodyRef?: React.Ref<HTMLDivElement>; children: ReactNode;
 }) {
   const copy = useQuestionCopy();
@@ -85,20 +89,22 @@ function Shell({ title, sub, onBack, onConversation, progress, footer, bodyRef, 
     onBack();
   }
   return <section id="customer-ticket-detail" data-answer-view tabIndex={-1} onKeyDown={onKeyDown} aria-label={title}
-    className="aurora-ticket flex min-w-0 flex-col outline-none [overflow-wrap:anywhere] max-lg:fixed max-lg:inset-0 max-lg:z-40 max-lg:rounded-none max-lg:border-0 max-lg:bg-background lg:sticky lg:top-[4.75rem] lg:max-h-[calc(100dvh-6rem)]">
-    <header className="flex shrink-0 items-start gap-1 px-1 pt-[max(.25rem,env(safe-area-inset-top))] sm:px-2">
+    className={cn("aurora-ticket flex min-w-0 flex-col outline-none [overflow-wrap:anywhere] max-lg:fixed max-lg:inset-0 max-lg:z-40 max-lg:rounded-none max-lg:border-0 max-lg:bg-background",
+      pane ? "lg:fixed lg:inset-0 lg:z-40 lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:grid-rows-[auto_minmax(0,1fr)_auto] lg:rounded-none lg:border-0 lg:bg-background" : "lg:sticky lg:top-[4.75rem] lg:max-h-[calc(100dvh-6rem)]")}>
+    <header className="col-start-2 flex shrink-0 items-start gap-1 px-1 pt-[max(.25rem,env(safe-area-inset-top))] sm:px-2">
       <IconButton label={copy.back} onClick={onBack}><ArrowLeft aria-hidden /></IconButton>
       <div className="min-w-0 flex-1">{progress}</div>
       {onConversation && <IconButton data-conversation label={copy.conversation} onClick={onConversation}><MessageCircle aria-hidden /></IconButton>}
     </header>
-    <div ref={bodyRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-3 pb-3 pt-1 sm:px-4 sm:pb-4">
+    {pane && <Suspense fallback={null}>{pane}</Suspense>}
+    <div ref={bodyRef} className="col-start-2 min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-3 pb-3 pt-1 sm:px-4 sm:pb-4">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
         <h2 data-answer-title tabIndex={-1} className="line-clamp-1 min-w-0 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">{title}</h2>
         {sub}
       </div>
       {children}
     </div>
-    {footer && <footer className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-border/60 px-2 pt-2 pb-[max(.5rem,env(safe-area-inset-bottom))] sm:px-3">{footer}</footer>}
+    {footer && <footer className="col-start-2 flex shrink-0 flex-wrap items-center gap-1.5 border-t border-border/60 px-2 pt-2 pb-[max(.5rem,env(safe-area-inset-bottom))] sm:px-3">{footer}</footer>}
   </section>;
 }
 
@@ -172,7 +178,8 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
 
   function picked(choice: string, byPointer: boolean) {
     const noteOpen = noteFor === question.id || Boolean(answers[question.id]?.note);
-    if (shouldAdvance({ type: question.answer, choice, byPointer, noteOpen, last })) {
+    // With a page beside it, the choice first shows there what it does.
+    if (!ask.pageId && shouldAdvance({ type: question.answer, choice, byPointer, noteOpen, last })) {
       timer.current = window.setTimeout(() => goTo(index + 1), ADVANCE_PAUSE);
     }
   }
@@ -222,6 +229,9 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
     requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
   }
 
+  const shown = form ? answers : answersById(ask.answers);
+  const pane = ask.pageId && <AnswerPage ticketId={ticket._id} pageId={ask.pageId} questions={questions} answers={Object.values(shown).filter(answer => answer !== undefined)} look={form ? question?.id : undefined} />;
+
   const next = nextAsk(waiting.results, ask.id);
   const onward = next ? <Button type="button" className="ml-auto" onClick={() => onNext(next.ticketId, next.askId)}>
     {copy.next}<ArrowRight aria-hidden />
@@ -232,7 +242,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
   </Shell>;
 
   if (!form) {
-    return <Shell title={title} onBack={onBack} onConversation={onConversation} footer={<>
+    return <Shell title={title} pane={pane} onBack={onBack} onConversation={onConversation} footer={<>
       {ask.state === "answered" && !ask.locked && <Button type="button" variant="ghost" onClick={startChange}><Undo2 aria-hidden />{copy.change}</Button>}
       {onward}
     </>}>
@@ -246,7 +256,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
 
   const toFill = recommendable(questions, answers);
   const noteOpen = noteFor === question.id || Boolean(answers[question.id]?.note);
-  return <Shell title={title} onBack={onBack} onConversation={onConversation} bodyRef={body}
+  return <Shell title={title} pane={pane} onBack={onBack} onConversation={onConversation} bodyRef={body}
     sub={<>
       {due && <span className={cn("font-semibold", due.late ? "text-tone-red" : "text-tone-amber")}>{due.text}</span>}
       {saved && <span role="status" className="inline-flex items-center gap-0.5"><Check aria-hidden className="size-3" />{copy.saved}</span>}

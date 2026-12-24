@@ -8,6 +8,7 @@ import type { Frame, FrameLocator, Page } from "playwright";
 import sharp from "sharp";
 import { capture } from "../../scripts/browser-evidence";
 import { playDesign } from "../../scripts/pages/play-design";
+import type { PageShow } from "../../shared/page-messages";
 import { parsePage, problemLines } from "../../shared/page-templates/parse";
 import { renderPage } from "../../shared/page-templates/render";
 import type { TemplatePage } from "../../shared/page-templates/types";
@@ -218,6 +219,60 @@ for (const engine of engines) test(`a choice changes the design, and the price c
   await month.waitFor();
   assert.match(await month.innerText(), /฿900/);
   assert.equal(await count(page), "฿32,100", "a monthly price is not part of the total");
+  assert.deepEqual(errors, []);
+});
+
+/** The app asks: it says what is chosen, and the page shows it. */
+const tell = (page: Page, show: Omit<PageShow, "page">) => page.locator("iframe").first().evaluate((frame: HTMLIFrameElement, message) => frame.contentWindow!.postMessage(message, "*"), { page: 1, ...show });
+const shots = process.env.PLAN_SHOTS;
+const shot = async (page: Page, name: string) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png` }); };
+for (const engine of engines) test(`the app asks, and the page shows what is chosen (${engine})`, async () => {
+  await sample("booking");
+  const { page, errors } = await open(engine, "booking", phone, true), shown = page.frameLocator("iframe");
+  await page.waitForFunction(() => (window as unknown as { said: { ready?: boolean }[] }).said.some(message => message?.ready));
+  const design = shown.locator(".dev.ph iframe").contentFrame(), price = () => shown.locator(".bigp").textContent();
+  await shown.locator("[data-part=decisions]").waitFor();
+  const usual = await price();
+
+  // Only what the app says counts, and only once the app has spoken.
+  await tell(page, { answers: { how: "transfer" }, look: "how" });
+  await shown.locator("[data-part=decisions]").waitFor({ state: "hidden" });
+  await design.getByText("Pay the deposit").waitFor();
+  await tell(page, { answers: { how: "qr" }, look: "how" });
+  await design.getByText("Scan to pay").waitFor();
+  await tell(page, { answers: { how: "qr" }, look: "extras", extras: ["qr"] });
+  await shown.locator(".it[data-id=qr]:not(.off)").waitFor();
+  await shown.locator(".it[data-id=line].off").waitFor();
+  await shown.locator(".bigp", { hasText: "฿32,100" }).waitFor();
+  assert.deepEqual(await shown.locator(".it input").evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).disabled)), [true, true, true]);
+  // Taken back, or "Not sure": the plan as it was proposed.
+  await tell(page, { answers: {}, look: "how" });
+  await design.getByText("Scan to pay").waitFor({ state: "hidden" });
+  await shown.locator(".bigp", { hasText: usual! }).waitFor();
+
+  // Above a question on a phone: the design alone, all of it, and nothing to scroll.
+  await page.setViewportSize({ width: 390, height: 371 });
+  const inView = (selector: string) => shown.locator(selector).evaluateAll(items => items.filter(item => item.checkVisibility()).map(item => { const { left, top, right, bottom } = item.getBoundingClientRect(); return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight; }));
+  await tell(page, { answers: { how: "qr" }, look: "how", small: true });
+  for (const [question, screen] of [["how", "ph"], ["computer", "pc"]] as const) {
+    if (screen === "pc") await shown.locator(".other").click();
+    await shown.locator(`.dev.${screen}.turn:not(.away)`).waitFor();
+    await page.waitForTimeout(700);
+    assert.deepEqual([await inView(".dev:not(.away)"), await inView(".lead2")], [[true], [true]], question);
+    assert.equal(await shown.locator("h1, .strip, .sits, [data-part=money]").filter({ visible: true }).count(), 0);
+    await shot(page, `small-${question}-${engine}`);
+  }
+  await tell(page, { answers: {}, look: "extras", extras: ["care"], small: true });
+  await shown.locator("[data-part=money] .bigp").waitFor();
+  assert.equal(await shown.locator(".live").isVisible(), false);
+  assert.deepEqual(await inView(".bigp"), [true]);
+  await shot(page, `small-price-${engine}`);
+  // The whole page again, as large as before.
+  await page.setViewportSize(phone.viewport);
+  await tell(page, { answers: {} });
+  await shown.locator("h1").waitFor();
+  await page.waitForTimeout(700);
+  assert.ok(await shown.locator(".dwrap").evaluate(box => box.getBoundingClientRect().width === innerWidth && box.querySelector(".dev:not(.away)")!.getBoundingClientRect().height > 420));
   assert.deepEqual(errors, []);
 });
 

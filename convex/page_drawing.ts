@@ -8,6 +8,7 @@ import { internal } from "./_generated/api";
 import { INLINE_BYTES, packImage, unpackImage } from "./image_transfer";
 import type { TemplatePictureResult } from "./page_image_actions";
 import { IMAGE_ERRORS } from "../shared/image-optimization";
+import { pageQuestions } from "../shared/page-questions";
 import type { PagePicture } from "../shared/page-templates/draw";
 import { hasPrice, pagePictures, pageTitle, parsePage, problemLines } from "../shared/page-templates/parse";
 import { firstPicture, paperPlaces, renderPage } from "../shared/page-templates/render";
@@ -24,7 +25,7 @@ export class PageContentError extends Error {
 }
 
 export type DrawnFile = { path: string; blob: Blob; size: number; sha256: string; rasterType?: string };
-export type DrawnPage = { template: { name: string; title: PageTitle; preview?: string; priced?: true }; files: DrawnFile[] };
+export type DrawnPage = { template: { name: string; title: PageTitle; preview?: string; priced?: true }; ask?: ReturnType<typeof pageQuestions>; files: DrawnFile[] };
 
 /** Small pictures share a call; the calls run side by side. */
 const TOGETHER = 6, TOGETHER_BYTES = 1024 * 1024, CALLS = 3;
@@ -83,6 +84,7 @@ export async function drawPage(ctx: ActionCtx, source: string, sent: readonly { 
   const pictures = [...files.values()].sort((a, b) => a.path < b.path ? -1 : 1);
   return {
     template: { name: page.template, title: pageTitle(page), ...(preview ? { preview } : {}), ...(hasPrice(page) ? { priced: true as const } : {}) },
+    ask: pageQuestions(page),
     files: [
       ...pictures,
       await storedFile(TEMPLATE_ENTRY, encoder.encode(renderPage(page, forPage))),

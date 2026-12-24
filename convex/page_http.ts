@@ -20,7 +20,7 @@ import { pageFingerprintInput, isPageHtml, isPageSource, normalizePagePath, page
 const STATUS: Record<string, number> = {
   AUTH_REQUIRED: 401, SESSION_EXPIRED: 401, ORIGIN_NOT_ALLOWED: 403, LEGACY_ACCESS_DISABLED: 403,
   TICKET_UNAVAILABLE: 404, PROJECT_NOT_FOUND: 404,
-  PAGE_REQUEST_CONFLICT: 409, PAGE_REVOKED: 409, PAGE_LIMIT_REACHED: 409, PAGE_TEMPLATE_LIMIT_REACHED: 409, PAGE_STEP_LIMIT_REACHED: 409,
+  PAGE_REQUEST_CONFLICT: 409, PAGE_REVOKED: 409, PAGE_LIMIT_REACHED: 409, PAGE_TEMPLATE_LIMIT_REACHED: 409, PAGE_STEP_LIMIT_REACHED: 409, ASK_LIMIT: 409,
   PAGE_UPLOAD_EXPIRED: 409, PAGE_UPLOAD_INCOMPLETE: 409, PAGE_UPLOAD_BUSY: 409,
   PAGE_TOO_LARGE: 413, PAGE_HOST_NOT_CONFIGURED: 500, PAGE_PUBLISH_UNKNOWN: 503,
 };
@@ -290,7 +290,7 @@ export async function publishPage(ctx: ActionCtx, request: Request) {
       files = await prepareFiles(ctx, source.files, prepared);
       manifest = files.map(({ path, size, sha256, rasterType }) => ({ path, size, sha256, rasterType }));
     }
-    const reservation = await ctx.runMutation(internal.pages.reserve, { ticket, requestId, entry: source.entry, manifest, sourceDigest, ...(audience ? { audience } : {}), ...(drawn ? { template: drawn.template } : {}) });
+    const reservation = await ctx.runMutation(internal.pages.reserve, { ticket, requestId, entry: source.entry, manifest, sourceDigest, ...(audience ? { audience } : {}), ...(drawn ? { template: { ...drawn.template, ...(drawn.ask ? { asks: true as const } : {}) } } : {}) });
     if (reservation.state === "published") {
       return json(request, 200, published(reservation.page, false, requestId));
     }
@@ -321,7 +321,7 @@ export async function publishPage(ctx: ActionCtx, request: Request) {
       const failed = stores.find(store => store.status === "rejected");
       if (failed) throw failed.reason;
     }
-    const page = await ctx.runMutation(internal.pages.commit, { pageId });
+    const page = await ctx.runMutation(internal.pages.commit, { pageId, ...(drawn?.ask ? { ask: drawn.ask } : {}) });
     return json(request, 201, published(page, true, requestId));
   } catch (error) {
     const code = error instanceof PublishError ? error.message : errorCode(error);
