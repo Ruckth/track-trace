@@ -551,7 +551,7 @@ test("customer thread quotes exact files, notes and saved video moments via keyb
 
     // 5. Customer Recent history excludes internal urgency changes.
     const historyEntries = await openPart(customer.page, copy("en", "detailHistory"));
-    await historyEntries.getByText(copy("en", "actionCreated"), { exact: true }).waitFor();
+    await historyEntries.getByText("You sent this", { exact: true }).waitFor();
     assert.equal(await historyEntries.getByText(copy("en", "actionUrgencyChanged"), { exact: true }).count(), 0);
     assert.equal(await historyEntries.getByText(copy("en", "actionAnnotationChanged"), { exact: true }).count(), 0);
     assert.equal(await historyEntries.locator("ol time").count(), 4, "keeps three note events plus Ticket creation");
