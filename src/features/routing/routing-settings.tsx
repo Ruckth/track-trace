@@ -106,8 +106,10 @@ function Roster({ label, hint, error, ordered = false, people, value, onChange, 
   </fieldset>;
 }
 
-export function RoutingAvailability({ projectId, settings, onUnsaved }: {
+export function RoutingAvailability({ projectId, settings, onUnsaved, onDiscard }: {
   projectId: Id<"projects">; settings: RoutingSettings; onUnsaved: (unsaved: boolean) => void;
+  /** Asks before another person takes the place of changes that are not saved. */
+  onDiscard: () => Promise<boolean>;
 }) {
   const { t } = useI18n();
   const copy = useRoutingSettingsCopy();
@@ -163,7 +165,8 @@ export function RoutingAvailability({ projectId, settings, onUnsaved }: {
   return <form ref={form} noValidate className="space-y-3" onSubmit={save}>
     <p className="text-sm text-muted-foreground">{copy.availabilityIntro}</p>
     {settings.owner && <StaffChoice label={copy.whose} none={self ? `${self.name} (${copy.you})` : copy.you} people={settings.people} value={staffId} exclude={[settings.staffId]}
-      onChange={id => {
+      onChange={async id => {
+        if (unsaved && !await onDiscard()) return;
         forget();
         setStaffId(id);
         setEdit(null);

@@ -103,7 +103,13 @@ try { await capture("explorer", "Ticket Explorer harness", async () => {
   await advance("Start work", "POS-0002", "In progress").waitFor();
   await page.setViewportSize({ width: 768, height: 1024 });
   await page.getByRole("table").waitFor();
-  assert.equal(await page.getByRole("combobox", { name: "Sort", exact: true }).count(), 0, "the column headings sort a wide Table");
+  const sortMenu = page.getByRole("combobox", { name: "Sort", exact: true });
+  assert.equal(await page.getByRole("columnheader", { name: "Updated", exact: true }).count(), 0);
+  await sortMenu.selectOption("updatedAt:desc");
+  await page.setViewportSize({ width: 1536, height: 1024 });
+  await page.getByRole("columnheader", { name: "Updated", exact: true }).waitFor();
+  assert.equal(await sortMenu.count(), 0, "once every column shows, its heading sorts");
+  await page.setViewportSize({ width: 768, height: 1024 });
   await advance("Start work", "POS-0002", "In progress").waitFor();
 
   const board = page.getByRole("region", { name: "Board", exact: true });

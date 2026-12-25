@@ -21,7 +21,6 @@ import { Field } from "@/components/ui/field";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
-import { Surface } from "@/components/ui/surface";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
@@ -48,7 +47,7 @@ import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { useWorkspaceNavigation, type ListView } from "./use-workspace-navigation";
 import { StaffViewSwitcher, StaffWorkspaceNavigation, type ProjectTool } from "./staff-workspace-navigation";
 import { useTicketStatusMoves } from "./use-ticket-status-moves";
-import { DiscardTicketDraft } from "./discard-ticket-draft";
+import { DraftStrip } from "./draft-strip";
 import { SavedSearchMenu } from "./saved-search-menu";
 import { clearSavedSearches } from "./saved-searches";
 
@@ -315,7 +314,9 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     const live = currentNotices();
     await operations.archive(await afterHeldReply(selected, true), false, live);
   }
-  const afterSubmit = (id?: TicketId) => {
+  // A form can close and open again while it sends, and the Project can change meanwhile, so the end asks where the person is now.
+  const afterSubmit = useRef<(id?: TicketId) => void>(() => {});
+  afterSubmit.current = id => {
     const draftProject = composer.project;
     composer.complete();
     if (draftProject && draftProject.key !== project?.key) {
@@ -369,13 +370,8 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
       </div>
       <div className="mx-auto w-full min-w-0 py-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] max-sm:pb-24 sm:pt-4">{/* On phones a notice covers the end of the page, so the last action can be scrolled above it. */}
         {composer.hasDraft && !composer.open && composer.owner && composer.project &&
-          <Surface as="aside" className="mb-3 flex flex-wrap items-center justify-between gap-2 py-2">
-            <div id="staff-draft-project" className="min-w-0">
-              <p className="break-words text-sm font-medium">{composer.project.name} ({composer.project.key})</p>
-              <p className="text-xs text-muted-foreground">{t("draftSessionHint")}</p>
-            </div>
-            {composer.foreignDraft && <DiscardTicketDraft owner={composer.owner} busy={composer.busy} startCurrent onDiscard={composer.startCurrentProject} />}
-          </Surface>}
+          <DraftStrip id="staff-draft-project" owner={composer.owner} project={composer.project} foreign={composer.foreignDraft} busy={composer.busy}
+            onContinue={composer.show} onDiscard={composer.discard} onStartCurrent={composer.startCurrentProject} />}
         {!ticket && moves.recovery}
         {project === null ? <NoProjects headingId="staff-ticket-results" action={owner && legacyToolsEnabled ? <Button onClick={() => setTool("project")}>{t("newProject")}</Button> : undefined} /> :
           project === undefined ? <Loading id="staff-ticket-results" tabIndex={-1} rows={4} className="outline-none focus-visible:ring-2 focus-visible:ring-ring" /> : <>
@@ -455,7 +451,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
 
     <Dialog open={composer.open} mobileFullScreen dismissible={composer.closable} initialFocus={() => document.getElementById("title")}
       onOpenChange={composer.setOpen} title={t("newTicket")} description={composer.project ? `${composer.project.name} (${composer.project.key})` : undefined}>
-      {composer.owner && <SubmitTicket key={composer.project?._id} draftOwner={composer.owner} active={composer.open} onSubmissionComplete={afterSubmit} onDiscard={composer.discard} />}
+      {composer.owner && <SubmitTicket key={composer.project?._id} draftOwner={composer.owner} active={composer.open} onSubmissionComplete={id => afterSubmit.current(id)} onDiscard={composer.discard} />}
     </Dialog>
     {t3Settings && <Dialog open onOpenChange={() => onT3Settings?.(false)} title={t("connectT3")}>
       <Suspense fallback={toolLoading}><ConnectT3Code key={viewer.staffId} requestProof={requestT3Proof} /></Suspense>

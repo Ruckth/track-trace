@@ -8,7 +8,7 @@ import { routingSettingsCopy } from "../../src/features/routing/routing-settings
 import { connectionCopy } from "../../src/features/t3/connection-copy";
 import { staffCopy } from "../../src/lib/staff-copy";
 import { expectAccessible } from "./a11y";
-import { answer, baseURL, convex, copy, localIdentityAdmin, open, openHeaderMenu, projectSwitcher, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
+import { answer, baseURL, chooseProject, convex, copy, localIdentityAdmin, open, openHeaderMenu, projectSwitcher, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -32,7 +32,9 @@ for (const language of ["en", "th"] as const) {
     const project = await convex.mutation(api.projects.createProject, { token, key, name: `Routing ${key}` });
     const { context, page, errors } = await start(language);
     try {
-      await page.goto(`${baseURL}/staff?project=${key}`);
+      await page.goto(`${baseURL}/staff?project=POS`);
+      await chooseProject(page, key, language);
+      await page.waitForURL(url => url.searchParams.get("project") === key);
       await manage(page, language, c.routing);
       const dialog = page.getByRole("dialog", { name: c.routing, exact: true });
       const button = (name: string) => dialog.getByRole("button", { name, exact: true });
@@ -64,12 +66,16 @@ for (const language of ["en", "th"] as const) {
       await code.fill("Front-Desk");
       await dialog.getByText(c.problem.code, { exact: true }).waitFor({ state: "hidden" });
 
-      // Another tab and a refused close both keep it.
+      // Another tab, a refused close and a refused Back to the other Project all keep it.
       await button(c.availability).click();
       await button(c.settings).click();
       assert.equal(await code.inputValue(), "front-desk");
       await page.keyboard.press("Escape");
       await answer(page, c.leaveTitle, "cancel");
+      assert.equal(await code.inputValue(), "front-desk");
+      await page.goBack();
+      await answer(page, c.leaveTitle, "cancel");
+      assert.equal(new URL(page.url()).searchParams.get("project"), key);
       assert.equal(await code.inputValue(), "front-desk");
       await button(copy(language, "closeDialog")).click();
       await answer(page, c.leaveTitle, "confirm");
@@ -103,6 +109,10 @@ for (const language of ["en", "th"] as const) {
       await past.waitFor();
       assert.equal(await away.getAttribute("aria-invalid"), "true");
       await dialog.getByRole("combobox", { name: c.whose, exact: true }).selectOption({ label: "Local Staff" });
+      await answer(page, copy(language, "discardChanges"), "cancel");
+      assert.equal(await away.inputValue(), "2020-01-01T10:00");
+      await dialog.getByRole("combobox", { name: c.whose, exact: true }).selectOption({ label: "Local Staff" });
+      await answer(page, copy(language, "discardChanges"), "confirm");
       await past.waitFor({ state: "hidden" });
       assert.equal(await away.inputValue(), "", "each person has their own time");
       await save.click();

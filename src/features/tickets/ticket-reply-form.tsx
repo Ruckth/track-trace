@@ -253,11 +253,11 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     </div>}
     {evidence && <ComposerEvidenceQuote ticket={ticket} evidence={evidence} canEdit={canEdit} onRemove={() => setEvidence(undefined)} />}
     {(link || state.items.length > 0) && <ul className="flex flex-wrap gap-2">
-      {link && <li className="flex max-w-full min-w-0 items-center gap-1 rounded-md border bg-background/60 pl-2 text-xs">
+      {link && <li className="flex max-w-full min-w-0 items-center gap-1 rounded-md border pl-2 text-xs">
         <span className="min-w-0 [overflow-wrap:anywhere]">{link.kind === "external" ? link.url : pages?.find(page => page._id === link.pageId)?.entryPath ?? t("threadHostedPage")}</span>
         <IconButton disabled={!canEdit} onClick={() => setLink(undefined)} label={t("threadRemoveLink")}><X aria-hidden /></IconButton>
       </li>}
-      {state.items.map(file => <li key={file.id} className="flex max-w-full min-w-0 items-center gap-1 rounded-md border bg-background/60 pl-2 text-xs">
+      {state.items.map(file => <li key={file.id} className="flex max-w-full min-w-0 items-center gap-1 rounded-md border pl-2 text-xs">
         {!file.isVideo && <img src={file.previewUrl} width={28} height={28} alt="" className="size-7 rounded object-cover" />}
         <span className="min-w-0 [overflow-wrap:anywhere]">{file.file.name}</span>
         <IconButton disabled={!canEdit} label={t("removeFile", { name: file.file.name })}
@@ -381,7 +381,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
       <Button type="button" variant="ghost" size="sm" className="ms-auto" onClick={owner.cancel}>{t("cancelUpload")}</Button>
     </div>}
     <p role="status" className="text-sm text-muted-foreground">
-      {busy ? state.stalled ? <StalledNote /> : t("threadSending")
+      {busy ? state.stalled ? <StalledNote uploading={state.stage === "upload"} /> : t("threadSending")
         : unsure ? failed !== "submissionUnknown" && t("threadRetry") : !writable ? t("threadClosed") : sent && !(sent === "questionSent" && customerReplied(ticket)) ? t(sent) : null}
     </p>
   </form>{prompt}</>;

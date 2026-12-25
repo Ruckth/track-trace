@@ -1,14 +1,18 @@
 // The new issue form in the browser history, and sending when the connection or an upload fails.
 import assert from "node:assert/strict";
 import { after } from "node:test";
-import type { BrowserContext, Page } from "playwright";
+import type { BrowserContext, Locator, Page } from "playwright";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { baseURL, convex, copy, files, open as openWith, seed, suiteBrowser, workflowTest as test } from "./harness";
+import { answer, baseURL, convex, copy, files, open as openWith, seed, suiteBrowser, workflowTest as test } from "./harness";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
 const place = (page: Page) => page.evaluate(() => (history.state as { __TSR_index: number }).__TSR_index);
+async function tapMiddle(surface: Locator) {
+  const box = (await surface.boundingBox())!;
+  await surface.tap({ position: { x: box.width / 2, y: box.height / 2 } });
+}
 const posProject = seed.projects.find(project => project.key === "POS")!.id;
 const sentTimes = async (token: string, title: string) =>
   (await convex.query(api.tickets.searchTickets, { token, projectId: posProject, search: title, lifecycle: "active" })).matches.filter(item => item.title === title).length;
@@ -84,6 +88,42 @@ for (const role of ["customer", "staff"] as const) test(`${role}: Back closes th
     await page.goBack();
     await dialog.waitFor({ state: "hidden" });
     assert.equal(new URL(page.url()).pathname, `/${role}`);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: Back closes an open photo, with its own question, before it closes the form", async () => {
+  const { context, page, title, errors } = await openWith(await browsers.get(), "customer", "en", undefined, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await title.fill("Photo on top");
+    await files(page, "receipt.png");
+    await page.getByRole("button", { name: copy("en", "editImageNamed", { name: "receipt.png" }), exact: true }).tap();
+    const editor = page.getByRole("dialog", { name: copy("en", "editDraftImage"), exact: true });
+    await tapMiddle(editor.locator('[role="application"]'));
+    await page.goBack();
+    await answer(page, copy("en", "discardImageTitle"), "cancel");
+    assert.equal(await editor.locator("ellipse").count() > 0, true);
+    await page.goBack();
+    await answer(page, copy("en", "discardImageTitle"), "confirm");
+    await editor.waitFor({ state: "hidden" });
+    assert.equal(await title.inputValue(), "Photo on top");
+    await page.getByRole("button", { name: copy("en", "openMedia", { name: "receipt.png" }), exact: true }).tap();
+    const photo = page.getByRole("dialog", { name: "receipt.png", exact: true });
+    await photo.getByRole("button", { name: copy("en", "addPin"), exact: true }).tap();
+    await tapMiddle(photo.locator("img[data-pin-surface]"));
+    const note = photo.getByRole("textbox", { name: copy("en", "describeIssue") });
+    await note.fill("Unsaved note");
+    await page.goBack();
+    await answer(page, copy("en", "discardNoteTitle"), "cancel");
+    assert.equal(await note.inputValue(), "Unsaved note");
+    await page.goBack();
+    await answer(page, copy("en", "discardNoteTitle"), "confirm");
+    await photo.waitFor({ state: "hidden" });
+    assert.equal(await title.inputValue(), "Photo on top");
+    // With nothing on top, Back closes the form as usual.
+    await page.goBack();
+    await title.waitFor({ state: "hidden" });
+    assert.equal(new URL(page.url()).pathname, "/customer");
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

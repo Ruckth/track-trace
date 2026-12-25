@@ -1,3 +1,4 @@
+import { useBlocker } from "@tanstack/react-router";
 import { useCallback, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import { useConfirm } from "@/components/ui/confirm";
@@ -30,13 +31,23 @@ export function RoutingWorkspace({ projectId, settings, openTicket, mayClose }: 
   const availabilityUnsaved = useCallback((value: boolean) => setUnsaved("availability", value), [setUnsaved]);
   const askToLeave = useCallback(async () => !unsaved.current.size
     || await ask({ title: copy.leaveTitle, description: copy.leaveBody, confirmLabel: t("discardChanges") }), [ask, copy, t]);
+  // Back, Forward and a reload can take this away without its close button.
+  useBlocker({
+    enableBeforeUnload: () => unsaved.current.size > 0,
+    shouldBlockFn: async ({ current, next }) => {
+      const from = current.search as Record<string, unknown>;
+      const to = next.search as Record<string, unknown>;
+      return (current.pathname !== next.pathname || from.project !== to.project) && !await askToLeave();
+    },
+  });
+  const askToSwitch = useCallback(() => ask({ title: t("discardChanges"), description: copy.leaveBody, confirmLabel: t("discardChanges") }), [ask, copy, t]);
   useImperativeHandle(mayClose, () => askToLeave, [askToLeave]);
 
   const sections: Section[] = ["suggestions", "availability", ...(settings.owner ? ["settings" as const] : [])];
   const parts = {
     suggestions: () => <RoutingSuggestions projectId={projectId} settings={settings}
       openTicket={id => { void askToLeave().then(leave => { if (leave) openTicket(id); }); }} />,
-    availability: () => <RoutingAvailability projectId={projectId} settings={settings} onUnsaved={availabilityUnsaved} />,
+    availability: () => <RoutingAvailability projectId={projectId} settings={settings} onUnsaved={availabilityUnsaved} onDiscard={askToSwitch} />,
     settings: () => settings.owner && <RoutingSettingsForm projectId={projectId} settings={settings} onUnsaved={settingsUnsaved} />,
   };
   return <div className="grid gap-3">

@@ -12,8 +12,8 @@ import { useWheelResize } from "./image-markup-wheel";
 export type StrokeChoice = "thin" | "medium" | "thick";
 
 /** Pressed tools, modes and panels stay neutral: blue is kept for the one primary action. */
-const PRESSED = "aria-pressed:border-foreground/45 aria-pressed:bg-none aria-pressed:bg-foreground/[.07] aria-pressed:text-foreground aria-pressed:shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.45)]";
-export const EXPANDED = "aria-expanded:border-foreground/45 aria-expanded:bg-none aria-expanded:bg-foreground/[.07] aria-expanded:text-foreground aria-expanded:shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.45)]";
+const PRESSED = "aria-pressed:border-foreground/45 aria-pressed:bg-none aria-pressed:bg-transparent aria-pressed:text-foreground aria-pressed:shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.45)]";
+export const EXPANDED = "aria-expanded:border-foreground/45 aria-expanded:bg-none aria-expanded:bg-transparent aria-expanded:text-foreground aria-expanded:shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.45)]";
 
 const TOOL_ICONS: Record<MarkupTool, ReactNode> = {
   select: <MousePointer2 aria-hidden="true" />,

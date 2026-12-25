@@ -25,7 +25,7 @@ const en = {
   totals: (open: number, done: number) => `${open} open · ${done} resolved`,
   newTickets: (count: number): string => count === 1 ? "1 new Ticket" : `${count} new Tickets`,
   searchEmpty: (query: string, filtered: boolean) => `No Tickets match “${query}”${filtered ? " with these filters" : ""}.`,
-  noTickets: "No Tickets in this Project", noTicketsHint: "New Tickets show up here.", inviteCustomer: "Invite a customer",
+  noTickets: "No Tickets here", noTicketsHint: "New Tickets show up here.", inviteCustomer: "Invite a customer",
   // Board
   moveTo: "Move to", moveToLabel: (ticket: string) => `Move ${ticket} to another status`, current: "current",
   saving: "Saving…",
@@ -128,7 +128,7 @@ const th: typeof en = {
   totals: (open, done) => `เปิดอยู่ ${open} · แก้ไขแล้ว ${done}`,
   newTickets: count => `Ticket ใหม่ ${count} รายการ`,
   searchEmpty: (query, filtered) => `ไม่พบ Ticket ที่ตรงกับ “${query}”${filtered ? " และตัวกรองที่เลือก" : ""}`,
-  noTickets: "ไม่มี Ticket ในโปรเจกต์นี้", noTicketsHint: "Ticket ใหม่จะแสดงที่นี่", inviteCustomer: "เชิญลูกค้า",
+  noTickets: "ไม่มี Ticket ในรายการนี้", noTicketsHint: "Ticket ใหม่จะแสดงที่นี่", inviteCustomer: "เชิญลูกค้า",
   moveTo: "ย้ายไป", moveToLabel: ticket => `ย้าย ${ticket} ไปสถานะอื่น`, current: "ปัจจุบัน",
   saving: "กำลังบันทึก…",
   sort: "เรียง Ticket ที่โหลดแล้ว", sortNewest: "ใหม่สุด", sortUrgency: "ความเร่งด่วน",

@@ -68,7 +68,7 @@ export const previewText = (example: AskExample) => example.kind === "code" ? ex
 
 /** Choosing is one touch anywhere on the option: the label's hit area covers it. */
 const cover = "after:absolute after:inset-0 after:content-[''] [&>input]:relative [&>input]:z-[1]";
-const tile = "relative min-w-0 rounded-xl border border-border bg-card has-[:checked]:border-primary has-[:checked]:font-semibold has-[:checked]:ring-1 has-[:checked]:ring-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring";
+const tile = "relative min-w-0 rounded-xl border border-border has-[:checked]:border-primary has-[:checked]:font-semibold has-[:checked]:ring-1 has-[:checked]:ring-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring";
 /** An option in words is a line in a list; the chosen one has a line at its left and heavier words. */
 const line = "relative flex min-w-0 items-center px-2 has-[:checked]:font-semibold has-[:checked]:shadow-[inset_3px_0_0_hsl(var(--primary))] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ring";
 

@@ -47,7 +47,8 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
   ];
   const visiblePages = [...new Set([1, result.page - 1, result.page, result.page + 1, result.pages])].filter((n) => n > 0 && n <= result.pages).sort((a,b) => a-b);
   return <section className="min-w-0 space-y-3" aria-label={c.table}>
-      <label className="flex min-w-0 items-center gap-2 text-sm font-medium md:hidden">{c.sort}
+      {/* Until every column fits, some can only be sorted here. */}
+      <label className="flex min-w-0 items-center gap-2 text-sm font-medium md:ms-auto md:w-fit 2xl:hidden">{c.sort}
         <Select className="flex-1" value={`${sort.field}:${sort.direction}`}
           onChange={event => {
             const [field, direction] = event.target.value.split(":") as [SortField, ExplorerSort["direction"]];

@@ -51,6 +51,10 @@ export function useComposer(project: ProjectSummary | null | undefined, logout: 
   useTicketCapabilities();
   useRoutingVocabulary(project?._id);
   const lifetime = useRef({ generation: 0, entry });
+  // The history outlives a reload and the draft does not, so an entry from before it no longer shows a form.
+  useEffect(() => {
+    if (!lifetime.current.entry && onForm(history)) history.replace(history.location.href, { ...history.location.state, workspaceComposer: undefined });
+  }, [history]);
   useEffect(() => {
     const ownerLifetime = lifetime.current;
     const generation = ++ownerLifetime.generation;

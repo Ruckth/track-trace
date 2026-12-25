@@ -1,15 +1,19 @@
 import { useBlocker } from "@tanstack/react-router";
 import type { RefObject } from "react";
+import { toast } from "sonner";
 import { useConfirm } from "@/components/ui/confirm";
 import { useI18n } from "@/lib/i18n";
 
 /** Asks before unsaved work on the open Ticket is lost: on Cancel, Escape and Close, and on the way to another Ticket or page. */
 export function useTicketEditGuard(dirty: boolean, working: RefObject<boolean>) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { ask, prompt } = useConfirm();
 
   async function canLeave() {
-    if (working.current) return false;
+    if (working.current) {
+      toast.info(language === "th" ? "กำลังบันทึก โปรดรอสักครู่" : "Still saving. Wait a moment.", { id: "ticket-edit-saving" });
+      return false;
+    }
     return !dirty || await ask({ title: t("discardChanges"), description: t("discardTicketEdits"), confirmLabel: t("discardChanges") });
   }
 
