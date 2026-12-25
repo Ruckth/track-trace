@@ -2206,10 +2206,10 @@ test("sign-out waits for the active draft to cancel with a live session", { time
         setTimeout(() => reject(new Error("Upload intent response was not intercepted")), 10_000).unref();
       }),
     ]);
-    // Back would leave the upload's Project. Declining keeps the draft active.
+    // One step back only closes the form. Two would leave the upload's Project; declining keeps the draft active.
     await Promise.all([
       answer(page, copy("en", "switchDuringUpload"), "cancel"),
-      page.evaluate(() => history.back()),
+      page.evaluate(() => history.go(-2)),
     ]);
     await page.waitForURL(url => url.searchParams.get("project") === "APP");
     assert.equal(await title.inputValue(), "Sign-out during upload intent creation");
