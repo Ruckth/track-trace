@@ -4,7 +4,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadio
 import { customerReplied } from "@/components/ticket-customer-reply";
 import { TicketStatusDot } from "@/components/ticket-status-mark";
 import { statuses, statusMeta } from "@/components/ticket-status";
-import { staffTicketActions } from "@/lib/staff-ticket-queue";
+import { planWaits, staffTicketActions } from "@/lib/staff-ticket-queue";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { useI18n } from "@/lib/i18n";
 import type { TicketStatus } from "@/lib/types";
@@ -14,6 +14,7 @@ import type { TicketSummary } from "../../shared/ticket-contracts";
 /**
  * Board rows on phones offer each destination directly. Other rows use a
  * primary move and menu. Both share the caller's versioned move and Undo.
+ * Busy controls keep the keyboard: they say they are disabled and do nothing.
  */
 export function TicketRowAction({ item, busy, onMove, onRestore, directMoves }: {
   item: TicketSummary;
@@ -32,13 +33,13 @@ export function TicketRowAction({ item, busy, onMove, onRestore, directMoves }: 
     const label = t("restore");
     return <span className="inline-flex items-center gap-2">
       {pending}
-      <Button type="button" variant="outline" size="sm" disabled={busy}
-        aria-label={`${label} · ${reference}`} onClick={() => onRestore?.(item._id)}>{label}</Button>
+      <Button type="button" variant="outline" size="sm" aria-disabled={busy || undefined}
+        aria-label={`${label} · ${reference}`} onClick={() => { if (!busy) onRestore?.(item._id); }}>{label}</Button>
     </span>;
   }
-  // Resolved has no next step, and neither has one that waits for the customer. Move to offers every other state.
+  // Resolved has no next step, and neither has one that waits for the customer or for its plan. Move to offers every other state.
   const waits = item.status === "waiting" && !directMoves && !customerReplied(item);
-  const advance = item.status === "done" || waits ? null : staffTicketActions[item.status];
+  const advance = item.status === "done" || waits || planWaits(item) ? null : staffTicketActions[item.status];
   if (directMoves) return <div role="group" aria-label={s.moveToLabel(reference)} className="w-full space-y-1">
     <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
       <span>{s.moveTo}</span>{pending}
@@ -48,15 +49,15 @@ export function TicketRowAction({ item, busy, onMove, onRestore, directMoves }: 
         const status = t(option.labelKey);
         return <Button key={option.value} type="button" size="sm" variant={option.value === advance?.status ? "secondary" : "outline"}
           className="flex-auto px-1.5 text-xs"
-          aria-label={t("movedTo", { ticket: reference, status })} disabled={busy} onClick={() => onMove?.(item._id, option.value)}>
+          aria-label={t("movedTo", { ticket: reference, status })} aria-disabled={busy || undefined} onClick={() => { if (!busy) onMove?.(item._id, option.value); }}>
           {option.value === "waiting" ? t("boardMoveWaiting") : status}
         </Button>;
       })}
     </div>
   </div>;
 
-  const move = <DropdownMenu>
-    <DropdownMenuTrigger disabled={busy} render={<IconButton size="sm" label={s.moveToLabel(reference)} hint={s.moveTo} />}>
+  const move = <DropdownMenu onOpenChange={(open, details) => { if (open && busy) details.cancel(); }}>
+    <DropdownMenuTrigger aria-disabled={busy || undefined} render={<IconButton size="sm" label={s.moveToLabel(reference)} hint={s.moveTo} />}>
       <ChevronDown aria-hidden />
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" className="w-56">
@@ -74,15 +75,14 @@ export function TicketRowAction({ item, busy, onMove, onRestore, directMoves }: 
       </DropdownMenuRadioGroup>
     </DropdownMenuContent>
   </DropdownMenu>;
-  if (!advance) return <span className="inline-flex min-w-0 max-w-full items-center">{pending}{move}</span>;
-  const label = t(advance.label);
-  const destination = t(statusMeta(advance.status).labelKey);
+  const label = advance && t(advance.label);
+  const destination = advance && t(statusMeta(advance.status).labelKey);
   return <span className="inline-flex min-w-0 max-w-full items-center">
     {pending}
-    <Button type="button" variant="ghost" size="sm" className="min-w-0 gap-1 whitespace-normal px-2 text-start text-primary" disabled={busy}
-      hint={t("movedTo", { ticket: reference, status: destination })} aria-label={`${label} · ${reference} (${destination})`} onClick={() => onMove?.(item._id, advance.status)}>
+    {advance && <Button type="button" variant="ghost" size="sm" className="min-w-0 gap-1 whitespace-normal px-2 text-start text-primary" aria-disabled={busy || undefined}
+      hint={t("movedTo", { ticket: reference, status: destination! })} aria-label={`${label} · ${reference} (${destination})`} onClick={() => { if (!busy) onMove?.(item._id, advance.status); }}>
       <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span><ArrowRight aria-hidden />
-    </Button>
+    </Button>}
     {move}
   </span>;
 }

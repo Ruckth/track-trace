@@ -24,7 +24,7 @@ export function EmptyState({ icon: Icon = Inbox, title, hint, action, heading, h
     <Icon aria-hidden className={cn("shrink-0 text-muted-foreground", page ? "size-7" : "size-5")} />
     <div className={page ? "max-w-sm" : "min-w-0 flex-1 basis-40"}>
       <Title id={headingId} tabIndex={headingId ? -1 : undefined}
-        className={cn("font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring", page ? "text-base font-semibold" : "text-control")}>{title}</Title>
+        className={cn("font-medium text-foreground outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-ring", page ? "text-base font-semibold" : "text-control")}>{title}</Title>
       {hint && <p className={cn("text-muted-foreground", page ? "mt-1 text-control" : "text-xs")}>{hint}</p>}
     </div>
     {action}

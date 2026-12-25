@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
-import { Columns3, Inbox, RotateCw, SearchX, Table2 } from "lucide-react";
+import { Check, Columns3, Inbox, RotateCw, SearchX, Table2 } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -9,6 +9,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { TicketFilterPopover } from "@/components/ticket-filter-popover";
 import { StaffTicketRow, type OpenTicket } from "@/components/staff-ticket-row";
 import { TicketList } from "@/components/ticket-row";
+import { TicketUrgency } from "@/components/ticket-urgency";
 import { createFilterQuery, createFilterRule } from "@/components/reui/filters/filters-query";
 import type { FilterQuery } from "@/components/reui/filters/filters-types";
 import { countCommittedRules, filterTickets, sortTickets, type ExplorerSort, type ExplorerTag } from "@/lib/ticket-explorer";
@@ -17,11 +18,12 @@ import { useStaffCopy } from "@/lib/staff-copy";
 import { useI18n } from "@/lib/i18n";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { cn } from "@/lib/utils";
-import { BOARD_COLUMNS } from "@/lib/kanban-board";
+import { BOARD_COLUMNS, highestTicketNumber } from "@/lib/kanban-board";
 import { DEFAULT_STAFF_LANE } from "@/app/workspace-search";
-import { stableQueue } from "@/lib/staff-ticket-queue";
+import { queueArrivals, rememberOrder, stableQueue } from "@/lib/staff-ticket-queue";
 import type { TicketSummary } from "../../shared/ticket-contracts";
 import type { TicketStatus } from "@/lib/types";
+import { urgencyBand } from "@/lib/urgency-score";
 
 const TicketExplorerFilters = lazy(() => import("@/components/ticket-explorer-filters").then(module => ({ default: module.TicketExplorerFilters })));
 const TicketTable = lazy(() => import("@/components/ticket-table").then(module => ({ default: module.TicketTable })));
@@ -60,8 +62,8 @@ export function TicketFilterFields({ rules, tags, children }: { rules: TicketFil
   const c = useExplorerCopy();
   return <div className="flex min-w-0 flex-col gap-2.5">
     {children && <div className="grid gap-2.5 sm:grid-cols-2">{children}</div>}
-    <Button type="button" variant="outline" size="sm" className={cn("w-fit", rules.highUrgency && "bg-primary/15 text-primary")}
-      aria-pressed={rules.highUrgency} onClick={rules.toggleHighUrgency}>{c.highOrCritical}</Button>
+    <Button type="button" variant="outline" size="sm" className={cn("w-fit", rules.highUrgency && "border-primary font-semibold")}
+      aria-pressed={rules.highUrgency} onClick={rules.toggleHighUrgency}>{rules.highUrgency && <Check aria-hidden />}{c.highOrCritical}</Button>
     <Suspense fallback={<Loading />}>
       <TicketExplorerFilters query={rules.query} onChange={rules.setQuery} tags={tags} />
     </Suspense>
@@ -85,6 +87,13 @@ type Workspace = {
   loadingMore: boolean;
   loadMore: () => void;
   busy: ReadonlySet<string>;
+  /** Every filter in use, with the status and assignment the address holds. */
+  filterCount: number;
+  onClearFilters: () => void;
+  onClearSearch: () => void;
+  /** The Project has no Ticket at all; `firstSteps` offers how to get one. */
+  noTickets: boolean;
+  firstSteps: ReactNode;
 };
 
 export function TicketExplorer({ projectId, items, archivedItems, tags, search, onSearch, showArchived, totals, pages, archive, loading, searchHasMore, archiveSearchHasMore, onSelect, onMove, onRestore, workspace, filters }: {
@@ -116,9 +125,9 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
     : filterQuery, [filterQuery, highUrgency]);
   const [sort, setSort] = useState<ExplorerSort>({ field: "createdAt", direction: "desc" });
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(25);
   const [revision, setRevision] = useState(0);
-  const [priorOrder, setPriorOrder] = useState<{ key: string; ids: string[] }>({ key: "", ids: [] });
+  const [priorOrder, setPriorOrder] = useState<{ key: string; ids: readonly string[]; highest: number }>({ key: "", ids: [], highest: 0 });
   const orderKey = JSON.stringify([workspace?.orderKey, search, revision]);
   const active = useMemo(() => filterTickets(items, "", effectiveQuery), [items, effectiveQuery]);
   const archived = useMemo(() => filterTickets(archivedItems, "", effectiveQuery), [archivedItems, effectiveQuery]);
@@ -129,10 +138,10 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
     return stableQueue(combined, priorOrder.key === orderKey ? priorOrder.ids : []);
   }, [view, combined, search, showArchived, priorOrder, orderKey, sort, tags, language]);
   if (!loading && !search && !showArchived && (view === "queue" || view === "focus")) {
-    const ids = ordered.map(item => item._id);
-    if (priorOrder.key !== orderKey || priorOrder.ids.length !== ids.length || priorOrder.ids.some((id, i) => id !== ids[i])) {
-      setPriorOrder({ key: orderKey, ids });
-    }
+    const same = priorOrder.key === orderKey;
+    const ids = rememberOrder(same ? priorOrder.ids : [], ordered.map(item => item._id));
+    if (!same) setPriorOrder({ key: orderKey, ids, highest: highestTicketNumber(items) });
+    else if (ids !== priorOrder.ids) setPriorOrder({ ...priorOrder, ids });
   }
   const onOrder = workspace?.onOrder;
   useLayoutEffect(() => {
@@ -149,6 +158,9 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
   }, [view, ticketOpen, loading, first, focusFirst]);
 
   const filtering = rules.count > 0;
+  const narrowed = workspace ? workspace.filterCount > 0 : filtering;
+  const empty = !loading && ordered.length === 0;
+  const fresh = empty && !narrowed && workspace?.noTickets === true;
   const board = view === "board" && (!workspace || !showArchived);
   const loadedByLane = useMemo(() => board ? laneCounts(items) : undefined, [board, items]);
   const shownByLane = useMemo(() => board && (filtering || search) ? laneCounts(active) : undefined, [board, filtering, search, active]);
@@ -161,8 +173,15 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
   const partial = capped || morePages;
   // An open staff archive names its own empty states; the section and heading stay visible.
   const emptyText = partial ? c.loadedEmpty
-    : workspace && showArchived ? (filtering || search ? staffCopy.archiveSearchEmpty : staffCopy.archiveEmpty)
-    : filtering || search ? c.noResults : c.emptyView;
+    : workspace && showArchived ? (search ? staffCopy.archiveSearchEmpty(search, filtering) : filtering ? staffCopy.archiveFilterEmpty : staffCopy.archiveEmpty)
+    : search ? staffCopy.searchEmpty(search, narrowed) : narrowed ? c.noResults : fresh ? staffCopy.noTickets : c.emptyView;
+  const clearSearch = workspace?.onClearSearch ?? (onSearch && (() => onSearch("")));
+  const clearFilters = workspace?.onClearFilters ?? rules.reset;
+  const emptyList = fresh ? <EmptyState page role="status" title={emptyText} hint={staffCopy.noTicketsHint} action={workspace?.firstSteps} />
+    : <EmptyState role="status" icon={search || narrowed ? SearchX : Inbox} title={emptyText} action={(search || narrowed) && <div className="flex flex-wrap gap-2">
+      {search && clearSearch && <Button type="button" variant="outline" onClick={clearSearch}>{t("clearSearch")}</Button>}
+      {narrowed && <Button type="button" variant="outline" onClick={clearFilters}>{t("ticketFiltersClear")}</Button>}
+    </div>} />;
   const resultSummary = capped ? c.cappedMatches(combined.length, loaded)
     : filtering ? c.matching(combined.length, loaded)
     : search ? t("searchMatches", { count: combined.length })
@@ -181,41 +200,51 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
       onMove={(_id, status) => { void onMove(item, status); }} onRestore={onRestore} />
   </li>)}</TicketList>;
 
-  const showQueueRefresh = workspace && view === "queue" && !search && !showArchived;
+  const showQueueRefresh = workspace && view === "queue" && !search && !showArchived && !empty;
+  const arrivals = showQueueRefresh && !loading && priorOrder.key === orderKey ? queueArrivals(ordered, priorOrder.highest) : null;
+  const arrived = Boolean(arrivals?.count);
+  // Lanes stay while there is something to drop into them; a Board without a single Ticket says why.
+  const showEmpty = empty && (!board || narrowed || Boolean(search) || fresh);
   return <section className="min-w-0 space-y-2 sm:space-y-3">
-    <div className={cn("flex flex-wrap items-center gap-1.5", workspace && "empty:hidden")}>
+    {/* News about the order follows a person who has scrolled down the list. */}
+    <div className={cn("flex flex-wrap items-center gap-1.5", workspace && "empty:hidden", arrived && "aurora-popover sticky top-1 z-10 rounded-lg border py-0.5 pe-0.5 ps-3")}>
       {!filters && <TicketFilterPopover activeCount={rules.count} onClear={rules.reset}><TicketFilterFields rules={rules} tags={tags} /></TicketFilterPopover>}
       {!workspace && search && onSearch && <Button variant="ghost" size="sm" onClick={() => onSearch("")}>{t("clearSearch")}</Button>}
       {!workspace && <Segmented label={c.view} value={view === "board" ? "board" : "table"} onChange={setLocalView}
         options={[{ value: "board", label: c.board, icon: <Columns3 aria-hidden /> }, { value: "table", label: c.table, icon: <Table2 aria-hidden /> }]} />}
       {showQueueRefresh && <>
-        {!loading && !filtering && ordered.length > 0 && <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+        {!loading && !filtering && ordered.length > 0 && <p className={cn("min-w-0 flex-1 text-xs text-muted-foreground", arrived && "max-sm:sr-only")}>
           {t("loadedTickets", { count: ordered.length })} · {t("queuePriority")}
         </p>}
-        <Button size="sm" variant="ghost" className="max-sm:px-0" hint={t("queueRefresh")} onClick={() => setRevision(current => current + 1)}>
-          <RotateCw aria-hidden /><span className="max-sm:sr-only">{t("queueRefresh")}</span>
+        {/* The order never moves under somebody's hands, so a new Ticket waits at the end and is announced here. */}
+        <p role="status" className={cn("flex flex-wrap items-center gap-1.5 text-xs font-semibold", arrived && "max-sm:flex-1")}>
+          {arrivals && arrived && <>{staffCopy.newTickets(arrivals.count)}{["high", "critical"].includes(urgencyBand(arrivals.urgency)) && <TicketUrgency score={arrivals.urgency} />}</>}
+        </p>
+        <Button size="sm" variant={arrived ? "outline" : "ghost"} className={cn(!arrived && "max-sm:px-0")} hint={t("queueRefresh")} onClick={() => setRevision(current => current + 1)}>
+          <RotateCw aria-hidden /><span className={cn(!arrived && "max-sm:sr-only")}>{t("queueRefresh")}</span>
         </Button>
       </>}
     </div>
-    {!loading && resultSummary && <p role="status" className="text-sm text-muted-foreground">{resultSummary}</p>}
+    {!loading && resultSummary && (!showEmpty || capped) && <p role="status" className="text-sm text-muted-foreground">{resultSummary}</p>}
     {/* Counts come first; the rules stay folded unless the search found nothing. */}
     {workspace && search && !loading && <Disclosure key={String(combined.length === 0)} defaultOpen={combined.length === 0} title={staffCopy.searchTips} bodyClassName="pb-1">
       <ul className="list-disc space-y-0.5 ps-5 text-control text-muted-foreground">{staffCopy.searchRules.map(rule => <li key={rule}>{rule}</li>)}</ul>
     </Disclosure>}
     <Suspense fallback={fallback}>
     {loading ? <Loading rows={4} />
+      : showEmpty ? emptyList
       : view === "table" ? <TicketTable items={ordered} sort={sort} onSort={setSort} page={page} onPage={setPage} pageSize={pageSize} onPageSize={setPageSize} onSelect={onSelect}
           onMove={onMove} onRestore={onRestore} busy={workspace?.busy} emptyText={emptyText} />
       : board ? <StaffBoard fallback={fallback} projectId={projectId} items={active} totals={totals} shownByLane={shownByLane} loadedByLane={filtering && !search ? loadedByLane : undefined}
           visibleStatuses={workspace?.visibleStatuses ?? BOARD_COLUMNS} pages={search ? undefined : pages} constrained={Boolean(search || filtering)}
           chosenStatus={preferredLane} onChooseStatus={chooseLane} busy={workspace?.busy}
           onSelect={onSelect} onMoveCard={onMove} />
-      : ordered.length ? <div className="space-y-2">
+      : <div className={cn("space-y-2", arrived && "[&_button]:scroll-mt-14")}>
         {!showQueueRefresh && !search && !filtering && <p className="text-xs text-muted-foreground">{t("loadedTickets", { count: ordered.length })}{!showArchived ? ` · ${t("queuePriority")}` : ""}</p>}
         {list(ordered)}
-      </div> : <EmptyState role="status" icon={search || filtering ? SearchX : Inbox} title={emptyText} />}
+      </div>}
     </Suspense>
     {board && !workspace && showArchived && <section className="space-y-2"><h2>{t("archivedTicket")}</h2>{archived.length > 0 && list(archived)}</section>}
-    {!loading && !board && morePages && <Button variant="outline" busy={loadingMore} onClick={loadMore}>{t("loadOlder")}</Button>}
+    {!loading && (!board || showEmpty) && morePages && <Button variant="outline" busy={loadingMore} onClick={loadMore}>{t("loadOlder")}</Button>}
   </section>;
 }

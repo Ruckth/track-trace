@@ -46,7 +46,7 @@ for (const change of ["Remove note remotely", "Archive remotely"] as const) {
   test(`${change} preserves unsaved note text and lets the viewer return to attachments`, async () => {
     const { context, page, errors } = await harness("case=removed-note", { width: 390, height: 664 }, "en", { isMobile: true, hasTouch: true });
     try {
-      await page.getByRole("button", { name: "Comment 1: Original note", exact: true }).tap();
+      await page.getByRole("button", { name: "Note 1: Original note", exact: true }).tap();
       const editLabel = copy("en", "editComment", { label: 1 });
       await page.getByRole("button", { name: editLabel, exact: true }).tap();
       await page.getByRole("textbox", { name: editLabel }).fill("My unsaved note text");
@@ -80,7 +80,7 @@ test("Ticket note list controls have 44 px touch targets", async () => {
 test("discarding an unsaved note resets the viewer when a Ticket stays open after archive", async () => {
   const { context, page, errors } = await harness("case=removed-note");
   try {
-    await page.getByRole("button", { name: "Comment 1: Original note", exact: true }).click();
+    await page.getByRole("button", { name: "Note 1: Original note", exact: true }).click();
     const editLabel = copy("en", "editComment", { label: 1 });
     await page.getByRole("button", { name: editLabel, exact: true }).click();
     const field = page.getByRole("textbox", { name: editLabel });
