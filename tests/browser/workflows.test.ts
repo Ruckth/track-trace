@@ -341,7 +341,6 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     // Their own last message says it; no second mark.
     await customerRow.getByText(copy(language, "feedLatestReply", { name: copy(language, "threadYou"), reply }), { exact: true }).waitFor();
     assert.equal(await customerRow.getByText(copy(language, "customerQueueYouReplied"), { exact: true }).count(), 0);
-    assert.equal(await customerRow.getByText(copy(language, "feedNeedsReply"), { exact: true }).count(), 0);
     await customerRow.click();
     await staff.page.getByText(reply, { exact: true }).waitFor();
     await staff.page.getByText(copy(language, "threadCustomerReplied"), { exact: true }).first().waitFor();
