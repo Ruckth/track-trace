@@ -9,7 +9,7 @@ import type { PendingMedia } from "@/lib/types";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 import { ArrowLeft, Check, Maximize2, SlidersHorizontal, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { adjustRect, clamp, ImageMarkupCanvas, ImageMarkupPreview, type MarkupPin, type MarkupPoint, type MarkupTool } from "./image-markup-canvas";
 import { CircleSize, CircleSizeHint, CompactViewBar, EXPANDED, HistoryControls, ImageMarkupFineTune, ImageMarkupToolbar, type CircleSizing, type MarkupField, type StrokeChoice } from "./image-markup-controls";
 
@@ -68,7 +68,8 @@ export function ImageMarkupEditor({ item, pins, onApply, onCancel, onDirtyChange
   const marksRef = useRef(marks);
   marksRef.current = marks;
   const dirty = marks.length > 0;
-  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
+  // Told in the same paint as the mark, so no way of closing can come in between.
+  useLayoutEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
 
   useEffect(() => {
     mounted.current = true;

@@ -52,7 +52,8 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
   const [editingItem, setEditingItem] = useState<PendingMedia | null>(null);
   const [selectedMediaId, setSelectedMediaId] = useState<string | null>(null);
   const [viewIndex, setViewIndex] = useState(0);
-  const [editingDirty, setEditingDirty] = useState(false);
+  /** Known as soon as a mark shows: Back can follow a mark before the next render. */
+  const editingDirty = useRef(false);
   const [discardingEdits, setDiscardingEdits] = useState(false);
   const viewerRef = useRef<MediaViewerHandle>(null);
   const [pendingRemoval, setPendingRemoval] = useState<PendingMedia | null>(null);
@@ -134,11 +135,11 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
 
   function closeEditor() {
     setEditingItem(null);
-    setEditingDirty(false);
+    editingDirty.current = false;
   }
 
   function requestCloseEditor() {
-    if (editingDirty) setDiscardingEdits(true);
+    if (editingDirty.current) setDiscardingEdits(true);
     else closeEditor();
   }
 
@@ -165,7 +166,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
         <ImageMarkupEditor key={editingItem.previewUrl} item={editingItem}
           pins={viewerAnnotations.filter(pin => items[pin.mediaIndex]?.id === editingItem.id)}
           onCancel={requestCloseEditor}
-          onDirtyChange={setEditingDirty}
+          onDirtyChange={dirty => { editingDirty.current = dirty; }}
           onApply={(file, crop) => {
             const applied = owner.applyImageEdit(editingItem, file, crop);
             if (applied) {

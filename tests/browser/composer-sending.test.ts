@@ -75,10 +75,16 @@ test("customer: Back closes an open photo, with its own question, before it clos
     await files(page, "receipt.png");
     await page.getByRole("button", { name: copy("en", "editImageNamed", { name: "receipt.png" }), exact: true }).tap();
     const editor = page.getByRole("dialog", { name: copy("en", "editDraftImage"), exact: true });
+    // Back asks from the moment the mark shows, however soon it comes.
+    await page.evaluate(() => {
+      const seen = new MutationObserver(() => {
+        if (!document.querySelector("[role=dialog] [role=application] ellipse")) return;
+        seen.disconnect();
+        window.history.back();
+      });
+      seen.observe(document.body, { childList: true, subtree: true });
+    });
     await tapMiddle(editor.locator('[role="application"]'));
-    // Only a mark that is there is worth a question.
-    await editor.locator("ellipse").first().waitFor();
-    await page.goBack();
     await answer(page, copy("en", "discardImageTitle"), "cancel");
     assert.equal(await editor.locator("ellipse").count() > 0, true);
     await page.goBack();
