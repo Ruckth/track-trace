@@ -46,11 +46,13 @@ export function TicketRowAction({ item, busy, onMove, onRestore, directMoves }: 
     </div>
     <div className="flex flex-wrap gap-1">
       {statuses.filter(option => option.value !== item.status).map(option => {
-        const status = t(option.labelKey);
+        const status = t(option.labelKey), shown = option.value === "waiting" ? t("boardMoveWaiting") : status;
+        // The name holds the words on the button, also where Thai writes the longer one without a space.
+        const named = status === shown || status.startsWith(`${shown} `) ? status : `${shown} (${status})`;
         return <Button key={option.value} type="button" size="sm" variant={option.value === advance?.status ? "secondary" : "outline"}
           className="flex-auto px-1.5 text-xs"
-          aria-label={t("movedTo", { ticket: reference, status })} aria-disabled={busy || undefined} onClick={() => { if (!busy) onMove?.(item._id, option.value); }}>
-          {option.value === "waiting" ? t("boardMoveWaiting") : status}
+          aria-label={t("movedTo", { ticket: reference, status: named })} aria-disabled={busy || undefined} onClick={() => { if (!busy) onMove?.(item._id, option.value); }}>
+          {shown}
         </Button>;
       })}
     </div>
