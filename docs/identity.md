@@ -215,7 +215,6 @@ pnpm convex:local env set IDENTITY_SENDER local
 pnpm convex:local env set IDENTITY_CODE_KEY local-only-identity-code-key-0123456789abcdef
 pnpm convex:local run local_smoke:run '{}'        # real argon2id, JWT signing, Clerk route
 pnpm test:convex tests/convex/identity.test.ts
-pnpm check
 ```
 
 `local_smoke:run` on the disposable backend proves: seeded admission and roles,
