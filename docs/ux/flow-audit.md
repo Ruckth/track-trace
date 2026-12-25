@@ -76,32 +76,46 @@ score per flow weights its weakest viewport most.
 
 Write findings as `[blocker|major|minor|polish] description — file:line — suggested change`.
 
-## Latest result (23 December 2026)
+## Latest result (25 December 2026)
 
-Recorded after the fixes below. All 30 cases ran through on the first attempt and
-stayed within their budgets, with no page errors and nothing wider than the screen.
-The new size check found two phone buttons that were too small: the note number inside
-a description, and the × that removes a part of a plan. Both react to 44×44 px now, and
-those cases were recorded again.
+All ten flows were recorded, scored, improved and recorded again. The screens outside
+the flows were checked too: sign-in, invitations, first screens and empty lists, search
+and filters, Board, Table, Focus and Archive, routing, Operations health, LINE, T3,
+Ticket keys, the shop, Ticket pages and sharing. All 30 cases ran through on the first
+attempt and stayed within their budgets, with no page errors and nothing wider than the
+screen.
 
-| F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | F9 | F10 |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 9.5 | 9.0 | 9.4 | 9.4 | 9.4 | 9.3 | 8.8 | 8.6 | 9.0 | 9.2 |
+One reviewer who fixed nothing scored both sets of recordings, so compare these two rows
+with each other and not with the numbers of earlier passes, which had other judges.
+
+| | F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | F9 | F10 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Before | 8.7 | 8.0 | 8.3 | 8.6 | 8.5 | 8.6 | 8.1 | 7.9 | 8.0 | 8.7 |
+| After | 9.1 | 8.7 | 8.8 | 8.9 | 8.8 | 8.8 | 8.6 | 8.7 | 8.5 | 9.0 |
 
 Changed in this pass:
-- F3: issues nobody has started are under **Sent**, apart from **We're on it**.
-- F4: "Question sent. This Ticket is waiting for the customer." goes away when the answer arrives.
-- F5: the Thai status tabs fit on one line. On a phone, "Customer replied", steps and tags have their own line in the list.
-- F6: the old description is hidden while the text is edited.
-- F7: the Thai button for archiving is a verb, and no longer the name of the Archive list. An archived Ticket says in plain words when it may be deleted.
-- F10: "Later" stays on the line of the answers on a small phone.
+- Everywhere: only what does something is filled. Chosen tabs and answers are bold with a line, and states are plain with a small colored mark. A browser test checks this. Notices stand at the bottom center, one per Ticket, and name the new status.
+- F1, F2: a send that waits for the connection says so. After a failed upload the form can be used again. Back closes the form and keeps the draft, which a strip beside the list continues. "Add note" comes first among the photo tools, and one line says where to tap.
+- F3: each waiting issue is named once, with the day the answer is needed in words.
+- F4: on a phone, "Send now" stands beside the countdown, so the reply does not move.
+- F5: the queue keeps its place, tells about new Tickets, and an empty list offers a way out. The five Board lanes stand side by side, and titles have the room in the Table.
+- F6: other people's changes no longer cause a false conflict, and a score that is not saved is not lost without a question.
+- F7: the Archive has "Back to Tickets" on every screen size.
+- F8: making a Project, an invitation and a Team change says what happens next. A bad or expired link offers a way on.
+- F9: the preview shows the question the way the customer sees it.
+- F10: on a phone, "Looks good" and "Send back" are in sight below the page.
+- Setup: routing explains what it needs and asks before it drops changes. Operations health starts with what needs attention. The LINE pages are in Thai too.
 
 Kept on purpose:
 - F2: on a phone, the photo stays ready for the next note after "Save note", with "Done" beside it.
 - F4: a Ticket stays in "Waiting" after the customer answers, until staff resume work. The list says "Customer replied".
 
 Open polish items:
+- F1: on a desktop, a notice can cover a list button or the middle of the Board for a few seconds.
+- F2: a connection lost during a photo upload still says "We're still sending it".
+- F2: the pencil renames a file in the list and edits the picture in the viewer.
+- F3: a customer's own change reads "The text was changed" in the history, not "You changed the text". This needs a change on the server.
 - F4: on a phone, a waiting Ticket with files puts its last count on a second line.
 - F8: customers join through single-use invitation links; there is no direct add by email.
-- F9: staff write the set by hand or paste JSON; there are no saved sets to start from.
-- Thai wording for steps has not been read by a native speaker.
+- F9: staff write the set by hand or paste JSON; there are no saved sets to start from. The answer tools in the question editor are icons without words.
+- The Thai wording has not been read by a native speaker, and no real phone keyboard or screen reader was used.
