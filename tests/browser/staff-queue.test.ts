@@ -1,0 +1,235 @@
+// The staff queue and the open Ticket keep a person's place: order, focus, unsaved work and Undo.
+// Adds Projects of its own, so it runs after the other suites.
+import assert from "node:assert/strict";
+import { after } from "node:test";
+import type { BrowserContextOptions, Page } from "playwright";
+import { api } from "../../convex/_generated/api";
+import type { TicketStatus } from "../../src/lib/types";
+import { staffCopy } from "../../src/lib/staff-copy";
+import { formatTicketNumber } from "../../shared/ticket-numbers";
+import { expectAccessible } from "./a11y";
+import { answer, baseURL, convex, copy, open, suiteBrowser, workflowTest as test } from "./harness";
+
+const browsers = suiteBrowser();
+after(() => browsers.close());
+const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+
+/** The owner in a new Project, so nothing else moves in the list. */
+async function workspace(device?: Pick<BrowserContextOptions, "viewport" | "hasTouch" | "isMobile">) {
+  const f = await open(await browsers.get(), "staff", "en", undefined, device);
+  const key = `Q${crypto.randomUUID().slice(0, 7)}`.toUpperCase();
+  await convex.mutation(api.projects.createProject, { token: f.token, key, name: `Queue ${key}` });
+  async function add(title: string, urgencyScore?: number, status?: TicketStatus) {
+    const { ticket } = await convex.mutation(api.tickets.createTextTicket, { token: f.token, projectKey: key, title, description: "Fixture", requestId: crypto.randomUUID() });
+    let version = ticket.version;
+    if (urgencyScore) ({ version } = await convex.mutation(api.tickets.updateUrgencyScore, { token: f.token, id: ticket._id, expectedVersion: version, urgencyScore }));
+    if (status) await convex.mutation(api.tickets.updateTicketStatus, { token: f.token, id: ticket._id, expectedVersion: version, status, seenAsks: [] });
+    return { id: ticket._id, reference: formatTicketNumber(ticket.ticketNumber, key), title };
+  }
+  const read = async (id: Awaited<ReturnType<typeof add>>["id"]) => (await convex.query(api.tickets.getTicket, { token: f.token, id }))!;
+  const go = (search: string) => f.page.goto(`${baseURL}/staff?project=${key}&${search}`);
+  return { ...f, key, add, read, go };
+}
+const titles = (page: Page) => page.locator("#staff-ticket-results button[data-ticket-id]").filter({ visible: true }).allInnerTexts();
+const until = (page: Page, expected: string[]) => page.waitForFunction(expected => {
+  const shown = [...document.querySelectorAll<HTMLElement>("#staff-ticket-results button[data-ticket-id]")].filter(row => row.getClientRects().length > 0).map(row => row.innerText);
+  return JSON.stringify(shown) === JSON.stringify(expected);
+}, expected);
+const focusIs = (page: Page, id: string) => page.waitForFunction(id => document.activeElement?.getAttribute("data-ticket-id") === id, id);
+const detail = (page: Page) => page.locator("#staff-ticket-detail");
+const notices = (page: Page, reference: string) => page.locator('[data-sonner-toast]:not([data-removed="true"])').filter({ hasText: reference });
+
+test("a new urgent Ticket waits at the end of the queue, is announced, and moves up when the order is refreshed", async () => {
+  const { page, context, add, go, errors } = await workspace();
+  try {
+    await add("Second", 40);
+    await add("First", 60);
+    await go("view=queue");
+    await until(page, ["First", "Second"]);
+    const news = page.getByRole("status").filter({ hasText: staffCopy.en.newTickets(1) });
+    assert.equal(await news.count(), 0);
+    await add("Till is on fire", 99);
+    await until(page, ["First", "Second", "Till is on fire"]);
+    await news.filter({ hasText: "Critical" }).waitFor();
+    await expectAccessible(page, "queue with a new Ticket");
+    await page.getByRole("button", { name: copy("en", "queueRefresh"), exact: true }).click();
+    await until(page, ["Till is on fire", "First", "Second"]);
+    assert.equal(await news.count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("resolving from the queue moves the keyboard to the next row, and Undo brings the row back to its place", async () => {
+  const { page, context, add, read, go, errors } = await workspace();
+  try {
+    const a = await add("Alpha", 90, "in_progress"), b = await add("Bravo", 50, "in_progress"), c = await add("Charlie", 10, "in_progress");
+    await go("view=queue");
+    await until(page, ["Alpha", "Bravo", "Charlie"]);
+    const resolve = (reference: string) => page.getByRole("button", { name: `Resolve · ${reference} (Resolved)`, exact: true });
+    await resolve(b.reference).press("Enter");
+    await until(page, ["Alpha", "Charlie"]);
+    await focusIs(page, c.id);
+    const notice = notices(page, b.reference);
+    await notice.getByText(`${b.reference} · Resolved`, { exact: true }).waitFor();
+    await notice.getByRole("button", { name: copy("en", "undo"), exact: true }).click();
+    await until(page, ["Alpha", "Bravo", "Charlie"]);
+    // The last row has no next one: the one before it takes over.
+    await resolve(c.reference).press("Enter");
+    await until(page, ["Alpha", "Bravo"]);
+    await focusIs(page, b.id);
+    // Two quick changes of one Ticket leave one notice, and its Undo works.
+    const moveAlpha = page.getByRole("button", { name: staffCopy.en.moveToLabel(a.reference), exact: true });
+    await moveAlpha.press("Enter");
+    await page.getByRole("menuitemradio", { name: copy("en", "waiting"), exact: true }).press("Enter");
+    await notices(page, a.reference).getByText(`${a.reference} · ${copy("en", "waiting")}`, { exact: true }).waitFor();
+    await moveAlpha.press("Enter");
+    await page.getByRole("menuitemradio", { name: copy("en", "acknowledged"), exact: true }).press("Enter");
+    await notices(page, a.reference).getByText(`${a.reference} · Acknowledged`, { exact: true }).waitFor();
+    await page.waitForFunction(reference => [...document.querySelectorAll('[data-sonner-toast]:not([data-removed="true"])')].filter(toast => toast.textContent!.includes(reference)).length === 1, a.reference);
+    await notices(page, a.reference).getByRole("button", { name: copy("en", "undo"), exact: true }).click();
+    await page.waitForFunction(reference => [...document.querySelectorAll('[data-sonner-toast]:not([data-removed="true"])')].filter(toast => toast.textContent!.includes(reference)).length === 0, a.reference);
+    await page.locator(`[data-ticket-row="${a.id}"]`).getByText(copy("en", "waiting"), { exact: true }).first().waitFor();
+    assert.equal((await read(a.id)).status, "waiting");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("a Board move leaves the keyboard in the lane, on the card that takes the place", async () => {
+  const { page, context, add, go, errors } = await workspace(phone);
+  try {
+    const old = await add("Older card"), middle = await add("Middle card"), last = await add("Newest card");
+    await go("view=board");
+    const card = (id: string) => page.locator(`button[data-ticket-id="${id}"]`).filter({ visible: true });
+    await card(old.id).waitFor();
+    const order = [last, middle, old];
+    await page.getByRole("button", { name: `Move ${order[1].reference} to In progress`, exact: true }).press("Enter");
+    await focusIs(page, order[2].id);
+    // Somebody who has gone on to something else keeps their place.
+    await page.getByRole("button", { name: `Move ${order[0].reference} to In progress`, exact: true }).click();
+    const other = page.getByRole("button", { name: copy("en", "newTicket"), exact: true }).filter({ visible: true }).first();
+    await other.focus();
+    await notices(page, order[0].reference).waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(await other.evaluate(button => button === document.activeElement), true);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("a new status is no conflict for an open text or urgency form, and another score is", async () => {
+  const { page, context, token, add, read, go, errors } = await workspace();
+  try {
+    const { id, reference } = await add("Printer offline", 40);
+    await go(`view=queue&ticket=${id}`);
+    await detail(page).getByRole("button", { name: copy("en", "edit"), exact: true }).click();
+    await detail(page).getByRole("textbox", { name: copy("en", "topic"), exact: true }).fill("Printer offline in Lamai");
+    await detail(page).getByRole("button", { name: `Acknowledge · ${reference}`, exact: true }).click();
+    await detail(page).getByRole("button", { name: `Start work · ${reference}`, exact: true }).waitFor();
+    await detail(page).getByRole("button", { name: copy("en", "save"), exact: true }).click();
+    await detail(page).getByRole("heading", { name: "Printer offline in Lamai", exact: true }).waitFor();
+    assert.deepEqual([(await read(id)).title, (await read(id)).status], ["Printer offline in Lamai", "acknowledged"]);
+
+    const urgency = detail(page).getByRole("button", { name: new RegExp(`^${copy("en", "detailUrgency")} ·`) });
+    const score = detail(page).getByRole("spinbutton", { name: copy("en", "urgencyScore") });
+    const save = detail(page).getByRole("button", { name: copy("en", "saveUrgency"), exact: true });
+    await urgency.click();
+    await score.fill("70");
+    await detail(page).getByRole("button", { name: new RegExp(`^${copy("en", "queueStart")} ·`) }).click();
+    await detail(page).getByRole("button", { name: new RegExp(`^${copy("en", "queueResolve")} ·`) }).waitFor();
+    await save.click();
+    await score.waitFor({ state: "hidden" });
+    assert.equal((await read(id)).urgencyScore, 70);
+
+    // Somebody else sets another score meanwhile: the server refuses, and the typed score can be kept.
+    await urgency.click();
+    await score.fill("88");
+    await convex.mutation(api.tickets.updateUrgencyScore, { token, id, expectedVersion: (await read(id)).version, urgencyScore: 20 });
+    await detail(page).getByRole("button", { name: /20/ }).first().waitFor();
+    await save.click();
+    const keep = detail(page).getByRole("button", { name: staffCopy.en.keepScore, exact: true });
+    await keep.click();
+    assert.equal(await score.inputValue(), "88");
+    await save.click();
+    await score.waitFor({ state: "hidden" });
+    assert.equal((await read(id)).urgencyScore, 88);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("a typed urgency score is asked about before it is lost", async () => {
+  const { page, context, add, go, errors } = await workspace();
+  try {
+    const first = await add("Top row", 90), second = await add("Second row", 50);
+    await go(`view=queue&ticket=${first.id}`);
+    const urgency = detail(page).getByRole("button", { name: new RegExp(`^${copy("en", "detailUrgency")} ·`) });
+    const score = detail(page).getByRole("spinbutton", { name: copy("en", "urgencyScore") });
+    await urgency.click();
+    await score.press("Escape");
+    await score.waitFor({ state: "hidden" });
+    await urgency.click();
+    await score.fill("77");
+    const kept = async (leave: () => Promise<unknown>) => {
+      await leave();
+      await answer(page, /Discard unsaved changes/, "cancel");
+      assert.equal(await score.inputValue(), "77");
+    };
+    await kept(() => score.press("Escape"));
+    await kept(() => urgency.click());
+    await kept(() => detail(page).getByRole("button", { name: copy("en", "edit"), exact: true }).click());
+    await kept(() => detail(page).getByRole("button", { name: copy("en", "detailNext"), exact: true }).click());
+    await kept(() => page.locator(`#staff-ticket-results button[data-ticket-id="${second.id}"]`).click());
+    await detail(page).getByRole("button", { name: copy("en", "detailNext"), exact: true }).click();
+    await answer(page, /Discard unsaved changes/, "confirm");
+    await detail(page).getByRole("heading", { name: "Second row", exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("after Resolve a second Enter goes to the next Ticket and never reopens the first", async () => {
+  const { page, context, add, read, go, errors } = await workspace();
+  try {
+    const first = await add("Top row", 90, "in_progress"), second = await add("Second row", 50, "in_progress");
+    await go(`view=queue&ticket=${first.id}`);
+    await detail(page).getByText(new RegExp(`^${staffCopy.en.origin.staff} `)).waitFor();
+    await detail(page).getByRole("button", { name: `Resolve · ${first.reference}`, exact: true }).press("Enter");
+    await detail(page).getByRole("button", { name: `Reopen · ${first.reference}`, exact: true }).waitFor();
+    await page.keyboard.press("Enter");
+    await detail(page).getByRole("heading", { name: "Second row", exact: true }).waitFor();
+    assert.equal((await read(first.id)).status, "done");
+    // The last one has no next Ticket: the title takes the focus, and Enter does nothing.
+    await detail(page).getByRole("button", { name: `Resolve · ${second.reference}`, exact: true }).press("Enter");
+    await page.waitForFunction(() => document.activeElement?.tagName === "H2" && document.activeElement.textContent === "Second row");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(300);
+    assert.equal((await read(second.id)).status, "done");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("empty lists name what was asked and offer the way out, and a new Project offers its first steps", async () => {
+  const { page, context, add, go, errors } = await workspace(phone);
+  try {
+    const results = page.locator("#staff-ticket-results");
+    for (const view of ["queue", "table", "board"]) {
+      await go(`view=${view}`);
+      await results.getByText(staffCopy.en.noTickets, { exact: true }).waitFor();
+      await results.getByRole("button", { name: copy("en", "newTicket"), exact: true }).waitFor();
+      assert.equal(await page.getByRole("button", { name: copy("en", "queueRefresh"), exact: true }).count(), 0);
+      await results.getByRole("button", { name: staffCopy.en.inviteCustomer, exact: true }).tap();
+      await page.getByRole("dialog", { name: new RegExp(copy("en", "projectMembers")) }).waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+    }
+    await expectAccessible(page, "new Project");
+
+    await add("Printer offline");
+    await go("view=queue&q=zebra&filter=waiting");
+    await results.getByText(staffCopy.en.searchEmpty("zebra", true), { exact: true }).waitFor();
+    await results.getByRole("button", { name: copy("en", "ticketFiltersClear"), exact: true }).tap();
+    await results.getByText(staffCopy.en.searchEmpty("zebra", false), { exact: true }).waitFor();
+    assert.equal(await results.getByRole("button", { name: copy("en", "ticketFiltersClear"), exact: true }).count(), 0);
+    await results.getByRole("button", { name: copy("en", "clearSearch"), exact: true }).tap();
+    await until(page, ["Printer offline"]);
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "staff-results-heading");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
