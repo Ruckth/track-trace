@@ -106,9 +106,9 @@ export function CustomerPortal({ viewer, onLogout }: {
   }
 
   // A form can close and open again while it sends, and the Project can change meanwhile, so the end asks where the customer is now.
-  const submitted = useRef<(id?: Id<"tickets">) => void>(() => {});
-  submitted.current = id => {
-    const createdProject = composer.project;
+  // The form tells its own Project, which the draft no longer has by then.
+  const submitted = useRef<(id?: Id<"tickets">, createdProject?: typeof composer.project) => void>(() => {});
+  submitted.current = (id, createdProject) => {
     composer.complete();
     if (id) navigation.openTicket(id, undefined, createdProject && createdProject._id !== project?._id ? { key: createdProject.key } : undefined);
   };
@@ -184,7 +184,7 @@ export function CustomerPortal({ viewer, onLogout }: {
       title={t("newTicket")} description={composer.project ? `${composer.project.name} (${composer.project.key})` : t("customerPortalSubtitle")}>
 
       {composer.project ? <CustomerTicketWizard key={composer.project._id} draftOwner={composer.owner!}
-        active={composer.open} onDiscard={composer.discard} onSubmitted={id => submitted.current(id)} /> : null}
+        active={composer.open} onDiscard={composer.discard} onSubmitted={id => submitted.current(id, composer.project)} /> : null}
     </Dialog>
     {composer.prompt}
   </main>;

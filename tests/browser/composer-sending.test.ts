@@ -4,7 +4,7 @@ import { after } from "node:test";
 import type { BrowserContext, Locator, Page } from "playwright";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { answer, baseURL, convex, copy, files, open as openWith, seed, suiteBrowser, workflowTest as test } from "./harness";
+import { answer, baseURL, chooseProject, convex, copy, files, open as openWith, seed, suiteBrowser, workflowTest as test } from "./harness";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -160,6 +160,28 @@ test("customer: a send without an answer says why, lets the form close and arriv
     assert.equal(new URL(page.url()).searchParams.has("ticket"), false, "whoever closed the form stays where they are");
     assert.equal(new Set(hold.requests).size, 1);
     assert.equal(await sentTimes(token, name), 1);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: an issue that arrives after the Project changed opens in its own Project", async () => {
+  const hold = holdAnswer("tickets:createTicket");
+  const { context, page, title, errors } = await openWith(await browsers.get(), "customer", "en", hold.configure);
+  try {
+    const dialog = page.getByRole("dialog", { name: copy("en", "newTicket", {}, "customer"), exact: true });
+    const name = `Other Project ${crypto.randomUUID()}`;
+    await title.fill(name);
+    await dialog.getByRole("button", { name: copy("en", "submitTicket", {}, "customer"), exact: true }).click();
+    await dialog.getByRole("status").getByText(copy("en", "sendSlow"), { exact: true }).waitFor({ timeout: 12_000 });
+    await page.goBack();
+    await dialog.waitFor({ state: "hidden" });
+    await chooseProject(page, "APP");
+    await page.waitForURL(url => url.searchParams.get("project") === "APP");
+    await page.getByRole("status").filter({ hasText: name }).getByRole("button", { name: copy("en", "draftContinue"), exact: true }).click();
+    await title.waitFor();
+    hold.release();
+    await page.waitForURL(url => url.searchParams.get("project") === "POS" && url.searchParams.has("ticket"));
+    await page.getByRole("heading", { name, exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

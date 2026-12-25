@@ -315,9 +315,9 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     await operations.archive(await afterHeldReply(selected, true), false, live);
   }
   // A form can close and open again while it sends, and the Project can change meanwhile, so the end asks where the person is now.
-  const afterSubmit = useRef<(id?: TicketId) => void>(() => {});
-  afterSubmit.current = id => {
-    const draftProject = composer.project;
+  // The form tells its own Project, which the draft no longer has by then.
+  const afterSubmit = useRef<(id?: TicketId, draftProject?: typeof composer.project) => void>(() => {});
+  afterSubmit.current = (id, draftProject) => {
     composer.complete();
     if (draftProject && draftProject.key !== project?.key) {
       if (project) projectViews.current.set(project.key, nav.listView);
@@ -451,7 +451,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
 
     <Dialog open={composer.open} mobileFullScreen dismissible={composer.closable} initialFocus={() => document.getElementById("title")}
       onOpenChange={composer.setOpen} title={t("newTicket")} description={composer.project ? `${composer.project.name} (${composer.project.key})` : undefined}>
-      {composer.owner && <SubmitTicket key={composer.project?._id} draftOwner={composer.owner} active={composer.open} onSubmissionComplete={id => afterSubmit.current(id)} onDiscard={composer.discard} />}
+      {composer.owner && <SubmitTicket key={composer.project?._id} draftOwner={composer.owner} active={composer.open} onSubmissionComplete={id => afterSubmit.current(id, composer.project)} onDiscard={composer.discard} />}
     </Dialog>
     {t3Settings && <Dialog open onOpenChange={() => onT3Settings?.(false)} title={t("connectT3")}>
       <Suspense fallback={toolLoading}><ConnectT3Code key={viewer.staffId} requestProof={requestT3Proof} /></Suspense>
