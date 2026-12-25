@@ -66,7 +66,7 @@ function AuthLayout({
             <LanguageSelector language={language} onChange={setLanguage} />
           </div>
           <div>
-            <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold leading-7 tracking-tight">{title}</h1>
+            <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold leading-7 tracking-tight outline-none">{title}</h1>
             {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
           </div>
         </div>
@@ -77,6 +77,11 @@ function AuthLayout({
       </Surface>
     </main>
   );
+}
+
+/** The way on from a message that ends a page. */
+function NoticeLink({ href, children }: { href: string; children: ReactNode }) {
+  return <Button asChild variant="outline" size="sm"><a href={href}>{children}</a></Button>;
 }
 
 export function PasswordInput(props: ComponentProps<typeof Input>) {
@@ -141,7 +146,6 @@ function ClerkSignIn({ invitation, customerPath }: { invitation?: string; custom
     <Button busy={busy} type="button" className="w-full" onClick={() => void start()}>
       {t("continueWithGoogle")}
     </Button>
-    <p className="text-sm text-muted-foreground">{t("googleRedirectHint")}</p>
     {LOCAL_FIXTURE_SIGN_IN && !customerPath ? <div className="space-y-2 rounded-xl border border-dashed border-border/80 bg-card/55 p-3">
       <p className="text-sm font-medium">{t("localFixtureSignIn")}</p>
       <p className="text-xs text-muted-foreground">{t("localFixtureHint")}</p>
@@ -262,13 +266,16 @@ export function CustomerJoinPage({ invitation, signedInAs, onSignOut, onExisting
   const [error, setError] = useState<TranslationKey | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (!invitation) return <AuthLayout title={t("customerSignUp")}><Notice tone="info">{t("joinNeedsInvite")}</Notice></AuthLayout>;
+  // Without a usable invitation there is still somewhere to go.
+  const onward = signedInAs === "customer" ? <NoticeLink href={APP_PATHS.customerHome}>{t("yourTickets")}</NoticeLink>
+    : !signedInAs && <NoticeLink href={APP_PATHS.customerLogin}>{t("signIn")}</NoticeLink>;
+  if (!invitation) return <AuthLayout title={t("customerSignUp")}><Notice tone="info" action={onward}>{t("joinNeedsInvite")}</Notice></AuthLayout>;
   // Redeeming the link invalidates the live preview before the workspace opens.
   if (busy && preview?.status !== "ready") return <AuthLayout title={t("customerSignUp")}>
     <Loading label={t("joiningProject")} />
   </AuthLayout>;
   if (preview === undefined) return <AuthLayout title={t("customerSignUp")}><Loading label={t("loadingWorkspace")} /></AuthLayout>;
-  if (preview.status !== "ready") return <AuthLayout title={t("customerSignUp")}><Notice focus>{userErrorMessage(preview.status, t)}</Notice></AuthLayout>;
+  if (preview.status !== "ready") return <AuthLayout title={t("customerSignUp")}><Notice focus action={onward}>{userErrorMessage(preview.status, t)}</Notice></AuthLayout>;
   const project = preview.projectName;
   // Open the Project just joined, not whichever one the workspace last showed.
   const done = () => onDone(preview.projectKey);
@@ -440,7 +447,7 @@ export function StaffInvitePage({ pending, onSignOut }: { pending: boolean; onSi
   });
   useEffect(() => { if (pending) sessionStorage.removeItem(staffInviteStorageKey); }, [pending]);
   if (accepted) return <InvitationAccepted onSignOut={onSignOut} />;
-  if (!invitation) return <AuthLayout title={t("staffInviteTitle")}><Notice>{t("inviteNotFound")}</Notice></AuthLayout>;
+  if (!invitation) return <AuthLayout title={t("staffInviteTitle")}><Notice action={!pending && <NoticeLink href={APP_PATHS.staffLogin}>{t("signIn")}</NoticeLink>}>{t("inviteNotFound")}</Notice></AuthLayout>;
   if (!pending) {
     return <AuthLayout title={t("staffInviteTitle")} description={t("staffInviteDescription")}>
       <ClerkSignIn invitation={invitation} />

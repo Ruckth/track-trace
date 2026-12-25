@@ -1097,7 +1097,7 @@ test("staff invitation survives a same-tab Google redirect without entering its 
     });
     const page = await context.newPage();
     await page.goto(baseURL + "/staff/invite#invite=" + secret);
-    const google = page.getByRole("button", { name: /Clerk/ }).first();
+    const google = page.getByRole("button", { name: copy("en", "continueWithGoogle"), exact: true });
     const [returnURL] = await Promise.all([started, google.click()]);
     assert.equal(returnURL, new URL("/staff/invite", baseURL).href);
     await page.goto(returnURL);

@@ -401,8 +401,7 @@ const en = {
   customerNotFound: "No customer account uses that email. Ask them to sign up first.",
 
   // Named identity: Clerk staff, customer usernames, invitations and recovery
-  continueWithGoogle: "Continue with Clerk",
-  googleRedirectHint: "You will return here after Clerk confirms your account.",
+  continueWithGoogle: "Sign in",
   clerkAccountRecovery: "Clerk manages your sign-in and account recovery.",
   googleFlowFailed: "Clerk sign-in did not finish. Try again.",
   localFixtureSignIn: "Local test sign-in",
@@ -1008,8 +1007,7 @@ const th: Record<keyof typeof en, string> = {
   requiredProjectName: "กรุณาใส่ชื่อโปรเจกต์", projectNameTooLong: "ชื่อโปรเจกต์ยาวได้ไม่เกิน 80 ตัวอักษร",
   customerNotFound: "ไม่พบบัญชีลูกค้าที่ใช้อีเมลนี้ โปรดให้ลูกค้าสมัครก่อน",
   // Named identity
-  continueWithGoogle: "ดำเนินการต่อด้วย Clerk",
-  googleRedirectHint: "ระบบจะพากลับมาที่นี่หลังจาก Clerk ยืนยันบัญชีของคุณ",
+  continueWithGoogle: "เข้าสู่ระบบ",
   clerkAccountRecovery: "จัดการการเข้าสู่ระบบและกู้คืนบัญชีผ่าน Clerk",
   googleFlowFailed: "การเข้าสู่ระบบด้วย Clerk ไม่สำเร็จ กรุณาลองใหม่",
   localFixtureSignIn: "เข้าสู่ระบบทดสอบในเครื่อง",
