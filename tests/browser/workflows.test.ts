@@ -296,6 +296,8 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
           token: staff.token, id, body: `Staff update ${index + 1}`, requestId: crypto.randomUUID(), expectedVersion: 0, requestReply: false,
         });
       }
+      // An open list keeps the messages of its rows live, so all twelve would be there. A new visit starts at the last ten.
+      await customer.page.reload();
     }
     await customerRow.click();
     if (language === "en") {

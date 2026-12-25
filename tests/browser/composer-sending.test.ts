@@ -170,7 +170,7 @@ test("customer: an issue that arrives after the Project changed opens in its own
   } finally { await context.close(); }
 });
 
-test("customer: a reply without an answer says it is being sent and keeps its words", async () => {
+test("customer: a reply stands in the thread while it is sent, and says why it takes long", async () => {
   const hold = holdAnswer("conversations:send");
   const { context, page, errors } = await openWith(await browsers.get(), "customer", "en", hold.configure);
   try {
@@ -179,18 +179,44 @@ test("customer: a reply without an answer says it is being sent and keeps its wo
     const box = page.getByLabel(copy("en", "replyLabel"), { exact: true });
     await box.fill("It still prints twice");
     const send = page.locator("#customer-ticket-detail").getByRole("button", { name: copy("en", "sendReply"), exact: true });
+    const words = page.locator("#customer-ticket-detail li").getByText("It still prints twice", { exact: true });
     await send.click();
+    await words.waitFor();
     await page.getByRole("status").getByText(copy("en", "threadSending"), { exact: true }).waitFor();
     assert.equal(await send.getAttribute("aria-busy"), "true");
     await page.getByRole("status").getByText(copy("en", "sendSlow"), { exact: true }).waitFor({ timeout: 12_000 });
     await context.setOffline(true);
     await page.getByRole("status").getByText(copy("en", "sendOffline"), { exact: true }).waitFor();
-    assert.equal(await box.inputValue(), "It still prints twice");
+    assert.deepEqual([await words.count(), await box.inputValue()], [1, ""]);
     await context.setOffline(false);
     hold.release();
     await page.getByRole("status").getByText(copy("en", "replySent"), { exact: true }).waitFor();
-    assert.equal(await box.inputValue(), "");
+    assert.deepEqual([await words.count(), await box.inputValue()], [1, ""]);
     assert.equal(new Set(hold.requests).size, 1);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: a reply the server refuses leaves the thread and its words return to the box", async () => {
+  const { context, page, errors } = await openWith(await browsers.get(), "customer", "en", context => context.routeWebSocket(url => url.pathname.endsWith("/sync"), socket => {
+    const server = socket.connectToServer();
+    socket.onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (message.type !== "Mutation" || message.udfPath !== "conversations:send") return server.send(raw);
+      setTimeout(() => socket.send(JSON.stringify({ type: "MutationResponse", requestId: message.requestId, success: false, result: "Server Error", logLines: [] })), 500);
+    });
+    server.onMessage(raw => socket.send(raw));
+  }));
+  try {
+    const ticket = await convex.mutation(api.tickets.createTicket, { token: seed.sessions[1], projectId: posProject, requestId: crypto.randomUUID(), title: `Refused ${crypto.randomUUID()}`, description: "", media: [], annotations: [] }) as Id<"tickets">;
+    await page.goto(`${baseURL}/customer?project=POS&ticket=${ticket}`);
+    const box = page.getByLabel(copy("en", "replyLabel"), { exact: true });
+    await box.fill("It still prints twice");
+    await page.locator("#customer-ticket-detail").getByRole("button", { name: copy("en", "sendReply"), exact: true }).click();
+    const words = page.locator("#customer-ticket-detail li").getByText("It still prints twice", { exact: true });
+    await words.waitFor();
+    await words.waitFor({ state: "hidden" });
+    await page.waitForFunction(element => (element as HTMLTextAreaElement).value === "It still prints twice", await box.elementHandle());
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

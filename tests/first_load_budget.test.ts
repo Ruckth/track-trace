@@ -9,9 +9,11 @@ import { emptyTable, languageFile } from "../scripts/text-files";
 // esbuild stands in for the production build here: it follows the same static
 // and lazy imports in under a second, but its totals differ from Vite's.
 // Raise a budget only for code the first screen really needs; otherwise load it lazily.
-const FIRST_SCRIPT_BYTES = 113_000;
+// Holds the answers a customer saw last (src/lib/last-seen.ts), so coming back does not wait for the server.
+const FIRST_SCRIPT_BYTES = 114_000;
 const SIGN_IN_BYTES = 242_500;
-const CUSTOMER_WORKSPACE_BYTES = 76_000;
+// Its rows ask for what they open before the tap (adapters/open-early.ts), for half a kilobyte here.
+const CUSTOMER_WORKSPACE_BYTES = 76_500;
 const STAFF_WORKSPACE_BYTES = 110_500;
 
 const root = path.resolve(import.meta.dirname, "..");

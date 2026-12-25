@@ -192,3 +192,47 @@ test("customer search finds older and resolved Tickets", async () => {
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
+
+test("customer who comes back reads the last list before the server answers; it goes with the session", async () => {
+  const { page, context, refreshToken, errors } = await open();
+  const kept = () => page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith("track-ease.last.")).length);
+  try {
+    await page.goto(`${baseURL}/customer?project=POS`);
+    const rows = page.locator("button[data-ticket-id]");
+    await rows.first().waitFor();
+    await page.waitForFunction(() => Object.keys(sessionStorage).filter(key => key.startsWith("track-ease.last.tickets.")).length === 3);
+    const before = await rows.first().getAttribute("data-ticket-id");
+
+    let silent = true;
+    await page.routeWebSocket(url => url.pathname.endsWith("/sync"), socket => { if (!silent) socket.connectToServer(); });
+    await page.reload();
+    await rows.first().waitFor();
+    assert.equal(await rows.first().getAttribute("data-ticket-id"), before);
+    // An issue opened meanwhile waits for the server; it does not fail.
+    await rows.first().click();
+    await page.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).waitFor();
+    await page.goto(`${baseURL}/customer?project=POS`);
+    await rows.first().waitFor();
+
+    // The session ended elsewhere: the server says so, and nothing stays behind.
+    silent = false;
+    await convex.mutation(api.auth.signOut, { refreshToken });
+    await page.reload();
+    await page.waitForURL(url => url.pathname === "/customer/login");
+    await page.getByRole("heading", { name: copy("en", "customerSignIn", {}, "customer"), exact: true }).waitFor();
+    assert.equal(await kept(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer who signs out leaves no list in the tab", async () => {
+  const { page, context } = await open();
+  try {
+    await page.goto(`${baseURL}/customer?project=POS`);
+    await page.waitForFunction(() => Object.keys(sessionStorage).some(key => key.startsWith("track-ease.last.tickets.")));
+    await page.locator("main > header").getByRole("button", { name: copy("en", "customerQueueMore"), exact: true }).click();
+    await page.getByRole("menuitem", { name: copy("en", "signOut"), exact: true }).click();
+    await page.waitForURL(url => url.pathname === "/customer/login");
+    assert.deepEqual(await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith("track-ease.last."))), []);
+  } finally { await context.close(); }
+});

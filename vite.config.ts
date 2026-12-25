@@ -3,6 +3,7 @@ import path from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { firstFilesPlugin } from "./scripts/first-files";
+import { firstPaintPlugin } from "./scripts/first-paint";
 import { textFilesPlugin } from "./scripts/text-files";
 import { loadPorts } from "./scripts/worktree-ports.mjs";
 
@@ -19,6 +20,7 @@ export default defineConfig({
     }),
     firstFilesPlugin(),
     textFilesPlugin(),
+    firstPaintPlugin(),
     {
       name: "pilot-privacy-notices",
       apply: "build",
@@ -59,6 +61,7 @@ export default defineConfig({
       // Upload cancellation runs on the same local API; without this the dev
       // server answers with index.html and cleanup silently fails.
       "/api/uploads": uploadApi,
+      "/api/small-picture": uploadApi,
     },
   },
   build: {

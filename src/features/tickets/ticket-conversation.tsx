@@ -4,6 +4,7 @@ import { Button, IconButton, buttonVariants } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
 import { MediaThumbs } from "@/components/media-thumbs";
 import { ShortTime } from "@/components/short-time";
+import { SmallPicture } from "@/components/small-picture";
 import { useI18n } from "@/lib/i18n";
 import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
 import type { Id } from "@convex/_generated/dataModel";
@@ -13,7 +14,7 @@ import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";
 import { TicketReplyForm } from "./ticket-reply-form";
 import { AskMessage, AskState } from "@/features/questions/ask-message";
 import { useQuestionCopy } from "@/features/questions/question-copy";
-import { useConversation, useOpenReplyRequest, type TicketMessage as Message } from "./adapters/conversation";
+import { isSending, useConversation, useOpenReplyRequest, type TicketMessage as Message } from "./adapters/conversation";
 import { useTicketReplyDraft, type QuotedTicketMessage } from "./reply-drafts";
 import { pageIcon } from "@/features/pages/page-icon";
 import { pageName } from "../../../shared/ticket-pages";
@@ -43,7 +44,7 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenPage, o
   const id = useId();
   const textarea = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLOListElement>(null);
-  const { messages, send } = useConversation(ticket._id, true);
+  const { messages, send } = useConversation(ticket._id, role);
   const replyDraft = useTicketReplyDraft(ticket._id, ticket.projectId);
   const { owner } = replyDraft;
   const handledEvidence = useRef(0);
@@ -111,7 +112,7 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenPage, o
           onClick={() => messages.loadMore(10)}>{t("loadOlderMessages")}</Button>}
       {shown.length > 0 && <ol ref={list} className={cn("divide-y ", role === "customer" && "border-t ")}>
         {[...shown].reverse().map(message => <ThreadMessage key={message._id}
-          message={message} viewerRole={role} onOpenAsk={onOpenAsk} onReply={canQuote ? () => focusReply(message) : undefined}
+          message={message} viewerRole={role} onOpenAsk={onOpenAsk} onReply={canQuote && !isSending(message) ? () => focusReply(message) : undefined}
           onJump={message.inReplyTo && visibleIds.has(message.inReplyTo) ? () => focusMessage(message.inReplyTo!) : undefined}
           onOpenMedia={onOpenMedia} onOpenPage={onOpenPage} onOpenEvidence={onOpenEvidence} />)}
       </ol>}
@@ -267,7 +268,7 @@ function MessageEvidence({ evidence, onOpen }: {
 function ReplyMedia({ file, open }: { file: MediaItem; open: () => void }) {
   const { t } = useI18n();
   return <Button type="button" variant="outline" wrap className="justify-start" onClick={open} aria-label={t("threadOpenAttachment", { name: file.name })}>
-    {file.type.startsWith("image/") ? <img src={file.url} width={56} height={40} loading="lazy" alt="" className="h-10 w-14 shrink-0 rounded object-cover" />
+    {file.type.startsWith("image/") ? <SmallPicture url={file.url} width={56} height={40} loading="lazy" className="h-10 w-14 shrink-0 rounded object-cover" />
       : <PlayCircle aria-hidden />}
     <span className="min-w-0 [overflow-wrap:anywhere]">{file.name}</span>
   </Button>;

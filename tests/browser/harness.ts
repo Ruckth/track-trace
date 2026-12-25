@@ -31,10 +31,10 @@ export const convex = {
   action: <F extends FunctionReference<"action">>(ref: F, { token, ...args }: WithToken<F>) => client(token).action(ref, args as FunctionArgs<F>),
 };
 /**
- * `page check` keeps a sample Project on a backend where somebody made pictures. These
- * tests count Projects, so its customer leaves it; the next `page check` invites them again.
+ * `page check` and `pnpm speed:customer` keep a sample Project on a backend where they ran.
+ * These tests count Projects, so its customer leaves it; the next run invites them again.
  */
-for (const project of (await convex.query(api.projects.listProjects, { token: seed.sessions[0] })).filter(item => item.key === "SHOP")) {
+for (const project of (await convex.query(api.projects.listProjects, { token: seed.sessions[0] })).filter(item => item.key === "SHOP" || item.key === "SPEED")) {
   for (const { customerId } of await convex.query(api.projects.listProjectMembers, { token: seed.sessions[0], projectId: project._id })) {
     await convex.mutation(api.projects.removeProjectMember, { token: seed.sessions[0], projectId: project._id, customerId });
   }

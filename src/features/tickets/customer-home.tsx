@@ -21,7 +21,8 @@ import { isTicketSearchWithinLimits, type TicketSummary } from "../../../shared/
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { customerTicketState } from "../../../shared/ticket-state";
 import { useCustomerTickets, useCustomerTicketSearch } from "./adapter";
-import { homeSections, openAsksInOrder, reasonFor, showSearch, unreadReasons, withAnswers } from "./customer-queue";
+import { useOpenEarly } from "./adapters/open-early";
+import { homeSections, loadedMatches, openAsksInOrder, reasonFor, showSearch, unreadReasons, withAnswers } from "./customer-queue";
 import { CustomerTicketRow } from "./customer-ticket-row";
 import { TicketSearchInput } from "./ticket-search-input";
 
@@ -78,14 +79,17 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOp
   const [settledText, setSettledText] = useState(text);
   useEffect(() => {
     if (text === settledText) return;
-    const timer = window.setTimeout(() => setSettledText(text), 300);
+    const timer = window.setTimeout(() => setSettledText(text), 150);
     return () => window.clearTimeout(timer);
   }, [text, settledText]);
   const search = useCustomerTicketSearch(project?._id, text === settledText && !invalidSearch ? text : "");
 
   const pending = searching ? !invalidSearch && search === undefined : !loaded;
-  const visibleKey = pending ? undefined : (searching ? search?.matches ?? [] : [...sections.yourTurn, ...sections.sent, ...sections.working, ...fixed])
-    .map(row => row._id).join(" ");
+  // What is loaded already answers most searches before the server does.
+  const found = !searching || invalidSearch ? [] : search?.matches ?? loadedMatches(Object.values(sections).flat(), text);
+  const shown = searching ? found : [...sections.yourTurn, ...sections.sent, ...sections.working, ...fixed];
+  const visibleKey = pending ? undefined : shown.map(row => row._id).join(" ");
+  const openEarly = useOpenEarly(shown, loaded && ![waiting, active, done].some(page => page.fromBefore));
   useEffect(() => {
     onVisibleIds(visibleKey === undefined ? undefined : visibleKey.split(" ").filter(Boolean) as Id<"tickets">[]);
   }, [visibleKey, onVisibleIds]);
@@ -107,7 +111,8 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOp
   const first = sections.yourTurn.length ? "yourTurn" : sections.sent.length ? "sent" : sections.working.length ? "working" : "fixed";
   const headingId = (section: typeof first) => section === first && !searching ? "customer-results-heading" : `customer-${section}-heading`;
 
-  return <section className={cn("min-w-0 space-y-4", ticketOpen && "hidden lg:block")} aria-label={t("yourTickets")}>
+  return <section className={cn("min-w-0 space-y-4", ticketOpen && "hidden lg:block")} aria-label={t("yourTickets")}
+    onPointerOver={event => openEarly((event.target as Element).closest<HTMLElement>("[data-ticket-row]")?.dataset.ticketRow)}>
     {showSearch(total, query) && <TicketSearchInput className="min-w-0 space-y-1 text-sm font-medium text-foreground"
       value={query} onChange={onQuery} onClear={() => onQuery("")} label={t("customerQueueSearch")} />}
     {!searching && loaded && total > 0 && !sections.yourTurn.length && reminder}
@@ -117,8 +122,8 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOp
         {pending ? t("syncingTickets") : t(search?.hasMore ? "searchLoaded" : "searchMatches", { count: search?.matches.length ?? 0 })}
       </p>}
       {invalidSearch ? <Notice>{t("searchLimit")}</Notice>
+        : found.length ? rows(found)
         : pending ? <Loading aria-hidden rows={3} />
-        : search?.matches.length ? rows(search.matches)
         : <EmptyState icon={SearchX} title={t("customerQueueSearchEmpty")} />}
     </div>
     : !loaded ? <div><h2 id="customer-results-heading" tabIndex={-1} className="sr-only">{t("syncingTickets")}</h2><Loading rows={3} /></div>

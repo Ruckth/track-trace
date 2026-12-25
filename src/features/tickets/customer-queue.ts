@@ -1,6 +1,7 @@
 import type { Id } from "@convex/_generated/dataModel";
 import type { TicketSummary } from "../../../shared/ticket-contracts";
 import { answerState, type AnswerGiven } from "@/features/questions/answers-given";
+import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { customerTicketState } from "../../../shared/ticket-state";
 
 export type CustomerQueueGroup = "active" | "waiting" | "done";
@@ -61,6 +62,15 @@ export function nextAsk(rows: TicketSummary[], currentAskId: string): { ticketId
     if (ask) return { ticketId: row._id, askId: ask.id };
   }
   return undefined;
+}
+
+/** Rows on this phone that contain every word, for the moment until the server has searched all of them. */
+export function loadedMatches(rows: TicketSummary[], query: string) {
+  const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  return rows.filter(row => {
+    const text = [row.title, row.excerpt, row.latestReply?.excerpt, formatTicketNumber(row.ticketNumber, row.projectKey)].join("\n").toLocaleLowerCase();
+    return words.every(word => text.includes(word));
+  });
 }
 
 /** A short list needs no search field. */

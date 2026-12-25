@@ -5,7 +5,7 @@ import test from "node:test";
 import type { Id } from "../convex/_generated/dataModel";
 import type { TicketSummary } from "../shared/ticket-contracts";
 import {
-  customerQueuePageArgs, homeSections, nextAsk, openAsksInOrder, reasonFor, showSearch, unreadReasons, withAnswers,
+  customerQueuePageArgs, homeSections, loadedMatches, nextAsk, openAsksInOrder, reasonFor, showSearch, unreadReasons, withAnswers,
 } from "../src/features/tickets/customer-queue";
 import { answersGiven, answerState, forgetAnswersOf, rememberAnswer, type AnswerGiven } from "../src/features/questions/answers-given";
 
@@ -51,6 +51,18 @@ test("an issue opens its most pressing ask and Next moves on to another one", ()
   assert.deepEqual(nextAsk(rows, "current"), { ticketId: "two", askId: "other" });
   assert.deepEqual(nextAsk(rows, "other"), { ticketId: "one", askId: "current" });
   assert.equal(nextAsk(rows.slice(0, 1), "current"), undefined);
+});
+
+test("a search first shows the loaded issues that hold every word, in any case and language", () => {
+  const rows = [
+    row("Printer stops", "new", 7), row("Drawer", "new", 12, { excerpt: "The PRINTER opens it" }), row("ลิ้นชักไม่เปิด", "new", 3, { excerpt: "" }),
+    row("Till", "waiting", 4, { excerpt: "", latestReply: { role: "staff", at: 9, excerpt: "Which printer?", awaitingCustomer: true } }),
+  ];
+  assert.deepEqual(ids(loadedMatches(rows, "printer")), ["Printer stops", "Drawer", "Till"]);
+  assert.deepEqual(ids(loadedMatches(rows, " stops  PRINT ")), ["Printer stops"]);
+  assert.deepEqual(ids(loadedMatches(rows, "ลิ้นชัก")), ["ลิ้นชักไม่เปิด"]);
+  assert.deepEqual(ids(loadedMatches(rows, "pos-0012")), ["Drawer"]);
+  assert.deepEqual(loadedMatches(rows, "scanner"), []);
 });
 
 test("search appears from six issues or while a query exists", () => {

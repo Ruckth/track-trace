@@ -19,7 +19,9 @@ import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Spinner } from "@/components/ui/spinner";
 import { localizeError, useI18n } from "@/lib/i18n";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { mediaUxCopy } from "@/lib/media-ux-copy";
+import { fetchPhoto } from "@/lib/small-picture";
 import { planWaits, staffTicketActions } from "@/lib/staff-ticket-queue";
 import { type Annotation, isActiveAnnotation, type Ticket, type TicketStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -48,7 +50,7 @@ import { StaffAsks } from "@/features/questions/staff-asks";
 import { StaffTicketRead } from "./ticket-inbox";
 import { urgencyBand } from "@/lib/urgency-score";
 
-const MediaViewer = lazy(() => import("@/components/media-viewer").then(module => ({ default: module.MediaViewer })));
+const MediaViewer = lazyWithPreload(() => import("@/components/media-viewer").then(module => module.MediaViewer));
 const TicketSteps = lazy(() => import("@/features/steps/ticket-steps").then(module => ({ default: module.TicketSteps })));
 const TicketPages = lazy(() => import("./ticket-pages").then(module => ({ default: module.TicketPages })));
 
@@ -72,6 +74,14 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
   const [assigning, setAssigning] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(initialSection === "media");
   const [mediaIndex, setMediaIndex] = useState(0);
+  const firstFile = ticket.media.at(0);
+  const firstType = firstFile?.type, firstUrl = firstFile?.url;
+  useEffect(() => {
+    if (firstType === undefined || firstUrl === undefined) return;
+    let open = true;
+    void MediaViewer.preload().then(() => { if (open) fetchPhoto({ type: firstType, url: firstUrl }); });
+    return () => { open = false; };
+  }, [firstType, firstUrl]);
   const [evidenceRequest, setEvidenceRequest] = useState<{ item: MessageEvidenceInput; nonce: number } | null>(null);
   const mediaButton = useRef<HTMLButtonElement>(null);
   const pendingPin = useRef<Annotation | null>(null);
@@ -253,8 +263,8 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
           if (!open && viewer.current) viewer.current.requestClose(() => setMediaOpen(false));
           else setMediaOpen(open);
         }}>
-        {mediaOpen && <Suspense fallback={<Loading />}>
-          <MediaViewer ref={handle => {
+        {mediaOpen && <>
+          <MediaViewer fallback={<Loading />} ref={handle => {
             viewer.current = handle;
             onViewerChange(handle);
             if (handle && pendingPin.current) { handle.focusAnnotation(pendingPin.current); pendingPin.current = null; }
@@ -268,7 +278,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
             onQuote={canQuoteEvidence ? note => quoteEvidence({ kind: "annotation", annotationId: note.id }) : undefined}
             onUpdate={async (annotationId, text) => { await operations.updateAnnotation(ticket, { annotationId, text }); }}
             onDelete={id => operations.removeAnnotation(ticket, id)} onRestore={id => operations.restoreAnnotation(ticket, id)} />
-        </Suspense>}
+        </>}
       </Disclosure>}
       <DisclosureRow className="-mx-2" parts={[
         { id: "pages", title: t("pagesTitle"), icon: <FileCode2 aria-hidden />, content: <div className="px-2"><Suspense fallback={<Loading />}><TicketPages ticket={ticket} staff={staff} onOpenPage={props.onOpenPage} /></Suspense></div> },

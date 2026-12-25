@@ -12,6 +12,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { mediaUxCopy } from "@/lib/media-ux-copy";
+import { fetchPhoto } from "@/lib/small-picture";
 import { useMediaQuery } from "@/lib/use-media-query";
 import {
   isVideoMedia,
@@ -679,6 +680,7 @@ export const MediaViewer = forwardRef<
                     savedTime={videoTimesRef.current[item.key]}
                     onTimeChange={handleVideoTimeChange}
                     onLoadErrorChange={handleMediaLoadErrorChange}
+                    onShown={() => fetchPhoto(media[index + 1])}
                     annotations={annotations.filter((note) => note.mediaIndex === index)}
                     annotateMode={placing}
                     movingPin={activeMovingPin}
