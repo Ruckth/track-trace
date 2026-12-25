@@ -46,7 +46,7 @@ for (const change of ["Remove note remotely", "Archive remotely"] as const) {
   test(`${change} preserves unsaved note text and lets the viewer return to attachments`, async () => {
     const { context, page, errors } = await harness("case=removed-note", { width: 390, height: 664 }, "en", { isMobile: true, hasTouch: true });
     try {
-      await page.getByRole("button", { name: "Comment 1: Original note", exact: true }).tap();
+      await page.getByRole("button", { name: "Note 1: Original note", exact: true }).tap();
       const editLabel = copy("en", "editComment", { label: 1 });
       await page.getByRole("button", { name: editLabel, exact: true }).tap();
       await page.getByRole("textbox", { name: editLabel }).fill("My unsaved note text");
@@ -80,7 +80,7 @@ test("Ticket note list controls have 44 px touch targets", async () => {
 test("discarding an unsaved note resets the viewer when a Ticket stays open after archive", async () => {
   const { context, page, errors } = await harness("case=removed-note");
   try {
-    await page.getByRole("button", { name: "Comment 1: Original note", exact: true }).click();
+    await page.getByRole("button", { name: "Note 1: Original note", exact: true }).click();
     const editLabel = copy("en", "editComment", { label: 1 });
     await page.getByRole("button", { name: editLabel, exact: true }).click();
     const field = page.getByRole("textbox", { name: editLabel });
@@ -195,8 +195,8 @@ for (const theme of ["light", "dark"] as const) for (const width of [320, 390, 6
         const excerpt = await row.locator("[data-ticket-excerpt]").evaluateAll(marks => marks.filter(mark => mark.getClientRects().length > 0).length);
         const activity = await row.locator("[data-ticket-activity]").evaluateAll(marks => marks.filter(mark => mark.getClientRects().length > 0).length);
         assert.equal(activity, 1, `row ${index} shows when it last moved at ${width}`);
-        const request = await row.getByText(copy("en", "feedNeedsReply"), { exact: true }).count();
-        assert.equal(request, status === "waiting" ? 1 : 0, `only the open question asks for a reply (row ${index})`);
+        // One name per state: nothing else on the row says it in other words.
+        assert.equal(await row.getByText(written, { exact: true }).count(), 1, `the state is written once (row ${index})`);
         assert.deepEqual({ dots, label, excerpt }, { dots: 1, label: 1, excerpt: 1 }, `row ${index} at ${width}`);
       }
       // Five distinct shapes: each mark's drawing differs from the others.

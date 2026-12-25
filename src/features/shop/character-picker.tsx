@@ -47,7 +47,7 @@ export function CharacterPicker({ open, onOpenChange, current, onSave, children,
       setBusy(false);
     }
   };
-  const option = "flex cursor-pointer items-center justify-center rounded-lg border has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring";
+  const option = "flex cursor-pointer items-center justify-center rounded-lg border has-[:checked]:border-primary has-[:checked]:font-semibold has-[:checked]:shadow-[inset_0_0_0_1px_hsl(var(--primary))] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring";
   return <Dialog open={open} onOpenChange={onOpenChange} dismissible={!busy} returnFocus={returnFocus} title={copy.pickerTitle}>
     <form className="flex flex-col gap-5" onSubmit={event => { event.preventDefault(); void save(); }}>
       <fieldset>

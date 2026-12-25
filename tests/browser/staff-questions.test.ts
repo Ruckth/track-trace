@@ -146,7 +146,7 @@ for (const [name, device] of [["desktop", desktop], ["phone", phone]] as const) 
       await editor.waitFor({ state: "hidden" });
       await block.getByText(words.waiting, { exact: true }).waitFor();
       await block.getByText(words.notSeen, { exact: true }).waitFor();
-      await block.getByText(words.tomorrow, { exact: true }).waitFor();
+      await block.getByText(`${words.neededBy} ${words.tomorrow.toLowerCase()}`, { exact: true }).waitFor();
       assert.equal(await statusOf(id), "waiting");
       const [ask] = await asksOf(id);
       assert.equal(ask.state, "open");

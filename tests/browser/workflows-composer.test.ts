@@ -1,6 +1,7 @@
 // Ticket creation, draft lifecycle, and attachment editing.
 import { markupLabels } from "../../src/lib/markup-labels";
 import { mediaUxCopy } from "../../src/lib/media-ux-copy";
+import { routingFieldCopy } from "../../src/features/routing/routing-field-copy";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdirSync } from "node:fs";
@@ -1041,9 +1042,13 @@ for (const [device, language, viewport] of [["desktop", "th", { width: 1280, hei
       await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       await newTicket.click();
       await settled("dialog", "after the page has loaded");
-      const options = await openPart(page.getByRole("dialog"), language === "th" ? "ตัวเลือก" : "Options");
-      await options.getByRole("checkbox").waitFor();
-      assert.equal(await options.getByRole("combobox").count(), lists ? 2 : 0);
+      const name = routingFieldCopy[language].options;
+      // Customers never choose how the work is assigned, so without lists there is nothing to open.
+      if (!lists) return assert.equal(await page.getByRole("dialog").getByRole("button", { name, exact: true }).count(), 0);
+      const options = await openPart(page.getByRole("dialog"), name);
+      await options.getByRole("combobox").first().waitFor();
+      assert.equal(await options.getByRole("combobox").count(), 2);
+      assert.equal(await options.getByRole("checkbox").count(), 0);
     } finally { await context.close(); }
   });
 }
@@ -1209,7 +1214,7 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       await page.getByRole("status").filter({ hasText: copy(language, "savingTicket", {}, role) }).waitFor();
       assert.equal((await stats(page)).revoked.length, releasedBeforeSubmit);
       release();
-      const retry = page.getByRole("button", { name: language === "th" ? "ลองส่งอีกครั้ง" : "Retry submission", exact: true });
+      const retry = page.getByRole("button", { name: copy(language, "sendAgain"), exact: true });
       await retry.waitFor();
       loseResponses = false;
       await page.getByText(copy(language, "pinSummary", { count: 1 }), { exact: true }).waitFor();

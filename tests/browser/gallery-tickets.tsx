@@ -43,7 +43,7 @@ export function TicketsExample() {
       {[92, 64, 41, 12, undefined].map((score, index) => <TicketUrgency key={index} score={score} />)}
     </div>
     <TicketList>{tickets.map(item => <li key={item._id} data-example="staff-row">
-      <StaffTicketRow item={item} showUnscored selected={item._id === selected} onSelect={setSelected} onMove={move} onRestore={() => undefined} />
+      <StaffTicketRow item={item} selected={item._id === selected} onSelect={setSelected} onMove={move} onRestore={() => undefined} />
     </li>)}</TicketList>
     <TicketList>{tickets.map(item => <li key={item._id} data-example="customer-row">
       <CustomerTicketRow item={item} selected={false} onSelect={setSelected} />

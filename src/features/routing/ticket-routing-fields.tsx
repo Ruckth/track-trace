@@ -8,9 +8,11 @@ import { useRoutingVocabulary } from "./adapters/convex";
 import { useRoutingFieldCopy } from "./routing-field-copy";
 
 type Vocabulary = { code: string; en: string; th: string }[];
-export function RoutingClassificationFields({ products, symptoms, value, onChange, disabled }: {
+export function RoutingClassificationFields({ products, symptoms, value, onChange, disabled, customer = false }: {
   products: Vocabulary; symptoms: Vocabulary; value?: TicketRoutingClassification;
   onChange: (value: TicketRoutingClassification) => void; disabled?: boolean;
+  /** How the work is assigned is for staff only. */
+  customer?: boolean;
 }) {
   const copy = useRoutingFieldCopy();
   const { language } = useI18n();
@@ -28,17 +30,17 @@ export function RoutingClassificationFields({ products, symptoms, value, onChang
             <option value={classification[field]} disabled>{copy.unknown} ({classification[field]})</option>}
         </Select>
       </Field>)}
-    <Choice className="sm:col-span-2" disabled={disabled} checked={classification.restricted}
-      onChange={event => onChange({ ...classification, restricted: event.target.checked })}>{copy.restricted}</Choice>
+    {!customer && <Choice className="sm:col-span-2" disabled={disabled} checked={classification.restricted}
+      onChange={event => onChange({ ...classification, restricted: event.target.checked })}>{copy.restricted}</Choice>}
   </div>;
 }
 
-export function TicketRoutingFields({ projectId, value, onChange, disabled }: {
+export function TicketRoutingFields({ projectId, value, onChange, disabled, customer }: {
   projectId: Id<"projects">; value?: TicketRoutingClassification;
-  onChange: (value?: TicketRoutingClassification) => void; disabled: boolean;
+  onChange: (value?: TicketRoutingClassification) => void; disabled: boolean; customer?: boolean;
 }) {
   const vocab = useRoutingVocabulary(projectId);
   return <RoutingClassificationFields products={vocab?.products ?? []} symptoms={vocab?.symptoms ?? []} value={value} onChange={next => {
     onChange(next.restricted || next.product || next.symptom ? next : undefined);
-  }} disabled={disabled} />;
+  }} disabled={disabled} customer={customer} />;
 }

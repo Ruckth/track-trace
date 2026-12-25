@@ -59,7 +59,7 @@ export function AnnotationActivityEntry({ event }: { event: AnnotationEvent }) {
         <dl
           id={comparisonId}
           hidden={!expanded}
-          className="mt-2 space-y-1.5 rounded-md border bg-muted/40 p-2.5 text-xs leading-5"
+          className="mt-2 space-y-1.5 rounded-md border p-2.5 text-xs leading-5"
         >
           <div>
             <dt className="font-medium text-muted-foreground">{copy.beforeLabel}</dt>

@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from "react";
-import { CircleCheck, CircleMinus, CircleSlash, Clock3, RotateCcw, ShieldAlert } from "lucide-react";
+import { CircleCheck, CircleMinus, CircleSlash, Clock3, RotateCcw, ShieldAlert, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -44,7 +44,18 @@ export function StaffHealth() {
     { label: s.callbackLabel, ok: callbackSecret, state: callbackSecret ? s.configured : s.missing, effect: s.callbackEffect(callbackSecret), Icon: callbackSecret ? CircleCheck : CircleSlash },
     { label: s.cleanupLabel, ok: mediaCleanupEnabled, state: mediaCleanupEnabled ? s.enabled : s.disabled, effect: s.cleanupEffect(mediaCleanupEnabled), Icon: mediaCleanupEnabled ? CircleCheck : CircleMinus, intentional: true },
   ];
+  const setup = rows.filter(row => !row.ok && !row.intentional);
+  const summary = [setup.length > 0 && s.healthSetup(setup.length), totals.failed > 0 && s.healthFailedJobs(totals.failed)].filter(Boolean);
+  const SummaryIcon = summary.length ? TriangleAlert : CircleCheck;
   return <section className="space-y-3">
+    <div className="flex items-start gap-2 text-sm">
+      <SummaryIcon aria-hidden className={cn("mt-1 size-4 shrink-0", summary.length ? "text-tone-amber" : "text-tone-emerald")} />
+      <div className="min-w-0">
+        <h3 className="text-base font-semibold leading-6">{summary.join(" · ") || s.healthOk}</h3>
+        {setup.map(row => <p key={row.label}>{s.healthMissing(row.label)} {row.effect}</p>)}
+        {!summary.length && <p className="text-muted-foreground">{s.healthOkHint}</p>}
+      </div>
+    </div>
     <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
       {mediaCleanupEnabled ? <CircleCheck aria-hidden className="size-4" /> : <CircleMinus aria-hidden className="size-4" />}
       <strong>{s.cleanupLabel}</strong>
@@ -92,9 +103,9 @@ export function StaffHealth() {
                 const value = health.counts[`${kind}:${state}`] ?? 0;
                 const alert = state === "failed" && value > 0;
                 const cell = cn(
-                  "text-xs leading-4 text-muted-foreground max-md:inline-flex max-md:items-center max-md:gap-1.5 max-md:rounded-md max-md:px-1.5 max-md:py-0.5 md:table-cell md:border-t md:border-border/60 md:py-2.5 md:text-end md:text-sm md:leading-5",
+                  "text-xs leading-4 text-muted-foreground max-md:inline-flex max-md:items-center max-md:gap-1.5 max-md:rounded-md max-md:border max-md:border-border/60 max-md:px-1.5 max-md:py-0.5 md:table-cell md:border-t md:border-border/60 md:py-2.5 md:text-end md:text-sm md:leading-5",
                   index === all.length - 1 ? "md:ps-2 md:pe-3" : "md:px-2",
-                  alert ? "bg-destructive/10 font-semibold text-destructive" : "max-md:bg-muted-foreground/10",
+                  alert && "font-semibold text-destructive max-md:border-destructive/40",
                 );
                 return <td role="cell" key={state} className={cell}>
                   <span aria-hidden className="md:hidden">{t(stateLabel)}</span>
@@ -110,9 +121,9 @@ export function StaffHealth() {
                 const value = totals[state as keyof typeof states];
                 const alert = state === "failed" && value > 0;
                 return <td role="cell" key={state} className={cn(
-                  "text-xs font-semibold leading-4 max-md:inline-flex max-md:items-center max-md:gap-1.5 max-md:rounded-md max-md:px-1.5 max-md:py-0.5 md:table-cell md:border-t-2 md:border-border md:py-2.5 md:text-end md:text-sm md:leading-5",
+                  "text-xs font-semibold leading-4 max-md:inline-flex max-md:items-center max-md:gap-1.5 max-md:rounded-md max-md:border max-md:border-border/60 max-md:px-1.5 max-md:py-0.5 md:table-cell md:border-t-2 md:border-border md:py-2.5 md:text-end md:text-sm md:leading-5",
                   index === all.length - 1 ? "md:ps-2 md:pe-3" : "md:px-2",
-                  alert ? "bg-destructive/10 text-destructive" : "text-foreground max-md:bg-muted-foreground/10",
+                  alert ? "text-destructive max-md:border-destructive/40" : "text-foreground",
                 )}>
                   <span aria-hidden className="md:hidden">{t(stateLabel)}</span>
                   <span className="tabular-nums">{value}</span>{alert && <span className="ms-1 text-xs font-medium">{s.failedMark}</span>}

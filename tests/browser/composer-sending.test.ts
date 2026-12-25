@@ -1,0 +1,235 @@
+// The new issue form in the browser history, and sending when the connection or an upload fails.
+import assert from "node:assert/strict";
+import { after } from "node:test";
+import type { BrowserContext, Locator, Page } from "playwright";
+import { api } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
+import { answer, baseURL, chooseProject, convex, copy, files, open as openWith, seed, suiteBrowser, workflowTest as test } from "./harness";
+
+const browsers = suiteBrowser();
+after(() => browsers.close());
+const place = (page: Page) => page.evaluate(() => (history.state as { __TSR_index: number }).__TSR_index);
+async function tapMiddle(surface: Locator) {
+  const box = (await surface.boundingBox())!;
+  await surface.tap({ position: { x: box.width / 2, y: box.height / 2 } });
+}
+const posProject = seed.projects.find(project => project.key === "POS")!.id;
+const sentTimes = async (token: string, title: string) =>
+  (await convex.query(api.tickets.searchTickets, { token, projectId: posProject, search: title, lifecycle: "active" })).matches.filter(item => item.title === title).length;
+
+/** Holds the answer to one mutation until it is released, as a connection that is lost after sending does. */
+function holdAnswer(name: string) {
+  let release!: () => void;
+  const released = new Promise<void>(resolve => { release = resolve; });
+  const requests: string[] = [];
+  const configure = (context: BrowserContext) => context.routeWebSocket(url => url.pathname.endsWith("/sync"), socket => {
+    const server = socket.connectToServer();
+    const held = new Set<number>();
+    socket.onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (message.type === "Mutation" && message.udfPath === name) { held.add(message.requestId); requests.push(message.args[0].requestId); }
+      server.send(raw);
+    });
+    // What follows the answer waits behind it, in the order the server sent it.
+    let incoming = Promise.resolve();
+    server.onMessage(raw => { incoming = incoming.then(async () => {
+      const message = JSON.parse(String(raw));
+      if (message.type === "MutationResponse" && held.has(message.requestId)) await released;
+      socket.send(raw);
+    }); });
+  });
+  return { configure, release, requests };
+}
+
+for (const role of ["customer", "staff"] as const) test(`${role}: Back closes the new issue form with its draft, and no other way of closing leaves a stray step`, async () => {
+  const { context, page, title, token, errors } = await openWith(await browsers.get(), role);
+  try {
+    const dialog = page.getByRole("dialog", { name: copy("en", "newTicket", {}, role), exact: true });
+    const reopen = page.getByRole("button", { name: copy("en", "resumeTicket", {}, role), exact: true });
+    const close = dialog.getByRole("button", { name: copy("en", "closeDialog"), exact: true });
+    const name = `Back ${role} ${crypto.randomUUID()}`;
+    const start = await place(page) - 1;
+    await title.fill(name);
+    await page.goBack();
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(new URL(page.url()).pathname, `/${role}`);
+    assert.equal(await place(page), start);
+    // Forward shows the kept draft again, and its own button steps back.
+    await page.goForward();
+    assert.equal(await title.inputValue(), name);
+    await close.click();
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(await place(page), start);
+    await reopen.click();
+    await title.waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(await place(page), start);
+    // After sending, the Ticket stands where the form was: one Back returns to the list.
+    await reopen.click();
+    await dialog.getByRole("button", { name: copy("en", "submitTicket", {}, role), exact: true }).click();
+    await page.waitForURL(url => url.searchParams.has("ticket"));
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(await place(page), start + 1);
+    assert.equal(await sentTimes(token, name), 1);
+    await page.goBack();
+    await page.waitForURL(url => !url.searchParams.has("ticket"));
+    assert.equal(await dialog.count(), 0);
+    // A reload drops the draft and shows the list, also from the form.
+    page.on("dialog", prompt => void prompt.accept());
+    await page.getByRole("button", { name: copy("en", "newTicket", {}, role), exact: true }).first().click();
+    await title.fill("Dropped by reload");
+    await page.reload();
+    const create = page.getByRole("button", { name: copy("en", "newTicket", {}, role), exact: true }).first();
+    await create.waitFor({ timeout: 30_000 });
+    assert.equal(await dialog.count(), 0);
+    await create.click();
+    assert.equal(await title.inputValue(), "");
+    await page.goBack();
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(new URL(page.url()).pathname, `/${role}`);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: Back closes an open photo, with its own question, before it closes the form", async () => {
+  const { context, page, title, errors } = await openWith(await browsers.get(), "customer", "en", undefined, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await title.fill("Photo on top");
+    await files(page, "receipt.png");
+    await page.getByRole("button", { name: copy("en", "editImageNamed", { name: "receipt.png" }), exact: true }).tap();
+    const editor = page.getByRole("dialog", { name: copy("en", "editDraftImage"), exact: true });
+    await tapMiddle(editor.locator('[role="application"]'));
+    // Only a mark that is there is worth a question.
+    await editor.locator("ellipse").first().waitFor();
+    await page.goBack();
+    await answer(page, copy("en", "discardImageTitle"), "cancel");
+    assert.equal(await editor.locator("ellipse").count() > 0, true);
+    await page.goBack();
+    await answer(page, copy("en", "discardImageTitle"), "confirm");
+    await editor.waitFor({ state: "hidden" });
+    assert.equal(await title.inputValue(), "Photo on top");
+    await page.getByRole("button", { name: copy("en", "openMedia", { name: "receipt.png" }), exact: true }).tap();
+    const photo = page.getByRole("dialog", { name: "receipt.png", exact: true });
+    await photo.getByRole("button", { name: copy("en", "addPin"), exact: true }).tap();
+    await tapMiddle(photo.locator("img[data-pin-surface]"));
+    const note = photo.getByRole("textbox", { name: copy("en", "describeIssue") });
+    await note.fill("Unsaved note");
+    await page.goBack();
+    await answer(page, copy("en", "discardNoteTitle"), "cancel");
+    assert.equal(await note.inputValue(), "Unsaved note");
+    await page.goBack();
+    await answer(page, copy("en", "discardNoteTitle"), "confirm");
+    await photo.waitFor({ state: "hidden" });
+    assert.equal(await title.inputValue(), "Photo on top");
+    // With nothing on top, Back closes the form as usual.
+    await page.goBack();
+    await title.waitFor({ state: "hidden" });
+    assert.equal(new URL(page.url()).pathname, "/customer");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: a send without an answer says why, lets the form close and arrives once", async () => {
+  const hold = holdAnswer("tickets:createTicket");
+  const { context, page, title, token, errors } = await openWith(await browsers.get(), "customer", "en", hold.configure);
+  try {
+    const dialog = page.getByRole("dialog", { name: copy("en", "newTicket", {}, "customer"), exact: true });
+    const close = dialog.getByRole("button", { name: copy("en", "closeDialog"), exact: true });
+    const name = `Offline ${crypto.randomUUID()}`;
+    await title.fill(name);
+    await dialog.getByRole("button", { name: copy("en", "submitTicket", {}, "customer"), exact: true }).click();
+    await dialog.getByRole("status").getByText(copy("en", "savingTicket", {}, "customer"), { exact: true }).waitFor();
+    assert.equal(await close.isDisabled(), true);
+    await dialog.getByRole("status").getByText(copy("en", "sendSlow"), { exact: true }).waitFor({ timeout: 12_000 });
+    await context.setOffline(true);
+    await dialog.getByRole("status").getByText(copy("en", "sendOffline"), { exact: true }).waitFor();
+    assert.equal(await dialog.getByRole("button", { name: copy("en", "discardDraft"), exact: true }).isDisabled(), true);
+    await close.click();
+    await dialog.waitFor({ state: "hidden" });
+    // The list keeps the draft and says what happens to it.
+    const strip = page.getByRole("status").filter({ hasText: name });
+    await strip.getByText(copy("en", "sendOffline"), { exact: true }).waitFor();
+    await strip.getByRole("button", { name: copy("en", "draftContinue"), exact: true }).click();
+    assert.equal(await title.inputValue(), name);
+    assert.equal(await title.isDisabled(), true);
+    await page.goBack();
+    await dialog.waitFor({ state: "hidden" });
+    await context.setOffline(false);
+    hold.release();
+    await page.getByText(copy("en", "ticketSubmitted", {}, "customer"), { exact: true }).waitFor();
+    await strip.waitFor({ state: "hidden" });
+    assert.equal(new URL(page.url()).searchParams.has("ticket"), false, "whoever closed the form stays where they are");
+    assert.equal(new Set(hold.requests).size, 1);
+    assert.equal(await sentTimes(token, name), 1);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: an issue that arrives after the Project changed opens in its own Project", async () => {
+  const hold = holdAnswer("tickets:createTicket");
+  const { context, page, title, errors } = await openWith(await browsers.get(), "customer", "en", hold.configure);
+  try {
+    const dialog = page.getByRole("dialog", { name: copy("en", "newTicket", {}, "customer"), exact: true });
+    const name = `Other Project ${crypto.randomUUID()}`;
+    await title.fill(name);
+    await dialog.getByRole("button", { name: copy("en", "submitTicket", {}, "customer"), exact: true }).click();
+    await dialog.getByRole("status").getByText(copy("en", "sendSlow"), { exact: true }).waitFor({ timeout: 12_000 });
+    await page.goBack();
+    await dialog.waitFor({ state: "hidden" });
+    await chooseProject(page, "APP");
+    await page.waitForURL(url => url.searchParams.get("project") === "APP");
+    await page.getByRole("status").filter({ hasText: name }).getByRole("button", { name: copy("en", "draftContinue"), exact: true }).click();
+    await title.waitFor();
+    hold.release();
+    await page.waitForURL(url => url.searchParams.get("project") === "POS" && url.searchParams.has("ticket"));
+    await page.getByRole("heading", { name, exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: a reply without an answer says it is being sent and keeps its words", async () => {
+  const hold = holdAnswer("conversations:send");
+  const { context, page, errors } = await openWith(await browsers.get(), "customer", "en", hold.configure);
+  try {
+    const ticket = await convex.mutation(api.tickets.createTicket, { token: seed.sessions[1], projectId: posProject, requestId: crypto.randomUUID(), title: `Reply ${crypto.randomUUID()}`, description: "", media: [], annotations: [] }) as Id<"tickets">;
+    await page.goto(`${baseURL}/customer?project=POS&ticket=${ticket}`);
+    const box = page.getByLabel(copy("en", "replyLabel"), { exact: true });
+    await box.fill("It still prints twice");
+    const send = page.locator("#customer-ticket-detail").getByRole("button", { name: copy("en", "sendReply"), exact: true });
+    await send.click();
+    await page.getByRole("status").getByText(copy("en", "threadSending"), { exact: true }).waitFor();
+    assert.equal(await send.getAttribute("aria-busy"), "true");
+    await page.getByRole("status").getByText(copy("en", "sendSlow"), { exact: true }).waitFor({ timeout: 12_000 });
+    await context.setOffline(true);
+    await page.getByRole("status").getByText(copy("en", "sendOffline"), { exact: true }).waitFor();
+    assert.equal(await box.inputValue(), "It still prints twice");
+    await context.setOffline(false);
+    hold.release();
+    await page.getByRole("status").getByText(copy("en", "replySent"), { exact: true }).waitFor();
+    assert.equal(await box.inputValue(), "");
+    assert.equal(new Set(hold.requests).size, 1);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: a photo that does not upload can be removed, and the issue goes without it", async () => {
+  const { context, page, title, token, uploads } = await openWith(await browsers.get(), "customer");
+  try {
+    const dialog = page.getByRole("dialog", { name: copy("en", "newTicket", {}, "customer"), exact: true });
+    const name = `Without photo ${crypto.randomUUID()}`;
+    await title.fill(name);
+    await files(page);
+    // The provider is blocked here, so the upload fails before anything is created.
+    await dialog.getByRole("button", { name: copy("en", "submitTicket", {}, "customer"), exact: true }).click();
+    await dialog.getByText(copy("en", "photoUploadFailed"), { exact: true }).waitFor({ timeout: 30_000 });
+    assert.ok(uploads() > 0);
+    assert.equal(await dialog.getByText(copy("en", "retryFrozenTicket", {}, "customer"), { exact: true }).count(), 0);
+    assert.equal(await sentTimes(token, name), 0);
+    assert.equal(await title.isDisabled(), false);
+    await dialog.getByRole("button", { name: copy("en", "removeFile", { name: "draft.png" }), exact: true }).click();
+    await dialog.getByRole("button", { name: copy("en", "sendAgain"), exact: true }).click();
+    await page.waitForURL(url => url.searchParams.has("ticket"));
+    assert.equal(await sentTimes(token, name), 1);
+  } finally { await context.close(); }
+});

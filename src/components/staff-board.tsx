@@ -47,6 +47,19 @@ import {
 import type { TicketStatus } from "@/lib/types";
 import { useI18n } from "@/lib/i18n";
 
+/** True while the bar under the marker is pinned to the top of the window. */
+function useStuck(active: boolean) {
+  const marker = useRef<HTMLDivElement>(null);
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    if (!active || !marker.current) return;
+    const observer = new IntersectionObserver(([entry]) => setStuck(!entry.isIntersecting && entry.boundingClientRect.top < 0));
+    observer.observe(marker.current);
+    return () => { observer.disconnect(); setStuck(false); };
+  }, [active]);
+  return { marker, stuck };
+}
+
 type LaneCounts = Partial<Record<TicketStatus, number>>;
 type LanePage = { status: string; loadMore: (count: number) => void };
 const compactStatusLabels: Partial<Record<TicketStatus, Partial<Record<"en" | "th", string>>>> = {
@@ -99,6 +112,7 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
   const wide = useMediaQuery("(min-width: 1280px)");
   const enableDrag = wide && visibleStatuses.length > 1;
   const chooser = !wide && visibleStatuses.length > 1;
+  const { marker, stuck } = useStuck(chooser);
   const preferredStatus = visibleStatuses.includes(chosenStatus) ? chosenStatus : visibleStatuses[0];
   const [currentStatus, setCurrentStatus] = useState(preferredStatus);
   useEffect(() => { setCurrentStatus(preferredStatus); }, [preferredStatus]);
@@ -150,7 +164,7 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
   const chooseStatus = (status: TicketStatus) => {
     setCurrentStatus(status);
     onChooseStatus(status);
-    // Keep the chosen lane's heading visible beneath the pinned chooser.
+    // Keep the top of the chosen lane visible beneath the pinned chooser.
     const tabs = tabsRef.current;
     const region = viewportRef.current;
     if (tabs && region) {
@@ -191,6 +205,14 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
     setPending(current => finishMove(current, item._id, operationId, version));
   }
 
+  const sortControl = <label className="ml-auto flex items-center gap-1.5 text-xs font-medium text-muted-foreground">{s.sort}
+    <Select className="w-auto" value={laneSort} onChange={event => setLaneSort(event.target.value === "urgency" ? "urgency" : "newest")}>
+      <option value="newest">{s.sortNewest}</option><option value="urgency">{s.sortUrgency}</option>
+    </Select>
+  </label>;
+  // On a phone it has a row of its own, so it scrolls away and leaves the pinned bar to the lanes.
+  const sortBelow = chooser && !standardShortcuts;
+
   return (
     <Kanban
       className="min-w-0"
@@ -216,23 +238,22 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
     >
       <p role="status" aria-live="polite" className="sr-only">{arrivalNotice}</p>
       {Object.values(pending).map(entry => <MoveObservation key={entry.operationId} entry={entry} onObserve={observe} />)}
-      <div className={cn("mb-3 flex flex-wrap items-center gap-2", chooser && "sticky top-0 z-10 -mx-1 bg-background/95 px-1 py-1 backdrop-blur supports-[backdrop-filter]:bg-background/80")} ref={tabsRef}>
+      {chooser && <div ref={marker} aria-hidden />}
+      <div data-slot="board-bar" data-stuck={stuck || undefined} className={cn("flex flex-wrap items-center gap-2", sortBelow ? "mb-1" : "mb-3", chooser && "sticky top-0 z-10 -mx-1 px-1 py-1",
+        stuck && "bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80")} ref={tabsRef}>
       {chooser && <Segmented fill stacked followFocus className="flex-[1_1_100%] md:flex-[1_1_auto]" label={t("boardStatusTabs")}
         controls={`${boardId}-lanes`} value={currentStatus} onChange={chooseStatus}
         options={visibleStatuses.map(status => {
           const meta = statusMeta(status);
           const label = t(meta.labelKey);
           const visibleLabel = (!standardShortcuts && compactStatusLabels[status]?.[language]) || label;
-          const accessibleLabel = label === visibleLabel || label.startsWith(`${visibleLabel} `) ? label : `${visibleLabel} (${label})`;
           const count = laneCount(status);
-          return { value: status, label: visibleLabel, name: `${accessibleLabel}, ${t("boardColumnCards", { count, status: label })}`, hint: label, icon: <TicketStatusDot status={status} />, count };
+          // A shortened name starts with what shows, so voice control finds it, and then says it in full.
+          return { value: status, label: visibleLabel, name: visibleLabel === label ? undefined : `${visibleLabel} ${count}, ${label}`, hint: label, icon: <TicketStatusDot status={status} />, count };
         })} />}
-      <label className="ml-auto flex items-center gap-1.5 text-xs font-medium text-muted-foreground">{s.sort}
-        <Select className="w-auto" value={laneSort} onChange={event => setLaneSort(event.target.value === "urgency" ? "urgency" : "newest")}>
-          <option value="newest">{s.sortNewest}</option><option value="urgency">{s.sortUrgency}</option>
-        </Select>
-      </label>
+      {!sortBelow && sortControl}
       </div>
+      {sortBelow && <div className="mb-2 flex">{sortControl}</div>}
       <div ref={viewportRef} id={`${boardId}-lanes`} className="min-w-0 max-w-full rounded-xl pb-3"
         role="region" aria-label={c.board}
         // A horizontal swipe still moves between lanes while one lane is shown.
@@ -268,6 +289,7 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
               page={pages?.[status]}
               draggable={enableDrag}
               directMoves={phone}
+              named={chooser}
             />
           ))}
         </KanbanBoard>
@@ -278,7 +300,7 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
           const dragged = BOARD_COLUMNS.flatMap((status) => columns[status]).find((item) => item._id === value);
           if (!dragged) return null;
           return (
-            <div className="w-72 max-w-[90vw] rotate-1 opacity-95">
+            <div className="w-full rotate-1 opacity-95">
               <TicketCard item={dragged} onSelect={() => undefined} />
             </div>
           );
@@ -304,6 +326,7 @@ function BoardColumn({
   arrivals,
   dropTarget,
   saving,
+  named,
 }: {
   id: string;
   status: TicketStatus;
@@ -321,6 +344,8 @@ function BoardColumn({
   arrivals: readonly string[];
   dropTarget: boolean;
   saving: (id: string) => boolean;
+  /** The tabs above already show this lane's name and count. */
+  named: boolean;
 }) {
   const { t } = useI18n();
   const meta = statusMeta(status);
@@ -332,7 +357,7 @@ function BoardColumn({
 
   return (
     <KanbanColumn id={id} value={status} draggable={false} className="ticket-lane relative min-w-0 snap-start overflow-hidden">
-      <div className="flex min-h-9 items-center gap-2 px-3 pt-1.5">
+      <div className={cn("flex min-h-9 items-center gap-2 px-3 pt-1.5", named && "sr-only")}>
         <h2 className="min-w-0 [overflow-wrap:anywhere]"><TicketStatusMark status={status} label={label} className="font-semibold" /></h2>
         <span role="img" className="text-xs tabular-nums text-muted-foreground" aria-label={t("boardColumnCards", { count, status: label })}>{count}</span>
       </div>

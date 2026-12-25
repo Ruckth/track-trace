@@ -20,7 +20,7 @@ export function IssueAsks({ ticket, onOpenAsk, onSeeChange }: { ticket: Ticket; 
   const given = useAnswersGiven().filter(answer => answer.ticketId === ticket._id && answerState(answer, ticket) !== "over");
   const answered = given.filter(answer => answer.ask);
   if (!asks.length && !given.length && ticket.status !== "done") return null;
-  return <section aria-label={copy.questions} className={cn(asks.length + answered.length > 0 && "-mx-1 divide-y divide-border/60 overflow-hidden rounded-lg bg-primary/5")}>
+  return <section aria-label={copy.questions} className={cn(asks.length + answered.length > 0 && "-mx-1 divide-y divide-border/60 overflow-hidden rounded-lg border border-border")}>
     {answered.map(answer => {
       const ask = answer.ask!;
       return <TurnRow key={ask.id} ticketId={ticket._id} kind="yesno" example={ask.example} title={ask.title} label={ask.title} meta={null} onOpen={() => onOpenAsk(ask.id)}
@@ -46,7 +46,7 @@ export function FixedCheck({ ticket, children }: { ticket: Ticket; children?: Re
   const check = useAnswersGiven().find(answer => answer.ticketId === ticket._id && !answer.ask && answerState(answer, ticket) !== "over");
   const checking = ticket.status === "done" && ticket.customerCheck === "asked";
   return <>
-    {checking && <div role="group" aria-label={copy.isItFixed} className="flex flex-wrap items-center gap-1.5 rounded-lg bg-tone-emerald/10 py-1.5 pe-1.5 ps-3">
+    {checking && <div role="group" aria-label={copy.isItFixed} className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border py-1.5 pe-1.5 ps-3">
       <p className="me-auto text-sm font-semibold text-tone-emerald">{copy.isItFixed}</p>
       {children}
       <YesNoButtons fixed busy={quick.busy(ticket._id)} onAnswer={yes => void quick.fixed(ticket, yes)} />

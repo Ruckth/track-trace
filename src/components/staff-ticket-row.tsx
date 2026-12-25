@@ -16,12 +16,11 @@ import { formatTicketNumber } from "../../shared/ticket-numbers";
 export type OpenTicket = (id: Id<"tickets">, section?: "media") => void;
 
 /** A Ticket in the staff queue, the archive and the phone table, with its next step beside it. */
-export function StaffTicketRow({ item, onSelect, onMove, onRestore, showUnscored = false, selected, busy }: {
+export function StaffTicketRow({ item, onSelect, onMove, onRestore, selected, busy }: {
   item: TicketSummary;
   onSelect: OpenTicket;
   onMove: (id: Id<"tickets">, status: TicketStatus) => void;
   onRestore: (id: Id<"tickets">) => void;
-  showUnscored?: boolean;
   selected?: boolean;
   busy?: boolean;
 }) {
@@ -31,7 +30,7 @@ export function StaffTicketRow({ item, onSelect, onMove, onRestore, showUnscored
   return <TicketRow as="article" id={item._id} status={item.status} statusLabel={archived ? t("archive") : t(statusMeta(item.status).labelKey)}
     statusHidden={item.status === "waiting" && customerReplied(item)}
     title={item.title} label={`${t("viewTicket", { ticket: reference })} · ${item.title}`} reference={reference} excerpt={item.excerpt}
-    trailing={(showUnscored || item.urgencyScore !== undefined) && <TicketUrgency score={item.urgencyScore} />}
+    trailing={item.urgencyScore !== undefined && <TicketUrgency score={item.urgencyScore} />}
     note={archived && <TicketPurgeEligibility archivedAt={item.archivedAt} blocked={"purgeBlocked" in item && item.purgeBlocked === true} />}
     facts={<TicketCounts item={item} />}
     chips={(item.steps?.total || customerReplied(item) || item.tags?.length) ? <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">

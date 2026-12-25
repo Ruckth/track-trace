@@ -143,7 +143,7 @@ function Post({ label, role, at, action, children }: { label: string; role: Mess
 }
 
 /** One quote look for replies, files and notes. */
-const quoteStyle = "block w-full rounded-r-md border-l-2 border-primary/50 bg-primary/5 px-2 py-1 text-start text-xs text-muted-foreground";
+const quoteStyle = "block w-full rounded-r-md border-l-2 border-primary/50 px-2 py-1 text-start text-xs text-muted-foreground";
 const quoteButton = "transition-colors hover:bg-primary/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-control";
 
 function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOpenPage, onOpenEvidence, onOpenAsk }: {
@@ -187,9 +187,9 @@ function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOp
 function SharedPageLink({ link, ask, onOpen, onAnswer }: { link: Extract<NonNullable<Message["link"]>, { kind: "page" }>; ask?: Message["ask"]; onOpen?: (pageId: Id<"ticketPages">) => void; onAnswer?: (askId: string) => void }) {
   const { t, language } = useI18n();
   const name = pageName(link.title, language), Icon = pageIcon(link.template), questionCopy = useQuestionCopy();
-  return <div className="flex min-w-0 items-center gap-3 rounded-lg border border-primary/20 bg-primary/5 p-2">
+  return <div className="flex min-w-0 items-center gap-3 rounded-lg border p-2">
     {link.preview ? <img src={link.preview} alt="" width={56} height={56} className="size-14 shrink-0 rounded-md border border-border/60 object-cover" />
-      : <span aria-hidden className="grid size-14 shrink-0 place-items-center rounded-md bg-primary/10 text-primary"><Icon className="size-6" /></span>}
+      : <span aria-hidden className="grid size-14 shrink-0 place-items-center rounded-md border border-border/60 text-primary"><Icon className="size-6" /></span>}
     <div className="min-w-0 flex-1">
       <p className="text-sm font-medium leading-5 [overflow-wrap:anywhere]">{name}</p>
       {ask && <AskState ask={ask} />}
@@ -204,7 +204,7 @@ function MessageLink({ link, onQuote }: { link: NonNullable<Message["link"]>; on
   const hosted = link.kind === "page";
   const external = link.kind === "external" ? new URL(link.url) : undefined;
   const title = external?.hostname || (link.kind === "page" && pageName(link.title, language)) || t("threadHostedPage");
-  return <div className={cn("min-w-0 rounded-lg border p-2", hosted ? "border-primary/20 bg-primary/5" : "bg-muted/40")}>
+  return <div className="min-w-0 rounded-lg border p-2">
     <div className="flex min-w-0 items-start gap-2">
       {hosted ? <FileCode2 className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden /> : <Link2 className="mt-0.5 size-4 shrink-0" aria-hidden />}
       <div className="min-w-0">

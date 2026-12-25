@@ -435,7 +435,8 @@ export function MediaUploadField({
                 <Button
                   type="button"
                   size="icon-sm"
-                  variant={index === positionIndex ? "secondary" : "ghost"}
+                  variant={index === positionIndex ? "outline" : "ghost"}
+                  className={index === positionIndex ? "border-primary font-semibold" : undefined}
                   key={file.id}
                   autoFocus={index === positionIndex}
                   aria-pressed={index === positionIndex}

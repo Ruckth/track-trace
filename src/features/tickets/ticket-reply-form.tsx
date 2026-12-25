@@ -16,7 +16,7 @@ import { Progress } from "@/components/ui/progress";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { localizeError, useI18n } from "@/lib/i18n";
+import { errorMessageKey, localizeError, useI18n } from "@/lib/i18n";
 import { useStaffAskActions } from "@/features/questions/adapters/staff-asks";
 import { useStaffQuestionCopy } from "@/features/questions/staff-question-copy";
 import { ASK_LIMITS } from "../../../shared/customer-asks";
@@ -36,6 +36,7 @@ import { useDraftAdapter, useTicketCapabilities } from "./adapter";
 import type { useConversation, TicketMessage as Message } from "./adapters/conversation";
 import { useConversationPages } from "./adapters/pages";
 import { isDraftSubmitting, type DraftSnapshot } from "./draft";
+import { StalledNote } from "./stalled-note";
 import type { Delivery, QuotedTicketMessage, ReplyLink, TicketAnswer, TicketReplyDraft } from "./reply-drafts";
 
 const TicketPages = lazy(() => import("./ticket-pages").then(module => ({ default: module.TicketPages })));
@@ -203,7 +204,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     <Link2 aria-hidden /><span className={toolName}>{t("threadLink")}</span>
   </Button>;
   const placeholder = yesNo ? staffCopy.yesNoPlaceholder : t(!needsAnswer ? "threadWriteReply" : question ? "threadAnswerQuestion" : "threadWriteUpdate");
-  const message = <Textarea grow id={messageId} ref={textarea} className={cn(customer && "min-w-0 flex-1")} maxLength={2000} placeholder={placeholder} readOnly={!canEdit}
+  const message = <Textarea grow id={messageId} ref={textarea} className={cn("min-w-0", customer ? "flex-1" : "sm:col-span-2")} maxLength={2000} placeholder={placeholder} readOnly={!canEdit}
     value={state.description} onChange={event => { owner.setDescription(event.target.value); setSent(undefined); }}
     onPaste={event => {
       if (!canEdit) return;
@@ -213,10 +214,16 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
       const text = event.clipboardData.getData("text").trim();
       if (!state.description && !link && /^https:\/\/\S+$/i.test(text) && addLink(text)) event.preventDefault();
     }} />;
-  const submitButton = <Button type="submit" size={customer ? "default" : "sm"} className={customer ? "max-sm:size-control max-sm:min-w-control max-sm:p-0" : "ml-auto"}
-    disabled={sendAt === undefined && (!canSubmit || busy || !hasReply || tooLong || linkField !== undefined || pickingPage || pickingEvidence)}>
-    <Send aria-hidden className={customer ? undefined : "max-sm:hidden"} /><span className={customer ? "max-sm:sr-only" : undefined}>{sendAt === undefined ? t("sendReply") : words.sendNow}</span>
+  const heldRow = `max-sm:col-[1/-1] ${requestReply ? "max-sm:row-start-3" : "max-sm:row-start-2"}`;
+  // On a phone Send stands beside the words for everyone, where the keyboard cannot cover it.
+  // "Send now" is wider, so there it joins the countdown below and the words keep their lines.
+  const submitButton = <Button type="submit" busy={busy} size={customer ? "default" : "sm"} className={cn(sendAt === undefined && replyAction, !customer && (sendAt === undefined ? "max-sm:col-start-2 max-sm:row-start-1" : cn("max-sm:justify-self-end", heldRow)))}
+    disabled={sendAt === undefined && !busy && (!canSubmit || !hasReply || tooLong || linkField !== undefined || pickingPage || pickingEvidence)}>
+    <Send aria-hidden className={sendAt === undefined ? undefined : "max-sm:hidden"} /><span className={sendAt === undefined ? "max-sm:sr-only" : undefined}>{sendAt === undefined ? t("sendReply") : words.sendNow}</span>
   </Button>;
+  const failed = state.error == null ? undefined : errorMessageKey(state.error);
+  // One sentence says that the outcome is unknown, in the box when there is one.
+  const unsure = state.retryLocked && !busy;
 
   // The customer's own page already says "Fixed" at the top.
   if (!writable && !hasReply && !state.retryLocked) return role === "staff" ? <p className="py-2 text-sm text-muted-foreground">{t("threadResolved")}</p> : null;
@@ -236,23 +243,23 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   }} className={cn("min-w-0 space-y-1.5 pt-2", divided && "border-t border-border/60")}>
     <label htmlFor={messageId} className="sr-only">{t("replyLabel")}</label>
     {/* Writing already answers the question right above. This line is for one further up, or when the reply was begun before it. */}
-    {needsAnswer && (answer === null || question && !questionLast && replyTo?._id !== question._id) && <div className="relative flex min-h-control min-w-0 items-center gap-2 rounded-r-md border-l-2 border-primary bg-primary/10 px-2.5 text-control">
+    {needsAnswer && (answer === null || question && !questionLast && replyTo?._id !== question._id) && <div className="relative flex min-h-control min-w-0 items-center gap-2 border-l-2 border-primary px-2.5 text-control">
       <MessageCircleQuestion aria-hidden className="size-4 shrink-0 text-primary" />
       <button type="button" className={cn("shrink-0 font-semibold text-primary disabled:opacity-60", stretchedTarget)} disabled={locked || !currentAnswer}
         onClick={() => { onAnswer(); textarea.current?.focus(); }}>{t(question ? "threadAnswerQuestion" : "threadWriteUpdate")}</button>
       {question?.body && <span className="min-w-0 truncate text-muted-foreground">{question.body}</span>}
     </div>}
-    {quoteLabel && <div className="flex min-w-0 items-center gap-2 rounded-md border-l-2 border-primary/50 bg-muted/60 px-2">
+    {quoteLabel && <div className="flex min-w-0 items-center gap-2 border-l-2 border-primary/50 px-2.5">
       <p className="line-clamp-2 flex-1 text-xs">{t("threadQuoting", { quote: quoteLabel })}</p>
       <IconButton disabled={!canEdit} onClick={() => draft.update({ replyTo: undefined })} label={t("threadRemoveQuote")}><X aria-hidden /></IconButton>
     </div>}
     {evidence && <ComposerEvidenceQuote ticket={ticket} evidence={evidence} canEdit={canEdit} onRemove={() => setEvidence(undefined)} />}
     {(link || state.items.length > 0) && <ul className="flex flex-wrap gap-2">
-      {link && <li className="flex max-w-full min-w-0 items-center gap-1 rounded-md border bg-background/60 pl-2 text-xs">
+      {link && <li className="flex max-w-full min-w-0 items-center gap-1 rounded-md border pl-2 text-xs">
         <span className="min-w-0 [overflow-wrap:anywhere]">{link.kind === "external" ? link.url : pages?.find(page => page._id === link.pageId)?.entryPath ?? t("threadHostedPage")}</span>
         <IconButton disabled={!canEdit} onClick={() => setLink(undefined)} label={t("threadRemoveLink")}><X aria-hidden /></IconButton>
       </li>}
-      {state.items.map(file => <li key={file.id} className="flex max-w-full min-w-0 items-center gap-1 rounded-md border bg-background/60 pl-2 text-xs">
+      {state.items.map(file => <li key={file.id} className="flex max-w-full min-w-0 items-center gap-1 rounded-md border pl-2 text-xs">
         {!file.isVideo && <img src={file.previewUrl} width={28} height={28} alt="" className="size-7 rounded object-cover" />}
         <span className="min-w-0 [overflow-wrap:anywhere]">{file.file.name}</span>
         <IconButton disabled={!canEdit} label={t("removeFile", { name: file.file.name })}
@@ -333,8 +340,12 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
         }} />
       </Suspense>
     </Dialog>}
-    {role === "customer" ? <div className="flex min-w-0 items-end gap-1">{attach}{cite}{addAddress}{message}{submitButton}</div> : message}
-    {role === "staff" && requestReply && <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+    {/* Without a question to read, say what the team wants. */}
+    {customer && needsAnswer && !question && (question === null || !ticket.latestReply?.awaitingCustomer) && <p className="px-1 text-sm">{t("threadTeamWaits")}</p>}
+    {customer ? <div className="flex min-w-0 items-end gap-1">{attach}{cite}{addAddress}{message}{submitButton}</div>
+    : <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-1 gap-y-1.5 max-sm:grid-cols-[minmax(0,1fr)_var(--control)]">
+    {message}
+    {requestReply && <div className="col-span-2 flex flex-wrap items-center gap-x-2 gap-y-1">
       <Segmented label={staffCopy.replyKind} value={yesNo ? "yesno" : "written"} aria-describedby={extras || yesNo ? messageId + "-kind" : undefined}
         onChange={value => {
           if (!canEdit || (value === "yesno" && extras)) return;
@@ -349,7 +360,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
         {extras ? staffCopy.yesNoNoExtras : staffCopy.yesNoLimit(state.description.trim().length, ASK_LIMITS.prompt)}
       </p>}
     </div>}
-    {role === "staff" && <div className="flex flex-wrap items-center gap-1">
+    <div className={cn("flex flex-wrap items-center gap-1", sendAt === undefined ? "max-sm:col-span-2" : cn("max-sm:pe-28", heldRow))}>
       {sendAt !== undefined ? <HeldReply until={sendAt} onStop={() => { draft.dontSend(); textarea.current?.focus(); }} /> : <>
       {attach}{cite}{addAddress}
       {choosing && mediaEnabled && <Button type="button" size="sm" variant="ghost" className={replyAction} disabled={!canEdit} hint={t("threadAttachPage")} onClick={() => setPickingPage(true)}>
@@ -358,20 +369,22 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
       <Choice className="px-1.5 text-muted-foreground" checked={requestReply} disabled={!canEdit}
         onChange={event => draft.update({ requestReply: event.target.checked })}><span title={t("threadRequestReplyHint")}>{t("threadRequestReply")}</span></Choice>
       </>}
-      {submitButton}
+    </div>
+    {submitButton}
     </div>}
     {state.retryLocked && !busy && <Button type="button" variant="outline" size="sm" onClick={async () => {
       if (!await ask({ title: t("discardDraft"), description: t("threadDiscardReplyConfirm"), confirmLabel: t("discardDraft") })) return;
       owner.discard();
       draft.clear();
     }}>{t("discardDraft")}</Button>}
-    {state.error != null && <Notice>{localizeError(state.error, t)}</Notice>}
+    {failed && <Notice>{t(unsure && failed === "submissionUnknown" ? "threadRetry" : failed)}</Notice>}
     {state.stage === "upload" && <div className="flex items-center gap-2">
       {progress !== null && <Progress className="flex-1" value={progress} label={t("submitting")} />}
       <Button type="button" variant="ghost" size="sm" className="ms-auto" onClick={owner.cancel}>{t("cancelUpload")}</Button>
     </div>}
     <p role="status" className="text-sm text-muted-foreground">
-      {state.retryLocked ? t("threadRetry") : !writable ? t("threadClosed") : sent && !(sent === "questionSent" && customerReplied(ticket)) ? t(sent) : null}
+      {busy ? state.stalled ? <StalledNote uploading={state.stage === "upload"} /> : t("threadSending")
+        : unsure ? failed !== "submissionUnknown" && t("threadRetry") : !writable ? t("threadClosed") : sent && !(sent === "questionSent" && customerReplied(ticket)) ? t(sent) : null}
     </p>
   </form>{prompt}</>;
 }
@@ -423,7 +436,7 @@ function ComposerEvidenceQuote({ ticket, evidence, canEdit, onRemove }: {
       </div>
     ) : <p className="flex-1 py-1 text-xs text-destructive">{t("commentMissing")}</p>;
   }
-  return <div className="flex min-w-0 items-center gap-2 rounded-r-md border-l-2 border-primary bg-primary/10 px-2.5 py-1">
+  return <div className="flex min-w-0 items-center gap-2 border-l-2 border-primary px-2.5 py-1">
     {content}
     <IconButton disabled={!canEdit} onClick={onRemove} label={t("threadRemoveEvidence")}><X aria-hidden /></IconButton>
   </div>;

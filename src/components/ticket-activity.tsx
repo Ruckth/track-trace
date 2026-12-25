@@ -23,7 +23,8 @@ function SnapshotText({ value }: { value: string }) {
   </>;
 }
 
-export function TicketActivityEntry({ event, tags, tagsLoading }: { event: TicketEvent; tags?: TicketTag[]; tagsLoading: boolean }) {
+/** `label` replaces the name of the action, for readers who need other words. */
+export function TicketActivityEntry({ event, label, tags, tagsLoading }: { event: TicketEvent; label?: string; tags?: TicketTag[]; tagsLoading: boolean }) {
   const { t } = useI18n();
   const copy = useCopy(ticketHistoryCopy);
   const tagNames = (ids: string[] = []) => ids.map(id => tags?.find(tag => tag._id === id)?.name ?? "?").join(", ") || t("noTicketTags");
@@ -33,7 +34,7 @@ export function TicketActivityEntry({ event, tags, tagsLoading }: { event: Ticke
   const textChanges = before && after && (event.action === "edited" || event.action === "edit_undone")
     ? (["title", "description"] as const).filter(field => before[field] !== after[field]) : [];
   return <>
-    <span className="font-medium text-foreground">{event.action === "archived" ? copy.archived : t(actionKeys[event.action])}</span>
+    <span className="font-medium text-foreground">{label ?? (event.action === "archived" ? copy.archived : t(actionKeys[event.action]))}</span>
     {statuses && statuses[0] !== statuses[1] && <span>{` · ${copy.status}: ${statuses[0]} → ${statuses[1]}`}</span>}
     {before && after && before.urgencyScore !== after.urgencyScore &&
       <span>{` · ${copy.urgency}: ${before.urgencyScore ?? copy.unscored} → ${after.urgencyScore ?? copy.unscored}`}</span>}

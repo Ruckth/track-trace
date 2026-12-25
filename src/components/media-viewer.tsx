@@ -12,6 +12,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { mediaUxCopy } from "@/lib/media-ux-copy";
+import { useMediaQuery } from "@/lib/use-media-query";
 import {
   isVideoMedia,
   type Annotation,
@@ -101,6 +102,7 @@ export const MediaViewer = forwardRef<
 ) {
   const { t, language } = useI18n();
   const copy = mediaUxCopy(language);
+  const touch = useMediaQuery("(pointer: coarse)");
   const [mainApi, setMainApi] = useState<CarouselApi>();
   const [thumbApi, setThumbApi] = useState<CarouselApi>();
   const [selectedIndex, setSelectedIndex] = useState(initialIndex);
@@ -521,8 +523,8 @@ export const MediaViewer = forwardRef<
   }
 
   const editingDraft = Boolean(draft && !repositioning);
-  const placementStatus = activeIsVideo ? copy.videoModeStatus : copy.imageModeStatus;
-  const modeStatusText = movingId ? copy.moveModeStatus : editingDraft ? copy.draftModeStatus : placementStatus;
+  const placementStatus = activeIsVideo ? (touch ? copy.videoModeTouch : copy.videoModeStatus) : touch ? copy.imageModeTouch : copy.imageModeStatus;
+  const modeStatusText = movingId ? (touch ? copy.moveModeTouch : copy.moveModeStatus) : editingDraft ? copy.draftModeStatus : placementStatus;
   const noteSaved = savedNoteIndex === selectedIndex && !draft && !movingId;
 
   return (
@@ -561,14 +563,34 @@ export const MediaViewer = forwardRef<
             </span>
           )}
         </p>
+        {/* The main action, so it never wraps to a line below the others. */}
+        {!readOnly && !mediaLocked && (
+          <Button
+            type="button"
+            ref={addButton}
+            variant="outline"
+            onClick={() => {
+              setAnnotateMode(true);
+              setSavedNoteIndex(null);
+              setOpenId(null);
+              setListOpen(false);
+              setActionError("");
+              setDraftError("");
+            }}
+          >
+            <MapPin aria-hidden="true" />
+            {t("addPin")}
+          </Button>
+        )}
         {!mediaLocked && activeItem && !activeIsVideo && !activeMediaFailed && (
           <Button
             type="button"
             variant="outline"
+            hint={copy.inspectImage}
             onClick={() => setInspectOpen(true)}
           >
             <ZoomIn aria-hidden="true" />
-            {copy.inspectImage}
+            <span className="max-sm:sr-only">{copy.inspectImage}</span>
           </Button>
         )}
         {!mediaLocked && !readOnly && renderImageAction?.(selectedIndex)}
@@ -602,24 +624,6 @@ export const MediaViewer = forwardRef<
           >
             <MessageCircle aria-hidden="true" />
             {t("threadQuoteFile")}
-          </Button>
-        )}
-        {!readOnly && !mediaLocked && (
-          <Button
-            type="button"
-            ref={addButton}
-            variant="outline"
-            onClick={() => {
-              setAnnotateMode(true);
-              setSavedNoteIndex(null);
-              setOpenId(null);
-              setListOpen(false);
-              setActionError("");
-              setDraftError("");
-            }}
-          >
-            <MapPin aria-hidden="true" />
-            {t("addPin")}
           </Button>
         )}
         {workspace && !annotateMode && !movingId && !noteUnavailableWhileEditing && currentNotes.length > 0 && (

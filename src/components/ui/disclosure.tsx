@@ -61,7 +61,7 @@ export function DisclosureRow({ parts, className, children }: {
   const [visited, setVisited] = useState<string[]>([]);
   return <div className={className}>
     <div className="flex flex-wrap items-center gap-x-1">
-      {parts.map(part => <Button key={part.id} type="button" variant="ghost" size="sm" className="text-muted-foreground aria-expanded:bg-field aria-expanded:text-foreground"
+      {parts.map(part => <Button key={part.id} type="button" variant="ghost" size="sm" className={cn("text-muted-foreground", open === part.id && "chosen-line text-foreground")}
         aria-expanded={open === part.id} aria-controls={`${id}-${part.id}`} onClick={() => {
           setOpen(open === part.id ? undefined : part.id);
           if (!visited.includes(part.id)) setVisited([...visited, part.id]);

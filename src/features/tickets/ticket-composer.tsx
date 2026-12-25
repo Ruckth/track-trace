@@ -1,4 +1,6 @@
 import { attachmentName } from "@/lib/attachment-names";
+import { useBlocker } from "@tanstack/react-router";
+import { useRoutingVocabulary } from "@/features/routing/adapters/convex";
 import { useRoutingFieldCopy } from "@/features/routing/routing-field-copy";
 import { TicketRoutingFields } from "@/features/routing/ticket-routing-fields";
 import { AlertDialog } from "@/components/ui/alert-dialog";
@@ -19,6 +21,8 @@ import { lazy, Suspense, useLayoutEffect, useRef, useState, type FormEvent } fro
 import { toast } from "sonner";
 import type { MediaViewerHandle } from "@/components/media-viewer";
 import type { ComposerStep, DisposableTicketDraft } from "./draft";
+import { DiscardTicketDraft } from "./discard-ticket-draft";
+import { StalledNote } from "./stalled-note";
 import { useTicketDraft } from "./use-composer";
 import type { Id } from "@convex/_generated/dataModel";
 import { DESCRIPTION_MAX_LENGTH, ticketDraftIssue, TITLE_MAX_LENGTH } from "./composer-validation";
@@ -30,16 +34,19 @@ export const preloadDraftFiles = MediaUploadField.preload;
 
 /** Presentation never owns files: closing, previewing, and remounting keep the
  * Project-bound draft and its retry identity in the existing draft controller. */
-export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
+export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscard }: {
   draftOwner: DisposableTicketDraft;
   active: boolean;
   role: "staff" | "customer";
+  /** Not called when the form closed while it was sending: whoever closed it stays where they are. */
   onSubmitted: (id?: Id<"tickets">) => void;
+  /** Offers to throw the draft away, above Send. */
+  onDiscard?: () => void;
 }) {
   const { t, language } = useI18n();
   const routing = useRoutingFieldCopy();
   const local = (en: string, th: string) => language === "th" ? th : en;
-  const { owner, busy, hasContent, mediaEnabled, title, description, items, annotations, error, progress, stage, canceled, step, retryLocked, setTitle, setDescription,
+  const { owner, busy, hasContent, mediaEnabled, title, description, items, annotations, error, errorKey, progress, stage, stalled, canceled, step, retryLocked, setTitle, setDescription,
     setItems, routingClassification, viewerMedia, viewerAnnotations, annotationCounts,
     createPendingAnnotation, updatePendingAnnotation, deletePendingAnnotation, submit: submitDraft } = useTicketDraft(draftOwner);
   const [editingItem, setEditingItem] = useState<PendingMedia | null>(null);
@@ -107,9 +114,10 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
       return;
     }
     if (!validateDraft() || mediaEnabled === undefined) return;
-    if (!(await submitDraft())) return;
+    const sent = await submitDraft();
+    if (!sent) return;
     toast.success(t("ticketSubmitted"));
-    onSubmitted(owner.lastSubmittedId);
+    if (sent.shown) onSubmitted(owner.lastSubmittedId);
   }
 
   function advanceGuide() {
@@ -138,6 +146,18 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
     if (viewerRef.current) viewerRef.current.requestClose(() => setSelectedMediaId(null));
     else setSelectedMediaId(null);
   }
+
+  // Back closes the photo that covers the form, with its own question, before it closes the form itself.
+  useBlocker({
+    disabled: !active || (editingItem === null && selectedMediaId === null),
+    enableBeforeUnload: false,
+    shouldBlockFn: ({ action }) => {
+      if (action === "PUSH" || action === "REPLACE") return false;
+      if (editingItem) requestCloseEditor();
+      else requestCloseViewer();
+      return true;
+    },
+  });
 
   const markupDialog = <Dialog open={active && editingItem !== null} onOpenChange={open => { if (!open) requestCloseEditor(); }}
       title={t("editDraftImage")} placement="fullscreen" mobileWorkspace workspace>
@@ -171,8 +191,11 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
 
   const chosen = [routingClassification?.product, routingClassification?.symptom, routingClassification?.restricted].filter(Boolean).length;
   const options = { id: "options", title: routing.options + (chosen ? ` (${chosen})` : ""), icon: <SlidersHorizontal aria-hidden />, content: <div className="px-2">
-    <TicketRoutingFields projectId={owner.projectId} value={routingClassification} onChange={owner.setRoutingClassification} disabled={editsDisabled} />
+    <TicketRoutingFields projectId={owner.projectId} value={routingClassification} onChange={owner.setRoutingClassification} disabled={editsDisabled} customer={role === "customer"} />
   </div> };
+  // A customer sees only what their Project lists.
+  const vocabulary = useRoutingVocabulary(owner.projectId);
+  const hasOptions = role === "staff" || chosen > 0 || Boolean(vocabulary?.products.length || vocabulary?.symptoms.length);
   const review = <section aria-label={t("reviewTicket")} className="space-y-3">
     <div>
       <div className="flex flex-wrap items-center gap-2">
@@ -243,7 +266,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
             onChange={event => { setDescription(event.target.value); if (descriptionInvalid) setIssue(null); }} />
           {descriptionCounter && <p id={`${descriptionId}-length`} className="text-xs text-muted-foreground">{local(`${description.length} of ${DESCRIPTION_MAX_LENGTH} characters`, `${description.length} จาก ${DESCRIPTION_MAX_LENGTH} ตัวอักษร`)}</p>}
         </Field>
-        {guided && <DisclosureRow className="-mx-2" parts={[options]} />}
+        {guided && hasOptions && <DisclosureRow className="-mx-2" parts={[options]} />}
       </div>}
       {mediaEnabled !== false && (!guided || currentStep === 2) && <div id={mediaId} role="group" aria-label={t("stepMedia")} tabIndex={-1} className="space-y-2">
         {mediaEnabled ? <MediaUploadField fallback={pickerLoading} items={items} ticketTitle={title} onRenameAttachment={owner.renameAttachment} onItemsChange={setItems} onFilesAdded={owner.addFiles}
@@ -251,19 +274,22 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
           annotationCounts={annotationCounts} disabled={!active || editsDisabled} /> : pickerLoading}
         {items.length ? <p className="text-sm leading-5 text-muted-foreground">{annotations.length ? t("pinSummary", { count: annotations.length }) : t("pinHint")}</p> : null}
       </div>}
-      {!guided && <DisclosureRow className="-mx-2" parts={[options]} />}
+      {!guided && hasOptions && <DisclosureRow className="-mx-2" parts={[options]} />}
       {guided && currentStep === 3 && review}
-      {failed && <Notice ref={errorSummary} tabIndex={-1} role="group" aria-labelledby={`${titleId}-submit-result`}>
+      {/* Focus scrolls it into view, clear of the buttons that stay at the bottom on phones. */}
+      {failed && <Notice ref={errorSummary} className="max-sm:scroll-mb-24" tabIndex={-1} role="group" aria-labelledby={`${titleId}-submit-result`}>
         <div id={`${titleId}-submit-result`}>
-          {error && !canceled && <p className="font-medium">{error}</p>}
-          <p>{retryLocked ? t("retryFrozenTicket") : canceled
+          {/* One sentence when it says all: what is unknown, or what to do with the file. */}
+          {error && !canceled && !(retryLocked && errorKey === "submissionUnknown") && <p className="font-medium">{error}</p>}
+          {!(errorKey === "photoUploadFailed" || errorKey === "mediaUploadFailed") && <p>{retryLocked ? t("retryFrozenTicket") : canceled
             ? local("Upload canceled. Your draft is ready to retry.", "ยกเลิกอัปโหลดแล้ว ฉบับร่างพร้อมให้ลองอีกครั้ง")
-            : local("Your draft is still here. You can try again.", "ฉบับร่างยังอยู่ คุณลองอีกครั้งได้")}</p>
+            : local("Your draft is still here. You can try again.", "ฉบับร่างยังอยู่ คุณลองอีกครั้งได้")}</p>}
         </div>
       </Notice>}
+      {onDiscard && hasContent && <div><DiscardTicketDraft busy={busy} owner={owner} onDiscard={onDiscard} /></div>}
       <div className="aurora-composer-footer aurora-dialog-edge sticky bottom-0 z-10 -mx-4 flex flex-wrap gap-2 border-t border-border/60 px-4 py-1.5 sm:static sm:mx-0 sm:mb-0 sm:border-t-0 sm:bg-transparent sm:px-0 sm:pb-0">
         {busy && <p role="status" className="basis-full text-sm font-medium">
-          {stage === "upload" ? local("Uploading attachments…", "กำลังอัปโหลดไฟล์แนบ…")
+          {stalled ? <StalledNote uploading={stage === "upload"} /> : stage === "upload" ? local("Uploading attachments…", "กำลังอัปโหลดไฟล์แนบ…")
             : stage === "canceling" ? local("Canceling upload. The draft stays here while cancellation settles.", "กำลังยกเลิกอัปโหลด ฉบับร่างจะยังอยู่ระหว่างรอผล")
             : t("savingTicket")}
         </p>}
@@ -273,7 +299,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted }: {
           {t("back")}
         </Button>}
         <Button busy={busy} className="flex-1" disabled={mediaEnabled === undefined}>
-          {busy ? t("submitting") : guided && currentStep !== 3 ? t("next") : failed ? local("Retry submission", "ลองส่งอีกครั้ง") : t("submitTicket")}
+          {busy ? t("submitting") : guided && currentStep !== 3 ? t("next") : failed ? t("sendAgain") : t("submitTicket")}
         </Button>
         {stage === "upload" && <Button type="button" variant="outline" onClick={owner.cancel}>{t("cancelUpload")}</Button>}
       </div>

@@ -56,7 +56,7 @@ export function TokenTab({ staffId, bolts, cards, locked, exchange, onBuy, onSho
           <IconButton variant="outline" label={copy.more} disabled={swap.tokens >= MAX_SWAP} onClick={() => set(swap.tokens + 1)}><Plus aria-hidden /></IconButton>
           <div role="group" aria-label={copy.quickPicks} className="flex gap-2 sm:ml-2">
             {QUICK_PICKS.map(tokens => <IconButton key={tokens} variant="outline" label={copy.tokens(tokens)}
-              aria-pressed={swap.tokens === tokens} className={cn("font-mono", swap.tokens === tokens && "border-primary bg-primary/15 text-primary")}
+              aria-pressed={swap.tokens === tokens} className={cn("font-mono", swap.tokens === tokens && "chosen-line border-primary font-semibold text-primary")}
               onClick={() => set(tokens)}>{tokens}</IconButton>)}
           </div>
         </div>

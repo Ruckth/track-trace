@@ -18,7 +18,7 @@ import {
   answersById, collectAnswers, fillRecommended, firstProblem, hasAnswer, recommendable, shouldAdvance, type Answers,
 } from "./answer-logic";
 import { forgetAnswer } from "./answers-given";
-import { neededByLabel } from "./needed-by";
+import { NeededBy } from "./needed-by-chip";
 import { answerWords, fill, useQuestionCopy, type QuestionCopy } from "./question-copy";
 import { ExamplePreview, previewText, QuestionView } from "./question-view";
 
@@ -148,7 +148,6 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
   // A yes/no ask is titled by its question, which is already on screen: name the issue instead.
   // Without its own title a set is named after its first question, which stands right below.
   const title = questions[0]?.prompt.startsWith(ask.title) ? ticket.title : ask.title;
-  const due = ask.neededBy !== undefined && ask.state === "open" ? neededByLabel(ask.neededBy, language, copy) : undefined;
 
   function keep(next: Answers, position: number, changing = editing) {
     latest.current = next;
@@ -258,7 +257,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
   const noteOpen = noteFor === question.id || Boolean(answers[question.id]?.note);
   return <Shell title={title} pane={pane} onBack={onBack} onConversation={onConversation} bodyRef={body}
     sub={<>
-      {due && <span className={cn("font-semibold", due.late ? "text-tone-red" : "text-tone-amber")}>{due.text}</span>}
+      {ask.neededBy !== undefined && ask.state === "open" && <NeededBy at={ask.neededBy} />}
       {saved && <span role="status" className="inline-flex items-center gap-0.5"><Check aria-hidden className="size-3" />{copy.saved}</span>}
     </>}
     progress={questions.length > 1 && <nav aria-label={copy.questions}>
@@ -279,7 +278,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
       </ol>
     </nav>}
     footer={<>
-      {filled && <div role="status" className="flex w-full items-center justify-between gap-2 rounded-lg bg-muted/70 ps-3 text-sm">
+      {filled && <div role="status" className="flex w-full items-center justify-between gap-2 rounded-lg border border-border ps-3 text-sm">
         <span>{fill(copy.filled, { n: filled.count })}</span>
         <Button type="button" variant="ghost" onClick={() => { keep(filled.before, filled.index); setFilled(undefined); goTo(filled.index); }}>{t("undo")}</Button>
       </div>}

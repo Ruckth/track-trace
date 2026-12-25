@@ -1,10 +1,12 @@
 /** Staff only, and apart from project-controls.tsx so customers never download it. */
-import { useEffect, useState, type FormEvent } from "react";
-import { useCreateProject, useProjectMembers } from "@/app/adapter";
+import { useEffect, useId, useState, type FormEvent } from "react";
+import { useCreateProject, useProjectMembers, useProjects } from "@/app/adapter";
 import { toast } from "sonner";
 import { Plus, Trash2, UsersRound } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
 import { projectKeyExample, suggestProjectKey } from "../../shared/ticket-numbers";
+import { onProjectOpened } from "@/components/project-controls";
+import { useInvitationLink } from "@/components/use-invitation-link";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { useConfirm } from "@/components/ui/confirm";
 import { dayLabel } from "@/lib/activity-time";
@@ -21,6 +23,9 @@ import { Surface } from "@/components/ui/surface";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { ProjectSummary } from "@/lib/types";
 
+/** Names the notice, so that the next dialog can take it away instead of standing under it. */
+const PROJECT_CREATED = "project-created";
+
 export function NewProjectDialog({
   open,
   onOpenChange,
@@ -33,12 +38,15 @@ export function NewProjectDialog({
   const { t } = useI18n();
   const s = useStaffCopy();
   const createProject = useCreateProject();
+  const projects = useProjects();
   const [name, setName] = useState("");
   const [key, setKey] = useState("");
   const [keyEdited, setKeyEdited] = useState(false);
   const [busy, setBusy] = useState(false);
   const [keyError, setKeyError] = useState("");
   const example = projectKeyExample(key);
+  // A single letter can still become a key, so it waits for the button.
+  const problem = keyError || (!/^\s*(?:[A-Z][A-Z0-9]{0,9}\s*)?$/.test(key) ? s.keyRule : "");
 
   useEffect(() => {
     if (open) return;
@@ -50,11 +58,12 @@ export function NewProjectDialog({
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!example) { setKeyError(s.keyRule); return; }
     setBusy(true);
     let createdKey: string | null = null;
     try {
       const project = await createProject({ name, key });
-      toast.success(t("projectCreated", { key: project.key }));
+      onProjectOpened(project.key, () => toast.success(t("projectCreated", { key: project.key }), { id: PROJECT_CREATED }));
       createdKey = project.key;
     } catch (error) {
       // Key errors, including a duplicate key, stay beside the field being corrected.
@@ -78,11 +87,11 @@ export function NewProjectDialog({
             onChange={(event) => {
               setName(event.target.value);
               setKeyError("");
-              if (!keyEdited) setKey(suggestProjectKey(event.target.value));
+              if (!keyEdited) setKey(suggestProjectKey(event.target.value, projects?.map(project => project.key)));
             }}
           />
         </Field>
-        <Field label={t("projectKey")} hint={s.keyRule} error={keyError && <span role="alert">{keyError}</span>}>
+        <Field label={t("projectKey")} hint={problem === s.keyRule ? undefined : s.keyRule} error={problem && <span role="alert">{problem}</span>}>
           <Input className="font-mono uppercase"
             value={key}
             maxLength={10}
@@ -94,11 +103,11 @@ export function NewProjectDialog({
             }}
           />
           <span id="project-key-preview" aria-live="polite" className="block text-sm font-medium">
-            {example ? s.keyPreview(example) : s.keyInvalid}
+            {problem ? null : example ? s.keyPreview(example) : s.keyInvalid}
           </span>
         </Field>
         <DialogFooter busy={busy} onCancel={() => onOpenChange(false)}>
-          <Button busy={busy} type="submit" disabled={!name.trim() || !example}>
+          <Button busy={busy} type="submit" disabled={!name.trim() || !key.trim()}>
             <Plus />
             {busy ? t("creatingProject") : t("createProject")}
           </Button>
@@ -107,6 +116,9 @@ export function NewProjectDialog({
     </Dialog>
   );
 }
+
+/** The button that made the link is off again by now, so focus goes to what it made. */
+function focusLink(node: HTMLElement | null) { node?.focus(); }
 
 export function ProjectMembersDialog({
   project,
@@ -126,9 +138,12 @@ export function ProjectMembersDialog({
   const [removing, setRemoving] = useState<{ customerId: Id<"customers">; displayName: string } | null>(null);
   const [removeResult, setRemoveResult] = useState<{ customerId: Id<"customers">; message: string; failed: boolean } | null>(null);
   const [eligible, setEligible] = useState(false);
-  const [link, setLink] = useState("");
+  const [link, setLink] = useInvitationLink(invitations);
   const [inviteFor, setInviteFor] = useState("");
   const [busy, setBusy] = useState(false);
+  const needsCheck = useId();
+
+  useEffect(() => { if (open) toast.dismiss(PROJECT_CREATED); }, [open]);
 
   async function run(work: () => Promise<void>) {
     setBusy(true);
@@ -140,7 +155,7 @@ export function ProjectMembersDialog({
     const created = await createInvitation({ projectId: project._id, eligibilityConfirmed: true, label: inviteFor.trim() || undefined });
     setEligible(false);
     setInviteFor("");
-    setLink(`${window.location.origin}/customer/join#invite=${encodeURIComponent(created.secret)}`);
+    setLink({ id: created.invitationId, url: `${window.location.origin}/customer/join#invite=${encodeURIComponent(created.secret)}` });
   });
   async function onRevoke(invite: NonNullable<typeof invitations>[number]) {
     if (!invite.expired && !await ask({ title: invite.label ? t("revokeInviteTitle", { name: invite.label }) : t("revokeUnnamedTitle"),
@@ -172,7 +187,7 @@ export function ProjectMembersDialog({
   return (
     <Dialog
       open={open}
-      onOpenChange={next => { if (!next) { setEligible(false); setLink(""); setInviteFor(""); } onOpenChange(next); }}
+      onOpenChange={next => { if (!next) { setEligible(false); setLink(null); setInviteFor(""); } onOpenChange(next); }}
       title={t("projectMembersTitle", { name: project.name })}
       description={t("projectMembersDescription")}
     >
@@ -184,12 +199,15 @@ export function ProjectMembersDialog({
         <Field label={t("inviteFor")} hint={t("inviteForHint")}>
           <Input value={inviteFor} maxLength={60} autoComplete="off" disabled={busy} onChange={event => setInviteFor(event.target.value)} />
         </Field>
-        <Button busy={busy} type="button" disabled={!eligible} onClick={() => void onInvite()}>
-          <Plus />{t("createInviteLink")}
-        </Button>
-        {link ? <Surface className="space-y-2" role="status">
-          <output className="block break-all rounded bg-muted p-2 font-mono text-xs">{link}</output>
-          <Button type="button" variant="outline" onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success(t("linkCopied")), () => undefined)}>{t("copyLink")}</Button>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Button busy={busy} type="button" disabled={!eligible} aria-describedby={eligible || busy || link ? undefined : needsCheck} onClick={() => void onInvite()}>
+            <Plus />{t("createInviteLink")}
+          </Button>
+          {!eligible && !busy && !link && <p id={needsCheck} className="text-xs text-muted-foreground">{s.inviteNeedsCheck}</p>}
+        </div>
+        {link ? <Surface key={link.id} className="space-y-2" role="status" tabIndex={-1} ref={focusLink}>
+          <output className="block break-all rounded border p-2 font-mono text-xs">{link.url}</output>
+          <Button type="button" variant="outline" onClick={() => void navigator.clipboard.writeText(link.url).then(() => toast.success(t("linkCopied")), () => undefined)}>{t("copyLink")}</Button>
         </Surface> : null}
         {invitations?.length ? <>
           <h3 className="text-sm font-medium">{t("invitationsPending", { count: String(invitations.length) })}</h3>

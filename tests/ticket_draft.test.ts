@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ConvexError } from "convex/values";
 import type { Id } from "../convex/_generated/dataModel";
-import { DisposableTicketDraft } from "../src/features/tickets/draft";
+import { DisposableTicketDraft, STALL_MS } from "../src/features/tickets/draft";
 
 function fixture() {
   const revoked: string[] = [];
@@ -325,7 +325,69 @@ test("an applied crop updates only its image and reprojects that image's pin aft
   draft.dispose();
 });
 
-test("an uncertain partial upload retries frozen files, annotations and cover order", async () => {
+test("a failed first upload leaves the draft open: the photo can go and the rest is sent under a new key", async () => {
+  const { draft, revoked, deps } = fixture();
+  draft.setDescription("Keep this");
+  const key = draft.getSnapshot().idempotencyKey;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("Offline"); };
+  const requests: string[] = [];
+  const online: Parameters<typeof draft.submit>[0] = {
+    ...deps,
+    createUploadIntent: async ({ idempotencyKey }) => ({ intentId: `intent-${idempotencyKey}` as Id<"uploadIntents">, secret: "secret", uploadedFiles: [] }),
+    uploadMedia: async () => { throw new Error("Upload refused"); },
+    createTicket: async args => { requests.push(args.requestId); return "sent" as Id<"tickets">; },
+  };
+  try {
+    assert.equal(await draft.submit(online), false);
+    const failed = draft.getSnapshot();
+    assert.equal(failed.retryLocked, false);
+    assert.equal((failed.error as Error).message, "PHOTO_UPLOAD_FAILED");
+    assert.notEqual(failed.idempotencyKey, key);
+    assert.deepEqual([failed.title, failed.description, failed.items.length], ["Ticket", "Keep this", 1]);
+    draft.remove(failed.items[0]);
+    assert.deepEqual(revoked, ["blob:fixture.png"]);
+    assert.equal(await draft.submit(online), true);
+    assert.deepEqual(requests, [failed.idempotencyKey]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    draft.dispose();
+  }
+});
+
+test("a send without news says so after a while, keeps its key and ends clean", async context => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const { draft, deps } = fixture();
+  const key = draft.getSnapshot().idempotencyKey;
+  let started!: () => void;
+  let answer!: (id: Id<"tickets">) => void;
+  const ready = new Promise<void>(resolve => { started = resolve; });
+  const requests: string[] = [];
+  const submission = draft.submit({ ...deps, createTicket: args => {
+    requests.push(args.requestId);
+    started();
+    return new Promise(resolve => { answer = resolve; });
+  } });
+  await ready;
+  context.mock.timers.tick(STALL_MS - 1);
+  assert.equal(draft.isStalled(), false);
+  context.mock.timers.tick(1);
+  assert.equal(draft.isStalled(), true);
+  assert.equal(draft.isSubmitting(), true);
+  // Leaving does not wait for a connection that is gone.
+  await draft.cancelAndSettle();
+  assert.equal(await draft.submit(deps), false, "a second send cannot start");
+  answer("sent-late" as Id<"tickets">);
+  assert.equal(await submission, true);
+  assert.deepEqual(requests, [key]);
+  assert.equal(draft.isStalled(), false);
+  assert.equal(draft.lastSubmittedId, "sent-late");
+  context.mock.timers.tick(STALL_MS);
+  assert.equal(draft.isStalled(), false);
+  draft.dispose();
+});
+
+test("an uncertain create with a partly recorded upload retries frozen files, annotations and cover order", async () => {
   let preparations = 0;
   const draft = new DisposableTicketDraft("original-project" as Id<"projects">, {
     prepareImage: async file => { preparations++; return file; },
@@ -346,6 +408,7 @@ test("an uncertain partial upload retries frozen files, annotations and cover or
   const stored = new Map<string, string>();
   const receipts: Awaited<ReturnType<NonNullable<Parameters<typeof draft.submit>[0]["uploadMedia"]>>> = [];
   const declarations: unknown[] = [];
+  let creates = 0;
   const deps: Parameters<typeof draft.submit>[0] = {
     token: "token",
     createUploadIntent: async args => {
@@ -364,13 +427,12 @@ test("an uncertain partial upload retries frozen files, annotations and cover or
       } else {
         assert.deepEqual(await Promise.all(files.map(file => file.text())), ["reviewed", "A"]);
       }
-      const uploaded = await Promise.all((firstUpload ? [files[2]] : files).map(async file => {
+      const uploaded = await Promise.all(files.map(async file => {
         const key = file.name;
         stored.set(key, await file.text());
         return { key, name: file.name, size: file.size, type: file.type, ufsUrl: `https://fixture.invalid/${key}`, url: `https://fixture.invalid/${key}`, appUrl: `https://fixture.invalid/${key}`, customId: null, fileHash: key, serverData: null };
       }));
-      receipts.push(...uploaded);
-      if (firstUpload) throw new Error("Upload response lost");
+      receipts.push(...firstUpload ? [uploaded[2]] : uploaded);
       return uploaded;
     },
     createTicket: async args => {
@@ -379,6 +441,7 @@ test("an uncertain partial upload retries frozen files, annotations and cover or
       assert.equal(args.description, before.description);
       assert.deepEqual(args.media.map(file => stored.get(file.key)), ["reviewed", "A", "B"]);
       assert.deepEqual(args.annotations.map(({ mediaIndex, text }) => [mediaIndex, text]), [[0, "Original pin"]]);
+      if (++creates <= 2) throw new Error("Create response lost");
       return "recorded-ticket" as Id<"tickets">;
     },
   };

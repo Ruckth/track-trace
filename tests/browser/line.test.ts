@@ -9,6 +9,7 @@ import type { FunctionReference } from "convex/server";
 import type { Page } from "playwright";
 import { api, internal } from "../../convex/_generated/api";
 import { loadPorts } from "../../scripts/worktree-ports.mjs";
+import { lineCopy } from "../../src/features/line/line-copy";
 import { expectAccessible } from "./a11y";
 import { baseURL, convex, localIdentityAdmin, open, seed, suiteBrowser, workflowTest as test } from "./harness";
 
@@ -89,6 +90,32 @@ test("LINE: a new chat is approved in one tap, can be taken back, and is never a
     await shot(page, "line-phone-disconnect");
     await question.getByRole("button", { name: "Pause assistant", exact: true }).tap();
     await button("Resume assistant").waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("LINE: the Thai app is in Thai, and the AI connection waits for the first bot", async () => {
+  const copy = lineCopy.th, { key } = await joinedGroup();
+  const { page, context, errors } = await open(await browsers.get(), "staff", "th", undefined, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const connection = page.getByRole("heading", { name: copy.connection, exact: true });
+  try {
+    await page.goto(`${baseURL}/staff/settings/line?project=POS`);
+    await page.getByText(copy.noBots, { exact: true }).waitFor();
+    assert.equal(await connection.count(), 0);
+    await page.getByRole("button", { name: copy.addBot, exact: true }).tap();
+    // The form says where LINE keeps the two keys it asks for.
+    await page.getByText(copy.whereToFind, { exact: true }).waitFor();
+    await page.getByRole("link", { name: copy.openConsole, exact: true }).and(page.locator('[href^="https://developers.line.biz/console"]')).waitFor();
+    await shot(page, "line-phone-add-th");
+    await expectAccessible(page, "LINE Add form in Thai");
+
+    await page.goto(`${baseURL}/staff/settings/line?project=${key}`);
+    await connection.waitFor();
+    await page.getByText(copy.connectionWhat, { exact: true }).waitFor();
+    // Names of bots, chats, AI providers and languages are not ours to translate.
+    const english = (await page.getByRole("dialog").innerText()).split("\n").filter(line => /[A-Za-z]/.test(line) && !/[ก-๙]/.test(line));
+    assert.deepEqual(english.filter(line => !/^LINE$|^Fixture group$|bot L|@fixture|^(Google Gemini|OpenAI|OpenRouter|Anthropic Claude|English)$/.test(line)), []);
+    await expectAccessible(page, "LINE in Thai");
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

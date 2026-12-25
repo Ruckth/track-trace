@@ -41,15 +41,24 @@ export function validateProjectName(value: string) {
   return name;
 }
 
+/** For a name with no Latin letters to build a key from, such as a Thai one. */
+const PLAIN_KEY = "SHOP";
+
 /**
  * A starting key for the "New Project" form: the initials of a multi-word name,
- * or the first letters of a single word. The person creating the Project can
- * still change it before saving.
+ * or the first letters of a single word, with a number behind it when another
+ * Project has that key. The person creating the Project can still change it
+ * before saving.
  */
-export function suggestProjectKey(name: string) {
+export function suggestProjectKey(name: string, taken: readonly string[] = []) {
   const words = name.toUpperCase().match(/[A-Z][A-Z0-9]*/g) ?? [];
   const candidate = words.length > 1 ? words.map((word) => word[0]).join("") : (words[0] ?? "");
-  return candidate.slice(0, 4);
+  // One letter is a name that is still being typed, unless there is more to the name.
+  const key = candidate.length > 1 || name.trim().length <= candidate.length ? candidate.slice(0, 4) : PLAIN_KEY;
+  if (!taken.includes(key)) return key;
+  let number = 2;
+  while (taken.includes(`${key}${number}`)) number++;
+  return `${key}${number}`;
 }
 
 /** The first Ticket reference a key would produce, or null when the normalized key is invalid. */
