@@ -3,7 +3,8 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
+  /* `.customer-look` shows a part of a dark staff screen the way customers see it. */
+  :root, .customer-look {
     --background: 216 53% 96%;
     --foreground: 220 24% 12%;
     --card: 0 0% 100%;
@@ -66,7 +67,7 @@
   }
 
   @media (min-width: 768px) and (pointer: fine) {
-    :root {
+    :root, .customer-look {
       --control: 2rem;
       --control-sm: 1.75rem;
       --control-text: .8125rem;

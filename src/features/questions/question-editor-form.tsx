@@ -39,15 +39,16 @@ export function QuestionForm({ question, index, count, problem, dispatch, onSele
 
   return <div className="space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-1">
-      <Segmented label={copy.caseLabel} value={caseKind} iconsOnPhone
+      <Segmented label={copy.caseLabel} value={caseKind}
         onChange={kind => {
           dispatch({ type: "case", index, value: asKind(question.case, kind) });
           if (kind !== "none") focusField(field("case"));
         }}
+        // A phone keeps the words and drops the icons, so the buttons beside them still fit.
         options={[
-          { value: "none", label: copy.caseNone, icon: <Ban aria-hidden /> },
-          { value: "text", label: copy.caseText, icon: <TextQuote aria-hidden /> },
-          { value: "code", label: copy.caseCode, icon: <Code aria-hidden /> },
+          { value: "none", label: copy.caseNone, icon: <Ban aria-hidden className="max-sm:hidden" /> },
+          { value: "text", label: copy.caseText, icon: <TextQuote aria-hidden className="max-sm:hidden" /> },
+          { value: "code", label: copy.caseCode, icon: <Code aria-hidden className="max-sm:hidden" /> },
         ]} />
       {count > 1 && <div className="flex">
         <IconButton label={copy.moveEarlier} disabled={index === 0} onClick={() => move(-1)}><ArrowLeft aria-hidden /></IconButton>
