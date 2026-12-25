@@ -7,10 +7,11 @@ import { pointerFirstCollision } from "../src/components/reui/kanban";
 type Args = Parameters<CollisionDetection>[0];
 const rect = (left: number, right: number, top = 100, bottom = 700): ClientRect =>
   ({ left, right, top, bottom, width: right - left, height: bottom - top });
-// Measured at 1280 px: three lanes, and the drag overlay narrower than the card,
-// left of the pointer because the handle sits near the card's right edge.
-const lanes: Record<string, ClientRect> = { new: rect(28, 428), acknowledged: rect(440, 840), in_progress: rect(852, 1252) };
-const args = (pointer: { x: number; y: number } | null, overlay = rect(700, 990, 200, 320)): Args => ({
+// Measured at 1280 px: five lanes side by side, and a dragged card as wide as the one it left,
+// mostly left of the pointer because the handle sits near the card's right edge.
+const lanes: Record<string, ClientRect> = { new: rect(28, 266), acknowledged: rect(274, 513), in_progress: rect(521, 759), waiting: rect(767, 1006), done: rect(1014, 1252) };
+const card = (pointer: number) => rect(pointer - 203, pointer + 17, 200, 320);
+const args = (pointer: { x: number; y: number } | null, overlay = card(pointer!.x)): Args => ({
   active: { id: "ticket", data: { current: {} }, rect: { current: { initial: null, translated: null } } },
   collisionRect: overlay,
   droppableRects: new Map(Object.entries(lanes)),
@@ -20,18 +21,19 @@ const args = (pointer: { x: number; y: number } | null, overlay = rect(700, 990,
 const first = (detect: CollisionDetection, input: Args) => detect(input)[0]?.id;
 
 test("a mouse drop goes to the lane under the pointer, not the lane the card overlaps most", () => {
-  const input = args({ x: 1052, y: 250 });
-  assert.equal(first(rectIntersection, input), "acknowledged");
-  assert.equal(first(pointerFirstCollision, input), "in_progress");
-  assert.equal(first(pointerFirstCollision, args({ x: 640, y: 250 }, rect(290, 580, 200, 320))), "acknowledged");
-  assert.equal(first(pointerFirstCollision, args({ x: 228, y: 250 }, rect(28, 318, 200, 320))), "new");
+  for (const [x, overlapped, under] of [[790, "in_progress", "waiting"], [1040, "waiting", "done"], [300, "new", "acknowledged"]] as const) {
+    const input = args({ x, y: 250 });
+    assert.equal(first(rectIntersection, input), overlapped);
+    assert.equal(first(pointerFirstCollision, input), under);
+  }
+  assert.equal(first(pointerFirstCollision, args({ x: 240, y: 250 })), "new");
 });
 
 test("without a pointer under any lane, the drop falls back to rectangle overlap", () => {
   // Keyboard drags have no pointer coordinates.
-  assert.equal(first(pointerFirstCollision, args(null, rect(860, 1150, 200, 320))), "in_progress");
+  assert.equal(first(pointerFirstCollision, args(null, rect(1023, 1243, 200, 320))), "done");
   // A pointer in the gap between lanes still resolves to the overlapped lane.
-  assert.equal(first(pointerFirstCollision, args({ x: 846, y: 250 }, rect(700, 990, 200, 320))), "acknowledged");
+  assert.equal(first(pointerFirstCollision, args({ x: 763, y: 250 })), "in_progress");
 });
 
 test("the staff board uses pointer-first drops and the shared board passes the choice to dnd-kit", () => {

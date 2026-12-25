@@ -39,7 +39,7 @@ export function TicketCard({ item, onSelect, onMove, handle, busy = false, direc
       <span className="line-clamp-2 text-sm font-semibold leading-snug [overflow-wrap:anywhere]">{item.title}</span>
     </button>
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-      <TicketUrgency score={item.urgencyScore} />
+      {item.urgencyScore !== undefined && <TicketUrgency score={item.urgencyScore} />}
       <TicketStepFacts item={item} />
       <TicketCustomerReply item={item} />
       <TicketCounts item={item} />
