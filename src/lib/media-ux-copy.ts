@@ -30,6 +30,10 @@ export type MediaCopy = {
   imageModeStatus: string;
   videoModeStatus: string;
   moveModeStatus: string;
+  /** For fingers, which have no arrow keys. */
+  imageModeTouch: string;
+  videoModeTouch: string;
+  moveModeTouch: string;
   characterCount: (used: number, limit: number) => string;
   photoTargetCaption: (number: number) => string;
   videoTargetCaption: (number: number, time: string) => string;
@@ -81,6 +85,9 @@ const copyByLanguage: Record<Language, MediaCopy> = {
     imageModeStatus: "Note placement mode · Tap the image or use arrow keys to place a pin.",
     videoModeStatus: "Note placement mode · Scrub to a frame, then tap the video or use arrow keys to place a pin.",
     moveModeStatus: "Moving note · Tap a new spot on this file or use arrow keys.",
+    imageModeTouch: "Tap where the problem is.",
+    videoModeTouch: "Go to the right moment, then tap where the problem is.",
+    moveModeTouch: "Tap the new spot.",
     characterCount: (used, limit) => `${used.toLocaleString("en-US")} / ${limit.toLocaleString("en-US")}`,
     photoTargetCaption: (number) => `Photo ${number}`,
     videoTargetCaption: (number, time) => `Video ${number} at ${time}`,
@@ -134,6 +141,9 @@ const copyByLanguage: Record<Language, MediaCopy> = {
     imageModeStatus: "โหมดเพิ่มหมายเหตุ · แตะบนรูปหรือใช้ปุ่มลูกศรเพื่อวางหมุด",
     videoModeStatus: "โหมดเพิ่มหมายเหตุ · เลื่อนเลือกช่วงเวลา แล้วแตะบนวิดีโอหรือใช้ปุ่มลูกศรเพื่อวางหมุด",
     moveModeStatus: "กำลังย้ายหมายเหตุ · แตะตำแหน่งใหม่บนไฟล์นี้หรือใช้ปุ่มลูกศร",
+    imageModeTouch: "แตะตรงจุดที่มีปัญหา",
+    videoModeTouch: "เลื่อนไปช่วงที่มีปัญหา แล้วแตะตรงจุดนั้น",
+    moveModeTouch: "แตะตำแหน่งใหม่",
     characterCount: (used, limit) => `${used.toLocaleString("th-TH")} / ${limit.toLocaleString("th-TH")}`,
     photoTargetCaption: (number) => `รูปที่ ${number}`,
     videoTargetCaption: (number, time) => `วิดีโอที่ ${number} เวลา ${time}`,

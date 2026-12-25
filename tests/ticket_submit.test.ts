@@ -127,7 +127,34 @@ test("definitive browser rejection queues guarded cleanup and a request conflict
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("UploadThing errors with code-like messages never authorize browser cancellation", async () => {
+for (const cancelArrives of [true, false]) test(`a failed first upload renews the draft key and says what failed, ${cancelArrives ? "canceling its intent" : "even when the cancel is lost"}`, async () => {
+  const originalFetch = globalThis.fetch;
+  let cancellations = 0;
+  let renewals = 0;
+  globalThis.fetch = async (_url, init) => {
+    cancellations++;
+    assert.deepEqual(JSON.parse(String(init?.body)), { intentId: "intent", secret: "secret" });
+    if (!cancelArrives) throw new Error("Cancel response lost");
+    return Response.json({ ok: true, state: "queued", jobIds: [] });
+  };
+  const error = new UploadThingError({ code: "UPLOAD_FAILED", message: "UPLOAD_RECORDING_UNKNOWN" });
+  const submit = (type: "image/png" | "video/mp4") => submitTicketDraft({
+    token: "session",
+    onRequestConflict: () => { renewals++; },
+    onCleanupError: () => assert.fail("The upload failure already says what to do"),
+    createUploadIntent: async () => ({ intentId: "intent" as Id<"uploadIntents">, secret: "secret", uploadedFiles: [] }),
+    uploadMedia: async () => { throw error; },
+    createTicket: async () => { assert.fail("Upload failed"); },
+  }, { title: "Ticket", description: "", items: [{ id: "pending", file: new File(["file"], "fixture", { type }), previewUrl: "blob:fake", isVideo: type === "video/mp4" }], annotations: [], idempotencyKey: "original-request-id" });
+  try {
+    await assert.rejects(submit("image/png"), { message: "PHOTO_UPLOAD_FAILED", cause: error });
+    await assert.rejects(submit("video/mp4"), { message: "MEDIA_UPLOAD_FAILED", cause: error });
+    assert.equal(cancellations, 2);
+    assert.equal(renewals, 2);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("an upload error while an earlier create may have been written never cancels or renews the key", async () => {
   const originalFetch = globalThis.fetch;
   let cancellations = 0;
   globalThis.fetch = async () => { cancellations++; throw new Error("Must not cancel"); };
@@ -135,7 +162,8 @@ test("UploadThing errors with code-like messages never authorize browser cancell
   const file = new File(["image"], "fixture.png", { type: "image/png" });
   try {
     await assert.rejects(submitTicketDraft({
-      token: "session",
+      token: "session", reconciling: true,
+      onRequestConflict: () => assert.fail("The earlier create may exist under this key"),
       createUploadIntent: async () => ({ intentId: "intent" as Id<"uploadIntents">, secret: "secret", uploadedFiles: [] }),
       uploadMedia: async () => { throw error; },
       createTicket: async () => { assert.fail("Upload failed"); },
@@ -202,18 +230,21 @@ test("abort during an unknown create never cancels the intent or renews the rece
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("abort with an unknown guarded cancellation retains the draft key", async () => {
+test("an abort before create renews the draft key even when its cancellation is unknown", async () => {
   const originalFetch = globalThis.fetch;
   const controller = new AbortController();
   let renewed = 0;
+  let reported = 0;
   globalThis.fetch = async () => { throw new Error("Cancel response lost"); };
   try {
     await assert.rejects(submitTicketDraft({
-      token: "token", signal: controller.signal, onRequestConflict: () => { renewed++; },
+      token: "token", signal: controller.signal, onRequestConflict: () => { renewed++; }, onCleanupError: () => { reported++; },
       createUploadIntent: async () => { controller.abort(); return { intentId: "intent" as Id<"uploadIntents">, secret: "secret", uploadedFiles: [] }; },
       createTicket: async () => { assert.fail("Cancelled before create"); },
     }, { title: "Ticket", description: "", items: [], annotations: [], idempotencyKey: "keep-key" }), { name: "AbortError" });
-    assert.equal(renewed, 0);
+    // No create was sent under the old key, so no Ticket can exist for it.
+    assert.equal(renewed, 1);
+    assert.equal(reported, 1);
   } finally { globalThis.fetch = originalFetch; }
 });
 

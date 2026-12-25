@@ -22,7 +22,7 @@ function Steps({ parts }: { parts: string[] }) {
     {parts.map((part, index) => <li key={index} className="flex min-w-0 items-center">
       {index > 0 && <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
       <span className={cn("min-w-0 rounded-lg border px-2 py-1 text-control font-medium [overflow-wrap:anywhere]",
-        index === parts.length - 1 ? "border-tone-amber/30 bg-tone-amber/10 text-tone-amber" : "border-border bg-card")}>{part}</span>
+        index === parts.length - 1 ? "border-tone-amber font-semibold text-tone-amber" : "border-border")}>{part}</span>
     </li>)}
   </ol>;
 }
@@ -32,10 +32,10 @@ function Example({ example }: { example: AskExample }) {
   if (example.kind === "text") {
     const parts = steps(example.text);
     return parts.length > 1 ? <Steps parts={parts} />
-      : <p className="whitespace-pre-wrap rounded-lg border-l-4 border-primary/40 bg-primary/5 px-3 py-2 text-sm [overflow-wrap:anywhere]">{example.text}</p>;
+      : <p className="whitespace-pre-wrap border-l-2 border-primary/40 px-3 py-1 text-sm [overflow-wrap:anywhere]">{example.text}</p>;
   }
   return <div className="min-w-0 space-y-1">
-    <pre tabIndex={0} className="max-h-48 overflow-auto rounded-lg border border-border bg-muted/60 p-2 font-mono text-xs leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><code>{example.body}</code></pre>
+    <pre tabIndex={0} className="max-h-48 overflow-auto rounded-lg border border-border p-2 font-mono text-xs leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><code>{example.body}</code></pre>
     {example.text && <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{example.text}</p>}
   </div>;
 }
@@ -51,13 +51,13 @@ export function ExamplePreview({ kind, text, thumbnail = false, className }: {
 }) {
   const parts = kind === "text" ? steps(text) : [];
   const shown = parts.length > 3 ? ["…", ...parts.slice(-2)] : parts;
-  return <span aria-hidden className={cn("block overflow-hidden bg-primary/5 p-2", className)}>
+  return <span aria-hidden className={cn("block overflow-hidden p-2", className)}>
     {kind === "code" ? <span className="block whitespace-pre font-mono text-xs leading-4">{text}</span>
       : parts.length > 1 ? <span className="flex h-full flex-col items-center justify-center">
         {thumbnail ? <span className="line-clamp-3 text-center text-xs font-semibold leading-4 [overflow-wrap:anywhere]">{parts.at(-1)}</span>
           : shown.map((part, index) => <Fragment key={index}>
             {index > 0 && <ChevronDown className="size-2.5 shrink-0 text-muted-foreground" />}
-            <span className={cn(stepBox, "truncate", index === shown.length - 1 ? "border-primary/40 bg-primary/10 text-primary" : "border-border bg-card font-medium")}>{part}</span>
+            <span className={cn(stepBox, "truncate", index === shown.length - 1 ? "border-primary text-primary" : "border-border font-medium")}>{part}</span>
           </Fragment>)}
       </span>
       : <span className="line-clamp-4 text-xs font-medium leading-4 [overflow-wrap:anywhere]">“{text}”</span>}
@@ -68,9 +68,9 @@ export const previewText = (example: AskExample) => example.kind === "code" ? ex
 
 /** Choosing is one touch anywhere on the option: the label's hit area covers it. */
 const cover = "after:absolute after:inset-0 after:content-[''] [&>input]:relative [&>input]:z-[1]";
-const tile = "relative min-w-0 rounded-xl border border-border bg-card has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:checked]:ring-1 has-[:checked]:ring-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring";
-/** An option in words is a line in a list; the chosen one is tinted from edge to edge. */
-const line = "relative flex min-w-0 items-center px-2 has-[:checked]:bg-primary/10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ring";
+const tile = "relative min-w-0 rounded-xl border border-border bg-card has-[:checked]:border-primary has-[:checked]:font-semibold has-[:checked]:ring-1 has-[:checked]:ring-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring";
+/** An option in words is a line in a list; the chosen one has a line at its left and heavier words. */
+const line = "relative flex min-w-0 items-center px-2 has-[:checked]:font-semibold has-[:checked]:shadow-[inset_3px_0_0_hsl(var(--primary))] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ring";
 
 /**
  * One question: its case, the prompt, the options with their examples, Not sure,

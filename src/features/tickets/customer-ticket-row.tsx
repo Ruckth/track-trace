@@ -4,7 +4,7 @@ import { activityLabel } from "@/lib/activity-time";
 import { useI18n } from "@/lib/i18n";
 import type { Id } from "@convex/_generated/dataModel";
 import { useId } from "react";
-import { Check, Images, MapPin, MessageCircleQuestion } from "lucide-react";
+import { Check, Images, MapPin } from "lucide-react";
 import type { TicketSummary } from "../../../shared/ticket-contracts";
 import { answerWords, useQuestionCopy } from "@/features/questions/question-copy";
 import { localizeAnswerSummary } from "../../../shared/customer-asks";
@@ -52,17 +52,14 @@ export function CustomerTicketRow({ item, selected, unread, unreadShown = true, 
   }) : item.excerpt;
   const updatedAt = Math.max(item.updatedAt, reply?.at ?? 0);
   const activity = t("updatedOn", { date: formatDate(updatedAt) });
-  const needsReply = expectsPlainAnswer(item);
   // The customer's own last message already starts with "You".
-  const youReplied = waiting && !needsReply && !item.openAsks?.length && reply?.role !== "customer" && reply?.answeredCustomerRequest;
+  const youReplied = waiting && !expectsPlainAnswer(item) && !item.openAsks?.length && reply?.role !== "customer" && reply?.answeredCustomerRequest;
   const unreadId = `${excerptId}-unread`;
-  const description = [unread ? unreadId : "", excerpt ? excerptId : "", needsReply || youReplied ? replyStateId : "", activityId].filter(Boolean).join(" ");
+  const description = [unread ? unreadId : "", excerpt ? excerptId : "", youReplied ? replyStateId : "", activityId].filter(Boolean).join(" ");
 
   return <TicketRow id={item._id} status={customerStateMark(state, item.status)} statusLabel={status} statusHidden={stateShown} title={item.title} reference={label}
     label={[t("viewTicket", { ticket: label }), item.title, status].join(", ")} describedBy={description} excerpt={excerpt} excerptId={excerptId}
-    trailing={needsReply ? <Chip id={replyStateId} tone="violet" icon={MessageCircleQuestion} className="shrink-0 bg-tone-violet text-card">
-      {t(reply?.awaitingCustomer ? "feedNeedsReply" : "feedWaitingUpdate")}
-    </Chip> : youReplied && <Chip id={replyStateId} tone="emerald" icon={Check} className="shrink-0">{t("customerQueueYouReplied")}</Chip>}
+    trailing={youReplied && <Chip id={replyStateId} tone="emerald" icon={Check} className="shrink-0">{t("customerQueueYouReplied")}</Chip>}
     facts={<>
       {unread && <span id={unreadId} data-unread className="inline-flex items-center gap-1 font-semibold text-primary">
         <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" /><span className={cn(!unreadShown && "sr-only")}>{unread}</span>

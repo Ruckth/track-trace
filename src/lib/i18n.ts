@@ -147,6 +147,8 @@ const errorKeys: Record<string, TranslationKey> = {
   INVALID_FILE_METADATA: "invalidFile",
   MEDIA_UNAVAILABLE: "mediaUnavailable",
   CREATE_TICKET_FAILED: "submitFailed",
+  PHOTO_UPLOAD_FAILED: "photoUploadFailed",
+  MEDIA_UPLOAD_FAILED: "mediaUploadFailed",
   REQUIRED_TITLE: "requiredTitle",
   REQUIRED_MEDIA: "requiredMedia",
   TITLE_TOO_LONG: "titleTooLong",

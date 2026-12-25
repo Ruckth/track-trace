@@ -124,11 +124,13 @@ const createErrorsWithoutReceipt = new Set([
 export async function submitTicketDraft(deps: SubmitTicketDeps, draft: TicketDraft) {
   let activeIntent: { intentId: Id<"uploadIntents">; secret: string } | null = null;
   let creating = false;
+  // Until a create is sent under this request key, no Ticket can exist for it.
+  let maybeWritten = Boolean(deps.reconciling);
   try {
     deps.signal?.throwIfAborted();
     const startSaving = () => {
       deps.signal?.throwIfAborted();
-      creating = true;
+      creating = maybeWritten = true;
       deps.onSaving?.();
     };
     if (deps.mediaEnabled === false) {
@@ -151,7 +153,8 @@ export async function submitTicketDraft(deps: SubmitTicketDeps, draft: TicketDra
     }));
     // An attached intent supplies the original media for receipt validation;
     // it cannot bypass comparison of the original create input.
-    if (!intent.ticketId) activeIntent = { intentId: intent.intentId, secret: intent.secret };
+    if (intent.ticketId) maybeWritten = true;
+    else activeIntent = { intentId: intent.intentId, secret: intent.secret };
     deps.signal?.throwIfAborted();
     const reusable = [...intent.uploadedFiles];
     const media = items.map(item => {
@@ -195,21 +198,27 @@ export async function submitTicketDraft(deps: SubmitTicketDeps, draft: TicketDra
     activeIntent = null;
     return created;
   } catch (error) {
-    const abortedBeforeCreate = deps.signal?.aborted && !creating;
     const code = errorCode(error);
     // An earlier write stays uncertain until the server reaches its receipt check.
     const resolvedRetry = creating && code !== undefined
       && (code === "REQUEST_ID_CONFLICT" || (deps.noReceiptErrors ?? createErrorsWithoutReceipt).has(code));
     const rejected = definitiveUploadRejection(error) && (!deps.reconciling || resolvedRetry);
-    if (rejected) deps.onRequestConflict?.();
-    if (activeIntent && ((abortedBeforeCreate && !deps.reconciling) || rejected)) {
-      try {
-        await requestUploadIntentCancel(deps.token, activeIntent.intentId, activeIntent.secret);
-        if (abortedBeforeCreate && !rejected) deps.onRequestConflict?.();
-      } catch (cleanupError) {
-        deps.onCleanupError?.(cleanupError);
-      }
+    // Nothing was created, so the draft may change and gets a new key. A cancel that does not
+    // arrive leaves an intent no Ticket can use; the server reserves its files when it expires.
+    if (rejected || !maybeWritten) deps.onRequestConflict?.();
+    const failedBeforeCreate = !maybeWritten && !rejected && !deps.signal?.aborted;
+    if (activeIntent && (rejected || !maybeWritten)) {
+      try { await requestUploadIntentCancel(deps.token, activeIntent.intentId, activeIntent.secret); }
+      // After a failed upload the draft already says what to do, and the same lost connection fails this too.
+      catch (cleanupError) { if (!failedBeforeCreate) deps.onCleanupError?.(cleanupError); }
     }
-    throw error;
+    throw failedBeforeCreate ? beforeCreateError(error, code, draft.items) : error;
   }
+}
+
+/** Names what did not go. An unknown outcome of the upload is certain for the Ticket: it was not sent. */
+function beforeCreateError(error: unknown, code: string | undefined, items: PendingMedia[]) {
+  if (code && !/_UNKNOWN$|^UPLOAD_(?:INCOMPLETE|AUTHORIZATION_FAILED)$/.test(code)) return error;
+  const name = !items.length ? "CREATE_TICKET_FAILED" : items.some(item => item.isVideo) ? "MEDIA_UPLOAD_FAILED" : "PHOTO_UPLOAD_FAILED";
+  return Object.assign(new Error(name), { cause: error });
 }

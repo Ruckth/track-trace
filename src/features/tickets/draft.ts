@@ -12,6 +12,8 @@ export type DraftSnapshot = TicketDraft & {
   progress: number | null; error: unknown; retryLocked?: boolean;
   stage: SubmitStage | null; step: ComposerStep | null; canceled: boolean;
   confirmedId?: Id<"tickets">;
+  /** Sending has made no progress for STALL_MS: the connection is gone or the server is slow. */
+  stalled?: boolean;
 };
 type DraftSubmitDeps = Omit<SubmitTicketDeps, "signal" | "onSaving" | "onProgress" | "onRequestConflict" | "createTicket" | "reconciling"> & {
   createTicket: (args: Parameters<SubmitTicketDeps["createTicket"]>[0] & { projectId: Id<"projects"> }) => ReturnType<SubmitTicketDeps["createTicket"]>;
@@ -35,6 +37,9 @@ export function isDraftSubmitting(snapshot: Pick<DraftSnapshot, "stage">): boole
   return snapshot.stage !== null && snapshot.stage !== "confirmed";
 }
 
+/** Shorter waits need no words. */
+export const STALL_MS = 8_000;
+
 const optimizeImage = async (file: File) => (await import("@/lib/optimize-image")).optimizeBrowserImage(file);
 
 /** A component-scoped, Project-bound owner. Disposal never deletes provider files. */
@@ -44,6 +49,7 @@ export class DisposableTicketDraft {
   private controller: AbortController | null = null;
   private submission: Promise<boolean> | null = null;
   private disposed = false;
+  private stall?: ReturnType<typeof setTimeout>;
   private retry?: { draft: TicketDraft; mediaEnabled?: boolean };
   private reviewedFiles = new WeakSet<File>();
   get lastSubmittedId() { return this.state.confirmedId; }
@@ -57,17 +63,24 @@ export class DisposableTicketDraft {
     this.state = this.empty();
   }
   private empty(): DraftSnapshot {
-    return { title: "", description: "", routingClassification: undefined, items: [], annotations: [], idempotencyKey: this.resources.requestKey(), progress: null, error: null, retryLocked: false, stage: null, step: null, canceled: false, confirmedId: undefined };
+    return { title: "", description: "", routingClassification: undefined, items: [], annotations: [], idempotencyKey: this.resources.requestKey(), progress: null, error: null, retryLocked: false, stage: null, step: null, canceled: false, confirmedId: undefined, stalled: false };
   }
   getSnapshot = () => this.state;
   hasContent = () => draftHasContent(this.state);
   isSubmitting = () => isDraftSubmitting(this.state);
+  isStalled = () => Boolean(this.state.stalled);
   setStep = (step: ComposerStep | null) => this.change({ step });
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private change(patch: Partial<DraftSnapshot>) {
     if (this.disposed) return;
     this.state = { ...this.state, ...patch };
     this.listeners.forEach(listener => listener());
+  }
+  /** Every sign of progress starts the wait again. */
+  private watchForStall() {
+    clearTimeout(this.stall);
+    if (this.state.stalled) this.change({ stalled: false });
+    this.stall = setTimeout(() => this.change({ stalled: true }), STALL_MS);
   }
   private canEdit() { return !this.disposed && !this.controller && !this.retry && this.state.stage !== "confirmed"; }
   setTitle = (title: string) => { if (this.canEdit()) this.change({ title }); };
@@ -156,6 +169,7 @@ export class DisposableTicketDraft {
   dispose = () => {
     if (this.disposed) return;
     this.release();
+    clearTimeout(this.stall);
     this.disposed = true;
   };
   discard = () => {
@@ -170,8 +184,14 @@ export class DisposableTicketDraft {
   };
   cancelAndSettle = async () => {
     this.cancel();
-    // submit records failures on the draft. Wait for its guarded cleanup, too.
-    await this.submission?.catch(() => {});
+    // submit records failures on the draft. Wait for its guarded cleanup, too, but not for a connection that is gone.
+    let stop = () => {};
+    const stalled = new Promise<void>(resolve => {
+      const check = () => { if (this.state.stalled) resolve(); };
+      stop = this.subscribe(check);
+      check();
+    });
+    await Promise.race([this.submission?.catch(() => {}), stalled]).finally(() => stop());
   };
   async submit(deps: DraftSubmitDeps) {
     if (this.disposed || this.controller || this.state.stage === "confirmed") return false;
@@ -187,6 +207,7 @@ export class DisposableTicketDraft {
     let prepared = previous;
     const draft = this.state;
     this.change({ stage: draft.items.length ? "upload" : "saving", progress: null, error: null, canceled: false });
+    this.watchForStall();
     try {
       if (!prepared) {
         if (deps.mediaEnabled === false && (draft.items.length || draft.annotations.length)) throw new Error("PILOT_MEDIA_DISABLED");
@@ -221,9 +242,15 @@ export class DisposableTicketDraft {
         reconciling: !!previous,
         createTicket: args => deps.createTicket({ ...args, projectId: this.projectId }),
         signal: controller.signal,
-        onSaving: () => { if (this.controller === controller) this.change({ stage: "saving", progress: null }); },
+        onSaving: () => {
+          if (this.controller !== controller) return;
+          this.change({ stage: "saving", progress: null });
+          this.watchForStall();
+        },
         onProgress: progress => {
-          if (this.controller === controller && this.state.stage === "upload") this.change({ progress });
+          if (this.controller !== controller || this.state.stage !== "upload" || progress === this.state.progress) return;
+          this.change({ progress });
+          this.watchForStall();
         },
         onRequestConflict: () => {
           if (this.controller !== controller) return;
@@ -246,7 +273,8 @@ export class DisposableTicketDraft {
       if (this.controller === controller) {
         if (!controller.signal.aborted) controller.abort();
         this.controller = null;
-        this.change({ stage: null, progress: null });
+        clearTimeout(this.stall);
+        this.change({ stage: null, progress: null, stalled: false });
       }
     }
   }

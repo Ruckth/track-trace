@@ -67,6 +67,7 @@ async function main() {
       const files = suite === "customer-queue" ? [customerQueue, customerQuestions] : [
         ...(suite !== "workspace" ? [
           "tests/browser/workflows-composer.test.ts",
+          "tests/browser/composer-sending.test.ts",
           "tests/browser/accessibility.test.ts",
           "tests/browser/routing.test.ts",
           "tests/browser/components.test.ts",

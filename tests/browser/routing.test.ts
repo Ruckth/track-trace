@@ -74,9 +74,10 @@ test("named staff use rules, review, Mine and manual holds while the customer se
       await options.waitFor();
       assert.equal(await product.isVisible(), false);
       assert.equal(await symptom.isVisible(), false);
-      assert.equal(await restricted.isVisible(), false);
       await options.press("Enter");
-      await restricted.waitFor();
+      await product.waitFor();
+      // How the work is assigned is for staff only.
+      assert.equal(await restricted.count(), 0);
       await product.selectOption({ label: "เครื่องพิมพ์" });
       await symptom.selectOption({ label: "ใบเสร็จว่าง" });
       await options.press("Enter");

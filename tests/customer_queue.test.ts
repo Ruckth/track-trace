@@ -5,7 +5,7 @@ import test from "node:test";
 import type { Id } from "../convex/_generated/dataModel";
 import type { TicketSummary } from "../shared/ticket-contracts";
 import {
-  customerQueuePageArgs, homeSections, nextAsk, openAsksInOrder, showSearch, unreadReasons, withAnswers,
+  customerQueuePageArgs, homeSections, nextAsk, openAsksInOrder, reasonFor, showSearch, unreadReasons, withAnswers,
 } from "../src/features/tickets/customer-queue";
 import { answersGiven, answerState, forgetAnswersOf, rememberAnswer, type AnswerGiven } from "../src/features/questions/answers-given";
 
@@ -67,6 +67,15 @@ test("each issue shows one unread reason, the newest", () => {
     { ticketId: id("d"), kind: "ask", date: 1 }, { ticketId: id("e"), kind: "reminder", date: 1 },
   ]);
   assert.deepEqual([...reasons], [["a", "newReply"], ["b", "fixedNews"], ["c", "updated"], ["d", "newQuestions"], ["e", "reminder"]]);
+});
+
+test("an issue the customer said is not fixed no longer reads as fixed", () => {
+  const reasons = unreadReasons([
+    { ticketId: "again" as Id<"tickets">, kind: "status", status: "done", date: 1 }, { ticketId: "reply" as Id<"tickets">, kind: "reply", date: 1 },
+  ]);
+  assert.equal(reasonFor(row("again", "done", 1), reasons), "fixedNews");
+  assert.equal(reasonFor(row("again", "acknowledged", 2), reasons), undefined);
+  assert.equal(reasonFor(row("reply", "acknowledged", 2), reasons), "newReply");
 });
 
 test("an answered issue keeps its place until the team moves on, and never hides a new question", () => {

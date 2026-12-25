@@ -346,7 +346,6 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     // Their own last message says it; no second mark.
     await customerRow.getByText(copy(language, "feedLatestReply", { name: copy(language, "threadYou"), reply }), { exact: true }).waitFor();
     assert.equal(await customerRow.getByText(copy(language, "customerQueueYouReplied"), { exact: true }).count(), 0);
-    assert.equal(await customerRow.getByText(copy(language, "feedNeedsReply"), { exact: true }).count(), 0);
     await customerRow.click();
     await staff.page.getByText(reply, { exact: true }).waitFor();
     await staff.page.getByText(copy(language, "threadCustomerReplied"), { exact: true }).first().waitFor();
@@ -1102,7 +1101,7 @@ test("staff invitation survives a same-tab Google redirect without entering its 
     });
     const page = await context.newPage();
     await page.goto(baseURL + "/staff/invite#invite=" + secret);
-    const google = page.getByRole("button", { name: /Clerk/ }).first();
+    const google = page.getByRole("button", { name: copy("en", "continueWithGoogle"), exact: true });
     const [returnURL] = await Promise.all([started, google.click()]);
     assert.equal(returnURL, new URL("/staff/invite", baseURL).href);
     await page.goto(returnURL);
@@ -2221,10 +2220,10 @@ test("sign-out waits for the active draft to cancel with a live session", { time
         setTimeout(() => reject(new Error("Upload intent response was not intercepted")), 10_000).unref();
       }),
     ]);
-    // Back would leave the upload's Project. Declining keeps the draft active.
+    // One step back only closes the form. Two would leave the upload's Project; declining keeps the draft active.
     await Promise.all([
       answer(page, copy("en", "switchDuringUpload"), "cancel"),
-      page.evaluate(() => history.back()),
+      page.evaluate(() => history.go(-2)),
     ]);
     await page.waitForURL(url => url.searchParams.get("project") === "APP");
     assert.equal(await title.inputValue(), "Sign-out during upload intent creation");
