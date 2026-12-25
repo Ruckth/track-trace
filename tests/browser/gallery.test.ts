@@ -67,6 +67,36 @@ for (const [device, options, min] of [["desktop", desktop, 28], ["phone", phone,
   }
 }
 
+test("what is chosen, notices and chips have a line and no filled background, and choosing moves nothing", async () => {
+  for (const theme of ["light", "dark"] as const) for (const language of ["en", "th"] as const satisfies readonly Language[]) {
+    const { context, page, errors } = await gallery(`theme=${theme}&lang=${language}`, desktop);
+    try {
+      const look = (selector: string) => page.locator(selector).evaluateAll(elements => elements.map(element => {
+        const style = getComputedStyle(element);
+        return `${style.backgroundColor} ${style.backgroundImage} ${style.borderTopWidth}`;
+      }));
+      // Tags and urgency, by themselves and in the rows and tickets staff read.
+      const chips = '[data-gallery="tickets"] span.min-h-5:not([data-example="customer-row"] *)';
+      assert.ok(await page.locator(chips).count() > 5);
+      for (const kind of ["[data-slot=notice]", chips])
+        assert.deepEqual([...new Set(await look(kind))], ["rgba(0, 0, 0, 0) none 1px"], kind);
+
+      const views = page.locator('[data-gallery="surfaces"]').getByRole("group", { name: "View", exact: true }).getByRole("button");
+      const widths = () => views.evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().width));
+      const before = await widths();
+      for (const view of await views.all()) {
+        await view.click();
+        await page.mouse.move(0, 0);
+        assert.equal(await view.getAttribute("aria-pressed"), "true");
+        assert.deepEqual(await widths(), before, "a bold label takes no more room");
+        assert.deepEqual(await view.evaluate(button => ({ fill: getComputedStyle(button).backgroundColor, weight: getComputedStyle(button).fontWeight, line: getComputedStyle(button, "::after").borderBottomWidth })),
+          { fill: "rgba(0, 0, 0, 0)", weight: "600", line: "2px" });
+      }
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
+});
+
 test("a busy button keeps focus, announces its state and ignores repeat clicks", async () => {
   const { context, page, errors } = await gallery("only=buttons", desktop);
   try {

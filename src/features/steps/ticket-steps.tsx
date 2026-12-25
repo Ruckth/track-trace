@@ -197,8 +197,8 @@ function Legend({ plan, filter, onFilter }: { plan: StepPlan; filter: ShownState
     {states.map(({ state, count }) => <button key={state} type="button" aria-pressed={filter === state}
       onClick={() => onFilter(filter === state ? null : state)}
       className={cn("inline-flex min-h-control-sm items-center gap-1.5 rounded-md px-2 text-xs transition-colors hover:bg-field focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        filter === state && "bg-primary/15 font-medium")}>
-      <StepMark state={state} />{s.state[state]}<span className="tabular-nums text-muted-foreground">{count}</span>
+        filter === state && "chosen-line font-semibold")}>
+      <StepMark state={state} /><span data-label={s.state[state]} className="steady-label">{s.state[state]}</span> <span className="tabular-nums text-muted-foreground">{count}</span>
     </button>)}
   </div>;
 }

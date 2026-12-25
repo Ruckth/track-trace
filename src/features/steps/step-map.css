@@ -1,4 +1,5 @@
-/* The step map. A wide Ticket spells every state; a narrow one, and the plan editor, show solid squares. */
+/* The step map: a thin line and a mark in the colour of the state, never a filled square. A wide Ticket
+   spells every state; a narrow one, and the plan editor, show only the marks, larger. */
 .step-box { container-type: inline-size; }
 .step-dot { width: .8125rem; height: .6875rem; border: 1px solid transparent; border-radius: 3px; background: hsl(var(--foreground) / .14); }
 .step-dot[data-state="done"] { background: hsl(var(--step-done)); }
@@ -21,52 +22,42 @@
 .step-map thead th:first-child { width: var(--step-name); padding: 0; font-weight: 600; }
 
 .step-cell {
-  --step-fill: transparent;
+  --step-line: var(--border);
   display: flex; width: 100%; height: var(--control); align-items: center; gap: .25rem; overflow: hidden;
-  padding-inline: .375rem; border: 1px solid transparent; border-radius: 6px; white-space: nowrap;
-  background-color: color-mix(in srgb, var(--step-fill) 42%, transparent);
-  transition: background-color .3s, opacity .15s;
+  padding-inline: .375rem; border: 1px solid hsl(var(--step-line)); border-radius: 6px; white-space: nowrap;
+  transition: border-color .3s, background-color .15s, opacity .15s;
 }
-.step-cell[data-state="done"] { --step-fill: hsl(var(--step-done)); }
-.step-cell[data-state="in_progress"] { --step-fill: hsl(var(--step-in-progress)); }
-.step-cell[data-state="check"] { --step-fill: hsl(var(--step-check)); }
-.step-cell[data-state="stuck"] { --step-fill: hsl(var(--step-stuck)); }
-.step-cell[data-state="asked"] { --step-fill: hsl(var(--step-asked)); }
-.step-cell[data-state="todo"] { border-color: hsl(var(--border)); }
-.step-cell[data-state="skip"] {
-  background-image: repeating-linear-gradient(135deg, hsl(var(--foreground) / .14) 0 2px, transparent 2px 6px);
-}
-.step-cell:hover:not([aria-disabled]) { border-color: hsl(var(--foreground) / .55); }
+.step-cell[data-state="done"] { --step-line: var(--step-done); }
+.step-cell[data-state="in_progress"] { --step-line: var(--step-in-progress); }
+.step-cell[data-state="check"] { --step-line: var(--step-check); }
+.step-cell[data-state="stuck"] { --step-line: var(--step-stuck); }
+.step-cell[data-state="asked"] { --step-line: var(--step-asked); }
+.step-cell[data-state="skip"] { border-style: dashed; }
+.step-cell:hover:not([aria-disabled]) { background-color: hsl(var(--foreground) / .1); }
 .step-cell:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
 .step-cell[aria-disabled] { cursor: default; }
 .step-word { overflow: hidden; text-overflow: ellipsis; }
 .step-map[data-filter] .step-cell:not([data-hit]) { opacity: .28; }
 
-.step-map[data-solid] { --step-name: 6.75rem; }
-.step-map[data-solid] .step-cell { justify-content: center; padding: 0; background-color: var(--step-fill); }
-.step-map[data-solid] .step-word { display: none; }
-.step-map[data-solid] thead th:not(:first-child) { padding: 0; text-align: center; }
-.step-map[data-solid] .step-cell[data-state] > [data-step-mark] { --step-knock: var(--step-fill); color: #fff; }
-.step-map[data-solid] .step-cell[data-state="in_progress"] > [data-step-mark] { color: #161616; }
-.step-map[data-solid] .step-cell:is([data-state="todo"], [data-state="skip"]) > [data-step-mark] { color: hsl(var(--muted-foreground)); }
+.step-map[data-compact] { --step-name: 6.75rem; }
+.step-map[data-compact] .step-cell { justify-content: center; padding: 0; }
+.step-map[data-compact] .step-word { display: none; }
+.step-map[data-compact] [data-step-mark] { width: 1rem; height: 1rem; }
+.step-map[data-compact] thead th:not(:first-child) { padding: 0; text-align: center; }
 
 @container (max-width: 599px) {
   .step-map { --step-name: 6.75rem; }
-  .step-cell { justify-content: center; padding: 0; background-color: var(--step-fill); }
+  .step-cell { justify-content: center; padding: 0; }
   .step-word { display: none; }
+  .step-cell > [data-step-mark] { width: 1rem; height: 1rem; }
   .step-map thead th:not(:first-child) { padding: 0; text-align: center; }
-  .step-cell[data-state] > [data-step-mark] { --step-knock: var(--step-fill); color: #fff; }
-  .step-cell[data-state="in_progress"] > [data-step-mark] { color: #161616; }
-  .step-cell:is([data-state="todo"], [data-state="skip"]) > [data-step-mark] { color: hsl(var(--muted-foreground)); }
 }
 @container (min-width: 700px) {
-  .step-map[data-solid="pairs"] { grid-template-columns: 1fr 1fr; gap: .875rem 1.5rem; }
+  .step-map[data-compact="pairs"] { grid-template-columns: 1fr 1fr; gap: .875rem 1.5rem; }
 }
 /* A phone gives the squares enough width for short step names such as "Design". */
-@container (max-width: 419px) { .step-map, .step-map[data-solid] { --step-name: 5.25rem; } }
-@media (forced-colors: active) {
-  .step-cell[data-state] > [data-step-mark] { --step-knock: Canvas; color: CanvasText !important; }
-}
+@container (max-width: 419px) { .step-map, .step-map[data-compact] { --step-name: 5.25rem; } }
+@media (forced-colors: active) { .step-cell > [data-step-mark] { color: CanvasText; } }
 @media (prefers-reduced-motion: reduce) { .step-cell { transition: none; } }
 
 /* A page a step links to. Pages without a background are written for white paper. */

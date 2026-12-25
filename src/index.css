@@ -3,7 +3,8 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
+  /* `.customer-look` shows a part of a dark staff screen the way customers see it. */
+  :root, .customer-look {
     --background: 216 53% 96%;
     --foreground: 220 24% 12%;
     --card: 0 0% 100%;
@@ -42,7 +43,7 @@
     --tone-blue: 224 76% 44%;
     --tone-indigo: 245 58% 48%;
     --tone-violet: 263 70% 46%;
-    /* Fills of the step map and its bars. Marks and words on top keep them readable without color. */
+    /* Lines of the step map and fills of its bars. Marks and words keep them readable without color. */
     --step-done: 165 82% 35%;
     --step-in-progress: 41 100% 47%;
     --step-check: 252 72% 59%;
@@ -66,7 +67,7 @@
   }
 
   @media (min-width: 768px) and (pointer: fine) {
-    :root {
+    :root, .customer-look {
       --control: 2rem;
       --control-sm: 1.75rem;
       --control-text: .8125rem;
@@ -174,6 +175,28 @@
   select option { color: hsl(var(--foreground)); background: hsl(var(--card)); }
   input[type="checkbox"] { accent-color: hsl(var(--primary)); }
 
+  /* What is chosen gets a line under it, never a filled background. The line is a border, so it
+     also shows in forced colors. */
+  .chosen-line { position: relative; }
+  .chosen-line::after {
+    content: "";
+    position: absolute;
+    inset-inline: .375rem;
+    bottom: 0;
+    border-bottom: 2px solid hsl(var(--primary));
+    border-radius: 1px;
+    pointer-events: none;
+  }
+  /* A chosen label turns bold. Its bold width is always kept free, so nothing beside it moves. */
+  .steady-label { display: inline-grid; }
+  .steady-label::after {
+    content: attr(data-label);
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    font-weight: 600;
+    user-select: none;
+  }
 
   /* Repeated rows and controls reuse their parent's material without another blur. */
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {

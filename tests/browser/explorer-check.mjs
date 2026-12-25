@@ -74,6 +74,7 @@ try { await capture("explorer", "Ticket Explorer harness", async () => {
   await add("Urgency","between");
   const slider=page.getByRole("slider").first(); await slider.focus(); await page.keyboard.press("End");
   await button("Apply").click(); await page.getByText("No Tickets match these filters.",{exact:true}).waitFor();
+  assert.equal(await page.getByRole("combobox",{name:"Rows per page"}).count(),0,"an empty Table has no pages to turn");
   await clearFilters();
   await dismissFilters(); await expectFilterCount(0);
   await button("Archives").click(); await summary("Page 1 of 3 · 55 Tickets");
@@ -100,6 +101,7 @@ try { await capture("explorer", "Ticket Explorer harness", async () => {
   await advance("Start work", "POS-0002", "In progress").waitFor();
   await page.setViewportSize({ width: 768, height: 1024 });
   await page.getByRole("table").waitFor();
+  assert.equal(await page.getByRole("combobox", { name: "Sort", exact: true }).count(), 0, "the column headings sort a wide Table");
   await advance("Start work", "POS-0002", "In progress").waitFor();
 
   const board = page.getByRole("region", { name: "Board", exact: true });
@@ -108,8 +110,10 @@ try { await capture("explorer", "Ticket Explorer harness", async () => {
   const shortcut = status => shortcuts.locator(`button[data-value="${status}"]`);
   async function expectPhoneShortcuts(group, labels) {
     assert.equal(await group.getByRole("button").count(), labels.length);
-    const boxes = await Promise.all(labels.map(async ([name, visibleLabel = name]) => {
-      const control = group.getByRole("button", { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, .*\\d+`) });
+    // A name starts with the words on the button, so people who say what they see can press it.
+    const boxes = await Promise.all(labels.map(async ([visibleLabel, fullLabel]) => {
+      const literal = text => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const control = group.getByRole("button", { name: new RegExp(`^${literal(visibleLabel)} \\d+${fullLabel ? `, ${literal(fullLabel)}` : ""}$`) });
       const [label, count] = (await control.innerText()).split("\n");
       assert.equal(label, visibleLabel);
       assert.match(count, /^\d+$/);
@@ -138,18 +142,21 @@ try { await capture("explorer", "Ticket Explorer harness", async () => {
     assert.ok(laneBox && box && box.x >= laneBox.x && box.x + box.width <= laneBox.x + laneBox.width, "the full status control fits in a five-column Board");
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
-  const drag = lane("new").getByRole("button", { name: "Drag ticket POS-0005", exact: true });
-  const source = await drag.boundingBox();
-  const destination = await lane("waiting").boundingBox();
-  assert.ok(source && destination);
-  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(destination.x + destination.width / 2, destination.y + 72, { steps: 20 });
-  await page.mouse.up();
-  await lane("waiting").locator("button[data-ticket-id='4']").waitFor();
-  assert.equal(await lane("new").locator("button[data-ticket-id='4']").count(), 0);
+  for (const [reference, id, status] of [["POS-0005", 4, "waiting"], ["POS-0003", 2, "done"]]) {
+    const drag = lane("new").getByRole("button", { name: `Drag ticket ${reference}`, exact: true });
+    await drag.scrollIntoViewIfNeeded();
+    const source = await drag.boundingBox();
+    const destination = await lane(status).boundingBox();
+    assert.ok(source && destination);
+    await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(destination.x + destination.width / 2, Math.max(destination.y, 0) + 72, { steps: 20 });
+    await page.mouse.up();
+    await lane(status).locator(`button[data-ticket-id='${id}']`).waitFor();
+    assert.equal(await lane("new").locator(`button[data-ticket-id='${id}']`).count(), 0);
+  }
 
-  const englishShortcuts = [["New"], ["Ack. (Acknowledged)", "Ack."], ["In progress"], ["Waiting for customer", "Waiting"], ["Resolved"]];
+  const englishShortcuts = [["New"], ["Ack.", "Acknowledged"], ["In progress"], ["Waiting", "Waiting for customer"], ["Resolved"]];
   for (const width of [1279, 1100, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await shortcut("new").click();
@@ -176,7 +183,7 @@ try { await capture("explorer", "Ticket Explorer harness", async () => {
   await page.setViewportSize({ width: 320, height: 720 });
   await expectPhoneShortcuts(shortcuts, englishShortcuts);
   await button("Language").click();
-  await expectPhoneShortcuts(page.getByRole("group", { name: "แสดงรายการตามสถานะ" }), [["ใหม่"], ["รับเรื่อง (รับเรื่องแล้ว)", "รับเรื่อง"], ["กำลังทำ (กำลังดำเนินการ)", "กำลังทำ"], ["รอข้อมูล (รอข้อมูลลูกค้า)", "รอข้อมูล"], ["แก้ไขแล้ว"]]);
+  await expectPhoneShortcuts(page.getByRole("group", { name: "แสดงรายการตามสถานะ" }), [["ใหม่"], ["รับเรื่อง", "รับเรื่องแล้ว"], ["กำลังทำ", "กำลังดำเนินการ"], ["รอข้อมูล", "รอข้อมูลลูกค้า"], ["แก้ไขแล้ว"]]);
   await button("Language").click();
 
   // Browse counts and capped indexed search have different denominators.

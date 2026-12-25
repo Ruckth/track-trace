@@ -70,6 +70,6 @@ test("the first load of each screen stays within its budget", async () => {
   never(first, "first script", [/src\/lib\/i18n/, /-copy\.ts$(?<!start-copy\.ts)/, /src\/components\/(?!ui\/spinner-class)/, /src\/features\/.*\.tsx$/, /@tanstack/, /@base-ui/, /tailwind-merge/, /node_modules\/sonner\//]);
   never(main, "sign-in", [/node_modules\/zod\//, /customer-portal/, /staff-workspace/]);
   never(customer, "customer workspace", [...onOpen, /staff-workspace/, /staff-board/, /project-dialogs/, /staff-asks/, /ticket-assignment/, /@dnd-kit/,
-    /staff-copy/, /staff-question-copy/, /routing-copy/, /step-copy/, /explorer-copy/, /shop-copy/, /shop-view/, /reward-copy/]);
-  never(staff, "staff workspace", [...onOpen, /customer-portal/, /staff-board/, /@dnd-kit/, /shop-copy/, /store-view/, /shop-page/]);
+    /staff-copy/, /staff-question-copy/, /routing-copy/, /step-copy/, /explorer-copy/, /line-copy/, /shop-copy/, /shop-view/, /reward-copy/]);
+  never(staff, "staff workspace", [...onOpen, /customer-portal/, /staff-board/, /@dnd-kit/, /line-copy/, /shop-copy/, /store-view/, /shop-page/]);
 });

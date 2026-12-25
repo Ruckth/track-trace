@@ -5,8 +5,8 @@ import type { StepCounts, StepState } from "../../shared/ticket-steps";
 
 const ring = <circle cx="6" cy="6" r="4.75" fill="none" stroke="currentColor" strokeWidth="1.5" />;
 const disc = <circle cx="6" cy="6" r="5.5" fill="currentColor" />;
-/** Lines inside a filled mark take the color behind it. The map sets it for its solid squares. */
-const knock = "var(--step-knock, Canvas)";
+/** Lines inside a filled mark take the color behind it. */
+const knock = "Canvas";
 /** What a square shows: the stored state, or that the customer has the question. */
 export type ShownState = StepState | "asked";
 const shapes: Record<ShownState, ReactNode> = {

@@ -54,7 +54,7 @@ export function FilterChoices<Value extends string>({ label, options, value, onC
     <fieldset className="min-w-0">
       <legend className="mb-1 text-control font-medium">{label}</legend>
       {options.map(option => (
-        <Choice key={option.value} type="radio" className="px-2 hover:bg-field has-[:checked]:bg-primary/10" name={name} value={option.value}
+        <Choice key={option.value} type="radio" className="px-2 hover:bg-field has-[:checked]:font-semibold" name={name} value={option.value}
           checked={value === option.value} onChange={() => onChange(option.value)}
           detail={option.count === undefined ? undefined : `(${option.count})`}>{option.label}</Choice>
       ))}
