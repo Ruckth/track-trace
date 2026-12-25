@@ -1547,9 +1547,9 @@ test("staff explorer keeps table and filters across indexed search, tag assignme
     assert.equal(archivedTicket?.lifecycle, "archived");
     assert.ok(archivedTicket?.archivedAt);
     assert.deepEqual(archivedTicket?.tagIds, assigned?.tagIds);
-    const showArchived = f.page.getByRole("button", { name: "Show archived", exact: true });
-    await showArchived.click();
-    assert.equal(await showArchived.getAttribute("aria-pressed"), "true");
+    await f.page.getByRole("button", { name: "Show archived", exact: true }).click();
+    await f.page.getByRole("heading", { level: 1, name: copy("en", "archive"), exact: true }).waitFor();
+    await f.page.getByRole("button", { name: copy("en", "detailBack"), exact: true }).waitFor();
     await f.page.getByRole("button", { name: new RegExp(`Open Ticket .*${name}`) }).click();
     const archived = f.page.getByRole("dialog").last();
     assert.equal(await archived.getByRole("button", { name: copy("en", "edit"), exact: true }).count(), 0);

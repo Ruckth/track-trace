@@ -155,7 +155,8 @@ export function CustomerPortal({ viewer, onLogout }: {
         </CustomerAccount>
       </Suspense>
     </Dialog>
-    <div className={cn("mx-auto py-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:py-5", ticket ? "max-w-6xl" : "max-w-3xl")}>
+    {/* On phones a notice covers the end of the page, so the last action can be scrolled above it. */}
+    <div className={cn("mx-auto py-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] max-sm:pb-24 sm:py-5", ticket ? "max-w-6xl" : "max-w-3xl")}>
       <h1 id="customer-tickets-heading" data-dialog-return-focus tabIndex={-1} className={cn("mb-2 scroll-mt-20 text-xl font-semibold tracking-tight text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:[&:not(:focus-visible)]:sr-only", ticket && "hidden lg:block")}>{t("yourTickets")}</h1>
       {draftStrip && composer.owner && composer.project
         ? <DraftStrip id="customer-draft-project" owner={composer.owner} project={composer.project} foreign={foreignDraft} busy={composer.busy}

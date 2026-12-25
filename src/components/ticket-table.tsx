@@ -72,7 +72,7 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
             {item.lifecycle === "archived" && <TicketPurgeEligibility archivedAt={item.archivedAt} blocked={"purgeBlocked" in item && item.purgeBlocked === true} />}</TableCell>
           <TableCell className="hidden xl:table-cell"><div className="min-w-24"><TicketTagList tags={item.tags ?? []} /></div></TableCell>
           <TableCell><div className="flex flex-wrap items-center gap-x-2 gap-y-0.5"><TicketStatusMark status={item.status} className="whitespace-nowrap" /><TicketStepFacts item={item} /><TicketCustomerReply item={item} /></div></TableCell>
-          <TableCell><TicketUrgency labelled score={item.urgencyScore} /></TableCell>
+          <TableCell><TicketUrgency score={item.urgencyScore} /></TableCell>
           <TableCell className="hidden whitespace-nowrap text-muted-foreground lg:table-cell">{formatDate(item.createdAt)}</TableCell>
           <TableCell className="hidden whitespace-nowrap text-muted-foreground 2xl:table-cell">{formatDate(item.updatedAt)}</TableCell>
           <TableCell className="[&_button]:whitespace-nowrap"><TicketRowAction item={item} busy={busy?.has(item._id)}
@@ -80,7 +80,7 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
         </TableRow>)}{!result.rows.length && <TableRow><TableCell colSpan={columns.length + 1} className="h-32 text-center text-muted-foreground">{emptyText}</TableCell></TableRow>}</TableBody>
       </Table>
     </Surface> : result.rows.length ? <TicketList>
-      {result.rows.map(item => <li key={item._id}><StaffTicketRow item={item} onSelect={onSelect} showUnscored
+      {result.rows.map(item => <li key={item._id}><StaffTicketRow item={item} onSelect={onSelect}
         onMove={(_id, status) => onMove(item, status)} onRestore={onRestore} busy={busy?.has(item._id)} /></li>)}
     </TicketList> : <EmptyState title={emptyText} />}
     {items.length > 0 && <nav aria-label={c.page} className="flex flex-wrap items-center justify-between gap-3">

@@ -1,5 +1,5 @@
 /** Staff only, and apart from project-controls.tsx so customers never download it. */
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { useCreateProject, useProjectMembers, useProjects } from "@/app/adapter";
 import { toast } from "sonner";
 import { Plus, Trash2, UsersRound } from "lucide-react";
@@ -22,6 +22,9 @@ import { Notice } from "@/components/ui/notice";
 import { Surface } from "@/components/ui/surface";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { ProjectSummary } from "@/lib/types";
+
+/** Names the notice, so that the next dialog can take it away instead of standing under it. */
+const PROJECT_CREATED = "project-created";
 
 export function NewProjectDialog({
   open,
@@ -60,7 +63,7 @@ export function NewProjectDialog({
     let createdKey: string | null = null;
     try {
       const project = await createProject({ name, key });
-      onProjectOpened(project.key, () => toast.success(t("projectCreated", { key: project.key })));
+      onProjectOpened(project.key, () => toast.success(t("projectCreated", { key: project.key }), { id: PROJECT_CREATED }));
       createdKey = project.key;
     } catch (error) {
       // Key errors, including a duplicate key, stay beside the field being corrected.
@@ -138,6 +141,9 @@ export function ProjectMembersDialog({
   const [link, setLink] = useInvitationLink(invitations);
   const [inviteFor, setInviteFor] = useState("");
   const [busy, setBusy] = useState(false);
+  const needsCheck = useId();
+
+  useEffect(() => { if (open) toast.dismiss(PROJECT_CREATED); }, [open]);
 
   async function run(work: () => Promise<void>) {
     setBusy(true);
@@ -193,9 +199,12 @@ export function ProjectMembersDialog({
         <Field label={t("inviteFor")} hint={t("inviteForHint")}>
           <Input value={inviteFor} maxLength={60} autoComplete="off" disabled={busy} onChange={event => setInviteFor(event.target.value)} />
         </Field>
-        <Button busy={busy} type="button" disabled={!eligible} onClick={() => void onInvite()}>
-          <Plus />{t("createInviteLink")}
-        </Button>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Button busy={busy} type="button" disabled={!eligible} aria-describedby={eligible || busy ? undefined : needsCheck} onClick={() => void onInvite()}>
+            <Plus />{t("createInviteLink")}
+          </Button>
+          {!eligible && !busy && <p id={needsCheck} className="text-xs text-muted-foreground">{s.inviteNeedsCheck}</p>}
+        </div>
         {link ? <Surface key={link.id} className="space-y-2" role="status" tabIndex={-1} ref={focusLink}>
           <output className="block break-all rounded border p-2 font-mono text-xs">{link.url}</output>
           <Button type="button" variant="outline" onClick={() => void navigator.clipboard.writeText(link.url).then(() => toast.success(t("linkCopied")), () => undefined)}>{t("copyLink")}</Button>

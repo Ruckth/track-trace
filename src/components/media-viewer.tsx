@@ -586,10 +586,11 @@ export const MediaViewer = forwardRef<
           <Button
             type="button"
             variant="outline"
+            hint={copy.inspectImage}
             onClick={() => setInspectOpen(true)}
           >
             <ZoomIn aria-hidden="true" />
-            {copy.inspectImage}
+            <span className="max-sm:sr-only">{copy.inspectImage}</span>
           </Button>
         )}
         {!mediaLocked && !readOnly && renderImageAction?.(selectedIndex)}

@@ -214,8 +214,10 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
       const text = event.clipboardData.getData("text").trim();
       if (!state.description && !link && /^https:\/\/\S+$/i.test(text) && addLink(text)) event.preventDefault();
     }} />;
+  const heldRow = `max-sm:col-[1/-1] ${requestReply ? "max-sm:row-start-3" : "max-sm:row-start-2"}`;
   // On a phone Send stands beside the words for everyone, where the keyboard cannot cover it.
-  const submitButton = <Button type="submit" busy={busy} size={customer ? "default" : "sm"} className={cn(sendAt === undefined && replyAction, !customer && "max-sm:col-start-2 max-sm:row-start-1")}
+  // "Send now" is wider, so there it joins the countdown below and the words keep their lines.
+  const submitButton = <Button type="submit" busy={busy} size={customer ? "default" : "sm"} className={cn(sendAt === undefined && replyAction, !customer && (sendAt === undefined ? "max-sm:col-start-2 max-sm:row-start-1" : cn("max-sm:justify-self-end", heldRow)))}
     disabled={sendAt === undefined && !busy && (!canSubmit || !hasReply || tooLong || linkField !== undefined || pickingPage || pickingEvidence)}>
     <Send aria-hidden className={sendAt === undefined ? undefined : "max-sm:hidden"} /><span className={sendAt === undefined ? "max-sm:sr-only" : undefined}>{sendAt === undefined ? t("sendReply") : words.sendNow}</span>
   </Button>;
@@ -341,7 +343,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     {/* Without a question to read, say what the team wants. */}
     {customer && needsAnswer && !question && (question === null || !ticket.latestReply?.awaitingCustomer) && <p className="px-1 text-sm">{t("threadTeamWaits")}</p>}
     {customer ? <div className="flex min-w-0 items-end gap-1">{attach}{cite}{addAddress}{message}{submitButton}</div>
-    : <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-1 gap-y-1.5">
+    : <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-1 gap-y-1.5 max-sm:grid-cols-[minmax(0,1fr)_var(--control)]">
     {message}
     {requestReply && <div className="col-span-2 flex flex-wrap items-center gap-x-2 gap-y-1">
       <Segmented label={staffCopy.replyKind} value={yesNo ? "yesno" : "written"} aria-describedby={extras || yesNo ? messageId + "-kind" : undefined}
@@ -358,7 +360,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
         {extras ? staffCopy.yesNoNoExtras : staffCopy.yesNoLimit(state.description.trim().length, ASK_LIMITS.prompt)}
       </p>}
     </div>}
-    <div className="flex flex-wrap items-center gap-1 max-sm:col-span-2">
+    <div className={cn("flex flex-wrap items-center gap-1", sendAt === undefined ? "max-sm:col-span-2" : heldRow)}>
       {sendAt !== undefined ? <HeldReply until={sendAt} onStop={() => { draft.dontSend(); textarea.current?.focus(); }} /> : <>
       {attach}{cite}{addAddress}
       {choosing && mediaEnabled && <Button type="button" size="sm" variant="ghost" className={replyAction} disabled={!canEdit} hint={t("threadAttachPage")} onClick={() => setPickingPage(true)}>

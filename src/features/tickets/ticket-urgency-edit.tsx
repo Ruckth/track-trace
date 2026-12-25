@@ -80,12 +80,12 @@ export function TicketUrgencyEdit({ ref, item, operations, onClose }: {
       event.stopPropagation();
       void cancel();
     }}>
-    <Field label={t("urgencyScore")} hint={`${t("urgencyScoreHint")} ${s.urgencyRule}`}
+    <Field label={t("urgencyScore")} hint={draft.valid ? `${t("urgencyScoreHint")} ${s.urgencyRule}` : undefined}
       error={draft.valid ? error && <span role="alert">{error}</span> : s.urgencyInvalid}>
       <Input autoFocus inputMode="numeric" type="number" min={1} max={100} step={1} value={value}
         aria-invalid={!draft.valid || undefined} aria-describedby={`${id}-band`} onChange={event => { setValue(event.target.value); setError(""); }} />
       <p id={`${id}-band`} aria-live="polite" className="text-control font-medium">
-        {s.urgencyBand(draft.valid ? c.bands[urgencyBand(draft.score)] : "—")}
+        {draft.valid ? s.urgencyBand(c.bands[urgencyBand(draft.score)]) : null}
       </p>
     </Field>
     {blocked && <div className="space-y-2 text-sm">

@@ -208,6 +208,15 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     clearTimeout(searchTimer.current);
     nav.withQuery(searchInput, action);
   };
+  /** Opens the archive or the open list. The button that did it is gone by then, so the focus goes to the title. */
+  const showList = (next: "archive" | undefined) => withSearch(() => {
+    void nav.setFilter(next);
+    requestAnimationFrame(() => document.getElementById("staff-results-heading")?.focus());
+  });
+  const discardDraft = () => {
+    composer.discard();
+    requestAnimationFrame(() => document.getElementById("staff-new-ticket")?.focus());
+  };
   const query = scopedQuery.trim();
   const filter = nav.filter;
   const showArchived = filter === "archive";
@@ -360,7 +369,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
         </div>}
         searchQuery={searchInput} searchRestore={searchRestore}
         newTicket={canCompose && <>
-          <Button type="button" className="px-2.5 sm:px-3" aria-describedby={composer.hasDraft && !composer.open ? "staff-draft-project" : undefined} aria-expanded={composer.open}
+          <Button type="button" id="staff-new-ticket" className="px-2.5 sm:px-3" aria-describedby={composer.hasDraft && !composer.open ? "staff-draft-project" : undefined} aria-expanded={composer.open}
             aria-label={composerLabel} hint={composerLabel} onClick={composer.show}>
             <Plus aria-hidden /><span className={composer.foreignDraft ? undefined : "max-sm:sr-only"}>{composerLabel}</span>
           </Button>
@@ -371,7 +380,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
       <div className="mx-auto w-full min-w-0 py-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] max-sm:pb-24 sm:pt-4">{/* On phones a notice covers the end of the page, so the last action can be scrolled above it. */}
         {composer.hasDraft && !composer.open && composer.owner && composer.project &&
           <DraftStrip id="staff-draft-project" owner={composer.owner} project={composer.project} foreign={composer.foreignDraft} busy={composer.busy}
-            onContinue={composer.show} onDiscard={composer.discard} onStartCurrent={composer.startCurrentProject} />}
+            onContinue={composer.show} onDiscard={discardDraft} onStartCurrent={composer.startCurrentProject} />}
         {!ticket && moves.recovery}
         {project === null ? <NoProjects headingId="staff-ticket-results" action={owner && legacyToolsEnabled ? <Button onClick={() => setTool("project")}>{t("newProject")}</Button> : undefined} /> :
           project === undefined ? <Loading id="staff-ticket-results" tabIndex={-1} rows={4} className="outline-none focus-visible:ring-2 focus-visible:ring-ring" /> : <>
@@ -383,19 +392,12 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
                 </p>}
               </div>
               <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1 lg:gap-1.5">
-                {/* Phones reach Archive from More › Show; the h1 names the open list and this returns to it. */}
-                {showArchived && <Button type="button" variant="outline" className="gap-1.5 px-2.5 lg:hidden"
-                  onClick={() => withSearch(() => {
-                    void nav.setFilter(undefined);
-                    requestAnimationFrame(() => document.getElementById("staff-results-heading")?.focus());
-                  })}>
+                {/* Phones reach Archive from More › Show; the h1 names the open list and "Back" returns to it. */}
+                {showArchived ? <Button type="button" variant="outline" className="gap-1.5 px-2.5" onClick={() => showList(undefined)}>
                   <ArrowLeft aria-hidden />{t("detailBack")}
+                </Button> : <Button type="button" variant="ghost" className="gap-1.5 px-2.5 text-muted-foreground max-lg:hidden" onClick={() => showList("archive")}>
+                  <Archive aria-hidden />{staffCopy.showArchived}
                 </Button>}
-                <Button type="button" variant="ghost" aria-pressed={showArchived}
-                  className={`gap-1.5 px-2.5 max-lg:hidden ${showArchived ? "border-primary font-semibold" : "text-muted-foreground"}`}
-                  onClick={() => withSearch(() => { void nav.setFilter(showArchived ? undefined : "archive"); })}>
-                  <Archive aria-hidden /><span className="max-sm:sr-only">{staffCopy.showArchived}</span>
-                </Button>
                 {!single && (!split || desktop) && <TicketFilterPopover key={project._id} activeCount={filterCount} onClear={clearFilters}>
                   <StaffFilterFields rules={rules} tags={tags}>
                     {!showArchived && <>

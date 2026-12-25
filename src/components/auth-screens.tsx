@@ -111,7 +111,7 @@ function previewUsername(value: string) {
 const LOCAL_FIXTURE_SIGN_IN = import.meta.env?.VITE_LOCAL_FIXTURE_SIGN_IN === "true";
 
 /** Staff sign in only with Google; the invitation decides who joins the team. */
-function ClerkSignIn({ invitation, customerPath }: { invitation?: string; customerPath?: string }) {
+function ClerkSignIn({ invitation, customerPath, label = "continueWithGoogle" }: { invitation?: string; customerPath?: string; label?: TranslationKey }) {
   const { t } = useI18n();
   const { signIn, flowError } = useGoogleSignIn();
   const fixture = useLocalFixtureSignIn();
@@ -144,7 +144,7 @@ function ClerkSignIn({ invitation, customerPath }: { invitation?: string; custom
     {flowError ? <Notice>{t("googleFlowFailed")}</Notice> : null}
     {error ? <Notice>{t(error)}</Notice> : null}
     <Button busy={busy} type="button" className="w-full" onClick={() => void start()}>
-      {t("continueWithGoogle")}
+      {t(label)}
     </Button>
     {LOCAL_FIXTURE_SIGN_IN && !customerPath ? <div className="space-y-2 rounded-xl border border-dashed border-border/80 bg-card/55 p-3">
       <p className="text-sm font-medium">{t("localFixtureSignIn")}</p>
@@ -297,7 +297,7 @@ export function CustomerJoinPage({ invitation, signedInAs, onSignOut, onExisting
     </AuthLayout>;
   }
   if (!signedInAs && !LOCAL_FIXTURE_SIGN_IN) return <AuthLayout title={t("joinTitle", { project })}>
-    <ClerkSignIn customerPath={APP_PATHS.customerJoin} />
+    <ClerkSignIn customerPath={APP_PATHS.customerJoin} label="joinContinue" />
     <a className={authLinkClass} href={APP_PATHS.customerLogin} onClick={event => followAuthLink(event, () => onExistingAccount(""))}>{t("haveAccountQuestion")}</a>
   </AuthLayout>;
   if (signedInAs === "staff") {

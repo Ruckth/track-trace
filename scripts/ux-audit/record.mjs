@@ -626,8 +626,7 @@ const flows = {
     await hit(page.getByRole("button", { name: t("restore") + " · " + reference, exact: true }));
     await page.getByText(reference + " · " + t("ticketRestored"), { exact: true }).waitFor();
     await shot("restore-notice");
-    if (phone) await hit(b("detailBack"));
-    else await hit(page.getByRole("button", { name: "Show archived", exact: true }));
+    await hit(b("detailBack"));
     await byRef(reference).waitFor();
     finish();
     await byRef(reference).scrollIntoViewIfNeeded();

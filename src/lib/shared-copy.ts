@@ -275,7 +275,7 @@ const en = {
   signIn: "Sign in",
   createAccount: "Create account",
   creatingAccount: "Creating account…",
-  haveAccountQuestion: "Already have an account?",
+  haveAccountQuestion: "Already have an account?", joinContinue: "Continue",
   noAccountQuestion: "No account yet?",
 
   // Customer portal
@@ -349,7 +349,6 @@ const en = {
   urgencyScore: "Urgency score",
   urgencyScoreShort: "Urgency {{score}}",
   urgencyUnscored: "Urgency has not been scored",
-  urgencyUnscoredShort: "Urgency —",
   urgencyScoreHint: "Enter a whole number from 1 to 100. Leave it blank to mark this Ticket unscored.",
   saveUrgency: "Save urgency",
   urgencySaved: "Urgency score updated",
@@ -889,7 +888,7 @@ const th: Record<keyof typeof en, string> = {
   signIn: "เข้าสู่ระบบ",
   createAccount: "สร้างบัญชี",
   creatingAccount: "กำลังสร้างบัญชี…",
-  haveAccountQuestion: "มีบัญชีอยู่แล้ว?",
+  haveAccountQuestion: "มีบัญชีอยู่แล้ว?", joinContinue: "ดำเนินการต่อ",
   noAccountQuestion: "ยังไม่มีบัญชี?",
 
   // Customer portal
@@ -963,7 +962,6 @@ const th: Record<keyof typeof en, string> = {
   urgencyScore: "คะแนนความเร่งด่วน",
   urgencyScoreShort: "เร่งด่วน {{score}}",
   urgencyUnscored: "ยังไม่ได้ให้คะแนนความเร่งด่วน",
-  urgencyUnscoredShort: "เร่งด่วน —",
   urgencyScoreHint: "กรอกจำนวนเต็มตั้งแต่ 1 ถึง 100 เว้นว่างไว้หากยังไม่ได้ให้คะแนน Ticket นี้",
   saveUrgency: "บันทึกความเร่งด่วน",
   urgencySaved: "อัปเดตคะแนนความเร่งด่วนแล้ว",
