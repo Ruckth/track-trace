@@ -8,13 +8,13 @@ import { Surface } from "@/components/ui/surface";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { type RoutingSettings, useRoutingActions, useRoutingSuggestionQueue } from "./adapters/convex";
-import { useRoutingCopy } from "./routing-copy";
+import { useRoutingSettingsCopy } from "./routing-settings-copy";
 
 export function RoutingSuggestions({ projectId, settings, openTicket }: {
   projectId: Id<"projects">; settings: RoutingSettings; openTicket: (id: Id<"tickets">) => void;
 }) {
   const { t, language, formatDate } = useI18n();
-  const copy = useRoutingCopy();
+  const copy = useRoutingSettingsCopy();
   const queue = useRoutingSuggestionQueue(projectId, settings.policy.policyGeneration);
   const actions = useRoutingActions();
   const [busy, setBusy] = useState<string>();
@@ -40,8 +40,10 @@ export function RoutingSuggestions({ projectId, settings, openTicket }: {
     finally { setBusy(undefined); }
   }
   return <div className="space-y-3">
+    <p className="text-sm text-muted-foreground">{copy.suggestionsIntro}</p>
     {queue.status === "LoadingFirstPage" ? <Loading />
-      : suggestions.length === 0 && <EmptyState title={copy.noSuggestions} />}
+      : suggestions.length === 0 && <EmptyState title={copy.noSuggestions}
+        hint={settings.policy.rules.length ? undefined : settings.owner ? copy.noRules : copy.noRulesStaff} />}
     <ul className="space-y-2">
       {suggestions.map(suggestion => <Surface as="li" key={suggestion.id} className="space-y-1">
         <Button type="button" variant="ghost" className="max-w-full whitespace-normal px-2 text-left text-primary underline-offset-4 hover:underline"

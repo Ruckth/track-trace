@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { useRouterState } from "@tanstack/react-router";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogFooter } from "@/components/ui/dialog";
@@ -38,7 +39,8 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
   const { language } = useI18n();
   const copy = useCopy(connectionCopy);
   const [team, setTeam] = useState(false);
-  const [projectId, setProjectId] = useState("");
+  const openKey = useRouterState({ select: state => new URLSearchParams(state.location.searchStr).get("project") });
+  const [chosenProject, setChosenProject] = useState<string>();
   const [combinationId, setCombinationId] = useState("");
   const [machineLabel, setMachineLabel] = useState("");
   const [hostId, setHostId] = useState("");
@@ -57,7 +59,8 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
   const { settings, keys, change } = useT3Connection(team);
   const release = settings?.release;
   const combination = release?.combinations.find(entry => entry.id === combinationId);
-  const project = settings?.projects.find(entry => entry._id === projectId);
+  const openProject = settings?.projects.find(entry => entry.key === openKey);
+  const project = chosenProject === undefined ? openProject : settings?.projects.find(entry => entry._id === chosenProject);
   const labels = { available: copy.active, expired: copy.expired, revoked: copy.revoked, unavailable: copy.unknown };
 
   function resetProof() {
@@ -87,7 +90,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
     setBusy(true);
     setProblem("");
     try {
-      const result = await change({ change: pending.change, proof: { code, challengeId: pending.challengeId } });
+      const result = await change({ change: pending.change, proof: { code: code.replace(/\s/g, ""), challengeId: pending.challengeId } });
       setCode("");
       if (!result.ok) {
         setProblem(copy.invalidProof);
@@ -122,10 +125,10 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
     }
   }
 
-  return <section className="mx-auto grid w-full max-w-3xl gap-6 p-4 sm:p-6" aria-label={copy.title}>
-    {settings && <p className="break-all text-sm text-muted-foreground">{settings.account}</p>}
+  return <section className="grid w-full gap-6" aria-label={copy.title}>
+    {settings && <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{settings.ticketKeys ? copy.intro(settings.account) : settings.account}</p>}
     {!settings && <Loading label={copy.loading} />}
-    {settings?.ticketKeys && <TicketKeyForm copy={copy} projects={settings.projects} busy={busy}
+    {settings?.ticketKeys && <TicketKeyForm copy={copy} projects={settings.projects} open={openProject} busy={busy}
       onIssue={next => { setTicketKey(true); setIntent(next); void challenge(next); }} />}
     {settings && !settings.ticketKeys && !settings.issuing && <p>{copy.unavailable}</p>}
     {settings?.issuing && release && <section className="grid gap-3" aria-label={copy.t3Title}>
@@ -138,7 +141,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
       }}>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={copy.project}>
-            <Select required value={projectId} onChange={event => setProjectId(event.target.value)}>
+            <Select required value={project?._id ?? ""} onChange={event => setChosenProject(event.target.value)}>
               <option value="">{copy.selectProject}</option>
               {settings.projects.map(item => <option key={item._id} value={item._id}>{item.name} · {item.key}</option>)}
             </Select>
@@ -218,7 +221,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
       {pending ? <form className="grid gap-3" onSubmit={apply}>
         <p>{copy.proof}</p>
         <Field label={copy.code}>
-          <Input type="password" value={code} required maxLength={128} autoComplete="off" onChange={event => setCode(event.target.value)} />
+          <Input className="font-mono" inputMode="numeric" autoComplete="one-time-code" value={code} required autoFocus onChange={event => setCode(event.target.value)} />
         </Field>
         {problem && <Notice>{problem}</Notice>}
         <DialogFooter busy={busy} onCancel={resetProof}>

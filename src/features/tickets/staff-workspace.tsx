@@ -162,6 +162,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   // The signed-in staff viewer and active Project list already gate routing navigation.
   // The routing panel and assignment editor subscribe to the full settings when used.
   const routing = useRoutingSettings(tool === "routing" ? project?._id : undefined);
+  const mayCloseRouting = useRef<() => Promise<boolean>>(null);
   // The T3 tool is a route, so the signed kit's settingsUrl opens it directly.
   const openTool = (next: ProjectTool) => {
     if (next === "t3") onT3Settings?.(true);
@@ -452,10 +453,9 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
       </div>
     </div>
 
-    <Dialog open={composer.open} mobileFullScreen dismissible={!composer.busy} initialFocus={() => document.getElementById("title")}
+    <Dialog open={composer.open} mobileFullScreen dismissible={composer.closable} initialFocus={() => document.getElementById("title")}
       onOpenChange={composer.setOpen} title={t("newTicket")} description={composer.project ? `${composer.project.name} (${composer.project.key})` : undefined}>
-      {composer.owner && <SubmitTicket key={composer.project?._id} draftOwner={composer.owner} active={composer.open} onSubmissionComplete={afterSubmit} />}
-      {composer.hasDraft && composer.owner && <DiscardTicketDraft busy={composer.busy} owner={composer.owner} onDiscard={composer.discard} />}
+      {composer.owner && <SubmitTicket key={composer.project?._id} draftOwner={composer.owner} active={composer.open} onSubmissionComplete={afterSubmit} onDiscard={composer.discard} />}
     </Dialog>
     {t3Settings && <Dialog open onOpenChange={() => onT3Settings?.(false)} title={t("connectT3")}>
       <Suspense fallback={toolLoading}><ConnectT3Code key={viewer.staffId} requestProof={requestT3Proof} /></Suspense>
@@ -471,9 +471,9 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
           onSelect={bot => onLineSettings?.(true, bot)} />
       </Suspense>
     </Dialog>}
-    {tool === "routing" && project && routing !== null && <Dialog open onOpenChange={() => setTool(null)} title={routingCopy.routing} mobileFullScreen>
+    {tool === "routing" && project && routing !== null && <Dialog open onOpenChange={async () => { if (await (mayCloseRouting.current?.() ?? true)) setTool(null); }} title={routingCopy.routing} mobileFullScreen>
       {routing === undefined ? toolLoading : <Suspense fallback={toolLoading}>
-        <RoutingWorkspace key={project._id} projectId={project._id} settings={routing} openTicket={id => {
+        <RoutingWorkspace key={project._id} projectId={project._id} settings={routing} mayClose={mayCloseRouting} openTicket={id => {
           setTool(null);
           onSelect(id);
         }} />

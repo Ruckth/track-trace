@@ -973,6 +973,10 @@ for (const language of ["en", "th"] as const) {
       await f.page.getByRole("menuitem", { name: copy(language, "healthTitle"), exact: true }).click();
       const dialog = f.page.getByRole("dialog", { name: copy(language, "healthTitle"), exact: true });
       const table = dialog.getByRole("table", { name: copy(language, "healthCounts") });
+      // What needs somebody comes first and is named.
+      const s = staffCopy[language];
+      await dialog.getByRole("heading", { name: `${s.healthSetup(1)} · ${s.healthFailedJobs(3)}`, exact: true }).waitFor();
+      await dialog.getByText(`${s.healthMissing(s.storageLabel)} ${s.storageEffect(false)}`, { exact: true }).waitFor();
       await dialog.locator("summary").filter({ hasText: copy(language, "healthCounts") }).click();
       await table.waitFor();
 

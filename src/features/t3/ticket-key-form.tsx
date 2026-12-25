@@ -12,14 +12,16 @@ import type { ConnectionCopy } from "./connection-copy";
 const DAYS = ["7", "30", "90"] as const;
 
 /** A key for an agent outside this Mac. It starts with the least it can do. */
-export function TicketKeyForm({ copy, projects, busy, onIssue }: {
-  copy: ConnectionCopy; projects: KeyProject[]; busy: boolean; onIssue: (change: ConnectionChange) => void;
+export function TicketKeyForm({ copy, projects, open, busy, onIssue }: {
+  copy: ConnectionCopy; projects: KeyProject[];
+  /** The Project on screen, chosen to start with. */
+  open?: KeyProject; busy: boolean; onIssue: (change: ConnectionChange) => void;
 }) {
-  const [chosen, setChosen] = useState("");
+  const [chosen, setChosen] = useState<string>();
   const [name, setName] = useState<string>(copy.agentName);
   const [permission, setPermission] = useState<TicketKeyPermission>("read");
   const [days, setDays] = useState<typeof DAYS[number]>("30");
-  const project = projects.find(item => item._id === chosen) ?? (projects.length === 1 ? projects[0] : undefined);
+  const project = chosen === undefined ? open ?? (projects.length === 1 ? projects[0] : undefined) : projects.find(item => item._id === chosen);
   return <Surface as="form" className="grid gap-4" onSubmit={event => {
     event.preventDefault();
     if (busy || !project || !name.trim()) return;
