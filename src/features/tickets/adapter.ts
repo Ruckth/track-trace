@@ -1,6 +1,6 @@
 import type { TicketAssignmentFilter } from "../../../shared/ticket-routing";
 import { useEffect, useMemo } from "react";
-import { mergeQueueLanes } from "@/lib/staff-ticket-queue";
+import { mergeQueueLanes } from "@/lib/queue-lanes";
 import { useStaffLanes } from "./lane-adapter";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";

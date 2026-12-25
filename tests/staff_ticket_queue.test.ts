@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mergeQueueLanes, planWaits, queueArrivals, queueNeighbors, rememberOrder, stableQueue, staffTicketActions } from "../src/lib/staff-ticket-queue";
+import { mergeQueueLanes } from "../src/lib/queue-lanes";
+import { planWaits, queueArrivals, queueNeighbors, rememberOrder, stableQueue, staffTicketActions } from "../src/lib/staff-ticket-queue";
 
 test("urgency ranking applies to the loaded subset and stays stable until refreshed", () => {
   const row = (_id: string, urgencyScore?: number, updatedAt = 0) => ({ _id, urgencyScore, updatedAt });
