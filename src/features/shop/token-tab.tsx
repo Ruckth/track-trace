@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { BOLTS_PER_TOKEN, RATE_VERSION, type CatalogueItem } from "../../../shared/shop-rules";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button, IconButton } from "@/components/ui/button";
+import { Section } from "@/components/ui/section";
 import { cn } from "@/lib/utils";
 import { ItemCard } from "./item-card";
 import { useShopCopy } from "./shop-copy";
@@ -46,7 +47,7 @@ export function TokenTab({ staffId, bolts, cards, locked, exchange, onBuy, onSho
       <h3 id="shop-swap" className="text-lg font-semibold">{copy.arcadeTokens}</h3>
       <p className="text-sm">{copy.tokensBody}</p>
       <p className="font-mono text-sm tabular-nums">{copy.rate(BOLTS_PER_TOKEN)}</p>
-      <div className="flex flex-col gap-3 border-t pt-3">
+      <Section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <IconButton variant="outline" label={copy.fewer} disabled={swap.tokens <= 1} onClick={() => set(swap.tokens - 1)}><Minus aria-hidden /></IconButton>
           <label htmlFor="shop-token-count" className="sr-only">{copy.tokensToGet}</label>
@@ -64,7 +65,7 @@ export function TokenTab({ staffId, bolts, cards, locked, exchange, onBuy, onSho
         <Button ref={swapButton} type="button" className="self-start" disabled={locked || (!swap.canSwap && !retrying)} onClick={() => { request.clear(); setConfirmation({ retry: retrying }); }}>
           {retrying ? copy.retrySwap(swap.tokens) : swap.canSwap ? copy.swapFor(swap.cost, swap.tokens) : copy.need("bolts", swap.need)}
         </Button>
-      </div>
+      </Section>
     </section>
     <section aria-labelledby="shop-cabinet" className="flex flex-col gap-2">
       <h3 id="shop-cabinet" className="text-sm font-semibold">{copy.cabinetThings}</h3>

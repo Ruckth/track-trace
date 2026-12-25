@@ -114,6 +114,8 @@ const dropAnimationConfig: DropAnimation = {
         opacity: "0.4",
       },
     },
+    // The dropped card glides over the one it becomes, which can be picked up again at once.
+    className: { dragOverlay: "pointer-events-none" },
   }),
 }
 

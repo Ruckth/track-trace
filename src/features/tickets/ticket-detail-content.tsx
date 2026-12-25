@@ -28,7 +28,7 @@ import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";
 import { TicketAssignment, TicketAssignmentButton } from "@/features/routing/ticket-assignment";
 import { TicketConversation, type AvailableMessageEvidence } from "./ticket-conversation";
 import { customerStateKeys, customerStateMark } from "./customer-ticket-row";
-import { LastChangeLine } from "./last-change-line";
+import { LastChange } from "./last-change-line";
 import { DetailEdit } from "./ticket-detail-edit";
 import { useTicketReplyDraft } from "./reply-drafts";
 import { TicketHistory } from "./ticket-history";
@@ -174,7 +174,8 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
     <TicketTagList tags={ticket.tags} />
     {archived && <p className="text-sm font-medium">{t("archivedOn", { date: formatDate(ticket.archivedAt ?? ticket.updatedAt) })}</p>}
     {staff && edit === "content" ? null : ticket.description ? <DescriptionWithTags text={ticket.description} annotations={annotations} onFocus={focusPin} />
-      : <p className="text-sm text-muted-foreground">{t("noDescription")}</p>}
+      // Files can say it all, so only a Ticket with neither is called empty.
+      : !ticket.media.length && <p className="text-sm text-muted-foreground">{t("noDescription")}</p>}
   </>;
 
   const urgencyText = ticket.urgencyScore === undefined ? explorerCopy.bands.unscored
@@ -220,8 +221,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
     {!archived && edit === "content" && <DetailEdit item={ticket} staff={staff} operations={operations} onClose={finishEdit} />}
     {props.role === "staff" ? <>
       {!archived && <StaffTicketRead key={ticket._id} id={ticket._id} />}
-      <StaffAsks ticket={ticket} facts={facts}>
-        {!archived && <LastChangeLine ticket={ticket} returnFocus={() => document.getElementById(props.heading)} />}
+      <StaffAsks ticket={ticket} facts={facts} lastChange={!archived && <LastChange ticket={ticket} returnFocus={() => document.getElementById(props.heading)} />}>
         {!archived && props.statusRecovery}
         {!archived && edit === "urgency" && <TicketUrgencyEdit ref={urgencyForm} item={ticket} operations={operations} onClose={finishEdit} />}
         <TicketAssignment ticket={ticket} open={assigning} />
@@ -264,11 +264,8 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
       </Disclosure>}
       <DisclosureRow className="-mx-2" parts={[
         { id: "pages", title: t("pagesTitle"), icon: <FileCode2 aria-hidden />, content: <div className="px-2"><Suspense fallback={<Loading />}><TicketPages ticket={ticket} staff={staff} onOpenPage={props.onOpenPage} /></Suspense></div> },
-        { id: "history", title: t("detailHistory"), icon: <History aria-hidden />, content: <div className="space-y-2 px-2">
-          <p className="text-xs text-muted-foreground">
-            {t("createdAt", { date: formatDate(ticket.createdAt) })} · {t("updatedOn", { date: formatDate(ticket.updatedAt) })}
-          </p>
-          <TicketHistory key={ticket._id} id={ticket._id} staff={staff} origin={ticket.origin} />
+        { id: "history", title: t("detailHistory"), icon: <History aria-hidden />, content: <div className="px-2">
+          <TicketHistory key={ticket._id} id={ticket._id} staff={staff} origin={ticket.origin} createdAt={ticket.createdAt} />
         </div> },
         ...(archived || !staff ? [] : [{ id: "more", title: t("detailActions"), icon: <Ellipsis aria-hidden />, content: <div className="space-y-3 px-2">
           <Disclosure lazy title={t("ticketTags")}><TicketTagEditor item={ticket} /></Disclosure>

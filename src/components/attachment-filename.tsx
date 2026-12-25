@@ -48,8 +48,8 @@ export function AttachmentFilename({ item, ticketTitle, position, onRename, disa
     <Popover open={draft !== null && !disabled} onOpenChange={setOpen}>
       {/* The name is the rename button, so a long name keeps the width a separate icon would take. */}
       <PopoverTrigger
-        render={<Button type="button" variant="ghost" size="sm" aria-label={renameLabel} hint={renameLabel}
-          className="h-auto max-w-full justify-start gap-1.5 whitespace-normal px-1.5 py-1 text-start font-medium" />}
+        render={<Button type="button" variant="ghost" size="sm" wrap aria-label={renameLabel} hint={renameLabel}
+          className="justify-start px-1.5 py-1" />}
         disabled={disabled}
       >
         <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{name}</span>
@@ -79,14 +79,14 @@ export function AttachmentFilename({ item, ticketTitle, position, onRename, disa
         ) : null}
         <div className="flex flex-wrap items-center gap-1">
           {suggestion && suggestion !== name && suggestion !== originalName ? (
-            <Button type="button" variant="ghost" size="sm" className="px-2 text-primary" onClick={() => {
+            <Button type="button" variant="text" size="sm" onClick={() => {
               setDraft(attachmentStem(suggestion, originalName));
               setInvalid(false);
               inputRef.current?.focus();
             }}>{t("useAttachmentName")}</Button>
           ) : null}
           {name !== originalName ? (
-            <Button type="button" variant="ghost" size="sm" className="px-2 text-primary" onClick={() => {
+            <Button type="button" variant="text" size="sm" onClick={() => {
               onRename(item.id);
               setOpen(false);
             }}>{t("restoreAttachmentName")}</Button>

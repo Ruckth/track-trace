@@ -114,7 +114,8 @@ function TicketListNotice({ inResults, archived }: { inResults?: boolean; archiv
   const [wasListed, setWasListed] = useState(inResults === true);
   useEffect(() => { if (inResults) setWasListed(true); }, [inResults]);
   const leftResults = wasListed && inResults === false;
-  return <div role="status" aria-live="polite" className={leftResults ? undefined : "sr-only"}>
-    {leftResults && <Notice tone="info" role={undefined}>{t(archived ? "detailArchivedOutsideResults" : "detailLeftResults")}</Notice>}
-  </div>;
+  // An archived Ticket shows its date and Restore, so there the news is for screen readers only.
+  return <p role="status" aria-live="polite" className={leftResults && !archived ? "text-xs text-muted-foreground" : "sr-only"}>
+    {leftResults && t(archived ? "detailArchivedOutsideResults" : "detailLeftResults")}
+  </p>;
 }

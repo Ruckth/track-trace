@@ -142,7 +142,7 @@ export function AnnotationList({
 
   return (
     <div className="space-y-1.5">
-      <p className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
+      <p className="text-control font-medium text-muted-foreground">
         {t("commentsOnMedia")}
       </p>
       {error ? (
@@ -271,7 +271,7 @@ export function AnnotationList({
       </ul>
       {!readOnly && deleted.length > 0 ? (
         <div className="space-y-1.5 pt-2">
-          <p className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
+          <p className="text-control font-medium text-muted-foreground">
             {t("recentlyDeleted")}
           </p>
           <ul className="divide-y">
@@ -353,7 +353,7 @@ export function AnnotationList({
         description={
           confirmDeleteNote
             ? allowDeleteRecovery
-              ? t("deleteCommentConfirm", { label: confirmDeleteNote.label })
+              ? t("deleteCommentConfirm")
               : copy.draftDeleteConfirm(confirmDeleteNote.label)
             : ""
         }

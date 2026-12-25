@@ -33,9 +33,11 @@ export function TicketAssignment({ ticket, open }: { ticket: Ticket; open: boole
   const [opened, setOpened] = useState(open);
   if (open && !opened) setOpened(true);
   if (!settings || !assignment) return null;
-  const shown = open || ticket.lifecycle !== "active";
+  const { value, events, needsReview } = assignment;
+  // Nobody had an archived Ticket: then there is nothing to say about it.
+  const shown = open || (ticket.lifecycle !== "active" && Boolean(value?.assignee || value?.area || value?.held || events.length || needsReview));
   return <>
-    {!shown && assignment.needsReview && <ReviewNotice />}
+    {!shown && needsReview && <ReviewNotice />}
     {(shown || opened) && <div hidden={!shown}><AssignmentEditor ticket={ticket} assignment={assignment} settings={settings} /></div>}
   </>;
 }
@@ -93,7 +95,7 @@ export function TicketAssignmentButton({ ticket, open, onToggle }: { ticket: Tic
     if (open) onToggle();
   }}>
     <HintTrigger hint={routing.assignee} render={<DropdownMenuTrigger aria-label={`${routing.assignee} · ${text}`}
-      render={<Button type="button" size="sm" variant="ghost" className={cn("min-w-0 whitespace-normal px-1.5 text-start", !current && "text-muted-foreground")} aria-busy={busy || undefined} />}>
+      render={<Button type="button" size="sm" variant="ghost" wrap className={cn("min-w-0 px-1.5", !current && "text-muted-foreground")} aria-busy={busy || undefined} />}>
       <UserRound aria-hidden className="text-muted-foreground" /><span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
     </DropdownMenuTrigger>} />
     <DropdownMenuContent align="start" className="w-60">

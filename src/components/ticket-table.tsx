@@ -1,5 +1,4 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, MoreHorizontal } from "lucide-react";
-import type { Id } from "@convex/_generated/dataModel";
 import { Button, IconButton } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -11,11 +10,10 @@ import { TicketList } from "./ticket-row";
 import { TicketStatusMark } from "./ticket-status-mark";
 import { TicketStepFacts } from "./ticket-step-facts";
 import { TicketUrgency } from "./ticket-urgency";
-import { TicketRowAction } from "./ticket-row-action";
+import { TicketRowAction, type MoveTicket, type RestoreTicket } from "./ticket-row-action";
 import { TicketPurgeEligibility } from "./ticket-purge-eligibility";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
-import type { TicketStatus } from "@/lib/types";
 import { TicketTagList } from "@/components/ticket-tags";
 import { useI18n } from "@/lib/i18n";
 import { useExplorerCopy } from "@/lib/explorer-copy";
@@ -27,8 +25,8 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
   items: ExplorerTicket[]; sort: ExplorerSort; onSort: (sort: ExplorerSort) => void;
   page: number; onPage: (page: number) => void; pageSize: number; onPageSize: (size: number) => void;
   onSelect: OpenTicket;
-  onMove: (item: ExplorerTicket, status: TicketStatus) => void;
-  onRestore: (id: Id<"tickets">) => void;
+  onMove: MoveTicket;
+  onRestore: RestoreTicket;
   busy?: ReadonlySet<string>;
   emptyText: string;
 }) {
@@ -73,12 +71,10 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
           <TableCell><TicketUrgency score={item.urgencyScore} /></TableCell>
           <TableCell className="hidden whitespace-nowrap text-muted-foreground lg:table-cell">{formatDate(item.createdAt)}</TableCell>
           <TableCell className="hidden whitespace-nowrap text-muted-foreground 2xl:table-cell">{formatDate(item.updatedAt)}</TableCell>
-          <TableCell className="[&_button]:whitespace-nowrap"><TicketRowAction item={item} busy={busy?.has(item._id)}
-            onMove={(_id, status) => onMove(item, status)} onRestore={onRestore} /></TableCell>
+          <TableCell className="[&_button]:whitespace-nowrap"><TicketRowAction item={item} busy={busy?.has(item._id)} onMove={onMove} onRestore={onRestore} /></TableCell>
         </TableRow>)}{!result.rows.length && <TableRow><TableCell colSpan={columns.length + 1} className="h-32 text-center text-muted-foreground">{emptyText}</TableCell></TableRow>}</TableBody>
       </Table> : result.rows.length ? <TicketList>
-      {result.rows.map(item => <li key={item._id}><StaffTicketRow item={item} onSelect={onSelect}
-        onMove={(_id, status) => onMove(item, status)} onRestore={onRestore} busy={busy?.has(item._id)} /></li>)}
+      {result.rows.map(item => <li key={item._id}><StaffTicketRow item={item} onSelect={onSelect} onMove={onMove} onRestore={onRestore} busy={busy?.has(item._id)} /></li>)}
     </TicketList> : <EmptyState title={emptyText} />}
     {items.length > 0 && <nav aria-label={c.page} className="flex flex-wrap items-center justify-between gap-3">
       <p aria-live="polite" className="text-sm text-muted-foreground">{c.page} <span className="font-medium text-foreground">{result.page}</span> {c.of} {result.pages} · {items.length} {c.results}</p>

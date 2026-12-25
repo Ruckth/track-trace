@@ -80,7 +80,7 @@ export function NewProjectDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)} title={t("newProject")} description={t("newProjectDescription")}>
+    <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)} title={t("newProject")}>
       <form className="space-y-4" onSubmit={(event) => void onSubmit(event)}>
         <Field label={t("projectName")}>
           <Input
@@ -94,7 +94,7 @@ export function NewProjectDialog({
             }}
           />
         </Field>
-        <Field label={t("projectKey")} hint={problem === s.keyRule ? undefined : s.keyRule} error={problem && <span role="alert">{problem}</span>}>
+        <Field label={t("projectKey")} error={problem && <span role="alert">{problem}</span>}>
           <Input className="font-mono uppercase"
             value={key}
             maxLength={10}
@@ -105,8 +105,8 @@ export function NewProjectDialog({
               setKeyError("");
             }}
           />
-          <span id="project-key-preview" aria-live="polite" className="block text-sm font-medium">
-            {problem ? null : example ? s.keyPreview(example) : s.keyInvalid}
+          <span id="project-key-preview" aria-live="polite" className="block text-xs text-muted-foreground">
+            {problem ? null : example ? s.keyPreview(example) : s.keyRule}
           </span>
         </Field>
         <DialogFooter busy={busy} onCancel={() => onOpenChange(false)}>

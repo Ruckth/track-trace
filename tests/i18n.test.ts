@@ -24,10 +24,8 @@ test("new customer portal and board screens are translated in both languages", (
     "staffSignIn",
     "customerSignIn",
     "customerSignUp",
-    "customerPortal",
     "newTicket",
     "myTicketsEmpty",
-    "deleteTicket",
     "stepDetails",
     "stepMedia",
     "stepReview",
@@ -36,9 +34,7 @@ test("new customer portal and board screens are translated in both languages", (
     "acknowledged",
     "boardStatusTabs",
     "ticketProgress",
-    "ticketStep",
     "urgencyScore",
-    "urgencyScoreShort",
     "urgencyUnscored",
     "saveUrgency",
     "versionConflict",
@@ -60,8 +56,8 @@ test("Thai is the default persisted language and English is retained", () => {
 });
 
 test("translations interpolate in Thai and English", () => {
-  assert.equal(translate("th", "ticketItems", { count: 3 }), "รายการแจ้งปัญหา 3 รายการ");
-  assert.equal(translate("en", "ticketItems", { count: 3 }), "3 Tickets");
+  assert.equal(translate("th", "loadedTickets", { count: 3 }), "โหลดแล้ว 3 Ticket");
+  assert.equal(translate("en", "loadedTickets", { count: 3 }), "3 Tickets loaded");
   assert.equal(translate("th", "description"), "รายละเอียด (ไม่บังคับ)");
   assert.equal(translate("en", "description"), "Description (optional)");
   assert.equal(translate("th", "noDescription"), "ไม่มีรายละเอียด");

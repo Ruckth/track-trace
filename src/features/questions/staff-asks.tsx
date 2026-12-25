@@ -33,10 +33,15 @@ const Facts = ({ children }: { children: ReactNode }) => <div className="flex mi
  * Customer questions in the staff Ticket detail. A new set starts at the end of the
  * Ticket's facts; what was asked and answered follows the Ticket's own words.
  */
-export function StaffAsks({ ticket, facts, children }: { ticket: Ticket; facts: ReactNode; children: ReactNode }) {
-  const plain = <><Facts>{facts}</Facts>{children}</>;
+export function StaffAsks({ ticket, facts, lastChange, children }: {
+  ticket: Ticket; facts: ReactNode;
+  /** Ends the facts: it comes and goes, and the rest stays where it is. */
+  lastChange?: ReactNode;
+  children: ReactNode;
+}) {
+  const plain = <><Facts>{facts}{lastChange}</Facts>{children}</>;
   if (!ticket.hasCustomerOwner || ticket.lifecycle !== "active") return plain;
-  return <Quiet key={ticket._id} fallback={plain}><AskBlock ticket={ticket} facts={facts}>{children}</AskBlock></Quiet>;
+  return <Quiet key={ticket._id} fallback={plain}><AskBlock ticket={ticket} facts={facts} lastChange={lastChange}>{children}</AskBlock></Quiet>;
 }
 
 function useNow() {
@@ -48,7 +53,7 @@ function useNow() {
   return now;
 }
 
-function AskBlock({ ticket, facts, children }: { ticket: Ticket; facts: ReactNode; children: ReactNode }) {
+function AskBlock({ ticket, facts, lastChange, children }: { ticket: Ticket; facts: ReactNode; lastChange?: ReactNode; children: ReactNode }) {
   const { t } = useI18n();
   const copy = useStaffQuestionCopy();
   const asks = useStaffAskList(ticket._id);
@@ -88,8 +93,8 @@ function AskBlock({ ticket, facts, children }: { ticket: Ticket; facts: ReactNod
 
   const shownDrafts = resolved ? [] : drafts;
   return <>
-    <Facts>{facts}{canCreate && <Button type="button" size="sm" variant="ghost" className="px-1.5 text-primary" ref={create}
-      onClick={() => setEditor({ content: emptyContent() })}><Plus aria-hidden />{copy.questions}</Button>}</Facts>
+    <Facts>{facts}{canCreate && <Button type="button" size="sm" variant="text" ref={create}
+      onClick={() => setEditor({ content: emptyContent() })}><Plus aria-hidden />{copy.questions}</Button>}{lastChange}</Facts>
     {children}
     {(confirmed || open.length > 0 || answered.length > 0 || shownDrafts.length > 0) && <section ref={section} tabIndex={-1} aria-label={copy.questions} className="space-y-2 outline-none">
       {confirmed && <p role="status" className="flex items-center gap-1.5 text-control font-medium text-tone-emerald"><ThumbsUp aria-hidden className="size-4 shrink-0" />{copy.confirmedFix}</p>}

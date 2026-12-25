@@ -169,7 +169,7 @@ test("a typed urgency score is asked about before it is lost", async () => {
     await score.fill("77");
     const kept = async (leave: () => Promise<unknown>) => {
       await leave();
-      await answer(page, /Discard unsaved changes/, "cancel");
+      await answer(page, copy("en", "discardTicketEdits"), "cancel");
       assert.equal(await score.inputValue(), "77");
     };
     await kept(() => score.press("Escape"));
@@ -178,7 +178,7 @@ test("a typed urgency score is asked about before it is lost", async () => {
     await kept(() => detail(page).getByRole("button", { name: copy("en", "detailNext"), exact: true }).click());
     await kept(() => page.locator(`#staff-ticket-results button[data-ticket-id="${second.id}"]`).click());
     await detail(page).getByRole("button", { name: copy("en", "detailNext"), exact: true }).click();
-    await answer(page, /Discard unsaved changes/, "confirm");
+    await answer(page, copy("en", "discardTicketEdits"), "confirm");
     await detail(page).getByRole("heading", { name: "Second row", exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally { await context.close(); }

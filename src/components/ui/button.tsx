@@ -13,6 +13,8 @@ const buttonVariants = cva(
         default: "border-transparent bg-primary text-primary-foreground hover:bg-primary/90 active:bg-primary/80",
         outline: "border-input/60 text-foreground hover:bg-muted",
         ghost: "border-transparent hover:bg-muted hover:text-foreground active:bg-muted",
+        // An action in a line of text: Undo, Change, Show all.
+        text: "border-transparent text-primary hover:bg-muted active:bg-muted",
         destructive: "border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/90 active:bg-destructive/80",
       },
       // Drawn small and as wide as the words. The touch-area class keeps 44 px for a finger.
@@ -23,8 +25,11 @@ const buttonVariants = cva(
         icon: "size-button shrink-0 p-0",
         "icon-sm": "size-button-sm shrink-0 p-0",
       },
+      // For words that can be long, such as names and answers. The button grows instead of being cut off.
+      wrap: { true: "whitespace-normal text-start leading-snug" },
     },
     compoundVariants: [
+      { variant: "text", size: ["default", "sm"], className: "px-1.5" },
       // Icons without an edge stand side by side in toolbars, so on phones each keeps its own 44 px.
       { variant: "ghost", size: "icon", className: "size-control" },
       { variant: "ghost", size: "icon-sm", className: "size-control-sm" },
@@ -47,11 +52,11 @@ interface ButtonProps
 }
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, busy = false, hint, onClick, children, ...props }, ref) => {
+  ({ className, variant, size, wrap, asChild = false, busy = false, hint, onClick, children, ...props }, ref) => {
     const shared = {
       ...props,
       ref,
-      className: cn(buttonVariants({ variant, size, className })),
+      className: cn(buttonVariants({ variant, size, wrap, className })),
       ...(busy && { "aria-busy": true, "aria-disabled": true }),
       // A blocked click also stops the implicit submit of a surrounding form.
       onClick: busy ? (event: React.MouseEvent<HTMLButtonElement>) => event.preventDefault() : onClick,

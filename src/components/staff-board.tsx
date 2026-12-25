@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Announcements, UniqueIdentifier } from "@dnd-kit/core";
 import { GripVertical } from "lucide-react";
 import { toast } from "sonner";
@@ -16,6 +16,7 @@ import {
   pointerFirstCollision,
 } from "@/components/reui/kanban";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { useStableAction } from "@/lib/use-stable-action";
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { Button, IconButton } from "@/components/ui/button";
@@ -23,6 +24,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import type { OpenTicket } from "@/components/staff-ticket-row";
 import { TicketCard } from "@/components/ticket-card";
+import type { MoveTicket } from "@/components/ticket-row-action";
 import { TicketStatusDot, TicketStatusMark } from "@/components/ticket-status-mark";
 import { statusMeta } from "@/components/ticket-status";
 import { cn } from "@/lib/utils";
@@ -139,10 +141,10 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
     const count = takeUnannouncedArrivals(projectId, arrivalKey ? arrivalKey.split(",") : []);
     if (count > 0) setArrivalNotice(s.arrivals(count));
   }, [arrivalKey, projectId, s]);
-  const openTicket: OpenTicket = (id, section) => {
+  const openTicket: OpenTicket = useStableAction((id, section) => {
     if (arrivals.includes(id)) { markArrivalOpened(projectId, id); setOpenedRevision(value => value + 1); }
     onSelect(id, section);
-  };
+  });
   const statusOf = (id: UniqueIdentifier | undefined): TicketStatus | null => {
     if (id === undefined) return null;
     const key = String(id);
@@ -204,6 +206,8 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
     const version = await onMoveCard(item, status);
     setPending(current => finishMove(current, item._id, operationId, version));
   }
+
+  const moveCard: MoveTicket = useStableAction(move);
 
   const sortControl = <label className="ml-auto flex items-center gap-1.5 text-xs font-medium text-muted-foreground">{s.sort}
     <Select className="w-auto" value={laneSort} onChange={event => setLaneSort(event.target.value === "urgency" ? "urgency" : "newest")}>
@@ -279,9 +283,10 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
               items={sortLane(columns[status], laneSort)}
               arrivals={arrivals}
               dropTarget={dragFrom !== null && dragFrom !== status}
-              saving={id => Boolean(pending[id] && pending[id].resultVersion === undefined)}
+              // Until the list has the confirmed move, the next one would be ignored.
+              saving={id => Boolean(pending[id] && !pending[id].observed)}
               onSelect={openTicket}
-              onMoveCard={move}
+              onMoveCard={moveCard}
               total={totals[status]}
               shown={shownByLane?.[status]}
               loaded={loadedByLane?.[status]}
@@ -332,7 +337,7 @@ function BoardColumn({
   status: TicketStatus;
   items: TicketSummary[];
   onSelect: OpenTicket;
-  onMoveCard: (item: TicketSummary, status: TicketStatus) => void;
+  onMoveCard: MoveTicket;
   /** Direct status actions are available even when the drag handle is hidden. */
   draggable: boolean;
   directMoves: boolean;
@@ -371,36 +376,8 @@ function BoardColumn({
             {draggable && dropTarget ? s.dropHere(label) : shown === undefined ? s.emptyLane(label) : c.loadedEmpty}
           </div>
         ) : (
-          items.map((item) => {
-            const itemBusy = Boolean(busy?.has(item._id) || saving(item._id));
-            return <KanbanItem key={item._id} value={item._id} disabled={itemBusy}>
-              {arrivals.includes(item._id) ? <p className="mb-1 text-xs text-muted-foreground">{t("liveArrival")}</p> : null}
-              <TicketCard
-                item={item}
-                directMoves={directMoves}
-                onSelect={onSelect}
-                busy={itemBusy}
-                onMove={(_id, next) => void onMoveCard(item, next)}
-                handle={
-                  draggable ? (
-                    <KanbanItemHandle
-                      render={(props) => (
-                        <IconButton
-                          {...props}
-                          size="sm"
-                          aria-disabled={itemBusy || undefined}
-                          className="cursor-grab touch-none text-muted-foreground hover:bg-transparent hover:text-foreground active:cursor-grabbing aria-disabled:cursor-progress"
-                          label={t("dragTicket", { ticket: formatTicketNumber(item.ticketNumber, item.projectKey) })}
-                        >
-                          <GripVertical aria-hidden />
-                        </IconButton>
-                      )}
-                    />
-                  ) : undefined
-                }
-              />
-            </KanbanItem>;
-          })
+          items.map(item => <LaneTicket key={item._id} item={item} arrived={arrivals.includes(item._id)} draggable={draggable} directMoves={directMoves}
+            busy={Boolean(busy?.has(item._id) || saving(item._id))} onSelect={onSelect} onMove={onMoveCard} />)
         )}
         {page && (page.status === "CanLoadMore" || loadingMore) ? <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant="outline" busy={loadingMore} onClick={() => page.loadMore(20)}>{loadingMore ? s.loadingOlder : t("loadOlder")}</Button>
@@ -409,6 +386,30 @@ function BoardColumn({
       </KanbanColumnContent>
     </KanbanColumn>
   );
+}
+
+/** One Ticket in a lane. Its props stay the same until the Ticket itself changes, so a long lane is not drawn again for one move. */
+function LaneTicket({ item, arrived, busy, draggable, directMoves, onSelect, onMove }: {
+  item: TicketSummary;
+  arrived: boolean;
+  busy: boolean;
+  draggable: boolean;
+  directMoves: boolean;
+  onSelect: OpenTicket;
+  onMove: MoveTicket;
+}) {
+  const { t } = useI18n();
+  const card = (handle?: ReactNode) => <>
+    {arrived && <p className="mb-1 text-xs text-muted-foreground">{t("liveArrival")}</p>}
+    <TicketCard item={item} directMoves={directMoves} onSelect={onSelect} busy={busy} onMove={onMove} handle={handle} />
+  </>;
+  // One lane at a time has nowhere to drag to.
+  if (!draggable) return <div className={cn(busy && "opacity-50")}>{card()}</div>;
+  return <KanbanItem value={item._id} disabled={busy}>
+    {card(<KanbanItemHandle render={props => <IconButton {...props} size="sm" aria-disabled={busy || undefined}
+      className="cursor-grab touch-none text-muted-foreground hover:bg-transparent hover:text-foreground active:cursor-grabbing aria-disabled:cursor-progress"
+      label={t("dragTicket", { ticket: formatTicketNumber(item.ticketNumber, item.projectKey) })}><GripVertical aria-hidden /></IconButton>} />)}
+  </KanbanItem>;
 }
 
 function MoveObservation({ entry, onObserve }: {

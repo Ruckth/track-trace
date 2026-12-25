@@ -9,8 +9,8 @@ import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
 import type { Ticket } from "@/lib/types";
 import { useTicketActivity, useTicketTags } from "./adapter";
 
-export function TicketHistory({ id, staff, origin }: { id: Id<"tickets">; staff: boolean; origin: Ticket["origin"] }) {
-  const { t, language } = useI18n();
+export function TicketHistory({ id, staff, origin, createdAt }: { id: Id<"tickets">; staff: boolean; origin: Ticket["origin"]; createdAt: number }) {
+  const { t, language, formatDate } = useI18n();
   const copy = useCopy(ticketHistoryCopy);
   const { ticketActivity, annotationActivity, mediaEnabled } = useTicketActivity(id);
   const includeTags = staff && ticketActivity.results.some(event => event.action === "tags_changed");
@@ -40,28 +40,25 @@ export function TicketHistory({ id, staff, origin }: { id: Id<"tickets">; staff:
 
   const customerWords: Partial<Record<string, string>> = staff ? {} : { created: origin === "customer" ? copy.sentByYou : copy.openedByTeam, edited: copy.textChanged };
 
-  return <div className="space-y-3">
-    {staff && <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-      <span>{t("recentTicketEvents")}</span>
-      {mediaEnabled && <span>{copy.recentNotes}</span>}
-    </div>}
+  return <div className="space-y-2">
+    {/* Until the older events are loaded, nothing below says when the Ticket was made. */}
+    {!ticketActivity.results.some(event => event.action === "created") && <p className="text-xs text-muted-foreground">{t("createdAt", { date: formatDate(createdAt) })}</p>}
     {events.length ? <ol className="divide-y">
       {events.map((entry, index) => {
         const timestamp = entry.event.createdAt;
         const date = day.format(timestamp);
-        return <li key={entry.event._id} className="break-words py-2 text-sm">
+        return <li key={entry.event._id} className="break-words py-1.5 text-sm">
           {(index === 0 || day.format(events[index - 1].event.createdAt) !== date) &&
-            <h3 className="mb-2 font-semibold">{date}</h3>}
+            <h3 className="mb-1 font-semibold">{date}</h3>}
+          <time dateTime={new Date(timestamp).toISOString()} title={full.format(timestamp)} className="float-end ms-3 text-xs leading-5 tabular-nums text-muted-foreground">
+            <span className="sr-only">{full.format(timestamp)}</span>
+            <span aria-hidden="true">{time.format(timestamp)}</span>
+          </time>
           {staff && <span className="mr-2 text-xs text-muted-foreground">{copy[entry.event.actorRole ?? "unknown"]}
             {entry.kind === "ticket" && entry.event.keyName ? ` · ${copy.key} ${entry.event.keyName}` : ""}</span>}
           {entry.kind === "ticket"
             ? <TicketActivityEntry event={entry.event} label={customerWords[entry.event.action]} tags={tags} tagsLoading={includeTags && tags === undefined} />
             : <AnnotationActivityEntry event={entry.event} />}
-          <time dateTime={new Date(timestamp).toISOString()} title={full.format(timestamp)}
-            className="block text-xs leading-5 text-muted-foreground">
-            <span className="sr-only">{full.format(timestamp)}</span>
-            <span aria-hidden="true">{time.format(timestamp)}</span>
-          </time>
         </li>;
       })}
     </ol> : <p>{t("detailNoHistory")}</p>}

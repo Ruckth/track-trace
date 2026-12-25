@@ -33,7 +33,7 @@ export function TicketsExample() {
   const { t } = useI18n();
   const [selected, setSelected] = useState<string>(tickets[1]._id);
   const [log, setLog] = useState("");
-  const move = (id: Id<"tickets">, status: TicketStatus) => setLog(current => `${current}${id}:${status} `);
+  const move = (item: TicketSummary, status: TicketStatus) => setLog(current => `${current}${item._id}:${status} `);
   return <>
     <div className="flex flex-wrap items-center gap-2">
       {statuses.map(status => <TicketStatusMark key={status.value} status={status.value} label={t(status.labelKey)} />)}

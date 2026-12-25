@@ -46,7 +46,7 @@ export function RoutingSuggestions({ projectId, settings, openTicket }: {
         hint={settings.policy.rules.length ? undefined : settings.owner ? copy.noRules : copy.noRulesStaff} />}
     <Rows>
       {suggestions.map(suggestion => <li key={suggestion.id} className="space-y-1 py-3">
-        <Button type="button" variant="ghost" className="max-w-full whitespace-normal px-2 text-left text-primary underline-offset-4 hover:underline"
+        <Button type="button" variant="text" wrap className="-ms-1.5"
           onClick={() => openTicket(suggestion.ticketId)}>
           {formatTicketNumber(suggestion.ticketNumber, suggestion.projectKey)} · {suggestion.title}
         </Button>

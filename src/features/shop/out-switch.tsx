@@ -1,5 +1,5 @@
 import { Choice } from "@/components/ui/choice";
-import { Rows } from "@/components/ui/section";
+import { Rows, Section } from "@/components/ui/section";
 import { toast } from "sonner";
 import type { ShopProgress } from "../../../shared/shop-contracts";
 import { useShopCopy } from "./shop-copy";
@@ -42,7 +42,7 @@ export function Wardrobe({ progress, pending, onSetOut }: { progress: ShopProgre
   const copy = useShopCopy();
   const rows = wardrobe(progress);
   if (!rows.length) return null;
-  return <section aria-labelledby="shop-wardrobe" className="mt-5 space-y-2 border-t pt-4">
+  return <Section as="section" aria-labelledby="shop-wardrobe" className="mt-5 space-y-2">
     <h3 id="shop-wardrobe" className="text-sm font-medium">{copy.outfit}</h3>
     <Rows>
       {rows.map(row => <li key={row.item.itemId} className="flex min-h-control items-center justify-between gap-3 px-3 py-1">
@@ -50,5 +50,5 @@ export function Wardrobe({ progress, pending, onSetOut }: { progress: ShopProgre
         <OutSwitch row={row} version={versionOf(progress, row.item.itemId)} pending={pending.get(row.item.itemId)} onSetOut={onSetOut} />
       </li>)}
     </Rows>
-  </section>;
+  </Section>;
 }

@@ -30,6 +30,4 @@ test("the progress bar labels interpolate every value in both languages", () => 
   for (const part of ["TKT-0007", "2", "5", "25"]) {
     assert.match(thai, new RegExp(part), `Thai progress label is missing ${part}`);
   }
-  assert.equal(translate("en", "ticketStep", { step: 2, total: 5 }), "Step 2/5");
-  assert.match(translate("th", "ticketStep", { step: 2, total: 5 }), /2\/5/);
 });

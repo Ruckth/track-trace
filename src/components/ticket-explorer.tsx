@@ -9,6 +9,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { TicketFilterPopover } from "@/components/ticket-filter-popover";
 import { StaffTicketRow, type OpenTicket } from "@/components/staff-ticket-row";
 import { TicketList } from "@/components/ticket-row";
+import type { RestoreTicket } from "@/components/ticket-row-action";
 import { TicketUrgency } from "@/components/ticket-urgency";
 import { createFilterQuery, createFilterRule } from "@/components/reui/filters/filters-query";
 import type { FilterQuery } from "@/components/reui/filters/filters-types";
@@ -105,7 +106,7 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
   loading: boolean; searchHasMore?: boolean; archiveSearchHasMore?: boolean;
   onSelect: OpenTicket;
   onMove: (item: TicketSummary, status: TicketStatus) => Promise<number | null>;
-  onRestore: (id: Id<"tickets">) => void;
+  onRestore: RestoreTicket;
   workspace?: Workspace;
   /** Rules owned by the staff toolbar. The standalone Explorer owns its own. */
   filters?: TicketFilterRules;
@@ -198,7 +199,7 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
   const fallback = <Loading rows={4} />;
   const list = (rows: TicketSummary[]) => <TicketList>{rows.map(item => <li key={item._id}>
     <StaffTicketRow item={item} onSelect={onSelect} selected={item._id === selectedId} busy={workspace?.busy.has(item._id)}
-      onMove={(_id, status) => { void onMove(item, status); }} onRestore={onRestore} />
+      onMove={onMove} onRestore={onRestore} />
   </li>)}</TicketList>;
 
   const showQueueRefresh = workspace && view === "queue" && !search && !showArchived && !empty;

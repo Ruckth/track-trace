@@ -119,7 +119,7 @@ test("customer merges a stale edit, archives, and brings it back", { timeout: 60
     const leaves = [() => topic.press("Escape"), () => page.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).click()];
     for (const leave of leaves) {
       await leave();
-      await answer(page, /Discard unsaved changes/, "Escape");
+      await answer(page, copy("en", "discardTicketEdits"), "Escape");
       assert.equal(await topic.inputValue(), "Local draft title");
       assert.equal(new URL(page.url()).searchParams.get("ticket"), id);
       assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.id), leave === leaves[0] ? "customer-edit-title" : copy("en", "detailBack", {}, "customer"), "Escape returns focus to where the question started");
@@ -552,7 +552,7 @@ test("customer thread quotes exact files, notes and saved video moments via keyb
     // 5. Customer Recent history excludes internal urgency changes.
     const historyEntries = await openPart(customer.page, copy("en", "detailHistory"));
     await historyEntries.getByText("You sent this", { exact: true }).waitFor();
-    assert.equal(await historyEntries.getByText(copy("en", "actionUrgencyChanged"), { exact: true }).count(), 0);
+    assert.equal(await historyEntries.getByText(/urgency/i).count(), 0);
     assert.equal(await historyEntries.getByText(copy("en", "actionAnnotationChanged"), { exact: true }).count(), 0);
     assert.equal(await historyEntries.locator("ol time").count(), 4, "keeps three note events plus Ticket creation");
     assert.equal(customer.uploads(), 0);
@@ -1527,7 +1527,7 @@ test("staff explorer keeps table and filters across indexed search, tag assignme
     const reference = formatTicketNumber(created.ticket.ticketNumber, created.ticket.projectKey);
     const confirm = f.page.getByRole("alertdialog", { name: `Archive ${reference}?`, exact: true });
     await archiveTrigger.click();
-    await confirm.getByText("Archive this Ticket? It can be restored for 30 days.", { exact: true }).waitFor();
+    await confirm.getByText(copy("en", "archiveConfirm"), { exact: true }).waitFor();
     await confirm.getByRole("button", { name: copy("en", "cancel"), exact: true }).click();
     await confirm.waitFor({ state: "hidden" });
     await archiveTrigger.focus();

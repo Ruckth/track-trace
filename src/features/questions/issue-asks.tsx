@@ -54,7 +54,7 @@ export function FixedCheck({ ticket, children }: { ticket: Ticket; children?: Re
     {check ? <div role="group" aria-label={copy.isItFixed} className="flex flex-wrap items-center gap-1.5">
       <GivenAnswer answer={check} locked={answerState(check, ticket) === "locked"} busy={quick.busy(ticket._id)} onAnswer={yes => quick.fixed(ticket, yes, check.row)} />
     </div> : ticket.status === "done" && !checking && <div className="flex flex-wrap items-center gap-1.5">
-      <Button type="button" size="sm" variant="ghost" className="-ms-2 text-primary" busy={quick.busy(ticket._id)}
+      <Button type="button" size="sm" variant="text" className="-ms-1.5" busy={quick.busy(ticket._id)}
         onClick={() => void quick.fixed(ticket, false)}><RotateCcw aria-hidden />{copy.happenedAgain}</Button>
       {children}
     </div>}

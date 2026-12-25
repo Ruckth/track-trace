@@ -1,15 +1,13 @@
 import type { ReactNode } from "react";
-import type { Id } from "@convex/_generated/dataModel";
 import type { OpenTicket } from "@/components/staff-ticket-row";
 import { TicketCustomerReply } from "@/components/ticket-customer-reply";
 import { TicketCounts, TicketUpdated } from "@/components/ticket-facts";
 import { stretchedTarget } from "@/components/ticket-row";
-import { TicketRowAction } from "@/components/ticket-row-action";
+import { TicketRowAction, type MoveTicket } from "@/components/ticket-row-action";
 import { TicketStepFacts } from "@/components/ticket-step-facts";
 import { TicketTagList } from "@/components/ticket-tags";
 import { TicketUrgency } from "@/components/ticket-urgency";
 import { useI18n } from "@/lib/i18n";
-import type { TicketStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type { TicketSummary } from "../../shared/ticket-contracts";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
@@ -18,7 +16,7 @@ import { formatTicketNumber } from "../../shared/ticket-numbers";
 export function TicketCard({ item, onSelect, onMove, handle, busy = false, directMoves = false }: {
   item: TicketSummary;
   onSelect: OpenTicket;
-  onMove?: (id: Id<"tickets">, status: TicketStatus) => void;
+  onMove?: MoveTicket;
   handle?: ReactNode;
   busy?: boolean;
   directMoves?: boolean;

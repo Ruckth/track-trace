@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/lib/i18n";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { canMarkupImage, type PendingMedia } from "@/lib/types";
-import { Pencil, SlidersHorizontal } from "lucide-react";
+import { Brush, SlidersHorizontal } from "lucide-react";
 import { lazy, Suspense, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import type { MediaViewerHandle } from "@/components/media-viewer";
@@ -239,6 +239,8 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
     </>}
   </section>;
 
+  const discard = onDiscard && hasContent && <DiscardTicketDraft quiet busy={busy} owner={owner} onDiscard={onDiscard} />;
+
   // Holds the empty picker's height while the upload setting and the picker load, so the dialog and its close button stay still.
   const pickerLoading = <Loading className="min-h-[calc(var(--button)+1.75rem)]" />;
   return <>
@@ -248,7 +250,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
       </h3>}
       {(!guided || currentStep === 1) && <div className="space-y-3 sm:space-y-4">
         <Field id={titleId} label={t("topic")} error={titleError}
-          action={role === "customer" && !guided && !busy && <Button type="button" size="sm" variant="ghost" className="text-primary" onClick={() => goTo(1)}>
+          action={role === "customer" && !guided && !busy && <Button type="button" size="sm" variant="text" onClick={() => goTo(1)}>
             {local("Step by step", "ทีละขั้น")}
           </Button>}>
           <Input disabled={editsDisabled} value={title} required aria-invalid={titleInvalid || undefined}
@@ -265,16 +267,16 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
             onChange={event => { setDescription(event.target.value); if (descriptionInvalid) setIssue(null); }} />
           {descriptionCounter && <p id={`${descriptionId}-length`} className="text-xs text-muted-foreground">{local(`${description.length} of ${DESCRIPTION_MAX_LENGTH} characters`, `${description.length} จาก ${DESCRIPTION_MAX_LENGTH} ตัวอักษร`)}</p>}
         </Field>
-        {guided && hasOptions && <DisclosureRow className="-mx-2" parts={[options]} />}
       </div>}
       {mediaEnabled !== false && (!guided || currentStep === 2) && <div id={mediaId} role="group" aria-label={t("stepMedia")} tabIndex={-1} className="space-y-2">
         {mediaEnabled ? <MediaUploadField fallback={pickerLoading} items={items} ticketTitle={title} onRenameAttachment={owner.renameAttachment} onItemsChange={setItems} onFilesAdded={owner.addFiles}
           onEditImage={setEditingItem} onPreviewItem={openMedia} onRequestRemove={requestPendingItemRemoval}
           annotationCounts={annotationCounts} disabled={!active || editsDisabled} /> : pickerLoading}
-        {items.length ? <p className="text-sm leading-5 text-muted-foreground">{annotations.length ? t("pinSummary", { count: annotations.length }) : t("pinHint")}</p> : null}
+        {/* Each file says how many notes it has, so the hint goes once somebody knows how. */}
+        {items.length > 0 && !annotations.length && <p className="text-control text-muted-foreground">{t("pinHint")}</p>}
       </div>}
-      {!guided && hasOptions && <DisclosureRow className="-mx-2" parts={[options]} />}
       {guided && currentStep === 3 && review}
+      {hasOptions && (!guided || currentStep === 1) ? <DisclosureRow className="-mx-2" parts={[options]}>{discard}</DisclosureRow> : discard && <div className="flex">{discard}</div>}
       {/* Focus scrolls it into view, clear of the buttons that stay at the bottom on phones. */}
       {failed && <Notice ref={errorSummary} className="max-sm:scroll-mb-24" tabIndex={-1} role="group" aria-labelledby={`${titleId}-submit-result`}>
         <div id={`${titleId}-submit-result`}>
@@ -285,7 +287,6 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
             : local("Your draft is still here. You can try again.", "ฉบับร่างยังอยู่ คุณลองอีกครั้งได้")}</p>}
         </div>
       </Notice>}
-      {onDiscard && hasContent && <div><DiscardTicketDraft busy={busy} owner={owner} onDiscard={onDiscard} /></div>}
       <div className="composer-footer bg-background sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t px-4 py-1.5 sm:static sm:mx-0 sm:mb-0 sm:border-t-0 sm:px-0 sm:pb-0">
         {busy && <p role="status" className="basis-full text-sm font-medium">
           {stalled ? <StalledNote uploading={stage === "upload"} /> : stage === "upload" ? local("Uploading attachments…", "กำลังอัปโหลดไฟล์แนบ…")
@@ -311,7 +312,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
           const item = items[index];
           return item && canMarkupImage(item.file)
             ? <Button type="button" variant="outline" onClick={() => setEditingItem(item)}>
-                <Pencil aria-hidden="true" />{t("editDraftImage")}
+                <Brush aria-hidden="true" />{t("editDraftImage")}
               </Button>
             : null;
         }}

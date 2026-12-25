@@ -100,7 +100,7 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenPage, o
     <h3 id={id} className="sr-only">{t("ticketConversation")}</h3>
     {role === "customer" && <div className="pb-2"><Post label={t(ticket.origin === "staff" ? "threadTeam" : "threadYou")} role={ticket.origin} at={ticket.createdAt}>
       {children}
-      {openingMedia.length > 0 && <Button type="button" variant="ghost" className="-ms-2 h-auto whitespace-normal px-2" aria-label={t("detailMedia", { count: openingMedia.length })}
+      {openingMedia.length > 0 && <Button type="button" variant="ghost" wrap className="-ms-2 px-2" aria-label={t("detailMedia", { count: openingMedia.length })}
         onClick={() => onOpenMedia(openingMedia[0].key)}>
         <MediaThumbs media={openingMedia} />{openingMedia.length > 1 && openingMedia.length}
       </Button>}
@@ -266,7 +266,7 @@ function MessageEvidence({ evidence, onOpen }: {
 
 function ReplyMedia({ file, open }: { file: MediaItem; open: () => void }) {
   const { t } = useI18n();
-  return <Button type="button" variant="outline" className="max-w-full justify-start whitespace-normal text-start" onClick={open} aria-label={t("threadOpenAttachment", { name: file.name })}>
+  return <Button type="button" variant="outline" wrap className="justify-start" onClick={open} aria-label={t("threadOpenAttachment", { name: file.name })}>
     {file.type.startsWith("image/") ? <img src={file.url} width={56} height={40} loading="lazy" alt="" className="h-10 w-14 shrink-0 rounded object-cover" />
       : <PlayCircle aria-hidden />}
     <span className="min-w-0 [overflow-wrap:anywhere]">{file.name}</span>

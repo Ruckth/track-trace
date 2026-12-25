@@ -76,7 +76,24 @@ score per flow weights its weakest viewport most.
 
 Write findings as `[blocker|major|minor|polish] description — file:line — suggested change`.
 
-## Latest result (25 December 2026, smaller buttons and fewer words)
+## Latest result (25 December 2026, faster lists and calmer screens)
+
+All 30 cases were recorded again after this pass. All ran through on the first attempt,
+within their budgets, with no page errors, nothing wider than the screen, and at least
+44 px to touch around every control on a phone. The person who made the changes looked at
+the pictures; nobody scored the flows again, so the numbers further below stay the last ones.
+
+The number of activations per flow is unchanged.
+- F5: a list draws only the Tickets that changed. With 80 to 100 Tickets loaded and the processor slowed down four times, a key typed in the search takes about 20 ms instead of 30 to 105, a Board move 144 instead of 288 on a desktop and 42 instead of 81 on a phone, and opening a Ticket from the phone queue 54 instead of 165.
+- F5: a Ticket that was just dropped can be picked up again at once. Before, its gliding copy lay over the handle.
+- F5, F6: Undo stands at the end of the line with the status and the assignee, so nothing below it moves when it comes and goes.
+- F6: the history shows "New → Acknowledged" with the time on the same line. The lines about "up to 30 initially" are gone.
+- F7: the question before archiving, the notices and the Archive rows no longer repeat what stands beside them.
+- F1, F2: "Options" and "Discard draft" share a line, and the question before discarding lists what goes.
+- F2: the brush means drawing on a picture and the pencil means renaming a file, in the list and in the viewer.
+- F8: a new Project needs a name and a key; one short line shows the first Ticket number.
+
+## Pass before that (25 December 2026, smaller buttons and fewer words)
 
 After the plain look (one background, thin lines instead of cards) and the smaller
 buttons, all 30 cases were recorded again. All ran through on the first attempt, within
@@ -96,7 +113,7 @@ The number of activations per flow is unchanged. What got shorter is what people
 - F4: Yes and No stand beside the question on larger screens.
 - F10: the plan's button is as wide as its words.
 
-## Scored pass before that (25 December 2026)
+## Last scored pass (25 December 2026)
 
 All ten flows were recorded, scored, improved and recorded again. The screens outside
 the flows were checked too: sign-in, invitations, first screens and empty lists, search
@@ -133,7 +150,6 @@ Kept on purpose:
 Open polish items:
 - F1: on a desktop, a notice can cover a list button or the middle of the Board for a few seconds.
 - F2: a connection lost during a photo upload still says "We're still sending it".
-- F2: the pencil renames a file in the list and edits the picture in the viewer.
 - F3: a customer's own change reads "The text was changed" in the history, not "You changed the text". This needs a change on the server.
 - F4: on a phone, a waiting Ticket with files puts its last count on a second line.
 - F8: customers join through single-use invitation links; there is no direct add by email.

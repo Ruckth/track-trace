@@ -22,6 +22,7 @@ import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { useStableAction } from "@/lib/use-stable-action";
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { useStepCopy } from "@/lib/step-copy";
@@ -319,6 +320,10 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     }
     finally { inFlight.current.delete(id); setRestoring(new Set(inFlight.current)); }
   }
+  // The rows of a long list keep these, so typing a search or opening a Ticket does not draw every row again.
+  const selectFromList = useStableAction(onSelect);
+  const moveFromList = useStableAction((item: TicketSummary, status: TicketStatus) => fromList(item._id, () => moveItem(item, status)));
+  const restoreFromList = useStableAction((id: TicketId) => { void fromList(id, () => restoreItem(id)).catch(error => toast.error(localizeError(error, t))); });
   async function archiveItem(id: TicketId) {
     if (!selected || selected._id !== id) return;
     const live = currentNotices();
@@ -433,8 +438,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
               tags={tags} search={query} showArchived={showArchived} filters={rules}
               totals={data.totals ?? {}} pages={data.lanes} loading={data.loading}
               searchHasMore={data.searchHasMore} archiveSearchHasMore={data.searchHasMore}
-              onSelect={onSelect} onMove={(item, status) => fromList(item._id, () => moveItem(item, status))}
-              onRestore={id => { void fromList(id, () => restoreItem(id)).catch(error => toast.error(localizeError(error, t))); }}
+              onSelect={selectFromList} onMove={moveFromList} onRestore={restoreFromList}
               workspace={{ view: nav.view === "focus" && inlineDetail ? "focus" : listView, lane: nav.lane, onLaneChange: lane => withSearch(() => { void nav.setLane(lane); }), ticketOpen: Boolean(ticket), visibleStatuses: data.visibleStatuses, selectedId: selectedId, orderKey: `${project.key}/${filter}/${assignmentFilter ?? ""}`, onOrder: orderChanged,
                 onFocusFirst: focusFirst, hasMore: data.hasMore, loadingMore: data.loadingMore, loadMore: data.loadMore, busy,
                 filterCount, onClearFilters: leaveEmpty(clearFilters), onClearSearch: leaveEmpty(clearSearch), noTickets: data.noTickets,

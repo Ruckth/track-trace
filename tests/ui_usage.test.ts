@@ -21,6 +21,8 @@ const rules: { name: string; pattern: RegExp; limit: number; instead: string }[]
   { name: "extra surface color, blur or shadow", pattern: /(?<![\w-])(?:bg-(?:card|secondary|accent|popover|gradient-[\w-]+)|backdrop-[\w-]+|shadow-(?:sm|md|lg|xl|2xl))(?![\w-])/g, limit: 3, instead: "the page color, and the floating class for what lies over the page" },
   // What is left is not a card: controls, choices, small chips, code, and frames around pictures.
   { name: "hand-drawn box", pattern: /"(?=[^"\n]*(?<![\w:-])border(?![\w-]))(?=[^"\n]*(?<![\w:-])rounded(?![\w]))[^"\n]*"/g, limit: 29, instead: "Section for a part of a page, Rows for a list, or no box at all" },
+  // A new function on every draw makes every row of a long list draw again, for one key typed in the search.
+  { name: "new handler for a whole list", pattern: /<(?:TicketExplorer|StaffBoard|BoardColumn|LaneTicket|TicketTable|StaffTicketRow)\b(?:(?!\/>)[\s\S])*?\bon(?:Select|Move|MoveCard|Restore)=\{(?:async )?(?:\([^)]*\)|\w+) =>/g, limit: 0, instead: "useStableAction, and pass the function itself down to the row" },
   { name: "raw details", pattern: /<details\b/g, limit: 0, instead: "Disclosure" },
 ];
 

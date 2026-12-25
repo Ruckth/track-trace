@@ -29,7 +29,7 @@ export function GivenAnswer({ answer, locked, busy, onAnswer }: {
   return <span className="flex min-w-0 flex-wrap items-center justify-end gap-x-1 text-control">
     <span role="status" className="font-medium">{fill(copy.youAnswered, { x: said })}</span>
     {locked ? <span className="text-xs text-muted-foreground">{copy.lockedLine}</span>
-      : <Button type="button" size="sm" variant="ghost" className="px-1.5 text-primary" data-answer={answer.key} autoFocus={returned} onClick={() => setChanging(true)}>{copy.change}</Button>}
+      : <Button type="button" size="sm" variant="text" data-answer={answer.key} autoFocus={returned} onClick={() => setChanging(true)}>{copy.change}</Button>}
   </span>;
 }
 

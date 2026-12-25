@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Rows } from "@/components/ui/section";
+import { Rows, Section } from "@/components/ui/section";
 import { ChevronRight } from "lucide-react";
 import type { ShopProgress } from "../../../shared/shop-contracts";
 import type { CatalogueItem } from "../../../shared/shop-rules";
@@ -133,7 +133,7 @@ export function ShopPage({ progress, onSetCharacter, onMarkSeen, onCreateTicket,
       <ShopScene progress={progress} shownLevel={shownLevel} onOpenArea={openArea} onOpenTokens={hasStore ? () => setStoreTab("tokens") : undefined} />
     </div>
 
-    {!progress.opened && <section aria-labelledby="shop-closed" className="flex flex-col gap-3 border-t pt-4">
+    {!progress.opened && <Section as="section" aria-labelledby="shop-closed" className="flex flex-col gap-3">
       <h2 id="shop-closed" className="text-lg font-semibold">{copy.closedHeading}</h2>
       <p>{copy.closedBody}</p>
       <div className="flex flex-wrap gap-2">
@@ -141,7 +141,7 @@ export function ShopPage({ progress, onSetCharacter, onMarkSeen, onCreateTicket,
         <Button type="button" variant={onCreateTicket ? "outline" : "default"} onClick={onGoToTickets}>{copy.goToTickets}</Button>
       </div>
       <p className="text-sm text-muted-foreground">{copy.private}</p>
-    </section>}
+    </Section>}
 
     <p className="text-sm text-muted-foreground">{copy.helper}</p>
 

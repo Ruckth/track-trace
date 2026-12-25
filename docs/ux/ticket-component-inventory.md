@@ -20,6 +20,14 @@ Every state of every shared component is on one page: run the web app and open
   adds an invisible area around itself, so a finger still has 44 px. Do not
   stretch a button (`w-full`, `flex-1`) or give it a height. The browser tests
   measure what a finger can hit with `tests/browser/touch.ts`.
+  An action in a line of text (Undo, Change, Show all) is `variant="text"`. Words that
+  can be long, such as names and answers, take `wrap`: the button grows instead of
+  being cut off. Do not write these two by hand with classes.
+- **Long lists.** The React compiler keeps what a row drew for as long as its props
+  stay the same. Give rows the Ticket and shared handlers (`onMove(item, status)`),
+  and wrap a handler that a screen makes itself in `useStableAction`
+  (`src/lib/use-stable-action.ts`). One new function per draw makes every row draw
+  again for each key typed in the search.
 - **Pictures before words.** `ui/picture-steps` explains how something works as
   two to four pictures with a few words under each. Use it instead of an
   introduction, and keep one short line for what a picture cannot say.
@@ -84,9 +92,9 @@ dark, English and Thai), **C** `tests/browser/components.test.ts` (mounted harne
 
 | Example | Owner | Disposition | Check |
 | --- | --- | --- | --- |
-| Ticket row | `ticket-row`, used by `staff-ticket-row`, `customer-ticket-row` and `ticket-inbox` | Live. Status mark and title, one line of context, then number, written status and facts at every width. The whole row opens the Ticket; its next step is a separate button | G, C 320/390/639/640 light+dark, accessible name, focus; S queue |
-| Staff board & sortable lane | `staff-board`, `ticket-card`, `reui/kanban`, `reui/sortable` | Live. Cards leave out the description and created date. The title comes first; everything else shares one line with the moves, which are the lane marks on phones | W board moves, V board |
-| Ticket table & row action | `ticket-table`, `ticket-row-action` | Live | X table, V table |
+| Ticket row | `ticket-row`, used by `staff-ticket-row`, `customer-ticket-row` and `ticket-inbox` | Live. Status mark and title, one line of context, then number, time, written status and facts at every width. The whole row opens the Ticket; its next step is a separate button | G, C 320/390/639/640 light+dark, accessible name, focus; S queue |
+| Staff board & sortable lane | `staff-board`, `ticket-card`, `reui/kanban`, `reui/sortable` | Live. Cards leave out the description and created date. The title comes first; everything else shares one line with the moves, which are the lane marks on phones. `LaneTicket` keeps a Ticket that did not change from being drawn again; lanes can be dragged between only from 1280 px | W board moves, V board |
+| Ticket table & row action | `ticket-table`, `ticket-row-action` | Live. One action per place: Restore, the lane marks, or the next step with its menu | X table, V table |
 | Ticket explorer | `ticket-explorer` | Live | X explorer |
 | Ticket detail & metadata | `ticket-detail-panel` | Live | W detail, S detail |
 | Composer & draft recovery | `use-composer`, staff composer | Live | W Project switch keeps draft, E draft exploration |

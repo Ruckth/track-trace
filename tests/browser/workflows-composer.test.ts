@@ -880,7 +880,7 @@ for (const [role, language] of [["customer", "en"], ["staff", "th"]] as const) {
         new Uint8Array(await (await fetch((img as HTMLImageElement).src)).arrayBuffer())));
       assert.deepEqual(applied, reviewed.bytes);
       assert.doesNotMatch(await attachment.getAttribute("alt") ?? "", /private-receipt/);
-      assert.equal(await page.getByText(copy(language, "pinSummary", { count: 1 }), { exact: true }).isVisible(), true);
+      assert.equal(await page.locator("[data-attachment-row]").getByText(mediaUxCopy(language).noteCount(1), { exact: true }).isVisible(), true);
       assert.equal(uploads(), 0);
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
@@ -914,7 +914,7 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       await page.getByRole("button", { name: copy(language, "removeFile", { name: "draft.png" }), exact: true }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: copy(language, "removeMedia"), exact: true }).click();
       await page.waitForFunction(() => window.draftStats.revoked.length === 1);
-      assert.equal(await page.getByText(copy(language, "pinSummary", { count: 1 }), { exact: true }).count(), 0);
+      assert.equal(await page.locator("[data-attachment-row]").getByText(mediaUxCopy(language).noteCount(1), { exact: true }).count(), 0);
       await page.getByRole("button", { name: copy(language, "takePhoto"), exact: true }).click();
       const camera = page.getByRole("dialog", { name: copy(language, "camera"), exact: true });
       await camera.getByRole("button", { name: copy(language, "takePhoto"), exact: true }).waitFor({ state: "visible" });
@@ -1219,7 +1219,7 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       const retry = page.getByRole("button", { name: copy(language, "sendAgain"), exact: true });
       await retry.waitFor();
       loseResponses = false;
-      await page.getByText(copy(language, "pinSummary", { count: 1 }), { exact: true }).waitFor();
+      await page.locator("[data-attachment-row]").getByText(mediaUxCopy(language).noteCount(1), { exact: true }).waitFor();
       assert.equal(await title.inputValue(), name);
       assert.equal(await description.inputValue(), "Keep this description");
       await retry.click();

@@ -41,7 +41,7 @@ export function TicketRow({ as: Element = "div", id, status, statusLabel, status
   facts?: ReactNode;
   /** Their own line on phones, beside the facts on larger screens. */
   chips?: ReactNode;
-  /** Last in the row on larger screens, wherever the facts end. */
+  /** Right after the reference, as on the Board. */
   time?: ReactNode;
   action?: ReactNode;
   /** Bold title. Off for updates that were already read. */
@@ -68,11 +68,10 @@ export function TicketRow({ as: Element = "div", id, status, statusLabel, status
     {/* On phones this box dissolves, so chips take a line of their own and the facts share one with the action. */}
     <div className={cn("text-xs text-muted-foreground max-sm:contents sm:mt-0.5 sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-x-2.5 sm:gap-y-0.5", status && "sm:ps-5", !action && "sm:col-span-2")}>
       <div className={cn("mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 max-sm:order-2 sm:contents", status && "max-sm:ps-5", !action && "max-sm:col-span-2")}>
-        <span className={cn("font-mono", action && "max-sm:-order-2")}>{reference}</span>
+        <span className="font-mono">{reference}</span>
+        {time}
         <span data-status-label className={statusHidden ? "sr-only" : cn("font-medium", status && toneText[statusMeta(status).tone])}>{statusLabel}</span>
         {facts}
-        {/* Beside an action the facts are narrow, so the short time joins the reference on the first line. */}
-        {time && <span className={cn("sm:order-last sm:ms-auto", action ? "max-sm:-order-1" : "ms-auto")}>{time}</span>}
       </div>
       {chips && <div className={cn("min-w-0 max-sm:order-1 max-sm:col-span-2 max-sm:mt-1", status && "max-sm:ps-5")}>{chips}</div>}
     </div>

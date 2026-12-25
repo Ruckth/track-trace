@@ -58,7 +58,7 @@ export function StepPanel({ ticketId, found, writable, askable, busy, extra, onD
     onDecide(stuck ? { kind: "answer", answer: text } : { kind: "back", note: text });
   }
 
-  const askButton = <Button type="button" variant="ghost" className="text-primary" onClick={act({ kind: "ask" })}><MessageCircleQuestion aria-hidden />{s.askCustomer}</Button>;
+  const askButton = <Button type="button" variant="text" onClick={act({ kind: "ask" })}><MessageCircleQuestion aria-hidden />{s.askCustomer}</Button>;
 
   const useButton = usable && <Button type="button" onClick={act({ kind: "customer", at: usable.at })}><Check aria-hidden />{s.useAnswer}</Button>;
   const beside = canAsk || usable !== undefined;
@@ -93,7 +93,7 @@ export function StepPanel({ ticketId, found, writable, askable, busy, extra, onD
       {writing ? <IconButton label={s.cancel} variant="outline" onClick={close}><X aria-hidden /></IconButton> : !beside && extra}
     </form> : (waits || extra) && <div className="flex flex-wrap items-center gap-2">
       {waits && useButton}
-      {waits && stuck && !usable && step.choices?.map(choice => <Button key={choice} type="button" variant="outline" className="max-w-full whitespace-normal border-primary/60" onClick={act({ kind: "answer", answer: choice })}>{choice}</Button>)}
+      {waits && stuck && !usable && step.choices?.map(choice => <Button key={choice} type="button" variant="outline" wrap className="border-primary/60" onClick={act({ kind: "answer", answer: choice })}>{choice}</Button>)}
       {waits && stuck && <IconButton label={s.otherAnswer} variant="outline" onClick={() => setWriting(true)}><PenLine aria-hidden /></IconButton>}
       {waits && !stuck && <>
         <Button type="button" onClick={act({ kind: "ok" })}><Check aria-hidden />{s.good}</Button>

@@ -203,7 +203,7 @@ function Suggestion({ draft, projectKey, nextFocus }: { draft: LineAiDraft; proj
       <span aria-hidden className="min-w-0 tabular-nums [overflow-wrap:anywhere]">
         {doing === "dismiss" ? copy.dismissed(name) : until === undefined ? copy.sending : <Countdown until={until} text={copy.held[doing]} />}
       </span>
-      <Button ref={undo} type="button" size="sm" variant="ghost" className="text-primary" busy={until === undefined} onClick={held.stop}><Undo2 aria-hidden />{copy.undo}</Button>
+      <Button ref={undo} type="button" size="sm" variant="text" busy={until === undefined} onClick={held.stop}><Undo2 aria-hidden />{copy.undo}</Button>
       {doing !== "dismiss" && until !== undefined && <Button type="button" size="sm" variant="ghost" onClick={() => void held.now()}>{copy.sendNow}</Button>}
     </div> : <form className="grid gap-3" onSubmit={send}>
       <p className="text-xs text-muted-foreground">{draft.chatName} · {formatDate(draft.createdAt)}</p>

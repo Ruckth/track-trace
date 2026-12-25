@@ -236,7 +236,7 @@ export function PinDetails({
         title={t("deleteComment", { label: annotation.label })}
         description={
           allowDeleteRecovery
-            ? t("deleteCommentConfirm", { label: annotation.label })
+            ? t("deleteCommentConfirm")
             : copy.draftDeleteConfirm(annotation.label)
         }
         confirmLabel={t("deleteComment", { label: annotation.label })}

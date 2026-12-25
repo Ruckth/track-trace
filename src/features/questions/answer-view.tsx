@@ -289,7 +289,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
         setNoteFor(question.id);
         requestAnimationFrame(() => body.current?.querySelector<HTMLElement>("[data-answer-note]")?.focus());
       }}><NotebookPen aria-hidden /><span className="max-[359px]:sr-only">{copy.addNote}</span></Button>}
-      {toFill >= 2 && recommendable([question], answers) > 0 && <Button type="button" variant="ghost" className="whitespace-normal px-2 leading-tight text-primary" onClick={takeRecommended}>
+      {toFill >= 2 && recommendable([question], answers) > 0 && <Button type="button" variant="text" wrap onClick={takeRecommended}>
         <Star aria-hidden />{copy.useRecommended}
       </Button>}
       {last

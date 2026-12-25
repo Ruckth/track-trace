@@ -11,17 +11,21 @@ import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { forgetChange, lastChange, onLastChange, rememberChange } from "./last-change";
 import { currentNotices, showNewest, statusToastId, UNDO_MS } from "./operation-notices";
 
-/** What this person just did to the Ticket, with Undo beside it for as long as it is still the latest change. */
-export function LastChangeLine({ ticket, returnFocus }: { ticket: Ticket; returnFocus: () => HTMLElement | null }) {
+/**
+ * Undo for what this person just did to the Ticket, for as long as it is still the latest change. It ends the
+ * line of facts, where the new status or assignee already shows, so nothing below moves. Withdrawn questions
+ * leave no trace there, so they are named.
+ */
+export function LastChange({ ticket, returnFocus }: { ticket: Ticket; returnFocus: () => HTMLElement | null }) {
   const { t } = useI18n();
   const copy = useStaffCopy();
   const change = useSyncExternalStore(onLastChange, () => lastChange(ticket._id));
   const [busy, setBusy] = useState(false);
   if (!change || change.version !== ticket.version) return null;
   const text = change.kind === "status" ? copy.changedTo(t(statusMeta(ticket.status).labelKey)) : copy.changed[change.kind];
-  return <div className="flex min-w-0 flex-wrap items-center gap-x-1">
-    <span role="status" className="min-w-0 text-control text-muted-foreground">{text}</span>
-    <Button type="button" size="sm" variant="ghost" className="px-1.5 text-primary" busy={busy} onClick={async () => {
+  return <span className="inline-flex min-w-0 items-center gap-x-1">
+    <span role="status" className={change.kind === "withdrawn" ? "min-w-0 text-control text-muted-foreground" : "sr-only"}>{text}</span>
+    <Button type="button" size="sm" variant="text" hint={text} busy={busy} onClick={async () => {
       if (busy) return;
       const from = document.activeElement;
       setBusy(true);
@@ -30,7 +34,7 @@ export function LastChangeLine({ ticket, returnFocus }: { ticket: Ticket; return
       setBusy(false);
       if (focusIsFree(from)) returnFocus()?.focus({ preventScroll: true });
     }}><Undo2 aria-hidden />{t("undo")}</Button>
-  </div>;
+  </span>;
 }
 
 /** Runs a change that has its own Undo, then offers that Undo in a toast and beside the Ticket's status. */
