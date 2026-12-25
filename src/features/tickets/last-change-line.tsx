@@ -9,7 +9,7 @@ import { useStaffCopy } from "@/lib/staff-copy";
 import type { Ticket } from "@/lib/types";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { forgetChange, lastChange, onLastChange, rememberChange } from "./last-change";
-import { currentNotices, statusToastId, UNDO_MS } from "./operation-notices";
+import { currentNotices, showNewest, statusToastId, UNDO_MS } from "./operation-notices";
 
 /** What this person just did to the Ticket, with Undo beside it for as long as it is still the latest change. */
 export function LastChangeLine({ ticket, returnFocus }: { ticket: Ticket; returnFocus: () => HTMLElement | null }) {
@@ -48,7 +48,7 @@ export function useUndoableChange(ticket: Pick<Ticket, "_id" | "ticketNumber" | 
       catch (error) { if (live()) toast.error(`${reference} · ${localizeError(error, t)}`); }
     };
     rememberChange(ticket._id, { kind, version: done.version, undo: takeBack });
-    toast.success(`${reference} · ${copy.changed[kind]}`, {
+    showNewest(toast, reference, copy.changed[kind], {
       id: statusToastId({ ticketId: ticket._id, version: done.version }), duration: UNDO_MS,
       action: { label: t("undo"), onClick: () => void takeBack() },
     });
