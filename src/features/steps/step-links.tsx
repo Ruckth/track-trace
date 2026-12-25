@@ -81,7 +81,7 @@ function CodeView({ link }: { link: CodeLink }) {
       <code className="grid min-w-full max-sm:w-full sm:w-max">{link.text.split("\n").map((text, index) => {
         const number = link.start + index;
         const on = number >= link.from && number <= link.to;
-        return <span key={number} data-line={number} data-on={on || undefined} className={on ? "flex border-s-2 border-primary bg-primary/20" : "flex border-s-2 border-transparent text-muted-foreground"}>
+        return <span key={number} data-line={number} data-on={on || undefined} className={on ? "flex border-s-2 border-primary font-semibold" : "flex border-s-2 border-transparent text-muted-foreground"}>
           <span aria-hidden className="w-10 shrink-0 select-none pe-3 text-end tabular-nums text-muted-foreground">{number}</span>
           <span className="min-w-0 whitespace-pre pe-3 max-sm:whitespace-pre-wrap max-sm:[overflow-wrap:anywhere]">{text || " "}</span>
         </span>;

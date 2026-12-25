@@ -174,6 +174,28 @@
   select option { color: hsl(var(--foreground)); background: hsl(var(--card)); }
   input[type="checkbox"] { accent-color: hsl(var(--primary)); }
 
+  /* What is chosen gets a line under it, never a filled background. The line is a border, so it
+     also shows in forced colors. */
+  .chosen-line { position: relative; }
+  .chosen-line::after {
+    content: "";
+    position: absolute;
+    inset-inline: .375rem;
+    bottom: 0;
+    border-bottom: 2px solid hsl(var(--primary));
+    border-radius: 1px;
+    pointer-events: none;
+  }
+  /* A chosen label turns bold. Its bold width is always kept free, so nothing beside it moves. */
+  .steady-label { display: inline-grid; }
+  .steady-label::after {
+    content: attr(data-label);
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    font-weight: 600;
+    user-select: none;
+  }
 
   /* Repeated rows and controls reuse their parent's material without another blur. */
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {

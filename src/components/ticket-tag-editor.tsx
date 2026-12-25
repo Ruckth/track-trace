@@ -11,7 +11,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
 import { Surface } from "@/components/ui/surface";
-import { toneTint } from "@/components/ui/chip";
+import { toneText } from "@/components/ui/chip";
 
 const colorKeys = { slate: "tagSlate", red: "tagRed", orange: "tagOrange", green: "tagGreen", blue: "tagBlue", violet: "tagViolet" } as const;
 
@@ -49,7 +49,7 @@ export function TicketTagEditor({ item }: { item: Ticket }) {
       ) : <div className="flex flex-wrap gap-2">{tags.map((tag) => (
         <Button key={tag._id} type="button" variant="outline" size="sm" disabled={busy || item.archivedAt !== undefined}
           aria-pressed={selected.includes(tag._id)}
-          className={cn("max-w-full whitespace-normal break-words [overflow-wrap:anywhere]", toneTint[tag.color], selected.includes(tag._id) && "border-current ring-1 ring-current")}
+          className={cn("max-w-full whitespace-normal break-words [overflow-wrap:anywhere]", toneText[tag.color], selected.includes(tag._id) && "border-current ring-1 ring-current")}
           onClick={() => void run(() => assign({ id: item._id, expectedVersion: item.version ?? 0,
             tagIds: selected.includes(tag._id) ? selected.filter((tagId) => tagId !== tag._id) : [...selected, tag._id],
           }), t("tagsUpdated"))}>
@@ -64,7 +64,7 @@ export function TicketTagEditor({ item }: { item: Ticket }) {
         <fieldset disabled={busy} className="space-y-2">
           <legend className="text-sm font-medium">{t("tagColor")}</legend>
           <div className="flex flex-wrap gap-2">{TAG_COLORS.map((value) => (
-            <Choice key={value} type="radio" className={cn("rounded-md px-2", toneTint[value])} name={`${id}-color`} value={value} checked={color === value} onChange={() => setColor(value)}>
+            <Choice key={value} type="radio" className={cn("rounded-md px-2", toneText[value])} name={`${id}-color`} value={value} checked={color === value} onChange={() => setColor(value)}>
               {t(colorKeys[value])}
             </Choice>
           ))}</div>
