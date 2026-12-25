@@ -21,7 +21,7 @@ import { isTicketSearchWithinLimits, type TicketSummary } from "../../../shared/
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { customerTicketState } from "../../../shared/ticket-state";
 import { useCustomerTickets, useCustomerTicketSearch } from "./adapter";
-import { homeSections, openAsksInOrder, showSearch, unreadReasons, withAnswers } from "./customer-queue";
+import { homeSections, openAsksInOrder, reasonFor, showSearch, unreadReasons, withAnswers } from "./customer-queue";
 import { CustomerArchiveList } from "./customer-archive";
 import { CustomerTicketRow } from "./customer-ticket-row";
 import { TicketSearchInput } from "./ticket-search-input";
@@ -38,8 +38,10 @@ export type HomeActions = {
 };
 
 /** Your turn, Sent, We're on it and Fixed; a query replaces them all. */
-export function CustomerHome({ project, email, composerLabel, onNewTicket, selectedId, ticketOpen, query, onQuery, onVisibleIds, reminder, ...actions }: HomeActions & {
-  project: ProjectSummary | null | undefined; email?: string | null; composerLabel: string; onNewTicket: () => void;
+export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOpen, query, onQuery, onVisibleIds, reminder, ...actions }: HomeActions & {
+  project: ProjectSummary | null | undefined; email?: string | null;
+  /** Left out while a draft waits: its strip continues it. */
+  onNewTicket?: () => void;
   selectedId: Id<"tickets"> | null; ticketOpen: boolean;
   query: string; onQuery: (query: string) => void;
   onVisibleIds: (ids: Id<"tickets">[] | undefined) => void;
@@ -90,7 +92,7 @@ export function CustomerHome({ project, email, composerLabel, onNewTicket, selec
 
   /** Under a heading that names the state, the rows need not repeat it. */
   const rows = (items: TicketSummary[], heading?: "sent" | "working" | "fixed") => <TicketList>{items.map(row => {
-    const reason = unread.get(row._id);
+    const reason = reasonFor(row, unread);
     return <li key={row._id}>
       <CustomerTicketRow item={row} selected={row._id === selectedId} unread={reason && copy[reason]} stateShown={heading === customerTicketState(row)}
         unreadShown={heading !== "fixed" || reason !== "fixedNews"} onSelect={actions.onSelect} />
@@ -105,7 +107,7 @@ export function CustomerHome({ project, email, composerLabel, onNewTicket, selec
   return <section className={cn("min-w-0 space-y-4", ticketOpen && "hidden lg:block")} aria-label={t("yourTickets")}>
     {showSearch(total, query) && <TicketSearchInput className="min-w-0 space-y-1 text-sm font-medium text-foreground"
       value={query} onChange={onQuery} onClear={() => onQuery("")} label={t("customerQueueSearch")} />}
-    {!searching && loaded && !sections.yourTurn.length && reminder}
+    {!searching && loaded && total > 0 && !sections.yourTurn.length && reminder}
     {searching ? <div>
       <h2 id="customer-results-heading" tabIndex={-1} className={headingClass}>{copy.results}</h2>
       {!invalidSearch && <p role="status" className="px-1 pb-1.5 text-xs text-muted-foreground">
@@ -117,10 +119,11 @@ export function CustomerHome({ project, email, composerLabel, onNewTicket, selec
         : <EmptyState icon={SearchX} title={t("customerQueueSearchEmpty")} />}
     </div>
     : !loaded ? <div><h2 id="customer-results-heading" tabIndex={-1} className="sr-only">{t("syncingTickets")}</h2><Loading rows={3} /></div>
-    : !total ? <div>
+    : !total ? <div className="space-y-4">
       <h2 id="customer-results-heading" tabIndex={-1} className="sr-only">{t("yourTickets")}</h2>
-      <EmptyState heading={3} title={t("myTicketsEmpty")} hint={t("myTicketsEmptyHint")}
-        action={<Button variant="outline" onClick={onNewTicket}><Plus aria-hidden />{composerLabel}</Button>} />
+      <EmptyState page heading={3} title={t("myTicketsEmpty")} hint={t("myTicketsEmptyHint")}
+        action={onNewTicket && <Button onClick={onNewTicket}><Plus aria-hidden />{t("newTicket")}</Button>} />
+      {reminder}
     </div> : <>
       {sections.yourTurn.length > 0 && <YourTurn rows={sections.yourTurn} live={live} headingId={headingId("yourTurn")} headingClass={headingClass}
         selectedId={selectedId} unread={unread} {...actions} />}
@@ -165,7 +168,7 @@ function YourTurn({ rows, live, headingId, headingClass, selectedId, unread, onS
   return <div data-home-section="your-turn">
     <h2 id={headingId} tabIndex={-1} className={headingClass}>
       {t("customerStateYourTurn")}
-      {turns.length > 0 && <span className="rounded-full bg-primary px-2 text-xs font-semibold tabular-nums text-primary-foreground">{turns.length}</span>}
+      {turns.length > 0 && <span className="tabular-nums text-primary">{turns.length}</span>}
     </h2>
     <TicketList>{rows.map(row => {
       const asks = openAsksInOrder(row.openAsks);
@@ -173,7 +176,7 @@ function YourTurn({ rows, live, headingId, headingClass, selectedId, unread, onS
       const others = asks.length - 1;
       const kind: TurnKind = ask?.kind ?? (row.status === "done" ? "fixed" : "reply");
       const reply = row.latestReply;
-      const reason = unread.get(row._id);
+      const reason = reasonFor(row, unread);
       const title = kind === "yesno" && ask ? ask.title
         : kind === "reply" ? (reply?.role === "staff" && reply.excerpt ? reply.excerpt : copy.sendUpdate) : row.title;
       const open = () => ask ? onOpenAsk(row._id, ask.id) : kind === "reply" ? onReply(row._id) : onSelect(row._id);

@@ -21,6 +21,7 @@ import { StatusPreference } from "@/features/questions/status-preference";
 import { CustomerHome } from "./customer-home";
 import { CustomerTicketDialog, preloadCustomerTicket } from "./customer-ticket-dialog";
 import { preloadDraftFiles } from "./ticket-composer";
+import { StalledNote } from "./stalled-note";
 import { useComposer } from "./use-composer";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, useMenuAction,
@@ -154,10 +155,10 @@ export function CustomerPortal({ viewer, onLogout }: {
       <h1 id="customer-tickets-heading" data-dialog-return-focus tabIndex={-1} className={cn("mb-2 scroll-mt-20 text-xl font-semibold tracking-tight text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:[&:not(:focus-visible)]:sr-only", ticket && "hidden lg:block")}>{t("yourTickets")}</h1>
       {draftStrip && composer.owner && composer.project
         ? <DraftStrip owner={composer.owner} project={composer.project} foreign={foreignDraft} busy={composer.busy}
-            onDiscard={discardDraft} onStartCurrent={composer.startCurrentProject} /> : null}
+            onContinue={composer.show} onDiscard={discardDraft} onStartCurrent={composer.startCurrentProject} /> : null}
       <div className={cn("grid items-start gap-4", ticket && "lg:grid-cols-[minmax(0,.85fr)_minmax(0,1.15fr)]")}>
         <ProjectTicketsBoundary key={project?.key ?? requestedProject ?? "none"}>
-          <CustomerHome project={project} email={viewer.email} composerLabel={composerLabel} onNewTicket={composer.show}
+          <CustomerHome project={project} email={viewer.email} onNewTicket={composer.hasDraft ? undefined : composer.show}
             onSelect={openTicket} onOpenAsk={openAsk} onReply={openReply}
             reminder={viewer.needsRecoveryCode && !ticket && <RecoveryReminder onOpen={() => setAccountOpen(true)} />}
             ticketOpen={Boolean(ticket)} selectedId={selectedId} query={navigation.query}
@@ -175,16 +176,15 @@ export function CustomerPortal({ viewer, onLogout }: {
           focusReply={Boolean(selectedId) && replyTo === selectedId} onReplyFocused={() => setReplyTo(undefined)} />
       </div>
     </div>
-    <Dialog open={composer.open} mobileFullScreen dismissible={!composer.busy} initialFocus={() => document.querySelector<HTMLElement>("[data-composer-step-heading]") ?? document.getElementById("customer-ticket-title")} onOpenChange={composer.setOpen}
+    <Dialog open={composer.open} mobileFullScreen dismissible={composer.closable} initialFocus={() => document.querySelector<HTMLElement>("[data-composer-step-heading]") ?? document.getElementById("customer-ticket-title")} onOpenChange={composer.setOpen}
       title={t("newTicket")} description={composer.project ? `${composer.project.name} (${composer.project.key})` : t("customerPortalSubtitle")}>
 
       {composer.project ? <CustomerTicketWizard key={composer.project._id} draftOwner={composer.owner!}
-        active={composer.open} onSubmitted={id => {
+        active={composer.open} onDiscard={composer.discard} onSubmitted={id => {
           const createdProject = composer.project;
           composer.complete();
           if (id) navigation.openTicket(id, undefined, createdProject && createdProject._id !== project?._id ? { key: createdProject.key } : undefined);
         }} /> : null}
-      {composer.hasDraft && composer.owner && <div className="mt-3"><DiscardTicketDraft busy={composer.busy} owner={composer.owner} onDiscard={composer.discard} /></div>}
     </Dialog>
     {composer.prompt}
   </main>;
@@ -212,22 +212,25 @@ function RecoveryReminder({ onOpen }: { onOpen: () => void }) {
   </div>;
 }
 
-/** Names the unsent draft beside the list; the header button continues it. */
-function DraftStrip({ owner, project, foreign, busy, onDiscard, onStartCurrent }: {
-  owner: DisposableTicketDraft; project: ProjectSummary; foreign: boolean; busy: boolean; onDiscard: () => void; onStartCurrent: () => void;
+/** Names the unsent draft beside the list and continues it. A draft that closed while sending says so. */
+function DraftStrip({ owner, project, foreign, busy, onContinue, onDiscard, onStartCurrent }: {
+  owner: DisposableTicketDraft; project: ProjectSummary; foreign: boolean; busy: boolean;
+  onContinue: () => void; onDiscard: () => void; onStartCurrent: () => void;
 }) {
   const { t } = useI18n();
   const title = useSyncExternalStore(owner.subscribe, () => owner.getSnapshot().title).trim();
+  const stalled = useSyncExternalStore(owner.subscribe, owner.isStalled);
   return <Surface role="status" className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 py-1 text-sm">
     <PenLine aria-hidden="true" className="size-4 shrink-0 text-primary" />
     <p id="customer-draft-project" className="min-w-0 flex-1 basis-56 py-1">
       <span className="font-semibold text-foreground">{t("customerQueueDraftLabel")}: </span>
       <span className="break-words text-foreground [overflow-wrap:anywhere]">{title || t("composerUntitled")}</span>
       <span className="block text-xs text-muted-foreground">
-        {foreign ? t("customerQueueDraftProject", { project: project.name }) : t("draftSessionHint")}
+        {stalled ? <StalledNote /> : busy ? t("threadSending") : foreign ? t("customerQueueDraftProject", { project: project.name }) : t("draftSessionHint")}
       </span>
     </p>
-    <div className="-my-1 ml-auto flex flex-wrap">
+    <div className="ml-auto flex flex-wrap justify-end gap-x-1">
+      <Button type="button" variant="outline" aria-describedby="customer-draft-project" onClick={onContinue}>{t("draftContinue")}</Button>
       {foreign && <DiscardTicketDraft busy={busy} owner={owner} startCurrent onDiscard={onStartCurrent} />}
       <DiscardTicketDraft busy={busy} owner={owner} onDiscard={onDiscard} />
     </div>
