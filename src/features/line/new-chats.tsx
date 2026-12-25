@@ -7,8 +7,10 @@ import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { Surface } from "@/components/ui/surface";
 import { focusIsFree } from "@/lib/focus";
+import { useI18n } from "@/lib/i18n";
 import { useCaptureSettings, useLineActions, useLineChats, type LineBot, type LineChat } from "./adapters/convex";
 import { ChatCaptureSwitch } from "./line-capture";
+import { useLineCopy } from "./line-copy";
 import { chatSettings, chatTarget, useTask } from "./line-task";
 
 export type AssistantState = {
@@ -25,7 +27,6 @@ const enrollment = (chat: LineChat) => `${chat._id}:${chat.joinedAt}`;
 const mark = (chat: LineChat, seen: LineChat["state"] | number) => `${enrollment(chat)}:${seen}`;
 /** The line that says what was decided, to move focus to. */
 export const newChatId = (chat: LineChat) => `line-chat-${chat._id}`;
-const kinds = { group: "Group", room: "Multi-person chat", user: "1:1 chat" };
 
 /** Splits off the chats that wait for a decision, and those decided just now, which still have a next step or an Undo. */
 export function useNewChats(chats: LineChat[] | undefined) {
@@ -56,10 +57,11 @@ type Decide = ReturnType<typeof useNewChats>["decide"];
 export function NewChats({ chats, bot, named = false, ...rest }: {
   chats: LineChat[]; bot: LineBot; assistant: AssistantState; decide: Decide; nextFocus?: () => HTMLElement | null; named?: boolean;
 }) {
+  const copy = useLineCopy();
   if (!chats.length) return null;
   const waiting = chats.filter(chat => chat.state === "pending").length;
   return <section className="space-y-2">
-    <h3 className="font-semibold">{waiting ? `Waiting for you (${waiting})` : "New chats"}
+    <h3 className="font-semibold">{waiting ? copy.waitingForYou(waiting) : copy.newChats}
       {named && <span className="font-normal text-muted-foreground"> · {bot.name}</span>}</h3>
     {chats.map(chat => <NewChat key={enrollment(chat)} chat={chat} bot={bot} {...rest} />)}
   </section>;
@@ -68,6 +70,8 @@ export function NewChats({ chats, bot, named = false, ...rest }: {
 function NewChat({ chat, bot, assistant, decide, nextFocus }: {
   chat: LineChat; bot: LineBot; assistant: AssistantState; decide: Decide; nextFocus?: () => HTMLElement | null;
 }) {
+  const copy = useLineCopy();
+  const { formatDate } = useI18n();
   const { updateChat, setChatState, setAssistantEnabled } = useLineActions();
   const capture = useCaptureSettings(bot.projectId);
   const { members } = useProjectMembers(bot.projectId, true, false);
@@ -76,7 +80,6 @@ function NewChat({ chat, bot, assistant, decide, nextFocus }: {
   const [removing, setRemoving] = useState(false);
   const answer = useRef<HTMLParagraphElement>(null);
   const target = chatTarget(chat);
-  const place = chat.kind === "group" ? "group" : "chat";
   // The buttons change with the answer, so focus goes to the words that say what happened.
   const change = (write: () => Promise<unknown>) => run(async () => {
     const from = document.activeElement;
@@ -89,27 +92,25 @@ function NewChat({ chat, bot, assistant, decide, nextFocus }: {
   })));
   const intake = capture?.projectEnabled && chat.kind === "group";
   const canAssist = !capture?.projectEnabled && assistant.ready && bot.state === "active";
-  const next = intake ? "One step left: turn on intake for this group."
-    : canAssist ? `One step left: turn on the assistant. ${chat.kind === "user" ? "The sender writes" : "Members mention"} the bot, and you review every suggestion.`
-      : assistant.offered && !capture?.projectEnabled
-        ? bot.state === "active" ? "To turn on the assistant, connect or resume the Project AI connection first." : "To turn on the assistant, enable this bot first."
-        : "";
+  const next = intake ? copy.nextIntake
+    : canAssist ? copy.nextAssistant(chat.kind)
+      : assistant.offered && !capture?.projectEnabled ? bot.state === "active" ? copy.nextConnection : copy.nextEnableBot : "";
 
   return <Surface as="article" className="space-y-3">
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
         <p className="font-medium [overflow-wrap:anywhere]">{chatName(chat)}</p>
         <p className="text-xs text-muted-foreground">
-          {kinds[chat.kind]}{chat.memberCount !== undefined && ` · ${chat.memberCount} members`} · added {new Date(chat.joinedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
+          {copy.chatKinds[chat.kind]}{chat.memberCount !== undefined && ` · ${copy.members(chat.memberCount)}`} · {copy.added(formatDate(chat.joinedAt))}
         </p>
       </div>
-      {chat.state !== "pending" && <Button type="button" size="sm" variant="ghost" busy={busy} aria-label={`Undo: ${chatName(chat)} waits again`}
-        onClick={() => change(() => setChatState({ ...target, state: "pending", undoing: chat.assistantRevision }))}><Undo2 aria-hidden />Undo</Button>}
+      {chat.state !== "pending" && <Button type="button" size="sm" variant="ghost" busy={busy} aria-label={copy.waitsAgain(chatName(chat))}
+        onClick={() => change(() => setChatState({ ...target, state: "pending", undoing: chat.assistantRevision }))}><Undo2 aria-hidden />{copy.undo}</Button>}
     </div>
     <p ref={answer} id={newChatId(chat)} tabIndex={-1} className="text-sm outline-none">
-      {chat.state === "pending" ? `Approve it so this ${place}’s requests can become Tickets.`
-        : chat.state === "rejected" ? `Rejected. This ${place}’s requests can’t become Tickets. You can still approve it, now or later.`
-          : <><CircleCheck aria-hidden className="me-1 inline size-4 text-tone-emerald" /><strong>Approved.</strong> {next}</>}
+      {chat.state === "pending" ? copy.approveWhy(chat.kind)
+        : chat.state === "rejected" ? copy.rejectedNow(chat.kind)
+          : <><CircleCheck aria-hidden className="me-1 inline size-4 text-tone-emerald" /><strong>{copy.approvedNow}</strong> {next}</>}
     </p>
     {chat.state === "active" ? <>
       {intake && <ChatCaptureSwitch chat={chat} enabled={!!capture?.chats.some(item => item.chatId === chat._id && item.joinedAt === chat.joinedAt && item.enabled)} />}
@@ -118,21 +119,21 @@ function NewChat({ chat, bot, assistant, decide, nextFocus }: {
           const from = document.activeElement;
           await setAssistantEnabled({ ...target, enabled: true });
           if (focusIsFree(from)) nextFocus?.()?.focus();
-        })}>Turn on assistant</Button>
-        <p className="text-xs text-muted-foreground">Tell the {place} first: messages to the bot are read by {assistant.provider}.</p>
+        })}>{copy.turnOnAssistant}</Button>
+        <p className="text-xs text-muted-foreground">{copy.tellFirst(chat.kind, assistant.provider)}</p>
       </>}
     </> : <>
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" className="w-full sm:w-auto sm:min-w-56" busy={busy} onClick={approve}><Check aria-hidden />Approve chat</Button>
+        <Button type="button" className="w-full sm:w-auto sm:min-w-56" busy={busy} onClick={approve}><Check aria-hidden />{copy.approveChat}</Button>
         {chat.state === "pending"
           ? <Button type="button" variant="ghost" className="text-muted-foreground" disabled={busy}
-              onClick={() => change(() => decide(chat, "rejected", () => setChatState({ ...target, state: "rejected" })))}>Reject</Button>
-          : <Button type="button" variant="ghost" className="text-muted-foreground" disabled={busy} onClick={() => setRemoving(true)}>Remove</Button>}
+              onClick={() => change(() => decide(chat, "rejected", () => setChatState({ ...target, state: "rejected" })))}>{copy.reject}</Button>
+          : <Button type="button" variant="ghost" className="text-muted-foreground" disabled={busy} onClick={() => setRemoving(true)}>{copy.remove}</Button>}
       </div>
-      <p className="text-xs text-muted-foreground">Nothing is sent to the {place}, and you can undo it.</p>
-      <Field label="Ticket owner (optional)">
+      <p className="text-xs text-muted-foreground">{copy.nothingSent(chat.kind)}</p>
+      <Field label={copy.ticketOwnerOptional}>
         <Select value={owner} disabled={busy || !members} onChange={event => setOwner(event.target.value)}>
-          <option value="">Staff only</option>
+          <option value="">{copy.staffOnly}</option>
           {members?.map(member => <option key={member.customerId} value={member.customerId}>{member.displayName ?? member.username}</option>)}
         </Select>
       </Field>
@@ -142,10 +143,10 @@ function NewChat({ chat, bot, assistant, decide, nextFocus }: {
 }
 
 export function RemoveChat({ chat, close, finalFocus }: { chat: LineChat; close: () => void; finalFocus?: () => HTMLElement | null }) {
+  const copy = useLineCopy();
   const { remove } = useLineActions();
   const { busy, run } = useTask(code => { if (code === "LINE_CHAT_ENROLLMENT_CHANGED") close(); });
-  return <AlertDialog open onOpenChange={close} keepOpen busy={busy} finalFocus={finalFocus} title="Remove LINE chat?" confirmLabel="Remove chat"
-    description={chat.kind === "user" ? `${chatName(chat)} leaves this list. Requests from this chat stop reaching the team.`
-      : `The bot leaves ${chatName(chat)}. Someone must add it again to bring it back.`}
+  return <AlertDialog open onOpenChange={close} keepOpen busy={busy} finalFocus={finalFocus} title={copy.removeTitle} confirmLabel={copy.removeChat}
+    description={(chat.kind === "user" ? copy.removeUser : copy.removeGroup)(chatName(chat))}
     onConfirm={() => run(async () => { await remove(chatTarget(chat)); close(); })} />;
 }
