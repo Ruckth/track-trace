@@ -59,7 +59,8 @@ visit is Chrome starting up. The picture server was already awake.
    messages, the next one while you look, and the small copy stands in meanwhile.
 7. **A sent reply appears at once**, and its words return to the box if sending
    fails. Replies with files still wait for the upload.
-8. **Search answers from the loaded rows first**, then from the server.
+8. **Search answers from the loaded rows first.** What the server finds is added
+   below them, so no row moves away under a finger.
 9. **An issue without files skips the upload step**, one round trip less.
 10. **The photo viewer downloads with the first photo**, not on the first tap.
 

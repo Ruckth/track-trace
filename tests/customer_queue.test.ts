@@ -5,9 +5,9 @@ import test from "node:test";
 import type { Id } from "../convex/_generated/dataModel";
 import type { TicketSummary } from "../shared/ticket-contracts";
 import {
-  customerQueuePageArgs, homeSections, loadedMatches, nextAsk, openAsksInOrder, reasonFor, showSearch, unreadReasons, withAnswers,
+  addMatches, customerQueuePageArgs, homeSections, loadedMatches, nextAsk, openAsksInOrder, reasonFor, showSearch, unreadReasons, withAnswers,
 } from "../src/features/tickets/customer-queue";
-import { answersGiven, answerState, forgetAnswersOf, rememberAnswer, type AnswerGiven } from "../src/features/questions/answers-given";
+import { type AnswerGiven, answerState, answersGiven, forgetAnswers, forgetAnswersOf, forgetConfirmed, rememberAnswer } from "../src/features/questions/answers-given";
 
 function row(id: string, status: TicketSummary["status"], createdAt: number, extra: Partial<TicketSummary> = {}): TicketSummary {
   return { _id: id as Id<"tickets">, projectId: "project" as Id<"projects">, projectKey: "POS", ticketNumber: createdAt,
@@ -85,9 +85,19 @@ test("an issue the customer said is not fixed no longer reads as fixed", () => {
   const reasons = unreadReasons([
     { ticketId: "again" as Id<"tickets">, kind: "status", status: "done", date: 1 }, { ticketId: "reply" as Id<"tickets">, kind: "reply", date: 1 },
   ]);
-  assert.equal(reasonFor(row("again", "done", 1), reasons), "fixedNews");
+  assert.equal(reasonFor(row("again", "done", 1, { customerCheck: "asked" }), reasons), "fixedNews");
   assert.equal(reasonFor(row("again", "acknowledged", 2), reasons), undefined);
   assert.equal(reasonFor(row("reply", "acknowledged", 2), reasons), "newReply");
+});
+
+test("a finished issue is no news, unless a reply on it was never read", () => {
+  const reasons = unreadReasons([
+    { ticketId: "checked" as Id<"tickets">, kind: "status", status: "done", date: 1 }, { ticketId: "moved" as Id<"tickets">, kind: "status", status: "in_progress", date: 1 },
+    { ticketId: "reply" as Id<"tickets">, kind: "reply", date: 1 },
+  ]);
+  assert.equal(reasonFor(row("checked", "done", 1, { customerCheck: "confirmed" }), reasons), undefined);
+  assert.equal(reasonFor(row("moved", "done", 1), reasons), undefined);
+  assert.equal(reasonFor(row("reply", "done", 1, { customerCheck: "confirmed" }), reasons), "newReply");
 });
 
 test("an answered issue keeps its place until the team moves on, and never hides a new question", () => {
@@ -119,6 +129,21 @@ test("an answered issue keeps its place until the team moves on, and never hides
   assert.equal(answerState({ ...check, yes: false, status: "in_progress" }, row("drawer", "in_progress", 5)), "open");
   assert.equal(answerState({ ...check, yes: false, status: "in_progress" }, row("drawer", "done", 5, { customerCheck: "asked" })), "over");
   assert.equal(answerState(check, undefined), "open");
+});
+
+test("a confirmed fix leaves the list once another issue is opened; every other answer keeps its place", () => {
+  const answer = (key: string, more: Partial<AnswerGiven>): AnswerGiven => ({ key, ticketId: key as Id<"tickets">, yes: true, status: "done", version: 1, ...more });
+  forgetAnswers();
+  for (const item of [answer("fixed", {}), answer("open", {}), answer("notYet", { yes: false }), answer("yesNo", { ask: { id: "q" } as AnswerGiven["ask"] })]) rememberAnswer(item);
+  forgetConfirmed("open");
+  assert.deepEqual(answersGiven().map(item => item.key), ["open", "notYet", "yesNo"]);
+  forgetAnswers();
+});
+
+test("the server's matches come below the ones already on screen, which stay where they are", () => {
+  const [a, b, c, d] = ["a", "b", "c", "d"].map((id, index) => row(id, "new", index));
+  assert.deepEqual(addMatches([b, a], [d, a, c]), [b, a, d, c]);
+  assert.deepEqual(addMatches([], [c, a]), [c, a]);
 });
 
 test("customer queue page arguments subscribe directly per group with zero readiness gating", () => {

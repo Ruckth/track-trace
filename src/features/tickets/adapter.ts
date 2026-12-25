@@ -72,6 +72,8 @@ export function useTicketActivity(id: Id<"tickets"> | null) {
 
 /** Enough for the screens a customer sees when coming back. */
 const KEPT_ROWS = 20;
+/** Everything that waits for the customer is loaded and kept, so it can be sorted by needed-by day. */
+const WAITING_BOUND = 100;
 
 export function useCustomerTickets(projectId: Id<"projects"> | undefined, group: CustomerQueueGroup, enabled = true) {
   const page = usePaginatedQuery(api.tickets.pageTickets, customerQueuePageArgs(projectId, group, enabled), { initialNumItems: 20 });
@@ -82,14 +84,19 @@ export function useCustomerTickets(projectId: Id<"projects"> | undefined, group:
   const scanning = page.results.length === 0
     && (page.status === "CanLoadMore" || page.status === "LoadingMore");
   const { loadMore, status, results } = page;
-  useEffect(() => {
-    if (scanning && status === "CanLoadMore") loadMore(20);
-  }, [scanning, status, loadMore]);
   const waiting = status === "LoadingFirstPage", more = status !== "Exhausted";
-  const answer = useMemo(() => waiting || scanning ? undefined : { rows: results.slice(0, KEPT_ROWS), more }, [waiting, scanning, results, more]);
+  const unsorted = group === "waiting" && more && results.length < WAITING_BOUND;
+  useEffect(() => {
+    if ((scanning || unsorted) && status === "CanLoadMore") loadMore(20);
+  }, [scanning, unsorted, status, loadMore]);
+  const answer = useMemo(() => waiting || scanning || unsorted ? undefined
+    : { rows: group === "waiting" ? results : results.slice(0, KEPT_ROWS), more }, [waiting, scanning, unsorted, group, results, more]);
   const last = useLastSeen(projectId && enabled ? `tickets.${projectId}.${group}` : undefined, answer);
   // The rows from before this visit, with nothing more to load until the server has answered.
-  if (waiting && last) return { ...page, results: last.rows, status: last.more ? "LoadingMore" as const : "Exhausted" as const, scanning: false, fromBefore: true };
+  // A part of what waits would put another issue first for a moment, so it does not replace the whole.
+  if (last && (waiting || (unsorted && last.rows.length > results.length))) {
+    return { ...page, results: last.rows, status: last.more ? "LoadingMore" as const : "Exhausted" as const, scanning: false, fromBefore: true };
+  }
   return { ...page, scanning, fromBefore: false };
 }
 

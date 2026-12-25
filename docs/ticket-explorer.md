@@ -4,7 +4,7 @@ Staff can switch between Board and Table without losing search or filters. Both 
 
 Created/updated ranges include both entire dates in the browser's local timezone, using next-day calendar arithmetic (including daylight-saving changes). Incomplete editor drafts do not filter. Urgency is read-only: existing 1–100 scores can be filtered inclusively; Unset matches absent scores and sorts last in either direction. This change does not calculate or edit urgency.
 
-Table columns sort before pagination, with deterministic ID tie-breaking. Rows per page are 10/25/50. Criteria changes reset the page; live data shrinkage clamps it. Table pagination never feeds the Board: all matching active Tickets remain available for status counts and drag operations. Board preserves its existing status/workflow order. Showing archives adds archived matches to the table and to the existing separate board archive section.
+Table columns sort before pagination, with deterministic ID tie-breaking. Rows per page are 10/25/50. Criteria changes reset the page; live data shrinkage clamps it. Table pagination never feeds the Board: all matching active Tickets remain available for status counts and drag operations. Board preserves its existing status/workflow order. Its Resolved lane shows the Tickets that still wait for the customer's check and those just resolved on this Board; finished ones are folded under “Finished”, and a search or a status filter shows them in place. Showing archives adds archived matches to the table and to the existing separate board archive section.
 
 ## Workspace links
 

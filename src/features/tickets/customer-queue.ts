@@ -64,7 +64,7 @@ export function nextAsk(rows: TicketSummary[], currentAskId: string): { ticketId
   return undefined;
 }
 
-/** Rows on this phone that contain every word, for the moment until the server has searched all of them. */
+/** Rows on this phone that contain every word. The server searches the others. */
 export function loadedMatches(rows: TicketSummary[], query: string) {
   const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
   return rows.filter(row => {
@@ -73,16 +73,23 @@ export function loadedMatches(rows: TicketSummary[], query: string) {
   });
 }
 
+/** The server's matches come below those already on screen: a row never moves away under a finger. */
+export function addMatches(shown: TicketSummary[], matches: TicketSummary[]) {
+  const known = new Set(shown.map(row => row._id));
+  return [...shown, ...matches.filter(row => !known.has(row._id))];
+}
+
 /** A short list needs no search field. */
 export function showSearch(total: number, query: string) { return total >= 10 || query !== ""; }
 
 export type UnreadItem = { ticketId: Id<"tickets">; kind: "status" | "ask" | "reply" | "reminder"; status?: TicketSummary["status"]; date: number };
 export type UnreadReason = "newReply" | "newQuestions" | "reminder" | "fixedNews" | "updated";
 
-/** "Fixed" is no news on an issue that is open again. */
-export function reasonFor(row: Pick<TicketSummary, "_id" | "status">, reasons: ReadonlyMap<Id<"tickets">, UnreadReason>) {
+/** "Fixed" is no news on an issue that is open again. On a finished one, only words the customer has not read are news. */
+export function reasonFor(row: Pick<TicketSummary, "_id" | "status" | "customerCheck" | "openAsks" | "latestReply">, reasons: ReadonlyMap<Id<"tickets">, UnreadReason>) {
   const reason = reasons.get(row._id);
-  return reason === "fixedNews" && row.status !== "done" ? undefined : reason;
+  if (reason === "newReply") return reason;
+  return customerTicketState(row) === "fixed" || (reason === "fixedNews" && row.status !== "done") ? undefined : reason;
 }
 
 /** One reason in words per issue: that of its newest unread alert. */

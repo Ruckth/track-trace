@@ -84,7 +84,8 @@ for (const language of ["en", "th"] as const) test(`customer ${language}: an old
     await projectSwitcher(page, language).getByText("POS", { exact: true }).waitFor();
     assert.equal(await query.inputValue(), "Printer");
     assert.equal(await page.getByRole("group", { name: copy(language, "filterTickets", {}, "customer") }).count(), 0);
-    // The old status does not narrow the search.
+    // The old status does not narrow the search. Rows on this phone come first, the server adds the others.
+    await page.getByRole("status").filter({ hasText: /\d/ }).first().waitFor();
     const states = new Set((await page.locator("[data-status-label]").allInnerTexts()).map(text => text.trim()));
     assert.ok(states.size > 1, `search covers every state: ${[...states]}`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);

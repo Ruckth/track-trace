@@ -32,6 +32,8 @@ The customer's state is one rule, `customerTicketState` in
 `shared/ticket-state.ts`: **your turn** (an open ask, a written reply owed, or a
 Resolved Ticket not yet checked), **fixed**, **sent** or **working**.
 `customerQueueGroup` stores it as `waiting`, `done` or `active`.
+A **fixed** issue is finished, so neither side lists it among the open ones: the customer's
+list and the Board's Resolved lane keep it in a closed fold.
 
 The preview (`latestReply`) and the turn are worked out from the messages, answers
 and status events that still count (`currentReply`), never restored from a saved

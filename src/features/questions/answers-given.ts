@@ -48,6 +48,11 @@ export function forgetAnswer(key: string) {
 export function forgetAnswersOf(ticketId: string) {
   if (given.some(item => item.ticketId === ticketId)) set(given.filter(item => item.ticketId !== ticketId));
 }
+/** A confirmed fix needs nothing more, so it leaves the list once another issue is opened. Until then it can be changed in its place. */
+export function forgetConfirmed(openTicketId: string) {
+  const rest = given.filter(item => item.ask || !item.yes || item.ticketId === openTicketId);
+  if (rest.length < given.length) set(rest);
+}
 export function forgetAnswers() {
   if (given.length) set([]);
 }

@@ -1,14 +1,15 @@
-import { Plus, SearchX } from "lucide-react";
+import { CircleCheck, Plus, SearchX } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import { NoProjects } from "@/components/project-controls";
 import { TicketList } from "@/components/ticket-row";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { useUnread } from "@/features/questions/adapters/customer-asks";
-import { answerState, type AnswerGiven } from "@/features/questions/answers-given";
+import { answerState, forgetConfirmed, type AnswerGiven } from "@/features/questions/answers-given";
 import { useAnswersGiven, useQuickAnswers } from "@/features/questions/fix-check";
 import { GivenAnswer, NotFixedNote } from "@/features/questions/given-answer";
 import { fill, useQuestionCopy } from "@/features/questions/question-copy";
@@ -22,7 +23,7 @@ import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { customerTicketState } from "../../../shared/ticket-state";
 import { useCustomerTickets, useCustomerTicketSearch } from "./adapter";
 import { useOpenEarly } from "./adapters/open-early";
-import { homeSections, loadedMatches, openAsksInOrder, reasonFor, showSearch, unreadReasons, withAnswers } from "./customer-queue";
+import { addMatches, homeSections, loadedMatches, openAsksInOrder, reasonFor, showSearch, unreadReasons, withAnswers } from "./customer-queue";
 import { CustomerTicketRow } from "./customer-ticket-row";
 import { TicketSearchInput } from "./ticket-search-input";
 
@@ -30,18 +31,13 @@ import { TicketSearchInput } from "./ticket-search-input";
 const CustomerArchiveList = lazy(() => import("./customer-archive").then(module => ({ default: module.CustomerArchiveList })));
 const HowItWorks = lazy(() => import("./how-it-works").then(module => ({ default: module.HowItWorks })));
 
-const FIXED_FIRST = 3;
-const FIXED_STEP = 10;
-/** Everything that waits for the customer is loaded, so it can be sorted by needed-by day. */
-const WAITING_BOUND = 100;
-
 export type HomeActions = {
   onSelect: (id: Id<"tickets">) => void;
   onOpenAsk: (ticketId: Id<"tickets">, askId: string) => void;
   onReply: (id: Id<"tickets">) => void;
 };
 
-/** Your turn, Sent, We're on it and Fixed; a query replaces them all. */
+/** What is still open: Your turn, Sent and We're on it. Fixed issues wait folded below. A query searches them all. */
 export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOpen, query, onQuery, onVisibleIds, reminder, ...actions }: HomeActions & {
   project: ProjectSummary | null | undefined; email?: string | null;
   /** Left out while a draft waits: its strip continues it. */
@@ -59,18 +55,13 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOp
   const done = useCustomerTickets(project?._id, "done");
   const unreadItems = useUnread(project?._id);
   const unread = useMemo(() => unreadReasons(unreadItems ?? []), [unreadItems]);
-  const { status: waitingStatus, loadMore: loadWaiting } = waiting;
-  const waitingCount = waiting.results.length;
-  useEffect(() => {
-    if (waitingStatus === "CanLoadMore" && waitingCount < WAITING_BOUND) loadWaiting(20);
-  }, [waitingStatus, waitingCount, loadWaiting]);
 
   const given = useAnswersGiven();
   const live = useMemo(() => [...waiting.results, ...active.results, ...done.results], [waiting.results, active.results, done.results]);
   const sections = useMemo(() => homeSections(withAnswers(live, given, project?._id)), [live, given, project?._id]);
-  const [fixedShown, setFixedShown] = useState(FIXED_FIRST);
-  const fixed = sections.fixed.slice(0, fixedShown);
-  const moreFixed = sections.fixed.length > fixed.length || done.status === "CanLoadMore" || done.status === "LoadingMore";
+  const [fixedOpen, setFixedOpen] = useState(false);
+  const moreFixed = done.status === "CanLoadMore" || done.status === "LoadingMore";
+  useEffect(() => { if (selectedId) forgetConfirmed(selectedId); }, [selectedId]);
   const loaded = [waiting, active, done].every(page => page.status !== "LoadingFirstPage" && !page.scanning);
 
   const text = query.trim();
@@ -86,10 +77,12 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOp
 
   const pending = searching ? !invalidSearch && search === undefined : !loaded;
   // What is loaded already answers most searches before the server does.
-  const found = !searching || invalidSearch ? [] : search?.matches ?? loadedMatches(Object.values(sections).flat(), text);
-  const shown = searching ? found : [...sections.yourTurn, ...sections.sent, ...sections.working, ...fixed];
-  const visibleKey = pending ? undefined : shown.map(row => row._id).join(" ");
-  const openEarly = useOpenEarly(shown, loaded && ![waiting, active, done].some(page => page.fromBefore));
+  const near = !searching || invalidSearch ? [] : loadedMatches(Object.values(sections).flat(), text);
+  const found = searching && !invalidSearch && search ? addMatches(near, search.matches) : near;
+  const open = [...sections.yourTurn, ...sections.sent, ...sections.working];
+  // A fixed issue still belongs to the list while its fold is closed.
+  const visibleKey = pending ? undefined : (searching ? found : [...open, ...sections.fixed]).map(row => row._id).join(" ");
+  const openEarly = useOpenEarly(searching ? found : fixedOpen ? [...open, ...sections.fixed] : open, loaded && ![waiting, active, done].some(page => page.fromBefore));
   useEffect(() => {
     onVisibleIds(visibleKey === undefined ? undefined : visibleKey.split(" ").filter(Boolean) as Id<"tickets">[]);
   }, [visibleKey, onVisibleIds]);
@@ -102,13 +95,13 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOp
     const reason = reasonFor(row, unread);
     return <li key={row._id}>
       <CustomerTicketRow item={row} selected={row._id === selectedId} unread={reason && copy[reason]} stateShown={heading === customerTicketState(row)}
-        unreadShown={heading !== "fixed" || reason !== "fixedNews"} onSelect={actions.onSelect} />
+        onSelect={actions.onSelect} />
     </li>;
   })}</TicketList>;
-  const total = sections.yourTurn.length + sections.sent.length + sections.working.length + sections.fixed.length;
+  const total = open.length + sections.fixed.length;
   const headingClass = "flex scroll-mt-20 items-center gap-2 px-1 pb-1.5 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring";
   // The first section on screen is where the skip link lands.
-  const first = sections.yourTurn.length ? "yourTurn" : sections.sent.length ? "sent" : sections.working.length ? "working" : "fixed";
+  const first = sections.yourTurn.length ? "yourTurn" : sections.sent.length ? "sent" : "working";
   const headingId = (section: typeof first) => section === first && !searching ? "customer-results-heading" : `customer-${section}-heading`;
 
   return <section className={cn("min-w-0 space-y-4", ticketOpen && "hidden lg:block")} aria-label={t("yourTickets")}
@@ -119,7 +112,7 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOp
     {searching ? <div>
       <h2 id="customer-results-heading" tabIndex={-1} className={headingClass}>{copy.results}</h2>
       {!invalidSearch && <p role="status" className="px-1 pb-1.5 text-xs text-muted-foreground">
-        {pending ? t("syncingTickets") : t(search?.hasMore ? "searchLoaded" : "searchMatches", { count: search?.matches.length ?? 0 })}
+        {pending ? t("syncingTickets") : t(search?.hasMore ? "searchLoaded" : "searchMatches", { count: found.length })}
       </p>}
       {invalidSearch ? <Notice>{t("searchLimit")}</Notice>
         : found.length ? rows(found)
@@ -145,13 +138,15 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOp
       {/* Older issues of both groups arrive together. */}
       {(active.status === "CanLoadMore" || active.status === "LoadingMore") && <Button variant="outline"
         busy={active.status === "LoadingMore"} onClick={() => active.loadMore(20)}>{t("loadOlder")}</Button>}
+      {!open.length && <EmptyState icon={CircleCheck} heading={2} headingId="customer-results-heading" title={t("customerNothingOpen")} />}
       {sections.fixed.length > 0 && <div data-home-section="fixed">
-        <h2 id={headingId("fixed")} tabIndex={-1} className={headingClass}>{t("customerStateFixed")}</h2>
-        {rows(fixed, "fixed")}
-        {moreFixed && <Button variant="outline" className="mt-2" busy={done.status === "LoadingMore"} onClick={() => {
-          setFixedShown(count => count + FIXED_STEP);
-          if (sections.fixed.length < fixedShown + FIXED_STEP && done.status === "CanLoadMore") done.loadMore(20);
-        }}>{copy.showMore}</Button>}
+        <Disclosure icon={<CircleCheck aria-hidden />} title={`${t("customerStateFixed")} (${sections.fixed.length}${moreFixed ? "+" : ""})`}
+          open={fixedOpen} onOpenChange={setFixedOpen} className="border-t px-1 pt-1">
+          {fixedOpen && <>
+            {rows(sections.fixed, "fixed")}
+            {moreFixed && <Button variant="outline" className="mt-2" busy={done.status === "LoadingMore"} onClick={() => done.loadMore(20)}>{t("loadOlder")}</Button>}
+          </>}
+        </Disclosure>
       </div>}
       {sections.yourTurn.length > 0 && reminder}
     </>}
