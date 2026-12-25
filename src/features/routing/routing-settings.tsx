@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Check, Tickets, UserRound, UsersRound } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -129,6 +129,8 @@ export function RoutingAvailability({ projectId, settings, onUnsaved, onDiscard 
   const current = staffId ? { available: person?.acceptsAssignments ?? true, awayUntil: localDate(person?.awayUntil) }
     : { available: settings.availability.available, awayUntil: localDate(settings.availability.awayUntil) };
   const { available, awayUntil } = edit ?? current;
+  const latest = useRef({ staffId, edit, reason });
+  useLayoutEffect(() => { latest.current = { staffId, edit, reason }; });
   const unsaved = available !== current.available || awayUntil !== current.awayUntil || Boolean(reason);
   useEffect(() => onUnsaved(unsaved), [onUnsaved, unsaved]);
 
@@ -156,6 +158,9 @@ export function RoutingAvailability({ projectId, settings, onUnsaved, onDiscard 
     setBusy(true);
     try {
       await actions.setAvailability({ projectId, staffId: staffId || undefined, available, awayUntil: until, reason: staffId ? reason : undefined });
+      const now = latest.current;
+      // What was typed meanwhile, or another person chosen, is not saved yet and stays.
+      if (now.edit !== edit || now.reason !== reason || now.staffId !== staffId) return;
       setEdit(null);
       setReason("");
       setSaved(true);
@@ -281,7 +286,9 @@ export function RoutingSettingsForm({ projectId, settings, onUnsaved }: {
   const copy = useRoutingSettingsCopy();
   const actions = useRoutingActions();
   // Until something is edited the form shows the saved settings, whoever changes them.
-  const [edit, setEdit] = useState<{ from: Policy; value: Policy } | null>(null);
+  const [edit, setEdit] = useState<{ from: Policy | null; value: Policy } | null>(null);
+  const latest = useRef(edit);
+  useLayoutEffect(() => { latest.current = edit; });
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -290,9 +297,11 @@ export function RoutingSettingsForm({ projectId, settings, onUnsaved }: {
   const form = useFirstProblem(tries);
   const live = settings.policy;
   const draft = edit?.value ?? live;
+  // Edits made while a save ran go on from what it saved.
+  if (edit && !edit.from && !busy) setEdit({ ...edit, from: live });
   const unsaved = !sameSettings(draft, live);
   // Only a change to these settings gets in the way. Somebody's availability also counts as a new version of the policy.
-  const overtaken = unsaved && edit !== null && !sameSettings(edit.from, live);
+  const overtaken = unsaved && Boolean(edit?.from) && !sameSettings(edit!.from!, live);
   useEffect(() => onUnsaved(unsaved), [onUnsaved, unsaved]);
 
   const problems = draftProblems(draft);
@@ -329,9 +338,10 @@ export function RoutingSettingsForm({ projectId, settings, onUnsaved }: {
     try {
       await actions.saveConfiguration({ projectId, expectedGeneration: live.policyGeneration, expectedEpoch: live.epoch,
         areas, products, symptoms, rules, intake, backup: backup ?? "" });
-      setEdit(null);
+      const newer = latest.current !== edit ? latest.current : null;
+      setEdit(newer && { from: null, value: newer.value });
       setTries(0);
-      setSaved(true);
+      setSaved(!newer);
     } catch (err) { setError(localizeError(err, t)); }
     finally { setBusy(false); }
   }

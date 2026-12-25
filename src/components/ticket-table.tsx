@@ -20,8 +20,12 @@ import { useExplorerCopy } from "@/lib/explorer-copy";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { paginateTickets, type ExplorerSort, type ExplorerTicket, type SortField } from "@/lib/ticket-explorer";
 
+/** The likelier order of each pair first. */
+const sortOrders = (["createdAt", "updatedAt", "urgencyScore", "status", "title", "tags", "ticketNumber"] as const)
+  .flatMap(field => (["status", "title", "tags"].includes(field) ? ["asc", "desc"] as const : ["desc", "asc"] as const).map(direction => [field, direction] as const));
+
 /** Adapted from @reui/c-table-14 and @reui/c-pagination-15 for real Tickets. */
-export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPageSize, onSelect, onMove, onRestore, busy, emptyText }: {
+export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPageSize, onSelect, onMove, onRestore, busy, emptyText, summary }: {
   items: ExplorerTicket[]; sort: ExplorerSort; onSort: (sort: ExplorerSort) => void;
   page: number; onPage: (page: number) => void; pageSize: number; onPageSize: (size: number) => void;
   onSelect: OpenTicket;
@@ -29,6 +33,8 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
   onRestore: RestoreTicket;
   busy?: ReadonlySet<string>;
   emptyText: string;
+  /** What the Table covers. It shares a line with the sorting. */
+  summary?: string;
 }) {
   const { formatDate } = useI18n(); const c = useExplorerCopy();
   const desktop = useMediaQuery("(min-width: 768px)");
@@ -44,20 +50,19 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
   ];
   const visiblePages = [...new Set([1, result.page - 1, result.page, result.page + 1, result.pages])].filter((n) => n > 0 && n <= result.pages).sort((a,b) => a-b);
   return <section className="min-w-0 space-y-3" aria-label={c.table}>
+    <div className={cn("flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1", !summary && "2xl:hidden")}>
+      {summary && <p role="status" className="text-xs text-muted-foreground">{summary}</p>}
       {/* Until every column fits, some can only be sorted here. */}
-      <label className="flex min-w-0 items-center gap-2 text-sm font-medium md:ms-auto md:w-fit 2xl:hidden">{c.sort}
-        <Select className="flex-1" value={`${sort.field}:${sort.direction}`}
+      <label className="ms-auto flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs font-medium text-muted-foreground 2xl:hidden">{c.sort}
+        <Select className="w-auto" value={`${sort.field}:${sort.direction}`}
           onChange={event => {
             const [field, direction] = event.target.value.split(":") as [SortField, ExplorerSort["direction"]];
             onSort({ field, direction });
           }}>
-          {columns.map(column => <optgroup key={column.field} label={column.label}>
-            {(["asc", "desc"] as const).map(direction => <option key={direction} value={`${column.field}:${direction}`}>
-              {column.label} · {direction === "asc" ? c.ascending : c.descending}
-            </option>)}
-          </optgroup>)}
+          {sortOrders.map(([field, direction]) => <option key={`${field}:${direction}`} value={`${field}:${direction}`}>{c.sortBy[field][direction]}</option>)}
         </Select>
       </label>
+    </div>
     {desktop ? <Table aria-label={c.table}>
         <TableHeader><TableRow className="hover:bg-transparent">{columns.map(({field,label,className}) => <TableHead key={field} scope="col" className={cn("h-9", className)} aria-sort={sort.field === field ? sort.direction === "asc" ? "ascending" : "descending" : undefined}>
           <Button size="sm" variant="ghost" className="-ms-2.5 text-xs text-muted-foreground" onClick={() => onSort({field,direction: sort.field === field && sort.direction === "asc" ? "desc" : "asc"})}>{label}{sort.field === field ? sort.direction === "asc" ? <ArrowUp aria-hidden /> : <ArrowDown aria-hidden /> : <ArrowUpDown aria-hidden />}</Button>
@@ -65,7 +70,7 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
         <TableBody className="text-control [&_td]:h-10 [&_td]:py-0.5">{result.rows.map((item) => <TableRow key={item._id}>
           <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">{formatTicketNumber(item.ticketNumber, item.projectKey)}</TableCell>
           <TableCell><button type="button" data-ticket-id={item._id} className="min-h-control-sm min-w-28 break-words rounded text-left text-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => onSelect(item._id)} aria-label={`${c.open} ${formatTicketNumber(item.ticketNumber, item.projectKey)}: ${item.title}`}>{item.title}</button>{item.archivedAt !== undefined && <Chip className="ml-2">{c.archived}</Chip>}
-            {item.lifecycle === "archived" && <TicketPurgeEligibility archivedAt={item.archivedAt} blocked={"purgeBlocked" in item && item.purgeBlocked === true} />}</TableCell>
+            {item.lifecycle === "archived" && <div><TicketPurgeEligibility archivedAt={item.archivedAt} blocked={"purgeBlocked" in item && item.purgeBlocked === true} /></div>}</TableCell>
           <TableCell className="hidden xl:table-cell"><div className="min-w-24"><TicketTagList tags={item.tags ?? []} /></div></TableCell>
           <TableCell><div className="flex flex-wrap items-center gap-x-2 gap-y-0.5"><TicketStatusMark status={item.status} className="whitespace-nowrap" /><TicketStepFacts item={item} /><TicketCustomerReply item={item} /></div></TableCell>
           <TableCell><TicketUrgency score={item.urgencyScore} /></TableCell>

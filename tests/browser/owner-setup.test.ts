@@ -8,7 +8,7 @@ import { routingSettingsCopy } from "../../src/features/routing/routing-settings
 import { connectionCopy } from "../../src/features/t3/connection-copy";
 import { staffCopy } from "../../src/lib/staff-copy";
 import { expectAccessible } from "./a11y";
-import { answer, baseURL, chooseProject, convex, copy, localIdentityAdmin, open, openHeaderMenu, projectSwitcher, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
+import { answer, baseURL, chooseProject, convex, copy, holdAnswer, localIdentityAdmin, open, openHeaderMenu, projectSwitcher, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -206,3 +206,38 @@ for (const language of ["en", "th"] as const) {
     } finally { await context.close(); }
   });
 }
+
+test("owner: what is typed while the routing settings are saved stays and is saved next", async () => {
+  const c = routingSettingsCopy.en, key = newKey(), token = seed.sessions[0];
+  const project = await convex.mutation(api.projects.createProject, { token, key, name: `Routing ${key}` });
+  const hold = holdAnswer("ticket_routing:saveConfiguration");
+  const { context, page, errors } = await open(await browsers.get(), "staff", "en", hold.configure);
+  try {
+    await page.goto(`${baseURL}/staff?project=${key}`);
+    await manage(page, "en", c.routing);
+    const dialog = page.getByRole("dialog", { name: c.routing, exact: true });
+    const save = dialog.getByRole("button", { name: c.saveSettings, exact: true });
+    const policy = async () => (await convex.query(api.ticket_routing.getSettings, { token, projectId: project._id }))!.policy;
+    await dialog.getByRole("group", { name: c.intake, exact: true }).getByRole("combobox").selectOption({ label: "Local Owner" });
+    await dialog.getByRole("combobox", { name: c.backup, exact: true }).selectOption({ label: "Local Staff" });
+    await save.click();
+    await dialog.locator("summary").filter({ hasText: c.optional }).click();
+    await dialog.getByRole("button", { name: c.addProduct, exact: true }).click();
+    const code = dialog.getByRole("textbox", { name: c.code, exact: true });
+    await code.fill("printer");
+    hold.release();
+    await save.and(page.locator(":not([aria-busy=true])")).waitFor();
+    // The first part is saved. The product is still here, not saved yet, and nobody else is blamed for the difference.
+    assert.equal((await policy()).intake.length, 1);
+    assert.equal(await code.inputValue(), "printer");
+    assert.equal(await dialog.getByRole("status").filter({ hasText: c.saved }).count(), 0);
+    assert.equal(await dialog.getByText(c.changedElsewhere, { exact: true }).count(), 0);
+    await dialog.getByRole("textbox", { name: c.english, exact: true }).fill("Printer");
+    await dialog.getByRole("textbox", { name: c.thai, exact: true }).fill("เครื่องพิมพ์");
+    await dialog.getByRole("textbox", { name: c.meaning, exact: true }).fill("Receipt printer");
+    await save.click();
+    await dialog.getByRole("status").filter({ hasText: c.saved }).waitFor();
+    assert.deepEqual((await policy()).products.map(product => product.code), ["printer"]);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});

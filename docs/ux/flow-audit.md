@@ -76,7 +76,19 @@ score per flow weights its weakest viewport most.
 
 Write findings as `[blocker|major|minor|polish] description — file:line — suggested change`.
 
-## Latest result (25 December 2026, faster lists and calmer screens)
+## Latest result (25 December 2026, fewer lines per Ticket)
+
+@@RESULT@@
+
+What changed:
+- F5: a phone Board card keeps its facts and its four marks on one line more often, because times are short ("35m", "35 นาที"). The marks are larger. The order of the lanes moved from a row of its own to the title line, and on a phone into the filter panel, so the Tickets start higher.
+- F5: the Table names its orders in plain words ("Newest first" instead of "Created date · Descending"), beside the number of loaded Tickets. Sorting by status follows the workflow instead of the spelling.
+- F7: an Archive row says "Kept until Jan 24, 2027" beside its number instead of on a line of its own. The minute is in the hint.
+- F2: a connection lost while files upload says so, and that the issue may need sending again. After "Cancel upload" nothing promises to send it any more.
+- F3, F4: a waiting issue with more to do says "1 more" instead of "+1".
+- Setup: what is typed while the routing settings are being saved stays. Operations health counts stuck jobs in its first line.
+
+## Pass before that (25 December 2026, faster lists and calmer screens)
 
 All 30 cases were recorded again after this pass. All ran through on the first attempt,
 within their budgets, with no page errors, nothing wider than the screen, and at least
@@ -93,7 +105,7 @@ The number of activations per flow is unchanged.
 - F2: the brush means drawing on a picture and the pencil means renaming a file, in the list and in the viewer.
 - F8: a new Project needs a name and a key; one short line shows the first Ticket number.
 
-## Pass before that (25 December 2026, smaller buttons and fewer words)
+## Earlier pass (25 December 2026, smaller buttons and fewer words)
 
 After the plain look (one background, thin lines instead of cards) and the smaller
 buttons, all 30 cases were recorded again. All ran through on the first attempt, within
@@ -149,7 +161,6 @@ Kept on purpose:
 
 Open polish items:
 - F1: on a desktop, a notice can cover a list button or the middle of the Board for a few seconds.
-- F2: a connection lost during a photo upload still says "We're still sending it".
 - F3: a customer's own change reads "The text was changed" in the history, not "You changed the text". This needs a change on the server.
 - F4: on a phone, a waiting Ticket with files puts its last count on a second line.
 - F8: customers join through single-use invitation links; there is no direct add by email.

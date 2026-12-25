@@ -5,7 +5,7 @@ import { useI18n } from "@/lib/i18n";
 import type { ProjectSummary } from "@/lib/types";
 import { DiscardTicketDraft } from "./discard-ticket-draft";
 import type { DisposableTicketDraft } from "./draft";
-import { StalledNote } from "./stalled-note";
+import { SendingNote } from "./stalled-note";
 
 /** Names the unsent draft beside the list and continues it. A draft that closed while sending says so. */
 export function DraftStrip({ id, owner, project, foreign, busy, onContinue, onDiscard, onStartCurrent }: {
@@ -16,7 +16,7 @@ export function DraftStrip({ id, owner, project, foreign, busy, onContinue, onDi
 }) {
   const { t } = useI18n();
   const title = useSyncExternalStore(owner.subscribe, () => owner.getSnapshot().title).trim();
-  const uploading = useSyncExternalStore(owner.subscribe, () => owner.getSnapshot().stage === "upload");
+  const stage = useSyncExternalStore(owner.subscribe, () => owner.getSnapshot().stage);
   const stalled = useSyncExternalStore(owner.subscribe, owner.isStalled);
   return <div role="status" className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-y py-1 text-sm">
     <PenLine aria-hidden="true" className="size-4 shrink-0 text-primary" />
@@ -24,7 +24,7 @@ export function DraftStrip({ id, owner, project, foreign, busy, onContinue, onDi
       <span className="font-semibold text-foreground">{t("customerQueueDraftLabel")}: </span>
       <span className="break-words text-foreground [overflow-wrap:anywhere]">{title || t("composerUntitled")}</span>
       <span className="block text-xs text-muted-foreground">
-        {stalled ? <StalledNote uploading={uploading} /> : busy ? t("threadSending") : foreign ? t("customerQueueDraftProject", { project: project.name }) : t("draftSessionHint")}
+        {busy ? <SendingNote stage={stage} stalled={stalled}>{t("threadSending")}</SendingNote> : foreign ? t("customerQueueDraftProject", { project: project.name }) : t("draftSessionHint")}
       </span>
     </p>
     <div className="ml-auto flex flex-wrap justify-end gap-x-1">

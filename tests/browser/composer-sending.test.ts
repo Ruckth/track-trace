@@ -1,10 +1,10 @@
 // The new issue form in the browser history, and sending when the connection or an upload fails.
 import assert from "node:assert/strict";
 import { after } from "node:test";
-import type { BrowserContext, Locator, Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { answer, baseURL, chooseProject, convex, copy, files, open as openWith, seed, suiteBrowser, workflowTest as test } from "./harness";
+import { answer, baseURL, chooseProject, convex, copy, files, holdAnswer, open as openWith, seed, suiteBrowser, workflowTest as test } from "./harness";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -16,30 +16,6 @@ async function tapMiddle(surface: Locator) {
 const posProject = seed.projects.find(project => project.key === "POS")!.id;
 const sentTimes = async (token: string, title: string) =>
   (await convex.query(api.tickets.searchTickets, { token, projectId: posProject, search: title, lifecycle: "active" })).matches.filter(item => item.title === title).length;
-
-/** Holds the answer to one mutation until it is released, as a connection that is lost after sending does. */
-function holdAnswer(name: string) {
-  let release!: () => void;
-  const released = new Promise<void>(resolve => { release = resolve; });
-  const requests: string[] = [];
-  const configure = (context: BrowserContext) => context.routeWebSocket(url => url.pathname.endsWith("/sync"), socket => {
-    const server = socket.connectToServer();
-    const held = new Set<number>();
-    socket.onMessage(raw => {
-      const message = JSON.parse(String(raw));
-      if (message.type === "Mutation" && message.udfPath === name) { held.add(message.requestId); requests.push(message.args[0].requestId); }
-      server.send(raw);
-    });
-    // What follows the answer waits behind it, in the order the server sent it.
-    let incoming = Promise.resolve();
-    server.onMessage(raw => { incoming = incoming.then(async () => {
-      const message = JSON.parse(String(raw));
-      if (message.type === "MutationResponse" && held.has(message.requestId)) await released;
-      socket.send(raw);
-    }); });
-  });
-  return { configure, release, requests };
-}
 
 for (const role of ["customer", "staff"] as const) test(`${role}: Back closes the new issue form with its draft, and no other way of closing leaves a stray step`, async () => {
   const { context, page, title, token, errors } = await openWith(await browsers.get(), role);
@@ -231,5 +207,36 @@ test("customer: a photo that does not upload can be removed, and the issue goes 
     await dialog.getByRole("button", { name: copy("en", "sendAgain"), exact: true }).click();
     await page.waitForURL(url => url.searchParams.has("ticket"));
     assert.equal(await sentTimes(token, name), 1);
+  } finally { await context.close(); }
+});
+
+test("customer: a cancelled upload is never promised to be sent, not even without a connection", async () => {
+  const hold = holdAnswer("uploads:createUploadIntent");
+  const { context, page, title, token, errors } = await openWith(await browsers.get(), "customer", "en", hold.configure);
+  try {
+    const dialog = page.getByRole("dialog", { name: copy("en", "newTicket", {}, "customer"), exact: true });
+    const name = `Cancelled ${crypto.randomUUID()}`;
+    await title.fill(name);
+    await files(page);
+    await dialog.getByRole("button", { name: copy("en", "submitTicket", {}, "customer"), exact: true }).click();
+    // Until the upload is asked for, cancelling ends at once.
+    while (!hold.requests.length) await page.waitForTimeout(50);
+    await context.setOffline(true);
+    await dialog.getByRole("button", { name: copy("en", "cancelUpload"), exact: true }).click();
+    const canceling = copy("en", "uploadCanceling");
+    await dialog.getByRole("status").getByText(canceling, { exact: true }).waitFor();
+    // After a while without an answer the form can be closed. The words stay true, there and beside the list.
+    const close = dialog.getByRole("button", { name: copy("en", "closeDialog"), exact: true });
+    await close.and(page.locator(":enabled")).waitFor({ timeout: 12_000 });
+    assert.equal(await dialog.getByText(canceling, { exact: true }).count(), 1);
+    await close.click();
+    await dialog.waitFor({ state: "hidden" });
+    const strip = page.getByRole("status").filter({ hasText: name });
+    await strip.getByText(canceling, { exact: true }).waitFor();
+    await context.setOffline(false);
+    hold.release();
+    await strip.getByText(copy("en", "draftSessionHint"), { exact: true }).waitFor();
+    assert.equal(await sentTimes(token, name), 0);
+    assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

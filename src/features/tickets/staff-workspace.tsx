@@ -26,7 +26,7 @@ import { useStableAction } from "@/lib/use-stable-action";
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { useStepCopy } from "@/lib/step-copy";
-import { openAndDone } from "@/lib/kanban-board";
+import { openAndDone, type LaneSort } from "@/lib/kanban-board";
 import type { TicketStatus } from "@/lib/types";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { TicketSearchInput } from "./ticket-search-input";
@@ -231,6 +231,10 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     // the board's, or with the file section of a New Ticket window that is already open.
     if (listed) void Promise.all([listView === "board" && preloadStaffBoard(), composer.open && preloadDraftFiles()]).then(preloadTicketDetail);
   }, [listed, listView, composer.open]);
+  const [laneSort, setLaneSort] = useState<LaneSort>("newest");
+  const laneSortSelect = <Select value={laneSort} onChange={event => setLaneSort(event.target.value === "urgency" ? "urgency" : "newest")}>
+    <option value="newest">{staffCopy.sortNewest}</option><option value="urgency">{staffCopy.sortUrgency}</option>
+  </Select>;
   const totals = data.totals ? openAndDone(data.totals) : null;
   const tags = useMemo(() => Array.from(new Map(data.items.flatMap(item => item.tags.map(tag => [tag._id, tag] as const))).values()), [data.items]);
   const rules = useTicketFilterRules(project?._id ?? "");
@@ -404,9 +408,12 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
                 </Button> : <Button type="button" variant="ghost" className="gap-1.5 px-2.5 text-muted-foreground max-lg:hidden" onClick={() => showList("archive")}>
                   <Archive aria-hidden />{staffCopy.showArchived}
                 </Button>}
+                {/* On a phone the order of the lanes is in the filter panel, so the Tickets start higher. */}
+                {listView === "board" && <label className="flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-muted-foreground max-sm:hidden">{staffCopy.sort}{laneSortSelect}</label>}
                 {!single && (!split || desktop) && <TicketFilterPopover key={project._id} activeCount={filterCount} onClear={clearFilters}>
                   <StaffFilterFields rules={rules} tags={tags}>
                     {!showArchived && <>
+                      {listView === "board" && <Field className="sm:hidden" label={staffCopy.sort}>{laneSortSelect}</Field>}
                       <Field label={t("ticketStatus")}>
                         <Select value={filter} onChange={event => {
                           const status = event.target.value;
@@ -439,7 +446,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
               totals={data.totals ?? {}} pages={data.lanes} loading={data.loading}
               searchHasMore={data.searchHasMore} archiveSearchHasMore={data.searchHasMore}
               onSelect={selectFromList} onMove={moveFromList} onRestore={restoreFromList}
-              workspace={{ view: nav.view === "focus" && inlineDetail ? "focus" : listView, lane: nav.lane, onLaneChange: lane => withSearch(() => { void nav.setLane(lane); }), ticketOpen: Boolean(ticket), visibleStatuses: data.visibleStatuses, selectedId: selectedId, orderKey: `${project.key}/${filter}/${assignmentFilter ?? ""}`, onOrder: orderChanged,
+              workspace={{ view: nav.view === "focus" && inlineDetail ? "focus" : listView, lane: nav.lane, laneSort, onLaneChange: lane => withSearch(() => { void nav.setLane(lane); }), ticketOpen: Boolean(ticket), visibleStatuses: data.visibleStatuses, selectedId: selectedId, orderKey: `${project.key}/${filter}/${assignmentFilter ?? ""}`, onOrder: orderChanged,
                 onFocusFirst: focusFirst, hasMore: data.hasMore, loadingMore: data.loadingMore, loadMore: data.loadMore, busy,
                 filterCount, onClearFilters: leaveEmpty(clearFilters), onClearSearch: leaveEmpty(clearSearch), noTickets: data.noTickets,
                 firstSteps: <div className="flex flex-wrap justify-center gap-2">

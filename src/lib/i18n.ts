@@ -10,7 +10,7 @@ export { translations, type TranslationKey } from "./shared-copy";
 
 /** Who is reading. Customers get the wording in customer-copy.ts; staff get the shared strings. */
 export type Audience = "staff" | "customer";
-type I18n = { language: Language; audience: Audience; setLanguage: (language: Language) => void; t: (key: TranslationKey, values?: Record<string, string | number>) => string; formatDate: (timestamp: number) => string };
+type I18n = { language: Language; audience: Audience; setLanguage: (language: Language) => void; t: (key: TranslationKey, values?: Record<string, string | number>) => string; formatDate: (timestamp: number) => string; formatDay: (timestamp: number) => string };
 const I18nContext = createContext<I18n | null>(null);
 
 export function translate(language: Language, key: TranslationKey, values: Record<string, string | number> = {}, audience: Audience = "staff") {
@@ -21,12 +21,14 @@ export function translate(language: Language, key: TranslationKey, values: Recor
 const dateOptions: Intl.DateTimeFormatOptions = {
   month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit",
 };
-const dateFormatters: Partial<Record<Language, Intl.DateTimeFormat>> = {};
+const dayOptions: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", year: "numeric" };
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
 
-export function formatLocalizedDate(language: Language, timestamp: number) {
-  const formatter = dateFormatters[language] ??= new Intl.DateTimeFormat(
-    language === "th" ? "th-TH-u-ca-buddhist" : "en-US", dateOptions,
-  );
+export function formatLocalizedDate(language: Language, timestamp: number, part: "minute" | "day" = "minute") {
+  const key = `${language} ${part}`;
+  let formatter = dateFormatters.get(key);
+  if (!formatter) dateFormatters.set(key, formatter = new Intl.DateTimeFormat(
+    language === "th" ? "th-TH-u-ca-buddhist" : "en-US", part === "day" ? dayOptions : dateOptions));
   return formatter.format(timestamp);
 }
 
@@ -86,6 +88,7 @@ export function LanguageProvider({ initial, onSwitchFailed, children }: {
     },
     t(key, values = {}) { return translate(language, key, values); },
     formatDate(timestamp) { return formatLocalizedDate(language, timestamp); },
+    formatDay(timestamp) { return formatLocalizedDate(language, timestamp, "day"); },
   }), [language]);
   return createElement(I18nContext.Provider, { value }, children);
 }

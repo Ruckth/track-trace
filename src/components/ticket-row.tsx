@@ -20,7 +20,7 @@ export const stretchedTarget = "rounded text-start after:absolute after:inset-0 
  * title, one line of context, then the facts. `action` sits beside the row on
  * larger screens and beside the facts on phones.
  */
-export function TicketRow({ as: Element = "div", id, status, statusLabel, statusHidden = false, title, label, describedBy, reference, trailing, excerpt, excerptId, note, facts, chips, time, action, emphasis = true, selected = false, onSelect }: {
+export function TicketRow({ as: Element = "div", id, status, statusLabel, statusHidden = false, title, label, describedBy, reference, trailing, excerpt, excerptId, facts, chips, time, action, emphasis = true, selected = false, onSelect }: {
   as?: "div" | "article";
   id: Id<"tickets">;
   /** Left out where the row reports an event instead of the Ticket's state. */
@@ -37,7 +37,6 @@ export function TicketRow({ as: Element = "div", id, status, statusLabel, status
   trailing?: ReactNode;
   excerpt?: string;
   excerptId?: string;
-  note?: ReactNode;
   facts?: ReactNode;
   /** Their own line on phones, beside the facts on larger screens. */
   chips?: ReactNode;
@@ -62,7 +61,6 @@ export function TicketRow({ as: Element = "div", id, status, statusLabel, status
           {trailing}
         </div>
         {excerpt && <p id={excerptId} data-ticket-excerpt className="line-clamp-1 text-control leading-5 text-muted-foreground [overflow-wrap:anywhere]">{excerpt}</p>}
-        {note}
       </div>
     </div>
     {/* On phones this box dissolves, so chips take a line of their own and the facts share one with the action. */}
@@ -75,6 +73,6 @@ export function TicketRow({ as: Element = "div", id, status, statusLabel, status
       </div>
       {chips && <div className={cn("min-w-0 max-sm:order-1 max-sm:col-span-2 max-sm:mt-1", status && "max-sm:ps-5")}>{chips}</div>}
     </div>
-    {action && <div className="relative z-[1] flex min-w-0 justify-end max-sm:order-3 sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:min-w-[9.5rem]">{action}</div>}
+    {action && <div className="relative z-[1] flex min-w-0 justify-end max-sm:order-3 max-sm:-my-1 sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:min-w-[9.5rem]">{action}</div>}
   </Element>;
 }

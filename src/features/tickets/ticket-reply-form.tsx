@@ -36,7 +36,7 @@ import { useDraftAdapter, useTicketCapabilities } from "./adapter";
 import type { useConversation, TicketMessage as Message } from "./adapters/conversation";
 import { useConversationPages } from "./adapters/pages";
 import { isDraftSubmitting, type DraftSnapshot } from "./draft";
-import { StalledNote } from "./stalled-note";
+import { SendingNote } from "./stalled-note";
 import type { Delivery, QuotedTicketMessage, ReplyLink, TicketAnswer, TicketReplyDraft } from "./reply-drafts";
 
 const TicketPages = lazy(() => import("./ticket-pages").then(module => ({ default: module.TicketPages })));
@@ -384,7 +384,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
       <Button type="button" variant="ghost" size="sm" className="ms-auto" onClick={owner.cancel}>{t("cancelUpload")}</Button>
     </div>}
     <p role="status" className="text-sm text-muted-foreground">
-      {busy ? state.stalled ? <StalledNote uploading={state.stage === "upload"} /> : t("threadSending")
+      {busy ? <SendingNote stage={state.stage} stalled={state.stalled}>{t("threadSending")}</SendingNote>
         : unsure ? failed !== "submissionUnknown" && t("threadRetry") : !writable ? t("threadClosed") : sent && !(sent === "questionSent" && customerReplied(ticket)) ? t(sent) : null}
     </p>
   </form>{prompt}</>;

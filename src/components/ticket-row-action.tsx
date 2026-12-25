@@ -64,7 +64,7 @@ function DirectMoves({ item, busy, onMove }: MoveProps) {
       aria-label={t("movedTo", { ticket: reference, status: t(option.labelKey) })} aria-disabled={busy || undefined}
       className="grid size-control-sm place-items-center rounded-full hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-default aria-disabled:opacity-60"
       onClick={() => { if (!busy) onMove(item, option.value); }}>
-      <span className={cn("grid size-8 place-items-center rounded-full border", option.value === next ? "border-primary" : "border-input/40")}><TicketStatusDot status={option.value} /></span>
+      <span className={cn("grid size-8 place-items-center rounded-full border", option.value === next ? "border-primary" : "border-input/40")}><TicketStatusDot status={option.value} className="size-4" /></span>
     </button>)}
   </div>;
 }

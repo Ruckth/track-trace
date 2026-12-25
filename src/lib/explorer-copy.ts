@@ -14,7 +14,16 @@ const en = {
   dateHint: "Includes both dates, in your local timezone.", semantics: "Filters combine with search. Each tag filter matches any selected tag.",
   invalidDate: "Choose valid dates with the end on or after the start.", apply: "Apply", cancel: "Cancel", title: "Title", ticketNumber: "Ticket number",
   noResults: "No Tickets match these filters.", results: "Tickets", page: "Page", of: "of", perPage: "Rows per page", previous: "Previous page", next: "Next page",
-  first: "First page", last: "Last page", open: "Open Ticket", archived: "Archived", remove: "Remove", sort: "Sort", ascending: "Ascending", descending: "Descending",
+  first: "First page", last: "Last page", open: "Open Ticket", archived: "Archived", remove: "Remove", sort: "Sort",
+  sortBy: {
+    createdAt: { desc: "Newest first", asc: "Oldest first" },
+    updatedAt: { desc: "Latest change first", asc: "Oldest change first" },
+    urgencyScore: { desc: "Most urgent first", asc: "Least urgent first" },
+    status: { asc: "Status: New first", desc: "Status: Resolved first" },
+    title: { asc: "Title A–Z", desc: "Title Z–A" },
+    tags: { asc: "Tags A–Z", desc: "Tags Z–A" },
+    ticketNumber: { desc: "Highest number first", asc: "Lowest number first" },
+  },
 };
 const th: typeof en = {
   highOrCritical: "เร่งด่วนสูงหรือวิกฤต",
@@ -30,7 +39,16 @@ const th: typeof en = {
   dateHint: "รวมทั้งวันเริ่มต้นและวันสิ้นสุด ตามเขตเวลาของคุณ", semantics: "ตัวกรองใช้ร่วมกับคำค้นหา แต่ละตัวกรองแท็กจะตรงกับแท็กที่เลือกอย่างน้อยหนึ่งแท็ก",
   invalidDate: "เลือกวันที่ที่ถูกต้อง โดยวันสิ้นสุดไม่ก่อนวันเริ่มต้น", apply: "ใช้ตัวกรอง", cancel: "ยกเลิก", title: "หัวข้อ", ticketNumber: "หมายเลข Ticket",
   noResults: "ไม่พบ Ticket ที่ตรงกับตัวกรอง", results: "Ticket", page: "หน้า", of: "จาก", perPage: "แถวต่อหน้า", previous: "หน้าก่อนหน้า", next: "หน้าถัดไป",
-  first: "หน้าแรก", last: "หน้าสุดท้าย", open: "เปิด Ticket", archived: "อยู่ในคลัง", remove: "นำออก", sort: "เรียงตาม", ascending: "น้อยไปมาก", descending: "มากไปน้อย",
+  first: "หน้าแรก", last: "หน้าสุดท้าย", open: "เปิด Ticket", archived: "อยู่ในคลัง", remove: "นำออก", sort: "เรียงตาม",
+  sortBy: {
+    createdAt: { desc: "ใหม่สุดก่อน", asc: "เก่าสุดก่อน" },
+    updatedAt: { desc: "แก้ไขล่าสุดก่อน", asc: "แก้ไขเก่าสุดก่อน" },
+    urgencyScore: { desc: "ด่วนที่สุดก่อน", asc: "ด่วนน้อยสุดก่อน" },
+    status: { asc: "สถานะ: ใหม่ก่อน", desc: "สถานะ: แก้ไขแล้วก่อน" },
+    title: { asc: "หัวข้อ ก–ฮ", desc: "หัวข้อ ฮ–ก" },
+    tags: { asc: "แท็ก ก–ฮ", desc: "แท็ก ฮ–ก" },
+    ticketNumber: { desc: "หมายเลขมากสุดก่อน", asc: "หมายเลขน้อยสุดก่อน" },
+  },
 };
 export const explorerCopy = { en, th };
 export const useExplorerCopy = () => useCopy(explorerCopy);

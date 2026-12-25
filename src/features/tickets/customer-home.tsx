@@ -199,7 +199,7 @@ function YourTurn({ rows, live, headingId, headingClass, selectedId, unread, onS
               // Leaves room for the unread dot, which would otherwise drop to a line of its own.
               : kind !== "questions" && <span className="line-clamp-1 min-w-0 max-w-[calc(100%-1rem)]">{row.title}</span>}
             {ask?.neededBy !== undefined && <NeededBy at={ask.neededBy} />}
-            {others > 0 && <span className="font-semibold"><span aria-hidden>{fill(copy.more, { n: others })}</span><span className="sr-only">{fill(copy.moreName, { n: others })}</span></span>}
+            {others > 0 && <span className="font-semibold">{fill(copy.more, { n: others })}</span>}
             {/* A question hides the messages behind it, so a new one is named. The other rows say it themselves. */}
             {reason && (!ask || reason === "newReply") && <span data-unread className="inline-flex items-center gap-1 font-semibold text-primary">
               <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" /><span className={cn(!ask && "sr-only")}>{copy[reason]}</span>

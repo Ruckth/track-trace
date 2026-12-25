@@ -21,7 +21,6 @@ import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { Button, IconButton } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
-import { Select } from "@/components/ui/select";
 import type { OpenTicket } from "@/components/staff-ticket-row";
 import { TicketCard } from "@/components/ticket-card";
 import type { MoveTicket } from "@/components/ticket-row-action";
@@ -80,7 +79,7 @@ const compactStatusLabels: Partial<Record<TicketStatus, Partial<Record<"en" | "t
  * applied locally first, then persisted with the ticket's expected version. A
  * rejected move removes its overlay; authoritative pages stay untouched.
  */
-export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCard, shownByLane, loadedByLane, chosenStatus, onChooseStatus, constrained, busy, visibleStatuses = BOARD_COLUMNS }: {
+export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCard, shownByLane, loadedByLane, chosenStatus, onChooseStatus, constrained, busy, laneSort = "newest", visibleStatuses = BOARD_COLUMNS }: {
   items: TicketSummary[];
   visibleStatuses?: readonly TicketStatus[];
   projectId: Id<"projects">;
@@ -92,6 +91,7 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
   onChooseStatus: (status: TicketStatus) => void;
   constrained: boolean;
   busy?: ReadonlySet<string>;
+  laneSort?: LaneSort;
   onSelect: OpenTicket;
   onMoveCard: (item: TicketSummary, status: TicketStatus) => Promise<number | null>;
 }) {
@@ -105,7 +105,6 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
   const s = useStaffCopy();
   const boardId = useId();
   const tabsRef = useRef<HTMLDivElement>(null);
-  const [laneSort, setLaneSort] = useState<LaneSort>("newest");
   const [dragFrom, setDragFrom] = useState<TicketStatus | null>(null);
   const [openedRevision, setOpenedRevision] = useState(0);
   const [arrivalNotice, setArrivalNotice] = useState("");
@@ -209,14 +208,6 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
 
   const moveCard: MoveTicket = useStableAction(move);
 
-  const sortControl = <label className="ml-auto flex items-center gap-1.5 text-xs font-medium text-muted-foreground">{s.sort}
-    <Select className="w-auto" value={laneSort} onChange={event => setLaneSort(event.target.value === "urgency" ? "urgency" : "newest")}>
-      <option value="newest">{s.sortNewest}</option><option value="urgency">{s.sortUrgency}</option>
-    </Select>
-  </label>;
-  // On a phone it has a row of its own, so it scrolls away and leaves the pinned bar to the lanes.
-  const sortBelow = chooser && !standardShortcuts;
-
   return (
     <Kanban
       className="min-w-0"
@@ -243,9 +234,8 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
       <p role="status" aria-live="polite" className="sr-only">{arrivalNotice}</p>
       {Object.values(pending).map(entry => <MoveObservation key={entry.operationId} entry={entry} onObserve={observe} />)}
       {chooser && <div ref={marker} aria-hidden />}
-      <div data-slot="board-bar" data-stuck={stuck || undefined} className={cn("flex flex-wrap items-center gap-2", sortBelow ? "mb-1" : "mb-3", chooser && "sticky top-0 z-10 -mx-1 px-1 py-1",
-        stuck && "border-b bg-background")} ref={tabsRef}>
-      {chooser && <Segmented fill stacked followFocus className="flex-[1_1_100%] md:flex-[1_1_auto]" label={t("boardStatusTabs")}
+      {chooser && <div data-slot="board-bar" data-stuck={stuck || undefined} className={cn("sticky top-0 z-10 -mx-1 mb-1 px-1 py-1", stuck && "border-b bg-background")} ref={tabsRef}>
+        <Segmented fill stacked followFocus className="w-full" label={t("boardStatusTabs")}
         controls={`${boardId}-lanes`} value={currentStatus} onChange={chooseStatus}
         options={visibleStatuses.map(status => {
           const meta = statusMeta(status);
@@ -254,10 +244,8 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
           const count = laneCount(status);
           // A shortened name starts with what shows, so voice control finds it, and then says it in full.
           return { value: status, label: visibleLabel, name: visibleLabel === label ? undefined : `${visibleLabel} ${count}, ${label}`, hint: label, icon: <TicketStatusDot status={status} />, count };
-        })} />}
-      {!sortBelow && sortControl}
-      </div>
-      {sortBelow && <div className="mb-2 flex">{sortControl}</div>}
+        })} />
+      </div>}
       <div ref={viewportRef} id={`${boardId}-lanes`} className="min-w-0 max-w-full pb-3"
         role="region" aria-label={c.board}
         // A horizontal swipe still moves between lanes while one lane is shown.

@@ -31,12 +31,12 @@ export function StaffTicketRow({ item, onSelect, onMove, onRestore, selected, bu
     statusHidden={archived || (item.status === "waiting" && customerReplied(item))}
     title={item.title} label={`${t("viewTicket", { ticket: reference })} · ${item.title}`} reference={reference} excerpt={item.excerpt}
     trailing={item.urgencyScore !== undefined && <TicketUrgency score={item.urgencyScore} />}
-    note={archived && <TicketPurgeEligibility archivedAt={item.archivedAt} blocked={"purgeBlocked" in item && item.purgeBlocked === true} />}
-    facts={<TicketCounts item={item} />}
+    facts={<>{archived && <TicketPurgeEligibility archivedAt={item.archivedAt} blocked={"purgeBlocked" in item && item.purgeBlocked === true} />}<TicketCounts item={item} /></>}
     chips={(item.steps?.total || customerReplied(item) || item.tags?.length) ? <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
       <TicketStepFacts item={item} /><TicketCustomerReply item={item} /><TicketTagList tags={item.tags ?? []} />
     </span> : undefined}
-    time={<TicketUpdated item={item} />}
+    // The date it is kept until says when it was archived.
+    time={!archived && <TicketUpdated item={item} />}
     action={<TicketRowAction item={item} busy={busy} onMove={onMove} onRestore={onRestore} />}
     selected={selected} onSelect={onSelect} />;
 }

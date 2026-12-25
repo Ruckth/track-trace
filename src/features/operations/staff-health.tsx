@@ -32,10 +32,11 @@ export function StaffHealth() {
   const { t, formatDate } = useI18n();
   const s = useStaffCopy();
   const health = useHealth();
+  const expired = useJobDiagnostics("expired");
   const [view, setView] = useState<"failed" | "pending" | "expired">("failed");
   const currentView = diagnosticViews.find(option => option.value === view) ?? diagnosticViews[0];
   const counts = useId();
-  if (!health) return <Loading />;
+  if (!health || expired.status === "LoadingFirstPage") return <Loading />;
   const totals = stateTotals(health.counts);
   const { uploadThingToken, callbackSecret, mediaCleanupEnabled } = health.configuration;
   // Credentials are Configured or Missing; cleanup is an intentional switch, Enabled or Disabled.
@@ -45,7 +46,8 @@ export function StaffHealth() {
     { label: s.cleanupLabel, ok: mediaCleanupEnabled, state: mediaCleanupEnabled ? s.enabled : s.disabled, effect: s.cleanupEffect(mediaCleanupEnabled), Icon: mediaCleanupEnabled ? CircleCheck : CircleMinus, intentional: true },
   ];
   const setup = rows.filter(row => !row.ok && !row.intentional);
-  const summary = [setup.length > 0 && s.healthSetup(setup.length), totals.failed > 0 && s.healthFailedJobs(totals.failed)].filter(Boolean);
+  const stuck = expired.results.length;
+  const summary = [setup.length > 0 && s.healthSetup(setup.length), totals.failed > 0 && s.healthFailedJobs(totals.failed), stuck > 0 && s.healthStuckJobs(stuck, expired.status !== "Exhausted")].filter(Boolean);
   const SummaryIcon = summary.length ? TriangleAlert : CircleCheck;
   return <section className="space-y-3">
     <div className="flex items-start gap-2 text-sm">

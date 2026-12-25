@@ -54,6 +54,12 @@ test("UX-012 relative update time in both languages", () => {
   assert.equal(formatRelativeTime(now - 3 * 3_600_000, now, "en"), "3 hours ago");
   assert.equal(formatRelativeTime(now - 10_000, now, "en"), "now");
   assert.match(formatRelativeTime(now - 5 * 86_400_000, now, "th"), /5 วัน/);
+  // Rows have little room, so "ago" is left out there. Words that stand alone stay.
+  assert.equal(formatRelativeTime(now - 5 * 60_000, now, "en", "narrow"), "5m");
+  assert.equal(formatRelativeTime(now - 86_400_000, now, "en", "narrow"), "yesterday");
+  assert.equal(formatRelativeTime(now - 5 * 60_000, now, "th", "narrow"), "5 นาที");
+  assert.equal(formatRelativeTime(now - 2 * 3_600_000, now, "th", "narrow"), "2 ชม.");
+  assert.equal(formatRelativeTime(now - 86_400_000, now, "th", "narrow"), "เมื่อวาน");
 });
 
 test("UX-041 Project key example only for valid normalized keys", () => {

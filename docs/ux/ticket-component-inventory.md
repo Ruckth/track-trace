@@ -93,7 +93,7 @@ dark, English and Thai), **C** `tests/browser/components.test.ts` (mounted harne
 | Example | Owner | Disposition | Check |
 | --- | --- | --- | --- |
 | Ticket row | `ticket-row`, used by `staff-ticket-row`, `customer-ticket-row` and `ticket-inbox` | Live. Status mark and title, one line of context, then number, time, written status and facts at every width. The whole row opens the Ticket; its next step is a separate button | G, C 320/390/639/640 light+dark, accessible name, focus; S queue |
-| Staff board & sortable lane | `staff-board`, `ticket-card`, `reui/kanban`, `reui/sortable` | Live. Cards leave out the description and created date. The title comes first; everything else shares one line with the moves, which are the lane marks on phones. `LaneTicket` keeps a Ticket that did not change from being drawn again; lanes can be dragged between only from 1280 px | W board moves, V board |
+| Staff board & sortable lane | `staff-board`, `ticket-card`, `reui/kanban`, `reui/sortable` | Live. Cards leave out the description and created date. The title comes first; everything else shares one line with the moves, which are the lane marks on phones. The order of the lanes is chosen in the title line, and on phones in the filter panel. `LaneTicket` keeps a Ticket that did not change from being drawn again; lanes can be dragged between only from 1280 px | W board moves, V board |
 | Ticket table & row action | `ticket-table`, `ticket-row-action` | Live. One action per place: Restore, the lane marks, or the next step with its menu | X table, V table |
 | Ticket explorer | `ticket-explorer` | Live | X explorer |
 | Ticket detail & metadata | `ticket-detail-panel` | Live | W detail, S detail |

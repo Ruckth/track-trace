@@ -22,7 +22,7 @@ import { toast } from "sonner";
 import type { MediaViewerHandle } from "@/components/media-viewer";
 import type { ComposerStep, DisposableTicketDraft } from "./draft";
 import { DiscardTicketDraft } from "./discard-ticket-draft";
-import { StalledNote } from "./stalled-note";
+import { SendingNote } from "./stalled-note";
 import { useTicketDraft } from "./use-composer";
 import type { Id } from "@convex/_generated/dataModel";
 import { DESCRIPTION_MAX_LENGTH, ticketDraftIssue, TITLE_MAX_LENGTH } from "./composer-validation";
@@ -289,9 +289,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
       </Notice>}
       <div className="composer-footer bg-background sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t px-4 py-1.5 sm:static sm:mx-0 sm:mb-0 sm:border-t-0 sm:px-0 sm:pb-0">
         {busy && <p role="status" className="basis-full text-sm font-medium">
-          {stalled ? <StalledNote uploading={stage === "upload"} /> : stage === "upload" ? local("Uploading attachments…", "กำลังอัปโหลดไฟล์แนบ…")
-            : stage === "canceling" ? local("Canceling upload. The draft stays here while cancellation settles.", "กำลังยกเลิกอัปโหลด ฉบับร่างจะยังอยู่ระหว่างรอผล")
-            : t("savingTicket")}
+          <SendingNote stage={stage} stalled={stalled}>{stage === "upload" ? local("Uploading attachments…", "กำลังอัปโหลดไฟล์แนบ…") : t("savingTicket")}</SendingNote>
         </p>}
         {stage === "upload" && progress !== null && <Progress className="basis-full" value={progress} label={local("Uploading attachments", "กำลังอัปโหลดไฟล์แนบ")} />}
         {guided && !busy && <Button type="button" variant="outline"

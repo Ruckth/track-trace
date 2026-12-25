@@ -19,7 +19,7 @@ import { useStaffCopy } from "@/lib/staff-copy";
 import { useI18n } from "@/lib/i18n";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { cn } from "@/lib/utils";
-import { BOARD_COLUMNS, highestTicketNumber } from "@/lib/kanban-board";
+import { BOARD_COLUMNS, highestTicketNumber, type LaneSort } from "@/lib/kanban-board";
 import { DEFAULT_STAFF_LANE } from "@/app/workspace-search";
 import { queueArrivals, rememberOrder, stableQueue } from "@/lib/staff-ticket-queue";
 import type { TicketSummary } from "../../shared/ticket-contracts";
@@ -79,6 +79,8 @@ type Workspace = {
   selectedId: Id<"tickets"> | null;
   ticketOpen: boolean;
   lane?: TicketStatus;
+  /** The order within each lane of the Board. */
+  laneSort: LaneSort;
   onLaneChange: (status: TicketStatus) => void;
   visibleStatuses: readonly TicketStatus[];
   orderKey: string;
@@ -187,7 +189,8 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
   const resultSummary = capped ? c.cappedMatches(combined.length, loaded)
     : filtering ? c.matching(combined.length, loaded)
     : search ? t("searchMatches", { count: combined.length })
-    : morePages && view === "table" ? t("loadedTickets", { count: loaded }) : undefined;
+    : undefined;
+  const tableSummary = !resultSummary && morePages ? t("loadedTickets", { count: loaded }) : undefined;
   const preferredLane = workspace
     ? workspace.lane ?? (search ? active[0]?.status : undefined) ?? DEFAULT_STAFF_LANE
     : search && searchLane?.query === search ? searchLane.lane : search ? active[0]?.status ?? boardLane : boardLane;
@@ -243,10 +246,10 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
     {loading ? <Loading rows={4} />
       : showEmpty ? emptyList
       : view === "table" ? <TicketTable items={ordered} sort={sort} onSort={setSort} page={page} onPage={setPage} pageSize={pageSize} onPageSize={setPageSize} onSelect={onSelect}
-          onMove={onMove} onRestore={onRestore} busy={workspace?.busy} emptyText={emptyText} />
+          onMove={onMove} onRestore={onRestore} busy={workspace?.busy} emptyText={emptyText} summary={tableSummary} />
       : board ? <StaffBoard fallback={fallback} projectId={projectId} items={active} totals={totals} shownByLane={shownByLane} loadedByLane={filtering && !search ? loadedByLane : undefined}
           visibleStatuses={workspace?.visibleStatuses ?? BOARD_COLUMNS} pages={search ? undefined : pages} constrained={Boolean(search || filtering)}
-          chosenStatus={preferredLane} onChooseStatus={chooseLane} busy={workspace?.busy}
+          chosenStatus={preferredLane} onChooseStatus={chooseLane} laneSort={workspace?.laneSort} busy={workspace?.busy}
           onSelect={onSelect} onMoveCard={onMove} />
       : <div className={cn("space-y-2", arrived && "[&_button]:scroll-mt-14")}>
         {!showQueueRefresh && !search && !filtering && <p className="text-xs text-muted-foreground">{t("loadedTickets", { count: ordered.length })}{!showArchived ? ` · ${t("queuePriority")}` : ""}</p>}
