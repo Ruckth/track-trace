@@ -90,8 +90,14 @@ try { await capture("explorer", "Ticket Explorer harness", async () => {
   assert.equal(await button("Next page").isDisabled(),true);
   await page.screenshot({path:shot("desktop"),fullPage:true});
   await button("Language").click(); await openFilters(); await button("เพิ่มตัวกรอง").click();
-  await page.getByRole("option",{name:"สถานะ",exact:true}).click(); await page.getByRole("option",{name:"ตรงกับรายการใดก็ได้",exact:true}).click(); await page.keyboard.press("Escape");
+  await page.getByRole("option",{name:"สถานะ",exact:true}).click(); await page.getByRole("option",{name:"ตรงกับรายการใดก็ได้",exact:true}).click();
+  // Escape closes the list of values once it is open; before that it would close the whole panel.
+  await page.getByRole("option",{name:"ใหม่",exact:true}).waitFor(); await page.keyboard.press("Escape");
+  await page.getByRole("option").first().waitFor({state:"hidden"});
+  assert.equal(await filterPanel().isVisible(), true, "Escape closes the nested editor first");
   await page.setViewportSize({width:390,height:844});
+  // The open panel moves into the narrower page.
+  await page.waitForFunction(()=>document.documentElement.scrollWidth <= innerWidth,undefined,{timeout:5_000}).catch(()=>{});
   await page.screenshot({path:shot("mobile"),fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true,"no horizontal page overflow");
   await dismissFilters();

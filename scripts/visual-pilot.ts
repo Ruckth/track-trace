@@ -39,7 +39,7 @@ const button = (page: Page, name: string) => page.getByRole("button", { name, ex
 const STATES: State[] = [
   { name: "explorer-table-desktop", viewport: { width: 1280, height: 900 }, act: async page => {
     await button(page, "Table").click();
-    await page.getByText("Page 1 of 6 · 54 Tickets", { exact: true }).waitFor();
+    await page.getByText("Page 1 of 3 · 54 Tickets", { exact: true }).waitFor();
   } },
   { name: "explorer-board-desktop", viewport: { width: 1280, height: 900 }, act: async page => {
     await button(page, "Board").click();
