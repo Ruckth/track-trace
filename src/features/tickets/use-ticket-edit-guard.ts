@@ -14,7 +14,7 @@ export function useTicketEditGuard(dirty: boolean, working: RefObject<boolean>) 
       toast.info(language === "th" ? "กำลังบันทึก โปรดรอสักครู่" : "Still saving. Wait a moment.", { id: "ticket-edit-saving" });
       return false;
     }
-    return !dirty || await ask({ title: t("discardChanges"), description: t("discardTicketEdits"), confirmLabel: t("discardChanges") });
+    return !dirty || await ask({ title: t("discardChangesTitle"), description: t("discardTicketEdits"), confirmLabel: t("discardChanges"), cancelLabel: t("keepEditing") });
   }
 
   useBlocker({

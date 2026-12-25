@@ -61,7 +61,7 @@ const th: typeof en = {
   copyFailed: "คัดลอกไม่สำเร็จ", noAnswer: "ไม่ได้ตอบ", notSure: "ไม่แน่ใจ", other: "อื่น ๆ", yes: "ใช่", no: "ไม่ใช่",
   confirmedFix: "ลูกค้ายืนยันว่าใช้ได้แล้ว",
   late: "เลยกำหนด", today: "วันนี้", tomorrow: "พรุ่งนี้",
-  questionCount: count => `${count} ข้อ`,
+  questionCount: count => `${count} คำถาม`,
   withPage: count => `${count} คำถาม · ส่งเมื่อคุณแชร์หน้านี้`,
   editorTitle: reference => `คำถาม · ${reference}`,
   titlePlaceholder: "ชื่อชุดคำถาม (ไม่บังคับ)", titleLabel: "ชื่อชุดคำถาม",

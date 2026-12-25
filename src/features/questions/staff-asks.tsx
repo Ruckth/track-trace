@@ -1,4 +1,4 @@
-import { BellRing, Braces, Check, ChevronRight, CircleSlash, Eye, EyeOff, FileCode2, Lock, PenLine, Pencil, Plus, ThumbsUp } from "lucide-react";
+import { BellRing, Check, ChevronRight, CircleSlash, Copy, Eye, EyeOff, FileCode2, Lock, PenLine, Pencil, Plus, ThumbsUp } from "lucide-react";
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
@@ -121,6 +121,7 @@ function AskBlock({ ticket, facts, lastChange, children }: { ticket: Ticket; fac
 
 /** A question set hangs on a colored line: amber while it waits, green once it is answered. */
 const askLine = "min-w-0 rounded-r-md border-l-2 ps-2.5";
+const askAction = "px-1.5 text-muted-foreground aria-disabled:opacity-60";
 
 function OpenAsk({ ask, ticket, now, onWithdrawn }: { ask: StaffAsk; ticket: Ticket; now: number; onWithdrawn: () => void }) {
   const { t } = useI18n();
@@ -140,21 +141,20 @@ function OpenAsk({ ask, ticket, now, onWithdrawn }: { ask: StaffAsk; ticket: Tic
     setBusy(false);
   }
 
-  return <article aria-label={ask.title} className={cn(askLine, "flex items-center gap-1 border-tone-amber")}>
-    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-      <p className="line-clamp-2 min-w-0 text-control font-medium"><span className="sr-only">{copy.waiting}</span> {ask.title}</p>
-      <span className="flex flex-wrap items-center gap-1">
-        {ask.seenAt === undefined ? <Chip icon={EyeOff}>{copy.notSeen}</Chip> : <Chip tone="emerald" icon={Eye}>{copy.seen}</Chip>}
-        {ask.neededBy !== undefined && <NeededBy at={ask.neededBy} />}
-        {reminded && <Chip icon={BellRing}>{copy.reminded}</Chip>}
-      </span>
-    </div>
-    <IconButton label={reminded ? copy.reminded : copy.remind} aria-disabled={reminded || busy || undefined}
-      onClick={() => { if (!reminded) void run(() => actions.remind({ id: ask.id }), copy.reminderSent); }}><BellRing aria-hidden /></IconButton>
-    <IconButton label={copy.withdraw} aria-disabled={busy || undefined} onClick={() => { void run(async () => {
-      await change("withdrawn", () => actions.withdraw({ id: ask.id }), ({ version, withdrawnAt }) => actions.undoWithdraw({ id: ask.id, expectedVersion: version, withdrawnAt }));
-      onWithdrawn();
-    }); }}><CircleSlash aria-hidden /></IconButton>
+  return <article aria-label={ask.title} className={cn(askLine, "flex flex-wrap items-center gap-x-2 gap-y-1 border-tone-amber")}>
+    {/* On a phone the question has the line; what is known and what can be done share the next. */}
+    <p className="line-clamp-2 min-w-0 text-control font-medium max-sm:basis-full"><span className="sr-only">{copy.waiting}</span> {ask.title}
+      {ask.questionCount > 1 && <span className="whitespace-nowrap font-normal text-muted-foreground"> · {copy.questionCount(ask.questionCount)}</span>}</p>
+    {ask.seenAt === undefined ? <Chip icon={EyeOff}>{copy.notSeen}</Chip> : <Chip tone="emerald" icon={Eye}>{copy.seen}</Chip>}
+    {ask.neededBy !== undefined && <NeededBy at={ask.neededBy} />}
+    <span className="flex flex-wrap items-center sm:ms-auto">
+      <Button type="button" size="sm" variant="ghost" className={askAction} aria-disabled={reminded || busy || undefined}
+        onClick={() => { if (!reminded) void run(() => actions.remind({ id: ask.id }), copy.reminderSent); }}><BellRing aria-hidden />{reminded ? copy.reminded : copy.remind}</Button>
+      <Button type="button" size="sm" variant="ghost" className={askAction} aria-disabled={busy || undefined} onClick={() => { void run(async () => {
+        await change("withdrawn", () => actions.withdraw({ id: ask.id }), ({ version, withdrawnAt }) => actions.undoWithdraw({ id: ask.id, expectedVersion: version, withdrawnAt }));
+        onWithdrawn();
+      }); }}><CircleSlash aria-hidden />{copy.withdraw}</Button>
+    </span>
   </article>;
 }
 
@@ -195,7 +195,7 @@ function AnsweredAsk({ ask, collapsed }: { ask: StaffAsk; collapsed: boolean }) 
     {unsure > 0 && <Chip tone="amber">{copy.notSure}{unsure > 1 ? ` · ${unsure}` : ""}</Chip>}
     {ask.locked && <Chip icon={Lock}>{copy.locked}</Chip>}
   </span>;
-  const copyButton = content && <IconButton size="sm" className="text-muted-foreground" label={copy.copyJson} onClick={copyJson}><Braces aria-hidden /></IconButton>;
+  const copyButton = content && <IconButton size="sm" className="text-muted-foreground" label={copy.copyJson} onClick={copyJson}><Copy aria-hidden /></IconButton>;
   const body = content ? <ol className="space-y-1.5">
     {content.questions.map((question, at) => <AnswerSummary key={question.id} number={content.questions.length > 1 ? at + 1 : undefined}
       question={question} answer={content.answers?.find(item => item.questionId === question.id)} />)}

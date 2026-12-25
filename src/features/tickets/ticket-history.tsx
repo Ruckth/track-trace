@@ -5,6 +5,7 @@ import { TicketActivityEntry } from "@/components/ticket-activity";
 import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
 import { useCopy, useI18n } from "@/lib/i18n";
+import { clockOptions } from "@/lib/language";
 import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
 import type { Ticket } from "@/lib/types";
 import { useTicketActivity, useTicketTags } from "./adapter";
@@ -19,7 +20,7 @@ export function TicketHistory({ id, staff, origin, createdAt }: { id: Id<"ticket
     const locale = language === "th" ? "th-TH-u-ca-buddhist" : "en-US";
     return {
       day: new Intl.DateTimeFormat(locale, { dateStyle: "long" }),
-      time: new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }),
+      time: new Intl.DateTimeFormat(locale, clockOptions(language)),
       full: new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "short" }),
     };
   }, [language]);

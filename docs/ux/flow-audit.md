@@ -78,7 +78,24 @@ Write findings as `[blocker|major|minor|polish] description — file:line — su
 
 ## Latest result (25 December 2026, fewer lines per Ticket)
 
-@@RESULT@@
+All 30 cases were recorded in this version. All ran through on the first attempt, within
+their budgets, with no page errors, nothing wider than the screen, and at least 44 px to
+touch around every control on a phone.
+
+Two reviewers who fixed nothing scored it, each beside the version before it and without
+knowing which one was newer. The first compared the pass below with this one. F9 came out
+under 8, so its staff side and the clearest other findings were changed, and the second
+compared the five changed flows with what the first had seen. Compare a row only with the
+row beside it: every judge is differently strict.
+
+| | F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | F9 | F10 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| First reviewer, before | 8.7 | 8.1 | 8.2 | 8.1 | 7.8 | 8.3 | 7.7 | 8.0 | 7.8 | 8.2 |
+| First reviewer, after | 8.8 | 8.1 | 8.3 | 8.2 | 8.2 | 8.4 | 8.4 | 8.0 | 7.9 | 8.3 |
+| Second reviewer, before | | 8.1 | | 8.1 | | 8.0 | 8.3 | | 7.5 | |
+| Second reviewer, after | | 8.4 | | 8.6 | | 8.8 | 8.5 | | 8.2 | |
+
+The second round recorded only eight cases: F9 on both screens and in Thai on a phone, F2, F4 and F6 on a phone, F7 on both.
 
 What changed:
 - F5: a phone Board card keeps its facts and its four marks on one line more often, because times are short ("35m", "35 นาที"). The marks are larger. The order of the lanes moved from a row of its own to the title line, and on a phone into the filter panel, so the Tickets start higher.
@@ -87,6 +104,13 @@ What changed:
 - F2: a connection lost while files upload says so, and that the issue may need sending again. After "Cancel upload" nothing promises to send it any more.
 - F3, F4: a waiting issue with more to do says "1 more" instead of "+1".
 - Setup: what is typed while the routing settings are being saved stays. Operations health counts stuck jobs in its first line.
+- F9: a sent set says how many questions it has, and Remind and Withdraw have words. The question editor says once what its star and its page mean.
+- F4, F9: "Customer replied" stands above the status, which stays "Waiting for customer" until somebody resumes work.
+- F2: after sending, the line with the files says how many notes went along.
+- F6: while a form is open its Save is the only filled button. The question before typed text is lost offers "Keep editing" instead of "Cancel".
+- F7: an archived Ticket says first when it was archived, then the status it had.
+- F5: when a Ticket arrives, the rows that make room cover each other instead of mixing their texts. A browser test lets four arrive at once.
+- Everywhere: times are written one way, "7:05 PM" in English and "07:05" in Thai. In Thai the step "Acknowledge" has one word, "รับเรื่อง", and the note history reads in Thai word order.
 
 ## Pass before that (25 December 2026, faster lists and calmer screens)
 
@@ -164,5 +188,8 @@ Open polish items:
 - F3: a customer's own change reads "The text was changed" in the history, not "You changed the text". This needs a change on the server.
 - F4: on a phone, a waiting Ticket with files puts its last count on a second line.
 - F8: customers join through single-use invitation links; there is no direct add by email.
-- F9: staff write the set by hand or paste JSON; there are no saved sets to start from. The answer tools in the question editor are icons without words.
+- F9: staff write the set by hand or paste JSON; there are no saved sets to start from.
+- F2: on a phone, the pencil, the brush and the paste button beside a photo have no words.
+- F5: the four moves on a phone Board row are marks without words; the lanes above name the same marks.
+- F9: after an issue is answered, "Next" does not say what comes next.
 - The Thai wording has not been read by a native speaker, and no real phone keyboard or screen reader was used.

@@ -89,7 +89,7 @@ test("discarding an unsaved note resets the viewer when a Ticket stays open afte
     const archive = page.getByRole("button", { name: "Archive in place" });
     const confirm = page.getByRole("alertdialog", { name: copy("en", "discardNoteTitle") });
     await archive.click();
-    await confirm.getByRole("button", { name: copy("en", "cancel"), exact: true }).click();
+    await confirm.getByRole("button", { name: copy("en", "keepEditing"), exact: true }).click();
     assert.equal(await field.inputValue(), "Do not keep this change");
     await archive.click();
     await confirm.getByRole("button", { name: copy("en", "discardChanges"), exact: true }).click();

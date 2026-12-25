@@ -94,6 +94,33 @@ test("resolving from the queue moves the keyboard to the next row, and Undo brin
   } finally { await context.close(); }
 });
 
+test("Tickets that arrive at once push the Board rows down and none stays on top of another", async () => {
+  const { page, context, add, go, errors } = await workspace();
+  try {
+    const first = await add("Was here first");
+    await go("view=board");
+    const row = (id: string) => page.locator(`[data-slot="kanban-item"][data-value="${id}"]`);
+    await row(first.id).waitFor();
+    const arrived = await Promise.all(["Arrives one", "Arrives two", "Arrives three"].map(title => add(title)));
+    await add("Arrives last").then(last => arrived.push(last));
+    for (const { id } of arrived) await row(id).waitFor();
+    // Every glide has ended once nothing on the Board moves for a moment.
+    await page.waitForFunction(() => new Promise<boolean>(done => {
+      const places = () => [...document.querySelectorAll('[data-slot="kanban-item"]')].map(item => item.getBoundingClientRect().top).join();
+      const before = places();
+      setTimeout(() => done(before === places()), 300);
+    }));
+    const boxes = await page.locator('[data-slot="kanban-item"]').evaluateAll(items => items.map(item => {
+      const { top, bottom } = item.getBoundingClientRect();
+      return { top, bottom, solid: !["transparent", "rgba(0, 0, 0, 0)"].includes(getComputedStyle(item).backgroundColor) };
+    }));
+    assert.equal(boxes.length, 5);
+    assert.ok(boxes.every(box => box.solid), "A gliding row hides what is under it.");
+    boxes.slice(1).forEach((box, at) => assert.ok(box.top >= boxes[at].bottom - 1, `Row ${at + 2} starts at ${box.top}, above the end of the row before it at ${boxes[at].bottom}.`));
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test("a Board move leaves the keyboard in the lane, on the card that takes the place", async () => {
   const { page, context, add, go, errors } = await workspace(phone);
   try {

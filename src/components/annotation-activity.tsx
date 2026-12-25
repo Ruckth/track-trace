@@ -1,28 +1,18 @@
 import { useId, useState } from "react";
 import { formatClock, type AnnotationEvent } from "@/lib/types";
-import { useI18n } from "@/lib/i18n";
+import { useCopy, useI18n } from "@/lib/i18n";
 import { mediaUxCopy, summarizeAnnotationUpdate } from "@/lib/media-ux-copy";
+import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
 
 function shortText(text: string | undefined) {
   if (!text) return "";
   return text.length > 80 ? `${text.slice(0, 77)}…` : text;
 }
 
-function actionKey(action: AnnotationEvent["action"]) {
-  return (
-    {
-      created: "actionCreated",
-      updated: "actionUpdated",
-      deleted: "actionDeleted",
-      restored: "actionRestored",
-      update_undone: "actionUpdateUndone",
-    } as const
-  )[action];
-}
-
 export function AnnotationActivityEntry({ event }: { event: AnnotationEvent }) {
   const { t, language } = useI18n();
   const copy = mediaUxCopy(language);
+  const { note } = useCopy(ticketHistoryCopy);
   const [expanded, setExpanded] = useState(false);
   const comparisonId = useId();
   const annotation = event.after ?? event.before;
@@ -31,7 +21,7 @@ export function AnnotationActivityEntry({ event }: { event: AnnotationEvent }) {
   return (
     <>
       <span className="font-medium text-foreground">
-        {t("comment", { label: annotation?.label ?? "?" })} {t(actionKey(event.action))}
+        {note[event.action](String(annotation?.label ?? "?"))}
       </span>
       {summary.timeChanged &&
       summary.previousTime !== undefined &&

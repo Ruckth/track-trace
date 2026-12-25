@@ -11,6 +11,8 @@ type AlertDialogProps = {
   title: string;
   description: string;
   confirmLabel: string;
+  /** The way to stay. "Cancel" unless that could mean either answer. */
+  cancelLabel?: string;
   onConfirm: () => void;
   keepOpen?: boolean;
   busy?: boolean;
@@ -30,6 +32,7 @@ export function AlertDialog({
   title,
   description,
   confirmLabel,
+  cancelLabel,
   onConfirm,
   keepOpen, busy, confirmDisabled, confirmVariant = "destructive", alternative, finalFocus, children,
 }: AlertDialogProps) {
@@ -53,7 +56,7 @@ export function AlertDialog({
           {children}
           <div className="mt-4 flex flex-wrap justify-end gap-2">
             <BaseAlertDialog.Close disabled={busy} className={buttonVariants({ variant: "outline" })}>
-              {t("cancel")}
+              {cancelLabel ?? t("cancel")}
             </BaseAlertDialog.Close>
             {keepOpen
               ? <Button type="button" variant={variant} className={cn(tone)} busy={busy} aria-disabled={confirmDisabled || undefined}

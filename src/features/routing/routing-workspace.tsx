@@ -31,7 +31,7 @@ export function RoutingWorkspace({ projectId, settings, openTicket, mayClose }: 
   const settingsUnsaved = useCallback((value: boolean) => setUnsaved("settings", value), [setUnsaved]);
   const availabilityUnsaved = useCallback((value: boolean) => setUnsaved("availability", value), [setUnsaved]);
   const askToLeave = useCallback(async () => !unsaved.current.size
-    || await ask({ title: copy.leaveTitle, description: copy.leaveBody, confirmLabel: t("discardChanges") }), [ask, copy, t]);
+    || await ask({ title: copy.leaveTitle, description: copy.leaveBody, confirmLabel: t("discardChanges"), cancelLabel: t("keepEditing") }), [ask, copy, t]);
   // Back, Forward and a reload can take this away without its close button.
   useBlocker({
     enableBeforeUnload: () => unsaved.current.size > 0,
@@ -41,7 +41,7 @@ export function RoutingWorkspace({ projectId, settings, openTicket, mayClose }: 
       return (current.pathname !== next.pathname || from.project !== to.project) && !await askToLeave();
     },
   });
-  const askToSwitch = useCallback(() => ask({ title: t("discardChanges"), description: copy.leaveBody, confirmLabel: t("discardChanges") }), [ask, copy, t]);
+  const askToSwitch = useCallback(() => ask({ title: t("discardChangesTitle"), description: copy.leaveBody, confirmLabel: t("discardChanges"), cancelLabel: t("keepEditing") }), [ask, copy, t]);
   useImperativeHandle(mayClose, () => askToLeave, [askToLeave]);
 
   const sections: Section[] = ["suggestions", "availability", ...(settings.owner ? ["settings" as const] : [])];

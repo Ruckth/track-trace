@@ -388,12 +388,13 @@ function LaneTicket({ item, arrived, busy, draggable, directMoves, onSelect, onM
 }) {
   const { t } = useI18n();
   const card = (handle?: ReactNode) => <>
-    {arrived && <p className="mb-1 text-xs text-muted-foreground">{t("liveArrival")}</p>}
+    {arrived && <p className="px-1 pt-1.5 text-xs text-muted-foreground">{t("liveArrival")}</p>}
     <TicketCard item={item} directMoves={directMoves} onSelect={onSelect} busy={busy} onMove={onMove} handle={handle} />
   </>;
   // One lane at a time has nowhere to drag to.
   if (!draggable) return <div className={cn(busy && "opacity-50")}>{card()}</div>;
-  return <KanbanItem value={item._id} disabled={busy}>
+  // Rows glide when one arrives or leaves. The background keeps the text of two rows from mixing meanwhile.
+  return <KanbanItem value={item._id} disabled={busy} className="bg-background">
     {card(<KanbanItemHandle render={props => <IconButton {...props} size="sm" aria-disabled={busy || undefined}
       className="cursor-grab touch-none text-muted-foreground hover:bg-transparent hover:text-foreground active:cursor-grabbing aria-disabled:cursor-progress"
       label={t("dragTicket", { ticket: formatTicketNumber(item.ticketNumber, item.projectKey) })}><GripVertical aria-hidden /></IconButton>} />)}

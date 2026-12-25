@@ -45,7 +45,8 @@ function Pending({ children }: { children: string }) {
 function Restore({ item, busy, onRestore }: { item: TicketSummary; busy: boolean; onRestore: RestoreTicket }) {
   const { t } = useI18n();
   const s = useStaffCopy();
-  return <span className="inline-flex items-center gap-2">
+  // On a phone the button has an edge, so it keeps clear of the text above.
+  return <span className="inline-flex items-center gap-2 max-sm:mt-1">
     {busy && <Pending>{s.restoring}</Pending>}
     <Button type="button" variant="outline" size="sm" aria-disabled={busy || undefined}
       aria-label={`${t("restore")} · ${formatTicketNumber(item.ticketNumber, item.projectKey)}`} onClick={() => { if (!busy) onRestore(item._id); }}>{t("restore")}</Button>

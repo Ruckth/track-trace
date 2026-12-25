@@ -337,6 +337,7 @@ export function AnnotationList({
         title={t("discardNoteTitle")}
         description={t("discardNoteDescription")}
         confirmLabel={t("discardChanges")}
+        cancelLabel={t("keepEditing")}
         onConfirm={() => {
           const action = pendingSwitch?.action;
           setPendingSwitch(null);

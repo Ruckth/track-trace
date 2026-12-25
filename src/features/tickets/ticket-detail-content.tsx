@@ -1,4 +1,4 @@
-import { Archive, ArrowRight, ChevronDown, Ellipsis, FileCode2, Flag, History, ListPlus, MessageCircleQuestion, Paperclip, Pencil, RotateCcw } from "lucide-react";
+import { Archive, ArrowRight, ChevronDown, Ellipsis, FileCode2, Flag, History, ListPlus, MessageCircleQuestion, Paperclip, Pencil, RotateCcw, StickyNote } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AnnotationList, DescriptionWithTags } from "@/components/annotation-notes";
 import { MediaThumbs } from "@/components/media-thumbs";
@@ -9,7 +9,7 @@ import { TicketTagEditor } from "@/components/ticket-tag-editor";
 import { TicketTagList } from "@/components/ticket-tags";
 import { TicketUrgency } from "@/components/ticket-urgency";
 import { AlertDialog } from "@/components/ui/alert-dialog";
-import { customerReplied } from "@/components/ticket-customer-reply";
+import { customerReplied, TicketCustomerReply } from "@/components/ticket-customer-reply";
 import { Button, buttonVariants, IconButton } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Disclosure, DisclosureRow } from "@/components/ui/disclosure";
@@ -19,6 +19,7 @@ import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Spinner } from "@/components/ui/spinner";
 import { localizeError, useI18n } from "@/lib/i18n";
+import { mediaUxCopy } from "@/lib/media-ux-copy";
 import { planWaits, staffTicketActions } from "@/lib/staff-ticket-queue";
 import { type Annotation, isActiveAnnotation, type Ticket, type TicketStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -52,7 +53,7 @@ const TicketSteps = lazy(() => import("@/features/steps/ticket-steps").then(modu
 const TicketPages = lazy(() => import("./ticket-pages").then(module => ({ default: module.TicketPages })));
 
 export function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; onViewerChange: (handle: MediaViewerHandle | null) => void }) {
-  const { t, formatDate } = useI18n();
+  const { t, language, formatDate } = useI18n();
   const { ticket, initialSection, onClose, onViewerChange } = props;
   const viewer = useRef<MediaViewerHandle | null>(null);
   const operations = useTicketOperations();
@@ -172,7 +173,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
 
   const description = <>
     <TicketTagList tags={ticket.tags} />
-    {archived && <p className="text-sm font-medium">{t("archivedOn", { date: formatDate(ticket.archivedAt ?? ticket.updatedAt) })}</p>}
+    {archived && !staff && <p className="text-sm font-medium">{t("archivedOn", { date: formatDate(ticket.archivedAt ?? ticket.updatedAt) })}</p>}
     {staff && edit === "content" ? null : ticket.description ? <DescriptionWithTags text={ticket.description} annotations={annotations} onFocus={focusPin} />
       // Files can say it all, so only a Ticket with neither is called empty.
       : !ticket.media.length && <p className="text-sm text-muted-foreground">{t("noDescription")}</p>}
@@ -190,16 +191,20 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
     statusPressed.current = true;
     props.onMove(ticket._id, primary.status);
   };
-  const facts = props.role === "staff" && (archived ? <TicketStatusMark status={ticket.status} className="min-h-control-sm" /> : <>
+  const facts = props.role === "staff" && (archived ? <>
+    <span className="me-2 inline-flex min-h-control-sm items-center gap-1.5 text-control font-medium"><Archive aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      {t("archivedOn", { date: formatDate(ticket.archivedAt ?? ticket.updatedAt) })}</span>
+    <TicketStatusMark status={ticket.status} />
+  </> : <>
     {/* On phones the two status controls keep their own line. */}
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5 max-sm:w-full">
       <StatusMenu status={ticket.status} busy={props.statusBusy} number={number} onSelect={status => props.onMove(ticket._id, status)} />
       {/* A plan that waits has its own "Approve and start", so the page never shows two ways to begin.
-          While the customer has the next step, moving on is possible but not the obvious thing to do.
+          While the customer has the next step or a form is open, moving on is possible but not the obvious thing to do.
           After Resolve the filled button leads to the next Ticket, and Reopen is a button of its own: a second Enter never undoes the work. */}
       {!planWaits(ticket) && <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
         {done && <Button variant="outline" aria-disabled={props.statusBusy || undefined} className={busyControl} aria-label={t(primary.label) + " · " + number} onClick={moveOn}>{t(primary.label)}</Button>}
-        {(!done || props.onNext) && <Button key="next" variant={ticket.status === "waiting" && !customerReplied(ticket) ? "outline" : "default"}
+        {(!done || props.onNext) && <Button key="next" variant={edit || ticket.status === "waiting" && !customerReplied(ticket) ? "outline" : "default"}
           aria-disabled={!done && props.statusBusy || undefined} className={busyControl} aria-label={done ? undefined : t(primary.label) + " · " + number}
           onClick={done ? props.onNext : moveOn}>{done ? t("detailNext") : t(primary.label)}<ArrowRight aria-hidden className="max-sm:hidden" /></Button>}
       </div>}
@@ -239,7 +244,10 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
     </>}
     <div className="border-t pt-1.5">
       {ticket.media.length > 0 && <Disclosure summaryRef={mediaButton} icon={<Paperclip aria-hidden />} title={t("detailMedia", { count: ticket.media.length })}
-        aside={!mediaOpen && <MediaThumbs media={ticket.media} />}
+        aside={!mediaOpen && <>
+          {annotations.length > 0 && <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-normal text-muted-foreground"><StickyNote aria-hidden className="size-3.5" />{mediaUxCopy(language).noteCount(annotations.length)}</span>}
+          <MediaThumbs media={ticket.media} />
+        </>}
         open={mediaOpen} onOpenChange={open => {
           // The viewer may still hold an unsaved note, so it decides whether the section can close.
           if (!open && viewer.current) viewer.current.requestClose(() => setMediaOpen(false));
@@ -312,14 +320,16 @@ export function CustomerStatus({ ticket }: { ticket: Ticket }) {
   </span>;
 }
 
-/** Who opened the Ticket and how long ago. The exact dates are in its history. */
+/** Who opened the Ticket and how long ago, and whether the customer had the last word. The exact dates are in its history. */
 function TicketOpened({ ticket }: { ticket: Ticket }) {
   const { language, formatDate } = useI18n();
   const copy = useStaffCopy();
   const now = useMinute();
-  return <p className="text-xs text-muted-foreground">
+  return <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"><span>
     {copy.origin[ticket.origin]}{ticket.createdVia ? ` ${copy.via[ticket.createdVia]}` : ""}
-    {" · "}<time dateTime={new Date(ticket.createdAt).toISOString()} title={formatDate(ticket.createdAt)}>{formatRelativeTime(ticket.createdAt, now, language)}</time>
+    {" · "}<time dateTime={new Date(ticket.createdAt).toISOString()} title={formatDate(ticket.createdAt)}>{formatRelativeTime(ticket.createdAt, now, language)}</time></span>
+    {/* The status can still say "Waiting for customer" when the answer is here. */}
+    <TicketCustomerReply item={ticket} />
   </p>;
 }
 

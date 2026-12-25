@@ -1,4 +1,4 @@
-import { ArrowUp, Braces, CalendarClock, Check, CircleAlert, Eye, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
+import { ArrowUp, CalendarClock, Check, CircleAlert, Eye, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
@@ -275,7 +275,7 @@ export function QuestionEditor({ ticketId, reference, initial, onClose, returnFo
           {(problem || sendError) && <Notice>{problem ? problemText(copy, problem) : sendError}</Notice>}
           <div className="flex items-center gap-1">
             <IconButton label={copy.deleteDraft} onClick={() => { if (!saved && isBlank(content)) onClose(); else setDeleting(true); }}><Trash2 aria-hidden /></IconButton>
-            <IconButton label={copy.json} onClick={openJson}><Braces aria-hidden /></IconButton>
+            <Button type="button" variant="ghost" className="px-2 text-muted-foreground" aria-label={copy.json} hint={copy.json} onClick={openJson}>JSON</Button>
             <div className="ms-auto flex min-w-0 items-center gap-1.5">
               <CalendarClock aria-hidden className="size-4 shrink-0 text-muted-foreground max-[359px]:hidden" />
               <Select data-field="neededBy" aria-label={copy.neededBy} className="w-32" value={choice}

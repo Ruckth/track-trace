@@ -871,8 +871,8 @@ test("older note history reaches event 31 without advancing the Ticket history c
     assert.equal(await card.getByRole("button", { name: new RegExp(`^${copy("en", "viewTicket", { ticket: reference })}`) }).count(), 1);
     assert.equal(await card.getByRole("button", { name: /file|media/i }).count(), 0);
     await openTicket.click();
-    const media = disclosure(staff.page, copy("en", "detailMedia", { count: 1 }));
-    await media.click();
+    // Folded, the line with the files also counts their notes.
+    await disclosure(staff.page, `${copy("en", "detailMedia", { count: 1 })}1 note`).click();
     await staff.page.getByText("Note change 30", { exact: true }).first().waitFor();
     const history = await openPart(staff.page, copy("en", "detailHistory"));
     const olderNotes = history.getByRole("button", { name: "Show older note changes", exact: true });
@@ -1253,7 +1253,7 @@ test("Back pressed twice while the discard question is open is undone once", asy
     await page.getByRole("button", { name: copy("en", "edit"), exact: true }).click();
     const title = page.getByRole("textbox", { name: copy("en", "topic"), exact: true });
     await title.fill("Not saved yet");
-    const question = page.getByRole("alertdialog", { name: copy("en", "discardChanges"), exact: true });
+    const question = page.getByRole("alertdialog", { name: copy("en", "discardChangesTitle"), exact: true });
     await page.evaluate(() => history.back());
     await question.waitFor();
     await page.evaluate(() => history.back());

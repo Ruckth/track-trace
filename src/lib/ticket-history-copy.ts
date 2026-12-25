@@ -4,6 +4,10 @@ const en = {
   tags: "Tags", title: "Title", description: "Description", before: "Before", after: "After",
   emptyValue: "Empty", textChanges: "Show text changes", showFull: "Show full text", showLess: "Show less",
   olderNotes: "Show older note changes",
+  note: {
+    created: (label: string) => `Note ${label} created`, updated: (label: string) => `Note ${label} updated`, deleted: (label: string) => `Note ${label} deleted`,
+    restored: (label: string) => `Note ${label} restored`, update_undone: (label: string) => `Note ${label} put back as it was`,
+  },
   // Customers. They cannot see who changed a text, so the words name nobody.
   sentByYou: "You sent this", openedByTeam: "The team opened this for you", textChanged: "The text was changed",
 };
@@ -14,6 +18,10 @@ const th: typeof en = {
   tags: "แท็ก", title: "หัวข้อ", description: "รายละเอียด", before: "ก่อนแก้ไข", after: "หลังแก้ไข",
   emptyValue: "ว่าง", textChanges: "ดูข้อความที่เปลี่ยน", showFull: "ดูข้อความทั้งหมด", showLess: "แสดงน้อยลง",
   olderNotes: "ดูการเปลี่ยนแปลงหมายเหตุก่อนหน้า",
+  note: {
+    created: label => `สร้างหมายเหตุ ${label} แล้ว`, updated: label => `แก้ไขหมายเหตุ ${label} แล้ว`, deleted: label => `ลบหมายเหตุ ${label} แล้ว`,
+    restored: label => `กู้คืนหมายเหตุ ${label} แล้ว`, update_undone: label => `เลิกทำการแก้ไขหมายเหตุ ${label} แล้ว`,
+  },
   sentByYou: "คุณแจ้งเรื่องนี้", openedByTeam: "ทีมงานแจ้งเรื่องนี้ให้คุณ", textChanged: "มีการแก้ไขข้อความ",
 };
 

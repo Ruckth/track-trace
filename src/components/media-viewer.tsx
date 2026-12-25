@@ -810,6 +810,7 @@ export const MediaViewer = forwardRef<
         title={t("discardNoteTitle")}
         description={t("discardNoteDescription")}
         confirmLabel={t("discardChanges")}
+        cancelLabel={t("keepEditing")}
         onConfirm={() => discard?.action()}
       />
     </fieldset>

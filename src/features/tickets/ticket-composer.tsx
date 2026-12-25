@@ -176,7 +176,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
           }} />
       </Suspense>}
       <AlertDialog open={discardingEdits} onOpenChange={setDiscardingEdits}
-        title={t("discardImageTitle")} description={t("discardImageDescription")} confirmLabel={t("discardChanges")} onConfirm={closeEditor} />
+        title={t("discardImageTitle")} description={t("discardImageDescription")} confirmLabel={t("discardChanges")} cancelLabel={t("keepEditing")} onConfirm={closeEditor} />
     </Dialog>;
 
   const viewed = items[viewIndex];

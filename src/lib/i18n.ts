@@ -1,7 +1,7 @@
 import { createContext, createElement, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { errorCode } from "../../shared/errors";
 import { customerCopy } from "./customer-copy";
-import { saveLanguage, savedLanguage, type Language } from "./language";
+import { clockOptions, saveLanguage, savedLanguage, type Language } from "./language";
 import { translations, type TranslationKey } from "./shared-copy";
 import { fetchText, type LanguageText } from "./text-files";
 
@@ -18,9 +18,6 @@ export function translate(language: Language, key: TranslationKey, values: Recor
   return text.replace(/{{(\w+)}}/g, (_, name) => String(values[name] ?? ""));
 }
 
-const dateOptions: Intl.DateTimeFormatOptions = {
-  month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit",
-};
 const dayOptions: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", year: "numeric" };
 const dateFormatters = new Map<string, Intl.DateTimeFormat>();
 
@@ -28,7 +25,7 @@ export function formatLocalizedDate(language: Language, timestamp: number, part:
   const key = `${language} ${part}`;
   let formatter = dateFormatters.get(key);
   if (!formatter) dateFormatters.set(key, formatter = new Intl.DateTimeFormat(
-    language === "th" ? "th-TH-u-ca-buddhist" : "en-US", part === "day" ? dayOptions : dateOptions));
+    language === "th" ? "th-TH-u-ca-buddhist" : "en-US", part === "day" ? dayOptions : { ...dayOptions, ...clockOptions(language) }));
   return formatter.format(timestamp);
 }
 

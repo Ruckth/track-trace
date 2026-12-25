@@ -82,6 +82,11 @@ export function QuestionForm({ question, index, count, problem, dispatch, onSele
       <Choice checked={question.required} onChange={event => dispatch({ type: "required", index, required: event.target.checked })}>{copy.required}</Choice>
     </div>
     {choice && <>
+      {/* The two marks stand on every option, so their meaning is said once above them. Each button has its own name. */}
+      <p aria-hidden className="flex justify-end gap-3 text-xs text-muted-foreground [&_svg]:size-3.5">
+        <span className="inline-flex items-center gap-1"><Star />{copy.recommended}</span>
+        <span className="inline-flex items-center gap-1"><FileText />{copy.caseLabel}</span>
+      </p>
       <ul className="space-y-2">
         {question.options.map((option, at) => <li key={option.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
           <Input data-field={field(`label.${option.id}`)} aria-label={copy.optionN(at + 1)} placeholder={copy.optionN(at + 1)} maxLength={ASK_LIMITS.label}

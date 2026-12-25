@@ -640,7 +640,7 @@ for (const [language, viewport] of [
       await place('[role="application"]', .86, .68);
       await tapHere(t("closeDialog"));
       const imageDiscard = page.getByRole("alertdialog", { name: t("discardImageTitle") });
-      await imageDiscard.getByRole("button", { name: t("cancel"), exact: true }).tap();
+      await imageDiscard.getByRole("button", { name: t("keepEditing"), exact: true }).tap();
       await imageDiscard.waitFor({ state: "hidden" });
       await tapHere(labels.review);
       await page.getByRole("heading", { name: labels.reviewTitle }).waitFor();
@@ -656,7 +656,7 @@ for (const [language, viewport] of [
       assert.equal(await draftNote.inputValue(), "Payment error");
       await tapHere(t("closeDialog"));
       const noteDiscard = page.getByRole("alertdialog", { name: t("discardNoteTitle") });
-      await noteDiscard.getByRole("button", { name: t("cancel"), exact: true }).tap();
+      await noteDiscard.getByRole("button", { name: t("keepEditing"), exact: true }).tap();
       await noteDiscard.waitFor({ state: "hidden" });
       assert.equal(await draftNote.inputValue(), "Payment error");
 
