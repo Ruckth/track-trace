@@ -1,4 +1,5 @@
 import { useRouter } from "@tanstack/react-router";
+import { statusMeta } from "@/components/ticket-status";
 import { APP_PATHS } from "@/lib/app-routes";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { toast } from "sonner";
@@ -12,7 +13,7 @@ type Translate = ReturnType<typeof useI18n>["t"];
 
 /** Success notices with an Undo bound to the exact change that produced them. */
 export function operationNotices(t: Translate, reward?: RewardNotices) {
-  return createOperationNotices(toast, { message: t, undo: t("undo"), failure: error => localizeError(error, t) }, reward);
+  return createOperationNotices(toast, { message: (message, status) => t(status ? statusMeta(status).labelKey : message), undo: t("undo"), failure: error => localizeError(error, t) }, reward);
 }
 
 export function useTicketOperations() {

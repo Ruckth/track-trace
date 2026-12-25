@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
-import { Surface } from "@/components/ui/surface";
+import { Rows, Section } from "@/components/ui/section";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/lib/i18n";
 import type { ProjectSummary } from "@/lib/types";
@@ -92,7 +92,7 @@ function IntakeRow({ intake, project, saved }: { intake: CaptureIntake; project:
   const actionable = ["captured", "review", "needs_details"].includes(intake.state) && sourceVisible;
   const label = { captured: "captureReceived", needs_details: "captureNeedsDetails", review: "captureReceived", linked: "captureLinked",
     dismissed: "captureDismissed", withdrawn: "captureWithdrawn", failed: "captureUnavailable" } as const;
-  return <Surface as="li" className="grid min-w-0 gap-2">
+  return <li className="grid min-w-0 gap-2 py-3">
     <div className="flex flex-wrap items-baseline justify-between gap-2"><strong>{sourceVisible ? intake.chatName : ""}</strong>
       <span className="text-xs text-muted-foreground">{t(expired && !intake.receipts.length ? "captureExpired" : label[intake.state])} · {formatDate(intake.createdAt)}</span>
     </div>
@@ -101,7 +101,7 @@ function IntakeRow({ intake, project, saved }: { intake: CaptureIntake; project:
     {intake.conflict && <p className="text-sm">{t("captureConflict")}</p>}
     {open && sourceVisible && <CaptureMedia intakeId={intake._id} />}
     {intake.receipts.map(receipt => receipt.number && <p key={receipt.candidateKey} className="text-sm">{t("captureSavedTicket", { ticket: receipt.number })}</p>)}
-    {sourceVisible && intake.correction && <div className="grid gap-2 rounded border p-2">
+    {sourceVisible && intake.correction && <div className="grid gap-2 border-t pt-2">
       <strong>{t("captureCorrection")}</strong><p className="whitespace-pre-wrap break-words">{intake.correction.text}</p>
       <Button variant="outline" disabled={busy} onClick={async () => {
         setBusy(true); setError(false);
@@ -113,7 +113,7 @@ function IntakeRow({ intake, project, saved }: { intake: CaptureIntake; project:
     {(actionable || (sourceVisible && intake.state === "linked" && intake.chatName)) && <><Button className="justify-self-start" size="sm" variant="outline" aria-expanded={open}
       onClick={() => setOpen(!open)}>{t(open ? "cancel" : "captureReview")}</Button>
       {open && actionable && <IntakeDecision intake={intake} project={project} saved={saved} />}</>}
-  </Surface>;
+  </li>;
 }
 
 function CaptureQueue({ project }: { project: ProjectSummary }) {
@@ -126,8 +126,8 @@ function CaptureQueue({ project }: { project: ProjectSummary }) {
       options={[{ value: "open", label: t("capturePending") }, { value: "done", label: t("captureHistory") }]} />
     {receipt && <Notice tone="success">{receipt}</Notice>}
     {!rows.results.length && rows.status !== "LoadingFirstPage" && <EmptyState title={t("captureEmpty")} />}
-    <ul className="grid gap-2">{rows.results.map(item => <IntakeRow key={item._id} intake={item} project={project}
-      saved={number => setReceipt(number ? t("captureSavedTicket", { ticket: number }) : t("captureRecorded"))} />)}</ul>
+    <Rows>{rows.results.map(item => <IntakeRow key={item._id} intake={item} project={project}
+      saved={number => setReceipt(number ? t("captureSavedTicket", { ticket: number }) : t("captureRecorded"))} />)}</Rows>
     {rows.status === "CanLoadMore" && <Button variant="outline" onClick={() => rows.loadMore(10)}>{t("captureMore")}</Button>}
   </>;
 }
@@ -157,10 +157,10 @@ export function LineCapture({ project, owner }: { project: ProjectSummary; owner
   const settings = useCaptureSettings(project._id);
   const { setProject } = useCaptureActions();
   if (!settings?.available || (!owner && !settings.projectEnabled)) return null;
-  return <Surface as="section" className="grid gap-3">
+  return <Section as="section" className="grid gap-3">
     <h3 className="font-semibold">{t("captureQueue")}</h3>
     {owner && <CaptureSwitch enabled={settings.projectEnabled} label={t("captureProjectSwitch")}
       change={() => setProject({ projectId: project._id, enabled: !settings.projectEnabled })} />}
     {settings.projectEnabled && <CaptureQueue project={project} />}
-  </Surface>;
+  </Section>;
 }

@@ -5,11 +5,13 @@ import { TicketActivityEntry } from "@/components/ticket-activity";
 import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
 import { useCopy, useI18n } from "@/lib/i18n";
+import { clockOptions } from "@/lib/language";
 import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
+import type { Ticket } from "@/lib/types";
 import { useTicketActivity, useTicketTags } from "./adapter";
 
-export function TicketHistory({ id, staff }: { id: Id<"tickets">; staff: boolean }) {
-  const { t, language } = useI18n();
+export function TicketHistory({ id, staff, origin, createdAt }: { id: Id<"tickets">; staff: boolean; origin: Ticket["origin"]; createdAt: number }) {
+  const { t, language, formatDate } = useI18n();
   const copy = useCopy(ticketHistoryCopy);
   const { ticketActivity, annotationActivity, mediaEnabled } = useTicketActivity(id);
   const includeTags = staff && ticketActivity.results.some(event => event.action === "tags_changed");
@@ -18,8 +20,8 @@ export function TicketHistory({ id, staff }: { id: Id<"tickets">; staff: boolean
     const locale = language === "th" ? "th-TH-u-ca-buddhist" : "en-US";
     return {
       day: new Intl.DateTimeFormat(locale, { dateStyle: "long" }),
-      time: new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", second: "2-digit" }),
-      full: new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "long" }),
+      time: new Intl.DateTimeFormat(locale, clockOptions(language)),
+      full: new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "short" }),
     };
   }, [language]);
   if (ticketActivity.status === "LoadingFirstPage" || (mediaEnabled && annotationActivity.status === "LoadingFirstPage")) {
@@ -37,28 +39,27 @@ export function TicketHistory({ id, staff }: { id: Id<"tickets">; staff: boolean
     ...annotationActivity.results.map(event => ({ kind: "annotation" as const, event })),
   ].sort((a, b) => b.event.createdAt - a.event.createdAt || b.event._creationTime - a.event._creationTime || a.event._id.localeCompare(b.event._id));
 
-  return <div className="space-y-3">
-    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-      <span>{t("recentTicketEvents")}</span>
-      {mediaEnabled && <span>{copy.recentNotes}</span>}
-    </div>
+  const customerWords: Partial<Record<string, string>> = staff ? {} : { created: origin === "customer" ? copy.sentByYou : copy.openedByTeam, edited: copy.textChanged };
+
+  return <div className="space-y-2">
+    {/* Until the older events are loaded, nothing below says when the Ticket was made. */}
+    {!ticketActivity.results.some(event => event.action === "created") && <p className="text-xs text-muted-foreground">{t("createdAt", { date: formatDate(createdAt) })}</p>}
     {events.length ? <ol className="divide-y">
       {events.map((entry, index) => {
         const timestamp = entry.event.createdAt;
         const date = day.format(timestamp);
-        return <li key={entry.event._id} className="break-words py-2 text-sm">
+        return <li key={entry.event._id} className="break-words py-1.5 text-sm">
           {(index === 0 || day.format(events[index - 1].event.createdAt) !== date) &&
-            <h3 className="mb-2 font-semibold">{date}</h3>}
-          {staff && <span className="mr-2 text-xs text-muted-foreground">{copy[entry.event.actorRole ?? "unknown"]}
-            {entry.kind === "ticket" && entry.event.keyName ? ` · ${copy.key} ${entry.event.keyName}` : ""}</span>}
-          {entry.kind === "ticket"
-            ? <TicketActivityEntry event={entry.event} tags={tags} tagsLoading={includeTags && tags === undefined} />
-            : <AnnotationActivityEntry event={entry.event} />}
-          <time dateTime={new Date(timestamp).toISOString()} title={full.format(timestamp)}
-            className="block text-xs leading-5 text-muted-foreground">
+            <h3 className="mb-1 font-semibold">{date}</h3>}
+          <time dateTime={new Date(timestamp).toISOString()} title={full.format(timestamp)} className="float-end ms-3 text-xs leading-5 tabular-nums text-muted-foreground">
             <span className="sr-only">{full.format(timestamp)}</span>
             <span aria-hidden="true">{time.format(timestamp)}</span>
           </time>
+          {staff && <span className="mr-2 text-xs text-muted-foreground">{copy[entry.event.actorRole ?? "unknown"]}
+            {entry.kind === "ticket" && entry.event.keyName ? ` · ${copy.key} ${entry.event.keyName}` : ""}</span>}
+          {entry.kind === "ticket"
+            ? <TicketActivityEntry event={entry.event} label={customerWords[entry.event.action]} tags={tags} tagsLoading={includeTags && tags === undefined} />
+            : <AnnotationActivityEntry event={entry.event} />}
         </li>;
       })}
     </ol> : <p>{t("detailNoHistory")}</p>}

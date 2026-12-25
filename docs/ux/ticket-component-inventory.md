@@ -12,16 +12,38 @@ provider integrations that the product does not have.
 Every state of every shared component is on one page: run the web app and open
 `/tests/browser/gallery.html` (`?theme=dark`, `?lang=th`, `?only=tickets`).
 
-- **Size.** Controls are 44 px on phones and touch screens and 32 px with a
-  mouse (`--control` in `src/index.css`). Use `min-h-control` or `size-control`,
-  never a fixed height.
-- **Corners.** 8 px controls, 12 px surfaces, 16 px dialogs.
+- **Size.** Fields, rows and toolbar icons are 44 px on phones and touch screens
+  and 32 px with a mouse (`--control` in `src/index.css`). Use `min-h-control` or
+  `size-control`, never a fixed height.
+- **Buttons.** They are drawn at 36 px on phones and 28 px with a mouse, with
+  round ends, and are only as wide as their words in Thai and English. `Button`
+  adds an invisible area around itself, so a finger still has 44 px. Do not
+  stretch a button (`w-full`, `flex-1`) or give it a height. The browser tests
+  measure what a finger can hit with `tests/browser/touch.ts`.
+  An action in a line of text (Undo, Change, Show all) is `variant="text"`. Words that
+  can be long, such as names and answers, take `wrap`: the button grows instead of
+  being cut off. Do not write these two by hand with classes.
+- **Long lists.** The React compiler keeps what a row drew for as long as its props
+  stay the same. Give rows the Ticket and shared handlers (`onMove(item, status)`),
+  and wrap a handler that a screen makes itself in `useStableAction`
+  (`src/lib/use-stable-action.ts`). One new function per draw makes every row draw
+  again for each key typed in the search.
+- **Pictures before words.** `ui/picture-steps` explains how something works as
+  two to four pictures with a few words under each. Use it instead of an
+  introduction, and keep one short line for what a picture cannot say.
+- **Corners.** 8 px fields, 12 px menus, 16 px dialogs, round buttons.
 - **Text.** 12 px facts, 13 px controls and secondary lines, 14 px body, 16 px
   dialog titles, 18 px Ticket titles. Phone inputs are 16 px so iOS does not zoom.
 - **Color.** Status, tags and urgency use the tones in `ui/chip`. Marks over
   photos use `media-mark` and `media-panel`, which do not change with the theme.
-- **Background.** `ui/surface` holds the three glass levels: `panel`, `inset`
-  and `list`. Screens do not write the glass classes.
+- **Background.** One page color, one line color and one hover color
+  (`--background`, `--border` and `--muted` in `src/index.css`). Customers see
+  them light, staff see them dark. No pictures, gradients, blur or tinted boxes.
+- **No cards.** `ui/section` has the two layout parts: `Section` starts a part of
+  a page with a thin line, `Rows` is a list with thin lines between its rows. A
+  box around something means a person can use it: a field, a button or a choice.
+  Frames stay around pictures and code. Only what lies over the page has an edge
+  and a shadow, with the `floating` class.
 
 `tests/ui_usage.test.ts` fails when a screen goes around these components.
 
@@ -48,7 +70,7 @@ dark, English and Thai), **C** `tests/browser/components.test.ts` (mounted harne
 | Action dropdown | `ui/dropdown-menu`, `ticket-row-action` | Live | X table row action, status menu |
 | Popover | `ui/popover` | Live (explorer filters, attachment rename); 8 px collision inset | X filter builder, W explorer filters |
 | Chips, tags & status marks | `ui/chip`, `ticket-tags`, `ticket-urgency`, `ticket-status-mark` | Live. One 20 px chip; status is a shaped mark plus its written name | G, C five shaped marks, forced colors, grayscale |
-| Surface, separator & scroll area | `ui/surface`, `ui/separator`, `ui/scroll-area` | Live | G, W phone surfaces, A axe scans |
+| Section, rows, separator & scroll area | `ui/section`, `ui/separator`, `ui/scroll-area` | Live | G, W phone surfaces, A axe scans |
 | Expandable section | `ui/disclosure` | Live. Loads on first open; the owner can refuse to close it | G, W detail sections |
 
 ## Inputs, filters & forms
@@ -70,9 +92,9 @@ dark, English and Thai), **C** `tests/browser/components.test.ts` (mounted harne
 
 | Example | Owner | Disposition | Check |
 | --- | --- | --- | --- |
-| Ticket row | `ticket-row`, used by `staff-ticket-row`, `customer-ticket-row` and `ticket-inbox` | Live. Status mark and title, one line of context, then number, written status and facts at every width. The whole row opens the Ticket; its next step is a separate button | G, C 320/390/639/640 light+dark, accessible name, focus; S queue |
-| Staff board & sortable lane | `staff-board`, `ticket-card`, `reui/kanban`, `reui/sortable` | Live. Cards leave out the description and created date | W board moves, V board |
-| Ticket table & row action | `ticket-table`, `ticket-row-action` | Live | X table, V table |
+| Ticket row | `ticket-row`, used by `staff-ticket-row`, `customer-ticket-row` and `ticket-inbox` | Live. Status mark and title, one line of context, then number, time, written status and facts at every width. The whole row opens the Ticket; its next step is a separate button | G, C 320/390/639/640 light+dark, accessible name, focus; S queue |
+| Staff board & sortable lane | `staff-board`, `ticket-card`, `reui/kanban`, `reui/sortable` | Live. Cards leave out the description and created date. The title comes first; everything else shares one line with the moves, which are the lane marks on phones. The order of the lanes is chosen in the title line, and on phones in the filter panel. `LaneTicket` keeps a Ticket that did not change from being drawn again; lanes can be dragged between only from 1280 px | W board moves, V board |
+| Ticket table & row action | `ticket-table`, `ticket-row-action` | Live. One action per place: Restore, the lane marks, or the next step with its menu | X table, V table |
 | Ticket explorer | `ticket-explorer` | Live | X explorer |
 | Ticket detail & metadata | `ticket-detail-panel` | Live | W detail, S detail |
 | Composer & draft recovery | `use-composer`, staff composer | Live | W Project switch keeps draft, E draft exploration |
@@ -90,7 +112,7 @@ dark, English and Thai), **C** `tests/browser/components.test.ts` (mounted harne
 | Camera capture | `camera-capture-dialog` | Live | W camera teardown and focus |
 | Image viewer & carousel | `media-viewer`, `media-slides`, `ui/carousel` | Live | A media dialog |
 | Video viewer | `media-slides` `VideoSlide` | Live | W video pin |
-| Annotation marker & popover | `annotation-overlays` | Live (keeps the glass recipe as an elevated surface) | W pointer pin removal |
+| Annotation marker & popover | `annotation-overlays` | Live | W pointer pin removal |
 | Annotation editor & activity | `annotation-notes`, `annotation-activity` | Live | W annotation edit |
 | Attachment list & removal | `media-upload`, `attachment-filename` | Live. One row per file: move, preview, rename, edit, remove | G drag and keyboard order, E remove with pins |
 
@@ -100,7 +122,7 @@ dark, English and Thai), **C** `tests/browser/components.test.ts` (mounted harne
 | --- | --- | --- | --- |
 | Edit dialog | `ticket-detail-edit`, `ui/dialog` | Live; dialogs return focus to a mounted opener or `[data-dialog-return-focus]` | W edit undo, A focus |
 | Confirmation | `ui/confirm`, `ui/alert-dialog` | Live. No browser confirm boxes | W discard after revocation |
-| Success notification & Undo | `ui/sonner` `AppToaster`, `operationNotices` | Live. Neutral surface, coloured icon; each Undo bound to its own change; `useCurrentProject` dismisses on Project change | C two independent Undo actions (light, dark); S toast |
+| Success notification & Undo | `ui/sonner` `AppToaster`, `operationNotices` | Live. Page color, coloured icon; each Undo bound to its own change; `useCurrentProject` dismisses on Project change | C two independent Undo actions (light, dark); S toast |
 | Information, warning & error | `ui/notice`, `AppToaster` + localized callers | Live. Only errors interrupt a screen reader | G, W status announcements |
 | Spinner & loading | `ui/loading`, `ui/spinner` | Live | W pending states |
 | Empty results & search reset | `ui/empty-state` | Live | W unmatched search / show all |

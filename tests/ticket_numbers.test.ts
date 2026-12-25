@@ -43,7 +43,16 @@ test("suggests a key from a Project name", () => {
   assert.equal(suggestProjectKey("Ease POS Tracking"), "EPT");
   assert.equal(suggestProjectKey("pos"), "POS");
   assert.equal(suggestProjectKey("Warehouse"), "WARE");
-  assert.equal(suggestProjectKey("ร้านกาแฟ"), "");
+  assert.equal(suggestProjectKey("ร้านกาแฟ"), "SHOP", "a name without Latin letters still gets a key");
+  assert.equal(suggestProjectKey("ร้านกาแฟ 24"), "SHOP");
+  assert.equal(suggestProjectKey("E"), "E", "a name just started is not a Shop");
+  assert.equal(suggestProjectKey("  "), "");
+});
+
+test("never suggests a key another Project has", () => {
+  assert.equal(suggestProjectKey("pos", ["POS"]), "POS2");
+  assert.equal(suggestProjectKey("ร้านกาแฟ", ["SHOP", "SHOP2"]), "SHOP3");
+  assert.equal(normalizeProjectKey(suggestProjectKey("ร้านกาแฟ", ["SHOP"])), "SHOP2");
 });
 
 test("the URL's Project wins, otherwise the first available Project", () => {

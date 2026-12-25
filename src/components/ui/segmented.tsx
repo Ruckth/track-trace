@@ -7,7 +7,7 @@ type Segment<Value extends string> = {
   label: string;
   /** A shorter visible word on phones. The full label stays the accessible name. */
   short?: string;
-  /** Replaces the accessible name, for a label that is shortened everywhere. */
+  /** Replaces the accessible name, for a label that is shortened everywhere. Start it with the words and count that show. */
   name?: string;
   hint?: string;
   icon?: ReactNode;
@@ -54,17 +54,19 @@ export function Segmented<Value extends string>({ label, value, onChange, option
     if (followFocus) onChange(options[next].value);
   }
   return <div role="group" aria-label={label} onKeyDown={onKeyDown} {...props}
-    className={cn("aurora-control max-w-full rounded-lg p-px", fill ? "flex" : "inline-flex", className)}>
+    className={cn("max-w-full", fill ? "flex" : "inline-flex", className)}>
     {options.map(({ value: option, label: text, short, name, hint, icon, count, lang }) => {
       const active = option === value;
       const button = <button key={option} type="button" lang={lang} data-value={option} aria-label={name} aria-pressed={active} aria-controls={controls}
         tabIndex={followFocus && !active ? -1 : undefined} onClick={() => onChange(option)}
         className={cn("inline-flex min-h-control-sm min-w-control-sm items-center justify-center gap-1.5 rounded-md px-1.5 py-0.5 text-control font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-2.5 [&_svg]:size-4 [&_svg]:shrink-0",
           fill && "min-w-0 flex-[1_1_0] sm:flex-auto", stacked && "max-md:flex-col max-md:gap-0.5 max-md:px-0.5 max-md:text-xs max-md:leading-tight",
-          active ? "bg-primary/15 text-primary" : "text-muted-foreground hover:bg-field hover:text-foreground")}>
+          active ? "chosen-line font-semibold text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
         {icon}
-        {short && <span aria-hidden className="sm:hidden">{short}</span>}
-        <span className={cn("min-w-0", stacked && "[overflow-wrap:anywhere]", (short || iconsOnPhone) && "max-sm:sr-only")}>{text}</span>
+        {short && <span aria-hidden data-label={short} className="steady-label sm:hidden">{short}</span>}
+        <span data-label={text} className={cn("steady-label min-w-0", stacked && "[overflow-wrap:anywhere]", (short || iconsOnPhone) && "max-sm:sr-only")}>{text}</span>
+        {/* The space keeps the label and count two words for assistive technology. */}
+        {count !== undefined && " "}
         {count !== undefined && <span className={cn("text-xs tabular-nums", stacked ? "font-semibold" : "max-sm:hidden")}>{count}</span>}
       </button>;
       return hint ? <HintTrigger key={option} hint={hint} render={button} /> : button;

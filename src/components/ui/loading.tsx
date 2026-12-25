@@ -15,10 +15,10 @@ export function Loading({ label, rows, className, "aria-hidden": hidden, ...prop
   const { t } = useI18n();
   const text = label ?? t("syncing");
   const announce = hidden ? { "aria-hidden": true } : { role: "status" };
-  if (rows) return <div {...announce} className={cn("space-y-2", className)} {...props}>
+  if (rows) return <div {...announce} className={cn("divide-y border-y", className)} {...props}>
     {!hidden && <span className="sr-only">{text}</span>}
     {Array.from({ length: rows }, (_, index) => <div key={index} aria-hidden
-      className="space-y-2 rounded-xl border border-border/60 bg-card/60 p-3 motion-safe:animate-pulse">
+      className="space-y-2 px-1 py-3 motion-safe:animate-pulse">
       <div className="h-3 w-1/3 rounded bg-muted" />
       <div className={cn("h-3 rounded bg-muted", index % 2 ? "w-3/5" : "w-4/5")} />
     </div>)}

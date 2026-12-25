@@ -11,10 +11,12 @@ function workspacePath(path: string) {
 }
 
 /** The composer survives search and Project changes. Only leaving the workspace
- * discards its contents. An active upload must settle before changing Projects. */
+ * discards its contents. An active upload must settle before changing Projects,
+ * unless it waits for a connection: that one goes on by itself. */
 export function useDraftGuard(
   hasDraft: boolean,
   busy: boolean,
+  stalled: boolean,
   cancelAndSettle: () => Promise<void>,
   logout: () => Promise<void>,
 ) {
@@ -30,7 +32,7 @@ export function useDraftGuard(
       const leaving = workspacePath(current.pathname) !== workspacePath(next.pathname);
       const project = "project" in current.search ? current.search.project : undefined;
       const nextProject = "project" in next.search ? next.search.project : undefined;
-      if (!leaving && (!busy || project === nextProject)) return false;
+      if (!leaving && (!busy || stalled || project === nextProject)) return false;
       const agreed = leaving ? await askToLeave()
         : await ask({ title: t("switchProjects"), description: t("switchDuringUpload"), confirmLabel: t("switchProjects") });
       if (!agreed) return true;

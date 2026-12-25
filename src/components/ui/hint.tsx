@@ -17,7 +17,7 @@ export function HintHost() {
   }}>
     {({ payload }) => <Tooltip.Portal>
       <Tooltip.Positioner side="bottom" sideOffset={4} collisionPadding={8} className="isolate z-[70]">
-        <Tooltip.Popup data-slot="hint" className="aurora-popover max-w-xs rounded-md px-2 py-1 text-xs [overflow-wrap:anywhere] text-popover-foreground transition-opacity data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none">
+        <Tooltip.Popup data-slot="hint" className="floating max-w-xs rounded-md px-2 py-1 text-xs [overflow-wrap:anywhere] text-popover-foreground transition-opacity data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none">
           {payload}
         </Tooltip.Popup>
       </Tooltip.Positioner>

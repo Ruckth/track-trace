@@ -1,4 +1,4 @@
-import { ArrowUp, Braces, CalendarClock, Check, CircleAlert, Eye, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
+import { ArrowUp, CalendarClock, Check, CircleAlert, Eye, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
@@ -214,7 +214,7 @@ export function QuestionEditor({ ticketId, reference, initial, onClose, returnFo
           <IconButton label={copy.undo} aria-disabled={!canUndo} onClick={() => step("undo")}><Undo2 aria-hidden /></IconButton>
           <IconButton label={copy.redo} aria-disabled={!canRedo} onClick={() => step("redo")}><Redo2 aria-hidden /></IconButton>
         </div>
-        <IconButton className="shrink-0 lg:hidden" label={copy.preview} aria-pressed={preview} variant={preview ? "secondary" : "ghost"}
+        <IconButton className={cn("shrink-0 lg:hidden", preview && "chosen-line text-primary")} label={copy.preview} aria-pressed={preview}
           onClick={() => setPreview(!preview)}><Eye aria-hidden /></IconButton>
       </div>
 
@@ -244,7 +244,7 @@ export function QuestionEditor({ ticketId, reference, initial, onClose, returnFo
           {questions.map((item, at) => {
             const Icon = answerIcons[item.answer];
             return <Button key={item.id} type="button" variant="outline" data-field={at === index ? "strip" : undefined} aria-pressed={at === index}
-              className={cn("shrink-0 justify-start px-2.5", at === index && "border-primary bg-primary/10 text-primary")}
+              className={cn("shrink-0 justify-start px-2.5", at === index && "chosen-line border-primary text-primary")}
               onClick={() => setSelected(at)}>
               <span className="sr-only">{copy.questionN(at + 1)}{item.prompt.trim() && ": "}</span>
               <span aria-hidden className="tabular-nums">{at + 1}</span><Icon aria-hidden />
@@ -252,7 +252,7 @@ export function QuestionEditor({ ticketId, reference, initial, onClose, returnFo
             </Button>;
           })}
         </div>
-          {questions.length < ASK_LIMITS.questions && <IconButton className="shrink-0 border border-dashed border-border" label={copy.addQuestion}
+          {questions.length < ASK_LIMITS.questions && <IconButton className="shrink-0 border border-dashed" label={copy.addQuestion}
             onClick={() => {
               store.dispatch({ type: "add" });
               setSelected(questions.length);
@@ -265,17 +265,17 @@ export function QuestionEditor({ ticketId, reference, initial, onClose, returnFo
             <QuestionForm key={question.id} question={question} index={index} count={questions.length} problem={problem}
               dispatch={store.dispatch} onSelect={setSelected} focusField={focusField} />
           </div>
-          <section aria-label={copy.preview} className={cn("max-h-full min-h-0 self-start overflow-y-auto rounded-xl border border-border/60 bg-background p-3", !preview && "hidden lg:block")}>
+          <section aria-label={copy.preview} className={cn("customer-look max-h-full min-h-0 self-start overflow-y-auto rounded-xl border bg-background p-3 text-foreground", !preview && "hidden lg:block")}>
             <p aria-hidden className="mb-2 flex items-center gap-1.5 text-xs text-muted-foreground max-lg:hidden"><Eye className="size-3.5" />{copy.preview}</p>
             <QuestionView key={question.id} question={shown} answer={answers[question.id]}
               onChange={answer => setAnswers(previous => ({ ...previous, [question.id]: answer }))} />
           </section>
         </div>
-        <div className="shrink-0 space-y-2 border-t border-border/60 pt-2">
+        <div className="shrink-0 space-y-2 border-t pt-2">
           {(problem || sendError) && <Notice>{problem ? problemText(copy, problem) : sendError}</Notice>}
           <div className="flex items-center gap-1">
             <IconButton label={copy.deleteDraft} onClick={() => { if (!saved && isBlank(content)) onClose(); else setDeleting(true); }}><Trash2 aria-hidden /></IconButton>
-            <IconButton label={copy.json} onClick={openJson}><Braces aria-hidden /></IconButton>
+            <Button type="button" variant="ghost" className="px-2 text-muted-foreground" aria-label={copy.json} hint={copy.json} onClick={openJson}>JSON</Button>
             <div className="ms-auto flex min-w-0 items-center gap-1.5">
               <CalendarClock aria-hidden className="size-4 shrink-0 text-muted-foreground max-[359px]:hidden" />
               <Select data-field="neededBy" aria-label={copy.neededBy} className="w-32" value={choice}

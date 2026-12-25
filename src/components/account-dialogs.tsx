@@ -1,8 +1,9 @@
 import { FormEvent, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Copy, Printer } from "lucide-react";
+import { CircleCheck, CircleHelp, Copy, KeyRound, Printer } from "lucide-react";
 import { useChangePassword, useConfirmRecoveryEnrollment, useCreateRecoveryCode, useTeamAdministration } from "@/app/adapter";
 import { PrivacyNoticeLink } from "@/components/privacy-notice-link";
+import { useInvitationLink } from "@/components/use-invitation-link";
 import { PasswordInput } from "@/components/auth-screens";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
@@ -11,7 +12,8 @@ import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
-import { Surface } from "@/components/ui/surface";
+import { PictureSteps } from "@/components/ui/picture-steps";
+import { Rows, Section } from "@/components/ui/section";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { staffGoogleChangeIntent } from "../../shared/staff-google-change";
 import { staffInvitationIntent } from "../../shared/staff-invitation-intent";
@@ -60,7 +62,7 @@ export function RecoveryCodePanel({ hasCode, requireConfirmation = false }: { ha
     return <section className="space-y-3" aria-labelledby="recovery-code-heading">
       <h3 id="recovery-code-heading" className="font-medium" tabIndex={-1} ref={focusMessage}>{t("recoveryCodeShown")}</h3>
       <p className="text-sm text-muted-foreground">{t("recoveryCodeDescription")}</p>
-      <output className="block select-all rounded-md border bg-muted px-3 py-3 text-center font-mono text-lg tracking-wider" aria-live="polite">{code}</output>
+      <output className="block select-all py-3 text-center font-mono text-lg tracking-wider" aria-live="polite">{code}</output>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" onClick={() => void copy(code, t("recoveryCodeCopied"))}><Copy aria-hidden="true" />{t("recoveryCodeCopy")}</Button>
         <Button type="button" variant="outline" onClick={() => window.print()}><Printer aria-hidden="true" />{t("recoveryCodePrint")}</Button>
@@ -71,7 +73,9 @@ export function RecoveryCodePanel({ hasCode, requireConfirmation = false }: { ha
   }
   return <form className="space-y-3" onSubmit={onSubmit} aria-labelledby="recovery-heading">
     <h3 id="recovery-heading" className="font-medium">{t("recoveryCodeTitle")}</h3>
-    <p className="text-sm text-muted-foreground">{hasCode ? t("recoveryCodeReplaceHint") : t("recoveryCodeNeeded")}</p>
+    {hasCode ? <p className="text-sm text-muted-foreground">{t("recoveryCodeReplaceHint")}</p> : <PictureSteps steps={[
+      { icon: KeyRound, label: t("recoveryStepSave") }, { icon: CircleHelp, label: t("recoveryStepForget") }, { icon: CircleCheck, label: t("recoveryStepBack") },
+    ]} />}
     {hasCode ? <Field label={t("currentPassword")}>
       <PasswordInput autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />
     </Field> : null}
@@ -132,6 +136,8 @@ type Pending = {
   purpose: Parameters<TeamAdmin["sendCode"]>[0]["purpose"];
   target: string;
   success?: string;
+  /** What changes for the person. It is read before the code goes out. */
+  effect?: string;
   review?: { label: string; value: string }[];
   apply: (code: string) => Promise<{ ok: boolean; error?: string }>;
 };
@@ -155,7 +161,7 @@ function GoogleBindingForm({ member, ownAccount, onRequest, onCancel }: {
     });
   }
 
-  return <Surface as="form" className="space-y-3" aria-labelledby="google-binding-heading" onSubmit={onSubmit} autoComplete="off">
+  return <Section as="form" className="space-y-3" aria-labelledby="google-binding-heading" onSubmit={onSubmit} autoComplete="off">
     <h3 id="google-binding-heading" className="break-words font-medium" tabIndex={-1} ref={focusMessage}>
       {t("staffGoogleAccountFor", { email: member.email })}
     </h3>
@@ -180,7 +186,7 @@ function GoogleBindingForm({ member, ownAccount, onRequest, onCancel }: {
       <Button disabled={!evidenceRef.trim() || (kind === "replace" && (!verifiedEmail.trim() || !googleSubject.trim()))}>{t("sendCode")}</Button>
       <Button type="button" variant="outline" onClick={onCancel}>{t("cancel")}</Button>
     </div>
-  </Surface>;
+  </Section>;
 }
 
 export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
@@ -189,7 +195,7 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
   const admin = useTeamAdministration(true);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"staff" | "owner">("staff");
-  const [link, setLink] = useState<{ email: string; url: string } | null>(null);
+  const [link, setLink] = useInvitationLink(admin.team?.invitations);
   const [pending, setPending] = useState<Pending | null>(null);
   const [bindingMember, setBindingMember] = useState<TeamMember | null>(null);
   const [proofReady, setProofReady] = useState(false);
@@ -213,7 +219,7 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
       purpose: "staff-invite-create", target: staffInvitationIntent(exactEmail, role),
       apply: async proofCode => {
         const created = await admin.invite({ email: exactEmail, role, proof: { code: proofCode } });
-        if (created.ok) { setLink({ email: exactEmail, url: linkFor(created.secret) }); setEmail(""); }
+        if (created.ok) { setLink({ id: created.invitationId, email: exactEmail, url: linkFor(created.secret) }); setEmail(""); }
         return created;
       },
     });
@@ -230,7 +236,10 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
     if (control instanceof HTMLElement) returnFocus.current = control;
     setBindingMember(null);
     setPending(change);
-    sendProof(change);
+    if (!change.effect) { sendProof(change); return; }
+    setCode("");
+    setProofReady(false);
+    setError("");
   }
   function requestBindingChange(member: TeamMember, input: GoogleChange) {
     const review = [{ label: t("googleEvidenceRef"), value: input.evidenceRef }];
@@ -266,8 +275,8 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
     <div className="space-y-6">
       <form className="space-y-2" onSubmit={onInvite} aria-labelledby="invite-staff-heading">
         <h3 id="invite-staff-heading" className="font-medium">{t("inviteStaff")}</h3>
-        <div className="flex flex-wrap gap-2">
-          <Field className="flex-1" label={t("inviteEmail")} labelHidden>
+        <div className="flex flex-wrap items-center gap-2">
+          <Field className="basis-full sm:flex-1 sm:basis-0" label={t("inviteEmail")} labelHidden>
             <Input type="email" autoComplete="off" required maxLength={254} placeholder={t("inviteEmail")} value={email} onChange={event => setEmail(event.target.value)} />
           </Field>
           <Field id="invite-staff-role" label={t("staffInviteRole", { role: "" })} labelHidden><Select value={role} onChange={event => setRole(event.target.value as "staff" | "owner")}>
@@ -277,16 +286,17 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
           <Button disabled={busy || !email.trim()}>{t("inviteStaff")}</Button>
         </div>
       </form>
-      {link ? <Surface className="space-y-2" role="status" tabIndex={-1} ref={focusMessage}>
-        <p className="text-sm">{t("inviteCreated", { email: link.email })}</p>
-        <output className="block break-all rounded bg-muted p-2 font-mono text-xs">{link.url}</output>
+      {link ? <Section key={link.id} className="space-y-2" role="status" tabIndex={-1} ref={focusMessage}>
+        <p className="text-sm">{t("inviteCreated", { email: link.email ?? "" })}</p>
+        <output className="block break-all font-mono text-xs">{link.url}</output>
         <Button type="button" variant="outline" onClick={() => void copy(link.url, t("linkCopied"))}><Copy aria-hidden="true" />{t("copyLink")}</Button>
-      </Surface> : null}
+      </Section> : null}
       {bindingMember ? <GoogleBindingForm key={bindingMember.staffId} member={bindingMember}
         ownAccount={bindingMember.staffId === ownerStaffId} onRequest={input => requestBindingChange(bindingMember, input)}
         onCancel={() => { setBindingMember(null); returnFocus.current?.focus(); }} /> : null}
-      {pending ? <Surface as="form" className="space-y-2" aria-labelledby="team-confirm-heading" onSubmit={event => void onConfirm(event)}>
+      {pending ? <Section as="form" key={`${pending.purpose}:${pending.target}`} className="space-y-2" aria-labelledby="team-confirm-heading" onSubmit={event => void onConfirm(event)}>
         <h3 id="team-confirm-heading" className="break-words font-medium" tabIndex={-1} ref={focusMessage}>{pending.action}</h3>
+        {pending.effect ? <p className="text-sm">{pending.effect}</p> : null}
         {pending.review ? <dl className="space-y-1 break-all text-sm">
           {pending.review.map(({ label, value }) => <div key={label}><dt className="font-medium">{label}</dt><dd>{value}</dd></div>)}
         </dl> : null}
@@ -298,17 +308,17 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
         </div> : null}
         <div className="flex flex-wrap gap-2">
           {proofReady ? <Button disabled={busy || !/^\d{8}$/.test(code.replace(/\s/g, ""))}>{t("confirm")}</Button> : null}
-          <Button type="button" variant="outline" disabled={busy} onClick={() => sendProof(pending)}>{t(proofReady ? "resendCode" : "sendCode")}</Button>
+          <Button type="button" variant={proofReady ? "outline" : "default"} disabled={busy} onClick={() => sendProof(pending)}>{t(proofReady ? "resendCode" : "sendCode")}</Button>
           <Button type="button" variant="ghost" disabled={busy} onClick={() => {
             setPending(null); setCode(""); setError(""); returnFocus.current?.focus();
           }}>{t("cancel")}</Button>
         </div>
-      </Surface> : null}
+      </Section> : null}
       {error ? <Notice focus>{error}</Notice> : null}
       <section aria-labelledby="team-heading">
         <h3 id="team-heading" className="mb-2 font-medium">{t("teamTitle")}</h3>
-        {admin.team === undefined ? <Loading label={t("loadingWorkspace")} /> : <Surface as="ul" level="list">
-          {staff.map(member => <li key={member.staffId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+        {admin.team === undefined ? <Loading label={t("loadingWorkspace")} /> : <Rows>
+          {staff.map(member => <li key={member.staffId} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <span className="min-w-0 text-sm">
               <span className="font-medium">{member.name}</span> <span className="text-muted-foreground">{member.email}</span>
               <span className="ml-2 text-xs">{t(member.role === "owner" ? "roleOwner" : "roleStaff")}{member.status === "disabled" ? ` · ${t("statusDisabled")}` : ""}</span>
@@ -318,14 +328,14 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
                 const next = member.role === "owner" ? "staff" : "owner";
                 requestChange({ action: `${member.name}: ${t(next === "owner" ? "makeOwner" : "makeStaff")}`, purpose: "staff-role", target: `${member.staffId}:${next}`,
                   apply: proofCode => admin.setRole({ staffId: member.staffId, role: next, proof: { code: proofCode } }),
-                  success: t("roleUpdated") });
+                  effect: t(next === "owner" ? "makeOwnerEffect" : "makeStaffEffect"), success: t("roleUpdated") });
               }}>{t(member.role === "owner" ? "makeStaff" : "makeOwner")}</Button>
               <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => {
                 const status = member.status === "active" ? "disabled" : "active";
                 requestChange({ action: `${member.name}: ${t(status === "disabled" ? "disableAccess" : "enableAccess")}`,
                   purpose: status === "disabled" ? "staff-disable" : "staff-enable", target: member.staffId,
                   apply: proofCode => admin.setAccess({ staffId: member.staffId, status, proof: { code: proofCode } }),
-                  success: t("accessUpdated") });
+                  effect: t(status === "disabled" ? "disableStaffEffect" : "enableStaffEffect"), success: t("accessUpdated") });
               }}>{t(member.status === "active" ? "disableAccess" : "enableAccess")}</Button>
               <Button type="button" size="sm" variant="ghost" disabled={busy}
                 aria-label={t("staffGoogleAccountFor", { email: member.email })} onClick={event => {
@@ -334,12 +344,12 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
                 }}>{t(member.googleBindingRevoked ? "googleBindingRevoked" : "staffGoogleAccount")}</Button>
             </span>
           </li>)}
-        </Surface>}
+        </Rows>}
       </section>
       {admin.team?.invitations.length ? <section aria-labelledby="pending-invites-heading">
         <h3 id="pending-invites-heading" className="mb-2 font-medium">{t("pendingInvites")}</h3>
-        <Surface as="ul" level="list">
-          {admin.team.invitations.map(invite => <li key={invite.invitationId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+        <Rows>
+          {admin.team.invitations.map(invite => <li key={invite.invitationId} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
             <span>{invite.email} · {t(invite.role === "owner" ? "roleOwner" : "roleStaff")}{invite.expired ? ` · ${t("expired")}` : ""}</span>
             <span className="flex gap-1">
               <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => {
@@ -349,7 +359,7 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
                   purpose: "staff-invite-reissue", target: staffInvitationIntent(invite.email, invite.role, invite.invitationId),
                   apply: async proofCode => {
                     const created = await admin.reissue({ invitationId: invite.invitationId, proof: { code: proofCode } });
-                    if (created.ok) setLink({ email: invite.email, url: linkFor(created.secret) });
+                    if (created.ok) setLink({ id: created.invitationId, email: invite.email, url: linkFor(created.secret) });
                     return created;
                   },
                 });
@@ -360,7 +370,7 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
               }}>{t("revokeLink")}</Button>
             </span>
           </li>)}
-        </Surface>
+        </Rows>
       </section> : null}
       {prompt}
     </div>

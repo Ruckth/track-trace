@@ -1,5 +1,8 @@
 export type Language = "th" | "en";
 
+/** 7:05 PM in English, 07:05 in Thai. */
+export const clockOptions = (language: Language): Intl.DateTimeFormatOptions => ({ hour: language === "th" ? "2-digit" : "numeric", minute: "2-digit" });
+
 const STORAGE_KEY = "ease-pos-tracking-language";
 
 export function resolveLanguage(stored: string | null, preferred: readonly string[] = []): Language {

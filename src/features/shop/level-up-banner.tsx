@@ -12,7 +12,7 @@ export function LevelUpBanner({ moment, index, total, onNext, onSkipAll }: {
 }) {
   const copy = useShopCopy();
   const lines = moment.level === 1 ? [copy.frontDeskOpened(moment.ticketRef), copy.levelLines[1]] : [copy.levelLines[moment.level]];
-  return <div className="flex flex-col gap-3 rounded-xl border border-[#ffb454]/60 bg-[#231f45] p-4 text-[#f1ecfc] shadow-lg">
+  return <div className="flex flex-col gap-3 border-y border-[#ffb454]/60 py-4 text-[#f1ecfc]">
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
         {total > 1 && <p className="text-xs text-[#b3abd6]">{copy.momentCount(index + 1, total)}</p>}

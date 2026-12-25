@@ -3,9 +3,11 @@ import { Toaster } from "sonner";
 /**
  * Notifications on a neutral surface: severity shows in the coloured icon, not
  * the background. Message text, roles, timeouts and actions stay with callers.
+ * Bottom centre, because the actions of a row are at its end. Beside an open Ticket the list ends
+ * near the middle, so there they stand under the Ticket.
  */
 export function AppToaster({ theme }: { theme: "light" | "dark" }) {
-  return <Toaster theme={theme} position="bottom-right" toastOptions={{
+  return <Toaster theme={theme} position="bottom-center" className="lg:[body:has(#staff-ticket-detail)_&]:!left-[71%]" toastOptions={{
     classNames: {
       toast: "app-toast",
       title: "app-toast-title",

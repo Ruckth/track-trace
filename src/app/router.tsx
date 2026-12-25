@@ -13,7 +13,6 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncEx
 import { Button } from "@/components/ui/button";
 import { WorkspaceError } from "@/components/error-boundary";
 import { AppToaster } from "@/components/ui/sonner";
-import { Surface } from "@/components/ui/surface";
 import { CustomerJoinPage, CustomerRecoverPage, CustomerSignInPage, PendingIdentityPage, StaffInvitePage, StaffSignInPage } from "@/components/auth-screens";
 import { APP_PATHS, homePathForRole, loginPathForRole, normalizePathname } from "@/lib/app-routes";
 import { AudienceProvider, useI18n } from "@/lib/i18n";
@@ -59,9 +58,9 @@ function Gate({ children }: { children: ReactNode }) {
       onSignOut={() => leave(customer ? APP_PATHS.customerLogin : APP_PATHS.staffLogin)} />;
   }
   if (viewer.kind === "customer" && viewer.recoveryEnrollmentRequired) {
-    return <main className="aurora-canvas grid min-h-screen place-items-center px-4 py-8">
-      <div className="aurora-ticket w-full max-w-lg space-y-5 p-5 sm:p-7">
-        <h1 className="text-xl font-semibold" tabIndex={-1} ref={focusHeading}>{t("recoveryEnrollmentTitle")}</h1>
+    return <main className="grid min-h-screen place-items-center px-4 py-8">
+      <div className="w-full max-w-lg space-y-5">
+        <h1 className="text-xl font-semibold outline-none" tabIndex={-1} ref={focusHeading}>{t("recoveryEnrollmentTitle")}</h1>
         <p className="text-sm text-muted-foreground">{t("recoveryEnrollmentDescription")}</p>
         <Suspense fallback={<Pending />}><RecoveryCodePanel hasCode={!viewer.needsRecoveryCode} requireConfirmation /></Suspense>
         <Button type="button" variant="outline" onClick={() => void leave(APP_PATHS.customerLogin)}>{t("signOut")}</Button>
@@ -76,11 +75,11 @@ function UnavailableRoute() {
   const path = useLocation({ select: location => location.pathname });
   const customer = path.startsWith("/customer/");
   useEffect(() => { document.title = t("pageUnavailable"); }, [t]);
-  return <main className="aurora-canvas grid min-h-screen place-items-center px-4">
-    <Surface as="section" level="panel" className="space-y-3">
-      <h1 ref={focusHeading} tabIndex={-1} className="text-xl font-semibold">{t("pageUnavailable")}</h1>
-      <a className="text-primary underline" href={customer ? APP_PATHS.customerLogin : APP_PATHS.staffLogin}>{t(customer ? "customerSignIn" : "staffSignIn")}</a>
-    </Surface>
+  return <main className="grid min-h-screen place-items-center px-4">
+    <section className="space-y-3">
+      <h1 ref={focusHeading} tabIndex={-1} className="text-xl font-semibold outline-none">{t("pageUnavailable")}</h1>
+      <a className="inline-flex min-h-control items-center text-primary underline underline-offset-4" href={customer ? APP_PATHS.customerLogin : APP_PATHS.staffLogin}>{t(customer ? "customerSignIn" : "staffSignIn")}</a>
+    </section>
   </main>;
 }
 
@@ -253,7 +252,7 @@ export function AppRouter() {
       {viewer && viewer.kind !== "pending" && <DocumentTitle pathname={pathname} />}
       {expired && auth !== "loading" && auth.status === "signed-out" &&
         (pathname === APP_PATHS.staffLogin || pathname === APP_PATHS.customerLogin) &&
-        <p role="status" className="bg-muted px-4 py-2 text-center text-sm">{t("sessionExpired")}</p>}
+        <p role="status" className="relative z-10 border-b bg-background px-4 py-2 text-center text-sm">{t("sessionExpired")}</p>}
       <AppToaster theme={customerTheme ? "light" : "dark"} />
       {auth === "loading" ? <Pending session /> : <RouterProvider router={router} context={{ auth }} />}
     </AudienceProvider>

@@ -18,7 +18,7 @@ import {
   answersById, collectAnswers, fillRecommended, firstProblem, hasAnswer, recommendable, shouldAdvance, type Answers,
 } from "./answer-logic";
 import { forgetAnswer } from "./answers-given";
-import { neededByLabel } from "./needed-by";
+import { NeededBy } from "./needed-by-chip";
 import { answerWords, fill, useQuestionCopy, type QuestionCopy } from "./question-copy";
 import { ExamplePreview, previewText, QuestionView } from "./question-view";
 
@@ -85,12 +85,14 @@ function Shell({ title, sub, onBack, onConversation, progress, footer, bodyRef, 
   const copy = useQuestionCopy();
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key !== "Escape" || event.defaultPrevented || (event.target as Element).closest("[role=dialog], [role=alertdialog]")) return;
+    // An example that just opened does not have the focus yet. Escape is for it, not for the questions behind it.
+    if (document.querySelector("[role=dialog][data-open], [role=alertdialog][data-open]")) return;
     event.stopPropagation();
     onBack();
   }
   return <section id="customer-ticket-detail" data-answer-view tabIndex={-1} onKeyDown={onKeyDown} aria-label={title}
-    className={cn("aurora-ticket flex min-w-0 flex-col outline-none [overflow-wrap:anywhere] max-lg:fixed max-lg:inset-0 max-lg:z-40 max-lg:rounded-none max-lg:border-0 max-lg:bg-background",
-      pane ? "lg:fixed lg:inset-0 lg:z-40 lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:grid-rows-[auto_minmax(0,1fr)_auto] lg:rounded-none lg:border-0 lg:bg-background" : "lg:sticky lg:top-[4.75rem] lg:max-h-[calc(100dvh-6rem)]")}>
+    className={cn("flex min-w-0 flex-col bg-background outline-none [overflow-wrap:anywhere] max-lg:fixed max-lg:inset-0 max-lg:z-40",
+      pane ? "lg:fixed lg:inset-0 lg:z-40 lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:grid-rows-[auto_minmax(0,1fr)_auto]" : "lg:sticky lg:border-s lg:top-[4.75rem] lg:max-h-[calc(100dvh-6rem)]")}>
     <header className="col-start-2 flex shrink-0 items-start gap-1 px-1 pt-[max(.25rem,env(safe-area-inset-top))] sm:px-2">
       <IconButton label={copy.back} onClick={onBack}><ArrowLeft aria-hidden /></IconButton>
       <div className="min-w-0 flex-1">{progress}</div>
@@ -104,7 +106,7 @@ function Shell({ title, sub, onBack, onConversation, progress, footer, bodyRef, 
       </div>
       {children}
     </div>
-    {footer && <footer className="col-start-2 flex shrink-0 flex-wrap items-center gap-1.5 border-t border-border/60 px-2 pt-2 pb-[max(.5rem,env(safe-area-inset-bottom))] sm:px-3">{footer}</footer>}
+    {footer && <footer className="col-start-2 flex shrink-0 flex-wrap items-center gap-1.5 border-t px-2 pt-2 pb-[max(.5rem,env(safe-area-inset-bottom))] sm:px-3">{footer}</footer>}
   </section>;
 }
 
@@ -148,7 +150,6 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
   // A yes/no ask is titled by its question, which is already on screen: name the issue instead.
   // Without its own title a set is named after its first question, which stands right below.
   const title = questions[0]?.prompt.startsWith(ask.title) ? ticket.title : ask.title;
-  const due = ask.neededBy !== undefined && ask.state === "open" ? neededByLabel(ask.neededBy, language, copy) : undefined;
 
   function keep(next: Answers, position: number, changing = editing) {
     latest.current = next;
@@ -258,7 +259,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
   const noteOpen = noteFor === question.id || Boolean(answers[question.id]?.note);
   return <Shell title={title} pane={pane} onBack={onBack} onConversation={onConversation} bodyRef={body}
     sub={<>
-      {due && <span className={cn("font-semibold", due.late ? "text-tone-red" : "text-tone-amber")}>{due.text}</span>}
+      {ask.neededBy !== undefined && ask.state === "open" && <NeededBy at={ask.neededBy} />}
       {saved && <span role="status" className="inline-flex items-center gap-0.5"><Check aria-hidden className="size-3" />{copy.saved}</span>}
     </>}
     progress={questions.length > 1 && <nav aria-label={copy.questions}>
@@ -279,7 +280,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
       </ol>
     </nav>}
     footer={<>
-      {filled && <div role="status" className="flex w-full items-center justify-between gap-2 rounded-lg bg-muted/70 ps-3 text-sm">
+      {filled && <div role="status" className="flex w-full items-center justify-between gap-2 text-sm">
         <span>{fill(copy.filled, { n: filled.count })}</span>
         <Button type="button" variant="ghost" onClick={() => { keep(filled.before, filled.index); setFilled(undefined); goTo(filled.index); }}>{t("undo")}</Button>
       </div>}
@@ -290,7 +291,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
         setNoteFor(question.id);
         requestAnimationFrame(() => body.current?.querySelector<HTMLElement>("[data-answer-note]")?.focus());
       }}><NotebookPen aria-hidden /><span className="max-[359px]:sr-only">{copy.addNote}</span></Button>}
-      {toFill >= 2 && recommendable([question], answers) > 0 && <Button type="button" variant="ghost" className="whitespace-normal px-2 leading-tight text-primary" onClick={takeRecommended}>
+      {toFill >= 2 && recommendable([question], answers) > 0 && <Button type="button" variant="text" wrap onClick={takeRecommended}>
         <Star aria-hidden />{copy.useRecommended}
       </Button>}
       {last
@@ -311,7 +312,7 @@ function Summary({ questions, answers }: { questions: AskQuestion[]; answers: An
     <p tabIndex={-1} ref={focusOnMount} className="flex items-center justify-center gap-2 text-lg font-semibold text-tone-emerald outline-none">
       <Check aria-hidden className="size-6 rounded-full border-2 border-current p-0.5" />{copy.sent}
     </p>
-    <ul className="divide-y divide-border/60">{questions.map(question => {
+    <ul className="divide-y">{questions.map(question => {
       const answer = answers[question.id];
       // Code is worth seeing again; a flow would only repeat the answer's own words.
       const example = question.options.find(option => answer?.choices?.includes(option.id) && option.example?.kind === "code")?.example;

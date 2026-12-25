@@ -69,6 +69,12 @@ export function showSearch(total: number, query: string) { return total >= 10 ||
 export type UnreadItem = { ticketId: Id<"tickets">; kind: "status" | "ask" | "reply" | "reminder"; status?: TicketSummary["status"]; date: number };
 export type UnreadReason = "newReply" | "newQuestions" | "reminder" | "fixedNews" | "updated";
 
+/** "Fixed" is no news on an issue that is open again. */
+export function reasonFor(row: Pick<TicketSummary, "_id" | "status">, reasons: ReadonlyMap<Id<"tickets">, UnreadReason>) {
+  const reason = reasons.get(row._id);
+  return reason === "fixedNews" && row.status !== "done" ? undefined : reason;
+}
+
 /** One reason in words per issue: that of its newest unread alert. */
 export function unreadReasons(items: UnreadItem[]) {
   const reasons = new Map<Id<"tickets">, UnreadReason>();

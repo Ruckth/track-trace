@@ -9,6 +9,7 @@ import type { BrowserContextOptions, Page } from "playwright";
 import { capture, EVIDENCE_DIR, newContext } from "../../scripts/browser-evidence";
 import { baseURL, copy, open as openWith, suiteBrowser, type Language } from "./harness";
 import { mediaUxCopy } from "../../src/lib/media-ux-copy";
+import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -46,7 +47,7 @@ for (const change of ["Remove note remotely", "Archive remotely"] as const) {
   test(`${change} preserves unsaved note text and lets the viewer return to attachments`, async () => {
     const { context, page, errors } = await harness("case=removed-note", { width: 390, height: 664 }, "en", { isMobile: true, hasTouch: true });
     try {
-      await page.getByRole("button", { name: "Comment 1: Original note", exact: true }).tap();
+      await page.getByRole("button", { name: "Note 1: Original note", exact: true }).tap();
       const editLabel = copy("en", "editComment", { label: 1 });
       await page.getByRole("button", { name: editLabel, exact: true }).tap();
       await page.getByRole("textbox", { name: editLabel }).fill("My unsaved note text");
@@ -70,7 +71,7 @@ test("Ticket note list controls have 44 px touch targets", async () => {
   try {
     const list = page.getByRole("region", { name: "Note list" });
     for (const name of [`${copy("en", "showComment", { label: 1 })} · Listed note`, copy("en", "editComment", { label: 1 }), copy("en", "deleteComment", { label: 1 })]) {
-      const bounds = await list.getByRole("button", { name, exact: true }).boundingBox();
+      const bounds = await touchBox(list.getByRole("button", { name, exact: true }));
       assert.ok(bounds && bounds.width >= 44 && bounds.height >= 44, `${name} has a 44 px touch target`);
     }
     assert.deepEqual(errors, []);
@@ -80,7 +81,7 @@ test("Ticket note list controls have 44 px touch targets", async () => {
 test("discarding an unsaved note resets the viewer when a Ticket stays open after archive", async () => {
   const { context, page, errors } = await harness("case=removed-note");
   try {
-    await page.getByRole("button", { name: "Comment 1: Original note", exact: true }).click();
+    await page.getByRole("button", { name: "Note 1: Original note", exact: true }).click();
     const editLabel = copy("en", "editComment", { label: 1 });
     await page.getByRole("button", { name: editLabel, exact: true }).click();
     const field = page.getByRole("textbox", { name: editLabel });
@@ -88,7 +89,7 @@ test("discarding an unsaved note resets the viewer when a Ticket stays open afte
     const archive = page.getByRole("button", { name: "Archive in place" });
     const confirm = page.getByRole("alertdialog", { name: copy("en", "discardNoteTitle") });
     await archive.click();
-    await confirm.getByRole("button", { name: copy("en", "cancel"), exact: true }).click();
+    await confirm.getByRole("button", { name: copy("en", "keepEditing"), exact: true }).click();
     assert.equal(await field.inputValue(), "Do not keep this change");
     await archive.click();
     await confirm.getByRole("button", { name: copy("en", "discardChanges"), exact: true }).click();
@@ -195,8 +196,8 @@ for (const theme of ["light", "dark"] as const) for (const width of [320, 390, 6
         const excerpt = await row.locator("[data-ticket-excerpt]").evaluateAll(marks => marks.filter(mark => mark.getClientRects().length > 0).length);
         const activity = await row.locator("[data-ticket-activity]").evaluateAll(marks => marks.filter(mark => mark.getClientRects().length > 0).length);
         assert.equal(activity, 1, `row ${index} shows when it last moved at ${width}`);
-        const request = await row.getByText(copy("en", "feedNeedsReply"), { exact: true }).count();
-        assert.equal(request, status === "waiting" ? 1 : 0, `only the open question asks for a reply (row ${index})`);
+        // One name per state: nothing else on the row says it in other words.
+        assert.equal(await row.getByText(written, { exact: true }).count(), 1, `the state is written once (row ${index})`);
         assert.deepEqual({ dots, label, excerpt }, { dots: 1, label: 1, excerpt: 1 }, `row ${index} at ${width}`);
       }
       // Five distinct shapes: each mark's drawing differs from the others.
@@ -247,7 +248,7 @@ for (const theme of ["light", "dark"] as const) test(`notifications ${theme}: tw
     const undoFor = (ticket: string) => notices.filter({ hasText: ticket }).getByRole("button", { name: copy("en", "undo"), exact: true });
     const undo = undoFor("POS-0002");
     await page.waitForFunction(() => document.querySelectorAll("[data-sonner-toast]").length === 2);
-    const undoBox = await undo.first().boundingBox();
+    const undoBox = await touchBox(undo.first());
     assert.ok(undoBox && undoBox.width >= 44 && undoBox.height >= 44, "Undo has a 44 px touch target");
     const transition = await undo.first().evaluate(element => getComputedStyle(element.closest("[data-sonner-toast]")!).transitionProperty);
     assert.doesNotMatch(transition, /opacity|\ball\b/, "Undo stays at full contrast while its notice moves");
@@ -301,7 +302,7 @@ test("staff phone menu returns focus after Team and detail actions have touch ta
     await edit.waitFor();
     const detail = page.locator("#staff-ticket-detail");
     for (const button of [edit, detail.getByRole("button", { name: new RegExp(`^${copy("en", "detailStatus")} · .* · [A-Z]+-\\d+$`) })]) {
-      const bounds = await button.boundingBox();
+      const bounds = await touchBox(button);
       assert.ok(bounds && bounds.width >= 44 && bounds.height >= 44, "detail action has a 44 px touch target");
     }
   } finally { await context.close(); }

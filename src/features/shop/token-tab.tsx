@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { BOLTS_PER_TOKEN, RATE_VERSION, type CatalogueItem } from "../../../shared/shop-rules";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button, IconButton } from "@/components/ui/button";
+import { Section } from "@/components/ui/section";
 import { cn } from "@/lib/utils";
 import { ItemCard } from "./item-card";
 import { useShopCopy } from "./shop-copy";
@@ -46,17 +47,17 @@ export function TokenTab({ staffId, bolts, cards, locked, exchange, onBuy, onSho
       <h3 id="shop-swap" className="text-lg font-semibold">{copy.arcadeTokens}</h3>
       <p className="text-sm">{copy.tokensBody}</p>
       <p className="font-mono text-sm tabular-nums">{copy.rate(BOLTS_PER_TOKEN)}</p>
-      <div className="flex flex-col gap-3 rounded-xl border p-3">
+      <Section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <IconButton variant="outline" label={copy.fewer} disabled={swap.tokens <= 1} onClick={() => set(swap.tokens - 1)}><Minus aria-hidden /></IconButton>
           <label htmlFor="shop-token-count" className="sr-only">{copy.tokensToGet}</label>
           <input ref={count} id="shop-token-count" type="number" inputMode="numeric" min={1} max={MAX_SWAP} step={1} value={draft}
             onChange={event => setDraft(event.target.value)} onBlur={() => set(swap.tokens)}
-            className="h-control w-20 rounded-md border bg-field px-2 text-center font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+            className="h-control w-20 rounded-lg border border-input bg-transparent px-2 text-center font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
           <IconButton variant="outline" label={copy.more} disabled={swap.tokens >= MAX_SWAP} onClick={() => set(swap.tokens + 1)}><Plus aria-hidden /></IconButton>
           <div role="group" aria-label={copy.quickPicks} className="flex gap-2 sm:ml-2">
             {QUICK_PICKS.map(tokens => <IconButton key={tokens} variant="outline" label={copy.tokens(tokens)}
-              aria-pressed={swap.tokens === tokens} className={cn("font-mono", swap.tokens === tokens && "border-primary bg-primary/15 text-primary")}
+              aria-pressed={swap.tokens === tokens} className={cn("font-mono", swap.tokens === tokens && "chosen-line border-primary font-semibold text-primary")}
               onClick={() => set(tokens)}>{tokens}</IconButton>)}
           </div>
         </div>
@@ -64,7 +65,7 @@ export function TokenTab({ staffId, bolts, cards, locked, exchange, onBuy, onSho
         <Button ref={swapButton} type="button" className="self-start" disabled={locked || (!swap.canSwap && !retrying)} onClick={() => { request.clear(); setConfirmation({ retry: retrying }); }}>
           {retrying ? copy.retrySwap(swap.tokens) : swap.canSwap ? copy.swapFor(swap.cost, swap.tokens) : copy.need("bolts", swap.need)}
         </Button>
-      </div>
+      </Section>
     </section>
     <section aria-labelledby="shop-cabinet" className="flex flex-col gap-2">
       <h3 id="shop-cabinet" className="text-sm font-semibold">{copy.cabinetThings}</h3>

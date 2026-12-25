@@ -1,5 +1,6 @@
 import type { FilterNode, FilterQuery, FilterRule } from "@/components/reui/filters/filters-types";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
+import { BOARD_COLUMNS } from "./kanban-board";
 import type { TicketTag } from "./types";
 
 export type ExplorerTicket = import("../../shared/ticket-contracts").TicketSummary & { description?: string };
@@ -81,7 +82,7 @@ export function sortTickets<T extends ExplorerTicket>(items: T[], sort: Explorer
       (item.tagIds ?? []).map(id => tagNames.get(id) ?? "").sort(collator.compare).join(", "),
     ]));
   }
-  const value = (item: T) => sort.field === "tags" ? tagsByTicket?.get(item._id) ?? "" : item[sort.field] ?? 0;
+  const value = (item: T) => sort.field === "tags" ? tagsByTicket?.get(item._id) ?? "" : sort.field === "status" ? BOARD_COLUMNS.indexOf(item.status) : item[sort.field] ?? 0;
   return [...items].sort((a, b) => {
     if (sort.field === "urgencyScore" && (a.urgencyScore === undefined || b.urgencyScore === undefined)) {
       if (a.urgencyScore !== b.urgencyScore) return a.urgencyScore === undefined ? 1 : -1;

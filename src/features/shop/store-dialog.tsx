@@ -58,6 +58,7 @@ export function StoreDialog({ staffId, tab, onTabChange, onClose, progress, acti
     setConfirm({ item, open: false });
     toast.success(done, { action: { label: copy.showMe, onClick: () => onShow(item) } });
   };
+  const tabNames: Record<StoreTab, string> = { sale: copy.forSale, tokens: copy.arcadeTokens };
   const price = confirm && copy.price(confirm.item.price.currency, confirm.item.price.amount);
 
   return <>
@@ -69,7 +70,7 @@ export function StoreDialog({ staffId, tab, onTabChange, onClose, progress, acti
           <p className="font-mono text-sm tabular-nums">{copy.balance(progress.bolts, progress.tokens)}</p>
         </div>
         {/* WAI-ARIA tabs: one Tab stop; the arrow keys, Home and End choose a section. */}
-        <div role="tablist" aria-label={copy.storeSections} className="aurora-control inline-flex max-w-full self-start rounded-lg p-0.5" onKeyDown={event => {
+        <div role="tablist" aria-label={copy.storeSections} className="inline-flex max-w-full self-start" onKeyDown={event => {
           const index = tab === null ? 0 : TABS.indexOf(tab);
           const next = event.key === "Home" ? 0 : event.key === "End" ? TABS.length - 1
             : event.key === "ArrowRight" ? (index + 1) % TABS.length : event.key === "ArrowLeft" ? (index - 1 + TABS.length) % TABS.length : -1;
@@ -81,8 +82,8 @@ export function StoreDialog({ staffId, tab, onTabChange, onClose, progress, acti
           {TABS.map(value => <Button key={value} id={`shop-store-tab-${value}`} type="button" role="tab" size="sm" variant="ghost" aria-selected={value === tab}
             aria-controls="shop-store-panel" tabIndex={value === tab ? 0 : -1} data-state={value === tab ? "on" : "off"}
             onClick={() => onTabChange(value)}
-            className={cn("px-3 text-muted-foreground", value === tab && "bg-primary/15 text-primary shadow-sm hover:bg-primary/15")}>
-            {value === "sale" ? copy.forSale : copy.arcadeTokens}
+            className={cn("px-3 text-muted-foreground", value === tab && "chosen-line font-semibold text-primary")}>
+            <span data-label={tabNames[value]} className="steady-label">{tabNames[value]}</span>
           </Button>)}
         </div>
         {/* A newer catalogue or rate locks buying and swapping on both tabs until a reload. */}

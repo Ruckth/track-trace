@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Rows, Section } from "@/components/ui/section";
 import { ChevronRight } from "lucide-react";
 import type { ShopProgress } from "../../../shared/shop-contracts";
 import type { CatalogueItem } from "../../../shared/shop-rules";
@@ -102,7 +103,7 @@ export function ShopPage({ progress, onSetCharacter, onMarkSeen, onCreateTicket,
   const areaButton = (area: MapArea) => () => document.querySelector<HTMLElement>(`.shop-hit[data-area="${area}"]`);
 
   return <div className="flex flex-col gap-4">
-    <div className="flex flex-col gap-3 rounded-xl bg-[#17142e] p-3 text-[#f1ecfc] sm:flex-row sm:items-center sm:gap-4">
+    <div className="flex flex-col gap-3 pb-3 text-[#f1ecfc] sm:flex-row sm:items-center sm:gap-4">
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <span className="shrink-0 rounded bg-[#ffb454] px-2 py-1 font-mono text-sm font-bold text-[#2a1a00]">
           {progress.opened ? copy.levelShort(progress.level) : copy.closed}
@@ -132,7 +133,7 @@ export function ShopPage({ progress, onSetCharacter, onMarkSeen, onCreateTicket,
       <ShopScene progress={progress} shownLevel={shownLevel} onOpenArea={openArea} onOpenTokens={hasStore ? () => setStoreTab("tokens") : undefined} />
     </div>
 
-    {!progress.opened && <section aria-labelledby="shop-closed" className="flex flex-col gap-3 rounded-xl border p-4">
+    {!progress.opened && <Section as="section" aria-labelledby="shop-closed" className="flex flex-col gap-3">
       <h2 id="shop-closed" className="text-lg font-semibold">{copy.closedHeading}</h2>
       <p>{copy.closedBody}</p>
       <div className="flex flex-wrap gap-2">
@@ -140,15 +141,15 @@ export function ShopPage({ progress, onSetCharacter, onMarkSeen, onCreateTicket,
         <Button type="button" variant={onCreateTicket ? "outline" : "default"} onClick={onGoToTickets}>{copy.goToTickets}</Button>
       </div>
       <p className="text-sm text-muted-foreground">{copy.private}</p>
-    </section>}
+    </Section>}
 
     <p className="text-sm text-muted-foreground">{copy.helper}</p>
 
     <section aria-labelledby="shop-areas" className="flex flex-col gap-2">
       <h2 id="shop-areas" className="text-sm font-semibold">{copy.areasHeading}</h2>
-      <ul className="divide-y divide-border/60 overflow-hidden rounded-xl border">
+      <Rows>
         {rows.map(row => <li key={row.area}>
-          <button type="button" className="flex min-h-control w-full items-center gap-3 px-3 py-2 text-left hover:bg-field focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          <button type="button" className="flex min-h-control w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             onClick={() => openArea(row.area)}>
             <span className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-3">
               <span className="block font-medium">{copy.areas[row.area]}</span>
@@ -157,7 +158,7 @@ export function ShopPage({ progress, onSetCharacter, onMarkSeen, onCreateTicket,
             <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           </button>
         </li>)}
-      </ul>
+      </Rows>
     </section>
 
     {room && detail && <RoomDetailSheet open={room.open} onOpenChange={open => setRoom({ ...room, open })} detail={detail} tier={tier} returnFocus={areaButton(room.area)}

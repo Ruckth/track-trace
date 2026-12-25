@@ -39,8 +39,8 @@ export function CustomerArchiveList({ projectId }: { projectId: Id<"projects"> |
     setBusy(undefined);
   }
 
-  return <Disclosure summaryRef={summary} icon={<Archive aria-hidden />} title={`${t("ownArchive")} (${items.length})`} className="border-t border-border/60 px-1 pt-1">
-    <ul className="divide-y divide-border/60">
+  return <Disclosure summaryRef={summary} icon={<Archive aria-hidden />} title={`${t("ownArchive")} (${items.length})`} className="border-t px-1 pt-1">
+    <ul className="divide-y">
       {items.map(item => {
         const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
         return <li key={item._id} className="flex min-w-0 items-center gap-2 py-1.5">

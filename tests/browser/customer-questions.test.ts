@@ -9,6 +9,7 @@ import type { AskQuestion } from "../../shared/customer-asks";
 import { questionCopy } from "../../src/features/questions/question-copy";
 import { expectAccessible } from "./a11y";
 import { baseURL, convex, copy, localIdentityAdmin, open as openWith, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
+import { touchBoxes } from "./touch";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -102,14 +103,8 @@ async function assertFits(page: Page, label: string) {
   assert.ok(overflow <= width, `${label} at ${width}px overflows: ${overflow}`);
 }
 async function assertTargets(page: Page, scope: string, label: string) {
-  const small = await page.locator(scope).evaluate(root => [...root.querySelectorAll<HTMLElement>("button, textarea, input, a[href]")].flatMap(node => {
-    // A choice is pressed anywhere on its row.
-    const target = node.matches("input[type=radio], input[type=checkbox]") ? node.closest("label")!.parentElement! : node;
-    // A stretched button covers its row.
-    const stretched = getComputedStyle(node, "::after").position === "absolute" ? node.closest<HTMLElement>(".relative") : null;
-    const box = (stretched ?? target).getBoundingClientRect();
-    return box.width > 1 && (box.width < 43.5 || box.height < 43.5) ? [`${node.getAttribute("aria-label") ?? node.textContent}: ${box.width}x${box.height}`] : [];
-  }));
+  const small = (await touchBoxes(page.locator(scope).locator("button, textarea, input, a[href]")))
+    .filter(box => box.width < 43.5 || box.height < 43.5).map(box => `${box.name}: ${box.width}x${box.height}`);
   assert.deepEqual(small, [], label);
 }
 
@@ -139,6 +134,22 @@ test("customer questions: a set is answered by touch in seven taps", async () =>
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({ state: "hidden" });
     assert.equal(param(page, "ask"), askId, "closing the example keeps the question");
+    // The same for an Escape that comes before the example has the focus.
+    await button(view(page), words.seeExample.replace("{x}", "Ask first")).evaluate(example => new Promise<void>(done => {
+      const opened = new MutationObserver(() => {
+        if (!document.querySelector("[role=dialog]")) return;
+        opened.disconnect();
+        example.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        done();
+      });
+      opened.observe(document.body, { childList: true, subtree: true });
+      (example as HTMLElement).click();
+    }));
+    // So early that nothing may listen yet; then the next Escape closes the example.
+    await page.waitForFunction(() => !document.querySelector("[role=dialog]") || document.activeElement?.closest("[role=dialog]"));
+    if (await page.getByRole("dialog").isVisible()) await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.equal(param(page, "ask"), askId, "an early Escape never closes the questions");
     // Anywhere on the tile chooses it, the picture included.
     await tap(view(page).locator("[data-option]").first());
     await prompt(page, questions[1].prompt);

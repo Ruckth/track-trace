@@ -30,8 +30,8 @@ export class TicketOperationFailure extends Error {
   }
 }
 
-/** The status transition a notice reports, so the shop can read the reward it paid. */
-export type StatusDetail = { ticketId: Id<"tickets">; version: number };
+/** The status transition a notice reports, so it can name the status and the shop can read the reward it paid. */
+export type StatusDetail = { ticketId: Id<"tickets">; version: number; status?: TicketStatus };
 export type OperationNotices = {
   success: (message: OperationMessage, reference: string, undo?: () => Promise<{ version: number } | null>, detail?: StatusDetail) => void;
   /** Taken when a write starts; returns false once notices were dismissed (a Project switch or sign-out). */
@@ -51,16 +51,16 @@ export function ticketOperations(adapter: TicketAdapter, notices: OperationNotic
     if (current?.() ?? true) notify(result);
     return result;
   }
-  const announce = <T extends { version: number; eventId?: string | null }>(item: TicketTarget, call: () => Promise<T>, message: OperationMessage, undo: (result: T) => Promise<{ version: number } | null>, detailed = false, live?: () => boolean) =>
+  const announce = <T extends { version: number; eventId?: string | null }>(item: TicketTarget, call: () => Promise<T>, message: OperationMessage, undo: (result: T) => Promise<{ version: number } | null>, status?: TicketStatus, live?: () => boolean) =>
     settle(call, result => {
       if (result.eventId) notices.success(message, reference(item), () => run(() => undo(result)),
-        detailed ? { ticketId: item._id, version: result.version } : undefined);
+        status && { ticketId: item._id, version: result.version, status });
     }, live);
   return {
     edit: (item: TicketTarget, title: string, description: string) => announce(item, () => adapter.edit({ ...target(item), title, description }), "ticketUpdated", result => adapter.undoEdit({ eventId: result.eventId!, expectedVersion: result.version })),
     status: (item: TicketTarget & Partial<Pick<TicketSummary, "openAsks">>, status: TicketStatus, live?: () => boolean) => announce(item, () => adapter.status({
       ...target(item), status, ...(status === "done" && { seenAsks: item.openAsks?.map(ask => ask.id) ?? [] }),
-    }), "statusUpdated", result => adapter.undoStatus({ eventId: result.eventId!, expectedVersion: result.version }), true, live),
+    }), "statusUpdated", result => adapter.undoStatus({ eventId: result.eventId!, expectedVersion: result.version }), status, live),
     urgency: (item: TicketTarget, urgencyScore: number | undefined) => announce(item, () => adapter.urgency({ ...target(item), urgencyScore }), "urgencySaved", result => adapter.undoUrgency({ eventId: result.eventId!, expectedVersion: result.version })),
     archive: (item: TicketTarget, customer = false, live?: () => boolean) => settle(() => adapter.archive(target(item)), result =>
       notices.success(customer ? "ticketDeleted" : "ticketArchived", reference(item), customer ? undefined : () => run(() => adapter.restore({ id: item._id, expectedVersion: result.version }))), live),

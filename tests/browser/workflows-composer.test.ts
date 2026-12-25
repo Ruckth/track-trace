@@ -1,6 +1,7 @@
 // Ticket creation, draft lifecycle, and attachment editing.
 import { markupLabels } from "../../src/lib/markup-labels";
 import { mediaUxCopy } from "../../src/lib/media-ux-copy";
+import { routingFieldCopy } from "../../src/features/routing/routing-field-copy";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdirSync } from "node:fs";
@@ -11,6 +12,7 @@ import { api } from "../../convex/_generated/api";
 import { EVIDENCE_DIR } from "../../scripts/browser-evidence";
 import type { Id } from "../../convex/_generated/dataModel";
 import { answer, chooseProject, convex, copy, files, openPart, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language } from "./harness";
+import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -489,10 +491,11 @@ test("narrow touch screenshot markup keeps primary tools, Circle size slider and
     assert.ok(toggleBox.y >= frame.y + frame.height && Math.abs(undoBox.y - toggleBox.y) <= 1, "zoom level and Undo sit together under the photo");
     assert.equal(await viewToggle.getAttribute("aria-expanded"), "false");
     for (const label of [labels.select, labels.pan, labels.circle, labels.crop, labels.mask, labels.eraser, labels.undo, labels.redo]) {
-      const box = await control(label).boundingBox();
+      const box = await touchBox(control(label));
       assert.ok(box && box.width >= 44 && box.height >= 44, `${label} has a 44 × 44 px touch target`);
     }
-    assert.ok(toggleBox.width >= 44 && toggleBox.height >= 44, "zoom level has a 44 × 44 px touch target");
+    const toggleTarget = await touchBox(viewToggle);
+    assert.ok(toggleTarget.width >= 44 && toggleTarget.height >= 44, "zoom level has a 44 × 44 px touch target");
     await control(labels.mask).tap();
     await placeOnSurface(surface, 0.5, 0.35);
     const secondCorner = dialog.getByText(labels.hintSecondCorner, { exact: true }).and(dialog.locator("span"));
@@ -505,7 +508,7 @@ test("narrow touch screenshot markup keeps primary tools, Circle size slider and
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Zoom does not overflow at 320px");
     assert.deepEqual(await page.locator('svg[role="application"]').boundingBox(), imageWithCorner, "Opening Zoom leaves the fitted photo in place");
     for (const label of [labels.zoomIn, labels.zoomOut, labels.fitWidth, labels.fitImage, labels.closeZoom]) {
-      const box = await zoom.getByRole("button", { name: label, exact: true }).boundingBox();
+      const box = await touchBox(zoom.getByRole("button", { name: label, exact: true }));
       assert.ok(box && box.width >= 44 && box.height >= 44, `${label} has a 44 × 44 px touch target`);
     }
     await page.keyboard.press("Escape");
@@ -548,7 +551,7 @@ test("narrow touch screenshot markup keeps primary tools, Circle size slider and
     assert.deepEqual([await circle.getAttribute("cx"), await circle.getAttribute("cy")], sourceCenter, "Selecting a circle does not move it");
 
     for (const label of [labels.smaller, labels.larger]) {
-      const box = await control(label).boundingBox();
+      const box = await touchBox(control(label));
       assert.ok(box && box.width >= 44 && box.height >= 44, `${label} has a 44 px touch target`);
     }
     const beforeSize = Number(await slider.inputValue());
@@ -637,7 +640,7 @@ for (const [language, viewport] of [
       await place('[role="application"]', .86, .68);
       await tapHere(t("closeDialog"));
       const imageDiscard = page.getByRole("alertdialog", { name: t("discardImageTitle") });
-      await imageDiscard.getByRole("button", { name: t("cancel"), exact: true }).tap();
+      await imageDiscard.getByRole("button", { name: t("keepEditing"), exact: true }).tap();
       await imageDiscard.waitFor({ state: "hidden" });
       await tapHere(labels.review);
       await page.getByRole("heading", { name: labels.reviewTitle }).waitFor();
@@ -653,7 +656,7 @@ for (const [language, viewport] of [
       assert.equal(await draftNote.inputValue(), "Payment error");
       await tapHere(t("closeDialog"));
       const noteDiscard = page.getByRole("alertdialog", { name: t("discardNoteTitle") });
-      await noteDiscard.getByRole("button", { name: t("cancel"), exact: true }).tap();
+      await noteDiscard.getByRole("button", { name: t("keepEditing"), exact: true }).tap();
       await noteDiscard.waitFor({ state: "hidden" });
       assert.equal(await draftNote.inputValue(), "Payment error");
 
@@ -877,7 +880,7 @@ for (const [role, language] of [["customer", "en"], ["staff", "th"]] as const) {
         new Uint8Array(await (await fetch((img as HTMLImageElement).src)).arrayBuffer())));
       assert.deepEqual(applied, reviewed.bytes);
       assert.doesNotMatch(await attachment.getAttribute("alt") ?? "", /private-receipt/);
-      assert.equal(await page.getByText(copy(language, "pinSummary", { count: 1 }), { exact: true }).isVisible(), true);
+      assert.equal(await page.locator("[data-attachment-row]").getByText(mediaUxCopy(language).noteCount(1), { exact: true }).isVisible(), true);
       assert.equal(uploads(), 0);
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
@@ -911,7 +914,7 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       await page.getByRole("button", { name: copy(language, "removeFile", { name: "draft.png" }), exact: true }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: copy(language, "removeMedia"), exact: true }).click();
       await page.waitForFunction(() => window.draftStats.revoked.length === 1);
-      assert.equal(await page.getByText(copy(language, "pinSummary", { count: 1 }), { exact: true }).count(), 0);
+      assert.equal(await page.locator("[data-attachment-row]").getByText(mediaUxCopy(language).noteCount(1), { exact: true }).count(), 0);
       await page.getByRole("button", { name: copy(language, "takePhoto"), exact: true }).click();
       const camera = page.getByRole("dialog", { name: copy(language, "camera"), exact: true });
       await camera.getByRole("button", { name: copy(language, "takePhoto"), exact: true }).waitFor({ state: "visible" });
@@ -1041,9 +1044,13 @@ for (const [device, language, viewport] of [["desktop", "th", { width: 1280, hei
       await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       await newTicket.click();
       await settled("dialog", "after the page has loaded");
-      const options = await openPart(page.getByRole("dialog"), language === "th" ? "ตัวเลือก" : "Options");
-      await options.getByRole("checkbox").waitFor();
-      assert.equal(await options.getByRole("combobox").count(), lists ? 2 : 0);
+      const name = routingFieldCopy[language].options;
+      // Customers never choose how the work is assigned, so without lists there is nothing to open.
+      if (!lists) return assert.equal(await page.getByRole("dialog").getByRole("button", { name, exact: true }).count(), 0);
+      const options = await openPart(page.getByRole("dialog"), name);
+      await options.getByRole("combobox").first().waitFor();
+      assert.equal(await options.getByRole("combobox").count(), 2);
+      assert.equal(await options.getByRole("checkbox").count(), 0);
     } finally { await context.close(); }
   });
 }
@@ -1209,10 +1216,10 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       await page.getByRole("status").filter({ hasText: copy(language, "savingTicket", {}, role) }).waitFor();
       assert.equal((await stats(page)).revoked.length, releasedBeforeSubmit);
       release();
-      const retry = page.getByRole("button", { name: language === "th" ? "ลองส่งอีกครั้ง" : "Retry submission", exact: true });
+      const retry = page.getByRole("button", { name: copy(language, "sendAgain"), exact: true });
       await retry.waitFor();
       loseResponses = false;
-      await page.getByText(copy(language, "pinSummary", { count: 1 }), { exact: true }).waitFor();
+      await page.locator("[data-attachment-row]").getByText(mediaUxCopy(language).noteCount(1), { exact: true }).waitFor();
       assert.equal(await title.inputValue(), name);
       assert.equal(await description.inputValue(), "Keep this description");
       await retry.click();

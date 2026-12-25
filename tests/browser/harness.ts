@@ -217,3 +217,27 @@ export function workflowTest(name: string, optionsOrRun: { timeout?: number; ski
   if (typeof optionsOrRun === "function") nodeTest(name, () => capture("workflows", name, optionsOrRun));
   else nodeTest(name, optionsOrRun, () => capture("workflows", name, maybeRun!));
 }
+
+/** Holds the answer to one mutation until it is released, as a connection that is lost after sending does. */
+export function holdAnswer(name: string) {
+  let release!: () => void;
+  const released = new Promise<void>(resolve => { release = resolve; });
+  const requests: string[] = [];
+  const configure = (context: BrowserContext) => context.routeWebSocket(url => url.pathname.endsWith("/sync"), socket => {
+    const server = socket.connectToServer();
+    const held = new Set<number>();
+    socket.onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (message.type === "Mutation" && message.udfPath === name) { held.add(message.requestId); requests.push(message.args[0]?.requestId); }
+      server.send(raw);
+    });
+    // What follows the answer waits behind it, in the order the server sent it.
+    let incoming = Promise.resolve();
+    server.onMessage(raw => { incoming = incoming.then(async () => {
+      const message = JSON.parse(String(raw));
+      if (message.type === "MutationResponse" && held.has(message.requestId)) await released;
+      socket.send(raw);
+    }); });
+  });
+  return { configure, release, requests };
+}

@@ -17,6 +17,10 @@ import type { ListView } from "@/app/workspace-search";
 
 import type { ProjectSummary } from "@/lib/types";
 
+let arrival: { key: string; show: () => void } | null = null;
+/** Shows a notice once this Project opens. Shown before, the switch would clear it with the old Project's notices. */
+export function onProjectOpened(key: string, show: () => void) { arrival = { key, show }; }
+
 /**
  * The Projects this account can use and the one currently open. The open
  * Project lives in the URL, so a refresh or a shared link keeps it.
@@ -30,7 +34,13 @@ export function useCurrentProject(
   const lastNotice = useRef<string | null>(null);
   const current = projects ? pickProject(projects, requestedKey ?? null) : undefined;
   // An Undo closure belongs to the Project and session that produced it.
-  useEffect(() => () => dismissNotices(toast), [current?.key]);
+  useEffect(() => {
+    if (arrival && arrival.key === current?.key) {
+      arrival.show();
+      arrival = null;
+    }
+    return () => dismissNotices(toast);
+  }, [current?.key]);
 
   useEffect(() => {
     if (!projects) return;
@@ -86,7 +96,7 @@ export function ProjectSwitcher({
   const single = projects.length === 1;
   if (single && !tools) {
     return (
-      <span className={cn("inline-flex min-h-control min-w-0 max-w-full items-center gap-2 rounded-lg bg-field px-3 text-sm font-medium", compact && "max-[479px]:px-2")} title={projectLabel(current)}>
+      <span className={cn("inline-flex min-h-control min-w-0 max-w-full items-center gap-2 px-3 text-sm font-medium", compact && "max-[479px]:px-2")} title={projectLabel(current)}>
         <FolderKanban className={cn("size-4 shrink-0 text-muted-foreground", compact && "max-[479px]:hidden")} aria-hidden="true" />
         {visibleLabel}
       </span>

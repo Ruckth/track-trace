@@ -67,9 +67,9 @@ export function StepEditor({ plan, reference, first, busy, onSkip, onRemove, onA
       <Select value={kind} onChange={event => setChosen(event.target.value)} aria-label={s.kind}>
         {kinds.map(item => <option key={item.key} value={item.key}>{s.name(item.name)}</option>)}
       </Select>
-      <Button type="submit" variant="outline"><Plus aria-hidden />{s.add}</Button>
+      <Button type="submit" variant="outline" className="self-center"><Plus aria-hidden />{s.add}</Button>
     </form>
-    {!empty && <Button type="button" busy={busy} aria-disabled={!plan.total || busy || undefined} className="justify-self-end max-sm:justify-self-stretch"
+    {!empty && <Button type="button" busy={busy} aria-disabled={!plan.total || busy || undefined} className="justify-self-end"
       onClick={() => { if (plan.total) onFinish(); }}>{first ? s.approve : s.endEdit}</Button>}
   </div>;
 }

@@ -1,0 +1,78 @@
+import { useCopy } from "@/lib/i18n";
+import { routingCopy } from "./routing-copy";
+
+/** The Ticket routing window. It loads with that window; the workspace itself needs only routing-copy.ts. */
+const en = {
+  ...routingCopy.en,
+  suggestions: "Suggestions", noSuggestions: "No pending suggestions.",
+  suggestionsIntro: "When a Ticket fits a rule, the suggestion waits here. Accept gives the Ticket to the first free person of that area. Dismiss leaves it as it is.",
+  noRules: "Suggestions come from rules. Add one in Settings, under Optional.", noRulesStaff: "Suggestions come from rules, which the Owner adds.",
+  accept: "Accept", dismiss: "Dismiss", accepted: "Assignment saved.", dismissed: "Suggestion dismissed.",
+  rule: "Local rule",
+  availability: "Availability", available: "Can take Tickets", awayUntil: "Away until", setAvailability: "Save availability",
+  availabilityIntro: "Say if you can take Tickets in this Project. While you are away, nobody can give you one.",
+  awayHint: "Optional. After this time, Tickets can be given again.", awayPast: "Choose a time that has not passed yet.",
+  whose: "Whose availability", reason: "Reason", settings: "Settings",
+  settingsSteps: ["New Ticket", "Lands in their inbox", "Backup sees it too"],
+  intake: "Who takes new Tickets",
+  backup: "Backup person",
+  nobodyLeft: (more: string, team: string) => `Nobody is left to choose. Remove someone above, or invite a person first: ${more} → ${team}.`,
+  addStaff: "Add a person", remove: "Remove", moveUp: "Move up",
+  optional: "Optional: suggest who takes a Ticket", optionalDetail: "Areas, products, symptoms and rules",
+  optionalIntro: "Useful when different people look after different things. Add an area, a product and a symptom, then a rule that joins them. When a Ticket fits the rule, a suggestion waits for staff.",
+  areas: "Areas", areasHint: "A part of the work and who looks after it, for example Hardware. The first person who is free gets the Ticket.", addArea: "Add area",
+  primary: "Main people", fallback: "Backup people", active: "In use",
+  products: "Products", productsHint: "What a Ticket can be about. Customers can choose one when they send a Ticket.", addProduct: "Add product",
+  symptoms: "Symptoms", symptomsHint: "What can go wrong, for example a blank receipt. Customers can choose one too.", addSymptom: "Add symptom",
+  code: "Code", codeHint: "Lowercase, for example front-desk.", english: "English name", thai: "Thai name",
+  meaning: "Note for staff", meaningOptional: "Note for staff (optional)", meaningHint: "Customers never see this.",
+  rules: "Rules", rulesHint: "When a Ticket has this product and this symptom, suggest this area.", addRule: "Add rule",
+  rulesFirst: "A rule needs an area, a product and a symptom. Add those first.",
+  problem: {
+    intake: "Choose at least one person.", backup: "Choose a backup person.", empty: "Fill this in.", choose: "Choose one.",
+    code: "Use only a–z, 0–9, - and _, and start with a letter.", taken: "This code is already used above.", repeated: "This rule is already in the list.",
+  },
+  saveSettings: "Save settings", directoryOverflow: "Only the first 50 people are listed here.",
+  changedElsewhere: "Someone else changed these settings. Discard your changes to see theirs.",
+  leaveTitle: "Close without saving?", leaveBody: "Your changes in Ticket routing are not saved yet.",
+  select: "Select…",
+};
+
+const th: typeof en = {
+  ...routingCopy.th,
+  suggestions: "คำแนะนำ", noSuggestions: "ไม่มีคำแนะนำที่รอตรวจสอบ",
+  suggestionsIntro: "เมื่อ Ticket ตรงกับกฎ คำแนะนำจะรออยู่ที่นี่ กดยอมรับเพื่อมอบ Ticket ให้คนแรกที่ว่างในขอบเขตงานนั้น กดปิดคำแนะนำเพื่อปล่อยไว้ตามเดิม",
+  noRules: "คำแนะนำมาจากกฎ เพิ่มกฎได้ที่แท็บตั้งค่า ในส่วนไม่บังคับ", noRulesStaff: "คำแนะนำมาจากกฎที่เจ้าของเป็นคนเพิ่ม",
+  accept: "ยอมรับ", dismiss: "ปิดคำแนะนำ", accepted: "บันทึกการมอบหมายแล้ว", dismissed: "ปิดคำแนะนำแล้ว",
+  rule: "กฎในระบบ",
+  availability: "ความพร้อม", available: "รับ Ticket ได้", awayUntil: "ไม่อยู่จนถึง", setAvailability: "บันทึกความพร้อม",
+  availabilityIntro: "บอกว่าคุณรับ Ticket ในโปรเจกต์นี้ได้หรือไม่ ระหว่างที่คุณไม่อยู่ จะไม่มีใครมอบ Ticket ให้คุณได้",
+  awayHint: "ไม่บังคับ หลังเวลานี้จะมอบ Ticket ให้ได้อีกครั้ง", awayPast: "เลือกเวลาที่ยังไม่ผ่านไป",
+  whose: "ความพร้อมของใคร", reason: "เหตุผล", settings: "ตั้งค่า",
+  settingsSteps: ["Ticket ใหม่", "เข้ากล่องของผู้ดูแล", "คนสำรองเห็นด้วย"],
+  intake: "ใครรับ Ticket ใหม่",
+  backup: "คนสำรอง",
+  nobodyLeft: (more, team) => `ไม่เหลือคนให้เลือก ลบคนด้านบนออก หรือเชิญคนเพิ่มก่อนที่ ${more} → ${team}`,
+  addStaff: "เพิ่มคน", remove: "ลบ", moveUp: "เลื่อนขึ้น",
+  optional: "ไม่บังคับ: แนะนำว่าใครควรรับ Ticket", optionalDetail: "ขอบเขตงาน ผลิตภัณฑ์ อาการ และกฎ",
+  optionalIntro: "มีประโยชน์เมื่อแต่ละคนดูแลงานคนละส่วน เพิ่มขอบเขตงาน ผลิตภัณฑ์ และอาการ แล้วเพิ่มกฎที่เชื่อมทั้งสามอย่าง เมื่อ Ticket ตรงกับกฎ จะมีคำแนะนำรอให้เจ้าหน้าที่ตรวจสอบ",
+  areas: "ขอบเขตงาน", areasHint: "งานส่วนหนึ่งและคนที่ดูแล เช่น ฮาร์ดแวร์ คนแรกที่ว่างจะได้รับ Ticket", addArea: "เพิ่มขอบเขตงาน",
+  primary: "คนหลัก", fallback: "คนสำรอง", active: "ใช้งานอยู่",
+  products: "ผลิตภัณฑ์", productsHint: "สิ่งที่ Ticket เกี่ยวข้อง ลูกค้าเลือกได้ตอนส่ง Ticket", addProduct: "เพิ่มผลิตภัณฑ์",
+  symptoms: "อาการ", symptomsHint: "ปัญหาที่เกิดขึ้นได้ เช่น ใบเสร็จว่าง ลูกค้าเลือกได้เช่นกัน", addSymptom: "เพิ่มอาการ",
+  code: "รหัส", codeHint: "ตัวพิมพ์เล็ก เช่น front-desk", english: "ชื่อภาษาอังกฤษ", thai: "ชื่อภาษาไทย",
+  meaning: "หมายเหตุสำหรับเจ้าหน้าที่", meaningOptional: "หมายเหตุสำหรับเจ้าหน้าที่ (ไม่บังคับ)", meaningHint: "ลูกค้าจะไม่เห็นข้อความนี้",
+  rules: "กฎ", rulesHint: "เมื่อ Ticket มีผลิตภัณฑ์และอาการนี้ ให้แนะนำขอบเขตงานนี้", addRule: "เพิ่มกฎ",
+  rulesFirst: "กฎต้องมีขอบเขตงาน ผลิตภัณฑ์ และอาการ เพิ่มสามอย่างนี้ก่อน",
+  problem: {
+    intake: "เลือกอย่างน้อยหนึ่งคน", backup: "เลือกคนสำรอง", empty: "กรอกช่องนี้", choose: "เลือกหนึ่งรายการ",
+    code: "ใช้ได้เฉพาะ a–z, 0–9, - และ _ และต้องขึ้นต้นด้วยตัวอักษร", taken: "รหัสนี้ถูกใช้ด้านบนแล้ว", repeated: "กฎนี้มีอยู่ในรายการแล้ว",
+  },
+  saveSettings: "บันทึกการตั้งค่า", directoryOverflow: "แสดงเฉพาะ 50 คนแรก",
+  changedElsewhere: "มีคนอื่นเปลี่ยนการตั้งค่านี้ ทิ้งการเปลี่ยนแปลงของคุณเพื่อดูค่าล่าสุด",
+  leaveTitle: "ปิดโดยไม่บันทึกหรือไม่", leaveBody: "การเปลี่ยนแปลงในการจัดเส้นทาง Ticket ยังไม่ได้บันทึก",
+  select: "เลือก…",
+};
+
+export const routingSettingsCopy = { en, th };
+export const useRoutingSettingsCopy = () => useCopy(routingSettingsCopy);

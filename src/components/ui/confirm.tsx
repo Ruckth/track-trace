@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 
-type Question = { title: string; description: string; confirmLabel: string; confirmVariant?: "destructive" | "default" };
+type Question = { title: string; description: string; confirmLabel: string; cancelLabel?: string; confirmVariant?: "destructive" | "default" };
 
 /**
  * Asks before something is lost and waits for the answer, for code that cannot

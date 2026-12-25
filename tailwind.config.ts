@@ -6,8 +6,9 @@ export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
-      // Sizes come from --control in src/index.css: 32 px with a mouse, 44 px on phones and touch.
-      spacing: { control: "var(--control)", "control-sm": "var(--control-sm)" },
+      // Sizes come from src/index.css. Fields and rows: 32 px with a mouse, 44 px on phones and touch.
+      // Buttons are drawn at 28 and 36 px; Button adds a 44 px touch area around them.
+      spacing: { control: "var(--control)", "control-sm": "var(--control-sm)", button: "var(--button)", "button-sm": "var(--button-sm)" },
       fontSize: { control: ["var(--control-text)", "1.25rem"], entry: ["var(--entry-text)", "1.5rem"] },
       colors: {
         tone: Object.fromEntries(["slate", "red", "orange", "amber", "green", "emerald", "sky", "blue", "indigo", "violet"]
@@ -15,17 +16,12 @@ export default {
         step: Object.fromEntries(["done", "in-progress", "check", "stuck", "asked"].map(name => [name, `hsl(var(--step-${name}))`])),
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
-        field: "hsl(var(--field))",
         ring: "hsl(var(--ring))",
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
         primary: {
           DEFAULT: "hsl(var(--primary))",
           foreground: "hsl(var(--primary-foreground))",
-        },
-        secondary: {
-          DEFAULT: "hsl(var(--secondary))",
-          foreground: "hsl(var(--secondary-foreground))",
         },
         destructive: {
           DEFAULT: "hsl(var(--destructive))",
@@ -35,22 +31,14 @@ export default {
           DEFAULT: "hsl(var(--muted))",
           foreground: "hsl(var(--muted-foreground))",
         },
-        accent: {
-          DEFAULT: "hsl(var(--accent))",
-          foreground: "hsl(var(--accent-foreground))",
-        },
-        popover: {
-          DEFAULT: "hsl(var(--popover))",
-          foreground: "hsl(var(--popover-foreground))",
-        },
-        card: {
-          DEFAULT: "hsl(var(--card))",
-          foreground: "hsl(var(--card-foreground))",
-        },
+        // Names the ReUI parts use for the same two colours.
+        accent: { DEFAULT: "hsl(var(--muted))", foreground: "hsl(var(--foreground))" },
+        popover: { DEFAULT: "hsl(var(--background))", foreground: "hsl(var(--foreground))" },
         // Drawn over photos and video, so they stay the same in both themes.
         media: { mark: "#fbbf24", panel: "#18181b" },
       },
       borderRadius: {
+        button: "1.125rem",
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",

@@ -21,12 +21,12 @@ import { Field } from "@/components/ui/field";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
-import { Surface } from "@/components/ui/surface";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { useStableAction } from "@/lib/use-stable-action";
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { useStepCopy } from "@/lib/step-copy";
-import { openAndDone } from "@/lib/kanban-board";
+import { openAndDone, type LaneSort } from "@/lib/kanban-board";
 import type { TicketStatus } from "@/lib/types";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { TicketSearchInput } from "./ticket-search-input";
@@ -41,15 +41,17 @@ import { useTicketOperations } from "./use-ticket-operations";
 import { currentNotices } from "./operation-notices";
 import { TicketOperationFailure } from "./operations";
 import { useFreshTicket } from "./adapters/fresh-ticket-status";
+import { focusQuietly, ticketTrigger, watchRow } from "./list-focus";
 import { useHeldReplies } from "./reply-drafts";
 import { finishHeldActions } from "@/lib/held-action";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { useWorkspaceNavigation, type ListView } from "./use-workspace-navigation";
 import { StaffViewSwitcher, StaffWorkspaceNavigation, type ProjectTool } from "./staff-workspace-navigation";
 import { useTicketStatusMoves } from "./use-ticket-status-moves";
-import { DiscardTicketDraft } from "./discard-ticket-draft";
+import { DraftStrip } from "./draft-strip";
 import { SavedSearchMenu } from "./saved-search-menu";
 import { clearSavedSearches } from "./saved-searches";
+import { cn } from "@/lib/utils";
 
 const LineSettings = lazy(() => import("@/features/line/line-settings").then(module => ({ default: module.LineSettings })));
 const ConnectT3Code = lazy(() => import("@/features/t3/connect-t3-code").then(module => ({ default: module.ConnectT3Code })));
@@ -148,10 +150,20 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
       confirmLabel: stepCopy.leftConfirm, confirmVariant: "default" }))) return null;
     return moves.moveItem(item, status, live);
   }
+  /** A change made in the list keeps the keyboard's place there when it takes the row away. */
+  const watched = useRef<ReturnType<typeof watchRow> | null>(null);
+  useEffect(() => { if (watched.current?.()) watched.current = null; });
+  async function fromList<Done>(id: TicketId, change: () => Promise<Done>) {
+    const watch = watched.current = watchRow(id);
+    try { return await change(); }
+    // The list can follow the confirmed write a moment later.
+    finally { setTimeout(() => { if (watched.current === watch) watched.current = null; }, 1000); }
+  }
   const busy = useMemo(() => new Set([...moves.busy, ...restoring]), [moves.busy, restoring]);
   // The signed-in staff viewer and active Project list already gate routing navigation.
   // The routing panel and assignment editor subscribe to the full settings when used.
   const routing = useRoutingSettings(tool === "routing" ? project?._id : undefined);
+  const mayCloseRouting = useRef<() => Promise<boolean>>(null);
   // The T3 tool is a route, so the signed kit's settingsUrl opens it directly.
   const openTool = (next: ProjectTool) => {
     if (next === "t3") onT3Settings?.(true);
@@ -198,6 +210,15 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     clearTimeout(searchTimer.current);
     nav.withQuery(searchInput, action);
   };
+  /** Opens the archive or the open list. The button that did it is gone by then, so the focus goes to the title. */
+  const showList = (next: "archive" | undefined) => withSearch(() => {
+    void nav.setFilter(next);
+    requestAnimationFrame(() => document.getElementById("staff-results-heading")?.focus());
+  });
+  const discardDraft = () => {
+    composer.discard();
+    requestAnimationFrame(() => document.getElementById("staff-new-ticket")?.focus());
+  };
   const query = scopedQuery.trim();
   const filter = nav.filter;
   const showArchived = filter === "archive";
@@ -210,6 +231,10 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     // the board's, or with the file section of a New Ticket window that is already open.
     if (listed) void Promise.all([listView === "board" && preloadStaffBoard(), composer.open && preloadDraftFiles()]).then(preloadTicketDetail);
   }, [listed, listView, composer.open]);
+  const [laneSort, setLaneSort] = useState<LaneSort>("newest");
+  const laneSortSelect = <Select value={laneSort} onChange={event => setLaneSort(event.target.value === "urgency" ? "urgency" : "newest")}>
+    <option value="newest">{staffCopy.sortNewest}</option><option value="urgency">{staffCopy.sortUrgency}</option>
+  </Select>;
   const totals = data.totals ? openAndDone(data.totals) : null;
   const tags = useMemo(() => Array.from(new Map(data.items.flatMap(item => item.tags.map(tag => [tag._id, tag] as const))).values()), [data.items]);
   const rules = useTicketFilterRules(project?._id ?? "");
@@ -218,6 +243,11 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const clearFilters = () => {
     rules.reset();
     withSearch(() => { void nav.resetFilters(); });
+  };
+  // The button of an empty list goes with the empty list, so focus moves to the heading above it.
+  const leaveEmpty = (clear: () => void) => () => {
+    clear();
+    requestAnimationFrame(() => document.getElementById("staff-results-heading")?.focus());
   };
   const ticket = project && (!nav.project || nav.project === project.key) ? nav.ticket : null;
   const selected = useWorkspaceTicket(ticket, project?._id);
@@ -260,20 +290,12 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
       const boardFallback = listView === "board" && sameProject && source && !source.isConnected &&
         active && results?.contains(active) && !active.closest("[data-ticket-id]");
       if (!boardFallback && active && active !== results && active !== document.body && active !== document.documentElement && active !== focusSource.current) return;
-      const row = (id?: TicketId) => {
-        if (!id) return null;
-        const triggers = results?.querySelectorAll<HTMLElement>(`[data-ticket-id="${CSS.escape(id)}"]`);
-        return Array.from(triggers ?? []).find(trigger => trigger.getClientRects().length > 0);
-      };
       const neighbors = point && sameProject ? queueNeighbors(point.id, currentOrder.current, snapshot.current) : {};
       const target = source?.isConnected && source.getClientRects().length ? source
-        : row(sameProject ? point?.id : undefined) ?? row(neighbors.next) ?? row(neighbors.previous) ?? results;
+        : ticketTrigger(sameProject ? point?.id : undefined) ?? ticketTrigger(neighbors.next) ?? ticketTrigger(neighbors.previous) ?? results;
       if (point && sameProject) window.scrollTo(0, point.scroll);
-      target?.focus({ preventScroll: true });
-      const rect = target?.getBoundingClientRect();
-      if (rect && target && target !== results && (rect.bottom <= 0 || rect.top >= innerHeight)) {
-        target.scrollIntoView({ block: "nearest" });
-      }
+      if (target === results) results?.focus({ preventScroll: true });
+      else focusQuietly(target);
     });
     return () => cancelAnimationFrame(frame);
   }, [ticket, project?.key, listView]);
@@ -302,13 +324,19 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     }
     finally { inFlight.current.delete(id); setRestoring(new Set(inFlight.current)); }
   }
+  // The rows of a long list keep these, so typing a search or opening a Ticket does not draw every row again.
+  const selectFromList = useStableAction(onSelect);
+  const moveFromList = useStableAction((item: TicketSummary, status: TicketStatus) => fromList(item._id, () => moveItem(item, status)));
+  const restoreFromList = useStableAction((id: TicketId) => { void fromList(id, () => restoreItem(id)).catch(error => toast.error(localizeError(error, t))); });
   async function archiveItem(id: TicketId) {
     if (!selected || selected._id !== id) return;
     const live = currentNotices();
     await operations.archive(await afterHeldReply(selected, true), false, live);
   }
-  const afterSubmit = (id?: TicketId) => {
-    const draftProject = composer.project;
+  // A form can close and open again while it sends, and the Project can change meanwhile, so the end asks where the person is now.
+  // The form tells its own Project, which the draft no longer has by then.
+  const afterSubmit = useRef<(id?: TicketId, draftProject?: typeof composer.project) => void>(() => {});
+  afterSubmit.current = (id, draftProject) => {
     composer.complete();
     if (draftProject && draftProject.key !== project?.key) {
       if (project) projectViews.current.set(project.key, nav.listView);
@@ -332,13 +360,13 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
       <PageViewer key={nav.page} ticket={selected} staff pageId={nav.page as Id<"ticketPages">} step={nav.step} back={staffCopy.backToTicket} onClose={nav.closePage} />
     </Suspense>} />;
 
-  return <main className="aurora-canvas min-h-screen">
+  return <main className="min-h-screen">
     <a href={`#${skipTarget}`} className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-background focus:p-3 focus:ring-2" onClick={event => {
       event.preventDefault();
       const target = document.getElementById(skipTarget);
       (target?.querySelector<HTMLElement>("h2") ?? target)?.focus();
     }}>{t("queueSkip")}</a>
-    <div className={single ? "mx-auto max-w-4xl max-sm:px-3" : "mx-auto max-w-[100rem] px-3 sm:px-5 lg:pt-3 xl:px-7"}>
+    <div className={single ? "mx-auto max-w-4xl max-sm:px-3" : "mx-auto max-w-[100rem] px-3 sm:px-5 xl:px-7"}>
       <div className={single ? "hidden" : "contents"}>
       <StaffWorkspaceNavigation shop={<ShopChip onOpen={() => onShop?.(true)} />} inbox={project && <TicketInbox key={project._id} projectId={project._id} projectKey={project.key} openTicket={onSelect} />} projects={projects} current={project} archived={showArchived} hideOnPhone={split}
         search={exactProject && <div className="flex min-w-0 items-center gap-1">
@@ -351,7 +379,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
         </div>}
         searchQuery={searchInput} searchRestore={searchRestore}
         newTicket={canCompose && <>
-          <Button type="button" className="px-2.5 sm:px-3" aria-describedby={composer.hasDraft && !composer.open ? "staff-draft-project" : undefined} aria-expanded={composer.open}
+          <Button type="button" id="staff-new-ticket" className="px-2.5 sm:px-3.5" aria-describedby={composer.hasDraft && !composer.open ? "staff-draft-project" : undefined} aria-expanded={composer.open}
             aria-label={composerLabel} hint={composerLabel} onClick={composer.show}>
             <Plus aria-hidden /><span className={composer.foreignDraft ? undefined : "max-sm:sr-only"}>{composerLabel}</span>
           </Button>
@@ -359,42 +387,33 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
         legacyToolsEnabled={legacyToolsEnabled} lineEnabled={lineEnabled} t3Available={t3Available}
         onArchive={archived => withSearch(() => { void nav.setFilter(archived ? "archive" : undefined); })} onSelectProject={chooseProject} onTool={openTool} onLogout={signOut} owner={owner} signedInAs={viewer.email} />
       </div>
-      <div className="mx-auto w-full min-w-0 py-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pt-4">
+      <div className="mx-auto w-full min-w-0 py-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] max-sm:pb-24 sm:pt-4">{/* On phones a notice covers the end of the page, so the last action can be scrolled above it. */}
         {composer.hasDraft && !composer.open && composer.owner && composer.project &&
-          <Surface as="aside" className="mb-3 flex flex-wrap items-center justify-between gap-2 py-2">
-            <div id="staff-draft-project" className="min-w-0">
-              <p className="break-words text-sm font-medium">{composer.project.name} ({composer.project.key})</p>
-              <p className="text-xs text-muted-foreground">{t("draftSessionHint")}</p>
-            </div>
-            {composer.foreignDraft && <DiscardTicketDraft owner={composer.owner} busy={composer.busy} startCurrent onDiscard={composer.startCurrentProject} />}
-          </Surface>}
+          <DraftStrip id="staff-draft-project" owner={composer.owner} project={composer.project} foreign={composer.foreignDraft} busy={composer.busy}
+            onContinue={composer.show} onDiscard={discardDraft} onStartCurrent={composer.startCurrentProject} />}
         {!ticket && moves.recovery}
         {project === null ? <NoProjects headingId="staff-ticket-results" action={owner && legacyToolsEnabled ? <Button onClick={() => setTool("project")}>{t("newProject")}</Button> : undefined} /> :
           project === undefined ? <Loading id="staff-ticket-results" tabIndex={-1} rows={4} className="outline-none focus-visible:ring-2 focus-visible:ring-ring" /> : <>
             <div className={`mb-2 flex-wrap items-center gap-x-3 gap-y-1 sm:mb-3 sm:gap-y-2 ${single ? "hidden" : split ? "hidden lg:flex" : "flex"}`}>
               <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 sm:block">
                 <h1 id="staff-results-heading" tabIndex={-1} className="text-lg font-semibold leading-tight tracking-tight sm:text-2xl">{showArchived ? t("archive") : nav.listView === "queue" ? t("queueTitle") : copy.results}</h1>
-                {!showArchived && totals && <p className="text-xs tabular-nums text-muted-foreground sm:text-sm">
+                {!showArchived && totals && <p className={cn("text-xs tabular-nums text-muted-foreground sm:text-sm", listView === "board" && "max-sm:sr-only")}>
                   <span className="sr-only">{copy.results}: </span>{staffCopy.totals(totals.open, totals.done)}
                 </p>}
               </div>
               <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1 lg:gap-1.5">
-                {/* Phones reach Archive from More › Show; the h1 names the open list and this returns to it. */}
-                {showArchived && <Button type="button" variant="outline" className="gap-1.5 px-2.5 lg:hidden"
-                  onClick={() => withSearch(() => {
-                    void nav.setFilter(undefined);
-                    requestAnimationFrame(() => document.getElementById("staff-results-heading")?.focus());
-                  })}>
+                {/* Phones reach Archive from More › Show; the h1 names the open list and "Back" returns to it. */}
+                {showArchived ? <Button type="button" variant="outline" className="gap-1.5 px-2.5" onClick={() => showList(undefined)}>
                   <ArrowLeft aria-hidden />{t("detailBack")}
+                </Button> : <Button type="button" variant="ghost" className="gap-1.5 px-2.5 text-muted-foreground max-lg:hidden" onClick={() => showList("archive")}>
+                  <Archive aria-hidden />{staffCopy.showArchived}
                 </Button>}
-                <Button type="button" variant="ghost" aria-pressed={showArchived}
-                  className={`gap-1.5 px-2.5 max-lg:hidden ${showArchived ? "bg-primary/15 text-primary hover:bg-primary/15" : "text-muted-foreground"}`}
-                  onClick={() => withSearch(() => { void nav.setFilter(showArchived ? undefined : "archive"); })}>
-                  <Archive aria-hidden /><span className="max-sm:sr-only">{staffCopy.showArchived}</span>
-                </Button>
+                {/* On a phone the order of the lanes is in the filter panel, so the Tickets start higher. */}
+                {listView === "board" && <label className="flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-muted-foreground max-sm:hidden">{staffCopy.sort}{laneSortSelect}</label>}
                 {!single && (!split || desktop) && <TicketFilterPopover key={project._id} activeCount={filterCount} onClear={clearFilters}>
                   <StaffFilterFields rules={rules} tags={tags}>
                     {!showArchived && <>
+                      {listView === "board" && <Field className="sm:hidden" label={staffCopy.sort}>{laneSortSelect}</Field>}
                       <Field label={t("ticketStatus")}>
                         <Select value={filter} onChange={event => {
                           const status = event.target.value;
@@ -419,16 +438,21 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
                 <StaffViewSwitcher archived={showArchived} view={listView} onSelect={view => withSearch(() => { void nav.setView(view); })} />
               </div>
             </div>
-            <div id="staff-ticket-results" data-dialog-return-focus tabIndex={-1} className={split && !single ? "lg:grid lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:items-start lg:gap-4" : undefined}>
+            <div id="staff-ticket-results" data-dialog-return-focus tabIndex={-1} className={split && !single ? "lg:grid lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-4 lg:[&>*+*]:border-s lg:[&>*+*]:ps-5" : undefined}>
               <div className={single ? "hidden" : split ? "hidden lg:block" : "min-w-0"}>
             {data.invalidSearch ? <Notice>{t("searchLimit")}</Notice> : <TicketExplorer
               key={project._id} projectId={project._id} items={showArchived ? emptyTickets : data.items} archivedItems={showArchived ? data.items : emptyTickets}
               tags={tags} search={query} showArchived={showArchived} filters={rules}
               totals={data.totals ?? {}} pages={data.lanes} loading={data.loading}
               searchHasMore={data.searchHasMore} archiveSearchHasMore={data.searchHasMore}
-              onSelect={onSelect} onMove={moveItem} onRestore={id => { void restoreItem(id).catch(error => toast.error(localizeError(error, t))); }}
-              workspace={{ view: nav.view === "focus" && inlineDetail ? "focus" : listView, lane: nav.lane, onLaneChange: lane => withSearch(() => { void nav.setLane(lane); }), ticketOpen: Boolean(ticket), visibleStatuses: data.visibleStatuses, selectedId: selectedId, orderKey: `${project.key}/${filter}/${assignmentFilter ?? ""}`, onOrder: orderChanged,
-                onFocusFirst: focusFirst, hasMore: data.hasMore, loadingMore: data.loadingMore, loadMore: data.loadMore, busy }} />}
+              onSelect={selectFromList} onMove={moveFromList} onRestore={restoreFromList}
+              workspace={{ view: nav.view === "focus" && inlineDetail ? "focus" : listView, lane: nav.lane, laneSort, onLaneChange: lane => withSearch(() => { void nav.setLane(lane); }), ticketOpen: Boolean(ticket), visibleStatuses: data.visibleStatuses, selectedId: selectedId, orderKey: `${project.key}/${filter}/${assignmentFilter ?? ""}`, onOrder: orderChanged,
+                onFocusFirst: focusFirst, hasMore: data.hasMore, loadingMore: data.loadingMore, loadMore: data.loadMore, busy,
+                filterCount, onClearFilters: leaveEmpty(clearFilters), onClearSearch: leaveEmpty(clearSearch), noTickets: data.noTickets,
+                firstSteps: <div className="flex flex-wrap justify-center gap-2">
+                  {canCompose && <Button type="button" onClick={composer.show}>{composerLabel}</Button>}
+                  {owner && <Button type="button" variant="outline" onClick={() => setTool("members")}>{staffCopy.inviteCustomer}</Button>}
+                </div> }} />}
               </div>
               {inlineDetail && <div className="min-w-0 space-y-2">
                 {detail}
@@ -439,10 +463,9 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
       </div>
     </div>
 
-    <Dialog open={composer.open} mobileFullScreen dismissible={!composer.busy} initialFocus={() => document.getElementById("title")}
+    <Dialog open={composer.open} mobileFullScreen dismissible={composer.closable} initialFocus={() => document.getElementById("title")}
       onOpenChange={composer.setOpen} title={t("newTicket")} description={composer.project ? `${composer.project.name} (${composer.project.key})` : undefined}>
-      {composer.owner && <SubmitTicket key={composer.project?._id} draftOwner={composer.owner} active={composer.open} onSubmissionComplete={afterSubmit} />}
-      {composer.hasDraft && composer.owner && <DiscardTicketDraft busy={composer.busy} owner={composer.owner} onDiscard={composer.discard} />}
+      {composer.owner && <SubmitTicket key={composer.project?._id} draftOwner={composer.owner} active={composer.open} onSubmissionComplete={id => afterSubmit.current(id, composer.project)} onDiscard={composer.discard} />}
     </Dialog>
     {t3Settings && <Dialog open onOpenChange={() => onT3Settings?.(false)} title={t("connectT3")}>
       <Suspense fallback={toolLoading}><ConnectT3Code key={viewer.staffId} requestProof={requestT3Proof} /></Suspense>
@@ -458,9 +481,9 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
           onSelect={bot => onLineSettings?.(true, bot)} />
       </Suspense>
     </Dialog>}
-    {tool === "routing" && project && routing !== null && <Dialog open onOpenChange={() => setTool(null)} title={routingCopy.routing} mobileFullScreen>
+    {tool === "routing" && project && routing !== null && <Dialog open onOpenChange={async () => { if (await (mayCloseRouting.current?.() ?? true)) setTool(null); }} title={routingCopy.routing} mobileFullScreen>
       {routing === undefined ? toolLoading : <Suspense fallback={toolLoading}>
-        <RoutingWorkspace key={project._id} projectId={project._id} settings={routing} openTicket={id => {
+        <RoutingWorkspace key={project._id} projectId={project._id} settings={routing} mayClose={mayCloseRouting} openTicket={id => {
           setTool(null);
           onSelect(id);
         }} />

@@ -12,8 +12,8 @@ import { useWheelResize } from "./image-markup-wheel";
 export type StrokeChoice = "thin" | "medium" | "thick";
 
 /** Pressed tools, modes and panels stay neutral: blue is kept for the one primary action. */
-const PRESSED = "aria-pressed:border-foreground/45 aria-pressed:bg-none aria-pressed:bg-foreground/[.07] aria-pressed:text-foreground aria-pressed:shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.45)]";
-export const EXPANDED = "aria-expanded:border-foreground/45 aria-expanded:bg-none aria-expanded:bg-foreground/[.07] aria-expanded:text-foreground aria-expanded:shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.45)]";
+const PRESSED = "aria-pressed:border-foreground/45 aria-pressed:bg-none aria-pressed:bg-transparent aria-pressed:text-foreground aria-pressed:shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.45)]";
+export const EXPANDED = "aria-expanded:border-foreground/45 aria-expanded:bg-none aria-expanded:bg-transparent aria-expanded:text-foreground aria-expanded:shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.45)]";
 
 const TOOL_ICONS: Record<MarkupTool, ReactNode> = {
   select: <MousePointer2 aria-hidden="true" />,
@@ -79,9 +79,9 @@ export function ZoomControls({ zoom, labels, actions, onFit }: {
   return (
     <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-1 sm:gap-1.5">
       <div role="group" aria-label={labels.view} className="flex min-w-0 flex-wrap items-center gap-1 sm:gap-1.5">
-        <div className="aurora-control flex h-control min-w-0 items-center overflow-hidden rounded-lg">
+        <div className="flex h-control min-w-0 border border-input/60 items-center overflow-hidden rounded-lg">
           <IconButton className="rounded-none border-0 focus-visible:ring-inset focus-visible:ring-offset-0" label={labels.zoomOut} disabled={!zoom.canZoomOut} onClick={zoom.zoomOut}><Minus aria-hidden="true" /></IconButton>
-          <output className="w-12 shrink-0 border-x border-border/70 text-center text-sm leading-6 tabular-nums" aria-label={labels.zoomLevel}>{zoom.percent}%</output>
+          <output className="w-12 shrink-0 border-x text-center text-sm leading-6 tabular-nums" aria-label={labels.zoomLevel}>{zoom.percent}%</output>
           <IconButton className="rounded-none border-0 focus-visible:ring-inset focus-visible:ring-offset-0" label={labels.zoomIn} disabled={!zoom.canZoomIn} onClick={zoom.zoomIn}><Plus aria-hidden="true" /></IconButton>
         </div>
         {fits.map(([view, label, icon, onClick]) => (
@@ -114,7 +114,7 @@ export function CompactViewBar({ zoom, labels, actions, children, disabled }: {
         <Popover.Portal className="relative z-[60]">
           <Popover.Positioner side="top" sideOffset={6} collisionPadding={12} className="z-[60]">
             <Popover.Popup data-markup-view-popup="" aria-label={labels.view}
-              className="flex max-w-[var(--available-width)] flex-wrap items-center justify-end gap-1 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg">
+              className="flex max-w-[var(--available-width)] flex-wrap items-center justify-end gap-1 rounded-xl floating p-1.5">
               <ZoomControls zoom={zoom} labels={labels} onFit={() => setOpen(false)} />
               <Popover.Close render={<IconButton label={labels.closeZoom} />}>
                 <X aria-hidden="true" />
@@ -148,7 +148,7 @@ function PixelField({ label, value, min, max, onCommit }: { label: string; value
       <input
         type="number" inputMode="numeric" step={1} min={min} max={max}
         aria-label={`${label} (px)`}
-        className="aurora-control h-control w-20 rounded-lg border bg-background px-2 text-center text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="h-control w-20 rounded-lg border border-input bg-transparent px-2 text-center text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         value={draft ?? value}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
@@ -265,7 +265,7 @@ export function ImageMarkupFineTune({ id, className, marks, selected, labels, na
   const [fine, setFine] = useState(false);
   const d = fine ? 1 : step;
   return (
-    <div id={id} tabIndex={-1} className={cn("grid min-w-0 shrink-0 gap-2 rounded-md border p-2 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", className)} role="group" aria-label={labels.fineTune}>
+    <div id={id} tabIndex={-1} className={cn("grid min-w-0 shrink-0 gap-2 border-t pt-2 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", className)} role="group" aria-label={labels.fineTune}>
       {marks.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           <label htmlFor="image-markup-marks" className="w-16 shrink-0 text-sm text-muted-foreground lg:w-full">{labels.marks}</label>

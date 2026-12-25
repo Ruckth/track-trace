@@ -23,9 +23,9 @@ export function StepDetail({ onBack, ...panel }: { onBack: () => void } & Pick<C
   }}>
     <Button type="button" size="sm" variant="ghost" className="-ms-2.5 justify-self-start" onClick={onBack}><ChevronLeft aria-hidden />{s.all}</Button>
     <StepPanel key={step.state} {...panel} />
-    {panel.writable ? <div role="group" aria-label={`${part.name}, ${s.name(label)}`} className="grid w-full grid-cols-3 gap-1.5 border-t border-border/60 pt-3 sm:flex sm:flex-wrap">
+    {panel.writable ? <div role="group" aria-label={`${part.name}, ${s.name(label)}`} className="grid w-full grid-cols-3 gap-1.5 border-t pt-3 sm:flex sm:flex-wrap">
       {STEP_STATES.map(state => <Button key={state} type="button" variant="outline" aria-pressed={step.state === state} onClick={() => set(state)}
-        className={cn("max-sm:gap-1 max-sm:px-1 max-sm:text-xs sm:px-2.5", step.state === state && "border-primary/70 bg-primary/20 hover:bg-primary/20")}><StepMark state={state} />{s.state[state]}</Button>)}
+        className={cn("max-sm:gap-1 max-sm:px-1 max-sm:text-xs sm:px-2.5", step.state === state && "chosen-line border-primary font-semibold")}><StepMark state={state} /><span data-label={s.state[state]} className="steady-label">{s.state[state]}</span></Button>)}
     </div> : <p className="text-control text-muted-foreground">{s.state[shownState(step)]}</p>}
   </div>;
 }

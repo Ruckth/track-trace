@@ -6,7 +6,7 @@ import { Sortable, SortableItem, SortableItemHandle } from "@/components/reui/so
 import { Button, IconButton } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Notice } from "@/components/ui/notice";
-import { Surface } from "@/components/ui/surface";
+import { Section } from "@/components/ui/section";
 import { supportsCamera } from "@/lib/camera";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -272,10 +272,10 @@ export function MediaUploadField({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap gap-1 sm:gap-2">
+      {/* One line at every width: the smallest phones leave out the pictures. */}
+      <div className="flex items-center gap-1 max-[359px]:[&>button:not(:last-child)>svg]:hidden sm:gap-2">
         <Button
           type="button"
-          className="min-w-[7rem] flex-1 gap-1.5 px-2 sm:min-w-[8.5rem] sm:px-4"
           variant="outline"
           disabled={disabled}
           onClick={openCamera}
@@ -285,7 +285,6 @@ export function MediaUploadField({
         </Button>
         <Button
           type="button"
-          className="min-w-[7rem] flex-1 gap-1.5 px-2 sm:min-w-[8.5rem] sm:px-4"
           variant="outline"
           disabled={disabled}
           data-slot="choose-draft-files"
@@ -297,7 +296,7 @@ export function MediaUploadField({
         {supportsClipboardRead ? (
           <Button
             type="button"
-            className="shrink-0 px-0 sm:px-4"
+            className="shrink-0 max-sm:px-0"
             variant="ghost"
             disabled={disabled}
             hint={copy.pasteFromClipboard}
@@ -404,9 +403,8 @@ export function MediaUploadField({
         <>
           <p id={orderHint} className="sr-only">{t("reorderHint")}</p>
           {positionIndex >= 0 && (
-            <Surface
+            <Section
               as="fieldset"
-              level="inset"
               id={positionId}
               className="flex flex-wrap items-center gap-1.5"
               onKeyDown={(event) => {
@@ -435,7 +433,8 @@ export function MediaUploadField({
                 <Button
                   type="button"
                   size="icon-sm"
-                  variant={index === positionIndex ? "secondary" : "ghost"}
+                  variant={index === positionIndex ? "outline" : "ghost"}
+                  className={index === positionIndex ? "border-primary font-semibold" : undefined}
                   key={file.id}
                   autoFocus={index === positionIndex}
                   aria-pressed={index === positionIndex}
@@ -444,14 +443,14 @@ export function MediaUploadField({
                   {index + 1}
                 </Button>
               ))}
-            </Surface>
+            </Section>
           )}
           <Sortable
             value={items}
             onValueChange={onItemsChange}
             getItemValue={(item) => item.id}
             strategy="vertical"
-            className="divide-y divide-border/60 rounded-xl border border-border/60"
+            className="divide-y border-y"
           >
             {items.map((item, index) => {
               const name = attachmentName(item);
@@ -459,7 +458,7 @@ export function MediaUploadField({
               const noteBadgeId = `${noteBadgePrefix}-${item.id}`;
               return (
                 <SortableItem key={item.id} value={item.id} disabled={disabled} data-attachment-row
-                  className="flex min-w-0 flex-wrap items-center gap-1 bg-card p-1 first:rounded-t-xl last:rounded-b-xl">
+                  className="flex min-w-0 flex-wrap items-center gap-1 bg-background py-1">
                   {items.length > 1 && (
                     <SortableItemHandle
                       render={<IconButton size="sm" label={t("reorderFile", { name })} disabled={disabled} />}

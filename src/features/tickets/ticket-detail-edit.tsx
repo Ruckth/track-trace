@@ -1,17 +1,16 @@
-import { useBlocker } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
-import { useConfirm } from "@/components/ui/confirm";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
-import { Surface } from "@/components/ui/surface";
+import { Section } from "@/components/ui/section";
 import { Textarea } from "@/components/ui/textarea";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { Ticket } from "@/lib/types";
 import { errorCode } from "../../../shared/errors";
+import { useTicketEditGuard } from "./use-ticket-edit-guard";
 import type { useTicketOperations } from "./use-ticket-operations";
 
 /** The title and description form. Urgency has its own. */
@@ -27,7 +26,6 @@ export function DetailEdit({ item, staff, operations, onClose }: {
   const [base, setBase] = useState({ title: item.title, description: item.description });
   const [choices, setChoices] = useState<{ version: number; title?: "saved" | "draft"; description?: "saved" | "draft" }>();
   const working = useRef(false);
-  const { ask, prompt } = useConfirm();
   const [title, setTitle] = useState(item.title);
   const [description, setDescription] = useState(item.description);
   const [version, setVersion] = useState(item.version);
@@ -35,35 +33,26 @@ export function DetailEdit({ item, staff, operations, onClose }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const dirty = title !== base.title || description !== base.description;
+  // Only another title or description is a conflict. A new status or note moves the version too, and takes nothing from this draft.
+  const moved = item.title !== base.title || item.description !== base.description;
+  const blocked = conflict && (moved || item.version === version);
   // Staff and customers share the dirty-edit guard on Close, Escape, backdrop, Cancel and navigation.
-  const discardPrompt = t("discardTicketEdits");
-
-  async function canLeave() {
-    if (working.current) return false;
-    return !dirty || await ask({ title: t("discardChanges"), description: discardPrompt, confirmLabel: t("discardChanges") });
-  }
-
-  useBlocker({
-    enableBeforeUnload: () => working.current || dirty,
-    shouldBlockFn: async ({ current, next }) => {
-      const from = current.search as Record<string, unknown>;
-      const to = next.search as Record<string, unknown>;
-      return (current.pathname !== next.pathname || from.ticket !== to.ticket || from.project !== to.project) && !await canLeave();
-    },
-  });
+  const { canLeave, prompt } = useTicketEditGuard(dirty, working);
 
   async function cancel() {
     if (await canLeave()) onClose();
   }
 
   async function save() {
-    if (working.current || conflict) return;
+    if (working.current || blocked) return;
     setError("");
     working.current = true;
     setBusy(true);
     let saved = false;
+    const seen = moved ? version : item.version;
+    setVersion(seen);
     try {
-      const target = { _id: item._id, ticketNumber: item.ticketNumber, projectKey: item.projectKey, version };
+      const target = { _id: item._id, ticketNumber: item.ticketNumber, projectKey: item.projectKey, version: seen };
       await operations.edit(target, title, description);
       saved = true;
     } catch (err) {
@@ -81,6 +70,7 @@ export function DetailEdit({ item, staff, operations, onClose }: {
       setTitle(item.title);
       setDescription(item.description);
     }
+    setBase({ title: item.title, description: item.description });
     setVersion(item.version);
     setConflict(false);
     setError("");
@@ -105,7 +95,7 @@ export function DetailEdit({ item, staff, operations, onClose }: {
     setError("");
   }
 
-  return <><Surface as="form" onKeyDown={event => {
+  return <><Section as="form" onKeyDown={event => {
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -113,15 +103,15 @@ export function DetailEdit({ item, staff, operations, onClose }: {
     }
   }} className="space-y-3" onSubmit={event => { event.preventDefault(); void save(); }}>
     <Field id={titleId} label={t("topic")}>
-      <Input autoFocus required readOnly={busy || compareFields && conflict} maxLength={100} value={title} onChange={event => setTitle(event.target.value)}
+      <Input autoFocus required readOnly={busy || compareFields && blocked} maxLength={100} value={title} onChange={event => setTitle(event.target.value)}
         aria-invalid={Boolean(error) || undefined} aria-describedby={error ? `${id}-error` : undefined} />
     </Field>
     <Field id={id} label={t("description")}>
-      <Textarea rows={4} readOnly={busy || compareFields && conflict} maxLength={10000} value={description} onChange={event => setDescription(event.target.value)}
+      <Textarea rows={4} readOnly={busy || compareFields && blocked} maxLength={10000} value={description} onChange={event => setDescription(event.target.value)}
         aria-describedby={error ? `${id}-error` : undefined} />
     </Field>
     {error && <Notice id={`${id}-error`}>{error}</Notice>}
-    {conflict && compareFields && <Surface className="space-y-3 text-sm">
+    {blocked && compareFields && <Section className="space-y-3 text-sm">
       <p>{copy("Compare the original, latest saved, and draft values. Choose what to keep for each field.", "เปรียบเทียบค่าเดิม ค่าที่บันทึกล่าสุด และฉบับร่าง แล้วเลือกค่าที่ต้องการเก็บในแต่ละช่อง")}</p>
       {item.version === version ? <Loading /> : fields.map(field => <fieldset key={field.name} className="space-y-2">
         <legend className="font-semibold">{field.label}</legend>
@@ -139,18 +129,18 @@ export function DetailEdit({ item, staff, operations, onClose }: {
       <Button type="button" variant="outline" disabled={item.version === version || !fields.every(field => selection?.[field.name])} onClick={applyMerge}>
         {copy("Apply choices", "ใช้ค่าที่เลือก")}
       </Button>
-    </Surface>}
-    {conflict && !compareFields && <Surface className="space-y-2 text-sm">
+    </Section>}
+    {blocked && !compareFields && <Section className="space-y-2 text-sm">
       <p>{t("detailRetryHint")}</p><h4 className="font-semibold">{t("detailCurrent")}</h4>
       <p className="break-words font-medium">{item.title}</p><p className="whitespace-pre-wrap break-words">{item.description || t("noDescription")}</p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" disabled={version === item.version} onClick={() => review(true)}>{t("detailUseLatest")}</Button>
         <Button type="button" variant="outline" disabled={version === item.version} onClick={() => review(false)}>{t("detailKeepDraft")}</Button>
       </div>
-    </Surface>}
+    </Section>}
     <div className="flex flex-wrap justify-end gap-2">
       <Button type="button" variant="ghost" disabled={busy} onClick={cancel}>{t("cancel")}</Button>
-      <Button disabled={busy || conflict || !title.trim()}>{t("save")}</Button>
+      <Button disabled={busy || blocked || !title.trim()}>{t("save")}</Button>
     </div>
-  </Surface>{prompt}</>;
+  </Section>{prompt}</>;
 }

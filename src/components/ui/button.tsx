@@ -6,25 +6,34 @@ import { HintTrigger } from "@/components/ui/hint";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border text-control font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-default aria-disabled:opacity-60 aria-[busy=true]:cursor-progress [&[aria-busy=true]>svg:not([data-spinner])]:hidden [&_svg]:size-4 [&_svg]:shrink-0",
+  "touch-area relative inline-flex max-w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-button border text-control font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-default aria-disabled:opacity-60 aria-[busy=true]:cursor-progress [&[aria-busy=true]>svg:not([data-spinner])]:hidden [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: "glass-action border-transparent bg-primary text-primary-foreground hover:bg-primary/90 active:bg-primary/80",
-        secondary: "glass-action border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80 active:bg-secondary/70",
-        outline: "aurora-control text-foreground hover:bg-muted active:bg-muted/80",
-        ghost: "border-transparent hover:bg-field hover:text-foreground active:bg-muted",
+        default: "border-transparent bg-primary text-primary-foreground hover:bg-primary/90 active:bg-primary/80",
+        outline: "border-input/60 text-foreground hover:bg-muted",
+        ghost: "border-transparent hover:bg-muted hover:text-foreground active:bg-muted",
+        // An action in a line of text: Undo, Change, Show all.
+        text: "border-transparent text-primary hover:bg-muted active:bg-muted",
         destructive: "border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/90 active:bg-destructive/80",
       },
-      // One height per role, from the density tokens. Wrapped labels grow the button.
-      // Do not pass heights from a screen: phones and touch screens already get 44 px.
+      // Drawn small and as wide as the words. The touch-area class keeps 44 px for a finger.
+      // Do not pass heights or widths from a screen; wrapped labels grow the button.
       size: {
-        default: "min-h-control min-w-control px-3 py-1",
-        sm: "min-h-control-sm min-w-control-sm px-2.5 py-0.5",
-        icon: "size-control shrink-0 p-0",
-        "icon-sm": "size-control-sm shrink-0 p-0",
+        default: "min-h-button min-w-button px-3.5 py-0.5",
+        sm: "min-h-button-sm min-w-button-sm px-2.5 py-0",
+        icon: "size-button shrink-0 p-0",
+        "icon-sm": "size-button-sm shrink-0 p-0",
       },
+      // For words that can be long, such as names and answers. The button grows instead of being cut off.
+      wrap: { true: "whitespace-normal text-start leading-snug" },
     },
+    compoundVariants: [
+      { variant: "text", size: ["default", "sm"], className: "px-1.5" },
+      // Icons without an edge stand side by side in toolbars, so on phones each keeps its own 44 px.
+      { variant: "ghost", size: "icon", className: "size-control" },
+      { variant: "ghost", size: "icon-sm", className: "size-control-sm" },
+    ],
     defaultVariants: {
       variant: "default",
       size: "default",
@@ -43,11 +52,11 @@ interface ButtonProps
 }
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, busy = false, hint, onClick, children, ...props }, ref) => {
+  ({ className, variant, size, wrap, asChild = false, busy = false, hint, onClick, children, ...props }, ref) => {
     const shared = {
       ...props,
       ref,
-      className: cn(buttonVariants({ variant, size, className })),
+      className: cn(buttonVariants({ variant, size, wrap, className })),
       ...(busy && { "aria-busy": true, "aria-disabled": true }),
       // A blocked click also stops the implicit submit of a surrounding form.
       onClick: busy ? (event: React.MouseEvent<HTMLButtonElement>) => event.preventDefault() : onClick,

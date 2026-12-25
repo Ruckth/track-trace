@@ -18,7 +18,7 @@ const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(({ classNa
   }, [grow, props.value]);
   return <textarea
     className={cn(
-      "flex w-full glass-field rounded-lg px-2.5 py-1.5 text-entry ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[invalid=true]:border-destructive aria-[invalid=true]:ring-destructive/30 disabled:cursor-not-allowed disabled:opacity-50",
+      "flex w-full rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-entry ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[invalid=true]:border-destructive aria-[invalid=true]:ring-destructive/30 disabled:cursor-not-allowed disabled:opacity-50",
       grow ? "max-h-60 min-h-control resize-none py-[calc((var(--control)-1.5rem)/2-1px)] [field-sizing:content]" : "min-h-24",
       className,
     )}

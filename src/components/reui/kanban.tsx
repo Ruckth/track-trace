@@ -114,6 +114,8 @@ const dropAnimationConfig: DropAnimation = {
         opacity: "0.4",
       },
     },
+    // The dropped card glides over the one it becomes, which can be picked up again at once.
+    className: { dragOverlay: "pointer-events-none" },
   }),
 }
 
@@ -640,7 +642,8 @@ function KanbanBoard({ className, render, ...props }: KanbanBoardProps) {
 
   const defaultProps = {
     "data-slot": "kanban-board",
-    className: cn("grid auto-rows-fr gap-4 sm:grid-cols-3", className),
+    // The board sets its own columns: a default here would beat them at its breakpoint.
+    className: cn("grid auto-rows-fr gap-4", className),
     children: props.children,
   }
 

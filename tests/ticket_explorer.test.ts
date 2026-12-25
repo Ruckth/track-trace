@@ -87,3 +87,10 @@ test("invalid filter ranges keep the original Ticket set and contribute no badge
     assert.equal(filterTickets(rows, "", query), rows);
   }
 });
+
+test("sorting by status follows the workflow, not the spelling", () => {
+  const rows = (["done", "waiting", "new", "in_progress", "acknowledged"] as const).map((status, index) => ticket(index + 1, { status }));
+  const order = (direction: "asc" | "desc") => sortTickets(rows, { field: "status", direction }, [], "en").map(row => row.status);
+  assert.deepEqual(order("asc"), ["new", "acknowledged", "in_progress", "waiting", "done"]);
+  assert.deepEqual(order("desc"), ["done", "waiting", "in_progress", "acknowledged", "new"]);
+});

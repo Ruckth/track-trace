@@ -50,7 +50,7 @@ const scan = page => page.evaluate(() => {
     const label = element.matches("input, select, textarea") && element.closest("label");
     if (label) return box(label);
     const after = getComputedStyle(element, "::after");
-    if (after.content === "none" || after.position !== "absolute" || after.pointerEvents === "none") return box(element);
+    if (after.content === "none" || after.position !== "absolute" || (after.pointerEvents === "none" && getComputedStyle(element).pointerEvents !== "none")) return box(element);
     const own = element.getBoundingClientRect();
     // Offsets count from inside the border.
     const parent = getComputedStyle(element).position === "static" ? element.offsetParent ?? element : element;
@@ -242,7 +242,7 @@ async function record(flow, device, language, run, attempt) {
     await page.goto(baseURL + "/" + role + "?project=POS" + (flow === "F5" ? "&view=board" : ""));
     await b("newTicket").waitFor({ timeout: patience * 2 });
     if (role === "customer") await page.locator("#customer-results-heading").waitFor({ state: "attached" });
-    else if (flow === "F5") await page.getByRole(phone ? "button" : "heading", { name: new RegExp("^" + t("new") + "(?:,|$)") }).first().waitFor();
+    else if (flow === "F5") await page.getByRole(phone ? "button" : "heading", { name: new RegExp("^" + t("new") + "(?: \\d|$)") }).first().waitFor();
     started = performance.now();
     await shot("start", "Signed-in starting view. Account setup is outside the audited flows.");
     const finish = () => { obs.primary = { activations: obs.activations, milliseconds: elapsed() }; };
@@ -626,8 +626,7 @@ const flows = {
     await hit(page.getByRole("button", { name: t("restore") + " · " + reference, exact: true }));
     await page.getByText(reference + " · " + t("ticketRestored"), { exact: true }).waitFor();
     await shot("restore-notice");
-    if (phone) await hit(b("detailBack"));
-    else await hit(page.getByRole("button", { name: "Show archived", exact: true }));
+    await hit(b("detailBack"));
     await byRef(reference).waitFor();
     finish();
     await byRef(reference).scrollIntoViewIfNeeded();

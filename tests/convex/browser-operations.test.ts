@@ -92,7 +92,7 @@ test("the status notice adds the shop reward line for the paid staff member only
   const signedIn = (token: string) => {
     const toasts: { title: string; options?: ExternalToast }[] = [];
     const notices = createOperationNotices(
-      { success: (title, options) => toasts.push({ title, options }), error: title => toasts.push({ title }) },
+      { success: (title, options) => toasts.push({ title, options }), error: title => toasts.push({ title }), dismiss: () => {} },
       { message: () => "Status updated", undo: "Undo", failure: String },
       { copy: rewardCopy.en, openShop: () => {}, read: detail => f.t.query(api.shop.transitionReward, { token, ...detail }) },
     );

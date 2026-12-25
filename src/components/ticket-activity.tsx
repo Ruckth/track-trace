@@ -23,7 +23,8 @@ function SnapshotText({ value }: { value: string }) {
   </>;
 }
 
-export function TicketActivityEntry({ event, tags, tagsLoading }: { event: TicketEvent; tags?: TicketTag[]; tagsLoading: boolean }) {
+/** `label` replaces the name of the action, for readers who need other words. */
+export function TicketActivityEntry({ event, label, tags, tagsLoading }: { event: TicketEvent; label?: string; tags?: TicketTag[]; tagsLoading: boolean }) {
   const { t } = useI18n();
   const copy = useCopy(ticketHistoryCopy);
   const tagNames = (ids: string[] = []) => ids.map(id => tags?.find(tag => tag._id === id)?.name ?? "?").join(", ") || t("noTicketTags");
@@ -32,13 +33,17 @@ export function TicketActivityEntry({ event, tags, tagsLoading }: { event: Ticke
   const statuses = before && after && [before, after].map(value => t(statusMeta(value.status).labelKey));
   const textChanges = before && after && (event.action === "edited" || event.action === "edit_undone")
     ? (["title", "description"] as const).filter(field => before[field] !== after[field]) : [];
+  const values = [
+    statuses && statuses[0] !== statuses[1] && `${statuses[0]} → ${statuses[1]}`,
+    before && after && before.urgencyScore !== after.urgencyScore && `${copy.urgency} ${before.urgencyScore ?? copy.unscored} → ${after.urgencyScore ?? copy.unscored}`,
+    event.action === "tags_changed" && (tagsLoading || tags) && `${copy.tags} ${tagsLoading ? t("syncing") : `${tagNames(before?.tagIds)} → ${tagNames(after?.tagIds)}`}`,
+  ].filter(Boolean);
+  // The old and the new value say by themselves what somebody did.
+  const plain = !label && values.length > 0 && ["status_changed", "urgency_changed", "tags_changed"].includes(event.action);
   return <>
-    <span className="font-medium text-foreground">{event.action === "archived" ? copy.archived : t(actionKeys[event.action])}</span>
-    {statuses && statuses[0] !== statuses[1] && <span>{` · ${copy.status}: ${statuses[0]} → ${statuses[1]}`}</span>}
-    {before && after && before.urgencyScore !== after.urgencyScore &&
-      <span>{` · ${copy.urgency}: ${before.urgencyScore ?? copy.unscored} → ${after.urgencyScore ?? copy.unscored}`}</span>}
-    {event.action === "tags_changed" && (tagsLoading || tags) &&
-      <span>{` · ${copy.tags}: ${tagsLoading ? t("syncing") : `${tagNames(before?.tagIds)} → ${tagNames(after?.tagIds)}`}`}</span>}
+    <span className="font-medium text-foreground">
+      {[!plain && (label ?? (event.action === "archived" ? copy.archived : t(actionKeys[event.action]))), ...values].filter(Boolean).join(" · ")}
+    </span>
     {before && after && textChanges.length > 0 && <Disclosure title={copy.textChanges}>
       {textChanges.map(field => <div key={field} className="space-y-1 border-l pl-3">
         <h4 className="font-medium">{copy[field]}</h4>

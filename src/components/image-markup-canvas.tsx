@@ -62,7 +62,7 @@ const rectFrom = (a: MarkupPoint, b: MarkupPoint): MarkupRect => ({
  * `below` right under it, until zooming makes the box fill the stage.
  */
 const STAGE = "flex min-h-12 flex-1 flex-col gap-2";
-const VIEWPORT = "mx-auto min-h-12 max-w-full shrink overflow-auto overscroll-contain rounded-md border bg-muted";
+const VIEWPORT = "mx-auto min-h-12 max-w-full shrink overflow-auto overscroll-contain rounded-md border";
 
 /** Zoom stops in CSS px per source px; 100% shows real pixels, 400% makes one pixel easy to hit. */
 const ZOOM_STOPS = [0.1, 0.25, 0.5, 1, 2, 4];

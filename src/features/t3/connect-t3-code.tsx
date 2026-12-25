@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { Check, Copy } from "lucide-react";
+import { useRouterState } from "@tanstack/react-router";
+import { Check, Copy, KeyRound, Sparkles, Tickets } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogFooter } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -7,8 +8,9 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
+import { PictureSteps } from "@/components/ui/picture-steps";
 import { Select } from "@/components/ui/select";
-import { Surface } from "@/components/ui/surface";
+import { Rows, Section } from "@/components/ui/section";
 import { useCopy, useI18n } from "@/lib/i18n";
 import { T3_DAY_MS, T3_MAX_KEY_DAYS, t3HostPattern, t3ProofIntent, t3ProviderNames } from "../../../shared/t3-doctor";
 import { useT3Connection, type ConnectionChange, type RequestT3Proof } from "./adapters/connection";
@@ -24,12 +26,12 @@ function errorCode(error: unknown) {
 /** A value to put somewhere else, with one tap to copy it. */
 function CopyLine({ value, label, onProblem }: { value: string; label: string; onProblem: () => void }) {
   const [copied, setCopied] = useState(false);
-  return <Surface className="flex items-center gap-3">
+  return <div className="flex items-center gap-3">
     <output className="min-w-0 flex-1 break-all font-mono text-sm">{value}</output>
     <Button size="sm" variant="outline" type="button" onClick={() => void navigator.clipboard.writeText(value).then(() => setCopied(true), onProblem)}>
       {copied ? <Check aria-hidden /> : <Copy aria-hidden />}{label}
     </Button>
-  </Surface>;
+  </div>;
 }
 
 type Pending = { change: ConnectionChange; challengeId: string };
@@ -38,7 +40,8 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
   const { language } = useI18n();
   const copy = useCopy(connectionCopy);
   const [team, setTeam] = useState(false);
-  const [projectId, setProjectId] = useState("");
+  const openKey = useRouterState({ select: state => new URLSearchParams(state.location.searchStr).get("project") });
+  const [chosenProject, setChosenProject] = useState<string>();
   const [combinationId, setCombinationId] = useState("");
   const [machineLabel, setMachineLabel] = useState("");
   const [hostId, setHostId] = useState("");
@@ -57,7 +60,8 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
   const { settings, keys, change } = useT3Connection(team);
   const release = settings?.release;
   const combination = release?.combinations.find(entry => entry.id === combinationId);
-  const project = settings?.projects.find(entry => entry._id === projectId);
+  const openProject = settings?.projects.find(entry => entry.key === openKey);
+  const project = chosenProject === undefined ? openProject : settings?.projects.find(entry => entry._id === chosenProject);
   const labels = { available: copy.active, expired: copy.expired, revoked: copy.revoked, unavailable: copy.unknown };
 
   function resetProof() {
@@ -87,7 +91,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
     setBusy(true);
     setProblem("");
     try {
-      const result = await change({ change: pending.change, proof: { code, challengeId: pending.challengeId } });
+      const result = await change({ change: pending.change, proof: { code: code.replace(/\s/g, ""), challengeId: pending.challengeId } });
       setCode("");
       if (!result.ok) {
         setProblem(copy.invalidProof);
@@ -122,15 +126,16 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
     }
   }
 
-  return <section className="mx-auto grid w-full max-w-3xl gap-6 p-4 sm:p-6" aria-label={copy.title}>
-    {settings && <p className="break-all text-sm text-muted-foreground">{settings.account}</p>}
+  return <section className="grid w-full gap-6" aria-label={copy.title}>
+    {settings && (settings.ticketKeys ? <PictureSteps note={copy.intro(settings.account)} steps={[KeyRound, Sparkles, Tickets].map((icon, index) => ({ icon, label: copy.steps[index] }))} />
+      : <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{settings.account}</p>)}
     {!settings && <Loading label={copy.loading} />}
-    {settings?.ticketKeys && <TicketKeyForm copy={copy} projects={settings.projects} busy={busy}
+    {settings?.ticketKeys && <TicketKeyForm copy={copy} projects={settings.projects} open={openProject} busy={busy}
       onIssue={next => { setTicketKey(true); setIntent(next); void challenge(next); }} />}
     {settings && !settings.ticketKeys && !settings.issuing && <p>{copy.unavailable}</p>}
     {settings?.issuing && release && <section className="grid gap-3" aria-label={copy.t3Title}>
       {settings.ticketKeys && <h2 className="text-base font-semibold">{copy.t3Title}</h2>}
-      <Surface as="form" className="grid gap-4" onSubmit={event => {
+      <Section as="form" className="grid gap-4" onSubmit={event => {
         event.preventDefault();
         if (busy || !project || !combination || !t3HostPattern.test(hostId) || !machineLabel.trim()) return;
         setTicketKey(false);
@@ -138,7 +143,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
       }}>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={copy.project}>
-            <Select required value={projectId} onChange={event => setProjectId(event.target.value)}>
+            <Select required value={project?._id ?? ""} onChange={event => setChosenProject(event.target.value)}>
               <option value="">{copy.selectProject}</option>
               {settings.projects.map(item => <option key={item._id} value={item._id}>{item.name} · {item.key}</option>)}
             </Select>
@@ -174,7 +179,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
           <Button type="submit" disabled={busy}>{copy.issue}</Button>
           <Button type="button" variant="outline" disabled={!project || !combination} onClick={() => void copySetup()}>{copy.copyPrompt}</Button>
         </div>
-      </Surface>
+      </Section>
     </section>}
     {status && <Notice tone="success">{status}</Notice>}
     {!intent && problem && <Notice>{problem}</Notice>}
@@ -186,9 +191,9 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
         </Button>}
       </div>
       {keys.status === "LoadingFirstPage" ? <Loading label={copy.loading} /> : !keys.results.length && <EmptyState title={copy.empty} />}
-      <ul className="grid gap-2">
+      <Rows>
         {keys.results.map(key => {
-          return <Surface as="li" key={key.keyId} className="flex flex-wrap items-center justify-between gap-3">
+          return <li key={key.keyId} className="flex flex-wrap items-center justify-between gap-3 py-3">
             <div className="min-w-0 break-words text-sm">
               <p className="font-medium">{key.machineLabel} · {key.project ?? copy.unknown}</p>
               {team && <p className="break-all">{key.account ?? key.staffId}</p>}
@@ -206,9 +211,9 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
               {key.state !== "revoked" && <Button size="sm" variant="outline" type="button"
                 onClick={() => setIntent({ kind: "revoke", keyId: key.keyId })}>{copy.revoke}</Button>}
             </div>
-          </Surface>;
+          </li>;
         })}
-      </ul>
+      </Rows>
       {(keys.status === "CanLoadMore" || keys.status === "LoadingMore") && <Button variant="outline" type="button"
         busy={keys.status === "LoadingMore"} onClick={() => keys.loadMore(10)}>{copy.showMore}</Button>}
     </div>}
@@ -218,7 +223,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
       {pending ? <form className="grid gap-3" onSubmit={apply}>
         <p>{copy.proof}</p>
         <Field label={copy.code}>
-          <Input type="password" value={code} required maxLength={128} autoComplete="off" onChange={event => setCode(event.target.value)} />
+          <Input className="font-mono" inputMode="numeric" autoComplete="one-time-code" value={code} required autoFocus onChange={event => setCode(event.target.value)} />
         </Field>
         {problem && <Notice>{problem}</Notice>}
         <DialogFooter busy={busy} onCancel={resetProof}>
@@ -247,7 +252,7 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
           <CopyLine value={settings.ticketKeys.mcpUrl} label={copy.copy} onProblem={() => setProblem(copy.copyFailed)} />
         </>}
         {problem && <Notice>{problem}</Notice>}
-      </div> : <Surface className="mb-4"><output className="block break-all font-mono text-sm" onCopy={event => event.preventDefault()}>{bearer}</output></Surface>}
+      </div> : <output className="mb-4 block break-all font-mono text-sm" onCopy={event => event.preventDefault()}>{bearer}</output>}
       <Button type="button" onClick={() => { setBearer(""); setProblem(""); }}>{ticketKey ? copy.finished : copy.done}</Button>
     </Dialog>
   </section>;

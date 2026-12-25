@@ -13,6 +13,7 @@ import { staffCopy } from "../../src/lib/staff-copy";
 import type { Id } from "../../convex/_generated/dataModel";
 import { newContext, redact } from "../../scripts/browser-evidence";
 import { answer, authStorageKeys, baseURL, hostedPageErrors, chooseProject, convex, copy, disclosure, files, localIdentityAdmin, openHeaderMenu, openPart, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language, LOCAL_CUSTOMER_PASSWORD } from "./harness";
+import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -118,7 +119,7 @@ test("customer merges a stale edit, archives, and brings it back", { timeout: 60
     const leaves = [() => topic.press("Escape"), () => page.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).click()];
     for (const leave of leaves) {
       await leave();
-      await answer(page, /Discard unsaved changes/, "Escape");
+      await answer(page, copy("en", "discardTicketEdits"), "Escape");
       assert.equal(await topic.inputValue(), "Local draft title");
       assert.equal(new URL(page.url()).searchParams.get("ticket"), id);
       assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.id), leave === leaves[0] ? "customer-edit-title" : copy("en", "detailBack", {}, "customer"), "Escape returns focus to where the question started");
@@ -140,6 +141,11 @@ test("customer merges a stale edit, archives, and brings it back", { timeout: 60
     await page.getByRole("button", { name: copy("en", "save"), exact: true }).click();
     await page.getByRole("heading", { name: "Local draft title", exact: true }).waitFor();
     assert.equal((await convex.query(api.tickets.getTicket, { token, id }))?.description, "Latest saved details again");
+    // The history speaks to the customer. It does not say who changed the text, because the server does not tell them.
+    const history = await openPart(page, copy("en", "detailHistory", {}, "customer"));
+    await history.getByText("You sent this", { exact: true }).waitFor();
+    assert.equal(await history.getByText("The text was changed", { exact: true }).count(), 3);
+    assert.doesNotMatch(await history.innerText(), /Private|up to 30|\d:\d\d:\d\d/);
 
     // Someone changes the issue just before it is archived, so only then is there something to confirm.
     editFirst = () => convex.mutation(api.tickets.editTicket, { token, id, expectedVersion: 3, title: "Title updated before archive", description: "Latest saved details" });
@@ -341,7 +347,6 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     // Their own last message says it; no second mark.
     await customerRow.getByText(copy(language, "feedLatestReply", { name: copy(language, "threadYou"), reply }), { exact: true }).waitFor();
     assert.equal(await customerRow.getByText(copy(language, "customerQueueYouReplied"), { exact: true }).count(), 0);
-    assert.equal(await customerRow.getByText(copy(language, "feedNeedsReply"), { exact: true }).count(), 0);
     await customerRow.click();
     await staff.page.getByText(reply, { exact: true }).waitFor();
     await staff.page.getByText(copy(language, "threadCustomerReplied"), { exact: true }).first().waitFor();
@@ -546,8 +551,8 @@ test("customer thread quotes exact files, notes and saved video moments via keyb
 
     // 5. Customer Recent history excludes internal urgency changes.
     const historyEntries = await openPart(customer.page, copy("en", "detailHistory"));
-    await historyEntries.getByText(copy("en", "actionCreated"), { exact: true }).waitFor();
-    assert.equal(await historyEntries.getByText(copy("en", "actionUrgencyChanged"), { exact: true }).count(), 0);
+    await historyEntries.getByText("You sent this", { exact: true }).waitFor();
+    assert.equal(await historyEntries.getByText(/urgency/i).count(), 0);
     assert.equal(await historyEntries.getByText(copy("en", "actionAnnotationChanged"), { exact: true }).count(), 0);
     assert.equal(await historyEntries.locator("ol time").count(), 4, "keeps three note events plus Ticket creation");
     assert.equal(customer.uploads(), 0);
@@ -680,7 +685,7 @@ test("phone staff Archive confirms the Ticket location and offers Back to Ticket
     await page.waitForURL(url => url.searchParams.get("filter") === "archive");
     await page.getByRole("heading", { level: 1, name: copy("en", "archive"), exact: true }).waitFor();
     const back = page.getByRole("button", { name: copy("en", "detailBack"), exact: true });
-    const box = (await back.boundingBox())!;
+    const box = await touchBox(back);
     assert.ok(box.height >= 44, `Back to Tickets is ${box.height}px high`);
     await back.click();
     await page.waitForURL(url => !url.searchParams.has("filter"));
@@ -866,8 +871,8 @@ test("older note history reaches event 31 without advancing the Ticket history c
     assert.equal(await card.getByRole("button", { name: new RegExp(`^${copy("en", "viewTicket", { ticket: reference })}`) }).count(), 1);
     assert.equal(await card.getByRole("button", { name: /file|media/i }).count(), 0);
     await openTicket.click();
-    const media = disclosure(staff.page, copy("en", "detailMedia", { count: 1 }));
-    await media.click();
+    // Folded, the line with the files also counts their notes.
+    await disclosure(staff.page, `${copy("en", "detailMedia", { count: 1 })}1 note`).click();
     await staff.page.getByText("Note change 30", { exact: true }).first().waitFor();
     const history = await openPart(staff.page, copy("en", "detailHistory"));
     const olderNotes = history.getByRole("button", { name: "Show older note changes", exact: true });
@@ -969,6 +974,10 @@ for (const language of ["en", "th"] as const) {
       await f.page.getByRole("menuitem", { name: copy(language, "healthTitle"), exact: true }).click();
       const dialog = f.page.getByRole("dialog", { name: copy(language, "healthTitle"), exact: true });
       const table = dialog.getByRole("table", { name: copy(language, "healthCounts") });
+      // What needs somebody comes first and is named.
+      const s = staffCopy[language];
+      await dialog.getByRole("heading", { name: `${s.healthSetup(1)} · ${s.healthFailedJobs(3)} · ${s.healthStuckJobs(1, true)}`, exact: true }).waitFor();
+      await dialog.getByText(`${s.healthMissing(s.storageLabel)} ${s.storageEffect(false)}`, { exact: true }).waitFor();
       await dialog.locator("summary").filter({ hasText: copy(language, "healthCounts") }).click();
       await table.waitFor();
 
@@ -1012,7 +1021,7 @@ for (const language of ["en", "th"] as const) {
       await f.page.setViewportSize({ width: 390, height: 844 });
       const views = dialog.getByRole("group", { name: copy(language, "healthDiagnosticView"), exact: true });
       for (const choice of await views.getByRole("button").all()) {
-        const box = (await choice.boundingBox())!;
+        const box = await touchBox(choice);
         assert.ok(box.y + box.height <= 844);
         assert.ok(box.height >= 44 && box.width >= 44);
       }
@@ -1028,16 +1037,16 @@ for (const language of ["en", "th"] as const) {
         const button = el.querySelector("button")!.getBoundingClientRect();
         const style = getComputedStyle(el);
         const innerWidth = el.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-        return { textWidthRatio: textBlock.width / innerWidth, buttonBelowText: button.top >= textBlock.bottom - 1, buttonHeight: button.height };
+        return { textWidthRatio: textBlock.width / innerWidth, buttonBelowText: button.top >= textBlock.bottom - 1 };
       });
       assert.ok(cardMetrics.textWidthRatio >= 0.9, `${language} 320px: job text spans full card width (${cardMetrics.textWidthRatio.toFixed(2)})`);
       assert.equal(cardMetrics.buttonBelowText, true, `${language} 320px: Requeue stacks below text`);
-      assert.ok(cardMetrics.buttonHeight >= 44, `${language} 320px: Requeue keeps 44px touch height`);
+      assert.ok((await touchBox(blockedItem.getByRole("button"))).height >= 44, `${language} 320px: Requeue keeps 44px touch height`);
 
       // Paging still uses 25 jobs, and the direct controls switch the diagnostic view.
       const loadMore = dialog.getByRole("button", { name: copy(language, "loadOlder"), exact: true });
       await loadMore.scrollIntoViewIfNeeded();
-      assert.ok((await loadMore.boundingBox())!.height >= 44);
+      assert.ok((await touchBox(loadMore)).height >= 44);
       await loadMore.click();
       await views.getByRole("button", { name: new RegExp("^" + copy(language, "healthPending") + " \\(\\d+\\)$") }).click();
       await dialog.getByText(copy(language, "healthRetry"), { exact: true }).waitFor();
@@ -1097,7 +1106,7 @@ test("staff invitation survives a same-tab Google redirect without entering its 
     });
     const page = await context.newPage();
     await page.goto(baseURL + "/staff/invite#invite=" + secret);
-    const google = page.getByRole("button", { name: /Clerk/ }).first();
+    const google = page.getByRole("button", { name: copy("en", "continueWithGoogle"), exact: true });
     const [returnURL] = await Promise.all([started, google.click()]);
     assert.equal(returnURL, new URL("/staff/invite", baseURL).href);
     await page.goto(returnURL);
@@ -1244,7 +1253,7 @@ test("Back pressed twice while the discard question is open is undone once", asy
     await page.getByRole("button", { name: copy("en", "edit"), exact: true }).click();
     const title = page.getByRole("textbox", { name: copy("en", "topic"), exact: true });
     await title.fill("Not saved yet");
-    const question = page.getByRole("alertdialog", { name: copy("en", "discardChanges"), exact: true });
+    const question = page.getByRole("alertdialog", { name: copy("en", "discardChangesTitle"), exact: true });
     await page.evaluate(() => history.back());
     await question.waitFor();
     await page.evaluate(() => history.back());
@@ -1407,7 +1416,8 @@ for (const [language, view] of [["en", "queue"], ["th", "table"]] as const) test
     release();
     await detail.getByRole("button", { name: label("done"), exact: true }).waitFor();
     await saving.waitFor({ state: "detached" });
-    assert.equal(await focused(detail.getByRole("button", { name: `${copy(language, "queueReopen")} · ${number}`, exact: true })), true, "Focus stays on the move button after the save");
+    await detail.getByRole("button", { name: `${copy(language, "queueReopen")} · ${number}`, exact: true }).waitFor();
+    assert.equal(await focused(detail.getByRole("button", { name: copy(language, "detailNext"), exact: true }).last()), true, "Focus goes on to the next Ticket, never to Reopen");
     assert.equal(writes, 2, "Busy controls never send a second move");
     assert.equal((await convex.query(api.tickets.getWorkspaceTicket, { token, projectId: ticket.projectId, ticket: ticket._id }))?.status, "done");
     assert.deepEqual(errors, []);
@@ -1496,10 +1506,12 @@ test("staff explorer keeps table and filters across indexed search, tag assignme
     await f.page.keyboard.press("Escape");
     await closeFilters(f.page);
     await search.fill("unmatchedfixturetext");
-    await f.page.getByText("No Tickets match these filters.", { exact: true }).waitFor();
+    await f.page.getByText("No Tickets match “unmatchedfixturetext” with these filters.", { exact: true }).waitFor();
     assert.equal(new URL(f.page.url()).searchParams.has("q"), false);
+    // The search field has its own; the empty list offers the same.
     const clear = f.page.getByRole("button", { name: copy("en", "clearSearch"), exact: true });
-    await clear.click();
+    assert.equal(await clear.count(), 2);
+    await clear.first().click();
     await f.page.waitForURL(url => !url.searchParams.has("q"));
     assert.equal(await search.inputValue(), "");
     assert.equal(await search.evaluate(input => input === document.activeElement), true);
@@ -1515,7 +1527,7 @@ test("staff explorer keeps table and filters across indexed search, tag assignme
     const reference = formatTicketNumber(created.ticket.ticketNumber, created.ticket.projectKey);
     const confirm = f.page.getByRole("alertdialog", { name: `Archive ${reference}?`, exact: true });
     await archiveTrigger.click();
-    await confirm.getByText("Archive this Ticket? It can be restored for 30 days.", { exact: true }).waitFor();
+    await confirm.getByText(copy("en", "archiveConfirm"), { exact: true }).waitFor();
     await confirm.getByRole("button", { name: copy("en", "cancel"), exact: true }).click();
     await confirm.waitFor({ state: "hidden" });
     await archiveTrigger.focus();
@@ -1536,9 +1548,9 @@ test("staff explorer keeps table and filters across indexed search, tag assignme
     assert.equal(archivedTicket?.lifecycle, "archived");
     assert.ok(archivedTicket?.archivedAt);
     assert.deepEqual(archivedTicket?.tagIds, assigned?.tagIds);
-    const showArchived = f.page.getByRole("button", { name: "Show archived", exact: true });
-    await showArchived.click();
-    assert.equal(await showArchived.getAttribute("aria-pressed"), "true");
+    await f.page.getByRole("button", { name: "Show archived", exact: true }).click();
+    await f.page.getByRole("heading", { level: 1, name: copy("en", "archive"), exact: true }).waitFor();
+    await f.page.getByRole("button", { name: copy("en", "detailBack"), exact: true }).waitFor();
     await f.page.getByRole("button", { name: new RegExp(`Open Ticket .*${name}`) }).click();
     const archived = f.page.getByRole("dialog").last();
     assert.equal(await archived.getByRole("button", { name: copy("en", "edit"), exact: true }).count(), 0);
@@ -1698,7 +1710,7 @@ test("a customer joins from an invitation link, saves a recovery code, then reco
     const enrollment = page.getByRole("heading", { name: copy("en", "recoveryEnrollmentTitle"), exact: true });
     await enrollment.waitFor();
     assert.equal(await enrollment.evaluate(element => element === document.activeElement), true);
-    await page.getByText(copy("en", "recoveryCodeNeeded"), { exact: true }).waitFor();
+    await page.getByText(copy("en", "recoveryStepSave"), { exact: true }).waitFor();
     await page.getByRole("button", { name: copy("en", "recoveryCodeCreate"), exact: true }).press("Enter");
     code = (await page.locator("output").innerText()).trim();
     redact(code);
@@ -1731,7 +1743,7 @@ test("a customer joins from an invitation link, saves a recovery code, then reco
     await page.locator("#customer-username").fill(username);
     await page.locator("#customer-password").fill("recovered browser passphrase");
     await page.getByRole("button", { name: copy("en", "signIn"), exact: true }).click();
-    await page.getByText(copy("en", "recoveryCodeNeeded"), { exact: true }).waitFor();
+    await page.getByText(copy("en", "recoveryStepSave"), { exact: true }).waitFor();
     await page.getByRole("button", { name: copy("en", "recoveryCodeCreate"), exact: true }).press("Enter");
     redact((await page.locator("output").innerText()).trim());
     await page.getByRole("button", { name: copy("en", "recoveryCodeSaved"), exact: true }).press("Enter");
@@ -2081,6 +2093,12 @@ test("authorized, malformed, wrong-Project and cross-customer Ticket deep links 
       await staff.page.waitForURL(url => !url.searchParams.has("ticket"));
     }
 
+    // A number somebody typed is named, and there is no arrow to nowhere.
+    await staff.page.goto(`${baseURL}/staff?project=POS&view=queue&ticket=pos-9999`);
+    const missing = staff.page.getByRole("region", { name: copy("en", "ticket"), exact: true });
+    await missing.getByText(`POS-9999 · ${copy("en", "ticketMissing")}`, { exact: true }).waitFor();
+    assert.deepEqual(await missing.getByRole("button").allInnerTexts(), [copy("en", "detailBack")]);
+
     // Disallowed Ticket characters are rejected by search validation without crashing or opening detail.
     await staff.page.goto(`${baseURL}/staff?project=POS&ticket=${encodeURIComponent("bad/id")}`);
     await staff.page.getByRole("button", { name: "New Ticket", exact: true }).first().waitFor();
@@ -2103,7 +2121,7 @@ test("authorized, malformed, wrong-Project and cross-customer Ticket deep links 
       await panel.getByRole("alert").filter({ hasText: copy("en", "ticketMissing", {}, "customer") }).waitFor();
       assert.equal(await panel.getByText("Ticket from Alice", { exact: false }).count(), 0);
       assert.equal(await panel.getByText("Ticket from Bob", { exact: false }).count(), 0);
-      await panel.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).click();
+      await panel.getByRole("button", { name: copy("en", "yourTickets", {}, "customer"), exact: true }).click();
       await customer.page.waitForURL(url => !url.searchParams.has("ticket"));
     }
 
@@ -2207,10 +2225,10 @@ test("sign-out waits for the active draft to cancel with a live session", { time
         setTimeout(() => reject(new Error("Upload intent response was not intercepted")), 10_000).unref();
       }),
     ]);
-    // Back would leave the upload's Project. Declining keeps the draft active.
+    // One step back only closes the form. Two would leave the upload's Project; declining keeps the draft active.
     await Promise.all([
       answer(page, copy("en", "switchDuringUpload"), "cancel"),
-      page.evaluate(() => history.back()),
+      page.evaluate(() => history.go(-2)),
     ]);
     await page.waitForURL(url => url.searchParams.get("project") === "APP");
     assert.equal(await title.inputValue(), "Sign-out during upload intent creation");

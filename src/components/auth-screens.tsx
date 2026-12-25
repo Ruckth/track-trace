@@ -13,14 +13,13 @@ import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
-import { Surface } from "@/components/ui/surface";
 import { APP_PATHS } from "@/lib/app-routes";
 import { errorMessageKey, localizeError, useI18n, type TranslationKey } from "@/lib/i18n";
 import { checkNewPassword } from "../../shared/password-policy";
 import { readFragmentSecret } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
-const authLinkClass = "flex min-h-control items-center justify-center rounded-lg text-sm font-medium text-primary underline underline-offset-4 hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const authLinkClass = "flex min-h-control w-fit items-center rounded-lg text-sm font-medium text-primary underline underline-offset-4 hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /** Errors returned as data (not thrown) use the same localized codes. */
 function userErrorMessage(error: string, t: ReturnType<typeof useI18n>["t"]) {
@@ -58,15 +57,15 @@ function AuthLayout({
     if (!document.activeElement?.closest('[role="alert"], [role="status"], button[autofocus]')) heading.current?.focus({ preventScroll: true });
   }, []);
   return (
-    <main className="aurora-canvas grid min-h-screen place-items-center px-3 py-4 sm:px-4 sm:py-12">
-      <Surface level="panel" className="w-full max-w-md overflow-hidden p-0 sm:p-0">
+    <main className="grid min-h-screen place-items-center px-3 py-4 sm:px-4 sm:py-12">
+      <div className="w-full max-w-md">
         <div className="space-y-3 p-4 pb-2 sm:p-6 sm:pb-3">
           <div className="flex items-center justify-between gap-3">
             <ProductWordmark />
             <LanguageSelector language={language} onChange={setLanguage} />
           </div>
           <div>
-            <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold leading-7 tracking-tight">{title}</h1>
+            <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold leading-7 tracking-tight outline-none">{title}</h1>
             {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
           </div>
         </div>
@@ -74,9 +73,14 @@ function AuthLayout({
           {children}
           <PrivacyNoticeLink />
         </div>
-      </Surface>
+      </div>
     </main>
   );
+}
+
+/** The way on from a message that ends a page. */
+function NoticeLink({ href, children }: { href: string; children: ReactNode }) {
+  return <Button asChild variant="outline" size="sm"><a href={href}>{children}</a></Button>;
 }
 
 export function PasswordInput(props: ComponentProps<typeof Input>) {
@@ -93,7 +97,7 @@ export function PasswordInput(props: ComponentProps<typeof Input>) {
 }
 
 function SubmitButton({ busy, disabled, idle, working }: { busy: boolean; disabled?: boolean; idle: string; working: string }) {
-  return <Button busy={busy} className="w-full" disabled={disabled}>
+  return <Button busy={busy} disabled={disabled}>
     {busy ? working : idle}
   </Button>;
 }
@@ -106,7 +110,7 @@ function previewUsername(value: string) {
 const LOCAL_FIXTURE_SIGN_IN = import.meta.env?.VITE_LOCAL_FIXTURE_SIGN_IN === "true";
 
 /** Staff sign in only with Google; the invitation decides who joins the team. */
-function ClerkSignIn({ invitation, customerPath }: { invitation?: string; customerPath?: string }) {
+function ClerkSignIn({ invitation, customerPath, label = "continueWithGoogle" }: { invitation?: string; customerPath?: string; label?: TranslationKey }) {
   const { t } = useI18n();
   const { signIn, flowError } = useGoogleSignIn();
   const fixture = useLocalFixtureSignIn();
@@ -138,14 +142,13 @@ function ClerkSignIn({ invitation, customerPath }: { invitation?: string; custom
   return <div className="space-y-3">
     {flowError ? <Notice>{t("googleFlowFailed")}</Notice> : null}
     {error ? <Notice>{t(error)}</Notice> : null}
-    <Button busy={busy} type="button" className="w-full" onClick={() => void start()}>
-      {t("continueWithGoogle")}
+    <Button busy={busy} type="button" onClick={() => void start()}>
+      {t(label)}
     </Button>
-    <p className="text-sm text-muted-foreground">{t("googleRedirectHint")}</p>
-    {LOCAL_FIXTURE_SIGN_IN && !customerPath ? <div className="space-y-2 rounded-xl border border-dashed border-border/80 bg-card/55 p-3">
+    {LOCAL_FIXTURE_SIGN_IN && !customerPath ? <div className="space-y-2 border-t pt-3">
       <p className="text-sm font-medium">{t("localFixtureSignIn")}</p>
       <p className="text-xs text-muted-foreground">{t("localFixtureHint")}</p>
-      {["owner@local.test", "staff@local.test"].map(email => <Button key={email} type="button" variant="outline" className="w-full" disabled={busy} onClick={() => void local(email)}>{email}</Button>)}
+      {["owner@local.test", "staff@local.test"].map(email => <Button key={email} type="button" variant="outline" disabled={busy} onClick={() => void local(email)}>{email}</Button>)}
     </div> : null}
   </div>;
 }
@@ -210,7 +213,7 @@ function FixtureCustomerSignIn({ onForgotPassword, onReturnToJoin, initialUserna
     {onReturnToJoin ? <a className={authLinkClass} href={APP_PATHS.customerJoin} onClick={event => followAuthLink(event, () => onReturnToJoin(username))}>{t("backToInvitation")}</a> : null}
     <a className={authLinkClass}
       href={APP_PATHS.customerRecover} onClick={event => followAuthLink(event, onForgotPassword)}>{t("forgotPassword")}</a>
-    <p className="text-center text-sm text-muted-foreground">{t("customerSignUpDescription")}</p>
+    <p className="text-sm text-muted-foreground">{t("customerSignUpDescription")}</p>
     <a className={authLinkClass} href={APP_PATHS.staffLogin}>{t("staffSignIn")}</a>
   </AuthLayout>;
 }
@@ -262,13 +265,16 @@ export function CustomerJoinPage({ invitation, signedInAs, onSignOut, onExisting
   const [error, setError] = useState<TranslationKey | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (!invitation) return <AuthLayout title={t("customerSignUp")}><Notice tone="info">{t("joinNeedsInvite")}</Notice></AuthLayout>;
+  // Without a usable invitation there is still somewhere to go.
+  const onward = signedInAs === "customer" ? <NoticeLink href={APP_PATHS.customerHome}>{t("yourTickets")}</NoticeLink>
+    : !signedInAs && <NoticeLink href={APP_PATHS.customerLogin}>{t("signIn")}</NoticeLink>;
+  if (!invitation) return <AuthLayout title={t("customerSignUp")}><Notice tone="info" action={onward}>{t("joinNeedsInvite")}</Notice></AuthLayout>;
   // Redeeming the link invalidates the live preview before the workspace opens.
   if (busy && preview?.status !== "ready") return <AuthLayout title={t("customerSignUp")}>
     <Loading label={t("joiningProject")} />
   </AuthLayout>;
   if (preview === undefined) return <AuthLayout title={t("customerSignUp")}><Loading label={t("loadingWorkspace")} /></AuthLayout>;
-  if (preview.status !== "ready") return <AuthLayout title={t("customerSignUp")}><Notice focus>{userErrorMessage(preview.status, t)}</Notice></AuthLayout>;
+  if (preview.status !== "ready") return <AuthLayout title={t("customerSignUp")}><Notice focus action={onward}>{userErrorMessage(preview.status, t)}</Notice></AuthLayout>;
   const project = preview.projectName;
   // Open the Project just joined, not whichever one the workspace last showed.
   const done = () => onDone(preview.projectKey);
@@ -290,14 +296,14 @@ export function CustomerJoinPage({ invitation, signedInAs, onSignOut, onExisting
     </AuthLayout>;
   }
   if (!signedInAs && !LOCAL_FIXTURE_SIGN_IN) return <AuthLayout title={t("joinTitle", { project })}>
-    <ClerkSignIn customerPath={APP_PATHS.customerJoin} />
+    <ClerkSignIn customerPath={APP_PATHS.customerJoin} label="joinContinue" />
     <a className={authLinkClass} href={APP_PATHS.customerLogin} onClick={event => followAuthLink(event, () => onExistingAccount(""))}>{t("haveAccountQuestion")}</a>
   </AuthLayout>;
   if (signedInAs === "staff") {
     return <AuthLayout title={t("joinTitle", { project })}>
       <Notice tone="info">{t("joinSwitchAccount")}</Notice>
       {error ? <Notice focus>{t(error)}</Notice> : null}
-      <Button className="w-full" variant="outline" onClick={() => void switchAccount()}>{t("signOut")}</Button>
+      <Button variant="outline" onClick={() => void switchAccount()}>{t("signOut")}</Button>
     </AuthLayout>;
   }
   async function switchAccount() {
@@ -321,9 +327,9 @@ export function CustomerJoinPage({ invitation, signedInAs, onSignOut, onExisting
       {viewer.alreadyMember ? <Notice tone="info">{t("joinAlreadyMember", { project })}</Notice> : <p className="text-sm">{t("joinAsCustomer", { project, username: viewer.username })}</p>}
       {error ? <Notice focus>{t(error)}</Notice> : null}
       {viewer.alreadyMember
-        ? <Button className="w-full" autoFocus onClick={done}>{t("openWorkspace")}</Button>
-        : <Button busy={busy} className="w-full" autoFocus onClick={() => void onJoin()}>{t("joinAction")}</Button>}
-      <Button className="w-full" variant="ghost" onClick={() => void switchAccount()}>{t("signOut")}</Button>
+        ? <Button autoFocus onClick={done}>{t("openWorkspace")}</Button>
+        : <Button busy={busy} autoFocus onClick={() => void onJoin()}>{t("joinAction")}</Button>}
+      <Button variant="ghost" onClick={() => void switchAccount()}>{t("signOut")}</Button>
     </AuthLayout>;
   }
 
@@ -396,8 +402,7 @@ function FixtureRecovery({ onSignIn }: { onSignIn: () => void }) {
   return <AuthLayout title={t("recoverTitle")} description={t("recoverDescription")}>
     {done ? <>
       <Notice tone="info" focus>{t("recoverSuccess")}</Notice>
-      <a className="flex min-h-control items-center justify-center rounded-xl bg-primary text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        href={APP_PATHS.customerLogin} onClick={event => followAuthLink(event, onSignIn)}>{t("signIn")}</a>
+      <Button asChild><a href={APP_PATHS.customerLogin} onClick={event => followAuthLink(event, onSignIn)}>{t("signIn")}</a></Button>
     </> : <form className="space-y-4" onSubmit={onSubmit}>
       <Field id="recover-username" label={t("username")}>
         <Input id="recover-username" autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={event => setUsername(event.target.value)} />
@@ -422,7 +427,7 @@ function InvitationAccepted({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const { t } = useI18n();
   return <AuthLayout title={t("staffInviteTitle")}>
     <Notice tone="info">{t("inviteAccepted")}</Notice>
-    <Button className="w-full" onClick={() => {
+    <Button onClick={() => {
       sessionStorage.removeItem(staffInviteAcceptedKey);
       void onSignOut();
     }}>{t("continueWithGoogle")}</Button>
@@ -440,7 +445,7 @@ export function StaffInvitePage({ pending, onSignOut }: { pending: boolean; onSi
   });
   useEffect(() => { if (pending) sessionStorage.removeItem(staffInviteStorageKey); }, [pending]);
   if (accepted) return <InvitationAccepted onSignOut={onSignOut} />;
-  if (!invitation) return <AuthLayout title={t("staffInviteTitle")}><Notice>{t("inviteNotFound")}</Notice></AuthLayout>;
+  if (!invitation) return <AuthLayout title={t("staffInviteTitle")}><Notice action={!pending && <NoticeLink href={APP_PATHS.staffLogin}>{t("signIn")}</NoticeLink>}>{t("inviteNotFound")}</Notice></AuthLayout>;
   if (!pending) {
     return <AuthLayout title={t("staffInviteTitle")} description={t("staffInviteDescription")}>
       <ClerkSignIn invitation={invitation} />
@@ -462,7 +467,7 @@ function PendingInvitation({ invitation, onSignOut }: { invitation: string; onSi
   if (preview.status === "WRONG_GOOGLE_ACCOUNT") {
     return <AuthLayout title={t("staffInviteTitle")}>
       <Notice>{t("staffInviteWrongAccount", { invited: preview.invitedEmail, email: preview.signedInEmail ?? "" })}</Notice>
-      <Button className="w-full" variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
+      <Button variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
     </AuthLayout>;
   }
   if (preview.status !== "ready") return <AuthLayout title={t("staffInviteTitle")}><Notice>{userErrorMessage(preview.status, t)}</Notice></AuthLayout>;
@@ -496,8 +501,8 @@ function PendingInvitation({ invitation, onSignOut }: { invitation: string; onSi
         <Input id="invite-code" className="font-mono" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={event => setCode(event.target.value)} autoFocus />
       </Field>
       <SubmitButton busy={busy} disabled={code.trim().length < 8} idle={t("acceptInvite")} working={t("signingIn")} />
-    </form> : <Button busy={busy} className="w-full" onClick={() => void onSend()}>{t("sendCode")}</Button>}
-    <Button className="w-full" variant="ghost" onClick={() => void onSignOut()}>{t("signOut")}</Button>
+    </form> : <Button busy={busy} onClick={() => void onSend()}>{t("sendCode")}</Button>}
+    <Button variant="ghost" onClick={() => void onSignOut()}>{t("signOut")}</Button>
   </AuthLayout>;
 }
 
@@ -508,17 +513,17 @@ export function PendingIdentityPage({ customer, email, googleSubject, onSignOut 
   const { t } = useI18n();
   if (customer) return <AuthLayout title={t("pendingCustomerTitle")}>
     <p className="text-sm">{t("pendingCustomerDescription", { email: email ?? "" })}</p>
-    <Button className="w-full" variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
+    <Button variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
   </AuthLayout>;
   return <AuthLayout title={t("pendingTitle")}>
     <p className="text-sm">{t("pendingDescription", { email: email ?? "" })}</p>
     {googleSubject ? <div className="space-y-2">
       <p className="text-sm">{t("pendingGoogleAccount")}</p>
-      <dl className="aurora-ticket grid gap-1 p-3 text-sm">
+      <dl className="grid gap-1 border-y py-3 text-sm">
         <dt className="font-medium">{t("googleVerifiedEmail")}</dt><dd className="break-all">{email}</dd>
         <dt className="font-medium">{t("googleSubject")}</dt><dd className="break-all font-mono">{googleSubject}</dd>
       </dl>
     </div> : null}
-    <Button className="w-full" variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
+    <Button variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
   </AuthLayout>;
 }

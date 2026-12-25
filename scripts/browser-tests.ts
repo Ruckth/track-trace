@@ -62,11 +62,13 @@ async function main() {
       // Composer tests take roughly as long as the remaining workflows once the
       // smaller suites and Explorer are included with the composer.
       const customerQueue = "tests/browser/customer-queue.test.ts";
-      // Runs after the other suites: it adds Projects of its own.
+      // These run after the other suites: they add Projects of their own.
       const customerQuestions = "tests/browser/customer-questions.test.ts";
+      const ownerSetup = "tests/browser/owner-setup.test.ts";
       const files = suite === "customer-queue" ? [customerQueue, customerQuestions] : [
         ...(suite !== "workspace" ? [
           "tests/browser/workflows-composer.test.ts",
+          "tests/browser/composer-sending.test.ts",
           "tests/browser/accessibility.test.ts",
           "tests/browser/routing.test.ts",
           "tests/browser/components.test.ts",
@@ -80,7 +82,7 @@ async function main() {
           "tests/browser/page-worker.test.ts",
           "tests/browser/page-tools.test.ts",
         ] : []),
-        ...(suite !== "composer" ? ["tests/browser/workflows.test.ts", "tests/browser/staff-questions.test.ts", "tests/browser/steps.test.ts", "tests/browser/ticket-key.test.ts", "tests/browser/line.test.ts", "tests/browser/ticket-pages.test.ts", customerQueue, customerQuestions] : []),
+        ...(suite !== "composer" ? ["tests/browser/workflows.test.ts", "tests/browser/staff-questions.test.ts", "tests/browser/steps.test.ts", "tests/browser/ticket-key.test.ts", "tests/browser/line.test.ts", "tests/browser/ticket-pages.test.ts", customerQueue, customerQuestions, "tests/browser/app-look.test.ts", "tests/browser/staff-queue.test.ts", ownerSetup] : []),
         // Before/after screenshots of real routes run only when a label is given.
         ...(suite !== "workspace" && process.env.EVIDENCE_LABEL ? ["tests/browser/evidence.test.ts"] : []),
       ];

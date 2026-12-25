@@ -1,4 +1,4 @@
-import { BellRing, Braces, Check, ChevronRight, CircleSlash, Eye, EyeOff, FileCode2, Lock, PenLine, Pencil, Plus, ThumbsUp } from "lucide-react";
+import { BellRing, Check, ChevronRight, CircleSlash, Copy, Eye, EyeOff, FileCode2, Lock, PenLine, Pencil, Plus, ThumbsUp } from "lucide-react";
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
@@ -33,10 +33,15 @@ const Facts = ({ children }: { children: ReactNode }) => <div className="flex mi
  * Customer questions in the staff Ticket detail. A new set starts at the end of the
  * Ticket's facts; what was asked and answered follows the Ticket's own words.
  */
-export function StaffAsks({ ticket, facts, children }: { ticket: Ticket; facts: ReactNode; children: ReactNode }) {
-  const plain = <><Facts>{facts}</Facts>{children}</>;
+export function StaffAsks({ ticket, facts, lastChange, children }: {
+  ticket: Ticket; facts: ReactNode;
+  /** Ends the facts: it comes and goes, and the rest stays where it is. */
+  lastChange?: ReactNode;
+  children: ReactNode;
+}) {
+  const plain = <><Facts>{facts}{lastChange}</Facts>{children}</>;
   if (!ticket.hasCustomerOwner || ticket.lifecycle !== "active") return plain;
-  return <Quiet key={ticket._id} fallback={plain}><AskBlock ticket={ticket} facts={facts}>{children}</AskBlock></Quiet>;
+  return <Quiet key={ticket._id} fallback={plain}><AskBlock ticket={ticket} facts={facts} lastChange={lastChange}>{children}</AskBlock></Quiet>;
 }
 
 function useNow() {
@@ -48,7 +53,7 @@ function useNow() {
   return now;
 }
 
-function AskBlock({ ticket, facts, children }: { ticket: Ticket; facts: ReactNode; children: ReactNode }) {
+function AskBlock({ ticket, facts, lastChange, children }: { ticket: Ticket; facts: ReactNode; lastChange?: ReactNode; children: ReactNode }) {
   const { t } = useI18n();
   const copy = useStaffQuestionCopy();
   const asks = useStaffAskList(ticket._id);
@@ -88,16 +93,16 @@ function AskBlock({ ticket, facts, children }: { ticket: Ticket; facts: ReactNod
 
   const shownDrafts = resolved ? [] : drafts;
   return <>
-    <Facts>{facts}{canCreate && <Button type="button" size="sm" variant="ghost" className="px-1.5 text-primary" ref={create}
-      onClick={() => setEditor({ content: emptyContent() })}><Plus aria-hidden />{copy.questions}</Button>}</Facts>
+    <Facts>{facts}{canCreate && <Button type="button" size="sm" variant="text" ref={create}
+      onClick={() => setEditor({ content: emptyContent() })}><Plus aria-hidden />{copy.questions}</Button>}{lastChange}</Facts>
     {children}
     {(confirmed || open.length > 0 || answered.length > 0 || shownDrafts.length > 0) && <section ref={section} tabIndex={-1} aria-label={copy.questions} className="space-y-2 outline-none">
       {confirmed && <p role="status" className="flex items-center gap-1.5 text-control font-medium text-tone-emerald"><ThumbsUp aria-hidden className="size-4 shrink-0" />{copy.confirmedFix}</p>}
       {open.map(ask => <OpenAsk key={ask.id} ask={ask} ticket={ticket} now={now} onWithdrawn={leaveAsk} />)}
-      {shownDrafts.map(ask => ask.pageId ? <div key={ask.id} className={cn(askLine, "flex min-h-control items-center gap-2 border-dashed border-border text-control")}>
+      {shownDrafts.map(ask => ask.pageId ? <div key={ask.id} className={cn(askLine, "flex min-h-control items-center gap-2 border-dashed text-control")}>
         <FileCode2 aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         <p className="min-w-0 flex-1"><span className="line-clamp-1">{ask.title}</span><span className="block text-xs text-muted-foreground">{copy.withPage(ask.questionCount)}</span></p>
-      </div> : <button key={ask.id} type="button" className={cn(askLine, "flex min-h-control w-full items-center gap-2 border-dashed border-border text-left text-control hover:bg-field focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring")}
+      </div> : <button key={ask.id} type="button" className={cn(askLine, "flex min-h-control w-full items-center gap-2 border-dashed text-left text-control hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring")}
         aria-busy={opening === ask.id || undefined} onClick={() => { void continueDraft(ask.id); }}>
         <Pencil aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate">{ask.title || copy.questionCount(ask.questionCount)}</span>
@@ -116,6 +121,7 @@ function AskBlock({ ticket, facts, children }: { ticket: Ticket; facts: ReactNod
 
 /** A question set hangs on a colored line: amber while it waits, green once it is answered. */
 const askLine = "min-w-0 rounded-r-md border-l-2 ps-2.5";
+const askAction = "px-1.5 text-muted-foreground aria-disabled:opacity-60";
 
 function OpenAsk({ ask, ticket, now, onWithdrawn }: { ask: StaffAsk; ticket: Ticket; now: number; onWithdrawn: () => void }) {
   const { t } = useI18n();
@@ -135,21 +141,20 @@ function OpenAsk({ ask, ticket, now, onWithdrawn }: { ask: StaffAsk; ticket: Tic
     setBusy(false);
   }
 
-  return <article aria-label={ask.title} className={cn(askLine, "flex items-center gap-1 border-tone-amber")}>
-    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-      <p className="line-clamp-2 min-w-0 text-control font-medium"><span className="sr-only">{copy.waiting}</span> {ask.title}</p>
-      <span className="flex flex-wrap items-center gap-1">
-        {ask.seenAt === undefined ? <Chip icon={EyeOff}>{copy.notSeen}</Chip> : <Chip tone="emerald" icon={Eye}>{copy.seen}</Chip>}
-        {ask.neededBy !== undefined && <NeededBy at={ask.neededBy} />}
-        {reminded && <Chip icon={BellRing}>{copy.reminded}</Chip>}
-      </span>
-    </div>
-    <IconButton label={reminded ? copy.reminded : copy.remind} aria-disabled={reminded || busy || undefined}
-      onClick={() => { if (!reminded) void run(() => actions.remind({ id: ask.id }), copy.reminderSent); }}><BellRing aria-hidden /></IconButton>
-    <IconButton label={copy.withdraw} aria-disabled={busy || undefined} onClick={() => { void run(async () => {
-      await change("withdrawn", () => actions.withdraw({ id: ask.id }), ({ version, withdrawnAt }) => actions.undoWithdraw({ id: ask.id, expectedVersion: version, withdrawnAt }));
-      onWithdrawn();
-    }); }}><CircleSlash aria-hidden /></IconButton>
+  return <article aria-label={ask.title} className={cn(askLine, "flex flex-wrap items-center gap-x-2 gap-y-1 border-tone-amber")}>
+    {/* On a phone the question has the line; what is known and what can be done share the next. */}
+    <p className="line-clamp-2 min-w-0 text-control font-medium max-sm:basis-full"><span className="sr-only">{copy.waiting}</span> {ask.title}
+      {ask.questionCount > 1 && <span className="whitespace-nowrap font-normal text-muted-foreground"> · {copy.questionCount(ask.questionCount)}</span>}</p>
+    {ask.seenAt === undefined ? <Chip icon={EyeOff}>{copy.notSeen}</Chip> : <Chip tone="emerald" icon={Eye}>{copy.seen}</Chip>}
+    {ask.neededBy !== undefined && <NeededBy at={ask.neededBy} />}
+    <span className="flex flex-wrap items-center sm:ms-auto">
+      <Button type="button" size="sm" variant="ghost" className={askAction} aria-disabled={reminded || busy || undefined}
+        onClick={() => { if (!reminded) void run(() => actions.remind({ id: ask.id }), copy.reminderSent); }}><BellRing aria-hidden />{reminded ? copy.reminded : copy.remind}</Button>
+      <Button type="button" size="sm" variant="ghost" className={askAction} aria-disabled={busy || undefined} onClick={() => { void run(async () => {
+        await change("withdrawn", () => actions.withdraw({ id: ask.id }), ({ version, withdrawnAt }) => actions.undoWithdraw({ id: ask.id, expectedVersion: version, withdrawnAt }));
+        onWithdrawn();
+      }); }}><CircleSlash aria-hidden />{copy.withdraw}</Button>
+    </span>
   </article>;
 }
 
@@ -190,7 +195,7 @@ function AnsweredAsk({ ask, collapsed }: { ask: StaffAsk; collapsed: boolean }) 
     {unsure > 0 && <Chip tone="amber">{copy.notSure}{unsure > 1 ? ` · ${unsure}` : ""}</Chip>}
     {ask.locked && <Chip icon={Lock}>{copy.locked}</Chip>}
   </span>;
-  const copyButton = content && <IconButton size="sm" className="text-muted-foreground" label={copy.copyJson} onClick={copyJson}><Braces aria-hidden /></IconButton>;
+  const copyButton = content && <IconButton size="sm" className="text-muted-foreground" label={copy.copyJson} onClick={copyJson}><Copy aria-hidden /></IconButton>;
   const body = content ? <ol className="space-y-1.5">
     {content.questions.map((question, at) => <AnswerSummary key={question.id} number={content.questions.length > 1 ? at + 1 : undefined}
       question={question} answer={content.answers?.find(item => item.questionId === question.id)} />)}

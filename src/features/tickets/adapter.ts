@@ -1,6 +1,6 @@
 import type { TicketAssignmentFilter } from "../../../shared/ticket-routing";
 import { useEffect, useMemo } from "react";
-import { mergeQueueLanes } from "@/lib/staff-ticket-queue";
+import { mergeQueueLanes } from "@/lib/queue-lanes";
 import { useStaffLanes } from "./lane-adapter";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
@@ -97,7 +97,6 @@ export function useStaffTickets(projectId: Id<"projects"> | undefined, view: str
   const page = usePaginatedQuery(api.tickets.pageTickets, projectId && !query && !useLanes ? {
     projectId, lifecycle, status, assignmentFilter,
   } : "skip", { initialNumItems: 20 });
-  const totals = useQuery(api.tickets.laneTotals, projectId && showTotals ? { projectId } : "skip");
   const matches = useQuery(api.tickets.searchTickets, projectId && query && !invalidSearch ? {
     projectId, lifecycle, search: query, status, assignmentFilter, activeOnly: filter === "active" || undefined,
   } : "skip");
@@ -111,9 +110,14 @@ export function useStaffTickets(projectId: Id<"projects"> | undefined, view: str
     return useLanes ? mergeQueueLanes(visibleStatuses.flatMap(lane => rows[lane])) : [];
   }, [useLanes, visibleStatuses, newRows, acknowledged, inProgress, waiting, done]);
   const rows = query ? matches?.matches ?? laneRows : useLanes ? laneRows : page.results;
+  const loading = query ? matches === undefined : pages.some(page => page.status === "LoadingFirstPage");
+  // An empty list with nothing narrowing it is either a finished queue or a Project without any Ticket. Only the totals can tell.
+  const bare = !loading && !rows.length && !query && !assignmentFilter && (filter === "active" || filter === "all");
+  const totals = useQuery(api.tickets.laneTotals, projectId && (showTotals || bare) ? { projectId } : "skip");
   return {
-    lanes, enabledLanes, visibleStatuses, totals, invalidSearch, items: rows,
-    loading: query ? matches === undefined : pages.some(page => page.status === "LoadingFirstPage"),
+    lanes, enabledLanes, visibleStatuses, totals: showTotals ? totals : undefined, invalidSearch, items: rows,
+    loading: loading || bare && totals === undefined,
+    noTickets: bare && totals !== undefined && !Object.values(totals).some(count => count > 0),
     hasMore: pages.some(page => page.status === "CanLoadMore" || page.status === "LoadingMore"),
     loadingMore: pages.some(page => page.status === "LoadingMore"),
     loadMore: () => pages.forEach(page => { if (page.status === "CanLoadMore") page.loadMore(20); }),

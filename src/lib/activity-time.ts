@@ -1,9 +1,9 @@
-import type { Language } from "@/lib/i18n";
+import { clockOptions, type Language } from "@/lib/language";
 
 const DAY = 86_400_000;
 const formatters: Partial<Record<string, Intl.DateTimeFormat>> = {};
 function format(language: Language, kind: "time" | "day" | "year", timestamp: number) {
-  const options: Intl.DateTimeFormatOptions = kind === "time" ? { hour: "2-digit", minute: "2-digit" }
+  const options: Intl.DateTimeFormatOptions = kind === "time" ? clockOptions(language)
     : kind === "day" ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" };
   return (formatters[`${language}-${kind}`] ??= new Intl.DateTimeFormat(language === "th" ? "th-TH" : "en-US", options)).format(timestamp);
 }

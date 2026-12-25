@@ -3,17 +3,17 @@ import { CircleAlert, CircleCheck, Info, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const tones = {
-  error: { icon: CircleAlert, className: "border-destructive/25 bg-destructive/10 [&>svg]:text-destructive" },
-  warning: { icon: TriangleAlert, className: "border-tone-amber/30 bg-tone-amber/10 [&>svg]:text-tone-amber" },
-  success: { icon: CircleCheck, className: "border-tone-emerald/30 bg-tone-emerald/10 [&>svg]:text-tone-emerald" },
-  info: { icon: Info, className: "border-border/70 bg-muted/60 [&>svg]:text-muted-foreground" },
+  error: { icon: CircleAlert, className: "border-destructive/50 [&>svg]:text-destructive" },
+  warning: { icon: TriangleAlert, className: "border-tone-amber/50 [&>svg]:text-tone-amber" },
+  success: { icon: CircleCheck, className: "border-tone-emerald/50 [&>svg]:text-tone-emerald" },
+  info: { icon: Info, className: "border-input/60 [&>svg]:text-muted-foreground" },
 };
 
 /** Stable, so the notice takes focus when it appears and not on every render. */
 function focusOnMount(node: HTMLElement | null) { node?.focus(); }
 
 /**
- * One message in the page: an icon, the text and an optional action.
+ * One message in the page: a thin line around it, a coloured icon, the text and an optional action.
  * Errors interrupt as an alert; the other tones wait as a status. Pass `role` to change that.
  */
 export function Notice({ tone = "error", action, focus = false, className, children, ...props }: ComponentProps<"div"> & {

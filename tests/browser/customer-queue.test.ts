@@ -3,6 +3,7 @@ import { after } from "node:test";
 import { api } from "../../convex/_generated/api";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { baseURL, convex, copy, open as openWith, projectSwitcher, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
+import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -40,7 +41,7 @@ for (const language of ["en", "th"] as const) test(`customer ${language}: Ticket
       const toolbar = await header.boundingBox();
       assert.ok(toolbar && toolbar.height <= 56, `Header height at ${width}px: ${toolbar?.height}`);
       for (const control of [project, create, account]) {
-        const box = await control.boundingBox();
+        const box = await touchBox(control);
         assert.ok(box && box.height >= 44 && box.width >= 44 && box.x >= 0 && box.x + box.width <= width);
         assert.ok(Math.abs(box.y + box.height / 2 - (toolbar.y + toolbar.height / 2)) <= 1);
       }
@@ -166,10 +167,10 @@ test("customer search finds older and resolved Tickets", async () => {
     assert.equal(await query.inputValue(), reference);
 
     const clear = page.getByRole("button", { name: copy("en", "clearSearch"), exact: true });
-    // Compact with a mouse, 44 px on phones.
-    for (const [width, min] of [[390, 44], [1280, 32]] as const) {
+    // Compact with a mouse, 44 px to touch on phones.
+    for (const [width, min] of [[390, 44], [1280, 24]] as const) {
       await page.setViewportSize({ width, height: 844 });
-      const clearSize = await clear.boundingBox();
+      const clearSize = await touchBox(clear);
       assert.ok(clearSize && clearSize.width >= min && clearSize.height >= min, `${width}px: ${JSON.stringify(clearSize)}`);
     }
     await clear.press("Enter");

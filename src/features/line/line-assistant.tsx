@@ -12,58 +12,24 @@ import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
-import { Surface } from "@/components/ui/surface";
+import { Section } from "@/components/ui/section";
 import { Textarea } from "@/components/ui/textarea";
 import { currentNotices } from "@/features/tickets/operation-notices";
 import { HeldAction, useSecondsLeft } from "@/lib/held-action";
+import { useI18n } from "@/lib/i18n";
 import type { ProjectSummary } from "@/lib/types";
 import {
   useLineAiReplies, useLineAiReviewActions, useLineAiReviews, useLineAiSettings, useLineAiSetupActions, type LineAiDraft,
 } from "./adapters/convex";
+import { useLineCopy, type LineCopy } from "./line-copy";
 
 export const providerNames = {
   gemini: "Google Gemini", openrouter: "OpenRouter", claude: "Anthropic Claude", openai: "OpenAI",
 } as const;
 type Provider = keyof typeof providerNames;
 
-const errors: Record<string, string> = {
-  LINE_AI_KEY_INVALID: "The provider rejected the API key. Check its permissions.",
-  LINE_AI_KEY_REJECTED: "The provider rejected the API key. Check its permissions.",
-  LINE_AI_REQUEST_REJECTED: "The provider rejected the request. Check the model access for this key.",
-  LINE_AI_QUOTA_EXCEEDED: "The provider reported a billing or quota limit.",
-  LINE_AI_RATE_LIMITED: "The provider is rate-limiting requests. Try again shortly.",
-  LINE_AI_PROVIDER_UNAVAILABLE: "The provider is unavailable. Try again shortly.",
-  LINE_AI_RESPONSE_INVALID: "The provider did not pass the text, image and PDF check.",
-  LINE_AI_DISABLED: "The LINE assistant is disabled on this deployment.",
-  LINE_AI_NOT_CONFIGURED: "Test and save an API key before resuming.",
-  LINE_AI_CONNECTION_CHANGED: "The connection changed while you were testing it. Check the current connection and try again.",
-  LINE_AI_DRAFT_UNAVAILABLE: "This suggestion changed or expired. Open the current suggestion to continue.",
-  LINE_AI_APPROVAL_CONFLICT: "This suggestion was already handled with a different decision. Check recent replies.",
-  LINE_AI_TICKET_NOT_LINKED: "Choose a clarification reply when the Ticket is unavailable in this LINE chat.",
-  LINE_AI_CREATE_DISABLED: "Ticket creation is disabled for this chat.",
-  LINE_AI_REPLY_REQUIRED: "Enter a reply.",
-  LINE_AI_REPLY_TOO_LONG: "Shorten the LINE reply.",
-  LINE_AI_REPLY_UNAVAILABLE: "This reply can no longer be retried.",
-  NAMED_STAFF_REQUIRED: "Sign in with a named staff account to approve this suggestion.",
-  LINE_OWNER_NOT_PROJECT_MEMBER: "Update the chat’s Ticket owner to an active Project member.",
-  VERSION_CONFLICT: "The Ticket changed. Review its latest version before closing it.",
-  REQUIRED_TICKET: "Enter a Ticket title.",
-  TITLE_TOO_LONG: "Shorten the Ticket title.",
-  DESCRIPTION_TOO_LONG: "Shorten the Ticket description.",
-};
-
-const scanWarnings: Record<string, string> = {
-  LINE_AI_ATTACHMENT_UNAVAILABLE: "A file could not be read. Check the chat before continuing.",
-  LINE_AI_KEY_REJECTED: "The provider rejected the Project API key.",
-  LINE_AI_KEY_UNREADABLE: "The saved Project API key could not be opened. Ask an Owner to reconnect it.",
-  LINE_AI_QUOTA_EXCEEDED: "The provider reported a billing or quota limit.",
-  LINE_AI_RATE_LIMITED: "The provider rate-limited this scan.",
-  LINE_AI_DAILY_LIMIT: "This Project reached its daily scan limit.",
-  LINE_AI_REQUEST_REJECTED: "The provider declined this scan.",
-  LINE_AI_RESPONSE_INVALID: "The provider returned a response that could not be used.",
-};
-
 function useLineAiTask() {
+  const copy = useLineCopy();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   /** Returns what went wrong, for a caller whose screen may have closed. */
@@ -73,7 +39,7 @@ function useLineAiTask() {
     try { await task(); }
     catch (failure) {
       const code = failure instanceof ConvexError ? failure.data?.code : undefined;
-      const text = errors[code] ?? "The action could not be completed.";
+      const text = copy.assistantErrors[code] ?? copy.assistantFailed;
       setError(text);
       return text;
     } finally { setBusy(false); }
@@ -86,6 +52,7 @@ type Settings = NonNullable<ReturnType<typeof useLineAiSettings>>;
 export function LineAiSetup({ projectId, settings, owner }: {
   projectId: ProjectSummary["_id"]; settings: Settings; owner: boolean;
 }) {
+  const copy = useLineCopy();
   const { testAndSave, disable, setPaused } = useLineAiSetupActions();
   const connection = settings.connection;
   const [provider, setProvider] = useState<Provider>(settings.connection?.provider ?? "gemini");
@@ -102,58 +69,47 @@ export function LineAiSetup({ projectId, settings, owner }: {
     void run(async () => {
       await testAndSave({ projectId, provider, apiKey });
       form.reset();
-      toast.success("Provider verified and saved");
+      toast.success(copy.providerSaved);
     });
   }
 
-  return <Surface as="section" className="grid gap-3">
+  return <Section as="section" className="grid gap-3">
     <div className="flex flex-wrap items-center gap-2">
-      <h3 className="font-semibold">Project AI connection</h3>
-      <Chip>{connection?.enabled ? "Active" : connection?.keyHint ? "Paused" : "Disconnected"}</Chip>
+      <h3 className="font-semibold">{copy.connection}</h3>
+      <Chip>{copy.connectionStates[connection?.enabled ? "active" : connection?.keyHint ? "paused" : "none"]}</Chip>
     </div>
+    <p className="text-sm text-muted-foreground">{copy.connectionWhat}</p>
     {connection?.keyHint && <p className="text-sm">
       {providerNames[connection.provider]} · {connection.model} · ••••{connection.keyHint}
     </p>}
     {owner && <form className="grid gap-3" onSubmit={submit}>
-      <Field label="Provider">
+      <Field label={copy.provider}>
         <Select value={provider}
           onChange={event => setProvider(event.target.value as Provider)} disabled={busy}>
           {Object.entries(providerNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </Select>
       </Field>
-      <p className="text-sm text-muted-foreground">Model · {settings.models[provider]}</p>
-      <Field label="API key">
+      <p className="text-sm text-muted-foreground">{copy.model(settings.models[provider])}</p>
+      <Field label={copy.apiKey}>
         <Input name="key" type="password" autoComplete="off" required disabled={busy} maxLength={512} />
       </Field>
-      {provider === "gemini" && <p className="text-sm text-muted-foreground">Gemini 4 Neon requires paid Gemini API access.</p>}
+      {provider === "gemini" && <p className="text-sm text-muted-foreground">{copy.geminiPaid}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={busy}>{busy ? "Checking…" : "Test and save"}</Button>
-        {connection?.keyHint && <Button type="button" variant="outline" disabled={busy} onClick={() => setPause(connection.enabled)}>{connection.enabled ? "Pause assistant" : "Resume assistant"}</Button>}
+        <Button type="submit" disabled={busy}>{busy ? copy.checking : copy.testAndSave}</Button>
+        {connection?.keyHint && <Button type="button" variant="outline" disabled={busy} onClick={() => setPause(connection.enabled)}>{connection.enabled ? copy.pauseAssistant : copy.resumeAssistant}</Button>}
         {connection?.keyHint && <Button type="button" variant="ghost" className="text-muted-foreground" disabled={busy}
-          onClick={() => setDisconnecting(connection.revision)}>Disconnect provider</Button>}
+          onClick={() => setDisconnecting(connection.revision)}>{copy.disconnectProvider}</Button>}
       </div>
     </form>}
     {error && <Notice>{error}</Notice>}
-    {connection && <AlertDialog open={disconnecting !== undefined} onOpenChange={open => { if (!open) setDisconnecting(undefined); }} title={`Disconnect ${providerNames[connection.provider]}?`}
-      description={`The API key is deleted and must be entered again to use it.${connection.enabled ? " To stop for a while, pause the assistant instead: the key is kept." : ""}`}
-      confirmLabel="Disconnect" onConfirm={() => void run(async () => { await disable({ projectId, expectedRevision: disconnecting }); })}
-      alternative={connection.enabled ? { label: "Pause assistant", onSelect: () => setPause(true) } : undefined} />}
-  </Surface>;
+    {connection && <AlertDialog open={disconnecting !== undefined} onOpenChange={open => { if (!open) setDisconnecting(undefined); }} title={copy.disconnectTitle(providerNames[connection.provider])}
+      description={`${copy.disconnectBody}${connection.enabled ? ` ${copy.disconnectPause}` : ""}`}
+      confirmLabel={copy.disconnect} onConfirm={() => void run(async () => { await disable({ projectId, expectedRevision: disconnecting }); })}
+      alternative={connection.enabled ? { label: copy.pauseAssistant, onSelect: () => setPause(true) } : undefined} />}
+  </Section>;
 }
 
-const replyStates = {
-  pending: "Reply queued", accepted: "Reply accepted by LINE", unknown: "Reply status unknown",
-  rejected: "Reply rejected by LINE", suppressed: "Reply paused",
-  limited: "LINE reached a limit. Check the rate and message quota before retrying.",
-};
-
 type Mode = "create" | "close" | "clarify";
-const actionNames = { create: "Create and send", close: "Close and send", clarify: "Send reply" };
-const heldText = {
-  create: (seconds: number) => `Creating the Ticket and replying in ${seconds} s`,
-  close: (seconds: number) => `Closing the Ticket and replying in ${seconds} s`,
-  clarify: (seconds: number) => `Replying in ${seconds} s`,
-};
 /** Dismissing erases the message, so it stays a little longer than a reply. */
 const DISMISS_MS = 10_000;
 
@@ -166,10 +122,8 @@ function decisionOn(draftId: string) {
 }
 
 /** What closing ends, for the person who approves it. */
-const stillOpen = ({ unanswered, stepsLeft }: NonNullable<LineAiDraft["target"]>) => [
-  unanswered && `Withdraws ${unanswered} unanswered ${unanswered === 1 ? "question" : "questions"}`,
-  stepsLeft && `${stepsLeft} ${stepsLeft === 1 ? "step" : "steps"} not done`,
-].filter(Boolean);
+const stillOpen = (copy: LineCopy, { unanswered, stepsLeft }: NonNullable<LineAiDraft["target"]>) =>
+  [unanswered && copy.withdraws(unanswered), stepsLeft && copy.stepsLeft(stepsLeft)].filter(Boolean);
 
 /** The reply as LINE shows it: the server puts the Ticket number in, or adds it at the end. */
 function shownReply(reply: string, number?: string) {
@@ -178,6 +132,8 @@ function shownReply(reply: string, number?: string) {
 }
 
 function Suggestion({ draft, projectKey, nextFocus }: { draft: LineAiDraft; projectKey: string; nextFocus: () => HTMLElement | null }) {
+  const copy = useLineCopy();
+  const { formatDate } = useI18n();
   const { approve, dismiss } = useLineAiReviewActions();
   const { error, run } = useLineAiTask();
   const allowed = { create: draft.canCreate, close: !!draft.target, clarify: true };
@@ -231,7 +187,7 @@ function Suggestion({ draft, projectKey, nextFocus }: { draft: LineAiDraft; proj
           : mode === "close" && target ? { type: "close", ticketVersion: target.version, seen: target.open, reply }
             : { type: "clarify", reply },
       });
-      return mode === "clarify" ? "Reply queued" : `${receipt.number} ${mode === "create" ? "created" : "closed"} and reply queued`;
+      return mode === "clarify" ? copy.replyQueued : (mode === "create" ? copy.createdNow : copy.closedNow)(receipt.number ?? "");
     }), { name: mode });
   }
   function dismissSoon() {
@@ -239,57 +195,57 @@ function Suggestion({ draft, projectKey, nextFocus }: { draft: LineAiDraft; proj
     held.start(settle(async () => { await dismiss({ draftId: draft._id }); return undefined; }), { wait: DISMISS_MS, mustRun: false, name: "dismiss" });
   }
 
-  const name = title.trim() || "message";
-  const ends = mode === "close" && draft.target ? stillOpen(draft.target) : [];
+  const name = title.trim() || copy.untitled;
+  const ends = mode === "close" && draft.target ? stillOpen(copy, draft.target) : [];
   return <div ref={root} className="grid gap-3 border-t pt-3">
     {waiting ? <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-      <span role="status" className="sr-only">{doing === "dismiss" ? `Dismissed “${name}”` : `${actionNames[doing]}: waiting 5 seconds.`}</span>
+      <span role="status" className="sr-only">{doing === "dismiss" ? copy.dismissed(name) : copy.heldSpoken(copy.send[doing])}</span>
       <span aria-hidden className="min-w-0 tabular-nums [overflow-wrap:anywhere]">
-        {doing === "dismiss" ? `Dismissed “${name}”` : until === undefined ? "Sending…" : <Countdown until={until} text={heldText[doing]} />}
+        {doing === "dismiss" ? copy.dismissed(name) : until === undefined ? copy.sending : <Countdown until={until} text={copy.held[doing]} />}
       </span>
-      <Button ref={undo} type="button" size="sm" variant="ghost" className="text-primary" busy={until === undefined} onClick={held.stop}><Undo2 aria-hidden />Undo</Button>
-      {doing !== "dismiss" && until !== undefined && <Button type="button" size="sm" variant="ghost" onClick={() => void held.now()}>Send now</Button>}
+      <Button ref={undo} type="button" size="sm" variant="text" busy={until === undefined} onClick={held.stop}><Undo2 aria-hidden />{copy.undo}</Button>
+      {doing !== "dismiss" && until !== undefined && <Button type="button" size="sm" variant="ghost" onClick={() => void held.now()}>{copy.sendNow}</Button>}
     </div> : <form className="grid gap-3" onSubmit={send}>
-      <p className="text-xs text-muted-foreground">{draft.chatName} · {new Date(draft.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</p>
-      <p className="whitespace-pre-wrap break-words rounded-md bg-muted p-3 text-sm">{draft.text}</p>
+      <p className="text-xs text-muted-foreground">{draft.chatName} · {formatDate(draft.createdAt)}</p>
+      <p className="whitespace-pre-wrap break-words border-s-2 border-input ps-3 text-sm">{draft.text}</p>
       {draft.warning && <p className="text-sm text-muted-foreground">
-        {scanWarnings[draft.warning] ?? "A model suggestion was unavailable."} Review the message and prepare a response.
+        {copy.warned(copy.scanWarnings[draft.warning] ?? copy.scanFailed)}
       </p>}
       {editing ? <>
-        <Field label="Action">
+        <Field label={copy.action}>
           <Select value={mode} onChange={event => setPicked(event.target.value as Mode)}>
-            {draft.canCreate && <option value="create">Create Ticket</option>}
-            {draft.target && <option value="close">Close {draft.target.number}</option>}
-            <option value="clarify">Ask for clarification</option>
+            {draft.canCreate && <option value="create">{copy.createTicket}</option>}
+            {draft.target && <option value="close">{copy.closeTicket(draft.target.number)}</option>}
+            <option value="clarify">{copy.askMore}</option>
           </Select>
         </Field>
         {mode === "create" && <>
-          <Field label="Ticket title">
+          <Field label={copy.ticketTitle}>
             <Input value={title} onChange={event => setTitle(event.target.value)} maxLength={100} required />
           </Field>
-          <Field label="Ticket description">
+          <Field label={copy.ticketDescription}>
             <Textarea value={description} onChange={event => setDescription(event.target.value)} maxLength={10000} required />
           </Field>
         </>}
-        <Field label={`Reply to ${draft.chatName}`}>
+        <Field label={copy.replyTo(draft.chatName)}>
           <Textarea value={reply} onChange={event => setReplies({ ...replies, [mode]: event.target.value })} maxLength={1800} required />
         </Field>
       </> : <dl className="grid gap-x-3 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)] [&_dt]:text-muted-foreground">
-        {mode === "create" && <><dt>New Ticket</dt><dd className="[overflow-wrap:anywhere]"><strong className="font-semibold">{title}</strong>
+        {mode === "create" && <><dt>{copy.newTicket}</dt><dd className="[overflow-wrap:anywhere]"><strong className="font-semibold">{title}</strong>
           {description.trim() !== draft.text.trim() && <span className="block whitespace-pre-wrap">{description}</span>}</dd></>}
-        {mode === "close" && draft.target && <><dt>Close {draft.target.number}</dt><dd className="[overflow-wrap:anywhere]">{[draft.target.title, "Move to Done", ...ends].join(" · ")}</dd></>}
-        <dt>Reply</dt><dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{shownReply(reply, mode === "create" ? `${projectKey}-…` : mode === "close" ? draft.target?.number : undefined)}</dd>
+        {mode === "close" && draft.target && <><dt>{copy.closeTicket(draft.target.number)}</dt><dd className="[overflow-wrap:anywhere]">{[draft.target.title, copy.moveToDone, ...ends].join(" · ")}</dd></>}
+        <dt>{copy.reply}</dt><dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{shownReply(reply, mode === "create" ? `${projectKey}-…` : mode === "close" ? draft.target?.number : undefined)}</dd>
       </dl>}
       {editing && ends.length > 0 && <p className="text-sm text-muted-foreground">{ends.join(" · ")}</p>}
-      {!!draft.suggestion.evidence.length && <Disclosure title="Why this suggestion">
+      {!!draft.suggestion.evidence.length && <Disclosure title={copy.why}>
         <ul className="list-disc space-y-1 break-words pl-5 text-sm text-muted-foreground">
           {draft.suggestion.evidence.map((item, index) => <li key={index}>{item}</li>)}
         </ul>
       </Disclosure>}
       <div className="flex flex-wrap items-center gap-2">
-        <Button ref={primary} type="submit" className="w-full sm:w-auto sm:min-w-44" disabled={!ready}>{actionNames[mode]}</Button>
-        <Button type="button" variant="outline" aria-expanded={editing} disabled={editing && !ready} onClick={() => setEditing(!editing)}>{editing ? "Done" : "Edit"}</Button>
-        <Button type="button" variant="ghost" className="text-muted-foreground" onClick={dismissSoon}>Dismiss</Button>
+        <Button ref={primary} type="submit" disabled={!ready}>{copy.send[mode]}</Button>
+        <Button type="button" variant="outline" aria-expanded={editing} disabled={editing && !ready} onClick={() => setEditing(!editing)}>{editing ? copy.done : copy.edit}</Button>
+        <Button type="button" variant="ghost" className="text-muted-foreground" onClick={dismissSoon}>{copy.dismiss}</Button>
       </div>
       {error && <Notice>{error}</Notice>}
     </form>}
@@ -301,6 +257,7 @@ function Countdown({ until, text }: { until: number; text: (seconds: number) => 
 }
 
 export function LineAiReviews({ projectId, projectKey, connected }: { projectId: ProjectSummary["_id"]; projectKey: string; connected: boolean }) {
+  const copy = useLineCopy();
   const { results, status, loadMore } = useLineAiReviews(projectId);
   const replies = useLineAiReplies(projectId);
   const drafts = results.filter(item => item.state === "review");
@@ -310,32 +267,32 @@ export function LineAiReviews({ projectId, projectKey, connected }: { projectId:
   const heading = useRef<HTMLHeadingElement>(null);
   // Before a provider is connected there is nothing to suggest, and connecting it comes first.
   if (!connected && !results.length && !replies.results.length) return null;
-  return <Surface as="section" className="grid gap-3">
-    <h3 ref={heading} tabIndex={-1} className="font-semibold outline-none">LINE Ticket suggestions{drafts.length > 0 && ` (${drafts.length}${status === "Exhausted" ? "" : "+"})`}</h3>
-    {status === "LoadingFirstPage" && <Loading label="Loading suggestions…" />}
-    {status === "Exhausted" && !results.length && <EmptyState title="No suggestions to review." />}
+  return <Section as="section" className="grid gap-3">
+    <h3 ref={heading} tabIndex={-1} className="font-semibold outline-none">{copy.suggestions}{drafts.length > 0 && ` (${drafts.length}${status === "Exhausted" ? "" : "+"})`}</h3>
+    {status === "LoadingFirstPage" && <Loading label={copy.loadingSuggestions} />}
+    {status === "Exhausted" && !results.length && <EmptyState title={copy.noSuggestions} />}
     {drafts.map(draft => <Suggestion key={draft._id} draft={draft} projectKey={projectKey} nextFocus={() => heading.current} />)}
     {unavailableCount > 0 && <Notice tone="info">
-      {unavailableCount === 1 ? "One suggestion is" : `${unavailableCount} suggestions are`} unavailable because access changed or the request expired.
+      {copy.unavailable(unavailableCount)}
     </Notice>}
     {(status === "CanLoadMore" || status === "LoadingMore") &&
       <Button type="button" size="sm" variant="outline" className="justify-self-start"
         busy={status === "LoadingMore"} onClick={() => loadMore(25)}>
-        {status === "LoadingMore" ? "Loading…" : "Load more suggestions"}
+        {status === "LoadingMore" ? copy.loading : copy.moreSuggestions}
       </Button>}
-    {!!replies.results.length && <Disclosure className="border-t" title="Recent replies">
+    {!!replies.results.length && <Disclosure className="border-t" title={copy.recentReplies}>
       <ul className="grid gap-2">{replies.results.map(reply => <li key={reply._id}
         className="flex flex-wrap items-center justify-between gap-2 text-sm">
-        <span>{reply.number ? `${reply.number} · ` : ""}{replyStates[reply.state]}</span>
+        <span>{reply.number ? `${reply.number} · ` : ""}{copy.replyStates[reply.state]}</span>
         {reply.canRetry && <Button type="button" size="sm" variant="outline" disabled={busy}
-          onClick={() => void run(async () => { await retryReply({ replyId: reply._id }); })}>Retry reply</Button>}
+          onClick={() => void run(async () => { await retryReply({ replyId: reply._id }); })}>{copy.retryReply}</Button>}
       </li>)}</ul>
       {(replies.status === "CanLoadMore" || replies.status === "LoadingMore") &&
         <Button type="button" size="sm" variant="outline" className="mt-2"
           busy={replies.status === "LoadingMore"} onClick={() => replies.loadMore(20)}>
-          {replies.status === "LoadingMore" ? "Loading…" : "Load more replies"}
+          {replies.status === "LoadingMore" ? copy.loading : copy.moreReplies}
         </Button>}
     </Disclosure>}
     {error && <Notice>{error}</Notice>}
-  </Surface>;
+  </Section>;
 }

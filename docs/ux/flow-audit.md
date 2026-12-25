@@ -76,32 +76,120 @@ score per flow weights its weakest viewport most.
 
 Write findings as `[blocker|major|minor|polish] description — file:line — suggested change`.
 
-## Latest result (23 December 2026)
+## Latest result (25 December 2026, fewer lines per Ticket)
 
-Recorded after the fixes below. All 30 cases ran through on the first attempt and
-stayed within their budgets, with no page errors and nothing wider than the screen.
-The new size check found two phone buttons that were too small: the note number inside
-a description, and the × that removes a part of a plan. Both react to 44×44 px now, and
-those cases were recorded again.
+All 30 cases were recorded in this version. All ran through on the first attempt, within
+their budgets, with no page errors, nothing wider than the screen, and at least 44 px to
+touch around every control on a phone.
 
-| F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | F9 | F10 |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 9.5 | 9.0 | 9.4 | 9.4 | 9.4 | 9.3 | 8.8 | 8.6 | 9.0 | 9.2 |
+Two reviewers who fixed nothing scored it, each beside the version before it and without
+knowing which one was newer. The first compared the pass below with this one. F9 came out
+under 8, so its staff side and the clearest other findings were changed, and the second
+compared the five changed flows with what the first had seen. Compare a row only with the
+row beside it: every judge is differently strict.
+
+| | F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | F9 | F10 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| First reviewer, before | 8.7 | 8.1 | 8.2 | 8.1 | 7.8 | 8.3 | 7.7 | 8.0 | 7.8 | 8.2 |
+| First reviewer, after | 8.8 | 8.1 | 8.3 | 8.2 | 8.2 | 8.4 | 8.4 | 8.0 | 7.9 | 8.3 |
+| Second reviewer, before | | 8.1 | | 8.1 | | 8.0 | 8.3 | | 7.5 | |
+| Second reviewer, after | | 8.4 | | 8.6 | | 8.8 | 8.5 | | 8.2 | |
+
+The second round recorded only eight cases: F9 on both screens and in Thai on a phone, F2, F4 and F6 on a phone, F7 on both.
+
+What changed:
+- F5: a phone Board card keeps its facts and its four marks on one line more often, because times are short ("35m", "35 นาที"). The marks are larger. The order of the lanes moved from a row of its own to the title line, and on a phone into the filter panel, so the Tickets start higher.
+- F5: the Table names its orders in plain words ("Newest first" instead of "Created date · Descending"), beside the number of loaded Tickets. Sorting by status follows the workflow instead of the spelling.
+- F7: an Archive row says "Kept until Jan 24, 2027" beside its number instead of on a line of its own. The minute is in the hint.
+- F2: a connection lost while files upload says so, and that the issue may need sending again. After "Cancel upload" nothing promises to send it any more.
+- F3, F4: a waiting issue with more to do says "1 more" instead of "+1".
+- Setup: what is typed while the routing settings are being saved stays. Operations health counts stuck jobs in its first line.
+- F9: a sent set says how many questions it has, and Remind and Withdraw have words. The question editor says once what its star and its page mean.
+- F4, F9: "Customer replied" stands above the status, which stays "Waiting for customer" until somebody resumes work.
+- F2: after sending, the line with the files says how many notes went along.
+- F6: while a form is open its Save is the only filled button. The question before typed text is lost offers "Keep editing" instead of "Cancel".
+- F7: an archived Ticket says first when it was archived, then the status it had.
+- F5: when a Ticket arrives, the rows that make room cover each other instead of mixing their texts. A browser test lets four arrive at once.
+- Everywhere: times are written one way, "7:05 PM" in English and "07:05" in Thai. In Thai the step "Acknowledge" has one word, "รับเรื่อง", and the note history reads in Thai word order.
+
+## Pass before that (25 December 2026, faster lists and calmer screens)
+
+All 30 cases were recorded again after this pass. All ran through on the first attempt,
+within their budgets, with no page errors, nothing wider than the screen, and at least
+44 px to touch around every control on a phone. The person who made the changes looked at
+the pictures; nobody scored the flows again, so the numbers further below stay the last ones.
+
+The number of activations per flow is unchanged.
+- F5: a list draws only the Tickets that changed. With 80 to 100 Tickets loaded and the processor slowed down four times, a key typed in the search takes about 20 ms instead of 30 to 105, a Board move 144 instead of 288 on a desktop and 42 instead of 81 on a phone, and opening a Ticket from the phone queue 54 instead of 165.
+- F5: a Ticket that was just dropped can be picked up again at once. Before, its gliding copy lay over the handle.
+- F5, F6: Undo stands at the end of the line with the status and the assignee, so nothing below it moves when it comes and goes.
+- F6: the history shows "New → Acknowledged" with the time on the same line. The lines about "up to 30 initially" are gone.
+- F7: the question before archiving, the notices and the Archive rows no longer repeat what stands beside them.
+- F1, F2: "Options" and "Discard draft" share a line, and the question before discarding lists what goes.
+- F2: the brush means drawing on a picture and the pencil means renaming a file, in the list and in the viewer.
+- F8: a new Project needs a name and a key; one short line shows the first Ticket number.
+
+## Earlier pass (25 December 2026, smaller buttons and fewer words)
+
+After the plain look (one background, thin lines instead of cards) and the smaller
+buttons, all 30 cases were recorded again. All ran through on the first attempt, within
+their budgets, with no page errors, nothing wider than the screen, and at least 44 px to
+touch around every control on a phone.
+
+The person who made the changes looked through the phone screens of all ten flows and
+found no flow worse than in the pass below. These are not new independent scores, so the
+numbers below stay the last ones.
+
+The number of activations per flow is unchanged. What got shorter is what people read and scroll:
+- Buttons are 36 px high on a phone and 28 px with a mouse, round, and as wide as their words in English and Thai.
+- F1, F3, F4: a three-part bar shows where an issue stands. An empty list shows the three steps as pictures.
+- F5: about eight Tickets fit on the phone Board where four did. The four moves stand on each Ticket as status marks.
+- F7: an archived Ticket says until when it is kept in one short line.
+- F8: three pictures explain an invitation, and the new link goes to LINE, WhatsApp or email directly.
+- F4: Yes and No stand beside the question on larger screens.
+- F10: the plan's button is as wide as its words.
+
+## Last scored pass (25 December 2026)
+
+All ten flows were recorded, scored, improved and recorded again. The screens outside
+the flows were checked too: sign-in, invitations, first screens and empty lists, search
+and filters, Board, Table, Focus and Archive, routing, Operations health, LINE, T3,
+Ticket keys, the shop, Ticket pages and sharing. All 30 cases ran through on the first
+attempt and stayed within their budgets, with no page errors and nothing wider than the
+screen.
+
+One reviewer who fixed nothing scored both sets of recordings, so compare these two rows
+with each other and not with the numbers of earlier passes, which had other judges.
+
+| | F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | F9 | F10 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Before | 8.7 | 8.0 | 8.3 | 8.6 | 8.5 | 8.6 | 8.1 | 7.9 | 8.0 | 8.7 |
+| After | 9.1 | 8.7 | 8.8 | 8.9 | 8.8 | 8.8 | 8.6 | 8.7 | 8.5 | 9.0 |
 
 Changed in this pass:
-- F3: issues nobody has started are under **Sent**, apart from **We're on it**.
-- F4: "Question sent. This Ticket is waiting for the customer." goes away when the answer arrives.
-- F5: the Thai status tabs fit on one line. On a phone, "Customer replied", steps and tags have their own line in the list.
-- F6: the old description is hidden while the text is edited.
-- F7: the Thai button for archiving is a verb, and no longer the name of the Archive list. An archived Ticket says in plain words when it may be deleted.
-- F10: "Later" stays on the line of the answers on a small phone.
+- Everywhere: only what does something is filled. Chosen tabs and answers are bold with a line, and states are plain with a small colored mark. A browser test checks this. Notices stand at the bottom center, one per Ticket, and name the new status.
+- F1, F2: a send that waits for the connection says so. After a failed upload the form can be used again. Back closes the form and keeps the draft, which a strip beside the list continues. "Add note" comes first among the photo tools, and one line says where to tap.
+- F3: each waiting issue is named once, with the day the answer is needed in words.
+- F4: on a phone, "Send now" stands beside the countdown, so the reply does not move.
+- F5: the queue keeps its place, tells about new Tickets, and an empty list offers a way out. The five Board lanes stand side by side, and titles have the room in the Table.
+- F6: other people's changes no longer cause a false conflict, and a score that is not saved is not lost without a question.
+- F7: the Archive has "Back to Tickets" on every screen size.
+- F8: making a Project, an invitation and a Team change says what happens next. A bad or expired link offers a way on.
+- F9: the preview shows the question the way the customer sees it.
+- F10: on a phone, "Looks good" and "Send back" are in sight below the page.
+- Setup: routing explains what it needs and asks before it drops changes. Operations health starts with what needs attention. The LINE pages are in Thai too.
 
 Kept on purpose:
 - F2: on a phone, the photo stays ready for the next note after "Save note", with "Done" beside it.
 - F4: a Ticket stays in "Waiting" after the customer answers, until staff resume work. The list says "Customer replied".
 
 Open polish items:
+- F1: on a desktop, a notice can cover a list button or the middle of the Board for a few seconds.
+- F3: a customer's own change reads "The text was changed" in the history, not "You changed the text". This needs a change on the server.
 - F4: on a phone, a waiting Ticket with files puts its last count on a second line.
 - F8: customers join through single-use invitation links; there is no direct add by email.
 - F9: staff write the set by hand or paste JSON; there are no saved sets to start from.
-- Thai wording for steps has not been read by a native speaker.
+- F2: on a phone, the pencil, the brush and the paste button beside a photo have no words.
+- F5: the four moves on a phone Board row are marks without words; the lanes above name the same marks.
+- F9: after an issue is answered, "Next" does not say what comes next.
+- The Thai wording has not been read by a native speaker, and no real phone keyboard or screen reader was used.

@@ -58,9 +58,9 @@ export function StepPanel({ ticketId, found, writable, askable, busy, extra, onD
     onDecide(stuck ? { kind: "answer", answer: text } : { kind: "back", note: text });
   }
 
-  const askButton = <Button type="button" variant="ghost" className="text-primary" onClick={act({ kind: "ask" })}><MessageCircleQuestion aria-hidden />{s.askCustomer}</Button>;
+  const askButton = <Button type="button" variant="text" onClick={act({ kind: "ask" })}><MessageCircleQuestion aria-hidden />{s.askCustomer}</Button>;
 
-  const useButton = usable && <Button type="button" className="max-sm:flex-auto" onClick={act({ kind: "customer", at: usable.at })}><Check aria-hidden />{s.useAnswer}</Button>;
+  const useButton = usable && <Button type="button" onClick={act({ kind: "customer", at: usable.at })}><Check aria-hidden />{s.useAnswer}</Button>;
   const beside = canAsk || usable !== undefined;
 
   return <div className="grid min-w-0 gap-2.5">
@@ -81,7 +81,7 @@ export function StepPanel({ ticketId, found, writable, askable, busy, extra, onD
       {reply && <p className="border-s-2 border-tone-emerald ps-2.5 text-base font-medium whitespace-pre-wrap [overflow-wrap:anywhere]">{s.customerSaid(localizeAnswerSummary(reply.said, answerWords))}</p>}
     </div>
     {step.links ? <StepLinks key={`${part.key}.${step.key}`} ticketId={ticketId} cell={{ part: part.key, step: step.key }} /> : null}
-    {typing ? <form className="flex gap-2" onSubmit={send} onKeyDown={event => {
+    {typing ? <form className="flex items-center gap-2" onSubmit={send} onKeyDown={event => {
       if (event.key !== "Escape" || !writing) return;
       event.preventDefault();
       event.stopPropagation();
@@ -93,11 +93,11 @@ export function StepPanel({ ticketId, found, writable, askable, busy, extra, onD
       {writing ? <IconButton label={s.cancel} variant="outline" onClick={close}><X aria-hidden /></IconButton> : !beside && extra}
     </form> : (waits || extra) && <div className="flex flex-wrap items-center gap-2">
       {waits && useButton}
-      {waits && stuck && !usable && step.choices?.map(choice => <Button key={choice} type="button" variant="outline" className="max-w-full whitespace-normal border-primary/60 max-sm:flex-auto" onClick={act({ kind: "answer", answer: choice })}>{choice}</Button>)}
+      {waits && stuck && !usable && step.choices?.map(choice => <Button key={choice} type="button" variant="outline" wrap className="border-primary/60" onClick={act({ kind: "answer", answer: choice })}>{choice}</Button>)}
       {waits && stuck && <IconButton label={s.otherAnswer} variant="outline" onClick={() => setWriting(true)}><PenLine aria-hidden /></IconButton>}
       {waits && !stuck && <>
-        <Button type="button" className="max-sm:flex-auto" onClick={act({ kind: "ok" })}><Check aria-hidden />{s.good}</Button>
-        <Button type="button" variant="outline" className="max-sm:flex-auto" onClick={() => setWriting(true)}><CornerUpLeft aria-hidden />{s.back}</Button>
+        <Button type="button" onClick={act({ kind: "ok" })}><Check aria-hidden />{s.good}</Button>
+        <Button type="button" variant="outline" onClick={() => setWriting(true)}><CornerUpLeft aria-hidden />{s.back}</Button>
       </>}
       {canAsk && askButton}
       {extra}

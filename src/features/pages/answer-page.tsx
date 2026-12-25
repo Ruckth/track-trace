@@ -44,12 +44,12 @@ export function AnswerPage({ ticketId, pageId, questions, answers, look }: {
   if (page === null || (error && !page)) return null;
   const whole = large && !wide, Icon = whole ? Minimize2 : Maximize2;
   return <div ref={box} data-answer-page onKeyDown={event => { if (whole && event.key === "Escape") { event.stopPropagation(); setLarge(false); } }}
-    className={cn("flex flex-col bg-background lg:col-start-1 lg:row-span-3 lg:row-start-1 lg:border-e lg:border-border/60",
-      whole ? "absolute inset-0 z-10 pt-[env(safe-area-inset-top)]" : "relative h-[44dvh] shrink-0 border-b border-border/60 lg:h-auto lg:min-h-0 lg:border-b-0", writing && !wide && "hidden")}>
+    className={cn("flex flex-col bg-background lg:col-start-1 lg:row-span-3 lg:row-start-1 lg:border-e lg:border-border",
+      whole ? "absolute inset-0 z-10 pt-[env(safe-area-inset-top)]" : "relative h-[44dvh] shrink-0 border-b lg:h-auto lg:min-h-0 lg:border-b-0", writing && !wide && "hidden")}>
     {page && <PageFrame key={page.url} pageId={pageId} url={page.url} title={pageName(page.title, language)} onRenew={renew}
       show={{ page: 1, ...pageChoices(questions, answers), ...(look ? { look } : {}), ...(wide || whole ? {} : { small: true }) }} />}
-    {!wide && page && <div className={whole ? "shrink-0 border-t border-border/60 px-2 pt-2 pb-[max(.5rem,env(safe-area-inset-bottom))]" : "absolute end-2 top-2"}>
-      <Button type="button" variant="outline" className={cn(whole ? "w-full" : "size-control rounded-full bg-background p-0")} aria-label={whole ? undefined : copy.wholePlan} onClick={() => setLarge(!large)}>
+    {!wide && page && <div className={whole ? "shrink-0 border-t px-2 pt-2 pb-[max(.5rem,env(safe-area-inset-bottom))]" : "absolute end-2 top-2"}>
+      <Button type="button" variant="outline" className={cn(!whole && "size-button bg-background p-0")} aria-label={whole ? undefined : copy.wholePlan} onClick={() => setLarge(!large)}>
         <Icon aria-hidden />{whole && copy.backToQuestion}</Button>
     </div>}
   </div>;

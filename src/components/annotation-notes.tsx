@@ -142,20 +142,20 @@ export function AnnotationList({
 
   return (
     <div className="space-y-1.5">
-      <p className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
+      <p className="text-control font-medium text-muted-foreground">
         {t("commentsOnMedia")}
       </p>
       {error ? (
         <Notice>{error}</Notice>
       ) : null}
-      <ul className="space-y-1.5">
+      <ul className="divide-y">
         {sorted.map((annotation) => {
           const isEditing = editingId === annotation.id;
           const editFieldId = `${editFieldPrefix}-${annotation.id}`;
           return (
             <li
               key={annotation.id}
-              className="flex items-start gap-2 rounded-md border bg-muted/30 px-2.5 py-2"
+              className="flex items-start gap-2 py-2"
             >
               <button
                 type="button"
@@ -271,14 +271,14 @@ export function AnnotationList({
       </ul>
       {!readOnly && deleted.length > 0 ? (
         <div className="space-y-1.5 pt-2">
-          <p className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
+          <p className="text-control font-medium text-muted-foreground">
             {t("recentlyDeleted")}
           </p>
-          <ul className="space-y-1.5">
+          <ul className="divide-y">
             {deleted.map((annotation) => (
               <li
                 key={annotation.id}
-                className="flex items-start gap-2 rounded-md border border-dashed bg-muted/20 px-2.5 py-2 opacity-85"
+                className="flex items-start gap-2 py-2 opacity-85"
               >
                 <span className={labelChipClass()}>{annotation.label}</span>
                 <div className="min-w-0 flex-1 space-y-0.5">
@@ -337,6 +337,7 @@ export function AnnotationList({
         title={t("discardNoteTitle")}
         description={t("discardNoteDescription")}
         confirmLabel={t("discardChanges")}
+        cancelLabel={t("keepEditing")}
         onConfirm={() => {
           const action = pendingSwitch?.action;
           setPendingSwitch(null);
@@ -353,7 +354,7 @@ export function AnnotationList({
         description={
           confirmDeleteNote
             ? allowDeleteRecovery
-              ? t("deleteCommentConfirm", { label: confirmDeleteNote.label })
+              ? t("deleteCommentConfirm")
               : copy.draftDeleteConfirm(confirmDeleteNote.label)
             : ""
         }

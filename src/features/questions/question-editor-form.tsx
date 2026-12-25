@@ -39,15 +39,16 @@ export function QuestionForm({ question, index, count, problem, dispatch, onSele
 
   return <div className="space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-1">
-      <Segmented label={copy.caseLabel} value={caseKind} iconsOnPhone
+      <Segmented label={copy.caseLabel} value={caseKind}
         onChange={kind => {
           dispatch({ type: "case", index, value: asKind(question.case, kind) });
           if (kind !== "none") focusField(field("case"));
         }}
+        // A phone keeps the words and drops the icons, so the buttons beside them still fit.
         options={[
-          { value: "none", label: copy.caseNone, icon: <Ban aria-hidden /> },
-          { value: "text", label: copy.caseText, icon: <TextQuote aria-hidden /> },
-          { value: "code", label: copy.caseCode, icon: <Code aria-hidden /> },
+          { value: "none", label: copy.caseNone, icon: <Ban aria-hidden className="max-sm:hidden" /> },
+          { value: "text", label: copy.caseText, icon: <TextQuote aria-hidden className="max-sm:hidden" /> },
+          { value: "code", label: copy.caseCode, icon: <Code aria-hidden className="max-sm:hidden" /> },
         ]} />
       {count > 1 && <div className="flex">
         <IconButton label={copy.moveEarlier} disabled={index === 0} onClick={() => move(-1)}><ArrowLeft aria-hidden /></IconButton>
@@ -81,6 +82,11 @@ export function QuestionForm({ question, index, count, problem, dispatch, onSele
       <Choice checked={question.required} onChange={event => dispatch({ type: "required", index, required: event.target.checked })}>{copy.required}</Choice>
     </div>
     {choice && <>
+      {/* The two marks stand on every option, so their meaning is said once above them. Each button has its own name. */}
+      <p aria-hidden className="flex justify-end gap-3 text-xs text-muted-foreground [&_svg]:size-3.5">
+        <span className="inline-flex items-center gap-1"><Star />{copy.recommended}</span>
+        <span className="inline-flex items-center gap-1"><FileText />{copy.caseLabel}</span>
+      </p>
       <ul className="space-y-2">
         {question.options.map((option, at) => <li key={option.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
           <Input data-field={field(`label.${option.id}`)} aria-label={copy.optionN(at + 1)} placeholder={copy.optionN(at + 1)} maxLength={ASK_LIMITS.label}
@@ -108,7 +114,7 @@ export function QuestionForm({ question, index, count, problem, dispatch, onSele
             // A phone shows the empty detail only beside an open example, so each option stays one row.
             className={cn("col-span-2 sm:col-span-1 sm:col-start-2 sm:row-start-1", !option.hint && !option.example && "max-sm:[&:not(:focus)]:hidden")} value={option.hint ?? ""}
             onChange={event => dispatch({ type: "hint", index, option: at, hint: event.target.value })} />
-          {option.example && <div className="col-span-full space-y-1 rounded-lg border border-border/60 p-1.5">
+          {option.example && <div className="col-span-full space-y-1 border-s ps-3">
             <div className="flex items-center justify-between gap-1">
               <Segmented label={copy.exampleKind} value={option.example.kind}
                 onChange={kind => dispatch({ type: "example", index, option: at, value: asKind(option.example, kind) })}
