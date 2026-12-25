@@ -146,8 +146,9 @@ While iterating, run only what you touched:
 - `pnpm typecheck` uses the native TypeScript checker and is incremental.
 
 Before reporting work as done, push to a draft pull request and wait for its
-`check` job. It runs `pnpm check`: the type check, lint, both test suites and the
-production build. This repository is public, so CI is free, while the Mac that
+`check` job. It runs `pnpm check` (the type check, lint, both test suites and the
+production build), then `pnpm typecheck:tsc`, and fails on Convex bindings you
+didn't commit. This repository is public, so CI is free, while the Mac that
 agents share is usually full. Run the whole `pnpm check` locally only to
 reproduce a CI failure or when the user asks. The unit suite includes dependency
 boundaries and every Convex registration policy; `pnpm check:arch` runs just
