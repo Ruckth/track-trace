@@ -242,7 +242,7 @@ async function record(flow, device, language, run, attempt) {
     await page.goto(baseURL + "/" + role + "?project=POS" + (flow === "F5" ? "&view=board" : ""));
     await b("newTicket").waitFor({ timeout: patience * 2 });
     if (role === "customer") await page.locator("#customer-results-heading").waitFor({ state: "attached" });
-    else if (flow === "F5") await page.getByRole(phone ? "button" : "heading", { name: new RegExp("^" + t("new") + "(?:,|$)") }).first().waitFor();
+    else if (flow === "F5") await page.getByRole(phone ? "button" : "heading", { name: new RegExp("^" + t("new") + "(?: \\d|$)") }).first().waitFor();
     started = performance.now();
     await shot("start", "Signed-in starting view. Account setup is outside the audited flows.");
     const finish = () => { obs.primary = { activations: obs.activations, milliseconds: elapsed() }; };

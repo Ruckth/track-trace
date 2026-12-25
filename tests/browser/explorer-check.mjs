@@ -104,10 +104,10 @@ try { await capture("explorer", "Ticket Explorer harness", async () => {
   await page.setViewportSize({ width: 768, height: 1024 });
   await page.getByRole("table").waitFor();
   const sortMenu = page.getByRole("combobox", { name: "Sort", exact: true });
-  assert.equal(await page.getByRole("columnheader", { name: "Updated", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("columnheader", { name: "Updated date", exact: true }).count(), 0);
   await sortMenu.selectOption("updatedAt:desc");
   await page.setViewportSize({ width: 1536, height: 1024 });
-  await page.getByRole("columnheader", { name: "Updated", exact: true }).waitFor();
+  await page.getByRole("columnheader", { name: "Updated date", exact: true }).waitFor();
   assert.equal(await sortMenu.count(), 0, "once every column shows, its heading sorts");
   await page.setViewportSize({ width: 768, height: 1024 });
   await advance("Start work", "POS-0002", "In progress").waitFor();
