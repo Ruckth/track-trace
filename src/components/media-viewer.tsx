@@ -516,7 +516,7 @@ export const MediaViewer = forwardRef<
 
   if (media.length === 0) {
     return (
-      <div className="grid aspect-video place-items-center rounded-lg border border-dashed text-sm text-muted-foreground">
+      <div className="grid aspect-video place-items-center text-sm text-muted-foreground">
         {t("noMedia")}
       </div>
     );

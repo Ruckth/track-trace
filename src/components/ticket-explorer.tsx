@@ -207,7 +207,7 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
   const showEmpty = empty && (!board || narrowed || Boolean(search) || fresh);
   return <section className="min-w-0 space-y-2 sm:space-y-3">
     {/* News about the order follows a person who has scrolled down the list. */}
-    <div className={cn("flex flex-wrap items-center gap-1.5", workspace && "empty:hidden", arrived && "aurora-popover sticky top-1 z-10 rounded-lg border py-0.5 pe-0.5 ps-3")}>
+    <div className={cn("flex flex-wrap items-center gap-1.5", workspace && "empty:hidden", arrived && "floating sticky top-1 z-10 rounded-lg py-0.5 pe-0.5 ps-3")}>
       {!filters && <TicketFilterPopover activeCount={rules.count} onClear={rules.reset}><TicketFilterFields rules={rules} tags={tags} /></TicketFilterPopover>}
       {!workspace && search && onSearch && <Button variant="ghost" size="sm" onClick={() => onSearch("")}>{t("clearSearch")}</Button>}
       {!workspace && <Segmented label={c.view} value={view === "board" ? "board" : "table"} onChange={setLocalView}

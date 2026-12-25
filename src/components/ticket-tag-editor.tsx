@@ -10,7 +10,7 @@ import { Choice } from "@/components/ui/choice";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
-import { Surface } from "@/components/ui/surface";
+import { Section } from "@/components/ui/section";
 import { toneText } from "@/components/ui/chip";
 
 const colorKeys = { slate: "tagSlate", red: "tagRed", orange: "tagOrange", green: "tagGreen", blue: "tagBlue", violet: "tagViolet" } as const;
@@ -42,7 +42,7 @@ export function TicketTagEditor({ item }: { item: Ticket }) {
   }
 
   return (
-    <Surface as="section" aria-labelledby={`${id}-title`} className="space-y-3">
+    <Section as="section" aria-labelledby={`${id}-title`} className="space-y-3">
       <h3 id={`${id}-title`} className="text-sm font-semibold">{t("ticketTags")}</h3>
       {tags === undefined ? <p className="text-sm text-muted-foreground">{t("syncing")}</p> : tags.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("noTicketTags")}</p>
@@ -73,6 +73,6 @@ export function TicketTagEditor({ item }: { item: Ticket }) {
       </form>
       {error ? <Notice>{error}</Notice> : null}
       <p role="status" className="text-sm text-muted-foreground">{notice}</p>
-    </Surface>
+    </Section>
   );
 }

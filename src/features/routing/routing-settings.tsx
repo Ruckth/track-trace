@@ -8,7 +8,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
-import { Surface } from "@/components/ui/surface";
+import { Section } from "@/components/ui/section";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { ROUTING_LIMITS } from "../../../shared/ticket-routing";
 import { useRoutingActions, type RoutingSettings } from "./adapters/convex";
@@ -50,13 +50,13 @@ function SaveRow({ saved, children }: { saved: boolean; children: ReactNode }) {
 
 function Group({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
   const id = useId();
-  return <Surface role="group" aria-labelledby={id} className="min-w-0 space-y-3">
+  return <Section role="group" aria-labelledby={id} className="min-w-0 space-y-3">
     <div>
       <h3 id={id} className="text-sm font-medium">{title}</h3>
       <p className="text-xs text-muted-foreground">{hint}</p>
     </div>
     {children}
-  </Surface>;
+  </Section>;
 }
 
 function StaffChoice({ label, labelHidden, hint, error, none, people, value, onChange, exclude }: {
@@ -206,7 +206,7 @@ function VocabularyEditor({ title, hint, add, value, problem, onChange }: {
   return <Group title={title} hint={hint}>
     {value.map((item, index) => {
       const change = (next: Vocabulary) => onChange(value.map((current, i) => i === index ? next : current));
-      return <div className="space-y-2 border-b border-border/60 pb-3" key={index}>
+      return <div className="space-y-2 border-b pb-3" key={index}>
         <CodeFields value={item} onChange={change} problem={field => problem(`${index}.${field}`)}
           extra={<Field label={copy.meaning} hint={copy.meaningHint} error={problem(`${index}.meaning`)}>
             <Input required maxLength={140} value={item.meaning}
@@ -225,7 +225,7 @@ function AreaEditor({ value, people, problem, onChange }: { value: Area[]; peopl
   return <Group title={copy.areas} hint={copy.areasHint}>
     {value.map((item, index) => {
       const change = (next: Area) => onChange(value.map((current, i) => i === index ? next : current));
-      return <div className="space-y-2 border-b border-border/60 pb-3" key={index}>
+      return <div className="space-y-2 border-b pb-3" key={index}>
         <CodeFields value={item} onChange={change} problem={field => problem(`${index}.${field}`)}
           extra={<Field label={copy.meaningOptional} hint={copy.meaningHint}>
             <Input maxLength={140} value={item.meaning ?? ""}
@@ -251,7 +251,7 @@ function RulesEditor({ policy, problem, onChange }: { policy: Policy; problem: P
   const { language } = useI18n();
   const ready = policy.areas.length > 0 && policy.products.length > 0 && policy.symptoms.length > 0;
   return <Group title={copy.rules} hint={ready ? copy.rulesHint : copy.rulesFirst}>
-    {policy.rules.map((item, index) => <div className="space-y-1 border-b border-border/60 pb-3" key={index}>
+    {policy.rules.map((item, index) => <div className="space-y-1 border-b pb-3" key={index}>
       <div className="grid gap-2 sm:grid-cols-3">
         {([
           { field: "product", choices: policy.products }, { field: "symptom", choices: policy.symptoms },
@@ -339,14 +339,14 @@ export function RoutingSettingsForm({ projectId, settings, onUnsaved }: {
   const nobodyLeft = !draft.backup && settings.people.every(person => !person.active || draft.intake.includes(person.staffId));
   return <form ref={form} noValidate className="space-y-3" onSubmit={save}>
     <p className="text-sm text-muted-foreground">{copy.settingsIntro}</p>
-    <Surface className="grid gap-4 sm:grid-cols-2">
+    <Section className="grid gap-4 sm:grid-cols-2">
       <Roster label={copy.intake} hint={copy.intakeHint} error={problem("intake")} people={settings.people} value={draft.intake}
         exclude={draft.backup ? [draft.backup] : []} onChange={intake => update({ intake })} />
       <StaffChoice label={copy.backup} hint={nobodyLeft ? copy.nobodyLeft(t("queueMore"), t("teamTitle")) : copy.backupHint} error={problem("backup")}
         people={settings.people} value={draft.backup ?? ""} exclude={draft.intake} onChange={backup => update({ backup: backup || undefined })} />
-    </Surface>
+    </Section>
     {settings.directoryOverflow && <p className="text-sm text-muted-foreground">{copy.directoryOverflow}</p>}
-    <Disclosure className="border-y border-border/60" title={copy.optional} open={optional} onOpenChange={setOptional} bodyClassName="space-y-3"
+    <Disclosure className="border-y" title={copy.optional} open={optional} onOpenChange={setOptional} bodyClassName="space-y-3"
       detail={counts.some(([, list]) => list.length) ? counts.map(([name, list]) => `${name} ${list.length}`).join(" · ") : copy.optionalDetail}>
       <p className="text-sm text-muted-foreground">{copy.optionalIntro}</p>
       <AreaEditor value={draft.areas} people={settings.people} problem={within("areas")} onChange={areas => update({ areas })} />

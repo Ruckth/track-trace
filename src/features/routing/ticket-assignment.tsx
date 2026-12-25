@@ -11,7 +11,7 @@ import { Field } from "@/components/ui/field";
 import { HintTrigger } from "@/components/ui/hint";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
-import { Surface } from "@/components/ui/surface";
+import { Section } from "@/components/ui/section";
 import { localizeError, useI18n, type Language } from "@/lib/i18n";
 import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
 import type { Ticket } from "@/lib/types";
@@ -158,7 +158,7 @@ function AssignmentEditor({ ticket, assignment, settings }: {
   }
 
   const active = ticket.lifecycle === "active";
-  return <Surface as="section" aria-label={copy.assignment} className="space-y-2">
+  return <Section as="section" aria-label={copy.assignment} className="space-y-2">
     {/* An active Ticket shows its area and assignee on the control that opened this. */}
     {!active && <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h3 className="text-sm font-semibold">{copy.assignment}</h3>
@@ -217,7 +217,7 @@ function AssignmentEditor({ ticket, assignment, settings }: {
     {message && <Notice tone="info">{message}</Notice>}
     {error && <Notice>{error}</Notice>}
     {assignment.events.length > 0 && <Disclosure title={copy.history}>
-      <ul className="divide-y divide-border/60 text-control text-muted-foreground">
+      <ul className="divide-y text-control text-muted-foreground">
         {assignment.events.map(event => <li key={event.id} className="py-2">
           <span className="font-medium text-foreground">{event.assignee ?? copy.unassigned}</span>
           {event.area && ` · ${settings.policy.areas.find(item => item.code === event.area)?.[language] ?? event.area}`}
@@ -226,5 +226,5 @@ function AssignmentEditor({ ticket, assignment, settings }: {
         </li>)}
       </ul>
     </Disclosure>}
-  </Surface>;
+  </Section>;
 }

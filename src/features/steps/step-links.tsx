@@ -73,8 +73,8 @@ function CodeView({ link }: { link: CodeLink }) {
   const s = useStepCopy();
   const where = link.from === link.to ? s.line(link.from) : s.lines(link.from, link.to);
   const name = `${link.repo}, ${link.path}, ${where}`;
-  return <figure className="min-w-0 overflow-hidden rounded-xl border border-border/60">
-    <figcaption className="flex flex-wrap items-baseline gap-x-1.5 border-b border-border/60 px-2.5 py-1.5 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
+  return <figure className="min-w-0 overflow-hidden rounded-xl border">
+    <figcaption className="flex flex-wrap items-baseline gap-x-1.5 border-b px-2.5 py-1.5 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
       <span>{link.repo}</span><span aria-hidden>›</span><span>{link.path}</span><span aria-hidden>›</span><span className="font-semibold text-foreground">{where}</span>
     </figcaption>
     <pre tabIndex={0} aria-label={name} className="max-h-72 overflow-auto overscroll-contain py-1.5 font-mono text-xs leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">

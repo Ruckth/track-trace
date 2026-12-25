@@ -27,8 +27,8 @@ document.documentElement.classList.toggle("dark", !isCustomerPath(pathname));
 
 /** The app reports its own errors. This one is for files that never arrive, for example during a deployment. */
 function StartFailure() {
-  return <main className="aurora-canvas grid min-h-screen place-items-center p-6">
-    <div className="max-w-md space-y-3 rounded-2xl border border-border bg-card p-6 text-center">
+  return <main className="grid min-h-screen place-items-center p-6">
+    <div className="max-w-md space-y-3 text-center">
       <h1 className="text-xl font-semibold">{copy.appError}</h1>
       <p role="alert" className="text-sm text-muted-foreground">{copy.appErrorDescription}</p>
       <button type="button" className="min-h-control rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground" onClick={() => window.location.reload()}>{copy.reload}</button>

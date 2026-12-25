@@ -10,10 +10,9 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "glass-action border-transparent bg-primary text-primary-foreground hover:bg-primary/90 active:bg-primary/80",
-        secondary: "glass-action border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80 active:bg-secondary/70",
-        outline: "aurora-control text-foreground hover:bg-muted active:bg-muted/80",
-        ghost: "border-transparent hover:bg-field hover:text-foreground active:bg-muted",
+        default: "border-transparent bg-primary text-primary-foreground hover:bg-primary/90 active:bg-primary/80",
+        outline: "border-input/60 text-foreground hover:bg-muted",
+        ghost: "border-transparent hover:bg-muted hover:text-foreground active:bg-muted",
         destructive: "border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/90 active:bg-destructive/80",
       },
       // One height per role, from the density tokens. Wrapped labels grow the button.

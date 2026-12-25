@@ -109,7 +109,7 @@ export function QuestionForm({ question, index, count, problem, dispatch, onSele
             // A phone shows the empty detail only beside an open example, so each option stays one row.
             className={cn("col-span-2 sm:col-span-1 sm:col-start-2 sm:row-start-1", !option.hint && !option.example && "max-sm:[&:not(:focus)]:hidden")} value={option.hint ?? ""}
             onChange={event => dispatch({ type: "hint", index, option: at, hint: event.target.value })} />
-          {option.example && <div className="col-span-full space-y-1 rounded-lg border border-border/60 p-1.5">
+          {option.example && <div className="col-span-full space-y-1 border-s ps-3">
             <div className="flex items-center justify-between gap-1">
               <Segmented label={copy.exampleKind} value={option.example.kind}
                 onChange={kind => dispatch({ type: "example", index, option: at, value: asKind(option.example, kind) })}

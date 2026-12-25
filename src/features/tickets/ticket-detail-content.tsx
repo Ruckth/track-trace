@@ -237,7 +237,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
       <TicketConversation ticket={ticket} role="customer" onOpenPage={openPage} onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest}
         onOpenAsk={props.onOpenAsk} focusReply={props.focusReply} onReplyFocused={props.onReplyFocused}>{description}</TicketConversation>
     </>}
-    <div className="border-t border-border/60 pt-1.5">
+    <div className="border-t pt-1.5">
       {ticket.media.length > 0 && <Disclosure summaryRef={mediaButton} icon={<Paperclip aria-hidden />} title={t("detailMedia", { count: ticket.media.length })}
         aside={!mediaOpen && <MediaThumbs media={ticket.media} />}
         open={mediaOpen} onOpenChange={open => {
@@ -328,7 +328,7 @@ function StatusMenu({ status, busy, number, onSelect }: { status: TicketStatus; 
   const label = t(statusMeta(status).labelKey);
   return <DropdownMenu onOpenChange={(open, details) => { if (open && busy) details.cancel(); }}>
     <HintTrigger hint={t("detailStatus")} render={<DropdownMenuTrigger aria-disabled={busy || undefined} aria-label={`${t("detailStatus")} · ${label} · ${number}`}
-      className={cn("aurora-control inline-flex min-h-control items-center gap-1.5 rounded-full ps-3 pe-2.5 transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[popup-open]:border-primary/60", busyControl)}>
+      className={cn("border border-input/60 inline-flex min-h-control items-center gap-1.5 rounded-full ps-3 pe-2.5 transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[popup-open]:border-primary/60", busyControl)}>
       <TicketStatusMark status={status} />
       {busy ? <Spinner aria-hidden className="text-muted-foreground" /> : <ChevronDown aria-hidden className="size-4 text-muted-foreground" />}
     </DropdownMenuTrigger>} />

@@ -196,7 +196,8 @@ function MediaLoadFallback({ name, onRetry }: { name: string; onRetry: () => voi
       </div>
       <Button
         type="button"
-        variant="secondary"
+        variant="outline"
+        className="border-white/50 text-white hover:bg-white/10"
         onClick={onRetry}
       >
         <RotateCcw aria-hidden="true" />

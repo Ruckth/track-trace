@@ -96,7 +96,7 @@ export function ProjectSwitcher({
   const single = projects.length === 1;
   if (single && !tools) {
     return (
-      <span className={cn("inline-flex min-h-control min-w-0 max-w-full items-center gap-2 rounded-lg border border-border/60 px-3 text-sm font-medium", compact && "max-[479px]:px-2")} title={projectLabel(current)}>
+      <span className={cn("inline-flex min-h-control min-w-0 max-w-full items-center gap-2 px-3 text-sm font-medium", compact && "max-[479px]:px-2")} title={projectLabel(current)}>
         <FolderKanban className={cn("size-4 shrink-0 text-muted-foreground", compact && "max-[479px]:hidden")} aria-hidden="true" />
         {visibleLabel}
       </span>

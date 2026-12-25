@@ -19,7 +19,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
-import { Surface } from "@/components/ui/surface";
+import { Rows, Section } from "@/components/ui/section";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { ProjectSummary } from "@/lib/types";
 
@@ -205,14 +205,14 @@ export function ProjectMembersDialog({
           </Button>
           {!eligible && !busy && !link && <p id={needsCheck} className="text-xs text-muted-foreground">{s.inviteNeedsCheck}</p>}
         </div>
-        {link ? <Surface key={link.id} className="space-y-2" role="status" tabIndex={-1} ref={focusLink}>
-          <output className="block break-all rounded border p-2 font-mono text-xs">{link.url}</output>
+        {link ? <Section key={link.id} className="space-y-2" role="status" tabIndex={-1} ref={focusLink}>
+          <output className="block break-all font-mono text-xs">{link.url}</output>
           <Button type="button" variant="outline" onClick={() => void navigator.clipboard.writeText(link.url).then(() => toast.success(t("linkCopied")), () => undefined)}>{t("copyLink")}</Button>
-        </Surface> : null}
+        </Section> : null}
         {invitations?.length ? <>
           <h3 className="text-sm font-medium">{t("invitationsPending", { count: String(invitations.length) })}</h3>
-          <Surface as="ul" level="list">
-            {invitations.map(invite => <li key={invite.invitationId} className="flex flex-wrap items-center justify-between gap-x-3 px-3 py-2">
+          <Rows>
+            {invitations.map(invite => <li key={invite.invitationId} className="flex flex-wrap items-center justify-between gap-x-3 py-2">
               <span className="min-w-0 text-sm [overflow-wrap:anywhere]">
                 {invite.label ?? <span className="text-muted-foreground">{t("inviteUnnamed")}</span>}
                 <span className="block text-xs text-muted-foreground">
@@ -222,7 +222,7 @@ export function ProjectMembersDialog({
               <Button type="button" size="sm" variant="ghost" disabled={busy} aria-label={`${t("revokeLink")}: ${invite.label ?? t("inviteUnnamed")}`}
                 onClick={() => void onRevoke(invite)}>{t("revokeLink")}</Button>
             </li>)}
-          </Surface>
+          </Rows>
         </> : null}
       </section> : null}
       <div className="mt-4">
@@ -231,9 +231,9 @@ export function ProjectMembersDialog({
         ) : members.length === 0 ? (
           <EmptyState icon={UsersRound} title={t("noMembers")} />
         ) : (
-          <Surface as="ul" level="list">
+          <Rows>
             {members.map((member) => (
-              <li key={member.customerId} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
+              <li key={member.customerId} className="flex flex-wrap items-center justify-between gap-3 py-2">
                 <span className="min-w-0 truncate text-sm">
                   {member.displayName} <span className="text-muted-foreground">{member.username}</span>
                   {member.status === "disabled" ? <span className="ml-2 text-xs">{t("statusDisabled")}</span> : null}
@@ -252,7 +252,7 @@ export function ProjectMembersDialog({
                 {removeResult?.customerId === member.customerId ? <Notice className="basis-full">{removeResult.message}</Notice> : null}
               </li>
             ))}
-          </Surface>
+          </Rows>
         )}
       </div>
       <AlertDialog open={removing !== null} onOpenChange={next => { if (!next) setRemoving(null); }}

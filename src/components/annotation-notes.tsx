@@ -148,14 +148,14 @@ export function AnnotationList({
       {error ? (
         <Notice>{error}</Notice>
       ) : null}
-      <ul className="space-y-1.5">
+      <ul className="divide-y">
         {sorted.map((annotation) => {
           const isEditing = editingId === annotation.id;
           const editFieldId = `${editFieldPrefix}-${annotation.id}`;
           return (
             <li
               key={annotation.id}
-              className="flex items-start gap-2 rounded-md border px-2.5 py-2"
+              className="flex items-start gap-2 py-2"
             >
               <button
                 type="button"
@@ -274,11 +274,11 @@ export function AnnotationList({
           <p className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
             {t("recentlyDeleted")}
           </p>
-          <ul className="space-y-1.5">
+          <ul className="divide-y">
             {deleted.map((annotation) => (
               <li
                 key={annotation.id}
-                className="flex items-start gap-2 rounded-md border border-dashed px-2.5 py-2 opacity-85"
+                className="flex items-start gap-2 py-2 opacity-85"
               >
                 <span className={labelChipClass()}>{annotation.label}</span>
                 <div className="min-w-0 flex-1 space-y-0.5">

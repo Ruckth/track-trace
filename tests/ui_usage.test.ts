@@ -17,7 +17,10 @@ const rules: { name: string; pattern: RegExp; limit: number; instead: string }[]
   { name: "browser confirm", pattern: /window\.confirm\(/g, limit: 0, instead: "AlertDialog or useConfirm" },
   // The two left are the picture pickers in the Shop.
   { name: "raw checkbox or radio", pattern: /<input\b(?:[^>"{]|"[^"]*"|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*?\stype="(?:checkbox|radio)"/g, limit: 2, instead: "Choice" },
-  { name: "hand-built surface", pattern: /(?<![\w-])aurora-(?:panel|inset)(?![\w-])/g, limit: 0, instead: "Surface" },
+  // The page has one colour. What is left sits on a photo or a video, where a shadow keeps it readable.
+  { name: "extra surface color, blur or shadow", pattern: /(?<![\w-])(?:bg-(?:card|secondary|accent|popover|gradient-[\w-]+)|backdrop-[\w-]+|shadow-(?:sm|md|lg|xl|2xl))(?![\w-])/g, limit: 3, instead: "the page color, and the floating class for what lies over the page" },
+  // What is left is not a card: controls, choices, small chips, code, and frames around pictures.
+  { name: "hand-drawn box", pattern: /"(?=[^"\n]*(?<![\w:-])border(?![\w-]))(?=[^"\n]*(?<![\w:-])rounded(?![\w]))[^"\n]*"/g, limit: 29, instead: "Section for a part of a page, Rows for a list, or no box at all" },
   { name: "raw details", pattern: /<details\b/g, limit: 0, instead: "Disclosure" },
 ];
 

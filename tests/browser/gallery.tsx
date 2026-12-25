@@ -23,7 +23,7 @@ import { Notice } from "../../src/components/ui/notice";
 import { Progress } from "../../src/components/ui/progress";
 import { Segmented } from "../../src/components/ui/segmented";
 import { Select } from "../../src/components/ui/select";
-import { Surface } from "../../src/components/ui/surface";
+import { Rows, Section as Part } from "../../src/components/ui/section";
 import { Textarea } from "../../src/components/ui/textarea";
 import { mount } from "./mount";
 import { LanguageProvider, useI18n } from "../../src/lib/i18n";
@@ -36,10 +36,10 @@ if (params.get("lang")) localStorage.setItem("ease-pos-tracking-language", param
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   if (only && only !== id) return null;
-  return <Surface as="section" level="panel" data-gallery={id} aria-labelledby={`${id}-title`} className="space-y-3">
+  return <Part as="section" data-gallery={id} aria-labelledby={`${id}-title`} className="space-y-3">
     <h2 id={`${id}-title`} className="text-base font-semibold">{title}</h2>
     {children}
-  </Surface>;
+  </Part>;
 }
 const Row = ({ children }: { children: ReactNode }) => <div className="flex flex-wrap items-center gap-2">{children}</div>;
 
@@ -50,7 +50,6 @@ function Buttons() {
   return <Section id="buttons" title="Button and IconButton">
     <Row>
       <Button>{t("save")}</Button>
-      <Button variant="secondary">{t("save")}</Button>
       <Button variant="outline"><Pencil aria-hidden />{t("edit")}</Button>
       <Button variant="ghost">{t("cancel")}</Button>
       <Button variant="destructive"><Trash2 aria-hidden />{t("discardChanges")}</Button>
@@ -142,14 +141,14 @@ function Disclosures() {
   const [asked, setAsked] = useState(0);
   const [mounts, setMounts] = useState(0);
   return <Section id="disclosures" title="Disclosure">
-    <Surface level="list" className="px-3">
+    <Rows as="div">
       <Disclosure lazy title={t("detailHistory")}><Mounted onMount={() => setMounts(count => count + 1)} /></Disclosure>
       <Disclosure icon={<Paperclip aria-hidden />} title={t("detailMedia", { count: 2 })} open={open} onOpenChange={next => {
         if (next) setOpen(true);
         else setAsked(count => count + 1);
       }}><Button size="sm" variant="outline" onClick={() => setOpen(false)}>{t("closeNote")}</Button></Disclosure>
-    </Surface>
-    <Disclosure boxed defaultOpen title={t("inboxSettings")} detail={t("inboxIntake")}><Choice defaultChecked>{t("inboxIntake")}</Choice></Disclosure>
+    </Rows>
+    <Disclosure defaultOpen title={t("inboxSettings")} detail={t("inboxIntake")}><Choice defaultChecked>{t("inboxIntake")}</Choice></Disclosure>
     <DisclosureRow parts={[
       { id: "pages", title: t("pagesTitle"), content: <Input aria-label={t("tagName")} /> },
       { id: "more", title: t("detailActions"), icon: <MoreHorizontal aria-hidden />, content: <p className="text-control">POS-0143</p> },
@@ -168,7 +167,7 @@ function Surfaces() {
   const [view, setView] = useState("queue");
   const [filter, setFilter] = useState("all");
   const [lane, setLane] = useState<TicketStatus>("new");
-  return <Section id="surfaces" title="Surface and Segmented">
+  return <Section id="surfaces" title="Section, Rows and Segmented">
     <Row><Segmented label="View" value={view} onChange={setView} iconsOnPhone options={[
       { value: "queue", label: t("queueLabel"), icon: <List aria-hidden /> }, { value: "board", label: "Board", icon: <Columns3 aria-hidden /> }, { value: "table", label: "Table", icon: <Table2 aria-hidden /> },
     ]} /></Row>
@@ -177,8 +176,8 @@ function Surfaces() {
     ]} />
     <Segmented fill stacked followFocus label={t("boardStatusTabs")} value={lane} onChange={setLane}
       options={statuses.map(({ value, labelKey }, index) => ({ value, icon: <TicketStatusDot status={value} />, label: t(labelKey), count: index * 7 }))} />
-    <Surface className="text-control">{t("myTicketsEmptyHint")}</Surface>
-    <Surface as="ul" level="list">{statuses.slice(0, 3).map(status => <li key={status.value} className="px-3 py-2 text-control">{t(status.labelKey)}</li>)}</Surface>
+    <Part className="text-control">{t("myTicketsEmptyHint")}</Part>
+    <Rows>{statuses.slice(0, 3).map(status => <li key={status.value} className="px-3 py-2 text-control">{t(status.labelKey)}</li>)}</Rows>
   </Section>;
 }
 

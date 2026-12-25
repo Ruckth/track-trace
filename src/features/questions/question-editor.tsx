@@ -252,7 +252,7 @@ export function QuestionEditor({ ticketId, reference, initial, onClose, returnFo
             </Button>;
           })}
         </div>
-          {questions.length < ASK_LIMITS.questions && <IconButton className="shrink-0 border border-dashed border-border" label={copy.addQuestion}
+          {questions.length < ASK_LIMITS.questions && <IconButton className="shrink-0 border border-dashed" label={copy.addQuestion}
             onClick={() => {
               store.dispatch({ type: "add" });
               setSelected(questions.length);
@@ -265,13 +265,13 @@ export function QuestionEditor({ ticketId, reference, initial, onClose, returnFo
             <QuestionForm key={question.id} question={question} index={index} count={questions.length} problem={problem}
               dispatch={store.dispatch} onSelect={setSelected} focusField={focusField} />
           </div>
-          <section aria-label={copy.preview} className={cn("customer-look max-h-full min-h-0 self-start overflow-y-auto rounded-xl border border-border/60 bg-background p-3 text-foreground", !preview && "hidden lg:block")}>
+          <section aria-label={copy.preview} className={cn("customer-look max-h-full min-h-0 self-start overflow-y-auto rounded-xl border bg-background p-3 text-foreground", !preview && "hidden lg:block")}>
             <p aria-hidden className="mb-2 flex items-center gap-1.5 text-xs text-muted-foreground max-lg:hidden"><Eye className="size-3.5" />{copy.preview}</p>
             <QuestionView key={question.id} question={shown} answer={answers[question.id]}
               onChange={answer => setAnswers(previous => ({ ...previous, [question.id]: answer }))} />
           </section>
         </div>
-        <div className="shrink-0 space-y-2 border-t border-border/60 pt-2">
+        <div className="shrink-0 space-y-2 border-t pt-2">
           {(problem || sendError) && <Notice>{problem ? problemText(copy, problem) : sendError}</Notice>}
           <div className="flex items-center gap-1">
             <IconButton label={copy.deleteDraft} onClick={() => { if (!saved && isBlank(content)) onClose(); else setDeleting(true); }}><Trash2 aria-hidden /></IconButton>

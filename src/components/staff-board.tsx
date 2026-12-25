@@ -240,7 +240,7 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
       {Object.values(pending).map(entry => <MoveObservation key={entry.operationId} entry={entry} onObserve={observe} />)}
       {chooser && <div ref={marker} aria-hidden />}
       <div data-slot="board-bar" data-stuck={stuck || undefined} className={cn("flex flex-wrap items-center gap-2", sortBelow ? "mb-1" : "mb-3", chooser && "sticky top-0 z-10 -mx-1 px-1 py-1",
-        stuck && "bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80")} ref={tabsRef}>
+        stuck && "border-b bg-background")} ref={tabsRef}>
       {chooser && <Segmented fill stacked followFocus className="flex-[1_1_100%] md:flex-[1_1_auto]" label={t("boardStatusTabs")}
         controls={`${boardId}-lanes`} value={currentStatus} onChange={chooseStatus}
         options={visibleStatuses.map(status => {
@@ -254,7 +254,7 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
       {!sortBelow && sortControl}
       </div>
       {sortBelow && <div className="mb-2 flex">{sortControl}</div>}
-      <div ref={viewportRef} id={`${boardId}-lanes`} className="min-w-0 max-w-full rounded-xl pb-3"
+      <div ref={viewportRef} id={`${boardId}-lanes`} className="min-w-0 max-w-full pb-3"
         role="region" aria-label={c.board}
         // A horizontal swipe still moves between lanes while one lane is shown.
         onTouchStart={chooser ? event => { const touch = event.touches[0]; swipe.current = { x: touch.clientX, y: touch.clientY }; } : undefined}
@@ -268,7 +268,7 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
           if (index >= 0 && index < visibleStatuses.length) chooseStatus(visibleStatuses[index]);
         } : undefined}>
         <KanbanBoard
-          className="items-start gap-2 grid-cols-[repeat(var(--lane-count),minmax(0,1fr))]"
+          className="items-stretch gap-0 grid-cols-[repeat(var(--lane-count),minmax(0,1fr))]"
           style={{ "--lane-count": shownStatuses.length } as CSSProperties}
         >
           {shownStatuses.map(status => (
@@ -300,7 +300,7 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
           const dragged = BOARD_COLUMNS.flatMap((status) => columns[status]).find((item) => item._id === value);
           if (!dragged) return null;
           return (
-            <div className="w-full rotate-1 opacity-95">
+            <div className="floating w-full rotate-1 rounded-lg">
               <TicketCard item={dragged} onSelect={() => undefined} />
             </div>
           );
@@ -356,18 +356,18 @@ function BoardColumn({
   const loadingMore = page?.status === "LoadingMore";
 
   return (
-    <KanbanColumn id={id} value={status} draggable={false} className="ticket-lane relative min-w-0 snap-start overflow-hidden">
-      <div className={cn("flex min-h-9 items-center gap-2 px-3 pt-1.5", named && "sr-only")}>
+    <KanbanColumn id={id} value={status} draggable={false} className="relative min-w-0 snap-start border-s px-2 first:border-s-0 first:ps-0 last:pe-0">
+      <div className={cn("flex min-h-9 items-center gap-2 px-1", named && "sr-only")}>
         <h2 className="min-w-0 [overflow-wrap:anywhere]"><TicketStatusMark status={status} label={label} className="font-semibold" /></h2>
         <span role="img" className="text-xs tabular-nums text-muted-foreground" aria-label={t("boardColumnCards", { count, status: label })}>{count}</span>
       </div>
-      <KanbanColumnContent value={status} className="min-h-32 space-y-2 p-2">
+      <KanbanColumnContent value={status} className="min-h-32 divide-y">
         {shown !== undefined && loaded !== undefined && <p className="text-xs text-muted-foreground">
           {c.matching(shown, loaded)}{total !== undefined && ` · ${c.laneTotal(total)}`}
         </p>}
         {items.length === 0 ? (
-          <div className={cn("grid min-h-24 place-items-center rounded-xl border border-dashed p-3 text-center text-control text-muted-foreground",
-            draggable && dropTarget && "border-primary bg-primary/5 font-medium text-primary")}>
+          <div className={cn("grid min-h-24 place-items-center p-3 text-center text-control text-muted-foreground",
+            draggable && dropTarget && "rounded-lg border border-dashed border-primary font-medium text-primary")}>
             {draggable && dropTarget ? s.dropHere(label) : shown === undefined ? s.emptyLane(label) : c.loadedEmpty}
           </div>
         ) : (

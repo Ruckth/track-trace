@@ -240,7 +240,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     setPickingEvidence(false);
     owner.setError(null);
     textarea.current?.focus();
-  }} className={cn("min-w-0 space-y-1.5 pt-2", divided && "border-t border-border/60")}>
+  }} className={cn("min-w-0 space-y-1.5 pt-2", divided && "border-t ")}>
     <label htmlFor={messageId} className="sr-only">{t("replyLabel")}</label>
     {/* Writing already answers the question right above. This line is for one further up, or when the reply was begun before it. */}
     {needsAnswer && (answer === null || question && !questionLast && replyTo?._id !== question._id) && <div className="relative flex min-h-control min-w-0 items-center gap-2 border-l-2 border-primary px-2.5 text-control">

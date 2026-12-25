@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Rows } from "@/components/ui/section";
 import type { Id } from "@convex/_generated/dataModel";
 import { TicketStatusDot } from "@/components/ticket-status-mark";
 import { statusMeta } from "@/components/ticket-status";
@@ -6,10 +7,9 @@ import { toneText } from "@/components/ui/chip";
 import { cn } from "@/lib/utils";
 import type { TicketStatus } from "@/lib/types";
 
-/** Rows divided by hairlines: one sheet on larger screens, flat on phones. */
+/** Tickets as plain rows with a thin line between them. */
 export function TicketList({ children, className }: { children: ReactNode; className?: string }) {
-  return <ul role="list" className={cn("ticket-surface divide-y divide-border/60 overflow-hidden",
-    "max-sm:rounded-none max-sm:border-x-0 max-sm:border-border/60 max-sm:bg-transparent max-sm:bg-none max-sm:shadow-none", className)}>{children}</ul>;
+  return <Rows role="list" className={className}>{children}</Rows>;
 }
 
 /** Covers the nearest `relative` box, so the whole row or card opens the Ticket while the button keeps a short name. */
@@ -49,7 +49,7 @@ export function TicketRow({ as: Element = "div", id, status, statusLabel, status
   selected?: boolean;
   onSelect: (id: Id<"tickets">) => void;
 }) {
-  return <Element data-ticket-row={id} className={cn("relative grid grid-cols-[minmax(8rem,1fr)_auto] items-center gap-x-2 px-1 py-2 transition-colors hover:bg-field/70 sm:grid-cols-[minmax(0,1fr)_auto] sm:px-3",
+  return <Element data-ticket-row={id} className={cn("relative grid grid-cols-[minmax(8rem,1fr)_auto] items-center gap-x-2 px-1 py-2 transition-colors hover:bg-muted sm:grid-cols-[minmax(0,1fr)_auto] sm:px-2",
     selected && "shadow-[inset_3px_0_0_hsl(var(--primary))] forced-colors:outline forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight]")}>
     <div className={cn("col-span-2 flex min-w-0 items-start gap-2", action && "sm:col-span-1")}>
       {status && <TicketStatusDot status={status} className="mt-1" />}

@@ -104,9 +104,9 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
             {current && lineEnabled && <DropdownMenuItem onClick={() => selectTool("line")}><Plug aria-hidden />LINE</DropdownMenuItem>}
             {owner && legacyToolsEnabled && <DropdownMenuItem onClick={() => selectTool("project")}><FolderPlus aria-hidden />{t("newProject")}</DropdownMenuItem>}
           </DropdownMenuGroup>;
-  return <header className={cn("aurora-toolbar relative z-30 min-w-0",
-    // Phones get a flat, full-bleed bar; the parent's 12/20px gutter is cancelled.
-    "max-lg:-mx-3 max-lg:rounded-none max-lg:border-x-0 max-lg:border-t-0 max-lg:shadow-none sm:max-lg:-mx-5 max-lg:[&_button:focus-visible]:ring-inset",
+  return <header className={cn("relative z-30 min-w-0 border-b",
+    // Phones get a full-bleed bar; the parent's 12/20px gutter is cancelled.
+    "max-lg:-mx-3 sm:max-lg:-mx-5 max-lg:[&_button:focus-visible]:ring-inset",
     hideOnPhone && "hidden lg:block")}>
     {/* The bar stays mounted under an open search so the inbox, menus and focus return keep their state. */}
     <div id={searchRow} ref={searchRegion} className={showPhoneSearch ? "flex min-h-control min-w-0 items-center gap-1 px-1 sm:px-3" : "hidden"}
@@ -124,7 +124,7 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
         </IconButton>
       </>}
     </div>
-    <div className={cn("flex min-h-control min-w-0 items-center gap-1 px-1 sm:px-3 lg:min-h-12 lg:flex-wrap lg:gap-1.5 lg:py-1", showPhoneSearch && "hidden")}>
+    <div className={cn("flex min-h-control min-w-0 items-center gap-1 px-1 sm:px-3 lg:min-h-12 lg:px-0 lg:flex-wrap lg:gap-1.5 lg:py-1", showPhoneSearch && "hidden")}>
       {projects && current && <div className="min-w-[66px] flex-1 lg:max-w-xs lg:flex-none">
         <ProjectSwitcher compact projects={projects} current={current} onSelect={onSelectProject}
           onCreate={desktop && owner && legacyToolsEnabled ? () => onTool("project") : undefined}

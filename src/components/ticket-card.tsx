@@ -25,7 +25,7 @@ export function TicketCard({ item, onSelect, onMove, handle, busy = false, direc
 }) {
   const { t } = useI18n();
   const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
-  return <article data-ticket-row={item._id} className="ticket-surface relative grid min-w-0 gap-1.5 p-2.5">
+  return <article data-ticket-row={item._id} className="relative grid min-w-0 gap-1.5 px-1 py-2.5 transition-colors hover:bg-muted">
     <div className="flex min-w-0 items-start gap-2">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-mono text-xs leading-5 text-muted-foreground">{reference}</span>

@@ -7,7 +7,7 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
-import { Surface } from "@/components/ui/surface";
+import { Section } from "@/components/ui/section";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { useStepCopy } from "@/lib/step-copy";
 import type { Ticket } from "@/lib/types";
@@ -146,7 +146,7 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
   const asked = plan ? plan.parts.reduce((sum, part) => sum + part.steps.filter(withCustomer).length, 0) : 0;
   const map = plan && plan.parts.length > 0 && <StepMap plan={plan} mode="view" filter={filter} onOpen={cell => { setOpen(cell); follow(); }} />;
 
-  return <Surface as="section" ref={section} aria-labelledby={headingId} data-slot="ticket-steps">
+  return <Section as="section" ref={section} aria-labelledby={headingId} data-slot="ticket-steps">
     <div className="step-box grid gap-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h3 ref={heading} id={headingId} tabIndex={-1} className="text-sm font-semibold outline-none">{s.steps}</h3>
@@ -183,9 +183,9 @@ export function TicketSteps({ ticket }: { ticket: Ticket }) {
         {shown && <Button type="button" size="sm" variant="ghost" aria-disabled={busy || undefined} onClick={() => { void takeBack(); }}><Undo2 aria-hidden />{s.undo}</Button>}
         {writable && approved && !editing && !found && !answering && <Button type="button" size="sm" variant="ghost" className="-me-2 ms-auto" onClick={() => { setFilter(null); setEditing(true); }}><Pencil aria-hidden />{s.edit}</Button>}
       </div>}
-      {plan && <Disclosure lazy title={s.history} className="-mb-1 border-t border-border/60" bodyClassName="pb-1"><StepHistory id={ticket._id} /></Disclosure>}
+      {plan && <Disclosure lazy title={s.history} className="-mb-1 border-t" bodyClassName="pb-1"><StepHistory id={ticket._id} /></Disclosure>}
     </div>
-  </Surface>;
+  </Section>;
 }
 
 /** What each color means, how many there are, and one tap to find them. */
@@ -196,7 +196,7 @@ function Legend({ plan, filter, onFilter }: { plan: StepPlan; filter: ShownState
   return <div role="group" aria-label={s.show} className="-mx-2 -my-1 flex flex-wrap">
     {states.map(({ state, count }) => <button key={state} type="button" aria-pressed={filter === state}
       onClick={() => onFilter(filter === state ? null : state)}
-      className={cn("inline-flex min-h-control-sm items-center gap-1.5 rounded-md px-2 text-xs transition-colors hover:bg-field focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+      className={cn("inline-flex min-h-control-sm items-center gap-1.5 rounded-md px-2 text-xs transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         filter === state && "chosen-line font-semibold")}>
       <StepMark state={state} /><span data-label={s.state[state]} className="steady-label">{s.state[state]}</span> <span className="tabular-nums text-muted-foreground">{count}</span>
     </button>)}

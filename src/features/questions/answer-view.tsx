@@ -89,8 +89,8 @@ function Shell({ title, sub, onBack, onConversation, progress, footer, bodyRef, 
     onBack();
   }
   return <section id="customer-ticket-detail" data-answer-view tabIndex={-1} onKeyDown={onKeyDown} aria-label={title}
-    className={cn("aurora-ticket flex min-w-0 flex-col outline-none [overflow-wrap:anywhere] max-lg:fixed max-lg:inset-0 max-lg:z-40 max-lg:rounded-none max-lg:border-0 max-lg:bg-background",
-      pane ? "lg:fixed lg:inset-0 lg:z-40 lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:grid-rows-[auto_minmax(0,1fr)_auto] lg:rounded-none lg:border-0 lg:bg-background" : "lg:sticky lg:top-[4.75rem] lg:max-h-[calc(100dvh-6rem)]")}>
+    className={cn("flex min-w-0 flex-col bg-background outline-none [overflow-wrap:anywhere] max-lg:fixed max-lg:inset-0 max-lg:z-40",
+      pane ? "lg:fixed lg:inset-0 lg:z-40 lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:grid-rows-[auto_minmax(0,1fr)_auto]" : "lg:sticky lg:border-s lg:top-[4.75rem] lg:max-h-[calc(100dvh-6rem)]")}>
     <header className="col-start-2 flex shrink-0 items-start gap-1 px-1 pt-[max(.25rem,env(safe-area-inset-top))] sm:px-2">
       <IconButton label={copy.back} onClick={onBack}><ArrowLeft aria-hidden /></IconButton>
       <div className="min-w-0 flex-1">{progress}</div>
@@ -104,7 +104,7 @@ function Shell({ title, sub, onBack, onConversation, progress, footer, bodyRef, 
       </div>
       {children}
     </div>
-    {footer && <footer className="col-start-2 flex shrink-0 flex-wrap items-center gap-1.5 border-t border-border/60 px-2 pt-2 pb-[max(.5rem,env(safe-area-inset-bottom))] sm:px-3">{footer}</footer>}
+    {footer && <footer className="col-start-2 flex shrink-0 flex-wrap items-center gap-1.5 border-t px-2 pt-2 pb-[max(.5rem,env(safe-area-inset-bottom))] sm:px-3">{footer}</footer>}
   </section>;
 }
 
@@ -278,7 +278,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
       </ol>
     </nav>}
     footer={<>
-      {filled && <div role="status" className="flex w-full items-center justify-between gap-2 rounded-lg border border-border ps-3 text-sm">
+      {filled && <div role="status" className="flex w-full items-center justify-between gap-2 text-sm">
         <span>{fill(copy.filled, { n: filled.count })}</span>
         <Button type="button" variant="ghost" onClick={() => { keep(filled.before, filled.index); setFilled(undefined); goTo(filled.index); }}>{t("undo")}</Button>
       </div>}
@@ -310,7 +310,7 @@ function Summary({ questions, answers }: { questions: AskQuestion[]; answers: An
     <p tabIndex={-1} ref={focusOnMount} className="flex items-center justify-center gap-2 text-lg font-semibold text-tone-emerald outline-none">
       <Check aria-hidden className="size-6 rounded-full border-2 border-current p-0.5" />{copy.sent}
     </p>
-    <ul className="divide-y divide-border/60">{questions.map(question => {
+    <ul className="divide-y">{questions.map(question => {
       const answer = answers[question.id];
       // Code is worth seeing again; a flow would only repeat the answer's own words.
       const example = question.options.find(option => answer?.choices?.includes(option.id) && option.example?.kind === "code")?.example;

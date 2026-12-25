@@ -184,7 +184,7 @@ function YourTurn({ rows, live, headingId, headingClass, selectedId, unread, onS
         : [t("viewTicket", { ticket: formatTicketNumber(row.ticketNumber, row.projectKey) }), row.title, ...(title === row.title ? [] : [title]), t("customerStateYourTurn")].join(", ");
       const current = now.get(row._id);
       const answers = given.filter(answer => answer.ticketId === row._id && answer.row && answerState(answer, current) !== "over");
-      return <li key={row._id} className={cn(answers.length > 0 && waits.has(row._id) && "divide-y divide-border/60")}>
+      return <li key={row._id} className={cn(answers.length > 0 && waits.has(row._id) && "divide-y ")}>
         {answers.map(answer => <AnsweredTurn key={answer.key} answer={answer} row={row} current={current} selected={row._id === selectedId} quick={quick}
           onOpen={() => answer.ask ? onOpenAsk(row._id, answer.ask.id) : onSelect(row._id)} />)}
         {waits.has(row._id) && <TurnRow ticketId={row._id} kind={kind} example={ask?.example} questionCount={ask?.questionCount} title={title} label={label} selected={row._id === selectedId} onOpen={open}

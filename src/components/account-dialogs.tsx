@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
-import { Surface } from "@/components/ui/surface";
+import { Rows, Section } from "@/components/ui/section";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { staffGoogleChangeIntent } from "../../shared/staff-google-change";
 import { staffInvitationIntent } from "../../shared/staff-invitation-intent";
@@ -61,7 +61,7 @@ export function RecoveryCodePanel({ hasCode, requireConfirmation = false }: { ha
     return <section className="space-y-3" aria-labelledby="recovery-code-heading">
       <h3 id="recovery-code-heading" className="font-medium" tabIndex={-1} ref={focusMessage}>{t("recoveryCodeShown")}</h3>
       <p className="text-sm text-muted-foreground">{t("recoveryCodeDescription")}</p>
-      <output className="block select-all rounded-md border px-3 py-3 text-center font-mono text-lg tracking-wider" aria-live="polite">{code}</output>
+      <output className="block select-all py-3 text-center font-mono text-lg tracking-wider" aria-live="polite">{code}</output>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" onClick={() => void copy(code, t("recoveryCodeCopied"))}><Copy aria-hidden="true" />{t("recoveryCodeCopy")}</Button>
         <Button type="button" variant="outline" onClick={() => window.print()}><Printer aria-hidden="true" />{t("recoveryCodePrint")}</Button>
@@ -158,7 +158,7 @@ function GoogleBindingForm({ member, ownAccount, onRequest, onCancel }: {
     });
   }
 
-  return <Surface as="form" className="space-y-3" aria-labelledby="google-binding-heading" onSubmit={onSubmit} autoComplete="off">
+  return <Section as="form" className="space-y-3" aria-labelledby="google-binding-heading" onSubmit={onSubmit} autoComplete="off">
     <h3 id="google-binding-heading" className="break-words font-medium" tabIndex={-1} ref={focusMessage}>
       {t("staffGoogleAccountFor", { email: member.email })}
     </h3>
@@ -183,7 +183,7 @@ function GoogleBindingForm({ member, ownAccount, onRequest, onCancel }: {
       <Button disabled={!evidenceRef.trim() || (kind === "replace" && (!verifiedEmail.trim() || !googleSubject.trim()))}>{t("sendCode")}</Button>
       <Button type="button" variant="outline" onClick={onCancel}>{t("cancel")}</Button>
     </div>
-  </Surface>;
+  </Section>;
 }
 
 export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
@@ -283,15 +283,15 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
           <Button disabled={busy || !email.trim()}>{t("inviteStaff")}</Button>
         </div>
       </form>
-      {link ? <Surface key={link.id} className="space-y-2" role="status" tabIndex={-1} ref={focusMessage}>
+      {link ? <Section key={link.id} className="space-y-2" role="status" tabIndex={-1} ref={focusMessage}>
         <p className="text-sm">{t("inviteCreated", { email: link.email ?? "" })}</p>
-        <output className="block break-all rounded border p-2 font-mono text-xs">{link.url}</output>
+        <output className="block break-all font-mono text-xs">{link.url}</output>
         <Button type="button" variant="outline" onClick={() => void copy(link.url, t("linkCopied"))}><Copy aria-hidden="true" />{t("copyLink")}</Button>
-      </Surface> : null}
+      </Section> : null}
       {bindingMember ? <GoogleBindingForm key={bindingMember.staffId} member={bindingMember}
         ownAccount={bindingMember.staffId === ownerStaffId} onRequest={input => requestBindingChange(bindingMember, input)}
         onCancel={() => { setBindingMember(null); returnFocus.current?.focus(); }} /> : null}
-      {pending ? <Surface as="form" key={`${pending.purpose}:${pending.target}`} className="space-y-2" aria-labelledby="team-confirm-heading" onSubmit={event => void onConfirm(event)}>
+      {pending ? <Section as="form" key={`${pending.purpose}:${pending.target}`} className="space-y-2" aria-labelledby="team-confirm-heading" onSubmit={event => void onConfirm(event)}>
         <h3 id="team-confirm-heading" className="break-words font-medium" tabIndex={-1} ref={focusMessage}>{pending.action}</h3>
         {pending.effect ? <p className="text-sm">{pending.effect}</p> : null}
         {pending.review ? <dl className="space-y-1 break-all text-sm">
@@ -310,12 +310,12 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
             setPending(null); setCode(""); setError(""); returnFocus.current?.focus();
           }}>{t("cancel")}</Button>
         </div>
-      </Surface> : null}
+      </Section> : null}
       {error ? <Notice focus>{error}</Notice> : null}
       <section aria-labelledby="team-heading">
         <h3 id="team-heading" className="mb-2 font-medium">{t("teamTitle")}</h3>
-        {admin.team === undefined ? <Loading label={t("loadingWorkspace")} /> : <Surface as="ul" level="list">
-          {staff.map(member => <li key={member.staffId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+        {admin.team === undefined ? <Loading label={t("loadingWorkspace")} /> : <Rows>
+          {staff.map(member => <li key={member.staffId} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <span className="min-w-0 text-sm">
               <span className="font-medium">{member.name}</span> <span className="text-muted-foreground">{member.email}</span>
               <span className="ml-2 text-xs">{t(member.role === "owner" ? "roleOwner" : "roleStaff")}{member.status === "disabled" ? ` · ${t("statusDisabled")}` : ""}</span>
@@ -341,12 +341,12 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
                 }}>{t(member.googleBindingRevoked ? "googleBindingRevoked" : "staffGoogleAccount")}</Button>
             </span>
           </li>)}
-        </Surface>}
+        </Rows>}
       </section>
       {admin.team?.invitations.length ? <section aria-labelledby="pending-invites-heading">
         <h3 id="pending-invites-heading" className="mb-2 font-medium">{t("pendingInvites")}</h3>
-        <Surface as="ul" level="list">
-          {admin.team.invitations.map(invite => <li key={invite.invitationId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+        <Rows>
+          {admin.team.invitations.map(invite => <li key={invite.invitationId} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
             <span>{invite.email} · {t(invite.role === "owner" ? "roleOwner" : "roleStaff")}{invite.expired ? ` · ${t("expired")}` : ""}</span>
             <span className="flex gap-1">
               <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => {
@@ -367,7 +367,7 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
               }}>{t("revokeLink")}</Button>
             </span>
           </li>)}
-        </Surface>
+        </Rows>
       </section> : null}
       {prompt}
     </div>

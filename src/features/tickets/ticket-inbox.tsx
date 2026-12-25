@@ -98,7 +98,7 @@ function InboxItems({ projectId, projectKey, openTicket, onClose }: Props & { on
         }}>{loadingMore ? t("syncing") : t("inboxMore")}</Button>
       </div>}
     </section>
-    <Disclosure boxed icon={<Settings2 aria-hidden />} title={t("inboxSettings")} bodyClassName="border-t border-border/60 py-1">
+    <Disclosure className="border-t" icon={<Settings2 aria-hidden />} title={t("inboxSettings")}>
       {(["intake", "assignment", "reply"] as const).map(category => <Choice key={category} disabled={!settings || saving} checked={settings?.[category] ?? false}
         onChange={async event => {
           setSaving(true);

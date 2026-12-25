@@ -8,7 +8,7 @@ import { appLink, canShareWithDevice, shareWithDevice } from "../../../shared/pa
 import { usePageCopy } from "./page-copy";
 
 const APP = "flex min-w-0 max-w-20 flex-1 flex-col items-center gap-1 rounded-lg py-1 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-const ROUND = "grid size-12 place-items-center rounded-full border border-border [&_svg]:size-5";
+const ROUND = "grid size-12 place-items-center rounded-full border [&_svg]:size-5";
 const Brand = ({ name, className }: { name: keyof typeof BRANDS; className: string }) => <span className={cn(ROUND, "border-transparent text-white [&_svg]:size-6", className)}>
   <svg aria-hidden viewBox="0 0 24 24" fill="currentColor"><path d={BRANDS[name]} /></svg>
 </span>;

@@ -6,7 +6,7 @@ import { Sortable, SortableItem, SortableItemHandle } from "@/components/reui/so
 import { Button, IconButton } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Notice } from "@/components/ui/notice";
-import { Surface } from "@/components/ui/surface";
+import { Section } from "@/components/ui/section";
 import { supportsCamera } from "@/lib/camera";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -404,9 +404,8 @@ export function MediaUploadField({
         <>
           <p id={orderHint} className="sr-only">{t("reorderHint")}</p>
           {positionIndex >= 0 && (
-            <Surface
+            <Section
               as="fieldset"
-              level="inset"
               id={positionId}
               className="flex flex-wrap items-center gap-1.5"
               onKeyDown={(event) => {
@@ -445,14 +444,14 @@ export function MediaUploadField({
                   {index + 1}
                 </Button>
               ))}
-            </Surface>
+            </Section>
           )}
           <Sortable
             value={items}
             onValueChange={onItemsChange}
             getItemValue={(item) => item.id}
             strategy="vertical"
-            className="divide-y divide-border/60 rounded-xl border border-border/60"
+            className="divide-y border-y"
           >
             {items.map((item, index) => {
               const name = attachmentName(item);
@@ -460,7 +459,7 @@ export function MediaUploadField({
               const noteBadgeId = `${noteBadgePrefix}-${item.id}`;
               return (
                 <SortableItem key={item.id} value={item.id} disabled={disabled} data-attachment-row
-                  className="flex min-w-0 flex-wrap items-center gap-1 bg-card p-1 first:rounded-t-xl last:rounded-b-xl">
+                  className="flex min-w-0 flex-wrap items-center gap-1 bg-background py-1">
                   {items.length > 1 && (
                     <SortableItemHandle
                       render={<IconButton size="sm" label={t("reorderFile", { name })} disabled={disabled} />}

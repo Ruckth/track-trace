@@ -13,7 +13,6 @@ import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
-import { Surface } from "@/components/ui/surface";
 import { APP_PATHS } from "@/lib/app-routes";
 import { errorMessageKey, localizeError, useI18n, type TranslationKey } from "@/lib/i18n";
 import { checkNewPassword } from "../../shared/password-policy";
@@ -58,8 +57,8 @@ function AuthLayout({
     if (!document.activeElement?.closest('[role="alert"], [role="status"], button[autofocus]')) heading.current?.focus({ preventScroll: true });
   }, []);
   return (
-    <main className="aurora-canvas grid min-h-screen place-items-center px-3 py-4 sm:px-4 sm:py-12">
-      <Surface level="panel" className="w-full max-w-md overflow-hidden p-0 sm:p-0">
+    <main className="grid min-h-screen place-items-center px-3 py-4 sm:px-4 sm:py-12">
+      <div className="w-full max-w-md">
         <div className="space-y-3 p-4 pb-2 sm:p-6 sm:pb-3">
           <div className="flex items-center justify-between gap-3">
             <ProductWordmark />
@@ -74,7 +73,7 @@ function AuthLayout({
           {children}
           <PrivacyNoticeLink />
         </div>
-      </Surface>
+      </div>
     </main>
   );
 }
@@ -146,7 +145,7 @@ function ClerkSignIn({ invitation, customerPath, label = "continueWithGoogle" }:
     <Button busy={busy} type="button" className="w-full" onClick={() => void start()}>
       {t(label)}
     </Button>
-    {LOCAL_FIXTURE_SIGN_IN && !customerPath ? <div className="space-y-2 rounded-xl border border-dashed border-border/80 bg-card/55 p-3">
+    {LOCAL_FIXTURE_SIGN_IN && !customerPath ? <div className="space-y-2 border-t pt-3">
       <p className="text-sm font-medium">{t("localFixtureSignIn")}</p>
       <p className="text-xs text-muted-foreground">{t("localFixtureHint")}</p>
       {["owner@local.test", "staff@local.test"].map(email => <Button key={email} type="button" variant="outline" className="w-full" disabled={busy} onClick={() => void local(email)}>{email}</Button>)}
@@ -521,7 +520,7 @@ export function PendingIdentityPage({ customer, email, googleSubject, onSignOut 
     <p className="text-sm">{t("pendingDescription", { email: email ?? "" })}</p>
     {googleSubject ? <div className="space-y-2">
       <p className="text-sm">{t("pendingGoogleAccount")}</p>
-      <dl className="aurora-ticket grid gap-1 p-3 text-sm">
+      <dl className="grid gap-1 border-y py-3 text-sm">
         <dt className="font-medium">{t("googleVerifiedEmail")}</dt><dd className="break-all">{email}</dd>
         <dt className="font-medium">{t("googleSubject")}</dt><dd className="break-all font-mono">{googleSubject}</dd>
       </dl>

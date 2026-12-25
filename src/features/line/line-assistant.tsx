@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
-import { Surface } from "@/components/ui/surface";
+import { Section } from "@/components/ui/section";
 import { Textarea } from "@/components/ui/textarea";
 import { currentNotices } from "@/features/tickets/operation-notices";
 import { HeldAction, useSecondsLeft } from "@/lib/held-action";
@@ -73,7 +73,7 @@ export function LineAiSetup({ projectId, settings, owner }: {
     });
   }
 
-  return <Surface as="section" className="grid gap-3">
+  return <Section as="section" className="grid gap-3">
     <div className="flex flex-wrap items-center gap-2">
       <h3 className="font-semibold">{copy.connection}</h3>
       <Chip>{copy.connectionStates[connection?.enabled ? "active" : connection?.keyHint ? "paused" : "none"]}</Chip>
@@ -106,7 +106,7 @@ export function LineAiSetup({ projectId, settings, owner }: {
       description={`${copy.disconnectBody}${connection.enabled ? ` ${copy.disconnectPause}` : ""}`}
       confirmLabel={copy.disconnect} onConfirm={() => void run(async () => { await disable({ projectId, expectedRevision: disconnecting }); })}
       alternative={connection.enabled ? { label: copy.pauseAssistant, onSelect: () => setPause(true) } : undefined} />}
-  </Surface>;
+  </Section>;
 }
 
 type Mode = "create" | "close" | "clarify";
@@ -267,7 +267,7 @@ export function LineAiReviews({ projectId, projectKey, connected }: { projectId:
   const heading = useRef<HTMLHeadingElement>(null);
   // Before a provider is connected there is nothing to suggest, and connecting it comes first.
   if (!connected && !results.length && !replies.results.length) return null;
-  return <Surface as="section" className="grid gap-3">
+  return <Section as="section" className="grid gap-3">
     <h3 ref={heading} tabIndex={-1} className="font-semibold outline-none">{copy.suggestions}{drafts.length > 0 && ` (${drafts.length}${status === "Exhausted" ? "" : "+"})`}</h3>
     {status === "LoadingFirstPage" && <Loading label={copy.loadingSuggestions} />}
     {status === "Exhausted" && !results.length && <EmptyState title={copy.noSuggestions} />}
@@ -294,5 +294,5 @@ export function LineAiReviews({ projectId, projectKey, connected }: { projectId:
         </Button>}
     </Disclosure>}
     {error && <Notice>{error}</Notice>}
-  </Surface>;
+  </Section>;
 }

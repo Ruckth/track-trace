@@ -93,7 +93,7 @@ export function SharePage({ ticketId, page, name, hasCustomer }: { ticketId: Id<
           {choices.map(choice => {
             const { Icon, label, hint } = look[choice];
             return <Choice key={choice} type="radio" name="page-audience" value={choice} checked={audience === choice} onChange={() => setAudience(choice)}
-              className="min-h-14 rounded-lg border border-border/60 px-3 py-1.5 has-[:checked]:border-primary">
+              className="min-h-14 rounded-lg border px-3 py-1.5 has-[:checked]:border-primary">
               <span className="flex items-center gap-2.5"><Icon aria-hidden className="size-5 shrink-0 text-primary" />
                 <span><span className="block text-sm font-medium">{label}</span>{hint && <span className="block text-xs text-muted-foreground">{hint}</span>}</span></span>
             </Choice>;

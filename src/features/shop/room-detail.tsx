@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Rows } from "@/components/ui/section";
 import { Dialog } from "@/components/ui/dialog";
 import { useI18n } from "@/lib/i18n";
 import { areaStatus, shortDate, useShopCopy } from "./shop-copy";
@@ -40,7 +41,7 @@ export function RoomDetailSheet({ open, onOpenChange, detail, tier, itemAction, 
       {detail.area !== "street" && groups.length === 0 && <p className="text-sm text-muted-foreground">{copy.nothingYet}</p>}
       {detail.area !== "street" && groups.map(group => <section key={group.id} aria-labelledby={group.id} className="space-y-2">
         <h3 id={group.id} className="text-sm font-semibold">{group.title}</h3>
-        <ul className="divide-y divide-border/60 rounded-lg border">
+        <Rows>
           {group.items.map(row => <li key={row.item.itemId} className="flex min-h-control items-center justify-between gap-3 px-3 py-2">
             <span className="min-w-0">
               <span className="block break-words">{copy.itemName(row.item.itemId)}</span>
@@ -48,7 +49,7 @@ export function RoomDetailSheet({ open, onOpenChange, detail, tier, itemAction, 
             </span>
             {itemAction ? itemAction(row) : row.owned && <span className="shrink-0 text-xs font-medium text-primary">{row.out ? copy.isOut : copy.owned}</span>}
           </li>)}
-        </ul>
+        </Rows>
       </section>)}
       {children}
     </div>

@@ -15,13 +15,19 @@ Every state of every shared component is on one page: run the web app and open
 - **Size.** Controls are 44 px on phones and touch screens and 32 px with a
   mouse (`--control` in `src/index.css`). Use `min-h-control` or `size-control`,
   never a fixed height.
-- **Corners.** 8 px controls, 12 px surfaces, 16 px dialogs.
+- **Corners.** 8 px controls, 12 px menus, 16 px dialogs.
 - **Text.** 12 px facts, 13 px controls and secondary lines, 14 px body, 16 px
   dialog titles, 18 px Ticket titles. Phone inputs are 16 px so iOS does not zoom.
 - **Color.** Status, tags and urgency use the tones in `ui/chip`. Marks over
   photos use `media-mark` and `media-panel`, which do not change with the theme.
-- **Background.** `ui/surface` holds the three glass levels: `panel`, `inset`
-  and `list`. Screens do not write the glass classes.
+- **Background.** One page color, one line color and one hover color
+  (`--background`, `--border` and `--muted` in `src/index.css`). Customers see
+  them light, staff see them dark. No pictures, gradients, blur or tinted boxes.
+- **No cards.** `ui/section` has the two layout parts: `Section` starts a part of
+  a page with a thin line, `Rows` is a list with thin lines between its rows. A
+  box around something means a person can use it: a field, a button or a choice.
+  Frames stay around pictures and code. Only what lies over the page has an edge
+  and a shadow, with the `floating` class.
 
 `tests/ui_usage.test.ts` fails when a screen goes around these components.
 
@@ -48,7 +54,7 @@ dark, English and Thai), **C** `tests/browser/components.test.ts` (mounted harne
 | Action dropdown | `ui/dropdown-menu`, `ticket-row-action` | Live | X table row action, status menu |
 | Popover | `ui/popover` | Live (explorer filters, attachment rename); 8 px collision inset | X filter builder, W explorer filters |
 | Chips, tags & status marks | `ui/chip`, `ticket-tags`, `ticket-urgency`, `ticket-status-mark` | Live. One 20 px chip; status is a shaped mark plus its written name | G, C five shaped marks, forced colors, grayscale |
-| Surface, separator & scroll area | `ui/surface`, `ui/separator`, `ui/scroll-area` | Live | G, W phone surfaces, A axe scans |
+| Section, rows, separator & scroll area | `ui/section`, `ui/separator`, `ui/scroll-area` | Live | G, W phone surfaces, A axe scans |
 | Expandable section | `ui/disclosure` | Live. Loads on first open; the owner can refuse to close it | G, W detail sections |
 
 ## Inputs, filters & forms
@@ -90,7 +96,7 @@ dark, English and Thai), **C** `tests/browser/components.test.ts` (mounted harne
 | Camera capture | `camera-capture-dialog` | Live | W camera teardown and focus |
 | Image viewer & carousel | `media-viewer`, `media-slides`, `ui/carousel` | Live | A media dialog |
 | Video viewer | `media-slides` `VideoSlide` | Live | W video pin |
-| Annotation marker & popover | `annotation-overlays` | Live (keeps the glass recipe as an elevated surface) | W pointer pin removal |
+| Annotation marker & popover | `annotation-overlays` | Live | W pointer pin removal |
 | Annotation editor & activity | `annotation-notes`, `annotation-activity` | Live | W annotation edit |
 | Attachment list & removal | `media-upload`, `attachment-filename` | Live. One row per file: move, preview, rename, edit, remove | G drag and keyboard order, E remove with pins |
 
@@ -100,7 +106,7 @@ dark, English and Thai), **C** `tests/browser/components.test.ts` (mounted harne
 | --- | --- | --- | --- |
 | Edit dialog | `ticket-detail-edit`, `ui/dialog` | Live; dialogs return focus to a mounted opener or `[data-dialog-return-focus]` | W edit undo, A focus |
 | Confirmation | `ui/confirm`, `ui/alert-dialog` | Live. No browser confirm boxes | W discard after revocation |
-| Success notification & Undo | `ui/sonner` `AppToaster`, `operationNotices` | Live. Neutral surface, coloured icon; each Undo bound to its own change; `useCurrentProject` dismisses on Project change | C two independent Undo actions (light, dark); S toast |
+| Success notification & Undo | `ui/sonner` `AppToaster`, `operationNotices` | Live. Page color, coloured icon; each Undo bound to its own change; `useCurrentProject` dismisses on Project change | C two independent Undo actions (light, dark); S toast |
 | Information, warning & error | `ui/notice`, `AppToaster` + localized callers | Live. Only errors interrupt a screen reader | G, W status announcements |
 | Spinner & loading | `ui/loading`, `ui/spinner` | Live | W pending states |
 | Empty results & search reset | `ui/empty-state` | Live | W unmatched search / show all |

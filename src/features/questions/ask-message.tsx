@@ -36,7 +36,7 @@ export function AskMessage({ ask, onOpen }: { ask: MessageAsk; onOpen?: (askId: 
   const Icon = ask.kind === "yesno" ? MessageCircleQuestion : ListChecks;
   const reply = ask.reply && replyText(ask.reply, copy);
   const canOpen = onOpen && ask.state !== "withdrawn";
-  return <div data-ask-message className={cn("relative flex min-w-0 items-start gap-2 text-sm", canOpen && "min-h-control items-center rounded-lg hover:bg-field")}>
+  return <div data-ask-message className={cn("relative flex min-w-0 items-start gap-2 text-sm", canOpen && "min-h-control items-center rounded-lg hover:bg-muted")}>
     <Icon aria-hidden className={cn("size-4 shrink-0 text-primary", !canOpen && "mt-0.5")} />
     <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">
       {canOpen ? <button type="button" className={cn("font-medium", stretchedTarget)} aria-label={`${ask.state === "answered" ? copy.view : copy.open}: ${ask.title}`}

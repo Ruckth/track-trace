@@ -70,7 +70,7 @@ export function StoreDialog({ staffId, tab, onTabChange, onClose, progress, acti
           <p className="font-mono text-sm tabular-nums">{copy.balance(progress.bolts, progress.tokens)}</p>
         </div>
         {/* WAI-ARIA tabs: one Tab stop; the arrow keys, Home and End choose a section. */}
-        <div role="tablist" aria-label={copy.storeSections} className="aurora-control inline-flex max-w-full self-start rounded-lg p-0.5" onKeyDown={event => {
+        <div role="tablist" aria-label={copy.storeSections} className="inline-flex max-w-full self-start" onKeyDown={event => {
           const index = tab === null ? 0 : TABS.indexOf(tab);
           const next = event.key === "Home" ? 0 : event.key === "End" ? TABS.length - 1
             : event.key === "ArrowRight" ? (index + 1) % TABS.length : event.key === "ArrowLeft" ? (index - 1 + TABS.length) % TABS.length : -1;

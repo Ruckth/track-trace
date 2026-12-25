@@ -350,13 +350,13 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
       <PageViewer key={nav.page} ticket={selected} staff pageId={nav.page as Id<"ticketPages">} step={nav.step} back={staffCopy.backToTicket} onClose={nav.closePage} />
     </Suspense>} />;
 
-  return <main className="aurora-canvas min-h-screen">
+  return <main className="min-h-screen">
     <a href={`#${skipTarget}`} className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-background focus:p-3 focus:ring-2" onClick={event => {
       event.preventDefault();
       const target = document.getElementById(skipTarget);
       (target?.querySelector<HTMLElement>("h2") ?? target)?.focus();
     }}>{t("queueSkip")}</a>
-    <div className={single ? "mx-auto max-w-4xl max-sm:px-3" : "mx-auto max-w-[100rem] px-3 sm:px-5 lg:pt-3 xl:px-7"}>
+    <div className={single ? "mx-auto max-w-4xl max-sm:px-3" : "mx-auto max-w-[100rem] px-3 sm:px-5 xl:px-7"}>
       <div className={single ? "hidden" : "contents"}>
       <StaffWorkspaceNavigation shop={<ShopChip onOpen={() => onShop?.(true)} />} inbox={project && <TicketInbox key={project._id} projectId={project._id} projectKey={project.key} openTicket={onSelect} />} projects={projects} current={project} archived={showArchived} hideOnPhone={split}
         search={exactProject && <div className="flex min-w-0 items-center gap-1">
@@ -425,7 +425,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
                 <StaffViewSwitcher archived={showArchived} view={listView} onSelect={view => withSearch(() => { void nav.setView(view); })} />
               </div>
             </div>
-            <div id="staff-ticket-results" data-dialog-return-focus tabIndex={-1} className={split && !single ? "lg:grid lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:items-start lg:gap-4" : undefined}>
+            <div id="staff-ticket-results" data-dialog-return-focus tabIndex={-1} className={split && !single ? "lg:grid lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-4 lg:[&>*+*]:border-s lg:[&>*+*]:ps-5" : undefined}>
               <div className={single ? "hidden" : split ? "hidden lg:block" : "min-w-0"}>
             {data.invalidSearch ? <Notice>{t("searchLimit")}</Notice> : <TicketExplorer
               key={project._id} projectId={project._id} items={showArchived ? emptyTickets : data.items} archivedItems={showArchived ? data.items : emptyTickets}

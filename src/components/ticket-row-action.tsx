@@ -10,6 +10,7 @@ import { useI18n } from "@/lib/i18n";
 import type { TicketStatus } from "@/lib/types";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import type { TicketSummary } from "../../shared/ticket-contracts";
+import { cn } from "@/lib/utils";
 
 /**
  * Board rows on phones offer each destination directly. Other rows use a
@@ -49,8 +50,8 @@ export function TicketRowAction({ item, busy, onMove, onRestore, directMoves }: 
         const status = t(option.labelKey), shown = option.value === "waiting" ? t("boardMoveWaiting") : status;
         // The name holds the words on the button, also where Thai writes the longer one without a space.
         const named = status === shown || status.startsWith(`${shown} `) ? status : `${shown} (${status})`;
-        return <Button key={option.value} type="button" size="sm" variant={option.value === advance?.status ? "secondary" : "outline"}
-          className="flex-auto px-1.5 text-xs"
+        return <Button key={option.value} type="button" size="sm" variant="outline"
+          className={cn("flex-auto px-1.5 text-xs", option.value === advance?.status && "border-primary font-semibold text-primary")}
           aria-label={t("movedTo", { ticket: reference, status: named })} aria-disabled={busy || undefined} onClick={() => { if (!busy) onMove?.(item._id, option.value); }}>
           {shown}
         </Button>;

@@ -16,7 +16,7 @@ function Art({ kind, example }: { kind: TurnKind; example?: { kind: "text" | "co
   return <span aria-hidden className="shrink-0">
     {/* Words are too small to read here; only code keeps its shape. */}
     {example?.kind === "code" && kind !== "fixed"
-      ? <ExamplePreview thumbnail kind={example.kind} text={example.text} className="size-10 rounded-lg border border-border p-0.5" />
+      ? <ExamplePreview thumbnail kind={example.kind} text={example.text} className="size-10 rounded-lg border p-0.5" />
       : <span className={cn("grid size-10 place-items-center", kind === "fixed" ? "text-tone-emerald" : "text-primary")}><Icon className="size-6" /></span>}
   </span>;
 }
@@ -34,7 +34,7 @@ export function TurnRow({ ticketId, kind, example, questionCount, title, meta, l
 }) {
   const copy = useQuestionCopy();
   return <div data-turn-row data-ticket-row={ticketId}
-    className={cn("relative flex min-w-0 items-center gap-3 px-1 py-2 transition-colors [overflow-wrap:anywhere] hover:bg-field/70 sm:px-3",
+    className={cn("relative flex min-w-0 items-center gap-3 px-1 py-2 transition-colors [overflow-wrap:anywhere] hover:bg-muted sm:px-2",
       selected && "shadow-[inset_3px_0_0_hsl(var(--primary))] forced-colors:outline forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight]")}>
     <Art kind={kind} example={example} />
     <div className="min-w-0 flex-1">
@@ -66,12 +66,12 @@ export function YesNoButtons({ fixed = false, current, focusCurrent = false, bus
   const copy = useQuestionCopy();
   const Yes = fixed ? ThumbsUp : Check;
   const No = fixed ? ThumbsDown : X;
-  const pill = "rounded-full bg-card/80 shadow-sm hover:bg-card active:bg-card aria-pressed:font-semibold aria-pressed:ring-2 aria-pressed:ring-primary";
+  const pill = "rounded-full aria-pressed:font-semibold aria-pressed:ring-2 aria-pressed:ring-primary";
   const pressed = (yes: boolean) => current === undefined ? undefined : current === yes;
   return <>
-    <Button type="button" variant="ghost" className={pill} busy={busy} aria-pressed={pressed(true)} autoFocus={focusCurrent && current === true}
+    <Button type="button" variant="outline" className={pill} busy={busy} aria-pressed={pressed(true)} autoFocus={focusCurrent && current === true}
       onClick={() => onAnswer(true)}><Yes aria-hidden className={cn(fixed ? "text-tone-emerald" : "text-primary")} />{fixed ? copy.fixedYes : copy.yes}</Button>
-    <Button type="button" variant="ghost" className={pill} busy={busy} aria-pressed={pressed(false)} autoFocus={focusCurrent && current === false}
+    <Button type="button" variant="outline" className={pill} busy={busy} aria-pressed={pressed(false)} autoFocus={focusCurrent && current === false}
       onClick={() => onAnswer(false)}><No aria-hidden className={cn(fixed ? "text-tone-red" : "text-primary")} />{fixed ? copy.fixedNo : copy.no}</Button>
   </>;
 }

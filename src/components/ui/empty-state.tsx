@@ -19,8 +19,8 @@ export function EmptyState({ icon: Icon = Inbox, title, hint, action, heading, h
 }) {
   const Title = heading ? `h${heading}` as const : "p";
   return <div data-slot="empty-state" className={cn(page
-    ? "aurora-panel grid min-h-60 place-content-center justify-items-center gap-3 p-6 text-center"
-    : "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-dashed p-3", className)} {...props}>
+    ? "grid min-h-60 place-content-center justify-items-center gap-3 p-6 text-center"
+    : "flex flex-wrap items-center gap-x-3 gap-y-2 py-3", className)} {...props}>
     <Icon aria-hidden className={cn("shrink-0 text-muted-foreground", page ? "size-7" : "size-5")} />
     <div className={page ? "max-w-sm" : "min-w-0 flex-1 basis-40"}>
       <Title id={headingId} tabIndex={headingId ? -1 : undefined}

@@ -113,17 +113,17 @@ export function CustomerPortal({ viewer, onLogout }: {
     if (id) navigation.openTicket(id, undefined, createdProject && createdProject._id !== project?._id ? { key: createdProject.key } : undefined);
   };
 
-  return <main className="aurora-canvas min-h-screen px-3 sm:px-5 sm:pt-3">
+  return <main className="min-h-screen px-3 sm:px-5">
     <a href={ticket ? "#customer-ticket-detail" : "#customer-results-heading"} onClick={event => {
       const heading = document.querySelector<HTMLElement>(event.currentTarget.hash) ?? document.getElementById("customer-tickets-heading");
       if (!heading) return;
       event.preventDefault();
       heading.focus();
     }} className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-background focus:p-3 focus:ring-2 focus:ring-ring">{t("skipToTickets")}</a>
-    {/* Solid surface, not glass. Phones get one flat, full-bleed 44px bar: Project key, labeled create and account. An open issue has its own bar there. */}
-    <header className={cn("sticky top-0 z-30 mx-auto max-w-6xl rounded-2xl border border-border bg-card shadow-sm max-sm:-mx-3 max-sm:rounded-none max-sm:border-x-0 max-sm:border-t-0 max-sm:shadow-none max-sm:[&_button:focus-visible]:ring-inset",
+    {/* One full-bleed bar with a line under it. On phones it is 44px: Project key, labeled create and account. An open issue has its own bar there. */}
+    <header className={cn("sticky top-0 z-30 -mx-3 border-b bg-background sm:-mx-5 sm:px-5 max-sm:[&_button:focus-visible]:ring-inset",
       answering ? "max-lg:hidden" : ticket && "max-sm:hidden")}>
-      <div className="flex min-h-control min-w-0 items-center gap-1 px-1 sm:flex-wrap sm:gap-3 sm:px-4 sm:py-1">
+      <div className="mx-auto flex min-h-control min-w-0 max-w-6xl items-center gap-1 px-1 sm:flex-wrap sm:gap-3 sm:px-0 sm:py-1.5">
         <div className="min-w-[4.25rem] flex-1 sm:min-w-0">
           {projects && project ? <ProjectSwitcher compact projects={projects} current={project} onSelect={selectProject} />
             : <p className="truncate px-2 text-sm font-medium">{viewer.displayName}</p>}

@@ -1,7 +1,6 @@
 import { PenLine } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
-import { Surface } from "@/components/ui/surface";
 import { useI18n } from "@/lib/i18n";
 import type { ProjectSummary } from "@/lib/types";
 import { DiscardTicketDraft } from "./discard-ticket-draft";
@@ -19,7 +18,7 @@ export function DraftStrip({ id, owner, project, foreign, busy, onContinue, onDi
   const title = useSyncExternalStore(owner.subscribe, () => owner.getSnapshot().title).trim();
   const uploading = useSyncExternalStore(owner.subscribe, () => owner.getSnapshot().stage === "upload");
   const stalled = useSyncExternalStore(owner.subscribe, owner.isStalled);
-  return <Surface role="status" className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 py-1 text-sm">
+  return <div role="status" className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-y py-1 text-sm">
     <PenLine aria-hidden="true" className="size-4 shrink-0 text-primary" />
     <p id={id} className="min-w-0 flex-1 basis-56 py-1">
       <span className="font-semibold text-foreground">{t("customerQueueDraftLabel")}: </span>
@@ -33,5 +32,5 @@ export function DraftStrip({ id, owner, project, foreign, busy, onContinue, onDi
       {foreign && <DiscardTicketDraft busy={busy} owner={owner} startCurrent onDiscard={onStartCurrent} />}
       <DiscardTicketDraft busy={busy} owner={owner} onDiscard={onDiscard} />
     </div>
-  </Surface>;
+  </div>;
 }

@@ -106,23 +106,23 @@ export function Dialog({ open, onOpenChange, title, description, actions, dismis
   return (
     <BaseDialog.Root open={open} onOpenChange={(next, event) => { if (next || dismissible) onOpenChange(next); else event.cancel(); }}>
       <BaseDialog.Portal keepMounted={keepMounted}>
-        <BaseDialog.Backdrop className="fixed inset-0 z-50 min-h-dvh aurora-scrim transition-opacity data-ending-style:opacity-0 data-starting-style:opacity-0" />
+        <BaseDialog.Backdrop data-slot="scrim" className="fixed inset-0 z-50 min-h-dvh bg-black/40 transition-opacity data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <BaseDialog.Popup ref={popupRef} initialFocus={initialFocus ?? (actions ? closeButton : undefined)} finalFocus={finalFocus} className={cn(
-          "aurora-dialog fixed z-50 overflow-auto outline-none",
+          "floating fixed z-50 overflow-auto outline-none",
           (side || placement === "fullscreen")
-            ? "inset-0 max-h-dvh rounded-none"
+            ? "inset-0 max-h-dvh rounded-none border-0"
             : mobileFullScreen
             ? "inset-x-2 bottom-[max(.5rem,env(safe-area-inset-bottom))] max-h-[calc(100dvh-max(.75rem,env(safe-area-inset-top))-max(.5rem,env(safe-area-inset-bottom)))] rounded-2xl"
             : "inset-x-2 bottom-[max(.5rem,env(safe-area-inset-bottom))] max-h-[calc(100dvh-max(.5rem,env(safe-area-inset-top))-max(.5rem,env(safe-area-inset-bottom)))] rounded-2xl",
           side
-            ? "md:left-auto md:w-[min(42rem,75%)]"
+            ? "md:left-auto md:w-[min(42rem,75%)] md:border-s"
             : placement === "center" && "sm:bottom-auto sm:left-1/2 sm:right-auto sm:top-1/2 sm:w-[calc(100%-2rem)] sm:max-w-3xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:max-h-[calc(100dvh-2rem)]",
           mobileWorkspace && "max-sm:inset-x-0 max-sm:bottom-auto max-sm:top-[var(--dialog-top,0px)] max-sm:flex max-sm:h-[var(--dialog-height,100dvh)] max-sm:max-h-none max-sm:flex-col max-sm:overflow-hidden max-sm:rounded-none",
           workspace && placement === "fullscreen" && "sm:flex sm:flex-col sm:overflow-hidden",
           fill && "flex h-dvh flex-col overflow-hidden",
           "motion-safe:transition-[transform,opacity] data-ending-style:opacity-0 data-starting-style:opacity-0",
         )}>
-          <div ref={stickyEdge} className={cn("aurora-dialog-edge sticky top-0 z-20 flex shrink-0 items-center justify-between gap-3 border-b border-border/50 py-1.5 pe-2 ps-4", mobileWorkspace && "max-sm:pb-1 max-sm:ps-3 max-sm:pt-[calc(.25rem+env(safe-area-inset-top))]")}>
+          <div ref={stickyEdge} className={cn("sticky bg-background top-0 z-20 flex shrink-0 items-center justify-between gap-3 border-b py-1.5 pe-2 ps-4", mobileWorkspace && "max-sm:pb-1 max-sm:ps-3 max-sm:pt-[calc(.25rem+env(safe-area-inset-top))]")}>
             <div className="min-w-0">
               <BaseDialog.Title className={cn("break-words text-base font-semibold leading-6 tracking-tight", mobileWorkspace && "max-sm:truncate")}>{title}</BaseDialog.Title>
               {description ? <BaseDialog.Description className={cn("pb-0.5 text-xs text-muted-foreground", mobileWorkspace && "max-sm:sr-only")}>{description}</BaseDialog.Description> : null}
@@ -133,7 +133,7 @@ export function Dialog({ open, onOpenChange, title, description, actions, dismis
               <X aria-hidden />
             </BaseDialog.Close>
           </div>
-          <div className={fill ? "flex min-h-0 flex-1 flex-col" : cn("aurora-dialog-body p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]", placement === "fullscreen" && "mx-auto max-w-4xl", wide && "max-w-6xl", workspace && placement === "fullscreen" && "sm:flex sm:min-h-0 sm:w-full sm:flex-1 sm:flex-col", mobileWorkspace && "w-full max-sm:flex max-sm:min-h-0 max-sm:flex-1 max-sm:flex-col max-sm:overflow-y-auto max-sm:px-3 max-sm:pt-2 max-sm:pb-[calc(.5rem+env(safe-area-inset-bottom))]")}>{children}</div>
+          <div className={fill ? "flex min-h-0 flex-1 flex-col" : cn("dialog-body p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]", placement === "fullscreen" && "mx-auto max-w-4xl", wide && "max-w-6xl", workspace && placement === "fullscreen" && "sm:flex sm:min-h-0 sm:w-full sm:flex-1 sm:flex-col", mobileWorkspace && "w-full max-sm:flex max-sm:min-h-0 max-sm:flex-1 max-sm:flex-col max-sm:overflow-y-auto max-sm:px-3 max-sm:pt-2 max-sm:pb-[calc(.5rem+env(safe-area-inset-bottom))]")}>{children}</div>
         </BaseDialog.Popup>
       </BaseDialog.Portal>
     </BaseDialog.Root>

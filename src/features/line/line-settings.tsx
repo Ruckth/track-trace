@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
-import { Surface } from "@/components/ui/surface";
+import { Rows, Section } from "@/components/ui/section";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { focusIsFree } from "@/lib/focus";
 import { useI18n } from "@/lib/i18n";
@@ -126,7 +126,7 @@ function BotDetail({ bot, back, assistant }: { bot: LineBot; back: () => void; a
     <Button variant="ghost" onClick={back}>← {copy.bots}</Button>
     <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{bot.name}</h2><Chip>{copy.botStates[bot.state]}</Chip><span className="text-sm text-muted-foreground">{bot.basicId}</span></div>
     <NewChats chats={fresh} bot={bot} assistant={assistant} decide={decide} nextFocus={() => chatsHeading.current} />
-    <Surface as="section" className="grid gap-3">
+    <Section as="section" className="grid gap-3">
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
         <span>{copy.lastWebhook(bot.lastWebhookAt ? formatDate(bot.lastWebhookAt) : undefined)}</span>
         <span>{copy.signatureFailures(bot.signatureFailures)}</span>
@@ -157,7 +157,7 @@ function BotDetail({ bot, back, assistant }: { bot: LineBot; back: () => void; a
           <option value="th">ไทย</option><option value="en">English</option>
         </Select></Field>
       </div>
-    </Surface>
+    </Section>
     <section className="space-y-2">
       <h3 ref={chatsHeading} tabIndex={-1} className="font-semibold outline-none">{copy.chats}</h3>
       {!chats ? <Loading label={copy.loadingChats} /> : !chats.length ? <EmptyState title={fresh.length ? copy.noOtherChats : copy.noChats} /> :
@@ -226,11 +226,11 @@ export function LineSettings({ project, selected, onSelect, owner }: {
     <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">{copy.projectBots(project.name)}</h2><Button onClick={() => setAdding(true)}>{copy.addBot}</Button></div>
     {bots?.map(bot => bot.state === "active" && <WaitingChats key={bot._id} bot={bot} assistant={assistant} />)}
     {!bots ? <Loading label={copy.loadingBots} /> : !bots.length && <EmptyState title={copy.noBots} />}
-    {!!bots?.length && <Surface as="ul" level="list">{bots.map(bot => <li key={bot._id}>
-      <button type="button" onClick={() => onSelect(bot._id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-muted">
+    {!!bots?.length && <Rows>{bots.map(bot => <li key={bot._id}>
+      <button type="button" onClick={() => onSelect(bot._id)} className="flex w-full items-center justify-between gap-3 px-1 py-3 text-left hover:bg-muted">
         <span>{bot.name} <span className="text-sm text-muted-foreground">{bot.basicId}</span></span><Chip className="shrink-0 whitespace-nowrap">{copy.botStates[bot.state]}</Chip>
       </button>
-    </li>)}</Surface>}
+    </li>)}</Rows>}
     <LineCapture project={project} owner={owner} />
     {ai?.releaseEnabled && <>
       {/* What waits for a decision comes before the settings. */}

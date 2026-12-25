@@ -5,7 +5,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
-import { Surface } from "@/components/ui/surface";
+import { Section } from "@/components/ui/section";
 import { Textarea } from "@/components/ui/textarea";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { Ticket } from "@/lib/types";
@@ -95,7 +95,7 @@ export function DetailEdit({ item, staff, operations, onClose }: {
     setError("");
   }
 
-  return <><Surface as="form" onKeyDown={event => {
+  return <><Section as="form" onKeyDown={event => {
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -111,7 +111,7 @@ export function DetailEdit({ item, staff, operations, onClose }: {
         aria-describedby={error ? `${id}-error` : undefined} />
     </Field>
     {error && <Notice id={`${id}-error`}>{error}</Notice>}
-    {blocked && compareFields && <Surface className="space-y-3 text-sm">
+    {blocked && compareFields && <Section className="space-y-3 text-sm">
       <p>{copy("Compare the original, latest saved, and draft values. Choose what to keep for each field.", "เปรียบเทียบค่าเดิม ค่าที่บันทึกล่าสุด และฉบับร่าง แล้วเลือกค่าที่ต้องการเก็บในแต่ละช่อง")}</p>
       {item.version === version ? <Loading /> : fields.map(field => <fieldset key={field.name} className="space-y-2">
         <legend className="font-semibold">{field.label}</legend>
@@ -129,18 +129,18 @@ export function DetailEdit({ item, staff, operations, onClose }: {
       <Button type="button" variant="outline" disabled={item.version === version || !fields.every(field => selection?.[field.name])} onClick={applyMerge}>
         {copy("Apply choices", "ใช้ค่าที่เลือก")}
       </Button>
-    </Surface>}
-    {blocked && !compareFields && <Surface className="space-y-2 text-sm">
+    </Section>}
+    {blocked && !compareFields && <Section className="space-y-2 text-sm">
       <p>{t("detailRetryHint")}</p><h4 className="font-semibold">{t("detailCurrent")}</h4>
       <p className="break-words font-medium">{item.title}</p><p className="whitespace-pre-wrap break-words">{item.description || t("noDescription")}</p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" disabled={version === item.version} onClick={() => review(true)}>{t("detailUseLatest")}</Button>
         <Button type="button" variant="outline" disabled={version === item.version} onClick={() => review(false)}>{t("detailKeepDraft")}</Button>
       </div>
-    </Surface>}
+    </Section>}
     <div className="flex flex-wrap justify-end gap-2">
       <Button type="button" variant="ghost" disabled={busy} onClick={cancel}>{t("cancel")}</Button>
       <Button disabled={busy || blocked || !title.trim()}>{t("save")}</Button>
     </div>
-  </Surface>{prompt}</>;
+  </Section>{prompt}</>;
 }

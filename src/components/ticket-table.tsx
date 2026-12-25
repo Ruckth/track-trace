@@ -4,7 +4,6 @@ import { Button, IconButton } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Select } from "@/components/ui/select";
-import { Surface } from "@/components/ui/surface";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TicketCustomerReply } from "./ticket-customer-reply";
 import { StaffTicketRow, type OpenTicket } from "./staff-ticket-row";
@@ -61,12 +60,11 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
           </optgroup>)}
         </Select>
       </label>
-    {desktop ? <Surface level="panel" className="overflow-hidden p-0 sm:p-0">
-      <Table aria-label={c.table}>
-        <TableHeader className="aurora-toolbar"><TableRow className="hover:bg-transparent">{columns.map(({field,label,className}) => <TableHead key={field} scope="col" className={cn("h-9", className)} aria-sort={sort.field === field ? sort.direction === "asc" ? "ascending" : "descending" : undefined}>
+    {desktop ? <Table aria-label={c.table}>
+        <TableHeader><TableRow className="hover:bg-transparent">{columns.map(({field,label,className}) => <TableHead key={field} scope="col" className={cn("h-9", className)} aria-sort={sort.field === field ? sort.direction === "asc" ? "ascending" : "descending" : undefined}>
           <Button size="sm" variant="ghost" className="-ms-2.5 text-xs text-muted-foreground" onClick={() => onSort({field,direction: sort.field === field && sort.direction === "asc" ? "desc" : "asc"})}>{label}{sort.field === field ? sort.direction === "asc" ? <ArrowUp aria-hidden /> : <ArrowDown aria-hidden /> : <ArrowUpDown aria-hidden />}</Button>
         </TableHead>)}<TableHead scope="col" className="h-9 ps-4 text-xs">{c.action}</TableHead></TableRow></TableHeader>
-        <TableBody className="text-control [&_td]:h-10 [&_td]:py-0.5">{result.rows.map((item) => <TableRow key={item._id} className="hover:bg-primary/5">
+        <TableBody className="text-control [&_td]:h-10 [&_td]:py-0.5">{result.rows.map((item) => <TableRow key={item._id}>
           <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">{formatTicketNumber(item.ticketNumber, item.projectKey)}</TableCell>
           <TableCell><button type="button" data-ticket-id={item._id} className="min-h-control-sm min-w-28 break-words rounded text-left text-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => onSelect(item._id)} aria-label={`${c.open} ${formatTicketNumber(item.ticketNumber, item.projectKey)}: ${item.title}`}>{item.title}</button>{item.archivedAt !== undefined && <Chip className="ml-2">{c.archived}</Chip>}
             {item.lifecycle === "archived" && <TicketPurgeEligibility archivedAt={item.archivedAt} blocked={"purgeBlocked" in item && item.purgeBlocked === true} />}</TableCell>
@@ -78,14 +76,13 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
           <TableCell className="[&_button]:whitespace-nowrap"><TicketRowAction item={item} busy={busy?.has(item._id)}
             onMove={(_id, status) => onMove(item, status)} onRestore={onRestore} /></TableCell>
         </TableRow>)}{!result.rows.length && <TableRow><TableCell colSpan={columns.length + 1} className="h-32 text-center text-muted-foreground">{emptyText}</TableCell></TableRow>}</TableBody>
-      </Table>
-    </Surface> : result.rows.length ? <TicketList>
+      </Table> : result.rows.length ? <TicketList>
       {result.rows.map(item => <li key={item._id}><StaffTicketRow item={item} onSelect={onSelect}
         onMove={(_id, status) => onMove(item, status)} onRestore={onRestore} busy={busy?.has(item._id)} /></li>)}
     </TicketList> : <EmptyState title={emptyText} />}
     {items.length > 0 && <nav aria-label={c.page} className="flex flex-wrap items-center justify-between gap-3">
       <p aria-live="polite" className="text-sm text-muted-foreground">{c.page} <span className="font-medium text-foreground">{result.page}</span> {c.of} {result.pages} · {items.length} {c.results}</p>
-      <div className="aurora-control flex flex-wrap items-center gap-0.5 rounded-lg p-0.5">
+      <div className="flex flex-wrap items-center gap-0.5">
         <IconButton size="sm" disabled={result.page === 1} label={c.first} onClick={() => onPage(1)}><ChevronsLeft /></IconButton>
         <IconButton size="sm" disabled={result.page === 1} label={c.previous} onClick={() => onPage(result.page - 1)}><ChevronLeft /></IconButton>
         {visiblePages.map((n,index) => <span key={n} className="hidden items-center gap-1 sm:flex">{index > 0 && n - visiblePages[index - 1] > 1 && <MoreHorizontal className="size-4" aria-hidden />}<IconButton size="sm" className={cn(n === result.page && "chosen-line font-semibold text-primary")} label={`${c.page} ${n}`} aria-current={n === result.page ? "page" : undefined} onClick={() => onPage(n)}>{n}</IconButton></span>)}

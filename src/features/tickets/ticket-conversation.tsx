@@ -96,7 +96,7 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenPage, o
     target?.focus();
   }
 
-  return <section aria-labelledby={id} className={cn("min-w-0", role === "staff" && "border-t border-border/60 pt-1")}>
+  return <section aria-labelledby={id} className={cn("min-w-0", role === "staff" && "border-t pt-1")}>
     <h3 id={id} className="sr-only">{t("ticketConversation")}</h3>
     {role === "customer" && <div className="pb-2"><Post label={t(ticket.origin === "staff" ? "threadTeam" : "threadYou")} role={ticket.origin} at={ticket.createdAt}>
       {children}
@@ -109,7 +109,7 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenPage, o
       {(messages.status === "CanLoadMore" || messages.status === "LoadingMore") &&
         <Button type="button" size="sm" variant="ghost" busy={messages.status === "LoadingMore"}
           onClick={() => messages.loadMore(10)}>{t("loadOlderMessages")}</Button>}
-      {shown.length > 0 && <ol ref={list} className={cn("divide-y divide-border/60", role === "customer" && "border-t border-border/60")}>
+      {shown.length > 0 && <ol ref={list} className={cn("divide-y ", role === "customer" && "border-t ")}>
         {[...shown].reverse().map(message => <ThreadMessage key={message._id}
           message={message} viewerRole={role} onOpenAsk={onOpenAsk} onReply={canQuote ? () => focusReply(message) : undefined}
           onJump={message.inReplyTo && visibleIds.has(message.inReplyTo) ? () => focusMessage(message.inReplyTo!) : undefined}
@@ -187,9 +187,9 @@ function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOp
 function SharedPageLink({ link, ask, onOpen, onAnswer }: { link: Extract<NonNullable<Message["link"]>, { kind: "page" }>; ask?: Message["ask"]; onOpen?: (pageId: Id<"ticketPages">) => void; onAnswer?: (askId: string) => void }) {
   const { t, language } = useI18n();
   const name = pageName(link.title, language), Icon = pageIcon(link.template), questionCopy = useQuestionCopy();
-  return <div className="flex min-w-0 items-center gap-3 rounded-lg border p-2">
-    {link.preview ? <img src={link.preview} alt="" width={56} height={56} className="size-14 shrink-0 rounded-md border border-border/60 object-cover" />
-      : <span aria-hidden className="grid size-14 shrink-0 place-items-center rounded-md border border-border/60 text-primary"><Icon className="size-6" /></span>}
+  return <div className="flex min-w-0 items-center gap-3 py-1">
+    {link.preview ? <img src={link.preview} alt="" width={56} height={56} className="size-14 shrink-0 rounded-md border object-cover" />
+      : <span aria-hidden className="grid size-14 shrink-0 place-items-center rounded-md border text-primary"><Icon className="size-6" /></span>}
     <div className="min-w-0 flex-1">
       <p className="text-sm font-medium leading-5 [overflow-wrap:anywhere]">{name}</p>
       {ask && <AskState ask={ask} />}
@@ -204,7 +204,7 @@ function MessageLink({ link, onQuote }: { link: NonNullable<Message["link"]>; on
   const hosted = link.kind === "page";
   const external = link.kind === "external" ? new URL(link.url) : undefined;
   const title = external?.hostname || (link.kind === "page" && pageName(link.title, language)) || t("threadHostedPage");
-  return <div className="min-w-0 rounded-lg border p-2">
+  return <div className="min-w-0 py-1">
     <div className="flex min-w-0 items-start gap-2">
       {hosted ? <FileCode2 className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden /> : <Link2 className="mt-0.5 size-4 shrink-0" aria-hidden />}
       <div className="min-w-0">

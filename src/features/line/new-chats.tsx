@@ -5,7 +5,7 @@ import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
-import { Surface } from "@/components/ui/surface";
+import { Section } from "@/components/ui/section";
 import { focusIsFree } from "@/lib/focus";
 import { useI18n } from "@/lib/i18n";
 import { useCaptureSettings, useLineActions, useLineChats, type LineBot, type LineChat } from "./adapters/convex";
@@ -96,7 +96,7 @@ function NewChat({ chat, bot, assistant, decide, nextFocus }: {
     : canAssist ? copy.nextAssistant(chat.kind)
       : assistant.offered && !capture?.projectEnabled ? bot.state === "active" ? copy.nextConnection : copy.nextEnableBot : "";
 
-  return <Surface as="article" className="space-y-3">
+  return <Section as="article" className="space-y-3">
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
         <p className="font-medium [overflow-wrap:anywhere]">{chatName(chat)}</p>
@@ -139,7 +139,7 @@ function NewChat({ chat, bot, assistant, decide, nextFocus }: {
       </Field>
     </>}
     {removing && <RemoveChat chat={chat} close={() => setRemoving(false)} finalFocus={nextFocus} />}
-  </Surface>;
+  </Section>;
 }
 
 export function RemoveChat({ chat, close, finalFocus }: { chat: LineChat; close: () => void; finalFocus?: () => HTMLElement | null }) {

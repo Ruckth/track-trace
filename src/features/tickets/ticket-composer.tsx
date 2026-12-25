@@ -287,7 +287,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
         </div>
       </Notice>}
       {onDiscard && hasContent && <div><DiscardTicketDraft busy={busy} owner={owner} onDiscard={onDiscard} /></div>}
-      <div className="aurora-composer-footer aurora-dialog-edge sticky bottom-0 z-10 -mx-4 flex flex-wrap gap-2 border-t border-border/60 px-4 py-1.5 sm:static sm:mx-0 sm:mb-0 sm:border-t-0 sm:bg-transparent sm:px-0 sm:pb-0">
+      <div className="composer-footer bg-background sticky bottom-0 z-10 -mx-4 flex flex-wrap gap-2 border-t px-4 py-1.5 sm:static sm:mx-0 sm:mb-0 sm:border-t-0 sm:px-0 sm:pb-0">
         {busy && <p role="status" className="basis-full text-sm font-medium">
           {stalled ? <StalledNote uploading={stage === "upload"} /> : stage === "upload" ? local("Uploading attachments…", "กำลังอัปโหลดไฟล์แนบ…")
             : stage === "canceling" ? local("Canceling upload. The draft stays here while cancellation settles.", "กำลังยกเลิกอัปโหลด ฉบับร่างจะยังอยู่ระหว่างรอผล")
