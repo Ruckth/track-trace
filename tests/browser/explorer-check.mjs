@@ -33,7 +33,8 @@ async function expectFilterCount(count) {
 }
 async function clearFilters() {
   await openFilters();
-  await button("Clear filters").click();
+  // A list without a match offers the same button.
+  await filterPanel().getByRole("button", { name: "Clear filters", exact: true }).click();
 }
 async function add(field, operator) {
   await openFilters();
@@ -47,8 +48,9 @@ try { await capture("explorer", "Ticket Explorer harness", async () => {
   page = await context.newPage();
   page.on("pageerror", error => errors.push(error.message));
   await page.goto(`${process.env.BROWSER_BASE_URL ?? "http://127.0.0.1:5193"}/tests/browser/explorer.html`);
-  await button("Table").click(); await countRows(10);
-  await button("Next page").click(); await summary("Page 2 of 6 · 54 Tickets");
+  await button("Table").click(); await countRows(25);
+  await button("Next page").click(); await summary("Page 2 of 3 · 54 Tickets");
+  await page.getByRole("combobox",{name:"Rows per page"}).selectOption("10"); await countRows(10); await summary("Page 1 of 6 · 54 Tickets");
   await page.getByRole("combobox",{name:"Rows per page"}).selectOption("25"); await countRows(25); await summary("Page 1 of 3 · 54 Tickets");
   await button("Last page").click(); await countRows(4);
   await button("Ticket number").click(); await countRows(25);

@@ -18,7 +18,12 @@ const press = (button: ExternalToast["action"]) => (button as unknown as { onCli
 /** Status writes return version 5 and undo returns 6. Reward reads wait until the test answers them. */
 function harness({ undoFails = false } = {}) {
   const toasts: { title: string; options?: ExternalToast }[] = [];
-  const toaster: Toaster = { success: (title, options) => toasts.push({ title, options }), error: title => toasts.push({ title }) };
+  const dismissed: (string | number)[] = [];
+  // Like sonner, a toast keeps the id it was given, or gets one.
+  const toaster: Toaster = {
+    success: (title, options) => { const at = toasts.push({ title, options }); return options?.id ?? at; },
+    error: title => toasts.push({ title }), dismiss: id => dismissed.push(id),
+  };
   const asked: StatusDetail[] = [];
   const answers = new Map<number, (reward: StatusReward | null) => void>();
   let shopOpened = 0;
@@ -34,7 +39,7 @@ function harness({ undoFails = false } = {}) {
     read: detail => { asked.push(detail); return new Promise(resolve => answers.set(detail.version, resolve)); },
   });
   const answer = async (version: number, reward: StatusReward | null) => { answers.get(version)!(reward); await settle(); };
-  return { toasts, asked, answer, operations: ticketOperations(adapter, notices), shopOpened: () => shopOpened, undos: () => undos };
+  return { toasts, dismissed, notices, asked, answer, operations: ticketOperations(adapter, notices), shopOpened: () => shopOpened, undos: () => undos };
 }
 
 test("the reward is read for the version each write returned and joins that change's toast", async () => {
@@ -57,6 +62,32 @@ test("the reward is read for the version each write returned and joins that chan
   const undone = h.toasts.at(-1)!;
   assert.deepEqual([undone.title, undone.options?.id, undone.options?.description], ["POS-0012 · Status undone", "ticket-status-ticket-1-6", "−10 EXP · −10 Bolts"]);
   assert.equal(h.toasts.length, 3);
+});
+
+test("a status notice names the status, and other notices keep their words", () => {
+  const titles: string[] = [];
+  const notices = createOperationNotices({ success: title => titles.push(title), error: () => {}, dismiss: () => {} },
+    { message: (message, status) => status ?? message, undo: "Undo", failure: () => "Failed" });
+  notices.success("statusUpdated", "POS-0012", undefined, { ticketId, version: 5, status: "done" });
+  notices.success("ticketUpdated", "POS-0012");
+  assert.deepEqual(titles, ["POS-0012 · done", "POS-0012 · ticketUpdated"]);
+});
+
+test("a newer change takes the older notice of the same Ticket away, with its useless Undo", async t => {
+  dismissNotices({ dismiss: () => {} }, undefined);
+  t.after(() => dismissNotices({ dismiss: () => {} }, undefined));
+  const h = harness();
+  const undo = async () => ({ version: 9 });
+  h.notices.success("statusUpdated", "POS-0012", undo, { ticketId, version: 5, status: "in_progress" });
+  h.notices.success("statusUpdated", "POS-0013", undo, { ticketId: "ticket-2" as Id<"tickets">, version: 5, status: "done" });
+  assert.deepEqual(h.dismissed, [], "another Ticket keeps its Undo");
+  h.notices.success("statusUpdated", "POS-0012", undo, { ticketId, version: 6, status: "done" });
+  assert.deepEqual(h.dismissed, ["ticket-status-ticket-1-5"]);
+  // The older reward arrives now: its notice is gone and stays gone.
+  const shown = h.toasts.length;
+  h.notices.success("ticketUpdated", "POS-0012", undo);
+  assert.deepEqual(h.dismissed, ["ticket-status-ticket-1-5", "ticket-status-ticket-1-6"], "an edit moves the version too");
+  assert.equal(h.toasts.length, shown + 1);
 });
 
 test("a level-up offers See your shop", async () => {
@@ -105,7 +136,7 @@ test("a staff member who was not paid sees no line, after the change or after Un
 
 test("a failed read leaves the notice as it is, and other changes never read the shop", async () => {
   const titles: string[] = [];
-  const notices = createOperationNotices({ success: title => titles.push(title), error: title => titles.push(`error: ${title}`) },
+  const notices = createOperationNotices({ success: title => titles.push(title), error: title => titles.push(`error: ${title}`), dismiss: () => {} },
     { message: message => message, undo: "Undo", failure: () => "Failed" },
     { copy: rewardCopy.en, openShop: () => {}, read: () => Promise.reject(new Error("offline")) });
   notices.success("statusUpdated", "POS-0012", undefined, { ticketId, version: 5 });

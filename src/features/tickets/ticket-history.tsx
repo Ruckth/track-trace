@@ -6,9 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
 import { useCopy, useI18n } from "@/lib/i18n";
 import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
+import type { Ticket } from "@/lib/types";
 import { useTicketActivity, useTicketTags } from "./adapter";
 
-export function TicketHistory({ id, staff }: { id: Id<"tickets">; staff: boolean }) {
+export function TicketHistory({ id, staff, origin }: { id: Id<"tickets">; staff: boolean; origin: Ticket["origin"] }) {
   const { t, language } = useI18n();
   const copy = useCopy(ticketHistoryCopy);
   const { ticketActivity, annotationActivity, mediaEnabled } = useTicketActivity(id);
@@ -18,8 +19,8 @@ export function TicketHistory({ id, staff }: { id: Id<"tickets">; staff: boolean
     const locale = language === "th" ? "th-TH-u-ca-buddhist" : "en-US";
     return {
       day: new Intl.DateTimeFormat(locale, { dateStyle: "long" }),
-      time: new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", second: "2-digit" }),
-      full: new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "long" }),
+      time: new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }),
+      full: new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "short" }),
     };
   }, [language]);
   if (ticketActivity.status === "LoadingFirstPage" || (mediaEnabled && annotationActivity.status === "LoadingFirstPage")) {
@@ -37,11 +38,13 @@ export function TicketHistory({ id, staff }: { id: Id<"tickets">; staff: boolean
     ...annotationActivity.results.map(event => ({ kind: "annotation" as const, event })),
   ].sort((a, b) => b.event.createdAt - a.event.createdAt || b.event._creationTime - a.event._creationTime || a.event._id.localeCompare(b.event._id));
 
+  const customerWords: Partial<Record<string, string>> = staff ? {} : { created: origin === "customer" ? copy.sentByYou : copy.openedByTeam, edited: copy.textChanged };
+
   return <div className="space-y-3">
-    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+    {staff && <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
       <span>{t("recentTicketEvents")}</span>
       {mediaEnabled && <span>{copy.recentNotes}</span>}
-    </div>
+    </div>}
     {events.length ? <ol className="divide-y">
       {events.map((entry, index) => {
         const timestamp = entry.event.createdAt;
@@ -52,7 +55,7 @@ export function TicketHistory({ id, staff }: { id: Id<"tickets">; staff: boolean
           {staff && <span className="mr-2 text-xs text-muted-foreground">{copy[entry.event.actorRole ?? "unknown"]}
             {entry.kind === "ticket" && entry.event.keyName ? ` · ${copy.key} ${entry.event.keyName}` : ""}</span>}
           {entry.kind === "ticket"
-            ? <TicketActivityEntry event={entry.event} tags={tags} tagsLoading={includeTags && tags === undefined} />
+            ? <TicketActivityEntry event={entry.event} label={customerWords[entry.event.action]} tags={tags} tagsLoading={includeTags && tags === undefined} />
             : <AnnotationActivityEntry event={entry.event} />}
           <time dateTime={new Date(timestamp).toISOString()} title={full.format(timestamp)}
             className="block text-xs leading-5 text-muted-foreground">

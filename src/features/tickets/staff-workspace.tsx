@@ -41,6 +41,7 @@ import { useTicketOperations } from "./use-ticket-operations";
 import { currentNotices } from "./operation-notices";
 import { TicketOperationFailure } from "./operations";
 import { useFreshTicket } from "./adapters/fresh-ticket-status";
+import { focusQuietly, ticketTrigger, watchRow } from "./list-focus";
 import { useHeldReplies } from "./reply-drafts";
 import { finishHeldActions } from "@/lib/held-action";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
@@ -148,6 +149,15 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
       confirmLabel: stepCopy.leftConfirm, confirmVariant: "default" }))) return null;
     return moves.moveItem(item, status, live);
   }
+  /** A change made in the list keeps the keyboard's place there when it takes the row away. */
+  const watched = useRef<ReturnType<typeof watchRow> | null>(null);
+  useEffect(() => { if (watched.current?.()) watched.current = null; });
+  async function fromList<Done>(id: TicketId, change: () => Promise<Done>) {
+    const watch = watched.current = watchRow(id);
+    try { return await change(); }
+    // The list can follow the confirmed write a moment later.
+    finally { setTimeout(() => { if (watched.current === watch) watched.current = null; }, 1000); }
+  }
   const busy = useMemo(() => new Set([...moves.busy, ...restoring]), [moves.busy, restoring]);
   // The signed-in staff viewer and active Project list already gate routing navigation.
   // The routing panel and assignment editor subscribe to the full settings when used.
@@ -219,6 +229,11 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     rules.reset();
     withSearch(() => { void nav.resetFilters(); });
   };
+  // The button of an empty list goes with the empty list, so focus moves to the heading above it.
+  const leaveEmpty = (clear: () => void) => () => {
+    clear();
+    requestAnimationFrame(() => document.getElementById("staff-results-heading")?.focus());
+  };
   const ticket = project && (!nav.project || nav.project === project.key) ? nav.ticket : null;
   const selected = useWorkspaceTicket(ticket, project?._id);
   const selectedId = selected?._id ?? null;
@@ -260,20 +275,12 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
       const boardFallback = listView === "board" && sameProject && source && !source.isConnected &&
         active && results?.contains(active) && !active.closest("[data-ticket-id]");
       if (!boardFallback && active && active !== results && active !== document.body && active !== document.documentElement && active !== focusSource.current) return;
-      const row = (id?: TicketId) => {
-        if (!id) return null;
-        const triggers = results?.querySelectorAll<HTMLElement>(`[data-ticket-id="${CSS.escape(id)}"]`);
-        return Array.from(triggers ?? []).find(trigger => trigger.getClientRects().length > 0);
-      };
       const neighbors = point && sameProject ? queueNeighbors(point.id, currentOrder.current, snapshot.current) : {};
       const target = source?.isConnected && source.getClientRects().length ? source
-        : row(sameProject ? point?.id : undefined) ?? row(neighbors.next) ?? row(neighbors.previous) ?? results;
+        : ticketTrigger(sameProject ? point?.id : undefined) ?? ticketTrigger(neighbors.next) ?? ticketTrigger(neighbors.previous) ?? results;
       if (point && sameProject) window.scrollTo(0, point.scroll);
-      target?.focus({ preventScroll: true });
-      const rect = target?.getBoundingClientRect();
-      if (rect && target && target !== results && (rect.bottom <= 0 || rect.top >= innerHeight)) {
-        target.scrollIntoView({ block: "nearest" });
-      }
+      if (target === results) results?.focus({ preventScroll: true });
+      else focusQuietly(target);
     });
     return () => cancelAnimationFrame(frame);
   }, [ticket, project?.key, listView]);
@@ -359,7 +366,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
         legacyToolsEnabled={legacyToolsEnabled} lineEnabled={lineEnabled} t3Available={t3Available}
         onArchive={archived => withSearch(() => { void nav.setFilter(archived ? "archive" : undefined); })} onSelectProject={chooseProject} onTool={openTool} onLogout={signOut} owner={owner} signedInAs={viewer.email} />
       </div>
-      <div className="mx-auto w-full min-w-0 py-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pt-4">
+      <div className="mx-auto w-full min-w-0 py-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] max-sm:pb-24 sm:pt-4">{/* On phones a notice covers the end of the page, so the last action can be scrolled above it. */}
         {composer.hasDraft && !composer.open && composer.owner && composer.project &&
           <Surface as="aside" className="mb-3 flex flex-wrap items-center justify-between gap-2 py-2">
             <div id="staff-draft-project" className="min-w-0">
@@ -388,7 +395,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
                   <ArrowLeft aria-hidden />{t("detailBack")}
                 </Button>}
                 <Button type="button" variant="ghost" aria-pressed={showArchived}
-                  className={`gap-1.5 px-2.5 max-lg:hidden ${showArchived ? "bg-primary/15 text-primary hover:bg-primary/15" : "text-muted-foreground"}`}
+                  className={`gap-1.5 px-2.5 max-lg:hidden ${showArchived ? "border-primary font-semibold" : "text-muted-foreground"}`}
                   onClick={() => withSearch(() => { void nav.setFilter(showArchived ? undefined : "archive"); })}>
                   <Archive aria-hidden /><span className="max-sm:sr-only">{staffCopy.showArchived}</span>
                 </Button>
@@ -426,9 +433,15 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
               tags={tags} search={query} showArchived={showArchived} filters={rules}
               totals={data.totals ?? {}} pages={data.lanes} loading={data.loading}
               searchHasMore={data.searchHasMore} archiveSearchHasMore={data.searchHasMore}
-              onSelect={onSelect} onMove={moveItem} onRestore={id => { void restoreItem(id).catch(error => toast.error(localizeError(error, t))); }}
+              onSelect={onSelect} onMove={(item, status) => fromList(item._id, () => moveItem(item, status))}
+              onRestore={id => { void fromList(id, () => restoreItem(id)).catch(error => toast.error(localizeError(error, t))); }}
               workspace={{ view: nav.view === "focus" && inlineDetail ? "focus" : listView, lane: nav.lane, onLaneChange: lane => withSearch(() => { void nav.setLane(lane); }), ticketOpen: Boolean(ticket), visibleStatuses: data.visibleStatuses, selectedId: selectedId, orderKey: `${project.key}/${filter}/${assignmentFilter ?? ""}`, onOrder: orderChanged,
-                onFocusFirst: focusFirst, hasMore: data.hasMore, loadingMore: data.loadingMore, loadMore: data.loadMore, busy }} />}
+                onFocusFirst: focusFirst, hasMore: data.hasMore, loadingMore: data.loadingMore, loadMore: data.loadMore, busy,
+                filterCount, onClearFilters: leaveEmpty(clearFilters), onClearSearch: leaveEmpty(clearSearch), noTickets: data.noTickets,
+                firstSteps: <div className="flex flex-wrap justify-center gap-2">
+                  {canCompose && <Button type="button" onClick={composer.show}>{composerLabel}</Button>}
+                  {owner && <Button type="button" variant="outline" onClick={() => setTool("members")}>{staffCopy.inviteCustomer}</Button>}
+                </div> }} />}
               </div>
               {inlineDetail && <div className="min-w-0 space-y-2">
                 {detail}

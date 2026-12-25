@@ -37,6 +37,7 @@ test("staff approve an agent's plan, change a step, take it back and resolve wit
     await page.goto(`${baseURL}/staff?project=POS&view=queue`);
     const row = page.locator(`[data-ticket-row="${ticket.id}"]`);
     await row.getByText("Plan to approve").waitFor();
+    assert.equal(await row.getByRole("button", { name: new RegExp(`^${copy("en", "queueAcknowledge")} ·`) }).count(), 0, "the row does not offer to begin either");
     await openTicket(page, ticket.id);
 
     // One way to begin: the plan replaces the header's next step.

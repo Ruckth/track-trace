@@ -1,0 +1,26 @@
+import { useBlocker } from "@tanstack/react-router";
+import type { RefObject } from "react";
+import { useConfirm } from "@/components/ui/confirm";
+import { useI18n } from "@/lib/i18n";
+
+/** Asks before unsaved work on the open Ticket is lost: on Cancel, Escape and Close, and on the way to another Ticket or page. */
+export function useTicketEditGuard(dirty: boolean, working: RefObject<boolean>) {
+  const { t } = useI18n();
+  const { ask, prompt } = useConfirm();
+
+  async function canLeave() {
+    if (working.current) return false;
+    return !dirty || await ask({ title: t("discardChanges"), description: t("discardTicketEdits"), confirmLabel: t("discardChanges") });
+  }
+
+  useBlocker({
+    enableBeforeUnload: () => working.current || dirty,
+    shouldBlockFn: async ({ current, next }) => {
+      const from = current.search as Record<string, unknown>;
+      const to = next.search as Record<string, unknown>;
+      return (current.pathname !== next.pathname || from.ticket !== to.ticket || from.project !== to.project) && !await canLeave();
+    },
+  });
+
+  return { canLeave, prompt };
+}

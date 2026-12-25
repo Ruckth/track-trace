@@ -140,6 +140,11 @@ test("customer merges a stale edit, archives, and brings it back", { timeout: 60
     await page.getByRole("button", { name: copy("en", "save"), exact: true }).click();
     await page.getByRole("heading", { name: "Local draft title", exact: true }).waitFor();
     assert.equal((await convex.query(api.tickets.getTicket, { token, id }))?.description, "Latest saved details again");
+    // The history speaks to the customer. It does not say who changed the text, because the server does not tell them.
+    const history = await openPart(page, copy("en", "detailHistory", {}, "customer"));
+    await history.getByText("You sent this", { exact: true }).waitFor();
+    assert.equal(await history.getByText("The text was changed", { exact: true }).count(), 3);
+    assert.doesNotMatch(await history.innerText(), /Private|up to 30|\d:\d\d:\d\d/);
 
     // Someone changes the issue just before it is archived, so only then is there something to confirm.
     editFirst = () => convex.mutation(api.tickets.editTicket, { token, id, expectedVersion: 3, title: "Title updated before archive", description: "Latest saved details" });
@@ -546,7 +551,7 @@ test("customer thread quotes exact files, notes and saved video moments via keyb
 
     // 5. Customer Recent history excludes internal urgency changes.
     const historyEntries = await openPart(customer.page, copy("en", "detailHistory"));
-    await historyEntries.getByText(copy("en", "actionCreated"), { exact: true }).waitFor();
+    await historyEntries.getByText("You sent this", { exact: true }).waitFor();
     assert.equal(await historyEntries.getByText(copy("en", "actionUrgencyChanged"), { exact: true }).count(), 0);
     assert.equal(await historyEntries.getByText(copy("en", "actionAnnotationChanged"), { exact: true }).count(), 0);
     assert.equal(await historyEntries.locator("ol time").count(), 4, "keeps three note events plus Ticket creation");
@@ -1407,7 +1412,8 @@ for (const [language, view] of [["en", "queue"], ["th", "table"]] as const) test
     release();
     await detail.getByRole("button", { name: label("done"), exact: true }).waitFor();
     await saving.waitFor({ state: "detached" });
-    assert.equal(await focused(detail.getByRole("button", { name: `${copy(language, "queueReopen")} · ${number}`, exact: true })), true, "Focus stays on the move button after the save");
+    await detail.getByRole("button", { name: `${copy(language, "queueReopen")} · ${number}`, exact: true }).waitFor();
+    assert.equal(await focused(detail.getByRole("button", { name: copy(language, "detailNext"), exact: true }).last()), true, "Focus goes on to the next Ticket, never to Reopen");
     assert.equal(writes, 2, "Busy controls never send a second move");
     assert.equal((await convex.query(api.tickets.getWorkspaceTicket, { token, projectId: ticket.projectId, ticket: ticket._id }))?.status, "done");
     assert.deepEqual(errors, []);
@@ -1496,10 +1502,12 @@ test("staff explorer keeps table and filters across indexed search, tag assignme
     await f.page.keyboard.press("Escape");
     await closeFilters(f.page);
     await search.fill("unmatchedfixturetext");
-    await f.page.getByText("No Tickets match these filters.", { exact: true }).waitFor();
+    await f.page.getByText("No Tickets match “unmatchedfixturetext” with these filters.", { exact: true }).waitFor();
     assert.equal(new URL(f.page.url()).searchParams.has("q"), false);
+    // The search field has its own; the empty list offers the same.
     const clear = f.page.getByRole("button", { name: copy("en", "clearSearch"), exact: true });
-    await clear.click();
+    assert.equal(await clear.count(), 2);
+    await clear.first().click();
     await f.page.waitForURL(url => !url.searchParams.has("q"));
     assert.equal(await search.inputValue(), "");
     assert.equal(await search.evaluate(input => input === document.activeElement), true);
@@ -2081,6 +2089,12 @@ test("authorized, malformed, wrong-Project and cross-customer Ticket deep links 
       await staff.page.waitForURL(url => !url.searchParams.has("ticket"));
     }
 
+    // A number somebody typed is named, and there is no arrow to nowhere.
+    await staff.page.goto(`${baseURL}/staff?project=POS&view=queue&ticket=pos-9999`);
+    const missing = staff.page.getByRole("region", { name: copy("en", "ticket"), exact: true });
+    await missing.getByText(`POS-9999 · ${copy("en", "ticketMissing")}`, { exact: true }).waitFor();
+    assert.deepEqual(await missing.getByRole("button").allInnerTexts(), [copy("en", "detailBack")]);
+
     // Disallowed Ticket characters are rejected by search validation without crashing or opening detail.
     await staff.page.goto(`${baseURL}/staff?project=POS&ticket=${encodeURIComponent("bad/id")}`);
     await staff.page.getByRole("button", { name: "New Ticket", exact: true }).first().waitFor();
@@ -2103,7 +2117,7 @@ test("authorized, malformed, wrong-Project and cross-customer Ticket deep links 
       await panel.getByRole("alert").filter({ hasText: copy("en", "ticketMissing", {}, "customer") }).waitFor();
       assert.equal(await panel.getByText("Ticket from Alice", { exact: false }).count(), 0);
       assert.equal(await panel.getByText("Ticket from Bob", { exact: false }).count(), 0);
-      await panel.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).click();
+      await panel.getByRole("button", { name: copy("en", "yourTickets", {}, "customer"), exact: true }).click();
       await customer.page.waitForURL(url => !url.searchParams.has("ticket"));
     }
 
