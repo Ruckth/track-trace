@@ -360,7 +360,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
         {extras ? staffCopy.yesNoNoExtras : staffCopy.yesNoLimit(state.description.trim().length, ASK_LIMITS.prompt)}
       </p>}
     </div>}
-    <div className={cn("flex flex-wrap items-center gap-1", sendAt === undefined ? "max-sm:col-span-2" : heldRow)}>
+    <div className={cn("flex flex-wrap items-center gap-1", sendAt === undefined ? "max-sm:col-span-2" : cn("max-sm:pe-28", heldRow))}>
       {sendAt !== undefined ? <HeldReply until={sendAt} onStop={() => { draft.dontSend(); textarea.current?.focus(); }} /> : <>
       {attach}{cite}{addAddress}
       {choosing && mediaEnabled && <Button type="button" size="sm" variant="ghost" className={replyAction} disabled={!canEdit} hint={t("threadAttachPage")} onClick={() => setPickingPage(true)}>

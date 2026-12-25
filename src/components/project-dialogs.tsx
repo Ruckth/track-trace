@@ -200,10 +200,10 @@ export function ProjectMembersDialog({
           <Input value={inviteFor} maxLength={60} autoComplete="off" disabled={busy} onChange={event => setInviteFor(event.target.value)} />
         </Field>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Button busy={busy} type="button" disabled={!eligible} aria-describedby={eligible || busy ? undefined : needsCheck} onClick={() => void onInvite()}>
+          <Button busy={busy} type="button" disabled={!eligible} aria-describedby={eligible || busy || link ? undefined : needsCheck} onClick={() => void onInvite()}>
             <Plus />{t("createInviteLink")}
           </Button>
-          {!eligible && !busy && <p id={needsCheck} className="text-xs text-muted-foreground">{s.inviteNeedsCheck}</p>}
+          {!eligible && !busy && !link && <p id={needsCheck} className="text-xs text-muted-foreground">{s.inviteNeedsCheck}</p>}
         </div>
         {link ? <Surface key={link.id} className="space-y-2" role="status" tabIndex={-1} ref={focusLink}>
           <output className="block break-all rounded border p-2 font-mono text-xs">{link.url}</output>
