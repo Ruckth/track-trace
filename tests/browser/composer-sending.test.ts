@@ -100,6 +100,8 @@ test("customer: Back closes an open photo, with its own question, before it clos
     await page.getByRole("button", { name: copy("en", "editImageNamed", { name: "receipt.png" }), exact: true }).tap();
     const editor = page.getByRole("dialog", { name: copy("en", "editDraftImage"), exact: true });
     await tapMiddle(editor.locator('[role="application"]'));
+    // Only a mark that is there is worth a question.
+    await editor.locator("ellipse").first().waitFor();
     await page.goBack();
     await answer(page, copy("en", "discardImageTitle"), "cancel");
     assert.equal(await editor.locator("ellipse").count() > 0, true);
