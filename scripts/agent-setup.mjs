@@ -122,4 +122,4 @@ Ready. This checkout uses:
 Tickets:
   ./ticket          shared development; the first time, ./ticket login
   ./ticket --local  sample data in this checkout, while pnpm dev runs
-Next: pnpm dev, or pnpm check before reporting work as done.`);
+Next: pnpm dev, and push to a draft PR so CI runs pnpm check before you report work as done.`);

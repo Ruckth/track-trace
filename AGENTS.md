@@ -145,11 +145,13 @@ While iterating, run only what you touched:
 - `pnpm test:convex tests/convex/<name>.test.ts` runs one Convex test file.
 - `pnpm typecheck` uses the native TypeScript checker and is incremental.
 
-Run `pnpm check` before reporting work as done. It runs the type check, both test suites and the production build in parallel
-and fails if any of them fails. The unit suite includes dependency boundaries
-and every Convex registration policy; `pnpm check:arch` runs just those tests.
-Schema changes must also push cleanly with `pnpm convex:local`. CI runs the same
-checks on every pull request.
+Before reporting work as done, push to a draft pull request and wait for its
+`check` job. It runs `pnpm check`: the type check, lint, both test suites and the
+production build. This repository is public, so CI is free, while the Mac that
+agents share is usually full. Run the whole `pnpm check` locally only to
+reproduce a CI failure or when the user asks. The unit suite includes dependency
+boundaries and every Convex registration policy; `pnpm check:arch` runs just
+those tests. Schema changes must also push cleanly with `pnpm convex:local`.
 
 ## Parallel worktrees
 
