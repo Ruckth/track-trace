@@ -112,7 +112,7 @@ function usePinPosition<T extends HTMLElement>(placing: boolean, movingPin?: Pin
 function PlacementHint({ position }: { position: string }) {
   const { t } = useI18n();
   return (
-    <p className="w-full shrink-0 px-3 py-2 text-sm text-foreground [@media(pointer:coarse)]:sr-only">
+    <p className="w-full shrink-0 px-3 py-2 text-sm text-white [@media(pointer:coarse)]:sr-only">
       {t("pinKeyboardHint")} <span role="status">{position}</span>
     </p>
   );
@@ -477,7 +477,7 @@ export function VideoSlide({
         <>
           <PlacementHint position={placement.position} />
           {duration > 0 && (
-            <label className="flex shrink-0 items-center gap-2 px-3 pb-2 text-sm text-foreground">
+            <label className="flex shrink-0 items-center gap-2 px-3 pb-2 text-sm text-white">
               {t("pinAtTime", { time: formatClock(currentTime) })}
               <input
                 type="range"
