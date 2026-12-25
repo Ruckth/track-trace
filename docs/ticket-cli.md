@@ -742,11 +742,8 @@ syntax.
 | `convex/domain/pages.ts` | Page reservation, staging, commit, revoke, expiry and reclaim. |
 | `src/features/tickets/ticket-pages.tsx` | Ticket dialog panel for staff and customers. |
 
-Verify changes with:
-
-```bash
-pnpm check
-```
+Verify changes by pushing to a draft pull request: its `check` job runs
+`pnpm check`. Run that locally only to reproduce a failure.
 
 The CLI process tests use `python3` and its standard-library `pty` module on
 macOS/Linux to exercise the real hidden prompt. HTTP responses and credential
