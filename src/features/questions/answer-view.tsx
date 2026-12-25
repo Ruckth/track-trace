@@ -85,6 +85,8 @@ function Shell({ title, sub, onBack, onConversation, progress, footer, bodyRef, 
   const copy = useQuestionCopy();
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key !== "Escape" || event.defaultPrevented || (event.target as Element).closest("[role=dialog], [role=alertdialog]")) return;
+    // An example that just opened does not have the focus yet. Escape is for it, not for the questions behind it.
+    if (document.querySelector("[role=dialog][data-open], [role=alertdialog][data-open]")) return;
     event.stopPropagation();
     onBack();
   }

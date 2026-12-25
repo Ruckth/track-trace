@@ -134,6 +134,22 @@ test("customer questions: a set is answered by touch in seven taps", async () =>
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({ state: "hidden" });
     assert.equal(param(page, "ask"), askId, "closing the example keeps the question");
+    // The same for an Escape that comes before the example has the focus.
+    await button(view(page), words.seeExample.replace("{x}", "Ask first")).evaluate(example => new Promise<void>(done => {
+      const opened = new MutationObserver(() => {
+        if (!document.querySelector("[role=dialog]")) return;
+        opened.disconnect();
+        example.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        done();
+      });
+      opened.observe(document.body, { childList: true, subtree: true });
+      (example as HTMLElement).click();
+    }));
+    // So early that nothing may listen yet; then the next Escape closes the example.
+    await page.waitForFunction(() => !document.querySelector("[role=dialog]") || document.activeElement?.closest("[role=dialog]"));
+    if (await page.getByRole("dialog").isVisible()) await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.equal(param(page, "ask"), askId, "an early Escape never closes the questions");
     // Anywhere on the tile chooses it, the picture included.
     await tap(view(page).locator("[data-option]").first());
     await prompt(page, questions[1].prompt);
