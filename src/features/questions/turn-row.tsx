@@ -39,7 +39,7 @@ export function TurnRow({ ticketId, kind, example, questionCount, title, meta, l
     <Art kind={kind} example={example} />
     <div className="min-w-0 flex-1">
       <button type="button" data-ticket-id={ticketId} aria-label={label} aria-current={selected ? "true" : undefined}
-        className={cn("block w-full", stretchedTarget)} onClick={onOpen}>
+        className={cn("-my-0.5 block min-h-6 w-full", stretchedTarget)} onClick={onOpen}>
         <span className="line-clamp-2 text-sm font-semibold leading-5">{title}</span>
       </button>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2">
