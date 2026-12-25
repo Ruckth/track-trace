@@ -19,7 +19,7 @@ import { checkNewPassword } from "../../shared/password-policy";
 import { readFragmentSecret } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
-const authLinkClass = "flex min-h-control items-center justify-center rounded-lg text-sm font-medium text-primary underline underline-offset-4 hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const authLinkClass = "flex min-h-control w-fit items-center rounded-lg text-sm font-medium text-primary underline underline-offset-4 hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /** Errors returned as data (not thrown) use the same localized codes. */
 function userErrorMessage(error: string, t: ReturnType<typeof useI18n>["t"]) {
@@ -97,7 +97,7 @@ export function PasswordInput(props: ComponentProps<typeof Input>) {
 }
 
 function SubmitButton({ busy, disabled, idle, working }: { busy: boolean; disabled?: boolean; idle: string; working: string }) {
-  return <Button busy={busy} className="w-full" disabled={disabled}>
+  return <Button busy={busy} disabled={disabled}>
     {busy ? working : idle}
   </Button>;
 }
@@ -142,13 +142,13 @@ function ClerkSignIn({ invitation, customerPath, label = "continueWithGoogle" }:
   return <div className="space-y-3">
     {flowError ? <Notice>{t("googleFlowFailed")}</Notice> : null}
     {error ? <Notice>{t(error)}</Notice> : null}
-    <Button busy={busy} type="button" className="w-full" onClick={() => void start()}>
+    <Button busy={busy} type="button" onClick={() => void start()}>
       {t(label)}
     </Button>
     {LOCAL_FIXTURE_SIGN_IN && !customerPath ? <div className="space-y-2 border-t pt-3">
       <p className="text-sm font-medium">{t("localFixtureSignIn")}</p>
       <p className="text-xs text-muted-foreground">{t("localFixtureHint")}</p>
-      {["owner@local.test", "staff@local.test"].map(email => <Button key={email} type="button" variant="outline" className="w-full" disabled={busy} onClick={() => void local(email)}>{email}</Button>)}
+      {["owner@local.test", "staff@local.test"].map(email => <Button key={email} type="button" variant="outline" disabled={busy} onClick={() => void local(email)}>{email}</Button>)}
     </div> : null}
   </div>;
 }
@@ -213,7 +213,7 @@ function FixtureCustomerSignIn({ onForgotPassword, onReturnToJoin, initialUserna
     {onReturnToJoin ? <a className={authLinkClass} href={APP_PATHS.customerJoin} onClick={event => followAuthLink(event, () => onReturnToJoin(username))}>{t("backToInvitation")}</a> : null}
     <a className={authLinkClass}
       href={APP_PATHS.customerRecover} onClick={event => followAuthLink(event, onForgotPassword)}>{t("forgotPassword")}</a>
-    <p className="text-center text-sm text-muted-foreground">{t("customerSignUpDescription")}</p>
+    <p className="text-sm text-muted-foreground">{t("customerSignUpDescription")}</p>
     <a className={authLinkClass} href={APP_PATHS.staffLogin}>{t("staffSignIn")}</a>
   </AuthLayout>;
 }
@@ -303,7 +303,7 @@ export function CustomerJoinPage({ invitation, signedInAs, onSignOut, onExisting
     return <AuthLayout title={t("joinTitle", { project })}>
       <Notice tone="info">{t("joinSwitchAccount")}</Notice>
       {error ? <Notice focus>{t(error)}</Notice> : null}
-      <Button className="w-full" variant="outline" onClick={() => void switchAccount()}>{t("signOut")}</Button>
+      <Button variant="outline" onClick={() => void switchAccount()}>{t("signOut")}</Button>
     </AuthLayout>;
   }
   async function switchAccount() {
@@ -327,9 +327,9 @@ export function CustomerJoinPage({ invitation, signedInAs, onSignOut, onExisting
       {viewer.alreadyMember ? <Notice tone="info">{t("joinAlreadyMember", { project })}</Notice> : <p className="text-sm">{t("joinAsCustomer", { project, username: viewer.username })}</p>}
       {error ? <Notice focus>{t(error)}</Notice> : null}
       {viewer.alreadyMember
-        ? <Button className="w-full" autoFocus onClick={done}>{t("openWorkspace")}</Button>
-        : <Button busy={busy} className="w-full" autoFocus onClick={() => void onJoin()}>{t("joinAction")}</Button>}
-      <Button className="w-full" variant="ghost" onClick={() => void switchAccount()}>{t("signOut")}</Button>
+        ? <Button autoFocus onClick={done}>{t("openWorkspace")}</Button>
+        : <Button busy={busy} autoFocus onClick={() => void onJoin()}>{t("joinAction")}</Button>}
+      <Button variant="ghost" onClick={() => void switchAccount()}>{t("signOut")}</Button>
     </AuthLayout>;
   }
 
@@ -402,8 +402,7 @@ function FixtureRecovery({ onSignIn }: { onSignIn: () => void }) {
   return <AuthLayout title={t("recoverTitle")} description={t("recoverDescription")}>
     {done ? <>
       <Notice tone="info" focus>{t("recoverSuccess")}</Notice>
-      <a className="flex min-h-control items-center justify-center rounded-xl bg-primary text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        href={APP_PATHS.customerLogin} onClick={event => followAuthLink(event, onSignIn)}>{t("signIn")}</a>
+      <Button asChild><a href={APP_PATHS.customerLogin} onClick={event => followAuthLink(event, onSignIn)}>{t("signIn")}</a></Button>
     </> : <form className="space-y-4" onSubmit={onSubmit}>
       <Field id="recover-username" label={t("username")}>
         <Input id="recover-username" autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={event => setUsername(event.target.value)} />
@@ -428,7 +427,7 @@ function InvitationAccepted({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const { t } = useI18n();
   return <AuthLayout title={t("staffInviteTitle")}>
     <Notice tone="info">{t("inviteAccepted")}</Notice>
-    <Button className="w-full" onClick={() => {
+    <Button onClick={() => {
       sessionStorage.removeItem(staffInviteAcceptedKey);
       void onSignOut();
     }}>{t("continueWithGoogle")}</Button>
@@ -468,7 +467,7 @@ function PendingInvitation({ invitation, onSignOut }: { invitation: string; onSi
   if (preview.status === "WRONG_GOOGLE_ACCOUNT") {
     return <AuthLayout title={t("staffInviteTitle")}>
       <Notice>{t("staffInviteWrongAccount", { invited: preview.invitedEmail, email: preview.signedInEmail ?? "" })}</Notice>
-      <Button className="w-full" variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
+      <Button variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
     </AuthLayout>;
   }
   if (preview.status !== "ready") return <AuthLayout title={t("staffInviteTitle")}><Notice>{userErrorMessage(preview.status, t)}</Notice></AuthLayout>;
@@ -502,8 +501,8 @@ function PendingInvitation({ invitation, onSignOut }: { invitation: string; onSi
         <Input id="invite-code" className="font-mono" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={event => setCode(event.target.value)} autoFocus />
       </Field>
       <SubmitButton busy={busy} disabled={code.trim().length < 8} idle={t("acceptInvite")} working={t("signingIn")} />
-    </form> : <Button busy={busy} className="w-full" onClick={() => void onSend()}>{t("sendCode")}</Button>}
-    <Button className="w-full" variant="ghost" onClick={() => void onSignOut()}>{t("signOut")}</Button>
+    </form> : <Button busy={busy} onClick={() => void onSend()}>{t("sendCode")}</Button>}
+    <Button variant="ghost" onClick={() => void onSignOut()}>{t("signOut")}</Button>
   </AuthLayout>;
 }
 
@@ -514,7 +513,7 @@ export function PendingIdentityPage({ customer, email, googleSubject, onSignOut 
   const { t } = useI18n();
   if (customer) return <AuthLayout title={t("pendingCustomerTitle")}>
     <p className="text-sm">{t("pendingCustomerDescription", { email: email ?? "" })}</p>
-    <Button className="w-full" variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
+    <Button variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
   </AuthLayout>;
   return <AuthLayout title={t("pendingTitle")}>
     <p className="text-sm">{t("pendingDescription", { email: email ?? "" })}</p>
@@ -525,6 +524,6 @@ export function PendingIdentityPage({ customer, email, googleSubject, onSignOut 
         <dt className="font-medium">{t("googleSubject")}</dt><dd className="break-all font-mono">{googleSubject}</dd>
       </dl>
     </div> : null}
-    <Button className="w-full" variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
+    <Button variant="outline" onClick={() => void onSignOut()}>{t("signOut")}</Button>
   </AuthLayout>;
 }

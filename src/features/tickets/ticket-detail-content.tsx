@@ -10,7 +10,7 @@ import { TicketTagList } from "@/components/ticket-tags";
 import { TicketUrgency } from "@/components/ticket-urgency";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { customerReplied } from "@/components/ticket-customer-reply";
-import { Button, IconButton } from "@/components/ui/button";
+import { Button, buttonVariants, IconButton } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Disclosure, DisclosureRow } from "@/components/ui/disclosure";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -303,8 +303,16 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
 export function CustomerStatus({ ticket }: { ticket: Ticket }) {
   const { t } = useI18n();
   const state = customerTicketState(ticket);
-  if (state === "your_turn") return <Chip tone="primary" icon={MessageCircleQuestion}>{t(customerStateKeys[state])}</Chip>;
-  return <TicketStatusMark status={customerStateMark(state, ticket.status)} label={t(customerStateKeys[state])} />;
+  // Sent, being worked on, fixed: the bar shows how far it is, the words beside it say what to do.
+  const reached = ticket.status === "done" ? 3 : ticket.status === "new" ? 1 : 2;
+  return <span className="inline-flex min-w-0 items-center gap-2">
+    <span aria-hidden data-slot="state-bar" className={cn("flex gap-0.5 max-[359px]:hidden", reached === 3 ? "text-tone-emerald" : "text-primary")}>
+      {[1, 2, 3].map(step => <span key={step} className={cn("h-1.5 w-4 rounded-full forced-colors:[forced-color-adjust:none]",
+        step <= reached ? "bg-current forced-colors:bg-[Highlight]" : "bg-muted-foreground/25 forced-colors:bg-[GrayText]")} />)}
+    </span>
+    {state === "your_turn" ? <Chip tone="primary" icon={MessageCircleQuestion}>{t(customerStateKeys[state])}</Chip>
+      : <TicketStatusMark status={customerStateMark(state, ticket.status)} label={t(customerStateKeys[state])} />}
+  </span>;
 }
 
 /** Who opened the Ticket and how long ago. The exact dates are in its history. */
@@ -328,7 +336,7 @@ function StatusMenu({ status, busy, number, onSelect }: { status: TicketStatus; 
   const label = t(statusMeta(status).labelKey);
   return <DropdownMenu onOpenChange={(open, details) => { if (open && busy) details.cancel(); }}>
     <HintTrigger hint={t("detailStatus")} render={<DropdownMenuTrigger aria-disabled={busy || undefined} aria-label={`${t("detailStatus")} · ${label} · ${number}`}
-      className={cn("border border-input/60 inline-flex min-h-control items-center gap-1.5 rounded-full ps-3 pe-2.5 transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[popup-open]:border-primary/60", busyControl)}>
+      className={cn(buttonVariants({ variant: "outline" }), "ps-3 pe-2.5 data-[popup-open]:border-primary/60", busyControl)}>
       <TicketStatusMark status={status} />
       {busy ? <Spinner aria-hidden className="text-muted-foreground" /> : <ChevronDown aria-hidden className="size-4 text-muted-foreground" />}
     </DropdownMenuTrigger>} />

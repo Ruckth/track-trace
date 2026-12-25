@@ -49,7 +49,7 @@ export function AnswerPage({ ticketId, pageId, questions, answers, look }: {
     {page && <PageFrame key={page.url} pageId={pageId} url={page.url} title={pageName(page.title, language)} onRenew={renew}
       show={{ page: 1, ...pageChoices(questions, answers), ...(look ? { look } : {}), ...(wide || whole ? {} : { small: true }) }} />}
     {!wide && page && <div className={whole ? "shrink-0 border-t px-2 pt-2 pb-[max(.5rem,env(safe-area-inset-bottom))]" : "absolute end-2 top-2"}>
-      <Button type="button" variant="outline" className={cn(whole ? "w-full" : "size-control rounded-full bg-background p-0")} aria-label={whole ? undefined : copy.wholePlan} onClick={() => setLarge(!large)}>
+      <Button type="button" variant="outline" className={cn(!whole && "size-button bg-background p-0")} aria-label={whole ? undefined : copy.wholePlan} onClick={() => setLarge(!large)}>
         <Icon aria-hidden />{whole && copy.backToQuestion}</Button>
     </div>}
   </div>;

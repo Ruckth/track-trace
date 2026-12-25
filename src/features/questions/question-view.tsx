@@ -60,7 +60,7 @@ export function ExamplePreview({ kind, text, thumbnail = false, className }: {
             <span className={cn(stepBox, "truncate", index === shown.length - 1 ? "border-primary text-primary" : "font-medium")}>{part}</span>
           </Fragment>)}
       </span>
-      : <span className="line-clamp-4 text-xs font-medium leading-4 [overflow-wrap:anywhere]">“{text}”</span>}
+      : <span className={cn("block font-medium [overflow-wrap:anywhere]", thumbnail ? "line-clamp-3 text-xs leading-4" : "line-clamp-3 pe-7 text-sm leading-5")}>{text}</span>}
   </span>;
 }
 
@@ -93,6 +93,8 @@ export function QuestionView({ question, answer, onChange, onPick, error, noteOp
   const choices = current.choices ?? [];
   const many = question.answer === "many";
   const pictured = question.options.some(option => option.example);
+  // A few plain words need less room than code or a flow. Tiles side by side share one height.
+  const flat = question.options.every(({ example }) => !example || (example.kind === "text" && steps(example.text).length < 2 && example.text.length < 60));
 
   function choose(choice: string, checked: boolean) {
     const next = !many ? [choice]
@@ -144,7 +146,7 @@ export function QuestionView({ question, answer, onChange, onPick, error, noteOp
             const badge = option.recommended && <Chip aria-hidden tone="emerald" icon={Star}>{copy.recommended}</Chip>;
             if (!pictured) return plain(option.id, <span className="flex flex-wrap items-center gap-x-2">{text}{badge}</span>);
             return <div key={option.id} data-option className={cn(tile, "flex flex-col overflow-hidden")}>
-              {option.example && <ExamplePreview kind={option.example.kind} text={previewText(option.example)} className="h-24" />}
+              {option.example && <ExamplePreview kind={option.example.kind} text={previewText(option.example)} className={flat ? "h-16" : "h-24"} />}
               {/* The touch target is a full control; what is drawn stays small, so the picture shows. */}
               {option.example && <IconButton label={fill(copy.seeExample, { x: label })} className="absolute right-0 top-0 z-10 hover:bg-transparent"
                 onClick={() => setZoom(option)}><span className="grid size-6 place-items-center rounded-md border bg-background"><Maximize2 aria-hidden className="size-3.5" /></span></IconButton>}

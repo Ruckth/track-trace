@@ -6,8 +6,9 @@ export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
-      // Sizes come from --control in src/index.css: 32 px with a mouse, 44 px on phones and touch.
-      spacing: { control: "var(--control)", "control-sm": "var(--control-sm)" },
+      // Sizes come from src/index.css. Fields and rows: 32 px with a mouse, 44 px on phones and touch.
+      // Buttons are drawn at 28 and 36 px; Button adds a 44 px touch area around them.
+      spacing: { control: "var(--control)", "control-sm": "var(--control-sm)", button: "var(--button)", "button-sm": "var(--button-sm)" },
       fontSize: { control: ["var(--control-text)", "1.25rem"], entry: ["var(--entry-text)", "1.5rem"] },
       colors: {
         tone: Object.fromEntries(["slate", "red", "orange", "amber", "green", "emerald", "sky", "blue", "indigo", "violet"]
@@ -37,6 +38,7 @@ export default {
         media: { mark: "#fbbf24", panel: "#18181b" },
       },
       borderRadius: {
+        button: "1.125rem",
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",

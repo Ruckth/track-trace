@@ -9,6 +9,7 @@ import type { BrowserContextOptions, Page } from "playwright";
 import { capture, EVIDENCE_DIR, newContext } from "../../scripts/browser-evidence";
 import { baseURL, copy, open as openWith, suiteBrowser, type Language } from "./harness";
 import { mediaUxCopy } from "../../src/lib/media-ux-copy";
+import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -70,7 +71,7 @@ test("Ticket note list controls have 44 px touch targets", async () => {
   try {
     const list = page.getByRole("region", { name: "Note list" });
     for (const name of [`${copy("en", "showComment", { label: 1 })} · Listed note`, copy("en", "editComment", { label: 1 }), copy("en", "deleteComment", { label: 1 })]) {
-      const bounds = await list.getByRole("button", { name, exact: true }).boundingBox();
+      const bounds = await touchBox(list.getByRole("button", { name, exact: true }));
       assert.ok(bounds && bounds.width >= 44 && bounds.height >= 44, `${name} has a 44 px touch target`);
     }
     assert.deepEqual(errors, []);
@@ -247,7 +248,7 @@ for (const theme of ["light", "dark"] as const) test(`notifications ${theme}: tw
     const undoFor = (ticket: string) => notices.filter({ hasText: ticket }).getByRole("button", { name: copy("en", "undo"), exact: true });
     const undo = undoFor("POS-0002");
     await page.waitForFunction(() => document.querySelectorAll("[data-sonner-toast]").length === 2);
-    const undoBox = await undo.first().boundingBox();
+    const undoBox = await touchBox(undo.first());
     assert.ok(undoBox && undoBox.width >= 44 && undoBox.height >= 44, "Undo has a 44 px touch target");
     const transition = await undo.first().evaluate(element => getComputedStyle(element.closest("[data-sonner-toast]")!).transitionProperty);
     assert.doesNotMatch(transition, /opacity|\ball\b/, "Undo stays at full contrast while its notice moves");
@@ -301,7 +302,7 @@ test("staff phone menu returns focus after Team and detail actions have touch ta
     await edit.waitFor();
     const detail = page.locator("#staff-ticket-detail");
     for (const button of [edit, detail.getByRole("button", { name: new RegExp(`^${copy("en", "detailStatus")} · .* · [A-Z]+-\\d+$`) })]) {
-      const bounds = await button.boundingBox();
+      const bounds = await touchBox(button);
       assert.ok(bounds && bounds.width >= 44 && bounds.height >= 44, "detail action has a 44 px touch target");
     }
   } finally { await context.close(); }

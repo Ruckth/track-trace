@@ -1,6 +1,7 @@
 const en = {
   title: "Connect an agent",
-  intro: (account: string) => `A key lets an AI agent, such as Claude Code or Codex, read the Tickets of one Project for you, or also change them. It works under your name (${account}).`,
+  steps: ["Make a key", "Give it to your agent", "It works on Tickets"],
+  intro: (account: string) => `It works under your name (${account}), in one Project.`,
   t3Title: "T3 Code on a Mac",
   keyName: "Name",
   agentName: "My agent",
@@ -65,7 +66,8 @@ export type ConnectionCopy = typeof en;
 
 const th: ConnectionCopy = {
   title: "เชื่อมต่อเอเจนต์",
-  intro: account => `คีย์ช่วยให้เอเจนต์ AI เช่น Claude Code หรือ Codex อ่าน Ticket ของหนึ่งโปรเจกต์แทนคุณ หรือแก้ไขได้ด้วย โดยใช้ชื่อของคุณ (${account})`,
+  steps: ["สร้างคีย์", "ให้เอเจนต์ของคุณ", "เอเจนต์ช่วยดู Ticket"],
+  intro: account => `ทำงานในชื่อของคุณ (${account}) ในหนึ่งโปรเจกต์`,
   t3Title: "T3 Code บน Mac",
   keyName: "ชื่อ",
   agentName: "เอเจนต์ของฉัน",

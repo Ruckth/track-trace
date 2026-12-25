@@ -37,17 +37,18 @@ export function TurnRow({ ticketId, kind, example, questionCount, title, meta, l
     className={cn("relative flex min-w-0 items-center gap-3 px-1 py-2 transition-colors [overflow-wrap:anywhere] hover:bg-muted sm:px-2",
       selected && "shadow-[inset_3px_0_0_hsl(var(--primary))] forced-colors:outline forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight]")}>
     <Art kind={kind} example={example} />
-    <div className="min-w-0 flex-1">
+    {/* On larger screens the answer stands beside the question instead of below it. */}
+    <div className="min-w-0 flex-1 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-x-3">
       <button type="button" data-ticket-id={ticketId} aria-label={label} aria-current={selected ? "true" : undefined}
         className={cn("-my-0.5 block min-h-6 w-full", stretchedTarget)} onClick={onOpen}>
         <span className="line-clamp-2 text-sm font-semibold leading-5">{title}</span>
       </button>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2">
-        <div className="flex min-w-20 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 sm:contents">
+        <div className="flex min-w-20 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground sm:col-start-1">
           {kind === "questions" && questionCount !== undefined && <span className="font-semibold text-foreground">{questionCount === 1 ? copy.oneQuestion : fill(copy.manyQuestions, { n: questionCount })}</span>}
           {meta}
         </div>
-        {buttons && <div role="group" aria-label={kind === "fixed" ? `${title}, ${copy.isItFixed}` : title} className="relative z-[1] ms-auto flex shrink-0 gap-1.5 pt-1">{buttons}</div>}
+        {buttons && <div role="group" aria-label={kind === "fixed" ? `${title}, ${copy.isItFixed}` : title} className="relative z-[1] ms-auto flex shrink-0 gap-1.5 pt-1 sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:pt-0">{buttons}</div>}
       </div>
     </div>
     {!buttons && <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
@@ -66,7 +67,7 @@ export function YesNoButtons({ fixed = false, current, focusCurrent = false, bus
   const copy = useQuestionCopy();
   const Yes = fixed ? ThumbsUp : Check;
   const No = fixed ? ThumbsDown : X;
-  const pill = "rounded-full aria-pressed:font-semibold aria-pressed:ring-2 aria-pressed:ring-primary";
+  const pill = "aria-pressed:font-semibold aria-pressed:ring-2 aria-pressed:ring-primary";
   const pressed = (yes: boolean) => current === undefined ? undefined : current === yes;
   return <>
     <Button type="button" variant="outline" className={pill} busy={busy} aria-pressed={pressed(true)} autoFocus={focusCurrent && current === true}

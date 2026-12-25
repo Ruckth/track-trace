@@ -12,6 +12,7 @@ import { api } from "../../convex/_generated/api";
 import { EVIDENCE_DIR } from "../../scripts/browser-evidence";
 import type { Id } from "../../convex/_generated/dataModel";
 import { answer, chooseProject, convex, copy, files, openPart, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language } from "./harness";
+import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -490,10 +491,11 @@ test("narrow touch screenshot markup keeps primary tools, Circle size slider and
     assert.ok(toggleBox.y >= frame.y + frame.height && Math.abs(undoBox.y - toggleBox.y) <= 1, "zoom level and Undo sit together under the photo");
     assert.equal(await viewToggle.getAttribute("aria-expanded"), "false");
     for (const label of [labels.select, labels.pan, labels.circle, labels.crop, labels.mask, labels.eraser, labels.undo, labels.redo]) {
-      const box = await control(label).boundingBox();
+      const box = await touchBox(control(label));
       assert.ok(box && box.width >= 44 && box.height >= 44, `${label} has a 44 × 44 px touch target`);
     }
-    assert.ok(toggleBox.width >= 44 && toggleBox.height >= 44, "zoom level has a 44 × 44 px touch target");
+    const toggleTarget = await touchBox(viewToggle);
+    assert.ok(toggleTarget.width >= 44 && toggleTarget.height >= 44, "zoom level has a 44 × 44 px touch target");
     await control(labels.mask).tap();
     await placeOnSurface(surface, 0.5, 0.35);
     const secondCorner = dialog.getByText(labels.hintSecondCorner, { exact: true }).and(dialog.locator("span"));
@@ -506,7 +508,7 @@ test("narrow touch screenshot markup keeps primary tools, Circle size slider and
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Zoom does not overflow at 320px");
     assert.deepEqual(await page.locator('svg[role="application"]').boundingBox(), imageWithCorner, "Opening Zoom leaves the fitted photo in place");
     for (const label of [labels.zoomIn, labels.zoomOut, labels.fitWidth, labels.fitImage, labels.closeZoom]) {
-      const box = await zoom.getByRole("button", { name: label, exact: true }).boundingBox();
+      const box = await touchBox(zoom.getByRole("button", { name: label, exact: true }));
       assert.ok(box && box.width >= 44 && box.height >= 44, `${label} has a 44 × 44 px touch target`);
     }
     await page.keyboard.press("Escape");
@@ -549,7 +551,7 @@ test("narrow touch screenshot markup keeps primary tools, Circle size slider and
     assert.deepEqual([await circle.getAttribute("cx"), await circle.getAttribute("cy")], sourceCenter, "Selecting a circle does not move it");
 
     for (const label of [labels.smaller, labels.larger]) {
-      const box = await control(label).boundingBox();
+      const box = await touchBox(control(label));
       assert.ok(box && box.width >= 44 && box.height >= 44, `${label} has a 44 px touch target`);
     }
     const beforeSize = Number(await slider.inputValue());

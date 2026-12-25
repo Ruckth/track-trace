@@ -12,10 +12,18 @@ provider integrations that the product does not have.
 Every state of every shared component is on one page: run the web app and open
 `/tests/browser/gallery.html` (`?theme=dark`, `?lang=th`, `?only=tickets`).
 
-- **Size.** Controls are 44 px on phones and touch screens and 32 px with a
-  mouse (`--control` in `src/index.css`). Use `min-h-control` or `size-control`,
-  never a fixed height.
-- **Corners.** 8 px controls, 12 px menus, 16 px dialogs.
+- **Size.** Fields, rows and toolbar icons are 44 px on phones and touch screens
+  and 32 px with a mouse (`--control` in `src/index.css`). Use `min-h-control` or
+  `size-control`, never a fixed height.
+- **Buttons.** They are drawn at 36 px on phones and 28 px with a mouse, with
+  round ends, and are only as wide as their words in Thai and English. `Button`
+  adds an invisible area around itself, so a finger still has 44 px. Do not
+  stretch a button (`w-full`, `flex-1`) or give it a height. The browser tests
+  measure what a finger can hit with `tests/browser/touch.ts`.
+- **Pictures before words.** `ui/picture-steps` explains how something works as
+  two to four pictures with a few words under each. Use it instead of an
+  introduction, and keep one short line for what a picture cannot say.
+- **Corners.** 8 px fields, 12 px menus, 16 px dialogs, round buttons.
 - **Text.** 12 px facts, 13 px controls and secondary lines, 14 px body, 16 px
   dialog titles, 18 px Ticket titles. Phone inputs are 16 px so iOS does not zoom.
 - **Color.** Status, tags and urgency use the tones in `ui/chip`. Marks over
@@ -77,7 +85,7 @@ dark, English and Thai), **C** `tests/browser/components.test.ts` (mounted harne
 | Example | Owner | Disposition | Check |
 | --- | --- | --- | --- |
 | Ticket row | `ticket-row`, used by `staff-ticket-row`, `customer-ticket-row` and `ticket-inbox` | Live. Status mark and title, one line of context, then number, written status and facts at every width. The whole row opens the Ticket; its next step is a separate button | G, C 320/390/639/640 light+dark, accessible name, focus; S queue |
-| Staff board & sortable lane | `staff-board`, `ticket-card`, `reui/kanban`, `reui/sortable` | Live. Cards leave out the description and created date | W board moves, V board |
+| Staff board & sortable lane | `staff-board`, `ticket-card`, `reui/kanban`, `reui/sortable` | Live. Cards leave out the description and created date. The title comes first; everything else shares one line with the moves, which are the lane marks on phones | W board moves, V board |
 | Ticket table & row action | `ticket-table`, `ticket-row-action` | Live | X table, V table |
 | Ticket explorer | `ticket-explorer` | Live | X explorer |
 | Ticket detail & metadata | `ticket-detail-panel` | Live | W detail, S detail |

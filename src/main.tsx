@@ -31,7 +31,7 @@ function StartFailure() {
     <div className="max-w-md space-y-3 text-center">
       <h1 className="text-xl font-semibold">{copy.appError}</h1>
       <p role="alert" className="text-sm text-muted-foreground">{copy.appErrorDescription}</p>
-      <button type="button" className="min-h-control rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground" onClick={() => window.location.reload()}>{copy.reload}</button>
+      <button type="button" className="min-h-button rounded-button bg-primary px-4 text-sm font-semibold text-primary-foreground" onClick={() => window.location.reload()}>{copy.reload}</button>
     </div>
   </main>;
 }

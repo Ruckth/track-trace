@@ -76,7 +76,27 @@ score per flow weights its weakest viewport most.
 
 Write findings as `[blocker|major|minor|polish] description — file:line — suggested change`.
 
-## Latest result (25 December 2026)
+## Latest result (25 December 2026, smaller buttons and fewer words)
+
+After the plain look (one background, thin lines instead of cards) and the smaller
+buttons, all 30 cases were recorded again. All ran through on the first attempt, within
+their budgets, with no page errors, nothing wider than the screen, and at least 44 px to
+touch around every control on a phone.
+
+The person who made the changes looked through the phone screens of all ten flows and
+found no flow worse than in the pass below. These are not new independent scores, so the
+numbers below stay the last ones.
+
+The number of activations per flow is unchanged. What got shorter is what people read and scroll:
+- Buttons are 36 px high on a phone and 28 px with a mouse, round, and as wide as their words in English and Thai.
+- F1, F3, F4: a three-part bar shows where an issue stands. An empty list shows the three steps as pictures.
+- F5: about eight Tickets fit on the phone Board where four did. The four moves stand on each Ticket as status marks.
+- F7: an archived Ticket says until when it is kept in one short line.
+- F8: three pictures explain an invitation, and the new link goes to LINE, WhatsApp or email directly.
+- F4: Yes and No stand beside the question on larger screens.
+- F10: the plan's button is as wide as its words.
+
+## Scored pass before that (25 December 2026)
 
 All ten flows were recorded, scored, improved and recorded again. The screens outside
 the flows were checked too: sign-in, invitations, first screens and empty lists, search

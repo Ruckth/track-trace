@@ -1,6 +1,6 @@
 import { FormEvent, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Copy, Printer } from "lucide-react";
+import { CircleCheck, CircleHelp, Copy, KeyRound, Printer } from "lucide-react";
 import { useChangePassword, useConfirmRecoveryEnrollment, useCreateRecoveryCode, useTeamAdministration } from "@/app/adapter";
 import { PrivacyNoticeLink } from "@/components/privacy-notice-link";
 import { useInvitationLink } from "@/components/use-invitation-link";
@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
+import { PictureSteps } from "@/components/ui/picture-steps";
 import { Rows, Section } from "@/components/ui/section";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { staffGoogleChangeIntent } from "../../shared/staff-google-change";
@@ -72,7 +73,9 @@ export function RecoveryCodePanel({ hasCode, requireConfirmation = false }: { ha
   }
   return <form className="space-y-3" onSubmit={onSubmit} aria-labelledby="recovery-heading">
     <h3 id="recovery-heading" className="font-medium">{t("recoveryCodeTitle")}</h3>
-    <p className="text-sm text-muted-foreground">{hasCode ? t("recoveryCodeReplaceHint") : t("recoveryCodeNeeded")}</p>
+    {hasCode ? <p className="text-sm text-muted-foreground">{t("recoveryCodeReplaceHint")}</p> : <PictureSteps steps={[
+      { icon: KeyRound, label: t("recoveryStepSave") }, { icon: CircleHelp, label: t("recoveryStepForget") }, { icon: CircleCheck, label: t("recoveryStepBack") },
+    ]} />}
     {hasCode ? <Field label={t("currentPassword")}>
       <PasswordInput autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />
     </Field> : null}
@@ -272,7 +275,7 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
     <div className="space-y-6">
       <form className="space-y-2" onSubmit={onInvite} aria-labelledby="invite-staff-heading">
         <h3 id="invite-staff-heading" className="font-medium">{t("inviteStaff")}</h3>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Field className="basis-full sm:flex-1 sm:basis-0" label={t("inviteEmail")} labelHidden>
             <Input type="email" autoComplete="off" required maxLength={254} placeholder={t("inviteEmail")} value={email} onChange={event => setEmail(event.target.value)} />
           </Field>

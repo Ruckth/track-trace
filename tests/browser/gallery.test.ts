@@ -10,6 +10,7 @@ import type { BrowserContextOptions } from "playwright";
 import { capture, EVIDENCE_DIR, newContext } from "../../scripts/browser-evidence";
 import { expectAccessible } from "./a11y";
 import { answer, baseURL, copy, disclosure, suiteBrowser, type Language } from "./harness";
+import { touchBoxes } from "./touch";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -32,24 +33,21 @@ const phone = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch:
 const small = { viewport: { width: 320, height: 740 } };
 const tablet = { viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true };
 
-for (const [device, options, min] of [["desktop", desktop, 28], ["phone", phone, 44], ["320 px", small, 44], ["touch tablet", tablet, 44]] as const) {
+for (const [device, options, min] of [["desktop", desktop, 24], ["phone", phone, 44], ["320 px", small, 44], ["touch tablet", tablet, 44]] as const) {
   for (const theme of ["light", "dark"] as const) for (const language of ["en", "th"] as const satisfies readonly Language[]) {
     test(`gallery ${device} ${theme} ${language}: sizes, overflow and axe`, async () => {
       const { context, page, errors } = await gallery(`theme=${theme}&lang=${language}`, options);
       try {
         const report = await page.evaluate(() => ({
           overflow: document.documentElement.scrollWidth - window.innerWidth,
-          controls: [...document.querySelectorAll<HTMLElement>("[data-gallery] :is(button, input:not([type=checkbox]):not([type=radio]), select, textarea, summary, [data-slot=choice])")]
-            // A Ticket's button covers its whole row or card, so that is the target people hit.
-            .map(element => { const box = (element.closest("[data-ticket-id]")?.closest("[data-ticket-row]") ?? element).getBoundingClientRect(); return { name: element.getAttribute("aria-label") || element.textContent?.trim() || element.tagName, width: box.width, height: box.height, tag: element.tagName }; })
-            .filter(control => control.width > 0),
         }));
+        const controls = await touchBoxes(page.locator("[data-gallery] :is(button, input:not([type=checkbox]):not([type=radio]), select, textarea, summary, [data-slot=choice])"));
         assert.ok(report.overflow <= 0, `page overflows by ${report.overflow}px`);
-        assert.ok(report.controls.length > 10);
-        for (const control of report.controls) assert.ok(control.width >= min && control.height >= min, `${control.name} is ${control.width}×${control.height}, expected ${min}`);
+        assert.ok(controls.length > 10);
+        for (const control of controls) assert.ok(control.width >= min && control.height >= min, `${control.name} is ${control.width}×${control.height}, expected ${min}`);
         if (device === "desktop") {
-          const save = report.controls.find(control => control.tag === "BUTTON" && control.name === copy(language, "save"))!;
-          assert.equal(save.height, 32, "default buttons are compact with a mouse");
+          const save = controls.find(control => control.tag === "BUTTON" && control.name === copy(language, "save"))!;
+          assert.equal(save.drawnHeight, 28, "default buttons are compact with a mouse");
         }
         // Axe cannot judge text over the canvas image, so compare typed text with the page's own text color.
         const typed = await page.evaluate(() => {
@@ -89,7 +87,7 @@ test("what is chosen, notices and chips have a line and no filled background, an
         await page.mouse.move(0, 0);
         assert.equal(await view.getAttribute("aria-pressed"), "true");
         assert.deepEqual(await widths(), before, "a bold label takes no more room");
-        assert.deepEqual(await view.evaluate(button => ({ fill: getComputedStyle(button).backgroundColor, weight: getComputedStyle(button).fontWeight, line: getComputedStyle(button, "::after").borderBottomWidth })),
+        assert.deepEqual(await view.evaluate(button => ({ fill: getComputedStyle(button).backgroundColor, weight: getComputedStyle(button).fontWeight, line: getComputedStyle(button, "::before").borderBottomWidth })),
           { fill: "rgba(0, 0, 0, 0)", weight: "600", line: "2px" });
       }
       assert.deepEqual(errors, []);
@@ -308,7 +306,7 @@ test("a dialog and its question return focus, and Escape answers only the questi
   } finally { await context.close(); }
 });
 
-for (const [device, options, min] of [["desktop", desktop, 28], ["phone", phone, 44]] as const) for (const theme of ["light", "dark"] as const) {
+for (const [device, options, min] of [["desktop", desktop, 24], ["phone", phone, 44]] as const) for (const theme of ["light", "dark"] as const) {
   test(`open dialog, question, menu and popover on ${device} ${theme}: sizes, edges and axe`, async () => {
     const { context, page, errors } = await gallery(`only=overlays&theme=${theme}`, options);
     try {
@@ -320,14 +318,12 @@ for (const [device, options, min] of [["desktop", desktop, 28], ["phone", phone,
         await popup.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)));
         const report = await popup.evaluate(element => {
           const box = element.getBoundingClientRect();
-          return { left: box.left, right: window.innerWidth - box.right, controls: [...element.querySelectorAll<HTMLElement>("button, [role=menuitem], input, select, textarea")].map(control => {
-            const size = control.getBoundingClientRect();
-            return { name: control.getAttribute("aria-label") || control.textContent?.trim() || control.tagName, width: size.width, height: size.height };
-          }) };
+          return { left: box.left, right: window.innerWidth - box.right };
         });
+        const controls = await touchBoxes(popup.locator("button, [role=menuitem], input, select, textarea"));
         assert.ok(report.left >= 0 && report.right >= 0, `${name} stays inside the screen`);
-        assert.ok(report.controls.length > 0);
-        for (const control of report.controls) assert.ok(control.width >= min && control.height >= min, `${name}: ${control.name} is ${control.width}×${control.height}, expected ${min}`);
+        assert.ok(controls.length > 0);
+        for (const control of controls) assert.ok(control.width >= min && control.height >= min, `${name}: ${control.name} is ${control.width}×${control.height}, expected ${min}`);
         await expectAccessible(page, `gallery ${name} ${device} ${theme}`);
         await page.screenshot({ path: path.join(shots, `overlay-${name}-${device}-${theme}.png`), animations: "disabled" });
         await page.keyboard.press("Escape");

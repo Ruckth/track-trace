@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Check } from "lucide-react";
+import { Check, Tickets, UserRound, UsersRound } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
@@ -8,6 +8,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
+import { PictureSteps } from "@/components/ui/picture-steps";
 import { Section } from "@/components/ui/section";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { ROUTING_LIMITS } from "../../../shared/ticket-routing";
@@ -338,11 +339,11 @@ export function RoutingSettingsForm({ projectId, settings, onUnsaved }: {
   const counts = [[copy.areas, draft.areas], [copy.products, draft.products], [copy.symptoms, draft.symptoms], [copy.rules, draft.rules]] as const;
   const nobodyLeft = !draft.backup && settings.people.every(person => !person.active || draft.intake.includes(person.staffId));
   return <form ref={form} noValidate className="space-y-3" onSubmit={save}>
-    <p className="text-sm text-muted-foreground">{copy.settingsIntro}</p>
+    <PictureSteps steps={[Tickets, UserRound, UsersRound].map((icon, index) => ({ icon, label: copy.settingsSteps[index] }))} />
     <Section className="grid gap-4 sm:grid-cols-2">
-      <Roster label={copy.intake} hint={copy.intakeHint} error={problem("intake")} people={settings.people} value={draft.intake}
+      <Roster label={copy.intake} error={problem("intake")} people={settings.people} value={draft.intake}
         exclude={draft.backup ? [draft.backup] : []} onChange={intake => update({ intake })} />
-      <StaffChoice label={copy.backup} hint={nobodyLeft ? copy.nobodyLeft(t("queueMore"), t("teamTitle")) : copy.backupHint} error={problem("backup")}
+      <StaffChoice label={copy.backup} hint={nobodyLeft ? copy.nobodyLeft(t("queueMore"), t("teamTitle")) : undefined} error={problem("backup")}
         people={settings.people} value={draft.backup ?? ""} exclude={draft.intake} onChange={backup => update({ backup: backup || undefined })} />
     </Section>
     {settings.directoryOverflow && <p className="text-sm text-muted-foreground">{copy.directoryOverflow}</p>}

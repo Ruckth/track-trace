@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useRouterState } from "@tanstack/react-router";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, KeyRound, Sparkles, Tickets } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogFooter } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -8,6 +8,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
+import { PictureSteps } from "@/components/ui/picture-steps";
 import { Select } from "@/components/ui/select";
 import { Rows, Section } from "@/components/ui/section";
 import { useCopy, useI18n } from "@/lib/i18n";
@@ -126,7 +127,8 @@ export function ConnectT3Code({ requestProof }: { requestProof: RequestT3Proof }
   }
 
   return <section className="grid w-full gap-6" aria-label={copy.title}>
-    {settings && <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{settings.ticketKeys ? copy.intro(settings.account) : settings.account}</p>}
+    {settings && (settings.ticketKeys ? <PictureSteps note={copy.intro(settings.account)} steps={[KeyRound, Sparkles, Tickets].map((icon, index) => ({ icon, label: copy.steps[index] }))} />
+      : <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{settings.account}</p>)}
     {!settings && <Loading label={copy.loading} />}
     {settings?.ticketKeys && <TicketKeyForm copy={copy} projects={settings.projects} open={openProject} busy={busy}
       onIssue={next => { setTicketKey(true); setIntent(next); void challenge(next); }} />}

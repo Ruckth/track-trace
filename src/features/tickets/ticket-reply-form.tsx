@@ -49,7 +49,8 @@ const yesNoNoReceiptErrors = new Set([
   ...replyNoReceiptErrors, "ASK_INCOMPLETE", "ASK_INVALID", "ASK_LIMIT", "ASK_TOO_LARGE", "ASK_UNAVAILABLE",
 ]);
 
-const replyAction = "max-sm:size-control max-sm:min-w-control max-sm:p-0";
+const replyAction = "max-sm:size-control max-sm:p-0";
+const sendAction = "mb-[calc((var(--control)-var(--button))/2)] max-sm:size-button max-sm:p-0";
 const iconAction = "size-control min-w-control p-0 text-muted-foreground";
 
 export function TicketReplyForm({ draft, state, ticket, role, writable, divided, textarea, send, needsAnswer, currentAnswer, question, questionLast, onAnswer }: {
@@ -217,7 +218,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   const heldRow = `max-sm:col-[1/-1] ${requestReply ? "max-sm:row-start-3" : "max-sm:row-start-2"}`;
   // On a phone Send stands beside the words for everyone, where the keyboard cannot cover it.
   // "Send now" is wider, so there it joins the countdown below and the words keep their lines.
-  const submitButton = <Button type="submit" busy={busy} size={customer ? "default" : "sm"} className={cn(sendAt === undefined && replyAction, !customer && (sendAt === undefined ? "max-sm:col-start-2 max-sm:row-start-1" : cn("max-sm:justify-self-end", heldRow)))}
+  const submitButton = <Button type="submit" busy={busy} size={customer ? "default" : "sm"} className={cn(sendAt === undefined && sendAction, !customer && (sendAt === undefined ? "max-sm:col-start-2 max-sm:row-start-1" : cn("max-sm:justify-self-end", heldRow)))}
     disabled={sendAt === undefined && !busy && (!canSubmit || !hasReply || tooLong || linkField !== undefined || pickingPage || pickingEvidence)}>
     <Send aria-hidden className={sendAt === undefined ? undefined : "max-sm:hidden"} /><span className={sendAt === undefined ? "max-sm:sr-only" : undefined}>{sendAt === undefined ? t("sendReply") : words.sendNow}</span>
   </Button>;

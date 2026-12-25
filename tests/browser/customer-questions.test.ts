@@ -9,6 +9,7 @@ import type { AskQuestion } from "../../shared/customer-asks";
 import { questionCopy } from "../../src/features/questions/question-copy";
 import { expectAccessible } from "./a11y";
 import { baseURL, convex, copy, localIdentityAdmin, open as openWith, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
+import { touchBoxes } from "./touch";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -102,14 +103,8 @@ async function assertFits(page: Page, label: string) {
   assert.ok(overflow <= width, `${label} at ${width}px overflows: ${overflow}`);
 }
 async function assertTargets(page: Page, scope: string, label: string) {
-  const small = await page.locator(scope).evaluate(root => [...root.querySelectorAll<HTMLElement>("button, textarea, input, a[href]")].flatMap(node => {
-    // A choice is pressed anywhere on its row.
-    const target = node.matches("input[type=radio], input[type=checkbox]") ? node.closest("label")!.parentElement! : node;
-    // A stretched button covers its row.
-    const stretched = getComputedStyle(node, "::after").position === "absolute" ? node.closest<HTMLElement>(".relative") : null;
-    const box = (stretched ?? target).getBoundingClientRect();
-    return box.width > 1 && (box.width < 43.5 || box.height < 43.5) ? [`${node.getAttribute("aria-label") ?? node.textContent}: ${box.width}x${box.height}`] : [];
-  }));
+  const small = (await touchBoxes(page.locator(scope).locator("button, textarea, input, a[href]")))
+    .filter(box => box.width < 43.5 || box.height < 43.5).map(box => `${box.name}: ${box.width}x${box.height}`);
   assert.deepEqual(small, [], label);
 }
 

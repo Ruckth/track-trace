@@ -272,10 +272,10 @@ export function MediaUploadField({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap gap-1 sm:gap-2">
+      {/* One line at every width: the smallest phones leave out the pictures. */}
+      <div className="flex items-center gap-1 max-[359px]:[&>button:not(:last-child)>svg]:hidden sm:gap-2">
         <Button
           type="button"
-          className="min-w-[7rem] flex-1 gap-1.5 px-2 sm:min-w-[8.5rem] sm:px-4"
           variant="outline"
           disabled={disabled}
           onClick={openCamera}
@@ -285,7 +285,6 @@ export function MediaUploadField({
         </Button>
         <Button
           type="button"
-          className="min-w-[7rem] flex-1 gap-1.5 px-2 sm:min-w-[8.5rem] sm:px-4"
           variant="outline"
           disabled={disabled}
           data-slot="choose-draft-files"
@@ -297,7 +296,7 @@ export function MediaUploadField({
         {supportsClipboardRead ? (
           <Button
             type="button"
-            className="shrink-0 px-0 sm:px-4"
+            className="shrink-0 max-sm:px-0"
             variant="ghost"
             disabled={disabled}
             hint={copy.pasteFromClipboard}

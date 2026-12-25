@@ -96,7 +96,7 @@ export function TicketDetailPanel(props: PanelProps) {
       close();
     }
   }} aria-label={ticket ? undefined : t("ticket")} aria-labelledby={ticket ? heading : undefined}
-    className={cn("min-w-0 space-y-2 rounded outline-none sm:focus-visible:outline-2 sm:focus-visible:outline-offset-8 sm:focus-visible:outline-ring max-sm:-mt-3 lg:[&:not(:only-child)]:border-s lg:[&:not(:only-child)]:ps-5", missing ? "max-sm:pt-3" : "max-sm:pt-0")}>
+    className={cn("min-w-0 space-y-2 rounded outline-none sm:focus-visible:outline-2 sm:focus-visible:outline-offset-8 sm:focus-visible:outline-ring max-sm:-mx-3 max-sm:-mt-3 max-sm:px-3 lg:[&:not(:only-child)]:border-s lg:[&:not(:only-child)]:ps-5", missing ? "max-sm:pt-3" : "max-sm:pt-0")}>
     {/* On phones this is the page's only bar, so it stays in reach. A missing Ticket has its own way back. */}
     {!missing && <nav aria-label={t("ticket")} className="flex min-w-0 flex-wrap items-center gap-x-1 max-sm:sticky max-sm:top-0 max-sm:z-10 max-sm:-mx-3 max-sm:border-b max-sm:border-border max-sm:bg-background max-sm:px-3">
       <IconButton className="-ms-2" onClick={close} label={t("detailBack")}><ArrowLeft /></IconButton>

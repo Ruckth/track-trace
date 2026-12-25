@@ -9,6 +9,7 @@ import { after, test as nodeTest } from "node:test";
 import type { Page } from "playwright";
 import { capture, EVIDENCE_DIR } from "../../scripts/browser-evidence";
 import { copy, open as openWith, suiteBrowser, type Language } from "./harness";
+import { touchBoxes } from "./touch";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -105,19 +106,16 @@ if (label === "after") for (const role of ["staff", "customer"] as const) {
         const geometry = await toolbar.evaluate(el => ({
           height: el.getBoundingClientRect().height,
           overflow: document.documentElement.scrollWidth - innerWidth,
-          controls: Array.from(el.querySelectorAll("button")).filter(button => button.getClientRects().length && !button.closest('[role="menu"]')).map(button => {
-            const { width, height } = button.getBoundingClientRect();
-            return { label: button.getAttribute("aria-label") || button.textContent?.trim(), width, height };
-          }),
         }));
+        const controls = await touchBoxes(toolbar.locator('button:not([role="menu"] button)'));
         assert.ok(geometry.overflow <= 1, `${role} ${width}px overflow ${geometry.overflow}`);
         assert.equal(await toolbar.getByText(copy("en", "appName"), { exact: true }).count(), 0);
         if (width >= 360 && width <= 430) {
           // One flat 44 px row plus its hairline divider.
           assert.ok(geometry.height >= 44 && geometry.height <= 48, `${role} toolbar height ${geometry.height}px`);
-          for (const control of geometry.controls) assert.ok(control.width >= 44 && control.height >= 44, JSON.stringify(control));
+          for (const control of controls) assert.ok(control.width >= 44 && control.height >= 44, JSON.stringify(control));
         }
-        metrics.push({ role, width, ...geometry, ...(role === "staff" ? { lanes: laneCount } : {}) });
+        metrics.push({ role, width, ...geometry, controls, ...(role === "staff" ? { lanes: laneCount } : {}) });
         if ((width >= 360 && width <= 430) || width === 1100) await shot(page, `${role}-en-${width}-workspace`);
       }
       writeFileSync(path.join(dir, `toolbar-${role}.json`), JSON.stringify(metrics, null, 2));
@@ -144,10 +142,7 @@ if (label === "after") for (const role of ["staff", "customer"] as const) for (c
         await settle(page);
         const bounds = (await header.boundingBox())!;
         assert.ok(bounds.height >= 44 && bounds.height <= 48, `${width}px header height is ${bounds.height}px`);
-        const minTarget = await header.getByRole("button").evaluateAll(buttons => Math.min(...buttons.flatMap(button => {
-          const { height, width } = button.getBoundingClientRect();
-          return [height, width];
-        })));
+        const minTarget = Math.min(...(await touchBoxes(header.getByRole("button"))).flatMap(({ height, width }) => [height, width]));
         assert.ok(minTarget >= 44, `${width}px header target is ${minTarget}px`);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         const row = (await firstTicket.boundingBox())!;

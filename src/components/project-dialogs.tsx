@@ -1,8 +1,8 @@
 /** Staff only, and apart from project-controls.tsx so customers never download it. */
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useId, useState, type FormEvent } from "react";
 import { useCreateProject, useProjectMembers, useProjects } from "@/app/adapter";
 import { toast } from "sonner";
-import { Plus, Trash2, UsersRound } from "lucide-react";
+import { Link2, Plus, Send, Trash2, UserRound, UsersRound } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
 import { projectKeyExample, suggestProjectKey } from "../../shared/ticket-numbers";
 import { onProjectOpened } from "@/components/project-controls";
@@ -19,9 +19,12 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
+import { PictureSteps } from "@/components/ui/picture-steps";
 import { Rows, Section } from "@/components/ui/section";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { ProjectSummary } from "@/lib/types";
+
+const ShareApps = lazy(() => import("@/features/pages/share-apps").then(module => ({ default: module.ShareApps })));
 
 /** Names the notice, so that the next dialog can take it away instead of standing under it. */
 const PROJECT_CREATED = "project-created";
@@ -191,8 +194,10 @@ export function ProjectMembersDialog({
       title={t("projectMembersTitle", { name: project.name })}
       description={t("projectMembersDescription")}
     >
-      {owner ? <section className="space-y-2" aria-labelledby="customer-invite-heading">
-        <p id="customer-invite-heading" className="text-sm text-muted-foreground">{t("customerInviteDescription")}</p>
+      {owner ? <section className="space-y-2" aria-label={t("createInviteLink")}>
+        <PictureSteps note={t("customerInviteDescription")} steps={[
+          { icon: Link2, label: t("inviteStepLink") }, { icon: Send, label: t("inviteStepSend") }, { icon: UserRound, label: t("inviteStepJoin") },
+        ]} />
         <Choice className="items-start py-2" checked={eligible} disabled={busy} onChange={event => setEligible(event.target.checked)}>
           {t("confirmCustomerEligibility")}
         </Choice>
@@ -207,7 +212,7 @@ export function ProjectMembersDialog({
         </div>
         {link ? <Section key={link.id} className="space-y-2" role="status" tabIndex={-1} ref={focusLink}>
           <output className="block break-all font-mono text-xs">{link.url}</output>
-          <Button type="button" variant="outline" onClick={() => void navigator.clipboard.writeText(link.url).then(() => toast.success(t("linkCopied")), () => undefined)}>{t("copyLink")}</Button>
+          <Suspense fallback={<div className="h-20" />}><ShareApps url={link.url} name={t("projectInviteMessage", { project: project.name })} /></Suspense>
         </Section> : null}
         {invitations?.length ? <>
           <h3 className="text-sm font-medium">{t("invitationsPending", { count: String(invitations.length) })}</h3>

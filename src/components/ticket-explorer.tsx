@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Columns3, Inbox, RotateCw, SearchX, Table2 } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -127,6 +127,7 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [revision, setRevision] = useState(0);
+  const root = useRef<HTMLElement>(null);
   const [priorOrder, setPriorOrder] = useState<{ key: string; ids: readonly string[]; highest: number }>({ key: "", ids: [], highest: 0 });
   const orderKey = JSON.stringify([workspace?.orderKey, search, revision]);
   const active = useMemo(() => filterTickets(items, "", effectiveQuery), [items, effectiveQuery]);
@@ -203,9 +204,16 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
   const showQueueRefresh = workspace && view === "queue" && !search && !showArchived && !empty;
   const arrivals = showQueueRefresh && !loading && priorOrder.key === orderKey ? queueArrivals(ordered, priorOrder.highest) : null;
   const arrived = Boolean(arrivals?.count);
+  // The order can be refreshed when that would change it.
+  const outOfOrder = showQueueRefresh && !loading && stableQueue(combined, []).some((item, index) => item._id !== ordered[index]?._id);
+  const refreshOrder = () => {
+    setRevision(current => current + 1);
+    // The button goes once the order is right, so the keyboard continues on the first Ticket.
+    requestAnimationFrame(() => root.current?.querySelector<HTMLElement>("button[data-ticket-id]")?.focus());
+  };
   // Lanes stay while there is something to drop into them; a Board without a single Ticket says why.
   const showEmpty = empty && (!board || narrowed || Boolean(search) || fresh);
-  return <section className="min-w-0 space-y-2 sm:space-y-3">
+  return <section ref={root} className="min-w-0 space-y-2 sm:space-y-3">
     {/* News about the order follows a person who has scrolled down the list. */}
     <div className={cn("flex flex-wrap items-center gap-1.5", workspace && "empty:hidden", arrived && "floating sticky top-1 z-10 rounded-lg py-0.5 pe-0.5 ps-3")}>
       {!filters && <TicketFilterPopover activeCount={rules.count} onClear={rules.reset}><TicketFilterFields rules={rules} tags={tags} /></TicketFilterPopover>}
@@ -213,16 +221,16 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
       {!workspace && <Segmented label={c.view} value={view === "board" ? "board" : "table"} onChange={setLocalView}
         options={[{ value: "board", label: c.board, icon: <Columns3 aria-hidden /> }, { value: "table", label: c.table, icon: <Table2 aria-hidden /> }]} />}
       {showQueueRefresh && <>
-        {!loading && !filtering && ordered.length > 0 && <p className={cn("min-w-0 flex-1 text-xs text-muted-foreground", arrived && "max-sm:sr-only")}>
+        {!loading && !filtering && ordered.length > 0 && <p className="min-w-0 flex-1 text-xs text-muted-foreground max-sm:sr-only">
           {t("loadedTickets", { count: ordered.length })} · {t("queuePriority")}
         </p>}
         {/* The order never moves under somebody's hands, so a new Ticket waits at the end and is announced here. */}
         <p role="status" className={cn("flex flex-wrap items-center gap-1.5 text-xs font-semibold", arrived && "max-sm:flex-1")}>
           {arrivals && arrived && <>{staffCopy.newTickets(arrivals.count)}{["high", "critical"].includes(urgencyBand(arrivals.urgency)) && <TicketUrgency score={arrivals.urgency} />}</>}
         </p>
-        <Button size="sm" variant={arrived ? "outline" : "ghost"} className={cn(!arrived && "max-sm:px-0")} hint={t("queueRefresh")} onClick={() => setRevision(current => current + 1)}>
-          <RotateCw aria-hidden /><span className={cn(!arrived && "max-sm:sr-only")}>{t("queueRefresh")}</span>
-        </Button>
+        {(arrived || outOfOrder) && <Button size="sm" variant="outline" className="max-sm:ms-auto" onClick={refreshOrder}>
+          <RotateCw aria-hidden />{t("queueRefresh")}
+        </Button>}
       </>}
     </div>
     {!loading && resultSummary && (!showEmpty || capped) && <p role="status" className="text-sm text-muted-foreground">{resultSummary}</p>}

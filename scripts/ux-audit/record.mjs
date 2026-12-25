@@ -50,7 +50,7 @@ const scan = page => page.evaluate(() => {
     const label = element.matches("input, select, textarea") && element.closest("label");
     if (label) return box(label);
     const after = getComputedStyle(element, "::after");
-    if (after.content === "none" || after.position !== "absolute" || after.pointerEvents === "none") return box(element);
+    if (after.content === "none" || after.position !== "absolute" || (after.pointerEvents === "none" && getComputedStyle(element).pointerEvents !== "none")) return box(element);
     const own = element.getBoundingClientRect();
     // Offsets count from inside the border.
     const parent = getComputedStyle(element).position === "static" ? element.offsetParent ?? element : element;

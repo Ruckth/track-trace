@@ -34,7 +34,7 @@ export function IssueAsks({ ticket, onOpenAsk, onSeeChange }: { ticket: Ticket; 
       </>}
       buttons={ask.kind === "yesno" && <YesNoButtons busy={quick.busy(ask.id)} onAnswer={yes => void quick.yesNo(ticket, ask, yes)} />} />)}
     <FixedCheck ticket={ticket}>
-      {onSeeChange && <Button type="button" variant="outline" className="rounded-full" onClick={onSeeChange}><Sparkles aria-hidden className="text-primary" />{pageCopy.seeChange}</Button>}
+      {onSeeChange && <Button type="button" variant="outline" onClick={onSeeChange}><Sparkles aria-hidden className="text-primary" />{pageCopy.seeChange}</Button>}
     </FixedCheck>
   </section>;
 }

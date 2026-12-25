@@ -133,7 +133,7 @@ function BotDetail({ bot, back, assistant }: { bot: LineBot; back: () => void; a
       </div>
       {bot.state === "setup" && <p className="text-sm">{copy.resumeSetup}</p>}
       {bot.lastError && <Notice role={undefined}>{copy.errors[bot.lastError] ?? bot.lastError}</Notice>}
-      <div className="flex gap-2"><Input readOnly value={bot.webhookUrl} aria-label={copy.webhookUrl} />
+      <div className="flex items-center gap-2"><Input readOnly value={bot.webhookUrl} aria-label={copy.webhookUrl} />
         <Button variant="outline" onClick={() => run(async () => { await navigator.clipboard.writeText(bot.webhookUrl); toast.success(copy.webhookCopied); })}>{copy.copy}</Button>
       </div>
       <p className="text-sm text-muted-foreground">{copy.hints(bot.secretHint, bot.tokenHint)}</p>

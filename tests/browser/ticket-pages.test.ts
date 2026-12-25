@@ -14,6 +14,7 @@ import { outsideLine, TEMPLATE_SANDBOX, templateFormData } from "../../shared/ti
 import { checkContent } from "../check-sample";
 import { expectAccessible } from "./a11y";
 import { answer, baseURL, convex, copy, open, openPart, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
+import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -266,7 +267,7 @@ for (const language of ["en", "th"] as const) {
       const button = message.getByRole("button", { name: said("openPageNamed", { name: title }), exact: true });
       await button.waitFor();
       assert.ok(await message.locator("img").evaluate((image: HTMLImageElement) => image.decode().then(() => image.naturalWidth === 144)));
-      assert.ok((await button.boundingBox())!.height >= 44);
+      assert.ok((await touchBox(button)).height >= 44);
       await expectAccessible(customer.page, `shared page message ${language}`);
       // While the message is being read, the page is loaded out of sight.
       const ahead = customer.page.locator("iframe[data-page-ahead]");

@@ -1,5 +1,5 @@
 import { Plus, SearchX } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import { NoProjects } from "@/components/project-controls";
 import { TicketList } from "@/components/ticket-row";
@@ -22,9 +22,12 @@ import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { customerTicketState } from "../../../shared/ticket-state";
 import { useCustomerTickets, useCustomerTicketSearch } from "./adapter";
 import { homeSections, openAsksInOrder, reasonFor, showSearch, unreadReasons, withAnswers } from "./customer-queue";
-import { CustomerArchiveList } from "./customer-archive";
 import { CustomerTicketRow } from "./customer-ticket-row";
 import { TicketSearchInput } from "./ticket-search-input";
+
+// Under the list, or only while it is empty, so neither holds up the first screen.
+const CustomerArchiveList = lazy(() => import("./customer-archive").then(module => ({ default: module.CustomerArchiveList })));
+const HowItWorks = lazy(() => import("./how-it-works").then(module => ({ default: module.HowItWorks })));
 
 const FIXED_FIRST = 3;
 const FIXED_STEP = 10;
@@ -122,7 +125,10 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOp
     : !total ? <div className="space-y-4">
       <h2 id="customer-results-heading" tabIndex={-1} className="sr-only">{t("yourTickets")}</h2>
       <EmptyState page heading={3} title={t("myTicketsEmpty")} hint={t("myTicketsEmptyHint")}
-        action={onNewTicket && <Button onClick={onNewTicket}><Plus aria-hidden />{t("newTicket")}</Button>} />
+        action={<>
+          <Suspense fallback={<div className="h-[3.75rem]" />}><HowItWorks /></Suspense>
+          {onNewTicket && <Button onClick={onNewTicket}><Plus aria-hidden />{t("newTicket")}</Button>}
+        </>} />
       {reminder}
     </div> : <>
       {sections.yourTurn.length > 0 && <YourTurn rows={sections.yourTurn} live={live} headingId={headingId("yourTurn")} headingClass={headingClass}
@@ -144,7 +150,7 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOp
       </div>}
       {sections.yourTurn.length > 0 && reminder}
     </>}
-    {!searching && loaded && <CustomerArchiveList projectId={project?._id} />}
+    {!searching && loaded && <Suspense fallback={null}><CustomerArchiveList projectId={project?._id} /></Suspense>}
   </section>;
 }
 

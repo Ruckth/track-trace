@@ -25,25 +25,24 @@ export function TicketCard({ item, onSelect, onMove, handle, busy = false, direc
 }) {
   const { t } = useI18n();
   const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
-  return <article data-ticket-row={item._id} className="relative grid min-w-0 gap-1.5 px-1 py-2.5 transition-colors hover:bg-muted">
-    <div className="flex min-w-0 items-start gap-2">
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="font-mono text-xs leading-5 text-muted-foreground">{reference}</span>
-        <TicketTagList tags={item.tags ?? []} />
-      </div>
-      <span className="shrink-0 text-xs leading-5 text-muted-foreground"><TicketUpdated item={item} /></span>
-      {handle && <div className="relative z-[1] -my-1.5 -me-1.5 shrink-0">{handle}</div>}
+  return <article data-ticket-row={item._id} className="relative grid min-w-0 gap-0.5 px-1 pb-1 pt-2 transition-colors hover:bg-muted">
+    <div className="flex min-w-0 items-start gap-1">
+      <button type="button" data-ticket-id={item._id} className={cn("min-w-0 flex-1", stretchedTarget)}
+        aria-label={`${t("viewTicket", { ticket: reference })} · ${item.title}`} onClick={() => onSelect(item._id)}>
+        <span className="line-clamp-2 text-sm font-semibold leading-snug [overflow-wrap:anywhere]">{item.title}</span>
+      </button>
+      {handle && <div className="relative z-[1] -my-1 -me-1 shrink-0">{handle}</div>}
     </div>
-    <button type="button" data-ticket-id={item._id} className={cn("min-w-0", stretchedTarget)}
-      aria-label={`${t("viewTicket", { ticket: reference })} · ${item.title}`} onClick={() => onSelect(item._id)}>
-      <span className="line-clamp-2 text-sm font-semibold leading-snug [overflow-wrap:anywhere]">{item.title}</span>
-    </button>
-    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+    {/* The title comes first; everything else shares a line with the moves. */}
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+      <span className="font-mono">{reference}</span>
+      <TicketUpdated item={item} />
       {item.urgencyScore !== undefined && <TicketUrgency score={item.urgencyScore} />}
       <TicketStepFacts item={item} />
       <TicketCustomerReply item={item} />
+      <TicketTagList tags={item.tags ?? []} />
       <TicketCounts item={item} />
-      <div className={cn("relative z-[1] ms-auto flex min-w-0 justify-end empty:hidden", directMoves && "w-full")}>
+      <div className="relative z-[1] -me-1 ms-auto flex min-w-0 justify-end empty:hidden max-sm:-my-1">
         <TicketRowAction item={item} busy={busy} onMove={onMove} directMoves={directMoves} />
       </div>
     </div>

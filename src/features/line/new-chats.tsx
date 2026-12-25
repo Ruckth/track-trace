@@ -115,7 +115,7 @@ function NewChat({ chat, bot, assistant, decide, nextFocus }: {
     {chat.state === "active" ? <>
       {intake && <ChatCaptureSwitch chat={chat} enabled={!!capture?.chats.some(item => item.chatId === chat._id && item.joinedAt === chat.joinedAt && item.enabled)} />}
       {canAssist && <>
-        <Button type="button" className="w-full sm:w-auto sm:min-w-56" busy={busy} onClick={() => run(async () => {
+        <Button type="button" busy={busy} onClick={() => run(async () => {
           const from = document.activeElement;
           await setAssistantEnabled({ ...target, enabled: true });
           if (focusIsFree(from)) nextFocus?.()?.focus();
@@ -124,7 +124,7 @@ function NewChat({ chat, bot, assistant, decide, nextFocus }: {
       </>}
     </> : <>
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" className="w-full sm:w-auto sm:min-w-56" busy={busy} onClick={approve}><Check aria-hidden />{copy.approveChat}</Button>
+        <Button type="button" busy={busy} onClick={approve}><Check aria-hidden />{copy.approveChat}</Button>
         {chat.state === "pending"
           ? <Button type="button" variant="ghost" className="text-muted-foreground" disabled={busy}
               onClick={() => change(() => decide(chat, "rejected", () => setChatState({ ...target, state: "rejected" })))}>{copy.reject}</Button>

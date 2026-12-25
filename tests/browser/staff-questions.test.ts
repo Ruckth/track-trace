@@ -12,6 +12,7 @@ import { expectAccessible } from "./a11y";
 import { DOUBLE_CLICK_MS, HOLD_MS } from "../../src/lib/held-action";
 import { staffCopy } from "../../src/lib/staff-copy";
 import { baseURL, convex, copy, open, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
+import { touchBoxes } from "./touch";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -80,15 +81,9 @@ async function noSidewaysOverflow(page: Page, scope: Locator) {
   assert.deepEqual(wide, []);
 }
 
-/** Every control in `scope` is at least 44 px tall; icon buttons are also 44 px wide. */
+/** Every control in `scope` can be hit in at least 44 × 44 px. */
 async function touchTargets(scope: Locator) {
-  const small = await scope.evaluate(root => [...root.querySelectorAll<HTMLElement>("button, input, select, textarea, summary")]
-    .filter(element => element.getClientRects().length)
-    .map(element => {
-      const box = (element.closest<HTMLElement>("[data-slot=choice]") ?? element).getBoundingClientRect();
-      return { name: element.getAttribute("aria-label") ?? element.textContent?.slice(0, 40), width: Math.round(box.width), height: Math.round(box.height) };
-    })
-    .filter(item => item.height < 44 || item.width < 44));
+  const small = (await touchBoxes(scope.locator("button, input, select, textarea, summary"))).filter(item => item.height < 44 || item.width < 44);
   assert.deepEqual(small, []);
 }
 

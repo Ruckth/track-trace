@@ -243,7 +243,7 @@ function Suggestion({ draft, projectKey, nextFocus }: { draft: LineAiDraft; proj
         </ul>
       </Disclosure>}
       <div className="flex flex-wrap items-center gap-2">
-        <Button ref={primary} type="submit" className="w-full sm:w-auto sm:min-w-44" disabled={!ready}>{copy.send[mode]}</Button>
+        <Button ref={primary} type="submit" disabled={!ready}>{copy.send[mode]}</Button>
         <Button type="button" variant="outline" aria-expanded={editing} disabled={editing && !ready} onClick={() => setEditing(!editing)}>{editing ? copy.done : copy.edit}</Button>
         <Button type="button" variant="ghost" className="text-muted-foreground" onClick={dismissSoon}>{copy.dismiss}</Button>
       </div>

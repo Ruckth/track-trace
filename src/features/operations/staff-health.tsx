@@ -183,7 +183,7 @@ function JobDiagnostics({ view }: { view: "failed" | "pending" | "expired" }) {
             <span>{t(view === "expired" ? "healthLeaseTime" : "healthAvailable", { date: formatDate(view === "expired" ? job.leaseExpiresAt! : job.availableAt) })}</span>
           </p>
         </div>
-        {job.state === "failed" ? <Button busy={busy.has(job.jobId)} variant="outline" className="w-full sm:w-auto sm:shrink-0" onClick={() => void requeue(job)}>
+        {job.state === "failed" ? <Button busy={busy.has(job.jobId)} variant="outline" className="shrink-0 self-start" onClick={() => void requeue(job)}>
           <RotateCcw aria-hidden />{t("healthRequeue")}
         </Button> : null}
       </li>)}
@@ -191,6 +191,6 @@ function JobDiagnostics({ view }: { view: "failed" | "pending" | "expired" }) {
     <AlertDialog open={confirmPurge !== null} onOpenChange={open => { if (!open) setConfirmPurge(null); }}
       title={s.requeuePurgeTitle} description={s.requeuePurgeBody} confirmLabel={s.requeuePurgeConfirm}
       onConfirm={() => { const job = confirmPurge; setConfirmPurge(null); if (job) void requeue(job, true); }} />
-    {jobs.status !== "Exhausted" ? <Button variant="outline" className="w-full sm:w-auto" disabled={jobs.status !== "CanLoadMore"} onClick={() => jobs.loadMore(25)}>{t("loadOlder")}</Button> : null}
+    {jobs.status !== "Exhausted" ? <Button variant="outline" disabled={jobs.status !== "CanLoadMore"} onClick={() => jobs.loadMore(25)}>{t("loadOlder")}</Button> : null}
   </div>;
 }

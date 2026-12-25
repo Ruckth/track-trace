@@ -23,6 +23,10 @@
        get 44 px; the compact sizes below need both a mouse and a 768 px window. */
     --control: 2.75rem;
     --control-sm: 2.75rem;
+    /* Buttons are drawn smaller than fields; --touch is what a finger can hit around them. */
+    --button: 2.25rem;
+    --button-sm: 2rem;
+    --touch: 2.75rem;
     --control-text: .875rem;
     --entry-text: 1rem;
     /* Text tones for status, urgency, tags and notices; tints derive from the same value. */
@@ -50,6 +54,9 @@
     :root, .customer-look {
       --control: 2rem;
       --control-sm: 1.75rem;
+      --button: 1.75rem;
+      --button-sm: 1.5rem;
+      --touch: 1.5rem;
       --control-text: .8125rem;
       --entry-text: .875rem;
     }
@@ -114,7 +121,7 @@
   /* What is chosen gets a line under it, never a filled background. The line is a border, so it
      also shows in forced colors. */
   .chosen-line { position: relative; }
-  .chosen-line::after {
+  .chosen-line::before {
     content: "";
     position: absolute;
     inset-inline: .375rem;
@@ -143,6 +150,14 @@
 
   @media (min-width: 640px) {
     .floating:has(.composer-footer) { max-width: 40rem; }
+  }
+
+  /* What a finger can hit around a button that is drawn smaller. The button is `relative`. */
+  .touch-area::after,
+  :root [data-sonner-toast] [data-button]:is(.app-toast-action, .app-toast-cancel)::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - var(--touch)) / 2));
   }
 
   /* Notifications: the page colour, severity in the icon colour only. */
@@ -194,21 +209,15 @@
   }
 
   :root [data-sonner-toast] [data-button]:is(.app-toast-action, .app-toast-cancel) {
-    min-height: 2rem;
-    padding: 0 0.75rem;
-    border-radius: 0.375rem;
+    min-height: var(--button);
+    padding: 0 0.875rem;
+    border-radius: 1.125rem;
     background-color: hsl(var(--muted));
     color: hsl(var(--foreground));
     font-weight: 600;
     border: 1px solid transparent;
+    position: relative;
     transition-property: box-shadow;
-  }
-
-  @media (pointer: coarse) {
-    :root [data-sonner-toast] [data-button]:is(.app-toast-action, .app-toast-cancel) {
-      min-height: 2.75rem;
-      min-width: 2.75rem;
-    }
   }
 
   :root [data-sonner-toast] [data-button]:is(.app-toast-action, .app-toast-cancel):focus-visible {

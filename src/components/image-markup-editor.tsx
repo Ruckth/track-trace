@@ -351,7 +351,7 @@ export function ImageMarkupEditor({ item, pins, onApply, onCancel, onDirtyChange
         {error && <Notice className="shrink-0">{error}</Notice>}
         <div className="flex shrink-0 items-center justify-end gap-2 border-t pt-2 sm:pt-3">
           <Button type="button" variant="outline" className="px-3" onClick={backToEdit} disabled={phase === "applying"}><ArrowLeft aria-hidden="true" />{labels.backToEdit}</Button>
-          <Button busy={phase === "applying"} type="button" className="px-5 max-sm:flex-1" onClick={apply} disabled={reviewed.failed || !reviewed.width}>
+          <Button busy={phase === "applying"} type="button" className="ms-auto" onClick={apply} disabled={reviewed.failed || !reviewed.width}>
             <Check aria-hidden="true" />
             {phase === "applying" ? labels.applying : labels.apply}
           </Button>
@@ -446,7 +446,7 @@ export function ImageMarkupEditor({ item, pins, onApply, onCancel, onDirtyChange
         ><SlidersHorizontal aria-hidden="true" />{labels.fineTune}</Button>
         <IconButton variant="outline" label={removeLabel} disabled={busy || !selected} onClick={() => erase(selected)}><Trash2 aria-hidden="true" /></IconButton>
         <span aria-hidden="true" className="mx-1 h-7 w-px shrink-0 bg-border sm:hidden" />
-        <Button busy={busy} ref={reviewButton} type="button" className="px-5 max-sm:flex-1 sm:ms-auto" onClick={review} disabled={excluded.length > 0}>
+        <Button busy={busy} ref={reviewButton} type="button" className="ms-auto" onClick={review} disabled={excluded.length > 0}>
           <Check aria-hidden="true" />
           {busy ? labels.reviewing : labels.review}
         </Button>

@@ -50,6 +50,7 @@ import { useTicketStatusMoves } from "./use-ticket-status-moves";
 import { DraftStrip } from "./draft-strip";
 import { SavedSearchMenu } from "./saved-search-menu";
 import { clearSavedSearches } from "./saved-searches";
+import { cn } from "@/lib/utils";
 
 const LineSettings = lazy(() => import("@/features/line/line-settings").then(module => ({ default: module.LineSettings })));
 const ConnectT3Code = lazy(() => import("@/features/t3/connect-t3-code").then(module => ({ default: module.ConnectT3Code })));
@@ -369,7 +370,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
         </div>}
         searchQuery={searchInput} searchRestore={searchRestore}
         newTicket={canCompose && <>
-          <Button type="button" id="staff-new-ticket" className="px-2.5 sm:px-3" aria-describedby={composer.hasDraft && !composer.open ? "staff-draft-project" : undefined} aria-expanded={composer.open}
+          <Button type="button" id="staff-new-ticket" className="px-2.5 sm:px-3.5" aria-describedby={composer.hasDraft && !composer.open ? "staff-draft-project" : undefined} aria-expanded={composer.open}
             aria-label={composerLabel} hint={composerLabel} onClick={composer.show}>
             <Plus aria-hidden /><span className={composer.foreignDraft ? undefined : "max-sm:sr-only"}>{composerLabel}</span>
           </Button>
@@ -387,7 +388,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
             <div className={`mb-2 flex-wrap items-center gap-x-3 gap-y-1 sm:mb-3 sm:gap-y-2 ${single ? "hidden" : split ? "hidden lg:flex" : "flex"}`}>
               <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 sm:block">
                 <h1 id="staff-results-heading" tabIndex={-1} className="text-lg font-semibold leading-tight tracking-tight sm:text-2xl">{showArchived ? t("archive") : nav.listView === "queue" ? t("queueTitle") : copy.results}</h1>
-                {!showArchived && totals && <p className="text-xs tabular-nums text-muted-foreground sm:text-sm">
+                {!showArchived && totals && <p className={cn("text-xs tabular-nums text-muted-foreground sm:text-sm", listView === "board" && "max-sm:sr-only")}>
                   <span className="sr-only">{copy.results}: </span>{staffCopy.totals(totals.open, totals.done)}
                 </p>}
               </div>

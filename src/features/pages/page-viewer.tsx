@@ -31,9 +31,9 @@ export function PageViewer({ ticket, pageId, step, staff, back, onNewIssue, onOp
   // Staff can try the choices themselves until the customer has answered. After that everybody sees the plan that was chosen.
   const show = live && (answered || onOpenAsk) ? { page: 1 as const, ...pageChoices(live.questions ?? [], live.answers ?? []) } : undefined;
   // What the reader can do next, right under what they just read.
-  const next: ReactNode = staff ? page?.template === "check" && back && <Button type="button" variant="outline" className="w-full" onClick={onClose}>{back}</Button> : (page?.template === "result" ? <FixedCheck ticket={ticket} />
-    : live && onOpenAsk ? <Button type="button" variant={answered ? "outline" : "default"} className="w-full" onClick={() => onOpenAsk(live.id)}><ListChecks aria-hidden />{answered ? copy.yourAnswers : copy.answer(live.questionCount)}</Button>
-    : page?.template === "guide" && onNewIssue && <Button type="button" className="w-full" onClick={onNewIssue}><Plus aria-hidden />{t("newTicket")}</Button>);
+  const next: ReactNode = staff ? page?.template === "check" && back && <Button type="button" variant="outline" onClick={onClose}>{back}</Button> : (page?.template === "result" ? <FixedCheck ticket={ticket} />
+    : live && onOpenAsk ? <Button type="button" variant={answered ? "outline" : "default"} onClick={() => onOpenAsk(live.id)}><ListChecks aria-hidden />{answered ? copy.yourAnswers : copy.answer(live.questionCount)}</Button>
+    : page?.template === "guide" && onNewIssue && <Button type="button" onClick={onNewIssue}><Plus aria-hidden />{t("newTicket")}</Button>);
   return <Dialog open fill placement="fullscreen" title={title} onOpenChange={open => { if (!open) onClose(); }}
     actions={staff && listed && page && <SharePage ticketId={ticket._id} page={listed} name={title} hasCustomer={Boolean(ticket.hasCustomerOwner)} />}>
     {page ? <PageFrame key={page.url} pageId={pageId} url={page.url} title={title} step={step} show={show} onRenew={renew} />
@@ -43,6 +43,6 @@ export function PageViewer({ ticket, pageId, step, staff, back, onNewIssue, onOp
           <Button type="button" variant="outline" onClick={retry}>{t("reload")}</Button>
         </> : <Loading rows={3} />}
       </div>}
-    {page && next && <div className="shrink-0 px-2 pt-1.5 pb-[calc(.375rem+env(safe-area-inset-bottom))] empty:hidden">{next}</div>}
+    {page && next && <div className="flex shrink-0 justify-center px-2 pt-1.5 pb-[calc(.375rem+env(safe-area-inset-bottom))] empty:hidden">{next}</div>}
   </Dialog>;
 }

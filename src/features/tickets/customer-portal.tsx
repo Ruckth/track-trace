@@ -128,7 +128,7 @@ export function CustomerPortal({ viewer, onLogout }: {
           {projects && project ? <ProjectSwitcher compact projects={projects} current={project} onSelect={selectProject} />
             : <p className="truncate px-2 text-sm font-medium">{viewer.displayName}</p>}
         </div>
-        {(project || composer.owner) && <Button className="max-w-full shrink gap-1 whitespace-normal px-2.5 text-sm leading-tight font-semibold max-[359px]:[&_svg]:hidden sm:px-4" type="button" id="customer-new-ticket"
+        {(project || composer.owner) && <Button className="max-w-full shrink gap-1 whitespace-normal px-3 leading-tight font-semibold max-[359px]:[&_svg]:hidden" type="button" id="customer-new-ticket"
           aria-describedby={draftStrip ? "customer-draft-project" : undefined} aria-expanded={composer.open} onClick={composer.show}>
           {composer.hasDraft ? <PenLine aria-hidden="true" /> : <Plus aria-hidden="true" />}{composerLabel}
         </Button>}
@@ -205,10 +205,10 @@ class ProjectTicketsBoundary extends Component<{ children: ReactNode }, { denied
 function RecoveryReminder({ onOpen }: { onOpen: () => void }) {
   const { t } = useI18n();
   return <div role="status">
-    <Button type="button" variant="ghost" className="w-full justify-start px-1 sm:px-3" onClick={onOpen} aria-describedby="customer-recovery-hint">
+    <Button type="button" variant="ghost" className="justify-start px-1" onClick={onOpen} aria-describedby="customer-recovery-hint">
       <KeyRound aria-hidden className="text-tone-amber" />{t("recoveryCodeCreate")}
       <span id="customer-recovery-hint" className="min-w-0 truncate font-normal text-muted-foreground max-sm:sr-only">{t("recoveryCodeNeeded")}</span>
-      <ChevronRight aria-hidden className="ms-auto text-muted-foreground" />
+      <ChevronRight aria-hidden className="text-muted-foreground" />
     </Button>
   </div>;
 }

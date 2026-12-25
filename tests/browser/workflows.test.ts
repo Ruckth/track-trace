@@ -13,6 +13,7 @@ import { staffCopy } from "../../src/lib/staff-copy";
 import type { Id } from "../../convex/_generated/dataModel";
 import { newContext, redact } from "../../scripts/browser-evidence";
 import { answer, authStorageKeys, baseURL, hostedPageErrors, chooseProject, convex, copy, disclosure, files, localIdentityAdmin, openHeaderMenu, openPart, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language, LOCAL_CUSTOMER_PASSWORD } from "./harness";
+import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -684,7 +685,7 @@ test("phone staff Archive confirms the Ticket location and offers Back to Ticket
     await page.waitForURL(url => url.searchParams.get("filter") === "archive");
     await page.getByRole("heading", { level: 1, name: copy("en", "archive"), exact: true }).waitFor();
     const back = page.getByRole("button", { name: copy("en", "detailBack"), exact: true });
-    const box = (await back.boundingBox())!;
+    const box = await touchBox(back);
     assert.ok(box.height >= 44, `Back to Tickets is ${box.height}px high`);
     await back.click();
     await page.waitForURL(url => !url.searchParams.has("filter"));
@@ -1020,7 +1021,7 @@ for (const language of ["en", "th"] as const) {
       await f.page.setViewportSize({ width: 390, height: 844 });
       const views = dialog.getByRole("group", { name: copy(language, "healthDiagnosticView"), exact: true });
       for (const choice of await views.getByRole("button").all()) {
-        const box = (await choice.boundingBox())!;
+        const box = await touchBox(choice);
         assert.ok(box.y + box.height <= 844);
         assert.ok(box.height >= 44 && box.width >= 44);
       }
@@ -1036,16 +1037,16 @@ for (const language of ["en", "th"] as const) {
         const button = el.querySelector("button")!.getBoundingClientRect();
         const style = getComputedStyle(el);
         const innerWidth = el.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-        return { textWidthRatio: textBlock.width / innerWidth, buttonBelowText: button.top >= textBlock.bottom - 1, buttonHeight: button.height };
+        return { textWidthRatio: textBlock.width / innerWidth, buttonBelowText: button.top >= textBlock.bottom - 1 };
       });
       assert.ok(cardMetrics.textWidthRatio >= 0.9, `${language} 320px: job text spans full card width (${cardMetrics.textWidthRatio.toFixed(2)})`);
       assert.equal(cardMetrics.buttonBelowText, true, `${language} 320px: Requeue stacks below text`);
-      assert.ok(cardMetrics.buttonHeight >= 44, `${language} 320px: Requeue keeps 44px touch height`);
+      assert.ok((await touchBox(blockedItem.getByRole("button"))).height >= 44, `${language} 320px: Requeue keeps 44px touch height`);
 
       // Paging still uses 25 jobs, and the direct controls switch the diagnostic view.
       const loadMore = dialog.getByRole("button", { name: copy(language, "loadOlder"), exact: true });
       await loadMore.scrollIntoViewIfNeeded();
-      assert.ok((await loadMore.boundingBox())!.height >= 44);
+      assert.ok((await touchBox(loadMore)).height >= 44);
       await loadMore.click();
       await views.getByRole("button", { name: new RegExp("^" + copy(language, "healthPending") + " \\(\\d+\\)$") }).click();
       await dialog.getByText(copy(language, "healthRetry"), { exact: true }).waitFor();
@@ -1709,7 +1710,7 @@ test("a customer joins from an invitation link, saves a recovery code, then reco
     const enrollment = page.getByRole("heading", { name: copy("en", "recoveryEnrollmentTitle"), exact: true });
     await enrollment.waitFor();
     assert.equal(await enrollment.evaluate(element => element === document.activeElement), true);
-    await page.getByText(copy("en", "recoveryCodeNeeded"), { exact: true }).waitFor();
+    await page.getByText(copy("en", "recoveryStepSave"), { exact: true }).waitFor();
     await page.getByRole("button", { name: copy("en", "recoveryCodeCreate"), exact: true }).press("Enter");
     code = (await page.locator("output").innerText()).trim();
     redact(code);
@@ -1742,7 +1743,7 @@ test("a customer joins from an invitation link, saves a recovery code, then reco
     await page.locator("#customer-username").fill(username);
     await page.locator("#customer-password").fill("recovered browser passphrase");
     await page.getByRole("button", { name: copy("en", "signIn"), exact: true }).click();
-    await page.getByText(copy("en", "recoveryCodeNeeded"), { exact: true }).waitFor();
+    await page.getByText(copy("en", "recoveryStepSave"), { exact: true }).waitFor();
     await page.getByRole("button", { name: copy("en", "recoveryCodeCreate"), exact: true }).press("Enter");
     redact((await page.locator("output").innerText()).trim());
     await page.getByRole("button", { name: copy("en", "recoveryCodeSaved"), exact: true }).press("Enter");

@@ -240,8 +240,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
   </section>;
 
   // Holds the empty picker's height while the upload setting and the picker load, so the dialog and its close button stay still.
-  // It is taller on the smallest phones, where the picker's buttons wrap.
-  const pickerLoading = <Loading className="min-h-[calc(var(--control)+1.75rem)] max-[329px]:min-h-[calc(2*var(--control)+2rem)]" />;
+  const pickerLoading = <Loading className="min-h-[calc(var(--button)+1.75rem)]" />;
   return <>
     <form className="space-y-3 sm:space-y-4" onSubmit={submit} noValidate>
       {guided && <h3 id={stepHeadingId} tabIndex={-1} data-composer-step-heading className="text-lg font-semibold">
@@ -287,7 +286,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
         </div>
       </Notice>}
       {onDiscard && hasContent && <div><DiscardTicketDraft busy={busy} owner={owner} onDiscard={onDiscard} /></div>}
-      <div className="composer-footer bg-background sticky bottom-0 z-10 -mx-4 flex flex-wrap gap-2 border-t px-4 py-1.5 sm:static sm:mx-0 sm:mb-0 sm:border-t-0 sm:px-0 sm:pb-0">
+      <div className="composer-footer bg-background sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t px-4 py-1.5 sm:static sm:mx-0 sm:mb-0 sm:border-t-0 sm:px-0 sm:pb-0">
         {busy && <p role="status" className="basis-full text-sm font-medium">
           {stalled ? <StalledNote uploading={stage === "upload"} /> : stage === "upload" ? local("Uploading attachments…", "กำลังอัปโหลดไฟล์แนบ…")
             : stage === "canceling" ? local("Canceling upload. The draft stays here while cancellation settles.", "กำลังยกเลิกอัปโหลด ฉบับร่างจะยังอยู่ระหว่างรอผล")
@@ -298,7 +297,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
           onClick={() => goTo(currentStep === 1 ? null : currentStep === 2 || !mediaEnabled ? 1 : 2)}>
           {t("back")}
         </Button>}
-        <Button busy={busy} className="flex-1" disabled={mediaEnabled === undefined}>
+        <Button busy={busy} className="ms-auto" disabled={mediaEnabled === undefined}>
           {busy ? t("submitting") : guided && currentStep !== 3 ? t("next") : failed ? t("sendAgain") : t("submitTicket")}
         </Button>
         {stage === "upload" && <Button type="button" variant="outline" onClick={owner.cancel}>{t("cancelUpload")}</Button>}
