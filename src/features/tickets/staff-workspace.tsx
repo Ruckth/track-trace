@@ -152,6 +152,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   // The signed-in staff viewer and active Project list already gate routing navigation.
   // The routing panel and assignment editor subscribe to the full settings when used.
   const routing = useRoutingSettings(tool === "routing" ? project?._id : undefined);
+  const mayCloseRouting = useRef<() => Promise<boolean>>(null);
   // The T3 tool is a route, so the signed kit's settingsUrl opens it directly.
   const openTool = (next: ProjectTool) => {
     if (next === "t3") onT3Settings?.(true);
@@ -458,9 +459,9 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
           onSelect={bot => onLineSettings?.(true, bot)} />
       </Suspense>
     </Dialog>}
-    {tool === "routing" && project && routing !== null && <Dialog open onOpenChange={() => setTool(null)} title={routingCopy.routing} mobileFullScreen>
+    {tool === "routing" && project && routing !== null && <Dialog open onOpenChange={async () => { if (await (mayCloseRouting.current?.() ?? true)) setTool(null); }} title={routingCopy.routing} mobileFullScreen>
       {routing === undefined ? toolLoading : <Suspense fallback={toolLoading}>
-        <RoutingWorkspace key={project._id} projectId={project._id} settings={routing} openTicket={id => {
+        <RoutingWorkspace key={project._id} projectId={project._id} settings={routing} mayClose={mayCloseRouting} openTicket={id => {
           setTool(null);
           onSelect(id);
         }} />
