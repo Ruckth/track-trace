@@ -80,11 +80,11 @@ function requireSessionAuthor(author: TicketAuthor) {
   };
 }
 
-async function recordTicketEvent(
+export async function recordTicketEvent(
   ctx: MutationCtx,
   input: {
     ticketId: Id<"tickets">;
-    action: "created" | TicketChangeAction;
+    action: "created" | "can_work" | "cannot_work" | TicketChangeAction;
     before?: Doc<"ticketEvents">["before"];
     after?: ReturnType<typeof ticketState>;
     sourceEventId?: Id<"ticketEvents">;

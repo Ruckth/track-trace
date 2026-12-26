@@ -8,6 +8,7 @@ import { lineNoticeTables } from "./line_notice_schema";
 import { closingTables } from "./closing_schema";
 import { chatPictureTables } from "./chat_picture_schema";
 import { lineStoryTables } from "./line_story_schema";
+import { lineNewIssueTables } from "./line_new_issue_schema";
 import { agreementTables } from "./agreement_schema";
 import { customerReportTables } from "./customer_report_schema";
 
@@ -113,10 +114,13 @@ const ticketEventAction = v.union(
   v.literal("restored"),
   v.literal("annotation_changed"),
   v.literal("purge_claimed"),
+  // The answer in a LINE chat to "Can you still work?". It changes nothing by itself.
+  v.literal("can_work"),
+  v.literal("cannot_work"),
 );
 
 const replyEvent = v.union(v.literal("reply"), v.literal("answers"), v.literal("fixed"), v.literal("not_fixed"));
-export const nudgeKind = v.union(v.literal("due_tomorrow"), v.literal("due_today"), v.literal("quiet"), v.literal("asked_when"), v.literal("news_late"), v.literal("line_waiting"), v.literal("reports_ready"));
+export const nudgeKind = v.union(v.literal("due_tomorrow"), v.literal("due_today"), v.literal("quiet"), v.literal("asked_when"), v.literal("news_late"), v.literal("line_waiting"), v.literal("cannot_work"), v.literal("reports_ready"));
 
 const ticketStateValidator = v.object({
   title: v.string(),
@@ -177,6 +181,7 @@ export default defineSchema({
   ...closingTables,
   ...chatPictureTables,
   ...lineStoryTables,
+  ...lineNewIssueTables,
   ...agreementTables,
   ...customerReportTables,
   ...askTables,
@@ -294,6 +299,8 @@ export default defineSchema({
     // Both absent when there is nothing to show.
     openAsks: v.optional(v.array(openAskValidator)),
     customerCheck: v.optional(customerCheckValidator),
+    // Files sent on LINE that could not be put on the Ticket.
+    filesMissed: v.optional(v.number()),
     // How many times it was opened again after it was resolved, so that lists need no read per row.
     cameBack: v.optional(v.number()),
     // Something was once written down as agreed in its LINE chat.

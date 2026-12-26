@@ -34,6 +34,12 @@ const enPlanned = {
 };
 /** Pictures, guides and prices. */
 const enPictures = { priceReady: "We have a price for you", priceAccepted: "Price accepted. We’ll start." };
+/** What goes with an issue the bot opened: its photos, and whether work can go on. */
+const enNewIssue = {
+  canWork: "Can you still work?", workYes: "Yes", workNo: "No",
+  workNoted: "Noted, thank you.", workTold: "Thank you. We’ve told the team.",
+  fileLeftOut: "We couldn’t add all of your files to it.",
+};
 /** Catch me up, and replies to the bot. */
 const enStory = {
   thisWeek: (days: string) => `This week, ${days}`, lastWeek: (days: string) => `Last week, ${days}`,
@@ -74,6 +80,7 @@ const en = {
   ...enAgain,
   ...enReport,
   ...enPictures,
+  ...enNewIssue,
   working: "We’re on it", waiting: "Your turn", sent: "Sent", done: "Fixed",
   isItFixed: "We fixed this. Does it work now?", fixedYes: "Yes, it works", fixedNo: "Not yet",
   yes: "Yes", no: "No", unsure: "Not sure",
@@ -95,6 +102,11 @@ const thPlanned: typeof enPlanned = {
   dayPassed: day => `เดิมกำหนดเสร็จ ${day} ยังไม่มีวันใหม่`, listDay: day => `กำหนดเสร็จ ${day}`,
 };
 const thPictures: typeof enPictures = { priceReady: "มีราคาให้คุณดูแล้ว", priceAccepted: "ยืนยันราคาแล้ว ทีมจะเริ่มทำ" };
+const thNewIssue: typeof enNewIssue = {
+  canWork: "ยังทำงานต่อได้อยู่ไหม", workYes: "ได้", workNo: "ไม่ได้",
+  workNoted: "รับทราบ ขอบคุณ", workTold: "ขอบคุณ แจ้งทีมแล้ว",
+  fileLeftOut: "มีบางไฟล์ที่ใส่ในเรื่องนี้ไม่ได้",
+};
 const thStory: typeof enStory = {
   thisWeek: days => `สัปดาห์นี้ ${days}`, lastWeek: days => `สัปดาห์ที่แล้ว ${days}`,
   quietThisWeek: "สัปดาห์นี้ยังไม่มีความคืบหน้า", quietLastWeek: "สัปดาห์ที่แล้วไม่มีความคืบหน้า",
@@ -131,6 +143,7 @@ const th: typeof en = {
   ...thAgain,
   ...thReport,
   ...thPictures,
+  ...thNewIssue,
   working: "ทีมกำลังดูแล", waiting: "รอคุณตอบ", sent: "ส่งแล้ว", done: "แก้ไขแล้ว",
   isItFixed: "ทีมแก้ไขแล้ว ใช้ได้แล้วไหม", fixedYes: "ได้แล้ว", fixedNo: "ยังไม่ได้",
   yes: "ใช่", no: "ไม่ใช่", unsure: "ไม่แน่ใจ",
@@ -181,18 +194,18 @@ const bubble = (altText: string, contents: Part[]): LineMessage =>
 
 /** What a button sends back. The server checks that the chat may use it. */
 export type LineTap = { kind: "ask"; id: string; version: number; choice: string } | { kind: "fixed"; id: string; fixed: boolean }
-  | { kind: "reopen"; id: string; open: boolean } | { kind: "agree"; id: string; right: boolean };
+  | { kind: "reopen"; id: string; open: boolean } | { kind: "agree"; id: string; right: boolean } | { kind: "work"; id: string; works: boolean };
 const tapData = (tap: LineTap) => tap.kind === "ask" ? `1|ask|${tap.id}|${tap.version}|${tap.choice}`
-  : `1|${tap.kind}|${tap.id}|${(tap.kind === "fixed" ? tap.fixed : tap.kind === "reopen" ? tap.open : tap.right) ? "yes" : "no"}`;
+  : `1|${tap.kind}|${tap.id}|${(tap.kind === "fixed" ? tap.fixed : tap.kind === "reopen" ? tap.open : tap.kind === "agree" ? tap.right : tap.works) ? "yes" : "no"}`;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function readTap(data: string): LineTap | undefined {
   const [version, kind, id, ...rest] = data.split("|");
   if (version !== "1" || !ID.test(id ?? "")) return undefined;
   if (kind === "ask" && rest.length === 2 && /^\d{1,15}$/.test(rest[0]) && ID.test(rest[1])) return { kind, id, version: Number(rest[0]), choice: rest[1] };
-  if ((kind === "fixed" || kind === "reopen" || kind === "agree") && rest.length === 1 && (rest[0] === "yes" || rest[0] === "no")) {
+  if ((kind === "fixed" || kind === "reopen" || kind === "agree" || kind === "work") && rest.length === 1 && (rest[0] === "yes" || rest[0] === "no")) {
     const yes = rest[0] === "yes";
-    return kind === "fixed" ? { kind, id, fixed: yes } : kind === "reopen" ? { kind, id, open: yes } : { kind, id, right: yes };
+    return kind === "fixed" ? { kind, id, fixed: yes } : kind === "reopen" ? { kind, id, open: yes } : kind === "agree" ? { kind, id, right: yes } : { kind, id, works: yes };
   }
   return undefined;
 }
@@ -408,6 +421,13 @@ export function storyMessage(issue: Issue, facts: { day: string; lines: string[]
 export function reopenMessage(texts: LineTexts, issue: Issue, id: string): LineMessage {
   const tap = (open: boolean) => { const label = open ? texts.openYes : texts.openNo; return button(label, tapAction(issue, label, { kind: "reopen", id, open }), undefined, true); };
   return bubble(`${issue.reference} · ${texts.openAgain}`, [small(heading(issue)), strong(texts.openAgain),
+    { type: "box", layout: "horizontal", spacing: "sm", margin: "md", contents: [tap(true), tap(false)] }]);
+}
+
+/** The answer to a new issue that also asks whether work can go on. `note`: something more the chat should know. */
+export function workMessage(texts: LineTexts, issue: Issue, id: string, question: string, note?: string): LineMessage {
+  const tap = (works: boolean) => { const label = works ? texts.workYes : texts.workNo; return button(label, tapAction(issue, label, { kind: "work", id, works }), undefined, true); };
+  return bubble(`${heading(issue)}\n${texts.sentToTeam} ${question}`, [small(heading(issue)), small(texts.sentToTeam), ...(note ? [small(note)] : []), strong(question),
     { type: "box", layout: "horizontal", spacing: "sm", margin: "md", contents: [tap(true), tap(false)] }]);
 }
 

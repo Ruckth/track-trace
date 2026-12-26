@@ -6,7 +6,7 @@ import { chooseForLine, lineAiLimits, lineAiModels, lineChoiceModel, scanLineReq
 import { actOnChoice, asReply, choiceInput, passOn, settle } from "./domain/line_act";
 import { maskTags } from "./domain/line_ai_intake";
 import { assistantEnrollment } from "./domain/line_ai_review";
-import { lineAiReleaseEnabled, openLineAiKey, readLineAiConnection } from "./domain/line_ai_settings";
+import { lineAiReleaseEnabled, openLineAiKey, readLineAiConnection, reserveReading } from "./domain/line_ai_settings";
 import { talkingChat } from "./domain/line_compose";
 import { answersByItself } from "./domain/line_mode";
 import { askName } from "./domain/line_people";
@@ -23,8 +23,6 @@ import { parseTicketReference } from "../shared/ticket-numbers";
 const intake = { intakeId: v.id("lineAiIntakes") };
 const lease = { ...intake, leaseId: v.string(), connectionRevision: v.number() };
 const leaseMs = 90_000;
-const dayMs = 24 * 60 * 60_000;
-const scansPerProjectPerDay = 60;
 const maxAttempts = 2;
 const scanWarnings = new Set([
   "LINE_AI_KEY_REJECTED", "LINE_AI_KEY_UNREADABLE", "LINE_AI_QUOTA_EXCEEDED", "LINE_AI_RATE_LIMITED",
@@ -46,17 +44,6 @@ const lineChoice = v.object({
 async function leased(ctx: MutationCtx, intakeId: Id<"lineAiIntakes">, leaseId: string) {
   const row = await ctx.db.get(intakeId);
   return row?.state === "processing" && row.leaseId === leaseId && (row.leaseExpiresAt ?? 0) > Date.now() ? row : null;
-}
-
-/** One AI reading of the Project's day. */
-async function reserve(ctx: MutationCtx, projectId: Id<"projects">) {
-  const day = Math.floor(Date.now() / dayMs);
-  const usage = await ctx.db.query("lineAiUsage").withIndex("by_project_day",
-    q => q.eq("projectId", projectId).eq("day", day)).unique();
-  if (usage && usage.scans >= scansPerProjectPerDay) return false;
-  if (usage) await ctx.db.patch(usage._id, { scans: usage.scans + 1 });
-  else await ctx.db.insert("lineAiUsage", { projectId, day, scans: 1 });
-  return true;
 }
 
 /** What stopped a message for good, for the record kept without its words. */
@@ -152,7 +139,7 @@ export const beginScan = internalJobMutation({
     if (!row || row.state !== "processing" || row.leaseId !== leaseId
       || (row.leaseExpiresAt ?? 0) <= now || row.expiresAt <= now
       || !await assistantEnrollment(ctx, { ...row, connectionRevision })) return "denied" as const;
-    return await reserve(ctx, row.projectId) ? "approved" as const : "quota" as const;
+    return await reserveReading(ctx, row.projectId) ? "approved" as const : "quota" as const;
   },
 });
 
@@ -163,7 +150,7 @@ export const beginChoice = internalJobMutation({
     const row = await leased(ctx, intakeId, leaseId);
     const enrollment = row && row.expiresAt > Date.now() && await assistantEnrollment(ctx, { ...row, connectionRevision });
     if (!row || !enrollment || !await answersByItself(ctx, enrollment, row.messageTimestamp)) return "denied";
-    if (!await reserve(ctx, row.projectId)) return "quota";
+    if (!await reserveReading(ctx, row.projectId)) return "quota";
     await ctx.db.patch(intakeId, { askedAt: Date.now() });
     return await choiceInput(ctx, row, enrollment.chat);
   },
@@ -171,8 +158,8 @@ export const beginChoice = internalJobMutation({
 
 /** Does it, marks the message handled and queues the answer, all at once or not at all. */
 export const act = internalJobMutation({
-  name: "line_ai_processing:act", args: { ...lease, choice: v.optional(lineChoice), warning: v.optional(v.string()), failed: v.optional(v.boolean()) },
-  handler: async (ctx, { intakeId, leaseId, connectionRevision, choice, warning, failed }) => {
+  name: "line_ai_processing:act", args: { ...lease, choice: v.optional(lineChoice), warning: v.optional(v.string()), failed: v.optional(v.boolean()), unread: v.optional(v.boolean()) },
+  handler: async (ctx, { intakeId, leaseId, connectionRevision, choice, warning, failed, unread }) => {
     const row = await leased(ctx, intakeId, leaseId);
     if (!row || !await lineAiReleaseEnabled(ctx)) return;
     const enrollment = await assistantEnrollment(ctx, { ...row, connectionRevision });
@@ -180,7 +167,7 @@ export const act = internalJobMutation({
     const personId = await actOnChoice(ctx, row, {
       talking: await talkingChat(ctx, enrollment.chat),
       itself: row.outcome === undefined && await answersByItself(ctx, enrollment, row.messageTimestamp),
-      connection: enrollment.connection, choice, warning, failed,
+      connection: enrollment.connection, choice, warning, failed, unread,
     });
     if (await askName(ctx, row._id, personId, row.senderCipher)) await ctx.db.patch(row._id, { senderCipher: row.senderCipher });
   },
@@ -241,6 +228,7 @@ export const process = internalJobAction({
     let suggestion: Infer<typeof lineAiSuggestion> = manualSuggestion;
     let choice: LineChoice | undefined;
     let warning: string | undefined;
+    let unread = false;
     // Nothing is sent to an AI for a reply the bot may no longer answer by itself, or a message read before.
     if (itself || !act) try {
       if (attempt > maxAttempts) throw new Error("LINE_AI_UNAVAILABLE");
@@ -255,10 +243,13 @@ export const process = internalJobAction({
           try {
             if (file.type === "video") throw new Error("LINE_CONTENT_UNSUPPORTED");
             const content = await line.getContent(file.messageId);
-            fileBytes += content.bytes.byteLength;
-            if (fileBytes > lineAiLimits.totalBytes) throw new Error("LINE_CONTENT_TOO_LARGE");
+            if (fileBytes + content.bytes.byteLength > lineAiLimits.totalBytes) throw new Error("LINE_CONTENT_TOO_LARGE");
             files.push(await validateLineAttachment(content.bytes, content.mimeType));
+            fileBytes += content.bytes.byteLength;
           } catch {
+            unread = true;
+            // Where the bot acts by itself the words still count, and the Ticket says which file it could not take.
+            if (itself) continue;
             warning = "LINE_AI_ATTACHMENT_UNAVAILABLE";
             break;
           }
@@ -274,7 +265,7 @@ export const process = internalJobAction({
           suggestion = await scanLineRequest({ provider: connection.provider, model: lineAiModels[connection.provider], apiKey },
             { text: maskTags(row.text, row.tags), files });
         } else {
-          choice = await chooseForLine({ model: lineChoiceModel(connection.provider)!, apiKey }, authorization, files);
+          choice = await chooseForLine({ model: lineChoiceModel(connection.provider, connection.choiceModel)!, apiKey }, authorization, files);
         }
       }
     } catch (error) {
@@ -282,7 +273,7 @@ export const process = internalJobAction({
     }
     if (!act) return void await ctx.runMutation(internal.line_ai_processing.finish, { ...scope, suggestion, warning });
     try {
-      await ctx.runMutation(internal.line_ai_processing.act, { ...scope, choice, warning });
+      await ctx.runMutation(internal.line_ai_processing.act, { ...scope, choice, warning, unread });
     } catch {
       // What the answer asked for could not be done, and none of it was. A person looks instead.
       await ctx.runMutation(internal.line_ai_processing.act, { ...scope, choice, warning: "LINE_AI_UNAVAILABLE", failed: true });

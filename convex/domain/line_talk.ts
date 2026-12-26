@@ -40,6 +40,8 @@ import { askedWhen } from "./planned";
 import { isMember } from "./projects";
 import { createTicketRecord } from "./tickets";
 import { latestStaffRequest } from "./turn";
+import { openedMessage, workTapped } from "./line_work";
+import { planFiles, sentWith, type SentWith } from "./line_files";
 
 const LIST = 10;
 /** Spoken requests answered in one chat within ten minutes. Past it the bot says nothing. */
@@ -158,7 +160,7 @@ async function withdraw(ctx: MutationCtx, botId: Id<"lineBots">, event: TalkEven
   const now = Date.now();
   await ctx.db.insert("lineTalkEvents", { ...event, botId, receivedAt: now, doneAt: now });
   for (const row of await ctx.db.query("lineReopens").withIndex("by_message", q => q.eq("chatId", chat._id).eq("messageId", event.unsent!)).take(5)) {
-    await ctx.db.patch(row._id, { words: undefined, title: undefined, points: undefined });
+    await ctx.db.patch(row._id, { words: undefined, title: undefined, points: undefined, files: undefined, turnedAway: undefined });
   }
 }
 
@@ -219,10 +221,10 @@ export function firstWords(text: string) {
 export type CannotOpen = "LINE_AI_ACT_NO_OWNER" | "LINE_AI_ACT_CREATE_OFF" | "LINE_AI_ACT_DAILY_ISSUES";
 /**
  * A new issue from words written in the chat, for its Ticket owner, at most ten a day. The description is
- * what the person wrote, and nothing else.
+ * what the person wrote, and nothing else. The photos sent with it follow; `left`: some file cannot.
  */
-export async function openChatIssue(ctx: MutationCtx, { chat, project }: Talking, input: { title: string; words: string; digest: string }) {
-  const now = Date.now();
+export async function openChatIssue(ctx: MutationCtx, talking: Talking, input: { title: string; words: string; digest: string; sent: SentWith }) {
+  const { chat, project } = talking, now = Date.now();
   const owner = await chatOwner(ctx, chat);
   if (!owner) return "LINE_AI_ACT_NO_OWNER" satisfies CannotOpen;
   if (!chat.allowCreate) return "LINE_AI_ACT_CREATE_OFF" satisfies CannotOpen;
@@ -236,7 +238,8 @@ export async function openChatIssue(ctx: MutationCtx, { chat, project }: Talking
   });
   await linkToChat(ctx, ticket, chat);
   await ctx.db.patch(chat._id, { itselfOpened: { day: today, count: count + 1 } });
-  return { ticket, personId: person._id };
+  const left = await planFiles(ctx, talking, ticket._id, input.sent, { sessionId: session._id, customerId: owner._id });
+  return { ticket, personId: person._id, left };
 }
 
 /** A line that names no issue. */
@@ -270,12 +273,12 @@ const readAs = (intent: "report" | "again", ref: string | null, title: string | 
 async function somethingNew(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEvents">, held: Held): Promise<Said> {
   const texts = lineTexts[talking.bot.locale], words = held.words;
   if (words === undefined || Date.now() >= held.createdAt + REOPEN_MS) return plainly(texts.closed);
-  await ctx.db.patch(held._id, { words: undefined, title: undefined });
+  await ctx.db.patch(held._id, { words: undefined, title: undefined, files: undefined, turnedAway: undefined });
   const title = firstWords(held.title ?? words);
-  const made = await openChatIssue(ctx, talking, { title, words, digest: held.digest });
+  const made = await openChatIssue(ctx, talking, { title, words, digest: held.digest, sent: sentWith(held) });
   if (typeof made !== "string") {
     return {
-      messages: [textMessage(`${heading(issueOf(made.ticket))}\n${texts.sentToTeam}`)], ticketIds: [made.ticket._id],
+      messages: [await openedMessage(ctx, talking, made.ticket, made.left)], ticketIds: [made.ticket._id],
       personId: event.senderDigest === held.digest ? made.personId : undefined,
     };
   }
@@ -283,7 +286,7 @@ async function somethingNew(ctx: MutationCtx, talking: Talking, event: Doc<"line
   return plainly(passed ? texts.passed : texts.notPassed);
 }
 
-async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEvents">, tap: LineTap): Promise<Said | undefined> {
+async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEvents">, tap: Exclude<LineTap, { kind: "work" }>): Promise<Said | undefined> {
   const { chat, bot } = talking, texts = lineTexts[bot.locale];
   const askId = tap.kind === "ask" ? ctx.db.normalizeId("customerAsks", tap.id) : null, ask = askId && await ctx.db.get(askId);
   const changeId = tap.kind === "fixed" ? ctx.db.normalizeId("ticketEvents", tap.id) : null, change = changeId && await ctx.db.get(changeId);
@@ -319,7 +322,7 @@ async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEv
   if (tap.kind === "reopen") {
     const words = held!.words;
     if (words === undefined || Date.now() >= held!.createdAt + REOPEN_MS) return say(texts.closed);
-    await ctx.db.patch(held!._id, { words: undefined, title: undefined });
+    await ctx.db.patch(held!._id, { words: undefined, title: undefined, files: undefined, turnedAway: undefined });
     const done = ticket.status === "done", now = texts[lineStatus(ticket.status)];
     if (!tap.open) return say(done ? texts.staysClosed : now);
     // An old button cannot speak for a later fix.
@@ -336,9 +339,11 @@ async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEv
     // Under the name of who wrote the words, which need not be who tapped.
     const { session } = await lineSession(ctx, chat, owner, held!.digest);
     await addWords({ ...ctx, actor: { role: "customer", customerId: owner._id }, session }, ticket._id, words, `line:${event._id}`);
-    if (!tapper) return say(texts.added);
+    const sent = sentWith(held!);
+    const left = await planFiles(ctx, talking, ticket._id, sent, { sessionId: session._id, customerId: owner._id }) ? ` ${texts.fileLeftOut}` : "";
+    if (!tapper) return say(texts.added + left);
     const lines = held!.again && (await lastClose(ctx, ticket._id))?.lines;
-    return say(lines ? texts.openWithLast : texts.keepGoing, tapper.person._id);
+    return say((lines ? texts.openWithLast : texts.keepGoing) + left, tapper.person._id);
   }
 
   if (tap.kind === "fixed") {
@@ -492,6 +497,9 @@ async function whenAsked(ctx: MutationCtx, talking: Talking, reference: string, 
 
 type Reply = {
   words: string; messageId: string; senderDigest?: string; requestId: string;
+  /** Photos sent with the words. They go where the words go. */
+  files?: SentWith["files"];
+  turnedAway?: string[];
   answers: { replyToken?: string; receivedAt: number };
 };
 
@@ -516,10 +524,13 @@ export async function keepReply(ctx: MutationCtx, talking: Talking, ticket: Doc<
   if (ticket.status !== "done") {
     await addWords({ ...ctx, actor: { role: "customer", customerId: owner._id }, session }, ticket._id, reply.words, reply.requestId);
     saved = "added";
-    if (!limited) await answers(note(ticket, texts.added));
+    const sent = sentWith(reply);
+    const left = await planFiles(ctx, talking, ticket._id, sent, { sessionId: session._id, customerId: owner._id });
+    if (!limited) await answers(note(ticket, left ? `${texts.added} ${texts.fileLeftOut}` : texts.added));
   } else if (!limited) {
     const heldId = await hold(ctx, chat, {
       ticketId: ticket._id, closeEventId: (await statusEvent(ctx, ticket._id))?._id, messageId: reply.messageId, words: reply.words, digest,
+      ...(reply.files?.length ? { files: reply.files } : {}), ...(reply.turnedAway ? { turnedAway: reply.turnedAway } : {}),
     });
     saved = "asked";
     await answers({ messages: [reopenMessage(texts, issueOf(ticket), heldId)], ticketIds: [ticket._id] });
@@ -569,7 +580,8 @@ export async function actOnTalk(ctx: MutationCtx, event: Doc<"lineTalkEvents">) 
   // Something from before the bot joined this time is not this chat's to use.
   if (!talking || event.timestamp < talking.chat.joinedAt) return undefined;
   if (event.tap !== undefined) {
-    const tap = readTap(event.tap), said = tap && await tapped(ctx, talking, event, tap);
+    const tap = readTap(event.tap);
+    const said = tap && (tap.kind === "work" ? await workTapped(ctx, talking, event.senderDigest, tap) : await tapped(ctx, talking, event, tap));
     if (said) await queueDelivery(ctx, talking, { ...said, answers: event });
     return said?.personId;
   }

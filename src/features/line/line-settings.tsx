@@ -22,6 +22,7 @@ import { useCaptureSettings, useLineActions, useLineAiSettings, useLineBots, use
 import { ChatCaptureSwitch, LineCapture } from "./line-capture";
 import { LineAiReviews, LineAiSetup, providerNames } from "./line-assistant";
 import { LineNotices } from "./line-notices";
+import { LineWorkQuestion } from "./line-work";
 import { useLineCopy } from "./line-copy";
 import { chatSettings, chatTarget, useTask } from "./line-task";
 import { NewChats, newChatId, NewsChoice, RemoveChat, useNewChats, WaitingChats, type AssistantState } from "./new-chats";
@@ -260,6 +261,8 @@ export function LineSettings({ project, selected, onSelect, owner, notice }: {
     {ai?.releaseEnabled && <>
       {/* What waits for a decision comes before the settings. */}
       <LineAiReviews projectId={project._id} projectKey={project.key} connected={!!ai.connection?.keyHint} />
+      {/* The bot asks it of issues it opened, which takes the assistant. */}
+      {!!bots?.length && <LineWorkQuestion projectId={project._id} />}
       {/* Without a bot there is nothing for the assistant to read. A saved key stays within reach. */}
       {(!!bots?.length || !!ai.connection?.keyHint) && <LineAiSetup projectId={project._id} settings={ai} owner={owner && ai.canManage} />}
     </>}

@@ -8,6 +8,7 @@ import type { BrowserContext, Locator, Page } from "playwright";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { questionCopy } from "../../src/features/questions/question-copy";
+import { closeDraftCopy } from "../../src/features/tickets/close-draft-copy";
 import { staffCopy } from "../../src/lib/staff-copy";
 import { parsePlanFile } from "../../shared/ticket-steps";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
@@ -298,5 +299,103 @@ test("closing: the sheet says who reads, also with open steps and a question, in
     assert.deepEqual(f.errors, []);
   } finally {
     await f.context.close();
+  }
+});
+
+test("closing: the AI drafts only the empty lines, on a phone in Thai and on a computer", async () => {
+  const projectId = pos().id;
+  await convex.action(api.line_ai_settings.testAndSave, { token: staffToken(), projectId, provider: "openrouter", apiKey: "local-line-ai-fixture-key" });
+  try {
+    for (const [language, device, name] of [["th", phone, "draft-th-phone"], ["th", {}, "draft-th-computer"], ["en", {}, "draft-en-computer"]] as const) {
+      const ticket = await customerTicket(`Receipt ${crypto.randomUUID().slice(0, 6)}`);
+      const f = await staff(language, device);
+      const { page, words, sheet, resolve } = f;
+      try {
+        await page.goto(`${baseURL}/staff?project=POS&view=queue&ticket=${ticket.id}`);
+        await resolve(ticket.reference).click();
+        const open = sheet(ticket.reference);
+        const problem = open.getByLabel(words.closingProblem), changed = open.getByLabel(words.closingChanged), todo = open.getByLabel(words.closingTodo);
+        await problem.fill("Typed by staff");
+        await open.getByRole("button", { name: closeDraftCopy[language].draft, exact: true }).click();
+        await until(async () => await changed.inputValue() !== "", "the drafted line");
+        assert.equal(await problem.inputValue(), "Typed by staff");
+        // The AI had nothing to say here, so the line stays empty.
+        assert.equal(await todo.inputValue(), "");
+        assert.notEqual(await statusOf(ticket.id), "done");
+        await fits(page);
+        await expectAccessible(page, `closing sheet with a draft, ${language}`);
+        await shot(page, name);
+        const drafted = await changed.inputValue();
+        await open.getByRole("button", { name: words.closeSend, exact: true }).click();
+        await until(async () => await statusOf(ticket.id) === "done", "the resolved status");
+        assert.deepEqual(await linesOf(ticket.id), { problem: "Typed by staff", changed: drafted });
+        assert.deepEqual(f.errors, []);
+      } finally { await f.context.close(); }
+    }
+  } finally {
+    await convex.mutation(api.line_ai_settings.disable, { token: staffToken(), projectId });
+  }
+});
+
+/** Holds back the answer to "Draft" until the test lets it through, as a slow AI would. */
+async function slowDraft() {
+  const held: (() => void)[] = [];
+  const f = await staff("en", {}, async context => {
+    await context.routeWebSocket(/\/sync$/, socket => {
+      const server = socket.connectToServer(), asked = new Set<number>();
+      socket.onMessage(message => {
+        const sent = JSON.parse(String(message)) as { type: string; requestId?: number; udfPath?: string };
+        if (sent.type === "Action" && sent.udfPath === "line_drafts:draft") asked.add(sent.requestId!);
+        server.send(message);
+      });
+      server.onMessage(message => {
+        const got = JSON.parse(String(message)) as { type: string; requestId?: number };
+        if (got.type === "ActionResponse" && asked.has(got.requestId!)) held.push(() => socket.send(message));
+        else socket.send(message);
+      });
+    });
+  });
+  return { ...f, held, release: () => held.splice(0).forEach(send => send()) };
+}
+
+test("closing: a slow draft never replaces words typed meanwhile, and leaves nothing behind a closed sheet", async () => {
+  const projectId = pos().id;
+  await convex.action(api.line_ai_settings.testAndSave, { token: staffToken(), projectId, provider: "openrouter", apiKey: "local-line-ai-fixture-key" });
+  const f = await slowDraft();
+  const { page, words, sheet, resolve } = f;
+  const draft = closeDraftCopy.en.draft;
+  try {
+    const typed = await customerTicket(`Receipt ${crypto.randomUUID().slice(0, 6)}`);
+    await page.goto(`${baseURL}/staff?project=POS&view=queue&ticket=${typed.id}`);
+    await resolve(typed.reference).click();
+    let open = sheet(typed.reference);
+    await open.getByRole("button", { name: draft, exact: true }).click();
+    await until(async () => f.held.length === 1, "the answer on its way");
+    await open.getByLabel(words.closingChanged).fill("Typed while it ran");
+    f.release();
+    await until(async () => await open.getByLabel(words.closingProblem).inputValue() !== "", "the drafted line");
+    assert.equal(await open.getByLabel(words.closingChanged).inputValue(), "Typed while it ran");
+    await page.keyboard.press("Escape");
+    await open.waitFor({ state: "hidden" });
+
+    const left = await customerTicket(`Receipt ${crypto.randomUUID().slice(0, 6)}`);
+    await page.goto(`${baseURL}/staff?project=POS&view=queue&ticket=${left.id}`);
+    await resolve(left.reference).click();
+    open = sheet(left.reference);
+    await open.getByRole("button", { name: draft, exact: true }).click();
+    await until(async () => f.held.length === 1, "the answer on its way");
+    await page.keyboard.press("Escape");
+    await open.waitFor({ state: "hidden" });
+    f.release();
+    // The answer has arrived once the server's side has been let through and the page has had time to use it.
+    await page.waitForTimeout(500);
+    await resolve(left.reference).click();
+    for (const label of [words.closingProblem, words.closingChanged, words.closingTodo]) assert.equal(await open.getByLabel(label).inputValue(), "");
+    assert.notEqual(await statusOf(left.id), "done");
+    assert.equal(await linesOf(left.id), null);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+    await convex.mutation(api.line_ai_settings.disable, { token: staffToken(), projectId });
   }
 });

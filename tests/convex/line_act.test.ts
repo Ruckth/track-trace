@@ -17,6 +17,8 @@ vi.mock("../../convex/adapters/line", async original => ({
 
 const setup = lineActSetup(line);
 const texts = lineTexts.en;
+/** The answer to a new issue: it also asks whether work can go on (line_new_issue.test.ts). */
+const opened = (heading: string, said = texts) => [heading, said.sentToTeam, said.canWork, said.workYes, said.workNo].join("\n");
 
 test.each(["en", "th"] as const)("each thing the AI may pick, in %s", async locale => {
   const f = await setup({ locale }), said = lineTexts[locale];
@@ -30,7 +32,7 @@ test.each(["en", "th"] as const)("each thing the AI may pick, in %s", async loca
   const made = (await f.all()).tickets.find(ticket => ticket.title === "Kitchen printer")!;
   expect(made).toMatchObject({ description: words, status: "new", createdVia: "line", origin: "customer", ownerCustomerId: f.customerId });
   expect(made.urgencyScore).toBeUndefined();
-  expect(f.answers().at(-1)).toBe(`POS-0003 Kitchen printer\n${said.sentToTeam}`);
+  expect(f.answers().at(-1)).toBe(opened("POS-0003 Kitchen printer", said));
   expect(await f.t.run(({ db }) => db.query("linePeople").collect())).toMatchObject([{ name: "Som" }]);
   expect(await f.t.run(({ db }) => db.query("staffInbox").filter(q => q.eq(q.field("ticketId"), made._id)).collect())).not.toHaveLength(0);
   // Handled, and its words are gone.
@@ -212,7 +214,7 @@ test("a repeated event, a second worker and a lease that ran out make one Ticket
   expect((await f.all()).tickets.map(ticket => ticket.title)).toEqual(["Kitchen printer", "Second"]);
   // Too late for a free reply by then, so the second answer is pushed.
   expect(f.answers()).toHaveLength(1);
-  expect(f.pushed().map(sent => sent[0].words.join("\n"))).toEqual([`POS-0002 Second\n${texts.sentToTeam}`]);
+  expect(f.pushed().map(sent => sent[0].words.join("\n"))).toEqual([opened("POS-0002 Second")]);
 });
 
 test("nothing is opened, added, confirmed or ignored when the AI answers differently the second time", async () => {
@@ -681,7 +683,7 @@ test("a title with a price is not repeated in the chat, and the Ticket keeps it"
   f.says({ intent: "report", title: "Charged 500 baht twice" });
   await f.write("We were charged twice");
   expect((await f.all()).tickets[0].title).toBe("Charged 500 baht twice");
-  expect(f.answers()).toEqual([`POS-0001\n${texts.sentToTeam}`]);
+  expect(f.answers()).toEqual([opened("POS-0001")]);
 });
 
 test("another person's tag reaches the AI without their name, and the Ticket with it", async () => {

@@ -15,6 +15,7 @@ import { agreementView, currentAgreement } from "./agreements";
 import { confirmFixed } from "./asks";
 import { lastClose } from "./closings";
 import { issueOf, queueDelivery, statusEvent } from "./line_compose";
+import { planFiles, sentWith } from "./line_files";
 import { lineSession } from "./line_people";
 import { sentAbout } from "./line_sent";
 import { chatTickets } from "./line_story";
@@ -24,6 +25,7 @@ import {
   addWords, catchUp, chatOwner, hold, issueNamed, keepReply, note, openChatIssue, openInChat, repliedIssue, saidEnough, whatHappened,
   whatIsOpen, whenIsItReady, type CannotOpen, type Said, type Talking,
 } from "./line_talk";
+import { openedMessage } from "./line_work";
 
 type Intake = Doc<"lineAiIntakes">;
 type Outcome = NonNullable<Intake["outcome"]>;
@@ -90,13 +92,14 @@ async function writer(ctx: MutationCtx, chat: Doc<"lineChats">, owner: Doc<"cust
 }
 
 async function openIssue(ctx: MutationCtx, talking: Talking, row: Intake, title: string): Promise<Result | Blocked> {
-  const texts = lineTexts[talking.bot.locale];
   const limited = await saidEnough(ctx, talking.chat);
   // The title is the AI's.
-  const made = await openChatIssue(ctx, talking, { title, words: row.text, digest: row.senderDigest ?? "unknown" });
+  const made = await openChatIssue(ctx, talking, {
+    title, words: row.text, digest: row.senderDigest ?? "unknown", sent: sentWith(row),
+  });
   if (typeof made === "string") return made;
   if (!limited) {
-    await say(ctx, talking, row, { messages: [textMessage(`${heading(issueOf(made.ticket))}\n${texts.sentToTeam}`)], ticketIds: [made.ticket._id] });
+    await say(ctx, talking, row, { messages: [await openedMessage(ctx, talking, made.ticket, made.left)], ticketIds: [made.ticket._id] });
   }
   return { did: "opened", personId: made.personId };
 }
@@ -119,8 +122,11 @@ async function onIssue(
   const limited = await saidEnough(ctx, chat);
   const { person, as } = await writer(ctx, chat, owner, row);
   let did: Result["did"] = "added", text = texts.added;
-  if (ticket.status !== "done") await addWords(as, ticket._id, row.text, `line-ai:${row._id}`);
-  else {
+  if (ticket.status !== "done") {
+    await addWords(as, ticket._id, row.text, `line-ai:${row._id}`);
+    const sent = sentWith(row);
+    if (await planFiles(ctx, talking, ticket._id, sent, { sessionId: as.session._id, customerId: owner._id })) text = `${text} ${texts.fileLeftOut}`;
+  } else {
     did = "confirmed";
     text = texts.thanks;
     if (ticket.customerCheck === "asked") await confirmFixed.handler(as, { ticketId: ticket._id, fixed: true, expectedVersion: ticket.version });
@@ -150,6 +156,7 @@ async function askSame(ctx: MutationCtx, talking: Talking, row: Intake, choice: 
   const heldId = await hold(ctx, chat, {
     ticketId: ticket._id, closeEventId: (await statusEvent(ctx, ticket._id))?._id, messageId: row.messageId,
     words: row.text, digest: row.senderDigest ?? "unknown", again: true, intakeId: row._id, ...(choice.title ? { title: choice.title } : {}),
+    ...(row.files.length ? { files: row.files } : {}), ...(row.turnedAway ? { turnedAway: row.turnedAway } : {}),
   });
   const message = againMessage(lineTexts[bot.locale], issueOf(ticket), heldId, shortDay(bangkokDay(close.at), bot.locale), close.lines?.changed);
   await say(ctx, talking, row, { messages: [message], ticketIds: [ticket._id] });
@@ -226,7 +233,7 @@ export async function asReply(ctx: MutationCtx, talking: Talking, row: Intake): 
   // A closed one is opened only on a yes, which is not asked for past the answer limit.
   if (ticket.status === "done" && await saidEnough(ctx, talking.chat)) return undefined;
   const { personId, saved } = await keepReply(ctx, talking, ticket, owner, {
-    words: row.text, messageId: row.messageId, senderDigest: row.senderDigest, requestId: `line-ai:${row._id}`,
+    words: row.text, messageId: row.messageId, senderDigest: row.senderDigest, requestId: `line-ai:${row._id}`, files: row.files, turnedAway: row.turnedAway,
     answers: { replyToken: row.replyToken, receivedAt: row.createdAt },
   });
   return saved && { did: saved === "asked" ? "asked" : "kept", personId };
@@ -235,7 +242,7 @@ export async function asReply(ctx: MutationCtx, talking: Talking, row: Intake): 
 /** The message is dealt with: its words and files are erased, and what was done stays, without them. */
 export async function settle(ctx: MutationCtx, row: Intake, result: Result, choice?: LineChoice) {
   await ctx.db.patch(row._id, {
-    state: result.did === "skipped" ? "ignored" : "acted", text: "", files: [], replyToken: undefined, senderCipher: undefined,
+    state: result.did === "skipped" ? "ignored" : "acted", text: "", files: [], turnedAway: undefined, replyToken: undefined, senderCipher: undefined,
     leaseId: undefined, leaseExpiresAt: undefined, outcome: { ...understood(choice), did: result.did }, updatedAt: Date.now(),
   });
 }
@@ -261,13 +268,17 @@ export async function actOnChoice(ctx: MutationCtx, row: Intake, input: {
   talking: Talking | null; itself: boolean; connection: Doc<"lineAiConnections">; choice?: LineChoice; warning?: string;
   /** Doing it failed. Nothing is tried again: it goes to a person. */
   failed?: boolean;
+  /** A file could not be read. Staff see that on a suggestion; it stops only "nothing to do". */
+  unread?: boolean;
 }): Promise<Id<"linePeople"> | undefined> {
-  const { talking, itself, connection, choice, warning, failed } = input;
+  const { talking, itself, connection, choice, warning, failed, unread } = input;
   const about = row.quoted !== undefined && talking ? await sentAbout(ctx, talking.chat, row.quoted) : undefined;
   // A reply about an issue the chat may no longer hear of: nothing is done with it, and it gets no answer.
   const hidden = !!about && !about.seen.length;
+  // A file nobody read may be the whole point, so "nothing to do" is not believed: staff look.
+  const overlooked = !!unread && choice?.intent === "skip";
   let blocked: Blocked | undefined;
-  if (talking && itself && !hidden && !warning && choice?.sure) {
+  if (talking && itself && !hidden && !warning && !overlooked && choice?.sure) {
     const done = await carryOut(ctx, talking, row, choice);
     if (typeof done === "string") blocked = done;
     else if (done) {
@@ -277,7 +288,7 @@ export async function actOnChoice(ctx: MutationCtx, row: Intake, input: {
   }
   // Already a suggestion once, and read again because a file was withdrawn: it stays with a person.
   const again = row.outcome !== undefined;
-  if (about && !hidden && !again && !blocked && !failed) {
+  if (about && !hidden && !again && !blocked && !failed && !overlooked) {
     const done = await asReply(ctx, talking!, row);
     if (done) {
       await settle(ctx, row, done, choice);
@@ -285,7 +296,7 @@ export async function actOnChoice(ctx: MutationCtx, row: Intake, input: {
     }
   }
   await passOn(ctx, row, {
-    connection, choice, warning: warning ?? (blocked === "LINE_AI_ACT_PERSON" ? undefined : blocked),
+    connection, choice, warning: warning ?? (blocked && blocked !== "LINE_AI_ACT_PERSON" ? blocked : unread ? "LINE_AI_ATTACHMENT_UNAVAILABLE" : undefined),
     tell: talking && itself && !hidden && !again ? talking : undefined,
   });
   return undefined;

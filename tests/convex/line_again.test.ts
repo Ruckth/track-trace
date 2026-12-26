@@ -98,7 +98,8 @@ test("No files the same words as a new issue, so nobody types twice", async () =
   const tickets = (await f.all()).tickets;
   expect(tickets).toHaveLength(2);
   expect(tickets[1]).toMatchObject({ title: WORDS, description: WORDS, status: "new", createdVia: "line", origin: "customer" });
-  expect(said(f)).toBe(`POS-0002 ${WORDS}\n${texts.sentToTeam}`);
+  // The answer to a new issue also asks whether work can go on (line_new_issue_joined.test.ts).
+  expect(said(f)).toBe([`POS-0002 ${WORDS}`, texts.sentToTeam, texts.canWork, texts.workYes, texts.workNo].join("\n"));
   expect((await f.ticket(f.id))).toMatchObject({ status: "done" });
   expect((await f.ticket(f.id))).not.toHaveProperty("cameBack");
   expect((await f.t.run(({ db }) => db.get(f.chatId)))!.itselfOpened).toMatchObject({ count: 1 });

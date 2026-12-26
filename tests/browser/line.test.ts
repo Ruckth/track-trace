@@ -13,6 +13,7 @@ import { lineTexts } from "../../shared/line-messages";
 import { lineCopy } from "../../src/features/line/line-copy";
 import { expectAccessible } from "./a11y";
 import { baseURL, convex, copy as words, localIdentityAdmin, open, seed, suiteBrowser, workflowTest as test } from "./harness";
+import { until } from "./line-group";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -362,4 +363,51 @@ test("LINE: a suggestion waits before it is sent, and keeps its Undo while anoth
     await heading(0).waitFor({ timeout: 20_000 });
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
+});
+
+test("LINE: the question after a new issue is reworded and switched off, and the owner picks the model, in Thai on a phone and on a computer", async () => {
+  const { key, projectId } = await joinedGroup();
+  await convex.action(api.line_ai_settings.testAndSave, { token: token(), projectId, provider: "openrouter", apiKey: "local-line-ai-fixture-key" });
+  const question = () => convex.query(api.line_work.get, { token: token(), projectId });
+  const sizes = [["th", { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true }, "th-phone"], ["th", { viewport: { width: 1280, height: 900 } }, "th-computer"], ["en", { viewport: { width: 1280, height: 900 } }, "en-computer"]] as const;
+  for (const [language, device, name] of sizes) {
+    const copy = lineCopy[language];
+    const { page, context, errors } = await open(await browsers.get(), "staff", language, undefined, device);
+    try {
+      await page.goto(`${baseURL}/staff/settings/line?project=${key}`);
+      const heading = page.getByRole("heading", { name: copy.workTitle, exact: true });
+      await heading.waitFor();
+      const section = heading.locator("..");
+      const ask = section.getByRole("switch", { name: copy.workAsk });
+      await section.getByText(copy.workWords, { exact: true }).click();
+      const field = section.getByLabel(language === "th" ? copy.workThai : copy.workEnglish, { exact: true });
+      const words = `${language === "th" ? "ร้านยังเปิดได้ไหม" : "Can the shop stay open?"} ${name}`;
+      await field.fill("Pay 500 baht?");
+      await section.getByText(copy.workPrice, { exact: true }).waitFor();
+      assert.equal(await section.getByRole("button", { name: copy.save, exact: true }).isDisabled(), true);
+      await field.fill(words);
+      await section.getByRole("button", { name: copy.save, exact: true }).click();
+      await page.getByText(copy.workSaved, { exact: true }).first().waitFor();
+      assert.equal((await question())[language], words);
+      await section.scrollIntoViewIfNeeded();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true, "page overflows sideways");
+      await expectAccessible(page, `LINE question words, ${name}`);
+      await shot(page, `question-${name}`);
+      await ask.click();
+      await section.getByText(copy.workNoMeans, { exact: true }).waitFor({ state: "hidden" });
+      assert.equal((await question()).off, true);
+      await ask.click();
+      await section.getByText(copy.workNoMeans, { exact: true }).waitFor();
+
+      const model = page.getByLabel(copy.answeringModel, { exact: true });
+      await model.selectOption("haiku");
+      await page.getByText(copy.modelSaved, { exact: true }).first().waitFor();
+      assert.equal((await convex.query(api.line_ai_settings.get, { token: token(), projectId })).connection?.choiceModel, "haiku");
+      await model.scrollIntoViewIfNeeded();
+      await shot(page, `model-${name}`);
+      await model.selectOption("luna");
+      await until(async () => (await convex.query(api.line_ai_settings.get, { token: token(), projectId })).connection?.choiceModel === "luna", "the first model again");
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
 });

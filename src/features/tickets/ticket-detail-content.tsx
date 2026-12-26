@@ -19,7 +19,7 @@ import { HintTrigger } from "@/components/ui/hint";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Spinner } from "@/components/ui/spinner";
-import { localizeError, useI18n } from "@/lib/i18n";
+import { localizeError, useCopy, useI18n } from "@/lib/i18n";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { mediaUxCopy } from "@/lib/media-ux-copy";
 import { fetchPhoto } from "@/lib/small-picture";
@@ -38,6 +38,7 @@ import { DetailEdit } from "./ticket-detail-edit";
 import { useTicketReplyDraft } from "./reply-drafts";
 import { TicketAgreement } from "./ticket-agreement";
 import { TicketHistory } from "./ticket-history";
+import { filesMissedCopy } from "./files-missed-copy";
 import { useTicketOperations } from "./use-ticket-operations";
 import { TicketUrgencyEdit, type UrgencyEditHandle } from "./ticket-urgency-edit";
 import { useExplorerCopy } from "@/lib/explorer-copy";
@@ -66,6 +67,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
   const viewer = useRef<MediaViewerHandle | null>(null);
   const operations = useTicketOperations();
   const staffCopy = useStaffCopy();
+  const missedCopy = useCopy(filesMissedCopy);
   const explorerCopy = useExplorerCopy();
   const stepCopy = useStepCopy();
   const today = bangkokDay(useMinute());
@@ -200,6 +202,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
     {staff && edit === "content" ? null : ticket.description ? <DescriptionWithTags text={ticket.description} annotations={annotations} onFocus={focusPin} />
       // Files can say it all, so only a Ticket with neither is called empty.
       : !ticket.media.length && <p className="text-sm text-muted-foreground">{t("noDescription")}</p>}
+    {!!ticket.filesMissed && <p className="flex items-center gap-1 text-xs text-muted-foreground"><Paperclip aria-hidden className="size-3.5" />{missedCopy.filesMissed(ticket.filesMissed)}</p>}
   </>;
 
   // Only an issue with something written down in LINE asks for it.
