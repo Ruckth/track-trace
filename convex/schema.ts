@@ -8,6 +8,7 @@ import { lineNoticeTables } from "./line_notice_schema";
 import { closingTables } from "./closing_schema";
 import { chatPictureTables } from "./chat_picture_schema";
 import { lineStoryTables } from "./line_story_schema";
+import { agreementTables } from "./agreement_schema";
 import { customerReportTables } from "./customer_report_schema";
 
 import { defineSchema, defineTable } from "convex/server";
@@ -176,6 +177,7 @@ export default defineSchema({
   ...closingTables,
   ...chatPictureTables,
   ...lineStoryTables,
+  ...agreementTables,
   ...customerReportTables,
   ...askTables,
 
@@ -292,6 +294,10 @@ export default defineSchema({
     // Both absent when there is nothing to show.
     openAsks: v.optional(v.array(openAskValidator)),
     customerCheck: v.optional(customerCheckValidator),
+    // How many times it was opened again after it was resolved, so that lists need no read per row.
+    cameBack: v.optional(v.number()),
+    // Something was once written down as agreed in its LINE chat.
+    agreed: v.optional(v.boolean()),
     // The customer's latest messages, answers and verdicts, also when nobody was alerted, for an assignment that is undone.
     customerNews: v.optional(v.array(v.object({ event: replyEvent, at: v.number() }))),
     ownerCustomerId: v.optional(v.id("customers")),

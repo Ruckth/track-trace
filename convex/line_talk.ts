@@ -53,10 +53,10 @@ export const learnName = internalJobAction({
   },
 });
 
-/** Words that waited a day for "Open it again?". */
+/** Words and points that waited a day for a tap. */
 export const forget = internalJobMutation({
   name: "line_talk:forget", args: { heldId: v.id("lineReopens") },
   handler: async (ctx, { heldId }) => {
-    if (await ctx.db.get(heldId)) await ctx.db.patch(heldId, { words: undefined });
+    if (await ctx.db.get(heldId)) await ctx.db.patch(heldId, { words: undefined, title: undefined, points: undefined });
   },
 });
