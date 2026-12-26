@@ -10,5 +10,13 @@
   "preview_urls": false,
   "r2_buckets": [{ "binding": "PAGES", "bucket_name": "track-trace-pages-dev" }],
   // PAGE_FILES_SECRET is a secret and CONVEX_SITE_URL differs per deployment. Neither is written here.
-  "observability": { "enabled": true, "logs": { "invocation_logs": false } }
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  // `--env production`. Pages from agents run code, so they get a domain of their own, never the app's.
+  "env": {
+    "production": {
+      "name": "track-trace-pages",
+      "workers_dev": false,
+      "r2_buckets": [{ "binding": "PAGES", "bucket_name": "track-trace-pages" }]
+    }
+  }
 }

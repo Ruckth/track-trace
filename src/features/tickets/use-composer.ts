@@ -5,7 +5,6 @@ import { errorMessageKey, localizeError, useI18n } from "@/lib/i18n";
 import { pendingAnnotationsForViewer, pendingMediaForViewer } from "@/lib/pending-annotations";
 import { toast } from "sonner";
 import { useDraftAdapter, useTicketCapabilities } from "./adapter";
-import { useAccessToken } from "@/app/adapter";
 import { useRoutingVocabulary } from "@/features/routing/adapters/convex";
 import { DisposableTicketDraft, draftHasContent, isDraftSubmitting } from "./draft";
 import { useDraftGuard } from "./use-draft-guard";
@@ -132,8 +131,6 @@ export function useTicketDraft(owner: DisposableTicketDraft) {
   const { history } = useRouter();
   const adapter = useDraftAdapter();
   const mediaEnabled = useTicketCapabilities()?.mediaEnabled;
-  // The upload server forwards this access token on a per-request Convex client.
-  const accessToken = useAccessToken();
   const state = useSyncExternalStore(owner.subscribe, owner.getSnapshot);
   const { items, annotations } = state;
   const viewerMedia = useMemo(() => pendingMediaForViewer(items), [items]);
@@ -152,7 +149,7 @@ export function useTicketDraft(owner: DisposableTicketDraft) {
     updatePendingAnnotation: owner.updateAnnotation, deletePendingAnnotation: owner.deleteAnnotation,
     /** Once sent, the form's history entry goes first, so that what opens next takes its place. */
     submit: async () => {
-      const sent = await owner.submit({ ...adapter, token: accessToken ?? "", mediaEnabled: mediaEnabled === true, onCleanupError: error => toast.error(localizeError(error, t)) });
+      const sent = await owner.submit({ ...adapter, mediaEnabled: mediaEnabled === true, onCleanupError: error => toast.error(localizeError(error, t)) });
       return sent && { shown: await leaveForm(history) };
     },
   };

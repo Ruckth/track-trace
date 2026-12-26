@@ -29,6 +29,7 @@ import { classifyRemoteError, runTicketCli, type TicketCliDeps } from "../script
 import { toStoredTicketStatus, type TicketStatus } from "../shared/ticket-status-words";
 import { commandText } from "../shared/ticket-text";
 import type { PageSource } from "../scripts/ticket/page-template";
+import { ticketImages, type TicketImages } from "../scripts/ticket/images";
 
 const HELP = humanHelp();
 
@@ -138,12 +139,7 @@ class FakeRemote implements TicketRemote {
   async createUploadIntent(url: string, token: string, input: { requestId: string; files: Array<{ name: string; size: number; type: string }> }): ReturnType<TicketRemote["createUploadIntent"]> {
     validateArgs(uploadHandlers.createUploadIntent, { idempotencyKey: input.requestId, files: input.files });
     this.record("createUploadIntent", url, token, input);
-    return { intentId: "intent-id" as never, secret: "s".repeat(48), uploadedFiles: [] };
-  }
-  async recordUploadedFile(url: string, input: { token: string; intentId: string; secret: string; file: TicketDocument["media"][number] }) {
-    const { token: _token, ...args } = input;
-    validateArgs(uploadHandlers.recordUploadedFile, args);
-    this.record("recordUploadedFile", url, input);
+    return uploadIntent(input.files);
   }
   async cancelUploadIntent(url: string, token: string, input: { intentId: string; secret: string }) {
     validateArgs(uploadHandlers.cancelUploadIntent, input);
@@ -151,7 +147,8 @@ class FakeRemote implements TicketRemote {
   }
   async attachImages(url: string, token: string, input: TicketAttachInput) {
     this.record("attachImages", url, token, input);
-    this.rows[0] = ticket({ ...this.rows[0], media: [...this.rows[0].media, ...input.media], version: input.expectedVersion + 1 });
+    const stored = input.media.map(({ key }) => ({ key, name: `${key}.png`, size: 1, type: "image/png", url: `/m/${key}/file` }));
+    this.rows[0] = ticket({ ...this.rows[0], media: [...this.rows[0].media, ...stored], version: input.expectedVersion + 1 });
   }
   async update(url: string, token: string, input: { ref: TicketRef; title?: string; description?: string; expectedVersion: number }) {
     this.record("update", url, token, input);
@@ -235,6 +232,12 @@ class FakeRemote implements TicketRemote {
   }
 }
 
+/** What `uploads:createUploadIntent` answers for new files. */
+const uploadIntent = (files: Array<{ name: string; size: number; type: string }>) => ({
+  intentId: "intent-id" as never, secret: "s".repeat(48), host: "https://files.example.com", resumed: false,
+  files: files.map((file, index) => ({ ...file, key: `${index}`.repeat(32), grant: `grant-${index}` })),
+});
+
 function fixture() {
   const remote = new FakeRemote();
   const config = new MemoryConfig();
@@ -252,13 +255,10 @@ function fixture() {
     env: {},
     images: {
       prepare: async (sources: string[]) => sources.map((source, index) => new File([`image-${index}`], source.split("/").at(-1) ?? `image-${index}.png`, { type: "image/png" })),
-      upload: async (files: File[]) => files.map((file, index) => ({
-        key: `image-key-${file.name}`,
-        name: file.name,
-        size: file.size,
-        type: file.type,
-        url: `https://files.example.com/image-${index}.png`,
-      })),
+      send: async (files, options) => {
+        remote.calls.push({ method: "send", args: [files, options] });
+        return files.map(({ target }) => ({ key: target.key, receipt: `receipt-${target.key}` }));
+      },
     },
   };
   return { deps, remote, config, credentials };
@@ -464,7 +464,7 @@ test("a read-only auth command does not create configuration before setup is com
 test("create dry-run validates image inputs and previews their original metadata without uploading", async () => {
   const { deps, remote } = fixture();
   let uploaded = false;
-  deps.images.upload = async () => { uploaded = true; return []; };
+  deps.images.send = async () => { uploaded = true; return []; };
 
   const result = await runTicketCli([
     "create", "--title", "Calendar overlap", "--image", "/tmp/first.png", "--dry-run",
@@ -587,8 +587,12 @@ test("attach uploads images through a verified intent and returns the updated Ti
   assert.equal(output.ticket.version, 1);
   assert.deepEqual(
     remote.calls.map((call) => call.method),
-    ["get", "createUploadIntent", "recordUploadedFile", "recordUploadedFile", "attachImages", "get"],
+    ["get", "createUploadIntent", "send", "attachImages", "get"],
   );
+  const [sent, options] = remote.calls[2].args as Parameters<TicketImages["send"]>;
+  assert.deepEqual(sent.map(({ file, target }) => [file.name, target.name]), [["first.png", "first.png"], ["second.png", "second.png"]]);
+  assert.deepEqual(options, { host: "https://files.example.com", resumed: false });
+  assert.deepEqual((remote.calls[3].args[2] as TicketAttachInput).media, sent.map(({ target }) => ({ key: target.key, receipt: `receipt-${target.key}` })));
 });
 
 test("create with images creates the Ticket first then attaches media with the same retry id", async () => {
@@ -608,35 +612,29 @@ test("create with images creates the Ticket first then attaches media with the s
   assert.equal(JSON.parse(result.stdout).requestId, "create-images-0001");
   assert.deepEqual(
     remote.calls.map((call) => call.method),
-    ["create", "get", "createUploadIntent", "recordUploadedFile", "attachImages", "get"],
+    ["create", "get", "createUploadIntent", "send", "attachImages", "get"],
   );
 });
 
-test("an interrupted attachment retry reuses files already recorded by its upload intent", async () => {
+test("an interrupted attachment retry asks for what is already stored and sends none of it again", async () => {
   const { deps, remote } = fixture();
-  const uploaded = {
-    key: "existing-key",
-    name: "first.png",
-    size: 7,
-    type: "image/png",
-    url: "https://files.example.com/existing.png",
+  remote.createUploadIntent = async (_url, _token, input) => ({ ...uploadIntent(input.files), resumed: true });
+  deps.images.send = ticketImages.send;
+  const originalFetch = globalThis.fetch;
+  const requests: string[] = [];
+  globalThis.fetch = async (url, init) => {
+    requests.push(`${init?.method} ${url}`);
+    return Response.json({ receipt: "stored-receipt" });
   };
-  remote.createUploadIntent = async () => ({
-    intentId: "intent-id" as never,
-    secret: "s".repeat(48),
-    uploadedFiles: [uploaded],
-  });
-  deps.images.upload = async () => {
-    throw new Error("already recorded images must not be uploaded again");
-  };
-
-  const result = await runTicketCli([
-    "attach", "TKT-0007", "--image", "/tmp/first.png",
-    "--expected-version", "0", "--request-id", "attach-images-retry-0001",
-  ], deps);
-
-  assert.equal(result.exitCode, 0);
-  assert.equal(remote.calls.some((call) => call.method === "recordUploadedFile"), false);
+  try {
+    const result = await runTicketCli([
+      "attach", "TKT-0007", "--image", "/tmp/first.png",
+      "--expected-version", "0", "--request-id", "attach-images-retry-0001",
+    ], deps);
+    assert.equal(result.exitCode, 0, result.stderr);
+  } finally { globalThis.fetch = originalFetch; }
+  assert.deepEqual(requests, [`GET https://files.example.com/u/${"0".repeat(32)}`]);
+  assert.deepEqual((remote.calls.find(call => call.method === "attachImages")?.args[2] as TicketAttachInput).media, [{ key: "0".repeat(32), receipt: "stored-receipt" }]);
   assert.equal(remote.calls.at(-1)?.method, "get");
 });
 
@@ -652,10 +650,11 @@ test("an idempotent create retry reports the original Ticket without claiming a 
 test("an attached intent still sends the request id for authoritative attachment conflict checks", async () => {
   const { deps, remote } = fixture();
   remote.createUploadIntent = async () => ({
-    intentId: "intent-id" as never, secret: "secret", ticketId: remote.rows[0]._id,
-    uploadedFiles: [{ key: "existing-key", name: "first.png", size: 7, type: "image/png", url: "https://fixture.invalid/first.png" }],
+    intentId: "intent-id" as never, secret: "secret", ticketId: remote.rows[0]._id, host: "https://files.example.com", resumed: true,
+    files: [{ key: "existing-key", name: "first.png", size: 7, type: "image/png", receipt: "existing-receipt" }],
   });
-  deps.images.upload = async () => { throw new Error("Must reuse the uploaded file"); };
+  // A used upload has its receipts, so the real sender has nothing to ask or send.
+  deps.images.send = ticketImages.send;
   remote.attachImages = async (_url, _token, input) => {
     assert.equal(input.requestId, "same-attachment-id");
     throw new ConvexError({ code: "REQUEST_ID_CONFLICT" });
@@ -693,7 +692,7 @@ test("version and authorization failures retain stable JSON and exit codes", asy
 
 test("an attachment failure reports its generated retry id", async () => {
   const { deps } = fixture();
-  deps.images.upload = async () => { throw new Error("network unavailable"); };
+  deps.images.send = async () => { throw new Error("network unavailable"); };
 
   const result = await runTicketCli([
     "attach", "TKT-0007", "--image", "/tmp/first.png", "--expected-version", "0",
@@ -724,32 +723,32 @@ test("unmapped server failures preserve the CLI JSON error shape and exit 6", as
   assert.equal(result.stderr.trim().split("\n").length, 1);
 });
 
-test("CLI reconciles lost recording and attachment responses with the same staff credential and request identity", async () => {
+test("CLI reconciles lost intent and attachment responses with the same staff credential and request identity", async () => {
   const { deps, remote } = fixture();
-  let recordings = 0;
-  let attachments = 0;
-  const recorded: unknown[] = [];
-  const attached: unknown[] = [];
-  remote.recordUploadedFile = async (_url, input) => {
-    recorded.push(input);
-    assert.equal((input as { token?: string }).token, "saved-dev-token");
-    if (++recordings === 1) throw new Error("Recording response lost");
+  const intents: unknown[][] = [];
+  const attached: unknown[][] = [];
+  const createUploadIntent = remote.createUploadIntent.bind(remote);
+  remote.createUploadIntent = async (url, token, input) => {
+    intents.push([url, token, input]);
+    if (intents.length === 1) throw new Error("Intent response lost");
+    return await createUploadIntent(url, token, input);
   };
   const attach = remote.attachImages.bind(remote);
   remote.attachImages = async (url, token, input) => {
-    attached.push(input);
-    if (++attachments === 1) { await attach(url, token, input); throw new Error("Attachment response lost"); }
+    attached.push([url, token, input]);
+    if (attached.length === 1) { await attach(url, token, input); throw new Error("Attachment response lost"); }
   };
   const result = await runTicketCli(["attach", "TKT-0007", "--image", "/tmp/first.png", "--expected-version", "0", "--request-id", "lost-response-request"], deps);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(recorded[0], recorded[1]);
+  assert.deepEqual(intents[0], intents[1]);
   assert.deepEqual(attached[0], attached[1]);
+  assert.equal(attached[0][1], "saved-dev-token");
   assert.equal(remote.calls.some(call => call.method === "cancelUploadIntent"), false);
   assert.equal(remote.rows[0].media.length, 1);
 });
 
-test("unknown CLI recording and attachment outcomes retain ownership without cleanup", async () => {
-  for (const boundary of ["recordUploadedFile", "attachImages"] as const) {
+test("unknown CLI intent and attachment outcomes retain ownership without cleanup", async () => {
+  for (const boundary of ["createUploadIntent", "attachImages"] as const) {
     const { deps, remote } = fixture();
     let attempts = 0;
     remote[boundary] = async () => { attempts++; throw new Error("Response lost"); };
@@ -772,8 +771,8 @@ test("a definitive CLI attachment rejection queues cleanup through the ownership
 test("a rejected reconciliation after response loss still never authorizes CLI cleanup", async () => {
   const { deps, remote } = fixture();
   let attempts = 0;
-  remote.recordUploadedFile = async () => { if (++attempts === 1) throw new Error("Response lost"); throw new ConvexError({ code: "UPLOAD_INTENT_NOT_FOUND" }); };
-  const result = await runTicketCli(["attach", "TKT-0007", "--image", "/tmp/first.png", "--expected-version", "0", "--request-id", "unresolved-recording-request"], deps);
+  remote.attachImages = async () => { if (++attempts === 1) throw new Error("Response lost"); throw new ConvexError({ code: "UPLOAD_INTENT_NOT_FOUND" }); };
+  const result = await runTicketCli(["attach", "TKT-0007", "--image", "/tmp/first.png", "--expected-version", "0", "--request-id", "unresolved-attachment-request"], deps);
   assert.equal(result.exitCode, 6);
   assert.match(result.stderr, /UPLOAD_WRITE_UNKNOWN/);
   assert.equal(attempts, 2);
@@ -795,9 +794,9 @@ test("CLI cleanup failures preserve the main rejection and expose an unknown cle
 
 test("CLI-local unknown outcomes, capitalized messages and unknown server codes never cancel uploads", async () => {
   for (const error of [remoteError("Image upload outcome is unknown"), internalError("Unexpected upload result"),
-    new Error("VERSION_CONFLICT"), new ConvexError({ code: "UPLOAD_RECORDING_UNKNOWN" })]) {
+    new Error("VERSION_CONFLICT"), new ConvexError({ code: "UPLOAD_WRITE_UNKNOWN" })]) {
     const { deps, remote } = fixture();
-    deps.images.upload = async () => { throw error; };
+    deps.images.send = async () => { throw error; };
     const result = await runTicketCli(["attach", "TKT-0007", "--image", "/tmp/first.png", "--expected-version", "0"], deps);
     assert.notEqual(result.exitCode, 0);
     assert.equal(remote.calls.some(call => call.method === "cancelUploadIntent"), false);
@@ -817,8 +816,7 @@ test("a Ticket re-read failure after committed CLI attachment never retries the 
   ConvexHttpClient.prototype.mutation = async (reference, ..._args) => {
     const name = getFunctionName(reference);
     if (name === "auth:refreshSession") return { kind: "rotated", tokens: { accessToken: "access", refreshToken: "refresh", refreshTokenExpiresAt: 20_000, userId: "user" } } as never;
-    if (name === "uploads:createUploadIntent") return { intentId: "intent-id", secret: "secret", uploadedFiles: [] } as never;
-    if (name === "uploads:recordUploadedFile") return { state: "recorded" } as never;
+    if (name === "uploads:createUploadIntent") return uploadIntent([{ name: "first.png", size: 7, type: "image/png" }]) as never;
     if (name === "tickets:attachTicketMedia") attachments++;
     if (name === "uploads:cancelUploadIntent") cancellations++;
     return { state: "committed", version: 1 } as never;
@@ -836,18 +834,6 @@ test("a Ticket re-read failure after committed CLI attachment never retries the 
   }
 });
 
-test("queued CLI recording is a structured definitive rejection", async () => {
-  const originalMutation = ConvexHttpClient.prototype.mutation;
-  ConvexHttpClient.prototype.mutation = async () => ({ state: "queued", jobIds: ["job"] }) as never;
-  try {
-    await assert.rejects(new ConvexTicketRemote().recordUploadedFile("https://fixture.convex.cloud", {
-      token: "staff", intentId: "intent-id" as never, secret: "secret",
-      file: { key: "key", url: "https://fixture.invalid/file", name: "image.png", type: "image/png", size: 1 },
-    }), (error: unknown) => error instanceof ConvexError && (error.data as { code: string }).code === "UPLOAD_INTENT_INVALID");
-  } finally { ConvexHttpClient.prototype.mutation = originalMutation; }
-});
-
-
 test("every CLI transport call satisfies the real registered argument validators", async () => {
   const originalQuery = ConvexHttpClient.prototype.query;
   const originalMutation = ConvexHttpClient.prototype.mutation;
@@ -864,8 +850,7 @@ test("every CLI transport call satisfies the real registered argument validators
     if (method === "viewer") return null;
     if (method === "startSignInWithClerk") return { redirect: "https://accounts.google.com/", state: "state" };
     if (method === "completeSignInWithClerk" || method === "signInLocalFixture") return { status: "error", userError: { error: "INVALID_CODE" } };
-    if (method === "createUploadIntent") return { intentId: "intent-id", secret: "secret", uploadedFiles: [] };
-    if (method === "recordUploadedFile") return { state: "recorded" };
+    if (method === "createUploadIntent") return uploadIntent([]);
     if (method === "listProjects") return [{ _id: ticket().projectId, key: "TKT" }];
     if (method === "pageTicketDetails") return { page: [ticket()], isDone: true, continueCursor: "" };
     if (method === "listTicketPages") return [];
@@ -881,7 +866,7 @@ test("every CLI transport call satisfies the real registered argument validators
     const url = "https://fixture.convex.cloud";
     const token = "staff";
     const ref = { projectKey: "TKT", ticketNumber: 7 };
-    const intent = { intentId: "intent-id" as never, secret: "secret", ticketId: undefined, uploadedFiles: [] };
+    const intent = { intentId: "intent-id" as never, secret: "secret" };
     await remote.startGoogle(url, "http://127.0.0.1:4271/");
     await remote.completeGoogle(url, "code", "state");
     await remote.signInLocalFixture(url, "owner@local.test");
@@ -892,9 +877,8 @@ test("every CLI transport call satisfies the real registered argument validators
     await remote.get(url, token, ref, false);
     await remote.create(url, token, { title: "Ticket", description: "", requestId: "request" });
     await remote.createUploadIntent(url, token, { requestId: "request", files: [] });
-    await remote.recordUploadedFile(url, { ...intent, token, file: { key: "key", url: "https://fixture.invalid/file", name: "image.png", type: "image/png", size: 1 } });
     await remote.cancelUploadIntent(url, token, intent);
-    await remote.attachImages(url, token, { ...intent, id: ticket()._id, requestId: "request", expectedVersion: 0, media: [] });
+    await remote.attachImages(url, token, { ...intent, id: ticket()._id, requestId: "request", expectedVersion: 0, media: [{ key: "key", receipt: "receipt" }] });
     await remote.update(url, token, { ref, title: "Changed", expectedVersion: 0 });
     await remote.changeStatus(url, token, { ref, status: "acknowledged", expectedVersion: 0 });
     await remote.archive(url, token, ref, 0);
@@ -905,7 +889,7 @@ test("every CLI transport call satisfies the real registered argument validators
     await remote.saveSteps(url, token, { ticket: "TKT-0007", requestId: "request", kinds: [], parts: [] });
     await remote.updateSteps(url, token, { ticket: "TKT-0007", requestId: "request", updates: [{ target: "all", state: "done" }] });
     await remote.sharePage(url, token, { id: "id" as never, pageId: "page-id", audience: "customer", requestId: "request" });
-    assert.equal(called.size, 24);
+    assert.equal(called.size, 23);
   } finally {
     ConvexHttpClient.prototype.query = originalQuery;
     ConvexHttpClient.prototype.mutation = originalMutation;

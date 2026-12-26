@@ -30,7 +30,7 @@ test("both browser roles share edit, annotation and undo intent through register
   const seed = await t.mutation(internal.seed.install, {});
   const adapterFor = (token: string) => browserAdapter(t, token);
   const id = seed.tickets[1];
-  await t.run(ctx => ctx.db.patch(id, { media: [{ key: "fake", url: "https://fixture.invalid/image", name: "fixture.png", size: 1, type: "image/png" }] }));
+  await t.run(ctx => ctx.db.patch(id, { media: [{ key: "fake", name: "fixture.png", size: 1, type: "image/png" }] }));
   for (const token of [seed.sessions[0], seed.sessions[1]]) {
     let undo: (() => Promise<unknown>) | undefined;
     const operations = ticketOperations(adapterFor(token), { success: (_message, _reference, callback) => { undo = callback; } });

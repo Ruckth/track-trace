@@ -5,8 +5,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import schema from "../../convex/schema";
-import { recordUploadHandler } from "../../server/handlers/record-upload";
 import { modules } from "./modules";
+import { MEDIA_ENV, sentMedia } from "./media-fixture";
 
 const FIXTURE_DATE = new Date("2026-11-14T00:00:00Z");
 const USERNAME = "alice";
@@ -231,11 +231,11 @@ const storage = vi.hoisted(() => ({ deleteFiles: vi.fn(async (_keys: string[]) =
 vi.mock("../../convex/adapters/storage", () => ({ createStorage: () => storage }));
 
 const mediaCommands = fc.array(fc.constantFrom(
-  "record", "unknownRecord", "attach", "cancel", "expire", "enable", "disable", "run", "replaceLease",
+  "retry", "forge", "attach", "cancel", "expire", "enable", "disable", "run", "replaceLease",
 ), { minLength: 1, maxLength: 20 });
 
 test("generated upload histories preserve ownership through attachment, reservation and fenced cleanup", async () => {
-  vi.stubEnv("UPLOAD_CALLBACK_SECRET", "synthetic-callback");
+  for (const [name, value] of Object.entries(MEDIA_ENV)) vi.stubEnv(name, value);
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   try {
@@ -245,58 +245,57 @@ test("generated upload histories preserve ownership through attachment, reservat
       vi.stubEnv("MEDIA_CLEANUP_ENABLED", "false");
       const { t, tokens, projectId } = await fixture();
       const requestId = "generated-media-request";
-      const file = { key: "fake-generated-media", url: "https://fixture.invalid/asset", name: "fixture.png", type: "image/png", size: 1 };
-      const intent = await t.mutation(api.uploads.createUploadIntent, {
-        token: tokens.alice, idempotencyKey: requestId, files: [{ name: file.name, type: file.type, size: file.size }],
-      });
+      const pending = { name: "fixture.png", type: "image/png", size: 1 };
+      const request = { token: tokens.alice, idempotencyKey: requestId, files: [pending] };
+      const intent = await t.mutation(api.uploads.createUploadIntent, request);
       const initialIntent = await t.run(ctx => ctx.db.get(intent.intentId));
       if (!initialIntent) throw new Error("Generated upload intent is missing");
-      expect(initialIntent.expiresAt - initialIntent.createdAt).toBe(30 * 60_000);
-      const input = { intentId: intent.intentId, secret: intent.secret, file };
-      const record = () => t.mutation(api.uploads.recordUploadedFile, { ...input, callbackToken: "synthetic-callback" });
-      const attach = () => t.mutation(api.tickets.createTicket, {
+      expect(initialIntent.expiresAt - initialIntent.createdAt).toBe(60 * 60_000);
+      const media = await sentMedia(intent);
+      const file = { key: intent.files[0].key, ...pending };
+      const attach = (handedIn = media) => t.mutation(api.tickets.createTicket, {
         token: tokens.alice, projectId, title: "Generated media Ticket", description: "", requestId,
-        uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret, media: [file],
+        uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret, media: handedIn,
       });
+      let expiresAt = initialIntent.expiresAt;
       let intentState: "pending" | "cancelled" | "expiring" | "cleaned" | "attached" = "pending";
-      let asset: "missing" | "pending" | "attached" | "deleting" | "deleted" = "missing";
-      let jobKind: "cancellation" | "intent_expiry" | "rejected_upload" | undefined;
+      let asset: "pending" | "attached" | "deleting" | "deleted" = "pending";
+      let jobKind: "cancellation" | "intent_expiry" | undefined;
       let reservation: Id<"mediaJobs"> | undefined;
       let ticket: Id<"tickets"> | undefined;
       let enabled = false;
-      let deferred = false;
       let providerCalls = 0;
       let attempts = 0;
+
+      /** Moves the clock, never backwards, to when the reserved file may be removed. */
+      const due = async () => vi.setSystemTime(Math.max(Date.now(), (await t.run(ctx => ctx.db.get(reservation!)))!.availableAt));
 
       try {
         for (const command of commands) {
           switch (command) {
-            case "record":
-            case "unknownRecord": {
-              if (command === "unknownRecord") {
-                // Lose both adapter replies after the registered mutation commits.
-                // Accepted files keep this distinct from definitive rejections.
-                if (intentState !== "pending" && intentState !== "attached") break;
-                const handler = recordUploadHandler(async args => {
-                  await t.mutation(api.uploads.recordUploadedFile, args);
-                  throw new Error("Synthetic lost response");
-                }, "synthetic-callback");
-                await expect(handler(input)).rejects.toThrow("UPLOAD_RECORDING_UNKNOWN");
+            case "retry": {
+              // A cancelled or swept upload starts a new one; that is not part of this history.
+              if (intentState !== "pending" && intentState !== "attached") break;
+              const again = await t.mutation(api.uploads.createUploadIntent, request);
+              expect(again).toMatchObject({ intentId: intent.intentId, secret: intent.secret, resumed: true, files: [{ key: file.key }] });
+              if (intentState === "attached") expect(again).toMatchObject({ ticketId: ticket, files: [{ receipt: media[0].receipt }] });
+              else {
+                // A retry gets the full time again.
+                expiresAt = (await t.run(ctx => ctx.db.get(intent.intentId)))!.expiresAt;
+                expect(expiresAt).toBeGreaterThanOrEqual(Date.now() + 60 * 60_000);
               }
-              if (asset === "missing") {
-                asset = intentState === "pending" ? "pending" : "deleting";
-                if (asset === "deleting") jobKind = "rejected_upload";
-              }
-              if (command === "record") {
-                const result = await record();
-                expect(result.state).toBe(asset === "deleting" || asset === "deleted" ? "queued" : "recorded");
-              }
+              break;
+            }
+            case "forge": {
+              const forged = [{ key: file.key, receipt: "0".repeat(media[0].receipt.length) }];
+              // A receipt proves arrival. A repeat of a stored request is matched by its keys alone.
+              if (intentState === "attached") expect(await attach(forged)).toBe(ticket);
+              else await expect(attach(forged)).rejects.toThrow(intentState === "pending" ? "UPLOAD_VERIFICATION_FAILED" : "UPLOAD_INTENT_INVALID");
               break;
             }
             case "attach":
               if (intentState === "attached") expect(await attach()).toBe(ticket);
               else if (intentState !== "pending") await expect(attach()).rejects.toThrow("UPLOAD_INTENT_INVALID");
-              else if (asset === "missing") await expect(attach()).rejects.toThrow("UPLOAD_INCOMPLETE");
               else {
                 ticket = await attach();
                 asset = "attached";
@@ -313,13 +312,11 @@ test("generated upload histories preserve ownership through attachment, reservat
               break;
             case "expire":
               if (intentState === "pending") {
-                vi.setSystemTime(initialIntent.expiresAt);
+                vi.setSystemTime(Math.max(Date.now(), expiresAt));
                 expect(await t.mutation(internal.retention.expireIntents, {})).toBe(1);
-                if (asset === "pending") {
-                  intentState = "expiring";
-                  asset = "deleting";
-                  jobKind = "intent_expiry";
-                } else intentState = "cleaned";
+                intentState = "expiring";
+                asset = "deleting";
+                jobKind = "intent_expiry";
               }
               break;
             case "enable":
@@ -329,11 +326,8 @@ test("generated upload histories preserve ownership through attachment, reservat
               break;
             case "run":
               if (!reservation) break;
-              if (deferred) {
-                vi.setSystemTime(Date.now() + 30_000);
-                deferred = false;
-              }
               if (asset === "deleting") {
+                await due();
                 if (enabled) {
                   expect(await t.mutation(internal.retention.recover, {})).toBe(1);
                   providerCalls++;
@@ -342,17 +336,13 @@ test("generated upload histories preserve ownership through attachment, reservat
                   if (intentState === "expiring") intentState = "cleaned";
                 } else {
                   expect(await t.mutation(internal.retention.recover, {})).toBe(0);
-                  deferred = true;
                 }
               }
               await t.action(internal.media_job_actions.run, { jobId: reservation });
               break;
             case "replaceLease": {
               if (!reservation || !enabled || asset !== "deleting") break;
-              if (deferred) {
-                vi.setSystemTime(Date.now() + 30_000);
-                deferred = false;
-              }
+              await due();
               const old = await t.mutation(internal.retention.claim, { jobId: reservation });
               if (!old?.leaseId || !old.leaseExpiresAt) throw new Error("Expected an initial cleanup lease");
               vi.setSystemTime(old.leaseExpiresAt);
@@ -383,7 +373,7 @@ test("generated upload histories preserve ownership through attachment, reservat
             receipts: await db.query("ticketRequests").collect(),
           }));
           expect(snapshot.intent?.status).toBe(intentState);
-          expect(snapshot.assets).toHaveLength(asset === "missing" ? 0 : 1);
+          expect(snapshot.assets).toHaveLength(1);
           expect(snapshot.jobs).toHaveLength(jobKind ? 1 : 0);
           expect(snapshot.tickets).toHaveLength(ticket ? 1 : 0);
           expect(snapshot.receipts).toHaveLength(ticket ? 1 : 0);
@@ -396,16 +386,14 @@ test("generated upload histories preserve ownership through attachment, reservat
               completedKeys: asset === "deleted" ? [file.key] : [], attempt: attempts,
             });
           }
-          if (asset !== "missing") {
-            const [row] = snapshot.assets;
-            expect(row).toMatchObject({ key: file.key, intentId: intent.intentId, lifecycle: asset, metadata: file });
-            expect(row.jobId).toBe(reservation);
-            expect(row.ticketId).toBe(ticket);
-          }
+          const [row] = snapshot.assets;
+          expect(row).toMatchObject({ key: file.key, intentId: intent.intentId, lifecycle: asset });
+          expect(row.jobId).toBe(reservation);
+          expect(row.ticketId).toBe(ticket);
           if (ticket) {
             expect(await t.query(api.tickets.getTicket, { token: tokens.alice, id: ticket })).toMatchObject({ media: [file] });
           }
-          expect(storage.deleteFiles.mock.calls).toEqual(Array.from({ length: providerCalls }, () => [[file.key]]));
+          expect(storage.deleteFiles.mock.calls.map(([keys]) => keys)).toEqual(Array.from({ length: providerCalls }, () => [file.key]));
         }
       } finally {
         vi.clearAllTimers();

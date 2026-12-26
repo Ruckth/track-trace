@@ -5,7 +5,7 @@
  */
 import type { ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { INLINE_BYTES, packImage, unpackImage } from "./image_transfer";
+import { packImage, unpackImage } from "./image_transfer";
 import type { TemplatePictureResult } from "./page_image_actions";
 import { IMAGE_ERRORS } from "../shared/image-optimization";
 import { pageQuestions } from "../shared/page-questions";
@@ -58,7 +58,7 @@ export async function drawPage(ctx: ActionCtx, source: string, sent: readonly { 
 
   async function keep(result: TemplatePictureResult) {
     if ("error" in result) { problems.push({ at: result.name, problem: PICTURE_PROBLEMS[result.error] ?? "could not be read as a picture" }); return; }
-    const { name, type, width, height, papers } = result, bytes = new Uint8Array(await unpackImage(ctx, result.bytes));
+    const { name, type, width, height, papers } = result, bytes = new Uint8Array(await unpackImage(result.bytes));
     const hash = await sha256Hex(bytes), path = `${hash.slice(0, 16)}.${type === "image/avif" ? "avif" : "webp"}`;
     // The same picture under two names is stored once.
     files.set(path, { path, blob: new Blob([bytes]), size: bytes.length, sha256: hash, rasterType: type });
@@ -71,7 +71,7 @@ export async function drawPage(ctx: ActionCtx, source: string, sent: readonly { 
       const batch = queue.splice(0, 1);
       for (let bytes = batch[0].blob.size; queue.length && batch.length < TOGETHER && bytes + queue[0].blob.size <= TOGETHER_BYTES; bytes += batch.at(-1)!.blob.size) batch.push(queue.shift()!);
       const pictures = [];
-      for (const { path, blob } of batch) pictures.push({ name: path, bytes: await packImage(ctx, await blob.arrayBuffer(), INLINE_BYTES), ...(path === inside ? { preview: true } : {}),
+      for (const { path, blob } of batch) pictures.push({ name: path, bytes: await packImage(await blob.arrayBuffer()), ...(path === inside ? { preview: true } : {}),
         places: places.filter(place => place.picture === path).map(({ box, beside }) => ({ box: [...box], beside })) });
       for (const result of await ctx.runAction(internal.page_image_actions.prepareTemplate, { pictures })) await keep(result);
     }

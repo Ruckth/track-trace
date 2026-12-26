@@ -5,6 +5,7 @@ import { T3_DOCTOR_PATH, t3BearerPattern, t3ProofIntent, TICKET_KEY_PATH, TICKET
 import type { T3Change, TicketKeyPermission } from "../../shared/t3-doctor";
 import { fixtures, identityTest } from "./identity-harness";
 import { modules } from "./modules";
+import { MEDIA_ENV, sentMedia } from "./media-fixture";
 
 // Keys issued by real emailed proof, used over the real HTTP routes.
 const SITE = "https://some.convex.site";
@@ -78,6 +79,33 @@ test("a key reads its Project as its holder, over JSON and as MCP tools, and onl
   const read = await f.mcp(bearer, "tools/call", { name: "ticket_get", arguments: { tickets: ["pos-1"] } });
   expect(read.result).toMatchObject({ isError: false });
   expect(read.result.content[0].text).toContain("Title: Printer jam");
+});
+
+test("the file addresses a key reads open only its own Project, and only while the key works", async () => {
+  for (const [name, value] of Object.entries(MEDIA_ENV)) vi.stubEnv(name, value);
+  const f = await fixture();
+  const attach = async (projectId: Id<"projects">, requestId: string) => {
+    const upload = await f.t.mutation(api.uploads.createUploadIntent, { token: f.customer.session, idempotencyKey: requestId, files: [{ name: "shot.png", size: 1, type: "image/png" }] });
+    return await f.t.mutation(api.tickets.createTicket, { token: f.customer.session, projectId, title: requestId, description: "", requestId,
+      media: await sentMedia(upload), uploadIntentId: upload.intentId, uploadIntentSecret: upload.secret });
+  };
+  const inPos = await attach(f.pos, "key-readable-upload"), inOps = await attach(f.ops, "key-other-project-upload");
+  const { bearer, keyId } = await f.issue("read");
+  const { value } = await f.call(bearer, "read", { refs: ["POS-0003"] });
+  const url: string = JSON.stringify(value).match(/https:\/\/files\.fixture\.invalid\/m\/[^"\\]+\/file/)![0];
+  const [session, ticket] = new URL(url).pathname.split("/")[2].split(".");
+  expect(ticket).toBe(inPos);
+  const mayRead = (ticketId: string = ticket) => f.t.query(internal.media_views.mayRead, { session, ticket: ticketId });
+  expect(await mayRead()).toBe(true);
+  // The holder is staff, but the key is for one Project.
+  expect(await mayRead(inOps)).toBe(false);
+  const row = (await f.t.run(ctx => ctx.db.get(keyId)))!;
+  await f.t.run(ctx => ctx.db.patch(keyId, { expiresAt: Date.now() }));
+  expect(await mayRead()).toBe(false);
+  await f.t.run(ctx => ctx.db.patch(keyId, { expiresAt: row.expiresAt }));
+  expect(await mayRead()).toBe(true);
+  expect(await f.change({ kind: "revoke", keyId })).toEqual({ ok: true });
+  expect(await mayRead()).toBe(false);
 });
 
 test("every unusable key is refused the same way on both routes, and nothing changes", async () => {

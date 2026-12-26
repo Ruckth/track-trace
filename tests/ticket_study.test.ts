@@ -208,7 +208,9 @@ test("a picture becomes a small JPEG, and only a safe link is opened", async t =
   const { format, width, height } = await sharp(await linkedPictures.small("https://files.example/a")).metadata();
   assert.deepEqual({ format, width, height }, { format: "jpeg", width: 1_280, height: 640 });
   await assert.rejects(linkedPictures.small("https://files.example/missing"), /404/);
-  await assert.rejects(linkedPictures.small("http://127.0.0.1/a"), /safe link/);
+  // The app Worker on this computer has no certificate; every other address needs one.
+  assert.equal((await sharp(await linkedPictures.small("http://127.0.0.1:8787/a")).metadata()).format, "jpeg");
+  for (const unsafe of ["http://files.example/a", "http://127.0.0.1.files.example/a", "http://127.0.0.1@files.example/a", "data:image/png;base64,AA"]) await assert.rejects(linkedPictures.small(unsafe), /safe link/, unsafe);
 });
 
 test("a start that was stopped half-way does not leave customer text for longer than a day", t => {

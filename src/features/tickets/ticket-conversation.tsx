@@ -4,7 +4,7 @@ import { Button, IconButton, buttonVariants } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
 import { MediaThumbs } from "@/components/media-thumbs";
 import { ShortTime } from "@/components/short-time";
-import { SmallPicture } from "@/components/small-picture";
+import { SmallPicture, VideoStill } from "@/components/small-picture";
 import { useI18n } from "@/lib/i18n";
 import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
 import type { Id } from "@convex/_generated/dataModel";
@@ -269,7 +269,7 @@ function ReplyMedia({ file, open }: { file: MediaItem; open: () => void }) {
   const { t } = useI18n();
   return <Button type="button" variant="outline" wrap className="justify-start" onClick={open} aria-label={t("threadOpenAttachment", { name: file.name })}>
     {file.type.startsWith("image/") ? <SmallPicture url={file.url} width={56} height={40} loading="lazy" className="h-10 w-14 shrink-0 rounded object-cover" />
-      : <PlayCircle aria-hidden />}
+      : <VideoStill url={file.url} className="h-10 w-14 rounded" />}
     <span className="min-w-0 [overflow-wrap:anywhere]">{file.name}</span>
   </Button>;
 }

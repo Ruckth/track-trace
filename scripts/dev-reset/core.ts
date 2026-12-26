@@ -5,14 +5,15 @@ import { hasNewRows, type Snapshot } from "./snapshot";
 
 export type { Snapshot } from "./snapshot";
 
-export type ResetConfig = { deployment: string; uploadthingAppId: string };
+export type ResetConfig = { deployment: string };
 export type MediaKey = { key: string; sources: string[]; outcome: StorageDeletionOutcome["outcome"] | "unverified" };
 type RowIds = Record<string, string[]>;
 export type Manifest = { target: string; counts: Record<string, number>; rowIds?: RowIds; media: MediaKey[]; unresolved: MediaKey[]; stage: string };
 export type ResetProvider = {
-  kind: "fake" | "uploadthing";
-  appId(): Promise<string>;
-  ownedKeys(keys: string[]): Promise<ReadonlySet<string>>;
+  kind: "fake" | "worker";
+  /** Throws unless this is the storage of the target. */
+  verify(): Promise<void>;
+  owns(key: string): boolean;
   delete(key: string): Promise<StorageDeletionOutcome>;
 };
 export type ResetBackend = {
@@ -30,13 +31,15 @@ type ResumeDeps = { backend: Omit<ResetBackend, "clear">; provider: ResetProvide
 type Deps = ResumeDeps & { backend: ResetBackend };
 type PostClearDeps = Pick<ResumeDeps, "backend" | "save">;
 
+/** Without them no new file can arrive. The second is from the storage used before. */
+export const STORAGE_SETTINGS = ["MEDIA_FILES_SECRET", "UPLOADTHING_TOKEN"];
 /** Clearing erases every session, so the Owner is bootstrapped and signed in again afterwards. Each stage is saved. */
 export const POST_CLEAR_STAGES = ["rows-cleared", "configured", "pushed", "owner-ready", "verified"] as const;
 export const POST_CLEAR_BLOCKED = "post-clear-blocked";
 /** The Google loopback origin the reset signs the Owner in through (the Ticket CLI default). */
 export const OWNER_SIGN_IN_ORIGIN = "http://127.0.0.1:4271";
 
-/** Offline inventory works before the final schema exists. Never infer ownership from a key's shape. */
+/** Offline inventory works before the final schema exists. */
 export function inventory(snapshot: Snapshot, target: string): Manifest & { rowIds: RowIds } {
   const keys = new Map<string, Set<string>>();
   function add(key: unknown, source: string) {
@@ -48,10 +51,10 @@ export function inventory(snapshot: Snapshot, target: string): Manifest & { rowI
     if (Array.isArray(value)) { value.forEach((item, index) => visit(item, `${source}[${index}]`, table)); return; }
     if (!value || typeof value !== "object") return;
     const object = value as Record<string, unknown>;
-    if (typeof object.url === "string" || table === "mediaAssets") add(object.key, `${source}.key`);
+    if (typeof object.url === "string" || table === "mediaAssets" || table === "intakeMedia") add(object.key, `${source}.key`);
     for (const [field, child] of Object.entries(object)) {
       if (field === "fileKey") add(child, `${source}.${field}`);
-      else if (["keys", "completedKeys"].includes(field) && Array.isArray(child)) child.forEach(key => add(key, `${source}.${field}`));
+      else if (["keys", "completedKeys", "dropped"].includes(field) && Array.isArray(child)) child.forEach(key => add(key, `${source}.${field}`));
       else visit(child, `${source}.${field}`, table);
     }
   }
@@ -86,7 +89,7 @@ export function resetReadiness(env: Record<string, string>, local: boolean) {
 
 function assertReadiness(env: Record<string, string>, local: boolean, beforeClear: boolean) {
   if (env.MEDIA_CLEANUP_ENABLED !== "false") throw new Error("RESET_SCHEDULERS_NOT_PAUSED");
-  if (beforeClear && Object.prototype.hasOwnProperty.call(env, "UPLOADTHING_TOKEN")) throw new Error("RESET_PROVIDER_TOKEN_MUST_BE_REMOVED");
+  if (beforeClear && STORAGE_SETTINGS.some(name => Object.prototype.hasOwnProperty.call(env, name))) throw new Error("RESET_STORAGE_SETTING_MUST_BE_REMOVED");
   const notReady = resetReadiness(env, local);
   if (notReady) throw new Error(notReady);
 }
@@ -115,16 +118,14 @@ export async function reset(input: {
   if (manifest.counts.pilotRelease) throw new Error("RESET_PILOT_INSTALLED");
   if (hasNewMedia(manifest, reviewed)) throw new Error("RESET_INVENTORY_GREW");
   if (hasNewRows(manifest.rowIds, reviewed.rowIds)) throw new Error("RESET_ROWS_ADDED");
-  if (await deps.provider.appId() !== (input.local ? "local-fake" : input.config.uploadthingAppId)) throw new Error("RESET_PROVIDER_APP_MISMATCH");
-  // A complete provider listing is mandatory even when there are no database keys.
-  // Do not catch listing failures as individual deletion outcomes.
-  const owned = await deps.provider.ownedKeys(manifest.media.map(item => item.key));
+  // Mandatory even when there are no database keys: the seed needs this storage too.
+  await deps.provider.verify();
   for (const item of manifest.media) {
     // Persist uncertainty before sending I/O, so interruption never loses a key.
     item.outcome = "unknown";
     await deps.save(manifest);
     try {
-      item.outcome = owned.has(item.key) ? (await deps.provider.delete(item.key)).outcome : "unverified";
+      item.outcome = deps.provider.owns(item.key) ? (await deps.provider.delete(item.key)).outcome : "unverified";
     } catch { item.outcome = "unknown"; }
     manifest.unresolved = manifest.media.filter(key => !["deleted", "absent_verified"].includes(key.outcome));
     await deps.save(manifest);
@@ -219,7 +220,7 @@ function retainMedia(manifest: Manifest, discovered: MediaKey[], afterClear = fa
 
 function checkProvider(local: boolean, provider: ResetProvider) {
   if (local && provider.kind !== "fake") throw new Error("LOCAL_PROVIDER_MUST_BE_FAKE");
-  if (!local && provider.kind !== "uploadthing") throw new Error("DEVELOPMENT_PROVIDER_MUST_BE_REAL");
+  if (!local && provider.kind !== "worker") throw new Error("DEVELOPMENT_PROVIDER_MUST_BE_REAL");
 }
 
 function hasNewMedia(current: Manifest, reviewed: Manifest) {

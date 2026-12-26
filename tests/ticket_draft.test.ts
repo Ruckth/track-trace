@@ -13,8 +13,13 @@ function fixture() {
   const file = new File(["fake image"], "fixture.png", { type: "image/png" });
   draft.setTitle("Ticket");
   draft.addFiles([file]);
-  const media = { key: "fake-key", url: "https://fixture.invalid/image", name: file.name, size: file.size, type: file.type };
-  const deps = { token: "token", createUploadIntent: async () => ({ intentId: "intent" as Id<"uploadIntents">, secret: "secret", uploadedFiles: [media] }), createTicket: async () => {} };
+  // A used upload: it has its receipt, so nothing is sent.
+  const media = { key: "fake-key", receipt: "fake-receipt", name: file.name, size: file.size, type: file.type };
+  const deps = {
+    createUploadIntent: async () => ({ intentId: "intent" as Id<"uploadIntents">, secret: "secret", resumed: true, files: [media] }),
+    cancelUploadIntent: async (): Promise<{ state: "queued" }> => ({ state: "queued" }),
+    createTicket: async () => {},
+  };
   return { draft, revoked, file, deps };
 }
 
@@ -140,14 +145,13 @@ test("cancelAndSettle waits for guarded cleanup before releasing the session", a
   let cancelStarted!: () => void;
   const cleanupStarted = new Promise<void>(resolve => { cancelStarted = resolve; });
   const held = new Promise<void>(resolve => { release = resolve; });
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => {
+  const cancelUploadIntent = async () => {
     cancelStarted();
     await held;
-    return Response.json({ ok: true, state: "queued", jobIds: [] });
+    return { state: "queued" as const };
   };
   try {
-    const submit = draft.submit(deps);
+    const submit = draft.submit({ ...deps, cancelUploadIntent });
     assert.equal(draft.getSnapshot().stage, "upload");
     let settled = false;
     const cancellation = draft.cancelAndSettle().then(() => { settled = true; });
@@ -164,7 +168,6 @@ test("cancelAndSettle waits for guarded cleanup before releasing the session", a
     assert.equal(draft.getSnapshot().error, null);
   } finally {
     release();
-    globalThis.fetch = originalFetch;
     draft.dispose();
   }
 });
@@ -224,11 +227,11 @@ function preparedFixture(prepareImage: (file: File) => Promise<File>) {
   draft.addFiles([image, video]);
   const declared: Array<Array<{ name: string; size: number; type: string }>> = [];
   const deps = {
-    token: "token",
     createUploadIntent: async (args: { files: Array<{ name: string; size: number; type: string }> }) => {
       declared.push(args.files);
-      return { intentId: "intent" as Id<"uploadIntents">, secret: "secret", uploadedFiles: args.files.map((file, index) => ({ ...file, key: `key-${index}`, url: `https://fixture.invalid/${index}` })) };
+      return { intentId: "intent" as Id<"uploadIntents">, secret: "secret", resumed: true, files: args.files.map((file, index) => ({ ...file, key: `key-${index}`, receipt: `receipt-${index}` })) };
     },
+    cancelUploadIntent: async (): Promise<{ state: "queued" }> => ({ state: "queued" }),
     createTicket: async () => {},
   };
   return { draft, image, video, declared, deps };
@@ -329,13 +332,12 @@ test("a failed first upload leaves the draft open: the photo can go and the rest
   const { draft, revoked, deps } = fixture();
   draft.setDescription("Keep this");
   const key = draft.getSnapshot().idempotencyKey;
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => { throw new Error("Offline"); };
   const requests: string[] = [];
   const online: Parameters<typeof draft.submit>[0] = {
     ...deps,
-    createUploadIntent: async ({ idempotencyKey }) => ({ intentId: `intent-${idempotencyKey}` as Id<"uploadIntents">, secret: "secret", uploadedFiles: [] }),
-    uploadMedia: async () => { throw new Error("Upload refused"); },
+    cancelUploadIntent: async () => { throw new Error("Offline"); },
+    createUploadIntent: async ({ idempotencyKey, files }) => ({ intentId: `intent-${idempotencyKey}` as Id<"uploadIntents">, secret: "secret", resumed: false, files: files.map((file, index) => ({ ...file, key: `key-${index}`, grant: "grant" })) }),
+    uploadMedia: async () => { throw new Error("Upload connection lost"); },
     createTicket: async args => { requests.push(args.requestId); return "sent" as Id<"tickets">; },
   };
   try {
@@ -343,16 +345,44 @@ test("a failed first upload leaves the draft open: the photo can go and the rest
     const failed = draft.getSnapshot();
     assert.equal(failed.retryLocked, false);
     assert.equal((failed.error as Error).message, "PHOTO_UPLOAD_FAILED");
-    assert.notEqual(failed.idempotencyKey, key);
+    // The upload can go on, as long as the files stay the same.
+    assert.equal(failed.idempotencyKey, key);
     assert.deepEqual([failed.title, failed.description, failed.items.length], ["Ticket", "Keep this", 1]);
     draft.remove(failed.items[0]);
     assert.deepEqual(revoked, ["blob:fixture.png"]);
     assert.equal(await draft.submit(online), true);
-    assert.deepEqual(requests, [failed.idempotencyKey]);
+    assert.equal(requests.length, 1);
+    assert.notEqual(requests[0], key);
   } finally {
-    globalThis.fetch = originalFetch;
     draft.dispose();
   }
+});
+
+test("sending again after a lost connection goes on with the same files, whatever happened to the words", async () => {
+  const { draft, deps } = fixture();
+  const key = draft.getSnapshot().idempotencyKey, asked: string[] = [], sent: File[] = [], created: { requestId: string; description: string }[] = [];
+  let online = false;
+  const send: Parameters<typeof draft.submit>[0] = {
+    ...deps,
+    cancelUploadIntent: async () => assert.fail("What arrived is still needed"),
+    createUploadIntent: async ({ idempotencyKey, files }) => { asked.push(idempotencyKey); return { intentId: "intent" as Id<"uploadIntents">, secret: "secret", resumed: asked.length > 1, files: files.map((file, index) => ({ ...file, key: `key-${index}`, grant: "grant" })) }; },
+    uploadMedia: async files => {
+      sent.push(...files.map(({ file }) => file as File));
+      if (!online) throw new Error("Upload connection lost");
+      return files.map(({ target }) => ({ key: target.key, receipt: "receipt" }));
+    },
+    createTicket: async ({ requestId, description }) => { created.push({ requestId, description }); return "sent" as Id<"tickets">; },
+  };
+  try {
+    assert.equal(await draft.submit(send), false);
+    draft.setDescription("More words");
+    assert.equal(await draft.submit(send), false);
+    online = true;
+    assert.equal(await draft.submit(send), true);
+    assert.deepEqual(asked, [key, key, key]);
+    assert.ok(sent.length === 3 && sent.every(file => file === sent[0]));
+    assert.deepEqual(created, [{ requestId: key, description: "More words" }]);
+  } finally { draft.dispose(); }
 });
 
 test("a send without news says so after a while, keeps its key and ends clean", async context => {
@@ -387,7 +417,7 @@ test("a send without news says so after a while, keeps its key and ends clean", 
   draft.dispose();
 });
 
-test("an uncertain create with a partly recorded upload retries frozen files, annotations and cover order", async () => {
+test("an uncertain create retries frozen files, annotations and cover order, and asks before sending again", async () => {
   let preparations = 0;
   const draft = new DisposableTicketDraft("original-project" as Id<"projects">, {
     prepareImage: async file => { preparations++; return file; },
@@ -406,34 +436,26 @@ test("an uncertain create with a partly recorded upload retries frozen files, an
   draft.setDescription("Original description [1]");
   const before = draft.getSnapshot();
   const stored = new Map<string, string>();
-  const receipts: Awaited<ReturnType<NonNullable<Parameters<typeof draft.submit>[0]["uploadMedia"]>>> = [];
   const declarations: unknown[] = [];
+  const sends: Array<{ resumed: boolean; keys: string[] }> = [];
   let creates = 0;
   const deps: Parameters<typeof draft.submit>[0] = {
-    token: "token",
+    cancelUploadIntent: async () => assert.fail("An unknown outcome keeps its intent"),
     createUploadIntent: async args => {
       declarations.push(args);
       return {
-        intentId: "intent" as Id<"uploadIntents">, secret: "secret",
-        uploadedFiles: receipts.map(file => ({ ...file, url: file.ufsUrl })),
+        intentId: "intent" as Id<"uploadIntents">, secret: "secret", resumed: declarations.length > 1,
+        files: args.files.map((file, index) => ({ ...file, key: `stored-${index}`, grant: "grant" })),
       };
     },
-    uploadMedia: async (_route, { files }) => {
-      const firstUpload = receipts.length === 0;
-      if (firstUpload) {
-        assert.deepEqual(await Promise.all(files.map(file => file.text())), ["reviewed", "A", "B"]);
-        assert.equal(files[0], before.items[0].file);
-        assert.deepEqual(files.slice(1).map(file => file.name), ["Payment-2-1.png", "Payment-3-1.png"]);
-      } else {
-        assert.deepEqual(await Promise.all(files.map(file => file.text())), ["reviewed", "A"]);
-      }
-      const uploaded = await Promise.all(files.map(async file => {
-        const key = file.name;
-        stored.set(key, await file.text());
-        return { key, name: file.name, size: file.size, type: file.type, ufsUrl: `https://fixture.invalid/${key}`, url: `https://fixture.invalid/${key}`, appUrl: `https://fixture.invalid/${key}`, customId: null, fileHash: key, serverData: null };
-      }));
-      receipts.push(...firstUpload ? [uploaded[2]] : uploaded);
-      return uploaded;
+    uploadMedia: async (files, { resumed }) => {
+      assert.deepEqual(await Promise.all(files.map(({ file }) => file.text())), ["reviewed", "A", "B"]);
+      assert.equal(files[0].file, before.items[0].file);
+      assert.deepEqual(files.slice(1).map(({ file }) => (file as File).name), ["Payment-2-1.png", "Payment-3-1.png"]);
+      assert.deepEqual(files.map(({ target }) => target.name), files.map(({ file }) => (file as File).name));
+      sends.push({ resumed, keys: files.map(({ target }) => target.key) });
+      for (const { file, target } of files) stored.set(target.key, await file.text());
+      return files.map(({ target }) => ({ key: target.key, receipt: `receipt-${target.key}` }));
     },
     createTicket: async args => {
       assert.equal(args.requestId, before.idempotencyKey);
@@ -462,6 +484,8 @@ test("an uncertain create with a partly recorded upload retries frozen files, an
   assert.equal(await draft.submit(deps), true);
   assert.equal(draft.getSnapshot().retryLocked, false);
   assert.equal(preparations, 2);
+  const keys = ["stored-0", "stored-1", "stored-2"];
+  assert.deepEqual(sends, [{ resumed: false, keys }, { resumed: true, keys }]);
   assert.equal(declarations.length, 2);
   assert.deepEqual(declarations[0], declarations[1]);
   assert.equal(draft.lastSubmittedId, "recorded-ticket");
@@ -474,15 +498,11 @@ for (const mediaEnabled of [true, false]) {
     draft.setRoutingClassification({ product: "retired", restricted: false });
     const requestKey = draft.getSnapshot().idempotencyKey;
     let cancellations = 0;
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = async () => {
-      cancellations++;
-      return Response.json({ ok: true, state: "queued", jobIds: [] });
-    };
     let failure: unknown = new Error("Response lost");
     const submit = {
       ...deps,
       mediaEnabled,
+      cancelUploadIntent: async () => { cancellations++; return { state: "queued" as const }; },
       createTicket: async () => { if (failure) throw failure; return "created-ticket" as Id<"tickets">; },
     };
     try {
@@ -506,7 +526,6 @@ for (const mediaEnabled of [true, false]) {
       assert.equal(await draft.submit(submit), true);
       assert.equal(draft.lastSubmittedId, "created-ticket");
     } finally {
-      globalThis.fetch = originalFetch;
       draft.dispose();
     }
   });

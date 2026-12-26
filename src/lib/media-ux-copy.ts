@@ -1,6 +1,7 @@
 import type { Language } from "@/lib/i18n";
 import type { Annotation } from "@/lib/types";
 import { IMAGE_SOURCE_BYTES } from "../../shared/image-limits";
+import { isMediaType } from "../../shared/media-policy";
 import { MEDIA_POLICY } from "../../shared/ticket-contracts";
 
 export const MEDIA_IMAGE_LIMIT = MEDIA_POLICY.image.maxCount;
@@ -228,7 +229,7 @@ export function partitionMediaFiles(
   let videoCount = existing.filter((item) => item.isVideo).length;
 
   for (const file of files) {
-    const isVideo = file.type.startsWith("video/");
+    const isVideo = file.type.startsWith("video/") && isMediaType(file.type);
     const isImage = file.type.startsWith("image/");
     if (!isVideo && !isImage) {
       rejected.push({ file, code: "imageVideoOnly" });

@@ -106,14 +106,13 @@ export function architectureErrors(root: string, sources: Map<string, string>, a
         const to = resolved ? local(resolved) : `external:${edge.spec}`;
         const generatedType = edge.typeOnly && /^convex\/_generated\/(api|dataModel|server)\.d\.ts$/.test(to);
         let rule: string | undefined;
-        if (from.startsWith("shared/") && /^(convex|server|src|scripts)\//.test(to) && !generatedType) rule = "shared boundary";
+        if (from.startsWith("shared/") && /^(convex|src|scripts)\//.test(to) && !generatedType) rule = "shared boundary";
         if (from.startsWith("shared/") && /^(react(?:\/|$)|convex\/react)/.test(edge.spec)) rule = "shared runtime";
-        if (from.startsWith("src/") && /^(server|scripts|api|convex)\//.test(to) && !generatedType
+        if (from.startsWith("src/") && /^(scripts|convex)\//.test(to) && !generatedType
           && !(adapter(from) && /^convex\/_generated\/api\./.test(to))) rule = "browser boundary";
         if (from.startsWith("src/") && /^convex\/(react|browser|server)(\/|$)/.test(edge.spec) && !edge.typeOnly && (!adapter(from) || edge.reexport)) rule = "browser adapter";
-        if (from.startsWith("convex/") && /^(src|server)\//.test(to)) rule = "Convex boundary";
-        if (/^(api|server)\//.test(from) && to.startsWith("src/")) rule = "server boundary";
-        // The page Worker is a small program of its own: it may use shared code and nothing else, no package either.
+        if (from.startsWith("convex/") && /^(src|scripts)\//.test(to)) rule = "Convex boundary";
+        // Each Worker is a small program of its own: it may use shared code and nothing else, no package either.
         if (from.startsWith("workers/") && !/^(shared|workers)\//.test(to)) rule = "Worker boundary";
         if (!from.startsWith("workers/") && to.startsWith("workers/") && !edge.typeOnly) rule = "Worker boundary";
         if (from.startsWith("scripts/") && edge.spec === "convex/browser" && !edge.typeOnly && !SCRIPT_TRANSPORTS.has(from)) rule = "use connectTickets from scripts/ticket/sdk.ts";
@@ -130,7 +129,7 @@ export function architectureErrors(root: string, sources: Map<string, string>, a
 }
 
 export function checkArchitecture(root: string) {
-  const sources = new Map(["shared", "src", "convex", "server", "api", "scripts", "workers"].flatMap(dir => sourceFiles(resolve(root, dir)))
+  const sources = new Map(["shared", "src", "convex", "scripts", "workers"].flatMap(dir => sourceFiles(resolve(root, dir)))
     .map(file => [file, readFileSync(file, "utf8")]));
   // Generated modules are terminal transport contracts, not application entry points.
   for (const file of readdirSync(resolve(root, "convex/_generated"))) {
@@ -328,9 +327,6 @@ export const PUBLIC_REGISTRATIONS: Record<string, string> = {
   "tickets.ts:updateUrgencyScore": "staffMutation",
   "uploads.ts:cancelUploadIntent": "actorMutation",
   "uploads.ts:createUploadIntent": "actorMutation",
-  "uploads.ts:legacyTransportAvailable": "legacyUploadTransportQuery",
-  "uploads.ts:recordUploadedFile": "trustedCallbackMutation",
-  "uploads.ts:validateUploadIntent": "actorQuery",
 };
 
 /** Purpose-labelled policies may appear only where the manifest pins them. */

@@ -69,7 +69,7 @@ test("UX-041 Project key example only for valid normalized keys", () => {
 });
 
 test("UX-043/044 state totals reconcile across kinds", () => {
-  const totals = stateTotals({ "cancellation:failed": 2, "ticket_purge:failed": 1, "intent_expiry:pending": 4, "rejected_upload:completed": 7 });
+  const totals = stateTotals({ "cancellation:failed": 2, "ticket_purge:failed": 1, "intent_expiry:pending": 4, "intent_expiry:completed": 7 });
   assert.deepEqual(totals, { pending: 4, running: 0, completed: 7, failed: 3, superseded: 0 });
 });
 

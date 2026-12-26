@@ -7,6 +7,7 @@ import { internalJobMutation, internalJobQuery, actorQuery, staffQuery, ownerMut
 import { JOB_POLICY, SWEEP_LIMIT, AUDIT_BATCH, ARCHIVE_RETENTION_MS, createMediaJob, currentAttempt, logSettlement, patchMediaJob, emptyJobCounts } from "./domain/media_jobs";
 import { MAX_MEDIA_FILES } from "../shared/media-policy";
 import { reserveIntentAssets, requireOwnedUploadIntent } from "./domain/media";
+import { mediaFilesHost } from "./domain/media_files";
 import { tombstoneTicketRequests } from "./domain/requests";
 import { retireTicketPages } from "./domain/pages";
 import { settlePurgedTicket } from "./domain/shop_rewards";
@@ -43,7 +44,7 @@ export const progress = actorQuery({
 
 export const claim = internalJobMutation({
   name: "retention:claim", args: { jobId: v.id("mediaJobs") },
-  handler: async (ctx, args): Promise<(Doc<"mediaJobs"> & { verifyKeys: string[] }) | null> => {
+  handler: async (ctx, args): Promise<Doc<"mediaJobs"> | null> => {
     if (!await hasLegacyAccess(ctx)) return null;
     const job = await ctx.db.get(args.jobId);
     if (!job) return null;
@@ -63,15 +64,13 @@ export const claim = internalJobMutation({
     const leaseId = crypto.randomUUID();
     const leaseExpiresAt = now + JOB_POLICY.leaseMs;
     await patchMediaJob(ctx, job, { state: "running", attempt, leaseId, leaseStartedAt: now, leaseExpiresAt, updatedAt: now });
-    const verifyKeys: string[] = [];
     for (const key of job.keys) {
       const asset = await ctx.db.query("mediaAssets").withIndex("by_key", q => q.eq("key", key)).unique();
       if (!asset || asset.jobId !== job._id || (asset.lifecycle !== "deleting" && asset.lifecycle !== "deleted")) {
         return await failJob(ctx, (await ctx.db.get(job._id))!, "ownership_conflict");
       }
-      if (asset.source === "staff" && !asset.ticketId) verifyKeys.push(key);
     }
-    return { ...job, state: "running", attempt, leaseId, leaseExpiresAt, verifyKeys };
+    return { ...job, state: "running", attempt, leaseId, leaseExpiresAt };
   },
 });
 
@@ -87,7 +86,7 @@ export const mayStartProviderCall = internalJobQuery({
 export const checkpoint = internalJobMutation({
   name: "retention:checkpoint", args: { ...fenceArgs, key: v.string(), outcome: v.union(
     v.literal("deleted"), v.literal("absent_verified"), v.literal("failed_retryable"), v.literal("failed_permanent"),
-    v.literal("unknown"), v.literal("not_configured"), v.literal("ownership_unverified")) },
+    v.literal("unknown"), v.literal("not_configured")) },
   handler: async (ctx, args) => {
     if (!await hasLegacyAccess(ctx)) return false;
     const job = await ctx.db.get(args.jobId);
@@ -105,7 +104,7 @@ export const checkpoint = internalJobMutation({
       return true;
     }
     const attempt = args.outcome === "not_configured" ? job.attempt - 1 : job.attempt;
-    const permanent = args.outcome === "failed_permanent" || args.outcome === "ownership_unverified";
+    const permanent = args.outcome === "failed_permanent";
     const availableAt = now + Math.min(JOB_POLICY.maxBackoffMs, JOB_POLICY.backoffMs * 2 ** Math.max(0, attempt - 1));
     const exhausted = attempt >= job.maxAttempts;
     const state = permanent || exhausted ? "failed" : "pending";
@@ -297,8 +296,7 @@ export const health = staffQuery({
     }
     const oldest = await ctx.db.query("mediaJobs").withIndex("by_state_created", q => q.eq("state", "pending")).first();
     return { counts, oldestPendingAt: oldest?.createdAt ?? null,
-      configuration: { uploadThingToken: Boolean(process.env.UPLOADTHING_TOKEN),
-        callbackSecret: Boolean(process.env.UPLOAD_CALLBACK_SECRET), mediaCleanupEnabled: process.env.MEDIA_CLEANUP_ENABLED === "true" } };
+      configuration: { storage: mediaFilesHost() !== null, mediaCleanupEnabled: process.env.MEDIA_CLEANUP_ENABLED === "true" } };
   },
 });
 

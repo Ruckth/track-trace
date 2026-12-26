@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useAccessToken } from "@/app/adapter";
 import { useI18n } from "@/lib/i18n";
 
-/** Staff credentials are sent only to the deployment's authenticated bytes route. */
+/** The sign-in goes only to the app's own host, which asks Convex for every look. */
 export function CaptureScreenshot({ url, expiresAt, index }: { url: string; expiresAt: number; index: number }) {
   const token = useAccessToken();
   const { t } = useI18n();

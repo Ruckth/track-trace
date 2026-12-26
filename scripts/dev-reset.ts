@@ -5,8 +5,9 @@ import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { parse } from "dotenv";
 import AdmZip from "adm-zip";
-import { POST_CLEAR_BLOCKED, POST_CLEAR_STAGES, reset, resume, type Manifest, type ResetBackend, type ResetConfig } from "./dev-reset/core";
-import { fakeResetProvider, uploadthingResetProvider } from "./dev-reset/provider";
+import { POST_CLEAR_BLOCKED, POST_CLEAR_STAGES, reset, resume, STORAGE_SETTINGS, type Manifest, type ResetBackend, type ResetConfig } from "./dev-reset/core";
+import { workerHost } from "../convex/domain/worker_host";
+import { fakeResetProvider, workerResetProvider } from "./dev-reset/provider";
 import { seedAsOwner } from "./dev-reset/session";
 import { readSnapshot } from "./dev-reset/snapshot";
 import { localResetTarget, validateDevelopmentTarget } from "./dev-reset-target.mjs";
@@ -15,7 +16,7 @@ import { parseEnvironment, runDevelopment, validatePasswords, verifyDeploymentUr
 import { ConvexTicketRemote, type SessionTokens } from "./ticket/remote";
 import { googleLoopbackSignIn } from "./ticket/google-login";
 
-const USAGE = "RESET_USAGE: inspect | execute --confirm exact-name --expect inspect-manifest | resume --confirm exact-name --expect run-manifest | env-set MEDIA_CLEANUP_ENABLED true|false | env-remove UPLOADTHING_TOKEN [--target local|development]";
+const USAGE = "RESET_USAGE: inspect | execute --confirm exact-name --expect inspect-manifest | resume --confirm exact-name --expect run-manifest | env-set MEDIA_CLEANUP_ENABLED true|false | env-remove MEDIA_FILES_SECRET|UPLOADTHING_TOKEN [--target local|development]";
 /** Disposable rehearsal only: the loopback fixture Owner (convex/local_identity.ts). */
 const LOCAL_OWNER_SUBJECT = "local-fixture-owner";
 
@@ -25,7 +26,7 @@ async function main() {
   const envCommand = mode === "env-set" || mode === "env-remove";
   if ((!envCommand && (positionals.length > 1 || !["inspect", "execute", "resume"].includes(mode)))
     || (mode === "env-set" && (positionals.length !== 3 || positionals[1] !== "MEDIA_CLEANUP_ENABLED" || !["true", "false"].includes(positionals[2])))
-    || (mode === "env-remove" && (positionals.length !== 2 || positionals[1] !== "UPLOADTHING_TOKEN"))
+    || (mode === "env-remove" && (positionals.length !== 2 || !STORAGE_SETTINGS.includes(positionals[1])))
     || (values.target && !["local", "development"].includes(values.target))) throw new Error(USAGE);
   const local = values.target === "local";
   const config: ResetConfig = JSON.parse(readFileSync(resolve(import.meta.dirname, "dev-reset.config.json"), "utf8"));
@@ -65,10 +66,12 @@ async function main() {
     console.log(JSON.stringify({ target, command: mode, variable: positionals[1] }));
     return;
   }
+  // Both write them: `execute` after clearing, `resume` when the run stopped before that.
+  if (!local && (mode === "execute" || mode === "resume") && !workerHost(process.env.DEV_RESET_MEDIA_FILES_URL, process.env.DEV_RESET_MEDIA_FILES_SECRET)) throw new Error("RESET_PROVIDER_NOT_CONFIGURED");
   const provider = local ? fakeResetProvider() : mode === "execute"
-    ? uploadthingResetProvider(process.env.DEV_RESET_UPLOADTHING_TOKEN ?? settings.UPLOADTHING_TOKEN, config.uploadthingAppId)
+    ? workerResetProvider(process.env.DEV_RESET_MEDIA_FILES_URL, process.env.DEV_RESET_MEDIA_FILES_SECRET)
     // Inspection and resume never call the provider.
-    : { kind: "uploadthing" as const, appId: async () => "", ownedKeys: async () => new Set<string>(), delete: async () => ({ outcome: "unknown" as const }) };
+    : { kind: "worker" as const, verify: async () => {}, owns: () => false, delete: async () => ({ outcome: "unknown" as const }) };
   const remote = new ConvexTicketRemote();
   async function environment() {
     // Agent-mode CLIs list names only unless values are requested explicitly.
@@ -97,22 +100,18 @@ async function main() {
     },
     async push() { await cli(["dev", "--once", "--typecheck", "disable"]); },
     async configure() {
-      const token = process.env.DEV_RESET_UPLOADTHING_TOKEN ?? settings.UPLOADTHING_TOKEN;
-      const callback = process.env.DEV_RESET_CALLBACK_SECRET || randomBytes(32).toString("base64url");
-      // The HTTP runtime must receive this same value; retain it privately, never print it.
       // Development identity settings (Google client, redirect origins, sender, Owner
       // subject) are operator settings checked before clearing; the disposable
       // rehearsal configures its loopback fixture Owner here instead.
-      const variables = { MEDIA_CLEANUP_ENABLED: "false", UPLOAD_CALLBACK_SECRET: callback,
-        ...(local ? { LOCAL_FIXTURES_ENABLED: "true", OWNER_BOOTSTRAP_GOOGLE_SUBJECT: LOCAL_OWNER_SUBJECT } : { LOCAL_FIXTURES_ENABLED: "false", UPLOADTHING_TOKEN: token! }) };
+      const variables = { MEDIA_CLEANUP_ENABLED: "false",
+        ...(local ? { LOCAL_FIXTURES_ENABLED: "true", OWNER_BOOTSTRAP_GOOGLE_SUBJECT: LOCAL_OWNER_SUBJECT } : { LOCAL_FIXTURES_ENABLED: "false", MEDIA_FILES_URL: process.env.DEV_RESET_MEDIA_FILES_URL!, MEDIA_FILES_SECRET: process.env.DEV_RESET_MEDIA_FILES_SECRET! }) };
       function writeEnv(name: string, values: Record<string, string>) {
         writeFileSync(resolve(directory, name), Object.entries(values).map(([key, value]) => `${key}=${JSON.stringify(value)}`).join("\n") + "\n", { mode: 0o600 });
       }
       writeEnv("backend.env", variables);
-      writeEnv("runtime.env", { ...variables, CONVEX_URL: url });
       writeEnv("web.env", { VITE_CONVEX_URL: url, VITE_CONVEX_SITE_URL: local ? `http://127.0.0.1:${loadPorts().CONVEX_SITE_PORT}` : url.replace(/\.cloud$/, ".site") });
       await cli(["env", "set", "--force", "--from-file", resolve(directory, "backend.env")]);
-      console.log("HTTP configuration: private runtime.env. Browser configuration: web.env (VITE_ variables only). Values are never printed.");
+      console.log("Browser configuration: web.env (VITE_ variables only). Values are never printed.");
     },
     async bootstrapOwner() {
       const googleSubject = (await environment()).OWNER_BOOTSTRAP_GOOGLE_SUBJECT?.trim();
@@ -178,7 +177,7 @@ async function main() {
     rmSync(resolve(directory, "empty.zip"), { force: true });
   }
   console.log(JSON.stringify({ target, stage: manifest.stage, counts: manifest.counts, media: manifest.media, manifest: resolve(directory, "manifest.json"), unresolved: manifest.unresolved.length }));
-  if (mode !== "inspect") console.log("Domain checks passed. Keep MEDIA_CLEANUP_ENABLED=false until browser, CLI, trusted uploads, cancellation/expiry and retention checks in docs/dev-reset.md pass. The tool never enables cleanup.");
+  if (mode !== "inspect") console.log("Domain checks passed. Keep MEDIA_CLEANUP_ENABLED=false until browser, CLI, uploads, cancellation/expiry and retention checks in docs/dev-reset.md pass. The tool never enables cleanup.");
   // Retain snapshots and runtime configuration for diagnosis; no data rollback is promised.
 }
 main().catch(error => { console.error(error instanceof Error ? error.message : "RESET_FAILED"); process.exitCode = 1; });

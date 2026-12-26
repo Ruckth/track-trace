@@ -11,6 +11,7 @@ import { requireRoutingStaff } from "./routing_identity";
 import { legacyMediaEnabled } from "../pilot_access";
 import { requireUsableProject } from "./projects";
 import { stepSummary, type StepSummary } from "./step_summary";
+import { withAddresses } from "./media_files";
 
 type PublicTag = Pick<Doc<"ticketTags">, "_id" | "name" | "color">;
 
@@ -70,9 +71,10 @@ export function ticketSummary(row: Doc<"tickets">, tags: PublicTag[], role: Read
   };
 }
 
-export function ticketDetail(row: Doc<"tickets">, tags: PublicTag[], role: ReadRole, steps?: StepSummary) {
+/** Everything about one Ticket for the person who asks. Its files open only for them. */
+export async function ticketDetail(ctx: { actor: { role: ReadRole }; session: { _id: Id<"sessionAdmissions"> } }, row: Doc<"tickets">, tags: PublicTag[], steps?: StepSummary) {
   if (row.lifecycle === "purging") throw new Error("TICKET_UNAVAILABLE");
-  const mediaEnabled = legacyMediaEnabled();
+  const { role } = ctx.actor, mediaEnabled = legacyMediaEnabled();
   return {
     _id: row._id, _creationTime: row._creationTime, projectId: row.projectId, projectKey: row.projectKey,
     ticketNumber: row.ticketNumber, version: row.version, title: row.title, description: row.description,
@@ -87,7 +89,7 @@ export function ticketDetail(row: Doc<"tickets">, tags: PublicTag[], role: ReadR
     ...(row.archivedAt === undefined ? {} : { archivedAt: row.archivedAt }),
     createdAt: row.createdAt, updatedAt: row.updatedAt,
     ...(mediaEnabled && row.replyMediaKeys?.length ? { replyMediaKeys: row.replyMediaKeys } : {}),
-    media: mediaEnabled ? row.media : [],
+    media: mediaEnabled ? await withAddresses(row.media, ctx.session._id, row._id) : [],
     annotations: mediaEnabled ? row.annotations : [],
   };
 }
@@ -156,7 +158,7 @@ export const pageTicketDetails = {
   handler: async (ctx: Parameters<typeof pageTicketRows.handler>[0], args: Parameters<typeof pageTicketRows.handler>[1]) => {
     const result = await pageTicketRows.handler(ctx, args);
     const resolveTags = ticketTagResolver(ctx);
-    return { ...result, page: await Promise.all(result.page.map(async row => ticketDetail(row, await resolveTags(row), ctx.actor.role))) };
+    return { ...result, page: await Promise.all(result.page.map(async row => await ticketDetail(ctx, row, await resolveTags(row)))) };
   },
 };
 

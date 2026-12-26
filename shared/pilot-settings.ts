@@ -10,10 +10,8 @@ export const pilotEnvironmentKeys = [
   "TICKET_PILOT_IDENTITY_SENDER",
   "TICKET_RETENTION_HOLD",
   "MEDIA_CLEANUP_ENABLED",
-  "UPLOADTHING_TOKEN",
-  "UPLOADTHING_SECRET",
-  "UPLOADTHING_APP_ID",
-  "UPLOAD_CALLBACK_SECRET",
+  "MEDIA_FILES_URL",
+  "MEDIA_FILES_SECRET",
   "APP_PASSWORD",
   "T3_DOCTOR_ENABLED",
   "T3_DOCTOR_ISSUANCE_ENABLED",
@@ -55,8 +53,7 @@ export function readPilotSettings(env: Environment) {
     || (traffic === "closed" && (invitations !== "false" || identitySender !== "false"))
     || (invitations === "true" && identitySender !== "true")
     || env.MEDIA_CLEANUP_ENABLED !== "false"
-    || env.UPLOADTHING_TOKEN !== undefined || env.UPLOADTHING_SECRET !== undefined || env.UPLOADTHING_APP_ID !== undefined
-    || env.UPLOAD_CALLBACK_SECRET !== undefined || env.APP_PASSWORD !== undefined
+    || env.MEDIA_FILES_URL !== undefined || env.MEDIA_FILES_SECRET !== undefined || env.APP_PASSWORD !== undefined
     || (env.LOCAL_FIXTURES_ENABLED !== undefined && env.LOCAL_FIXTURES_ENABLED !== "false")) return null;
   return { epoch, previousEpoch, manifestDigest, traffic, invitations: invitations === "true", identitySender: identitySender === "true" };
 }

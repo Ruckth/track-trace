@@ -4,7 +4,10 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { prepareTicketImages } from "../scripts/ticket/images";
+import { prepareTicketImages, ticketImages } from "../scripts/ticket/images";
+import { makeGrant, receiptMatches } from "../shared/media-pass";
+import { validatePreparedRaster } from "../shared/node/validate-raster";
+import { MEDIA_SECRET, newMediaKey, startAppWorker } from "./app-worker-host";
 import { TicketCliError } from "../scripts/ticket/errors";
 
 test("image inputs decode local files and HTTPS links and preserve the displayed dimensions", async () => {
@@ -43,21 +46,39 @@ test("image inputs reject unsafe links, unsupported files, and more than ten ima
   await rejects(Array.from({ length: 11 }, (_, index) => `https://images.example.com/${index}.png`), "IMAGE_LIMIT_EXCEEDED");
 });
 
-test("the staff upload adapter uses an injected provider and never exposes provider error details", async () => {
-  const { UploadThingTicketImages } = await import("../scripts/ticket/images");
+test("the staff CLI sends prepared images through the app Worker with a small picture each, and a retry asks first", async () => {
+  const host = await startAppWorker();
+  try {
+    const file = new File([await sharp({ create: { width: 1440, height: 1080, channels: 3, background: "#587" } }).webp().toBuffer() as Buffer<ArrayBuffer>], "fixture.webp", { type: "image/webp" });
+    const key = newMediaKey();
+    const target = { key, name: file.name, size: file.size, type: file.type, grant: await makeGrant(MEDIA_SECRET, { key, size: file.size, type: file.type, until: Math.floor(Date.now() / 1000) + 600 }) };
+    const [stored] = await ticketImages.send([{ target, file }], { host: host.url, resumed: false });
+    assert.equal(stored.key, key);
+    assert.ok(await receiptMatches(MEDIA_SECRET, key, stored.receipt));
+    assert.deepEqual(await host.names(), [`media/${key}/file`, `media/${key}/small`]);
+    const { width, height } = await sharp(Buffer.from(await (await host.bucket.get(`media/${key}/small`))!.arrayBuffer())).metadata();
+    assert.deepEqual([width, height], [213, 160]);
+    assert.deepEqual(await ticketImages.send([{ target, file }], { host: host.url, resumed: true }), [stored]);
+  } finally { await host.stop(); }
+});
+
+test("a failed CLI send says whether the store refused the image and never exposes error details", async context => {
+  const originalFetch = globalThis.fetch;
   const file = new File(["image"], "fixture.png", { type: "image/png" });
-  const adapter = new UploadThingTicketImages("fake-token", token => {
-    assert.equal(token, "fake-token");
-    return { uploadFiles: async files => {
-      assert.deepEqual(files, [file]);
-      return [{ data: { key: "fake-key", name: file.name, size: file.size, type: file.type, ufsUrl: "https://fixture.invalid/image.png" } }];
-    } };
-  });
-  assert.deepEqual(await adapter.upload([file]), [{ key: "fake-key", name: file.name, size: file.size, type: file.type, url: "https://fixture.invalid/image.png" }]);
-  const failed = new UploadThingTicketImages("fake-token", () => ({ uploadFiles: async () => { throw new Error("secret-key https://private.invalid token Ticket content"); } }));
-  await assert.rejects(failed.upload([file]), error => error instanceof TicketCliError && !/secret-key|private.invalid|Ticket content/.test(error.message));
-  const misconfigured = new UploadThingTicketImages("fake-token", () => { throw new Error("secret config"); });
-  await assert.rejects(misconfigured.upload([file]), error => error instanceof TicketCliError && error.code === "UPLOAD_NOT_CONFIGURED" && !error.message.includes("secret config"));
+  const files = [{ file, target: { key: "a".repeat(32), name: file.name, size: file.size, type: file.type, grant: "private-grant" } }];
+  const failed = (pattern: RegExp) => (error: unknown) => error instanceof TicketCliError && pattern.test(error.message)
+    && /same --request-id/.test(error.message) && !/private|Ticket content/.test(error.message);
+  try {
+    globalThis.fetch = async () => new Response("private Ticket content", { status: 403 });
+    await assert.rejects(ticketImages.send(files, { host: "https://private.invalid", resumed: false }), failed(/did not accept/));
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    globalThis.fetch = async () => { throw new Error("private-grant https://private.invalid Ticket content"); };
+    let settled = false;
+    const sending = assert.rejects(ticketImages.send(files, { host: "https://private.invalid", resumed: false }), failed(/outcome is unknown/)).finally(() => { settled = true; });
+    // The sender waits between tries; no real time passes here.
+    while (!settled) { await new Promise(resolve => setImmediate(resolve)); context.mock.timers.tick(10_000); }
+    await sending;
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test("normalization fits Full HD, respects EXIF rotation and removes capture metadata", async () => {
@@ -84,10 +105,9 @@ test("small text and transparent edges survive the selected encoding",async()=>{
   assert(output.size<=png.byteLength);
 });
 
-test("provider callback validates decoded pixels and metadata from bounded provider bytes",async()=>{
-  const {validStoredImage}=await import("../server/validate-upload-image");
+test("prepared bytes are checked against their type, decoded pixels and metadata",async()=>{
   const image=sharp({create:{width:20,height:10,channels:3,background:"#587"}});
-  const check=async(bytes:Buffer,type:string) => validStoredImage({key:"owned",ufsUrl:"https://demo.ufs.sh/f/owned",size:bytes.length,type},async()=>new Response(new Uint8Array(bytes)));
+  const check=async(bytes:Buffer,type:string) => await validatePreparedRaster(new Uint8Array(bytes)).catch(() => undefined) === type;
   const png=await image.clone().png().toBuffer();
   assert(await check(png,"image/png"));
   assert.equal(await check(png,"image/webp"),false);
@@ -232,14 +252,14 @@ async function heicFixture() {
 }
 
 // ---------------------------------------------------------------------------
-// Staff CLI and provider callback byte verification
+// Staff CLI and byte verification
 
 test("the staff CLI converts HEIC on macOS and verifies every prepared file before upload", async () => {
   const directory = await mkdtemp(join(tmpdir(), "ticket-cli-images-"));
   try {
     const photo = join(directory, "photo.jpg");
     await writeFile(photo, await photoJpeg(640, 480));
-    // Retries prepare byte-identical files, so recorded uploads match the retry.
+    // Retries prepare byte-identical files, so stored uploads match the retry.
     const [first, second] = [await prepareTicketImages([photo]), await prepareTicketImages([photo])];
     assert.deepEqual(Buffer.from(await first[0].arrayBuffer()), Buffer.from(await second[0].arrayBuffer()));
 
@@ -260,11 +280,16 @@ test("the staff CLI converts HEIC on macOS and verifies every prepared file befo
   }
 });
 
-test("provider callback rejects stored bytes with comments, vendor records, trailing bytes or a non-image icon", async () => {
-  const { validStoredImage } = await import("../server/validate-upload-image");
+test("bytes with comments, vendor records, trailing bytes or a non-image icon are refused, here and by the Worker's check", async () => {
+  const { assertPreparedRaster } = await import("../shared/raster-structure");
   const { concat, icon, pngChunk, withJpegSegment, withPngChunk } = await import("./fixtures/rasters");
-  const check = (bytes: Uint8Array, type: string) =>
-    validStoredImage({ key: "owned", ufsUrl: "https://demo.ufs.sh/f/owned", size: bytes.length, type }, async () => new Response(Buffer.from(bytes)));
+  const check = async (bytes: Uint8Array, type: string) => {
+    const decoded = await validatePreparedRaster(new Uint8Array(bytes)).catch(() => undefined);
+    let structure: string | undefined;
+    try { structure = assertPreparedRaster(bytes).type; } catch { /* Refused. */ }
+    assert.equal(structure, decoded, "the Worker, which cannot decode, agrees");
+    return decoded === type;
+  };
   const jpeg = new Uint8Array(await sharp({ create: { width: 20, height: 10, channels: 3, background: "#587" } }).jpeg().toBuffer());
   const png = new Uint8Array(await sharp({ create: { width: 20, height: 10, channels: 3, background: "#587" } }).png().toBuffer());
   assert.equal(await check(jpeg, "image/jpeg"), true);

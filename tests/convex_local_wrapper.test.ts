@@ -145,9 +145,10 @@ test("local page publishing origins are exactly this checkout's Vite origins, se
   const { localAppOrigins, portsForSlot } = await import("../scripts/worktree-ports.mjs");
   assert.equal(localAppOrigins(portsForSlot(3)), "http://localhost:4033,http://127.0.0.1:4033");
   const dev = readFileSync(resolve(import.meta.dirname, "../scripts/dev.mjs"), "utf8");
-  assert.ok(dev.includes("Object.entries({ TICKET_APP_ORIGINS: localAppOrigins(ports), ...localPageFiles(ports) })"));
+  assert.ok(dev.includes("Object.entries({ TICKET_APP_ORIGINS: localAppOrigins(ports), ...localWorkerSettings(ports) })"));
   assert.ok(dev.includes('"scripts/convex-local.mjs", "env", "set", "--from-file", settings, "--force"'));
   assert.ok(readFileSync(resolve(import.meta.dirname, "../scripts/test-browser.mjs"), "utf8").includes("TICKET_APP_ORIGINS: localAppOrigins()"));
+  assert.ok(readFileSync(resolve(import.meta.dirname, "../scripts/test-browser.mjs"), "utf8").includes("...localWorkerSettings()"));
 });
 
 test("local wrapper uses the checkout's anonymous deployment identity after agent-mode setup", () => {

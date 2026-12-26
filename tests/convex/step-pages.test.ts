@@ -2,12 +2,13 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { VIEW_TTL_MS } from "../../convex/domain/pages";
+import { PAGE_WRITE_WINDOW_MS, VIEW_TTL_MS } from "../../convex/domain/pages";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
-import { PAGE_LIMITS, pageFormData, SPOT_STYLE } from "../../shared/ticket-pages";
+import { PAGE_LIMITS, pageFormData } from "../../shared/ticket-pages";
 import { parsePlanFile } from "../../shared/ticket-steps";
 import { identityTest } from "./identity-harness";
 import { modules } from "./modules";
+import { askPageView, installPageWorker, pageKey, pageWorker, passOf, WORKER } from "./page-worker-fixture";
 
 const SITE = "http://127.0.0.1:3213";
 const APP = "http://127.0.0.1:5173";
@@ -17,8 +18,9 @@ beforeEach(() => {
   vi.stubEnv("CONVEX_SITE_URL", SITE);
   vi.stubEnv("TICKET_APP_ORIGINS", APP);
   vi.stubEnv("MEDIA_CLEANUP_ENABLED", "false");
+  installPageWorker();
 });
-afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const HTML = '<!doctype html><link rel="stylesheet" href="a.css"><h1 id="total">Total</h1><p id="tax">Tax</p>';
 
@@ -27,8 +29,8 @@ async function fixture() {
   const seed = await t.mutation(internal.seed.install, {});
   const [staff, alice] = seed.sessions;
   const id = seed.tickets[1];
-  const row = (await t.run(ctx => ctx.db.get(id)))!;
-  const ticket = formatTicketNumber(row.ticketNumber, row.projectKey);
+  const doc = (await t.run(ctx => ctx.db.get(id)))!;
+  const ticket = formatTicketNumber(doc.ticketNumber, doc.projectKey);
   await t.mutation(api.steps.savePlan, { token: staff, ticket, ...parsePlanFile({ screens: { parts: ["Receipt", "Refund"] } }) });
   await t.mutation(api.steps.approve, { token: staff, id, revision: (await t.query(api.steps.forTicket, { token: staff, id }))!.revision });
   const publish = async (html = HTML, { key = html, audience = "staff" as string | null, token = staff } = {}) => {
@@ -39,9 +41,11 @@ async function fixture() {
   };
   const link = (target: string, pageId: Id<"ticketPages">, more: object = {}) => t.mutation(api.steps.update, { token: staff, ticket, updates: [{ target, state: "check" }], links: [{ kind: "page", pageId, path: "receipt.html", spot: "total", ...more }] });
   const open = (pageId: Id<"ticketPages">, token = staff, path = "receipt.html") => t.mutation(api.pages.openStaffPage, { token, id, pageId, path });
-  const get = (url: string) => t.raw.fetch(new URL(url).pathname, { method: "GET" });
-  const state = async (pageId: Id<"ticketPages">) => (await t.run(ctx => ctx.db.get(pageId)))?.state;
-  return { t, staff, alice, id, ticket, publish, link, open, get, state };
+  /** What the Worker is told when somebody uses the address. */
+  const ask = async (url: string) => (await askPageView(t, url)).status;
+  const row = async (pageId: Id<"ticketPages">) => (await t.run(ctx => ctx.db.get(pageId)))!;
+  const state = async (pageId: Id<"ticketPages">) => (await row(pageId)).state;
+  return { t, staff, alice, id, ticket, publish, link, open, ask, row, state };
 }
 
 test("a step page has no share link and never shows where customers or replies look", async () => {
@@ -66,36 +70,35 @@ test("staff open a step page inside the app for an hour; shared pages still refu
   await f.link("receipt.test", pageId);
   expect(await f.t.query(api.steps.links, { token: f.staff, id: f.id, part: "receipt", step: "test" })).toMatchObject([{ kind: "page", pageId, path: "receipt.html", spot: "total" }]);
   const url = (await f.open(pageId))!;
-  expect(url).toMatch(new RegExp(`^${SITE}/p/[A-Za-z0-9_-]{43}/receipt\\.html$`));
-  const page = await f.get(url);
-  expect(page.status).toBe(200);
-  expect(await page.text()).toBe(HTML + SPOT_STYLE);
-  expect(page.headers.get("content-security-policy")).toContain(`frame-ancestors ${APP}`);
-  expect(page.headers.get("content-security-policy")).toContain("sandbox allow-scripts;");
-  expect(page.headers.get("x-frame-options")).toBeNull();
-  expect(await (await f.get(url.replace("receipt.html", "a.css"))).text()).toBe("h1{color:red}");
+  expect(url).toMatch(new RegExp(`^${WORKER}/p/[A-Za-z0-9_-]{43}\\.[\\w-]+\\.[\\w-]+/receipt\\.html$`));
+  // The pass is believed for a minute without a question; it names the folder, an agent's page and the app as the only frame.
+  const { folder } = await f.row(pageId), pass = (await passOf(url))!;
+  expect(pass).toEqual({ folder, drawn: false, frames: [APP], until: Math.floor(Date.now() / 1000) + 60 });
+  expect(pageWorker.names(folder)).toEqual(["a.css", "receipt.html"]);
+  expect(pageWorker.text(`${folder}/receipt.html`)).toBe(HTML);
+  const view = await askPageView(f.t, url);
+  expect([view.status, await view.json()]).toEqual([200, { folder, entry: "receipt.html", drawn: false, frames: [APP] }]);
 
+  // A shared page may be framed by nobody, and never opens this way.
   const shared = await f.publish(HTML, { key: "shared", audience: null });
-  const open = await f.get(shared.url!);
-  expect(await open.text()).toBe(HTML);
-  expect([open.headers.get("x-frame-options"), open.headers.get("content-security-policy")?.includes("frame-ancestors 'none'")]).toEqual(["DENY", true]);
+  expect(await (await askPageView(f.t, shared.url!)).json()).toEqual({ folder: (await f.row(shared.pageId)).folder, entry: "receipt.html", drawn: false, frames: [] });
   expect(await f.open(shared.pageId)).toBeNull();
   expect(await f.open(pageId, f.staff, "other.html")).toBeNull();
 
   // Opening again soon reuses the address; later there is a new one, and the old one ends.
-  expect(await f.open(pageId)).toBe(url);
+  expect(pageKey((await f.open(pageId))!)).toBe(pageKey(url));
   vi.setSystemTime(Date.now() + VIEW_TTL_MS / 2 + 1);
   const next = (await f.open(pageId))!;
-  expect(next).not.toBe(url);
-  expect((await f.get(url)).status).toBe(200);
+  expect(pageKey(next)).not.toBe(pageKey(url));
+  expect(await f.ask(url)).toBe(200);
   vi.setSystemTime(Date.now() + VIEW_TTL_MS / 2);
-  expect((await f.get(url)).status).toBe(404);
-  expect((await f.get(next)).status).toBe(200);
+  expect(await f.ask(url)).toBe(404);
+  expect(await f.ask(next)).toBe(200);
   await f.open(pageId);
   expect(await f.t.run(ctx => ctx.db.query("ticketPageViews").collect())).toHaveLength(2);
   // Somebody who left staff loses the page at once.
   await f.t.run(async ctx => { const [view] = await ctx.db.query("ticketPageViews").collect(); await ctx.db.patch(view.staffId!, { status: "disabled" }); });
-  expect((await f.get(next)).status).toBe(404);
+  expect(await f.ask(next)).toBe(404);
 });
 
 test("a page leaves with the last step that shows it and may come back", async () => {
@@ -118,6 +121,56 @@ test("a page leaves with the last step that shows it and may come back", async (
   await expect(f.link("receipt.test", shared.pageId)).rejects.toThrow("STEP_PAGE_INVALID");
   await expect(f.link("receipt.test", second.pageId, { path: "a.css" })).rejects.toThrow("STEP_PAGE_INVALID");
   await expect(f.link("receipt.test", second.pageId, { spot: '"><script>' })).rejects.toThrow("STEP_PAGE_INVALID");
+});
+
+test("a retired page whose files were removed is sent again from the start", async () => {
+  vi.useFakeTimers();
+  const f = await fixture();
+  const first = await f.publish();
+  await f.link("receipt.test", first.pageId);
+  const second = await f.publish(HTML + "<p>new</p>");
+  await f.link("receipt.test", second.pageId);
+  const { folder } = await f.row(first.pageId);
+  const sweep = async () => { await f.t.mutation(internal.pages.reclaim, {}); await f.t.raw.finishAllScheduledFunctions(vi.runAllTimers); };
+  vi.stubEnv("MEDIA_CLEANUP_ENABLED", "true");
+  vi.setSystemTime(Date.now() + PAGE_WRITE_WINDOW_MS + 1);
+  // While the old files are being removed, nothing may be sent to their folder.
+  await f.t.mutation(internal.pages.reclaim, {});
+  expect(await f.publish()).toMatchObject({ status: 409, code: "PAGE_UPLOAD_BUSY" });
+  await f.t.raw.finishAllScheduledFunctions(vi.runAllTimers);
+  await sweep();
+  expect(pageWorker.names(folder)).toEqual([]);
+  expect(await f.row(first.pageId)).toMatchObject({ state: "revoked", files: [] });
+  expect(pageWorker.names((await f.row(second.pageId)).folder)).toEqual(["a.css", "receipt.html"]);
+
+  expect(await f.publish()).toMatchObject({ status: 201, pageId: first.pageId });
+  expect(pageWorker.names(folder)).toEqual(["a.css", "receipt.html"]);
+  await f.link("refund.test", first.pageId);
+  expect(await f.open(first.pageId)).toContain("/receipt.html");
+});
+
+test("files that went although the answer got lost are sent again", async () => {
+  vi.useFakeTimers();
+  const f = await fixture();
+  const first = await f.publish();
+  await f.link("receipt.test", first.pageId);
+  await f.link("receipt.test", (await f.publish(HTML + "<p>new</p>")).pageId);
+  const { folder } = await f.row(first.pageId);
+  vi.stubEnv("MEDIA_CLEANUP_ENABLED", "true");
+  vi.setSystemTime(Date.now() + PAGE_WRITE_WINDOW_MS + 1);
+  pageWorker.refuse = (_path, method) => {
+    if (method !== "DELETE") return undefined;
+    for (const name of pageWorker.names(folder)) pageWorker.bucket.delete(`${folder}/${name}`);
+    return 500;
+  };
+  await f.t.mutation(internal.pages.reclaim, {});
+  // The removal is not known to be done, so it stays to be done again.
+  await expect(f.t.raw.finishAllScheduledFunctions(vi.runAllTimers)).resolves.toBeUndefined();
+  pageWorker.working();
+  vi.stubEnv("MEDIA_CLEANUP_ENABLED", "false");
+  vi.setSystemTime(Date.now() + PAGE_WRITE_WINDOW_MS + 1);
+  expect(await f.publish()).toMatchObject({ status: 201, pageId: first.pageId });
+  expect(pageWorker.names(folder)).toEqual(["a.css", "receipt.html"]);
 });
 
 test("pages nobody linked make room; linked ones never do", async () => {

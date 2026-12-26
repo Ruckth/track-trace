@@ -6,7 +6,7 @@ import test from "node:test";
 import { architectureErrors, checkArchitecture, sourceFiles, checkPolicies } from "../scripts/check-arch";
 
 const root = resolve(import.meta.dirname, "..");
-const aliases = { "@/*": ["./src/*"], "@convex/*": ["./convex/*"], "@server/*": ["./server/*"] };
+const aliases = { "@/*": ["./src/*"], "@convex/*": ["./convex/*"], "@scripts/*": ["./scripts/*"] };
 function fixture(sources: Record<string, string>) {
   return architectureErrors(root, new Map(Object.entries(sources).map(([file, source]) => [resolve(root, file), source])), aliases);
 }
@@ -16,18 +16,15 @@ test("repository dependencies obey the architecture", () => assert.deepEqual(che
 test("negative fixtures reject every forbidden dependency, including aliases and re-exports", () => {
   const forbidden = [
     ["shared/x.ts", "convex/domain/x.ts", "../convex/domain/x"],
-    ["shared/x.ts", "server/x.ts", "../server/x"],
-    ["shared/x.ts", "src/x.ts", "@/x"],
     ["shared/x.ts", "scripts/x.ts", "../scripts/x"],
-    ["src/components/x.tsx", "server/x.ts", "@server/x"],
+    ["shared/x.ts", "src/x.ts", "@/x"],
+    ["src/components/x.tsx", "scripts/x.ts", "@scripts/x"],
     ["src/components/x.tsx", "convex/domain/x.ts", "@convex/domain/x"],
     ["src/components/x.tsx", "convex/functions.ts", "../../convex/functions"],
     ["convex/domain/x.ts", "src/x.ts", "@/x"],
-    ["convex/x.ts", "server/x.ts", "../server/x"],
-    ["api/x.ts", "src/x.ts", "../src/x"],
-    ["server/x.ts", "src/x.ts", "@/x"],
+    ["convex/x.ts", "scripts/x.ts", "../scripts/x"],
     ["workers/pages/x.ts", "convex/domain/x.ts", "../../convex/domain/x"],
-    ["workers/pages/x.ts", "server/x.ts", "../../server/x"],
+    ["workers/pages/x.ts", "scripts/x.ts", "../../scripts/x"],
     ["convex/x.ts", "workers/pages/x.ts", "../workers/pages/x"],
   ];
   for (const [from, to, spec] of forbidden) {
@@ -43,7 +40,7 @@ test("negative fixtures reject every forbidden dependency, including aliases and
   assert.deepEqual(fixture({ "scripts/report.ts": 'import { connectTickets } from "./ticket/sdk";', "scripts/ticket/sdk.ts": 'import { ConvexHttpClient } from "convex/browser"; export const connectTickets = 1;' }), []);
   // A barrel cannot conceal the server edge from a rendering consumer.
   assert.equal(fixture({ "src/components/x.tsx": 'import { x } from "@/lib/bridge";',
-    "src/lib/bridge.ts": 'export * from "@server/x";', "server/x.ts": 'export const x = 1;' }).length, 1);
+    "src/lib/bridge.ts": 'export * from "@scripts/x";', "scripts/x.ts": 'export const x = 1;' }).length, 1);
 });
 
 test("generated types and named adapter entry points pass while generated values in rendering fail", () => {
@@ -87,18 +84,18 @@ test("negative fixtures reject runtime, unresolved and generic constructor impor
 
 test("negative fixtures reject template, require, import-equals, glob and URL boundary bypasses", () => {
   for (const statement of [
-    'const x = import(`../../server/x`);',
-    'const x = require("../../server/x");',
-    'const x = require(`../../server/x`);',
-    'import x = require("../../server/x");',
-    'const x = import.meta.glob("../../server/**/*.ts");',
-    'const x = import.meta.glob(`../../server/**/*.ts`);',
-    'const x = import.meta.glob("/server/**/*.ts");',
+    'const x = import(`../../scripts/x`);',
+    'const x = require("../../scripts/x");',
+    'const x = require(`../../scripts/x`);',
+    'import x = require("../../scripts/x");',
+    'const x = import.meta.glob("../../scripts/**/*.ts");',
+    'const x = import.meta.glob(`../../scripts/**/*.ts`);',
+    'const x = import.meta.glob("/scripts/**/*.ts");',
     'const x = import.meta.glob("../../**/*.ts");',
-    'const x = import.meta.glob(["./*.tsx", "!./skip.tsx", "@server/**/*.ts"]);',
-    'const x = new URL("../../server/x.ts", import.meta.url);',
-    'const x = new URL(`../../server/x.ts`, import.meta.url);',
-  ]) assert.match(fixture({ "src/components/x.tsx": statement, "server/x.ts": "export const x = 1;" }).join("\n"), /browser boundary/, statement);
+    'const x = import.meta.glob(["./*.tsx", "!./skip.tsx", "@scripts/**/*.ts"]);',
+    'const x = new URL("../../scripts/x.ts", import.meta.url);',
+    'const x = new URL(`../../scripts/x.ts`, import.meta.url);',
+  ]) assert.match(fixture({ "src/components/x.tsx": statement, "scripts/x.ts": "export const x = 1;" }).join("\n"), /browser boundary/, statement);
 });
 
 test("negative fixtures reject nonliteral loaders, unresolvable subpaths and dynamic globs", () => {

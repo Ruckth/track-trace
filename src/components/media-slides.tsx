@@ -346,6 +346,7 @@ export function VideoSlide({
 }: SlideProps) {
   const { t } = useI18n();
   const videoRef = useRef<HTMLVideoElement>(null);
+  const poster = smallPictureUrl(item.url);
   const { failed, retryKey, retry, onLoaded, onFailed } = useMediaLoad(item, onLoadErrorChange);
   const effectiveAnnotate = annotateMode && !failed;
   const placement = usePinPosition<HTMLButtonElement>(effectiveAnnotate, movingPin);
@@ -549,6 +550,7 @@ export function VideoSlide({
                   key={retryKey}
                   ref={videoRef}
                   src={item.url}
+                  poster={poster === item.url ? undefined : poster}
                   aria-label={item.name}
                   controls={!pinsPassive}
                   playsInline

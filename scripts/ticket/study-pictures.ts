@@ -14,7 +14,8 @@ const WAIT_MS = 20_000;
 
 export const linkedPictures: StudyPictures = {
   async small(url) {
-    if (new URL(url).protocol !== "https:") throw new Error("not a safe link");
+    const { protocol, hostname } = new URL(url);
+    if (protocol !== "https:" && hostname !== "127.0.0.1") throw new Error("not a safe link");
     const response = await fetch(url, { signal: AbortSignal.timeout(WAIT_MS) });
     if (!response.ok || Number(response.headers.get("content-length") ?? 0) > MAX_BYTES) throw new Error(`the picture answered ${response.status}`);
     const bytes = new Uint8Array(await response.arrayBuffer());

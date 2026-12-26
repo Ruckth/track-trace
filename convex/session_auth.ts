@@ -14,19 +14,30 @@ type Ctx = QueryCtx | MutationCtx;
  */
 export async function liveAdmission(ctx: Ctx) {
   const identity = await ctx.auth.getUserIdentity();
-  if (!identity) return null;
-  const session = await ctx.runQuery(components.auth.public.getSession, { sessionId: identity.subject });
+  return identity && await admissionOf(ctx, identity.subject);
+}
+
+async function admissionOf(ctx: Ctx, authSessionId: string) {
+  const session = await ctx.runQuery(components.auth.public.getSession, { sessionId: authSessionId });
   const pilot = await identityRecoveryAdmission(ctx);
   const row = await ctx.db.query("sessionAdmissions")
-    .withIndex("by_auth_session", (q) => q.eq("authSessionId", identity.subject)).unique();
+    .withIndex("by_auth_session", (q) => q.eq("authSessionId", authSessionId)).unique();
   const admission = row?.pilotEpoch === pilot?.epoch ? row : null;
-  return { authSessionId: identity.subject, sessionUserId: session?.userId ?? null, admission };
+  return { authSessionId, sessionUserId: session?.userId ?? null, admission };
 }
 
 /** Every protected browser call: live session, admission, active principal at its generation. */
 export async function requireActor(ctx: Ctx, options?: { allowRecoveryEnrollment?: boolean }) {
+  return await activeActor(ctx, await liveAdmission(ctx), options);
+}
+
+/** The same check for a sign-in our own Worker names, when the person's token is not there. */
+export async function actorOfAdmission(ctx: Ctx, admission: Doc<"sessionAdmissions">) {
+  return (await activeActor(ctx, await admissionOf(ctx, admission.authSessionId))).actor;
+}
+
+async function activeActor(ctx: Ctx, live: Awaited<ReturnType<typeof liveAdmission>>, options?: { allowRecoveryEnrollment?: boolean }) {
   const epoch = await namedIdentityEpoch(ctx);
-  const live = await liveAdmission(ctx);
   const admission = live?.admission ?? null;
   const staff = admission?.staffId ? await ctx.db.get(admission.staffId) : null;
   const customer = admission?.customerId ? await ctx.db.get(admission.customerId) : null;

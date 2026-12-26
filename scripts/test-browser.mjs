@@ -9,7 +9,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { localDeploymentName } from "./dev-reset-target.mjs";
-import { localAppOrigins, localPageFiles } from "./worktree-ports.mjs";
+import { localAppOrigins, localWorkerSettings } from "./worktree-ports.mjs";
 import { EVIDENCE_DIR, log, readManifest, redact, reset, sanitize, updateManifest } from "./browser-evidence.ts";
 
 const SUITES = ["workflows", "composer", "workspace", "customer-queue", "explore"];
@@ -38,8 +38,6 @@ const replayCopy = process.env.EXPLORE_REPLAY ? readFileSync(process.env.EXPLORE
 reset();
 process.env.BROWSER_EVIDENCE_DIR = EVIDENCE_DIR;
 process.env.BROWSER_SUITE = suite;
-// Provider credentials never reach browser children, whatever the caller's shell holds.
-for (const key of ["UPLOADTHING_TOKEN", "UPLOADTHING_SECRET", "UPLOADTHING_APP_ID"]) delete process.env[key];
 
 class StageError extends Error {}
 /** Runs one wrapper command as a named stage; output is teed line by line, sanitized. */
@@ -96,7 +94,7 @@ try {
   if (flag !== "false") throw new StageError(`MEDIA_CLEANUP_ENABLED must be "false" on the local backend, found "${flag}"`);
   // Local-only identity: the test provider stands in for Google, and the local
   // identity sender records codes instead of sending them.
-  for (const [key, value] of Object.entries({ ...FIXTURE_ENV, TICKET_APP_ORIGINS: localAppOrigins(), LINE_AI_ENABLED: "true", ...localPageFiles() })) {
+  for (const [key, value] of Object.entries({ ...FIXTURE_ENV, TICKET_APP_ORIGINS: localAppOrigins(), LINE_AI_ENABLED: "true", ...localWorkerSettings() })) {
     await stage(`fixture-env-${key.toLowerCase().replaceAll("_", "-")}`, ["env", "set", key, value]);
   }
   // The LINE fixture bot is sealed with this key, so one that is already set stays.

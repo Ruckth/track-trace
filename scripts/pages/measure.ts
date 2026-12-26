@@ -30,7 +30,7 @@ async function main() {
   const { html, pictures } = await readTemplatePage("scripts/ticket/examples/result/result.json");
   const page = new TextEncoder().encode(html), folder = pageFolder("speed", await sha256Hex(page));
   const files = [{ path: "index.html", contentType: "text/html; charset=utf-8", bytes: new Blob([page]) }, ...pictures.map(picture => ({ path: picture.file, contentType: picture.type, bytes: new Blob([picture.bytes]) }))];
-  const upload: number[] = [];
+  const upload: number[] = [], shown = (frames: string[]) => ({ folder, entry: "index.html", drawn: true, frames });
   await Promise.all(files.map(async file => {
     const sha256 = await sha256Hex(await file.bytes.arrayBuffer()), start = performance.now();
     await storePageFile(folder, { ...file, sha256 });
@@ -38,7 +38,7 @@ async function main() {
   }));
   show("Store one file", upload);
   try {
-    const address = await pageAddress(newKey(), folder, ["http://localhost"], 600), first: Record<string, number[]> = { none: [], page: [], picture: [] }, all: number[] = [], connect: number[] = [];
+    const address = await pageAddress(newKey(), shown(["http://localhost"]), undefined, 600), first: Record<string, number[]> = { none: [], page: [], picture: [] }, all: number[] = [], connect: number[] = [];
     let place = "";
     for (let round = 0; round < 25; round++) {
       // A changed signature is refused by the Worker without touching R2.
@@ -64,7 +64,7 @@ async function main() {
     for (let round = 0; round < 7; round++) {
       const view = await browser.newPage({ viewport: { width: 390, height: 844 } });
       const start = performance.now();
-      await view.goto(await pageAddress(newKey(), folder, [], 600), { waitUntil: "commit" });
+      await view.goto(await pageAddress(newKey(), shown([]), undefined, 600), { waitUntil: "commit" });
       await view.locator("h1").waitFor(); words.push(performance.now() - start);
       await view.locator(".lay.on img").evaluate((image: HTMLImageElement) => image.decode()); seen.push(performance.now() - start);
       const click = performance.now();

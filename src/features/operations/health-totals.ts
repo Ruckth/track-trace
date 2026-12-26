@@ -1,4 +1,4 @@
-export const healthKinds = ["cancellation", "intent_expiry", "rejected_upload", "ticket_purge"] as const;
+export const healthKinds = ["cancellation", "intent_expiry", "ticket_purge"] as const;
 export const healthStates = ["pending", "running", "completed", "failed", "superseded"] as const;
 
 /** Sums each state across kinds from the same `kind:state` counters the table shows. */

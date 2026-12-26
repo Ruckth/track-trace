@@ -1,8 +1,9 @@
 import { createServer, request } from "node:http";
 import { origin } from "./router.mjs";
 
-const [proxyPort, cloudPort, sitePort] = process.argv.slice(2).map(Number);
-const permitted = new Set([origin(cloudPort), origin(sitePort)]);
+// The rest are the only places Convex may reach: itself and the two local Workers.
+const [proxyPort, ...ports] = process.argv.slice(2).map(Number);
+const permitted = new Set(ports.map(origin));
 const server = createServer((req, res) => {
   if (req.method === "GET" && req.url === "/__preview_proxy") { res.writeHead(204).end(); return; }
   let url;
