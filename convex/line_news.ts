@@ -33,8 +33,10 @@ const settled = { messages: undefined, replyToken: undefined, replyUntil: undefi
 async function delivered(ctx: MutationCtx, row: Doc<"lineDeliveries">, state: Doc<"lineDeliveries">["state"]) {
   if (state !== "accepted" && state !== "unknown") return;
   if (!row.answer) await chatHeard(ctx, row.chatId, row.ticketIds);
-  // The chat knows that the bot now answers by itself, so from here on it does.
-  if (row.ownWords && (await ctx.db.get(row.chatId))?.joinedAt === row.joinedAt) await ctx.db.patch(row.chatId, { itselfTold: row.joinedAt });
+  if (!row.ownWords) return;
+  // The chat knows that the bot now answers by itself. It acts on what is written from here on, and stays off if switched off meanwhile.
+  const chat = await ctx.db.get(row.chatId);
+  if (chat?.joinedAt === row.joinedAt && chat.itselfTold !== row.joinedAt) await ctx.db.patch(chat._id, { itselfTold: row.joinedAt, ...(chat.itselfAt === undefined ? {} : { itselfAt: Date.now() }) });
 }
 
 export const claim = internalJobMutation({

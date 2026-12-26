@@ -21,8 +21,9 @@ import { parseTicketReference } from "../../shared/ticket-numbers";
 import { expectsPlainAnswer } from "../../shared/ticket-state";
 import { askQuestions, ticketAsks } from "./ask_hooks";
 import { answer, confirmFixed } from "./asks";
+import { tagSpans } from "../line_schema";
 import { sendMessage } from "./conversation";
-import { acceptLineAiEvents, LINE_AI_MAX_TEXT_LENGTH, normalizeTriggerText, opaqueLineSenderDigest, parseSelfMentions } from "./line_ai_intake";
+import { acceptLineAiEvents, LINE_AI_MAX_TEXT_LENGTH, opaqueLineSenderDigest, triggerWords } from "./line_ai_intake";
 import { readLineAiConnection } from "./line_ai_settings";
 import { answersByItself } from "./line_mode";
 import { askNews, asksAboutPrice, issueOf, queueDelivery, statusEvent, talkingChat } from "./line_compose";
@@ -51,7 +52,7 @@ export const lineTalkEvent = v.object({
   /** Somebody asked what happened: an issue reference, or "" for the one they replied to. */
   story: v.optional(v.string()),
   /** The message replied to, and the words to add to its issue. */
-  quoted: v.optional(v.string()), words: v.optional(v.string()),
+  quoted: v.optional(v.string()), words: v.optional(v.string()), tags: v.optional(tagSpans),
   unsent: v.optional(v.string()),
   /** It is the bot's only if `quoted` is a message of the bot. */
   ifOurs: v.optional(v.boolean()),
@@ -96,7 +97,7 @@ export async function trimLineTalk(botId: string, rawEvents: unknown[]): Promise
     } else if (type === "message") {
       const { id, type: kind, text, mention, quotedMessageId } = (message ?? {}) as Record<string, unknown>;
       if (kind !== "text" || typeof text !== "string" || !short(id)) continue;
-      const { hasSelf, spans } = parseSelfMentions(mention, text.length), words = normalizeTriggerText(text, spans);
+      const { hasSelf, text: words, tags } = triggerWords(text, mention);
       const quoted = short(quotedMessageId) ? quotedMessageId : undefined;
       // Alone with the bot nobody has to tag it, so there only the words count.
       const addressed = hasSelf || (from.type === "user" && !!words);
@@ -110,6 +111,7 @@ export async function trimLineTalk(botId: string, rawEvents: unknown[]): Promise
       } else if (quoted && words) {
         const cut = words.length === LINE_AI_MAX_TEXT_LENGTH && text.length > words.length;
         found.push({ ...common, messageId: id, quoted, ifOurs: true, words: cut ? `${words.slice(0, -1).replace(/[\uD800-\uDBFF]$/, "")}…` : words,
+          ...(tags ? { tags } : {}),
           ...(short(from.userId) ? { senderDigest: await opaqueLineSenderDigest(botId, lineChatId, from.userId), senderCipher: await sealLineSecret(from.userId) } : {}) });
       }
     }
@@ -411,7 +413,7 @@ async function handToAi(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalk
   if (!(await sentAbout(ctx, chat, event.quoted!)).seen.length) return false;
   await acceptLineAiEvents(ctx, { bot, now: Date.now(), events: [{
     eventType: "text", webhookEventId: event.webhookEventId, timestamp: event.timestamp, kind: chat.kind, lineChatId: chat.lineChatId,
-    messageId, senderDigest: event.senderDigest, text: event.words!, quoted: event.quoted,
+    messageId, senderDigest: event.senderDigest, text: event.words!, quoted: event.quoted, ...(event.tags ? { tags: event.tags } : {}),
     ...(event.replyToken ? { replyToken: event.replyToken } : {}), ...(event.senderCipher ? { senderCipher: event.senderCipher } : {}),
   }] }, {
     onSchedule: async (_ctx, { intakeId, availableAt }) => {

@@ -28,6 +28,8 @@ export const lineAiIntakeState = v.union(
   v.literal("failed"),
   v.literal("acted"),
 );
+/** Stretches of a message, from `start` up to `end`. */
+export const tagSpans = v.array(v.object({ start: v.number(), end: v.number() }));
 export const lineChoiceIntent = v.union(...lineIntents.map(intent => v.literal(intent)));
 export const lineAiEventOutcome = v.union(
   v.literal("created"),
@@ -102,14 +104,21 @@ export const lineTables = {
     // For a chat the bot answers by itself. The reply token and the sealed LINE user ID are erased once
     // the message is settled. `quoted` is the message of the bot it replies to.
     replyToken: v.optional(v.string()), senderCipher: v.optional(v.string()), quoted: v.optional(v.string()),
+    // Where `text` tags somebody else. Their names are not sent to an AI.
+    tags: v.optional(tagSpans),
     // What the AI chose and what was done, without words.
     outcome: v.optional(v.object({
       intent: v.optional(lineChoiceIntent), ref: v.optional(v.string()), sure: v.optional(v.boolean()),
       did: v.union(v.literal("opened"), v.literal("added"), v.literal("confirmed"), v.literal("answered"), v.literal("skipped"),
-        /* Over the answer limit, so nothing was said. */ v.literal("quiet"),
         /* Step 3 took the reply: added to its issue, or asked whether to open it again. */ v.literal("kept"), v.literal("asked"),
-        /* It waits in the LINE Ticket suggestions. */ v.literal("passed")),
+        /* It waits in the LINE Ticket suggestions. */ v.literal("passed"),
+        /* Nothing was done or saved, and the words are gone. `why` says what stopped it. */ v.literal("dropped")),
+      why: v.optional(v.union(v.literal("expired"), v.literal("chat"), v.literal("connection"), v.literal("off"))),
+      // The chat was told that it was passed on.
+      told: v.optional(v.boolean()),
     })),
+    // When the AI was asked: a Ticket whose status changed since is not confirmed.
+    askedAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

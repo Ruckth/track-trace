@@ -16,12 +16,13 @@ type Scope = {
 
 /**
  * `at`: when the message was written. One from before the switch, or before the chat was told, is only
- * suggested to staff. Also while either flag is off, or with a provider that has no approved model.
+ * suggested to staff. Also while either flag is off, with a provider that has no approved model, or when
+ * that model failed the connection test.
  */
 export async function answersByItself(ctx: QueryCtx | MutationCtx, { project, bot, chat, connection }: Scope, at: number) {
   return chat.itselfAt !== undefined && at >= chat.itselfAt && chat.itselfTold === chat.joinedAt
     && currentAssistantOptIn(chat, bot.assistantRevision ?? 0, project.inboxVisibilityVersion ?? 0)
-    && !!connection?.enabled && !!connection.keyCipher && !!lineChoiceModel(connection.provider)
+    && !!connection?.enabled && !!connection.keyCipher && !!lineChoiceModel(connection.provider) && !connection.answersError
     && await lineAiReleaseEnabled(ctx) && !!await talkingChat(ctx, chat);
 }
 

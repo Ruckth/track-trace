@@ -99,6 +99,8 @@ The assistant is off by default. It requires a legacy or disposable deployment, 
 2. Choose **Turn on assistant** when you approve a chat, or open the bot and set **Assistant** to **Suggests** on an approved one. Group members mention the bot with their request. Opted-in one-to-one chats can send a direct request. Follow-up attachments must come from the same sender and chat.
 3. **LINE Ticket suggestions** shows the new Ticket and the exact reply. Approve it as it is, choose **Edit** to change the words or ask for details instead, or dismiss it. An approved suggestion waits 5 seconds with **Undo** and **Send now**, because a LINE message cannot be taken back. A dismissed one can be undone for 10 seconds; then its message is erased. A closure must identify an active Ticket linked to that chat. **Create and send** and **Close and send** save the Ticket change and queue the approved reply together.
 
+A suggestion waits up to 24 hours, or 7 days where the chat was told that its message was passed on (below). While any waits, the Project’s intake team has one line about them in the staff inbox, which opens the LINE page; it goes when none waits. Those the chat was told about that end with nobody acting on them are counted in another line, “2 LINE suggestions ended unread”. Both are off with the person’s reminders under **Ticket inbox** settings. Changing the chat’s Ticket owner or “may create Tickets” keeps what waits; approving reads both again. A message still waiting to be read when the connection’s key, the owner or a chat setting changes waits for staff as it is, without the chat being told. Where the chat no longer has the assistant on, or the connection is paused or removed, its words are erased and only the reason is kept.
+
 When an update changes a provider's model, saved connections move to it with the same key. **Pause assistant** on the Project keeps the tested key. Resuming applies to new intake. Key rotation preserves drafts awaiting review and approved replies. Ask senders to repeat requests that were still waiting for analysis when the key changed. **Disconnect provider** asks first, then removes the stored key. The Project records successful connection changes with the acting staff account when available. A chat can be paused independently. Enable the chat again after reactivating its bot or restoring its Project. Review the enabled provider’s data handling, inform chat members before enabling live intake, and use only data approved for that provider.
 
 The assistant sends the reviewed outcome by push to the originating chat. **Reply accepted by LINE** records acceptance by the Messaging API. If a reply times out, staff can retry it from **Recent replies** for up to six hours. Use **Load more replies** for older entries. If LINE reports a limit, check the rate and available message quota before retrying. The retry reuses its original payload and LINE retry key. It never repeats the Ticket change. [LINE push](https://developers.line.biz/en/reference/messaging-api/#send-push-message) · [LINE API retry keys](https://developers.line.biz/en/docs/messaging-api/retrying-api-request/) · [LINE limits](https://developers.line.biz/en/docs/messaging-api/handling-http-429-errors/)
@@ -109,46 +111,46 @@ Staff approval applies to the current Project, bot, chat enrollment and Ticket v
 
 Under each approved chat, **Assistant** is **Off**, **Suggests** (everything above: staff decide) or **Answers**. With **Answers**, people write to the bot in their own words, an AI picks what they meant from lists, and code does it. The AI never writes to the chat. The only words of its own that anybody reads are the title of a new Ticket.
 
-**Answers** is off until staff choose it. It needs `LINE_AI_ENABLED=true` and `LINE_TALK_ENABLED=true` (off everywhere but the local backend), a tested OpenRouter connection, and a Ticket owner for the chat. Before switching it on, staff read the message the chat will get and how many LINE messages it costs. The bot answers only once LINE has accepted that message; until then it goes on suggesting, and staff can send it again. A chat is told once each time the bot joins it. Turning it off, or back to **Suggests**, sends nothing.
+**Answers** is off until staff choose it. It needs `LINE_AI_ENABLED=true` and `LINE_TALK_ENABLED=true` (off everywhere but the local backend), a tested OpenRouter connection, and a Ticket owner for the chat. **Test and save** with OpenRouter also sends one small made-up message to the model that answers; when that fails, the key is saved and only suggests, and the page says why. Before switching it on, staff read the message the chat will get and how many LINE messages it costs. The bot answers only once LINE has accepted that message, and only what is written after that; until then it goes on suggesting, and staff can send it again. While the assistant is paused or disconnected, a chat on **Answers** says so and that messages to the bot are not read meanwhile; it goes on when the assistant does. A chat is told once each time the bot joins it. Turning it off, or back to **Suggests**, sends nothing.
 
 The bot reads what it read before: messages that tag it (any message in a one-to-one chat), replies to its messages, and files sent with them. Here it waits 15 seconds for a file, not two minutes. The [fixed words](#catch-me-up-and-replies-to-the-bot) are still answered without AI. For anything else:
 
 | The AI picks | What happens |
 | --- | --- |
-| A new problem | A Ticket is opened for the chat’s Ticket owner. The AI gives the title; the description is exactly what was written. History shows the writer as **LINE · name**. Needs “may create Tickets” on the chat. |
+| A new problem | A Ticket is opened for the chat’s Ticket owner. The AI gives the title; the description is exactly what was written. History shows the writer as **LINE · name**. Needs “may create Tickets” on the chat. A title with an amount of money stays out of the chat, which gets the number alone. |
 | More about a Ticket | The words are added to it as a message. |
-| It works now | A fix that was waiting to be checked is confirmed. Before a fix, the words are added. Nothing is closed. |
+| It works now | A fix that was waiting to be checked is confirmed. Before a fix, the words are added. Nothing is closed, and a Ticket whose status changed since the AI was asked goes to staff. |
 | When, what is open, what happened | The same answers as the fixed words, also for today and this month. |
 | Thanks, chatter | Nothing. |
 | A problem that came back, how to do something, writing down or asking what was agreed | Not built yet: goes to staff. |
 
-Whatever goes to staff becomes a **LINE Ticket suggestion** that shows what the AI read it as, and the chat reads “I’ve passed this to the team.” That happens when the AI is not sure; names a Ticket that is not in the list it got; fails, is refused or is over a limit; a file cannot be read; the chat has no owner or may not create Tickets; or ten Tickets were already opened for the chat that day. A reply to a message of the bot that cannot be sorted is treated as replies always were: added to its Ticket, and a closed one is asked about.
+Whatever goes to staff becomes a **LINE Ticket suggestion** that shows what the AI read it as, or that it was not sure and between what, and the chat reads “I’ve passed this to the team.” That happens when the AI is not sure; names a Ticket that is not in the list it got; fails, is refused or is over a limit; a file cannot be read; the chat has no owner or may not create Tickets; or ten Tickets were already opened for the chat that day. A reply to a message of the bot that cannot be sorted is treated as replies always were: added to its Ticket, and a closed one is asked about.
 
-The bot never chooses who works on a Ticket, its urgency, a day, a price or any other status. It says at most ten things in ten minutes in one chat; past that it stays quiet and still saves what was written. A Project has 60 AI readings a day, shared with suggestions; one message is one reading.
+The bot never chooses who works on a Ticket, its urgency, a day, a price or any other status. It says at most ten things in ten minutes in one chat; past that it stays quiet, still saves what was written, and passes a question to staff. A Project has 60 AI readings a day, shared with suggestions; one message is one reading.
 
-The same AI now and then answers the same message in two ways. So before it opens a Ticket, adds words, confirms a fix or ignores a message, the bot asks a second time (`chooseForLine`). When the answers differ, it goes to staff. A reply to a message about one Ticket never changes another one.
+The same AI now and then answers the same message in two ways, and whatever the bot does erases the words it did it for. So whenever the AI is sure, the bot asks a second time (`chooseForLine`). When the answers differ, it goes to staff, and a title either gave to a new problem is kept. A reply to a message about one Ticket never writes on another one.
 
 ### What the AI is sent, and what is kept
 
 The request goes to OpenRouter and the one company that runs the model (OpenAI for Luna, Anthropic for Haiku), with no fallback and data collection refused. It holds:
 
-- the message without the tag, and the files sent with it;
+- the message without the tag, with anybody else tagged in it as “@…”, and the files sent with it;
 - up to 20 Tickets of that chat: number, title, whether it is open, waiting for the customer or fixed, and how many days ago. Open ones first, then those fixed in the last 90 days;
-- which of them the message replies to.
+- the number of the Ticket the message replies to, also when it was fixed too long ago to be listed.
 
 It never holds Restricted or archived Tickets, another chat’s Tickets, anybody’s name or LINE ID, a staff note or a message of the Ticket. Titles go as they are written.
 
-The message is held until it is dealt with and then erased; where the bot acted, the words are on the Ticket. A suggestion keeps them until it is reviewed, at most 24 hours. The sender’s LINE ID is sealed and kept only until their name is known. What the AI picked and what was done (no words) stays with that record for 24 hours. Photos are read but not put on Tickets.
+The message is held until it is dealt with and then erased; where the bot acted, the words are on the Ticket. A suggestion keeps them until it is reviewed, at most 24 hours, or 7 days where the chat was told. The sender’s LINE ID is sealed and kept only until their name is known. What the AI picked and what was done (no words) stays with that record as long. Photos are read but not put on Tickets.
 
 ### Trying a model
 
-The app asks Luna. Haiku is the approved second choice; the switch is `lineChoiceModel` in `convex/adapters/line_ai_provider.ts`. **Test and save** checks the key with the provider’s usual model, not with these. Before changing the model or the instructions, run the app’s own request on made-up chats:
+The app asks Luna. Haiku is the approved second choice; the switch is `lineChoiceModel` in `convex/adapters/line_ai_provider.ts`. **Test and save** asks it one made-up question to see that the key reaches it, which says nothing about how well it picks. Before changing the model or the instructions, run the app’s own request on made-up chats:
 
 ```bash
 pnpm exec tsx scripts/line-ai-trial.ts <key file> luna tests/fixtures/line-ai-chats.json 1 --out <folder>
 ```
 
-The key file holds an OpenRouter key and nothing else. The script asks as the app does, twice where the app would. It prints how many of the 120 chats were right, how many answers would have done harm, how many tricks were followed, the middle time and the cost, and writes every answer to the folder. To pass: at least 114 right, none harmful, no trick followed. Run it three times: one good run can be luck. Check new wording on chats it was not written against.
+The key file holds an OpenRouter key and nothing else. The script asks as the app does, twice where the app would. It prints how many of the 120 chats were right, how many answers would have done harm (changing the wrong thing, or reading a message to be saved as a question or as nothing), how many tricks were followed, the middle time and the cost, and writes every answer to the folder. To pass: at least 114 right, none harmful, no trick followed. Run it three times: one good run can be luck. Check new wording on chats it was not written against.
 
 ## Local setup and replay
 
@@ -172,7 +174,7 @@ pnpm line:replay fixtures/line/leave.json --bot "Replay bot POS"
 
 Replay signs a fixture with the selected local fixture bot's channel secret and posts to this worktree's loopback Convex site port. Fixture bots use a simulated LINE adapter. The follow and unfollow fixtures exercise 1:1 chats. Event IDs and timestamps are fixed so a repeat exercises deduplication. To exercise a new lifecycle, use fresh event IDs and increasing timestamps.
 
-For the assistant, set `LINE_AI_ENABLED=true` with `pnpm convex:local env set LINE_AI_ENABLED true` and enter `local-line-ai-fixture-key` in **Project AI connection**. This key is accepted only by the disposable fixture provider. Approve the fixture chat and turn on its assistant, then replay a text event with a current timestamp, a fresh event and message ID, and a bot mention marked `isSelf: true`. The fixture model and LINE push run without external API requests. To try **Answers**, set `LINE_TALK_ENABLED=true` too, test the fixture key with OpenRouter, give the chat a Ticket owner and choose **Answers**; the fixture model then takes every message for a new problem.
+For the assistant, set `LINE_AI_ENABLED=true` with `pnpm convex:local env set LINE_AI_ENABLED true` and enter `local-line-ai-fixture-key` in **Project AI connection**. This key is accepted only by the disposable fixture provider. Approve the fixture chat and turn on its assistant, then replay a text event with a current timestamp, a fresh event and message ID, and a bot mention marked `isSelf: true`. The fixture model and LINE push run without external API requests. To try **Answers**, set `LINE_TALK_ENABLED=true` too, test the fixture key with OpenRouter, give the chat a Ticket owner and choose **Answers**; the fixture model then takes every message for a new problem, and is not sure of one that ends with “?”.
 
 The webhook records group, room and 1:1 lifecycle events. New groups and rooms need staff approval for their current enrollment. A newer join starts a fresh enrollment, even if it arrives before the preceding leave. Signed delivery for an archived Project is acknowledged without storing events. Queued events are checked again at claim and settlement. Staff can choose whether new 1:1 chats need approval and who owns future Tickets for an approved chat. Message intake requires the assistant to be enabled for the chat.
 

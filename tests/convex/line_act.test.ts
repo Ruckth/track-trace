@@ -57,6 +57,14 @@ async function setup({ itself = true, locale = "en" as LineLocale } = {}) {
     return await answer(input);
   });
   const says = (part: Says) => { answer = input => completion(choice(typeof part === "function" ? part(input) : part)); };
+  /** The AI says this, and something changes while it reads: on the second look, or on the only one. */
+  const during = (part: Partial<LineChoice>, change: () => unknown) => {
+    let calls = 0;
+    answer = async () => {
+      if (++calls === (part.sure === false ? 1 : 2)) await change();
+      return completion(choice(part));
+    };
+  };
 
   const turn = (enabled: boolean, own?: boolean) =>
     t.mutation(api.line.setAssistantEnabled, { chatId, token: TOKEN.owner, joinedAt, enabled, itself: own });
@@ -94,7 +102,13 @@ async function setup({ itself = true, locale = "en" as LineLocale } = {}) {
     token: TOKEN.owner, id, status: "done", expectedVersion: (await f.ticket(id)).version,
   });
   const restrict = (id: Id<"tickets">) => t.run(({ db }) => db.patch(id, { routingClassification: { restricted: true, reviewed: true } }));
-  return { ...f, ids, asked, says, fails: (next: typeof answer) => { answer = next; }, turn, read, write, quote, answers, all, news, close, restrict };
+  const chat = async () => (await t.run(({ db }) => db.get(chatId)))!;
+  const patch = (id: Id<"tickets">, fields: object) => t.run(({ db }) => db.patch(id, fields));
+  /** The inbox line about LINE suggestions, as the intake person sees it. */
+  const inbox = async () => (await t.query(api.staff_inbox.page, { token: TOKEN.primary, projectId, paginationOpts: { numItems: 50, cursor: null } }))
+    .page.filter(item => item.kind === "line_waiting");
+  const review = async () => (await t.query(api.line_ai_reviews.list, { token: TOKEN.owner, projectId, paginationOpts: { numItems: 50, cursor: null } })).page;
+  return { ...f, ids, asked, says, during, fails: (next: typeof answer) => { answer = next; }, turn, read, write, quote, answers, all, news, close, restrict, chat, patch, inbox, review };
 }
 type Fixture = Awaited<ReturnType<typeof setup>>;
 
@@ -335,11 +349,20 @@ test("nothing is opened, added, confirmed or ignored when the AI answers differe
   const drafts = await twice("The door is stuck", { intent: "report", title: "Door" }, new Response("no", { status: 500 }));
   expect(drafts).toHaveLength(5);
 
-  // A question changes nothing, so it is asked once.
+  // A question answered erases the words, so it is asked twice too. A title either answer gave is kept.
+  const lost = await twice("The kitchen printer is dead again, what is going on?!", { intent: "status" }, { intent: "report", title: "Kitchen printer dead" });
+  expect(lost.at(-1)).toMatchObject({
+    suggestion: { intent: "create", title: "Kitchen printer dead" }, understood: { intent: "status", sure: false, other: { intent: "report" } },
+  });
+  await twice("How far is the till, or is it my turn?", { intent: "when", ref: "POS-0002" }, { intent: "story", ref: "POS-0002" });
+  await twice("what happened this month?", { intent: "story", period: "this_month" }, { intent: "story", period: "today" });
+
+  // One answer that is not sure is not asked again, and there is no second one to show.
   const asked = f.asked.length;
-  f.says({ intent: "status" });
-  await f.write("what is still open with you?");
+  f.says({ intent: "status", sure: false });
+  await f.write("hm, well");
   expect(f.asked).toHaveLength(asked + 1);
+  expect((await f.all()).drafts.at(-1)!.understood).toEqual({ intent: "status", sure: false });
 });
 
 test("a message withdrawn before the answer opens nothing", async () => {
@@ -355,25 +378,42 @@ test("a message withdrawn before the answer opens nothing", async () => {
   expect(f.answers()).toEqual([]);
 });
 
-test.each<[string, (f: Fixture) => Promise<unknown>]>([
-  ["the assistant is switched off", f => f.turn(false)],
-  ["the chat is left", f => f.t.run(({ db }) => db.patch(f.chatId, { state: "left", leftAt: Date.now() }))],
-  ["the chat gets another owner or setting", f => f.t.mutation(api.line.updateChat, {
-    token: TOKEN.owner, chatId: f.chatId, joinedAt: f.joinedAt, approve: false, notify: "own", allowCreate: false,
-  })],
-  ["the bot moves to another Project", f => f.t.run(async ({ db }) => db.patch(f.botId, {
+test.each<[string, "off" | "chat" | "connection", (f: Fixture) => Promise<unknown>]>([
+  ["the assistant is switched off", "off", f => f.turn(false)],
+  ["the chat is left", "chat", f => f.t.run(({ db }) => db.patch(f.chatId, { state: "left", leftAt: Date.now() }))],
+  ["the bot moves to another Project", "off", f => f.t.run(async ({ db }) => db.patch(f.botId, {
     projectId: await db.insert("projects", { key: "NEW", name: "New", createdAt: MORNING, updatedAt: MORNING }),
   }))],
-])("while the AI reads, %s: nothing happens", async (_name, change) => {
+  ["the assistant is paused", "connection", f => f.t.mutation(api.line_ai_settings.setPaused, {
+    token: TOKEN.owner, projectId: f.projectId, paused: true, expectedRevision: 1,
+  })],
+])("while the AI reads, %s: nothing happens, and only why is kept", async (_name, why, change) => {
   const f = await setup();
-  f.fails(async () => {
-    await change(f);
-    return completion(choice({ intent: "report", title: "Kitchen printer" }));
-  });
+  f.during({ intent: "report", title: "Kitchen printer" }, () => change(f));
   await f.write("It is broken");
   expect((await f.all()).tickets).toEqual([]);
   expect((await f.all()).drafts).toEqual([]);
-  expect((await f.all()).intakes).toMatchObject([{ state: "ignored", text: "" }]);
+  expect((await f.all()).intakes).toMatchObject([{ state: "ignored", text: "", outcome: { did: "dropped", why } }]);
+  expect(f.answers()).toEqual([]);
+});
+
+test.each<[string, (f: Fixture) => Promise<unknown>]>([
+  ["another setting", f => f.t.mutation(api.line.updateChat, {
+    token: TOKEN.owner, chatId: f.chatId, joinedAt: f.joinedAt, approve: false, notify: "own", allowCreate: false,
+    ownerCustomerId: f.customerId,
+  })],
+  ["no owner", f => f.t.mutation(api.line.updateChat, {
+    token: TOKEN.owner, chatId: f.chatId, joinedAt: f.joinedAt, approve: false, notify: "own", allowCreate: true,
+  })],
+  ["a new key", f => f.t.run(async ({ db }) => db.patch((await db.query("lineAiConnections").first())!._id, { revision: 2 }))],
+])("while the AI reads, the chat or connection gets %s: staff get it, and the chat hears nothing", async (_name, change) => {
+  const f = await setup();
+  f.during({ intent: "report", title: "Kitchen printer" }, () => change(f));
+  await f.write("It is broken");
+  expect((await f.all()).tickets).toEqual([]);
+  expect((await f.all()).intakes).toMatchObject([{ state: "draft", text: "It is broken" }]);
+  expect(await f.review()).toMatchObject([{ state: "review", text: "It is broken", suggestion: { intent: "create", title: "Kitchen printer" } }]);
+  expect(await f.inbox()).toHaveLength(1);
   expect(f.answers()).toEqual([]);
 });
 
@@ -428,10 +468,12 @@ test("past ten answers in ten minutes the bot says nothing, and still saves what
   f.says({ intent: "how" });
   await f.write("One more thing to pass on");
   expect(f.answers()).toHaveLength(10);
-  const { messages, tickets, drafts } = await f.all();
+  const { messages, tickets, drafts, intakes } = await f.all();
   expect(messages).toEqual(["One more detail"]);
   expect(tickets).toHaveLength(2);
-  expect(drafts).toHaveLength(1);
+  // The question went to staff with its words, like what could not be done.
+  expect(drafts).toHaveLength(2);
+  expect(intakes.filter(intake => intake.state === "draft").map(intake => intake.text)).toEqual(["One more question", "One more thing to pass on"]);
   expect((await f.ticket(id)).status).toBe("new");
 });
 
@@ -543,4 +585,256 @@ test("when doing it fails, none of it happens and the message goes to staff", as
   await passedOn(f, "It is broken", "LINE_AI_UNAVAILABLE");
   expect((await f.all()).drafts.at(-1)!.suggestion).toMatchObject({ intent: "create", title: "Kitchen printer" });
   expect((await f.all()).tickets).toHaveLength(1);
+});
+
+const another = async (f: Fixture) => (await f.t.run(async ({ db }) => db.insert("customers", {
+  ...(({ _id, _creationTime, ...rest }) => rest)((await db.get(f.customerId))!), username: "another",
+} as never))) as Id<"customers">;
+
+test.each<[string, Partial<LineChoice>, (f: Fixture, id: Id<"tickets">) => Promise<unknown>]>([
+  ["restricted", { intent: "add", ref: "POS-0001" }, (f, id) => f.restrict(id)],
+  ["archived", { intent: "add", ref: "POS-0001" }, (f, id) => f.patch(id, { lifecycle: "archived", archivedAt: Date.now() })],
+  ["given to another owner", { intent: "add", ref: "POS-0001" }, async (f, id) => f.patch(id, { ownerCustomerId: await another(f) })],
+  ["closed", { intent: "add", ref: "POS-0001" }, (f, id) => f.close(id)],
+])("a Ticket %s while the AI reads gets nothing, and staff get the words", async (_name, part, change) => {
+  const f = await setup(), id = await f.create("Printer offline");
+  f.during(part, () => change(f, id));
+  await f.write("It is the one at the door");
+  await passedOn(f, "It is the one at the door");
+  expect((await f.all()).messages).toEqual([]);
+});
+
+test("a fix is not confirmed for a Ticket that was closed without asking", async () => {
+  const f = await setup(), id = await f.create("Printer offline");
+  await f.close(id);
+  await f.patch(id, { customerCheck: "asked" });
+  await f.wait(MINUTE);
+  f.during({ intent: "works", ref: "POS-0001" }, () => f.patch(id, { customerCheck: undefined }));
+  await f.write("Printing again");
+  await passedOn(f, "Printing again");
+  expect((await f.ticket(id)).customerCheck).toBeUndefined();
+});
+
+test.each(["closed", "opened and closed again"] as const)("a fix is not confirmed for a Ticket %s since the AI was asked", async change => {
+  const f = await setup(), id = await f.create("Printer offline");
+  const fixed = async () => { await f.close(id); await f.patch(id, { customerCheck: "asked" }); };
+  if (change !== "closed") await fixed();
+  await f.wait(MINUTE);
+  f.during({ intent: "works", ref: "POS-0001" }, async () => {
+    if (change !== "closed") await f.status(id, "in_progress");
+    await fixed();
+  });
+  await f.write("Printing again");
+  await passedOn(f, "Printing again");
+  expect((await f.ticket(id)).customerCheck).toBe("asked");
+});
+
+test("the ten a day start again on a new Bangkok day", async () => {
+  const f = await setup();
+  f.says({ intent: "report", title: "Kitchen printer" });
+  await f.t.run(({ db }) => db.patch(f.chatId, { itselfOpened: { day: bangkokDay(Date.now()), count: 10 } }));
+  await f.write("Today is full");
+  await passedOn(f, "Today is full", "LINE_AI_ACT_DAILY_ISSUES");
+  await f.wait(14 * HOUR);
+  await f.write("A new day");
+  expect((await f.all()).tickets).toHaveLength(1);
+  expect((await f.chat()).itselfOpened).toEqual({ day: bangkokDay(Date.now()), count: 1 });
+});
+
+test("with the AI switched off by the time it would act, nothing is done", async () => {
+  const f = await setup();
+  f.during({ intent: "report", title: "Kitchen printer" }, () => vi.stubEnv("LINE_AI_ENABLED", "false"));
+  await f.write("It is broken");
+  const { tickets, drafts, intakes } = await f.all();
+  expect([tickets, drafts, f.answers()]).toEqual([[], [], []]);
+  expect(intakes).toMatchObject([{ state: "processing", text: "It is broken" }]);
+});
+
+test("a message from before the switch is not acted on", async () => {
+  const f = await setup();
+  f.during({ intent: "report", title: "Kitchen printer" }, () => f.t.run(({ db }) => db.patch(f.chatId, { itselfAt: Date.now() + 1 })));
+  await f.write("It is broken");
+  expect((await f.all()).tickets).toEqual([]);
+  expect((await f.all()).drafts).toHaveLength(1);
+  expect(f.answers()).toEqual([]);
+});
+
+test("a message already passed on is not acted on when it is read again", async () => {
+  const f = await setup();
+  const passed = () => f.t.run(async ({ db }) => db.patch((await db.query("lineAiIntakes").first())!._id, { outcome: { did: "passed" } }));
+  // While the AI reads it.
+  f.during({ intent: "report", title: "Kitchen printer" }, passed);
+  await f.write("It is broken");
+  expect((await f.all()).tickets).toEqual([]);
+  expect(f.answers()).toEqual([]);
+  // Before it: nothing is sent to the AI at all.
+  await f.t.run(async ({ db }) => {
+    for (const row of await db.query("lineAiIntakes").collect()) await db.delete(row._id);
+  });
+  const asked = f.asked.length;
+  await f.say("It is broken again");
+  await passed();
+  await f.read();
+  expect(f.asked).toHaveLength(asked);
+  expect((await f.all()).tickets).toEqual([]);
+});
+
+test("telling the chat that is outdated before it is sent is not sent", async () => {
+  const f = await setup({ itself: false });
+  await f.turn(true, true);
+  await f.turn(true, false);
+  await f.wait();
+  await f.wait();
+  expect(line.pushMessages).not.toHaveBeenCalled();
+  const chat = await f.chat();
+  expect(chat).not.toHaveProperty("itselfTold");
+  expect(chat).not.toHaveProperty("itselfAt");
+});
+
+test("after Send again the bot acts only on what is written once LINE took the telling", async () => {
+  const f = await setup({ itself: false });
+  line.pushMessages.mockResolvedValue("rejected");
+  await f.turn(true, true);
+  await f.wait();
+  f.says({ intent: "report", title: "Kitchen printer" });
+  await f.wait(HOUR);
+  await f.say("Written while the chat did not know");
+  line.pushMessages.mockResolvedValue("accepted");
+  const sentAgain = Date.now();
+  await f.turn(true, true);
+  await f.wait();
+  await f.wait();
+  expect((await f.chat()).itselfTold).toBe(f.joinedAt);
+  expect((await f.chat()).itselfAt).toBeGreaterThanOrEqual(sentAgain);
+  await f.wait(3 * MINUTE);
+  await f.wait();
+  expect((await f.all()).tickets).toEqual([]);
+  await f.write("Written after");
+  expect((await f.all()).tickets).toHaveLength(1);
+});
+
+test("no 'passed' line for a reply about an issue the chat may no longer see by then", async () => {
+  const f = await setup(), id = await f.create("Printer offline"), about = await f.news(id);
+  const count = f.answers().length;
+  f.during({ intent: "add", ref: "POS-0001" }, () => f.restrict(id));
+  await f.quote(about, "behind the counter");
+  expect(f.answers()).toHaveLength(count);
+  expect((await f.all()).messages).not.toContain("behind the counter");
+  expect((await f.all()).drafts).toHaveLength(1);
+});
+
+test("a reply about an issue fixed long ago never writes on another one", async () => {
+  const f = await setup(), id = await f.create("Printer offline");
+  await f.create("Till is slow");
+  const about = await f.news(id);
+  await f.close(id);
+  await f.wait(91 * 24 * HOUR);
+  f.says({ intent: "add", ref: "POS-0002" });
+  await f.quote(about, "it is happening again");
+  expect(f.asked.at(-1)!.input.replyTo).toBe("POS-0001");
+  expect(f.asked.at(-1)!.input.issues.map(issue => issue.ref)).toEqual(["POS-0002"]);
+  expect((await f.all()).messages).not.toContain("it is happening again");
+  // The old way instead: asked whether to open it again.
+  expect(f.answers().at(-1)).toContain(texts.openAgain);
+});
+
+test("one inbox line however many wait, gone when none does, and it says how many ended unread", async () => {
+  const f = await setup();
+  f.says({ intent: "how" });
+  await f.write("How do I do this?");
+  await f.write("And that?");
+  const [first, second] = (await f.all()).drafts;
+  // The chat was told, so they wait a week.
+  for (const draft of [first, second]) expect(draft).toMatchObject({ told: true, expiresAt: draft.createdAt + 7 * 24 * HOUR });
+  expect((await f.all()).intakes.map(intake => intake.expiresAt)).toEqual([first.expiresAt, second.expiresAt]);
+  expect(await f.inbox()).toMatchObject([{ line: "waiting", read: false }]);
+  await f.wait(25 * HOUR);
+  expect((await f.review()).map(item => item.state)).toEqual(["review", "review"]);
+  await f.t.mutation(api.line_ai_reviews.dismiss, { token: TOKEN.owner, draftId: first._id });
+  expect(await f.inbox()).toHaveLength(1);
+  // A new key or a change of owner does not hide what waits.
+  await f.patch(f.chatId as never, { ownerCustomerId: undefined, assistantRevision: 99 });
+  expect((await f.review()).map(item => item.state)).toEqual(["review"]);
+
+  await f.wait(6 * 24 * HOUR);
+  await f.t.mutation(internal.line_ai_retention.expire, {});
+  expect((await f.all()).drafts).toEqual([]);
+  expect(await f.inbox()).toMatchObject([{ line: "ended", ended: 1 }]);
+});
+
+test("a suggestion the chat was not told about waits a day, and still brings the inbox line", async () => {
+  const f = await setup({ itself: false });
+  await f.say("It is broken");
+  await f.wait(3 * MINUTE);
+  await f.wait();
+  const [draft] = (await f.all()).drafts;
+  expect(draft).not.toHaveProperty("told");
+  expect(draft.expiresAt - draft.createdAt).toBeLessThanOrEqual(24 * HOUR);
+  expect(await f.inbox()).toHaveLength(1);
+  await f.turn(false);
+  expect(await f.inbox()).toEqual([]);
+  // Switched on again, what waited from before stays hidden.
+  await f.wait(MINUTE);
+  await f.turn(true);
+  expect((await f.review()).map(item => item.state)).toEqual(["unavailable"]);
+  await f.wait(25 * HOUR);
+  await f.t.mutation(internal.line_ai_retention.expire, {});
+  expect(await f.inbox()).toEqual([]);
+});
+
+test("a title with a price is not repeated in the chat, and the Ticket keeps it", async () => {
+  const f = await setup();
+  f.says({ intent: "report", title: "Charged 500 baht twice" });
+  await f.write("We were charged twice");
+  expect((await f.all()).tickets[0].title).toBe("Charged 500 baht twice");
+  expect(f.answers()).toEqual([`POS-0001\n${texts.sentToTeam}`]);
+});
+
+test("another person's tag reaches the AI without their name, and the Ticket with it", async () => {
+  const f = await setup();
+  const tagged = async (text: string, extra: object = {}) => {
+    await f.receive({ type: "message", ...extra, message: { id: `tagged-${text.length}`, type: "text", text, ...("quoted" in extra ? {} : {}), mention: { mentionees: [
+      { type: "user", index: text.indexOf("@POS"), length: 9, userId: "Ubot", isSelf: true },
+      { type: "user", index: text.indexOf("@Somchai K"), length: 10, userId: "Uother" },
+    ] } } });
+    await f.read();
+  };
+  f.says({ intent: "report", title: "Printer" });
+  await tagged("@POS Help  please tell @Somchai K the printer is broken");
+  expect(f.asked.at(-1)!.input.text).toBe("please tell @… the printer is broken");
+  expect(JSON.stringify(f.asked.map(call => call.body))).not.toContain("Somchai");
+  expect((await f.all()).tickets[0].description).toBe("please tell @Somchai K the printer is broken");
+});
+
+test("a message read for suggestions after all keeps no reply token or sender", async () => {
+  const f = await setup();
+  await f.say("It is broken");
+  expect((await f.all()).intakes[0]).toHaveProperty("replyToken");
+  await f.turn(true, false);
+  await f.read();
+  const [intake] = (await f.all()).intakes;
+  expect(intake).toMatchObject({ state: "draft" });
+  expect(intake).not.toHaveProperty("replyToken");
+  expect(intake).not.toHaveProperty("senderCipher");
+});
+
+test("Test and save tries the answering model, and without it only suggests", async () => {
+  const f = await setup({ itself: false });
+  let answering = 403;
+  const suggestion = { intent: "create", title: "Printer", description: "x", ticketNumber: null, reply: null, evidence: ["y"] };
+  ai.mockImplementation(async (_url: string, init: RequestInit) => JSON.parse(String(init.body)).response_format.json_schema.name === "line_choice"
+    ? answering === 200 ? completion(choice({ intent: "skip" })) : new Response("no", { status: answering })
+    : completion(JSON.stringify(suggestion)));
+  const save = () => f.t.action(api.line_ai_settings.testAndSave, { token: TOKEN.owner, projectId: f.projectId, provider: "openrouter", apiKey: "synthetic-openrouter-key" });
+  const settings = () => f.t.query(api.line_ai_settings.get, { token: TOKEN.owner, projectId: f.projectId });
+
+  await save();
+  expect(await settings()).toMatchObject({ answersItself: false, answersError: "LINE_AI_KEY_REJECTED", connection: { enabled: true } });
+  await expect(f.turn(true, true)).rejects.toThrow("LINE_AI_MODEL_NOT_APPROVED");
+
+  answering = 200;
+  await save();
+  expect(await settings()).toMatchObject({ answersItself: true });
+  expect((await settings()).answersError).toBeUndefined();
+  await f.turn(true, true);
 });

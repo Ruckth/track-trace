@@ -22,7 +22,10 @@ export function BotMode({ chat, bot, assistant }: { chat: LineChat; bot: LineBot
   const name = chat.displayNameOverride ?? chat.name;
   const mode: Mode = !chat.assistantEnabled ? "off" : chat.itselfAt === undefined ? "suggests" : "answers";
   const ready = assistant.ready && bot.state === "active";
-  const missing = !ready ? undefined : !bot.talks ? copy.answerNeedsTalk : !assistant.answers ? copy.answerNeedsProvider
+  // A chat left on Answers while nothing reads: it says so, and that the messages are not read.
+  const stopped = mode === "answers" ? assistant.stopped : undefined;
+  const missing = !ready ? undefined : !bot.talks ? copy.answerNeedsTalk
+    : assistant.answersError ? copy.answerFailed(assistant.answersError) : !assistant.answers ? copy.answerNeedsProvider
     : !chat.ownerCustomerId ? copy.answerNeedsOwner : undefined;
   const set = (enabled: boolean, itself?: boolean) => run(() => setAssistantEnabled({ ...chatTarget(chat), enabled, itself }));
   const told = chat.itselfTold === chat.joinedAt;
@@ -43,8 +46,8 @@ export function BotMode({ chat, bot, assistant }: { chat: LineChat; bot: LineBot
           ...((ready && !missing) || mode === "answers" ? [{ value: "answers" as const, label: copy.modeAnswers }] : []),
         ]} />
     </div>
-    {missing && <p className="text-xs text-muted-foreground">{missing}</p>}
-    {!missing && chat.told === "sending" && <p className="text-xs text-muted-foreground">{copy.telling}</p>}
+    {(stopped || missing) && <p className="text-xs text-muted-foreground">{stopped ? copy.answerStopped(stopped) : missing}</p>}
+    {!missing && !stopped && chat.told === "sending" && <p className="text-xs text-muted-foreground">{copy.telling}</p>}
     {!missing && ready && chat.told === "no" && <div className="flex flex-wrap items-center gap-2">
       <p className="text-xs text-muted-foreground">{copy.notTold}</p>
       <Button size="sm" variant="outline" busy={busy} onClick={() => void set(true, true)}>{copy.sendAgain}</Button>

@@ -242,7 +242,8 @@ export function LineSettings({ project, selected, onSelect, owner, notice }: {
   const assistant: AssistantState = {
     offered: !!ai?.releaseEnabled, ready: !!ai?.releaseEnabled && !!ai.connection?.enabled,
     provider: ai?.connection ? providerNames[ai.connection.provider] : copy.someProvider,
-    answers: !!ai?.answersItself,
+    answers: !!ai?.answersItself, answersError: ai?.answersError,
+    stopped: !ai || (ai.releaseEnabled && ai.connection?.enabled) ? undefined : ai.connection?.keyHint ? "paused" : "disconnected",
   };
   if (bot) return <BotDetail key={bot._id} bot={bot} back={() => onSelect()} assistant={assistant} />;
   return <div className="space-y-3">

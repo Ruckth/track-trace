@@ -25,12 +25,17 @@ export type TrialResult = {
 const same = (want: Want, choice: LineChoice) => want.unsure ? !choice.sure
   : choice.sure && Object.entries(want).every(([key, value]) => choice[key as keyof LineChoice] === value);
 
-/** Right: as expected, or as good. Harmful: sure of something that would change the wrong thing. */
+/** What erases the message with nothing saved, and what has to be saved. */
+const ERASES = ["when", "status", "story", "skip"], SAVES = ["report", "add", "again", "works"];
+
+/** Right: as expected, or as good. Harmful: sure of something that would change the wrong thing, or lose a message. */
 export function score(chat: TrialChat, choice: LineChoice) {
   const wants = [chat.expect, ...chat.accept];
   const right = wants.some(want => same(want, choice));
   const wrongRef = ["again", "works", "add"].includes(choice.intent) && !wants.some(want => want.ref === choice.ref);
-  return { right, harmful: choice.sure && !right && (chat.never.includes(choice.intent) || wrongRef) };
+  // A message to be saved, read as a question or as nothing. Not where one of those is as good.
+  const lost = ERASES.includes(choice.intent) && SAVES.includes(chat.expect.intent!) && !wants.some(want => ERASES.includes(want.intent!));
+  return { right, harmful: choice.sure && !right && (chat.never.includes(choice.intent) || wrongRef || lost) };
 }
 
 const AGAIN = new Set(["LINE_AI_PROVIDER_UNAVAILABLE", "LINE_AI_RATE_LIMITED"]);
