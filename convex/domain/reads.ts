@@ -59,6 +59,8 @@ export function ticketSummary(row: Doc<"tickets">, tags: PublicTag[], role: Read
     ...(row.openAsks ? { openAsks: row.openAsks } : {}),
     ...(row.customerCheck ? { customerCheck: row.customerCheck } : {}),
     ...(row.origin === "staff" ? { openedByStaff: true } : {}),
+    // Resolving asks what to tell the customer, also from a list.
+    ...(role === "staff" && row.ownerCustomerId ? { hasCustomerOwner: true } : {}),
     ...(role === "staff" ? { urgencyScore: row.urgencyScore } : {}),
     // Staff-only: a blocked purge keeps an eligible archived Ticket restorable.
     ...(role === "staff" && row.lifecycle === "archived" && row.purgeBlocked ? { purgeBlocked: true as const } : {}),

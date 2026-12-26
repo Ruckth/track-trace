@@ -5,6 +5,7 @@
  */
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "../convex/_generated/api";
+import type { Closing } from "./ticket-closing";
 import { inputError, TicketCliError, TicketError } from "./ticket-errors";
 import { formatTicketNumber } from "./ticket-numbers";
 import { isTicketStatus, toPublicTicketStatus, toStoredTicketStatus, type TicketStatus } from "./ticket-status-words";
@@ -20,6 +21,7 @@ type ReadResult = Extract<AgentResult<"read">[number], { missing: false }>;
 type ChangeResult = AgentResult<"change">[number];
 
 export type { TicketStatus } from "./ticket-status-words";
+export type { Closing } from "./ticket-closing";
 export type TicketRow = Public<AgentResult<"find">["tickets"][number]>;
 export type FoundTickets = Omit<AgentResult<"find">, "tickets"> & { tickets: TicketRow[] };
 export type Ticket = Omit<Public<ReadResult>, "missing" | "history"> & {
@@ -48,6 +50,8 @@ export type UpdateInput = {
   status?: TicketStatus; assignee?: string; urgency?: number | null; tag?: string[]; untag?: string[]; archived?: boolean;
   /** Replacing text needs `expectedVersion` from a read. */
   title?: string; description?: string; expectedVersion?: number;
+  /** What the customer reads about the fix. Only with status resolved, on one Ticket. */
+  closing?: Closing;
 };
 
 const OPEN: TicketStatus[] = ["new", "acknowledged", "in_progress", "waiting_for_customer"];
@@ -143,7 +147,7 @@ export abstract class AgentTickets {
   }
 
   /** Writes to the customer. `ask` waits for their answer; `changes` apply in the same transaction. */
-  async reply(ref: string, input: string | ReplyInput, changes: Pick<UpdateInput, "status"> = {}): Promise<ChangedTicket & { requestId: string }> {
+  async reply(ref: string, input: string | ReplyInput, changes: Pick<UpdateInput, "status" | "closing"> = {}): Promise<ChangedTicket & { requestId: string }> {
     const { body, ask, link, requestId: given } = typeof input === "string" ? { body: input } as ReplyInput : input;
     const requestId = this.requestId(given);
     try {

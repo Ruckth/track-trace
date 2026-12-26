@@ -12,6 +12,7 @@ scheme and no second Ticket workflow.
 ./ticket update POS-0007 POS-0009 --status in_progress --assignee me --tag printer
 ./ticket create --project POS --title "Printer jams" --description "Long receipts"
 ./ticket reply POS-0007 "Fixed in today's update." --status resolved
+./ticket update POS-0007 --status resolved --problem "Receipts stopped printing" --changed "New printer driver" --todo "Restart the till once"
 ./ticket help update                              # every flag of one command
 ```
 
@@ -119,8 +120,8 @@ Removing either setting closes both addresses. Rules and storage are in
 | `find [words]` | `--status` (`open` = not resolved), `--project`, `--assignee me\|none\|<name>`, `--archived`, `--limit` (20, at most 50), `--after`. `--status`, `--project` can repeat or take commas. |
 | `get <TICKET...>` | Up to 10 Tickets. `--messages` (5) and `--history` (0), at most 30 each. |
 | `create` | `--title`, `--description`, `--project`, `--image`, `--dry-run`, `--request-id`. |
-| `update <TICKET...>` | `--status`, `--assignee`, `--urgency 1-100\|none`, `--tag`, `--untag` (one name each; repeat for more), `--archive`, `--restore`, `--title`, `--description`, `--expected-version`. |
-| `reply <TICKET> <text>` | Message to the customer. `--ask` waits for their answer, `--status` applies in the same transaction, `--link`, `--request-id`. A retry with the same id changes nothing that was already done, the status included. |
+| `update <TICKET...>` | `--status`, `--assignee`, `--urgency 1-100\|none`, `--tag`, `--untag` (one name each; repeat for more), `--archive`, `--restore`, `--title`, `--description`, `--expected-version`, and with `--status resolved` the [lines about the fix](#lines-about-the-fix): `--problem`, `--changed`, `--todo`. |
+| `reply <TICKET> <text>` | Message to the customer. `--ask` waits for their answer, `--status` applies in the same transaction, `--link`, `--request-id`, `--problem`, `--changed`, `--todo`. A retry with the same id changes nothing that was already done, the status included. |
 | `attach`, `page publish`, `page get`, `page share`, `page list`, `page revoke` | Images and [hosted pages](#hosted-pages). |
 | `page new`, `page names`, `page grab`, `page check` | [Template pages](page-templates.md): one content file becomes a page, with pictures taken from the app on this computer. |
 | `steps`, `ask`, `answers` | [Steps](#steps-of-a-big-ticket) and [customer questions](#customer-questions). They print compact JSON. |
@@ -134,6 +135,23 @@ to `find` and `update`. A server that does not have these functions yet answers
 `DEPLOYMENT_OUTDATED`. Until it is deployed, `create` works as usual and `list`,
 `get`, `update` and `status` work with `--format json`.
 
+## Lines about the fix
+
+When you resolve a Ticket whose work you did, tell the customer what happened:
+
+```bash
+./ticket get POS-0007     # "Their LINE group reads Thai (th)": write in that language
+./ticket update POS-0007 --status resolved --problem "…" --changed "…" --todo "…"
+```
+
+The customer reads the lines in the app where it asks whether the issue is fixed,
+and their [LINE group](line-bots.md#what-we-fixed) gets them. `--problem` and
+`--changed` go together, `--todo` is optional, and each is one line of at most 300
+characters. They belong to one Ticket, so a call that names several is refused, as
+is a status other than `resolved`. A Ticket that is resolved already takes no new
+lines (`TICKET_RESOLVED`): reopen it first. `get` shows the saved lines. No prices:
+the whole group reads along.
+
 ## SDK
 
 ```ts
@@ -142,6 +160,7 @@ import { connectTickets } from "./scripts/ticket/sdk";
 const tt = await connectTickets();                      // or { target: "local" }
 const { tickets } = await tt.find({ text: "printer", status: ["open"], project: ["POS"] });
 await tt.update(tickets.map(ticket => ticket.ref), { status: "in_progress", assignee: "me" });
+await tt.update("POS-0007", { status: "resolved", closing: { problem: "…", changed: "…" } });
 for await (const ticket of tt.each({ assignee: "none" })) console.log(ticket.ref, ticket.title);
 ```
 

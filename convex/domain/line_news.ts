@@ -40,6 +40,13 @@ export function chatMaySee(chat: Doc<"lineChats">, link: Doc<"lineAiTicketLinks"
     && (ticket.ownerCustomerId === undefined || ticket.ownerCustomerId === chat.ownerCustomerId);
 }
 
+/** What the chat of this Ticket reads, so whoever writes for it can write in that language. */
+export async function groupLanguage(ctx: Reader, ticket: Doc<"tickets">) {
+  const link = await chatLink(ctx, ticket._id);
+  const chat = link && await ctx.db.get(link.chatId);
+  return chat && chat.state === "active" && chatMaySee(chat, link, ticket) ? (await ctx.db.get(chat.botId))?.locale : undefined;
+}
+
 /** The chat that hears this Ticket's news now, or null. */
 export async function newsChat(ctx: Reader, ticket: Doc<"tickets">) {
   if (!await lineTalkEnabled(ctx)) return null;
@@ -72,11 +79,18 @@ export async function queueLineNews(ctx: MutationCtx, ticket: Doc<"tickets">, ne
   await ctx.scheduler.runAfter(dueAt - now, internal.line_news.flush, { chatId: chat._id });
 }
 
-/** `silent`: the chat made this change itself, or hears of it another way, so it counts as known. */
-export async function lineStatusChanged(ctx: MutationCtx, ticketId: Id<"tickets">, silent: boolean) {
+/**
+ * `silent`: the chat made this change itself, or hears of it another way, so it counts as known.
+ * `closed`: the change brings lines about what was fixed, which are news also to a chat that last heard "Fixed".
+ */
+export async function lineStatusChanged(ctx: MutationCtx, ticketId: Id<"tickets">, { silent, closed }: { silent: boolean; closed: boolean }) {
   if (!await lineTalkEnabled(ctx)) return;
-  const ticket = (await ctx.db.get(ticketId))!;
-  if (!silent) return await queueLineNews(ctx, ticket, { kind: "status" });
-  const link = await chatLink(ctx, ticketId);
-  if (link) await ctx.db.patch(link._id, { told: lineStatus(ticket.status) });
+  const ticket = (await ctx.db.get(ticketId))!, link = await chatLink(ctx, ticketId);
+  if (silent) {
+    if (link) await ctx.db.patch(link._id, { told: lineStatus(ticket.status) });
+    return;
+  }
+  // Reopened and resolved again within the waiting time. Forgetting "Fixed" also lets an Undo say that work goes on.
+  if (closed && link?.told === "done") await ctx.db.patch(link._id, { told: undefined });
+  await queueLineNews(ctx, ticket, { kind: "status" });
 }

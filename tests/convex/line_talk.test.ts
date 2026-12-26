@@ -376,3 +376,153 @@ test("what a chat did before the bot left and came back is not used", async () =
   await f.t.mutation(internal.line_news.expire, {});
   expect(await f.t.run(async ({ db }) => [...await db.query("lineNews").collect(), ...await db.query("lineDeliveries").collect(), ...await db.query("lineTalkEvents").collect()])).toEqual([]);
 });
+
+// What we fixed
+
+const CLOSING = { problem: "After midnight, receipts showed yesterday’s date.", changed: "The till now uses Bangkok time.", todo: "Restart the till once." };
+const LINES = [texts.done, texts.problem, CLOSING.problem, texts.changed, CLOSING.changed, texts.todo, CLOSING.todo];
+
+async function closingSetup() {
+  const f = await setup();
+  const close = async (id: Id<"tickets">, closing?: { problem: string; changed: string; todo?: string }) =>
+    await f.t.mutation(api.tickets.updateTicketStatus, { token: TOKEN.owner, id, status: "done", expectedVersion: (await f.ticket(id)).version, closing });
+  const saved = () => f.t.run(({ db }) => db.query("ticketClosings").collect());
+  const shown = (id: Id<"tickets">, token = TOKEN.owner) => f.t.query(api.closings.forTicket, { token, ticketId: id });
+  /** Lets the waiting time pass and returns the words of what the group got last. */
+  const arrive = async () => {
+    await f.wait(3 * MINUTE);
+    await f.wait();
+    return f.pushed().at(-1)?.[0];
+  };
+  const reopen = (id: Id<"tickets">) => f.status(id, "in_progress");
+  return { ...f, close, saved, shown, arrive, reopen };
+}
+
+test("what was fixed is read above “Does it work now?”", async () => {
+  const f = await closingSetup(), id = await f.create("Wrong date on receipts");
+  vi.setSystemTime(MORNING);
+  await f.close(id, { problem: `  ${CLOSING.problem}  `, changed: CLOSING.changed, todo: CLOSING.todo });
+  const message = (await f.arrive())!;
+  expect(message.words).toEqual(["POS-0001 Wrong date on receipts", ...LINES, texts.worksNow, texts.fixedYes, texts.fixedNo]);
+  expect(line.pushMessages).toHaveBeenCalledOnce();
+  expect(await f.saved()).toMatchObject([{ ticketId: id, ...CLOSING, by: "staff", staffId: expect.any(String) }]);
+  expect(await f.shown(id, TOKEN.customer)).toEqual(CLOSING);
+  const stranger = await f.t.mutation(fixtures.customer, { username: "someoneelse", projectIds: [f.projectId] });
+  expect(await f.shown(id, stranger.session)).toBeNull();
+  // The buttons under the lines work as they always did, and a reopened Ticket keeps the lines.
+  await f.tap(message.taps[texts.fixedNo]);
+  expect(await f.ticket(id)).toMatchObject({ status: "in_progress" });
+  expect(await f.shown(id)).toBeNull();
+  expect(await f.saved()).toHaveLength(1);
+});
+
+test("Undo of the close removes the lines and sends nothing", async () => {
+  const f = await closingSetup(), id = await f.create("Printer offline");
+  vi.setSystemTime(MORNING);
+  const { eventId } = await f.close(id, CLOSING) as { eventId: Id<"ticketEvents"> };
+  await f.t.mutation(api.tickets.undoTicketStatus, { token: TOKEN.owner, eventId, expectedVersion: (await f.ticket(id)).version });
+  await f.wait(5 * MINUTE);
+  await f.wait();
+  expect(line.pushMessages).not.toHaveBeenCalled();
+  expect(await f.saved()).toEqual([]);
+});
+
+test("the newest close decides which lines are shown, and a taken back reopening brings its own back", async () => {
+  const f = await closingSetup(), id = await f.create("Printer offline");
+  vi.setSystemTime(MORNING);
+  await f.close(id, CLOSING);
+  await f.arrive();
+  const { eventId } = await f.reopen(id) as { eventId: Id<"ticketEvents"> };
+  await f.t.mutation(api.tickets.undoTicketStatus, { token: TOKEN.owner, eventId, expectedVersion: (await f.ticket(id)).version });
+  expect(await f.shown(id)).toEqual(CLOSING);
+  await f.reopen(id);
+  await f.arrive();
+  // Closed again without lines: today’s short message, and the old lines stay unshown.
+  await f.close(id);
+  expect((await f.arrive())!.words).toEqual(["POS-0001 Printer offline", texts.isItFixed, texts.fixedYes, texts.fixedNo]);
+  expect(await f.shown(id)).toBeNull();
+  await f.reopen(id);
+  await f.close(id, { problem: "It stopped again.", changed: "New cable." });
+  expect((await f.arrive())!.words).toEqual(["POS-0001 Printer offline", texts.done, texts.problem, "It stopped again.", texts.changed, "New cable.", texts.worksNow, texts.fixedYes, texts.fixedNo]);
+  expect(await f.saved()).toHaveLength(2);
+});
+
+test("a retry writes and sends nothing twice, and lines go only with a close", async () => {
+  const f = await closingSetup(), id = await f.create("Printer offline");
+  vi.setSystemTime(MORNING);
+  const { version } = await f.ticket(id);
+  const call = (extra: object) => f.t.mutation(api.tickets.updateTicketStatus, { token: TOKEN.owner, id, status: "done", expectedVersion: version, ...extra });
+  await expect(call({ status: "in_progress", closing: CLOSING })).rejects.toMatchObject({ data: { code: "INVALID_INPUT" } });
+  for (const closing of [{ ...CLOSING, problem: " " }, { ...CLOSING, changed: "a\nb" }, { ...CLOSING, todo: "x".repeat(301) }]) {
+    await expect(call({ closing })).rejects.toMatchObject({ data: { code: "CLOSING_INVALID" } });
+  }
+  expect(await f.ticket(id)).toMatchObject({ status: "new", version });
+  expect(await f.saved()).toEqual([]);
+  await call({ closing: CLOSING });
+  await expect(call({ closing: CLOSING })).rejects.toMatchObject({ data: { code: "VERSION_CONFLICT" } });
+  await f.arrive();
+  expect(line.pushMessages).toHaveBeenCalledOnce();
+  expect(await f.saved()).toHaveLength(1);
+});
+
+test("without a customer the group reads the lines and is not asked, and at night they wait", async () => {
+  const f = await closingSetup(), id = await f.create("Opened by staff", TOKEN.owner);
+  // 22:30 in Bangkok.
+  vi.setSystemTime(Date.UTC(2026, 10, 20, 15, 30));
+  await f.close(id, CLOSING);
+  await f.wait(HOUR);
+  expect(line.pushMessages).not.toHaveBeenCalled();
+  await f.wait(9 * HOUR);
+  await f.wait();
+  expect(f.pushed()).toEqual([[{ words: ["POS-0001 Opened by staff", ...LINES], taps: {}, links: [] }]]);
+});
+
+test("lines of a restricted Ticket reach no chat, and nothing is sent while the switch is off", async () => {
+  const f = await closingSetup();
+  const secretTicket = await f.create("Wages are wrong", TOKEN.customer, { restricted: true }), own = await f.create("Printer offline");
+  vi.setSystemTime(MORNING);
+  await f.close(secretTicket, CLOSING);
+  vi.stubEnv("LINE_TALK_ENABLED", "false");
+  await f.close(own, CLOSING);
+  await f.wait(5 * MINUTE);
+  await f.wait();
+  expect(line.pushMessages).not.toHaveBeenCalled();
+  expect(await f.shown(own, TOKEN.customer)).toEqual(CLOSING);
+});
+
+test("an agent resolves with the lines, once, and reads which language the group has", async () => {
+  const f = await closingSetup(), id = await f.create("Printer offline");
+  await f.create("Dates are wrong");
+  vi.setSystemTime(MORNING);
+  const change = (extra: object, refs = ["POS-0001"]) => f.t.mutation(api.agent.change, { token: TOKEN.owner, refs, status: "done", ...extra });
+  await expect(change({ closing: CLOSING }, ["POS-0001", "POS-0002"])).rejects.toMatchObject({ data: { code: "INVALID_INPUT", detail: expect.stringMatching(/one Ticket/) } });
+  await expect(change({ closing: CLOSING, status: "in_progress" })).rejects.toMatchObject({ data: { code: "INVALID_INPUT" } });
+  await expect(change({ closing: { ...CLOSING, problem: "" } })).rejects.toMatchObject({ data: { code: "CLOSING_INVALID" } });
+  expect(await change({ closing: CLOSING })).toMatchObject([{ status: "done", changed: true }]);
+  expect(await change({ closing: CLOSING })).toMatchObject([{ changed: false }]);
+  await expect(change({ closing: { ...CLOSING, changed: "Something else." } })).rejects.toMatchObject({ data: { code: "TICKET_RESOLVED" } });
+  expect(await f.saved()).toMatchObject([{ ticketId: id, by: "agent" }]);
+  const [first, second] = await f.t.query(api.agent.read, { token: TOKEN.owner, refs: ["POS-0001", "POS-0002"] });
+  expect(first).toMatchObject({ closing: CLOSING, groupLanguage: "en" });
+  expect(second).toMatchObject({ groupLanguage: "en" });
+  expect(second).not.toHaveProperty("closing");
+  await f.arrive();
+  expect(line.pushMessages).toHaveBeenCalledOnce();
+});
+
+test("a reply that resolves carries the lines, and its retry sends nothing again", async () => {
+  const f = await closingSetup(), id = await f.create("Printer offline");
+  vi.setSystemTime(MORNING);
+  const send = () => f.t.mutation(api.agent.change, { token: TOKEN.owner, refs: ["POS-0001"], status: "done", closing: CLOSING,
+    reply: { body: "Please try it now.", requestId: "resolve-1" } });
+  expect(await send()).toMatchObject([{ status: "done", changed: true }]);
+  await f.wait(3 * MINUTE);
+  await f.wait();
+  expect(await send()).toMatchObject([{ changed: false }]);
+  await f.wait(3 * MINUTE);
+  await f.wait();
+  const words = f.pushed().flat().flatMap(message => message.words).join("\n");
+  expect(words.split("Please try it now.")).toHaveLength(2);
+  expect(words.split(CLOSING.changed)).toHaveLength(2);
+  expect(await f.saved()).toHaveLength(1);
+});

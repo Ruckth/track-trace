@@ -381,6 +381,7 @@ test("staff reply: it waits a moment, can be stopped, and goes when another Tick
     await box.fill("Fixed. Please try again.");
     await send.click();
     await resolve.click();
+    await page.getByRole("button", { name: staffCopy.en.closeOnly, exact: true }).click();
     await until(async () => await statusOf(other) === "done", "the resolved status");
     assert.deepEqual(await bodies(other), ["Fixed. Please try again."]);
 
@@ -417,9 +418,10 @@ test("staff reply: it waits a moment, can be stopped, and goes when another Tick
     await box.fill("Does it work now?");
     await send.click();
     await resolve.click();
-    const question = page.getByRole("alertdialog", { name: staffCopy.en.unansweredTitle(1) });
-    await question.waitFor();
-    await question.getByRole("button", { name: copy("en", "cancel"), exact: true }).click();
+    const question = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: staffCopy.en.closeOnly, exact: true }) });
+    await question.getByText(staffCopy.en.unansweredTitle(1)).waitFor();
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "hidden" });
     assert.equal(await statusOf(asking), "waiting");
     assert.deepEqual((await asksOf(asking)).map(ask => ask.state), ["open"]);
 

@@ -5,6 +5,7 @@ import { internal } from "../_generated/api";
 import { LINE_MESSAGES, LINE_TEXT, askMessage, fixedMessage, heading, lineStatus, lineTexts, textMessage, type LineMessage, type LineTexts } from "../../shared/line-messages";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { askQuestions } from "./ask_hooks";
+import { currentClosing } from "./closings";
 import { admittedLineProject } from "./line";
 import { currentLineLifecycle } from "./line_ai_review";
 import { chatLink, chatMaySee, lineTalkEnabled, STATUS_WAIT_MS } from "./line_news";
@@ -58,7 +59,8 @@ async function pieceOf(ctx: Reader, row: Doc<"lineNews">, ticket: Ticket, link: 
     // What the team waits for is a question or a message of its own.
     if (status !== "done") return undefined;
     const fixed = ticket.customerCheck === "asked" ? await statusEvent(ctx, ticket._id) : undefined;
-    return fixed ? { message: fixedMessage(texts, issueOf(ticket), fixed._id) } : { line: texts.done };
+    const closing = await currentClosing(ctx, ticket);
+    return fixed || closing ? { message: fixedMessage(texts, issueOf(ticket), fixed?._id, closing ?? undefined) } : { line: texts.done };
   }
   if (row.kind === "reply") {
     const message = await ctx.db.get(row.messageId!);

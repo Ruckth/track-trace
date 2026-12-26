@@ -174,6 +174,7 @@ export const PUBLIC_REGISTRATIONS: Record<string, string> = {
   "line_capture.ts:acknowledgeCorrection": "staffMutation",
   "line_capture_media.ts:list": "staffQuery",
   "line_news.ts:forTicket": "staffQuery",
+  "closings.ts:forTicket": "actorQuery",
   "agent.ts:change": "staffMutation",
   "agent.ts:find": "staffQuery",
   "agent.ts:overview": "staffQuery",

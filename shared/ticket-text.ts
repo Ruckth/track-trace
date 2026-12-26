@@ -58,6 +58,9 @@ function detail(ticket: Ticket, descriptionChars: number) {
   const description = ticket.description.trim();
   if (description) lines.push("Description:", indented(description.slice(0, descriptionChars)));
   if (description.length > descriptionChars) lines.push(`(${description.length - descriptionChars} more characters: get ${ticket.ref})`);
+  if (ticket.closing) lines.push("Resolved with (the customer reads this):", `  Problem: ${oneLine(ticket.closing.problem)}`, `  Changed: ${oneLine(ticket.closing.changed)}`,
+    ...(ticket.closing.todo ? [`  To do: ${oneLine(ticket.closing.todo)}`] : []));
+  if (ticket.groupLanguage) lines.push(`Their LINE group reads ${ticket.groupLanguage === "th" ? "Thai (th)" : "English (en)"}: write what goes to the customer in that language.`);
   if (ticket.files.length) lines.push(`Files (${ticket.files.length}):`, ...ticket.files.map(file => `  ${oneLine(file.name)}, ${file.type}, ${size(file.size)}, ${file.url}`));
   if (ticket.notes.length) lines.push(`Notes on files (${ticket.notes.length}):`, ...ticket.notes.map(note =>
     `  ${oneLine(note.file)} ${"time" in note && note.time !== undefined ? `at ${note.time}s` : "x" in note ? `at ${note.x},${note.y}` : ""}: ${oneLine(`${note.label} ${note.text}`)}`));
