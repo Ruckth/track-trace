@@ -139,19 +139,23 @@ export async function flushNews(ctx: MutationCtx, chatId: Id<"lineChats">) {
   if (!talking || !sent.length) return;
   const deliveryId = await queueDelivery(ctx, talking, {
     ticketIds: blocks.map(block => block.ticket._id),
+    about: blocks.flatMap(block => Array<Id<"tickets">[]>(Number(block.lines.length > 0) + block.messages.length).fill([block.ticket._id])),
     messages: blocks.flatMap(block => [...(block.lines.length ? [textMessage(words(block))] : []), ...block.messages]),
   });
   for (const id of sent) await ctx.db.patch(id, { state: "sent", deliveryId, updatedAt: now });
 }
 
 type Talking = NonNullable<Awaited<ReturnType<typeof talkingChat>>>;
-/** `answers`: the reply token of what somebody just said or tapped. */
-export async function queueDelivery(ctx: MutationCtx, { chat, bot, project }: Talking,
-  input: { messages: LineMessage[]; ticketIds: Id<"tickets">[]; answers?: { replyToken?: string; receivedAt: number } }) {
+/** `answers`: the reply token of what somebody just said or tapped. `spoken`: it was said, so it counts towards the limit. */
+export async function queueDelivery(ctx: MutationCtx, { chat, bot, project }: Talking, input: {
+  messages: LineMessage[]; ticketIds: Id<"tickets">[]; about?: Id<"tickets">[][]; spoken?: boolean; answers?: { replyToken?: string; receivedAt: number };
+}) {
   const now = Date.now();
   const deliveryId = await ctx.db.insert("lineDeliveries", {
     chatId: chat._id, joinedAt: chat.joinedAt, botId: bot._id, projectId: project._id, ticketIds: input.ticketIds, messages: JSON.stringify(input.messages),
     ...(input.answers ? { answer: true } : {}),
+    ...(input.about ? { about: input.about } : {}),
+    ...(input.spoken ? { spokenAt: now } : {}),
     ...(input.answers?.replyToken ? { replyToken: input.answers.replyToken, replyUntil: input.answers.receivedAt + REPLY_TOKEN_MS } : {}),
     retryKey: crypto.randomUUID(), state: "pending", attempt: 0, nextAt: now, createdAt: now, updatedAt: now, expiresAt: now + DELIVERY_FRESH_MS,
   });
