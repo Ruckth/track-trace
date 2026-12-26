@@ -146,6 +146,8 @@ export async function notifyStaffNudge(ctx: MutationCtx, ticket: Doc<"tickets">,
 /** A reminder that what happened since has answered, or a closed Ticket, is no longer shown. */
 async function staleNudge(ctx: Reader, item: Doc<"staffInbox">, ticket: Doc<"tickets">) {
   if (ticket.status === "done") return true;
+  // While the customer has the next step, only their question still waits for the team.
+  if (ticket.status === "waiting" && item.kind !== "asked_when") return true;
   if (item.kind === "due_tomorrow" || item.kind === "due_today") return ticket.plannedFor !== item.day;
   if (item.kind === "asked_when") return ticket.plannedFor !== undefined && ticket.plannedFor >= bangkokDay(Date.now());
   const link = await ctx.db.query("lineAiTicketLinks").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).unique();

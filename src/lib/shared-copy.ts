@@ -340,7 +340,7 @@ const en = {
   invalidUrgencyScore: "Urgency must be a whole number from 1 to 100.",
   invalidPlannedDay: "Pick a day from today to a year ahead.",
   plannedTicketClosed: "Reopen the Ticket before you set a day.",
-  plannedReasonTooLong: "Keep the reason under 200 letters.",
+  plannedReasonTooLong: "Keep the reason to 200 letters.",
   invalidEmail: "Enter a valid email address.",
   weakPassword: "Use at least 10 characters with a letter and a number.",
   passwordTooLongError: "Passwords must be 128 characters or fewer.",

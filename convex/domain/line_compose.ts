@@ -8,7 +8,7 @@ import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { askQuestions } from "./ask_hooks";
 import { admittedLineProject } from "./line";
 import { currentLineLifecycle } from "./line_ai_review";
-import { chatHeard, chatLink, chatMaySee, lineTalkEnabled, STATUS_WAIT_MS } from "./line_news";
+import { chatLink, chatMaySee, lineTalkEnabled, STATUS_WAIT_MS } from "./line_news";
 import { pageFrames } from "./page_files";
 
 type Reader = Pick<QueryCtx, "db">;
@@ -149,10 +149,10 @@ export async function queueDelivery(ctx: MutationCtx, { chat, bot, project }: Ta
   const now = Date.now();
   const deliveryId = await ctx.db.insert("lineDeliveries", {
     chatId: chat._id, joinedAt: chat.joinedAt, botId: bot._id, projectId: project._id, ticketIds: input.ticketIds, messages: JSON.stringify(input.messages),
+    ...(input.answers ? { answer: true } : {}),
     ...(input.answers?.replyToken ? { replyToken: input.answers.replyToken, replyUntil: input.answers.receivedAt + REPLY_TOKEN_MS } : {}),
     retryKey: crypto.randomUUID(), state: "pending", attempt: 0, nextAt: now, createdAt: now, updatedAt: now, expiresAt: now + DELIVERY_FRESH_MS,
   });
   await ctx.scheduler.runAfter(0, internal.line_news.send, { deliveryId });
-  await chatHeard(ctx, chat._id, input.ticketIds);
   return deliveryId;
 }

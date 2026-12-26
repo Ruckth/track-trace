@@ -62,7 +62,7 @@ for (const [role, language] of [["staff", "en"]] as const) {
       const firstPreference = inbox.getByRole("checkbox", { name: copy(language, role === "staff" ? "inboxIntake" : "statusInboxPreference"), exact: true });
       await firstPreference.waitFor();
       await page.waitForFunction(element => element instanceof HTMLInputElement && !element.disabled, await firstPreference.elementHandle());
-      assert.equal(await inbox.getByRole("checkbox").count(), role === "staff" ? 3 : 1);
+      assert.equal(await inbox.getByRole("checkbox").count(), role === "staff" ? 4 : 1);
       await page.keyboard.press("Tab");
       assert.equal(await isFocused(firstPreference), true);
       await expectAccessible(page, `${role} ${language} Ticket inbox settings`);

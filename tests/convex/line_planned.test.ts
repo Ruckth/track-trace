@@ -267,3 +267,143 @@ test("only a day from today to a year ahead, on an open Ticket, set by staff", a
   // What is there can still be removed.
   await f.plan(id, undefined);
 });
+
+/** A group that heard from the team on Friday morning, about one Ticket. */
+async function toldFriday() {
+  const f = await days(), id = await f.create("Printer offline");
+  vi.setSystemTime(MORNING);
+  await f.reply(id, "We are looking at it.");
+  await f.send();
+  const clock = async () => (await f.t.run(({ db }) => db.query("lineAiTicketLinks").withIndex("by_ticket", q => q.eq("ticketId", id)).unique()))!.heardAt;
+  return { ...f, id, clock };
+}
+const quiet = (ticketId: Id<"tickets">) => [{ kind: "quiet", ticketId, read: false }];
+
+test("asking or tapping in the group does not count as the team writing", async () => {
+  const f = await days(), id = await f.create("Printer offline");
+  vi.setSystemTime(MORNING);
+  await f.status(id, "done");
+  await f.send();
+  const [question] = f.pushed().flat();
+  const clock = async () => (await f.t.run(({ db }) => db.query("lineAiTicketLinks").withIndex("by_ticket", q => q.eq("ticketId", id)).unique()))!.heardAt;
+  const told = await clock();
+
+  vi.setSystemTime(at(MONDAY, 10));
+  await f.tap(question.taps[texts.fixedNo]);
+  expect(await f.ticket(id)).toMatchObject({ status: "in_progress" });
+  vi.setSystemTime(at(TUESDAY, 10));
+  await f.say("status");
+  await f.say("when");
+  await f.say("when POS-1");
+  expect(line.replyMessages).toHaveBeenCalledTimes(4);
+  expect(await clock()).toBe(told);
+
+  await f.remind(at(THURSDAY, 9));
+  expect(await f.inbox()).toContainEqual(quiet(id)[0]);
+  // Asking again takes nothing back.
+  await f.say("status");
+  await f.say("when");
+  expect(await f.inbox()).toContainEqual(quiet(id)[0]);
+});
+
+test("a message LINE refused leaves the quiet reminder and its clock alone", async () => {
+  const f = await toldFriday(), told = await f.clock();
+  line.pushMessages.mockResolvedValue("rejected");
+  vi.setSystemTime(at(TUESDAY, 10));
+  await f.reply(f.id, "Refused by LINE.");
+  await f.send();
+  expect(line.pushMessages).toHaveBeenCalledTimes(2);
+  expect(await f.clock()).toBe(told);
+  await f.remind(at(THURSDAY, 9));
+  expect(await f.inbox()).toEqual(quiet(f.id));
+  await f.reply(f.id, "Refused again.");
+  await f.send();
+  expect(await f.inbox()).toEqual(quiet(f.id));
+  // Once the team really writes, it is answered.
+  line.pushMessages.mockResolvedValue("accepted");
+  await f.reply(f.id, "Still on it.");
+  await f.send();
+  expect(await f.inbox()).toEqual([]);
+  expect(await f.clock()).toBeGreaterThan(at(THURSDAY, 9));
+});
+
+test("a message that may have arrived counts", async () => {
+  const f = await toldFriday(), told = (await f.clock())!;
+  line.pushMessages.mockResolvedValue("unknown");
+  vi.setSystemTime(at(TUESDAY, 10));
+  await f.reply(f.id, "Did this get there?");
+  await f.send();
+  for (const wait of [30_000, 5 * MINUTE]) await f.send(wait + 10);
+  expect(await f.clock()).toBeGreaterThan(told);
+});
+
+test("a reminder that reaches nobody is tried again the same day", async () => {
+  const f = await toldFriday(), due = await f.create("Dates are wrong");
+  await f.t.run(async ({ db }) => { for (const member of await db.query("projectIntakeStaff").collect()) await db.delete(member._id); });
+  await f.plan(due, THURSDAY);
+  await f.send();
+  await f.remind(at(THURSDAY, 9));
+  for (const [ticketId] of [[f.id], [due]]) {
+    const { version } = await f.ticket(ticketId);
+    vi.setSystemTime(at(THURSDAY, 11));
+    await f.t.mutation(api.ticket_routing.assign, { token: TOKEN.owner, ticketId, expectedVersion: version, assignee: STAFF.backup, held: false });
+  }
+  await f.remind(at(THURSDAY, 12));
+  expect((await f.inbox(TOKEN.backup)).map(item => `${item.kind} ${item.ticketId}`).sort()).toEqual([`due_today ${due}`, `quiet ${due}`, `quiet ${f.id}`].sort());
+});
+
+test("a Ticket that waits for the customer shows no day or quiet reminder, and still shows who asked", async () => {
+  const f = await toldFriday(), due = await f.create("Dates are wrong"), asked = await f.create("Wrong total");
+  await f.plan(due, THURSDAY);
+  await f.say("when POS-3");
+  await f.send();
+  await f.remind(at(THURSDAY, 9));
+  const kinds = async () => (await f.inbox()).map(item => item.kind).sort();
+  // The Ticket that is due heard its day on Friday, so it is quiet too.
+  expect(await kinds()).toEqual(["asked_when", "due_today", "quiet", "quiet"]);
+  // Waiting, without a word to the chat: the reminders are about the team's turn.
+  vi.stubEnv("LINE_TALK_ENABLED", "false");
+  for (const id of [f.id, due, asked]) await f.status(id, "waiting");
+  expect(await kinds()).toEqual(["asked_when"]);
+});
+
+test("a day on Monday or Saturday is named on Friday, and the Saturday one again on its day", async () => {
+  const f = await days(), monday = await f.create("Printer offline"), saturday = await f.create("Dates are wrong");
+  // The next Friday, before nine.
+  const friday = addDays(FRIDAY, 7);
+  vi.setSystemTime(at(friday, 8));
+  await f.plan(monday, addDays(friday, 3));
+  await f.plan(saturday, addDays(friday, 1));
+  await f.remind(at(friday, 9));
+  const listed = async () => (await f.inbox()).map(item => `${item.kind} ${item.ticketId}`).sort();
+  expect(await listed()).toEqual([`due_tomorrow ${monday}`, `due_tomorrow ${saturday}`].sort());
+  await f.remind(at(addDays(friday, 1), 9));
+  expect(await listed()).toEqual([`due_tomorrow ${monday}`, `due_today ${saturday}`].sort());
+});
+
+test("a day moved twice is one message, and moved and moved back is none", async () => {
+  const f = await days(), id = await f.create("Printer offline");
+  vi.setSystemTime(MORNING);
+  await f.plan(id, TUESDAY);
+  await f.send();
+  await f.plan(id, WEDNESDAY, "First reason");
+  await f.wait(MINUTE / 2);
+  await f.plan(id, THURSDAY, "Second reason");
+  await f.send();
+  await f.plan(id, TUESDAY, "Sooner");
+  await f.wait(MINUTE / 2);
+  await f.plan(id, THURSDAY, "Back again");
+  await f.send();
+  expect(f.words().slice(1)).toEqual([`POS-0001 Printer offline\n${texts.newDay(named(THURSDAY))}\n${texts.why("Second reason")}`]);
+});
+
+test("a chat the bot left hears no day and brings no quiet reminder", async () => {
+  const f = await toldFriday();
+  await f.plan(f.id, THURSDAY);
+  await f.receive({ type: "leave" });
+  await f.send();
+  await f.remind(at(WEDNESDAY, 9));
+  await f.remind(at(addDays(THURSDAY, 4), 9));
+  expect(line.pushMessages).toHaveBeenCalledOnce();
+  expect((await f.inbox()).filter(item => item.kind === "quiet")).toEqual([]);
+});

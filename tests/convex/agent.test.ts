@@ -191,6 +191,19 @@ test("the ready day is set, moved with a reason, read back and removed", async (
   vi.useRealTimers();
 });
 
+test("an empty ready day is refused, and one bad day changes no Ticket", async () => {
+  const { t, staff, owned } = await fixture();
+  const refs = owned.slice(0, 2);
+  vi.useFakeTimers({ now: Date.UTC(2027, 0, 11, 3) });
+  await t.mutation(api.agent.change, { token: staff, refs, ready: "2027-01-14" });
+  const kept = async () => (await t.query(api.agent.read, { token: staff, refs })).map(row => !row.missing && row.ready);
+  await expect(t.mutation(api.agent.change, { token: staff, refs, ready: "" })).rejects.toMatchObject({ data: { code: "INVALID_READY" } });
+  await expect(t.mutation(api.agent.change, { token: staff, refs, ready: "", why: "No day" })).rejects.toMatchObject({ data: { code: "INVALID_READY" } });
+  for (const why of ["", "No day"]) await expect(t.mutation(api.agent.change, { token: staff, refs, why })).rejects.toMatchObject({ data: { code: "INVALID_INPUT" } });
+  expect(await kept()).toEqual(["2027-01-14", "2027-01-14"]);
+  vi.useRealTimers();
+});
+
 test("replacing text needs the version that was read; stale versions report the current one", async () => {
   const { t, staff, owned } = await fixture();
   const [ref] = owned;

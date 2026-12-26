@@ -100,7 +100,8 @@ export async function remindDays(ctx: MutationCtx, now: number, cursor: string |
     if (!teamHasIt(ticket)) continue;
     const day = ticket.plannedFor!, key = day === today ? "on" as const : "before" as const;
     if (ticket.nudged?.[key] === day) continue;
-    await notifyStaffNudge(ctx, ticket, day === today ? "due_today" : "due_tomorrow", day);
+    // One that reaches nobody is not sent: somebody who gets the Ticket later today still hears.
+    if (!await notifyStaffNudge(ctx, ticket, day === today ? "due_today" : "due_tomorrow", day)) continue;
     await ctx.db.patch(ticket._id, { nudged: { ...ticket.nudged, [key]: day } });
   }
   return page.isDone ? null : page.continueCursor;
@@ -116,8 +117,7 @@ export async function remindQuiet(ctx: MutationCtx, now: number, cursor: string 
     const [ticket, chat] = await Promise.all([ctx.db.get(link.ticketId), ctx.db.get(link.chatId)]);
     // A chat that cannot hear of it now may later, so its row stays in the search.
     if (!ticket || !teamHasIt(ticket) || !chat || chat.state !== "active" || chat.notify === "off" || !chatMaySee(chat, await chatLink(ctx, ticket._id), ticket)) continue;
-    await notifyStaffNudge(ctx, ticket, "quiet");
-    await ctx.db.patch(link._id, { quietNudged: link.heardAt, resting: true });
+    if (await notifyStaffNudge(ctx, ticket, "quiet")) await ctx.db.patch(link._id, { quietNudged: link.heardAt, resting: true });
   }
   return page.isDone ? null : page.continueCursor;
 }

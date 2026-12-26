@@ -33,7 +33,7 @@ export const lineAiReviewTables = {
     told: v.optional(v.union(v.literal("sent"), v.literal("working"), v.literal("waiting"), v.literal("done"))),
     // The planned day the chat knows. Absent: it knows of none.
     planned: v.optional(v.number()),
-    // When the chat last heard anything about this Ticket.
+    // When the chat last heard from the team about this Ticket, set once LINE took it. Starts when the two are linked.
     heardAt: v.optional(v.number()),
     // No quiet reminder can come: the Ticket is closed or waits for the customer, or one was sent for this `heardAt`.
     resting: v.optional(v.boolean()),

@@ -25,7 +25,9 @@ export const lineNewsTables = {
     ...enrollment, botId: v.id("lineBots"), projectId: v.id("projects"), ticketIds: v.array(v.id("tickets")),
     // JSON, erased once the request is settled.
     messages: v.optional(v.string()),
-    // An answer to something said in the chat costs nothing while LINE's reply token is fresh.
+    // It answers something said or tapped in the chat, so it is no news from the team.
+    answer: v.optional(v.boolean()),
+    // An answer costs nothing while LINE's reply token is fresh.
     replyToken: v.optional(v.string()), replyUntil: v.optional(v.number()),
     retryKey: v.string(),
     state: v.union(v.literal("pending"), v.literal("accepted"), v.literal("rejected"), v.literal("unknown"), v.literal("limited"), v.literal("suppressed")),

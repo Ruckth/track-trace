@@ -5,7 +5,7 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { actorFields } from "./authz";
 import { lineProject } from "./domain/line";
-import { chatHeard, chatLink, linkToChat } from "./domain/line_news";
+import { chatLink, linkToChat } from "./domain/line_news";
 import {
   assistantEnrollment, currentChatOwner, currentReplyDestination, linkedTicket, replyAttempts,
   replyFreshnessMs, replyHistoryMs, reviewReplyDefaults, validatedLineReply,
@@ -171,7 +171,6 @@ export const approve = staffMutation({
       state: "pending", attempt: 0, createdAt: now, updatedAt: now,
       expiresAt: now + replyFreshnessMs, eraseTextAt: now + replyFreshnessMs, deleteAt: now + replyHistoryMs,
     });
-    if (ticket) await chatHeard(ctx, chat._id, [ticket._id]);
     await ctx.db.patch(draftId, { state: "acted" });
     await ctx.db.patch(intake._id, { state: "acted", text: "", files: [] });
     await ctx.scheduler.runAfter(0, internal.line_ai_delivery.send, { replyId });

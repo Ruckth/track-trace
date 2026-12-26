@@ -46,10 +46,10 @@ Staff set the day under the Ticket’s title (**Set a day**) or with `./ticket u
 An hourly job (`convex/planned.ts`, rules in `convex/domain/planned.ts`) puts reminders in the staff inbox from 9:00 Bangkok time, for whoever has the Ticket, or else intake:
 
 - on the last workday before the day, and on the day. A day chosen after that time gets no reminder for it;
-- when the chat has heard nothing about the Ticket for three whole workdays (Monday to Friday). This one needs LINE on and the chat’s news switch on, and comes once until the chat hears something again. Opening it puts the cursor in the reply box;
+- when the chat has heard nothing from the team about the Ticket for three whole workdays (Monday to Friday). News and approved replies count once LINE has taken them; the bot’s answers to what the chat asks or taps do not. This one needs LINE on and the chat’s news switch on, and comes once until the team writes again. Opening it puts the cursor in the reply box;
 - when somebody in the chat asks “when” and there is no day to give, at most once a day for each Ticket.
 
-Tickets that wait for the customer, are resolved or are archived get no day or quiet reminder. Each person can turn reminders off under **Ticket inbox** settings. A Ticket linked to a chat before this existed gets no quiet reminder until the chat next hears of it.
+Tickets that wait for the customer, are resolved or are archived get no day or quiet reminder, and an unread one is hidden. A reminder that nobody can receive is tried again each hour while it is still due. Each person can turn reminders off under **Ticket inbox** settings. A Ticket linked to a chat before this existed gets no quiet reminder until the chat next hears of it.
 
 ## LINE Ticket assistant
 

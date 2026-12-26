@@ -381,9 +381,10 @@ export const change = mutationOperation({
     if (replacesText && args.expectedVersion === undefined) throw refused("EXPECTED_VERSION_REQUIRED", "Read the Ticket, then pass its version to replace text.");
     if (reply?.ask && args.status !== undefined && args.status !== "waiting") throw refused("INVALID_INPUT", "Asking the customer already sets waiting_for_customer.");
     if (args.archived && reply?.ask) throw refused("INVALID_INPUT", "An archived Ticket cannot wait for a customer.");
-    if (args.why !== undefined && !args.ready) throw refused("INVALID_INPUT", "why goes with a day in ready.");
-    const day = args.ready ? readIsoDay(args.ready) : undefined;
-    if (args.ready && day === undefined) throw refused("INVALID_READY", `"${args.ready}" is not a day. Write it like 2027-01-14, or none.`);
+    // Only null removes the day: an empty text is a wrong day like any other.
+    const writes = typeof args.ready === "string", day = writes ? readIsoDay(args.ready!) : undefined;
+    if (writes && day === undefined) throw refused("INVALID_READY", `"${args.ready}" is not a day. Write it like 2027-01-14, or none.`);
+    if (args.why !== undefined && !writes) throw refused("INVALID_INPUT", "why goes with a day in ready.");
 
     const [add, remove, assignee] = await Promise.all([
       tagIdsByName(ctx, args.addTags ?? []), tagIdsByName(ctx, args.removeTags ?? []),

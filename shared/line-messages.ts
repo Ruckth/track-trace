@@ -169,6 +169,8 @@ export const asksWhatIsOpen = (text: string) => commands.has(plain(text));
 
 const whenWords = new Set([
   "when", "when ready", "ready when", "when is it ready", "when will it be ready", "when will it be done", "when is ready", "when will be ready", "when will be done",
+  "eta", "any eta", "when is it done", "when is done", "when is it fixed", "when will it be fixed", "when is fixed", "when will be fixed",
+  "วันไหน", "ได้วันไหน", "จะได้วันไหน", "ได้เมื่อไร", "ได้เมื่อไหร่", "จะได้เมื่อไร", "จะได้เมื่อไหร่", "เมื่อไรได้", "เมื่อไหร่ได้", "เมื่อไรจะได้", "เมื่อไหร่จะได้",
   "เมื่อไร", "เมื่อไหร่", "เสร็จเมื่อไร", "เสร็จเมื่อไหร่", "จะเสร็จเมื่อไร", "จะเสร็จเมื่อไหร่", "เมื่อไรเสร็จ", "เมื่อไหร่เสร็จ", "เมื่อไรจะเสร็จ", "เมื่อไหร่จะเสร็จ", "เสร็จวันไหน", "จะเสร็จวันไหน",
 ]);
 /**

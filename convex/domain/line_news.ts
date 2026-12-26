@@ -101,7 +101,7 @@ export async function restQuiet(ctx: MutationCtx, ticketId: Id<"tickets">) {
   if (resting !== (link.resting === true)) await ctx.db.patch(link._id, { resting: resting || undefined });
 }
 
-/** Something about these Tickets is on its way to their chat. */
+/** The team's words about these Tickets reached their chat: the quiet clock starts again. */
 export async function chatHeard(ctx: MutationCtx, chatId: Id<"lineChats">, ticketIds: Id<"tickets">[]) {
   const now = Date.now();
   for (const ticketId of ticketIds) {

@@ -65,6 +65,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
   const staffCopy = useStaffCopy();
   const explorerCopy = useExplorerCopy();
   const stepCopy = useStepCopy();
+  const today = bangkokDay(useMinute());
   const [planning, setPlanning] = useState(false);
   const staff = props.role === "staff";
   const archived = ticket.lifecycle === "archived";
@@ -205,10 +206,10 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
     {ticket.urgencyScore === undefined ? <><Flag aria-hidden />{explorerCopy.bands.unscored}</> : <TicketUrgency score={ticket.urgencyScore} />}
   </Button>;
   const done = ticket.status === "done";
-  const day = ticket.plannedFor;
+  const day = ticket.plannedFor, passed = day !== undefined && day < today;
   const dayControl = !done && <Button type="button" ref={dayButton} size="sm" variant="ghost" hint={staffCopy.readyDay} aria-expanded={edit === "day"} disabled={edit === "content"}
-    className={cn("px-1.5", day !== undefined && day < bangkokDay(Date.now()) ? "text-tone-red" : "text-muted-foreground")} onClick={() => void changeEdit(edit === "day" ? null : "day")}>
-    <CalendarDays aria-hidden />{day === undefined ? staffCopy.setDay : staffCopy.readyOn(shortDay(day, language))}
+    className={cn("px-1.5", passed ? "text-tone-red" : "text-muted-foreground")} onClick={() => void changeEdit(edit === "day" ? null : "day")}>
+    <CalendarDays aria-hidden />{day === undefined ? staffCopy.setDay : (passed ? staffCopy.wasDue : staffCopy.readyOn)(shortDay(day, language))}
   </Button>;
   const moveOn = () => {
     if (props.role !== "staff" || props.statusBusy) return;
