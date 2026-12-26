@@ -49,6 +49,7 @@ const STUDY: Described = {
     since: { type: "string", description: "Created in this period, for example 24h or 7d; then every status counts. Without it: open Tickets." },
     limit: { type: "integer", description: "Newest Tickets to read, 1-200; 100 by default." },
     "per-file": { type: "integer", description: "Most Tickets for each sub agent, 1-100; 100 by default." },
+    pictures: { type: "boolean", description: "Also let the sub agent look at the first 2 pictures of each Ticket, up to 60. Needs a model that can see." },
   },
 };
 const commandNamed = (name: string): Described | undefined => name === STUDY.name ? STUDY : operationNamed(name);

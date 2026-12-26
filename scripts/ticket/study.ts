@@ -8,13 +8,14 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentTickets, Ticket } from "../../shared/ticket-agent";
 import { byUrgency, joinFileText, readFileAnswer, readJoinAnswer, STUDY_LIMITS, studied, studyFiles, studyFileText, studyPeriod, studyText,
-  type FileAnswer, type SameProblem, type StudyFile, type StudyInput, type StudyResult } from "../../shared/ticket-study";
+  type FileAnswer, type SameProblem, type StudyFile, type StudyInput, type StudyResult, type TicketToStudy } from "../../shared/ticket-study";
 import { EXIT, inputError, TicketCliError, usageError } from "./errors";
 import { openStudyFolder, requireNoOpenStudy, studies, STUDY_FACTS, STUDY_ID } from "./study-folder";
+import type { StudyPictures } from "./study-pictures";
 
 type Facts = { startedAt: number; question?: string; files: StudyFile[]; restricted: string[]; more: boolean };
-type Place = { folder: string; now: number };
-export type StartedStudy = { id: string; tickets: number; files: string[]; restricted: string[]; more: boolean };
+type Place = { folder: string; now: number; pictures?: StudyPictures };
+export type StartedStudy = { id: string; tickets: number; files: string[]; restricted: string[]; more: boolean; /** Only when pictures were asked for. */ pictures?: { shown: number; left: number } };
 /** `waiting`: these files have no usable answer. `join`: one more sub agent reads this file. */
 export type StudyState =
   | { state: "waiting"; files: { path: string; reason: string }[] }
@@ -24,6 +25,7 @@ export type StudyState =
 const READ_AT_ONCE = 10;
 const PARALLEL = 4;
 const PAGE = 50;
+const PICTURES_AT_ONCE = 8;
 
 const chunks = <T>(items: T[], size: number) => Array.from({ length: Math.ceil(items.length / size) }, (_, index) => items.slice(index * size, (index + 1) * size));
 
@@ -73,7 +75,26 @@ const LETTERS = "abcdefghjkmnpqrstuvwxyz23456789";
 const newId = () => Array.from({ length: 6 }, () => LETTERS[randomInt(LETTERS.length)]).join("");
 const save = (path: string, text: string) => writeFileSync(path, text, { mode: 0o600 });
 
-export async function startStudy(tickets: AgentTickets, question: string | undefined, input: StudyInput, { folder, now }: Place): Promise<StartedStudy> {
+/** Small copies of the first pictures of each Ticket, in the study's own folder so they go when it goes. */
+async function withPictures(tickets: Ticket[], place: string, pictures: StudyPictures): Promise<TicketToStudy[]> {
+  const result = tickets.map(ticket => ({ ...ticket, pictures: [] as string[], picturesLeft: 0 }));
+  const wanted = result.flatMap(ticket => {
+    const images = ticket.files.filter(file => file.type.startsWith("image/"));
+    ticket.picturesLeft = images.length;
+    return images.slice(0, STUDY_LIMITS.pictures).map((image, index) => ({ ticket, url: image.url, path: join(place, `${ticket.ref}-${index + 1}.jpg`) }));
+  }).slice(0, STUDY_LIMITS.allPictures);
+  for (const group of chunks(wanted, PICTURES_AT_ONCE)) {
+    await Promise.all(group.map(async ({ ticket, url, path }) => {
+      // A picture that cannot be opened is counted, and the Ticket is still read.
+      const bytes = await pictures.small(url).catch(() => undefined);
+      if (bytes) { writeFileSync(path, bytes, { mode: 0o600 }); ticket.pictures.push(path); ticket.picturesLeft--; }
+    }));
+  }
+  for (const ticket of result) ticket.pictures.sort();
+  return result;
+}
+
+export async function startStudy(tickets: AgentTickets, question: string | undefined, input: StudyInput, { folder, now, pictures }: Place): Promise<StartedStudy> {
   const asked = question?.trim() || undefined;
   if (asked && asked.length > STUDY_LIMITS.questionChars) throw inputError("INVALID_QUESTION", `The question has at most ${STUDY_LIMITS.questionChars} characters.`);
   const perFile = bounded("per-file", input.perFile, STUDY_LIMITS.perFile, STUDY_LIMITS.perFile);
@@ -86,7 +107,8 @@ export async function startStudy(tickets: AgentTickets, question: string | undef
   openStudyFolder(folder);
   const id = newId(), place = join(folder, id);
   mkdirSync(place, { mode: 0o700 });
-  const parts = studyFiles(allowed, perFile);
+  const shown: TicketToStudy[] = input.pictures && pictures ? await withPictures(allowed, place, pictures) : allowed;
+  const parts = studyFiles(shown, perFile);
   const files = parts.map((part, index) => {
     const path = join(place, `${index + 1}.txt`);
     save(path, studyFileText(part, join(place, `${index + 1}.json`), asked));
@@ -95,7 +117,8 @@ export async function startStudy(tickets: AgentTickets, question: string | undef
   // Last, because a study exists once its facts do.
   const facts: Facts = { startedAt: now, files: parts.map(part => ({ tickets: part.map(studied) })), restricted, more, ...(asked ? { question: asked } : {}) };
   save(join(place, STUDY_FACTS), JSON.stringify(facts));
-  return { id, tickets: allowed.length, files, restricted, more };
+  const sum = (of: (ticket: TicketToStudy) => number | undefined) => shown.reduce((total, ticket) => total + (of(ticket) ?? 0), 0);
+  return { id, tickets: allowed.length, files, restricted, more, ...(input.pictures ? { pictures: { shown: sum(ticket => ticket.pictures?.length), left: sum(ticket => ticket.picturesLeft) } } : {}) };
 }
 
 /** The study with this id, or the only one there is. */
@@ -149,11 +172,12 @@ export function cancelStudy(given: string | undefined, at: Place) {
 const WORTH_IT = 15;
 const send = (path: string) => `  Read ${path} and do what its first part says.`;
 
-export function startedText({ id, tickets, files, restricted, more }: StartedStudy) {
+export function startedText({ id, tickets, files, restricted, more, pictures }: StartedStudy) {
   return [
     `Study ${id}: ${tickets} Ticket${tickets === 1 ? "" : "s"} in ${files.length} file${files.length === 1 ? "" : "s"}.${more ? " More match; narrow it or raise --limit." : ""}${restricted.length ? ` Left out, restricted: ${restricted.join(" ")}.` : ""}`,
+    ...(pictures ? [`Pictures: ${pictures.shown}${pictures.left ? `; ${pictures.left} more are left out` : ""}.`] : []),
     ...(tickets < WORTH_IT ? ["Few Tickets: `./ticket get` is cheaper. Cancel with `./ticket study cancel`, unless you want them out of your own context."] : []),
-    `Do not open ${files.length === 1 ? "the file" : "the files"} yourself. Start one sub agent with a cheap model for each line, all at once, with exactly this text:`,
+    `Do not open ${files.length === 1 ? "the file" : "the files"} yourself. Start one sub agent with a cheap model${pictures?.shown ? " that can see pictures" : ""} for each line, all at once, with exactly this text:`,
     ...files.map(send),
     `When they are done: ./ticket study show ${id}`,
     "Until then this checkout cannot change Tickets, for at most 15 minutes.",

@@ -81,5 +81,6 @@ export function defaultDeps(target: Deployment): TicketCliDeps {
     },
     images: new LazyImages(),
     studies: studyFolder(root),
+    pictures: { small: async url => await (await import("./study-pictures")).linkedPictures.small(url) },
   };
 }

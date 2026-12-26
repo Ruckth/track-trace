@@ -192,6 +192,9 @@ Use it from about 20 Tickets; below that `get` is cheaper.
 - `--status`, `--project` and `--assignee` work as in `find`. With `--since`, every
   status counts. `--limit` is 100 by default and at most 200. A smaller `--per-file`
   makes more files, which are read at the same time but then need the joining sub agent.
+- `--pictures` lets it also look at the first 2 pictures of each Ticket, 60 in a study and
+  20 for each sub agent, as small copies. Use a model that can see. What only a picture
+  shows is printed as `picture: …`, and nothing can check it. Videos are not read.
 - A sub agent sees the title, description, latest 10 messages and notes. It sees no
   staff names and no links. [Restricted](ticket-routing.md) Tickets are left out and named.
 - A quote that is not word for word in its Ticket marks the line `not proven`. Read that
