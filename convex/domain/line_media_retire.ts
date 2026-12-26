@@ -1,18 +1,19 @@
-/** Hides files at once on unsend, withdrawal or expiry, and clears fixture blobs afterwards. */
+/** Hides files at once on unsend, withdrawal or expiry, and has them removed afterwards. */
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { retentionHeld } from "../../shared/pilot-settings";
-import { localFixturesEnabled } from "../local_fixtures";
+import { internal } from "../_generated/api";
+import { mediaCleanupEnabled } from "../pilot_access";
 import {
   hideMedia,
-  isTerminalMediaState,
   listIntakeMediaRows,
   mediaMessageUnsent,
   sweepLimit,
   type MediaId,
 } from "./line_media";
+import { MEDIA_WRITE_WINDOW_MS } from "./line_media_writes";
 
-/** Immediately hides media for an unsent message and marks blobs for gated/fixture reclaim. */
+/** Immediately hides media for an unsent message and leaves its file to the gated cleanup. */
 export async function withdrawMediaByMessage(
   ctx: MutationCtx,
   input: { botId: Id<"lineBots">; messageId: string; now?: number },
@@ -39,7 +40,7 @@ export async function withdrawMediaForIntake(
 
 /**
  * Expiry sweep: marks expired rows as `expired` and syncs unsent/withdrawn active rows
- * to `withdrawn`. Never deletes storage blobs itself.
+ * to `withdrawn`. Never removes a file itself.
  */
 export async function expireStagedMedia(
   ctx: MutationCtx,
@@ -58,7 +59,7 @@ export async function expireStagedMedia(
     expired += due.length;
   }
 
-  // Also sweep active ready rows whose message was unsent or intake withdrawn so fixture cleanup can reclaim them.
+  // Also sweep active ready rows whose message was unsent or intake withdrawn so cleanup can remove their files.
   const activeReady = await ctx.db.query("intakeMedia")
     .withIndex("by_state_expires", q => q.eq("state", "ready").gt("expiresAt", now))
     .take(limit);
@@ -76,57 +77,29 @@ export async function expireStagedMedia(
 }
 
 /**
- * Fixture-only bounded storage reclaim.
- * Deletes ONLY blobs explicitly recorded on `intakeMedia` rows with `source === "fixture"`.
- * Never touches unowned blobs, never touches non-fixture rows, and honors retention holds.
- * Real media cleanup (UploadThing / MEDIA_CLEANUP_ENABLED) stays disabled in preview.
+ * Hands files nobody may see any more to `line_capture_media:clear`, behind
+ * MEDIA_CLEANUP_ENABLED: a mutation cannot reach the bucket. Only names written on a
+ * row are ever removed, and a retention hold keeps everything.
  */
-export async function reclaimFixtureMediaStorage(
-  ctx: MutationCtx,
-  options?: { now?: number; limit?: number },
-): Promise<{ rows: number; deletedBlobs: number }> {
-  if (!localFixturesEnabled() || retentionHeld(process.env)) return { rows: 0, deletedBlobs: 0 };
+export async function reclaimMediaFiles(ctx: MutationCtx, options?: { now?: number; limit?: number }): Promise<number> {
+  if (!await mediaCleanupEnabled(ctx) || retentionHeld(process.env)) return 0;
   const now = options?.now ?? Date.now();
   const due = await ctx.db.query("intakeMedia")
     .withIndex("by_reclaim", q => q.gte("reclaimAfter", 0).lte("reclaimAfter", now))
-    .take(sweepLimit(options?.limit, 50));
+    .take(sweepLimit(options?.limit, 30));
+  // Comes back by itself when the action does not finish.
+  for (const row of due) await ctx.db.patch(row._id, { reclaimAfter: row.dropped.length ? now + MEDIA_WRITE_WINDOW_MS : undefined });
+  const files = due.filter(row => row.dropped.length).map(row => ({ mediaId: row._id, keys: row.dropped }));
+  if (files.length) await ctx.scheduler.runAfter(0, internal.line_capture_media.clear, { files });
+  return due.length;
+}
 
-  let rows = 0;
-  let deletedBlobs = 0;
-  /** False when the blob is still there and must be tried again. */
-  async function removeBlob(storageId: Id<"_storage">) {
-    try {
-      if (await ctx.db.system.get("_storage", storageId)) {
-        await ctx.storage.delete(storageId);
-        deletedBlobs++;
-      }
-      return true;
-    } catch {
-      return false;
-    }
+/** These files are gone. */
+export async function finishMediaCleanup(ctx: MutationCtx, files: { mediaId: MediaId; keys: string[] }[]) {
+  for (const { mediaId, keys } of files) {
+    const row = await ctx.db.get(mediaId);
+    if (!row) continue;
+    const dropped = row.dropped.filter(key => !keys.includes(key));
+    await ctx.db.patch(mediaId, { dropped, reclaimAfter: dropped.length ? row.reclaimAfter : undefined, updatedAt: Date.now() });
   }
-
-  for (const row of due) {
-    if (row.source !== "fixture") continue;
-    // Wait until any in-flight write claims have settled/reconciled.
-    if ((row.writes?.length ?? 0) > 0) continue;
-
-    const discarded: Id<"_storage">[] = [];
-    for (const storageId of row.discarded) if (!await removeBlob(storageId)) discarded.push(storageId);
-
-    // A file still in use keeps its blob; only its discarded copies go.
-    const terminal = isTerminalMediaState(row.state);
-    const kept = terminal && row.storageId && !await removeBlob(row.storageId) ? row.storageId : undefined;
-
-    const failed = discarded.length > 0 || kept !== undefined;
-    await ctx.db.patch(row._id, {
-      discarded,
-      ...(terminal ? { storageId: kept } : {}),
-      reclaimAfter: failed ? now + 60_000 : undefined,
-      updatedAt: now,
-    });
-    if (!failed) rows++;
-  }
-
-  return { rows, deletedBlobs };
 }

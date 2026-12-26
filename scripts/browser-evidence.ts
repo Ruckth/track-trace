@@ -13,7 +13,7 @@ export const EVIDENCE_DIR = resultDirectory(process.env.BROWSER_EVIDENCE_DIR ?? 
 /** Files allowed in the uploadable tree. Anything else fails verification. */
 export const PUBLIC_FILES = [/^manifest\.json$/, /^logs\/[a-z0-9-]+\.log$/, /^screenshots\/[a-z0-9-]+\.png$/, /^explore\/[a-z0-9-]+\.json$/];
 // Local-only fixture values from scripts/test-browser.mjs plus provider names.
-const KNOWN_SECRETS = ["LocalStaff123!", "LocalCustomer123!", "local-only-fixture-pepper", "local-only-callback-fixture"];
+const KNOWN_SECRETS = ["LocalStaff123!", "LocalCustomer123!", "local-only-fixture-pepper", "local-only-media-files-secret-0123456789", "local-only-page-files-secret-0123456789"];
 const extraSecrets = new Set<string>();
 
 /** Registers a runtime value (session token, intent secret) for redaction. */

@@ -1,125 +1,44 @@
 /**
- * Private staff-only authenticated bytes HTTP route for staged LINE capture media.
- * Rechecks admitted staff, live intake enrollment, unsend fence, expiry and source
- * revision on every request and streams bytes directly with Cache-Control: no-store
- * without ever returning a public Convex storage URL.
+ * Whether one staff member may see one LINE screenshot now. Only the app Worker asks,
+ * for every look, with its own signature and the reader's sign-in. Convex rechecks
+ * admitted staff, live intake enrollment, the unsend fence, expiry and the source
+ * revision, and answers with the name of the file. The Worker shows it and keeps nothing.
  */
 import { internal } from "./_generated/api";
 import type { ActionCtx } from "./_generated/server";
 import { errorCode } from "../shared/errors";
-import { lineCaptureMediaRoutes } from "./functions";
+import type { LineView } from "../shared/media-pass";
+import { checkRequest } from "../shared/signing";
+import { mediaFilesHost } from "./domain/media_files";
+import { lineCaptureMediaRoute } from "./functions";
 import type { ResolvedStaffMedia } from "./domain/line_media_staff";
 
-function allowedOrigins(): string[] {
-  return (process.env.TICKET_APP_ORIGINS ?? "")
-    .split(",")
-    .map(origin => origin.trim().replace(/\/+$/, ""))
-    .filter(Boolean);
-}
-
-function originAllowed(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  return origin === null || allowedOrigins().includes(origin);
-}
-
-function corsHeaders(request: Request): Record<string, string> {
-  const origin = request.headers.get("origin");
-  return origin && allowedOrigins().includes(origin)
-    ? {
-      "Access-Control-Allow-Origin": origin,
-      "Access-Control-Allow-Methods": "GET, OPTIONS",
-      "Access-Control-Allow-Headers": "authorization",
-      "Access-Control-Max-Age": "600",
-      Vary: "Origin",
-    }
-    : { Vary: "Origin" };
-}
-
-function jsonError(request: Request, status: number, code: string): Response {
-  return new Response(JSON.stringify({ ok: false, code }), {
-    status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-      Pragma: "no-cache",
-      "X-Content-Type-Options": "nosniff",
-      ...corsHeaders(request),
-    },
-  });
-}
-
-export async function preflightCapturedMedia(_ctx: ActionCtx, request: Request): Promise<Response> {
-  const origin = request.headers.get("origin");
-  if (!origin || !originAllowed(request)) {
-    return new Response(null, { status: 403, headers: { Vary: "Origin" } });
-  }
-  return new Response(null, { status: 204, headers: corsHeaders(request) });
-}
+const answer = (status: number, body: LineView | { ok: false; code: string }) => new Response(JSON.stringify(body), {
+  status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+});
+const refuse = (status: number, code: string) => answer(status, { ok: false, code });
 
 /** `GET /v1/line-capture/media/{mediaId}?revision={intakeRevision}` */
-export async function serveCapturedMedia(ctx: ActionCtx, request: Request): Promise<Response> {
-  if (!originAllowed(request)) return jsonError(request, 403, "ORIGIN_NOT_ALLOWED");
+export async function answerLineView(ctx: ActionCtx, request: Request): Promise<Response> {
+  const host = mediaFilesHost();
+  if (!host || !await checkRequest(host.secret, request)) return refuse(403, "MEDIA_WORKER_ONLY");
 
-  const url = new URL(request.url);
-  const rawId = url.pathname.slice(lineCaptureMediaRoutes.serve.pathPrefix.length);
-  if (!rawId || rawId.includes("/") || rawId.length > 128) {
-    return jsonError(request, 400, "INVALID_MEDIA_REQUEST");
-  }
-  let mediaId: string;
-  try {
-    mediaId = decodeURIComponent(rawId);
-  } catch {
-    return jsonError(request, 400, "INVALID_MEDIA_REQUEST");
-  }
+  const url = new URL(request.url), mediaId = url.pathname.slice(lineCaptureMediaRoute.pathPrefix.length), revision = url.searchParams.get("revision");
+  if (!/^[A-Za-z0-9;_]{1,128}$/.test(mediaId) || revision !== null && !/^[1-9]\d{0,9}$/.test(revision)) return refuse(400, "INVALID_MEDIA_REQUEST");
 
-  let expectedRevision: number | undefined;
-  const revParam = url.searchParams.get("revision");
-  if (revParam !== null) {
-    if (!/^[1-9]\d{0,9}$/.test(revParam)) return jsonError(request, 400, "INVALID_MEDIA_REQUEST");
-    expectedRevision = Number(revParam);
-  }
-
-  if (!/^Bearer\s+\S+$/i.test(request.headers.get("authorization") ?? "")) {
-    return jsonError(request, 401, "AUTH_REQUIRED");
-  }
+  if (!/^Bearer\s+\S+$/i.test(request.headers.get("authorization") ?? "")) return refuse(401, "AUTH_REQUIRED");
   let identity: unknown;
-  try {
-    identity = await ctx.auth.getUserIdentity();
-  } catch {
-    return jsonError(request, 401, "SESSION_EXPIRED");
-  }
-  if (!identity) return jsonError(request, 401, "SESSION_EXPIRED");
+  try { identity = await ctx.auth.getUserIdentity(); } catch { identity = null; }
+  if (!identity) return refuse(401, "SESSION_EXPIRED");
 
   let resolved: ResolvedStaffMedia;
   try {
-    resolved = await ctx.runQuery(internal.line_capture_media.resolveForStaff, {
-      mediaId,
-      ...(expectedRevision !== undefined ? { expectedRevision } : {}),
-    });
+    resolved = await ctx.runQuery(internal.line_capture_media.resolveForStaff, { mediaId, ...(revision === null ? {} : { expectedRevision: Number(revision) }) });
   } catch (error) {
     const code = errorCode(error);
-    if (code === "SESSION_EXPIRED" || code === "AUTH_REQUIRED") return jsonError(request, 401, code);
-    if (code === "STAFF_ONLY" || code === "LEGACY_ACCESS_DISABLED") return jsonError(request, 403, code);
-    return jsonError(request, 404, "MEDIA_UNAVAILABLE");
+    if (code === "SESSION_EXPIRED" || code === "AUTH_REQUIRED") return refuse(401, code);
+    if (code === "STAFF_ONLY" || code === "LEGACY_ACCESS_DISABLED") return refuse(403, code);
+    return refuse(404, "MEDIA_UNAVAILABLE");
   }
-
-  if (!resolved.ok) {
-    return jsonError(request, resolved.status, resolved.code);
-  }
-
-  const blob = await ctx.storage.get(resolved.storageId);
-  if (!blob) return jsonError(request, 404, "MEDIA_UNAVAILABLE");
-
-  return new Response(blob, {
-    status: 200,
-    headers: {
-      "Content-Type": resolved.contentType,
-      "Cache-Control": "no-store",
-      Pragma: "no-cache",
-      "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "default-src 'none'; sandbox",
-      "Referrer-Policy": "no-referrer",
-      ...corsHeaders(request),
-    },
-  });
+  return resolved.ok ? answer(200, { key: resolved.key }) : refuse(resolved.status, resolved.code);
 }

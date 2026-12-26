@@ -10,7 +10,7 @@ test("sanitize redacts fixture secrets, session tokens, query strings and key/va
   const token = "a".repeat(48);
   redact("runtime-session-value");
   const text = [
-    "login LocalStaff123! with local-only-callback-fixture",
+    "login LocalStaff123! with local-only-media-files-secret-0123456789 and local-only-page-files-secret-0123456789",
     `session ${token}`,
     "runtime-session-value leaked",
     "GET http://127.0.0.1:4170/api/query?token=abc&x=1",
@@ -18,7 +18,7 @@ test("sanitize redacts fixture secrets, session tokens, query strings and key/va
     "Authorization: Bearer abc.def",
   ].join("\n");
   const clean = sanitize(text);
-  for (const secret of ["LocalStaff123!", "local-only-callback-fixture", token, "runtime-session-value", "token=abc", "hunter22", "s3cret-value", "abc.def"]) {
+  for (const secret of ["LocalStaff123!", "local-only-media-files-secret-0123456789", "local-only-page-files-secret-0123456789", token, "runtime-session-value", "token=abc", "hunter22", "s3cret-value", "abc.def"]) {
     assert.ok(!clean.includes(secret), `${secret} survived: ${clean}`);
   }
   assert.match(clean, /http:\/\/127\.0\.0\.1:4170\/api\/query\?\[redacted-query\]/);

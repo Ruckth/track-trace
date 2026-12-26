@@ -49,14 +49,6 @@ export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export function hexToBase64(hex: string): string {
-  let binary = "";
-  for (let index = 0; index < hex.length; index += 2) {
-    binary += String.fromCharCode(parseInt(hex.slice(index, index + 2), 16));
-  }
-  return btoa(binary);
-}
-
 export type ParsedImageSet =
   | { kind: "none" }
   | { kind: "valid"; id: string; index: number; total: number }

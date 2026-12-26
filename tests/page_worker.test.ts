@@ -1,10 +1,11 @@
-// The page Worker is the only door to the files of template pages. These checks
+// The page Worker is the only door to the files of Ticket pages. These checks
 // run it in Cloudflare's own engine and talk to it with the code Convex uses.
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
-import { deletePageFiles, pageAddress, pageFilesHost, pageFolder, pageFrames, storePageFile } from "../convex/domain/page_files";
-import { checkRequest, makePass, PASS_SECONDS, readPass, signRequest } from "../shared/page-pass";
-import { sha256Hex, TEMPLATE_SANDBOX } from "../shared/ticket-pages";
+import { deletePageFiles, pageAddress, pageFilesHost, pageFolder, pageFrames, readPageFile, sendWork, storePageFile, takeWork } from "../convex/domain/page_files";
+import { makePass, PASS_SECONDS, readPass } from "../shared/page-pass";
+import { checkRequest, SIGNED_HEADERS, signRequest } from "../shared/signing";
+import { PAGE_SOURCE, sha256Hex, SPOT_STYLE, TEMPLATE_SANDBOX } from "../shared/ticket-pages";
 import { newKey, SECRET, startPageWorker } from "./page-worker-host";
 
 let host: Awaited<ReturnType<typeof startPageWorker>>;
@@ -13,6 +14,8 @@ after(() => host.stop());
 
 const APP = "https://tickets.example";
 const folder = pageFolder("page1", "a".repeat(64)), other = pageFolder("page2", "b".repeat(64));
+/** A page our own code drew, unless the test says an agent sent it. */
+const drawn = (frames: string[] = [], where = folder) => ({ folder: where, entry: "index.html", drawn: true, frames });
 const html = "<!doctype html><h1>ทดสอบ</h1>", picture = new Uint8Array([1, 2, 3, 4]);
 async function store(path: string, content: string | Uint8Array<ArrayBuffer>, contentType: string, where = folder) {
   const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
@@ -28,7 +31,7 @@ const status = async (address: string, init?: RequestInit) => (await fetch(addre
 test("a stored page opens at once, and only the app may frame it", async () => {
   await storePage();
   host.convex.asked = 0;
-  const address = await pageAddress(newKey(), folder, [APP]);
+  const address = await pageAddress(newKey(), drawn([APP]));
   const page = await fetch(address);
   assert.equal(page.status, 200);
   assert.equal(await page.text(), html);
@@ -52,11 +55,12 @@ test("a stored page opens at once, and only the app may frame it", async () => {
 
 test("no path leaves the page's own folder", async () => {
   await storePage();
-  const address = await pageAddress(newKey(), folder);
+  await store(PAGE_SOURCE, "{}", "application/json; charset=utf-8");
+  const address = await pageAddress(newKey(), drawn());
   const base = new URL(address), start = base.pathname.replace(/index\.html$/, "");
-  for (const path of [`../../${other}/index.html`, "..%2f..%2fpage2%2fbbbbbbbbbbbbbbbb%2findex.html", "%2e%2e/%2e%2e/page2/bbbbbbbbbbbbbbbb/index.html", ".source/page.json", "%2Esource/page.json", "", "nothing.html", "a%00.html", "%E0%A4%A.html", "a//b.html", "a%5Cb.html"]) {
+  for (const path of [`../../${other}/index.html`, "..%2f..%2fpage2%2fbbbbbbbbbbbbbbbb%2findex.html", "%2e%2e/%2e%2e/page2/bbbbbbbbbbbbbbbb/index.html", ".source/page.json", "%2Esource/page.json", "nothing.html", "nothing/", "a%00.html", "%E0%A4%A.html", "a//b.html", "a%5Cb.html"]) {
     // Built by hand: `fetch` would tidy the dots away before sending.
-    assert.equal(await rawStatus(base, start + path), 404, path || "(nothing)");
+    assert.equal(await rawStatus(base, start + path), 404, path);
   }
 });
 async function rawStatus(base: URL, path: string) {
@@ -66,37 +70,47 @@ async function rawStatus(base: URL, path: string) {
 
 test("a changed or moved pass opens nothing", async () => {
   await storePage();
-  const key = newKey(), segment = await makePass(SECRET, key, { folder, until: Math.floor(Date.now() / 1000) + 60, frames: [] });
+  const key = newKey(), segment = await makePass(SECRET, key, { folder, until: Math.floor(Date.now() / 1000) + 60, frames: [], drawn: true });
   const open = (value: string) => status(`${host.url}/p/${value}/index.html`);
   assert.equal(await open(segment), 200);
   const [, text, signature] = segment.split(".");
-  const forged = Buffer.from(JSON.stringify([other, 9_999_999_999, []])).toString("base64url");
+  const forged = Buffer.from(JSON.stringify([other, 9_999_999_999, [], true])).toString("base64url");
   for (const value of [
     `${key}.${forged}.${signature}`, `${newKey()}.${text}.${signature}`, `${key}.${text}.${"A".repeat(43)}`, `${key}.${text}`, `${key}.${text}.`, "short", "",
     // Made with another secret.
-    await makePass("another-secret-of-the-right-length-0123", key, { folder, until: 9_999_999_999, frames: [] }),
+    await makePass("another-secret-of-the-right-length-0123", key, { folder, until: 9_999_999_999, frames: [], drawn: true }),
   ]) assert.equal(await open(value), 404, value);
   // A request signature is not a pass.
   const request = await signRequest(SECRET, { method: "GET", path: `/p/${key}` });
-  assert.equal(await open(`${key}.${text}.${request["x-page-signature"]}`), 404);
+  assert.equal(await open(`${key}.${text}.${request[SIGNED_HEADERS.signature]}`), 404);
 });
 
-test("after the pass Convex is asked, once per minute", async () => {
+test("after the pass Convex is asked: for its files once per minute, for the page every time", async () => {
   await storePage();
-  const key = newKey(), address = await pageAddress(key, folder, [APP], -1);
+  const key = newKey(), address = await pageAddress(key, drawn([APP]), undefined, -1);
   assert.equal(await status(address), 404, "Convex does not know it");
 
-  const known = newKey(), late = await pageAddress(known, folder, [APP], -1);
-  host.convex.views.set(known, { folder, frames: [APP] });
+  const known = newKey(), late = await pageAddress(known, drawn([APP]), undefined, -1);
+  host.convex.views.set(known, drawn([APP]));
   host.convex.asked = 0;
   for (let i = 0; i < 5; i++) assert.equal(await status(file(late, "0123456789abcdef.avif")), 200);
   assert.equal(host.convex.asked, 1);
   assert.match((await fetch(late)).headers.get("content-security-policy")!, /frame-ancestors https:\/\/tickets\.example$/);
 
-  // Taken back: open for at most the remembered time, then closed.
+  assert.equal(host.convex.asked, 2, "the page itself asks again");
+
+  // Taken back: the page is gone at once, and its files with it.
   host.convex.views.delete(known);
-  await new Promise(resolve => setTimeout(resolve, 1_100));
   assert.equal(await status(late), 404);
+  assert.equal(await status(file(late, "0123456789abcdef.avif")), 404);
+
+  // Somebody who asks for a file only gets it for at most the remembered time.
+  const other = newKey(), picture = `${host.url}/p/${other}/0123456789abcdef.avif`;
+  host.convex.views.set(other, drawn());
+  assert.equal(await status(picture), 200);
+  host.convex.views.delete(other);
+  await new Promise(resolve => setTimeout(resolve, 1_100));
+  assert.equal(await status(picture), 404);
   assert.equal(host.convex.unsigned, 0);
 });
 
@@ -105,7 +119,7 @@ test("a link page has no pass, is asked from the start and is never framed", asy
   const key = newKey();
   host.convex.asked = 0;
   assert.equal(await status(`${host.url}/p/${newKey()}/index.html`), 404);
-  host.convex.views.set(key, { folder, frames: [] });
+  host.convex.views.set(key, drawn());
   const page = await fetch(`${host.url}/p/${key}/index.html`);
   assert.equal(page.status, 200);
   assert.equal(page.headers.get("x-frame-options"), "DENY");
@@ -113,10 +127,49 @@ test("a link page has no pass, is asked from the start and is never framed", asy
   assert.equal(host.convex.asked, 2);
 });
 
+test("a page from an agent opens at its first file, keeps its folders and is locked tighter", async () => {
+  await Promise.all([store("reports/summary.html", html, "text/html; charset=utf-8"), store("docs/index.html", "<p>docs", "text/html; charset=utf-8"), store("site.css", "p{}", "text/css; charset=utf-8")]);
+  const view = { folder, entry: "reports/summary.html", drawn: false, frames: [] as string[] }, key = newKey(), base = `${host.url}/p/${key}`;
+  host.convex.views.set(key, view);
+  for (const address of [base, `${base}/`]) {
+    const first = await fetch(address, { redirect: "manual" });
+    assert.deepEqual([first.status, first.headers.get("location"), first.headers.get("cache-control")], [302, `/p/${key}/reports/summary.html`, "no-store"]);
+  }
+  const page = await fetch(base);
+  assert.equal(await page.text(), html, "nothing is added for somebody with the link");
+  assert.equal(page.headers.get("content-security-policy")!.split("; ")[0], "sandbox allow-scripts");
+  assert.equal(await (await fetch(`${base}/docs/`)).text(), "<p>docs");
+  assert.equal(await status(`${base}/docs`), 404);
+  assert.equal((await fetch(`${base}/site.css`)).headers.get("content-type"), "text/css; charset=utf-8");
+
+  // Staff see it in the app, where a step points at a place in it.
+  const staff = await pageAddress(newKey(), { ...view, frames: [APP] }, "docs/index.html"), shown = await fetch(staff);
+  assert.match(staff, /\/docs\/index\.html$/);
+  assert.equal(await shown.text(), `<p>docs${SPOT_STYLE}`);
+  assert.equal(shown.headers.get("content-security-policy")!.split("; ")[0], "sandbox allow-scripts");
+  assert.equal(await (await fetch(staff.replace("docs/index.html", "site.css"))).text(), "p{}");
+  assert.equal(await status(staff.replace(/docs\/index\.html$/, "")), 404, "without a file the pass is not enough");
+});
+
+test("only Convex reads a source or a picture on its way", async () => {
+  await store(PAGE_SOURCE, '{"content":"x"}', "application/json; charset=utf-8");
+  assert.equal(new TextDecoder().decode((await readPageFile(folder, PAGE_SOURCE))!), '{"content":"x"}');
+  assert.equal(await readPageFile(pageFolder("nobody", "c".repeat(64)), PAGE_SOURCE), null);
+  assert.equal(await status(`${host.url}/files/${folder}/${PAGE_SOURCE}`), 403);
+  const name = await sendWork(picture.buffer);
+  assert.match(name, /^[0-9a-f]{32}$/);
+  assert.equal(await status(`${host.url}/files/work/${name}`), 403);
+  assert.equal(await status(`${host.url}/p/${newKey()}/../../work/${name}`), 404);
+  assert.deepEqual(new Uint8Array(await takeWork(name)), picture);
+  await assert.rejects(takeWork(name), /PAGE_PUBLISH_UNKNOWN/, "it can be taken once");
+  await deletePageFiles(folder, [PAGE_SOURCE]);
+  assert.equal(await readPageFile(folder, PAGE_SOURCE), null);
+});
+
 test("when Convex does not answer the page stays closed, and opens again later", async () => {
   await storePage();
   const key = newKey();
-  host.convex.views.set(key, { folder, frames: [] });
+  host.convex.views.set(key, drawn());
   for (const answer of [500, 403, 302]) {
     host.convex.answer = answer;
     const page = await fetch(`${host.url}/p/${key}/index.html`);
@@ -128,7 +181,7 @@ test("when Convex does not answer the page stays closed, and opens again later",
 
 test("an answer that names a strange folder opens nothing", async () => {
   const key = newKey();
-  host.convex.views.set(key, { folder: "backups", frames: [] });
+  host.convex.views.set(key, drawn([], "backups"));
   assert.equal(await status(`${host.url}/p/${key}/index.html`), 404);
 });
 
@@ -147,17 +200,19 @@ test("only a request signed now with our secret can write", async () => {
   assert.equal(await put(await signed(), "y"), 422);
   assert.equal(await put(await signed()), 201);
   assert.equal(await put(await signed()), 201, "sending it again is fine");
-  for (const where of ["/files/other/x.html", "/files/pages/p/short/x.html", `/files/${folder}/.source/page.json`, `/files/${folder}/`]) {
+  for (const where of ["/files/other/x.html", "/files/pages/p/short/x.html", `/files/${folder}/.source/other.json`, `/files/${folder}/`, "/files/work/x", `/files/work/${"a".repeat(32)}/x`]) {
     assert.equal(await put(await signed({ path: where }), body, where), 400, where);
   }
-  assert.equal(await status(`${host.url}${path}`), 405);
+  // Reading a file by its name in the bucket takes our signature too.
+  assert.equal(await status(`${host.url}${path}`), 403);
+  assert.equal(await status(`${host.url}${path}`, { method: "POST" }), 405);
   assert.equal(await status(`${host.url}/`), 404);
   assert.equal(await status(`${host.url}/p/${newKey()}/index.html`, { method: "POST" }), 405);
 });
 
 test("deleted files are gone at the next request, and only the named ones", async () => {
   await storePage();
-  const address = await pageAddress(newKey(), folder), kept = await pageAddress(newKey(), other);
+  const address = await pageAddress(newKey(), drawn()), kept = await pageAddress(newKey(), drawn([], other));
   await deletePageFiles(folder, ["index.html", "รูป 1.avif"]);
   assert.equal(await status(address), 404);
   assert.equal(await status(file(address, encodeURIComponent("รูป 1.avif"))), 404);
@@ -177,15 +232,15 @@ test("without settings nothing is sent", async () => {
   try {
     delete process.env.PAGE_FILES_SECRET;
     assert.equal(pageFilesHost(), null);
-    await assert.rejects(pageAddress(newKey(), folder), /PAGE_HOST_NOT_CONFIGURED/);
+    await assert.rejects(pageAddress(newKey(), drawn()), /PAGE_HOST_NOT_CONFIGURED/);
     process.env.PAGE_FILES_SECRET = "short";
-    await assert.rejects(pageAddress(newKey(), folder), /PAGE_HOST_NOT_CONFIGURED/);
+    await assert.rejects(pageAddress(newKey(), drawn()), /PAGE_HOST_NOT_CONFIGURED/);
   } finally { process.env.PAGE_FILES_URL = saved.url; process.env.PAGE_FILES_SECRET = saved.secret; }
-  await assert.rejects(pageAddress(newKey(), "backups"), /PAGE_FOLDER_INVALID/);
+  await assert.rejects(pageAddress(newKey(), drawn([], "backups")), /PAGE_FOLDER_INVALID/);
 });
 
 test("passes and signatures read back what was signed", async () => {
-  const key = newKey(), pass = { folder, until: 1_800_000_000, frames: [APP, "http://localhost:5173"] };
+  const key = newKey(), pass = { folder, until: 1_800_000_000, frames: [APP, "http://localhost:5173"], drawn: false };
   assert.deepEqual(await readPass(SECRET, await makePass(SECRET, key, pass)), { key, pass });
   assert.deepEqual(await readPass(SECRET, key), { key });
   assert.equal(PASS_SECONDS, 60);

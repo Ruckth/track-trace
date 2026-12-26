@@ -2,7 +2,7 @@
  * Shared rules for private LINE screenshots: what a stored row means, which
  * message it belongs to, who may still use it and how it is hidden or flagged.
  * The steps live beside this file: line_media_match (webhook to message),
- * line_media_staging (download), line_media_writes (stored bytes),
+ * line_media_staging (download), line_media_writes (stored files),
  * line_media_retire (unsend, expiry, cleanup) and line_media_staff (reading).
  */
 import type { Doc, Id } from "../_generated/dataModel";
@@ -34,9 +34,9 @@ export function sweepLimit(requested: number | undefined, max: number) {
   return Math.max(1, Math.min(Math.trunc(requested ?? MEDIA_SWEEP_LIMIT) || MEDIA_SWEEP_LIMIT, max));
 }
 
-export function discardedWith(existing: Id<"_storage">[], storageId: Id<"_storage"> | undefined): Id<"_storage">[] {
-  if (!storageId || existing.includes(storageId)) return existing;
-  return [...existing, storageId];
+/** No longer shows the row's file and leaves it to the gated cleanup. */
+function withoutFile(row: MediaDoc, now: number): Partial<MediaDoc> {
+  return row.key ? { key: undefined, dropped: [...row.dropped, row.key], reclaimAfter: row.reclaimAfter ?? now } : {};
 }
 
 export function listIntakeMediaRows(ctx: DbCtx, intakeId: Id<"lineCaptureIntakes">): Promise<MediaDoc[]> {
@@ -117,7 +117,7 @@ export async function checkMediaAuthority(ctx: DbCtx, row: MediaDoc, now: number
   return { kind: "authorized", intake, bot };
 }
 
-/** Takes a row out of use at once. Its blobs, if any, wait for the gated cleanup. */
+/** Takes a row out of use at once. Its files, if any, wait for the gated cleanup. */
 export async function hideMedia(
   ctx: MutationCtx,
   row: MediaDoc,
@@ -125,13 +125,12 @@ export async function hideMedia(
   now: number,
   extra: Partial<MediaDoc> = {},
 ) {
-  const hasBlobs = !!row.storageId || row.discarded.length > 0;
   await ctx.db.patch(row._id, {
     state,
     ...(state === "withdrawn" ? { withdrawnAt: row.withdrawnAt ?? now } : {}),
     ...RELEASED,
     matchUntil: undefined,
-    ...(hasBlobs ? { reclaimAfter: row.reclaimAfter ?? now } : {}),
+    ...withoutFile(row, now),
     ...extra,
     updatedAt: now,
   });
@@ -145,7 +144,7 @@ export async function warnMedia(
   now: number,
   extra: Partial<MediaDoc> = {},
 ) {
-  await ctx.db.patch(row._id, { state: "warning", warningCode, ...RELEASED, ...extra, updatedAt: now });
+  await ctx.db.patch(row._id, { state: "warning", warningCode, ...RELEASED, ...withoutFile(row, now), ...extra, updatedAt: now });
 }
 
 /** Keeps a row private as a staff warning on every message it could belong to. */
@@ -169,12 +168,7 @@ export async function blockIntakeMediaSet(
     if (row._id === options.excludeMediaId) continue;
     if (row.state === "withdrawn" || row.state === "expired") continue;
     if (options.imageSetId && row.imageSetId !== options.imageSetId) continue;
-    const discarded = discardedWith(row.discarded, row.storageId);
-    await warnMedia(ctx, row, warningCode, now, {
-      storageId: undefined,
-      discarded,
-      ...(discarded.length ? { reclaimAfter: row.reclaimAfter ?? now } : {}),
-    });
+    await warnMedia(ctx, row, warningCode, now);
   }
   await flagCaptureWarning(ctx, intakeId, warningCode);
 }

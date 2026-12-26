@@ -21,8 +21,9 @@ import { requireUsableProject } from "./domain/projects";
 import { createTicketRecord } from "./domain/tickets";
 import { actorFields, newTicketOwnership } from "./authz";
 import { errorCode } from "../shared/errors";
-import { attachIntentAssets, recordUpload } from "./domain/media";
-import { reconcilePageWrites } from "./domain/pages";
+import { attachIntentAssets } from "./domain/media";
+import { newMediaKey, receiptFor } from "./domain/media_files";
+import { readPageFile, storePageFile } from "./domain/page_files";
 import { formatTicketNumber } from "../shared/ticket-numbers";
 import { pageFormData, sha256Hex } from "../shared/ticket-pages";
 
@@ -89,7 +90,7 @@ export const disableAndRestore = internalJobMutation({
   },
 });
 
-/** Fake metadata is confined to the opt-in local fixture. No provider I/O. */
+/** A Ticket with a picture that was never sent. Confined to the opt-in local fixture. */
 export const annotationFixture = internalJobMutation({
   name: "local_smoke:annotationFixture",
   args: { session: v.string() },
@@ -99,21 +100,19 @@ export const annotationFixture = internalJobMutation({
     const project = await ctx.db.query("projects").withIndex("by_key", q => q.eq("key", "POS")).unique();
     if (!project) throw new Error("PROJECT_NOT_FOUND");
     const now = Date.now();
-    const file = { key: `local-fake-${crypto.randomUUID()}`, name: "fixture.png", size: 1, type: "image/png", url: "https://fixture.invalid/image.png" };
+    const file = { key: newMediaKey(), name: "fixture.png", size: 1, type: "image/png" };
     const intentId = await ctx.db.insert("uploadIntents", {
       sessionId: session._id, ...actorFields(actor), secret: crypto.randomUUID(), idempotencyKey: crypto.randomUUID(),
-      expectedFiles: [{ name: file.name, size: file.size, type: file.type }], uploadedFiles: [], status: "pending",
-      createdAt: now, updatedAt: now, expiresAt: now + 60_000,
+      files: [file], status: "pending", createdAt: now, updatedAt: now, expiresAt: now + 60_000,
     });
-    const intent = (await ctx.db.get(intentId))!;
-    await recordUpload(ctx, intent, file, "staff");
+    await ctx.db.insert("mediaAssets", { key: file.key, intentId, lifecycle: "pending", createdAt: now, updatedAt: now });
     const created = await createTicketRecord(ctx, {
       project: await requireUsableProject(ctx, actor, project._id),
       title: "Local annotation fixture", description: "Fake metadata only",
       media: [file],
       ownership: newTicketOwnership(actor), author: { sessionId: session._id, ...actorFields(actor) }, now: Date.now(),
     });
-    await attachIntentAssets(ctx, intent, created._id, [file]);
+    await attachIntentAssets(ctx, (await ctx.db.get(intentId))!, created._id);
     return created._id;
   },
 });
@@ -223,7 +222,7 @@ export const run = internalJobAction({
   },
 });
 
-/** P3 contention proof on the disposable backend. Fake receipts, no provider I/O. */
+/** Upload ownership on the disposable backend. The receipts are made here, so nothing is sent anywhere. */
 export const media = internalJobAction({
   name: "local_smoke:media",
   args: {},
@@ -233,61 +232,38 @@ export const media = internalJobAction({
     if (process.env.MEDIA_CLEANUP_ENABLED === "true") throw new Error("LOCAL_MEDIA_REQUIRES_CLEANUP_DISABLED");
     const call = as(ctx);
     const seeded = await ctx.runAction(internal.seed.run, {});
-    const token = seeded.sessions[0];
-    const requestId = crypto.randomUUID();
-    const file = { key: `local-fake-${requestId}`, name: "fixture.png", size: 1, type: "image/png", url: "https://fixture.invalid/image.png" };
-    const files = [{ name: file.name, size: file.size, type: file.type }];
-    const handles = await Promise.all(["first", "second"].map(suffix => call.mutation(token, api.uploads.createUploadIntent, {
-      idempotencyKey: `${requestId}-${suffix}`, files,
-    })));
-    const record = (handle: typeof handles[number], uploaded = file) => call.mutation(token, api.uploads.recordUploadedFile, {
-      intentId: handle.intentId, secret: handle.secret, file: uploaded,
-    });
-    const claims = await Promise.allSettled(handles.map(handle => record(handle)));
-    if (claims.filter(result => result.status === "fulfilled").length !== 1
-      || !claims.some(result => result.status === "rejected" && errorCode(result.reason) === "MEDIA_OWNERSHIP_CONFLICT")) {
-      throw new Error("LOCAL_MEDIA_CLAIM_FAILED");
-    }
-    const winner = handles[claims.findIndex(result => result.status === "fulfilled")];
-    const loser = handles[claims.findIndex(result => result.status === "rejected")];
-    const duplicates = await Promise.all(Array.from({ length: 8 }, () => record(winner)));
-    if (!duplicates.every(result => result.state === "recorded")) throw new Error("LOCAL_MEDIA_REPLAY_FAILED");
-    const input = { projectId: seeded.projects[0].id, requestId, title: "Local media ownership fixture", description: "", media: [file], uploadIntentId: winner.intentId, uploadIntentSecret: winner.secret };
+    const [token, customer] = seeded.sessions, requestId = crypto.randomUUID();
+    const files = [{ name: "fixture.png", size: 1, type: "image/png" }];
+    const upload = (session: typeof token, name: string) => call.mutation(session, api.uploads.createUploadIntent, { idempotencyKey: `${requestId}-${name}`, files });
+    const refused = async (work: Promise<unknown>, code: string, failure: string) => {
+      const outcome = await work.then(() => "accepted", errorCode);
+      if (outcome !== code) throw new Error(failure);
+    };
+    const starts = await Promise.all(Array.from({ length: 8 }, () => upload(token, "first")));
+    if (new Set(starts.map(handle => `${handle.intentId} ${handle.files[0].key}`)).size !== 1) throw new Error("LOCAL_MEDIA_REPLAY_FAILED");
+    const [first] = starts, other = await upload(token, "second"), { key } = first.files[0];
+    if (other.files[0].key === key) throw new Error("LOCAL_MEDIA_CLAIM_FAILED");
+    const input = { projectId: seeded.projects[0].id, requestId, title: "Local media ownership fixture", description: "",
+      media: [{ key, receipt: await receiptFor(key) }], uploadIntentId: first.intentId, uploadIntentSecret: first.secret };
+    await refused(call.mutation(token, api.tickets.createTicket, { ...input, requestId: `${requestId}-x`, media: [{ key, receipt: await receiptFor(other.files[0].key) }] }), "UPLOAD_VERIFICATION_FAILED", "LOCAL_MEDIA_RECEIPT_FAILED");
+    await refused(call.mutation(token, api.tickets.createTicket, { ...input, requestId: `${requestId}-y`, uploadIntentId: other.intentId, uploadIntentSecret: other.secret }), "MEDIA_OWNERSHIP_CONFLICT", "LOCAL_MEDIA_TAKEOVER_FAILED");
     const id = await call.mutation(token, api.tickets.createTicket, input);
-    if (await call.mutation(token, api.tickets.createTicket, input) !== id || (await record(winner)).state !== "recorded") throw new Error("LOCAL_MEDIA_ATTACHMENT_FAILED");
-    try { await record(loser); throw new Error("LOCAL_MEDIA_TAKEOVER_FAILED"); }
-    catch (error) { if (errorCode(error) !== "MEDIA_OWNERSHIP_CONFLICT") throw error; }
-    const cancellation = await call.mutation(token, api.uploads.cancelUploadIntent, { intentId: winner.intentId, secret: winner.secret });
+    if (await call.mutation(token, api.tickets.createTicket, input) !== id || (await upload(token, "first")).ticketId !== id) throw new Error("LOCAL_MEDIA_ATTACHMENT_FAILED");
+    const cancellation = await call.mutation(token, api.uploads.cancelUploadIntent, { intentId: first.intentId, secret: first.secret });
     if (cancellation.state !== "completed" || cancellation.jobIds.length) throw new Error("LOCAL_MEDIA_ATTACHED_CANCEL_FAILED");
-    await call.mutation(token, api.uploads.cancelUploadIntent, { intentId: loser.intentId, secret: loser.secret });
-    try { await record(loser, { ...file, key: `${file.key}-legacy` }); throw new Error("LOCAL_MEDIA_STAFF_LATE_FAILED"); }
-    catch (error) { if (errorCode(error) !== "UPLOAD_INTENT_INVALID") throw error; }
-    const late = await ctx.runMutation(api.uploads.recordUploadedFile, {
-      callbackToken: process.env.UPLOAD_CALLBACK_SECRET, intentId: loser.intentId, secret: loser.secret,
-      file: { ...file, key: `${file.key}-late` },
-    });
-    if (late.state !== "queued" || late.jobIds.length !== 1) throw new Error("LOCAL_MEDIA_LATE_FAILED");
-    const progress = await call.query(token, api.retention.progress, {
-      intentId: loser.intentId, secret: loser.secret, jobId: late.jobIds[0],
-    });
+    const dropped = await call.mutation(token, api.uploads.cancelUploadIntent, { intentId: other.intentId, secret: other.secret });
+    if (dropped.state !== "queued" || dropped.jobIds.length !== 1) throw new Error("LOCAL_MEDIA_CANCEL_FAILED");
+    const progress = await call.query(token, api.retention.progress, { intentId: other.intentId, secret: other.secret, jobId: dropped.jobIds[0] });
     if (progress.state !== "pending" || progress.attempt !== 0 || progress.completedCount !== 0) throw new Error("LOCAL_MEDIA_DISABLED_PROGRESS_FAILED");
     const row = await call.query(token, api.tickets.getTicket, { id });
-    if (row?.media.length !== 1 || row.media[0].key !== file.key) throw new Error("LOCAL_MEDIA_TICKET_FAILED");
-    const customer = seeded.sessions[1];
-    const customerFile = { ...file, key: `${file.key}-customer` };
-    const customerIntent = await call.mutation(customer, api.uploads.createUploadIntent, { idempotencyKey: `${requestId}-customer`, files });
-    const callbackToken = process.env.UPLOAD_CALLBACK_SECRET;
-    if (!callbackToken) throw new Error("UPLOAD_CALLBACK_NOT_CONFIGURED");
-    if (!await call.query(customer, api.uploads.validateUploadIntent, {
-      callbackToken, intentId: customerIntent.intentId, secret: customerIntent.secret, files,
-    })) throw new Error("LOCAL_MEDIA_PREFLIGHT_FAILED");
-    await ctx.runMutation(api.uploads.recordUploadedFile, { callbackToken, intentId: customerIntent.intentId, secret: customerIntent.secret, file: customerFile });
+    if (row?.media.length !== 1 || row.media[0].key !== key || !row.media[0].url.startsWith("/m/")) throw new Error("LOCAL_MEDIA_TICKET_FAILED");
+    const own = await upload(customer, "customer"), [ownFile] = own.files;
     const customerId = await call.mutation(customer, api.tickets.createTicket, {
-      ...input, requestId: `${requestId}-customer`, media: [customerFile],
-      uploadIntentId: customerIntent.intentId, uploadIntentSecret: customerIntent.secret,
+      ...input, requestId: `${requestId}-customer`, media: [{ key: ownFile.key, receipt: await receiptFor(ownFile.key) }], uploadIntentId: own.intentId, uploadIntentSecret: own.secret,
     });
-    if ((await call.query(customer, api.tickets.getTicket, { id: customerId }))?.media[0].key !== customerFile.key) throw new Error("LOCAL_MEDIA_CUSTOMER_FAILED");
-    return { ok: true, checks: ["concurrent exclusive key claims", "eight identical recording replays", "atomic attachment and create replay", "attached key takeover denied", "attached cancellation reserves nothing", "customer callback preflight and media Ticket", "staff late key rejected", "trusted late new upload reserved under pending job", "disabled cleanup exposes pending progress without provider attempts"] };
+    const seen = await Promise.all([customer, token].map(async session => (await call.query(session, api.tickets.getTicket, { id: customerId }))!.media[0]));
+    if (seen.some(file => file.key !== ownFile.key) || seen[0].url === seen[1].url) throw new Error("LOCAL_MEDIA_CUSTOMER_FAILED");
+    return { ok: true, checks: ["eight identical starts share one upload", "a receipt for another file is refused", "another upload's file is refused", "atomic attachment and create replay", "attached cancellation reserves nothing", "cancelled upload reserved under pending job", "disabled cleanup exposes pending progress without provider attempts", "customer media Ticket", "each person has their own address"] };
   },
 });
 
@@ -356,25 +332,16 @@ export const reads = internalJobAction({
   },
 });
 
-export const pageStorage = internalJobQuery({
-  name: "local_smoke:pageStorage",
-  args: { pageId: v.id("ticketPages"), ids: v.array(v.id("_storage")) },
-  handler: async (ctx, { pageId, ids }) => {
-    requireLocalFixtures();
-    return { row: await ctx.db.get(pageId), blobs: await Promise.all(ids.map(id => ctx.db.system.get(id))) };
-  },
-});
-
-export const reconcilePage = internalJobMutation({
-  name: "local_smoke:reconcilePage",
+export const pageRow = internalJobQuery({
+  name: "local_smoke:pageRow",
   args: { pageId: v.id("ticketPages") },
-  handler: async (ctx, { pageId }) => { requireLocalFixtures(); await reconcilePageWrites(ctx, pageId); },
+  handler: async (ctx, { pageId }) => { requireLocalFixtures(); return await ctx.db.get(pageId); },
 });
 
 /**
- * Store-before-record interruption on the real local backend: storage metadata
- * keeps the private write marker, a same-key retry over HTTP adopts exactly that
- * blob, and an abandoned interruption becomes recorded, unreclaimed ownership.
+ * An interrupted publish on the real local backend and page Worker: a file that was
+ * sent but never recorded is sent again by a same-key retry over HTTP, and an
+ * abandoned page keeps its files while cleanup is off. `pnpm dev` must be running.
  */
 export const pages = internalJobAction({
   name: "local_smoke:pages",
@@ -398,45 +365,39 @@ export const pages = internalJobAction({
       const bytes = new TextEncoder().encode(text);
       return { path, size: bytes.byteLength, sha256: await sha256Hex(bytes) };
     }));
+    /** One file arrived, and the publish stopped before anybody wrote that down. */
     async function interrupted(requestId: string) {
       const reserved = await call.mutation(session, internal.pages.reserve, { ticket: ref, requestId, entry: "index.html", manifest });
       if (reserved.state !== "staging") throw new Error("Local page smoke failed: staging reservation");
-      const write = reserved.writes.find(item => item.path === "index.html")!;
-      const orphan = await ctx.storage.store(new Blob([files["index.html"]], { type: write.contentType }));
-      const unrelated = await ctx.storage.store(new Blob([files["index.html"]]));
-      return { reserved, write, orphan, unrelated };
+      await storePageFile(reserved.folder, { path: "index.html", sha256: manifest[0].sha256, contentType: "text/html; charset=utf-8", bytes: new Blob([files["index.html"]]) });
+      return reserved;
     }
 
     const requestId = crypto.randomUUID();
     const first = await interrupted(requestId);
-    const stored = await ctx.runQuery(internal.local_smoke.pageStorage, { pageId: first.reserved.pageId, ids: [first.orphan, first.unrelated] });
-    check(stored.blobs[0]?.contentType === first.write.contentType, "local storage metadata retains the private write marker");
-    check(stored.blobs[0]?.sha256 === stored.blobs[1]?.sha256 && !stored.blobs[1]?.contentType, "unrelated blob has the same content and no marker");
-    check(stored.row?.writes?.length === 2 && stored.row.files.length === 0, "writes are claimed before storage; nothing recorded");
-
+    check((await ctx.runQuery(internal.local_smoke.pageRow, { pageId: first.pageId }))?.files.length === 0, "nothing recorded yet");
     const site = process.env.CONVEX_SITE_URL!;
     const response = await fetch(`${site}/v1/tickets/${ref}/pages`, { method: "POST",
       headers: { Authorization: `Bearer ${jwt}`, "Idempotency-Key": requestId, "X-Ticket-Image-Policy": "v1" },
       body: pageFormData("index.html", Object.entries(files).map(([path, text]) => ({ path, blob: new Blob([text]) }))) });
     const page = await response.json() as { url: string; pageId: string };
-    check(response.status === 201, "same-key retry over HTTP publishes");
-    const adopted = await ctx.runQuery(internal.local_smoke.pageStorage, { pageId: first.reserved.pageId, ids: [first.orphan, first.unrelated] });
-    const ids = adopted.row?.files.map(file => file.storageId) ?? [];
-    check(ids.includes(first.orphan) && !ids.includes(first.unrelated) && adopted.row?.discarded.length === 0, "retry adopts exactly the interrupted blob");
-    check(adopted.blobs.every(Boolean), "unrelated blob untouched");
+    check(response.status === 201 && page.pageId === first.pageId, "same-key retry over HTTP publishes");
+    check((await ctx.runQuery(internal.local_smoke.pageRow, { pageId: first.pageId }))?.files.length === 2, "every file recorded");
     const served = await fetch(page.url);
     check(served.headers.get("content-type") === "text/html; charset=utf-8" && await served.text() === files["index.html"], "served type comes from the validated path");
+    const style = await fetch(new URL("assets/site.css", page.url));
+    check(style.status === 200 && await style.text() === files["assets/site.css"], "a file next to the page opens");
 
     const second = await interrupted(crypto.randomUUID());
-    await ctx.runMutation(internal.pages.abandon, { pageId: second.reserved.pageId });
-    await ctx.runMutation(internal.local_smoke.reconcilePage, { pageId: second.reserved.pageId });
+    await ctx.runMutation(internal.pages.abandon, { pageId: second.pageId });
     await ctx.runMutation(internal.pages.reclaim, {});
-    const abandoned = await ctx.runQuery(internal.local_smoke.pageStorage, { pageId: second.reserved.pageId, ids: [second.orphan, second.unrelated] });
-    check(abandoned.row?.discarded.includes(second.orphan) && !abandoned.row.discarded.includes(second.unrelated), "abandoned interruption is recorded as owned");
-    check(abandoned.blobs.every(Boolean), "cleanup disabled: no page blob deleted");
+    const abandoned = await ctx.runQuery(internal.local_smoke.pageRow, { pageId: second.pageId });
+    check(abandoned?.state === "abandoned" && abandoned.reclaimAfter !== undefined && abandoned.clearingUntil === undefined, "cleanup disabled: an abandoned page waits");
+    check(await readPageFile(second.folder, "index.html"), "cleanup disabled: no page file deleted");
 
     await call.mutation(session, api.pages.revokeTicketPage, { pageId: page.pageId as Id<"ticketPages"> });
-    check((await fetch(page.url)).status === 404, "revoked smoke page stops serving");
+    // The Worker may believe its last answer for a minute. An address it never saw asks at once.
+    check(await ctx.runQuery(internal.pages.view, { key: new URL(page.url).pathname.split("/")[2] }) === null, "a revoked page is closed");
     return { ok: true, checks };
   },
 });

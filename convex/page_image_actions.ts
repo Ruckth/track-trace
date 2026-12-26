@@ -73,17 +73,17 @@ export const prepare = internalJobAction({
   name: "page_image_actions:prepare",
   args: { path: v.string(), bytes: imageTransfer, prepared: v.boolean() },
   handler: async (
-    ctx,
+    _ctx,
     args,
   ): Promise<{
     bytes?: Awaited<ReturnType<typeof packImage>>;
     rasterType?: string;
   }> => {
-    const sourceBytes = await unpackImage(ctx, args.bytes);
+    const sourceBytes = await unpackImage(args.bytes);
     const output = await prepareBytes(args.path, sourceBytes, args.prepared);
     return {
       rasterType: output.rasterType,
-      bytes: output.bytes ? await packImage(ctx, output.bytes) : undefined,
+      bytes: output.bytes ? await packImage(output.bytes) : undefined,
     };
   },
 });
@@ -99,16 +99,16 @@ export const prepareTemplate = internalJobAction({
   name: "page_image_actions:prepareTemplate",
   args: { pictures: v.array(v.object({ name: v.string(), bytes: imageTransfer, preview: v.optional(v.boolean()),
     places: v.array(v.object({ box: v.array(v.number()), beside: v.boolean() })) })) },
-  handler: async (ctx, { pictures }): Promise<TemplatePictureResult[]> => {
+  handler: async (_ctx, { pictures }): Promise<TemplatePictureResult[]> => {
     const results: TemplatePictureResult[] = [];
     let room = INLINE_BYTES;
     // One after another: each picture is a few megabytes of pixels while it is open.
     for (const { name, bytes, places, preview } of pictures) {
-      const source = new Uint8Array(await unpackImage(ctx, bytes));
+      const source = new Uint8Array(await unpackImage(bytes));
       try {
         const { bytes: done, type, width, height, papers } = await prepareTemplatePicture(source, places.map(place => ({ box: place.box as Box, beside: place.beside })));
-        const packed = await packImage(ctx, done.buffer, room);
-        if (!Array.isArray(packed)) room -= packed.byteLength;
+        const packed = await packImage(done.buffer, room);
+        if (typeof packed !== "string") room -= packed.byteLength;
         results.push({ name, bytes: packed, type, width, height, papers, ...(preview ? { preview: await smallPreview(done) } : {}) });
       } catch (error) { results.push({ name, error: error instanceof Error ? error.message : "" }); }
     }

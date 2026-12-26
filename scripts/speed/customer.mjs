@@ -10,9 +10,11 @@ import sharp from "sharp";
 import { anyApi as api } from "convex/server";
 import { readPortsFile } from "../worktree-ports.mjs";
 import * as stageFile from "../pages/stage.ts";
+import * as mediaFile from "../local-media.ts";
 import { fileServer, slowLine } from "./slow-line.mjs";
 
 const { trackTraceStage, STAGE_STAFF, STAGE_CUSTOMER } = stageFile.trackTraceStage ? stageFile : stageFile.default;
+const { sendSamples } = mediaFile.sendSamples ? mediaFile : mediaFile.default;
 const root = process.cwd();
 const ports = readPortsFile(root);
 assert.ok(ports?.CONVEX_CLOUD_PORT, "Run pnpm agent:setup in an isolated worktree first");
@@ -37,19 +39,14 @@ const photo = async seed => {
 };
 const pictures = await Promise.all([1, 2, 3, 4].map(photo));
 console.log(`Sample photos: ${pictures.map(picture => Math.round(picture.length / 1024) + " KB").join(", ")}`);
-const pictureHost = async url => {
-  const index = /^\/f\/speed-(\d)/.exec(url.pathname)?.[1];
-  return index ? { headers: { "content-type": "image/webp", "cache-control": "public, max-age=31536000", "access-control-allow-origin": "*" }, body: pictures[Number(index)] } : undefined;
-};
-// The app's own picture server, once it has one.
-const small = await import("../../server/small-picture.ts").then(module => (module.default ?? module).smallPicture, () => undefined);
-const readPicture = async url => { const answer = await pictureHost(new URL(url)); return new Response(answer?.body, { status: answer ? 200 : 404 }); };
+// Photos come from this checkout's own app Worker. Start it first: node scripts/local-worker.mjs app
+const worker = `http://127.0.0.1:${ports.UPLOAD_API_PORT}`;
 const files = fileServer(async (url, request) => {
-  if (request.headers[":authority"]?.startsWith("speed.ufs.sh")) return pictureHost(url);
-  if (small && url.pathname === "/api/small-picture") {
-    const answer = await small(new Request(url), { UPLOADTHING_TOKEN: Buffer.from(JSON.stringify({ appId: "speed" })).toString("base64") }, readPicture);
-    return { status: answer.status, headers: Object.fromEntries(answer.headers), body: Buffer.from(await answer.arrayBuffer()) };
-  }
+  if (!/^\/[mu]\//.test(url.pathname)) return undefined;
+  const headers = Object.fromEntries(["if-none-match", "range", "sec-fetch-dest", "sec-fetch-site"].flatMap(name => request.headers[name] ? [[name, request.headers[name]]] : []));
+  const answer = await fetch(worker + url.pathname + url.search, { headers });
+  const kept = [...answer.headers].filter(([name]) => !["connection", "keep-alive", "transfer-encoding"].includes(name));
+  return { status: answer.status, headers: Object.fromEntries(kept), body: Buffer.from(await answer.arrayBuffer()) };
 });
 const filePort = webPort + 1;
 await files.listen(filePort);
@@ -73,16 +70,11 @@ async function project() {
 const projectId = await project();
 async function issue(title, { photos = 0, status = "new", replies = 0 } = {}) {
   const requestId = crypto.randomUUID();
-  const list = Array.from({ length: photos }, (_, index) => ({ name: `photo-${index + 1}.webp`, size: pictures[index].length, type: "image/webp" }));
-  const intent = await convex.mutation(api.uploads.createUploadIntent, { token: customer.token, idempotencyKey: requestId, files: list });
-  const media = [];
-  for (const [index, file] of list.entries()) {
-    const key = `speed-${index}-${crypto.randomUUID()}`, recorded = { ...file, key, url: `https://speed.ufs.sh/f/${key}` };
-    await convex.mutation(api.uploads.recordUploadedFile, { callbackToken: "local-only-callback-fixture", intentId: intent.intentId, secret: intent.secret, file: recorded });
-    media.push(recorded);
-  }
+  const list = Array.from({ length: photos }, (_, index) => new File([pictures[index]], `photo-${index + 1}.webp`, { type: "image/webp" }));
+  const upload = list.length ? await convex.mutation(api.uploads.createUploadIntent, { token: customer.token, idempotencyKey: requestId, files: list.map(({ name, size, type }) => ({ name, size, type })) }) : undefined;
+  const media = upload ? await sendSamples(upload, list) : [];
   const id = await convex.mutation(api.tickets.createTicket, { token: customer.token, projectId, title, description: "The receipt printer stops after the second slip. We restart it and it works for an hour.", media, annotations: [],
-    requestId, uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret });
+    requestId, ...(upload ? { uploadIntentId: upload.intentId, uploadIntentSecret: upload.secret } : {}) });
   for (let index = 0; index < replies; index++) {
     const from = index % 2 ? staff : customer;
     const { version } = await tt.readTicket(staff.token, id);
@@ -111,7 +103,7 @@ const asked = await issue("Which printer do you use", { status: "in_progress" })
   await convex.mutation(api.asks.send, { token: staff.token, id: draft.id, expectedRevision: draft.revision });
 }
 
-const browser = await chromium.launch({ headless: true, args: [`--host-resolver-rules=MAP speed.ufs.sh:443 127.0.0.1:${webPort}`, "--allow-insecure-localhost"] });
+const browser = await chromium.launch({ headless: true, args: ["--allow-insecure-localhost"] });
 
 /** Milliseconds until `ready` holds, counted in the page from the touch in `act`, or else from the page's start or `since` the last touch. */
 async function until(page, ready, act, { since = "start" } = {}) {
@@ -202,7 +194,7 @@ async function measure(build, results) {
     await settle(page);
     note("Open an issue: KB", Math.round((line.counts.toPhone - before) / 1024));
     note("Open a photo: something to see", await until(page, () => [...document.querySelectorAll("#customer-ticket-detail img")].some(image => image.complete && image.naturalWidth && image.getBoundingClientRect().width > 150), () => tap(page, "#customer-ticket-detail button:has([data-media-thumbs])")));
-    note("Open a photo: sharp", await until(page, () => [...document.querySelectorAll("#customer-ticket-detail img[src*='ufs.sh']")].some(image => image.complete && image.naturalWidth && image.getBoundingClientRect().width > 150), undefined, { since: "touch" }));
+    note("Open a photo: sharp", await until(page, () => [...document.querySelectorAll("#customer-ticket-detail img[src$='/file']")].some(image => image.complete && image.naturalWidth && image.getBoundingClientRect().width > 150), undefined, { since: "touch" }));
     const text = `Reply ${randomBytes(4).toString("hex")}`;
     await page.locator("#customer-ticket-detail form textarea").fill(text);
     await page.evaluate(text => { window.__text = text; }, text);

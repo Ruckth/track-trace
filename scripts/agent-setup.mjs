@@ -116,7 +116,7 @@ const ports = loadPorts(here);
 console.log(`
 Ready. This checkout uses:
   web     http://localhost:${ports.VITE_PORT}
-  api     http://localhost:${ports.UPLOAD_API_PORT}
+  files   http://127.0.0.1:${ports.UPLOAD_API_PORT}
   convex  http://127.0.0.1:${ports.CONVEX_CLOUD_PORT} (site ${ports.CONVEX_SITE_PORT})
   pages   http://127.0.0.1:${ports.PAGE_FILES_PORT}
 Tickets:

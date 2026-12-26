@@ -36,7 +36,7 @@ export function deployment(answers: Record<string, Answer>, saved: Partial<Store
   const config: TicketConfig = { version: 1, clientId: "client", deployments: { dev: { url: URL } } };
   const deps: TicketCliDeps = {
     remote: new ConvexTicketRemote(), config: { load: async () => config, save: async () => {} }, credentials, signIn: async () => null,
-    newRequestId: () => "generated-id", now: () => NOW, env: {}, images: { prepare: async () => [], upload: async () => [] }, ...extra,
+    newRequestId: () => "generated-id", now: () => NOW, env: {}, images: { prepare: async () => [], send: async () => [] }, ...extra,
   };
   const client = new TicketClient("dev", deps);
   const run = (argv: string[], stdin = "") => ticketMain(argv, { connect: () => client, stdin: async () => stdin });

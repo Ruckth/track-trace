@@ -1,7 +1,6 @@
 import { Check, FileCode2, Link2, MapPin, MessageCircleQuestion, PenLine, Paperclip, PlayCircle, Send, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from "react";
 import { toast } from "sonner";
-import { useAccessToken } from "@/app/adapter";
 import { customerReplied } from "@/components/ticket-customer-reply";
 import { stretchedTarget } from "@/components/ticket-row";
 import { Button, IconButton } from "@/components/ui/button";
@@ -62,8 +61,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   textarea: RefObject<HTMLTextAreaElement | null>; send: ReturnType<typeof useConversation>["send"];
 }) {
   const { t, language, formatDate } = useI18n();
-  const { createUploadIntent } = useDraftAdapter();
-  const accessToken = useAccessToken();
+  const { createUploadIntent, cancelUploadIntent } = useDraftAdapter();
   const mediaEnabled = useTicketCapabilities()?.mediaEnabled === true;
   const messageId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -115,10 +113,9 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     const pending = [...state.items.map(item => item.file), ...next];
     if (pending.some(file => file.type.startsWith("image/") && file.size > IMAGE_SOURCE_BYTES)) { owner.setError(new Error("IMAGE_SOURCE_TOO_LARGE")); return; }
     try {
-      // The draft optimizes source images before applying the stored-byte limit.
-      validateFiles([...ticket.media, ...pending.map(({ name, type, size }) => ({
-        name, type, size: type.startsWith("image/") ? Math.min(size, MEDIA_POLICY.image.maxBytes) : size,
-      }))]);
+      // The draft makes every photo smaller and of a type we keep, such as a HEIC from an iPhone, and checks again then.
+      validateFiles([...ticket.media, ...pending.map(({ name, type, size }) => type.startsWith("image/")
+        ? { name, type: "image/jpeg", size: Math.min(size, MEDIA_POLICY.image.maxBytes) } : { name, type, size })]);
       owner.addFiles(next);
       owner.setError(null);
       setSent(undefined);
@@ -157,9 +154,8 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     const retry = state.retryLocked;
     let moved: Delivery;
     const ok = await owner.submit({
-      token: accessToken ?? "",
       mediaEnabled: mediaEnabled && state.items.length > 0,
-      createUploadIntent,
+      createUploadIntent, cancelUploadIntent,
       noReceiptErrors: yesNo ? yesNoNoReceiptErrors : replyNoReceiptErrors,
       createTicket: async ({ requestId, description, media, uploadIntentId, uploadIntentSecret }) => {
         // A retry keeps the draft's requestId, so the question is asked once.

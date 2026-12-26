@@ -1,13 +1,12 @@
-import { convexTest } from "convex-test";
 import { fixtures, identityTest } from "./identity-harness";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import schema from "../../convex/schema";
-import { PAGE_WRITE_SCAN, pageWriteType, reconcilePageWrites, retireTicketPages } from "../../convex/domain/pages";
+import { PAGE_WRITE_WINDOW_MS, retireTicketPages, STAGING_TTL_MS } from "../../convex/domain/pages";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { PAGE_LIMITS, pageFingerprintInput, pageFormData, sha256Hex } from "../../shared/ticket-pages";
 import { modules } from "./modules";
+import { askPageView, installPageWorker, pageWorker, SECRET, WORKER } from "./page-worker-fixture";
 
 const SITE = "http://127.0.0.1:3213";
 const APP = "http://127.0.0.1:5173";
@@ -18,8 +17,9 @@ beforeEach(() => {
   vi.stubEnv("CONVEX_SITE_URL", SITE);
   vi.stubEnv("TICKET_APP_ORIGINS", APP);
   vi.stubEnv("MEDIA_CLEANUP_ENABLED", "false");
+  installPageWorker();
 });
-afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); vi.useRealTimers(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 // A nested entry with relative CSS, script, image and font references.
 const bundle = {
@@ -47,9 +47,15 @@ async function fixture() {
     } });
   const rows = () => t.run(ctx => ctx.db.query("ticketPages").collect());
   const blobs = () => t.run(ctx => ctx.db.system.query("_storage").collect());
-  const path = (url: string) => new URL(url).pathname;
   const as = (session: string) => t.raw.withIdentity({ subject: session });
-  return { t, seed, staff, alice, bob, aliceTicket, ref, publish, rows, blobs, path, as };
+  /** One published file as the Worker holds it, found by the page's address. */
+  const stored = async (url: string, path: string) => {
+    const shareKey = new URL(url).pathname.split("/")[2];
+    const row = (await rows()).find(item => item.shareKey === shareKey)!;
+    return pageWorker.bucket.get(`${row.folder}/${path}`)!;
+  };
+  const sweep = async () => { await t.mutation(internal.pages.reclaim, {}); await t.raw.finishAllScheduledFunctions(vi.runAllTimers); };
+  return { t, seed, staff, alice, bob, aliceTicket, ref, publish, rows, blobs, stored, sweep, as };
 }
 
 test("authority is checked before the body is read; nothing is reserved or stored on rejection", async () => {
@@ -75,6 +81,7 @@ test("authority is checked before the body is read; nothing is reserved or store
   expect([customer.status, (await customer.json()).code]).toEqual([404, "TICKET_UNAVAILABLE"]);
   expect(await f.rows()).toEqual([]);
   expect(await f.blobs()).toEqual([]);
+  expect(pageWorker.puts).toEqual([]);
 });
 
 test("repeated, unnamed and excess multipart fields are rejected before staging", async () => {
@@ -101,7 +108,7 @@ test("staff publishes a nested folder; replay returns the original link; changed
   expect(created.headers.get("access-control-allow-origin")).toBe(APP);
   const page = await created.json();
   expect(page).toMatchObject({ ok: true, ticket: f.aliceTicket.ref, entry: "reports/summary.html", fileCount: 5, created: true, requestId: key });
-  expect(page.url).toMatch(new RegExp(`^${SITE}/p/[A-Za-z0-9_-]{43}/reports/summary\\.html$`));
+  expect(page.url).toMatch(new RegExp(`^${WORKER}/p/[A-Za-z0-9_-]{43}/reports/summary\\.html$`));
 
   const replay = await f.publish(f.staff, f.aliceTicket.ref, form(), key);
   expect(replay.status).toBe(200);
@@ -112,7 +119,8 @@ test("staff publishes a nested folder; replay returns the original link; changed
   const foreign = await f.publish(f.alice, f.aliceTicket.ref, form(), key);
   expect([foreign.status, (await foreign.json()).code]).toEqual([404, "TICKET_UNAVAILABLE"]);
   expect((await f.rows()).length).toBe(1);
-  expect((await f.blobs()).length).toBe(5);
+  expect(pageWorker.puts).toHaveLength(5);
+  expect(pageWorker.bucket.size).toBe(5);
 
   // Staff and the owner list it; another customer cannot.
   expect((await f.t.query(api.pages.listTicketPages, { token: f.staff, id: f.aliceTicket.id })).map(row => row.url)).toEqual([page.url]);
@@ -134,51 +142,62 @@ test("named staff publish; a replay belongs to that staff member only", async ()
   expect([foreign.status, (await foreign.json()).code]).toEqual([404, "TICKET_UNAVAILABLE"]);
 });
 
-test("serving checks publication, lifecycle and revocation on every HTML and asset read", async () => {
+test("an HTML page's files go to the Worker with their content types, and none stay in Convex", async () => {
+  const f = await fixture();
+  const response = await f.publish(f.staff, f.aliceTicket.ref, form());
+  expect(response.status).toBe(201);
+  const [row] = await f.rows();
+  expect(row.folder).toMatch(new RegExp(`^pages/${row._id}/[0-9a-f]{16}$`));
+  expect([...pageWorker.bucket.keys()].every(name => name.startsWith(`${row.folder}/`))).toBe(true);
+  expect(Object.fromEntries(pageWorker.names(row.folder).map(path => [path, pageWorker.bucket.get(`${row.folder}/${path}`)!.type]))).toEqual({
+    "assets/app.js": "text/javascript; charset=utf-8", "assets/fonts/f.woff2": "font/woff2", "assets/img/dot.png": "image/png",
+    "assets/site.css": "text/css; charset=utf-8", "reports/summary.html": "text/html; charset=utf-8",
+  });
+  expect(pageWorker.text(`${row.folder}/reports/summary.html`)).toBe(bundle["reports/summary.html"]);
+  expect(row.files.map(file => Object.keys(file).sort())).toEqual(Array(5).fill(["path", "sha256", "size"]));
+  expect(await f.blobs()).toEqual([]);
+  // Convex itself serves nothing.
+  const { url } = await response.json();
+  expect((await f.t.fetch(new URL(url).pathname)).status).toBe(404);
+});
+
+test("without the page Worker's address and secret nothing is reserved or sent", async () => {
+  const f = await fixture();
+  for (const [name, value, was] of [["PAGE_FILES_URL", "", WORKER], ["PAGE_FILES_SECRET", "", SECRET], ["PAGE_FILES_SECRET", "too-short", SECRET]]) {
+    vi.stubEnv(name, value);
+    const response = await f.publish(f.staff, f.aliceTicket.ref, form());
+    expect([response.status, (await response.json()).code], `${name}=${value}`).toEqual([500, "PAGE_HOST_NOT_CONFIGURED"]);
+    vi.stubEnv(name, was);
+  }
+  expect(await f.rows()).toEqual([]);
+  expect(pageWorker.puts).toEqual([]);
+  expect(await f.blobs()).toEqual([]);
+});
+
+test("the Worker's question rechecks publication, lifecycle and revocation", async () => {
   const f = await fixture();
   const page = await (await f.publish(f.staff, f.aliceTicket.ref, form())).json();
-  const entry = f.path(page.url);
-  const asset = f.path(new URL("../assets/img/dot.png", page.url).href);
-  const font = f.path(new URL("../assets/fonts/f.woff2", page.url).href);
-  const html = await f.t.fetch(entry);
-  expect(html.status).toBe(200);
-  expect(await html.text()).toBe(bundle["reports/summary.html"]);
-  expect(html.headers.get("content-type")).toBe("text/html; charset=utf-8");
-  const csp = html.headers.get("content-security-policy")!;
-  expect(csp.split("; ")[0]).toBe("sandbox allow-scripts");
-  expect(csp).toContain("connect-src 'none'");
-  for (const [name, value] of [["cache-control", "no-store"], ["x-content-type-options", "nosniff"], ["referrer-policy", "no-referrer"], ["x-robots-tag", "noindex, nofollow, noarchive"]]) {
-    expect(html.headers.get(name), name).toBe(value);
-  }
-  expect((await f.t.fetch(asset)).headers.get("content-type")).toBe("image/png");
-  const tag=(await f.t.fetch(asset)).headers.get("etag")!;
-  expect((await f.t.fetch(asset,{headers:{"If-None-Match":tag}})).status).toBe(304);
-  const fontResponse = await f.t.fetch(font);
-  expect([fontResponse.status, fontResponse.headers.get("content-type"), fontResponse.headers.get("access-control-allow-origin")]).toEqual([200, "font/woff2", "*"]);
-  const bare = await f.t.fetch(entry.replace(/\/reports\/summary\.html$/, ""), { redirect: "manual" });
-  expect([bare.status, bare.headers.get("location")]).toEqual([302, entry]);
-  for (const probe of [entry.replace("summary", "missing"), entry.replace("reports/summary.html", "%2e%2e/x.html"), "/p/short/x.html"]) {
-    expect((await f.t.fetch(probe)).status, probe).toBe(404);
-  }
+  const [{ folder }] = await f.rows();
+  const view = () => askPageView(f.t, page.url);
+  const open = await view();
+  // Anybody with the link may open it, and nobody may frame it.
+  expect([open.status, await open.json()]).toEqual([200, { folder, entry: "reports/summary.html", drawn: false, frames: [] }]);
 
   // Archive hides the page; restore brings the same link back.
   const ticket = (await f.t.query(api.tickets.getTicket, { token: f.alice, id: f.aliceTicket.id }))!;
   const archived = await f.t.mutation(api.tickets.archiveTicket, { token: f.alice, id: f.aliceTicket.id, expectedVersion: ticket.version });
-  expect((await f.t.fetch(entry)).status).toBe(404);
-  expect((await f.t.fetch(asset)).status).toBe(404);
+  expect((await view()).status).toBe(404);
   const blocked = await f.publish(f.staff, f.aliceTicket.ref, form());
   expect([blocked.status, (await blocked.json()).code]).toEqual([404, "TICKET_UNAVAILABLE"]);
-  expect((await f.t.fetch(asset, { headers: { "If-None-Match": tag } })).status).toBe(404);
   await f.t.mutation(api.tickets.restoreTicket, { token: f.staff, id: f.aliceTicket.id, expectedVersion: archived.version });
-  expect((await f.t.fetch(entry)).status).toBe(200);
+  expect((await view()).status).toBe(200);
 
-  // Another customer cannot revoke; the owner can, and every file stops opening.
+  // Another customer cannot revoke; the owner can, and the address stops opening.
   await expect(f.t.mutation(api.pages.revokeTicketPage, { token: f.bob, pageId: page.pageId })).rejects.toThrow("PAGE_UNAVAILABLE");
   expect(await f.t.mutation(api.pages.revokeTicketPage, { token: f.alice, pageId: page.pageId })).toEqual({ revoked: true });
   expect(await f.t.mutation(api.pages.revokeTicketPage, { token: f.staff, pageId: page.pageId })).toEqual({ revoked: false });
-  for (const path of [entry, asset, font]) expect((await f.t.fetch(path)).status, path).toBe(404);
+  expect((await view()).status).toBe(404);
   expect(await f.t.query(api.pages.listTicketPages, { token: f.alice, id: f.aliceTicket.id })).toEqual([]);
-  expect((await f.t.fetch(asset,{headers:{"If-None-Match":tag}})).status).toBe(404);
   const reused = await f.publish(f.staff, f.aliceTicket.ref, form(), page.requestId);
   expect([reused.status, (await reused.json()).code]).toEqual([409, "PAGE_REVOKED"]);
 });
@@ -187,28 +206,24 @@ test("an unexpected storage failure is retryable; the same key stages only missi
   const f = await fixture();
   const files = { "index.html": "<p>retry</p>", "style.css": "x".repeat(777) };
   const key = crypto.randomUUID();
-  // The second digest of the 777-byte file is the storage write, after hashing and reservation.
-  const digest = crypto.subtle.digest.bind(crypto.subtle);
-  let seen = 0;
-  vi.spyOn(crypto.subtle, "digest").mockImplementation(async (algorithm, data) => {
-    if ((data as ArrayBuffer).byteLength === 777 && ++seen === 2) throw new TypeError("storage unavailable");
-    return digest(algorithm, data);
-  });
+  pageWorker.refuse = path => path.endsWith("style.css") ? 422 : undefined;
   const failed = await f.publish(f.staff, f.aliceTicket.ref, form(files, "index.html"), key);
   expect([failed.status, failed.headers.get("retry-after")]).toEqual([503, "2"]);
   expect(await failed.json()).toEqual({ ok: false, code: "PAGE_PUBLISH_UNKNOWN", retryable: true });
   const [staged] = await f.rows();
   expect([staged.state, staged.files.map(file => file.path), staged.shareKey]).toEqual(["staging", ["index.html"], undefined]);
-  vi.restoreAllMocks();
+  pageWorker.working();
+  pageWorker.puts.length = 0;
 
   const retried = await f.publish(f.staff, f.aliceTicket.ref, form(files, "index.html"), key);
   expect(retried.status).toBe(201);
   const [row] = await f.rows();
-  expect([row.state, row.files.map(file => file.path).sort(), row.discarded]).toEqual(["published", ["index.html", "style.css"], []]);
-  expect((await f.blobs()).length).toBe(2);
+  expect([row.state, row.files.map(file => file.path).sort(), row.folder]).toEqual(["published", ["index.html", "style.css"], staged.folder]);
+  expect(pageWorker.puts).toEqual([`${row.folder}/style.css`]);
+  expect(pageWorker.names(row.folder)).toEqual(["index.html", "style.css"]);
 });
 
-test("an interrupted publish retains stored encoder output and rejects drift for a missing file", async () => {
+test("an interrupted publish keeps what arrived and rejects drift for a missing file", async () => {
   const f = await fixture();
   const entry = "index.html";
   const original = { [entry]: '<img src="data:image/png;base64,' + bundle["assets/img/dot.png"] + '">' };
@@ -227,57 +242,90 @@ test("an interrupted publish retains stored encoder output and rejects drift for
   const savedKey = crypto.randomUUID();
   const saved = await reserve(savedKey);
   if (saved.state !== "staging") throw new Error("expected staging");
-  const [write] = saved.writes;
-  const storageId = await f.t.run(ctx => ctx.storage.store(new Blob([prior], { type: write.contentType })));
-  await f.t.mutation(internal.pages.recordStaged, { pageId: saved.pageId, files: [{ marker: write.marker, storageId, ...manifest[0] }] });
+  pageWorker.bucket.set(`${saved.folder}/${entry}`, { bytes: new TextEncoder().encode(prior), type: "text/html; charset=utf-8" });
+  await f.t.mutation(internal.pages.recordStored, { pageId: saved.pageId, paths: [entry] });
   const success = await f.publish(f.staff, f.aliceTicket.ref, form(original, entry), savedKey);
   expect(success.status).toBe(201);
-  const page = await success.json();
-  expect(await (await f.t.fetch(f.path(page.url))).text()).toBe(prior);
+  expect(pageWorker.text(`${saved.folder}/${entry}`)).toBe(prior);
+  expect(pageWorker.puts).toEqual([]);
 
   const missingKey = crypto.randomUUID();
   await reserve(missingKey);
   const conflict = await f.publish(f.staff, f.aliceTicket.ref, form(original, entry), missingKey);
   expect(conflict.status).toBe(409);
   expect(await conflict.json()).toEqual({ ok: false, code: "PAGE_REQUEST_CONFLICT" });
-  expect(await f.blobs()).toHaveLength(1);
+  expect(pageWorker.puts).toEqual([]);
 });
 
-test("commit rechecks access; expiry records abandonment and only gated reclaim deletes recorded blobs", async () => {
+test("a file that arrived but was never recorded is sent again to the same place; a late record changes nothing", async () => {
+  const f = await fixture();
+  const files = { "index.html": "<p>recovered</p>", "style.css": "body{}" };
+  const key = crypto.randomUUID();
+  const interrupted = await reserved(f, files, key);
+  pageWorker.bucket.set(`${interrupted.folder}/index.html`, { bytes: new TextEncoder().encode(files["index.html"]), type: "text/html; charset=utf-8" });
+
+  // The reservation was made for prepared files (no server image policy).
+  const retried = await f.publish(f.staff, f.aliceTicket.ref, form(files, "index.html"), key, { "X-Ticket-Image-Policy": "v1" });
+  expect(retried.status).toBe(201);
+  expect(pageWorker.puts.sort()).toEqual([`${interrupted.folder}/index.html`, `${interrupted.folder}/style.css`]);
+  const [published] = await f.rows();
+  expect([published.folder, published.files.length]).toEqual([interrupted.folder, 2]);
+  await f.t.mutation(internal.pages.recordStored, { pageId: published._id, paths: ["index.html", "style.css"] });
+  expect((await f.rows())[0]).toEqual(published);
+});
+
+test("commit rechecks access; expiry records abandonment and only gated reclaim removes the files of ended pages", async () => {
   vi.useFakeTimers();
   const f = await fixture();
-  const manifest = [{ path: "index.html", size: 3, sha256: await sha256Hex(new TextEncoder().encode("<p>")) }];
-  const reserve = (requestId: string) => f.as(f.staff).mutation(internal.pages.reserve, { ticket: f.aliceTicket.ref, requestId, entry: "index.html", manifest });
-  const first = await reserve("commit-recheck");
-  if (first.state !== "staging") throw new Error("expected staging");
-  const [write] = first.writes;
-  const storageId = await f.t.run(ctx => ctx.storage.store(new Blob(["<p>"], { type: write.contentType })));
-  await f.t.mutation(internal.pages.recordStaged, { pageId: first.pageId, files: [{ marker: write.marker, path: "index.html", sha256: manifest[0].sha256, size: 3, storageId }] });
+  const files = { "index.html": "<p>" };
+  const first = await reserved(f, files, "commit-recheck");
+  await expect(f.as(f.staff).mutation(internal.pages.commit, { pageId: first.pageId })).rejects.toThrow("PAGE_UPLOAD_INCOMPLETE");
+  pageWorker.bucket.set(`${first.folder}/index.html`, { bytes: new TextEncoder().encode("<p>"), type: "text/html; charset=utf-8" });
+  await f.t.mutation(internal.pages.recordStored, { pageId: first.pageId, paths: ["index.html"] });
   const ticket = (await f.t.query(api.tickets.getTicket, { token: f.staff, id: f.aliceTicket.id }))!;
   const archived = await f.t.mutation(api.tickets.archiveTicket, { token: f.staff, id: f.aliceTicket.id, expectedVersion: ticket.version });
   await expect(f.as(f.staff).mutation(internal.pages.commit, { pageId: first.pageId })).rejects.toThrow("TICKET_UNAVAILABLE");
   await f.t.mutation(api.tickets.restoreTicket, { token: f.staff, id: f.aliceTicket.id, expectedVersion: archived.version });
 
-  vi.advanceTimersByTime(16 * 60 * 1000);
+  vi.advanceTimersByTime(STAGING_TTL_MS + 1);
   expect(await f.t.mutation(internal.pages.expireStaging, {})).toBe(1);
   expect((await f.rows())[0].state).toBe("abandoned");
-  // Cleanup disabled: nothing is deleted.
+  // Cleanup disabled: nothing is removed.
+  vi.advanceTimersByTime(PAGE_WRITE_WINDOW_MS);
   expect(await f.t.mutation(internal.pages.reclaim, {})).toBe(0);
-  expect((await f.blobs()).length).toBe(1);
+  expect(pageWorker.bucket.size).toBe(1);
   // A same-key retry after expiry resumes with the recorded file and publishes.
-  const resumed = await reserve("commit-recheck");
-  expect(resumed).toMatchObject({ state: "staging", staged: [{ path: "index.html" }] });
-  if (resumed.state !== "staging") throw new Error("expected staging");
+  const resumed = await reserved(f, files, "commit-recheck");
+  expect(resumed).toMatchObject({ pageId: first.pageId, folder: first.folder, staged: ["index.html"] });
   expect(await f.as(f.staff).mutation(internal.pages.commit, { pageId: resumed.pageId })).toMatchObject({ entryPath: "index.html" });
 
-  // Purge retires pages; enabled reclaim deletes only blobs recorded on retired rows.
-  const unrelated = await f.t.run(ctx => ctx.storage.store(new Blob(["unrelated"])));
+  // Purge retires pages; enabled reclaim removes only the files of retired pages, after any publish must have stopped.
+  pageWorker.bucket.set("pages/other/0000000000000000/index.html", { bytes: new Uint8Array(1), type: "text/html; charset=utf-8" });
   await f.t.run(ctx => retireTicketPages(ctx, f.aliceTicket.id));
   expect((await f.rows())[0].state).toBe("revoked");
   vi.stubEnv("MEDIA_CLEANUP_ENABLED", "true");
-  expect(await f.t.mutation(internal.pages.reclaim, {})).toBe(1);
-  expect((await f.blobs()).map(blob => blob._id)).toEqual([unrelated]);
-  expect((await f.rows())[0].files).toEqual([]);
+  await f.sweep();
+  expect(pageWorker.bucket.size).toBe(2);
+  vi.advanceTimersByTime(PAGE_WRITE_WINDOW_MS + 1);
+  await f.sweep();
+  expect([...pageWorker.bucket.keys()]).toEqual(["pages/other/0000000000000000/index.html"]);
+  expect((await f.rows())[0]).toMatchObject({ files: [] });
+  expect((await f.rows())[0].reclaimAfter).toBeUndefined();
+});
+
+test("a file sent for an upload that was given up, and never recorded, is removed too", async () => {
+  vi.useFakeTimers();
+  const f = await fixture();
+  const interrupted = await reserved(f, { "index.html": "<p>orphaned</p>", "style.css": "body{}" }, crypto.randomUUID());
+  pageWorker.bucket.set(`${interrupted.folder}/index.html`, { bytes: new Uint8Array(1), type: "text/html; charset=utf-8" });
+  await f.t.mutation(internal.pages.abandon, { pageId: interrupted.pageId });
+  // A record that arrives after the end changes nothing.
+  await f.t.mutation(internal.pages.recordStored, { pageId: interrupted.pageId, paths: ["index.html"] });
+  expect((await f.rows())[0]).toMatchObject({ state: "abandoned", files: [] });
+  vi.stubEnv("MEDIA_CLEANUP_ENABLED", "true");
+  vi.advanceTimersByTime(PAGE_WRITE_WINDOW_MS + 1);
+  await f.sweep();
+  expect(pageWorker.bucket.size).toBe(0);
 });
 
 async function manifestOf(files: Files) {
@@ -287,115 +335,12 @@ async function manifestOf(files: Files) {
   }));
 }
 
-/** Stores bytes exactly as the publishing action does, then "crashes" before recording. */
-async function interruptedWrite(f: Awaited<ReturnType<typeof fixture>>, files: Files, requestId: string) {
-  const reserved = await f.as(f.staff).mutation(internal.pages.reserve, { ticket: f.aliceTicket.ref, requestId, entry: "index.html", manifest: await manifestOf(files) });
-  if (reserved.state !== "staging") throw new Error("expected staging");
-  const write = reserved.writes.find(item => item.path === "index.html")!;
-  const orphan = await f.t.run(ctx => ctx.storage.store(new Blob([files["index.html"]], { type: write.contentType })));
-  // Same bytes that this page does not own: no marker, and a marker no claim issued.
-  const unrelated = await f.t.run(ctx => ctx.storage.store(new Blob([files["index.html"]])));
-  const forged = await f.t.run(ctx => ctx.storage.store(new Blob([files["index.html"]], { type: pageWriteType("not-a-claim") })));
-  return { reserved, write, orphan, unrelated, forged };
+/** A reservation of which the publishing action has recorded nothing yet, or what it recorded before. */
+async function reserved(f: Awaited<ReturnType<typeof fixture>>, files: Files, requestId: string) {
+  const result = await f.as(f.staff).mutation(internal.pages.reserve, { ticket: f.aliceTicket.ref, requestId, entry: "index.html", manifest: await manifestOf(files) });
+  if (result.state !== "staging") throw new Error("expected staging");
+  return result;
 }
-
-test("a blob stored before an interrupted record is adopted on retry by its private marker only", async () => {
-  vi.useFakeTimers();
-  const f = await fixture();
-  const files = { "index.html": "<p>recovered</p>", "style.css": "body{}" };
-  const key = crypto.randomUUID();
-  const { reserved, write, orphan, unrelated, forged } = await interruptedWrite(f, files, key);
-  expect(reserved.writes.map(item => item.path).sort()).toEqual(["index.html", "style.css"]);
-  expect(write.contentType).toBe(`application/vnd.ticket-page-write; write=${write.marker}`);
-  expect(write.marker).toMatch(/^[0-9a-f]{64}$/);
-  expect((await f.t.run(ctx => ctx.db.system.get(orphan)))?.contentType).toBe(write.contentType);
-  vi.advanceTimersByTime(1_000);
-
-  // The interrupted reservation was made for prepared files (no server image policy).
-  const retried = await f.publish(f.staff, f.aliceTicket.ref, form(files, "index.html"), key, { "X-Ticket-Image-Policy": "v1" });
-  expect(retried.status).toBe(201);
-  const page = await retried.json();
-  expect(JSON.stringify(page)).not.toContain(write.marker);
-  const [row] = await f.rows();
-  expect(row.files.find(file => file.path === "index.html")?.storageId).toBe(orphan);
-  // The first run's style.css write was never stored; it stays claimed until its window closes.
-  const unstored = reserved.writes.find(item => item.path === "style.css")!;
-  expect([row.files.length, row.discarded, row.writes?.map(item => item.marker)]).toEqual([2, [], [unstored.marker]]);
-  // Only the missing file was stored again; the unrelated and forged blobs are untouched.
-  const blobs = (await f.blobs()).map(blob => blob._id);
-  expect(blobs.length).toBe(4);
-  expect(blobs).toEqual(expect.arrayContaining([orphan, unrelated, forged]));
-  expect(row.files.map(file => file.storageId)).not.toContain(unrelated);
-
-  // A late record from the interrupted run changes nothing.
-  expect(await f.t.mutation(internal.pages.recordStaged, { pageId: row._id, files: [{ marker: write.marker, path: "index.html", sha256: write.marker, size: 0, storageId: orphan }] })).toEqual([false]);
-  expect((await f.rows())[0].discarded).toEqual([]);
-  // Serving uses the validated path type, never the stored marker.
-  const served = await f.t.fetch(new URL(page.url).pathname);
-  expect([served.headers.get("content-type"), await served.text()]).toEqual(["text/html; charset=utf-8", files["index.html"]]);
-  vi.advanceTimersByTime(12 * 60 * 1000);
-  expect(await f.t.mutation(internal.pages.reconcileWrites, {})).toBe(1);
-  const [settled] = await f.rows();
-  expect([settled.state, settled.writes, settled.writeCheckAt, settled.discarded, settled.files.length]).toEqual(["published", [], undefined, [], 2]);
-  expect((await f.blobs()).length).toBe(4);
-});
-
-test("an interrupted write on an abandoned upload is recorded by reconciliation and reclaimed only when enabled", async () => {
-  vi.useFakeTimers();
-  const f = await fixture();
-  const files = { "index.html": "<p>orphaned</p>", "style.css": "body{}" };
-  const { reserved, orphan, unrelated, forged } = await interruptedWrite(f, files, crypto.randomUUID());
-  vi.advanceTimersByTime(60_000);
-  // Inside the write window a never-stored file stays claimed; nothing is concluded early.
-  await f.t.run(ctx => reconcilePageWrites(ctx, reserved.pageId));
-  let [row] = await f.rows();
-  expect([row.files.map(file => file.storageId), row.writes?.map(write => write.path)]).toEqual([[orphan], ["style.css"]]);
-
-  vi.advanceTimersByTime(16 * 60 * 1000);
-  expect(await f.t.mutation(internal.pages.expireStaging, {})).toBe(1);
-  expect(await f.t.mutation(internal.pages.reconcileWrites, {})).toBe(1);
-  [row] = await f.rows();
-  expect([row.state, row.writes, row.writeCheckAt]).toEqual(["abandoned", [], undefined]);
-  expect(await f.t.mutation(internal.pages.reclaim, {})).toBe(0);
-  expect((await f.blobs()).length).toBe(3);
-
-  vi.stubEnv("MEDIA_CLEANUP_ENABLED", "true");
-  expect(await f.t.mutation(internal.pages.reclaim, {})).toBe(1);
-  expect((await f.blobs()).map(blob => blob._id).sort()).toEqual([unrelated, forged].sort());
-  expect((await f.rows())[0].files).toEqual([]);
-});
-
-test("a write never recorded on a terminal row becomes discarded ownership, never adopted", async () => {
-  vi.useFakeTimers();
-  const f = await fixture();
-  const files = { "index.html": "<p>late</p>" };
-  const { reserved, orphan, unrelated } = await interruptedWrite(f, files, crypto.randomUUID());
-  await f.t.mutation(internal.pages.abandon, { pageId: reserved.pageId });
-  vi.advanceTimersByTime(1_000);
-  await f.t.run(ctx => reconcilePageWrites(ctx, reserved.pageId));
-  const [row] = await f.rows();
-  expect([row.files, row.discarded, row.writes]).toEqual([[], [orphan], []]);
-  expect(row.reclaimAfter).toBeTypeOf("number");
-  expect(row.discarded).not.toContain(unrelated);
-});
-
-test("reconciliation reads a bounded number of storage rows per pass and resumes where it stopped", async () => {
-  vi.useFakeTimers();
-  const f = await fixture();
-  const files = { "index.html": "<p>busy</p>" };
-  const reserved = await f.as(f.staff).mutation(internal.pages.reserve, { ticket: f.aliceTicket.ref, requestId: crypto.randomUUID(), entry: "index.html", manifest: await manifestOf(files) });
-  if (reserved.state !== "staging") throw new Error("expected staging");
-  await f.t.run(async ctx => { for (let index = 0; index < PAGE_WRITE_SCAN + 20; index++) await ctx.storage.store(new Blob([`other ${index}`])); });
-  const orphan = await f.t.run(ctx => ctx.storage.store(new Blob([files["index.html"]], { type: reserved.writes[0].contentType })));
-  vi.advanceTimersByTime(1_000);
-  await f.t.run(ctx => reconcilePageWrites(ctx, reserved.pageId));
-  let [row] = await f.rows();
-  expect([row.files, row.writes?.length]).toEqual([[], 1]);
-  expect(row.writes![0].scannedTo).toBeGreaterThan(row.createdAt - 1_000);
-  await f.t.run(ctx => reconcilePageWrites(ctx, reserved.pageId));
-  [row] = await f.rows();
-  expect([row.files.map(file => file.storageId), row.writes]).toEqual([[orphan], []]);
-});
 
 test("raw API resizes image bytes, preserves the authored path, and rejects a forged prepared claim", async () => {
   const {default:sharp}=await import("sharp");
@@ -410,11 +355,11 @@ test("raw API resizes image bytes, preserves the authored path, and rejects a fo
   const published=await f.publish(f.staff,f.aliceTicket.ref,body());
   expect(published.status).toBe(201);
   const {url}=await published.json();
-  const asset=await f.t.fetch(f.path(new URL("picture.png",url).href));
-  const out=Buffer.from(await asset.arrayBuffer());
+  const asset=await f.stored(url,"picture.png");
+  const out=Buffer.from(asset.bytes);
   const metadata=await sharp(out).metadata();
   expect([metadata.width,metadata.height,metadata.hasAlpha]).toEqual([1920,384,true]);
-  expect(asset.headers.get("content-type")).toBe("image/"+metadata.format);
+  expect(asset.type).toBe("image/"+metadata.format);
 });
 
 test("browser originals are converted once on the server; the image policy is part of the request identity", async () => {
@@ -430,7 +375,7 @@ test("browser originals are converted once on the server; the image policy is pa
   const created = await f.publish(f.staff, f.aliceTicket.ref, body(), key, { Origin: APP });
   expect(created.status).toBe(201);
   const page = await created.json();
-  const served = await (await f.t.fetch(f.path(page.url))).text();
+  const served = new TextDecoder().decode((await f.stored(page.url, "report.html")).bytes);
   const [, type, base64] = /src="data:(image\/[a-z]+);base64,([^"]+)"/.exec(served)!;
   const stored = Buffer.from(base64, "base64");
   const meta = await sharp(stored).metadata();
@@ -447,18 +392,24 @@ test("browser originals are converted once on the server; the image policy is pa
   expect((await f.publish(f.staff, f.aliceTicket.ref, body(), key)).status).toBe(200);
 });
 
-test("temporary image chunks are consumed once and abandoned chunks expire", async () => {
-  vi.useFakeTimers();
-  const t = convexTest(schema, modules);
-  const bytes = Uint8Array.of(1, 2, 3).buffer;
-  const makeChunk = () => t.mutation(internal.image_chunks.put, { bytes });
-  const taken = await makeChunk();
-  const abandoned = await makeChunk();
-  expect(new Uint8Array(await t.mutation(internal.image_chunks.take, { id: taken }))).toEqual(new Uint8Array(bytes));
-  expect(await t.run(ctx => ctx.db.get(taken))).toBeNull();
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(await t.run(ctx => ctx.db.get(abandoned))).toBeNull();
-});
+test("a picture over 3 MiB travels through the Worker and leaves nothing behind", async () => {
+  const { default: sharp } = await import("sharp");
+  const f = await fixture();
+  const [width, height] = [1200, 1200];
+  const noise = Buffer.alloc(width * height * 3);
+  for (let start = 0; start < noise.length; start += 65536) crypto.getRandomValues(noise.subarray(start, start + 65536));
+  const png = await sharp(noise, { raw: { width, height, channels: 3 } }).png().toBuffer();
+  expect(png.length).toBeGreaterThan(3 * 1024 * 1024);
+  const response = await f.publish(f.staff, f.aliceTicket.ref, pageFormData("index.html", [
+    { path: "index.html", blob: new Blob(['<img src="picture.png">']) }, { path: "picture.png", blob: new Blob([new Uint8Array(png)]) },
+  ]));
+  expect(response.status).toBe(201);
+  expect(pageWorker.puts.filter(name => /^work\/[0-9a-f]{32}$/.test(name)).length).toBeGreaterThan(0);
+  expect([...pageWorker.bucket.keys()].filter(name => name.startsWith("work/"))).toEqual([]);
+  const [row] = await f.rows();
+  expect(pageWorker.names(row.folder)).toEqual(["index.html", "picture.png"]);
+  expect(await f.blobs()).toEqual([]);
+}, 30_000);
 
 test("an abandoned upload needs a free place to come back", async () => {
   const f = await fixture();

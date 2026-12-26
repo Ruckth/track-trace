@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { loadPorts, localWorkerSettings } from "./worktree-ports.mjs";
 
 export const LOCAL_IDENTITY_PLACEHOLDERS = {
   CLERK_ISSUER_URL: "https://clerk.invalid",
@@ -40,7 +41,6 @@ export function pushLocalWithIdentityEnv(cwd = process.cwd()) {
 export const FIXTURE_ENV = {
   LOCAL_FIXTURES_ENABLED: "true", IDENTITY_SENDER: "local", IDENTITY_CODE_KEY: "local-only-identity-code-key-0123456789abcdef",
   TICKET_KEYS_ENABLED: "true", T3_DOCTOR_EPOCH: "10ca1".repeat(12) + "10ca",
-  UPLOAD_CALLBACK_SECRET: "local-only-callback-fixture",
 };
 
 /**
@@ -52,7 +52,7 @@ export function seedLocalFixtures(cwd = process.cwd()) {
   const listed = local("env", "list", "--names-only");
   if (listed.status !== 0) return false;
   const present = new Set(listed.stdout.split(/\s+/));
-  const missing = Object.entries(FIXTURE_ENV).filter(([name]) => !present.has(name));
+  const missing = Object.entries({ ...FIXTURE_ENV, ...localWorkerSettings(loadPorts(cwd)) }).filter(([name]) => !present.has(name));
   if (missing.length) {
     const directory = mkdtempSync(path.join(tmpdir(), "local-fixtures-"));
     try {

@@ -1,12 +1,8 @@
-"use node";
-
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalJobAction } from "./functions";
-import { createStorage } from "./adapters/storage";
+import { createStorage, StorageConfigurationError, type Storage } from "./adapters/storage";
 import { JOB_POLICY } from "./domain/media_jobs";
-import { StorageConfigurationError, type Storage } from "../shared/storage";
-import type { StorageDeletionOutcome } from "../shared/ticket-contracts";
 
 export const run = internalJobAction({
   name: "media_job_actions:run", args: { jobId: v.id("mediaJobs") },
@@ -23,26 +19,17 @@ export const run = internalJobAction({
           outcome: error instanceof StorageConfigurationError ? "not_configured" : "unknown" });
         return;
       }
+      const budget = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
-      let timedOut = false;
       try {
-        // One time budget covers verification and all provider calls. Timing out
-        // cannot cancel network I/O; only fenced checkpoints may advance ownership.
+        // One time budget covers every call. Only fenced checkpoints may advance ownership.
         const deadline = new Promise<"timeout">(resolve => {
-          timer = setTimeout(() => { timedOut = true; resolve("timeout"); }, JOB_POLICY.actionBudgetMs);
+          timer = setTimeout(() => { budget.abort(); resolve("timeout"); }, JOB_POLICY.actionBudgetMs);
         });
         for (const key of keys) {
-          if (timedOut) return;
-          if (!await ctx.runQuery(internal.retention.mayStartProviderCall, fence) || timedOut) return;
-          const request = async (): Promise<StorageDeletionOutcome | { outcome: "ownership_unverified" }> => {
-            if (job.verifyKeys.includes(key)) {
-              if (!await storage.verifyAppKey(key)) return { outcome: "ownership_unverified" };
-              if (!await ctx.runQuery(internal.retention.mayStartProviderCall, fence)) return { outcome: "unknown" };
-            }
-            if (timedOut) return { outcome: "unknown" };
-            return await storage.deleteFiles([key]);
-          };
-          const result = await Promise.race([request().catch(() => ({ outcome: "unknown" as const })), deadline]);
+          if (budget.signal.aborted) return;
+          if (!await ctx.runQuery(internal.retention.mayStartProviderCall, fence) || budget.signal.aborted) return;
+          const result = await Promise.race([storage.deleteFiles([key], budget.signal).catch(() => ({ outcome: "unknown" as const })), deadline]);
           const outcome = result === "timeout" ? "unknown" : result.outcome;
           if (!await ctx.runMutation(internal.retention.checkpoint, { ...fence, key, outcome })) return;
         }

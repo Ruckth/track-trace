@@ -15,7 +15,7 @@ export type DraftSnapshot = TicketDraft & {
   /** Sending has made no progress for STALL_MS: the connection is gone or the server is slow. */
   stalled?: boolean;
 };
-type DraftSubmitDeps = Omit<SubmitTicketDeps, "signal" | "onSaving" | "onProgress" | "onRequestConflict" | "createTicket" | "reconciling"> & {
+type DraftSubmitDeps = Omit<SubmitTicketDeps, "signal" | "onSaving" | "onProgress" | "onRequestConflict" | "onUploadLost" | "createTicket" | "reconciling"> & {
   createTicket: (args: Parameters<SubmitTicketDeps["createTicket"]>[0] & { projectId: Id<"projects"> }) => ReturnType<SubmitTicketDeps["createTicket"]>;
 };
 type ImageCrop = { x: number; y: number; width: number; height: number };
@@ -51,6 +51,8 @@ export class DisposableTicketDraft {
   private disposed = false;
   private stall?: ReturnType<typeof setTimeout>;
   private retry?: { draft: TicketDraft; mediaEnabled?: boolean };
+  /** Files of a send that lost its connection, and what was made of them. The same files go on where they stopped. */
+  private lost?: { from: PendingMedia[]; items: PendingMedia[] };
   private reviewedFiles = new WeakSet<File>();
   get lastSubmittedId() { return this.state.confirmedId; }
   constructor(readonly projectId: Id<"projects">, private resources: Resources = {
@@ -162,7 +164,7 @@ export class DisposableTicketDraft {
   private release() {
     if (this.controller && !this.controller.signal.aborted) this.controller.abort();
     this.controller = null;
-    this.retry = undefined;
+    this.retry = this.lost = undefined;
     for (const item of this.state.items) this.resources.revokeURL(item.previewUrl);
     this.state = { ...this.state, items: [], annotations: [] };
   }
@@ -205,14 +207,19 @@ export class DisposableTicketDraft {
   private async runSubmission(deps: DraftSubmitDeps, controller: AbortController) {
     const previous = this.retry;
     let prepared = previous;
+    const lost = this.lost;
+    this.lost = undefined;
+    const goesOn = lost?.from.length === this.state.items.length && this.state.items.every((item, index) => item === lost.from[index]);
+    // Other files than before cannot use the same upload.
+    if (lost && !goesOn) this.change({ idempotencyKey: this.resources.requestKey() });
     const draft = this.state;
     this.change({ stage: draft.items.length ? "upload" : "saving", progress: null, error: null, canceled: false });
     this.watchForStall();
     try {
       if (!prepared) {
         if (deps.mediaEnabled === false && (draft.items.length || draft.annotations.length)) throw new Error("PILOT_MEDIA_DISABLED");
-        const items = [];
-        for (const item of draft.items) {
+        const items = goesOn ? [...lost!.items] : [];
+        for (const item of goesOn ? [] : draft.items) {
           const prepare = !item.isVideo && !this.reviewedFiles.has(item.file) && this.resources.prepareImage;
           const file = prepare ? await prepare(item.file) : item.file;
           controller.signal.throwIfAborted();
@@ -256,6 +263,12 @@ export class DisposableTicketDraft {
           if (this.controller !== controller) return;
           this.retry = undefined;
           this.change({ idempotencyKey: this.resources.requestKey(), retryLocked: false });
+        },
+        onUploadLost: () => {
+          if (this.controller !== controller) return;
+          this.lost = { from: draft.items, items: prepared!.draft.items };
+          this.retry = undefined;
+          this.change({ retryLocked: false });
         },
       }, prepared.draft);
       if (this.disposed || this.controller !== controller) return false;

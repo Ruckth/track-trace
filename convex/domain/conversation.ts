@@ -4,18 +4,19 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { actorFields, type Actor } from "../authz";
 import { hasLegacyAccess, requireLegacyMedia } from "../pilot_access";
-import { mediaItemValidator, messageEvidenceValidator, messageLinkValidator } from "../schema";
+import { messageEvidenceValidator, messageLinkValidator, storedMediaValidator } from "../schema";
 import { expectsPlainAnswer, requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
 import { messageAsk } from "./asks";
 import { recordCustomerAlert } from "./inbox";
 import { keyNameReader } from "./key_audit";
 import { notifyStaffReply } from "./staff_inbox";
-import { validateMediaItems } from "../../shared/media-policy";
+import { validateFiles } from "../../shared/media-policy";
 import type { PageTitle } from "../../shared/ticket-pages";
 import { messageEvidenceKey, normalizeMessageEvidence } from "../../shared/ticket-evidence";
 import { normalizeTicketReplyUrl } from "../../shared/ticket-reply-link";
 import { normalizeRequestId } from "../ticket_requests";
-import { attachIntentAssets, requireOwnedUploadIntent, verifyAssetReceipts, verifyPendingUploadIntent } from "./media";
+import { acceptMedia, attachIntentAssets, requireAttachedMedia, requireOwnedUploadIntent } from "./media";
+import { withAddresses } from "./media_files";
 import { readableTicket } from "./operations";
 import { ticketExcerpt } from "./reads";
 import { pageLink, pageVisible } from "./pages";
@@ -114,7 +115,7 @@ export const pageMessages = queryOperation({
     const result = await ctx.db.query("ticketMessages").withIndex("by_ticket", q => q.eq("ticketId", args.id))
       .order("desc").paginate({ ...args.paginationOpts, maximumRowsRead: 30, maximumBytesRead: 256_000 });
     const legacyAccess = await hasLegacyAccess(ctx);
-    const mediaByKey = new Map(legacyAccess ? ticket.media.map(item => [item.key, item]) : []);
+    const mediaByKey = new Map(legacyAccess ? (await withAddresses(ticket.media, ctx.session._id, ticket._id)).map(item => [item.key, item]) : []);
     // Staff see which replies an agent sent with a Ticket key. A customer reads every reply as the team's.
     const keyName = ctx.actor.role === "staff" ? keyNameReader(ctx) : undefined;
     const page = await Promise.all(result.page.map(async row => {
@@ -195,7 +196,7 @@ export const sendMessage = mutationOperation({
     answerRequest: v.optional(v.union(v.id("ticketMessages"), v.null())),
     link: v.optional(messageLinkValidator),
     evidence: v.optional(messageEvidenceValidator),
-    media: v.optional(v.array(mediaItemValidator)),
+    media: v.optional(v.array(storedMediaValidator)),
     uploadIntentId: v.optional(v.id("uploadIntents")),
     uploadIntentSecret: v.optional(v.string()),
   },
@@ -238,7 +239,7 @@ export const sendMessage = mutationOperation({
         || previous.answerVersion !== answerVersion || previous.answerRequest !== args.answerRequest || previous.uploadIntentId !== args.uploadIntentId) throw new Error("REQUEST_ID_CONFLICT");
       if (hasMedia) {
         requireOwnedUploadIntent(await ctx.db.get(args.uploadIntentId!), actor, args.uploadIntentSecret!);
-        await verifyAssetReceipts(ctx, args.uploadIntentId!, media, ticket._id);
+        await requireAttachedMedia(ctx, args.uploadIntentId!, media, ticket._id);
       }
       return previous._id;
     }
@@ -272,10 +273,8 @@ export const sendMessage = mutationOperation({
       requireCurrentVersion(ticket, args.expectedVersion);
     }
     const intent = hasMedia ? requireOwnedUploadIntent(await ctx.db.get(args.uploadIntentId!), actor, args.uploadIntentSecret!) : null;
-    if (intent) {
-      validateMediaItems([...ticket.media, ...media]);
-      await verifyPendingUploadIntent(ctx, intent, media);
-    }
+    const allMedia = intent && [...ticket.media, ...await acceptMedia(ctx, intent, media)];
+    if (allMedia) validateFiles(allMedia);
 
     const author = { sessionId: ctx.session._id, ...actorFields(actor) };
     let doc = ticket;
@@ -285,11 +284,11 @@ export const sendMessage = mutationOperation({
       });
       doc = (await ctx.db.get(doc._id))!;
     }
-    if (intent) {
+    if (intent && allMedia) {
       await applyTicketChange(ctx, {
-        doc, expectedVersion: doc.version, changes: { media: [...doc.media, ...media] }, action: "media_attached", author, now: Date.now(),
+        doc, expectedVersion: doc.version, changes: { media: allMedia }, action: "media_attached", author, now: Date.now(),
       });
-      await attachIntentAssets(ctx, intent, doc._id, media);
+      await attachIntentAssets(ctx, intent, doc._id);
     }
     const answeredCustomerRequest = ticket.status === "waiting" && !requestReply
       && (ticket.latestReply?.answeredCustomerRequest === true

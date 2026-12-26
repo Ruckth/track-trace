@@ -3,7 +3,7 @@ import { httpRouter } from "convex/server";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import test from "node:test";
-import { actorQuery, identityAction, namedStaffQuery, publicIdentityMutation, publicIdentityQuery, staffQuery, lineWebhookHttp, pageHttp, t3DoctorHttp, trustedCallbackMutation } from "../convex/functions";
+import { actorQuery, identityAction, namedStaffQuery, publicIdentityMutation, publicIdentityQuery, staffQuery, lineWebhookHttp, pageHttp, t3DoctorHttp } from "../convex/functions";
 import { completePasswordSignIn, reservePasswordSignIn, signInWithPassword } from "../convex/auth";
 import { assignment, classification, routingTables } from "../convex/routing_schema";
 import schema from "../convex/schema";
@@ -51,16 +51,15 @@ test("policy check rejects raw registrations through re-exports, including insid
   }
 });
 
-test("policy manifest rejects new public identity/callback exports and wrong purpose labels", () => {
+test("policy manifest rejects new public identity exports and wrong purpose labels", () => {
   const viewer = publicIdentityQuery("viewer")({ name: "fixture", args: {}, handler: () => null });
   const preview = publicIdentityQuery("invite-preview")({ name: "fixture", args: {}, handler: () => null });
   const recover = publicIdentityMutation("customer-recover")({ name: "fixture", args: {}, handler: () => null });
   const send = identityAction("send-challenge")({ name: "fixture", args: {}, handler: () => null });
-  const callback = trustedCallbackMutation({ name: "fixture", args: { callbackToken: v.optional(v.string()) }, handler: () => null });
   assert.deepEqual(violations("identity.ts", { viewer }), []);
   assert.deepEqual(violations("auth.ts", { recoverWithCode: recover }), []);
   for (const [module, exports] of [["identity.ts", { viewer: preview }], ["identity.ts", { viewer: recover }],
-    ["other.ts", { viewer }], ["other.ts", { send }], ["other.ts", { callback }]] as const) {
+    ["other.ts", { viewer }], ["other.ts", { send }]] as const) {
     assert.equal(violations(module, exports).length, 1);
   }
 });
@@ -78,10 +77,9 @@ test("HTTP routes cannot hide an untagged handler inside the router", () => {
     "http.ts:DELETE /mcp: missing manifest route",
     "http.ts:GET /bypass: untagged HTTP route",
     "http.ts:GET /mcp: missing manifest route",
-    "http.ts:GET /p/*: missing manifest route",
     "http.ts:GET /v1/line-capture/media/*: missing manifest route",
+    "http.ts:GET /v1/media-views/*: missing manifest route",
     "http.ts:GET /v1/page-views/*: missing manifest route", "http.ts:GET /v1/tickets/*: missing manifest route",
-    "http.ts:OPTIONS /v1/line-capture/media/*: missing manifest route",
     "http.ts:OPTIONS /v1/tickets/*: missing manifest route",
     "http.ts:POST /integrations/t3/doctor: missing manifest route",
     "http.ts:POST /line/webhook/*: missing manifest route",
@@ -97,10 +95,9 @@ test("a tagged doctor handler cannot be mounted at another method or path", () =
   assert.deepEqual(routeViolations("http.ts", router).sort(), [
     "http.ts:DELETE /mcp: missing manifest route",
     "http.ts:GET /mcp: missing manifest route",
-    "http.ts:GET /p/*: missing manifest route",
     "http.ts:GET /v1/line-capture/media/*: missing manifest route",
+    "http.ts:GET /v1/media-views/*: missing manifest route",
     "http.ts:GET /v1/page-views/*: missing manifest route", "http.ts:GET /v1/tickets/*: missing manifest route",
-    "http.ts:OPTIONS /v1/line-capture/media/*: missing manifest route",
     "http.ts:OPTIONS /v1/tickets/*: missing manifest route",
     "http.ts:POST /integrations/t3/doctor: missing manifest route",
     "http.ts:POST /integrations/t3/other: unexpected HTTP policy http:t3-doctor:t3_doctor:verify",
@@ -122,8 +119,8 @@ test("HTTP routes are enumerated: page serving cannot be relabelled, widened or 
     "http.ts:GET /mcp: missing manifest route",
     "http.ts:GET /p/*: unexpected HTTP policy http:convex-auth:pages:publish",
     "http.ts:GET /v1/line-capture/media/*: missing manifest route",
+    "http.ts:GET /v1/media-views/*: missing manifest route",
     "http.ts:GET /v1/page-views/*: missing manifest route", "http.ts:GET /v1/tickets/*: missing manifest route",
-    "http.ts:OPTIONS /v1/line-capture/media/*: missing manifest route",
     "http.ts:OPTIONS /v1/tickets/*: missing manifest route",
     "http.ts:POST /line/webhook/*: missing manifest route",
     "http.ts:POST /mcp: missing manifest route",

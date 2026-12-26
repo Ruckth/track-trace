@@ -51,10 +51,8 @@ visit is Chrome starting up. The picture server was already awake.
    (`adapters/first-questions.ts`).
 4. **An issue is ready before the tap.** The first six rows, and any row under a
    finger, keep what they open with live (`adapters/open-early.ts`).
-5. **Small pictures are small.** `/api/small-picture` makes a 160 px copy of an
-   uploaded photo, a few KB instead of about 200 KB. It needs `UPLOADTHING_TOKEN`
-   on the web server; without it the original shows. Caches keep a copy for up to
-   7 days, also after its photo was deleted.
+5. **Small pictures are small.** The sender makes a copy of a few KB together with the
+   photo. The browser keeps both for 7 days, because the address of a photo stays the same.
 6. **A photo opens at once.** The first one downloads quietly behind the
    messages, the next one while you look, and the small copy stands in meanwhile.
 7. **A sent reply appears at once**, and its words return to the box if sending

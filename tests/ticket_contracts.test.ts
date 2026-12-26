@@ -81,7 +81,7 @@ test("media order and annotation edits affect fingerprints; normalization copies
 // Exercise the existing runtime validators so changing either side's limits fails.
 for (const kind of ["image", "video"] as const) {
   const policy = MEDIA_POLICY[kind];
-  const file = { name: "file", size: 1, type: `${kind}/test` };
+  const file = { name: "file", size: 1, type: kind === "image" ? "image/png" : "video/mp4" };
   test(`${kind} byte and count limits match MEDIA_POLICY`, () => {
     assert.doesNotThrow(() => validateFiles([{ ...file, size: policy.maxBytes }]));
     assert.throws(() => validateFiles([{ ...file, size: policy.maxBytes + 1 }]), {
@@ -95,11 +95,11 @@ for (const kind of ["image", "video"] as const) {
 }
 
 test("file metadata limits match MEDIA_POLICY", () => {
-  const file = { name: "a".repeat(MEDIA_POLICY.maxFileNameLength), size: 1,
-    type: "image/" + "a".repeat(MEDIA_POLICY.maxMimeTypeLength - "image/".length) };
+  const file = { name: "a".repeat(MEDIA_POLICY.maxFileNameLength), size: 1, type: "image/png" };
   assert.doesNotThrow(() => validateFiles([file]));
   assert.throws(() => validateFiles([{ ...file, name: file.name + "a" }]), { message: "INVALID_FILE_METADATA" });
-  assert.throws(() => validateFiles([{ ...file, type: file.type + "a" }]), { message: "INVALID_FILE_METADATA" });
+  // Only types a browser shows and the app Worker checks.
+  for (const type of ["image/svg+xml", "image/heic", "video/x-msvideo", "IMAGE/PNG", "image/png; charset=utf-8", ""]) assert.throws(() => validateFiles([{ ...file, type }]), { message: "IMAGE_VIDEO_ONLY" });
 });
 
 test("annotation creation and update text limits match MEDIA_POLICY", () => {

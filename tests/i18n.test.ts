@@ -123,10 +123,10 @@ test("Thai dates use Buddhist Era years", () => {
 });
 
 
-test("cleanup uncertainty, mismatched intent and invalid media index have localized errors", () => {
+test("failed cleanup, storage not set up and invalid media index have localized errors", () => {
   for (const language of ["en", "th"] as const) {
     const t = (key: Parameters<typeof translate>[1]) => translate(language, key);
-    for (const code of ["UPLOAD_CLEANUP_UNKNOWN", "UPLOAD_INTENT_MISMATCH", "INVALID_MEDIA_INDEX", "UPLOAD_CALLBACK_NOT_CONFIGURED"]) {
+    for (const code of ["UPLOAD_CLEANUP_FAILED", "UPLOAD_INTENT_INVALID", "INVALID_MEDIA_INDEX", "MEDIA_STORAGE_NOT_CONFIGURED", "TOO_MANY_UPLOADS"]) {
       assert.notEqual(localizeError(new ConvexError({ code }), t), t("genericError"));
     }
   }
@@ -135,7 +135,7 @@ test("cleanup uncertainty, mismatched intent and invalid media index have locali
 test("unknown writes and media ownership failures have localized recovery messages", () => {
   for (const language of ["en", "th"] as const) {
     const t = (key: Parameters<typeof translate>[1]) => translate(language, key);
-    for (const code of ["UPLOAD_WRITE_UNKNOWN", "UPLOAD_RECORDING_UNKNOWN", "MEDIA_OWNERSHIP_CONFLICT", "MEDIA_NOT_ATTACHABLE", "UPLOAD_REQUEST_CONFLICT"]) {
+    for (const code of ["UPLOAD_WRITE_UNKNOWN", "UPLOAD_VERIFICATION_FAILED", "MEDIA_OWNERSHIP_CONFLICT", "MEDIA_NOT_ATTACHABLE", "UPLOAD_REQUEST_CONFLICT"]) {
       assert.notEqual(localizeError(new Error(code), t), t("genericError"));
     }
   }

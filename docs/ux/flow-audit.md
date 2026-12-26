@@ -12,8 +12,7 @@ From a prepared worktree (`pnpm agent:new <name>` or `pnpm agent:setup`):
    way is one short browser check, which sets the local-only fixture settings
    (media cleanup disabled) and seeds the POS and APP Projects:
    `pnpm test:browser --grep "customer navigation does not expose staff health"`
-2. Start the app on this worktree's local backend with an empty upload token:
-   `UPLOADTHING_TOKEN= pnpm dev`
+2. Start the app on this worktree's local backend: `pnpm dev`
    Wait for "Convex functions ready!": the web server restarts once before that.
 3. In another terminal: `pnpm ux:audit`
 

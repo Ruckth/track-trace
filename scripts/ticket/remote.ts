@@ -14,7 +14,7 @@ import { api } from "../../convex/_generated/api";
 import type { TicketDetail } from "../../shared/ticket-contracts";
 import type { Id } from "../../convex/_generated/dataModel";
 import type { TicketRef } from "./cli";
-import type { TicketMediaItem } from "./images";
+import type { MediaTarget, StoredMedia } from "../../shared/send-media";
 import type { PageBundle } from "./pages";
 import type { PageSource } from "./page-template";
 import type { ShareAudience } from "./cli";
@@ -45,14 +45,17 @@ type TicketUploadIntent = {
   intentId: Id<"uploadIntents">;
   secret: string;
   ticketId?: Id<"tickets">;
-  uploadedFiles: TicketMediaItem[];
+  /** The app Worker that stores the files. */
+  host: string;
+  resumed: boolean;
+  files: MediaTarget[];
 };
 type TicketUploadCredentials = Pick<TicketUploadIntent, "intentId" | "secret">;
 export type TicketAttachInput = TicketUploadCredentials & {
   requestId: string;
   id: Id<"tickets">;
   expectedVersion: number;
-  media: TicketMediaItem[];
+  media: StoredMedia[];
 };
 
 export type TicketPage = { pageId: string; url?: string; entry: string; fileCount: number; totalBytes: number; publishedAt: number;
@@ -82,7 +85,6 @@ export interface TicketRemote {
   get(url: string, token: string, ref: TicketRef, includeArchived: boolean): Promise<TicketDocument | null>;
   create(url: string, token: string, input: TicketCreateInput): Promise<TicketCreateResult>;
   createUploadIntent(url: string, token: string, input: { requestId: string; files: Array<{ name: string; size: number; type: string }> }): Promise<TicketUploadIntent>;
-  recordUploadedFile(url: string, input: TicketUploadCredentials & { token: string; file: TicketMediaItem }): Promise<void>;
   cancelUploadIntent(url: string, token: string, input: TicketUploadCredentials): Promise<void>;
   attachImages(url: string, token: string, input: TicketAttachInput): Promise<void>;
   update(url: string, token: string, input: TicketUpdateInput): Promise<TicketDocument>;
@@ -194,11 +196,6 @@ export class ConvexTicketRemote implements TicketRemote {
     return await this.client(url, token).mutation(api.uploads.createUploadIntent, { idempotencyKey: input.requestId,
       files: input.files,
     });
-  }
-
-  async recordUploadedFile(url: string, input: TicketUploadCredentials & { token: string; file: TicketMediaItem }) {
-    const result = await this.client(url, input.token).mutation(api.uploads.recordUploadedFile, { intentId: input.intentId, secret: input.secret, file: input.file });
-    if (result.state === "queued") throw new ConvexError({ code: "UPLOAD_INTENT_INVALID" });
   }
 
   async cancelUploadIntent(url: string, token: string, input: TicketUploadCredentials) {

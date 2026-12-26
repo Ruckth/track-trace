@@ -1,10 +1,14 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import type { Actor } from "../authz";
-import { fileSignature, validateMediaItems } from "../../shared/media-policy";
 import { createMediaJob } from "./media_jobs";
+import { receiptIsGood, type MediaFile } from "./media_files";
 
-type Media = Doc<"tickets">["media"][number];
+/** What a client hands in for a file it sent. */
+type StoredMedia = { key: string; receipt: string };
+
+/** A file that began to arrive just before its right ended may still land. Nothing is removed before this has passed. */
+const LAST_BYTES_MS = 60 * 60 * 1000;
 
 export function requireOwnedUploadIntent(intent: Doc<"uploadIntents"> | null, actor: Actor<Id<"customers">, Id<"staff">>, secret: string) {
   if (!intent || intent.secret !== secret || intent.actorRole !== actor.role || intent.actorCustomerId !== actor.customerId
@@ -14,14 +18,9 @@ export function requireOwnedUploadIntent(intent: Doc<"uploadIntents"> | null, ac
   return intent;
 }
 
-function sameReceipt(left: Media, right: Media) {
-  return left.key === right.key && left.url === right.url && left.name === right.name
-    && left.size === right.size && left.type === right.type;
-}
-
 /** Reserve immutable keys and schedule work in the same transaction. */
 export async function reserveIntentAssets(ctx: MutationCtx, intent: Doc<"uploadIntents">,
-  assets: Doc<"mediaAssets">[], kind: "cancellation" | "rejected_upload" | "intent_expiry"): Promise<Id<"mediaJobs">[]> {
+  assets: Doc<"mediaAssets">[], kind: "cancellation" | "intent_expiry"): Promise<Id<"mediaJobs">[]> {
   const jobIds: Id<"mediaJobs">[] = [];
   for (const asset of assets) {
     if (asset.intentId !== intent._id || asset.ticketId || asset.lifecycle === "attached") throw new Error("MEDIA_OWNERSHIP_CONFLICT");
@@ -29,7 +28,7 @@ export async function reserveIntentAssets(ctx: MutationCtx, intent: Doc<"uploadI
     if (asset.lifecycle === "deleted") continue;
     const now = Date.now();
     const jobId = await createMediaJob(ctx, {
-      kind, resourceScope: `asset:${asset._id}`, intentId: intent._id, keys: [asset.key],
+      kind, resourceScope: `asset:${asset._id}`, intentId: intent._id, keys: [asset.key], availableAt: Math.max(now, intent.expiresAt + LAST_BYTES_MS),
     });
     await ctx.db.patch(asset._id, { lifecycle: "deleting", jobId, updatedAt: now });
     jobIds.push(jobId);
@@ -37,63 +36,41 @@ export async function reserveIntentAssets(ctx: MutationCtx, intent: Doc<"uploadI
   return jobIds;
 }
 
-/** Only trusted callers reach here. Indexed key reads serialize competing claims. */
-export async function recordUpload(ctx: MutationCtx, intent: Doc<"uploadIntents">, file: Media, source: "staff" | "callback" | "history", rejectedImage = false) {
-  if (!file.key.trim()) throw new Error("INVALID_MEDIA_REFERENCE");
-  const existing = await ctx.db.query("mediaAssets").withIndex("by_key", q => q.eq("key", file.key)).unique();
-  if (existing) {
-    if (existing.intentId !== intent._id) throw new Error("MEDIA_OWNERSHIP_CONFLICT");
-    if (!sameReceipt(existing.metadata, file)) throw new Error("UPLOAD_VERIFICATION_FAILED");
-    // A receipt replay cannot cancel or delete a file, including after attachment.
-    return existing.lifecycle === "pending" || existing.lifecycle === "attached"
-      ? { state: "recorded" as const }
-      : { state: "queued" as const, jobIds: existing.jobId ? [existing.jobId] : [] };
-  }
-  const expectedCount = intent.expectedFiles.filter(item => fileSignature(item) === fileSignature(file)).length;
-  const recordedCount = intent.uploadedFiles.filter(item => fileSignature(item) === fileSignature(file)).length;
-  let valid = true;
-  try { validateMediaItems([file]); }
-  catch { valid = false; }
-  if (source === "history" && (!valid || expectedCount === 0)) throw new Error("UPLOAD_VERIFICATION_FAILED");
-  const accepted = !rejectedImage && source !== "history" && valid && intent.status === "pending" && intent.expiresAt > Date.now() && recordedCount < expectedCount;
-  if (!accepted && source === "staff") throw new Error("UPLOAD_INTENT_INVALID");
-  const now = Date.now();
-  const id = await ctx.db.insert("mediaAssets", {
-    key: file.key, source: source === "staff" ? "staff" : "callback", intentId: intent._id, metadata: file, lifecycle: "pending", createdAt: now, updatedAt: now,
-  });
-  if (!accepted) {
-    // Late or definitively rejected new uploads get the same guarded reservation.
-    const jobIds = await reserveIntentAssets(ctx, intent, [(await ctx.db.get(id))!], "rejected_upload");
-    return { state: "queued" as const, jobIds };
-  }
-  await ctx.db.patch(intent._id, { uploadedFiles: [...intent.uploadedFiles, file], updatedAt: now });
-  return { state: "recorded" as const };
-}
+const assetOf = (ctx: MutationCtx, key: string) => ctx.db.query("mediaAssets").withIndex("by_key", q => q.eq("key", key)).unique();
 
-export async function verifyPendingUploadIntent(ctx: MutationCtx, intent: Doc<"uploadIntents">, media: Media[]) {
+/**
+ * The files of an upload, in the order they were handed in, when every one of
+ * them is stored. The receipt of the app Worker says so; what the file is was
+ * fixed before it was sent.
+ */
+export async function acceptMedia(ctx: MutationCtx, intent: Doc<"uploadIntents">, media: readonly StoredMedia[]): Promise<MediaFile[]> {
   if (intent.status !== "pending" || intent.expiresAt <= Date.now()) throw new Error("UPLOAD_INTENT_INVALID");
-  validateMediaItems(media);
-  if (intent.uploadedFiles.length !== media.length || intent.expectedFiles.length !== media.length) throw new Error("UPLOAD_INCOMPLETE");
+  if (!media.length || media.length !== intent.files.length) throw new Error("UPLOAD_INCOMPLETE");
   if (new Set(media.map(item => item.key)).size !== media.length) throw new Error("UPLOAD_VERIFICATION_FAILED");
-  await verifyAssetReceipts(ctx, intent._id, media);
+  return await Promise.all(media.map(async ({ key, receipt }) => {
+    const file = intent.files.find(item => item.key === key), asset = await assetOf(ctx, key);
+    if (!file || asset?.intentId !== intent._id || asset.ticketId) throw new Error("MEDIA_OWNERSHIP_CONFLICT");
+    if (asset.lifecycle !== "pending" || asset.jobId) throw new Error("MEDIA_NOT_ATTACHABLE");
+    if (!await receiptIsGood(key, receipt)) throw new Error("UPLOAD_VERIFICATION_FAILED");
+    return file;
+  }));
 }
 
-export async function verifyAssetReceipts(ctx: MutationCtx, intentId: Id<"uploadIntents">, media: Media[], ticketId?: Id<"tickets">) {
-  for (const item of media) {
-    const asset = await ctx.db.query("mediaAssets").withIndex("by_key", q => q.eq("key", item.key)).unique();
-    if (!asset || asset.intentId !== intentId || asset.ticketId !== ticketId) throw new Error("MEDIA_OWNERSHIP_CONFLICT");
-    if (asset.lifecycle !== (ticketId ? "attached" : "pending")) throw new Error("MEDIA_NOT_ATTACHABLE");
-    if (!ticketId && asset.jobId) throw new Error("MEDIA_NOT_ATTACHABLE");
-    if (!sameReceipt(asset.metadata, item)) throw new Error("UPLOAD_VERIFICATION_FAILED");
+/** A repeated request must name the files that request put on the Ticket. */
+export async function requireAttachedMedia(ctx: MutationCtx, intentId: Id<"uploadIntents">, media: readonly StoredMedia[], ticketId: Id<"tickets">) {
+  for (const { key } of media) {
+    const asset = await assetOf(ctx, key);
+    if (asset?.intentId !== intentId || asset.ticketId !== ticketId) throw new Error("MEDIA_OWNERSHIP_CONFLICT");
+    if (asset.lifecycle !== "attached") throw new Error("MEDIA_NOT_ATTACHABLE");
   }
 }
 
-/** Runs in the Ticket command transaction, after validation and before its receipt. */
-export async function attachIntentAssets(ctx: MutationCtx, intent: Doc<"uploadIntents">, ticketId: Id<"tickets">, media: Media[]) {
-  for (const item of media) {
-    const asset = await ctx.db.query("mediaAssets").withIndex("by_key", q => q.eq("key", item.key)).unique();
-    if (!asset || asset.intentId !== intent._id || asset.lifecycle !== "pending" || asset.ticketId) throw new Error("MEDIA_NOT_ATTACHABLE");
+/** Runs in the Ticket command transaction, after `acceptMedia` and before its receipt. */
+export async function attachIntentAssets(ctx: MutationCtx, intent: Doc<"uploadIntents">, ticketId: Id<"tickets">) {
+  for (const { key } of intent.files) {
+    const asset = await assetOf(ctx, key);
+    if (asset?.intentId !== intent._id || asset.lifecycle !== "pending" || asset.ticketId) throw new Error("MEDIA_NOT_ATTACHABLE");
     await ctx.db.patch(asset._id, { ticketId, lifecycle: "attached", updatedAt: Date.now() });
   }
-  await ctx.db.patch(intent._id, { status: "attached", ticketId, uploadedFiles: media, updatedAt: Date.now() });
+  await ctx.db.patch(intent._id, { status: "attached", ticketId, updatedAt: Date.now() });
 }

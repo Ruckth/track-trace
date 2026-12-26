@@ -82,8 +82,7 @@ test("the intake team receives one update with creation; replacing membership do
     await db.insert("staffInboxPreferences", { projectId, staffId: backup, intake: false, assignment: true });
     return first;
   });
-  const intent = await t.mutation(api.uploads.createUploadIntent, { token: alice, idempotencyKey: "inbox-intake-create", files: [] });
-  const args = { token: alice, projectId, uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret, title: "Printer", description: "", media: [], annotations: [], requestId: "inbox-intake-create" };
+  const args = { token: alice, projectId, title: "Printer", description: "", media: [], annotations: [], requestId: "inbox-intake-create" };
   await t.mutation(api.tickets.createTicket, args);
   await t.mutation(api.tickets.createTicket, args);
   await t.finishAllScheduledFunctions(vi.runAllTimers);

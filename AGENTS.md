@@ -23,8 +23,8 @@ uses the loopback fixture Owner); a run stopped after clearing continues with
 has no remote mode and accepts only `dev`, `run`, `env`, `import`, `export`,
 `data`, `codegen` and `--help` (no arguments defaults to a local push).
 Only an explicitly authorized development cutover may use the reset tool's isolated development runner and env commands. Remove the target's
-`UPLOADTHING_TOKEN` first and set `MEDIA_CLEANUP_ENABLED` to exactly `false`.
-Keep every unresolved manifest, stop old writers/callbacks/schedulers first, and
+`MEDIA_FILES_SECRET` first and set `MEDIA_CLEANUP_ENABLED` to exactly `false`.
+Keep every unresolved manifest, stop old writers and schedulers first, and
 enable cleanup last.
 Every Convex registration uses a policy constructor from `convex/functions.ts`;
 resource ownership and Project access belong in domain operations.
@@ -33,7 +33,7 @@ peers) is documented in [docs/identity.md](docs/identity.md).
 
 The Convex environment flag `MEDIA_CLEANUP_ENABLED=true` gates media job execution
 and purge claims. Leave it disabled until P8 cutover validation is complete;
-enable it last. Cancellation, rejected callbacks and expiry always queue pending
+enable it last. Cancellation and expiry always queue pending
 jobs and reserve unattached assets. Disabled jobs are not scheduled; claims defer
 without provider calls or spending attempts, and recovery does nothing. Expiry
 still records reservations; archived Tickets remain restorable. Enabling the flag
@@ -176,7 +176,7 @@ files you changed. Remove the worktree once its branch has merged.
 
 `pnpm test:browser` pushes through `pnpm convex:local`, configures local-only
 fixture credentials with media cleanup disabled, seeds the disposable backend,
-and starts Vite plus the upload server on this checkout's ports. It runs headless
+and starts Vite plus both local Workers on this checkout's ports. It runs headless
 Chromium with fake camera devices using the installed Playwright package. Browser
 tests block provider upload traffic and use fake files/recorded metadata for draft
 lifecycle checks; they never upload or delete provider files. Install Chromium

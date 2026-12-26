@@ -2,12 +2,14 @@
 // and blocked provider traffic. Used by the workflow suite and exploration.
 import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type Locator, type Page } from "playwright";
 import { readFileSync } from "node:fs";
+import sharp from "sharp";
 import { test as nodeTest } from "node:test";
 import { ConvexHttpClient } from "convex/browser";
 import { getFunctionName, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "convex/server";
 import { convexToJson, jsonToConvex, type JSONValue } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { sendSamples } from "../../scripts/local-media";
 import { loadPorts } from "../../scripts/worktree-ports.mjs";
 import { translations, translate, type Audience } from "../../src/lib/i18n";
 import { capture, newContext, recordChromium, redact } from "../../scripts/browser-evidence";
@@ -79,6 +81,15 @@ export function suiteBrowser() {
   return { get: () => browser ??= launch(), close: async () => { if (browser) await (await browser).close(); } };
 }
 
+/** A file on its way to the app Worker. `open` stops them; a test that needs one lets it through with its own route. */
+export const isUpload = (url: URL) => url.pathname.startsWith("/u/");
+export const picture = new File([new Uint8Array(await sharp({ create: { width: 320, height: 240, channels: 3, background: "#8ab" } }).png().toBuffer())], "picture.png", { type: "image/png" });
+/** Stores real files on this computer's app Worker and gives back what a Ticket or message needs. */
+export async function stored(token: string, files: File[]) {
+  const upload = await convex.mutation(api.uploads.createUploadIntent, { token, idempotencyKey: crypto.randomUUID(), files: files.map(({ name, size, type }) => ({ name, size, type })) });
+  return { media: await sendSamples(upload, files), uploadIntentId: upload.intentId, uploadIntentSecret: upload.secret };
+}
+
 export type Language = "en" | "th";
 export type DraftStats = { created: string[]; revoked: string[]; streams: string[]; stops: string[]; aborts: number };
 declare global { interface Window { draftStats: DraftStats } }
@@ -108,7 +119,7 @@ export function copy(language: Language, key: keyof typeof translations.en, valu
 export async function open(browser: Browser, role: "staff" | "customer", language: Language = "en", configure?: (context: BrowserContext) => Promise<void>, device: Pick<BrowserContextOptions, "hasTouch" | "isMobile" | "viewport"> = {}, staffEmail = "owner@local.test") {
   const context = await newContext(browser, { permissions: ["camera"], viewport: { width: 1280, height: 900 }, ...device });
   let uploads = 0;
-  await context.route(/\/api\/uploadthing|https:\/\/[^/]*(?:uploadthing|ufs\.sh)/, async route => { uploads++; await route.abort(); });
+  await context.route(isUpload, async route => { uploads++; await route.abort(); });
   const signedIn = role === "staff"
     ? await convex.mutation(api.auth.signInLocalFixture, { email: staffEmail })
     // Password-free fixture session: the pinned component allows five password

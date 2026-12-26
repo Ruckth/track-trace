@@ -23,7 +23,7 @@ export const ticketStatus = v.union(
   v.literal("done"),
 );
 
-export const mediaJobKind = v.union(v.literal("cancellation"), v.literal("intent_expiry"), v.literal("rejected_upload"), v.literal("ticket_purge"));
+export const mediaJobKind = v.union(v.literal("cancellation"), v.literal("intent_expiry"), v.literal("ticket_purge"));
 export const mediaJobState = v.union(v.literal("pending"), v.literal("running"), v.literal("completed"), v.literal("failed"), v.literal("superseded"));
 
 const ticketLifecycle = v.union(v.literal("active"), v.literal("archived"), v.literal("purging"));
@@ -33,13 +33,15 @@ export const staffRole = v.union(v.literal("owner"), v.literal("staff"));
 export const principalStatus = v.union(v.literal("active"), v.literal("disabled"));
 const invitationStatus = v.union(v.literal("pending"), v.literal("redeemed"), v.literal("revoked"));
 
+/** A photo or video in R2. `key` is its random name there (shared/media-pass.ts). */
 export const mediaItemValidator = v.object({
   key: v.string(),
   name: v.string(),
   size: v.number(),
   type: v.string(),
-  url: v.string(),
 });
+/** What a client says about a file it sent. Name, size and type were fixed before sending. */
+export const storedMediaValidator = v.object({ key: v.string(), receipt: v.string() });
 
 export const messageLinkValidator = v.union(
   v.object({ kind: v.literal("external"), url: v.string() }),
@@ -161,7 +163,6 @@ export default defineSchema({
   ...lineCaptureMediaTables,
   ...askTables,
 
-  imageChunks: defineTable({ bytes: v.bytes() }),
   projectIntakeStaff: defineTable({
     projectId: v.id("projects"), staffId: v.string(),
   }).index("by_project_staff", ["projectId", "staffId"]),
@@ -527,12 +528,11 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_operation_request", ["operation", "requestId"])
     .index("by_ticket", ["ticketId"]),
+  // One row per file name, written before the file is sent, so nothing in R2 is without an owner.
   mediaAssets: defineTable({
     key: v.string(),
-    source: v.union(v.literal("callback"), v.literal("staff")),
     intentId: v.id("uploadIntents"),
     ticketId: v.optional(v.id("tickets")),
-    metadata: mediaItemValidator,
     lifecycle: v.union(v.literal("pending"), v.literal("attached"), v.literal("deleting"), v.literal("deleted")),
     jobId: v.optional(v.id("mediaJobs")),
     createdAt: v.number(),
@@ -555,7 +555,7 @@ export default defineSchema({
     leaseStartedAt: v.optional(v.number()),
     leaseExpiresAt: v.optional(v.number()),
     availableAt: v.number(),
-    lastOutcome: v.optional(v.union(v.literal("deleted"), v.literal("absent_verified"), v.literal("failed_retryable"), v.literal("failed_permanent"), v.literal("unknown"), v.literal("not_configured"), v.literal("ownership_unverified"), v.literal("ownership_conflict"))),
+    lastOutcome: v.optional(v.union(v.literal("deleted"), v.literal("absent_verified"), v.literal("failed_retryable"), v.literal("failed_permanent"), v.literal("unknown"), v.literal("not_configured"), v.literal("ownership_conflict"))),
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_scope", ["resourceScope", "state"])
@@ -586,8 +586,8 @@ export default defineSchema({
     preview: v.optional(v.string()),
     // It shows a price, so staff are asked to look twice before anybody with the link can open it.
     priced: v.optional(v.literal(true)),
-    // Where the page Worker finds the files. Absent: every file is in Convex. `.source/` always is.
-    folder: v.optional(v.string()),
+    // Where the page Worker finds the files (docs/page-files.md).
+    folder: v.string(),
     // An action is removing the folder until then, so the page cannot be sent again now.
     clearingUntil: v.optional(v.number()),
     // A new version of that page. Once stored, the two change files: the page keeps its id, its readers and its link,
@@ -596,22 +596,13 @@ export default defineSchema({
     inputDigest: v.string(),
     entryPath: v.string(),
     manifest: v.array(pageManifestEntry),
-    files: v.array(v.object({ path: v.string(), size: v.number(), sha256: v.string(), contentType: v.string(),
-      // Absent: the file is in R2, in `folder`.
-      storageId: v.optional(v.id("_storage")) })),
-    // Blobs recorded after the row stopped staging, or duplicates of a staged path.
-    discarded: v.array(v.id("_storage")),
-    // Ownership proof issued before each blob is stored: the blob carries the
-    // private marker in its storage content type until it is recorded above.
-    writes: v.optional(v.array(v.object({ path: v.string(), size: v.number(), sha256: v.string(), marker: v.string(),
-      claimedAt: v.number(), scannedTo: v.number() }))),
-    // Set while unrecorded writes await reconciliation.
-    writeCheckAt: v.optional(v.number()),
+    // What the page Worker confirmed. A page is complete when these are the files of the manifest.
+    files: v.array(v.object({ path: v.string(), size: v.number(), sha256: v.string() })),
     totalBytes: v.number(),
     state: v.union(v.literal("staging"), v.literal("published"), v.literal("revoked"), v.literal("abandoned")),
     shareKey: v.optional(v.string()),
     expiresAt: v.number(),
-    // Set while blobs await the gated reclaim sweep.
+    // Set while the files await the gated reclaim sweep.
     reclaimAfter: v.optional(v.number()),
     publishedAt: v.optional(v.number()),
     revokedAt: v.optional(v.number()),
@@ -622,14 +613,12 @@ export default defineSchema({
     .index("by_ticket", ["ticketId", "state", "createdAt"])
     .index("by_ticket_kind", ["ticketId", "state", "template", "audience", "createdAt"])
     .index("by_state_expires", ["state", "expiresAt"])
-    .index("by_reclaim", ["reclaimAfter"])
-    .index("by_write_check", ["writeCheckAt"]),
+    .index("by_reclaim", ["reclaimAfter"]),
   uploadIntents: defineTable({
     sessionId: v.id("sessionAdmissions"),
     secret: v.string(),
     idempotencyKey: v.string(),
-    expectedFiles: v.array(pendingFileValidator),
-    uploadedFiles: v.array(mediaItemValidator),
+    files: v.array(mediaItemValidator),
     status: uploadIntentStatus,
     ticketId: v.optional(v.id("tickets")),
     actorRole: actorRole,
@@ -639,7 +628,7 @@ export default defineSchema({
     expiresAt: v.number(),
     updatedAt: v.number(),
   })
-    .index("by_session", ["sessionId", "createdAt"])
+    .index("by_actor", ["actorRole", "actorCustomerId", "actorStaffId", "createdAt"])
     .index("by_idempotency", ["actorRole", "actorCustomerId", "actorStaffId", "idempotencyKey"])
     .index("by_expires_at", ["status", "expiresAt"]),
 });
