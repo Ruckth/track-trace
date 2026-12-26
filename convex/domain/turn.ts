@@ -68,8 +68,10 @@ async function preview(ctx: Ctx, ticketId: Id<"tickets">, asks: Ask[]): Promise<
   for await (const row of ctx.db.query("ticketMessages").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc")) {
     const ask = row.askId && byId.get(row.askId);
     if (ask?.state === "withdrawn") continue;
+    const photos = row.mediaKeys?.length ? (await ctx.db.get(ticketId))?.media.filter(file => row.mediaKeys!.includes(file.key) && file.type.startsWith("image/")).length : 0;
     message = {
       role: row.role, at: ask?.sentAt ?? Math.floor(row._creationTime), excerpt: ticketExcerpt(row.body),
+      ...(photos ? { photos } : {}),
       ...(row.link ? { hasLink: true } : {}),
     };
     break;

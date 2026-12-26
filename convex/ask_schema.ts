@@ -9,6 +9,8 @@ const askState = v.union(v.literal("draft"), v.literal("open"), v.literal("answe
 export const latestReplyValidator = v.object({
   role: v.union(v.literal("staff"), v.literal("customer")), at: v.number(), excerpt: v.string(), awaitingCustomer: v.boolean(),
   answeredCustomerRequest: v.optional(v.boolean()), hasLink: v.optional(v.boolean()),
+  // How many photos the message brought, for one without words.
+  photos: v.optional(v.number()),
   // The excerpt sums up answers, so built-in words like "Yes" can follow the reader's language.
   fromAnswers: v.optional(v.literal(true)),
 });

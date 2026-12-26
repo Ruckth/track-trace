@@ -199,6 +199,8 @@ test("message media joins the Ticket ledger atomically, enforces intent ownershi
   const ticket = (await t.query(api.tickets.getTicket, { token: staff, id }))!;
   expect(ticket).toMatchObject({ version: 1 });
   expect(await t.run(async ctx => (await ctx.db.get(id))!.media.map(item => item.key))).toContain(key);
+  // A list names the photos when the message has no words.
+  expect(ticket.latestReply).toMatchObject({ role: "customer", excerpt: "", photos: 1 });
   const asset = await t.run(ctx => ctx.db.query("mediaAssets").withIndex("by_key", q => q.eq("key", key)).unique());
   expect(asset).toMatchObject({ lifecycle: "attached", ticketId: id });
   expect(await t.mutation(api.conversations.send, args)).toBe(messageId);

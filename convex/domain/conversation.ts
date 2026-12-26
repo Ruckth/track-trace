@@ -348,10 +348,12 @@ export const sendMessage = mutationOperation({
       && (ticket.latestReply?.answeredCustomerRequest === true
         || expectsAnswer);
     // Thread activity has its own timestamp and leaves the Ticket version alone.
+    const photos = more.length ? 0 : allMedia?.slice(ticket.media.length).filter(file => file.type.startsWith("image/")).length;
     const latestReply = {
       role: actor.role,
       at: Date.now(),
       excerpt: ticketExcerpt(more.at(-1) ?? body),
+      ...(photos ? { photos } : {}),
       ...(link && !more.length ? { hasLink: true } : {}),
       ...(answeredCustomerRequest ? { answeredCustomerRequest: true } : {}),
       awaitingCustomer: actor.role === "staff" && (requestReply === true || (ticket.status === "waiting" && ticket.latestReply?.awaitingCustomer === true)),

@@ -55,10 +55,21 @@ async function lineLinked(ctx: Pick<QueryCtx, "db">, row: Doc<"tickets">, role: 
   return role === "staff" && !row.ownerCustomerId && row.status !== "done" && lineTalkOn() && !!await chatLink(ctx, row._id);
 }
 
+type Reader = { actor: { role: ReadRole }; session: { _id: Id<"sessionAdmissions"> } };
+
+/** The first photo of a customer's own Ticket, or its first video when there is no photo. */
+async function ticketCover({ actor, session }: Reader, row: Doc<"tickets">): Promise<{ cover?: { url: string; type: string }; photoCount?: number }> {
+  if (actor.role !== "customer" || !row.media.length || !legacyMediaEnabled()) return {};
+  const photos = row.media.filter(file => file.type.startsWith("image/"));
+  const [{ url, type }] = await withAddresses([photos[0] ?? row.media[0]], session._id, row._id);
+  return { cover: { url, type }, photoCount: photos.length };
+}
+
 /** What a list row needs besides the Ticket itself. */
-async function summaryOf(ctx: QueryCtx, row: Doc<"tickets">, tags: PublicTag[], role: ReadRole) {
-  const [steps, linked] = await Promise.all([stepSummary(ctx, row, role), lineLinked(ctx, row, role)]);
-  return ticketSummary(row, tags, role, steps, linked);
+async function summaryOf(ctx: QueryCtx & Reader, row: Doc<"tickets">, tags: PublicTag[]) {
+  const { role } = ctx.actor;
+  const [steps, linked, cover] = await Promise.all([stepSummary(ctx, row, role), lineLinked(ctx, row, role), ticketCover(ctx, row)]);
+  return { ...ticketSummary(row, tags, role, steps, linked), ...cover };
 }
 
 export function ticketSummary(row: Doc<"tickets">, tags: PublicTag[], role: ReadRole, steps?: StepSummary, linked?: boolean) {
@@ -173,7 +184,7 @@ export const pageTickets = {
   handler: async (ctx: Parameters<typeof pageTicketRows.handler>[0], args: Parameters<typeof pageTicketRows.handler>[1]) => {
     const result = await pageTicketRows.handler(ctx, args);
     const resolveTags = ticketTagResolver(ctx);
-    return { ...result, page: await Promise.all(result.page.map(async row => summaryOf(ctx, row, await resolveTags(row), ctx.actor.role))) };
+    return { ...result, page: await Promise.all(result.page.map(async row => summaryOf(ctx, row, await resolveTags(row)))) };
   },
 };
 
@@ -260,7 +271,7 @@ export const searchTickets = queryOperation({
         && (args.status === undefined || row.status === args.status)
         && (!args.assignmentFilter || row.assigneeStaffId === assignee)
         && (ctx.actor.role === "staff" || row.ownerCustomerId === ctx.actor.customerId);
-      if (visible) return { matches: [await summaryOf(ctx, row, await resolveTicketTags(ctx, row), ctx.actor.role)], hasMore: false };
+      if (visible) return { matches: [await summaryOf(ctx, row, await resolveTicketTags(ctx, row))], hasMore: false };
     }
     const searchLane = (status?: Doc<"tickets">["status"]) => ctx.db.query("tickets").withSearchIndex("search_text", q => {
       const scoped = q.search("searchText", search).eq("projectId", project._id).eq("lifecycle", args.lifecycle);
@@ -272,7 +283,7 @@ export const searchTickets = queryOperation({
       ? await mergeRankedLanes((ctx.actor.role === "customer" ? CUSTOMER_ACTIVE_STATUSES : OPEN_STATUSES).map(searchLane))
       : await searchLane(args.status).take(SEARCH_LIMIT + 1);
     const resolveTags = ticketTagResolver(ctx);
-    const matches = await Promise.all(rows.slice(0, SEARCH_LIMIT).map(async row => summaryOf(ctx, row, await resolveTags(row), ctx.actor.role)));
+    const matches = await Promise.all(rows.slice(0, SEARCH_LIMIT).map(async row => summaryOf(ctx, row, await resolveTags(row))));
     return { matches, hasMore: rows.length > SEARCH_LIMIT };
   },
 });
