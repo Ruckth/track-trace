@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { yesNoQuestions, type AskQuestion } from "../shared/customer-asks";
 import {
-  askMessage, asksWhatIsOpen, asksWhen, awakeAt, bangkokClock, fixedMessage, heading, lineStatus, lineTexts, morningAfter, nightNear, noticeMessage, openIssues, plannedNews,
-  readTap, textMessage, whenAnswer, whenList, type LineMessage,
+  askMessage, asksStory, asksWeek, asksWhatIsOpen, asksWhen, awakeAt, bangkokClock, fixedMessage, heading, lineStatus, lineTexts, morningAfter, nightNear, noticeMessage,
+  openIssues, plannedNews, readTap, reopenMessage, storyMessage, textMessage, weekMessage, whenAnswer, whenList, type LineMessage,
 } from "../shared/line-messages";
 
 const issue = { reference: "POS-0042", title: "Printer offline" };
@@ -159,4 +159,36 @@ test("asking when, with or without a number", () => {
   for (const words of ["when POS-7?", "POS-7 when", "pos-7 เสร็จเมื่อไหร่"]) assert.deepEqual(asksWhen(words), { reference: "POS-7" }, words);
   for (const words of ["", "status", "when did this break?", "when POS-7 POS-8", "POS-7", "it stopped when I printed", "กี่โมงเสร็จ", "เสร็จไหม", "ได้มั้ย", "เมื่อไรได้ไหม"])
     assert.equal(asksWhen(words), undefined, words);
+});
+
+test("asking what happened, to one issue or in a week", () => {
+  assert.deepEqual(asksStory("What happened?"), {});
+  assert.deepEqual(asksStory("what happened pos-7 please"), { reference: "POS-7" });
+  assert.deepEqual(asksStory("POS-7 ถึงไหนแล้วครับ"), { reference: "POS-7" });
+  assert.deepEqual(asksStory("เกิดอะไรขึ้น"), {});
+  for (const words of ["what happened to my money", "POS-1 POS-2 what happened", "happened"]) assert.equal(asksStory(words), undefined, words);
+  for (const words of ["this week", "This week?", "สัปดาห์นี้", "อาทิตย์นี้ครับ"]) assert.equal(asksWeek(words), "this", words);
+  for (const words of ["last week", "สัปดาห์ที่แล้ว", "อาทิตย์ที่แล้วนะคะ"]) assert.equal(asksWeek(words), "last", words);
+  for (const words of ["it broke last week", "this week POS-1", "week"]) assert.equal(asksWeek(words), undefined, words);
+});
+
+test("a long week names ten under each heading, and a long story keeps the newest facts", () => {
+  const issues = Array.from({ length: 15 }, (_, at) => ({ reference: `POS-${String(at + 1).padStart(4, "0")}`, title: "x".repeat(200) }));
+  for (const texts of Object.values(lineTexts)) {
+    const week = weekMessage(texts, { last: false, days: "16–22 Nov", fixed: issues.map(issue => ({ ...issue, line: "y".repeat(300) })), working: issues, waiting: issues });
+    assert.ok(week.type === "text" && week.text.length <= 5_000 && !week.text.endsWith("…"));
+    assert.equal(week.text.split(texts.more(5)).length, 4);
+    assert.ok(!week.text.includes("POS-0011"));
+  }
+  const facts = Array.from({ length: 20 }, (_, at) => ({ day: `${at + 1} Nov`, lines: [`fact ${at + 1}`] }));
+  const story = storyMessage(issue, facts);
+  assert.deepEqual(story.type === "text" && story.text.split("\n"), [heading(issue), ...facts.slice(8).map(fact => `${fact.day} · ${fact.lines[0]}`)]);
+  // Closing lines can be long: the newest still fits, and older ones make room.
+  const long = storyMessage(issue, Array.from({ length: 8 }, (_, at) => ({ day: `${at + 1} Nov`, lines: ["z".repeat(900)] })));
+  assert.ok(long.type === "text" && long.text.length <= 5_000 && long.text.includes("8 Nov") && !long.text.includes("1 Nov"));
+});
+
+test("the question about a closed issue has two buttons that carry only its ID", () => {
+  const message = reopenMessage(lineTexts.en, issue, id);
+  assert.deepEqual(actions(message).map(action => readTap(action.data!)), [{ kind: "reopen", id, open: true }, { kind: "reopen", id, open: false }]);
 });

@@ -167,7 +167,8 @@ function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOp
   const planShown = message.ask !== undefined && message.link?.kind === "page" && message.link.template !== undefined;
   return <li data-message-id={message._id} tabIndex={-1}
     className="min-w-0 py-2 focus-visible:rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
-    <Post label={message.keyName ? `${author(message.role)} · ${ticketHistoryCopy[language].key} ${message.keyName}` : author(message.role)} role={message.role} at={message._creationTime}
+    <Post label={message.keyName ? `${author(message.role)} · ${ticketHistoryCopy[language].key} ${message.keyName}`
+      : message.lineName !== undefined ? [author(message.role), "LINE", message.lineName].filter(Boolean).join(" · ") : author(message.role)} role={message.role} at={message._creationTime}
       action={onReply && <IconButton size="sm" className="text-muted-foreground" hint={t("threadReply")} onClick={onReply}
         label={t("threadReplyTo", { name: author(message.role), date: formatDate(message._creationTime) })}>
         <Reply aria-hidden />

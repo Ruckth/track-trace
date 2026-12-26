@@ -641,6 +641,8 @@ test("no reminder while nothing went out; one once it does, or none after a day"
   expect(await f.late()).toEqual([]);
   line.pushMessages.mockResolvedValue("accepted");
   await f.t.action(api.line_notices.retry, { token: TOKEN.owner, projectId: f.projectId, rowId: (await f.row("Cthai")).rowId });
+  // It reaches LINE well before the promise is looked at again.
+  await f.goes();
   await f.until(NEXT + 6 * MINUTE);
   expect(await f.late()).toEqual([expect.objectContaining({ noticeId })]);
 

@@ -1,12 +1,13 @@
 /** Sends news and answers to LINE chats. What they say is composed in domain/line_compose.ts. */
-import { v, type Infer } from "convex/values";
+import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
-import { createLine } from "./adapters/line";
+import { createLine, type LineSent } from "./adapters/line";
 import { flushNews, talkingChat } from "./domain/line_compose";
 import { chatHeard, chatLink, chatMaySee, lineTalkEnabled } from "./domain/line_news";
 import { expireNotices, newsOver, noteNotice, recoverNotices } from "./domain/line_notices";
+import { recordSent, sentIds, sentResult } from "./domain/line_sent";
 import { readableTicket } from "./domain/operations";
 import { internalJobAction, internalJobMutation, staffQuery } from "./functions";
 import { lineAiReplyResult } from "./line_ai_review_schema";
@@ -65,8 +66,8 @@ export const claim = internalJobMutation({
 });
 
 export const finish = internalJobMutation({
-  name: "line_news:finish", args: { ...delivery, leaseId: v.string(), result: lineAiReplyResult, pushed: v.boolean() },
-  handler: async (ctx, { deliveryId, leaseId, result, pushed }) => {
+  name: "line_news:finish", args: { ...delivery, leaseId: v.string(), result: lineAiReplyResult, pushed: v.boolean(), ids: v.optional(v.array(v.string())) },
+  handler: async (ctx, { deliveryId, leaseId, result, pushed, ids }) => {
     const row = await ctx.db.get(deliveryId), now = Date.now();
     if (!row || row.state !== "pending" || row.leaseId !== leaseId) return;
     const uncertain = row.uncertain || result === "unknown", wait = againMs[row.attempt - 1];
@@ -80,6 +81,8 @@ export const finish = internalJobMutation({
     await ctx.db.patch(deliveryId, { ...settled, uncertain, state, updatedAt: now });
     await noteNotice(ctx, row, state);
     await delivered(ctx, row, state);
+    // A reply to one of these finds its issue.
+    if (ids) await recordSent(ctx, row, ids, index => row.about?.[index] ?? row.ticketIds);
   },
 });
 
@@ -96,18 +99,19 @@ export const send = internalJobAction({
     const job = await ctx.runMutation(internal.line_news.claim, { deliveryId });
     if (!job) return;
     const messages = JSON.parse(job.messages) as LineMessage[];
-    let result: Infer<typeof lineAiReplyResult> = "unknown", pushed = false;
+    let sent: LineSent = "unknown", pushed = false;
     let line: ReturnType<typeof createLine> | undefined;
     try {
       line = createLine(await openLineSecret(job.tokenCipher));
-      if (job.replyToken) result = await line.replyMessages(job.replyToken, messages);
+      if (job.replyToken) sent = await line.replyMessages(job.replyToken, messages);
       // A push costs a message per person, so it follows only a clear refusal. After silence it could post twice.
-      if (!job.replyToken || result === "rejected" || result === "limited") {
+      if (!job.replyToken || sent === "rejected" || sent === "limited") {
         pushed = true;
-        result = await line.pushMessages(job.to, messages, job.retryKey);
+        sent = await line.pushMessages(job.to, messages, job.retryKey);
       }
-    } catch { result = "unknown"; }
-    await ctx.runMutation(internal.line_news.finish, { deliveryId, leaseId: job.leaseId, result, pushed });
+    } catch { sent = "unknown"; }
+    const result = sentResult(sent), ids = sentIds(sent);
+    await ctx.runMutation(internal.line_news.finish, { deliveryId, leaseId: job.leaseId, result, pushed, ...(ids ? { ids } : {}) });
     if (!line || !pushed || (!job.countQuota && result !== "limited")) return;
     const quota = await line.quota().catch(() => undefined);
     if (quota) await ctx.runMutation(internal.line_news.noteQuota, { botId: job.botId, ...quota });
@@ -137,6 +141,8 @@ export const expire = internalJobMutation({
       ctx.db.query("lineNews").withIndex("by_updated", q => q.lte("updatedAt", now - 30 * day)).take(100),
       ctx.db.query("lineDeliveries").withIndex("by_created", q => q.lte("createdAt", now - 30 * day)).take(100),
       ctx.db.query("lineTalkEvents").withIndex("by_received", q => q.lte("receivedAt", now - 7 * day)).take(100),
+      ctx.db.query("lineSent").withIndex("by_sent", q => q.lte("sentAt", now - 90 * day)).take(500),
+      ctx.db.query("lineReopens").withIndex("by_created", q => q.lte("createdAt", now - 30 * day)).take(100),
     ]);
     for (const row of old.flat()) await ctx.db.delete(row._id);
     await expireNotices(ctx, now);
