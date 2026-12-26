@@ -15,8 +15,11 @@ async function recipient(ctx: RoutingDb, session: Doc<"sessionAdmissions">) {
 
 const projectArgs = { projectId: v.id("projects") };
 
-/** What an inbox row is about: a Ticket, a notice whose next news is late, a question a chat asked, or the LINE suggestions. */
-type About = { title: string; ticketId?: Id<"tickets">; number?: number; noticeId?: Id<"lineNotices">; nextAt?: number; line?: "waiting" | "ended"; ended?: number; questionId?: Id<"lineQuestions"> };
+/** What an inbox row is about: a Ticket, a notice whose next news is late, a question a chat asked, the LINE suggestions, or a month's reports. */
+type About = {
+  title: string; ticketId?: Id<"tickets">; number?: number; noticeId?: Id<"lineNotices">; nextAt?: number; questionId?: Id<"lineQuestions">;
+  line?: "waiting" | "ended"; ended?: number; reportMonth?: number; drafts?: number;
+};
 
 export const page = staffQuery({
   name: "staff_inbox:page", args: { ...projectArgs, paginationOpts: paginationOptsValidator },
@@ -34,8 +37,10 @@ export const page = staffQuery({
       const found = await visible(item);
       if (!found) return null;
       const about: About = "ticketNumber" in found ? { ticketId: found._id, number: found.ticketNumber, title: found.title }
+        // The screen words these two.
         : "lineSuggestions" in found ? { title: "", line: found.lineSuggestions, ...(item.ended === undefined ? {} : { ended: item.ended }) }
         : "question" in found ? { questionId: found.question._id, title: (found.question.text ?? "").slice(0, 80) }
+        : "reportMonth" in found ? { ...found, title: "" }
         // The first words of the notice. They are erased long before the row.
         : { noticeId: found._id, title: (found.textTh ?? found.textEn)?.slice(0, 80) ?? "LINE", nextAt: found.nextAt };
       return { id: item._id, ...about,
@@ -95,7 +100,8 @@ export const unreadCount = staffQuery({
     let scanned = 0;
     for await (const item of ctx.db.query("staffInbox").withIndex("by_recipient_read", q =>
       q.eq("projectId", args.projectId).eq("staffId", staffId).eq("readAt", undefined)).order("desc")) {
-      const about = item.ticketId ?? item.noticeId ?? item.questionId ?? (item.kind !== "line_waiting" ? item._id : item.ended === undefined ? "waiting" : "ended");
+      const about: string = item.ticketId ?? item.noticeId ?? item.questionId ?? (item.kind === "line_waiting" ? item.ended === undefined ? "waiting" : "ended"
+        : item.reportMonth === undefined ? item._id : `${item.reportMonth}`);
       if (!rows.has(about) && await visible(item)) rows.add(about);
       if (rows.size === UNREAD_CAP || ++scanned === UNREAD_SCAN) break;
     }

@@ -6,7 +6,9 @@ import { lineCaptureTables } from "./line_capture_schema";
 import { lineNewsTables } from "./line_news_schema";
 import { lineNoticeTables } from "./line_notice_schema";
 import { closingTables } from "./closing_schema";
+import { chatPictureTables } from "./chat_picture_schema";
 import { lineStoryTables } from "./line_story_schema";
+import { customerReportTables } from "./customer_report_schema";
 import { lineReadyTables } from "./line_ready_schema";
 
 import { defineSchema, defineTable } from "convex/server";
@@ -28,7 +30,7 @@ export const ticketStatus = v.union(
   v.literal("done"),
 );
 
-export const mediaJobKind = v.union(v.literal("cancellation"), v.literal("intent_expiry"), v.literal("ticket_purge"));
+export const mediaJobKind = v.union(v.literal("cancellation"), v.literal("intent_expiry"), v.literal("ticket_purge"), v.literal("chat_pictures"));
 export const mediaJobState = v.union(v.literal("pending"), v.literal("running"), v.literal("completed"), v.literal("failed"), v.literal("superseded"));
 
 const ticketLifecycle = v.union(v.literal("active"), v.literal("archived"), v.literal("purging"));
@@ -114,7 +116,7 @@ const ticketEventAction = v.union(
 );
 
 const replyEvent = v.union(v.literal("reply"), v.literal("answers"), v.literal("fixed"), v.literal("not_fixed"));
-export const nudgeKind = v.union(v.literal("due_tomorrow"), v.literal("due_today"), v.literal("quiet"), v.literal("asked_when"), v.literal("news_late"), v.literal("line_waiting"), v.literal("line_question"));
+export const nudgeKind = v.union(v.literal("due_tomorrow"), v.literal("due_today"), v.literal("quiet"), v.literal("asked_when"), v.literal("news_late"), v.literal("line_waiting"), v.literal("reports_ready"), v.literal("line_question"));
 
 const ticketStateValidator = v.object({
   title: v.string(),
@@ -173,7 +175,9 @@ export default defineSchema({
   ...lineNewsTables,
   ...lineNoticeTables,
   ...closingTables,
+  ...chatPictureTables,
   ...lineStoryTables,
+  ...customerReportTables,
   ...lineReadyTables,
   ...askTables,
 
@@ -189,8 +193,9 @@ export default defineSchema({
   }).index("by_project_staff", ["projectId", "staffId"]),
   staffInbox: defineTable({
     projectId: v.id("projects"), staffId: v.string(),
-    // A reminder about something else than a Ticket names that instead: the notice whose news is late.
-    ticketId: v.optional(v.id("tickets")), noticeId: v.optional(v.id("lineNotices")),
+    // A reminder about something else than a Ticket names that instead: the notice whose news is late,
+    // or the month whose reports wait to be sent.
+    ticketId: v.optional(v.id("tickets")), noticeId: v.optional(v.id("lineNotices")), reportMonth: v.optional(v.number()),
     // A customer's question in LINE that waits for an answer.
     questionId: v.optional(v.id("lineQuestions")),
     category: v.union(v.literal("intake"), v.literal("assignment"), v.literal("reply"), v.literal("nudge")),
@@ -208,9 +213,9 @@ export default defineSchema({
     projectVisibilityVersion: v.number(), visibilityVersion: v.number(),
     // Pilot epoch and preference generation at insertion; the epoch is absent outside a pilot.
     pilotEpoch: v.optional(v.string()), preferenceGeneration: v.number(),
-  }).index("by_recipient", ["projectId", "staffId"]).index("by_question", ["questionId"])
-    .index("by_ticket", ["ticketId"])
-    .index("by_recipient_read", ["projectId", "staffId", "readAt"]).index("by_notice", ["noticeId"]),
+  }).index("by_recipient", ["projectId", "staffId"]).index("by_ticket", ["ticketId"])
+    .index("by_recipient_read", ["projectId", "staffId", "readAt"]).index("by_notice", ["noticeId"])
+    .index("by_report", ["projectId", "reportMonth"]).index("by_question", ["questionId"]),
   customerInbox: defineTable({
     customerId: v.id("customers"), memberId: v.id("projectMembers"),
     projectId: v.id("projects"), ticketId: v.id("tickets"),
@@ -618,6 +623,8 @@ export default defineSchema({
     preview: v.optional(v.string()),
     // It shows a price, so staff are asked to look twice before anybody with the link can open it.
     priced: v.optional(v.literal(true)),
+    // Its first pictures, by path, which a LINE group may see when it is shared; and that staff left them out.
+    pictures: v.optional(v.array(v.string())), noPictures: v.optional(v.literal(true)),
     // Where the page Worker finds the files (docs/page-files.md).
     folder: v.string(),
     // An action is removing the folder until then, so the page cannot be sent again now.

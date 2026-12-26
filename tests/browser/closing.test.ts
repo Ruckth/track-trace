@@ -4,17 +4,16 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { after } from "node:test";
-import type { FunctionReference } from "convex/server";
 import type { BrowserContext, Locator, Page } from "playwright";
-import { api, internal } from "../../convex/_generated/api";
+import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { questionCopy } from "../../src/features/questions/question-copy";
 import { staffCopy } from "../../src/lib/staff-copy";
 import { parsePlanFile } from "../../shared/ticket-steps";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
-import { loadPorts } from "../../scripts/worktree-ports.mjs";
 import { expectAccessible } from "./a11y";
-import { baseURL, convex, copy, localIdentityAdmin, open, seed, suiteBrowser, workflowTest as test } from "./harness";
+import { baseURL, convex, copy, open, seed, suiteBrowser, workflowTest as test } from "./harness";
+import { lineGroup, until } from "./line-group";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -33,13 +32,6 @@ async function customerTicket(title: string, projectId = pos().id) {
 const statusOf = async (id: Id<"tickets">) => (await convex.query(api.tickets.getTicket, { token: staffToken(), id }))!.status;
 const linesOf = (id: Id<"tickets">) => convex.query(api.closings.forTicket, { token: staffToken(), ticketId: id });
 
-async function until(check: () => Promise<boolean>, label: string) {
-  const deadline = Date.now() + 10_000;
-  while (!await check()) {
-    assert.ok(Date.now() < deadline, `timed out waiting for ${label}`);
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
-}
 async function shot(page: Page, name: string) {
   const directory = process.env.STAFF_SHOTS;
   if (!directory) return;
@@ -192,23 +184,6 @@ test("closing: a resolve that fails keeps the text, and the next time starts emp
     assert.deepEqual(f.errors, []);
   } finally { await f.context.close(); }
 });
-
-/** A Project of its own with a bot that has joined one group. */
-async function lineGroup(letter: string) {
-  const key = `${letter}${crypto.randomUUID().replace(/-/g, "").slice(0, 7).toUpperCase()}`;
-  const project = await convex.mutation(api.projects.createProject, { token: staffToken(), name: `LINE ${key}`, key });
-  const admin = localIdentityAdmin();
-  const { slug } = await admin(internal.line_local.seed, { projectKey: key });
-  await admin(internal.line_local.replay as unknown as FunctionReference<"mutation", "internal", { sitePort: number; botSelector: string; fixture: string }>, {
-    sitePort: Number(loadPorts().CONVEX_SITE_PORT), botSelector: slug,
-    fixture: JSON.stringify([{ webhookEventId: crypto.randomUUID(), timestamp: Date.now(), source: { type: "group", groupId: key }, replyToken: "fixture-reply-token", type: "join" }]),
-  });
-  const [bot] = await convex.query(api.line.listBots, { token: staffToken(), projectId: project._id });
-  const chat = async () => (await convex.query(api.line.listChats, { token: staffToken(), botId: bot._id }))[0];
-  await until(async () => Boolean(await chat()), "the group");
-  after(async () => { await admin(internal.projects.setArchived, { projectId: project._id, archived: true }); });
-  return { key, projectId: project._id, chat: await chat(), link: (ticketId: Id<"tickets">) => admin(internal.line_local.link, { ticketId }) };
-}
 
 test("closing: only a Ticket from a chat asks LINE first, and when that fails the sheet says so", async () => {
   const group = await lineGroup("U");

@@ -3,8 +3,11 @@ import test from "node:test";
 import { yesNoQuestions, type AskQuestion } from "../shared/customer-asks";
 import {
   askMessage, asksStory, asksWeek, asksWhatIsOpen, asksWhen, awakeAt, bangkokClock, fixedMessage, heading, lineStatus, lineTexts, morningAfter, nightNear, noticeMessage,
-  openIssues, plannedNews, readTap, readyMessage, reopenMessage, storyMessage, textMessage, weekMessage, whenAnswer, whenList, type LineMessage,
+  openIssues, pageMessage, plannedNews, priceMessage, readTap, readyMessage, reopenMessage, storyMessage, textMessage, weekMessage, whenAnswer, whenList, type LineMessage,
 } from "../shared/line-messages";
+import { cleanClosing, sameClosing } from "../shared/ticket-closing";
+import { pagePublishOutput } from "../scripts/ticket/output";
+import type { TicketPagePublishResult } from "../scripts/ticket/remote";
 
 const issue = { reference: "POS-0042", title: "Printer offline" };
 const long = "ใบเสร็จพิมพ์ไม่ออก ".repeat(40);
@@ -17,6 +20,46 @@ function actions(message: LineMessage) {
   return found;
 }
 
+type Image = { type: string; url: string; aspectRatio: string; aspectMode: string };
+function images(message: LineMessage) {
+  const found: Image[] = [];
+  JSON.stringify(message, (key, value) => { if (value?.type === "image") found.push(value); return value; });
+  return found;
+}
+const shot = (name: string, width: number, height: number) => ({ url: `https://files.example/v1/chat-picture/${name}.jpg`, width, height });
+
+test("pictures are never cut off, and keep within LINE's shapes", () => {
+  const texts = lineTexts.en, link = "https://app.example/customer";
+  assert.deepEqual(images(pageMessage(texts, issue, "Guide", [], link)), []);
+  const phones = pageMessage(texts, issue, "Guide", [shot("a", 390, 844), shot("b", 100, 1024)], link);
+  assert.deepEqual(images(phones).map(image => [image.aspectRatio, image.aspectMode]), [["390:844", "fit"], ["100:300", "fit"]]);
+  assert.match(JSON.stringify(phones), /"layout":"horizontal"/);
+  // A wide screen gets the whole width, and a tall one beside it is shown smaller, whole.
+  const mixed = pageMessage(texts, issue, "Guide", [shot("a", 1024, 576), shot("b", 390, 844)], link);
+  assert.deepEqual(images(mixed).map(image => image.aspectRatio), ["1024:576", "390:520"]);
+  assert.doesNotMatch(JSON.stringify(mixed), /"layout":"horizontal"/);
+});
+
+test("a price says only that there is one", () => {
+  for (const texts of Object.values(lineTexts)) {
+    const message = priceMessage(texts, issue, "https://app.example/customer");
+    assert.equal(message.type, "flex");
+    const words: string[] = [];
+    JSON.stringify(message, (key, value) => { if (key === "text") words.push(value); return value; });
+    assert.deepEqual(words, ["POS-0042 Printer offline", texts.priceReady, texts.open]);
+    assert.deepEqual(images(message), []);
+  }
+});
+
+test("a close takes at most three pictures, and a repeat with others is not the same close", () => {
+  const lines = { problem: "a", changed: "b" };
+  assert.deepEqual(cleanClosing({ ...lines, pictures: ["x", "x", "y"] }), { ...lines, pictures: ["x", "y"] });
+  assert.deepEqual(cleanClosing({ ...lines, pictures: [] }), lines);
+  assert.throws(() => cleanClosing({ ...lines, pictures: ["a", "b", "c", "d"] }), /CLOSING_INVALID/);
+  assert.equal(sameClosing({ ...lines, pictures: [] }, lines), true);
+  assert.equal(sameClosing({ ...lines, pictures: ["x"] }, lines), false);
+});
+
 test("every message stays inside LINE's limits, however long the words are", () => {
   const options = Array.from({ length: 6 }, (_, at) => ({ id: `option${at}`, label: long.slice(0, 200), hint: long.slice(0, 200) }));
   const question: AskQuestion = { id: "q1", prompt: long.slice(0, 500), answer: "one", required: true, options, case: { kind: "text", text: long } };
@@ -25,7 +68,10 @@ test("every message stays inside LINE's limits, however long the words are", () 
       askMessage(texts, { ...issue, title: long }, { id, sentAt: 1_795_656_000_000, title: long, questions: [question] }, "https://app.example/customer"),
       askMessage(texts, issue, { id, sentAt: 1, title: long, questions: [question, question] }, "https://app.example/customer"),
       fixedMessage(texts, { ...issue, title: long }, id),
-      fixedMessage(texts, { ...issue, title: long }, id, { problem: long.slice(0, 300), changed: long.slice(0, 300), todo: long.slice(0, 300) }),
+      fixedMessage(texts, { ...issue, title: long }, id, { problem: long.slice(0, 300), changed: long.slice(0, 300), todo: long.slice(0, 300) },
+        [shot("a", 390, 844), shot("b", 390, 844), shot("c", 390, 844)]),
+      pageMessage(texts, { ...issue, title: long }, long, [shot("a", 1024, 576)], "https://app.example/customer"),
+      priceMessage(texts, { ...issue, title: long }, "https://app.example/customer"),
       openIssues(texts, Array.from({ length: 10 }, () => ({ ...issue, title: long, status: "working" as const })), 40),
       textMessage(long.repeat(20)),
     ];
@@ -93,7 +139,11 @@ test("a status keeps quiet from nine at night to eight in the morning in Bangkok
 });
 
 test("customers read about issues, in their own language", () => {
-  const words = (texts: object) => Object.values(texts).map(text => typeof text === "function" ? text(2) as string : text as string);
+  const words = (texts: object) => Object.entries(texts).map(([key, text]) => {
+    const said = typeof text === "function" ? text(2) as string : text as string;
+    // The monthly page is the one thing called a report.
+    return key === "reportReady" ? said.replace(/\breport\b/, "") : said;
+  });
   for (const text of [...words(lineTexts.en), ...words(lineTexts.th)]) assert.doesNotMatch(text, /ticket|feedback|\breports?\b|\bcards?\b/i);
   for (const text of words(lineTexts.th)) assert.match(text, /[ก-๙]/);
   assert.equal(lineStatus("acknowledged"), lineStatus("in_progress"));
@@ -159,6 +209,17 @@ test("asking when, with or without a number", () => {
   for (const words of ["when POS-7?", "POS-7 when", "pos-7 เสร็จเมื่อไหร่"]) assert.deepEqual(asksWhen(words), { reference: "POS-7" }, words);
   for (const words of ["", "status", "when did this break?", "when POS-7 POS-8", "POS-7", "it stopped when I printed", "กี่โมงเสร็จ", "เสร็จไหม", "ได้มั้ย", "เมื่อไรได้ไหม"])
     assert.equal(asksWhen(words), undefined, words);
+});
+
+test("page publish says what the chat will get", () => {
+  const page = { pageId: "page", entry: "index.html", fileCount: 1, totalBytes: 1, created: true, requestId: "request" } as unknown as TicketPagePublishResult;
+  const said = (group?: TicketPagePublishResult["group"]) => pagePublishOutput("local", "POS-0001", { ...page, group }).lineChat;
+  assert.equal(said(), undefined);
+  assert.equal(said({ chat: "Shop group", kind: "page", pictures: 3 }), 'Once shared, the LINE chat "Shop group" gets the title, 3 pictures and Open.');
+  assert.match(said({ chat: "Shop group", kind: "page", pictures: 0 })!, /no picture/);
+  assert.match(said({ chat: "Shop group", kind: "questions" })!, /without pictures/);
+  assert.match(said({ chat: "Shop group", kind: "price", accepts: true })!, /no amount, picture or word of the page\.$/);
+  assert.match(said({ chat: "Shop group", kind: "price", accepts: false })!, /a decision "start" with an option "yes"/);
 });
 
 test("asking what happened, to one issue or in a week", () => {
