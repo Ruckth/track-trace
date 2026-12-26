@@ -42,11 +42,17 @@ export async function removeClosing(ctx: MutationCtx, ticketId: Id<"tickets">, e
   }
 }
 
+/** The change that last closed the Ticket, and its lines. */
+export async function lastClose(ctx: Reader, ticketId: Id<"tickets">) {
+  const events = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(50);
+  const close = events.find(event => event.action === "status_changed" && event.before?.status !== "done" && event.after?.status === "done");
+  if (!close) return undefined;
+  const row = await rowFor(ctx, ticketId, close._id);
+  const lines: Closing | null = row ? { problem: row.problem, changed: row.changed, ...(row.todo ? { todo: row.todo } : {}), ...(row.pictures ? { pictures: row.pictures } : {}) } : null;
+  return { at: close.createdAt, lines };
+}
+
 /** The lines of the close that holds now. Taking back a reopening brings back the close before it, and its lines. */
 export async function currentClosing(ctx: Reader, ticket: Pick<Doc<"tickets">, "_id" | "status">): Promise<Closing | null> {
-  if (ticket.status !== "done") return null;
-  const events = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").take(50);
-  const close = events.find(event => event.action === "status_changed" && event.before?.status !== "done" && event.after?.status === "done");
-  const row = close && await rowFor(ctx, ticket._id, close._id);
-  return row ? { problem: row.problem, changed: row.changed, ...(row.todo ? { todo: row.todo } : {}), ...(row.pictures ? { pictures: row.pictures } : {}) } : null;
+  return ticket.status === "done" ? (await lastClose(ctx, ticket._id))?.lines ?? null : null;
 }

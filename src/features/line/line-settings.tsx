@@ -20,6 +20,7 @@ import type { ProjectSummary } from "@/lib/types";
 import { useCaptureSettings, useLineActions, useLineAiSettings, useLineBots, useLineChats, type LineBot, type LineChat } from "./adapters/convex";
 import { ChatCaptureSwitch, LineCapture } from "./line-capture";
 import { LineAiReviews, LineAiSetup, providerNames } from "./line-assistant";
+import { LineNotices } from "./line-notices";
 import { useLineCopy } from "./line-copy";
 import { chatSettings, chatTarget, useTask } from "./line-task";
 import { NewChats, newChatId, NewsChoice, RemoveChat, useNewChats, WaitingChats, type AssistantState } from "./new-chats";
@@ -223,8 +224,10 @@ function BotDetail({ bot, back, assistant }: { bot: LineBot; back: () => void; a
   </div>;
 }
 
-export function LineSettings({ project, selected, onSelect, owner }: {
+export function LineSettings({ project, selected, onSelect, owner, notice }: {
   project: ProjectSummary; selected?: string; onSelect: (bot?: LineBot["_id"]) => void; owner: boolean;
+  /** Opened for this notice: the page starts at the news to groups. */
+  notice?: string;
 }) {
   const copy = useLineCopy();
   const bots = useLineBots(project._id);
@@ -245,6 +248,7 @@ export function LineSettings({ project, selected, onSelect, owner }: {
         <span>{bot.name} <span className="text-sm text-muted-foreground">{bot.basicId}</span></span><Chip className="shrink-0 whitespace-nowrap">{copy.botStates[bot.state]}</Chip>
       </button>
     </li>)}</Rows>}
+    {!!bots?.length && <LineNotices project={project} show={notice} />}
     <LineCapture project={project} owner={owner} />
     {ai?.releaseEnabled && <>
       {/* What waits for a decision comes before the settings. */}

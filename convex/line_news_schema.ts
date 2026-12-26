@@ -23,10 +23,16 @@ export const lineNewsTables = {
   // One request to LINE. A retry sends exactly these messages again under the same key.
   lineDeliveries: defineTable({
     ...enrollment, botId: v.id("lineBots"), projectId: v.id("projects"), ticketIds: v.array(v.id("tickets")),
+    // News for many groups: which group's line of which notice this is.
+    noticeChatId: v.optional(v.id("lineNoticeChats")),
     // JSON, erased once the request is settled.
     messages: v.optional(v.string()),
     // It answers something said or tapped in the chat, so it is no news from the team.
     answer: v.optional(v.boolean()),
+    // The issues each message is about, when they are not all of `ticketIds`.
+    about: v.optional(v.array(v.array(v.id("tickets")))),
+    // It answers a spoken request, and counts towards the chat's limit.
+    spokenAt: v.optional(v.number()),
     // An answer costs nothing while LINE's reply token is fresh.
     replyToken: v.optional(v.string()), replyUntil: v.optional(v.number()),
     retryKey: v.string(),
@@ -34,12 +40,20 @@ export const lineNewsTables = {
     attempt: v.number(), uncertain: v.optional(v.boolean()), leaseId: v.optional(v.string()), leaseExpiresAt: v.optional(v.number()),
     nextAt: v.number(), createdAt: v.number(), updatedAt: v.number(), expiresAt: v.number(),
   }).index("by_state_next", ["state", "nextAt"])
-    .index("by_created", ["createdAt"]),
-  // Taps on the bot's buttons, and requests to see what is open or when it is ready. Kept to notice when LINE delivers one twice.
+    .index("by_created", ["createdAt"])
+    .index("by_spoken", ["chatId", "spokenAt"]),
+  // Taps on the bot's buttons, spoken requests, replies and withdrawals. Kept to notice when LINE delivers one twice.
   lineTalkEvents: defineTable({
     botId: v.id("lineBots"), webhookEventId: v.string(), lineChatId: v.string(), timestamp: v.number(),
-    // The button's data; without it somebody asked what is open.
+    // The button's data; without it and what follows somebody asked what is open.
     tap: v.optional(v.string()),
+    week: v.optional(v.union(v.literal("this"), v.literal("last"))),
+    // Somebody asked what happened: an issue reference, or "" for the one they replied to.
+    story: v.optional(v.string()),
+    // The message replied to. `words` are erased once they are acted on; `messageId` is theirs.
+    quoted: v.optional(v.string()), words: v.optional(v.string()), messageId: v.optional(v.string()),
+    // This message was withdrawn.
+    unsent: v.optional(v.string()),
     // Somebody asked when it is ready: a Ticket reference, or "" for every open one.
     when: v.optional(v.string()),
     replyToken: v.optional(v.string()), senderDigest: v.optional(v.string()),
@@ -47,6 +61,7 @@ export const lineNewsTables = {
     senderCipher: v.optional(v.string()),
     receivedAt: v.number(), doneAt: v.optional(v.number()),
   }).index("by_bot_event", ["botId", "webhookEventId"])
+    .index("by_bot_unsent", ["botId", "lineChatId", "unsent"])
     .index("by_received", ["receivedAt"]),
   // Who tapped. Ticket history names their session, as it does for a Ticket key.
   linePeople: defineTable({

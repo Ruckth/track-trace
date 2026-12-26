@@ -41,6 +41,27 @@ Whoever resolves a Ticket can send three short lines with it: the problem, what 
 
 The group gets them under **Fixed**, then the question and its buttons; without a Ticket owner it gets the lines alone. The customer reads the same lines where the app asks whether the issue is fixed. They are saved in `ticketClosings` with the change that resolved the Ticket, so an Undo removes them and sends nothing, a retry writes nothing twice, and resolving again within the two minutes still sends the new lines. Reopening keeps them; only the lines of the change that resolved it last are shown.
 
+### Catch me up, and replies to the bot
+
+The bot reads only messages that tag it or reply to it (and, for the assistant, the files sent with them). It says so when it joins. Alone with one person, no tag is needed.
+
+| What somebody does | What happens |
+| --- | --- |
+| Tags the bot with “this week”, “last week”, “สัปดาห์นี้”, “อาทิตย์นี้”, “สัปดาห์ที่แล้ว” or “อาทิตย์ที่แล้ว” | **Fixed** (closed in that week and still closed, with what was changed), **We’re on it** and **Your turn** (both as they are now), 10 issues each and then “5 more”. A week is Monday to Sunday in Bangkok. A new issue nobody has started is under no heading. Questions that wait follow |
+| Replies to a message about one issue with “what happened”, “เกิดอะไรขึ้น” or “ถึงไหนแล้ว”, or tags the bot with these words and a number | Dated lines from saved facts: sent, started, questions asked and answered, the day set and moved with its reason, fixed with its lines, opened again. No message or note is quoted. At most 12 lines; the oldest make room |
+| Replies with “when”, “status” or the week words | The same answer as with a tag. “When” without a number means the issue replied to |
+| Replies with anything else | The words are added to the issue as a message from the chat’s Ticket owner, under the LINE name. Staff see **LINE · name** on it. The bot confirms in one line |
+| …and the issue is closed | Nothing is saved yet. The bot asks **Open it again?** **Yes** opens it as **Not yet** does, with the words as the message. If it is open again by then, **Yes** only adds the words, never as the answer to a question asked since (then nothing is saved and the bot says the status), and **No** says the status. The words wait on the server for at most a day; the button carries only their ID |
+
+- `lineSent` keeps, for each message of the bot, LINE’s number for it and the Tickets it was about, never its words. Rows go after 90 days and with the Ticket. LINE returns the numbers with the answer to a reply or a push; the approved reply of the assistant is recorded too.
+- A reply to a person’s or another bot’s message is not the bot’s: it goes on to whoever reads messages next, as does a reply to a bot message from before the bot joined this time, or to one about no issue. What the bot does take, the assistant and manual intake never read.
+- About several issues (the status list, a week), a reply names one of their numbers. Otherwise the bot says so once for that message and saves nothing. “help”, “open” and “list” in an untagged reply are words for the issue.
+- A reply about a restricted or archived Ticket gets no answer and saves nothing, and nothing else reads it. Without a Ticket owner, or on a Ticket that is not the owner’s, the words are not taken: they go on like a reply to a person. Switching news off for a chat does not stop replies, as it does not stop taps.
+- Only words are saved. A picture or file sent beside a reply is not attached by this.
+- **Unsend:** a message withdrawn before it is saved, or while it waits for “Open it again?”, is not added. One already on the issue stays there: the app has no way to delete a message.
+- At most 10 spoken requests are answered in one chat in 10 minutes (status, when, the week, the story, confirmations and the two questions above). Past that the bot says nothing and a request changes nothing; words replied to an open issue are still saved. Taps are never limited. This also bounds what repeated “status” requests can cost.
+- These answers are not news: the quiet reminder keeps counting from what the team last said.
+
 From 1 February 2027, reply tokens in Thailand need a registration through a LINE agency partner. Without it LINE refuses them, and answers then count as pushes.
 
 To try it locally, set `LINE_TALK_ENABLED` to `true` with `pnpm convex:local env set`, approve the fixture chat, and connect a Ticket with `pnpm convex:local run line_local:link '{"ticketId":"..."}'`. The fixture bot takes every message without sending it. `tests/convex/line_talk.test.ts` plays whole conversations.
@@ -79,6 +100,18 @@ LINE shows a picture only from an open `https` address. So a chosen picture gets
 Each row of `chatPictures` says which choice it belongs to, and the app Worker asks Convex at every look whether that choice still stands. So the address stops at once (10 minutes for a browser or LINE that kept it) when a page is taken back, gets a new version or becomes `priced`, when a close is undone, when the Ticket is deleted, archived or restricted, and when LINE talk is off. The file itself is removed by a [media job](media-files.md#removing), so it waits for `MEDIA_CLEANUP_ENABLED=true`. A copy that no close came to use goes after a day. LINE may keep showing a picture that a phone has already loaded.
 
 Messages carry pictures only when `MEDIA_FILES_URL` starts with `https://`. On this computer it does not, so local messages have none; the dialogs still show them. The code is in `convex/domain/chat_pictures.ts`, `convex/chat_pictures.ts` and `convex/chat_picture_actions.ts`.
+
+## News for many groups
+
+One piece of news for many chats of a Project, such as “Card payments are slow in all shops” or planned work. It needs `LINE_TALK_ENABLED=true` and uses no AI. The rules are in `convex/domain/line_notices.ts`, the staff functions in `convex/line_notices.ts`.
+
+- On the Project’s **LINE** page, **Write to groups** lists the chats it can reach: approved, not left, on an active bot, with **Send news to this group** on. All are ticked at first. The text is asked for in the languages that the ticked bots use; a missing one stops the send.
+- LINE counts a push once for every person in a chat. The group sizes and each bot’s quota are read from LINE before the count is shown, again when **Send** is pressed, and again when sending starts. Messages that wait to be pushed and notices that wait to go count as used. When one bot’s month cannot take everybody, nothing starts. When LINE does not say what is left for one of the bots at that moment, it is asked twice more, then nothing goes.
+- A notice waits 10 seconds with **Undo**. From shortly before 21:00 to 8:00 in Bangkok staff choose between now and 8:00, and can take it back until it goes.
+- **Next news at** (problems only, Thailand time) adds “Next news at 14:30.” under the text. When that time passes and the notice has neither ended nor been followed by a later notice about a problem to one of the same groups, the page marks it, and whoever sent it gets one reminder in the staff inbox, at any hour. If they no longer work here, the intake team gets it. It waits until the notice has reached at least one group (for up to a day) and while its ending waits to go. The reminder goes away by the same rule as the mark, opens the LINE page at **Write to groups**, and is off with the person’s reminders under **Ticket inbox** settings.
+- **It works again** sends the ending, in words staff can change, to the chats that had the notice. News that has not arrived when the ending goes is cancelled, so it does not come after its end. An ending that does not go cancels nothing. News that waits for another try while its ending waits for 8:00 may still arrive before 8:00.
+- One push per chat through `lineDeliveries`, each with its own retry key. A chat that failed does not stop the others. **Try again** is offered for 24 hours, and only where LINE surely posted nothing. A push that got no answer shows as **May not have arrived**.
+- The words are erased 30 days after they were last sent. The row with each chat’s outcome is deleted after a year.
 
 ## LINE Ticket assistant
 
