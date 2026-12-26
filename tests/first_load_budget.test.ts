@@ -12,8 +12,8 @@ import { emptyTable, languageFile } from "../scripts/text-files";
 // Holds the answers a customer saw last (src/lib/last-seen.ts), so coming back does not wait for the server.
 const FIRST_SCRIPT_BYTES = 114_000;
 const SIGN_IN_BYTES = 242_500;
-// Its rows ask for what they open before the tap (adapters/open-early.ts), for half a kilobyte here.
-const CUSTOMER_WORKSPACE_BYTES = 76_500;
+// Its rows ask for what they open before the tap (adapters/open-early.ts) and fold fixed issues with Disclosure.
+const CUSTOMER_WORKSPACE_BYTES = 77_000;
 const STAFF_WORKSPACE_BYTES = 110_500;
 
 const root = path.resolve(import.meta.dirname, "..");
