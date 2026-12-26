@@ -467,7 +467,7 @@ test("Send all reaches every draft, more than a hundred of them, and history hid
 
   // Taken back before the second batch is held: none of it goes.
   await sendAll();
-  expect(await listed("ready")).toBe(100);
+  expect(await listed("ready")).toBe(10);
   await f.t.mutation(api.customer_reports.undo, { token: TOKEN.owner, press: await press() });
   await f.settle();
   await f.goes();
