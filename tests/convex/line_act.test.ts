@@ -595,6 +595,7 @@ test.each<[string, Partial<LineChoice>, (f: Fixture, id: Id<"tickets">) => Promi
   ["restricted", { intent: "add", ref: "POS-0001" }, (f, id) => f.restrict(id)],
   ["archived", { intent: "add", ref: "POS-0001" }, (f, id) => f.patch(id, { lifecycle: "archived", archivedAt: Date.now() })],
   ["given to another owner", { intent: "add", ref: "POS-0001" }, async (f, id) => f.patch(id, { ownerCustomerId: await another(f) })],
+  ["left without an owner", { intent: "add", ref: "POS-0001" }, (f, id) => f.patch(id, { ownerCustomerId: undefined })],
   ["closed", { intent: "add", ref: "POS-0001" }, (f, id) => f.close(id)],
 ])("a Ticket %s while the AI reads gets nothing, and staff get the words", async (_name, part, change) => {
   const f = await setup(), id = await f.create("Printer offline");
