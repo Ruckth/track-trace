@@ -74,8 +74,7 @@ test("again: staff read what was done last time and what was agreed, take it bac
 
   for (const [language, device, name] of [["en", {}, "desktop-en"], ["th", {}, "desktop-th"], ["th", phone, "phone-th"]] as const) {
     const f = await open(await browsers.get(), "staff", language, undefined, device);
-    // The page's own session is new; the file's may have run out by now.
-    const current = async () => (await convex.query(api.agreements.forTicket, { token: f.token, ticketId: ticket.id }))!.current;
+    const current = async () => (await convex.query(api.agreements.forTicket, { token: staffToken(), ticketId: ticket.id }))!.current;
     const { page } = f, words = agreementCopy[language], again = language === "th" ? "เป็นซ้ำ" : "Again";
     try {
       await f.page.getByRole("dialog").getByRole("button", { name: copy(language, "closeDialog"), exact: true }).click();
