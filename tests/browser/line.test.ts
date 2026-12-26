@@ -11,7 +11,6 @@ import { api, internal } from "../../convex/_generated/api";
 import { loadPorts } from "../../scripts/worktree-ports.mjs";
 import { lineTexts } from "../../shared/line-messages";
 import { lineCopy } from "../../src/features/line/line-copy";
-import { redact } from "../../scripts/browser-evidence";
 import { expectAccessible } from "./a11y";
 import { baseURL, convex, copy as words, localIdentityAdmin, open, seed, suiteBrowser, workflowTest as test } from "./harness";
 
@@ -241,20 +240,11 @@ test("LINE: the bot answers by itself once staff have seen what the group is tol
   } finally { await desktop.context.close(); }
 
   // What the bot is not sure of waits for staff, with one line in the inbox of whoever takes in new work.
-  // A sign-in lasts about a minute, and this flow has used most of the first one.
-  let owner = "";
-  const signedIn = async () => {
-    const result = await convex.mutation(api.auth.signInLocalFixture, { email: "owner@local.test" });
-    assert.ok(result.status === "complete");
-    redact(result.tokens.accessToken);
-    return owner = result.tokens.accessToken;
-  };
-  await signedIn();
-  const settings = await convex.query(api.ticket_routing.getSettings, { token: owner, projectId });
-  const directory = await convex.query(api.identity.listStaffDirectory, { token: owner });
+  const settings = await convex.query(api.ticket_routing.getSettings, { token: token(), projectId });
+  const directory = await convex.query(api.identity.listStaffDirectory, { token: token() });
   const staffId = (person: string) => directory.find(member => member.name === person)!.staffId;
   await convex.mutation(api.ticket_routing.saveConfiguration, {
-    token: owner, projectId, expectedGeneration: settings!.policy.policyGeneration,
+    token: token(), projectId, expectedGeneration: settings!.policy.policyGeneration,
     areas: [{ code: "hardware", en: "Hardware", th: "ฮาร์ดแวร์", primary: [staffId("Local Owner")], fallback: [staffId("Local Staff")], active: true }],
     products: [{ code: "printer", en: "Printer", th: "เครื่องพิมพ์", meaning: "Receipt printer" }],
     symptoms: [{ code: "blank", en: "Blank receipt", th: "ใบเสร็จว่าง", meaning: "Blank paper" }],
@@ -264,7 +254,7 @@ test("LINE: the bot answers by itself once staff have seen what the group is tol
     type: "message", mode: "active", source: { type: "group", groupId: `C${key}`, userId: "Usom" },
     message: { id: `${key}-unsure`, type: "text", text: "@Bot Is it like that with the drawer too?", mention: { mentionees: [{ index: 0, length: 4, type: "user", isSelf: true }] } },
   });
-  const waits = async () => (await convex.query(api.line_ai_reviews.list, { token: await signedIn(), projectId, paginationOpts: { numItems: 5, cursor: null } })).page;
+  const waits = async () => (await convex.query(api.line_ai_reviews.list, { token: token(), projectId, paginationOpts: { numItems: 5, cursor: null } })).page;
   for (let tries = 0; !(await waits()).length; tries++) {
     assert.ok(tries < 120, "a suggestion waits");
     await new Promise(resolve => setTimeout(resolve, 500));
@@ -300,8 +290,8 @@ test("LINE: the bot answers by itself once staff have seen what the group is tol
   });
 
   // Paused, a chat on Answers says that messages to the bot are not read.
-  const { connection } = await convex.query(api.line_ai_settings.get, { token: await signedIn(), projectId });
-  await convex.mutation(api.line_ai_settings.setPaused, { token: owner, projectId, paused: true, expectedRevision: connection!.revision });
+  const { connection } = await convex.query(api.line_ai_settings.get, { token: token(), projectId });
+  await convex.mutation(api.line_ai_settings.setPaused, { token: token(), projectId, paused: true, expectedRevision: connection!.revision });
   await each(async (page, where, language, phone) => {
     await page.goto(`${baseURL}/staff/settings/line?project=${key}`);
     const chats = page.getByRole("button", { name: new RegExp(`^${name} `) });
