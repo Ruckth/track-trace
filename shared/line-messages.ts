@@ -2,6 +2,7 @@
  * What the LINE bot says in a customer's chat, and how it looks there. Customers
  * read "issue" (Thai "เรื่อง"), never "Ticket". Pure: no network, no database.
  */
+import type { AgreedPoint } from "./agreement";
 import { ASK_UNSURE, optionLabel, type AskQuestion } from "./customer-asks";
 import type { LinePeriod } from "./line-choice";
 import type { Closing } from "./ticket-closing";
@@ -53,9 +54,19 @@ const enStory = {
 const enWords = {
   ownWords: "You can now write to me in your own words: tag me or reply to me. An AI sorts what is sent to me. I still read only messages that tag me or reply to me, and files sent with them.",
   ownWordsAlone: "You can now write to me in your own words. An AI sorts what you send me here.",
-  sentToTeam: "Sent to our team.", passed: "I’ve passed this to the team.",
+  sentToTeam: "Sent to our team.", passed: "I’ve passed this to the team.", notPassed: "I couldn’t pass this on. Please contact the team directly.",
   today: (day: string) => `Today, ${day}`, thisMonth: (days: string) => `This month, ${days}`,
   quietToday: "No news for today.", quietThisMonth: "No news for this month.",
+};
+/** A problem that came back, and what was agreed. */
+const enAgain = {
+  sameAs: (issue: string, day: string) => `Is it the same as ${issue}, fixed on ${day}?`, sameYes: "Yes, the same", sameNo: "No, something new",
+  openWithLast: "Open again. The team can see what was done last time.",
+  rightQuestion: "Did I get this right?", right: "Right", notRight: "Not right",
+  writtenDown: "Written down.", writeAgain: "OK. Write it again in your words.", wish: "customer’s wish",
+  agreedBy: (day: string, name: string) => name ? `Agreed on ${day}, confirmed by ${name}:` : `Agreed on ${day}, confirmed in this chat:`,
+  nothingAgreed: "Nothing is written down for this issue yet.",
+  takenBack: (day: string) => `The team took back what was written down on ${day}.`,
 };
 /** The monthly report is ready. */
 const enReport = {
@@ -66,6 +77,7 @@ const en = {
   ...enPlanned,
   ...enStory,
   ...enWords,
+  ...enAgain,
   ...enReport,
   ...enPictures,
   ...enNewIssue,
@@ -107,9 +119,18 @@ const thStory: typeof enStory = {
 const thWords: typeof enWords = {
   ownWords: "ต่อไปนี้พิมพ์ถึงบอตด้วยคำพูดของคุณเองได้ แท็กบอตหรือตอบกลับบอต จะมี AI ช่วยแยกข้อความที่ส่งถึงบอต บอตยังอ่านเฉพาะข้อความที่แท็กถึงบอตหรือตอบกลับบอต และไฟล์ที่ส่งมาด้วยกัน",
   ownWordsAlone: "ต่อไปนี้พิมพ์ถึงบอตด้วยคำพูดของคุณเองได้ จะมี AI ช่วยแยกข้อความที่คุณส่งมาที่นี่",
-  sentToTeam: "ส่งให้ทีมแล้ว", passed: "ส่งต่อให้ทีมแล้ว",
+  sentToTeam: "ส่งให้ทีมแล้ว", passed: "ส่งต่อให้ทีมแล้ว", notPassed: "ส่งต่อให้ทีมไม่ได้ กรุณาติดต่อทีมโดยตรง",
   today: day => `วันนี้ ${day}`, thisMonth: days => `เดือนนี้ ${days}`,
   quietToday: "วันนี้ยังไม่มีความคืบหน้า", quietThisMonth: "เดือนนี้ยังไม่มีความคืบหน้า",
+};
+const thAgain: typeof enAgain = {
+  sameAs: (issue, day) => `ใช่เรื่องเดียวกับ ${issue} ที่แก้ไขเมื่อ ${day} ไหม`, sameYes: "ใช่ เรื่องเดิม", sameNo: "ไม่ใช่ เรื่องใหม่",
+  openWithLast: "เปิดเรื่องอีกครั้งแล้ว ทีมเห็นว่าครั้งก่อนแก้อย่างไร",
+  rightQuestion: "สรุปแบบนี้ถูกไหม", right: "ถูกต้อง", notRight: "ไม่ถูก",
+  writtenDown: "จดไว้แล้ว", writeAgain: "ได้ ช่วยพิมพ์ใหม่ด้วยคำพูดของคุณเอง", wish: "ความต้องการของลูกค้า",
+  agreedBy: (day, name) => name ? `ตกลงกันเมื่อ ${day} ยืนยันโดย ${name}` : `ตกลงกันเมื่อ ${day} ยืนยันในแชตนี้`,
+  nothingAgreed: "ยังไม่มีอะไรจดไว้สำหรับเรื่องนี้",
+  takenBack: day => `ทีมยกเลิกสิ่งที่จดไว้เมื่อ ${day}`,
 };
 const thReport: typeof enReport = {
   reportReady: month => `สรุปประจำเดือน${month}พร้อมแล้ว`,
@@ -119,6 +140,7 @@ const th: typeof en = {
   ...thPlanned,
   ...thStory,
   ...thWords,
+  ...thAgain,
   ...thReport,
   ...thPictures,
   ...thNewIssue,
@@ -172,18 +194,18 @@ const bubble = (altText: string, contents: Part[]): LineMessage =>
 
 /** What a button sends back. The server checks that the chat may use it. */
 export type LineTap = { kind: "ask"; id: string; version: number; choice: string } | { kind: "fixed"; id: string; fixed: boolean }
-  | { kind: "reopen"; id: string; open: boolean } | { kind: "work"; id: string; works: boolean };
+  | { kind: "reopen"; id: string; open: boolean } | { kind: "agree"; id: string; right: boolean } | { kind: "work"; id: string; works: boolean };
 const tapData = (tap: LineTap) => tap.kind === "ask" ? `1|ask|${tap.id}|${tap.version}|${tap.choice}`
-  : `1|${tap.kind}|${tap.id}|${(tap.kind === "fixed" ? tap.fixed : tap.kind === "reopen" ? tap.open : tap.works) ? "yes" : "no"}`;
+  : `1|${tap.kind}|${tap.id}|${(tap.kind === "fixed" ? tap.fixed : tap.kind === "reopen" ? tap.open : tap.kind === "agree" ? tap.right : tap.works) ? "yes" : "no"}`;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function readTap(data: string): LineTap | undefined {
   const [version, kind, id, ...rest] = data.split("|");
   if (version !== "1" || !ID.test(id ?? "")) return undefined;
   if (kind === "ask" && rest.length === 2 && /^\d{1,15}$/.test(rest[0]) && ID.test(rest[1])) return { kind, id, version: Number(rest[0]), choice: rest[1] };
-  if ((kind === "fixed" || kind === "reopen" || kind === "work") && rest.length === 1 && (rest[0] === "yes" || rest[0] === "no")) {
+  if ((kind === "fixed" || kind === "reopen" || kind === "agree" || kind === "work") && rest.length === 1 && (rest[0] === "yes" || rest[0] === "no")) {
     const yes = rest[0] === "yes";
-    return kind === "fixed" ? { kind, id, fixed: yes } : kind === "reopen" ? { kind, id, open: yes } : { kind, id, works: yes };
+    return kind === "fixed" ? { kind, id, fixed: yes } : kind === "reopen" ? { kind, id, open: yes } : kind === "agree" ? { kind, id, right: yes } : { kind, id, works: yes };
   }
   return undefined;
 }
@@ -407,6 +429,33 @@ export function workMessage(texts: LineTexts, issue: Issue, id: string, question
   const tap = (works: boolean) => { const label = works ? texts.workYes : texts.workNo; return button(label, tapAction(issue, label, { kind: "work", id, works }), undefined, true); };
   return bubble(`${heading(issue)}\n${texts.sentToTeam} ${question}`, [small(heading(issue)), small(texts.sentToTeam), ...(note ? [small(note)] : []), strong(question),
     { type: "box", layout: "horizontal", spacing: "sm", margin: "md", contents: [tap(true), tap(false)] }]);
+}
+
+/**
+ * Asked when a problem that was fixed seems to be back. The words stay on the server; `id` names them.
+ * `changed`: what was done last time, when somebody wrote it down.
+ */
+export function againMessage(texts: LineTexts, issue: Issue, id: string, day: string, changed?: string): LineMessage {
+  const tap = (open: boolean) => { const label = open ? texts.sameYes : texts.sameNo; return button(label, tapAction(issue, label, { kind: "reopen", id, open }), undefined, true); };
+  const question = texts.sameAs(heading(issue), day);
+  return bubble(question, [{ ...strong(question), margin: undefined }, ...(changed ? [small(`${texts.changed}: ${changed}`)] : []),
+    { type: "box", layout: "horizontal", spacing: "sm", margin: "md", contents: [tap(true), tap(false)] }]);
+}
+
+/** Nothing counts as agreed before somebody taps "Right". The points wait on the server; `id` names them. */
+export function agreeMessage(texts: LineTexts, issue: Issue, id: string, points: AgreedPoint[]): LineMessage {
+  const tap = (right: boolean) => { const label = right ? texts.right : texts.notRight; return button(label, tapAction(issue, label, { kind: "agree", id, right }), undefined, true); };
+  return bubble(`${issue.reference} · ${texts.rightQuestion}`, [small(heading(issue)), strong(texts.rightQuestion),
+    ...points.map((point): Part => ({ type: "box", layout: "vertical", margin: "md", contents: [
+      { type: "text", text: `• ${point.text}`, size: "sm", color: INK, wrap: true }, ...(point.wish ? [small(texts.wish)] : []),
+    ] })),
+    { type: "box", layout: "horizontal", spacing: "sm", margin: "md", contents: [tap(true), tap(false)] }]);
+}
+
+/** "What did we agree?", from what was confirmed. `day` is in words; `name` is empty while it is unknown. */
+export function agreedMessage(texts: LineTexts, issue: Issue, agreed?: { day: string; name: string; points: AgreedPoint[] }): LineMessage {
+  return textMessage([heading(issue), ...(agreed ? [texts.agreedBy(agreed.day, agreed.name),
+    ...agreed.points.map(point => `• ${point.text}${point.wish ? ` (${texts.wish})` : ""}`)] : [texts.nothingAgreed])].join("\n"));
 }
 
 // Monthly report

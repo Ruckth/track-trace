@@ -368,3 +368,113 @@ test("the words are one short line without a price, saved by staff only", async 
   await save(TOKEN.owner, "   ");
   expect(await f.t.query(api.line_work.get, { token: TOKEN.owner, projectId: f.projectId })).toEqual({ off: false });
 });
+
+/** A fixed issue seems to be back, with a photo: the bot has asked whether it is the same, and the words wait. */
+async function back(also: string[] = []) {
+  const f = await setup();
+  const ticketId = await f.create("Printer stopped");
+  await f.status(ticketId, "done");
+  await f.wait(3 * MINUTE);
+  await f.wait();
+  says = { intent: "again", ref: "POS-0001" };
+  await f.words("the printer stopped again", "words-back");
+  await f.file("photo-1");
+  for (const id of also) await f.file(id, "video");
+  await f.read();
+  const taps = f.replied().at(-1)![0].taps;
+  const held = async () => (await f.t.run(({ db }) => db.query("lineReopens").collect()))[0];
+  const asks = () => f.t.run(({ db }) => db.query("lineWorkAsks").collect());
+  const said = () => f.everything().filter(text => text.includes(texts.fileLeftOut));
+  const tapped = async (data: string) => { await f.tap(data); await f.read(); };
+  return { ...f, ticketId, yes: taps[texts.sameYes], no: taps[texts.sameNo], held, asks, said, tapped };
+}
+
+test("No, something new takes the message's photos along and asks whether work can go on, at the tap", async () => {
+  const f = await back();
+  // Nothing before the tap: no new issue, no copy and no question.
+  expect(await f.held()).toMatchObject({ files: [{ messageId: "photo-1", type: "image" }] });
+  expect(await f.asks()).toEqual([]);
+  expect((await f.ticket(f.ticketId)).media).toEqual([]);
+
+  await f.tapped(f.no);
+  const made = await f.opened();
+  expect(made._id).not.toBe(f.ticketId);
+  expect(made.media).toHaveLength(1);
+  expect((await f.ticket(f.ticketId)).media).toEqual([]);
+  expect(await f.asks()).toMatchObject([{ ticketId: made._id }]);
+  expect(f.answers().at(-1)!.words).toEqual([`POS-0002 ${made.title}`, texts.sentToTeam, texts.canWork, texts.workYes, texts.workNo]);
+  expect((await f.held()).files).toBeUndefined();
+
+  await f.tapped(f.no);
+  expect(await f.tickets()).toHaveLength(2);
+  expect((await f.opened()).media).toHaveLength(1);
+});
+
+test("Yes, the same puts the photos on the issue that is opened again, and does not ask", async () => {
+  const f = await back(["film-1"]);
+  await f.tapped(f.yes);
+  const ticket = await f.ticket(f.ticketId);
+  expect(ticket.status).not.toBe("done");
+  expect(ticket.media).toHaveLength(1);
+  expect(ticket.filesMissed).toBe(1);
+  expect(await f.asks()).toEqual([]);
+  expect(f.answers().at(-1)!.words.join("\n")).toContain(texts.fileLeftOut);
+  expect(f.said()).toHaveLength(1);
+  expect(await f.tickets()).toHaveLength(1);
+});
+
+test("Yes on an issue opened meanwhile adds the words and the photos", async () => {
+  const f = await back();
+  await f.status(f.ticketId, "in_progress");
+  await f.tapped(f.yes);
+  expect((await f.ticket(f.ticketId)).media).toHaveLength(1);
+});
+
+test.each(["yes", "no"] as const)("a photo LINE no longer has when %s is tapped is counted as left out, and said once", async which => {
+  const f = await back();
+  line.getContent.mockRejectedValue(new Error("LINE_CONTENT_GONE"));
+  await f.tapped(f[which]);
+  await f.wait(MINUTE);
+  const ticket = which === "yes" ? await f.ticket(f.ticketId) : await f.opened();
+  expect(ticket.media).toEqual([]);
+  expect(ticket.filesMissed).toBe(1);
+  expect(f.said()).toHaveLength(1);
+});
+
+test("unsending the words takes their photos with them", async () => {
+  const f = await back();
+  await f.unsend("words-back");
+  await f.wait();
+  expect((await f.held()).files).toBeUndefined();
+  await f.tapped(f.no);
+  expect(await f.tickets()).toHaveLength(1);
+  expect((await f.ticket(f.ticketId)).media).toEqual([]);
+  expect(await f.t.run(({ db }) => db.query("lineFileCopies").collect())).toEqual([]);
+});
+
+test.each(["yes", "no"] as const)("a photo and a video unsent while the words wait are neither taken nor counted on %s", async which => {
+  const f = await back(["film-1"]);
+  await f.unsend("photo-1");
+  await f.unsend("film-1");
+  await f.wait();
+  line.getContent.mockClear();
+  await f.tapped(f[which]);
+  const ticket = which === "yes" ? await f.ticket(f.ticketId) : await f.opened();
+  expect(ticket.media).toEqual([]);
+  expect(ticket.filesMissed).toBeUndefined();
+  expect(line.getContent).not.toHaveBeenCalled();
+  expect(f.said()).toEqual([]);
+});
+
+test("words that go to staff keep their files: nothing is copied or erased", async () => {
+  const f = await setup();
+  await f.t.run(({ db }) => db.patch(f.chatId, { allowCreate: false }));
+  await f.words("the printer stopped");
+  await f.file("photo-1");
+  await f.read();
+  const [intake] = await f.t.run(({ db }) => db.query("lineAiIntakes").collect());
+  expect(intake).toMatchObject({ state: "draft", files: [{ messageId: "photo-1", type: "image" }] });
+  expect(await f.tickets()).toEqual([]);
+  expect(await f.t.run(({ db }) => db.query("lineFileCopies").collect())).toEqual([]);
+  expect(stored.size).toBe(0);
+});

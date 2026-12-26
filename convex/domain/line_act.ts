@@ -7,34 +7,32 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import type { LineChoice, LineChoiceInput, LineChoiceIssue } from "../../shared/line-choice";
 import { lineChoiceLimits } from "../../shared/line-choice";
-import { heading, lineTexts, textMessage } from "../../shared/line-messages";
-import { addDays, bangkokDay } from "../../shared/planned-day";
-import { customerTicketState, validateTicketText } from "../../shared/ticket-state";
+import { agreedPoints } from "../../shared/agreement";
+import { againMessage, agreedMessage, agreeMessage, heading, lineTexts, textMessage } from "../../shared/line-messages";
+import { addDays, bangkokDay, shortDay } from "../../shared/planned-day";
+import { customerTicketState } from "../../shared/ticket-state";
+import { agreementView, currentAgreement } from "./agreements";
 import { confirmFixed } from "./asks";
 import { lastClose } from "./closings";
 import { issueOf, queueDelivery, statusEvent } from "./line_compose";
 import { planFiles } from "./line_files";
-import { linkToChat } from "./line_news";
 import { lineSession } from "./line_people";
 import { sentAbout } from "./line_sent";
 import { chatTickets } from "./line_story";
-import { saveSuggestion, TOLD_WAIT_MS } from "./line_suggestions";
+import { passToStaff, understood, type Passed } from "./line_suggestions";
 import { maskTags } from "./line_ai_intake";
 import {
-  addWords, catchUp, chatOwner, issueNamed, keepReply, note, repliedIssue, saidEnough, whatHappened, whatIsOpen, whenIsItReady,
-  type Said, type Talking,
+  addWords, catchUp, chatOwner, hold, issueNamed, keepReply, note, openChatIssue, openInChat, repliedIssue, saidEnough, whatHappened,
+  whatIsOpen, whenIsItReady, type CannotOpen, type Said, type Talking,
 } from "./line_talk";
-import { askToWork } from "./line_work";
-import { createTicketRecord } from "./tickets";
+import { openedMessage } from "./line_work";
 
 type Intake = Doc<"lineAiIntakes">;
 type Outcome = NonNullable<Intake["outcome"]>;
 type Result = { did: Outcome["did"]; personId?: Id<"linePeople"> };
 /** Why an answer the AI was sure of was not carried out. The words are staff copy. */
-type Blocked = "LINE_AI_ACT_NO_OWNER" | "LINE_AI_ACT_CREATE_OFF" | "LINE_AI_ACT_DAILY_ISSUES" | "LINE_AI_ACT_PERSON";
+type Blocked = CannotOpen | "LINE_AI_ACT_PERSON";
 
-/** New issues the bot opens for one chat in one Bangkok day. */
-const ISSUES_A_DAY = 10;
 const FIXED_DAYS = 90;
 const DAY = 24 * 60 * 60_000;
 
@@ -94,30 +92,16 @@ async function writer(ctx: MutationCtx, chat: Doc<"lineChats">, owner: Doc<"cust
 }
 
 async function openIssue(ctx: MutationCtx, talking: Talking, row: Intake, title: string): Promise<Result | Blocked> {
-  const { chat, bot, project } = talking, texts = lineTexts[bot.locale], now = Date.now();
-  const owner = await chatOwner(ctx, chat);
-  if (!owner) return "LINE_AI_ACT_NO_OWNER";
-  if (!chat.allowCreate) return "LINE_AI_ACT_CREATE_OFF";
-  const today = bangkokDay(now), count = chat.itselfOpened?.day === today ? chat.itselfOpened.count : 0;
-  if (count >= ISSUES_A_DAY) return "LINE_AI_ACT_DAILY_ISSUES";
-  const limited = await saidEnough(ctx, chat);
-  // The title is the AI's. The description is what the person wrote, and nothing else.
-  const text = validateTicketText(title, row.text);
-  const { person, session } = await writer(ctx, chat, owner, row);
-  const ticket = await createTicketRecord(ctx, {
-    project, ...text, media: [], ownership: { origin: "customer", ownerCustomerId: owner._id },
-    author: { sessionId: session._id, actorRole: "customer", actorCustomerId: owner._id, createdVia: "line" }, now,
+  const limited = await saidEnough(ctx, talking.chat);
+  // The title is the AI's.
+  const made = await openChatIssue(ctx, talking, {
+    title, words: row.text, digest: row.senderDigest ?? "unknown", sent: { textMessageId: row.messageId, files: row.files },
   });
-  await linkToChat(ctx, ticket, chat);
-  await ctx.db.patch(chat._id, { itselfOpened: { day: today, count: count + 1 } });
-  const left = await planFiles(ctx, talking, ticket._id, { textMessageId: row.messageId, files: row.files }, { sessionId: session._id, customerId: owner._id });
+  if (typeof made === "string") return made;
   if (!limited) {
-    const extra = left ? texts.fileLeftOut : undefined;
-    const message = await askToWork(ctx, talking, ticket, extra)
-      ?? textMessage([heading(issueOf(ticket)), texts.sentToTeam, extra].filter(Boolean).join("\n"));
-    await say(ctx, talking, row, { messages: [message], ticketIds: [ticket._id] });
+    await say(ctx, talking, row, { messages: [await openedMessage(ctx, talking, made.ticket, made.left)], ticketIds: [made.ticket._id] });
   }
-  return { did: "opened", personId: person._id };
+  return { did: "opened", personId: made.personId };
 }
 
 /** The words go on the issue, or a fix is confirmed. Never closes, reopens or changes anything else. */
@@ -151,12 +135,80 @@ async function onIssue(
   return { did, personId: person._id };
 }
 
+/**
+ * A problem that was fixed seems to be back. The chat is asked whether it is the same, and nothing is opened
+ * before a tap. The words wait for it.
+ */
+async function askSame(ctx: MutationCtx, talking: Talking, row: Intake, choice: LineChoice): Promise<Result | Blocked | undefined> {
+  const { chat, bot } = talking, ticket = (await issueNamed(ctx, talking, choice.ref!))?.ticket;
+  // It changed since the AI was asked.
+  if (ticket?.status !== "done") return undefined;
+  const close = await lastClose(ctx, ticket._id);
+  if (!close || close.at < addDays(bangkokDay(Date.now()), -FIXED_DAYS)) return undefined;
+  // A reply to that issue has the question of replies, and one question is enough.
+  if (row.quoted !== undefined && repliedIssue(await sentAbout(ctx, chat, row.quoted), row.text)?._id === ticket._id) return undefined;
+  const owner = await chatOwner(ctx, chat);
+  if (!owner) return "LINE_AI_ACT_NO_OWNER";
+  if (ticket.ownerCustomerId !== owner._id) return "LINE_AI_ACT_PERSON";
+  // What cannot be asked goes to a person.
+  if (await saidEnough(ctx, chat)) return undefined;
+  const { person } = await writer(ctx, chat, owner, row);
+  const heldId = await hold(ctx, chat, {
+    ticketId: ticket._id, closeEventId: (await statusEvent(ctx, ticket._id))?._id, messageId: row.messageId,
+    words: row.text, digest: row.senderDigest ?? "unknown", again: true, intakeId: row._id, ...(choice.title ? { title: choice.title } : {}),
+    ...(row.files.length ? { files: row.files } : {}),
+  });
+  const message = againMessage(lineTexts[bot.locale], issueOf(ticket), heldId, shortDay(bangkokDay(close.at), bot.locale), close.lines?.changed);
+  await say(ctx, talking, row, { messages: [message], ticketIds: [ticket._id] });
+  return { did: "asked", personId: person._id };
+}
+
+/** What was agreed belongs to one issue: the one named, the one replied to, or else the only open one. */
+async function agreementIssue(ctx: MutationCtx, talking: Talking, row: Intake, reference: string | null) {
+  if (reference) return (await issueNamed(ctx, talking, reference))?.ticket;
+  if (row.quoted !== undefined) {
+    const about = await sentAbout(ctx, talking.chat, row.quoted);
+    if (about.rows.length === 1 && about.seen.length === 1) return about.seen[0];
+  }
+  const open = await openInChat(ctx, talking.chat);
+  return open.length === 1 ? open[0].ticket : undefined;
+}
+
+/** The points are shown first. Nothing counts as agreed before somebody taps "Right". */
+async function askAgreed(ctx: MutationCtx, talking: Talking, row: Intake, ticket: Doc<"tickets">, listed: string[]): Promise<Result | Blocked | undefined> {
+  const { chat, bot } = talking, owner = await chatOwner(ctx, chat);
+  if (!owner) return "LINE_AI_ACT_NO_OWNER";
+  if (ticket.ownerCustomerId !== owner._id) return "LINE_AI_ACT_PERSON";
+  if (await saidEnough(ctx, chat)) return undefined;
+  const points = listed.map(point => point.replace(/[\s\p{Cc}]+/gu, " ").trim()).filter(Boolean);
+  const { person } = await writer(ctx, chat, owner, row);
+  const heldId = await hold(ctx, chat, { ticketId: ticket._id, messageId: row.messageId, points, digest: row.senderDigest ?? "unknown" });
+  await say(ctx, talking, row, { messages: [agreeMessage(lineTexts[bot.locale], issueOf(ticket), heldId, agreedPoints(points, ticket.projectKey))], ticketIds: [ticket._id] });
+  return { did: "asked", personId: person._id };
+}
+
+/** "What did we agree?", answered from what was confirmed and nothing else. */
+async function sayAgreed(ctx: MutationCtx, talking: Talking, row: Intake, ticket: Doc<"tickets">): Promise<Result | undefined> {
+  // Past the answer limit it goes to a person, as any question does.
+  if (await saidEnough(ctx, talking.chat)) return undefined;
+  const { locale } = talking.bot, found = await currentAgreement(ctx, ticket._id), view = found && await agreementView(ctx, found);
+  const agreed = view ? { day: shortDay(bangkokDay(view.at), locale), name: view.by, points: view.points } : undefined;
+  await say(ctx, talking, row, { messages: [agreedMessage(lineTexts[locale], issueOf(ticket), agreed)], ticketIds: [ticket._id] });
+  return { did: "answered" };
+}
+
 /** One row of the table. Undefined: not a thing to do by itself. */
 async function carryOut(ctx: MutationCtx, talking: Talking, row: Intake, choice: LineChoice): Promise<Result | Blocked | undefined> {
   const { intent, ref, period } = choice, { chat } = talking;
   if (intent === "skip") return { did: "skipped" };
   if (intent === "report") return await openIssue(ctx, talking, row, choice.title!);
   if (intent === "add" || intent === "works") return await onIssue(ctx, talking, row, intent, ref!);
+  if (intent === "again") return await askSame(ctx, talking, row, choice);
+  if (intent === "agree" || intent === "agreed") {
+    const ticket = await agreementIssue(ctx, talking, row, ref);
+    return !ticket ? undefined : intent === "agreed" ? await sayAgreed(ctx, talking, row, ticket)
+      : await askAgreed(ctx, talking, row, ticket, choice.points);
+  }
   if (intent !== "when" && intent !== "status" && intent !== "story") return undefined;
   // Past the answer limit a question goes to a person, so its words are not lost.
   if (await saidEnough(ctx, chat)) return undefined;
@@ -187,10 +239,6 @@ export async function asReply(ctx: MutationCtx, talking: Talking, row: Intake): 
   return saved && { did: saved === "asked" ? "asked" : "kept", personId };
 }
 
-type Understood = Pick<Outcome, "intent" | "ref" | "sure">;
-const understood = (choice: LineChoice | undefined): Understood =>
-  choice ? { intent: choice.intent, ...(choice.ref ? { ref: choice.ref } : {}), sure: choice.sure } : {};
-
 /** The message is dealt with: its words and files are erased, and what was done stays, without them. */
 export async function settle(ctx: MutationCtx, row: Intake, result: Result, choice?: LineChoice) {
   await ctx.db.patch(row._id, {
@@ -199,46 +247,15 @@ export async function settle(ctx: MutationCtx, row: Intake, result: Result, choi
   });
 }
 
-type Draft = {
-  connection: Doc<"lineAiConnections">; choice?: LineChoice; warning?: string;
-  /** Read for suggestions only, where the bot does not answer by itself. */
-  suggestion?: Doc<"lineAiDrafts">["suggestion"];
+type Draft = Passed & {
   /** Where the chat is told that it was passed on. */
   tell?: Talking;
 };
 
-/** A suggestion for staff, filled in with what the AI understood. The words stay until it is reviewed. */
-export async function passOn(ctx: MutationCtx, row: Intake, { connection, choice, warning, suggestion, tell }: Draft) {
-  const now = Date.now(), other = choice?.other;
-  const create = choice?.intent === "report" || other?.intent === "report";
+/** A suggestion for staff, and the chat hears so where the bot may speak. */
+export async function passOn(ctx: MutationCtx, row: Intake, { tell, ...passed }: Draft) {
   const says = !!tell && !await saidEnough(ctx, tell.chat);
-  // A chat that was told waits longer for somebody. One read again keeps the time it has.
-  const told = row.outcome?.told ?? says;
-  const expiresAt = says && !row.outcome?.told ? now + TOLD_WAIT_MS : row.expiresAt;
-  await saveSuggestion(ctx, {
-    intakeId: row._id, projectId: row.projectId, state: "review",
-    suggestion: suggestion ?? {
-      intent: create ? "create" : "clarify", title: choice?.title ?? null, description: null,
-      ticketNumber: choice?.ref ?? null, reply: null, evidence: choice?.summary ? [choice.summary] : [],
-    },
-    warning, ...(told ? { told } : {}),
-    ...(choice ? { understood: {
-      intent: choice.intent, ...(choice.ref ? { ref: choice.ref } : {}), sure: choice.sure,
-      ...(other ? { other: { intent: other.intent, ...(other.ref ? { ref: other.ref } : {}) } } : {}),
-    } } : {}),
-    connectionRevision: connection.revision, authorizationRevision: connection.authorizationRevision,
-    createdAt: now, expiresAt,
-  });
-  await ctx.db.patch(row._id, {
-    state: "draft", replyToken: undefined, senderCipher: undefined, leaseId: undefined, leaseExpiresAt: undefined,
-    expiresAt, outcome: { ...understood(choice), did: "passed", ...(told ? { told } : {}) }, updatedAt: now,
-  });
-  if (expiresAt !== row.expiresAt) {
-    // Its files can be withdrawn as long as it waits.
-    for (const link of await ctx.db.query("lineAiIntakeFiles").withIndex("by_intake", q => q.eq("intakeId", row._id)).take(2)) {
-      await ctx.db.patch(link._id, { expiresAt });
-    }
-  }
+  await passToStaff(ctx, row, { ...passed, says });
   // Said only now that the suggestion is saved.
   if (says) await say(ctx, tell!, row, { messages: [textMessage(lineTexts[tell!.bot.locale].passed)], ticketIds: [] });
 }

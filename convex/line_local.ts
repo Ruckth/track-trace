@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { localLineFixtureToken } from "./adapters/line";
+import { recordAgreement } from "./domain/agreements";
 import { linkToChat } from "./domain/line_news";
 import { notifyStaffNudge } from "./domain/staff_inbox";
 import { internalJobAction, internalJobMutation } from "./functions";
@@ -96,5 +97,19 @@ export const link = internalJobMutation({
     if (!ticket || !chat) throw new Error("LINE_FIXTURE_CHAT_UNAVAILABLE");
     await linkToChat(ctx, ticket, chat);
     return chat.name;
+  },
+});
+
+/** What somebody in the fixture group confirmed, as their tap on "Right" records it. Needs `link` first. */
+export const agree = internalJobMutation({
+  name: "line_local:agree", args: { ticketId: v.id("tickets"), points: v.array(v.string()), name: v.string() },
+  handler: async (ctx, { ticketId, points, name }) => {
+    requireLocalFixtures();
+    const ticket = await ctx.db.get(ticketId);
+    const linked = ticket && await ctx.db.query("lineAiTicketLinks").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).first();
+    const chat = linked && await ctx.db.get(linked.chatId);
+    if (!ticket || !chat) throw new Error("LINE_FIXTURE_CHAT_UNAVAILABLE");
+    const personId = await ctx.db.insert("linePeople", { chatId: chat._id, joinedAt: chat.joinedAt, digest: `fixture-${name}`, name, updatedAt: Date.now() });
+    await recordAgreement(ctx, ticket, { chatId: chat._id, points, personId, askedAt: Date.now() });
   },
 });

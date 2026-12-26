@@ -51,6 +51,7 @@ export function foundText({ tickets, hasMore, after, search }: FoundTickets, now
 function detail(ticket: Ticket, descriptionChars: number) {
   const facts = [
     ticket.ref, ticket.status, `version ${ticket.version}`, ...(ticket.archived ? ["ARCHIVED"] : []), ...(ticket.restricted ? ["RESTRICTED"] : []),
+    ...(ticket.again ? [`came back ${ticket.again}x`] : []),
     ...(ticket.urgency === undefined ? [] : [`urgency ${ticket.urgency}`]), ...(ticket.ready ? [`ready ${ticket.ready}`] : []), `assignee ${ticket.assignee ?? "none"}`,
     ...(ticket.tags ? [`tags ${ticket.tags.join(";")}`] : []), `from ${ticket.origin}`, `created ${stamp(ticket.createdAt)}`, `updated ${stamp(ticket.updatedAt)}`,
   ];
@@ -58,8 +59,13 @@ function detail(ticket: Ticket, descriptionChars: number) {
   const description = ticket.description.trim();
   if (description) lines.push("Description:", indented(description.slice(0, descriptionChars)));
   if (description.length > descriptionChars) lines.push(`(${description.length - descriptionChars} more characters: get ${ticket.ref})`);
-  if (ticket.closing) lines.push("Resolved with (the customer reads this):", `  Problem: ${oneLine(ticket.closing.problem)}`, `  Changed: ${oneLine(ticket.closing.changed)}`,
-    ...(ticket.closing.todo ? [`  To do: ${oneLine(ticket.closing.todo)}`] : []));
+  const fix = ({ problem, changed, todo }: NonNullable<Ticket["closing"]>) =>
+    [`  Problem: ${oneLine(problem)}`, `  Changed: ${oneLine(changed)}`, ...(todo ? [`  To do: ${oneLine(todo)}`] : [])];
+  if (ticket.closing) lines.push("Resolved with (the customer reads this):", ...fix(ticket.closing));
+  if (ticket.lastTime) lines.push("Resolved with last time:", ...fix(ticket.lastTime));
+  const { agreement } = ticket;
+  if (agreement) lines.push(`Agreed in LINE, confirmed ${stamp(agreement.at)}${agreement.by ? ` by ${oneLine(agreement.by)}` : ""}:`,
+    ...agreement.points.map(point => `  - ${oneLine(point.text)}${point.wish ? " (customer's wish)" : ""}`));
   if (ticket.groupLanguage) lines.push(`Their LINE group reads ${ticket.groupLanguage === "th" ? "Thai (th)" : "English (en)"}: write what goes to the customer in that language.`);
   if (ticket.files.length) lines.push(`Files (${ticket.files.length}):`, ...ticket.files.map(file => `  ${oneLine(file.name)}, ${file.type}, ${size(file.size)}, ${file.url}`));
   if (ticket.notes.length) lines.push(`Notes on files (${ticket.notes.length}):`, ...ticket.notes.map(note =>

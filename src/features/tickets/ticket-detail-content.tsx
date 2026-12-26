@@ -1,5 +1,6 @@
 import { Archive, ArrowRight, CalendarDays, ChevronDown, Ellipsis, FileCode2, Flag, History, ListPlus, MessageCircleQuestion, Paperclip, Pencil, RotateCcw, StickyNote } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AgainMark } from "@/components/again-mark";
 import { AnnotationList, DescriptionWithTags } from "@/components/annotation-notes";
 import { MediaThumbs } from "@/components/media-thumbs";
 import type { MediaViewerHandle } from "@/components/media-viewer";
@@ -35,6 +36,7 @@ import { ClosingLines } from "./closing-lines";
 import { LastChange } from "./last-change-line";
 import { DetailEdit } from "./ticket-detail-edit";
 import { useTicketReplyDraft } from "./reply-drafts";
+import { TicketAgreement } from "./ticket-agreement";
 import { TicketHistory } from "./ticket-history";
 import { filesMissedCopy } from "./files-missed-copy";
 import { useTicketOperations } from "./use-ticket-operations";
@@ -203,6 +205,10 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
     {!!ticket.filesMissed && <p className="flex items-center gap-1 text-xs text-muted-foreground"><Paperclip aria-hidden className="size-3.5" />{missedCopy.filesMissed(ticket.filesMissed)}</p>}
   </>;
 
+  // Only an issue with something written down in LINE asks for it.
+  const agreement = ticket.agreed && <TicketAgreement key={ticket._id} ticketId={ticket._id} reference={number} staff={staff} canChange={!archived}
+    returnFocus={() => document.getElementById(props.heading)} />;
+
   const urgencyText = ticket.urgencyScore === undefined ? explorerCopy.bands.unscored
     : `${explorerCopy.bands[urgencyBand(ticket.urgencyScore)]} · ${ticket.urgencyScore}`;
   const urgencyControl = <Button type="button" ref={urgencyButton} size="sm" variant="ghost" className="px-1.5 text-muted-foreground" aria-label={`${t("detailUrgency")} · ${urgencyText}`}
@@ -261,7 +267,10 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
         {!archived && edit === "urgency" && <TicketUrgencyEdit ref={urgencyForm} item={ticket} operations={operations} onClose={finishEdit} />}
         {!archived && !done && edit === "day" && <TicketDayEdit ref={dayForm} item={ticket} operations={operations} onClose={finishEdit} />}
         <TicketAssignment ticket={ticket} open={assigning} />
+        {/* What was done the last time is read before anything else, so nobody has to look for it. */}
+        {!!ticket.cameBack && !done && !archived && <ClosingLines ticketId={ticket._id} labels={staffCopy} last={language === "th" ? "ครั้งก่อน" : "Last time"} />}
         <div className="space-y-1.5">{description}</div>
+        {agreement}
         {ticket.status === "done" && !archived && <ClosingLines ticketId={ticket._id} labels={staffCopy} />}
       </StaffAsks>
       {(ticket.steps || planning) && <Suspense fallback={<Loading rows={1} />}><TicketSteps ticket={ticket} /></Suspense>}
@@ -273,7 +282,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
     </> : <>
       {!archived && props.onOpenAsk && <IssueAsks ticket={ticket} onOpenAsk={props.onOpenAsk} onSeeChange={newest?.template === "result" ? () => openPage?.(newest.pageId) : undefined} />}
       <TicketConversation ticket={ticket} role="customer" onOpenPage={openPage} onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest}
-        onOpenAsk={props.onOpenAsk} focusReply={props.focusReply} onReplyFocused={props.onReplyFocused}>{description}</TicketConversation>
+        onOpenAsk={props.onOpenAsk} focusReply={props.focusReply} onReplyFocused={props.onReplyFocused}>{description}{agreement}</TicketConversation>
     </>}
     <div className="border-t pt-1.5">
       {ticket.media.length > 0 && <Disclosure summaryRef={mediaButton} icon={<Paperclip aria-hidden />} title={t("detailMedia", { count: ticket.media.length })}
@@ -306,7 +315,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
       <DisclosureRow className="-mx-2" parts={[
         { id: "pages", title: t("pagesTitle"), icon: <FileCode2 aria-hidden />, content: <div className="px-2"><Suspense fallback={<Loading />}><TicketPages ticket={ticket} staff={staff} onOpenPage={props.onOpenPage} /></Suspense></div> },
         { id: "history", title: t("detailHistory"), icon: <History aria-hidden />, content: <div className="px-2">
-          <TicketHistory key={ticket._id} id={ticket._id} staff={staff} origin={ticket.origin} createdAt={ticket.createdAt} />
+          <TicketHistory key={ticket._id} id={ticket._id} staff={staff} agreed={ticket.agreed} origin={ticket.origin} createdAt={ticket.createdAt} />
         </div> },
         ...(archived || !staff ? [] : [{ id: "more", title: t("detailActions"), icon: <Ellipsis aria-hidden />, content: <div className="space-y-3 px-2">
           <Disclosure lazy title={t("ticketTags")}><TicketTagEditor item={ticket} /></Disclosure>
@@ -363,6 +372,7 @@ function TicketOpened({ ticket }: { ticket: Ticket }) {
     {" · "}<time dateTime={new Date(ticket.createdAt).toISOString()} title={formatDate(ticket.createdAt)}>{formatRelativeTime(ticket.createdAt, now, language)}</time></span>
     {/* The status can still say "Waiting for customer" when the answer is here. */}
     <TicketCustomerReply item={ticket} />
+    <AgainMark times={ticket.cameBack} />
   </p>;
 }
 

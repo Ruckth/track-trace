@@ -15,7 +15,8 @@ import { projectInDeployment } from "../pilot_access";
 import { ticketStatus } from "../schema";
 import { closingValidator } from "../closing_schema";
 import { CLOSING_RULE, cleanClosing, sameClosing } from "../../shared/ticket-closing";
-import { currentClosing } from "./closings";
+import { agreementView, currentAgreement } from "./agreements";
+import { currentClosing, lastClose } from "./closings";
 import { groupLanguage } from "./line_news";
 import { messageSentBy, recentMessages, sendMessage } from "./conversation";
 import { fullAddress } from "./media_files";
@@ -293,6 +294,10 @@ export const read = queryOperation({
     return await Promise.all(args.refs.map(async ref => {
       const doc = await ticketByRef(ctx, ref);
       if (!doc) return { ref, missing: true as const };
+      // What was done the last time, on a Ticket that came back and is open again.
+      const lastTime = doc.cameBack && doc.status !== "done" ? (await lastClose(ctx, doc._id))?.lines : undefined;
+      const agreed = doc.agreed ? await currentAgreement(ctx, doc._id) : null;
+      const agreement = agreed ? await agreementView(ctx, agreed) : undefined;
       const [row, thread, pages, events, closing, language] = await Promise.all([
         toRow(doc), recentMessages(ctx, doc, messageLimit), listTicketPages.handler(ctx, { id: doc._id }),
         historyLimit ? ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", doc._id)).order("desc").take(historyLimit) : [],
@@ -306,6 +311,9 @@ export const read = queryOperation({
         restricted: doc.routingClassification?.restricted === true,
         messages: thread.messages, moreMessages: thread.hasMore,
         ...(closing ? { closing } : {}),
+        ...(doc.cameBack ? { again: doc.cameBack } : {}),
+        ...(lastTime ? { lastTime } : {}),
+        ...(agreement ? { agreement: { by: agreement.by, at: agreement.at, points: agreement.points } } : {}),
         /** What the Ticket's LINE group reads in, for whoever writes to it. */
         ...(language ? { groupLanguage: language } : {}),
         files: media.map(({ name, type, size, url }) => ({ name, type, size, url: fullAddress(url) })),

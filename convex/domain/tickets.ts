@@ -210,6 +210,10 @@ export async function applyTicketChange(
     doc: { ...input.doc, ...turnPatch }, before: plan.before.status, after: plan.after.status,
     undoneEventId: input.action === "status_undone" ? input.sourceEventId : undefined, now: plan.updatedAt,
   }));
+  // Opened again after it was resolved counts as coming back; taking that opening back does not.
+  const again = plan.before.status === "done" && plan.after.status !== "done" && input.action === "status_changed" ? 1
+    : plan.before.status !== "done" && plan.after.status === "done" && input.action === "status_undone" ? -1 : 0;
+  if (again) Object.assign(turnPatch, { cameBack: Math.max(0, (input.doc.cameBack ?? 0) + again) || undefined });
   await ctx.db.patch(input.doc._id, {
     ...plan.patch, inboxVisibilityVersion: visibilityVersion, ...turnPatch,
     customerQueueGroup: ticketCustomerQueueGroup({ ...input.doc, ...turnPatch, status: plan.after.status }),

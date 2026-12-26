@@ -4,7 +4,7 @@
  */
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { lineStatus, lineTexts, workMessage, type LineMessage, type LineTap } from "../../shared/line-messages";
+import { heading, lineStatus, lineTexts, textMessage, workMessage, type LineMessage, type LineTap } from "../../shared/line-messages";
 import { issueOf } from "./line_compose";
 import { chatLink, chatMaySee } from "./line_news";
 import { lineSession } from "./line_people";
@@ -19,12 +19,19 @@ export const workSettings = (ctx: Pick<QueryCtx, "db">, projectId: Id<"projects"
   ctx.db.query("lineWorkQuestions").withIndex("by_project", q => q.eq("projectId", projectId)).unique();
 
 /** The answer to a new issue, with the question. Nothing where the Project switched it off. */
-export async function askToWork(ctx: MutationCtx, { chat, bot, project }: Talking, ticket: Doc<"tickets">, extra?: string): Promise<LineMessage | undefined> {
+async function askToWork(ctx: MutationCtx, { chat, bot, project }: Talking, ticket: Doc<"tickets">, extra?: string): Promise<LineMessage | undefined> {
   const settings = await workSettings(ctx, project._id);
   if (settings?.off) return undefined;
   const texts = lineTexts[bot.locale];
   const id = await ctx.db.insert("lineWorkAsks", { chatId: chat._id, joinedAt: chat.joinedAt, ticketId: ticket._id, askedAt: Date.now() });
   return workMessage(texts, issueOf(ticket), id, settings?.[bot.locale] ?? texts.canWork, extra);
+}
+
+/** The answer to a new issue, whichever way the bot opened it. `left`: a file of the message could not come along. */
+export async function openedMessage(ctx: MutationCtx, talking: Talking, ticket: Doc<"tickets">, left: boolean): Promise<LineMessage> {
+  const texts = lineTexts[talking.bot.locale], extra = left ? texts.fileLeftOut : undefined;
+  return await askToWork(ctx, talking, ticket, extra)
+    ?? textMessage([heading(issueOf(ticket)), texts.sentToTeam, extra].filter(Boolean).join("\n"));
 }
 
 /** Staff have the last word on urgency, also when they took it off again. */

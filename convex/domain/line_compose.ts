@@ -4,9 +4,10 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { LINE_MESSAGES, LINE_TEXT, askMessage, fixedMessage, heading, lineStatus, lineTexts, pageMessage, plannedNews, priceMessage, textMessage, type LineLocale, type LineMessage, type LineTexts } from "../../shared/line-messages";
 import { priceAccepted } from "../../shared/page-questions";
-import { dayName } from "../../shared/planned-day";
+import { bangkokDay, dayName, shortDay } from "../../shared/planned-day";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { outsideLine } from "../../shared/ticket-pages";
+import { agreementsOf } from "./agreements";
 import { askQuestions } from "./ask_hooks";
 import { pageImages, photoImages } from "./chat_pictures";
 import { currentClosing } from "./closings";
@@ -118,6 +119,12 @@ async function pieceOf(ctx: Reader, row: Doc<"lineNews">, ticket: Ticket, link: 
     const asks = message.requestReply !== false && ticket.status === "waiting" && !extras.length && !card && customerLink(ticket);
     const line = [body, ...extras, ...(asks ? [at(texts.answer, asks)] : [])].filter(Boolean).join("\n");
     return card ? { ...(line ? { line } : {}), message: card } : line ? { line } : undefined;
+  }
+  if (row.kind === "unagreed") {
+    // Put back, or written anew since: there is nothing to say.
+    const newest = await agreementsOf(ctx, ticket._id).first();
+    return newest?._id === row.agreementId && newest?.takenBackAt !== undefined
+      ? { line: texts.takenBack(shortDay(bangkokDay(newest.createdAt), locale)) } : undefined;
   }
   const ask = await ctx.db.get(row.askId!);
   if (row.kind === "accepted") {

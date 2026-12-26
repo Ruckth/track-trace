@@ -30,8 +30,11 @@ export async function leaveOut(ctx: MutationCtx, ticketId: Id<"tickets">, count:
  */
 export async function planFiles(
   ctx: MutationCtx, { chat, bot, project }: { chat: Doc<"lineChats">; bot: Doc<"lineBots">; project: Doc<"projects"> },
-  ticketId: Id<"tickets">, { textMessageId, files }: SentWith, by: { sessionId: Id<"sessionAdmissions">; customerId: Id<"customers"> },
+  ticketId: Id<"tickets">, { textMessageId, files: sent }: SentWith, by: { sessionId: Id<"sessionAdmissions">; customerId: Id<"customers"> },
 ): Promise<boolean> {
+  // Words can wait a day for a tap. What was taken back meanwhile is neither copied nor counted.
+  const files = [];
+  for (const file of sent) if (!await unsent(ctx, bot._id, chat.lineChatId, file.messageId)) files.push(file);
   if (!files.length) return false;
   const photos = legacyMediaEnabled() ? files.filter(file => file.type === "image") : [];
   await leaveOut(ctx, ticketId, files.length - photos.length);
@@ -46,15 +49,16 @@ export async function planFiles(
   return photos.length < files.length;
 }
 
-/** Either webhook reader may be the one that saw it withdrawn. */
+/** Either webhook reader may be the one that saw a message withdrawn. */
+async function unsent(ctx: MutationCtx, botId: Id<"lineBots">, lineChatId: string, messageId: string) {
+  return !!(await ctx.db.query("lineAiUnsends").withIndex("by_bot_chat_message", q => q.eq("botId", botId).eq("lineChatId", lineChatId).eq("messageId", messageId)).first()
+    ?? await ctx.db.query("lineTalkEvents").withIndex("by_bot_unsent", q => q.eq("botId", botId).eq("lineChatId", lineChatId).eq("unsent", messageId)).first());
+}
+
+/** The file, or the words it came with, have been taken back. */
 export async function withdrawn(ctx: MutationCtx, copy: Doc<"lineFileCopies">, messageId: string) {
   const chat = await ctx.db.get(copy.chatId);
-  if (!chat) return true;
-  for (const id of [copy.textMessageId, messageId]) {
-    if (await ctx.db.query("lineAiUnsends").withIndex("by_bot_chat_message", q => q.eq("botId", copy.botId).eq("lineChatId", chat.lineChatId).eq("messageId", id)).first()
-      || await ctx.db.query("lineTalkEvents").withIndex("by_bot_unsent", q => q.eq("botId", copy.botId).eq("lineChatId", chat.lineChatId).eq("unsent", id)).first()) return true;
-  }
-  return false;
+  return !chat || await unsent(ctx, copy.botId, chat.lineChatId, copy.textMessageId) || await unsent(ctx, copy.botId, chat.lineChatId, messageId);
 }
 
 /** The Ticket a file may still go on: the same chat, still joined the same way, which may still hear of it. */

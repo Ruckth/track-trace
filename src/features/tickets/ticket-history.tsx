@@ -9,10 +9,15 @@ import { clockOptions } from "@/lib/language";
 import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
 import type { Ticket } from "@/lib/types";
 import { useTicketActivity, useTicketTags } from "./adapter";
+import { useAgreements } from "./adapters/agreements";
+import { agreementCopy } from "./agreement-copy";
+import { AgreedPoints } from "./ticket-agreement";
 
-export function TicketHistory({ id, staff, origin, createdAt }: { id: Id<"tickets">; staff: boolean; origin: Ticket["origin"]; createdAt: number }) {
+export function TicketHistory({ id, staff, agreed, origin, createdAt }: { id: Id<"tickets">; staff: boolean; agreed?: boolean; origin: Ticket["origin"]; createdAt: number }) {
   const { t, language, formatDate } = useI18n();
-  const copy = useCopy(ticketHistoryCopy);
+  const copy = useCopy(ticketHistoryCopy), words = useCopy(agreementCopy);
+  // Older agreements stay here when a newer one replaces them.
+  const agreements = useAgreements(id, staff && !!agreed);
   const { ticketActivity, annotationActivity, mediaEnabled } = useTicketActivity(id);
   const includeTags = staff && ticketActivity.results.some(event => event.action === "tags_changed");
   const tags = useTicketTags(includeTags);
@@ -37,6 +42,7 @@ export function TicketHistory({ id, staff, origin, createdAt }: { id: Id<"ticket
   const events = [
     ...ticketActivity.results.filter(event => !paired.has(event._id)).map(event => ({ kind: "ticket" as const, event })),
     ...annotationActivity.results.map(event => ({ kind: "annotation" as const, event })),
+    ...(agreements?.rows ?? []).map(row => ({ kind: "agreement" as const, event: { ...row, createdAt: row.at } })),
   ].sort((a, b) => b.event.createdAt - a.event.createdAt || b.event._creationTime - a.event._creationTime || a.event._id.localeCompare(b.event._id));
 
   const customerWords: Partial<Record<string, string>> = staff ? {} : { created: origin === "customer" ? copy.sentByYou : copy.openedByTeam, edited: copy.textChanged, planned_undone: "" };
@@ -55,12 +61,18 @@ export function TicketHistory({ id, staff, origin, createdAt }: { id: Id<"ticket
             <span className="sr-only">{full.format(timestamp)}</span>
             <span aria-hidden="true">{time.format(timestamp)}</span>
           </time>
+          {entry.kind === "agreement" ? <>
+            <span className="mr-2 text-xs text-muted-foreground">{[copy.customer, "LINE", entry.event.by].filter(Boolean).join(" · ")}</span>
+            <span>{words.written}{entry.event.replaced ? ` · ${words.replaced}` : ""}{entry.event.takenBackAt ? ` · ${words.gone}` : ""}</span>
+            <AgreedPoints points={entry.event.points} />
+          </> : <>
           {staff && <span className="mr-2 text-xs text-muted-foreground">{copy[entry.event.actorRole ?? "unknown"]}
             {entry.kind === "ticket" && entry.event.keyName ? ` · ${copy.key} ${entry.event.keyName}` : ""}
             {entry.kind === "ticket" && entry.event.lineName !== undefined ? [" · LINE", entry.event.lineName].filter(Boolean).join(" · ") : ""}</span>}
           {entry.kind === "ticket"
             ? <TicketActivityEntry event={entry.event} label={customerWords[entry.event.action]} tags={tags} tagsLoading={includeTags && tags === undefined} />
             : <AnnotationActivityEntry event={entry.event} />}
+          </>}
         </li>;
       })}
     </ol> : <p>{t("detailNoHistory")}</p>}

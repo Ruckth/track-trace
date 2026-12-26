@@ -59,6 +59,11 @@ test("an answer that is not in the lists, or cannot be that intent, is never sur
     { intent: "how", answerId: "a1", ref: "POS-0001" }, { intent: "story", ref: "POS-0002", period: "today" }, { intent: "story", period: "today" },
     { intent: "skip" }, { intent: "when" },
   ]) assert.equal(sure(part), true, JSON.stringify(part));
+  // A title for what came back names the new issue, should it be something else. A bad one is only left out.
+  for (const [title, kept] of [["Kitchen printer", "Kitchen printer"], ["a\nb", null], ["x".repeat(81), null]] as const) {
+    const again = checkLineChoice(JSON.stringify(full({ intent: "again", ref: "POS-0002", title, summary: "s" })), input);
+    assert.deepEqual(again, full({ intent: "again", ref: "POS-0002", title: kept }));
+  }
   // What does not belong to the intent is dropped unread.
   assert.deepEqual(checkLineChoice(JSON.stringify(full({ intent: "add", ref: "POS-0001", title: "t", summary: "s", points: ["p"] })), input),
     full({ intent: "add", ref: "POS-0001" }));
