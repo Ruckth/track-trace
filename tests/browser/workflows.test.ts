@@ -897,6 +897,7 @@ for (const language of ["en", "th"] as const) {
             "cancellation:pending": 4, "cancellation:running": 2, "cancellation:completed": 12, "cancellation:failed": 1, "cancellation:superseded": 0,
             "intent_expiry:pending": 3, "intent_expiry:running": 1, "intent_expiry:completed": 8, "intent_expiry:failed": 0, "intent_expiry:superseded": 0,
             "ticket_purge:pending": 1, "ticket_purge:running": 1, "ticket_purge:completed": 3, "ticket_purge:failed": 1, "ticket_purge:superseded": 2,
+            "chat_pictures:pending": 128, "chat_pictures:completed": 1024,
           };
           const byView = {
             failed: [
@@ -930,6 +931,7 @@ for (const language of ["en", "th"] as const) {
       await dialog.getByText(`${s.healthMissing(s.storageLabel)} ${s.storageEffect(false)}`, { exact: true }).waitFor();
       await dialog.locator("summary").filter({ hasText: copy(language, "healthCounts") }).click();
       await table.waitFor();
+      await table.getByRole("rowheader", { name: language === "en" ? "LINE pictures" : "รูปใน LINE", exact: true }).waitFor();
 
       for (const viewport of [
         { width: 320, height: 568 },
@@ -963,8 +965,12 @@ for (const language of ["en", "th"] as const) {
         assert.ok(layout.tableOverflow <= 0, `${language} ${viewport.width}px: table wrapper overflow ${layout.tableOverflow}`);
         assert.ok(layout.cellsBeyondDialog <= 1, `${language} ${viewport.width}px: cell extends past dialog by ${layout.cellsBeyondDialog}`);
         assert.equal(layout.columnHeaders, 6);
-        assert.equal(layout.rowHeaders, 4, "three job kinds and their total");
-        assert.equal(layout.cells, 20);
+        assert.equal(layout.rowHeaders, 5, "four job kinds and their total");
+        assert.equal(layout.cells, 25);
+        if (viewport.width === 320 && process.env.STAFF_SHOTS) {
+          await table.scrollIntoViewIfNeeded();
+          await f.page.screenshot({ path: `${process.env.STAFF_SHOTS}/health-320-${language}.png` });
+        }
       }
 
       // All diagnostic views fit above the fold with full phone targets.

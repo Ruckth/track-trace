@@ -8,6 +8,7 @@ import type { Closing } from "./ticket-closing";
 export type LineLocale = "th" | "en";
 type Action = { type: "postback"; label: string; data: string; displayText: string } | { type: "uri"; label: string; uri: string };
 type Part =
+  | { type: "image"; url: string; size: "full"; aspectRatio: string; aspectMode: "fit"; margin?: "md"; flex?: number; action?: Action }
   | { type: "text"; text: string; wrap?: true; size?: "xs" | "sm" | "md"; weight?: "bold"; color?: string; align?: "center"; margin?: "sm" | "md"; action?: Action }
   | { type: "box"; layout: "vertical" | "horizontal"; contents: Part[]; spacing?: "sm"; margin?: "md"; flex?: number;
     borderWidth?: "1px"; borderColor?: string; cornerRadius?: "8px"; paddingAll?: "10px"; justifyContent?: "center"; action?: Action };
@@ -29,6 +30,8 @@ const enPlanned = {
   noDayNow: "No day is set right now.", noDay: "No day is set yet.", toldTeam: "I’ve told the team.",
   dayPassed: (day: string) => `It was planned for ${day}. No new day is set yet.`, listDay: (day: string) => `planned for ${day}`,
 };
+/** Pictures, guides and prices. */
+const enPictures = { priceReady: "We have a price for you", priceAccepted: "Price accepted. We’ll start." };
 /** Catch me up, and replies to the bot. */
 const enStory = {
   thisWeek: (days: string) => `This week, ${days}`, lastWeek: (days: string) => `Last week, ${days}`,
@@ -42,6 +45,7 @@ const enStory = {
 const en = {
   ...enPlanned,
   ...enStory,
+  ...enPictures,
   working: "We’re on it", waiting: "Your turn", sent: "Sent", done: "Fixed",
   isItFixed: "We fixed this. Does it work now?", fixedYes: "Yes, it works", fixedNo: "Not yet",
   yes: "Yes", no: "No", unsure: "Not sure",
@@ -62,6 +66,7 @@ const thPlanned: typeof enPlanned = {
   noDayNow: "ตอนนี้ยังไม่มีกำหนดวันเสร็จ", noDay: "ยังไม่ได้กำหนดวันเสร็จ", toldTeam: "แจ้งทีมแล้ว",
   dayPassed: day => `เดิมกำหนดเสร็จ ${day} ยังไม่มีวันใหม่`, listDay: day => `กำหนดเสร็จ ${day}`,
 };
+const thPictures: typeof enPictures = { priceReady: "มีราคาให้คุณดูแล้ว", priceAccepted: "ยืนยันราคาแล้ว ทีมจะเริ่มทำ" };
 const thStory: typeof enStory = {
   thisWeek: days => `สัปดาห์นี้ ${days}`, lastWeek: days => `สัปดาห์ที่แล้ว ${days}`,
   quietThisWeek: "สัปดาห์นี้ยังไม่มีความคืบหน้า", quietLastWeek: "สัปดาห์ที่แล้วไม่มีความคืบหน้า",
@@ -74,6 +79,7 @@ const thStory: typeof enStory = {
 const th: typeof en = {
   ...thPlanned,
   ...thStory,
+  ...thPictures,
   working: "ทีมกำลังดูแล", waiting: "รอคุณตอบ", sent: "ส่งแล้ว", done: "แก้ไขแล้ว",
   isItFixed: "ทีมแก้ไขแล้ว ใช้ได้แล้วไหม", fixedYes: "ได้แล้ว", fixedNo: "ยังไม่ได้",
   yes: "ใช่", no: "ไม่ใช่", unsure: "ไม่แน่ใจ",
@@ -146,11 +152,40 @@ export const choiceName = (question: AskQuestion, choice: string, texts: LineTex
   return option ? optionLabel(option, texts) : choice === ASK_UNSURE ? texts.unsure : undefined;
 };
 
-/** `priced`: it belongs to a page with a price. Everyone in the chat reads along, so its words stay in the app. */
-export function askMessage(texts: LineTexts, issue: Issue, ask: { id: string; sentAt: number; title: string; questions: AskQuestion[]; priced?: boolean }, link?: string): LineMessage {
-  const question = ask.priced ? undefined : tappable(ask.questions), head = small(heading(issue)), count = texts.questions(ask.questions.length);
-  if (!question) return bubble(`${issue.reference} · ${ask.priced ? count : ask.title}`, [head, ...(ask.priced ? [strong(count)] : [strong(ask.title), small(count)]),
-    ...(link ? [{ type: "box" as const, layout: "vertical" as const, margin: "md" as const, contents: [button(texts.answer, { type: "uri", label: texts.answer, uri: link }, undefined, true)] }] : [])]);
+/** A button that opens the app or a page. */
+const opener = (label: string, uri: string | undefined): Part[] =>
+  uri ? [{ type: "box", layout: "vertical", margin: "md", contents: [button(label, { type: "uri", label, uri }, undefined, true)] }] : [];
+
+/** An open copy of a picture somebody chose (shared/chat-picture.ts). */
+export type ChatImage = { url: string; width: number; height: number };
+/** Phone screens stand side by side; anything wider gets the whole width. Nothing is cut off. */
+function pictureParts(pictures: ChatImage[], action?: (picture: ChatImage) => Action): Part[] {
+  if (!pictures.length) return [];
+  const beside = pictures.length > 1 && pictures.every(picture => picture.height > picture.width);
+  const image = ({ url, width, height }: ChatImage, index: number): Part => ({
+    type: "image", url, size: "full", aspectRatio: `${width}:${Math.min(height, beside ? width * 3 : Math.round(width * 4 / 3))}`, aspectMode: "fit",
+    ...(beside ? { flex: 1 } : index ? { margin: "md" as const } : {}), ...(action ? { action: action({ url, width, height }) } : {}),
+  });
+  return [{ type: "box", layout: beside ? "horizontal" : "vertical", margin: "md", ...(beside ? { spacing: "sm" as const } : {}), contents: pictures.map(image) }];
+}
+
+/** A shared page: its title, up to three of its pictures and Open. */
+export function pageMessage(texts: LineTexts, issue: Issue, title: string, pictures: ChatImage[], link: string): LineMessage {
+  return bubble(`${issue.reference} · ${title}`, [small(heading(issue)), strong(title),
+    ...pictureParts(pictures, () => ({ type: "uri", label: texts.open, uri: link })), ...opener(texts.open, link)]);
+}
+
+/**
+ * Anything about a page with a price. Everyone in the chat reads along, so neither the
+ * amount nor any word of the page is here: its owner opens it signed in.
+ */
+export function priceMessage(texts: LineTexts, issue: Issue, link?: string): LineMessage {
+  return bubble(`${issue.reference} · ${texts.priceReady}`, [small(heading(issue)), strong(texts.priceReady), ...opener(texts.open, link)]);
+}
+
+export function askMessage(texts: LineTexts, issue: Issue, ask: { id: string; sentAt: number; title: string; questions: AskQuestion[] }, link?: string): LineMessage {
+  const question = tappable(ask.questions), head = small(heading(issue)), count = texts.questions(ask.questions.length);
+  if (!question) return bubble(`${issue.reference} · ${ask.title}`, [head, strong(ask.title), small(count), ...opener(texts.answer, link)]);
   const tap = (choice: string) => tapAction(issue, choiceName(question, choice, texts)!, { kind: "ask", id: ask.id, version: ask.sentAt, choice });
   // Two short answers stand side by side.
   const pair = question.options.length === 2 && question.options.every(option => !option.hint && optionLabel(option, texts).length <= 12);
@@ -169,13 +204,15 @@ export function askMessage(texts: LineTexts, issue: Issue, ask: { id: string; se
  * `eventId` names this fix, so an old button cannot speak for a later one.
  * Without it nobody is asked whether it works.
  */
-export function fixedMessage(texts: LineTexts, issue: Issue, eventId?: string, closing?: Closing): LineMessage {
+export function fixedMessage(texts: LineTexts, issue: Issue, eventId?: string, closing?: Closing, pictures: ChatImage[] = []): LineMessage {
   const tap = (fixed: boolean) => { const label = fixed ? texts.fixedYes : texts.fixedNo; return button(label, tapAction(issue, label, { kind: "fixed", id: eventId!, fixed }), undefined, true); };
   const lines: Part[] = closing ? [strong(texts.done, GREEN), ...(["problem", "changed", "todo"] as const).flatMap((key): Part[] => closing[key]
     ? [{ type: "box", layout: "vertical", margin: "md", contents: [small(texts[key]), { type: "text", text: closing[key], size: "sm", color: INK, wrap: true }] }] : [])] : [];
   const question: Part[] = eventId ? [closing ? { ...strong(texts.worksNow), margin: "md" } : strong(texts.isItFixed, GREEN),
     { type: "box", layout: "horizontal", spacing: "sm", margin: "md", contents: [tap(true), tap(false)] }] : [];
-  return bubble(`${issue.reference} · ${closing ? `${texts.done}: ${closing.changed}` : texts.isItFixed}`, [small(heading(issue)), ...lines, ...question]);
+  // A tap on a photo shows it large.
+  const photos = pictureParts(pictures, picture => ({ type: "uri", label: texts.open, uri: picture.url }));
+  return bubble(`${issue.reference} · ${closing ? `${texts.done}: ${closing.changed}` : texts.isItFixed}`, [small(heading(issue)), ...lines, ...photos, ...question]);
 }
 
 /** `day`: already in words. Left out when none is set, or it has passed. */

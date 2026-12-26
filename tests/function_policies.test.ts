@@ -77,6 +77,7 @@ test("HTTP routes cannot hide an untagged handler inside the router", () => {
     "http.ts:DELETE /mcp: missing manifest route",
     "http.ts:GET /bypass: untagged HTTP route",
     "http.ts:GET /mcp: missing manifest route",
+    "http.ts:GET /v1/chat-pictures/*: missing manifest route",
     "http.ts:GET /v1/line-capture/media/*: missing manifest route",
     "http.ts:GET /v1/media-views/*: missing manifest route",
     "http.ts:GET /v1/page-views/*: missing manifest route", "http.ts:GET /v1/tickets/*: missing manifest route",
@@ -95,6 +96,7 @@ test("a tagged doctor handler cannot be mounted at another method or path", () =
   assert.deepEqual(routeViolations("http.ts", router).sort(), [
     "http.ts:DELETE /mcp: missing manifest route",
     "http.ts:GET /mcp: missing manifest route",
+    "http.ts:GET /v1/chat-pictures/*: missing manifest route",
     "http.ts:GET /v1/line-capture/media/*: missing manifest route",
     "http.ts:GET /v1/media-views/*: missing manifest route",
     "http.ts:GET /v1/page-views/*: missing manifest route", "http.ts:GET /v1/tickets/*: missing manifest route",
@@ -118,6 +120,7 @@ test("HTTP routes are enumerated: page serving cannot be relabelled, widened or 
     "http.ts:DELETE /mcp: missing manifest route",
     "http.ts:GET /mcp: missing manifest route",
     "http.ts:GET /p/*: unexpected HTTP policy http:convex-auth:pages:publish",
+    "http.ts:GET /v1/chat-pictures/*: missing manifest route",
     "http.ts:GET /v1/line-capture/media/*: missing manifest route",
     "http.ts:GET /v1/media-views/*: missing manifest route",
     "http.ts:GET /v1/page-views/*: missing manifest route", "http.ts:GET /v1/tickets/*: missing manifest route",
