@@ -23,7 +23,6 @@ import type * as authz from "../authz.js";
 import type * as clerk_profile from "../clerk_profile.js";
 import type * as conversations from "../conversations.js";
 import type * as crons from "../crons.js";
-import type * as customer_queue_migration from "../customer_queue_migration.js";
 import type * as domain_agent from "../domain/agent.js";
 import type * as domain_ask_hooks from "../domain/ask_hooks.js";
 import type * as domain_asks from "../domain/asks.js";
@@ -157,7 +156,6 @@ declare const fullApi: ApiFromModules<{
   clerk_profile: typeof clerk_profile;
   conversations: typeof conversations;
   crons: typeof crons;
-  customer_queue_migration: typeof customer_queue_migration;
   "domain/agent": typeof domain_agent;
   "domain/ask_hooks": typeof domain_ask_hooks;
   "domain/asks": typeof domain_asks;

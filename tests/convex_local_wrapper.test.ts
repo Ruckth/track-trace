@@ -109,7 +109,7 @@ fs.writeFileSync(".env.local", "CLI_CHANGED_SETTINGS=true");
     assert.equal(readFileSync(join(dir, ".env.local"), "utf8"), settings);
     assert.equal(existsSync(join(dir, ".env.local.shared-backup")), false);
     for (const key of ["CONVEX_DEPLOY_KEY", "CONVEX_DEPLOYMENT_TOKEN", "CONVEX_SELF_HOSTED_URL"]) {
-      writeFileSync(join(dir, ".env.convex-local"), `CONVEX_DEPLOYMENT=anonymous:anonymous-track-ease-pos\n${key}=never\n`);
+      writeFileSync(join(dir, ".env.convex-local"), `CONVEX_DEPLOYMENT=anonymous:anonymous-agent\n${key}=never\n`);
       const refused = spawnSync(process.execPath, [wrapper, "dev"], { cwd: dir, encoding: "utf8" });
       assert.equal(refused.status, 4);
       assert.equal(existsSync(join(dir, "invocation.json")), false);
@@ -157,7 +157,6 @@ test("local wrapper uses the checkout's anonymous deployment identity after agen
     mkdirSync(join(dir, "bin"));
     mkdirSync(join(dir, ".convex/local/default"), { recursive: true });
     writeFileSync(join(dir, ".convex/local/default/config.json"), JSON.stringify({ deploymentName: "anonymous-agent" }));
-    writeFileSync(join(dir, ".env.convex-local"), "CONVEX_DEPLOYMENT=anonymous:anonymous-track-ease-pos\n");
     writeFileSync(join(dir, "bin/convex"), `#!${process.execPath}
 const fs = require("node:fs");
 const selected = fs.readFileSync(".env.convex-local", "utf8").trim();

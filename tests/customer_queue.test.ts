@@ -147,27 +147,21 @@ test("the server's matches come below the ones already on screen, which stay whe
   assert.deepEqual(addMatches([], [c, a]), [c, a]);
 });
 
-test("customer queue page arguments subscribe directly per group with zero readiness gating", () => {
+test("customer queue page arguments subscribe directly per group", () => {
   const projectId = "project" as Id<"projects">;
   assert.equal(customerQueuePageArgs(undefined, "active", true), "skip");
   assert.equal(customerQueuePageArgs(projectId, "active", false), "skip");
   assert.deepEqual(customerQueuePageArgs(projectId, "active", true), { projectId, lifecycle: "active", customerGroup: "active" });
   assert.deepEqual(customerQueuePageArgs(projectId, "waiting", true), { projectId, lifecycle: "active", customerGroup: "waiting" });
   assert.deepEqual(customerQueuePageArgs(projectId, "done", true), { projectId, lifecycle: "active", customerGroup: "done" });
-  for (const group of ["active", "waiting", "done"] as const) {
-    const args = customerQueuePageArgs(projectId, group, true);
-    assert.ok(args !== "skip" && !("legacyCustomerGroup" in args));
-  }
 });
 
-test("customer queue adapter subscribes directly to pageTickets without readiness calls", () => {
+test("customer queue adapter mounts one pageTickets subscription", () => {
   const source = readFileSync(resolve(import.meta.dirname, "../src/features/tickets/adapter.ts"), "utf8");
   const start = source.indexOf("export function useCustomerTickets");
   const end = source.indexOf("\nexport function ", start + 1);
   assert.ok(start >= 0 && end > start, "useCustomerTickets function block must exist");
   const body = source.slice(start, end);
-  assert.equal(body.includes("customerQueueIndexReady"), false, "useCustomerTickets must not invoke customerQueueIndexReady");
-  assert.equal(body.includes("legacyCustomerGroup"), false, "useCustomerTickets must not gate on legacyCustomerGroup");
   assert.equal((body.match(/usePaginatedQuery\(/g) ?? []).length, 1, "useCustomerTickets must mount one pageTickets subscription");
   assert.equal((body.match(/useQuery\(/g) ?? []).length, 0, "useCustomerTickets must not mount extra useQuery calls");
 });

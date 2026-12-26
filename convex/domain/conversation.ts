@@ -61,10 +61,6 @@ const linkKey = (link: StoredLink | undefined) => !link ? "" : link.kind === "ex
 
 const sameKeys = (a: string[] | undefined, b: string[]) => (a ?? []).length === b.length && b.every((key, i) => a![i] === key);
 
-/** Staff messages default to requesting a reply, as legacy clients expect. */
-const effectiveRequestReply = (row: Pick<Message, "role" | "requestReply">) =>
-  row.role === "staff" ? row.requestReply ?? true : undefined;
-
 function hydrateEvidence(ticket: Doc<"tickets">, evidence: StoredEvidence | undefined, legacyAccess: boolean): HydratedEvidence | undefined {
   if (!evidence || !legacyAccess) return undefined;
   if (evidence.kind === "media") {
@@ -134,7 +130,6 @@ export const pageMessages = queryOperation({
       } : undefined;
       const link = await hydrateLink(ctx, ticket._id, row.link, legacyAccess, ctx.actor.role);
       const evidence = hydrateEvidence(ticket, row.evidence, legacyAccess);
-      const requestReply = effectiveRequestReply(row);
       return {
         _id: row._id, _creationTime: row._creationTime, role: row.role, body: hidden(ask) ? "" : row.body,
         ...(key ? { keyName: key } : {}),
@@ -144,7 +139,7 @@ export const pageMessages = queryOperation({
         ...(link ? { link } : {}),
         ...(evidence ? { evidence } : {}),
         media: (row.mediaKeys ?? []).flatMap(key => mediaByKey.get(key) ?? []),
-        ...(requestReply === undefined ? {} : { requestReply }),
+        ...(row.requestReply === undefined ? {} : { requestReply: row.requestReply }),
       };
     }));
     return { ...result, page };
@@ -165,7 +160,7 @@ export async function recentMessages(ctx: QueryCtx, ticket: Doc<"tickets">, limi
       role: row.role, body: row.body, at: row._creationTime,
       ...(link?.url ? { link: link.url } : {}),
       ...(files.length ? { files } : {}),
-      ...(effectiveRequestReply(row) ? { asked: true as const } : {}),
+      ...(row.requestReply ? { asked: true as const } : {}),
     };
   }));
   return { messages, hasMore: rows.length > limit };
@@ -237,7 +232,7 @@ export const sendMessage = mutationOperation({
     const previous = await messageSentBy(ctx, args.id, requestId);
     if (previous) {
       if (previous.role !== actor.role || previous.customerId !== actor.customerId || previous.staffId !== actor.staffId
-        || previous.body !== body || previous.inReplyTo !== args.inReplyTo || effectiveRequestReply(previous) !== requestReply
+        || previous.body !== body || previous.inReplyTo !== args.inReplyTo || previous.requestReply !== requestReply
         || linkKey(previous.link) !== linkKey(link) || messageEvidenceKey(previous.evidence) !== messageEvidenceKey(evidence)
         || !sameKeys(previous.mediaKeys, mediaKeys)
         || previous.answerVersion !== answerVersion || previous.answerRequest !== args.answerRequest || previous.uploadIntentId !== args.uploadIntentId) throw new Error("REQUEST_ID_CONFLICT");
@@ -252,19 +247,13 @@ export const sendMessage = mutationOperation({
     const replyTarget = args.inReplyTo && await ctx.db.get(args.inReplyTo);
     if (args.inReplyTo && (!replyTarget || replyTarget.ticketId !== ticket._id)) throw new Error("INVALID_INPUT");
     const expectsAnswer = actor.role === "customer" && expectsPlainAnswer(ticket);
-    if (args.answeringRequest !== undefined && args.answeringRequest !== expectsAnswer) throw new Error("VERSION_CONFLICT");
+    if (Boolean(args.answeringRequest) !== expectsAnswer) throw new Error("VERSION_CONFLICT");
     if (expectsAnswer) {
-      // Older clients submit the Ticket version and may quote a question.
-      // New clients bind to the question independently of any conversation quote.
-      if (args.expectedVersion === undefined) throw new Error("VERSION_CONFLICT");
-      requireCurrentVersion(ticket, args.expectedVersion);
+      // The answer names the question it is for, apart from any message it quotes.
+      requireCurrentVersion(ticket, args.expectedVersion!);
       const request = ticket.latestReply?.awaitingCustomer ? await latestStaffRequest(ctx, args.id) : null;
-      if (args.answeringRequest) {
-        if (args.answerRequest === undefined || args.answerRequest !== (request?._id ?? null)
-          || (ticket.latestReply?.awaitingCustomer && !request)) throw new Error("VERSION_CONFLICT");
-      } else if (request && replyTarget && effectiveRequestReply(replyTarget) && replyTarget._id !== request._id) {
-        throw new Error("VERSION_CONFLICT");
-      }
+      if (args.answerRequest === undefined || args.answerRequest !== (request?._id ?? null)
+        || (ticket.latestReply?.awaitingCustomer && !request)) throw new Error("VERSION_CONFLICT");
     }
     if (link?.kind === "page") {
       if (!await hasLegacyAccess(ctx)) throw new Error("PAGE_UNAVAILABLE");

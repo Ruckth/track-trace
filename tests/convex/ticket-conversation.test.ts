@@ -70,7 +70,6 @@ test("requestReply moves to Waiting atomically for staff only and resolved Ticke
 test("the outstanding question and its answer survive later staff updates", async () => {
   const { t, staff, alice, bob, id, question, page } = await fixture();
   const request = await t.mutation(api.conversations.send, question);
-  await t.run(ctx => ctx.db.patch(request, { requestReply: undefined }));
   for (let index = 0; index < 12; index++) {
     await t.mutation(api.conversations.send, { ...question, body: "Staff update", requestId: `update-${index}`, requestReply: false });
   }

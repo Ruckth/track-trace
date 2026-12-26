@@ -108,7 +108,7 @@ const replyEvent = v.union(v.literal("reply"), v.literal("answers"), v.literal("
 
 const ticketStateValidator = v.object({
   title: v.string(),
-  // Kept only where the text changed; older rows have it on every event.
+  // Kept only where the text changed.
   description: v.optional(v.string()),
   status: ticketStatus,
   urgencyScore: v.optional(v.number()),
@@ -153,9 +153,6 @@ const uploadIntentStatus = v.union(
 const pageTitle = v.union(v.string(), v.object({ th: v.string(), en: v.string() }));
 const pageManifestEntry = v.object({ rasterType: v.optional(v.string()), path: v.string(), size: v.number(), sha256: v.string() });
 
-// Historical attribution and outstanding media reservations keep their original session reference.
-const sessionReference = v.union(v.id("sessionAdmissions"), v.id("sessions"));
-
 export default defineSchema({
   ...lineTables,
   ...lineAiTables,
@@ -183,9 +180,9 @@ export default defineSchema({
     replaced: v.optional(v.array(replyEvent)),
     assignmentEventId: v.optional(v.id("ticketAssignmentEvents")),
     intakeMembership: v.optional(v.id("projectIntakeStaff")), readAt: v.optional(v.number()),
-    projectVisibilityVersion: v.optional(v.number()), visibilityVersion: v.number(),
-    // Pilot epoch and preference generation at insertion; absent outside a pilot or before generations.
-    pilotEpoch: v.optional(v.string()), preferenceGeneration: v.optional(v.number()),
+    projectVisibilityVersion: v.number(), visibilityVersion: v.number(),
+    // Pilot epoch and preference generation at insertion; the epoch is absent outside a pilot.
+    pilotEpoch: v.optional(v.string()), preferenceGeneration: v.number(),
   }).index("by_recipient", ["projectId", "staffId"]).index("by_ticket", ["ticketId"])
     .index("by_recipient_read", ["projectId", "staffId", "readAt"]),
   customerInbox: defineTable({
@@ -194,7 +191,7 @@ export default defineSchema({
     // Absent means a status item, which alone carries `eventId` and `status`.
     kind: v.optional(v.union(v.literal("status"), v.literal("ask"), v.literal("reply"), v.literal("reminder"))),
     askId: v.optional(v.id("customerAsks")), eventId: v.optional(v.id("ticketEvents")),
-    projectVisibilityVersion: v.optional(v.number()), visibilityVersion: v.number(), status: v.optional(ticketStatus),
+    projectVisibilityVersion: v.number(), visibilityVersion: v.number(), status: v.optional(ticketStatus),
     restored: v.boolean(), readAt: v.optional(v.number()),
     pilotEpoch: v.optional(v.string()), preferenceGeneration: v.optional(v.number()),
   }).index("by_member", ["memberId"]).index("by_ticket", ["ticketId"])
@@ -213,7 +210,7 @@ export default defineSchema({
   ...stepTables,
   ticketTags: defineTable({
     name: v.string(), normalizedName: v.string(), color: tagColor,
-    createdBy: sessionReference, createdAt: v.number(),
+    createdBy: v.id("sessionAdmissions"), createdAt: v.number(),
   }).index("by_normalized_name", ["normalizedName"]),
   projects: defineTable({
     name: v.string(),
@@ -241,7 +238,7 @@ export default defineSchema({
     description: v.string(),
     searchText: v.string(),
     status: ticketStatus,
-    customerQueueGroup: v.optional(customerQueueGroup),
+    customerQueueGroup,
     urgencyScore: v.optional(v.number()),
     assignment: v.optional(assignment),
     assigneeStaffId: v.optional(v.string()),
@@ -335,8 +332,6 @@ export default defineSchema({
     .index("by_username", ["username"]),
   pilotRelease: defineTable({
     ticketDisposalDeadline: v.optional(v.number()),
-    // Written by earlier builds; expiry now requires the approved periods in `retention`.
-    identityRetentionApproved: v.optional(v.boolean()),
     retention: v.optional(v.object({
       challengeHours: v.number(), invitationDays: v.number(), attemptDays: v.number(), auditDays: v.number(), inboxDays: v.number(),
     })),
@@ -455,8 +450,8 @@ export default defineSchema({
   ticketTotals: defineTable({
     projectId: v.id("projects"),
     status: ticketStatus,
-    // Optional so rows written before sharding still validate; readers sum them, writers never touch them.
-    shard: v.optional(v.number()),
+    // A change picks one shard at random, so busy Projects do not fight over one row. Readers sum them.
+    shard: v.number(),
     count: v.number(),
   }).index("by_project_status_shard", ["projectId", "status", "shard"]),
   ticketCounters: defineTable({
@@ -467,13 +462,13 @@ export default defineSchema({
   ticketMessages: defineTable({
     ticketId: v.id("tickets"),
     role: actorRole,
-    authorSessionId: sessionReference,
+    authorSessionId: v.id("sessionAdmissions"),
     staffId: v.optional(v.id("staff")),
     customerId: v.optional(v.id("customers")),
     body: v.string(),
     requestId: v.string(),
     inReplyTo: v.optional(v.id("ticketMessages")),
-    // Thread additions; absent on legacy rows. `requestReply` is set only on staff messages.
+    // On every staff message, never on a customer's.
     requestReply: v.optional(v.boolean()),
     answerVersion: v.optional(v.number()),
     answerRequest: v.optional(v.union(v.id("ticketMessages"), v.null())),
@@ -491,7 +486,7 @@ export default defineSchema({
     action: ticketEventAction,
     before: v.optional(ticketStateValidator),
     after: v.optional(ticketStateValidator),
-    sessionId: sessionReference,
+    sessionId: v.id("sessionAdmissions"),
     createdVia: v.optional(ticketCreatedVia),
     actorRole: actorRole,
     actorCustomerId: v.optional(v.id("customers")),
@@ -507,7 +502,7 @@ export default defineSchema({
     action: annotationEventAction,
     before: v.optional(annotationValidator),
     after: v.optional(annotationValidator),
-    sessionId: sessionReference,
+    sessionId: v.id("sessionAdmissions"),
     actorRole: actorRole,
     actorCustomerId: v.optional(v.id("customers")),
     actorStaffId: v.optional(v.id("staff")),
@@ -581,7 +576,7 @@ export default defineSchema({
     actorRole,
     actorCustomerId: v.optional(v.id("customers")),
     actorStaffId: v.optional(v.id("staff")),
-    sessionId: sessionReference,
+    sessionId: v.id("sessionAdmissions"),
     // Who opens it. Only a page anyone with the link may open has a share key; that is the absent value.
     audience: v.optional(v.union(v.literal("staff"), v.literal("customer"))),
     // Drawn from one content file (docs/page-templates.md). Absent: an HTML page.
@@ -630,7 +625,7 @@ export default defineSchema({
     .index("by_reclaim", ["reclaimAfter"])
     .index("by_write_check", ["writeCheckAt"]),
   uploadIntents: defineTable({
-    sessionId: sessionReference,
+    sessionId: v.id("sessionAdmissions"),
     secret: v.string(),
     idempotencyKey: v.string(),
     expectedFiles: v.array(pendingFileValidator),

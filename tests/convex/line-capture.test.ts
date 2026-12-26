@@ -105,7 +105,7 @@ async function setup() {
   async function ticket(project: Id<"projects">, key: string, number: number) {
     return t.run(({ db }) => db.insert("tickets", {
       projectId: project, projectKey: key, title: `Existing ${number}`, description: "d", searchText: "Existing",
-      status: "new", ticketNumber: number, media: [], annotations: [], version: 3, lifecycle: "active",
+      status: "new", customerQueueGroup: "active", ticketNumber: number, media: [], annotations: [], version: 3, lifecycle: "active",
       origin: "staff", createdAt: now, updatedAt: now,
     }));
   }
@@ -346,7 +346,7 @@ test("capture is the single writer: open AI review work blocks the switch and le
   };
   const aiIntake = await f.t.run(({ db }) => db.insert("lineAiIntakes", { ...intakeFields, state: "draft" }));
   const draft = await f.t.run(({ db }) => db.insert("lineAiDrafts", {
-    intakeId: aiIntake, projectId: f.projectId, state: "review", connectionRevision: 0, createdAt: now, expiresAt: now + 60_000,
+    intakeId: aiIntake, projectId: f.projectId, state: "review", connectionRevision: 0, authorizationRevision: 0, createdAt: now, expiresAt: now + 60_000,
     suggestion: { intent: "clarify", title: null, description: null, ticketNumber: null, reply: null, evidence: [] },
   }));
   await expect(f.t.mutation(capture.setProjectCapture, { token: f.token, projectId: f.projectId, enabled: true }))

@@ -103,7 +103,7 @@ export async function customerInboxReader(ctx: Reader, member: Doc<"projectMembe
       || item.pilotEpoch !== epoch || item._creationTime < Date.now() - inboxRetentionMs
       || ((item.kind ?? "status") === "status"
         && (member.statusInboxEnabled === false || (item.preferenceGeneration ?? 0) !== (member.statusInboxGeneration ?? 0)))
-      || (project.inboxVisibilityVersion ?? 0) !== (item.projectVisibilityVersion ?? 0)) return null;
+      || (project.inboxVisibilityVersion ?? 0) !== item.projectVisibilityVersion) return null;
     const ticket = await ctx.db.get(item.ticketId);
     if (!ticket || ticket.lifecycle !== "active" || ticket.ownerCustomerId !== member.customerId ||
       ticket.projectId !== member.projectId || (ticket.inboxVisibilityVersion ?? 0) !== item.visibilityVersion) return null;

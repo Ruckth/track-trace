@@ -185,8 +185,8 @@ export async function staffInboxReader(ctx: Reader, projectId: Id<"projects">, s
   return async (item: Doc<"staffInbox">) => {
     if (!project || item.staffId !== staffId || item.projectId !== projectId || item.pilotEpoch !== epoch
       || item._creationTime < Date.now() - inboxRetentionMs
-      || !categoryEnabled(preference, item.category) || (item.preferenceGeneration ?? 0) !== generation(preference, item.category)
-      || (item.projectVisibilityVersion ?? 0) !== (project.inboxVisibilityVersion ?? 0)) return null;
+      || !categoryEnabled(preference, item.category) || item.preferenceGeneration !== generation(preference, item.category)
+      || item.projectVisibilityVersion !== (project.inboxVisibilityVersion ?? 0)) return null;
     // A reply item delivered through the intake team stays tied to that membership row.
     if (item.category === "intake" || item.intakeMembership) {
       const member = item.intakeMembership && await ctx.db.get(item.intakeMembership);

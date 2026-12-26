@@ -1,8 +1,7 @@
-import { useId, type ReactNode, type Ref } from "react";
+import type { ReactNode, Ref } from "react";
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { Filter } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Choice } from "@/components/ui/choice";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -40,24 +39,5 @@ export function TicketFilterPopover({ activeCount, children, triggerRef, onClear
         </div>
       </PopoverContent>
     </Popover>
-  );
-}
-
-export function FilterChoices<Value extends string>({ label, options, value, onChange }: {
-  label: string;
-  options: ReadonlyArray<{ value: Value; label: string; count?: number }>;
-  value: Value;
-  onChange: (value: Value) => void;
-}) {
-  const name = useId();
-  return (
-    <fieldset className="min-w-0">
-      <legend className="mb-1 text-control font-medium">{label}</legend>
-      {options.map(option => (
-        <Choice key={option.value} type="radio" className="px-2 hover:bg-muted has-[:checked]:font-semibold" name={name} value={option.value}
-          checked={value === option.value} onChange={() => onChange(option.value)}
-          detail={option.count === undefined ? undefined : `(${option.count})`}>{option.label}</Choice>
-      ))}
-    </fieldset>
   );
 }

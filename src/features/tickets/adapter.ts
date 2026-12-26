@@ -77,10 +77,8 @@ const WAITING_BOUND = 100;
 
 export function useCustomerTickets(projectId: Id<"projects"> | undefined, group: CustomerQueueGroup, enabled = true) {
   const page = usePaginatedQuery(api.tickets.pageTickets, customerQueuePageArgs(projectId, group, enabled), { initialNumItems: 20 });
-  // If a rollout compatibility scan crosses only nonmatching unbackfilled rows
-  // within one read budget, continue until the first match or exhaustion.
-  // Indexed groups never hit this path: empty groups return Exhausted and
-  // non-empty sparse groups return matches on the first page.
+  // A loaded page keeps its end. When every issue on it moves to another group it is empty,
+  // though more may follow, so load on until the first issue or the end.
   const scanning = page.results.length === 0
     && (page.status === "CanLoadMore" || page.status === "LoadingMore");
   const { loadMore, status, results } = page;

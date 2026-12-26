@@ -383,7 +383,7 @@ test("signed unsends scrub drafts and invalidate leases with intake and scheduli
       await db.insert("lineAiDrafts", {
         intakeId: intake._id, projectId: intake.projectId, state: "review",
         suggestion: { intent: "create", title: "Derived title", description: "Derived detail", ticketNumber: null, reply: null, evidence: [] },
-        connectionRevision: intake.connectionRevision, createdAt: now, expiresAt: intake.expiresAt,
+        connectionRevision: intake.connectionRevision, authorizationRevision: 0, createdAt: now, expiresAt: intake.expiresAt,
       });
     }
   });

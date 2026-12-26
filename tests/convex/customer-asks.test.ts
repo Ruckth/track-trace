@@ -580,15 +580,6 @@ test("queue groups follow every customer state, with and without the backfill", 
   await f.t.mutation(api.asks.confirmFixed, { token: TOKEN.customer, ticketId: fixed, fixed: true, expectedVersion: 1 });
   const expected = { waiting: [asked, open], done: [fixed], active: [f.ticketId] };
   for (const name of ["waiting", "done", "active"] as const) expect(await f.group(name)).toEqual(expected[name]);
-
-  // Rows without a stored group are filtered with the same meaning, then the backfill restores it.
-  await f.t.run(async ctx => {
-    for (const row of await ctx.db.query("tickets").collect()) await ctx.db.patch(row._id, { customerQueueGroup: undefined });
-  });
-  for (const name of ["waiting", "done", "active"] as const) expect(await f.group(name), name).toEqual(expected[name]);
-  await f.t.mutation(internal.customer_queue_migration.backfill, {});
-  expect(await f.t.query(internal.customer_queue_migration.audit, {})).toMatchObject({ missing: 0, mismatched: 0 });
-  for (const name of ["waiting", "done", "active"] as const) expect(await f.group(name)).toEqual(expected[name]);
 });
 
 test("customer alerts ignore the status preference, collapse unread replies and clear on open", async () => {

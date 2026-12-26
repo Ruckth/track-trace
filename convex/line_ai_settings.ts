@@ -53,7 +53,7 @@ export const disable = ownerMutation({
     // The key is discarded; enabling again requires a new tested key.
     await ctx.db.patch(row._id, {
       enabled: false, keyCipher: undefined, keyHint: undefined, revision: row.revision + 1,
-      authorizationRevision: (row.authorizationRevision ?? 0) + 1,
+      authorizationRevision: row.authorizationRevision + 1,
       updatedAt: Date.now(), updatedBy: editor(ctx),
     });
     return recordConnectionChange(ctx, row._id, "disconnected");
@@ -72,7 +72,7 @@ export const setPaused = ownerMutation({
     if (row.enabled !== paused) return publicLineAiConnection(row);
     await ctx.db.patch(row._id, {
       enabled: !paused, revision: row.revision + 1, updatedAt: Date.now(), updatedBy: editor(ctx),
-      authorizationRevision: (row.authorizationRevision ?? 0) + 1,
+      authorizationRevision: row.authorizationRevision + 1,
     });
     return recordConnectionChange(ctx, row._id, paused ? "paused" : "resumed");
   },
@@ -108,7 +108,7 @@ export const commitTest = internalActorMutation({
       await ctx.db.patch(row._id, next);
       return recordConnectionChange(ctx, row._id, "saved");
     }
-    const connectionId = await ctx.db.insert("lineAiConnections", { projectId, ...next });
+    const connectionId = await ctx.db.insert("lineAiConnections", { projectId, authorizationRevision: 0, ...next });
     return recordConnectionChange(ctx, connectionId, "saved");
   },
 });
