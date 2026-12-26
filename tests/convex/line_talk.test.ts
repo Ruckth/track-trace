@@ -161,6 +161,17 @@ test("a withdrawn question says it is closed, and longer questions open in the a
   const [set] = f.pushed()[1];
   expect(set).toMatchObject({ words: ["POS-0001 Printer offline", "Two things", "2 questions", "Answer"], taps: {} });
   expect(new URL(set.links[0]).searchParams.get("ask")).toBe(draft.id);
+  // LINE's own browser may block the camera, so every link opens in the browser of the phone.
+  expect(new URL(set.links[0]).searchParams.get("openExternalBrowser")).toBe("1");
+
+  vi.setSystemTime(MORNING + HOUR);
+  const { version } = (await f.t.query(api.tickets.getTicket, { token: TOKEN.owner, id }))!;
+  await f.t.mutation(api.conversations.send, { token: TOKEN.owner, id, body: "Please send a photo of the roll", requestId: "photo", requestReply: true, expectedVersion: version });
+  await f.wait(21_000);
+  await f.wait();
+  const written = JSON.stringify(line.pushMessages.mock.calls.at(-1));
+  expect(written).toContain("Please send a photo of the roll");
+  expect(written).toMatch(new RegExp(`customer\\?project=POS&ticket=${id}&openExternalBrowser=1`));
 });
 
 test("a question about a price tells the group only that there is one", async () => {

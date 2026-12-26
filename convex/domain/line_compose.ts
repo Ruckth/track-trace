@@ -37,20 +37,14 @@ export const issueOf = (ticket: Ticket) => ({ reference: formatTicketNumber(tick
 /** The app opens on the issue, for its owner. Without the app's address there is no link. */
 export function customerLink(ticket: Ticket, extra: { ask?: string; page?: string } = {}) {
   const [app] = pageFrames();
-  return app && `${app}/customer?${new URLSearchParams({ project: ticket.projectKey, ticket: ticket._id, ...extra })}`;
+  return app && outsideLine(`${app}/customer?${new URLSearchParams({ project: ticket.projectKey, ticket: ticket._id, ...extra })}`);
 }
 
 /** It belongs to a page with a price, which only the Ticket's customer may see. */
 export const asksAboutPrice = async (ctx: Reader, ask: Doc<"customerAsks">) => !!ask.pageId && (await ctx.db.get(ask.pageId))?.priced === true;
 
-/** A link that leaves LINE's own browser, where its owner is already signed in. */
-const signedInLink = (ticket: Ticket, extra: { ask?: string; page?: string }) => {
-  const link = customerLink(ticket, extra);
-  return link && outsideLine(link);
-};
-
 /** All a chat hears about a page with a price: that there is one, and where its owner sees it. */
-const priceNews = (ticket: Ticket, texts: LineTexts, extra: { ask?: string; page?: string }) => priceMessage(texts, issueOf(ticket), signedInLink(ticket, extra));
+const priceNews = (ticket: Ticket, texts: LineTexts, extra: { ask?: string; page?: string }) => priceMessage(texts, issueOf(ticket), customerLink(ticket, extra));
 
 export async function askNews(ctx: Reader, ticket: Ticket, ask: Doc<"customerAsks">, texts: LineTexts) {
   if (await asksAboutPrice(ctx, ask)) return priceNews(ticket, texts, { ask: ask._id });
@@ -59,7 +53,7 @@ export async function askNews(ctx: Reader, ticket: Ticket, ask: Doc<"customerAsk
 
 /** What a shared page looks like in the chat. Its owner signs in, unless anyone with the link may open it. */
 async function pageNews(ctx: Reader, ticket: Ticket, page: Doc<"ticketPages">, locale: LineLocale) {
-  const open = pageLink(page), link = page.audience === undefined ? open && outsideLine(open) : signedInLink(ticket, { page: page._id });
+  const open = pageLink(page), link = page.audience === undefined ? open && outsideLine(open) : customerLink(ticket, { page: page._id });
   const title = typeof page.title === "string" ? page.title : page.title?.[locale];
   return link && title ? pageMessage(lineTexts[locale], issueOf(ticket), title, await pageImages(ctx, page._id), link) : undefined;
 }
