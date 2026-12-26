@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { yesNoQuestions, type AskQuestion } from "../shared/customer-asks";
 import {
-  askMessage, asksWhatIsOpen, awakeAt, fixedMessage, heading, lineStatus, lineTexts, openIssues, readTap, textMessage, type LineMessage,
+  askMessage, asksWhatIsOpen, awakeAt, bangkokClock, fixedMessage, heading, lineStatus, lineTexts, noticeMessage, openIssues, readTap, textMessage, type LineMessage,
 } from "../shared/line-messages";
 
 const issue = { reference: "POS-0042", title: "Printer offline" };
@@ -80,4 +80,16 @@ test("customers read about issues, in their own language", () => {
   for (const text of words(lineTexts.th)) assert.match(text, /[ก-๙]/);
   assert.equal(lineStatus("acknowledged"), lineStatus("in_progress"));
   assert.equal(heading({ ...issue, title: "x".repeat(200) }).length, "POS-0042 ".length + 80);
+});
+
+test("news for many groups promises the next news in Bangkok time, with the day when it is not today", () => {
+  const at = (day: number, hour: number, minute = 0) => Date.UTC(2026, 10, day, hour - 7, minute), now = at(20, 14, 5);
+  assert.equal(bangkokClock("14:30", now), at(20, 14, 30));
+  assert.equal(bangkokClock("09:00", now), at(21, 9));
+  const said = (locale: "en" | "th", nextAt?: number) => (noticeMessage(locale, "Slow.", nextAt, now) as { text: string }).text;
+  assert.equal(said("en", at(20, 14, 30)), "Slow.\nNext news at 14:30.");
+  assert.equal(said("th", at(20, 14, 30)), "Slow.\nจะแจ้งอีกครั้ง 14:30 น.");
+  assert.match(said("en", at(21, 9)), /^Slow\.\nNext news at 21 Nov,? (at )?09:00\.$/);
+  // No promise, or one that has passed, adds nothing.
+  for (const nextAt of [undefined, at(20, 14)]) assert.equal(said("en", nextAt), "Slow.");
 });

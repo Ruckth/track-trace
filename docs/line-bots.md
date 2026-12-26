@@ -34,6 +34,18 @@ From 1 February 2027, reply tokens in Thailand need a registration through a LIN
 
 To try it locally, set `LINE_TALK_ENABLED` to `true` with `pnpm convex:local env set`, approve the fixture chat, and connect a Ticket with `pnpm convex:local run line_local:link '{"ticketId":"..."}'`. The fixture bot takes every message without sending it. `tests/convex/line_talk.test.ts` plays whole conversations.
 
+## News for many groups
+
+One piece of news for many chats of a Project, such as “Card payments are slow in all shops” or planned work. It needs `LINE_TALK_ENABLED=true` and uses no AI. The rules are in `convex/domain/line_notices.ts`, the staff functions in `convex/line_notices.ts`.
+
+- On the Project’s **LINE** page, **Write to groups** lists the chats it can reach: approved, not left, on an active bot, with **Send news to this group** on. All are ticked at first. The text is asked for in the languages that the ticked bots use; a missing one stops the send.
+- LINE counts a push once for every person in a chat. The group sizes and each bot’s quota are read from LINE before the count is shown, again when **Send** is pressed, and again when sending starts. When one bot’s month cannot take everybody, nothing starts.
+- A notice waits 10 seconds with **Undo**. From 21:00 to 8:00 in Bangkok staff choose between now and 8:00, and can take it back until it goes.
+- **Next news at** (problems only, Thailand time) adds “Next news at 14:30.” under the text. When that time passes and the notice has neither ended nor been followed by a later notice about a problem to one of the same groups, the page marks it. Nobody is notified.
+- **It works again** sends the ending, in words staff can change, to the chats that had the notice. News that has not arrived by then is cancelled, so it cannot come after its end.
+- One push per chat through `lineDeliveries`, each with its own retry key. A chat that failed does not stop the others. **Try again** is offered for 24 hours, and only where LINE surely posted nothing. A push that got no answer shows as **May not have arrived**.
+- The words are erased 30 days after they were last sent. The row with each chat’s outcome is deleted after a year.
+
 ## LINE Ticket assistant
 
 The assistant is off by default. It requires a legacy or disposable deployment, `LINE_AI_ENABLED=true`, and the existing `LINE_SECRETS_KEY`. The named-account pilot keeps it unavailable. Use a test LINE channel and synthetic messages for verification.

@@ -1,0 +1,378 @@
+import { beforeEach, expect, test, vi } from "vitest";
+import { api, internal } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
+import { sealLineSecret } from "../../convex/line_crypto";
+import { lineTexts, type LineMessage } from "../../shared/line-messages";
+import { routingFixture, setupRoutingTestClock, TOKEN } from "./ticket-routing-fixture";
+
+const line = vi.hoisted(() => ({ pushMessages: vi.fn(), replyMessages: vi.fn(), count: vi.fn(), quota: vi.fn() }));
+vi.mock("../../convex/adapters/line", async original => ({
+  ...await original<typeof import("../../convex/adapters/line")>(), createLine: () => line,
+}));
+
+setupRoutingTestClock();
+/** Ten in the morning in Bangkok. */
+const MORNING = Date.UTC(2026, 10, 20, 3);
+const SECOND = 1_000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+const thai = "จ่ายด้วยบัตรช้าทุกร้าน ทีมกำลังแก้ไข", english = "Card payments are slow in all shops. We’re on it.";
+
+/** How many people each LINE group holds. */
+const people: Record<string, number> = { Cthai: 8, Cenglish: 12 };
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubEnv("LINE_SECRETS_KEY", Buffer.alloc(32, 1).toString("base64"));
+  vi.stubEnv("LINE_TALK_ENABLED", "true");
+  line.pushMessages.mockResolvedValue("accepted");
+  line.count.mockImplementation(async (_kind: string, id: string) => ({ count: people[id] ?? 3 }));
+  line.quota.mockResolvedValue({ limit: 300, used: 21 });
+});
+
+async function setup() {
+  const f = await routingFixture(), { t, projectId } = f;
+  const [secretCipher, tokenCipher] = await Promise.all([sealLineSecret("synthetic-line-channel-secret"), sealLineSecret("synthetic-line-access-token")]);
+  const joinedAt = MORNING - HOUR;
+  const { thaiChat, englishChat } = await t.run(async ({ db }) => {
+    const bot = async (name: string, locale: "th" | "en", extra: { state?: "disabled"; project?: Id<"projects"> } = {}) => await db.insert("lineBots", {
+      projectId: extra.project ?? projectId, name, lineUserId: `U${name}`, basicId: `@${name}`, displayName: name, locale, state: extra.state ?? "active",
+      webhookSlug: name, signatureFailures: 0, secretCipher, tokenCipher, secretHint: "cret", tokenHint: "oken", allowDirectChats: false,
+      createdAt: joinedAt, updatedAt: joinedAt,
+    });
+    const chat = async (botId: Id<"lineBots">, lineChatId: string, extra: { state?: "pending" | "muted" | "left"; notify?: "off"; project?: Id<"projects"> } = {}) =>
+      await db.insert("lineChats", {
+        projectId: extra.project ?? projectId, botId, lineChatId, name: lineChatId, kind: "group", state: extra.state ?? "active",
+        notify: extra.notify ?? "own", allowCreate: true, joinedAt, lastEventAt: joinedAt,
+      });
+    const th = await bot("thai", "th"), en = await bot("english", "en");
+    const chats = { thaiChat: await chat(th, "Cthai"), englishChat: await chat(en, "Cenglish") };
+    // None of these may be in the list.
+    await chat(th, "Cwaiting", { state: "pending" });
+    await chat(th, "Cmuted", { state: "muted" });
+    await chat(th, "Cgone", { state: "left" });
+    await chat(th, "Cquiet", { notify: "off" });
+    await chat(await bot("off", "th", { state: "disabled" }), "Coff");
+    const other = await db.insert("projects", { key: "APP", name: "APP", createdAt: joinedAt, updatedAt: joinedAt });
+    await chat(await bot("other", "th", { project: other }), "Cother", { project: other });
+    return chats;
+  });
+  vi.setSystemTime(MORNING);
+  const wait = async (ms = 5) => {
+    await vi.advanceTimersByTimeAsync(ms);
+    await t.finishInProgressScheduledFunctions();
+  };
+  /** The time to take it back passes, and what was queued then goes. */
+  const goes = async () => {
+    await wait(10 * SECOND + 10);
+    await wait();
+    await wait();
+  };
+  const ticked = [{ chatId: thaiChat, joinedAt }, { chatId: englishChat, joinedAt }];
+  let sequence = 0;
+  const send = (extra: Partial<Parameters<typeof t.action<typeof api.line_notices.send>>[1]> = {}) => t.action(api.line_notices.send, {
+    token: TOKEN.owner, projectId, kind: "problem", textTh: thai, textEn: english, chats: ticked, morning: false, requestId: `notice-${++sequence}`, ...extra,
+  } as never);
+  const list = async () => (await t.query(api.line_notices.list, { token: TOKEN.owner, projectId })).notices;
+  const states = async (index = 0) => Object.fromEntries((await list())[index].chats.map(chat => [chat.name, chat.endState ?? chat.state]));
+  const row = async (name: string, index = 0) => (await list())[index].chats.find(chat => chat.name === name)!;
+  const pushed = () => line.pushMessages.mock.calls.map(([to, messages]) => [to, (messages as LineMessage[]).map(message => message.type === "text" ? message.text : "")]);
+  return { ...f, thaiChat, englishChat, joinedAt, ticked, wait, goes, send, list, states, row, pushed };
+}
+
+test("the sheet counts only the Project's groups that news may reach, as LINE says they are now", async () => {
+  const f = await setup();
+  const counted = await f.t.action(api.line_notices.count, { token: TOKEN.owner, projectId: f.projectId });
+  expect(counted.chats.map(chat => [chat.name, chat.locale, chat.people])).toEqual([["Cthai", "th", 8], ["Cenglish", "en", 12]]);
+  expect(counted.bots.map(bot => bot.left)).toEqual([279, 279]);
+  const [chat, bot] = await f.t.run(async ({ db }) => [await db.get(f.thaiChat), (await db.query("lineBots").collect())[0]]);
+  expect(chat!.memberCount).toBe(8);
+  expect(bot!.quota).toMatchObject({ limit: 300, used: 21 });
+  // A group LINE cannot read has no number, and the others still count.
+  line.count.mockImplementation(async (_kind: string, id: string) => {
+    if (id === "Cthai") throw new Error("LINE_API_REQUEST_FAILED");
+    return { count: 12 };
+  });
+  const partly = await f.t.action(api.line_notices.count, { token: TOKEN.owner, projectId: f.projectId });
+  expect(partly.chats.map(item => item.people)).toEqual([undefined, 12]);
+  await expect(f.send()).rejects.toThrow("LINE_NOTICE_GROUP_UNREADABLE");
+  line.quota.mockRejectedValue(new Error("LINE_API_REQUEST_FAILED"));
+  await expect(f.t.action(api.line_notices.count, { token: TOKEN.owner, projectId: f.projectId })).rejects.toThrow("LINE_API_REQUEST_FAILED");
+});
+
+test("after ten seconds every group reads its own language, with the time of the next news", async () => {
+  const f = await setup();
+  // 14:30 in Bangkok, the same day.
+  await f.send({ nextAt: MORNING + 4.5 * HOUR });
+  await f.wait(9 * SECOND);
+  expect(line.pushMessages).not.toHaveBeenCalled();
+  expect((await f.list())[0].sendAt).toBeDefined();
+  await f.goes();
+  expect(f.pushed().sort()).toEqual([
+    ["Cenglish", [`${english}\nNext news at 14:30.`]],
+    ["Cthai", [`${thai}\nจะแจ้งอีกครั้ง 14:30 น.`]],
+  ]);
+  const keys = line.pushMessages.mock.calls.map(call => call[2]);
+  expect(new Set(keys).size).toBe(2);
+  expect(await f.states()).toEqual({ Cthai: "sent", Cenglish: "sent" });
+  const deliveries = await f.t.run(({ db }) => db.query("lineDeliveries").collect());
+  expect(deliveries.map(item => [item.ticketIds, item.state, item.messages])).toEqual([[[], "accepted", undefined], [[], "accepted", undefined]]);
+  expect((await f.list())[0]).toMatchObject({ canEnd: true, followed: false });
+  expect((await f.list())[0].sendAt).toBeUndefined();
+});
+
+test("undo sends nothing and leaves nothing, and is too late once it went", async () => {
+  const f = await setup();
+  const noticeId = await f.send();
+  await f.wait(5 * SECOND);
+  await f.t.mutation(api.line_notices.undo, { token: TOKEN.owner, noticeId });
+  await f.goes();
+  expect(line.pushMessages).not.toHaveBeenCalled();
+  expect(await f.t.run(async ({ db }) => [await db.query("lineNotices").collect(), await db.query("lineNoticeChats").collect()])).toEqual([[], []]);
+  const second = await f.send();
+  await f.goes();
+  await expect(f.t.mutation(api.line_notices.undo, { token: TOKEN.owner, noticeId: second })).rejects.toThrow("LINE_NOTICE_SENT");
+});
+
+test("a language that a ticked group needs blocks sending, a second press sends once, and only staff may", async () => {
+  const f = await setup();
+  await expect(f.send({ textTh: " " })).rejects.toThrow("LINE_NOTICE_NEEDS_THAI");
+  await expect(f.send({ textEn: undefined })).rejects.toThrow("LINE_NOTICE_NEEDS_ENGLISH");
+  await expect(f.send({ textEn: "x".repeat(1_001) })).rejects.toThrow("LINE_NOTICE_TOO_LONG");
+  await expect(f.send({ nextAt: MORNING })).rejects.toThrow("LINE_NOTICE_NEXT_TOO_SOON");
+  await expect(f.send({ chats: [] })).rejects.toThrow("LINE_NOTICE_NO_GROUPS");
+  await expect(f.send({ token: TOKEN.customer } as never)).rejects.toThrow("STAFF_ONLY");
+  await expect(f.t.query(api.line_notices.list, { token: TOKEN.customer, projectId: f.projectId })).rejects.toThrow("STAFF_ONLY");
+  expect(await f.list()).toEqual([]);
+  // Only the English group: Thai is not needed. Planned work has no next news.
+  const only = { chats: [f.ticked[1]], textTh: undefined, kind: "planned" as const, nextAt: MORNING + HOUR, requestId: "pressed-twice" };
+  expect(await f.send(only)).toBe(await f.send(only));
+  await f.goes();
+  expect(f.pushed()).toEqual([["Cenglish", [english]]]);
+  expect((await f.list())[0].canEnd).toBe(false);
+  expect((await f.list())[0].nextAt).toBeUndefined();
+});
+
+test("a chat that may not hear news is refused, and one that stopped meanwhile is left out", async () => {
+  const f = await setup();
+  const quiet = await f.t.run(async ({ db }) => (await db.query("lineChats").collect()).find(chat => chat.lineChatId === "Cquiet")!);
+  await expect(f.send({ chats: [{ chatId: quiet._id, joinedAt: quiet.joinedAt }] })).rejects.toThrow("LINE_CHAT_STATE_CHANGED");
+  await f.send();
+  await f.t.run(({ db }) => db.patch(f.thaiChat, { notify: "off" }));
+  await f.goes();
+  expect(f.pushed()).toEqual([["Cenglish", [english]]]);
+  expect(await f.states()).toEqual({ Cthai: "failed", Cenglish: "sent" });
+});
+
+test("news switched off while its message waits for another try does not reach the group", async () => {
+  const f = await setup();
+  line.pushMessages.mockResolvedValue("limited");
+  await f.send({ chats: [f.ticked[1]] });
+  await f.goes();
+  expect(await f.states()).toEqual({ Cenglish: "waiting" });
+  await f.t.run(({ db }) => db.patch(f.englishChat, { notify: "off" }));
+  await f.wait(30 * SECOND + 10);
+  await f.wait();
+  expect(line.pushMessages).toHaveBeenCalledTimes(1);
+  expect(await f.states()).toEqual({ Cenglish: "failed" });
+});
+
+test("when the month's messages are not enough for everybody, nothing starts", async () => {
+  const f = await setup();
+  line.quota.mockResolvedValue({ limit: 300, used: 289 });
+  await expect(f.send()).rejects.toThrow("LINE_NOTICE_LIMIT");
+  expect(await f.list()).toEqual([]);
+  line.quota.mockResolvedValue({ limit: 300, used: 21 });
+  await f.send();
+  // Somebody else used the month up before it went.
+  line.quota.mockResolvedValue({ limit: 300, used: 295 });
+  await f.goes();
+  expect(line.pushMessages).not.toHaveBeenCalled();
+  expect(await f.states()).toEqual({ Cthai: "limit", Cenglish: "limit" });
+  const rowId = (await f.row("Cthai")).rowId;
+  await expect(f.t.action(api.line_notices.retry, { token: TOKEN.owner, projectId: f.projectId, rowId })).rejects.toThrow("LINE_NOTICE_LIMIT");
+  line.quota.mockResolvedValue({ limit: 300, used: 21 });
+  await f.t.action(api.line_notices.retry, { token: TOKEN.owner, projectId: f.projectId, rowId });
+  await f.wait();
+  expect(f.pushed()).toEqual([["Cthai", [thai]]]);
+  expect(await f.states()).toEqual({ Cthai: "sent", Cenglish: "limit" });
+});
+
+test("messages still on their way count against the month", async () => {
+  const f = await setup();
+  line.quota.mockResolvedValue({ limit: 40, used: 20 });
+  line.pushMessages.mockResolvedValue("unknown");
+  await f.send({ chats: [f.ticked[1]] });
+  await f.goes();
+  await expect(f.send({ chats: [f.ticked[1]] })).rejects.toThrow("LINE_NOTICE_LIMIT");
+});
+
+test("one group that fails does not stop the others, and only it can be tried again", async () => {
+  const f = await setup();
+  line.pushMessages.mockImplementation(async (to: string) => to === "Cthai" ? "rejected" : "accepted");
+  await f.send();
+  await f.goes();
+  expect(await f.states()).toEqual({ Cthai: "failed", Cenglish: "sent" });
+  expect([(await f.row("Cthai")).retry, (await f.row("Cenglish")).retry]).toEqual([true, false]);
+  line.pushMessages.mockReset().mockResolvedValue("accepted");
+  const retry = { token: TOKEN.owner, projectId: f.projectId, rowId: (await f.row("Cthai")).rowId };
+  await f.t.action(api.line_notices.retry, retry);
+  await expect(f.t.action(api.line_notices.retry, retry)).rejects.toThrow("LINE_NOTICE_NO_RETRY");
+  await f.wait();
+  expect(f.pushed()).toEqual([["Cthai", [thai]]]);
+  expect(await f.states()).toEqual({ Cthai: "sent", Cenglish: "sent" });
+});
+
+test("a message that may have arrived is not offered again", async () => {
+  const f = await setup();
+  line.pushMessages.mockResolvedValue("unknown");
+  await f.send({ chats: [f.ticked[0]] });
+  await f.goes();
+  await f.wait(30 * SECOND);
+  await f.wait(5 * MINUTE);
+  await f.wait();
+  expect(line.pushMessages).toHaveBeenCalledTimes(3);
+  expect(new Set(line.pushMessages.mock.calls.map(call => call[2])).size).toBe(1);
+  expect(await f.row("Cthai")).toMatchObject({ state: "unknown", retry: false });
+});
+
+test("at night it goes now or at 8:00, as staff choose, and can be taken back until then", async () => {
+  const f = await setup();
+  const night = MORNING + 12 * HOUR;
+  vi.setSystemTime(night);
+  await f.send({ morning: true, chats: [f.ticked[1]] });
+  expect((await f.list())[0]).toMatchObject({ morning: true, sendAt: MORNING + 22 * HOUR });
+  await f.goes();
+  expect(line.pushMessages).not.toHaveBeenCalled();
+  await f.send({ chats: [f.ticked[0]] });
+  await f.goes();
+  expect(f.pushed()).toEqual([["Cthai", [thai]]]);
+  line.pushMessages.mockClear();
+  await f.wait(MORNING + 22 * HOUR - Date.now() + 10);
+  await f.wait();
+  await f.wait();
+  expect(f.pushed()).toEqual([["Cenglish", [english]]]);
+});
+
+test("a round that a restart left waiting is picked up, and old news is not sent", async () => {
+  const f = await setup();
+  const hold = () => f.t.run(async ({ db }) => {
+    const notice = (await db.query("lineNotices").order("desc").first())!;
+    await db.patch(notice._id, { sendAt: Date.now() - 2 * MINUTE });
+  });
+  await f.send({ chats: [f.ticked[1]] });
+  await hold();
+  await f.goes();
+  expect(line.pushMessages).not.toHaveBeenCalled();
+  await f.t.mutation(internal.line_news.recover, {});
+  await f.wait();
+  await f.wait();
+  expect(f.pushed()).toEqual([["Cenglish", [english]]]);
+  await f.send({ chats: [f.ticked[1]] });
+  await f.t.run(async ({ db }) => db.patch((await db.query("lineNotices").order("desc").first())!._id, { sendAt: Date.now() - 7 * HOUR }));
+  await f.t.mutation(internal.line_news.recover, {});
+  await f.wait();
+  await f.wait();
+  expect(line.pushMessages).toHaveBeenCalledTimes(1);
+  expect(await f.states()).toEqual({ Cenglish: "failed" });
+});
+
+test("LINE not saying how much is left holds the notice, asks twice more, then sends nothing", async () => {
+  const f = await setup();
+  await f.send({ chats: [f.ticked[1]] });
+  line.quota.mockRejectedValue(new Error("LINE_API_REQUEST_FAILED"));
+  await f.goes();
+  expect((await f.list())[0].sendAt).toBeDefined();
+  await f.wait(30 * SECOND);
+  await f.wait(5 * MINUTE);
+  await f.wait();
+  expect(line.pushMessages).not.toHaveBeenCalled();
+  expect((await f.list())[0].sendAt).toBeUndefined();
+  expect(await f.states()).toEqual({ Cenglish: "failed" });
+});
+
+test("It works again goes once to the groups that had the news, in the words staff chose", async () => {
+  const f = await setup();
+  line.pushMessages.mockImplementation(async (to: string) => to === "Cthai" ? "rejected" : "accepted");
+  const noticeId = await f.send({ nextAt: MORNING + HOUR });
+  await f.goes();
+  line.pushMessages.mockReset().mockResolvedValue("accepted");
+  const counted = await f.t.action(api.line_notices.count, { token: TOKEN.owner, projectId: f.projectId, noticeId });
+  expect(counted.chats.map(chat => chat.name)).toEqual(["Cenglish"]);
+  const end = { token: TOKEN.owner, projectId: f.projectId, noticeId, textEn: lineTexts.en.worksAgain, chats: [f.ticked[1]], morning: false };
+  await expect(f.t.action(api.line_notices.end, { ...end, chats: f.ticked, textTh: lineTexts.th.worksAgain })).rejects.toThrow("LINE_CHAT_STATE_CHANGED");
+  await f.t.action(api.line_notices.end, end);
+  await expect(f.t.action(api.line_notices.end, end)).rejects.toThrow("LINE_NOTICE_ENDED");
+  // Taken back: the notice is as it was.
+  await f.t.mutation(api.line_notices.undo, { token: TOKEN.owner, noticeId });
+  await f.goes();
+  expect(line.pushMessages).not.toHaveBeenCalled();
+  expect((await f.list())[0].canEnd).toBe(true);
+  expect((await f.list())[0].endedAt).toBeUndefined();
+  await f.t.action(api.line_notices.end, end);
+  await f.goes();
+  expect(f.pushed()).toEqual([["Cenglish", [lineTexts.en.worksAgain]]]);
+  expect((await f.list())[0]).toMatchObject({ canEnd: false, endedAt: expect.any(Number) });
+  expect(await f.states()).toEqual({ Cthai: "failed", Cenglish: "sent" });
+  // The news is not tried again after its end.
+  expect((await f.row("Cthai")).retry).toBe(false);
+  await expect(f.t.action(api.line_notices.end, end)).rejects.toThrow("LINE_NOTICE_ENDED");
+});
+
+test("an ending stops the news that never arrived, so it cannot come after it", async () => {
+  const f = await setup();
+  line.pushMessages.mockImplementation(async (to: string) => to === "Cthai" ? "limited" : "accepted");
+  const noticeId = await f.send();
+  await f.goes();
+  expect(await f.states()).toEqual({ Cthai: "waiting", Cenglish: "sent" });
+  await f.t.action(api.line_notices.end, {
+    token: TOKEN.owner, projectId: f.projectId, noticeId, textTh: lineTexts.th.worksAgain, textEn: lineTexts.en.worksAgain, chats: f.ticked, morning: false,
+  });
+  line.pushMessages.mockClear();
+  await f.goes();
+  await f.wait(30 * SECOND);
+  expect(f.pushed()).toEqual([["Cenglish", [lineTexts.en.worksAgain]]]);
+});
+
+test("a promised time that a later notice about the same group covers is not overdue twice", async () => {
+  const f = await setup();
+  await f.send({ nextAt: MORNING + HOUR });
+  await f.goes();
+  await f.send({ kind: "planned" });
+  await f.goes();
+  expect((await f.list()).map(notice => notice.followed)).toEqual([false, false]);
+  await f.send({ chats: [f.ticked[0]] });
+  await f.goes();
+  // Newest first. Planned work promised nothing, so the mark says nothing there.
+  expect((await f.list()).map(notice => notice.followed)).toEqual([false, true, true]);
+});
+
+test("with the switch off nothing is counted or sent", async () => {
+  const f = await setup();
+  await f.send();
+  vi.stubEnv("LINE_TALK_ENABLED", "false");
+  await f.goes();
+  expect(line.pushMessages).not.toHaveBeenCalled();
+  await expect(f.send()).rejects.toThrow("LINE_NOTICE_OFF");
+  await expect(f.t.action(api.line_notices.count, { token: TOKEN.owner, projectId: f.projectId })).rejects.toThrow("LINE_NOTICE_OFF");
+  expect((await f.t.query(api.line_notices.list, { token: TOKEN.owner, projectId: f.projectId })).on).toBe(false);
+});
+
+test("the words go after 30 days and the counts after a year", async () => {
+  const f = await setup();
+  const noticeId = await f.send();
+  await f.goes();
+  const notice = () => f.t.run(({ db }) => db.get(noticeId));
+  const expire = () => f.t.mutation(internal.line_news.expire, {});
+  vi.setSystemTime(MORNING + 29 * DAY);
+  await expire();
+  expect((await notice())!.textTh).toBe(thai);
+  vi.setSystemTime(MORNING + 31 * DAY);
+  await expire();
+  expect(await notice()).not.toHaveProperty("textTh");
+  expect(await notice()).not.toHaveProperty("textEn");
+  // The counts stay, and say what happened after the deliveries are gone.
+  expect(await f.t.run(({ db }) => db.query("lineDeliveries").collect())).toEqual([]);
+  expect(await f.states()).toEqual({ Cthai: "sent", Cenglish: "sent" });
+  vi.setSystemTime(MORNING + 366 * DAY);
+  await expire();
+  expect(await f.t.run(async ({ db }) => [await db.query("lineNotices").collect(), await db.query("lineNoticeChats").collect()])).toEqual([[], []]);
+});

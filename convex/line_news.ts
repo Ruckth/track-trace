@@ -3,6 +3,7 @@ import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import { createLine } from "./adapters/line";
 import { flushNews, talkingChat } from "./domain/line_compose";
+import { expireNotices, noteNotice, recoverNotices } from "./domain/line_notices";
 import { chatLink, chatMaySee, lineTalkEnabled } from "./domain/line_news";
 import { readableTicket } from "./domain/operations";
 import { internalJobAction, internalJobMutation, staffQuery } from "./functions";
@@ -36,8 +37,12 @@ export const claim = internalJobMutation({
     const visible = talking?.chat.joinedAt === row.joinedAt && (await Promise.all(row.ticketIds.map(async id =>
       chatMaySee(talking.chat, await chatLink(ctx, id), await ctx.db.get(id))))).every(Boolean);
     // Only a push has a key that keeps LINE from posting it twice, so an answer is tried once.
-    if (!talking || !visible || row.expiresAt <= now || row.attempt > againMs.length || (row.replyToken && uncertain)) {
-      await ctx.db.patch(deliveryId, { ...settled, state: uncertain ? "unknown" : "suppressed", updatedAt: now });
+    // News for many groups is news: a group that switched it off meanwhile gets none.
+    const off = row.noticeChatId !== undefined && talking?.chat.notify === "off";
+    if (!talking || !visible || off || row.expiresAt <= now || row.attempt > againMs.length || (row.replyToken && uncertain)) {
+      const state = uncertain ? "unknown" as const : "suppressed" as const;
+      await ctx.db.patch(deliveryId, { ...settled, state, updatedAt: now });
+      await noteNotice(ctx, row, state);
       return null;
     }
     const leaseId = crypto.randomUUID(), { quota } = talking.bot;
@@ -62,7 +67,9 @@ export const finish = internalJobMutation({
       return;
     }
     // A later refusal cannot tell what became of an attempt that got no answer.
-    await ctx.db.patch(deliveryId, { ...settled, uncertain, state: result === "accepted" ? result : uncertain ? "unknown" : result, updatedAt: now });
+    const state = result === "accepted" ? result : uncertain ? "unknown" as const : result;
+    await ctx.db.patch(deliveryId, { ...settled, uncertain, state, updatedAt: now });
+    await noteNotice(ctx, row, state);
   },
 });
 
@@ -107,6 +114,7 @@ export const recover = internalJobMutation({
     for (const row of deliveries) if ((row.leaseExpiresAt ?? 0) <= now) await ctx.scheduler.runAfter(0, internal.line_news.send, { deliveryId: row._id });
     const news = await ctx.db.query("lineNews").withIndex("by_state_due", q => q.eq("state", "waiting").lte("dueAt", now - 60_000)).take(100);
     for (const chatId of new Set(news.map(row => row.chatId))) await ctx.scheduler.runAfter(0, internal.line_news.flush, { chatId });
+    await recoverNotices(ctx, now);
   },
 });
 
@@ -121,6 +129,7 @@ export const expire = internalJobMutation({
       ctx.db.query("lineTalkEvents").withIndex("by_received", q => q.lte("receivedAt", now - 7 * day)).take(100),
     ]);
     for (const row of old.flat()) await ctx.db.delete(row._id);
+    await expireNotices(ctx, now);
   },
 });
 
