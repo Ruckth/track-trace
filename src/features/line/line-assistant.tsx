@@ -48,8 +48,8 @@ function useLineAiTask() {
 
 type Settings = NonNullable<ReturnType<typeof useLineAiSettings>>;
 
-/** The approved models that may answer, with what 1,000 messages cost in the first trial (docs/line-bots.md). */
-const answeringModels = { luna: { name: "Luna", cost: "$0.14" }, haiku: { name: "Haiku", cost: "$0.26" } };
+/** The approved models that may answer, with what 1,000 messages cost in the last trial, where a sure choice is asked twice (docs/line-bots.md). */
+const answeringModels = { luna: { name: "Luna", cost: "$0.27" }, haiku: { name: "Haiku", cost: "$0.50" } };
 
 export function LineAiSetup({ projectId, settings, owner }: {
   projectId: ProjectSummary["_id"]; settings: Settings; owner: boolean;

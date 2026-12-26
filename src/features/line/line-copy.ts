@@ -99,7 +99,7 @@ const en = {
   removeGroup: (chat: string) => `The bot leaves ${chat}. Someone must add it again to bring it back.`,
   // Project AI connection
   connection: "Project AI connection",
-  connectionWhat: "The assistant reads messages sent to your LINE bot and suggests Tickets and replies. Staff review every suggestion first.",
+  connectionWhat: "The assistant reads messages sent to your LINE bot. Set each chat to Suggests, where staff decide, or Answers, where it acts by itself.",
   connectionStates: { active: "Active", paused: "Paused", none: "Disconnected" },
   provider: "Provider", model: (model: string) => `Model · ${model}`, apiKey: "API key",
   answeringModel: "Answers chats and drafts closing lines", modelCost: (cost: string) => `~${cost} / 1,000 messages`, modelSaved: "Model changed",
@@ -286,7 +286,7 @@ const th: typeof en = {
   removeUser: chat => `${chat} จะหายไปจากรายการนี้ และเรื่องจากแชตนี้จะไม่ถึงทีมอีก`,
   removeGroup: chat => `บอตจะออกจาก ${chat} ถ้าจะใช้อีก ต้องมีคนเพิ่มบอตเข้ากลุ่มใหม่`,
   connection: "AI ของโปรเจกต์",
-  connectionWhat: "ผู้ช่วยอ่านข้อความที่ส่งถึงบอต LINE แล้วแนะนำ Ticket และคำตอบให้ เจ้าหน้าที่ตรวจทุกข้อก่อนเสมอ",
+  connectionWhat: "ผู้ช่วยอ่านข้อความที่ส่งถึงบอต LINE ตั้งแต่ละแชตเป็น “แนะนำ” ให้เจ้าหน้าที่ตัดสินใจ หรือ “ตอบเอง” ให้บอตทำเอง",
   connectionStates: { active: "ใช้งานอยู่", paused: "พักอยู่", none: "ยังไม่เชื่อมต่อ" },
   provider: "ผู้ให้บริการ", model: model => `โมเดล · ${model}`, apiKey: "คีย์ API",
   answeringModel: "โมเดลที่ตอบแชตและร่างข้อความปิด Ticket", modelCost: cost => `~${cost} / 1,000 ข้อความ`, modelSaved: "เปลี่ยนโมเดลแล้ว",

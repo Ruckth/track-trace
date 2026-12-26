@@ -75,6 +75,15 @@ score per flow weights its weakest viewport most.
 
 Write findings as `[blocker|major|minor|polish] description — file:line — suggested change`.
 
+## With the LINE helper (27 December 2026)
+
+All 30 cases were recorded with every step of the LINE helper in. All ran through on the
+first attempt, within their budgets, with no page errors, nothing wider than the screen,
+and at least 44 px to touch on a phone. One person looked at the pictures of F4, F5 and
+F10; nobody scored the flows again, so the scores below stay the last ones. The LINE page
+itself is not one of the 10 flows: its own browser tests cover it.
+- Staff: a Ticket has "Set a day" beside its score and its assignee.
+
 ## Finished issues step aside (26 December 2026)
 
 F1, F3, F4, F5, F7, F9 and F10 were recorded again, 24 cases. All ran through on the first
