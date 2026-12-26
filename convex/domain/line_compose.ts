@@ -33,8 +33,12 @@ export function customerLink(ticket: Ticket, extra: { ask?: string; page?: strin
   return app && `${app}/customer?${new URLSearchParams({ project: ticket.projectKey, ticket: ticket._id, ...extra })}`;
 }
 
+/** It belongs to a page with a price, which only the Ticket's customer may see. */
+export const asksAboutPrice = async (ctx: Reader, ask: Doc<"customerAsks">) => !!ask.pageId && (await ctx.db.get(ask.pageId))?.priced === true;
+
 export async function askNews(ctx: Reader, ticket: Ticket, ask: Doc<"customerAsks">, texts: LineTexts) {
-  return askMessage(texts, issueOf(ticket), { id: ask._id, sentAt: ask.sentAt!, title: ask.title, questions: await askQuestions(ctx, ask._id) }, customerLink(ticket, { ask: ask._id }));
+  const [questions, priced] = await Promise.all([askQuestions(ctx, ask._id), asksAboutPrice(ctx, ask)]);
+  return askMessage(texts, issueOf(ticket), { id: ask._id, sentAt: ask.sentAt!, title: ask.title, questions, priced }, customerLink(ticket, { ask: ask._id }));
 }
 
 /** The change that gave the Ticket its status. */

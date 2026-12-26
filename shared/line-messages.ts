@@ -98,9 +98,10 @@ export const choiceName = (question: AskQuestion, choice: string, texts: LineTex
   return option ? optionLabel(option, texts) : choice === ASK_UNSURE ? texts.unsure : undefined;
 };
 
-export function askMessage(texts: LineTexts, issue: Issue, ask: { id: string; sentAt: number; title: string; questions: AskQuestion[] }, link?: string): LineMessage {
-  const question = tappable(ask.questions), head = small(heading(issue));
-  if (!question) return bubble(`${issue.reference} · ${ask.title}`, [head, strong(ask.title), small(texts.questions(ask.questions.length)),
+/** `priced`: it belongs to a page with a price. Everyone in the chat reads along, so its words stay in the app. */
+export function askMessage(texts: LineTexts, issue: Issue, ask: { id: string; sentAt: number; title: string; questions: AskQuestion[]; priced?: boolean }, link?: string): LineMessage {
+  const question = ask.priced ? undefined : tappable(ask.questions), head = small(heading(issue)), count = texts.questions(ask.questions.length);
+  if (!question) return bubble(`${issue.reference} · ${ask.priced ? count : ask.title}`, [head, ...(ask.priced ? [strong(count)] : [strong(ask.title), small(count)]),
     ...(link ? [{ type: "box" as const, layout: "vertical" as const, margin: "md" as const, contents: [button(texts.answer, { type: "uri", label: texts.answer, uri: link }, undefined, true)] }] : [])]);
   const tap = (choice: string) => tapAction(issue, choiceName(question, choice, texts)!, { kind: "ask", id: ask.id, version: ask.sentAt, choice });
   // Two short answers stand side by side.

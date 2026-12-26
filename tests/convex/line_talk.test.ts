@@ -247,6 +247,31 @@ test("a withdrawn question says it is closed, and longer questions open in the a
   expect(new URL(set.links[0]).searchParams.get("ask")).toBe(draft.id);
 });
 
+test("a question about a price tells the group only that there is one", async () => {
+  const f = await setup(), id = await f.create("Pay by QR");
+  const askId = await f.yesNo(id, "OK to start for 8,000 baht?");
+  // As when staff share a plan page that shows what the work costs.
+  await f.t.run(async ({ db }) => {
+    const { projectId } = (await db.get(id))!, { sessionId } = (await db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", id)).first())!;
+    const pageId = await db.insert("ticketPages", {
+      ticketId: id, projectId, requestId: "plan", actorRole: "staff", sessionId: sessionId!, audience: "customer", template: "plan", title: "Pay by QR for 8,000 baht", priced: true,
+      inputDigest: "plan", entryPath: "index.html", folder: "plan", manifest: [], files: [], totalBytes: 0, state: "published", expiresAt: MORNING, createdAt: MORNING, updatedAt: MORNING,
+    });
+    await db.patch(askId, { pageId });
+  });
+  await f.wait(21_000);
+  await f.wait();
+  const [[question]] = f.pushed();
+  expect(question).toMatchObject({ words: ["POS-0001 Pay by QR", "1 question", "Answer"], taps: {} });
+  expect(new URL(question.links[0]).searchParams.get("ask")).toBe(askId);
+  await f.say("status");
+  expect(JSON.stringify([line.pushMessages.mock.calls, line.replyMessages.mock.calls])).not.toMatch(/8,000|baht/);
+  // Nobody can say yes to it from the chat either.
+  await f.tap(`1|ask|${askId}|${(await f.t.run(({ db }) => db.get(askId)))!.sentAt}|yes`);
+  expect(f.replied().at(-1)).toEqual([expect.objectContaining({ words: [`POS-0001 ${texts.closed}`] })]);
+  expect((await f.t.run(({ db }) => db.get(askId)))!.state).toBe("open");
+});
+
 test("“Is it fixed?” closes the Ticket or brings it back", async () => {
   const f = await setup(), id = await f.create("Printer offline");
   vi.setSystemTime(MORNING);

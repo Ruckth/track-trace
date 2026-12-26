@@ -16,7 +16,7 @@ import {
 import { askQuestions, ticketAsks } from "./ask_hooks";
 import { answer, confirmFixed } from "./asks";
 import { normalizeTriggerText, opaqueLineSenderDigest, parseSelfMentions } from "./line_ai_intake";
-import { askNews, issueOf, queueDelivery, statusEvent, talkingChat } from "./line_compose";
+import { askNews, asksAboutPrice, issueOf, queueDelivery, statusEvent, talkingChat } from "./line_compose";
 import { chatLink, chatMaySee, lineTalkOn } from "./line_news";
 import { lineNameReader, lineSession } from "./line_people";
 import { isMember } from "./projects";
@@ -102,7 +102,7 @@ async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEv
   }
 
   const question = tappable(await askQuestions(ctx, ask!._id)), label = question && choiceName(question, tap.choice, texts);
-  if (!question || !label || ask!.sentAt !== tap.version || (ask!.state !== "open" && ask!.state !== "answered") || ask!.lockedAt !== undefined || ask!.usedAt !== undefined) return say(texts.closed);
+  if (!question || !label || await asksAboutPrice(ctx, ask!) || ask!.sentAt !== tap.version || (ask!.state !== "open" && ask!.state !== "answered") || ask!.lockedAt !== undefined || ask!.usedAt !== undefined) return say(texts.closed);
   const given = await ctx.db.query("questionAnswers").withIndex("by_ask", q => q.eq("askId", ask!._id)).unique();
   if (given?.answers[0]?.choices?.[0] === tap.choice) return undefined;
   // The group can change its own answer. One the owner gave in the app stands.
