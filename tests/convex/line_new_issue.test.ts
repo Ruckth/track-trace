@@ -745,3 +745,12 @@ test("the bot asks the model the owner picked", async () => {
   const sent = worker.mock.calls.filter(([url]) => !String(url).includes("/u/")).map(([, init]) => JSON.parse(String((init as RequestInit).body)).model);
   expect(new Set(sent)).toEqual(new Set(["anthropic/claude-haiku-5.5"]));
 });
+
+test("No after the chat's Ticket owner was suspended changes nothing", async () => {
+  const f = await asked();
+  await f.t.run(({ db }) => db.patch(f.customerId, { status: "disabled" }));
+  await f.tap(f.no);
+  expect((await f.ticket(f.ticketId)).urgencyScore).toBeUndefined();
+  expect(f.everything().at(-1)).toContain(texts.closed);
+  expect(await f.nudges()).toEqual([]);
+});
