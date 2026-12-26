@@ -27,7 +27,8 @@ jobs:
       matrix:
         suite: [composer, workspace]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Longer than BROWSER_STAGE_TIMEOUT_MS in scripts/browser-tests.ts, so a hung suite still leaves its evidence.
+    timeout-minutes: 45
     env:
       BROWSER_EVIDENCE_DIR: ${{ github.workspace }}/test-results/browser
       BROWSER_TRACE: "off"

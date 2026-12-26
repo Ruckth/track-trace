@@ -36,7 +36,8 @@ async function run(name: string, args: string[]) {
   const started = Date.now();
   const child = start(args);
   // A hung suite (for example an unclosed browser) fails the stage instead of the whole job timing out.
-  const limit = Number(process.env.BROWSER_STAGE_TIMEOUT_MS ?? 20 * 60_000);
+  // A suite takes up to 18 minutes in CI, and half as long again on a slow runner.
+  const limit = Number(process.env.BROWSER_STAGE_TIMEOUT_MS ?? 32 * 60_000);
   const timer = setTimeout(() => { console.error(`Stage ${name} exceeded ${limit} ms; stopping it.`); if (child.pid) try { process.kill(-child.pid, "SIGTERM"); } catch { /* Exited. */ } }, limit);
   const code = await new Promise<number>(resolve => child.on("exit", (status, signal) => resolve(status ?? (signal ? 124 : 1))));
   clearTimeout(timer);
