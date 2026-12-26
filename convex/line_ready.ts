@@ -88,7 +88,7 @@ export const question = staffQuery({
           ...(answer.pageId ? { page: await pageOf(ctx, row.projectId, answer.pageId, chat) } : {}),
         };
     return {
-      ...base, text: row.text ?? "", locale, ...(person?.name ? { asker: person.name } : {}),
+      ...base, text: row.text ?? "", locale, ...(person?.name ? { asker: person.name } : {}), ...(row.files ? { files: row.files.length } : {}),
       ...(chat.kind === "user" ? { person: true as const } : {}),
       ...(ticket ? { issue: { ticketId: ticket._id, ...issueOf(ticket) } } : {}),
       ...(ready ? { answer: ready } : {}), ...(held.why ? { held: held.why } : {}),
@@ -220,7 +220,7 @@ export const expire = internalJobMutation({
   name: "line_ready:expire", args: { id: questionId },
   handler: async (ctx, { id }) => {
     const row = await ctx.db.get(id);
-    if (row?.state === "waiting" && row.expiresAt <= Date.now()) await ctx.db.patch(id, { state: "expired", text: undefined });
+    if (row?.state === "waiting" && row.expiresAt <= Date.now()) await ctx.db.patch(id, { state: "expired", text: undefined, files: undefined });
   },
 });
 
@@ -229,6 +229,6 @@ export const erase = internalJobMutation({
   name: "line_ready:erase", args: { id: questionId, sentAt: v.number() },
   handler: async (ctx, { id, sentAt }) => {
     const row = await ctx.db.get(id);
-    if (row?.state === "sent" && row.sentAt === sentAt) await ctx.db.patch(id, { text: undefined });
+    if (row?.state === "sent" && row.sentAt === sentAt) await ctx.db.patch(id, { text: undefined, files: undefined });
   },
 });

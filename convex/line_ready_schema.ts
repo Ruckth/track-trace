@@ -1,5 +1,6 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
+import { lineAiFileRef } from "./line_schema";
 
 export const answerWords = v.object({ answer: v.string(), steps: v.array(v.string()) });
 export const answerWording = v.object({ question: v.string(), answer: v.string(), steps: v.array(v.string()) });
@@ -28,6 +29,10 @@ export const lineReadyTables = {
     messageId: v.string(),
     // As asked. Erased once nothing needs them.
     text: v.optional(v.string()),
+    // Sent with it. Staff see how many; they are copied only when "Still stuck" puts the words on an issue.
+    files: v.optional(v.array(lineAiFileRef)),
+    // The reading of the message, so that words the bot cannot put on an issue can wait for staff.
+    intakeId: v.optional(v.id("lineAiIntakes")),
     // The same words asked again by the same person are the same question.
     same: v.string(), senderDigest: v.string(), personId: v.optional(v.id("linePeople")),
     // The chat's Ticket owner when it was asked: under another one nothing goes.

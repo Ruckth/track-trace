@@ -97,7 +97,10 @@ export function checkLineChoice(raw: string, input: LineChoiceInput): LineChoice
     return characters.slice(0, limit).join("");
   };
   const worded = (text: string | null, limit: number) => text === null ? null : short(text, limit);
-  const title = kind === "report" ? worded(optional(fields.title), lineChoiceLimits.title) : null;
+  // Should "No, something new" follow, a problem that came back is filed under this title. One that does not fit is left out, without doubt.
+  const offered = kind === "again" ? optional(fields.title) : null;
+  const title = kind === "report" ? worded(optional(fields.title), lineChoiceLimits.title)
+    : offered && !CONTROL.test(offered) && Array.from(offered).length <= lineChoiceLimits.title ? offered : null;
   const summary = kind === "report" ? worded(optional(fields.summary), lineChoiceLimits.summary) : null;
   const listed = kind === "agree" ? (points as string[]).map(point => point.trim()).filter(Boolean) : [];
   if (listed.length > lineChoiceLimits.points) cut = true;

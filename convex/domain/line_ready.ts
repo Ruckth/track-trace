@@ -10,14 +10,17 @@ import type { LineChoice } from "../../shared/line-choice";
 import { lineTexts, namesMoney, readyMessage, textMessage, type LineTap } from "../../shared/line-messages";
 import { sha256Hex } from "../../shared/ticket-pages";
 import { currentAssistantOptIn } from "./line";
-import { openIssue } from "./line_act";
 import { maskTags } from "./line_ai_intake";
 import { issueOf, queueDelivery, talkingChat } from "./line_compose";
+import { planFiles } from "./line_files";
 import { chatLink, chatMaySee } from "./line_news";
 import { lineSession } from "./line_people";
 import { answerPage } from "./line_ready_page";
 import { sentAbout } from "./line_sent";
-import { addWords, chatOwner, issueNamed, keepReply, note, saidEnough, type Said, type Talking } from "./line_talk";
+import {
+  addWords, chatOwner, firstWords, handOver, issueNamed, keepReply, note, openChatIssue, readAs, saidEnough, type CannotOpen, type Said, type Talking,
+} from "./line_talk";
+import { openedMessage } from "./line_work";
 import { notifyQuestionNudge } from "./staff_inbox";
 
 type Question = Doc<"lineQuestions">;
@@ -50,7 +53,7 @@ async function ask(ctx: MutationCtx, id: Id<"lineQuestions">, projectId: Id<"pro
   await notifyQuestionNudge(ctx, projectId, id, ticket);
 }
 
-type Asked = Pick<Doc<"lineAiIntakes">, "text" | "tags" | "quoted" | "messageId" | "senderDigest" | "replyToken" | "createdAt">;
+type Asked = Pick<Doc<"lineAiIntakes">, "_id" | "text" | "tags" | "quoted" | "messageId" | "senderDigest" | "replyToken" | "createdAt" | "files">;
 
 /**
  * The chat asked how. It reads that the team was asked and nothing else; the question waits for a tap.
@@ -73,7 +76,7 @@ export async function askTeam(ctx: MutationCtx, talking: Talking, row: Asked, ch
   const answerId = await fitting(ctx, project._id, choice.answerId), expiresAt = now + QUESTION_WAIT_MS;
   const id = await ctx.db.insert("lineQuestions", {
     chatId: chat._id, joinedAt: chat.joinedAt, projectId: project._id, ...(ticket ? { ticketId: ticket._id } : {}),
-    messageId: row.messageId, text: row.text, same, senderDigest: row.senderDigest, ...(person ? { personId: person._id } : {}),
+    messageId: row.messageId, text: row.text, intakeId: row._id, ...(row.files.length ? { files: row.files } : {}), same, senderDigest: row.senderDigest, ...(person ? { personId: person._id } : {}),
     ...(owner ? { ownerCustomerId: owner._id } : {}), ...(answerId ? { answerId } : {}), state: "waiting", createdAt: now, expiresAt,
   });
   await ask(ctx, id, project._id, ticket, expiresAt);
@@ -163,7 +166,7 @@ export async function readyDelivered(ctx: MutationCtx, questionId: Id<"lineQuest
   if (question?.state !== "sending") return;
   if (state === "accepted" || state === "unknown") return await arrived(ctx, question);
   if (state === "pending") return;
-  if (question.expiresAt <= Date.now()) return await ctx.db.patch(question._id, { state: "expired", text: undefined });
+  if (question.expiresAt <= Date.now()) return await ctx.db.patch(question._id, { state: "expired", text: undefined, files: undefined });
   await ctx.db.patch(question._id, { state: "waiting", failed: true });
   await notifyQuestionNudge(ctx, question.projectId, question._id, question.ticketId ? await ctx.db.get(question.ticketId) ?? undefined : undefined);
 }
@@ -211,30 +214,38 @@ export async function readyTap(
   await ctx.db.patch(question._id, { stuck: true });
   const owner = await chatOwner(ctx, chat), digest = event.senderDigest ?? "unknown", body = texts.stuckAfter(question.text);
   const theirs = owner && owner._id === question.ownerCustomerId ? owner : undefined;
+  // The photos of the question go where its words go. One that LINE no longer has is counted as left out.
+  const sent = { textMessageId: question.messageId, files: question.files ?? [] };
+  let warning: CannotOpen | undefined;
   if (ticket && theirs && ticket.ownerCustomerId === theirs._id) {
     if (ticket.status !== "done") {
       const { person, session } = await lineSession(ctx, chat, theirs, digest);
       await addWords({ ...ctx, actor: { role: "customer", customerId: theirs._id }, session }, ticket._id, body, `line:${event._id}`);
-      return say(texts.stuckTold, person._id);
+      const left = await planFiles(ctx, talking, ticket._id, sent, { sessionId: session._id, customerId: theirs._id });
+      return say(left ? `${texts.stuckTold} ${texts.fileLeftOut}` : texts.stuckTold, person._id);
     }
     // A fixed issue is opened again only on a yes, which this asks for.
     const { personId, saved } = await keepReply(ctx, talking, ticket, theirs, {
-      words: body, messageId: question.messageId, senderDigest: digest, requestId: `line:${event._id}`,
+      words: body, messageId: question.messageId, senderDigest: digest, requestId: `line:${event._id}`, files: question.files,
       answers: { replyToken: event.replyToken, receivedAt: event.receivedAt },
     });
     if (saved) return { messages: [], ticketIds: [], personId };
   } else if (!question.ticketId && theirs) {
-    const title = Array.from(question.text.replace(/\s+/g, " ").trim()).slice(0, 80).join("");
-    const opened = await openIssue(ctx, talking, { text: body, senderDigest: digest, replyToken: event.replyToken, createdAt: event.receivedAt }, title);
-    if (typeof opened !== "string") return { messages: [], ticketIds: [], personId: opened.personId };
+    const made = await openChatIssue(ctx, talking, { title: firstWords(question.text), words: body, digest, sent });
+    if (typeof made !== "string") {
+      return { messages: [await openedMessage(ctx, talking, made.ticket, made.left)], ticketIds: [made.ticket._id], personId: made.personId };
+    }
+    warning = made;
   }
-  await bringBack(ctx, talking, question, ticket);
+  // What the bot cannot put on an issue waits for staff as any such message does. Where it cannot, the question comes back.
+  const choice = ticket ? readAs("again", issueOf(ticket).reference, null) : readAs("report", null, firstWords(question.text));
+  if (!await handOver(ctx, question.intakeId, body, { warning, choice })) await bringBack(ctx, talking, question, ticket);
   return say(texts.stuckTold);
 }
 
 /** A withdrawn message asks nothing: its words go, and one that still waits is closed. */
 export async function withdrawQuestion(ctx: MutationCtx, chatId: Id<"lineChats">, messageId: string) {
   for (const question of await ctx.db.query("lineQuestions").withIndex("by_chat_message", q => q.eq("chatId", chatId).eq("messageId", messageId)).take(5)) {
-    await ctx.db.patch(question._id, { text: undefined, ...(question.state === "waiting" ? { state: "withdrawn" as const } : {}) });
+    await ctx.db.patch(question._id, { text: undefined, files: undefined, ...(question.state === "waiting" ? { state: "withdrawn" as const } : {}) });
   }
 }

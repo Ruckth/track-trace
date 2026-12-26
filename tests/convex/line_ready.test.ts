@@ -7,10 +7,11 @@ import { lineAiModels } from "../../convex/adapters/line_ai_provider";
 import { sealLineAiKey } from "../../convex/domain/line_ai_settings";
 import type { LineChoice, LineChoiceInput } from "../../shared/line-choice";
 import { lineTexts, type LineMessage } from "../../shared/line-messages";
+import { bangkokDay } from "../../shared/planned-day";
 import { HOUR, lineTalkSetup, MINUTE, MORNING } from "./line-talk-fixture";
 import { TOKEN } from "./ticket-routing-fixture";
 
-const line = vi.hoisted(() => ({ pushMessages: vi.fn(), replyMessages: vi.fn(), member: vi.fn(), quota: vi.fn() }));
+const line = vi.hoisted(() => ({ pushMessages: vi.fn(), replyMessages: vi.fn(), member: vi.fn(), quota: vi.fn(), getContent: vi.fn() }));
 vi.mock("../../convex/adapters/line", async original => ({
   ...await original<typeof import("../../convex/adapters/line")>(), createLine: () => line,
 }));
@@ -20,6 +21,8 @@ const ai = vi.fn();
 beforeEach(() => {
   vi.stubEnv("LINE_AI_ENABLED", "true");
   vi.stubGlobal("fetch", ai);
+  // LINE no longer has what was sent. No test here needs a real picture.
+  line.getContent.mockRejectedValue(new Error("LINE_CONTENT_GONE"));
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -107,7 +110,9 @@ async function setup() {
   const chat = (fields: object) => t.run(({ db }) => db.patch(chatId, fields));
   const intakes = () => t.run(({ db }) => db.query("lineAiIntakes").collect());
   const messages = () => t.run(async ({ db }) => (await db.query("ticketMessages").collect()).map(row => row.body));
-  return { ...f, asked, how, turn, read, write, save, questions, question, view, send, answers, nudges, page, said, lastPush, tapOn, chat, intakes, messages };
+  const tickets = () => t.run(({ db }) => db.query("tickets").collect());
+  const drafts = () => t.run(({ db }) => db.query("lineAiDrafts").collect());
+  return { ...f, asked, how, turn, read, write, save, questions, question, view, send, answers, nudges, page, said, lastPush, tapOn, chat, intakes, messages, tickets, drafts };
 }
 
 test("the AI gets only the questions; the group reads that the team was asked, and nothing else goes without a tap", async () => {
@@ -371,19 +376,43 @@ describe("the two buttons", () => {
     await f.tapOn(texts.stillStuck, f.message);
     const tickets = await f.t.run(({ db }) => db.query("tickets").collect());
     expect(tickets).toMatchObject([{ title: QUESTION, description: texts.stuckAfter(QUESTION), createdVia: "line", ownerCustomerId: f.customerId }]);
+    // The same answer every new issue of the chat gets.
     expect(f.said().at(-1)).toContain(texts.sentToTeam);
+    expect(f.said().at(-1)).toContain(texts.canWork);
   });
 
-  test("where the chat may open none, the question comes back to the team", async () => {
+  test.each([
+    ["may open none", { allowCreate: false }, "LINE_AI_ACT_CREATE_OFF"],
+    ["has opened its ten for the day", { itselfOpened: { day: bangkokDay(MORNING), count: 10 } }, "LINE_AI_ACT_DAILY_ISSUES"],
+  ] as const)("where the chat %s, the words wait for staff as a suggestion", async (_name, fields, warning) => {
+    const f = await sent();
+    // Another question that waits keeps its own line in the inbox.
+    await f.write("how do I open the cash drawer?");
+    await f.chat(fields);
+    await f.tapOn(texts.stillStuck, f.message);
+    expect(await f.tickets()).toEqual([]);
+    expect(await f.drafts()).toMatchObject([{ state: "review", warning, told: true, suggestion: { intent: "create", title: QUESTION } }]);
+    expect((await f.intakes()).find(row => row.state === "draft")).toMatchObject({ text: texts.stuckAfter(QUESTION), outcome: { did: "passed" } });
+    expect(f.said().at(-1)).toBe(texts.stuckTold);
+    expect(await f.nudges()).toHaveLength(1);
+    const inbox = await f.t.query(api.staff_inbox.page, { token: TOKEN.primary, projectId: f.projectId, paginationOpts: { numItems: 50, cursor: null } });
+    expect(inbox.page.filter(item => item.kind === "line_waiting")).toHaveLength(1);
+    // Once: a second tap does no more.
+    await f.tapOn(texts.stillStuck, f.message);
+    expect(await f.drafts()).toHaveLength(1);
+  });
+
+  test("where no suggestion can wait either, the question comes back to the team", async () => {
     const f = await sent();
     await f.chat({ allowCreate: false });
+    await f.t.run(async ({ db }) => db.patch((await db.query("lineAiConnections").first())!._id, { enabled: false }));
     await f.tapOn(texts.stillStuck, f.message);
-    expect(await f.t.run(({ db }) => db.query("tickets").collect())).toEqual([]);
+    expect(await f.tickets()).toEqual([]);
+    expect(await f.drafts()).toEqual([]);
     expect(await f.question()).toMatchObject({ state: "waiting", again: true, text: QUESTION });
     expect(await f.nudges()).toHaveLength(1);
     expect(f.said().at(-1)).toBe(texts.stuckTold);
     // The old buttons cannot speak for the next answer.
-    await f.chat({ allowCreate: true });
     await f.wait(MINUTE);
     await f.send({ words: { answer: "Try the other lid.", steps: [] } });
     await f.tapOn(texts.thatHelped, f.message);
@@ -400,7 +429,8 @@ describe("the two buttons", () => {
     await f.tapOn(texts.stillStuck, f.message);
     expect(await f.messages()).toEqual([]);
     expect(f.said().at(-1)).toBe(texts.stuckTold);
-    expect(await f.question()).toMatchObject({ state: "waiting", again: true });
+    // Staff get the words, with no number of the issue the chat may not hear of.
+    expect(await f.drafts()).toMatchObject([{ suggestion: { intent: "create", ticketNumber: null } }]);
   });
 
   test("after a week the words are gone and the buttons are closed", async () => {
@@ -410,6 +440,26 @@ describe("the two buttons", () => {
     await f.tapOn(texts.stillStuck, f.message);
     expect(f.said().at(-1)).toBe(texts.closed);
   });
+});
+
+test("photos sent with a question are counted for staff, and follow its words only when Still stuck opens an issue", async () => {
+  const f = await setup();
+  await f.save();
+  f.how();
+  await f.say(QUESTION);
+  await f.receive({ type: "message", message: { id: "photo-1", type: "image", contentProvider: { type: "line" } } });
+  await f.read();
+  expect(await f.question()).toMatchObject({ files: [{ messageId: "photo-1", type: "image" }] });
+  expect((await f.view()).files).toBe(1);
+  await f.send();
+  const copies = () => f.t.run(({ db }) => db.query("lineFileCopies").collect());
+  expect(await copies()).toEqual([]);
+  await f.tapOn(texts.stillStuck);
+  await f.wait(MINUTE);
+  await f.wait();
+  // LINE has let the photo go by now, so the issue says one file short.
+  expect(await f.tickets()).toMatchObject([{ media: [], filesMissed: 1 }]);
+  expect(await copies()).toEqual([]);
 });
 
 test("the same person asking the same thing within ten minutes makes one reminder", async () => {

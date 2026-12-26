@@ -6,7 +6,6 @@ import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Disclosure } from "@/components/ui/disclosure";
-import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
@@ -49,11 +48,14 @@ function useLineAiTask() {
 
 type Settings = NonNullable<ReturnType<typeof useLineAiSettings>>;
 
+/** The approved models that may answer, with what 1,000 messages cost in the first trial (docs/line-bots.md). */
+const answeringModels = { luna: { name: "Luna", cost: "$0.14" }, haiku: { name: "Haiku", cost: "$0.26" } };
+
 export function LineAiSetup({ projectId, settings, owner }: {
   projectId: ProjectSummary["_id"]; settings: Settings; owner: boolean;
 }) {
   const copy = useLineCopy();
-  const { testAndSave, disable, setPaused } = useLineAiSetupActions();
+  const { testAndSave, disable, setPaused, setChoiceModel } = useLineAiSetupActions();
   const connection = settings.connection;
   const [provider, setProvider] = useState<Provider>(settings.connection?.provider ?? "gemini");
   const { busy, error, run } = useLineAiTask();
@@ -83,6 +85,14 @@ export function LineAiSetup({ projectId, settings, owner }: {
       {providerNames[connection.provider]} · {connection.model} · ••••{connection.keyHint}
     </p>}
     {settings.answersError && <p className="text-sm text-muted-foreground">{copy.answerFailed(settings.answersError)}</p>}
+    {connection?.keyHint && connection.choiceModel && <Field label={copy.answeringModel}>
+      <Select value={connection.choiceModel} disabled={!owner || busy} onChange={event => {
+        const model = event.target.value as keyof typeof answeringModels;
+        void run(async () => { await setChoiceModel({ projectId, model }); toast.success(copy.modelSaved); });
+      }}>
+        {Object.entries(answeringModels).map(([value, { name, cost }]) => <option key={value} value={value}>{name} · {copy.modelCost(cost)}</option>)}
+      </Select>
+    </Field>}
     {owner && <form className="grid gap-3" onSubmit={submit}>
       <Field label={copy.provider}>
         <Select value={provider}
@@ -280,7 +290,7 @@ export function LineAiReviews({ projectId, projectKey, connected }: { projectId:
   return <Section as="section" className="grid gap-3">
     <h3 ref={heading} tabIndex={-1} className="font-semibold outline-none">{copy.suggestions}{drafts.length > 0 && ` (${drafts.length}${status === "Exhausted" ? "" : "+"})`}</h3>
     {status === "LoadingFirstPage" && <Loading label={copy.loadingSuggestions} />}
-    {status === "Exhausted" && !results.length && <EmptyState title={copy.noSuggestions} />}
+    {status === "Exhausted" && !results.length && <p className="text-sm text-muted-foreground">{copy.noSuggestions}</p>}
     {drafts.map(draft => <Suggestion key={draft._id} draft={draft} projectKey={projectKey} nextFocus={() => heading.current} />)}
     {unavailableCount > 0 && <Notice tone="info">
       {copy.unavailable(unavailableCount)}

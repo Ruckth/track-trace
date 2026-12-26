@@ -59,14 +59,18 @@ async function answeringGroup() {
   const admin = localIdentityAdmin();
   const [{ webhookUrl }] = await convex.query(api.line.listBots, { token: token(), projectId });
   let sequence = 0;
-  /** Somebody in the group tags the bot, and the question then waits for the team. */
-  const ask = async (text: string) => {
+  /** Somebody in the group tags the bot. */
+  const write = async (text: string) => {
     await admin(internal.line_local.replay as unknown as FunctionReference<"mutation", "internal", { sitePort: number; botSelector: string; fixture: string }>, {
       sitePort: Number(loadPorts().CONVEX_SITE_PORT), botSelector: webhookUrl.split("/").at(-1)!,
       fixture: JSON.stringify([{ type: "message", mode: "active", webhookEventId: crypto.randomUUID(), timestamp: Date.now(), replyToken: "fixture-reply-token",
         source: { type: "group", groupId: key, userId: "Usom" },
         message: { id: `${key}-${++sequence}`, type: "text", text: `@Bot ${text}`, mention: { mentionees: [{ index: 0, length: 4, type: "user", isSelf: true }] } } }]),
     });
+  };
+  /** A question the bot keeps for the team until somebody taps. */
+  const ask = async (text: string) => {
+    await write(text);
     const waiting = async () => (await convex.query(api.line_ready.list, { token: token(), projectId }))!.questions.find(item => item.text === text);
     const deadline = Date.now() + 60_000;
     while (!await waiting()) {
@@ -77,7 +81,7 @@ async function answeringGroup() {
   };
   const listed = async () => (await convex.query(api.line_ready.list, { token: token(), projectId }))!;
   const state = async (id: string) => (await convex.query(api.line_ready.question, { token: token(), id }))!.state;
-  return { ...group, ask, listed, state };
+  return { ...group, write, ask, listed, state };
 }
 
 /** A shared Guide on a Ticket of this Project, published through the real route. */
@@ -104,7 +108,7 @@ async function guide(projectId: Id<"projects">) {
 }
 
 test("LINE ready answers: kept in a list, and sent to the group only by a tap", { timeout: 300_000 }, async () => {
-  const { key, projectId, ask, listed, state } = await answeringGroup(), thai = answerCopy.th, english = answerCopy.en;
+  const { key, projectId, write, ask, listed, state } = await answeringGroup(), thai = answerCopy.th, english = answerCopy.en;
   const settings = `${baseURL}/staff/settings/line?project=${key}`;
   const paper = "เปลี่ยนกระดาษยังไง";
   const answer = "เปิดฝาแล้วใส่ม้วนใหม่ ให้กระดาษอยู่ด้านล่าง";
@@ -239,4 +243,31 @@ test("LINE ready answers: kept in a list, and sent to the group only by a tap", 
     await expectAccessible(page, "a question whose answer has a page, in Thai");
     assert.deepEqual(computer.errors, []);
   } finally { await computer.context.close(); }
+
+  // Every part of the page at once: a suggestion that waits, and a list long enough to start folded.
+  await write("ช่วยดูเรื่องนี้ให้หน่อยได้ไหม?");
+  // The bot waits a moment for a file before it reads.
+  const deadline = Date.now() + 60_000;
+  while (!(await convex.query(api.line_ai_reviews.list, { token: token(), projectId, paginationOpts: { numItems: 5, cursor: null } })).page.length) {
+    assert.ok(Date.now() < deadline, "a suggestion waits");
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  for (const question of ["ปิดรอบขายยังไง", "เพิ่มสินค้าใหม่ยังไง", "ยกเลิกบิลยังไง"]) {
+    await convex.mutation(api.line_ready.save, { token: token(), projectId, th: { question, answer: "ดูที่เมนูการขาย", steps: [] } });
+  }
+  for (const [name, viewport, mobile] of [["phone-th-page", { width: 360, height: 1900 }, true], ["computer-th-page", { width: 1280, height: 1700 }, false]] as const) {
+    const whole = await open(await browsers.get(), "staff", "th", undefined, { viewport, hasTouch: mobile, isMobile: mobile });
+    try {
+      const { page } = whole;
+      await page.goto(settings);
+      const all = page.getByText(thai.all(6), { exact: true });
+      await all.waitFor();
+      await shot(page, name);
+      await fits(page, name);
+      await all.click();
+      await page.getByRole("switch", { name: thai.on("ยกเลิกบิลยังไง"), exact: true }).waitFor();
+      await expectAccessible(page, "the whole LINE page");
+      assert.deepEqual(whole.errors, []);
+    } finally { await whole.context.close(); }
+  }
 });

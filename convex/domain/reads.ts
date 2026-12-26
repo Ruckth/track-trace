@@ -77,6 +77,7 @@ export function ticketSummary(row: Doc<"tickets">, tags: PublicTag[], role: Read
     // Resolving asks what to tell the customer, also from a list.
     ...(role === "staff" && row.ownerCustomerId ? { hasCustomerOwner: true } : {}),
     ...(linked ? { lineLinked: true as const } : {}),
+    ...(role === "staff" && row.cameBack ? { cameBack: row.cameBack } : {}),
     ...(role === "staff" ? { urgencyScore: row.urgencyScore } : {}),
     ...(row.plannedFor === undefined ? {} : { plannedFor: row.plannedFor }),
     // Staff-only: a blocked purge keeps an eligible archived Ticket restorable.
@@ -99,9 +100,12 @@ export async function ticketDetail(ctx: { db: QueryCtx["db"]; actor: { role: Rea
     ticketNumber: row.ticketNumber, version: row.version, title: row.title, description: row.description,
     status: row.status, lifecycle: row.lifecycle, origin: row.origin, hasCustomerOwner: !!row.ownerCustomerId,
     ...(await lineLinked(ctx, row, role) ? { lineLinked: true as const } : {}),
+    ...(role === "staff" && row.cameBack ? { cameBack: row.cameBack } : {}),
+    ...(row.agreed ? { agreed: true as const } : {}),
     ...(row.latestReply ? { latestReply: row.latestReply } : {}),
     ...(row.openAsks ? { openAsks: row.openAsks } : {}),
     ...(row.customerCheck ? { customerCheck: row.customerCheck } : {}),
+    ...(row.filesMissed ? { filesMissed: row.filesMissed } : {}),
     ...(role === "staff" && row.urgencyScore !== undefined ? { urgencyScore: row.urgencyScore } : {}),
     ...(row.plannedFor === undefined ? {} : { plannedFor: row.plannedFor }),
     ...(role === "staff" && steps ? { steps } : {}),

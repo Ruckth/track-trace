@@ -33,8 +33,14 @@ export function useLineAiSetupActions() {
     testAndSave: useAction(api.line_ai_settings.testAndSave),
     disable: useMutation(api.line_ai_settings.disable),
     setPaused: useMutation(api.line_ai_settings.setPaused),
+    setChoiceModel: useAction(api.line_ai_settings.setChoiceModel),
   };
 }
+
+export function useWorkQuestion(projectId: Id<"projects">) {
+  return useQuery(api.line_work.get, { projectId });
+}
+export const useSaveWorkQuestion = () => useMutation(api.line_work.save);
 
 export function useLineAiReviews(projectId: Id<"projects">) {
   return usePaginatedQuery(api.line_ai_reviews.list, { projectId }, { initialNumItems: 25 });

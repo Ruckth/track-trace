@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { promisify } from "node:util";
 import sharp from "sharp";
-import { SMALL_PIXELS } from "../../shared/media-pass";
+import { smallCopy } from "../../shared/node/small-copy";
 import { MediaRefusedError, sendMedia, type MediaTarget, type SendRequest, type StoredMedia } from "../../shared/send-media";
 import { inputError, mapInputError, remoteError } from "./errors";
 
@@ -162,16 +162,6 @@ const request: SendRequest = async (method, url, { headers, body, signal }) => {
   const response = await fetch(url, { method, headers, body, signal });
   return { status: response.status, body: await response.json().catch(() => null) };
 };
-
-/** The copy lists show: the short side fills a small square on a sharp screen. */
-async function smallCopy(file: Blob) {
-  const image = sharp(await file.arrayBuffer(), { limitInputPixels: IMAGE_SOURCE_PIXELS }).rotate();
-  const { autoOrient: { width, height } } = await image.metadata();
-  const scale = Math.min(1, 160 / Math.min(width, height), SMALL_PIXELS / Math.max(width, height));
-  const bytes = await image.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), fit: "fill" })
-    .webp({ quality: 60 }).toBuffer();
-  return new Blob([new Uint8Array(bytes)], { type: "image/webp" });
-}
 
 export const ticketImages: TicketImages = {
   prepare: sources => prepareTicketImages(sources),

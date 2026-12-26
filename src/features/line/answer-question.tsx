@@ -84,6 +84,7 @@ export function AnswerQuestion({ id, close }: { id: string; close: () => void })
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {[open.asker, open.issue && `${open.issue.reference} ${open.issue.title}`].filter(Boolean).join(" · ")}
         </p>
+        {!!open.files && <p className="text-xs text-muted-foreground">{copy.files(open.files)}</p>}
       </div>
       {open.again && <Notice tone="warning" role={undefined}>{copy.again}</Notice>}
       {open.failed && <Notice tone="warning" role={undefined}>{copy.failed}</Notice>}

@@ -4,7 +4,7 @@ import { CHAT_PICTURES } from "./chat-picture";
 export const CLOSING_LIMIT = 300;
 export type Closing = { problem: string; changed: string; /** What the customer has to do. */ todo?: string;
   /** Photos of the Ticket that the LINE group sees with these lines, by media key. */ pictures?: string[] };
-/** `ai`: a draft that nobody wrote by hand. Nothing writes it yet. */
+/** `ai`: drafted and sent without a word changed. */
 export type ClosingAuthor = "staff" | "agent" | "ai";
 
 export const CLOSING_RULE = `Problem and changed are needed; each line has at most ${CLOSING_LIMIT} characters and no line break.`;

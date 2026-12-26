@@ -6,10 +6,10 @@ import type { Actor } from "./authz";
 import { askLineChoice, lineAiModels, scanLineRequest, syntheticLineAiInput, lineChoiceModel, type LineChoiceModel } from "./adapters/line_ai_provider";
 import { lineProject } from "./domain/line";
 import {
-  lineAiOwnerProject, lineAiReleaseEnabled, publicLineAiConnection, readLineAiConnection, sealLineAiKey,
+  lineAiOwnerProject, lineAiReleaseEnabled, openLineAiKey, publicLineAiConnection, readLineAiConnection, sealLineAiKey,
 } from "./domain/line_ai_settings";
 import { internalActorMutation, lineStaffAction, ownerMutation, staffQuery } from "./functions";
-import { lineAiProvider } from "./line_ai_provider_schema";
+import { lineAiProvider, lineChoiceModelName } from "./line_ai_provider_schema";
 
 const project = { projectId: v.id("projects") };
 
@@ -91,7 +91,8 @@ export const beginTest = internalActorMutation({
   name: "line_ai_settings:beginTest", args: project,
   handler: async (ctx, { projectId }) => {
     await permitTest(ctx, projectId);
-    return { revision: (await readLineAiConnection(ctx, projectId))?.revision ?? 0 };
+    const row = await readLineAiConnection(ctx, projectId);
+    return { revision: row?.revision ?? 0, picked: row?.choiceModel };
   },
 });
 
@@ -137,17 +138,50 @@ export const testAndSave = lineStaffAction({
   name: "line_ai_settings:testAndSave",
   args: { ...project, provider: lineAiProvider, apiKey: v.string() },
   handler: async (ctx, { projectId, provider, apiKey }): Promise<ReturnType<typeof publicLineAiConnection>> => {
-    const { revision } = await ctx.runMutation(internal.line_ai_settings.beginTest, { projectId });
+    const { revision, picked } = await ctx.runMutation(internal.line_ai_settings.beginTest, { projectId });
     const key = apiKey.trim();
     if (key.length < 8 || key.length > 512 || !/^[\x21-\x7e]+$/.test(key)) throw new Error("LINE_AI_KEY_INVALID");
     const model = lineAiModels[provider];
     // A failed test throws a stable code and leaves the saved connection untouched.
     await scanLineRequest({ provider, model, apiKey: key }, syntheticLineAiInput());
-    const answering = lineChoiceModel(provider);
+    const answering = lineChoiceModel(provider, picked);
     const answersError = answering ? await tryAnswering(answering, key) : undefined;
     return await ctx.runMutation(internal.line_ai_settings.commitTest, {
       projectId, provider, model, keyCipher: await sealLineAiKey(projectId, provider, key), keyHint: key.slice(-4),
       expectedRevision: revision, ...(answersError ? { answersError } : {}),
     });
+  },
+});
+
+export const beginChoiceModel = internalActorMutation({
+  name: "line_ai_settings:beginChoiceModel", args: project,
+  handler: async (ctx, { projectId }) => {
+    await permitTest(ctx, projectId);
+    const row = await readLineAiConnection(ctx, projectId);
+    if (!row?.keyCipher || !lineChoiceModel(row.provider)) throw new Error("LINE_AI_NOT_CONFIGURED");
+    const { provider, keyCipher, revision } = row;
+    return { provider, keyCipher, revision };
+  },
+});
+
+export const commitChoiceModel = internalActorMutation({
+  name: "line_ai_settings:commitChoiceModel", args: { ...project, model: lineChoiceModelName, expectedRevision: v.number() },
+  handler: async (ctx, { projectId, model, expectedRevision }) => {
+    await permitTest(ctx, projectId);
+    const row = await readLineAiConnection(ctx, projectId);
+    if (!row || row.revision !== expectedRevision) throw new Error("LINE_AI_CONNECTION_CHANGED");
+    await ctx.db.patch(row._id, { choiceModel: model, answersError: undefined, updatedAt: Date.now(), updatedBy: editor(ctx) });
+  },
+});
+
+/** Owner-only: the other approved model answers only once it has answered one made-up message with this key. */
+export const setChoiceModel = lineStaffAction({
+  name: "line_ai_settings:setChoiceModel", args: { ...project, model: lineChoiceModelName },
+  handler: async (ctx, { projectId, model }): Promise<void> => {
+    const { provider, keyCipher, revision } = await ctx.runMutation(internal.line_ai_settings.beginChoiceModel, { projectId });
+    // A paused connection keeps its key, and the choice can be made before it is resumed.
+    const failed = await tryAnswering(model, await openLineAiKey({ projectId, provider, keyCipher, enabled: true }));
+    if (failed) throw new Error(failed);
+    await ctx.runMutation(internal.line_ai_settings.commitChoiceModel, { projectId, model, expectedRevision: revision });
   },
 });

@@ -60,6 +60,7 @@ type News =
   | { kind: "status" }
   | { kind: "planned" }
   | { kind: "reply"; messageId: Id<"ticketMessages"> }
+  | { kind: "unagreed"; agreementId: Id<"ticketAgreements"> }
   | { kind: "ask" | "reminder"; ask: Pick<Doc<"customerAsks">, "_id" | "sentAt" | "remindedAt"> }
   // The owner said OK to a price in the app.
   | { kind: "accepted"; ask: Pick<Doc<"customerAsks">, "_id" | "sentAt"> };
@@ -71,17 +72,21 @@ export async function queueLineNews(ctx: MutationCtx, ticket: Doc<"tickets">, ne
   // These say how the Ticket is when they are sent, so one row each is enough and each can be news again.
   const current = kind === "status" || kind === "planned";
   const key = news.kind === "status" || news.kind === "planned" ? `${kind}:${ticket._id}` : news.kind === "reply" ? `reply:${news.messageId}`
+    : news.kind === "unagreed" ? `unagreed:${news.agreementId}`
     : news.kind === "reminder" ? `reminder:${news.ask._id}:${news.ask.remindedAt}` : `${kind}:${news.ask._id}:${news.ask.sentAt}`;
   const row = await ctx.db.query("lineNews").withIndex("by_chat_key", q => q.eq("chatId", chat._id).eq("joinedAt", chat.joinedAt).eq("key", key)).unique();
-  // A question that is open again after an Undo is no news to a chat that has it.
-  if (row && (row.state === "waiting" || (row.state === "sent" && !current))) return;
-  // Nobody on the team wrote these, so they wait like a status, also for the morning.
-  const dueAt = current || kind === "accepted" ? awakeAt(now + STATUS_WAIT_MS) : now + WORDS_WAIT_MS;
+  // A question that is open again after an Undo is no news to a chat that has it. Taken back once more while
+  // it still waits, an agreement gets the whole time for Undo again.
+  if (row && ((row.state === "waiting" && kind !== "unagreed") || (row.state === "sent" && !current))) return;
+  // Nobody on the team wrote an OK to a price, so it waits like a status, also for the morning. Taking an
+  // agreement back waits the same way, so that Undo sends nothing.
+  const dueAt = current || kind === "unagreed" || kind === "accepted" ? awakeAt(now + STATUS_WAIT_MS) : now + WORDS_WAIT_MS;
   const fresh = { state: "waiting" as const, dueAt, updatedAt: now };
   if (row) await ctx.db.patch(row._id, { ...fresh, deliveryId: undefined });
   else await ctx.db.insert("lineNews", {
     ...fresh, chatId: chat._id, joinedAt: chat.joinedAt, projectId: ticket.projectId, ticketId: ticket._id, kind, key,
-    ...("messageId" in news ? { messageId: news.messageId } : "ask" in news ? { askId: news.ask._id } : {}),
+    ...("messageId" in news ? { messageId: news.messageId } : "ask" in news ? { askId: news.ask._id }
+      : "agreementId" in news ? { agreementId: news.agreementId } : {}),
   });
   await ctx.scheduler.runAfter(dueAt - now, internal.line_news.flush, { chatId: chat._id });
 }
