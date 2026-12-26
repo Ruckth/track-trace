@@ -37,9 +37,15 @@ With `LINE_TALK_ENABLED=true` the bot tells an approved chat what happens to the
 
 ### What we fixed
 
-Whoever resolves a Ticket can send three short lines with it: the problem, what was changed, and (optional) what the customer has to do, each at most 300 characters on one line. Staff type them in the sheet that opens on **Resolve** for a Ticket with a customer or a LINE group (**Close only** skips them, **Close and send** takes them); agents pass `--problem`, `--changed` and `--todo` ([Ticket CLI](ticket-cli.md#lines-about-the-fix)). No AI writes or reads them.
+Whoever resolves a Ticket can send three short lines with it: the problem, what was changed, and (optional) what the customer has to do, each at most 300 characters on one line. Staff type them in the sheet that opens on **Resolve** for a Ticket with a customer or a LINE group (**Close only** skips them, **Close and send** takes them); agents pass `--problem`, `--changed` and `--todo` ([Ticket CLI](ticket-cli.md#lines-about-the-fix)). **Draft** in that sheet can start them ([below](#drafting-the-lines)).
 
 The group gets them under **Fixed**, then the question and its buttons; without a Ticket owner it gets the lines alone. The customer reads the same lines where the app asks whether the issue is fixed. They are saved in `ticketClosings` with the change that resolved the Ticket, so an Undo removes them and sends nothing, a retry writes nothing twice, and resolving again within the two minutes still sends the new lines. Reopening keeps them; only the lines of the change that resolved it last are shown.
+
+#### Drafting the lines
+
+**Draft** fills the lines that are empty, for staff to read and change. It sends nothing and never touches a line with words. It uses the OpenRouter connection, the model and the 60 readings a day of [the bot that answers](#the-bot-answers-by-itself); each press is one reading. Without a connection, past the limit or when the AI fails, the sheet says so in one line and works as before.
+
+The AI reads the title and description, the last 30 messages between the customer and the team, the names of finished steps and the result page the customer can open. It never gets a staff note, a page only staff see, a priced page, a question about a price or a line that names money, and a Restricted Ticket has no button. It leaves a line empty rather than guess. An answer in another form, or with a line that is too long or broken, is refused whole. The lines are in the language the chat reads, else the customer’s. Lines that go out exactly as drafted are saved as `ai`, else as `staff`; the last five drafts of a Ticket are kept to tell which. The code is in `convex/line_drafts.ts` and `convex/domain/line_draft.ts`.
 
 ### Catch me up, and replies to the bot
 
@@ -57,7 +63,7 @@ The bot reads only messages that tag it or reply to it (and, for the assistant, 
 - A reply to a person’s or another bot’s message is not the bot’s: it goes on to whoever reads messages next, as does a reply to a bot message from before the bot joined this time, or to one about no issue. What the bot does take, the assistant and manual intake never read.
 - About several issues (the status list, a week), a reply names one of their numbers. Otherwise the bot says so once for that message and saves nothing. “help”, “open” and “list” in an untagged reply are words for the issue.
 - A reply about a restricted or archived Ticket gets no answer and saves nothing, and nothing else reads it. Without a Ticket owner, or on a Ticket that is not the owner’s, the words are not taken: they go on like a reply to a person. Switching news off for a chat does not stop replies, as it does not stop taps.
-- Only words are saved. A picture or file sent beside a reply is not attached by this.
+- Only words are saved, except where the bot [answers by itself](#photos): there, photos sent with a reply go on the issue too.
 - **Unsend:** a message withdrawn before it is saved, or while it waits for “Open it again?”, is not added. One already on the issue stays there: the app has no way to delete a message.
 - At most 10 spoken requests are answered in one chat in 10 minutes (status, when, the week, the story, confirmations and the two questions above). Past that the bot says nothing and a request changes nothing; words replied to an open issue are still saved. Taps are never limited. This also bounds what repeated “status” requests can cost.
 - These answers are not news: the quiet reminder keeps counting from what the team last said.
@@ -161,11 +167,21 @@ The bot reads what it read before: messages that tag it (any message in a one-to
 | Thanks, chatter | Nothing. |
 | A problem that came back, how to do something, writing down or asking what was agreed | Not built yet: goes to staff. |
 
-Whatever goes to staff becomes a **LINE Ticket suggestion** that shows what the AI read it as, or that it was not sure and between what, and the chat reads “I’ve passed this to the team.” That happens when the AI is not sure; names a Ticket that is not in the list it got; fails, is refused or is over a limit; a file cannot be read; the chat has no owner or may not create Tickets; or ten Tickets were already opened for the chat that day. A reply to a message of the bot that cannot be sorted is treated as replies always were: added to its Ticket, and a closed one is asked about.
+Whatever goes to staff becomes a **LINE Ticket suggestion** that shows what the AI read it as, or that it was not sure and between what, and the chat reads “I’ve passed this to the team.” That happens when the AI is not sure; names a Ticket that is not in the list it got; fails, is refused or is over a limit; the chat has no owner or may not create Tickets; or ten Tickets were already opened for the chat that day. A reply to a message of the bot that cannot be sorted is treated as replies always were: added to its Ticket, and a closed one is asked about.
 
 The bot never chooses who works on a Ticket, its urgency, a day, a price or any other status. It says at most ten things in ten minutes in one chat; past that it stays quiet, still saves what was written, and passes a question to staff. A Project has 60 AI readings a day, shared with suggestions; one message is one reading.
 
 The same AI now and then answers the same message in two ways, and whatever the bot does erases the words it did it for. So whenever the AI is sure, the bot asks a second time (`chooseForLine`). When the answers differ, it goes to staff, and a title either gave to a new problem is kept. A reply to a message about one Ticket never writes on another one.
+
+### Photos
+
+Photos sent with a message that opens a Ticket or adds words to one are copied onto it as the customer’s files: the same sender, within the same waiting time, and at most two, as the AI reads them. The Ticket is saved first and the photos follow. Each is made ready as the app does it (size cut down, place and phone data removed) and stored through the [media path](media-files.md). A photo only goes to the Ticket of its own message, and one unsent before the copy is done leaves nothing.
+
+A video, a PDF or another file is not copied: customers cannot attach a PDF in the app either, and LINE videos are not taken yet. A file that could not be taken never holds the Ticket back. The Ticket says how many were left out, and the bot says so in one line. A copy that has not finished in 10 minutes counts as left out. A photo the AI cannot read is skipped by it and does not send the message to staff. The code is in `convex/domain/line_files.ts`, `convex/line_files.ts` and `convex/line_file_actions.ts`.
+
+### Can you still work?
+
+The answer to a new issue asks this, with **Yes** and **No**. **No** sets urgency 90 and reminds the team at once; **Yes** only goes into **History**. It is asked once per issue, holds for 24 hours, and only the chat it was sent to can answer. Where staff have set the urgency, also back to none, **No** leaves it alone and still reminds the team. Under **LINE**, each Project can change the question in Thai and English (at most 80 characters, empty for the usual words) or switch it off. The code is in `convex/domain/line_work.ts`.
 
 ### What the AI is sent, and what is kept
 
@@ -177,11 +193,11 @@ The request goes to OpenRouter and the one company that runs the model (OpenAI f
 
 It never holds Restricted or archived Tickets, another chat’s Tickets, anybody’s name or LINE ID, a staff note or a message of the Ticket. Titles go as they are written.
 
-The message is held until it is dealt with and then erased; where the bot acted, the words are on the Ticket. A suggestion keeps them until it is reviewed, at most 24 hours, or 7 days where the chat was told. The sender’s LINE ID is sealed and kept only until their name is known. What the AI picked and what was done (no words) stays with that record as long. Photos are read but not put on Tickets.
+The message is held until it is dealt with and then erased; where the bot acted, the words are on the Ticket. A suggestion keeps them until it is reviewed, at most 24 hours, or 7 days where the chat was told. The sender’s LINE ID is sealed and kept only until their name is known. What the AI picked and what was done (no words) stays with that record as long. Photos are read for the answer and [copied to the Ticket](#photos) from LINE.
 
 ### Trying a model
 
-The app asks Luna. Haiku is the approved second choice; the switch is `lineChoiceModel` in `convex/adapters/line_ai_provider.ts`. **Test and save** asks it one made-up question to see that the key reaches it, which says nothing about how well it picks. Before changing the model or the instructions, run the app’s own request on made-up chats:
+The app asks Luna, unless the Owner picks Haiku, the approved second choice, under **Project AI connection**. A change is tried first and kept only if that works. **Test and save** asks the picked model one made-up question to see that the key reaches it, which says nothing about how well it picks. Before changing the model or the instructions, run the app’s own request on made-up chats:
 
 ```bash
 pnpm exec tsx scripts/line-ai-trial.ts <key file> luna tests/fixtures/line-ai-chats.json 1 --out <folder>

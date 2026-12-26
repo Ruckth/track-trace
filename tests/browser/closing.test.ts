@@ -8,6 +8,7 @@ import type { BrowserContext, Locator, Page } from "playwright";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { questionCopy } from "../../src/features/questions/question-copy";
+import { closeDraftCopy } from "../../src/features/tickets/close-draft-copy";
 import { staffCopy } from "../../src/lib/staff-copy";
 import { parsePlanFile } from "../../shared/ticket-steps";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
@@ -298,5 +299,40 @@ test("closing: the sheet says who reads, also with open steps and a question, in
     assert.deepEqual(f.errors, []);
   } finally {
     await f.context.close();
+  }
+});
+
+test("closing: the AI drafts only the empty lines, on a phone in Thai and on a computer", async () => {
+  const projectId = pos().id;
+  await convex.action(api.line_ai_settings.testAndSave, { token: staffToken(), projectId, provider: "openrouter", apiKey: "local-line-ai-fixture-key" });
+  try {
+    for (const [language, device, name] of [["th", phone, "draft-th-phone"], ["th", {}, "draft-th-computer"], ["en", {}, "draft-en-computer"]] as const) {
+      const ticket = await customerTicket(`Receipt ${crypto.randomUUID().slice(0, 6)}`);
+      const f = await staff(language, device);
+      const { page, words, sheet, resolve } = f;
+      try {
+        await page.goto(`${baseURL}/staff?project=POS&view=queue&ticket=${ticket.id}`);
+        await resolve(ticket.reference).click();
+        const open = sheet(ticket.reference);
+        const problem = open.getByLabel(words.closingProblem), changed = open.getByLabel(words.closingChanged), todo = open.getByLabel(words.closingTodo);
+        await problem.fill("Typed by staff");
+        await open.getByRole("button", { name: closeDraftCopy[language].draft, exact: true }).click();
+        await until(async () => await changed.inputValue() !== "", "the drafted line");
+        assert.equal(await problem.inputValue(), "Typed by staff");
+        // The AI had nothing to say here, so the line stays empty.
+        assert.equal(await todo.inputValue(), "");
+        assert.notEqual(await statusOf(ticket.id), "done");
+        await fits(page);
+        await expectAccessible(page, `closing sheet with a draft, ${language}`);
+        await shot(page, name);
+        const drafted = await changed.inputValue();
+        await open.getByRole("button", { name: words.closeSend, exact: true }).click();
+        await until(async () => await statusOf(ticket.id) === "done", "the resolved status");
+        assert.deepEqual(await linesOf(ticket.id), { problem: "Typed by staff", changed: drafted });
+        assert.deepEqual(f.errors, []);
+      } finally { await f.context.close(); }
+    }
+  } finally {
+    await convex.mutation(api.line_ai_settings.disable, { token: staffToken(), projectId });
   }
 });
