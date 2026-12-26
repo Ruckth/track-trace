@@ -559,7 +559,8 @@ test("inbox and identity expiry need the matching approved release, open traffic
   const hour = 3_600_000, day = 24 * hour;
   const expireAll = () => f.t.mutation(internal.pilot_retention.expire, {});
   const start = Date.now();
-  const staffRow = (ticketId: Id<"tickets">) => ({ projectId: f.projectId, staffId: String(f.principals.owner._id), ticketId, category: "intake" as const, visibilityVersion: 0 });
+  const staffRow = (ticketId: Id<"tickets">) => ({ projectId: f.projectId, staffId: String(f.principals.owner._id), ticketId, category: "intake" as const,
+    projectVisibilityVersion: 0, visibilityVersion: 0, preferenceGeneration: 0 });
   // Creation times only move forward, so age the inbox rows by advancing the clock.
   const inbox = await f.t.run(async ctx => {
     const member = (await ctx.db.query("projectMembers").withIndex("by_project", q =>
@@ -567,7 +568,7 @@ test("inbox and identity expiry need the matching approved release, open traffic
     const event = (await ctx.db.query("ticketEvents").first())!;
     return {
       customer: await ctx.db.insert("customerInbox", { memberId: member._id, customerId: member.customerId, projectId: f.projectId,
-        ticketId: f.id, eventId: event._id, status: "new", visibilityVersion: 0, restored: false }),
+        ticketId: f.id, eventId: event._id, status: "new", projectVisibilityVersion: 0, visibilityVersion: 0, restored: false }),
       staff: await ctx.db.insert("staffInbox", staffRow(f.id)),
     };
   });
@@ -616,10 +617,10 @@ test("inbox and identity expiry need the matching approved release, open traffic
     expect(await expireAll()).toBe(0);
   }
   vi.stubEnv("TICKET_RETENTION_HOLD", "false");
-  // A release row without approved periods (an earlier build) stays closed.
+  // A release row without approved periods stays closed.
   const release = (await f.t.run(ctx => ctx.db.query("pilotRelease").unique()))!;
   expect(release.retention).toEqual({ challengeHours: 24, invitationDays: 30, attemptDays: 30, auditDays: 90, inboxDays: 30 });
-  await f.t.run(ctx => ctx.db.patch(release._id, { retention: undefined, identityRetentionApproved: true }));
+  await f.t.run(ctx => ctx.db.patch(release._id, { retention: undefined }));
   expect(await expireAll()).toBe(0);
   await f.t.run(ctx => ctx.db.patch(release._id, { retention: release.retention }));
   // Restore quarantine: outside settings rotated before the reviewed release is installed.
@@ -648,7 +649,7 @@ test("full retention batches continue until drained and recheck the operator hol
     }
     for (let i = 0; i < 514; i++) {
       await ctx.db.insert("staffInbox", { staffId: String(f.principals.owner._id), projectId: f.projectId,
-        ticketId: f.id, category: "intake", visibilityVersion: 0 });
+        ticketId: f.id, category: "intake", projectVisibilityVersion: 0, visibilityVersion: 0, preferenceGeneration: 0 });
     }
   });
   vi.setSystemTime(start + 31 * day);

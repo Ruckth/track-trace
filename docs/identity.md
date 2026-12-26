@@ -144,9 +144,6 @@ The staff invitation stays in the originating browser tab during the Clerk redir
 
 The Clerk callback (`/oauth/clerk/callback`) and the deployment JWKS are
 component- and platform-owned routes mounted from `convex/convex.config.ts`.
-The legacy `auth:login`, `auth:currentSession`, `auth:logout`,
-`customers:register`, `customers:login`, `projects:addProjectMember`, the
-`sessions` and `loginAttempts` tables and the session-cleanup cron are removed.
 
 ## Deployment settings (live setup stays gated)
 

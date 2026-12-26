@@ -117,7 +117,7 @@ export const finish = internalJobMutation({
     const reviewable = !!enrollment && row.expiresAt > now && suggestion.intent !== "skip";
     if (reviewable) await ctx.db.insert("lineAiDrafts", {
       intakeId, projectId: row.projectId, state: "review", suggestion: checkedSuggestion(suggestion, row.text),
-      warning, connectionRevision, authorizationRevision: enrollment.connection.authorizationRevision ?? 0,
+      warning, connectionRevision, authorizationRevision: enrollment.connection.authorizationRevision,
       createdAt: now, expiresAt: row.expiresAt,
     });
     await ctx.db.patch(intakeId, {

@@ -17,7 +17,6 @@ async function drainCustomerPages(
     token: string;
     projectId: Id<"projects">;
     customerGroup?: "active" | "waiting" | "done";
-    legacyCustomerGroup?: boolean;
     numItems?: number;
   },
 ) {
@@ -30,7 +29,6 @@ async function drainCustomerPages(
       projectId: args.projectId,
       lifecycle: "active" as const,
       ...(args.customerGroup ? { customerGroup: args.customerGroup } : {}),
-      ...(args.legacyCustomerGroup ? { legacyCustomerGroup: true } : {}),
       paginationOpts: { numItems: args.numItems ?? 20, cursor },
     });
     pages += 1;
@@ -41,41 +39,7 @@ async function drainCustomerPages(
   return { rows, pages };
 }
 
-async function runAudit(t: ReturnType<typeof identityTest>) {
-  let cursor: string | undefined;
-  let scanned = 0;
-  let missing = 0;
-  let mismatched = 0;
-  for (;;) {
-    const page = await t.query(internal.customer_queue_migration.audit, { cursor });
-    scanned += page.scanned;
-    missing += page.missing;
-    mismatched += page.mismatched;
-    if (page.isDone) break;
-    cursor = page.continueCursor;
-  }
-  return { scanned, missing, mismatched };
-}
-
-async function runBackfill(t: ReturnType<typeof identityTest>) {
-  let cursor: string | undefined;
-  let scanned = 0;
-  let patched = 0;
-  let missing = 0;
-  let mismatched = 0;
-  for (;;) {
-    const page = await t.mutation(internal.customer_queue_migration.backfill, { cursor });
-    scanned += page.scanned;
-    patched += page.patched;
-    missing += page.missing;
-    mismatched += page.mismatched;
-    if (page.isDone) break;
-    cursor = page.continueCursor;
-  }
-  return { scanned, patched, missing, mismatched };
-}
-
-test("customer groups filter before pagination, with owner, Project, sparse, archived and rollout compatibility", async () => {
+test("customer groups filter before pagination, with owner, Project, sparse and archived Tickets", async () => {
   const t = identityTest(modules);
   const seed = await t.mutation(internal.seed.install, {});
   const [staff, alice, bob] = seed.sessions;
@@ -94,17 +58,16 @@ test("customer groups filter before pagination, with owner, Project, sparse, arc
     const { _id: _b, _creationTime: _bc, ...bobRow } = bobOriginal;
 
     // Sparse waiting Ticket buried behind 55 newer active Tickets (> maximumRowsRead: 50)
-    const waiting = await db.insert("tickets", { ...row, customerQueueGroup: undefined, status: "waiting", ticketNumber: 900 });
+    const waiting = await db.insert("tickets", { ...row, customerQueueGroup: "waiting", status: "waiting", ticketNumber: 900 });
     const active = ["new", "acknowledged", "in_progress"] as const;
     const activeIds: Id<"tickets">[] = [];
     for (let i = 0; i < 55; i++) {
       activeIds.push(await db.insert("tickets", { ...row, customerQueueGroup: "active", status: active[i % active.length], ticketNumber: 901 + i }));
     }
-    // Mismatched group value to verify audit + backfill repair both missing and incorrect groups
-    const mismatchedDone = await db.insert("tickets", { ...row, customerQueueGroup: "active", status: "done", ticketNumber: 960 });
+    const done = await db.insert("tickets", { ...row, customerQueueGroup: "done", status: "done", ticketNumber: 960 });
     // Archived Ticket for Alice in POS (must never appear in customer active queue)
     const archived = await db.insert("tickets", {
-      ...row, customerQueueGroup: undefined, status: "waiting", lifecycle: "archived", archivedAt: Date.now(), ticketNumber: 970,
+      ...row, customerQueueGroup: "waiting", status: "waiting", lifecycle: "archived", archivedAt: Date.now(), ticketNumber: 970,
     });
     // Second Project (APP) Ticket for Alice
     const otherProjectWaiting = await db.insert("tickets", {
@@ -112,59 +75,19 @@ test("customer groups filter before pagination, with owner, Project, sparse, arc
     });
     // Second customer (Bob) in same Project POS
     const bobActive = await db.insert("tickets", { ...bobRow, customerQueueGroup: "active", status: "in_progress", ticketNumber: 990 });
-    return { waiting, activeIds, mismatchedDone, archived, otherProjectWaiting, bobActive };
+    return { waiting, activeIds, done, archived, otherProjectWaiting, bobActive };
   });
 
-  // Pre-backfill audit catches both missing (waiting + archived) and mismatched (mismatchedDone) rows.
-  const preAudit = await runAudit(t);
-  expect(preAudit.missing).toBe(2);
-  expect(preAudit.mismatched).toBe(1);
-
-  // Old-client readiness shim reports false while an active unbackfilled row exists for Alice in POS.
-  const ready = (token = alice, targetProject = projectId) =>
-    t.query(api.tickets.customerQueueIndexReady, { token, projectId: targetProject });
-  expect(await ready(alice, projectId)).toBe(false);
-  // Bob (no unbackfilled rows) and Alice in APP are already ready.
-  expect(await ready(bob, projectId)).toBe(true);
-  expect(await ready(alice, otherProjectId)).toBe(true);
-
-  // Before backfill, new clients calling pageTickets WITHOUT legacyCustomerGroup do NOT silently hide
-  // the unbackfilled sparse waiting Ticket (server falls back across bounded compatibility pages).
+  // A sparse group takes one indexed page, however many newer active Tickets there are.
   const initial = { token: alice, projectId, lifecycle: "active" as const, paginationOpts: { numItems: 20, cursor: null as string | null } };
-  const preBackfillFirst = await t.query(api.tickets.pageTickets, { ...initial, customerGroup: "waiting" });
-  expect(preBackfillFirst.page).toEqual([]);
-  expect(preBackfillFirst.isDone).toBe(false);
-  const preBackfillAll = await drainCustomerPages(t, { token: alice, projectId, customerGroup: "waiting" });
-  expect(preBackfillAll.pages).toBe(2);
-  expect(preBackfillAll.rows.map(r => r._id)).toEqual([fixture.waiting]);
-
-  // Old clients passing legacyCustomerGroup: true continue to work identically during rollout.
-  const legacyClientAll = await drainCustomerPages(t, { token: alice, projectId, customerGroup: "waiting", legacyCustomerGroup: true });
-  expect(legacyClientAll.rows.map(r => r._id)).toEqual([fixture.waiting]);
-
-  // Backfill repairs both missing and mismatched rows across all pages; second run is a no-op.
-  const firstBackfill = await runBackfill(t);
-  expect(firstBackfill.missing).toBe(2);
-  expect(firstBackfill.mismatched).toBe(1);
-  expect(firstBackfill.patched).toBe(3);
-  expect((await runBackfill(t)).patched).toBe(0);
-
-  // Post-backfill audit confirms zero missing and zero mismatched rows.
-  const postAudit = await runAudit(t);
-  expect(postAudit.missing).toBe(0);
-  expect(postAudit.mismatched).toBe(0);
-  expect(await ready(alice, projectId)).toBe(true);
-
-  // After backfill, sparse waiting group resolves in ONE indexed page despite 55+ newer active Tickets.
-  const expectedWaitingIds = [fixture.waiting];
-  const postWaitingFirst = await t.query(api.tickets.pageTickets, { ...initial, customerGroup: "waiting" });
-  expect(postWaitingFirst.page.map(r => r._id)).toEqual(expectedWaitingIds);
-  expect(postWaitingFirst.isDone).toBe(true);
+  const waitingFirst = await t.query(api.tickets.pageTickets, { ...initial, customerGroup: "waiting" });
+  expect(waitingFirst.page.map(r => r._id)).toEqual([fixture.waiting]);
+  expect(waitingFirst.isDone).toBe(true);
 
   // Exact ordered Ticket IDs for every group (all, active, waiting, done) match the authorized fixture.
   const expectedActiveIds = [...fixture.activeIds].reverse().concat([seed.tickets[1]]);
-  const expectedDoneIds = [fixture.mismatchedDone];
-  const expectedAllIds = [fixture.mismatchedDone, ...[...fixture.activeIds].reverse(), fixture.waiting, seed.tickets[1]];
+  const expectedDoneIds = [fixture.done];
+  const expectedAllIds = [fixture.done, ...[...fixture.activeIds].reverse(), fixture.waiting, seed.tickets[1]];
 
   const activeDrained = await drainCustomerPages(t, { token: alice, projectId, customerGroup: "active" });
   expect(activeDrained.rows.map(r => r._id)).toEqual(expectedActiveIds);
@@ -214,8 +137,6 @@ test("customer groups filter before pagination, with owner, Project, sparse, arc
     .toEqual({ page: [], isDone: true, continueCursor: "" });
   await expect(t.query(api.tickets.pageTickets, { ...initial, status: "waiting" })).rejects.toThrow("INVALID_INPUT");
   await expect(t.query(api.tickets.pageTickets, { ...initial, token: staff, customerGroup: "waiting" })).rejects.toThrow("INVALID_INPUT");
-  await expect(t.query(api.tickets.pageTickets, { ...initial, token: staff, legacyCustomerGroup: true })).rejects.toThrow("INVALID_INPUT");
-  await expect(ready(staff, projectId)).rejects.toThrow("INVALID_INPUT");
   await expect(t.query(api.tickets.pageTickets, { ...initial, token: bob, projectId: otherProjectId, customerGroup: "waiting" }))
     .rejects.toThrow("PROJECT_NOT_FOUND");
 });
@@ -281,29 +202,6 @@ test("a manual Waiting move requires one versioned answer without a staff questi
   await t.mutation(api.conversations.send, { ...reply, requestId: "generic-followup", expectedVersion: 0 });
 });
 
-test("old Waiting clients replay unmarked messages and submit matching-version implicit answers", async () => {
-  const t = identityTest(modules);
-  const seed = await t.mutation(internal.seed.install, {});
-  const [staff, alice] = seed.sessions;
-  const id = seed.tickets[1];
-  const legacyPost = { token: alice, id, body: "Already entered", requestId: "unmarked-message" };
-  const post = await t.mutation(api.conversations.send, legacyPost);
-  const ask = await t.mutation(api.conversations.send, { token: staff, id, body: "Which drawer?", requestId: "legacy-ask", expectedVersion: 0 });
-  expect(await t.mutation(api.conversations.send, legacyPost)).toBe(post);
-  const legacyAnswer = { token: alice, id, body: "Drawer 2", requestId: "legacy-answer", inReplyTo: ask };
-  await expect(t.mutation(api.conversations.send, legacyAnswer)).rejects.toThrow("VERSION_CONFLICT");
-  await expect(t.mutation(api.conversations.send, { ...legacyAnswer, expectedVersion: 0 })).rejects.toThrow("VERSION_CONFLICT");
-  const accepted = await t.mutation(api.conversations.send, { ...legacyAnswer, expectedVersion: 1 });
-  expect((await t.query(api.tickets.getTicket, { token: alice, id }))?.latestReply).toMatchObject({ answeredCustomerRequest: true, awaitingCustomer: false });
-  const nextAsk = await t.mutation(api.conversations.send, { token: staff, id, body: "Which register?", requestId: "newer-ask", expectedVersion: 1 });
-  expect(await t.mutation(api.conversations.send, { ...legacyAnswer, expectedVersion: 1 })).toBe(accepted);
-  expect(await t.query(api.conversations.openRequest, { token: alice, id })).toMatchObject({ _id: nextAsk });
-  await t.mutation(api.tickets.updateTicketStatus, { token: staff, id, status: "in_progress", expectedVersion: 1 });
-  await t.mutation(api.tickets.updateTicketStatus, { token: staff, id, status: "waiting", expectedVersion: 2 });
-  await t.mutation(api.conversations.send, { ...legacyAnswer, body: "A new detail", requestId: "manual-legacy-quote", expectedVersion: 3 });
-  expect((await t.query(api.tickets.getTicket, { token: alice, id }))?.latestReply).toMatchObject({ answeredCustomerRequest: true });
-});
-
 test("a newer question supersedes an earlier question or manual answer without changing Ticket version", async () => {
   const t = identityTest(modules);
   const seed = await t.mutation(internal.seed.install, {});
@@ -324,7 +222,7 @@ test("a newer question supersedes an earlier question or manual answer without c
   for (const request of [null, a]) {
     await expect(t.mutation(api.conversations.send, { ...answer, answerRequest: request })).rejects.toThrow("VERSION_CONFLICT");
   }
-  await expect(t.mutation(api.conversations.send, { token: alice, id, body: "A-1", requestId: "legacy-quoted-a", expectedVersion: 1, inReplyTo: a })).rejects.toThrow("VERSION_CONFLICT");
+  await expect(t.mutation(api.conversations.send, { token: alice, id, body: "A-1", requestId: "unmarked-quoted-a", expectedVersion: 1, inReplyTo: a })).rejects.toThrow("VERSION_CONFLICT");
   expect(await t.query(api.conversations.openRequest, { token: alice, id })).toMatchObject({ _id: b });
   const matching = { ...answer, answerRequest: b, inReplyTo: a };
   const recorded = await t.mutation(api.conversations.send, matching);

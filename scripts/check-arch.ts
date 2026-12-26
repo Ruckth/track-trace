@@ -300,7 +300,6 @@ export const PUBLIC_REGISTRATIONS: Record<string, string> = {
   "ticket_routing.ts:reviewSuggestion": "staffMutation",
   "ticket_routing.ts:saveConfiguration": "staffMutation",
   "ticket_routing.ts:setAvailability": "staffMutation",
-  "tickets.ts:customerQueueIndexReady": "actorQuery",
   "tickets.ts:customerArchiveState": "actorQuery",
   "tickets.ts:archiveTicket": "actorMutation",
   "tickets.ts:attachTicketMedia": "staffMutation",

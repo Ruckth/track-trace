@@ -52,8 +52,8 @@ export const routingTables = {
   ticketAssignmentEvents: defineTable({
     projectId: v.id("projects"), ticketId: v.id("tickets"), version: v.number(),
     staffId: v.string(), source: assignment.fields.source,
-    /** Names the Ticket key a change came through. Absent on rows from before keys existed. */
-    sessionId: v.optional(v.id("sessionAdmissions")),
+    /** Names the Ticket key a change came through. */
+    sessionId: v.id("sessionAdmissions"),
     before: v.optional(assignment), after: assignment,
     /** Which assignment the assignee's alerts belonged to, so Undo gives them back. */
     previousAssigneeEventId: v.optional(v.id("ticketAssignmentEvents")),

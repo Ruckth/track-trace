@@ -22,7 +22,7 @@ export const lineAiReviewTables = {
     intakeId: v.id("lineAiIntakes"), projectId: v.id("projects"),
     state: v.union(v.literal("review"), v.literal("acted"), v.literal("dismissed")),
     suggestion: lineAiSuggestion, warning: v.optional(v.string()),
-    connectionRevision: v.number(), authorizationRevision: v.optional(v.number()), createdAt: v.number(), expiresAt: v.number(),
+    connectionRevision: v.number(), authorizationRevision: v.number(), createdAt: v.number(), expiresAt: v.number(),
   }).index("by_intake", ["intakeId"])
     .index("by_project_review_state", ["projectId", "state", "expiresAt"])
     .index("by_expiry", ["expiresAt"]),
@@ -34,7 +34,7 @@ export const lineAiReviewTables = {
   lineAiReplies: defineTable({
     draftId: v.id("lineAiDrafts"), projectId: v.id("projects"), botId: v.id("lineBots"),
     chatId: v.id("lineChats"), joinedAt: v.number(), chatRevision: v.number(), botRevision: v.number(),
-    connectionRevision: v.number(), authorizationRevision: v.optional(v.number()), projectVisibilityVersion: v.number(),
+    connectionRevision: v.number(), authorizationRevision: v.number(), projectVisibilityVersion: v.number(),
     ticketId: v.optional(v.id("tickets")), ticketNumber: v.optional(v.string()), ticketVisibilityVersion: v.optional(v.number()),
     authorStaffId: v.id("staff"), text: v.optional(v.string()), retryKey: v.string(), decisionDigest: v.optional(v.string()),
     state: replyState, attempt: v.number(), leaseId: v.optional(v.string()), leaseExpiresAt: v.optional(v.number()),
