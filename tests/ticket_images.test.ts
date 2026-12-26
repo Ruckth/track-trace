@@ -57,7 +57,7 @@ test("the staff CLI sends prepared images through the app Worker with a small pi
     assert.ok(await receiptMatches(MEDIA_SECRET, key, stored.receipt));
     assert.deepEqual(await host.names(), [`media/${key}/file`, `media/${key}/small`]);
     const { width, height } = await sharp(Buffer.from(await (await host.bucket.get(`media/${key}/small`))!.arrayBuffer())).metadata();
-    assert.deepEqual([width, height], [213, 160]);
+    assert.deepEqual([width, height], [427, 320]);
     assert.deepEqual(await ticketImages.send([{ target, file }], { host: host.url, resumed: true }), [stored]);
   } finally { await host.stop(); }
 });

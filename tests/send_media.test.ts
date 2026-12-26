@@ -2,7 +2,8 @@
 // again and what it gives up on. First with a made-up Worker, then the real one.
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
-import { GRANT_HEADER, makeGrant, mediaAddress, PIECE_BYTES, receiptMatches } from "../shared/media-pass";
+import { smallScale } from "../shared/image-limits";
+import { GRANT_HEADER, makeGrant, mediaAddress, PIECE_BYTES, receiptMatches, SMALL_PIXELS } from "../shared/media-pass";
 import { MediaRefusedError, mediaTargets, sendMedia, type MediaTarget, type SendMediaOptions, type SendRequest } from "../shared/send-media";
 import { sha256Hex } from "../shared/ticket-pages";
 import { MEDIA_SECRET, newMediaKey, startAppWorker } from "./app-worker-host";
@@ -123,6 +124,14 @@ test("cancelling ends the wait between tries and the request on its way", async 
   const already = fakeWorker();
   await assert.rejects(send([outgoing()], { request: already.request, signal: sending.signal }), error => error === reason);
   assert.deepEqual(already.calls, []);
+});
+
+test("the small copy fills a picture in a chat, is never larger than the photo, and always fits the store", () => {
+  const size = (width: number, height: number) => [width, height].map(side => Math.round(side * smallScale(width, height)));
+  assert.deepEqual(size(1920, 1440), [427, 320]);
+  assert.deepEqual(size(1080, 1920), [320, 569]);
+  assert.deepEqual(size(200, 100), [200, 100]);
+  assert.deepEqual(size(400, 4000), [64, SMALL_PIXELS]);
 });
 
 test("a small picture goes beside its file, and the file also goes without it", async () => {

@@ -1,3 +1,4 @@
+import { smallScale } from "../../shared/image-limits";
 import { SMALL_PIXELS } from "../../shared/media-pass";
 import { withoutMetadata } from "../../shared/raster-structure";
 import { sendMedia as send, type SendMediaOptions, type SendRequest } from "../../shared/send-media";
@@ -29,9 +30,6 @@ const request: SendRequest = (method, url, { headers, body, signal, onBytes }) =
   alive();
   xhr.send(body ?? null);
 });
-
-/** Lists show a photo at most this large, twice as sharp for good screens. */
-const PHOTO_SIDE = 160;
 
 function draw(source: CanvasImageSource, width: number, height: number, scale: number) {
   const canvas = document.createElement("canvas");
@@ -75,7 +73,7 @@ export async function smallCopy(file: Blob, type: string) {
   else {
     const image = await createImageBitmap(file);
     // The short side fills its place, so a tall screenshot is not cut to a blur.
-    try { picture = await draw(image, image.width, image.height, Math.min(1, PHOTO_SIDE / Math.min(image.width, image.height), SMALL_PIXELS / Math.max(image.width, image.height))); } finally { image.close(); }
+    try { picture = await draw(image, image.width, image.height, smallScale(image.width, image.height)); } finally { image.close(); }
   }
   return picture ? new Blob([withoutMetadata(new Uint8Array(await picture.arrayBuffer()), picture.type)], { type: picture.type }) : undefined;
 }
