@@ -46,7 +46,10 @@ export function studies(folder: string, now: number) {
       const { startedAt } = JSON.parse(readFileSync(join(folder, id, STUDY_FACTS), "utf8")) as { startedAt: number };
       if (now - startedAt < STUDY_KEPT_MS) return [{ id, startedAt }];
       rmSync(join(folder, id), { recursive: true, force: true });
-    } catch { /* Still being written, or removed by another run. */ }
+    } catch {
+      // Still being written, removed by another run, or left behind by a start that was stopped.
+      try { if (now - lstatSync(join(folder, id)).mtimeMs > STUDY_KEPT_MS) rmSync(join(folder, id), { recursive: true, force: true }); } catch { /* It is gone. */ }
+    }
     return [];
   }).sort((a, b) => a.startedAt - b.startedAt);
 }

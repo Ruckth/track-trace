@@ -4,8 +4,10 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
+import sharp from "sharp";
 import { EXIT } from "../scripts/ticket/errors";
-import { openStudyFolder, STUDY_LOCK_MS } from "../scripts/ticket/study-folder";
+import { openStudyFolder, studies, STUDY_LOCK_MS } from "../scripts/ticket/study-folder";
+import { linkedPictures, type StudyPictures } from "../scripts/ticket/study-pictures";
 import { readFileAnswer, readJoinAnswer } from "../shared/ticket-study";
 import { deployment, NOW, row } from "./ticket_deployment";
 
@@ -16,7 +18,7 @@ const full = (name: string, extra: Read = {}): Read => ({ ...row(name, { assigne
   canReply: true, messages: [], moreMessages: false, files: [{ name: "a.png", type: "image/png", size: 9, url: "https://files.example/secret-link" }], notes: [], pages: [], history: [], ...extra });
 
 /** A checkout with these Tickets and an empty folder for studies. */
-function checkout(t: TestContext, tickets: Read[]) {
+function checkout(t: TestContext, tickets: Read[], pictures?: StudyPictures) {
   const base = mkdtempSync(join(tmpdir(), "study-test-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const clock = { now: NOW };
@@ -28,7 +30,7 @@ function checkout(t: TestContext, tickets: Read[]) {
     },
     "agent:read": args => (args.refs as string[]).map(name => tickets.find(ticket => ticket.ref === name) ?? { ref: name, missing: true }),
     "agent:change": args => (args.refs as string[]).map(name => row(name, { previousStatus: "waiting", changed: true })),
-  }, {}, { studies: join(base, "of-this-checkout"), now: () => clock.now });
+  }, {}, { studies: join(base, "of-this-checkout"), now: () => clock.now, ...(pictures ? { pictures } : {}) });
   return { ...live, base, clock };
 }
 const paths = (stdout: string) => [...stdout.matchAll(/^ {2}Read (\S+\.txt) and do/gm)].map(match => match[1]);
@@ -163,6 +165,60 @@ test("long Tickets are spread over more files, so no sub agent gets more than it
   const files = paths((await run(["study"])).stdout).map(path => readFileSync(path, "utf8"));
   assert.deepEqual(files.map(text => [...text.matchAll(/^POS-/gm)].length), [6, 6]);
   assert.ok(files.every(text => text.length < 105_000));
+});
+
+const image = (name: string) => ({ name: `${name}.png`, type: "image/png", size: 9, url: `https://files.example/${name}` });
+
+test("with pictures, a sub agent gets small copies, what it saw is marked, and everything goes at the end", async t => {
+  const opened: string[] = [];
+  const { run } = checkout(t, [
+    full(ref(1), { files: [image("a"), { name: "b.mp4", type: "video/mp4", size: 9, url: "https://files.example/video" }, image("broken"), image("third")] }), full(ref(2), { files: [] }),
+  ], { small: async url => { opened.push(url); if (url.endsWith("broken")) throw new Error("gone"); return new TextEncoder().encode("jpeg"); } });
+  const { stdout } = await run(["study", "--pictures"]), [file] = paths(stdout), text = readFileSync(file, "utf8");
+  assert.deepEqual(opened, ["https://files.example/a", "https://files.example/broken"]);
+  assert.match(stdout, /^Pictures: 1; 2 more are left out\.$/m);
+  assert.match(stdout, /cheap model that can see pictures/);
+  const [picture, ...others] = [...text.matchAll(/^ {2}Picture: (\S+)$/gm)].map(match => match[1]);
+  assert.deepEqual(others, []);
+  assert.equal(readFileSync(picture, "utf8"), "jpeg");
+  assert.equal(statSync(picture).mode & 0o777, 0o600);
+  assert.match(text, /Pictures you cannot see: 2/);
+  assert.doesNotMatch(text, /files\.example/);
+  answer(file, { tickets: [entry(ref(1), { seen: "Error 504 on the payment page" }), entry(ref(2), { seen: null, urgency: 10 })], same: [] });
+  assert.match((await run(["study", "show"])).stdout, /\n50,POS-0001,Fix POS-0001 \| picture: Error 504 on the payment page\n10,POS-0002,Fix POS-0002\n/);
+  assert.equal(existsSync(picture), false);
+});
+
+test("without the flag no picture is opened, and many pictures are spread over more files", async t => {
+  let opened = 0;
+  const { run } = checkout(t, Array.from({ length: 35 }, (_, index) => full(ref(index + 1), { files: [image("a"), image("b")] })), { small: async () => { opened++; return new Uint8Array([1]); } });
+  assert.doesNotMatch(readFileSync(paths((await run(["study"])).stdout)[0], "utf8"), /Picture|"seen"/);
+  assert.equal(opened, 0);
+  await run(["study", "cancel"]);
+  const { stdout } = await run(["study", "--pictures"]);
+  assert.match(stdout, /^Pictures: 60; 10 more are left out\.$/m);
+  assert.deepEqual(paths(stdout).map(path => [...readFileSync(path, "utf8").matchAll(/^ {2}Picture: /gm)].length), [20, 20, 20]);
+});
+
+test("a picture becomes a small JPEG, and only a safe link is opened", async t => {
+  const before = globalThis.fetch;
+  t.after(() => { globalThis.fetch = before; });
+  const large = await sharp({ create: { width: 3_000, height: 1_500, channels: 4, background: "#00000000" } }).png().toBuffer();
+  globalThis.fetch = async url => String(url).endsWith("missing") ? new Response("", { status: 404 }) : new Response(new Uint8Array(large));
+  const { format, width, height } = await sharp(await linkedPictures.small("https://files.example/a")).metadata();
+  assert.deepEqual({ format, width, height }, { format: "jpeg", width: 1_280, height: 640 });
+  await assert.rejects(linkedPictures.small("https://files.example/missing"), /404/);
+  await assert.rejects(linkedPictures.small("http://127.0.0.1/a"), /safe link/);
+});
+
+test("a start that was stopped half-way does not leave customer text for longer than a day", t => {
+  const base = mkdtempSync(join(tmpdir(), "study-test-"));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  mkdirSync(join(base, "abc234"));
+  assert.deepEqual(studies(base, Date.now()), []);
+  assert.equal(existsSync(join(base, "abc234")), true);
+  studies(base, Date.now() + 25 * HOUR);
+  assert.equal(existsSync(join(base, "abc234")), false);
 });
 
 test("an unquoted question and an unknown flag are explained", async t => {

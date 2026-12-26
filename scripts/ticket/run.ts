@@ -57,6 +57,7 @@ import { readStepCode } from "./step-code";
 import { readStepPages, stepPageRequestId } from "./step-pages";
 import { checkStepTarget, readPlanFile, stepsOutput } from "./steps";
 import { requireNoOpenStudy } from "./study-folder";
+import type { StudyPictures } from "./study-pictures";
 
 export type TicketCliDeps = {
   remote: TicketRemote;
@@ -70,6 +71,8 @@ export type TicketCliDeps = {
   images: TicketImages;
   /** Folder of this checkout's studies. While one is open, nothing changes a Ticket. */
   studies?: string;
+  /** Opens the pictures of Tickets for `study --pictures`. */
+  pictures?: StudyPictures;
 };
 
 type TicketCliOutcome = { exitCode: number; stdout: string; stderr: string };

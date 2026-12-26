@@ -101,7 +101,7 @@ export class TicketClient extends AgentTickets {
   /** Where this checkout keeps its studies, and the time that decides which are open. */
   get studyPlace() {
     if (this.deps.studies === undefined) throw internalError("This client has no folder for studies.");
-    return { folder: this.deps.studies, now: this.deps.now() };
+    return { folder: this.deps.studies, now: this.deps.now(), pictures: this.deps.pictures };
   }
 
   /**
