@@ -209,7 +209,9 @@ export const fromPage = lineStaffAction({
     const page = await ctx.runMutation(internal.pages.source, args);
     const stored = await readPageFile(page.folder, PAGE_SOURCE);
     if (!stored) throw new Error("PAGE_UNAVAILABLE");
-    return answerFromPage((JSON.parse(new TextDecoder().decode(stored)) as { content?: unknown }).content);
+    // The content file is kept as the text that was sent.
+    const { content } = JSON.parse(new TextDecoder().decode(stored)) as { content: string };
+    return answerFromPage(JSON.parse(content));
   },
 });
 

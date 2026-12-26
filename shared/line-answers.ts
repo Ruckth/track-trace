@@ -33,9 +33,11 @@ export function answerFromPage(content: unknown): AnswerLanguages {
     .flatMap(part => list(part.sections).flatMap(section => list(record(section).items))).map(item => record(item).do).slice(0, ANSWER_LIMITS.steps);
   // A plain text is the same for every reader.
   const read = (words: unknown, locale: LineLocale, limit: number) => oneLine(typeof words === "string" ? words : record(words)[locale], limit);
-  const written = (["th", "en"] as const).filter(locale => list(page.languages).includes(locale));
+  // The file as it was sent does not list its languages: they are the ones its texts are written in.
+  const texts = [page.title, page.summary, ...steps];
+  const written = (["th", "en"] as const).filter(locale => texts.some(words => record(words)[locale] !== undefined));
   const result: AnswerLanguages = {};
-  for (const locale of written.length ? written : [languageOf(JSON.stringify([page.title, page.summary, steps]))]) {
+  for (const locale of written.length ? written : [languageOf(texts.join(" "))]) {
     const question = read(page.title, locale, ANSWER_LIMITS.question), answer = read(page.summary, locale, ANSWER_LIMITS.answer);
     if (question || answer) result[locale] = { question, answer, steps: steps.map(step => read(step, locale, ANSWER_LIMITS.step)).filter(Boolean) };
   }

@@ -6,7 +6,7 @@ const step = (words: unknown) => ({ do: words, moves: [] });
 
 test("a guide gives its title, its summary and its first steps, in each language it has", () => {
   const found = answerFromPage({
-    title: { th: "เปลี่ยนกระดาษ", en: "Change the paper" }, summary: { th: "ใส่ม้วนใหม่", en: "Put a **new** roll in." }, languages: ["th", "en"],
+    title: { th: "เปลี่ยนกระดาษ", en: "Change the paper" }, summary: { th: "ใส่ม้วนใหม่", en: "Put a **new** roll in." },
     parts: [{ type: "start" }, { type: "steps", sections: [
       { items: [1, 2, 3].map(at => step({ th: `ขั้น ${at}`, en: `Press \`Feed\` ${at}` })) },
       { items: [4, 5, 6].map(at => step(`POS ${at}`)) },
@@ -20,7 +20,7 @@ test("a guide in one language gives that one, and long words are cut", () => {
   const thai = answerFromPage({ title: "เปลี่ยนกระดาษ", summary: "ก".repeat(900), parts: [] });
   assert.deepEqual(Object.keys(thai), ["th"]);
   assert.equal(Array.from(thai.th!.answer).length, ANSWER_LIMITS.answer);
-  assert.deepEqual(answerFromPage({ title: "Change the paper", summary: "Open it.", languages: ["en"] }), { en: { question: "Change the paper", answer: "Open it.", steps: [] } });
+  assert.deepEqual(answerFromPage({ title: "Change the paper", summary: "Open it." }), { en: { question: "Change the paper", answer: "Open it.", steps: [] } });
   for (const nothing of [null, "text", [], {}, { parts: "none" }]) assert.deepEqual(answerFromPage(nothing), {});
 });
 

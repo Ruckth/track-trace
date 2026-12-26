@@ -35,7 +35,8 @@ export function AnswerEditor({ projectId, initial, from, close }: {
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
   const shown = words[locale];
-  const set = (part: Partial<Typed>) => setWords(old => ({ ...old, [locale]: { ...old[locale], ...part } }));
+  // What was said about the old words goes as soon as they change.
+  const set = (part: Partial<Typed>) => { setProblem(undefined); setWords(old => ({ ...old, [locale]: { ...old[locale], ...part } })); };
   // A page that can no longer be linked is not in the list, and is not saved again.
   const page = pages?.find(item => item.id === pageId);
 

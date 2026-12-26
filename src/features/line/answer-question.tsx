@@ -31,6 +31,8 @@ export function AnswerQuestion({ id, close }: { id: string; close: () => void })
   const open = found && "text" in found ? found : undefined;
   const ready = open?.answer && !open.answer.gone ? open.answer : undefined;
   const typing = ready ? changed : written;
+  // Read here: the compiler lifts what a helper reads into the render, where `open` may not be there yet.
+  const reads = open?.locale;
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -56,12 +58,13 @@ export function AnswerQuestion({ id, close }: { id: string; close: () => void })
   }
 
   if (sent && keeping) {
-    return <AnswerEditor projectId={sent.projectId} from={sent.from} close={close}
-      initial={{ [languageOf(sent.question)]: { question: Array.from(sent.question.replace(/\s+/g, " ")).slice(0, ANSWER_LIMITS.question).join(""), answer: sent.answer, steps: sent.steps } }} />;
+    const locale = languageOf(sent.question);
+    const words = { question: Array.from(sent.question.replace(/\s+/g, " ")).slice(0, ANSWER_LIMITS.question).join(""), answer: sent.answer, steps: sent.steps };
+    return <AnswerEditor projectId={sent.projectId} from={sent.from} close={close} initial={{ [locale]: words }} />;
   }
   const fields = (value: { answer: string; steps: string }, set: (value: { answer: string; steps: string }) => void) => <>
-    <Field label={copy.answer}><Textarea grow lang={open!.locale} maxLength={ANSWER_LIMITS.answer} value={value.answer} onChange={event => set({ ...value, answer: event.target.value })} /></Field>
-    <Field label={copy.steps} hint={copy.stepsHint}><Textarea grow lang={open!.locale} value={value.steps} onChange={event => set({ ...value, steps: event.target.value })} /></Field>
+    <Field label={copy.answer}><Textarea grow lang={reads} maxLength={ANSWER_LIMITS.answer} value={value.answer} onChange={event => set({ ...value, answer: event.target.value })} /></Field>
+    <Field label={copy.steps} hint={copy.stepsHint}><Textarea grow lang={reads} value={value.steps} onChange={event => set({ ...value, steps: event.target.value })} /></Field>
   </>;
   const notNow = <Button type="button" size="sm" variant="text" disabled={busy} onClick={close}>{copy.notNow}</Button>;
 

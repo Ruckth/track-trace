@@ -3,7 +3,7 @@ import { Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button, IconButton } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
-import { Rows, Section } from "@/components/ui/section";
+import { Rows } from "@/components/ui/section";
 import { useI18n } from "@/lib/i18n";
 import type { ProjectSummary } from "@/lib/types";
 import { wordingIn } from "../../../shared/line-answers";
@@ -22,12 +22,12 @@ export function ReadyAnswers({ project, ask }: { project: ProjectSummary; ask: (
   const run = (work: Promise<unknown>) => void work.catch(error => toast.error(answerProblem(copy, error)));
   const draft = ({ id, th, en, page }: ReadyAnswer): AnswerDraft => ({ id, th, en, pageId: page?.id });
 
-  return <Section as="section" className="grid gap-2">
+  return <section className="grid gap-2">
     <div className="flex items-center justify-between gap-2">
       <h3 className="font-semibold">{copy.title}</h3>
       <Button size="sm" variant="outline" onClick={() => setEditing(true)}>{copy.add}</Button>
     </div>
-    {!!list.questions.length && <Rows aria-label={copy.waiting}>{list.questions.map(question => <li key={question.id}>
+    {!!list.questions.length && <Rows aria-label={copy.waiting} className={list.answers.length ? "border-b-0" : undefined}>{list.questions.map(question => <li key={question.id}>
       <button type="button" onClick={() => ask(question.id)} className="w-full px-1 py-2 text-left hover:bg-muted">
         <span className="line-clamp-2 text-sm font-medium [overflow-wrap:anywhere]">{question.text}</span>
         <span className="block text-xs text-muted-foreground">
@@ -52,5 +52,5 @@ export function ReadyAnswers({ project, ask }: { project: ProjectSummary; ask: (
       </li>;
     })}</Rows>}
     {editing && <AnswerEditor projectId={project._id} initial={editing === true ? undefined : editing} close={() => setEditing(undefined)} />}
-  </Section>;
+  </section>;
 }
