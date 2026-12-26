@@ -20,6 +20,7 @@ With `LINE_TALK_ENABLED=true` the bot tells an approved chat what happens to the
 | Any other question set | Its title and a link into the app |
 | A question that belongs to a page with a price | That there is a question, and a link into the app. Its words can name the price, and everyone in the group reads along |
 | The Ticket is resolved | “We fixed this. Does it work now?” with two buttons, or “Fixed” when nobody is asked. With the [lines about the fix](#what-we-fixed), these stand above the question |
+| Staff take back [what was agreed](#what-was-agreed) | One line: what was agreed on that day was taken back. It waits like a status, so Undo sends nothing |
 | Staff set the day it will be ready | “Planned for Thu 14 Jan. If that changes, I’ll write here.” |
 | The day moves or is removed | “New day: Fri 15 Jan.”, with “Why: …” when staff gave a reason, or “No day is set right now.” |
 | Somebody tags the bot and writes “status” or “สถานะ”, or nothing | What is open, each with its day, and up to four questions that wait |
@@ -39,7 +40,7 @@ With `LINE_TALK_ENABLED=true` the bot tells an approved chat what happens to the
 
 Whoever resolves a Ticket can send three short lines with it: the problem, what was changed, and (optional) what the customer has to do, each at most 300 characters on one line. Staff type them in the sheet that opens on **Resolve** for a Ticket with a customer or a LINE group (**Close only** skips them, **Close and send** takes them); agents pass `--problem`, `--changed` and `--todo` ([Ticket CLI](ticket-cli.md#lines-about-the-fix)). No AI writes or reads them.
 
-The group gets them under **Fixed**, then the question and its buttons; without a Ticket owner it gets the lines alone. The customer reads the same lines where the app asks whether the issue is fixed. They are saved in `ticketClosings` with the change that resolved the Ticket, so an Undo removes them and sends nothing, a retry writes nothing twice, and resolving again within the two minutes still sends the new lines. Reopening keeps them; only the lines of the change that resolved it last are shown.
+The group gets them under **Fixed**, then the question and its buttons; without a Ticket owner it gets the lines alone. The customer reads the same lines where the app asks whether the issue is fixed. They are saved in `ticketClosings` with the change that resolved the Ticket, so an Undo removes them and sends nothing, a retry writes nothing twice, and resolving again within the two minutes still sends the new lines. Reopening keeps them; only the lines of the change that resolved it last are shown. On an issue that [came back](#a-problem-that-came-back) and is open again, staff see them under **Last time**.
 
 ### Catch me up, and replies to the bot
 
@@ -51,14 +52,14 @@ The bot reads only messages that tag it or reply to it (and, for the assistant, 
 | Replies to a message about one issue with “what happened”, “เกิดอะไรขึ้น” or “ถึงไหนแล้ว”, or tags the bot with these words and a number | Dated lines from saved facts: sent, started, questions asked and answered, the day set and moved with its reason, fixed with its lines, opened again. No message or note is quoted. At most 12 lines; the oldest make room |
 | Replies with “when”, “status” or the week words | The same answer as with a tag. “When” without a number means the issue replied to |
 | Replies with anything else | The words are added to the issue as a message from the chat’s Ticket owner, under the LINE name. Staff see **LINE · name** on it. The bot confirms in one line |
-| …and the issue is closed | Nothing is saved yet. The bot asks **Open it again?** **Yes** opens it as **Not yet** does, with the words as the message. If it is open again by then, **Yes** only adds the words, never as the answer to a question asked since (then nothing is saved and the bot says the status), and **No** says the status. The words wait on the server for at most a day; the button carries only their ID |
+| …and the issue is closed | Nothing is saved yet. The bot asks **Open it again?** **Yes** opens it as **Not yet** does, with the words as the message. If it is open again by then, **Yes** only adds the words, never as the answer to a question asked since (then nothing is saved and the bot says the status), and **No** says the status. The words wait on the server for at most a day; the button carries only their ID. Also where the AI reads it as come back, this is the one question |
 
 - `lineSent` keeps, for each message of the bot, LINE’s number for it and the Tickets it was about, never its words. Rows go after 90 days and with the Ticket. LINE returns the numbers with the answer to a reply or a push; the approved reply of the assistant is recorded too.
 - A reply to a person’s or another bot’s message is not the bot’s: it goes on to whoever reads messages next, as does a reply to a bot message from before the bot joined this time, or to one about no issue. What the bot does take, the assistant and manual intake never read.
 - About several issues (the status list, a week), a reply names one of their numbers. Otherwise the bot says so once for that message and saves nothing. “help”, “open” and “list” in an untagged reply are words for the issue.
 - A reply about a restricted or archived Ticket gets no answer and saves nothing, and nothing else reads it. Without a Ticket owner, or on a Ticket that is not the owner’s, the words are not taken: they go on like a reply to a person. Switching news off for a chat does not stop replies, as it does not stop taps.
 - Only words are saved. A picture or file sent beside a reply is not attached by this.
-- **Unsend:** a message withdrawn before it is saved, or while it waits for “Open it again?”, is not added. One already on the issue stays there: the app has no way to delete a message.
+- **Unsend:** a message withdrawn before it is saved, or while it waits for a tap, is not used. One already on the issue stays there: the app has no way to delete a message.
 - At most 10 spoken requests are answered in one chat in 10 minutes (status, when, the week, the story, confirmations and the two questions above). Past that the bot says nothing and a request changes nothing; words replied to an open issue are still saved. Taps are never limited. This also bounds what repeated “status” requests can cost.
 - These answers are not news: the quiet reminder keeps counting from what the team last said.
 - Where the bot [answers by itself](#the-bot-answers-by-itself), the AI reads a reply first. The words go the way above when it cannot sort them.
@@ -120,13 +121,36 @@ The bot reads what it read before: messages that tag it (any message in a one-to
 | It works now | A fix that was waiting to be checked is confirmed. Before a fix, the words are added. Nothing is closed. |
 | When, what is open, what happened | The same answers as the fixed words, also for today and this month. |
 | Thanks, chatter | Nothing. |
-| A problem that came back, how to do something, writing down or asking what was agreed | Not built yet: goes to staff. |
+| A problem that came back | [The bot asks whether it is the same](#a-problem-that-came-back). |
+| Writing down what was decided | [The bot shows the points and asks](#what-was-agreed). |
+| Asking what was decided | What somebody confirmed, with its day and who. |
+| How to do something | Not built yet: goes to staff. |
 
 Whatever goes to staff becomes a **LINE Ticket suggestion** that shows what the AI read it as, and the chat reads “I’ve passed this to the team.” That happens when the AI is not sure; names a Ticket that is not in the list it got; fails, is refused or is over a limit; a file cannot be read; the chat has no owner or may not create Tickets; or ten Tickets were already opened for the chat that day. A reply to a message of the bot that cannot be sorted is treated as replies always were: added to its Ticket, and a closed one is asked about.
 
 The bot never chooses who works on a Ticket, its urgency, a day, a price or any other status. It says at most ten things in ten minutes in one chat; past that it stays quiet and still saves what was written. A Project has 60 AI readings a day, shared with suggestions; one message is one reading.
 
 The same AI now and then answers the same message in two ways. So before it opens a Ticket, adds words, confirms a fix or ignores a message, the bot asks a second time (`chooseForLine`). When the answers differ, it goes to staff. A reply to a message about one Ticket never changes another one.
+
+### A problem that came back
+
+The AI can say that an issue of this chat, fixed in the last 90 days, is back. Nothing is reopened yet. The bot asks whether it is the same as that issue, fixed on that day, with last time’s **Changed** line under it, and two buttons.
+
+- **Yes, the same** opens it as **Not yet** does, with the person’s words as the message. Open again meanwhile, the words are only added.
+- **No, something new** opens a new issue from the same words, under the rules and the limit of ten a day above. The title is the AI’s when it gave one, else the first words. When none may be opened, the words go to staff and the chat reads that they were passed on.
+- The words wait at most a day in `lineReopens`, the table of **Open it again?**, and are erased by either tap, by an unsend and after the day. A later tap reads “This question is closed.”
+- Another chat’s issue, a restricted or archived one, one fixed longer ago and one of somebody who is no longer the chat’s Ticket owner are never asked about.
+
+`tickets.cameBack` counts how often a resolved Ticket was opened again, whoever did it; taking that back takes the count back. It is saved with the change, because a list would otherwise read history for every row. Staff see **Again** (**Again ×2**) in the lists and on the Ticket, and `./ticket get` says `came back 2x`. Openings from before this existed are not counted. The customer does not see it.
+
+### What was agreed
+
+The AI picks up to five points of at most 120 characters from a message about one issue: the one it names, the one replied to, or the only open one of the chat. Otherwise the message goes to staff. The bot shows the points and asks **Did I get this right?** Nothing counts before somebody taps **Right**; **Not right** erases them.
+
+- A point with a number, an amount, money or a date in Thai or English is marked **customer’s wish**, in the chat and in the app. Code decides it (`shared/agreement.ts`), and marks it when in doubt. It never becomes a day, a price or a promise.
+- Confirmed points are rows of `ticketAgreements`, with who confirmed and when. A newer one replaces the older one, which stays in the Ticket’s **History**. An older question tapped after a newer confirmation is closed.
+- “What did we agree?” is answered from the newest confirmed one only. Without one: “Nothing is written down for this issue yet.”
+- Staff see the points on the Ticket and in `./ticket get`, and the customer sees them on their issue in the app. Staff can **Take back** the newest, with Undo; the chat is told in one line. The one before it does not come back by itself.
 
 ### What the AI is sent, and what is kept
 

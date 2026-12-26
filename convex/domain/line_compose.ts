@@ -3,8 +3,9 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { LINE_MESSAGES, LINE_TEXT, askMessage, fixedMessage, heading, lineStatus, lineTexts, plannedNews, textMessage, type LineLocale, type LineMessage, type LineTexts } from "../../shared/line-messages";
-import { dayName } from "../../shared/planned-day";
+import { bangkokDay, dayName, shortDay } from "../../shared/planned-day";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
+import { agreementsOf } from "./agreements";
 import { askQuestions } from "./ask_hooks";
 import { currentClosing } from "./closings";
 import { admittedLineProject } from "./line";
@@ -89,6 +90,12 @@ async function pieceOf(ctx: Reader, row: Doc<"lineNews">, ticket: Ticket, link: 
     ];
     const asks = message.requestReply !== false && ticket.status === "waiting" && !extras.length && customerLink(ticket);
     return { line: [body, ...extras, ...(asks ? [at(texts.answer, asks)] : [])].filter(Boolean).join("\n") };
+  }
+  if (row.kind === "unagreed") {
+    // Put back, or written anew since: there is nothing to say.
+    const newest = await agreementsOf(ctx, ticket._id).first();
+    return newest?._id === row.agreementId && newest?.takenBackAt !== undefined
+      ? { line: texts.takenBack(shortDay(bangkokDay(newest.createdAt), locale)) } : undefined;
   }
   const ask = await ctx.db.get(row.askId!);
   return ask?.state === "open" ? { message: await askNews(ctx, ticket, ask, texts) } : undefined;

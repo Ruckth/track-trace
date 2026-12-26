@@ -3,8 +3,8 @@ import { useConvex, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 
-/** The lines saved with a resolved Ticket, or null. */
-export const useTicketClosing = (ticketId: Id<"tickets">) => useQuery(api.closings.forTicket, { ticketId });
+/** The lines saved with a resolved Ticket, or null. With `last`, what an open Ticket was resolved with the time before. */
+export const useTicketClosing = (ticketId: Id<"tickets">, last = false) => useQuery(last ? api.closings.lastTime : api.closings.forTicket, { ticketId });
 
 /** Asks once whether a LINE chat hears about this Ticket, at the moment somebody resolves it. */
 export function useReadLineChat() {

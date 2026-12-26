@@ -155,6 +155,7 @@ export const advance = internalJobMutation({
       const closings = await ctx.db.query("ticketClosings").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const lineSent = await ctx.db.query("lineSent").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const lineReopens = await ctx.db.query("lineReopens").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
+      const agreements = await ctx.db.query("ticketAgreements").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const stepPlans = await ctx.db.query("ticketStepPlans").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const stepParts = await ctx.db.query("ticketParts").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const stepEvents = await ctx.db.query("ticketStepEvents").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
@@ -165,7 +166,7 @@ export const advance = internalJobMutation({
       // Question sets can each be large, so they and their answers go in smaller batches.
       const questionSets = await ctx.db.query("questionSets").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(ASK_CONTENT_BATCH);
       const questionAnswers = await ctx.db.query("questionAnswers").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(ASK_CONTENT_BATCH);
-      const batches = [events, annotations, messages, assignments, suggestions, customerInbox, staffInbox, lineReplies, lineNews, lineSent, lineReopens, closings, stepPlans, stepParts, stepLinks, stepEvents, pageViews, asks];
+      const batches = [events, annotations, messages, assignments, suggestions, customerInbox, staffInbox, lineReplies, lineNews, lineSent, lineReopens, agreements, closings, stepPlans, stepParts, stepLinks, stepEvents, pageViews, asks];
       for (const row of [...questionSets, ...questionAnswers]) await ctx.db.delete(row._id);
       for (const row of batches.flat()) await ctx.db.delete(row._id);
       // Keep caller-scoped request IDs reserved while clearing every result and Ticket reference.

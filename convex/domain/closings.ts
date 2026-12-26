@@ -28,7 +28,9 @@ export async function removeClosing(ctx: MutationCtx, ticketId: Id<"tickets">, e
 /** The change that last closed the Ticket, and its lines. */
 export async function lastClose(ctx: Reader, ticketId: Id<"tickets">) {
   const events = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(50);
-  const close = events.find(event => event.action === "status_changed" && event.before?.status !== "done" && event.after?.status === "done");
+  // A close that was taken back closed nothing.
+  const undone = new Set(events.flatMap(event => event.action === "status_undone" && event.sourceEventId ? [event.sourceEventId] : []));
+  const close = events.find(event => event.action === "status_changed" && event.before?.status !== "done" && event.after?.status === "done" && !undone.has(event._id));
   if (!close) return undefined;
   const row = await rowFor(ctx, ticketId, close._id);
   const lines: Closing | null = row ? { problem: row.problem, changed: row.changed, ...(row.todo ? { todo: row.todo } : {}) } : null;

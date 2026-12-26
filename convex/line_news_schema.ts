@@ -8,8 +8,8 @@ export const lineNewsTables = {
   // What a chat has to hear about one of its Tickets. Written with the change itself, so neither exists without the other.
   lineNews: defineTable({
     ...enrollment, projectId: v.id("projects"), ticketId: v.id("tickets"),
-    kind: v.union(v.literal("status"), v.literal("planned"), v.literal("reply"), v.literal("ask"), v.literal("reminder")),
-    askId: v.optional(v.id("customerAsks")), messageId: v.optional(v.id("ticketMessages")),
+    kind: v.union(v.literal("status"), v.literal("planned"), v.literal("reply"), v.literal("ask"), v.literal("reminder"), v.literal("unagreed")),
+    askId: v.optional(v.id("customerAsks")), messageId: v.optional(v.id("ticketMessages")), agreementId: v.optional(v.id("ticketAgreements")),
     // The same news is written once: `key` names it within the enrollment.
     key: v.string(),
     // Dropped: it was no longer true when its turn came.
