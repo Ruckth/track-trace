@@ -3,9 +3,7 @@ import { useBlocker } from "@tanstack/react-router";
 import { useRoutingVocabulary } from "@/features/routing/adapters/convex";
 import { useRoutingFieldCopy } from "@/features/routing/routing-field-copy";
 import { TicketRoutingFields } from "@/features/routing/ticket-routing-fields";
-import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
 import { DisclosureRow } from "@/components/ui/disclosure";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -15,11 +13,9 @@ import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/lib/i18n";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
-import { canMarkupImage, type PendingMedia } from "@/lib/types";
-import { Brush, SlidersHorizontal } from "lucide-react";
-import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { SlidersHorizontal } from "lucide-react";
+import { useCallback, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import type { MediaViewerHandle } from "@/components/media-viewer";
 import type { ComposerStep, DisposableTicketDraft } from "./draft";
 import { DiscardTicketDraft } from "./discard-ticket-draft";
 import { SendingNote } from "./stalled-note";
@@ -27,8 +23,7 @@ import { useTicketDraft } from "./use-composer";
 import type { Id } from "@convex/_generated/dataModel";
 import { DESCRIPTION_MAX_LENGTH, ticketDraftIssue, TITLE_MAX_LENGTH } from "./composer-validation";
 
-const ImageMarkupEditor = lazy(() => import("@/components/image-markup-editor").then(module => ({ default: module.ImageMarkupEditor })));
-const MediaViewer = lazy(() => import("@/components/media-viewer").then(module => ({ default: module.MediaViewer })));
+const DraftPhotos = lazyWithPreload(() => import("./draft-photos").then(module => module.DraftPhotos));
 const MediaUploadField = lazyWithPreload(() => import("@/components/media-upload").then(module => module.MediaUploadField));
 export const preloadDraftFiles = MediaUploadField.preload;
 
@@ -47,16 +42,9 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
   const routing = useRoutingFieldCopy();
   const local = (en: string, th: string) => language === "th" ? th : en;
   const { owner, busy, hasContent, mediaEnabled, title, description, items, annotations, error, errorKey, progress, stage, stalled, canceled, step, retryLocked, setTitle, setDescription,
-    setItems, routingClassification, viewerMedia, viewerAnnotations, annotationCounts,
-    createPendingAnnotation, updatePendingAnnotation, deletePendingAnnotation, submit: submitDraft } = useTicketDraft(draftOwner);
-  const [editingItem, setEditingItem] = useState<PendingMedia | null>(null);
-  const [selectedMediaId, setSelectedMediaId] = useState<string | null>(null);
-  const [viewIndex, setViewIndex] = useState(0);
-  /** Known as soon as a mark shows: Back can follow a mark before the next render. */
-  const editingDirty = useRef(false);
-  const [discardingEdits, setDiscardingEdits] = useState(false);
-  const viewerRef = useRef<MediaViewerHandle>(null);
-  const [pendingRemoval, setPendingRemoval] = useState<PendingMedia | null>(null);
+    setItems, routingClassification, annotationCounts, submit: submitDraft } = useTicketDraft(draftOwner);
+  /** The photo that is open, large. */
+  const [openId, setOpenId] = useState<string | null>(null);
   const [issue, setIssue] = useState<ReturnType<typeof ticketDraftIssue>>(null);
   const [focusRequest, setFocusRequest] = useState<string | null>(null);
   const errorSummary = useRef<HTMLDivElement>(null);
@@ -67,17 +55,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
   const editsDisabled = busy || Boolean(retryLocked);
   const titleId = role === "customer" ? "customer-ticket-title" : "title";
   const descriptionId = role === "customer" ? "customer-ticket-description" : "description";
-  const selectedMediaIndex = Math.max(0, items.findIndex(item => item.id === selectedMediaId));
 
-  function removePendingItem(item: PendingMedia) {
-    owner.remove(item);
-    setSelectedMediaId(current => current === item.id ? null : current);
-    setPendingRemoval(null);
-  }
-  function requestPendingItemRemoval(item: PendingMedia) {
-    if ((annotationCounts[item.id] ?? 0) === 0) removePendingItem(item);
-    else setPendingRemoval(item);
-  }
   const stepHeadingId = `${titleId}-step`;
   const mediaId = `${titleId}-media`;
   const detailRequired = ticketDraftIssue({ title, description }) !== null;
@@ -126,68 +104,18 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
     else if (currentStep === 2) goTo(3);
   }
 
-  function openMedia(item: PendingMedia) {
-    const index = items.findIndex(candidate => candidate.id === item.id);
-    if (index < 0) return;
-    setViewIndex(index);
-    setSelectedMediaId(item.id);
-  }
-
-  function closeEditor() {
-    setEditingItem(null);
-    editingDirty.current = false;
-  }
-
-  function requestCloseEditor() {
-    if (editingDirty.current) setDiscardingEdits(true);
-    else closeEditor();
-  }
-
-  function requestCloseViewer() {
-    if (viewerRef.current) viewerRef.current.requestClose(() => setSelectedMediaId(null));
-    else setSelectedMediaId(null);
-  }
-
   const [closeCamera, setCloseCamera] = useState<(() => void) | null>(null);
   const cameraChanged = useCallback((close: (() => void) | null) => setCloseCamera(() => close), []);
-  // Back closes the photo or the camera that covers the form, with its own question, before it closes the form itself.
+  // Back closes the camera that covers the form before it closes the form itself.
   useBlocker({
-    disabled: !active || (editingItem === null && selectedMediaId === null && closeCamera === null),
+    disabled: !active || closeCamera === null,
     enableBeforeUnload: false,
     shouldBlockFn: ({ action }) => {
       if (action === "PUSH" || action === "REPLACE") return false;
-      if (closeCamera) closeCamera();
-      else if (editingItem) requestCloseEditor();
-      else requestCloseViewer();
+      closeCamera?.();
       return true;
     },
   });
-
-  const markupDialog = <Dialog open={active && editingItem !== null} onOpenChange={open => { if (!open) requestCloseEditor(); }}
-      title={t("editDraftImage")} placement="fullscreen" mobileWorkspace workspace>
-      {active && editingItem && <Suspense fallback={<Loading />}>
-        <ImageMarkupEditor key={editingItem.previewUrl} item={editingItem}
-          pins={viewerAnnotations.filter(pin => items[pin.mediaIndex]?.id === editingItem.id)}
-          onCancel={requestCloseEditor}
-          onDirtyChange={dirty => { editingDirty.current = dirty; }}
-          onApply={(file, crop) => {
-            const applied = owner.applyImageEdit(editingItem, file, crop);
-            if (applied) {
-              if (selectedMediaId === null && window.matchMedia("(max-width: 639px)").matches) openMedia(editingItem);
-              closeEditor();
-            }
-            return applied;
-          }} />
-      </Suspense>}
-      <AlertDialog open={discardingEdits} onOpenChange={setDiscardingEdits}
-        title={t("discardImageTitle")} description={t("discardImageDescription")} confirmLabel={t("discardChanges")} cancelLabel={t("keepEditing")} onConfirm={closeEditor} />
-    </Dialog>;
-
-  const viewed = items[viewIndex];
-  const generatedName = !viewed?.name && /^image-[a-f\d-]{36}\.(?:png|jpg)$/i.test(viewed?.file.name ?? "");
-  const mediaTitle = generatedName
-    ? t(viewed?.isVideo ? "attachmentVideo" : "attachmentPhoto", { number: viewIndex + 1 })
-    : (viewed ? attachmentName(viewed) : t("annotateMedia"));
 
   const titleCounter = title.length >= TITLE_MAX_LENGTH * 0.8;
   const descriptionCounter = description.length >= DESCRIPTION_MAX_LENGTH * 0.8;
@@ -226,7 +154,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
       {items.length > 0 && <ul className="space-y-2">
         {items.map((item, index) => <li key={item.id}>
           <button type="button" disabled={busy} className="flex min-h-control w-full items-center gap-3 text-left text-sm"
-            onClick={() => openMedia(item)}>
+            onClick={() => setOpenId(item.id)}>
             {item.isVideo
               ? <video aria-hidden="true" src={item.previewUrl} className="size-12 shrink-0 rounded object-cover" preload="metadata" muted />
               : <img alt="" src={item.previewUrl} className="size-12 shrink-0 rounded object-cover" />}
@@ -273,9 +201,9 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
         </Field>
       </div>}
       {mediaEnabled !== false && (!guided || currentStep === 2) && <div id={mediaId} role="group" aria-label={t("stepMedia")} tabIndex={-1} className="space-y-2">
-        {mediaEnabled ? <MediaUploadField fallback={pickerLoading} items={items} ticketTitle={title} onRenameAttachment={owner.renameAttachment} onItemsChange={setItems} onFilesAdded={owner.addFiles}
-          onEditImage={setEditingItem} onPreviewItem={openMedia} onRequestRemove={requestPendingItemRemoval} onRemove={owner.remove} onCameraChange={cameraChanged}
-          annotationCounts={annotationCounts} disabled={!active || editsDisabled} /> : pickerLoading}
+        {mediaEnabled ? <MediaUploadField fallback={pickerLoading} items={items} onItemsChange={setItems} onFilesAdded={owner.addFiles}
+          onPreviewItem={item => setOpenId(item.id)} onRemove={owner.remove} onCameraChange={cameraChanged}
+          annotationCounts={annotationCounts} dropLabel={t("dropIntoNewTicket")} disabled={!active || editsDisabled} /> : pickerLoading}
         {/* Each file says how many notes it has, so the hint goes once somebody knows how. */}
         {items.length > 0 && !annotations.length && <p className="text-control text-muted-foreground">{t("pinHint")}</p>}
       </div>}
@@ -306,25 +234,6 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
         {stage === "upload" && <Button type="button" variant="outline" onClick={owner.cancel}>{t("cancelUpload")}</Button>}
       </div>
     </form>
-    {mediaEnabled && <><Dialog open={active && selectedMediaId !== null} onOpenChange={open => { if (!open) requestCloseViewer(); }}
-      title={mediaTitle} description={t("annotateDescription")} mobileFullScreen mobileWorkspace>
-      <Suspense fallback={<Loading />}><MediaViewer ref={viewerRef} key={selectedMediaId ?? "pending-media"} media={viewerMedia} annotations={viewerAnnotations}
-        initialIndex={selectedMediaIndex} disabled={editsDisabled} workspace onMediaChange={setViewIndex}
-        renderImageAction={index => {
-          const item = items[index];
-          return item && canMarkupImage(item.file)
-            ? <Button type="button" variant="outline" onClick={() => setEditingItem(item)}>
-                <Brush aria-hidden="true" />{t("editDraftImage")}
-              </Button>
-            : null;
-        }}
-        onCreateAnnotation={createPendingAnnotation}
-        onUpdateAnnotation={updatePendingAnnotation} onDeleteAnnotation={deletePendingAnnotation} /></Suspense>
-      {selectedMediaId !== null && markupDialog}
-    </Dialog>
-    {selectedMediaId === null && markupDialog}
-    <AlertDialog open={active && pendingRemoval !== null} onOpenChange={open => !open && setPendingRemoval(null)} title={t("removeMediaPins")}
-      description={t("removeMediaDescription", { name: pendingRemoval ? attachmentName(pendingRemoval) : t("media"), count: pendingRemoval ? annotationCounts[pendingRemoval.id] ?? 0 : 0 })}
-      confirmLabel={t("removeMedia")} onConfirm={() => { if (pendingRemoval) removePendingItem(pendingRemoval); }} /></>}
+    {mediaEnabled && <DraftPhotos owner={owner} openId={active ? openId : null} onClose={() => setOpenId(null)} disabled={editsDisabled} ticketTitle={title} fallback={null} />}
   </>;
 }

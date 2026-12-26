@@ -586,7 +586,7 @@ export const MediaViewer = forwardRef<
       onClick={() => onQuoteMedia(selectedIndex)}
     >
       <MessageCircle aria-hidden="true" />
-      {t("threadQuoteFile")}
+      {t(activeIsVideo ? "threadQuoteVideo" : "threadQuotePhoto")}
     </Button>
   );
   const toolbar = (

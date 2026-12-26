@@ -8,7 +8,8 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { chatCopy } from "../../src/features/tickets/chat/chat-copy";
 import { questionCopy } from "../../src/features/questions/question-copy";
 import { expectAccessible } from "./a11y";
-import { answer, baseURL, convex, copy, open, openDetails, picture, seed, stored, suiteBrowser, workflowTest as test } from "./harness";
+import { mediaUxCopy } from "../../src/lib/media-ux-copy";
+import { answer, baseURL, convex, copy, draftFiles, files, isUpload, open, openDetails, picture, seed, stored, suiteBrowser, workflowTest as test } from "./harness";
 import { formatBoxes, filledBoxes } from "./plain-app";
 import { touchBoxes } from "./touch";
 
@@ -699,6 +700,43 @@ test("customer: a photo opens over the chat, Back closes it first, and the chat 
   }
 });
 
+test("customer: a note on a photo that is not sent yet arrives on that photo, also when another one was put first", async () => {
+  const id = await makeIssue("Unsent note");
+  await show(alice(), id, "This one is there already", photos(1));
+  await read(id);
+  const { context, page, errors } = await openChat("customer", id, phone);
+  try {
+    await context.unroute(isUpload);
+    const input = page.locator('[data-slot="ticket-reply-files"]');
+    await files(page, "till.png", input);
+    await files(page, "paper.png", input);
+    const tray = page.locator('[data-slot="photo-tray"]');
+    await tray.getByRole("button", { name: copy("en", "openMedia", { name: "paper.png" }), exact: true }).tap();
+    const photo = page.getByRole("dialog", { name: "paper.png", exact: true });
+    await photo.getByRole("button", { name: copy("en", "addPin"), exact: true }).tap();
+    await photo.locator("img[data-pin-surface]").tap({ position: { x: 60, y: 60 } });
+    await photo.getByRole("textbox").fill("The paper is torn here");
+    await photo.getByRole("button", { name: copy("en", "savePin"), exact: true }).tap();
+    await photo.getByRole("button", { name: copy("en", "placementDone"), exact: true }).tap();
+    await photo.getByRole("button", { name: mediaUxCopy("en").makeFirst, exact: true }).tap();
+    await expectAccessible(page, "a photo before it is sent");
+    // Back closes the photo, and the words stay.
+    await page.goBack();
+    await photo.waitFor({ state: "detached" });
+    assert.deepEqual(await draftFiles(page), ["paper.png", "till.png"]);
+    await tray.getByText(mediaUxCopy("en").noteCount(1), { exact: true }).waitFor();
+    await expectAccessible(page, "photos in the reply box");
+    await page.locator("form button[type=submit]").tap();
+    await page.getByRole("img", { name: chatCopy.en.sent, exact: true }).waitFor({ timeout: 20_000 });
+    const saved = (await convex.query(api.tickets.getTicket, { token: alice(), id }))!;
+    assert.deepEqual(saved.annotations?.map(note => [note.text, note.mediaIndex, note.label]), [["The paper is torn here", 1, 1]]);
+    assert.equal(saved.media.length, 3);
+    const marked = blocks(page).last().getByRole("button", { name: `${chatCopy.en.file(false, 1, 2)}, ${chatCopy.en.notes(1)}`, exact: true });
+    await marked.waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test("customer: a note that is not saved holds the photo open, and a question about the photo goes to the reply box", async () => {
   const id = await makeIssue("Photo note"), names = chatCopy.en;
   await show(alice(), id, "Look here", photos(2));
@@ -721,9 +759,21 @@ test("customer: a note that is not saved holds the photo open, and a question ab
     await page.goBack();
     await photo.waitFor({ state: "detached" });
     await blocks(page).getByRole("button", { name: `${names.file(false, 1, 2)}, ${names.notes(1)}`, exact: true }).tap();
-    await photo.getByRole("button", { name: copy("en", "threadQuoteFile"), exact: true }).tap();
+    await photo.getByRole("button", { name: copy("en", "threadQuotePhoto"), exact: true }).tap();
     await photo.waitFor({ state: "detached" });
     assert.equal(await box(page).evaluate(element => element === document.activeElement), true, "the cursor is in the reply box");
+    // The box says what the words are about, with the photo itself.
+    const about = page.getByText(copy("en", "threadAboutPhoto"), { exact: true });
+    await about.waitFor();
+    await box(page).fill("This one is the receipt");
+    await page.getByRole("button", { name: copy("en", "sendReply"), exact: true }).tap();
+    const quoted = page.locator("[data-message-id]").filter({ hasText: "This one is the receipt" }).getByRole("button", { name: copy("en", "threadAboutPhoto") });
+    await quoted.waitFor();
+    assert.equal(await quoted.locator("img").count(), 1, "the message shows the photo it is about");
+    await quoted.tap();
+    await photo.waitFor();
+    await page.goBack();
+    await photo.waitFor({ state: "detached" });
 
     // The details list the notes. One tap there opens its photo, and Back is then the chat.
     const details = await openDetails(page);

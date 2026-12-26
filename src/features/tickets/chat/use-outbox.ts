@@ -1,13 +1,15 @@
 import { useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { localizeError, useI18n } from "@/lib/i18n";
-import { isSending, requestOf, useSendWords, type SendArgs, type TicketMessage } from "../adapters/conversation";
+import { useDraftAdapter } from "../adapter";
+import { isSending, requestOf, useSendWords, type TicketMessage } from "../adapters/conversation";
+import type { SendWays } from "../deliver-reply";
 import { ReplyDrafts, type Replies } from "../reply-drafts";
 import { useChatCopy } from "./chat-copy";
 import { Outbox, type Outgoing } from "./outbox";
 
-function outboxOf(replies: Replies, send: (args: SendArgs) => Promise<unknown>) {
-  return replies.outbox ??= new Outbox(replies.person, send);
+function outboxOf(replies: Replies, ways: SendWays) {
+  return replies.outbox ??= new Outbox(replies.person, ways);
 }
 
 /** The messages of the signed-in customer on their way, for all issues. */
@@ -15,7 +17,8 @@ export function useOutbox() {
   const replies = useContext(ReplyDrafts);
   if (!replies) throw new Error("TicketReplyDraftProvider is required");
   const send = useSendWords();
-  const [outbox] = useState(() => outboxOf(replies, send));
+  const { createUploadIntent, cancelUploadIntent } = useDraftAdapter();
+  const [outbox] = useState(() => outboxOf(replies, { send, createUploadIntent, cancelUploadIntent }));
   return outbox;
 }
 

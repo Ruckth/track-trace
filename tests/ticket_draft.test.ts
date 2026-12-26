@@ -258,6 +258,45 @@ test("a photo starts preparing when it is added, a video never does", () => {
   draft.dispose();
 });
 
+test("a photo this browser cannot open leaves the draft at once and says why; one that may still work stays", async () => {
+  const revoked: string[] = [];
+  const draft = new DisposableTicketDraft("original-project" as Id<"projects">, {
+    warmImage: async file => { throw new Error(file.name === "phone.heic" ? "IMAGE_FORMAT_UNSUPPORTED" : "IMAGE_INVALID"); },
+    createURL: file => `blob:${file.name}`, revokeURL: url => revoked.push(url), requestKey: () => crypto.randomUUID(), now: () => 42,
+  });
+  draft.addFiles(["phone.heic", "busy.jpg"].map(name => new File([name], name, { type: "image/heic" })));
+  await new Promise(resolve => setTimeout(resolve));
+  assert.deepEqual(draft.getSnapshot().items.map(item => item.file.name), ["busy.jpg"]);
+  assert.equal((draft.getSnapshot().error as Error).message, "IMAGE_FORMAT_UNSUPPORTED");
+  assert.deepEqual(revoked, ["blob:phone.heic"]);
+  draft.dispose();
+});
+
+test("what is sent goes on in a draft of its own, comes back before new words, and an edited picture is not made smaller again", async () => {
+  const revoked: string[] = [], prepared: string[] = [];
+  let key = 0;
+  const draft = new DisposableTicketDraft("original-project" as Id<"projects">, {
+    prepareImage: async file => { prepared.push(file.name); return file; },
+    createURL: file => `blob:${file.name}`, revokeURL: url => revoked.push(url), requestKey: () => `key-${key++}`, now: () => 42,
+  });
+  draft.addFiles([new File(["a"], "a.png", { type: "image/png" }), new File(["b"], "b.png", { type: "image/png" })]);
+  assert.equal(draft.applyImageEdit(draft.getSnapshot().items[0], new File(["edited"], "x.png", { type: "image/png" }), { x: 0, y: 0, width: 1, height: 1 }), true);
+  draft.setDescription("First");
+  const edited = draft.getSnapshot().items[0].previewUrl;
+  assert.deepEqual(revoked.splice(0), ["blob:a.png"]);
+  const part = draft.split()!;
+  assert.deepEqual([draft.hasContent(), part.getSnapshot().description, part.getSnapshot().items.length], [false, "First", 2]);
+  draft.addFiles([new File(["c"], "c.png", { type: "image/png" })]);
+  assert.equal(draft.merge(part), true);
+  assert.deepEqual(draft.getSnapshot().items.map(item => item.previewUrl), [edited, "blob:b.png", "blob:c.png"]);
+  assert.equal(draft.merge(part), false, "only once");
+  const { deps } = fixture();
+  assert.equal(await draft.submit({ ...deps, createUploadIntent: async ({ files }) => ({ intentId: "intent" as Id<"uploadIntents">, secret: "secret", resumed: true, files: files.map((file, index) => ({ ...file, key: `file-${index}`, receipt: "receipt" })) }) }), true);
+  assert.deepEqual(prepared, ["b.png", "c.png"]);
+  assert.deepEqual(revoked, [edited, "blob:b.png", "blob:c.png"], "each preview is freed once");
+  draft.dispose();
+});
+
 test("renamed attachments keep the chosen stem through image preparation and retain the original preview", async () => {
   const prepared = new File(["webp"], "photo.webp", { type: "image/webp" });
   const { draft, image, video, declared, deps } = preparedFixture(async () => prepared);

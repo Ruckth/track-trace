@@ -1,7 +1,13 @@
 /** Rules for files dragged over the page. One listener on the window serves every part that takes files. */
 
 /** A part of the page that takes files. */
-export type DropPlace = { take: (dropped: DroppedFiles) => void };
+export type DropPlace = {
+  take: (dropped: DroppedFiles) => void;
+  /** What the sign over it says while files are over the page. */
+  label: string;
+  /** How many more it takes. */
+  room: () => { photos: number; videos: number };
+};
 export type DroppedFiles = { files: File[]; /** Names of folders, which cannot be added. */ folders: string[] };
 
 /** While files are over the page, dragover repeats at least every 550 ms. A longer silence means they have left: Firefox can miss the last dragleave. */
@@ -12,13 +18,26 @@ export function addPlace(element: Element, place: DropPlace) {
   places.set(element, place);
   return () => { if (places.get(element) === place) places.delete(element); };
 }
-export function placeAt(target: EventTarget | null): DropPlace | undefined {
+export function placeAt(target: EventTarget | null) {
   for (let element = target instanceof Element ? target : null; element; element = element.parentElement) {
     const place = places.get(element);
-    if (place) return place;
+    if (place) return { element, place };
   }
   return undefined;
 }
+
+/**
+ * On the screen, and no dialog lies over it. The dialog library leaves a part with a live region in it readable,
+ * so `aria-hidden` alone does not tell. Its own mark does, but an open menu sets that, too.
+ */
+export function isInFront(element: Element) {
+  if (!element.getClientRects().length || element.closest("[inert], [aria-hidden=true]")) return false;
+  return !element.closest("[data-base-ui-inert]")
+    || [...document.querySelectorAll("[role=dialog][data-open], [role=alertdialog][data-open]")].every(dialog => dialog.contains(element));
+}
+
+/** Those that can take files now. */
+export const openPlaces = () => [...places].filter(([element]) => isInFront(element));
 
 /** Someone who handled the event already wants no second hand on it. */
 export const carriesFiles = (event: Pick<DragEvent, "defaultPrevented" | "dataTransfer">) =>
@@ -28,6 +47,17 @@ export const carriesFiles = (event: Pick<DragEvent, "defaultPrevented" | "dataTr
 export function nothingFits(items: ArrayLike<Pick<DataTransferItem, "kind" | "type">>) {
   const files = Array.from(items).filter(item => item.kind === "file");
   return files.length > 0 && files.every(({ type }) => type !== "" && !/^(image|video)\//.test(type));
+}
+
+/** Neither a photo nor a video, or no room for more of them. */
+export type DropProblem = "type" | "photos" | "videos";
+
+/** Why nothing of this drag can be added here. */
+export function whyNot(place: Pick<DropPlace, "room">, items: ArrayLike<Pick<DataTransferItem, "kind" | "type">>): DropProblem | undefined {
+  if (nothingFits(items)) return "type";
+  const kinds = Array.from(items).filter(item => item.kind === "file" && /^$|^(image|video)\//.test(item.type)).map(({ type }) => type.startsWith("video/") ? "videos" : "photos");
+  const room = place.room();
+  return kinds.some(kind => room[kind] > 0) ? undefined : kinds[0];
 }
 
 /** Folders are known only here, and only until the drop event ends. */

@@ -310,56 +310,52 @@ test("staff phone menu returns focus after Team and detail actions have touch ta
   } finally { await context.close(); }
 });
 
-test("media upload nested drag/drop cue stays synchronized across nested leaves, null relatedTarget, external exits, and drop", async () => {
+test("a drag from the desktop keeps its sign while it crosses the form, and loses it when it leaves or drops", async () => {
   const { context, page, errors } = await harness("case=media-upload-drag");
   try {
-    const region = page.getByRole("region", { name: "Media upload drag harness" });
-    const dropCue = region.locator('[data-drop-cue="active"]');
-    const dispatchDrag = (selector: string, type: string, relatedSelector?: string | null) =>
-      page.evaluate(({ selector, type, relatedSelector }) => {
-        const target = document.querySelector(selector);
-        if (!target) throw new Error("Missing drag target " + selector);
-        const relatedTarget = relatedSelector ? document.querySelector(relatedSelector) : null;
-        target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, relatedTarget }));
-      }, { selector, type, relatedSelector });
+    const sign = page.locator('[data-slot="drop-sign"]'), words = mediaUxCopy("en");
+    await page.locator('[data-slot="file-drop"]').waitFor({ state: "attached" });
+    /** One step of a drag over the page, as a browser tells it. Safari and Firefox often leave out where the pointer came from. */
+    const drag = (selector: string, type: string, files: [string, string][] = [["photo.png", "image/png"]]) => page.evaluate(({ selector, type, files }) => {
+      const dataTransfer = new DataTransfer();
+      for (const [name, type] of files) dataTransfer.items.add(new File([new Uint8Array([137, 80, 78, 71])], name, { type }));
+      return document.querySelector(selector)!.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+    }, { selector, type, files });
+    const form = '[data-slot="media-upload-dropzone"]', picture = form + " [data-photo]", outside = "#outside-drop-peer";
+    await page.locator(picture + " img").first().waitFor();
+    // Every change of the sign from here on.
+    await page.evaluate(() => {
+      Object.assign(window, { signs: [] });
+      new MutationObserver(changes => {
+        for (const { addedNodes, removedNodes } of changes) {
+          for (const node of addedNodes) if (node instanceof HTMLElement && node.dataset.slot === "drop-sign") (window as never as { signs: string[] }).signs.push("on");
+          for (const node of removedNodes) if (node instanceof HTMLElement && node.dataset.slot === "drop-sign") (window as never as { signs: string[] }).signs.push("off");
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    const signs = () => page.evaluate(() => (window as never as { signs: string[] }).signs);
 
-    const dropRootSelector = '[aria-label="Media upload drag harness"] [data-slot="media-upload-dropzone"]';
-    const nestedBtnSelector = dropRootSelector + ' [data-slot="sortable-item"] button:has(img)';
-    const nestedImgSelector = nestedBtnSelector + " img";
-
-    // Enter container -> enter nested child -> leave container to nested child: cue stays active.
-    await dispatchDrag(dropRootSelector, "dragenter");
-    await dropCue.waitFor({ state: "visible" });
-    await dispatchDrag(nestedBtnSelector, "dragenter", dropRootSelector);
-    await dispatchDrag(dropRootSelector, "dragleave", nestedBtnSelector);
-    assert.equal(await dropCue.isVisible(), true);
-
-    // Nested dragenter + dragleave with relatedTarget=null keeps depth > 0 and cue active.
-    await dispatchDrag(nestedImgSelector, "dragenter", null);
-    await dispatchDrag(nestedBtnSelector, "dragleave", null);
-    assert.equal(await dropCue.isVisible(), true);
+    for (const [target, type] of [[form, "dragenter"], [picture, "dragenter"], [form, "dragleave"], [picture + " img", "dragenter"], [picture, "dragleave"], [form, "dragover"], [outside, "dragover"], [form, "dragover"]]) await drag(target, type);
+    await sign.getByText("Drop them for a new issue", { exact: true }).waitFor();
+    assert.equal(await sign.getAttribute("data-aimed"), "true");
+    assert.deepEqual(await signs(), ["on"], "it never flickers");
     await shot(page, "media-drag-cue-active");
+    // Beside the form it only shows where to drop.
+    await drag(outside, "dragover");
+    await page.waitForFunction(() => document.querySelector('[data-slot="drop-sign"]:not([data-aimed])'));
+    // The files left the window without a word.
+    await sign.waitFor({ state: "detached", timeout: 2_000 });
 
-    // Leaving to an external sibling clears the cue immediately without getting stuck.
-    await dispatchDrag(nestedImgSelector, "dragleave", "#outside-drop-peer");
-    await dropCue.waitFor({ state: "hidden" });
+    // Nothing here can be added, and the sign says why before the drop.
+    await drag(form, "dragover", [["bill.pdf", "application/pdf"]]);
+    await sign.getByText(words.dropProblem.type, { exact: true }).waitFor();
+    await drag(outside, "drop");
+    await sign.waitFor({ state: "detached" });
+    assert.equal(await page.locator("#upload-count").innerText(), "2");
 
-    // Re-enter once and leave with relatedTarget=null clears cleanly when depth reaches 0.
-    await dispatchDrag(dropRootSelector, "dragenter", null);
-    await dropCue.waitFor({ state: "visible" });
-    await dispatchDrag(dropRootSelector, "dragleave", null);
-    await dropCue.waitFor({ state: "hidden" });
-
-    // Dropping a valid image clears the cue and adds the file.
-    await dispatchDrag(dropRootSelector, "dragenter", null);
-    await dropCue.waitFor({ state: "visible" });
-    await page.evaluate((selector) => {
-      const target = document.querySelector(selector)!;
-      const dt = new DataTransfer();
-      dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], "dropped.png", { type: "image/png" }));
-      target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
-    }, dropRootSelector);
-    await dropCue.waitFor({ state: "hidden" });
+    await drag(form, "dragover");
+    assert.equal(await drag(picture, "drop"), false, "the browser does not open the file itself");
+    await sign.waitFor({ state: "detached" });
     await page.locator("#upload-count").filter({ hasText: "3" }).waitFor();
     assert.deepEqual(errors, []);
   } finally { await context.close(); }

@@ -5,7 +5,7 @@ import type { TicketMessage } from "./adapters/conversation";
 import { HeldAction } from "@/lib/held-action";
 import { DisposableTicketDraft } from "./draft";
 import { ReplyDrafts } from "./reply-drafts";
-import { repliesAreOver } from "@/lib/kept-words";
+import { AskToStay } from "@/lib/ask-to-stay";
 import { loadReply, saveReply, type SavedReply } from "./saved-replies";
 
 export type ReplyLink = { kind: "external"; url: string } | { kind: "page"; pageId: Id<"ticketPages"> };
@@ -37,7 +37,7 @@ export class TicketReplyDraft {
   /** A staff reply on its way out. It goes even when another Ticket is opened. */
   private held = new HeldAction();
   private failed = false;
-  private asksToStay = false;
+  private asks = new AskToStay();
 
   /** `save` keeps the words where a reload finds them, and `saved` is what the last page left there. */
   constructor(projectId: Id<"projects">, saved?: SavedReply, private save: (reply: SavedReply | undefined) => void = () => {}) {
@@ -90,12 +90,12 @@ export class TicketReplyDraft {
     this.save = () => {};
     this.held.stop();
     this.owner.dispose();
-    this.askToStay(false);
+    this.asks.set(false);
   };
 
   private emit() {
     this.save(this.kept());
-    this.askToStay(this.owner.getSnapshot().items.length > 0);
+    this.asks.set(this.owner.getSnapshot().items.length > 0);
     this.listeners.forEach(listener => listener());
   }
 
@@ -108,14 +108,6 @@ export class TicketReplyDraft {
     const requestId = !items.length && (retryLocked || this.owner.isSubmitting()) ? idempotencyKey : undefined;
     return { projectId: this.owner.projectId, text, selection, files, requestId };
   }
-
-  /** A reload keeps words but not files, so a computer asks first. */
-  private askToStay(on: boolean) {
-    if (on === this.asksToStay) return;
-    this.asksToStay = on;
-    globalThis.window?.[on ? "addEventListener" : "removeEventListener"]("beforeunload", this.warn);
-  }
-  private warn = (event: Event) => { if (!repliesAreOver()) event.preventDefault(); };
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);

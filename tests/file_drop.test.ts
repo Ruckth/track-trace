@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { carriesFiles, nothingFits, readFiles } from "../src/lib/file-drop";
+import { carriesFiles, nothingFits, readFiles, whyNot } from "../src/lib/file-drop";
 
 const drag = (types: string[], defaultPrevented = false) => ({ defaultPrevented, dataTransfer: { types } as unknown as DataTransfer });
 const item = (type: string, kind = "file") => ({ kind, type });
@@ -19,6 +19,17 @@ test("A drag is refused before the drop only when nothing in it can be a photo o
   // HEIC on some systems, and every file in older Safari.
   assert.equal(nothingFits([item("")]), false);
   assert.equal(nothingFits([]), false);
+});
+
+test("A drag says why nothing of it can be added: another kind of file, or no room", () => {
+  const place = (photos: number, videos: number) => ({ room: () => ({ photos, videos }) });
+  assert.equal(whyNot(place(10, 3), [item("application/pdf")]), "type");
+  assert.equal(whyNot(place(0, 3), [item("image/jpeg"), item("image/png")]), "photos");
+  assert.equal(whyNot(place(4, 0), [item("video/mp4")]), "videos");
+  // One of them still fits, or the browser does not say what it is.
+  assert.equal(whyNot(place(0, 3), [item("image/jpeg"), item("video/mp4")]), undefined);
+  assert.equal(whyNot(place(1, 0), [item("")]), undefined);
+  assert.equal(whyNot(place(1, 0), []), undefined);
 });
 
 test("Folders are told apart from files", () => {

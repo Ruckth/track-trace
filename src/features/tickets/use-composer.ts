@@ -2,7 +2,7 @@ import type { ProjectSummary } from "@/lib/types";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter, type RouterHistory } from "@tanstack/react-router";
 import { errorMessageKey, localizeError, useI18n } from "@/lib/i18n";
-import { pendingAnnotationsForViewer, pendingMediaForViewer } from "@/lib/pending-annotations";
+import { notesPerFile } from "@/lib/pending-annotations";
 import { toast } from "sonner";
 import { useDraftAdapter, useTicketCapabilities } from "./adapter";
 import { useRoutingVocabulary } from "@/features/routing/adapters/convex";
@@ -132,21 +132,11 @@ export function useTicketDraft(owner: DisposableTicketDraft) {
   const adapter = useDraftAdapter();
   const mediaEnabled = useTicketCapabilities()?.mediaEnabled;
   const state = useSyncExternalStore(owner.subscribe, owner.getSnapshot);
-  const { items, annotations } = state;
-  const viewerMedia = useMemo(() => pendingMediaForViewer(items), [items]);
-  const viewerAnnotations = useMemo(() => pendingAnnotationsForViewer(items, annotations), [items, annotations]);
-  const annotationCounts = useMemo(() => annotations.reduce<Record<string, number>>((counts, annotation) => {
-    counts[annotation.mediaId] = (counts[annotation.mediaId] ?? 0) + 1;
-    return counts;
-  }, {}), [annotations]);
-  return { ...state, owner, busy: isDraftSubmitting(state), hasContent: draftHasContent(state), mediaEnabled, viewerMedia, viewerAnnotations, annotationCounts,
+  const { annotations } = state;
+  const annotationCounts = useMemo(() => notesPerFile(annotations), [annotations]);
+  return { ...state, owner, busy: isDraftSubmitting(state), hasContent: draftHasContent(state), mediaEnabled, annotationCounts,
     error: state.error ? localizeError(state.error, t) : "", errorKey: state.error ? errorMessageKey(state.error) : undefined,
     setTitle: owner.setTitle, setDescription: owner.setDescription, setItems: owner.reorder,
-    // The viewer confirms a saved note inline; a locked draft keeps the note text open with an error.
-    createPendingAnnotation: async (input: Parameters<typeof owner.addAnnotation>[0]) => {
-      if (!(await owner.addAnnotation(input))) throw new Error("DRAFT_LOCKED");
-    },
-    updatePendingAnnotation: owner.updateAnnotation, deletePendingAnnotation: owner.deleteAnnotation,
     /** Once sent, the form's history entry goes first, so that what opens next takes its place. */
     submit: async () => {
       const sent = await owner.submit({ ...adapter, mediaEnabled: mediaEnabled === true, onCleanupError: error => toast.error(localizeError(error, t)) });

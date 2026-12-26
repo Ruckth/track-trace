@@ -53,12 +53,37 @@ export const saveReply = (person: string, ticketId: string, reply: SavedReply | 
 const isOutgoing = (value: unknown): value is Outgoing => Boolean(value && typeof value === "object" && "state" in value && "at" in value
   && "args" in value && value.args && typeof value.args === "object" && "requestId" in value.args && "id" in value.args);
 
-export function loadOutgoing(person: string, store = tabStore()): Outgoing[] {
+/** `files`: they were not stored yet, so a reload loses them. Their words go back into the box then. */
+type SavedOutgoing = Outgoing & { files?: { projectId: Id<"projects">; text: string; count: number } };
+export function loadOutgoing(person: string, store = tabStore()): SavedOutgoing[] {
   const value = read(store, outgoingName(person));
   return Array.isArray(value) ? value.filter(isOutgoing) : [];
 }
-export const saveOutgoing = (person: string, outgoing: readonly Outgoing[], store = tabStore()) =>
-  write(store, outgoingName(person), outgoing.length ? outgoing : undefined);
+export function saveOutgoing(person: string, outgoing: readonly Outgoing[], store = tabStore()) {
+  const saved = outgoing.map(({ upload, ...entry }): SavedOutgoing => {
+    if (!upload || entry.sent) return entry;
+    const { items, description } = upload.getSnapshot();
+    return { ...entry, files: { projectId: upload.projectId, text: description, count: items.length } };
+  });
+  write(store, outgoingName(person), saved.length ? saved : undefined);
+}
+
+/** After a reload: messages whose photos had not gone yet are words in the box again, before what was typed since. */
+export function returnUnsent(person: string, store = tabStore()) {
+  const outgoing = loadOutgoing(person, store), back = outgoing.filter(entry => entry.files);
+  if (!back.length) return;
+  for (const { args, quote, files } of back.reverse()) {
+    const typed = loadReply(person, args.id, store), { selection } = typed ?? {};
+    saveReply(person, args.id, {
+      projectId: files!.projectId, text: [files!.text, typed?.text].filter(Boolean).join("\n"), files: files!.count + (typed?.files ?? 0),
+      selection: {
+        requestReply: false, ...selection,
+        replyTo: selection?.replyTo ?? (quote && { _id: quote.id, body: quote.body, link: quote.link }), evidence: selection?.evidence ?? args.evidence, link: selection?.link ?? args.link,
+      },
+    }, store);
+  }
+  saveOutgoing(person, outgoing.filter(entry => !entry.files), store);
+}
 
 /** What has not gone on one issue. */
 export type Unsent = { text: string; photos: number; state: "typed" | "waiting" | "failed" };
@@ -73,10 +98,10 @@ export function unsentReplies(person: string, store = tabStore()): ReadonlyMap<s
       if (reply) unsent.set(name!.slice(start(person).length), { text: reply.text.trim() || (reply.selection.link?.kind === "external" ? reply.selection.link.url : ""), photos: reply.files, state: "typed" });
     }
   } catch { /* Nothing was stored. */ }
-  for (const { args, state } of loadOutgoing(person, store)) {
+  for (const { args, sent, files, state } of loadOutgoing(person, store)) {
     const before = unsent.get(args.id);
     if (before?.state === "failed" || (before?.state === "waiting" && state !== "failed")) continue;
-    unsent.set(args.id, { text: args.body, photos: args.media?.length ?? 0, state: state === "failed" ? "failed" : "waiting" });
+    unsent.set(args.id, { text: args.body, photos: files?.count ?? sent?.media?.length ?? 0, state: state === "failed" ? "failed" : "waiting" });
   }
   return unsent;
 }

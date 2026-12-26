@@ -12,7 +12,9 @@ import { formatTicketNumber } from "../../../../shared/ticket-numbers";
 import { customerTicketState } from "../../../../shared/ticket-state";
 import { quoteOf, type SendArgs, type TicketMessage } from "../adapters/conversation";
 import { openAsksInOrder } from "../customer-queue";
+import type { DisposableTicketDraft } from "../draft";
 import { TicketReplyForm } from "../ticket-reply-form";
+import { useBackStep } from "../use-back-step";
 import { useChatCopy } from "./chat-copy";
 import { ChatList } from "./chat-list";
 import { ChatScroll, type ChatScrollHandle } from "./chat-scroll";
@@ -24,7 +26,6 @@ import type { AvailableMessageEvidence } from "./message-evidence";
 import { ConnectionLine } from "./message-way";
 import { NextIssue } from "./next-issue";
 import { ReplyDock } from "./reply-dock";
-import { useCameraStep } from "./use-camera-step";
 import { useChatPages } from "./use-chat-pages";
 import { useMissedFailure, useOutbox, useOutgoing, useTaken } from "./use-outbox";
 import { useThread } from "./use-thread";
@@ -96,7 +97,7 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
 
   const fromReplies = new Set(ticket.replyMediaKeys ?? []);
   const openingMedia = ticket.media.filter(file => !fromReplies.has(file.key));
-  const quiet = complete && !messages.results.length;
+  const quiet = complete && !messages.results.length && !outgoing.length;
 
   // Arrow functions: the React compiler loses a named one here.
   const send = async (args: SendArgs) => {
@@ -106,23 +107,23 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
     await thread.send(args);
   };
   /** After Send, or Try again: `arrival` tells whether the message arrived. */
-  const follow = async (args: SendArgs, number: string, arrival: Promise<boolean>) => {
+  const follow = async (args: SendArgs, number: string, arrival: ReturnType<typeof outbox.arrival>) => {
     const sent = await arrival;
-    if (!sent) missed({ args, number });
-    else {
+    if (sent === false) missed({ args, number });
+    else if (sent) {
       thread.arrived();
       if (args.answeringRequest) setAnswered(true);
     }
-    return sent;
+    return sent === true;
   };
-  /** Words need no waiting: they stand in the chat at once, and go when they can. */
-  const post = (args: SendArgs) => {
+  /** Nobody waits: the message stands in the chat at once, with its photos, and goes when it can. */
+  const post = (args: SendArgs, upload?: DisposableTicketDraft) => {
     setBigger(false);
     setCamera(undefined);
     scroll.current?.toEnd();
     const quoted: Pick<TicketMessage, "_id" | "role" | "body" | "link" | "media"> | undefined = args.inReplyTo && messages.results.find(message => message._id === args.inReplyTo);
     const number = formatTicketNumber(ticket.ticketNumber, ticket.projectKey);
-    return follow(args, number, outbox.add({ args, at: Date.now(), number, quote: quoted && quoteOf(quoted) }));
+    return follow(args, number, outbox.add({ args, upload, at: Date.now(), number, quote: quoted && quoteOf(quoted) }));
   };
   const waitsForQuestion = thread.needsAnswer && !thread.currentAnswer;
   const retry = (requestId: string) => {
@@ -130,10 +131,21 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
     if (entry) void follow(entry.args, entry.number, outbox.retry(requestId, thread.currentAnswer));
   };
   const discard = (requestId: string) => {
-    const restore = outbox.discard(requestId);
+    const gone = outbox.discard(requestId);
     textarea.current?.focus({ preventScroll: true });
-    if (restore) toast(copy.deleted, { action: { label: t("undo"), onClick: restore } });
+    if (gone) toast(copy.deleted, { action: { label: t("undo"), onClick: gone.restore }, onAutoClose: gone.forget, onDismiss: gone.forget });
   };
+  const cancel = (requestId: string) => {
+    outbox.takeBack(requestId, ({ args, quote, upload }) => {
+      if (!draft.owner.merge(upload)) return false;
+      const now = draft.getSelection();
+      draft.update({ replyTo: now.replyTo ?? (quote && { _id: quote.id, body: quote.body, link: quote.link }), evidence: now.evidence ?? args.evidence, link: now.link ?? args.link });
+      return true;
+    });
+    textarea.current?.focus({ preventScroll: true });
+  };
+  /** Files that are not on the issue yet count, too: it takes no more than ten photos. */
+  const onTheWay = outgoing.flatMap(entry => entry.upload?.getSnapshot().items ?? []);
 
   /** What to take a photo of: the message being answered, the open question, or what the team said last. */
   const newest = thread.shown.at(0);
@@ -151,10 +163,10 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
   }, [camera]);
   /** The files of the reply when the camera opened. */
   const itemsBefore = useRef(0);
-  useCameraStep(camera === "full", () => closeCamera(state.items.length > itemsBefore.current));
+  useBackStep("camera", camera === "full", () => closeCamera(state.items.length > itemsBefore.current));
 
   return <>
-    {camera && writable && <ChatCamera ticket={ticket} items={state.items} request={request} resting={typing || covered} textarea={textarea}
+    {camera && writable && <ChatCamera ticket={ticket} onTheWay={onTheWay} items={state.items} request={request} resting={typing || covered} textarea={textarea}
       small={camera === "small"} onSmall={small => setCamera(small ? "small" : "full")}
       onAdd={files => { draft.owner.addFiles(files); draft.owner.setError(null); draft.update({ lostFiles: undefined }); }}
       onRemove={draft.owner.remove} onClose={closeCamera} fallback={null} />}
@@ -162,9 +174,9 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
       {loading ? <div className="flex-1 px-3 pt-3"><Loading rows={3} /></div> : <ChatScroll ref={scroll} ticketId={ticket._id} mine="customer" newFrom={reading.newFrom} shown={!large} onEnd={setAtEnd} entries={thread.entries} messages={messages} pages={pages}>
         <FindWord value={word}><ChatList days={thread.days} mine="customer" justSent={thread.justSent} found={foundId}
           opening={opening} openingFiles={openingMedia} notesOn={notesOn}
-          onRetry={waitsForQuestion ? undefined : retry} onDiscard={discard}
+          onRetry={waitsForQuestion ? undefined : retry} onDiscard={discard} onCancel={cancel}
           onReply={canQuote ? thread.quote : undefined} onJump={messageId => void scroll.current?.jumpTo(messageId)}
-          onOpenAsk={onOpenAsk} onOpenMedia={onOpenMedia} onOpenPage={onOpenPage} onOpenEvidence={onOpenEvidence} /></FindWord>
+          onOpenAsk={onOpenAsk} onOpenMedia={onOpenMedia} onOpenPage={onOpenPage} onOpenEvidence={onOpenEvidence} urlOf={key => ticket.media.find(file => file.key === key)?.url} /></FindWord>
         {quiet && ticket.status === "new" && ticket.origin === "customer" && <p className="pt-3 text-center text-xs text-muted-foreground">{copy.sentHere}</p>}
         {ticket.status === "done" && <div className="[&:not(:empty)]:pt-3"><ClosingLines ticketId={ticket._id} /></div>}
       </ChatScroll>}
@@ -177,7 +189,7 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
       {onOpenNext && !typing && !state.description && (answered || given.length > 0) && customerTicketState(ticket) !== "your_turn"
         && <NextIssue projectId={ticket.projectId} ticketId={ticket._id} onOpen={onOpenNext} />}
       <ConnectionLine />
-      <TicketReplyForm draft={draft} state={state} ticket={ticket} role="customer" writable={writable} divided={false} textarea={textarea} send={send} post={post}
+      <TicketReplyForm draft={draft} state={state} ticket={ticket} role="customer" writable={writable} divided={false} textarea={textarea} send={send} post={post} onTheWay={onTheWay}
         needsAnswer={thread.needsAnswer} currentAnswer={thread.currentAnswer} question={question} onAnswer={thread.answer}
         typing={typing} camera={ChatCamera} onCamera={computer || camera ? undefined : () => { itemsBefore.current = state.items.length; setBigger(false); setCamera("full"); }}
         bigger={large} onBigger={setBigger} notFixed={notFixed && !thread.needsAnswer} />

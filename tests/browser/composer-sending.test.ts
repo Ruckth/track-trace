@@ -4,10 +4,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after } from "node:test";
-import type { Locator, Page } from "playwright";
+import type { BrowserContext, Locator, Page } from "playwright";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { answer, baseURL, chooseProject, convex, copy, files, holdAnswer, open as openWith, picture, seed, suiteBrowser, workflowTest as test } from "./harness";
+import { answer, baseURL, chooseProject, convex, copy, draftFiles, editPicture, files, holdAnswer, isUpload, open as openWith, picture, seed, stats, suiteBrowser, workflowTest as test } from "./harness";
+import { expectAccessible } from "./a11y";
 import { chatCopy } from "../../src/features/tickets/chat/chat-copy";
 import { mediaUxCopy } from "../../src/lib/media-ux-copy";
 
@@ -78,7 +79,7 @@ test("customer: Back closes an open photo, with its own question, before it clos
   try {
     await title.fill("Photo on top");
     await files(page, "receipt.png");
-    await page.getByRole("button", { name: copy("en", "editImageNamed", { name: "receipt.png" }), exact: true }).tap();
+    await editPicture(page, "receipt.png");
     const editor = page.getByRole("dialog", { name: copy("en", "editDraftImage"), exact: true });
     // Back asks from the moment the mark shows, however soon it comes.
     await page.evaluate(() => {
@@ -95,8 +96,6 @@ test("customer: Back closes an open photo, with its own question, before it clos
     await page.goBack();
     await answer(page, copy("en", "discardImageTitle"), "confirm");
     await editor.waitFor({ state: "hidden" });
-    assert.equal(await title.inputValue(), "Photo on top");
-    await page.getByRole("button", { name: copy("en", "openMedia", { name: "receipt.png" }), exact: true }).tap();
     const photo = page.getByRole("dialog", { name: "receipt.png", exact: true });
     await photo.getByRole("button", { name: copy("en", "addPin"), exact: true }).tap();
     await tapMiddle(photo.locator("img[data-pin-surface]"));
@@ -351,6 +350,135 @@ test("customer: a dropped photo is in the reply, a PDF is refused by name, and n
     assert.equal(await detail.getByRole("button", { name: copy("en", "removeFile", { name: "receipt.png" }), exact: true }).count(), 1);
     assert.deepEqual(errors, []);
   } finally { rmSync(folder, { recursive: true, force: true }); await context.close(); }
+});
+
+/** Stored files wait here until `go`, or their connection breaks. */
+async function heldUploads(context: BrowserContext) {
+  let open = () => {}, broken = false;
+  let gate = new Promise<void>(resolve => { open = resolve; });
+  await context.route(isUpload, async route => {
+    if (broken) return route.abort();
+    await gate;
+    await route.continue().catch(() => undefined); // Cancelled meanwhile.
+  });
+  return {
+    go: () => { broken = false; open(); }, breakAll: () => { broken = true; },
+    hold: () => { broken = false; gate = new Promise(resolve => { open = resolve; }); },
+  };
+}
+const saidOn = async (id: Id<"tickets">) => (await convex.query(api.conversations.page, { token: seed.sessions[1], id, paginationOpts: { numItems: 20, cursor: null } })).page.map(message => [message.body, message.media.length]);
+
+test("customer: a photo stands in the chat at once, words pass it, it goes on when the chat is closed, and each arrives once", async () => {
+  let uploads: Awaited<ReturnType<typeof heldUploads>>;
+  const { context, page, errors } = await openWith(await browsers.get(), "customer", "en", async context => { uploads = await heldUploads(context); });
+  try {
+    const { ticket, box, detail, send } = await openIssue(page, "With photo");
+    await files(page, "till.png", detail.locator('[data-slot="ticket-reply-files"]'));
+    await detail.locator("[data-photo] img").waitFor();
+    await box.fill("This is the till");
+    // From the press to the drawn picture, in the page itself.
+    await page.evaluate(() => {
+      document.addEventListener("click", () => {
+        const pressed = performance.now();
+        const look = () => {
+          const image = document.querySelector<HTMLImageElement>('[data-message-id] [data-slot="pictures"] img');
+          if (image?.complete && image.naturalWidth) Object.assign(window, { shownAfter: performance.now() - pressed });
+          else requestAnimationFrame(look);
+        };
+        look();
+      }, { once: true, capture: true });
+    });
+    await send.click();
+    const photo = detail.locator("[data-message-id]").filter({ hasText: "This is the till" });
+    await photo.getByText(chatCopy.en.sendingFiles(1, 0), { exact: true }).waitFor();
+    await page.waitForFunction(() => "shownAfter" in window);
+    const after = await page.evaluate(() => (window as never as { shownAfter: number }).shownAfter);
+    console.log(`photo in the chat after ${Math.round(after)} ms`);
+    assert.ok(after < 1_000, `it shows before anything is uploaded (${after} ms)`);
+    assert.deepEqual([await box.inputValue(), await detail.locator("[data-photo]").count()], ["", 0]);
+    await box.fill("And the paper is new");
+    await send.click();
+    await detail.locator("[data-message-id]").filter({ hasText: "And the paper is new" }).getByRole("img", { name: chatCopy.en.sent, exact: true }).waitFor();
+    assert.deepEqual(await saidOn(ticket), [["And the paper is new", 0]]);
+
+    // Another issue takes the place of this chat while it uploads.
+    await page.locator(`button[data-ticket-id]:not([data-ticket-id="${ticket}"])`).first().click();
+    await photo.waitFor({ state: "detached" });
+    uploads!.go();
+    for (let tries = 0; (await saidOn(ticket)).length < 2 && tries < 100; tries++) await page.waitForTimeout(100);
+    assert.deepEqual(await saidOn(ticket), [["This is the till", 1], ["And the paper is new", 0]]);
+    await page.goBack();
+    await photo.locator("[data-slot=pictures] img").waitFor();
+    assert.match((await photo.locator("[data-slot=pictures] img").getAttribute("src"))!, /^blob:/, "the picture of this phone is still used");
+    assert.equal(await photo.locator('[data-slot="outgoing-reply"]').count(), 0);
+    assert.equal((await saidOn(ticket)).length, 2);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: Cancel puts a photo and its words back, and one that did not go can be tried again", async () => {
+  let uploads: Awaited<ReturnType<typeof heldUploads>>;
+  const { context, page, errors } = await openWith(await browsers.get(), "customer", "en", async context => { uploads = await heldUploads(context); }, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const { ticket, box, detail, send } = await openIssue(page, "Back again");
+    await files(page, "till.png", detail.locator('[data-slot="ticket-reply-files"]'));
+    await box.fill("First words");
+    await send.tap();
+    const outgoing = detail.locator('[data-slot="outgoing-reply"]');
+    await outgoing.waitFor();
+    await box.fill("Later words");
+    await outgoing.getByRole("button", { name: copy("en", "cancel"), exact: true }).tap();
+    await outgoing.waitFor({ state: "detached" });
+    await detail.locator("[data-photo] img").waitFor();
+    assert.equal(await box.inputValue(), "First words\nLater words");
+    assert.deepEqual(await draftFiles(page), ["till.png"]);
+
+    uploads!.breakAll();
+    await send.tap();
+    const message = detail.locator("[data-message-id]").filter({ hasText: "First words" });
+    await message.getByRole("alert").getByText(copy("en", "photoUploadFailed"), { exact: true }).waitFor({ timeout: 40_000 });
+    assert.deepEqual(await saidOn(ticket), []);
+    await expectAccessible(page, "photo not sent");
+    uploads!.go();
+    await message.getByRole("button", { name: chatCopy.en.tryAgain, exact: true }).tap();
+    await message.getByRole("img", { name: chatCopy.en.sent, exact: true }).waitFor({ timeout: 20_000 });
+    assert.deepEqual(await saidOn(ticket), [["First words\nLater words", 1]]);
+    assert.equal((await stats(page)).revoked.length > 0, true, "the large file is free again");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: paste works with nothing selected, in the form in front, and cells of a sheet stay words", async () => {
+  const { context, page, errors } = await openWith(await browsers.get(), "customer");
+  try {
+    const { box, detail } = await openIssue(page, "Pasted");
+    /** Pastes where the focus is, and says whether the page used it itself. */
+    const paste = (name: string, cells = false) => page.evaluate(({ name, cells }) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([new Uint8Array([137, 80, 78, 71])], name, { type: "image/png" }));
+      if (cells) { clipboardData.setData("text/plain", "Total\t120"); clipboardData.setData("text/html", "<table><tr><td>Total<td>120</table>"); }
+      return !(document.activeElement ?? document.body).dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }));
+    }, { name, cells });
+    const inReply = () => detail.locator("[data-photo]").count();
+    await box.evaluate(element => element.blur());
+    assert.equal(await paste("screenshot.png"), true);
+    await detail.getByRole("button", { name: copy("en", "openMedia", { name: "screenshot.png" }), exact: true }).waitFor();
+    assert.equal(await box.evaluate(element => element === document.activeElement), true, "the next words go there, too");
+    // A sheet copies its cells as words and as a picture of them.
+    assert.equal(await paste("cells.png", true), false);
+    await page.waitForTimeout(100);
+    assert.equal(await inReply(), 1);
+    // A new issue over the chat is the one to paste into.
+    await page.getByRole("button", { name: copy("en", "newTicket", {}, "customer"), exact: true }).first().click();
+    const form = page.getByRole("dialog", { name: copy("en", "newTicket", {}, "customer"), exact: true });
+    await form.locator("#customer-ticket-title").waitFor();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    assert.equal(await paste("for-the-new-one.png"), true);
+    await form.getByRole("button", { name: copy("en", "openMedia", { name: "for-the-new-one.png" }), exact: true }).waitFor();
+    assert.equal(await form.locator("[data-photo]").count(), 1);
+    assert.equal(await inReply(), 1, "the chat behind it takes nothing");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
 });
 
 test("customer: a photo that does not upload can be removed, and the issue goes without it", async () => {

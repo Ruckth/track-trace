@@ -1,14 +1,17 @@
-import { useEffect, useState } from "react";
-import { smallCopy } from "@/lib/send-media";
+import { ImageOff, PlayCircle } from "lucide-react";
+import { useState } from "react";
+import { usePendingCopy } from "@/lib/local-copies";
+import type { PendingMedia } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-/** A photo that is not sent yet, drawn from a small copy: ten full photos would take more memory than some phones have. */
-export function PendingPicture({ file, fallback, className }: { file: File; /** The address of the full photo, for a file that cannot be made small here. */ fallback: string; className?: string }) {
-  const [small, setSmall] = useState<string>();
-  useEffect(() => {
-    let open = true, url: string | undefined;
-    void smallCopy(file, file.type).then(copy => copy && open ? url = URL.createObjectURL(copy) : undefined, () => undefined).then(made => { if (open) setSmall(made ?? fallback); });
-    return () => { open = false; if (url) URL.revokeObjectURL(url); };
-  }, [file, fallback]);
-  return <span className={cn("block overflow-hidden rounded-lg bg-muted", className)}>{small && <img src={small} alt="" className="size-full object-cover" />}</span>;
+/** A photo or video that is not sent yet, drawn from a small copy: ten full photos would take more memory than some phones have. */
+export function PendingPicture({ item, className }: { item: PendingMedia; className?: string }) {
+  const small = usePendingCopy(item.previewUrl, item.file);
+  /** Not every browser can show every kind, such as HEIC. */
+  const [broken, setBroken] = useState<string>();
+  return <span className={cn("relative block overflow-hidden rounded-lg", item.isVideo ? "bg-black" : "bg-muted", className)}>
+    {small && small !== broken && <img src={small} alt="" draggable={false} onError={() => setBroken(small)} className="size-full object-cover" />}
+    {small && small === broken && <ImageOff aria-hidden className="absolute inset-0 m-auto size-6 text-muted-foreground" />}
+    {item.isVideo && <PlayCircle aria-hidden className="absolute inset-0 m-auto size-6 text-white" />}
+  </span>;
 }

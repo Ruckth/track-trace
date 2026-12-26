@@ -8,6 +8,7 @@ import type { TicketAdapter } from "../../src/features/tickets/operations";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { mount } from "./mount";
 import { LanguageProvider, useI18n } from "../../src/lib/i18n";
+import { dropLocalCopy } from "../../src/lib/local-copies";
 import { AnnotationList } from "../../src/components/annotation-notes";
 import type { CameraViewHandle } from "@/components/camera-view";
 import { CameraCaptureDialog } from "../../src/components/camera-capture-dialog";
@@ -16,6 +17,7 @@ import { MediaViewer, type MediaViewerHandle } from "../../src/components/media-
 import { ProjectSwitcher } from "../../src/components/project-controls";
 import { TicketUpdated } from "../../src/components/ticket-facts";
 import { CustomerTicketRow } from "../../src/features/tickets/customer-ticket-row";
+import { FileDrop } from "../../src/features/tickets/file-drop";
 import { ticketOperations } from "../../src/features/tickets/operations";
 import { operationNotices } from "../../src/features/tickets/use-ticket-operations";
 import { Dialog } from "../../src/components/ui/dialog";
@@ -133,8 +135,8 @@ function MediaUploadDragHarness() {
     <output id="upload-count">{items.length}</output>
     <MediaUploadField
       items={items}
-      ticketTitle="Drag harness"
-      onRenameAttachment={(id, name) => setItems(prev => prev.map(item => item.id === id ? { ...item, displayName: name } : item))}
+      dropLabel="Drop them for a new issue"
+      onPreviewItem={() => {}}
       onItemsChange={setItems}
       onFilesAdded={files => setItems(prev => [
         ...prev,
@@ -145,8 +147,9 @@ function MediaUploadDragHarness() {
           isVideo: file.type.startsWith("video/"),
         })),
       ])}
-      onRequestRemove={target => setItems(prev => prev.filter(item => item.id !== target.id))}
+      onRemove={target => setItems(prev => prev.filter(item => item.id !== target.id))}
     />
+    <FileDrop />
   </section>;
 }
 
@@ -158,8 +161,13 @@ function CameraCaptureHarness() {
     <button type="button" onClick={() => setOpen(true)}>Open camera</button>
     <output id="captured-files" className="break-all">{items.map(item => `${item.file.type}:${item.file.size > 0}`).join(",")}</output>
     <CameraCaptureDialog open={open} onOpenChange={setOpen} items={items} place="harness" handle={close}
-      onFiles={files => setItems(before => [...before, ...files.map(file => ({ id: crypto.randomUUID(), file, previewUrl: "", isVideo: false }))])}
-      onRemove={photo => setItems(before => before.filter(item => item.id !== photo.id))} />
+      onFiles={files => setItems(before => [...before, ...files.map(file => ({ id: crypto.randomUUID(), file, previewUrl: URL.createObjectURL(file), isVideo: false }))])}
+      onRemove={photo => {
+        // As a draft does.
+        dropLocalCopy(photo.previewUrl);
+        URL.revokeObjectURL(photo.previewUrl);
+        setItems(before => before.filter(item => item.id !== photo.id));
+      }} />
   </section>;
 }
 

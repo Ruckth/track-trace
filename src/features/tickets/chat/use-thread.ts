@@ -1,13 +1,26 @@
 import { useEffect, useState, useSyncExternalStore, type RefObject } from "react";
 import { useI18n } from "@/lib/i18n";
 import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
-import type { Ticket } from "@/lib/types";
+import { pendingMediaForViewer } from "@/lib/pending-annotations";
+import type { MediaItem, Ticket } from "@/lib/types";
 import { expectsPlainAnswer } from "../../../../shared/ticket-state";
 import { isSending, messagesOf, requestOf, useConversation, useOpenReplyRequest, useTicketProgress, type TicketMessage } from "../adapters/conversation";
 import { useTicketReplyDraft, type QuotedTicketMessage } from "../reply-draft";
 import { chatDays, type Entry, type Side } from "./items";
 import type { Outgoing } from "./outbox";
 import { progressLines } from "./progress";
+
+/** Its files, from this device or, once they are stored, under their keys. */
+function outgoingMedia({ upload, sent }: Outgoing): MediaItem[] {
+  const files = pendingMediaForViewer(upload?.getSnapshot().items ?? []);
+  // After a reload only the keys are left, so a grey square stands for each.
+  return sent?.media?.map(({ key }, index) => ({ ...files[index] ?? { name: "", size: 0, type: "image/jpeg", url: "" }, key })) ?? files;
+}
+/** The server sends the saved message a moment before it says that sending worked. */
+const hasArrived = ({ sent }: Outgoing, shown: TicketMessage[]) => {
+  const key = sent?.media?.at(0)?.key;
+  return key !== undefined && shown.some(message => message.media.some(file => file.key === key));
+};
 
 /** Everything a conversation shows and needs to answer in it. Staff and customers lay it out in their own way. */
 export function useThread({ ticket, role, textarea, outgoing = [], newFrom, replyWanted, onReplyFocused }: {
@@ -41,7 +54,8 @@ export function useThread({ ticket, role, textarea, outgoing = [], newFrom, repl
   const shown = messages.results.filter(message => !message.ask || message.link || !waitingAsks.has(message.ask.id));
   const complete = messages.status === "Exhausted";
   // What is on its way answers the question already, so the next words are an ordinary message.
-  const answering = outgoing.some(entry => entry.state !== "failed" && entry.args.answeringRequest);
+  // Photos take longer, and words that arrive before them are the answer.
+  const answering = outgoing.some(entry => entry.state !== "failed" && entry.args.answeringRequest && !entry.upload);
   const needsAnswer = role === "customer" && !answering && expectsPlainAnswer(ticket);
   const hasQuestion = needsAnswer && ticket.latestReply?.awaitingCustomer === true;
   const question = useOpenReplyRequest(ticket._id, hasQuestion);
@@ -57,8 +71,8 @@ export function useThread({ ticket, role, textarea, outgoing = [], newFrom, repl
   });
   const entries = [...shown].reverse().map(entryOf);
   const known = new Set(entries.map(entry => entry.id));
-  for (const entry of outgoing) if (entry.state !== "sending") for (const message of messagesOf(entry.args, entry.at, entry.quote)) {
-    if (!known.has(message._id)) entries.push({ ...entryOf(message), ...(entry.state === "failed" ? { failed: entry } : {}) });
+  for (const entry of outgoing) if (entry.state !== "sending" && !hasArrived(entry, shown)) for (const message of messagesOf(entry.args, entry.at, entry.quote, outgoingMedia(entry))) {
+    if (!known.has(message._id)) entries.push({ ...entryOf(message), ...(entry.state === "failed" ? { failed: entry } : { upload: entry.upload }) });
   }
   // The text the issue began with is its first message. Staff read it above the chat.
   if (role === "customer" && complete) entries.unshift({ id: "opening", role: ticket.origin, at: ticket.createdAt });

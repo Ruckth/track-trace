@@ -50,7 +50,7 @@ export function ChatExample() {
   const lines = progressLines(changes, { confirmed: true });
   const actions = {
     onReply: (message: TicketMessage) => add(`reply:${message._id}`), onJump: (id: Id<"ticketMessages">) => add(`jump:${id}`),
-    onOpenAsk: (id: string) => add(`ask:${id}`), onOpenMedia: (key: string) => add(`open:${key}`), onOpenEvidence: () => add("evidence"),
+    onOpenAsk: (id: string) => add(`ask:${id}`), onOpenMedia: (key: string) => add(`open:${key}`), onOpenEvidence: () => add("evidence"), urlOf: () => undefined,
   };
   return <>
     {(["customer", "staff"] as const).map(mine => <AudienceProvider key={mine} audience={mine}>

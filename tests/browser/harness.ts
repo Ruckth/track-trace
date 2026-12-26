@@ -256,6 +256,17 @@ export async function files(page: Page, name = "draft.png", input = page.locator
   });
   await input.setInputFiles({ name, mimeType: "image/png", buffer: Buffer.from(base64, "base64") });
 }
+/** The names of the files in the tray of a draft, in their order. */
+export async function draftFiles(page: Page, language: Language = "en") {
+  const [before, after] = copy(language, "openMedia", { name: "|" }).split("|");
+  const labels = await page.locator("[data-photo]").evaluateAll(pictures => pictures.map(picture => picture.getAttribute("aria-label") ?? ""));
+  return labels.map(label => label.slice(before.length, label.length - after.length));
+}
+/** Opens a picture of a draft, and then the tools to draw on it. */
+export async function editPicture(page: Page, name: string, language: Language = "en") {
+  await page.getByRole("button", { name: copy(language, "openMedia", { name }), exact: true }).click();
+  await page.getByRole("dialog", { name, exact: true }).getByRole("button", { name: copy(language, "editDraftImage"), exact: true }).click();
+}
 /** The multi-Project switcher trigger: a menu button named for the open Project. */
 export function projectSwitcher(page: Page, language: Language = "en") {
   return page.getByRole("button", { name: new RegExp(`^${copy(language, "chooseProject")}:`) });

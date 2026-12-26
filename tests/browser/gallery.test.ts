@@ -9,7 +9,8 @@ import { after, test as nodeTest } from "node:test";
 import type { BrowserContextOptions } from "playwright";
 import { capture, EVIDENCE_DIR, newContext } from "../../scripts/browser-evidence";
 import { expectAccessible } from "./a11y";
-import { answer, baseURL, copy, disclosure, suiteBrowser, type Language } from "./harness";
+import { mediaUxCopy } from "../../src/lib/media-ux-copy";
+import { answer, baseURL, copy, disclosure, draftFiles, suiteBrowser, type Language } from "./harness";
 import { touchBoxes } from "./touch";
 
 const browsers = suiteBrowser();
@@ -249,33 +250,39 @@ test("a row or card opens its Ticket from anywhere except its own actions", asyn
   } finally { await context.close(); }
 });
 
-test("a draft file moves by dragging or from the keyboard, and its handle keeps focus", async () => {
+test("a draft file moves by dragging or from the keyboard, and keeps the focus", async () => {
   const { context, page, errors } = await gallery("only=attachments", desktop);
   try {
-    const names = () => page.locator("[data-attachment-row] img").evaluateAll(images => images.map(image => (image as HTMLImageElement).alt));
-    const from = (await page.locator("[data-attachment-row]").nth(2).locator("[data-order-handle]").boundingBox())!;
-    const to = (await page.locator("[data-attachment-row]").first().boundingBox())!;
+    const names = () => draftFiles(page);
+    const picture = (name: string) => page.getByRole("button", { name: copy("en", "openMedia", { name }), exact: true });
+    const from = (await picture("till.jpg").boundingBox())!, to = (await picture("counter.png").boundingBox())!;
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
     await page.mouse.down();
-    await page.mouse.move(from.x + from.width / 2, from.y - 20, { steps: 5 });
-    await page.locator("[data-slot=sortable][data-dragging=true]").waitFor();
-    await page.mouse.move(from.x + from.width / 2, to.y + 4, { steps: 10 });
-    // Drop only once the first row has made room, or a slow computer drops the file on itself.
-    await page.waitForFunction(() => /^translate3d\(0px, [1-9]/.test(document.querySelector<HTMLElement>("[data-attachment-row]")!.style.transform));
+    await page.mouse.move(from.x - 20, from.y + from.height / 2, { steps: 5 });
+    await page.locator("[data-slot=photo-tray][data-dragging=true]").waitFor();
+    await page.mouse.move(to.x + 4, from.y + from.height / 2, { steps: 10 });
+    // Drop only once the first one has made room, or a slow computer drops the file on itself.
+    await page.waitForFunction(() => /^translate3d\([1-9]/.test(document.querySelector<HTMLElement>("[data-attachment-row]")!.style.transform));
     await page.mouse.up();
-    await page.waitForFunction(() => document.querySelector<HTMLImageElement>("[data-attachment-row] img")?.alt === "till.jpg");
-    // The drag library swallows clicks for 50 ms after a drop.
+    await page.waitForFunction(() => document.querySelector("[data-photo]")?.getAttribute("aria-label")?.includes("till.jpg"));
+    // The picture under the pointer flies home, and the drag library swallows clicks for 50 ms after a drop.
+    await page.waitForFunction(() => document.querySelectorAll("[data-photo]").length === 3);
     await page.waitForTimeout(100);
-    const handle = page.getByRole("button", { name: copy("en", "reorderFile", { name: "counter.png" }), exact: true });
-    await handle.press("Enter");
-    const positions = page.getByRole("group", { name: copy("en", "filePosition", { name: "counter.png" }), exact: true });
-    await positions.getByRole("button", { name: "2", exact: true }).and(page.locator(":focus")).waitFor();
-    await page.keyboard.press("Escape");
-    await handle.and(page.locator(":focus")).waitFor();
-    await handle.press("Enter");
-    await positions.getByRole("button", { name: "1", exact: true }).click();
+    await picture("counter.png").press("Alt+ArrowLeft");
+    await picture("counter.png").and(page.locator(":focus")).waitFor();
     assert.equal((await names())[0], "counter.png");
-    await handle.and(page.locator(":focus")).waitFor();
+    await page.getByRole("status").getByText(mediaUxCopy("en").placeOf(1, 3), { exact: true }).waitFor({ state: "attached" });
+    // At the end there is nowhere to go.
+    await page.keyboard.press("Alt+ArrowLeft");
+    assert.deepEqual(await names(), ["counter.png", "till.jpg", "receipt-printer-front-panel-during-evening-close-2026-11-14.png"]);
+    // One with notes asks first, and then the next one has the focus.
+    const remove = (name: string) => page.getByRole("button", { name: copy("en", "removeFile", { name }), exact: true });
+    await remove("receipt-printer-front-panel-during-evening-close-2026-11-14.png").press("Enter");
+    await page.getByRole("alertdialog", { name: copy("en", "removeMediaPins") }).getByRole("button", { name: copy("en", "removeMedia"), exact: true }).click();
+    await remove("counter.png").focus();
+    await page.keyboard.press("Enter");
+    await picture("till.jpg").and(page.locator(":focus")).waitFor();
+    assert.deepEqual(await names(), ["till.jpg"]);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

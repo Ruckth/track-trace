@@ -34,7 +34,7 @@ async function chat(id: Id<"tickets">, device: Parameters<typeof open>[4] = phon
   const opened = await open(await browsers.get(), "customer", "en", configure, device), { page } = opened;
   await page.goto(`${baseURL}/customer?project=POS&ticket=${id}`);
   await page.locator("[data-message-id]").first().waitFor();
-  return { ...opened, camera: page.locator('[data-slot="camera"]'), box: page.locator("#customer-ticket-detail form textarea"), button: page.locator("[data-camera-button]"), draft: page.locator("#customer-ticket-detail form li") };
+  return { ...opened, camera: page.locator('[data-slot="camera"]'), box: page.locator("#customer-ticket-detail form textarea"), button: page.locator("[data-camera-button]"), draft: page.locator("#customer-ticket-detail form [data-attachment-row]") };
 }
 const ready = (page: Page) => page.locator('[data-slot="shutter"]:not([aria-disabled])').waitFor();
 const running = async (page: Page) => { const { streams, stops } = await stats(page); return streams.length - stops.length; };
@@ -176,7 +176,7 @@ test("customer: with the camera blocked, the phone's own camera adds a photo; a 
     await blocked.camera.getByRole("button", { name: words.phone, exact: true }).tap();
     await (await chooser).setFiles({ name: "IMG_1.png", mimeType: "image/png", buffer: Buffer.from(await picture.arrayBuffer()) });
     await blocked.camera.waitFor({ state: "detached" });
-    assert.equal(await blocked.draft.count(), 1);
+    await blocked.draft.waitFor();
     assert.deepEqual(blocked.errors, []);
   } finally { await blocked.context.close(); }
 

@@ -19,8 +19,10 @@ function coverRest(camera: HTMLElement) {
  * The camera in the chat: over the whole issue, or a small one above the messages so they can be read. Its photos are
  * in the reply at once, so Back, a lock or another issue loses none of them.
  */
-export function ChatCamera({ ticket, items, request, resting, textarea, small, onSmall, onAdd, onRemove, onClose }: {
+export function ChatCamera({ ticket, onTheWay, items, request, resting, textarea, small, onSmall, onAdd, onRemove, onClose }: {
   ticket: Ticket;
+  /** Sent, but not on the issue yet. */
+  onTheWay: PendingMedia[];
   /** The files of the reply. */
   items: PendingMedia[];
   /** What the team asked for. */
@@ -37,7 +39,7 @@ export function ChatCamera({ ticket, items, request, resting, textarea, small, o
   const box = useRef<HTMLDivElement>(null), view = useRef<CameraViewHandle>(null);
   const [before] = useState(() => new Set(items.map(item => item.id)));
   const [taken, setTaken] = useState<FilesTaken & { nonce: number }>();
-  const all = [...ticket.media.map(file => ({ isVideo: file.type.startsWith("video/") })), ...items];
+  const all = [...ticket.media.map(file => ({ isVideo: file.type.startsWith("video/") })), ...onTheWay, ...items];
 
   useLayoutEffect(() => { if (!small) return coverRest(box.current!); }, [small]);
   // Close has the focus in the full view. The keyboard of a phone must not open or close by it.

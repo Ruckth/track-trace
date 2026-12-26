@@ -57,7 +57,7 @@ function ConversationThread({ ticket, onOpenMedia, onOpenPage, onOpenEvidence, e
       <ChatList listRef={list} className="pb-2" days={thread.days} mine="staff" justSent={thread.justSent}
         onReply={canQuote ? thread.quote : undefined} canJump={messageId => visibleIds.has(messageId)}
         onJump={messageId => list.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(messageId)}"]`)?.focus()}
-        onOpenMedia={onOpenMedia} onOpenPage={onOpenPage} onOpenEvidence={onOpenEvidence} />
+        onOpenMedia={onOpenMedia} onOpenPage={onOpenPage} onOpenEvidence={onOpenEvidence} urlOf={key => ticket.media.find(file => file.key === key)?.url} />
       <TicketReplyForm draft={draft} state={thread.state} ticket={ticket} role="staff" writable={thread.writable} divided={thread.days.length > 0}
         textarea={textarea} send={thread.send} needsAnswer={thread.needsAnswer} currentAnswer={thread.currentAnswer} question={question} onAnswer={thread.answer} />
       <Suspense><LineReads ticketId={ticket._id} /></Suspense>

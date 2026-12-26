@@ -20,10 +20,10 @@ export type MessageQuote = NonNullable<ServerMessage["quote"]>;
 export const quoteOf = ({ _id, role, body, link, media }: Pick<ServerMessage, "_id" | "role" | "body" | "link" | "media">): MessageQuote =>
   ({ id: _id, role, body, ...(link ? { link } : {}), ...(media.length ? { hasMedia: true } : {}) });
 
-/** The messages one Send makes, oldest first, before the server has them. */
-export function messagesOf(sent: SendArgs, at: number, quote?: MessageQuote): ServerMessage[] {
+/** The messages one Send makes, oldest first, before the server has them. `media` are its files, which stand with the first one. */
+export function messagesOf(sent: SendArgs, at: number, quote?: MessageQuote, media: ServerMessage["media"] = []): ServerMessage[] {
   return [sent.body, ...sent.more ?? []].map((body, index) => ({
-    _id: `${SENDING}${sent.requestId}${index ? `:${index + 1}` : ""}` as Id<"ticketMessages">, _creationTime: at, role: "customer", body: body.trim(), media: [],
+    _id: `${SENDING}${sent.requestId}${index ? `:${index + 1}` : ""}` as Id<"ticketMessages">, _creationTime: at, role: "customer", body: body.trim(), media: index ? [] : media,
     ...(!index && quote ? { inReplyTo: quote.id, quote } : {}),
     ...(!index && sent.link?.kind === "external" ? { link: sent.link } : {}),
   }));
@@ -32,7 +32,7 @@ export function messagesOf(sent: SendArgs, at: number, quote?: MessageQuote): Se
 /**
  * Shows a customer's message in the thread while it is still on its way. Convex
  * swaps it for the saved one in the same moment, and takes it back when sending
- * fails. Files are uploaded first and have a progress bar of their own.
+ * fails. A message with files stands there already, from the outbox.
  */
 export function showSending(store: Pick<OptimisticLocalStore, "getAllQueries" | "setQuery">, sent: SendArgs) {
   if (sent.media?.length) return;

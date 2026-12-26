@@ -11,7 +11,6 @@ import {
   partitionMediaFiles,
   pinAnchorPercent,
   shouldCarouselHandleKey,
-  stepDragCueState,
   summarizeAnnotationUpdate,
 } from "../src/lib/media-ux-copy";
 import { MEDIA_POLICY } from "../shared/ticket-contracts";
@@ -212,45 +211,12 @@ test("UX-135: carousel key handling honors configured axis and ignores interacti
 test("bilingual copy covers EN and TH cleanly with distinct strings", () => {
   const en = mediaUxCopy("en");
   const th = mediaUxCopy("th");
-  assert.notEqual(en.makeCover, th.makeCover);
+  assert.notEqual(en.makeFirst, th.makeFirst);
   assert.notEqual(en.phoneClosedPage, th.phoneClosedPage);
   assert.notEqual(en.retryFile, th.retryFile);
   assert.notEqual(en.zoomIn, th.zoomIn);
   assert.notEqual(en.zoomOut, th.zoomOut);
   assert.notEqual(en.showFullText, th.showFullText);
-});
-
-test("UX-101: stepDragCueState keeps nested depth synchronized across inside, outside, and null relatedTarget leaves", () => {
-  let state = { depth: 0, active: false };
-  // Enter container -> enter child -> leave container to child (inside) -> leave child to outside.
-  state = stepDragCueState(state, { type: "enter" });
-  assert.deepEqual(state, { depth: 1, active: true });
-  state = stepDragCueState(state, { type: "enter" });
-  assert.deepEqual(state, { depth: 2, active: true });
-  state = stepDragCueState(state, { type: "leave", targetPosition: "inside" });
-  assert.deepEqual(state, { depth: 1, active: true });
-  state = stepDragCueState(state, { type: "leave", targetPosition: "outside" });
-  assert.deepEqual(state, { depth: 0, active: false });
-
-  // Nested dragleave with relatedTarget=null keeps cue active until depth hits 0.
-  state = stepDragCueState(state, { type: "enter" });
-  state = stepDragCueState(state, { type: "enter" });
-  state = stepDragCueState(state, { type: "leave", targetPosition: "unknown" });
-  assert.deepEqual(state, { depth: 1, active: true });
-  state = stepDragCueState(state, { type: "leave", targetPosition: "unknown" });
-  assert.deepEqual(state, { depth: 0, active: false });
-
-  // External leave always resets even if an unmounted child left depth > 1.
-  state = stepDragCueState({ depth: 3, active: true }, { type: "leave", targetPosition: "outside" });
-  assert.deepEqual(state, { depth: 0, active: false });
-
-  // Reversed dragleave(inside) before dragenter never flashes off.
-  state = stepDragCueState({ depth: 1, active: true }, { type: "leave", targetPosition: "inside" });
-  assert.deepEqual(state, { depth: 0, active: true });
-  state = stepDragCueState(state, { type: "enter" });
-  assert.deepEqual(state, { depth: 1, active: true });
-  state = stepDragCueState(state, { type: "reset" });
-  assert.deepEqual(state, { depth: 0, active: false });
 });
 
 test("UX-123: pinAnchorPercent anchors corners flush and interior centered without clipping", () => {

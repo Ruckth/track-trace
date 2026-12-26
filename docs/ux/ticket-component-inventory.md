@@ -114,7 +114,10 @@ dark, English and Thai), **C** `tests/browser/components.test.ts` (mounted harne
 | Video viewer | `media-slides` `VideoSlide` | Live | W video pin |
 | Annotation marker & popover | `annotation-overlays` | Live | W pointer pin removal |
 | Annotation editor & activity | `annotation-notes`, `annotation-activity` | Live | W annotation edit |
-| Attachment list & removal | `media-upload`, `attachment-filename` | Live. One row per file: move, preview, rename, edit, remove | G drag and keyboard order, E remove with pins |
+| Photos that are not sent yet | `photo-tray`, `draft-photos` | Live, in the reply box and in New issue. Drag or Alt+Left/Right moves one; a tap opens it large, with notes, "Edit image" and "Make first" | G move and remove, W, `customer-chat` |
+| Drop and paste | `lib/file-drop`, `features/tickets/file-drop`, `lib/use-paste` | Live. Every open place shows a sign and says what it takes | `file_drop`, `components`, `composer-sending` |
+| Photos on their way | `chat/outgoing-reply`, `chat/outbox`, `lib/local-copies` | Live, customer. They stand in the chat at once, with Cancel and Try again | `outbox`, `composer-sending` |
+| A photo that words are about | `chat/quoted-file` | Live, in a message and above the reply box | `customer-chat`, W evidence quotes |
 
 ## Dialogs, notifications & states
 

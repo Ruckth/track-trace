@@ -23,11 +23,14 @@ import { ASK_LIMITS } from "../../../shared/customer-asks";
 import { pageName } from "../../../shared/ticket-pages";
 import { DOUBLE_CLICK_MS, HOLD_MS, useSecondsLeft } from "@/lib/held-action";
 import { useStaffCopy } from "@/lib/staff-copy";
-import { formatClock, isActiveAnnotation, type Ticket } from "@/lib/types";
+import { formatClock, isActiveAnnotation, type PendingMedia, type Ticket } from "@/lib/types";
 import { splitReply } from "@/lib/cut-text";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
+import { notesPerFile } from "@/lib/pending-annotations";
 import { COMPUTER, useMediaQuery } from "@/lib/use-media-query";
 import { addPlace, type DroppedFiles } from "@/lib/file-drop";
-import { computeMediaCapacity, partitionMediaFiles } from "@/lib/media-ux-copy";
+import { usePaste } from "@/lib/use-paste";
+import { partitionMediaFiles, roomBeside } from "@/lib/media-ux-copy";
 import { cn } from "@/lib/utils";
 import { errorCode } from "../../../shared/errors";
 import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";
@@ -38,16 +41,17 @@ import type { SendArgs, TicketMessage as Message } from "./adapters/conversation
 import { useConversationPages } from "./adapters/pages";
 import { useChatCopy } from "./chat/chat-copy";
 import { FilesNote, type FilesTaken } from "./chat/files-note";
+import { QuotedFile } from "./chat/quoted-file";
 import { ReplyCountLine, replyCount } from "./chat/reply-count";
-import { isDraftSubmitting, type DraftSnapshot } from "./draft";
+import { replyNoReceiptErrors } from "./deliver-reply";
+import { isDraftSubmitting, type DisposableTicketDraft, type DraftSnapshot } from "./draft";
 import { SendingNote } from "./stalled-note";
 import type { Delivery, QuotedTicketMessage, ReplyLink, TicketAnswer, TicketReplyDraft } from "./reply-draft";
 
+/** Their code comes with the first photo. */
+const PhotoTray = lazyWithPreload(() => import("@/components/photo-tray").then(module => module.PhotoTray));
+const DraftPhotos = lazyWithPreload(() => import("./draft-photos").then(module => module.DraftPhotos));
 const TicketPages = lazy(() => import("./ticket-pages").then(module => ({ default: module.TicketPages })));
-
-const replyNoReceiptErrors = new Set([
-  "COMMENT_NOT_FOUND", "INVALID_INPUT", "MEDIA_UNAVAILABLE", "PAGE_UNAVAILABLE", "TICKET_RESOLVED", "VERSION_CONFLICT",
-]);
 
 const yesNoNoReceiptErrors = new Set([
   ...replyNoReceiptErrors, "ASK_INCOMPLETE", "ASK_INVALID", "ASK_LIMIT", "ASK_TOO_LARGE", "ASK_UNAVAILABLE",
@@ -64,7 +68,7 @@ const noCamera = { preload: async () => {}, isReady: () => false };
 /** A press on a button beside the words leaves the focus in them, so the keyboard of a phone stays open. */
 const keepKeyboard = { onMouseDown: (event: MouseEvent) => event.preventDefault() };
 
-export function TicketReplyForm({ draft, state, ticket, role, writable, divided, textarea, send, post, needsAnswer, currentAnswer, question, bigger = false, onBigger, typing = false, camera, onCamera, notFixed = false, onAnswer }: {
+export function TicketReplyForm({ draft, state, ticket, role, writable, divided, textarea, send, post, onTheWay = [], needsAnswer, currentAnswer, question, bigger = false, onBigger, typing = false, camera, onCamera, notFixed = false, onAnswer }: {
   /** A line above, when something stands over the form. */
   divided: boolean;
   /** Customers only: the box takes the place of the messages. */
@@ -77,8 +81,10 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   notFixed?: boolean;
   needsAnswer: boolean; currentAnswer?: TicketAnswer; question?: QuotedTicketMessage | null; onAnswer: () => void; draft: TicketReplyDraft; state: DraftSnapshot; ticket: Ticket; role: Message["role"]; writable: boolean;
   textarea: RefObject<HTMLTextAreaElement | null>; send: (args: SendArgs) => Promise<void>;
-  /** Customers only: words without files go into the chat at once, and the box is free for the next ones. Resolves with whether they arrived. */
-  post?: (args: SendArgs) => Promise<boolean>;
+  /** Customers only: the message goes into the chat at once, and the box is free for the next one. Resolves with whether it arrived. */
+  post?: (args: SendArgs, upload?: DisposableTicketDraft) => Promise<boolean>;
+  /** Files sent before that are not on the Ticket yet. */
+  onTheWay?: PendingMedia[];
 }) {
   const { t, language, formatDate } = useI18n();
   const { createUploadIntent, cancelUploadIntent } = useDraftAdapter();
@@ -101,6 +107,8 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   const [pageUploadBusy, setPageUploadBusy] = useState(false);
   const [sent, setSent] = useState<"replySent" | "questionSent">();
   const [taken, setTaken] = useState<FilesTaken & { nonce: number }>();
+  /** The photo that is open, large. */
+  const [openPhoto, setOpenPhoto] = useState<string | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const pages = useConversationPages(ticket._id, role === "staff" && mediaEnabled && (pickingPage || link?.kind === "page"));
   // A page only staff can open cannot go to the customer in a reply.
@@ -129,10 +137,12 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   const tooLong = yesNo ? state.description.trim().length > ASK_LIMITS.prompt : count?.kind === "over";
   const quoteLabel = replyTo && (replyTo.link?.kind === "page" ? pageName(replyTo.link.title, language) : replyTo.body || replyTo.link?.url || t("threadReply"));
 
+  /** The limit is for the whole Ticket. */
+  const allMedia = [...ticket.media.map(file => ({ isVideo: file.type.startsWith("video/") })), ...onTheWay, ...state.items];
   function addFiles({ files, folders }: DroppedFiles) {
     if (!canTakeFiles || !(files.length || folders.length)) return;
-    // The limit is for the whole Ticket. The draft makes every photo smaller and checks again then.
-    const { accepted, rejected } = partitionMediaFiles(files, [...ticket.media.map(file => ({ isVideo: file.type.startsWith("video/") })), ...state.items]);
+    // The draft makes every photo smaller and checks again then.
+    const { accepted, rejected } = partitionMediaFiles(files, allMedia);
     setTaken(before => ({ added: accepted.length, rejected, folders, nonce: (before?.nonce ?? 0) + 1 }));
     if (!accepted.length) return;
     owner.addFiles(accepted);
@@ -144,17 +154,22 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   const phone = usePhoneCamera(ticket._id, files => addFiles({ files, folders: [] }));
   const cameraButton = useCameraButton(camera ?? noCamera, () => {
     // Full before it opens: the reason stands where the photos would be.
-    if (computeMediaCapacity([...ticket.media.map(file => ({ isVideo: file.type.startsWith("video/") })), ...state.items]).imageRemaining > 0) onCamera?.();
+    if (roomBeside(allMedia).photos > 0) onCamera?.();
     else setTaken(before => ({ added: 0, rejected: [], folders: [], full: true, nonce: (before?.nonce ?? 0) + 1 }));
   }, phone.open);
 
   // The whole conversation takes dropped files, not only this box.
-  const take = useRef(addFiles);
-  useEffect(() => { take.current = addFiles; });
+  const newest = useRef({ addFiles, allMedia });
+  useEffect(() => { newest.current = { addFiles, allMedia }; });
+  const dropLabel = t("dropIntoTicket");
   useEffect(() => {
     const chat = form.current?.closest("[data-chat]");
-    if (chat && canTakeFiles) return addPlace(chat, { take: dropped => take.current(dropped) });
-  }, [canTakeFiles]);
+    if (chat && canTakeFiles) return addPlace(chat, { label: dropLabel, room: () => roomBeside(newest.current.allMedia), take: dropped => newest.current.addFiles(dropped) });
+  }, [canTakeFiles, dropLabel]);
+  usePaste({
+    form: () => form.current, enabled: canEdit, onFiles: canTakeFiles ? files => addFiles({ files, folders: [] }) : undefined,
+    onWords: words => !yesNo && !state.description && !link && /^https:\/\/\S+$/i.test(words.trim()) && addLink(words.trim()),
+  });
 
   function addLink(value: string) {
     try {
@@ -177,12 +192,14 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     if (!canSubmit || busy || !hasReply || tooLong || linkField !== undefined || pickingPage || pickingEvidence) return;
     setSent(undefined);
     const selectedAnswer = answer === undefined ? currentAnswer : answer ?? undefined;
-    if (post && !state.items.length && !state.retryLocked) {
-      const words = post(argsFor(state.description, owner.getSnapshot().idempotencyKey, selectedAnswer));
-      owner.discard();
+    if (post && !state.retryLocked) {
+      const args = argsFor(state.description, state.idempotencyKey, selectedAnswer);
+      const upload = state.items.length ? owner.split() : undefined;
+      if (state.items.length && !upload) return;
+      if (!upload) owner.discard();
       draft.clear();
       setTaken(undefined);
-      void words.then(arrived => { if (arrived && open.current) setSent("replySent"); });
+      void post(args, upload).then(arrived => { if (arrived && open.current) setSent("replySent"); });
       return;
     }
     const boundAnswer = state.retryLocked ? submittedAnswer : selectedAnswer;
@@ -210,11 +227,11 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
       mediaEnabled: mediaEnabled && state.items.length > 0,
       createUploadIntent, cancelUploadIntent,
       noReceiptErrors: yesNo ? yesNoNoReceiptErrors : replyNoReceiptErrors,
-      createTicket: async ({ requestId, description, media, uploadIntentId, uploadIntentSecret }) => {
+      createTicket: async ({ requestId, description, media, annotations, uploadIntentId, uploadIntentSecret }) => {
         // A retry keeps the draft's requestId, so the question is asked once.
         if (yesNo) { moved = (await sendYesNo({ ticketId: ticket._id, prompt: description, requestId })).moved; return; }
         const { version, status } = latest.current;
-        await send({ ...argsFor(description, requestId, boundAnswer), ...(media.length ? { media, uploadIntentId, uploadIntentSecret } : {}) });
+        await send({ ...argsFor(description, requestId, boundAnswer), ...(media.length ? { media, annotations, uploadIntentId, uploadIntentSecret } : {}) });
         // Only a question or files check the version, and each moves it on by one.
         if (!retry && (requestReply || media.length)) moved = { from: version, to: version + Number(requestReply && status !== "waiting") + Number(media.length > 0) };
       },
@@ -280,14 +297,6 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
       // An emptied box is a new start.
       if (!event.target.value && lostFiles) draft.update({ lostFiles: undefined });
       setSent(undefined);
-    }}
-    onPaste={event => {
-      if (!canEdit) return;
-      const files = event.clipboardData.files;
-      if (yesNo) return;
-      if (files.length && mediaEnabled) { event.preventDefault(); addFiles({ files: Array.from(files), folders: [] }); return; }
-      const text = event.clipboardData.getData("text").trim();
-      if (!state.description && !link && /^https:\/\/\S+$/i.test(text) && addLink(text)) event.preventDefault();
     }} />;
   const heldRow = `max-sm:col-[1/-1] ${requestReply ? "max-sm:row-start-3" : "max-sm:row-start-2"}`;
   // On a phone Send stands beside the words for everyone, where the keyboard cannot cover it.
@@ -331,18 +340,12 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
       <IconButton disabled={!canEdit} onClick={() => draft.update({ replyTo: undefined })} label={t("threadRemoveQuote")}><X aria-hidden /></IconButton>
     </div>}
     {evidence && <ComposerEvidenceQuote ticket={ticket} evidence={evidence} canEdit={canEdit} onRemove={() => setEvidence(undefined)} />}
-    {(link || state.items.length > 0) && <ul className="flex flex-wrap gap-2">
-      {link && <li className="flex max-w-full min-w-0 items-center gap-1 rounded-md border pl-2 text-xs">
-        <span className="min-w-0 [overflow-wrap:anywhere]">{link.kind === "external" ? link.url : pages?.find(page => page._id === link.pageId)?.entryPath ?? t("threadHostedPage")}</span>
-        <IconButton disabled={!canEdit} onClick={() => setLink(undefined)} label={t("threadRemoveLink")}><X aria-hidden /></IconButton>
-      </li>}
-      {state.items.map(file => <li key={file.id} className="flex max-w-full min-w-0 items-center gap-1 rounded-md border pl-2 text-xs">
-        {!file.isVideo && <img src={file.previewUrl} width={28} height={28} alt="" className="size-7 rounded object-cover" />}
-        <span className="min-w-0 [overflow-wrap:anywhere]">{file.file.name}</span>
-        <IconButton disabled={!canEdit} label={t("removeFile", { name: file.file.name })}
-          onClick={() => owner.remove(file)}><X aria-hidden /></IconButton>
-      </li>)}
-    </ul>}
+    {link && <div className="flex w-fit max-w-full min-w-0 items-center gap-1 rounded-md border pl-2 text-xs">
+      <span className="min-w-0 [overflow-wrap:anywhere]">{link.kind === "external" ? link.url : pages?.find(page => page._id === link.pageId)?.entryPath ?? t("threadHostedPage")}</span>
+      <IconButton disabled={!canEdit} onClick={() => setLink(undefined)} label={t("threadRemoveLink")}><X aria-hidden /></IconButton>
+    </div>}
+    {state.items.length > 0 && <PhotoTray fallback={<div className="h-[5.5rem]" />} items={state.items} notes={notesPerFile(state.annotations)} disabled={!canEdit}
+      onOpen={item => setOpenPhoto(item.id)} onRemove={owner.remove} onReorder={owner.reorder} />}
     {linkField !== undefined && <Field id={messageId + "-link"} label={t("threadLinkAddress")}>
       <div className="flex flex-wrap gap-1.5">
         <Input value={linkField} type="url" maxLength={MAX_TICKET_REPLY_LINK_LENGTH} placeholder="https://" className="min-w-32 flex-1"
@@ -477,7 +480,9 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
       {busy ? <SendingNote stage={state.stage} stalled={state.stalled}>{t("threadSending")}</SendingNote>
         : unsure ? failed !== "submissionUnknown" && t("threadRetry") : !writable ? t("threadClosed") : sent && !(sent === "questionSent" && customerReplied(ticket)) ? t(sent) : null}
     </p>
-  </form>{prompt}</>;
+  </form>
+  {state.items.length > 0 && <DraftPhotos owner={owner} openId={openPhoto} onClose={() => setOpenPhoto(null)} disabled={!canEdit} full={customer} fallback={null} />}
+  {prompt}</>;
 }
 
 /** The last moment to stop a reply before the customer reads it. */
@@ -495,40 +500,13 @@ function ComposerEvidenceQuote({ ticket, evidence, canEdit, onRemove }: {
   ticket: Ticket; evidence: MessageEvidenceInput; canEdit: boolean; onRemove: () => void;
 }) {
   const { t } = useI18n();
-  let content;
-  if (evidence.kind === "media") {
-    const file = ticket.media.find(item => item.key === evidence.mediaKey);
-    content = file ? (
-      <div className="min-w-0 flex-1 py-1">
-        <p className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
-          {file.type.startsWith("video/")
-            ? <PlayCircle className="size-3.5 shrink-0 text-primary" aria-hidden />
-            : <Paperclip className="size-3.5 shrink-0 text-primary" aria-hidden />}
-          <span className="min-w-0 font-mono [overflow-wrap:anywhere]">{file.name}</span>
-        </p>
-      </div>
-    ) : <p className="flex-1 py-1 text-xs text-destructive">{t("mediaUnavailable")}</p>;
-  } else {
-    const note = (ticket.annotations ?? []).find(item => item.id === evidence.annotationId && isActiveAnnotation(item));
-    const file = note ? ticket.media[note.mediaIndex] : undefined;
-    content = note && file ? (
-      <div className="min-w-0 flex-1 space-y-0.5 py-1">
-        <p className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
-          {note.kind === "time"
-            ? <span className="inline-flex shrink-0 items-center rounded bg-primary px-1.5 font-mono text-xs font-semibold text-primary-foreground">{formatClock(note.time ?? 0)}</span>
-            : <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">{note.label}</span>}
-          <span className="min-w-0 [overflow-wrap:anywhere]">
-            {note.kind === "time"
-              ? t("threadAboutMoment", { file: file.name, time: formatClock(note.time ?? 0) })
-              : t("threadAboutNote", { file: file.name, label: note.label })}
-          </span>
-        </p>
-        <p className="line-clamp-2 text-xs text-muted-foreground">{note.text}</p>
-      </div>
-    ) : <p className="flex-1 py-1 text-xs text-destructive">{t("commentMissing")}</p>;
-  }
+  const note = evidence.kind === "annotation" ? (ticket.annotations ?? []).find(item => item.id === evidence.annotationId && isActiveAnnotation(item)) : undefined;
+  const file = evidence.kind === "media" ? ticket.media.find(item => item.key === evidence.mediaKey) : note && ticket.media[note.mediaIndex];
   return <div className="flex min-w-0 items-center gap-2 border-l-2 border-primary px-2.5 py-1">
-    {content}
+    <div className="min-w-0 flex-1">
+      {file ? <QuotedFile file={file} note={note && { label: note.label, text: note.text, time: note.kind === "time" ? note.time ?? 0 : undefined }} />
+        : <p className="py-1 text-xs text-destructive">{t(evidence.kind === "media" ? "mediaUnavailable" : "commentMissing")}</p>}
+    </div>
     <IconButton disabled={!canEdit} onClick={onRemove} label={t("threadRemoveEvidence")}><X aria-hidden /></IconButton>
   </div>;
 }

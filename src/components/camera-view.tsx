@@ -206,7 +206,7 @@ function Strip({ photos, onRemove }: { photos: PendingMedia[]; onRemove: (photo:
   if (!count) return null;
   return <ul ref={list} data-slot="camera-strip" className="flex gap-3 overflow-x-auto px-1 pb-1 pt-2.5">
     {photos.map((photo, index) => <li key={photo.id} aria-label={copy.photo(index + 1)} className="relative shrink-0">
-      <PendingPicture file={photo.file} fallback={photo.previewUrl} className="size-[4.5rem]" />
+      <PendingPicture item={photo} className="size-[4.5rem]" />
       <Button type="button" variant="outline" size="icon-sm" aria-label={copy.removePhoto(index + 1)} className="absolute -end-2 -top-2 bg-background" onClick={() => onRemove(photo)}><X aria-hidden /></Button>
     </li>)}
   </ul>;

@@ -13,7 +13,7 @@ import { DOUBLE_CLICK_MS } from "../../src/lib/held-action";
 import { staffCopy } from "../../src/lib/staff-copy";
 import type { Id } from "../../convex/_generated/dataModel";
 import { newContext, redact } from "../../scripts/browser-evidence";
-import { answer, authStorageKeys, baseURL, closePhotos, hostedPageErrors, chooseProject, convex, copy, disclosure, files, localIdentityAdmin, openDetails, openDetailsPart, openHeaderMenu, openPart, photoDialog, picture, projectSwitcher, stored, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language, LOCAL_CUSTOMER_PASSWORD } from "./harness";
+import { answer, authStorageKeys, baseURL, closePhotos, hostedPageErrors, chooseProject, convex, copy, disclosure, draftFiles, files, localIdentityAdmin, openDetails, openDetailsPart, openHeaderMenu, openPart, photoDialog, picture, projectSwitcher, stored, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language, LOCAL_CUSTOMER_PASSWORD } from "./harness";
 import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
@@ -443,12 +443,12 @@ test("customer thread quotes exact files, notes and saved video moments via keyb
     await customer.page.getByRole("button", { name: chatCopy.en.photos, exact: true }).press("Enter");
     await photoDialog(customer.page).locator("li button").filter({ hasText: pointNote.text }).press("Enter");
     await photoDialog(customer.page).getByRole("button", { name: copy("en", "threadQuoteNote"), exact: true }).press("Enter");
-    await customer.page.getByText(copy("en", "threadAboutNote", { file: photo.name, label: pointNote.label }), { exact: true }).waitFor();
+    await customer.page.getByText(copy("en", "threadAboutNote", { label: pointNote.label }), { exact: true }).waitFor();
     await replyBox.and(customer.page.locator(":focus")).waitFor();
     await replyBox.fill("Look at the duplicate discount line here.");
     await customer.page.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).press("Enter");
     await customer.page.locator(`button[data-ticket-id="${id}"]`).click();
-    await customer.page.getByText(copy("en", "threadAboutNote", { file: photo.name, label: pointNote.label }), { exact: true }).waitFor();
+    await customer.page.getByText(copy("en", "threadAboutNote", { label: pointNote.label }), { exact: true }).waitFor();
     assert.equal(await replyBox.inputValue(), "Look at the duplicate discount line here.");
     await sendButton.click();
     await customer.page.getByText("Look at the duplicate discount line here.", { exact: true }).waitFor();
@@ -456,7 +456,7 @@ test("customer thread quotes exact files, notes and saved video moments via keyb
     // Clicking the sent note quote opens MediaViewer and focuses the exact pin.
     const noteQuoteButton = customer.page.locator("[data-message-id]")
       .filter({ hasText: "Look at the duplicate discount line here." })
-      .getByRole("button", { name: new RegExp(photo.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) });
+      .getByRole("button", { name: copy("en", "threadAboutNote", { label: pointNote.label }) });
     await noteQuoteButton.click();
     await photoDialog(customer.page).waitFor();
     await customer.page.getByRole("heading", { name: copy("en", "noteLabel", { number: pointNote.label }), exact: true }).waitFor();
@@ -466,7 +466,7 @@ test("customer thread quotes exact files, notes and saved video moments via keyb
     await closePhotos(customer.page);
     const noteList = await openDetailsPart(customer.page, `${copy("en", "commentsOnMedia")}2`);
     await noteList.getByRole("button", { name: copy("en", "threadQuoteMoment", { time: "0:04" }), exact: true }).first().click();
-    await customer.page.getByText(copy("en", "threadAboutMoment", { file: video.name, time: "0:04" }), { exact: true }).waitFor();
+    await customer.page.getByText(copy("en", "threadAboutMoment", { time: "0:04" }), { exact: true }).waitFor();
     await replyBox.and(customer.page.locator(":focus")).waitFor();
     await replyBox.fill("The pause happens right at four seconds.");
     await sendButton.click();
@@ -474,7 +474,7 @@ test("customer thread quotes exact files, notes and saved video moments via keyb
 
     const momentQuoteButton = customer.page.locator("[data-message-id]")
       .filter({ hasText: "The pause happens right at four seconds." })
-      .getByRole("button", { name: new RegExp(video.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) });
+      .getByRole("button", { name: copy("en", "threadAboutMoment", { time: "0:04" }) });
     await momentQuoteButton.click();
     await customer.page.locator(`video[aria-label="${video.name}"]`).waitFor();
     await customer.page.getByRole("heading", {
@@ -483,13 +483,13 @@ test("customer thread quotes exact files, notes and saved video moments via keyb
     }).waitFor();
 
     // 3. Quote the exact file from MediaViewer toolbar and verify sent file quote focuses it.
-    await customer.page.getByRole("button", { name: copy("en", "threadQuoteFile"), exact: true }).click();
+    await customer.page.getByRole("button", { name: copy("en", "threadQuoteVideo"), exact: true }).click();
     await replyBox.and(customer.page.locator(":focus")).waitFor();
     await replyBox.fill("Sharing this video file directly.");
     await sendButton.click();
     const fileQuoteButton = customer.page.locator("[data-message-id]")
       .filter({ hasText: "Sharing this video file directly." })
-      .getByRole("button", { name: new RegExp(video.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) });
+      .getByRole("button", { name: copy("en", "threadAboutVideo") });
     await fileQuoteButton.waitFor();
     await fileQuoteButton.click();
     await customer.page.locator(`video[aria-label="${video.name}"]`).waitFor();
@@ -1520,11 +1520,8 @@ for (const language of ["en", "th"] as const) test(`keyboard pin placement and a
     else {
       await files(page);
       await files(page, "second.png");
-      const handle = page.getByRole("button", { name: copy(language, "reorderFile", { name: "draft.png" }), exact: true });
-      await handle.press("Enter");
-      const positions = page.getByRole("group", { name: copy(language, "filePosition", { name: "draft.png" }), exact: true });
-      await positions.getByRole("button", { name: "2", exact: true }).press("Enter");
-      await page.waitForFunction(() => document.querySelector('[data-slot="sortable-item"] img')?.getAttribute("alt") === "second.png");
+      await page.getByRole("button", { name: copy(language, "openMedia", { name: "draft.png" }), exact: true }).press("Alt+ArrowRight");
+      assert.deepEqual(await draftFiles(page, language), ["second.png", "draft.png"]);
     }
     await page.getByRole("button", { name: copy(language, "openMedia", { name: video ? "pin-video.webm" : "draft.png" }), exact: true }).press("Enter");
     const dialog = page.getByRole("dialog").last();
@@ -2453,6 +2450,7 @@ for (const role of ["staff", "customer"] as const) {
     try {
       await title.fill("Payment screen freezes");
       await files(page, "checkout.png");
+      await button(copy("en", "openMedia", { name: "checkout.png" })).click();
       const rename = button("Rename checkout.png");
       assert.equal(await rename.textContent(), "checkout.png");
       assert.equal(await rename.locator("svg.lucide-pencil").count(), 1);

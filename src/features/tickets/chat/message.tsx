@@ -15,6 +15,7 @@ import { MessageEvidence, quoteButton, quoteStyle, type AvailableMessageEvidence
 import { MessageLink, SharedPageLink } from "./message-link";
 import { MessageText } from "./message-text";
 import { MessageWay } from "./message-way";
+import { OutgoingReply } from "./outgoing-reply";
 import { PictureBlock } from "./picture-block";
 import { useSlide } from "./use-slide";
 
@@ -30,8 +31,12 @@ export type MessageActions = {
   /** Opens a template page over the Ticket. */
   onOpenPage?: (pageId: Id<"ticketPages">) => void;
   onOpenEvidence: (evidence: AvailableMessageEvidence) => void;
+  /** The address of a file of this Ticket. */
+  urlOf: (key: string) => string | undefined;
   /** For what did not go: sends it again, or takes it away. */
   onRetry?: (requestId: string) => void; onDiscard?: (requestId: string) => void;
+  /** For photos on their way: back into the box. */
+  onCancel?: (requestId: string) => void;
 };
 
 /** One bubble with who, when and what can be done with it. Customers and staff use the same one. */
@@ -67,7 +72,7 @@ export function Message({ item, mine, actions, chosen, onChoose, justSent, found
   }} className={cn(shape, "space-y-1.5 rounded-2xl border px-3 py-1.5 text-sm leading-relaxed", own ? "rounded-ee-md border-primary/60" : "rounded-ss-md", found && "outline outline-2 outline-primary")}>
     {message ? <Content message={message} mine={mine} actions={actions} onReply={reply} /> : opening}
   </div>;
-  const pictures = files.length > 0 && <div {...slide} className={shape}><PictureBlock files={files} notesOn={actions.notesOn} onOpen={actions.onOpenMedia} /></div>;
+  const pictures = files.length > 0 && <div {...slide} className={shape}><PictureBlock files={files} notesOn={actions.notesOn} onOpen={entry.open ? undefined : actions.onOpenMedia} /></div>;
 
   return <li {...(message ? { "data-message-id": entry.id } : { "data-opening": "" })} data-place={entry.id} tabIndex={-1} data-side={own ? "own" : "other"}
     className={cn("group/message flex min-w-0 flex-col rounded-md outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring", first ? "pt-2.5" : "pt-1", own ? "items-end" : "items-start")}>
@@ -94,7 +99,8 @@ export function Message({ item, mine, actions, chosen, onChoose, justSent, found
         {text && <span role="status" className="sr-only">{copied && copy.copied}</span>}
       </div>}
     </div>
-    {last && entry.open && <MessageWay failed={entry.failed} onRetry={actions.onRetry} onDiscard={actions.onDiscard} />}
+    {last && entry.open && (entry.upload ? <OutgoingReply upload={entry.upload} onCancel={actions.onCancel && (() => actions.onCancel!(entry.request!))} />
+      : <MessageWay failed={entry.failed} onRetry={actions.onRetry} onDiscard={actions.onDiscard} />)}
   </li>;
 }
 
@@ -116,7 +122,7 @@ function Content({ message, mine, actions, onReply }: { message: TicketMessage; 
     {quoteText && (actions.onJump && inReplyTo && actions.canJump?.(inReplyTo) !== false
       ? <button type="button" onClick={() => actions.onJump!(inReplyTo)} className={cn(quoteStyle, quoteButton)}><span className="line-clamp-2">{quoteText}</span></button>
       : <p className={quoteStyle}><span className="line-clamp-2">{quoteText}</span></p>)}
-    {evidence && <MessageEvidence evidence={evidence} onOpen={actions.onOpenEvidence} />}
+    {evidence && <MessageEvidence evidence={evidence} url={evidence.available ? actions.urlOf(evidence.mediaKey) : undefined} onOpen={actions.onOpenEvidence} />}
     {ask && !planShown && <AskMessage ask={ask} onOpen={actions.onOpenAsk} />}
     {words && <MessageText text={words} />}
     {link?.kind === "page" && link.template ? <SharedPageLink link={link} ask={ask} onOpen={actions.onOpenPage} onAnswer={actions.onOpenAsk} />

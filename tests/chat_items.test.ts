@@ -21,6 +21,9 @@ test("midnight, another name, a message on its way and a progress line end a gro
   // A long text goes as several messages of one Send.
   assert.deepEqual(shape([said("a", "customer", at("10:00:00"), { open: true, request: "r" }), said("b", "customer", at("10:00:00"), { open: true, request: "r" }), said("c", "customer", at("10:00:00"), { open: true, request: "s" })], [], { mine: "customer" }), [["<a", "b>", "<c>"]]);
   assert.deepEqual(shape([said("a", "customer", at("10:00:00")), said("b", "customer", at("10:01:00"), { open: true })], [], { mine: "customer" }), [["<a", "b>"]]);
+  // Photos stand apart while they upload, so the message before them keeps its time.
+  const upload = {} as Entry["upload"];
+  assert.deepEqual(shape([said("a", "customer", at("10:00:00")), said("b", "customer", at("10:01:00"), { open: true, upload })], [], { mine: "customer" }), [["<a>", "<b>"]]);
   assert.deepEqual(shape([said("a", "staff", at("10:00:00")), said("b", "staff", at("10:02:00"))], [{ id: "p", word: "started", at: at("10:01:00") }], { mine: "customer" }), [["<a>", "started", "<b>"]]);
 });
 

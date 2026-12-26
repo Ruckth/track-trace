@@ -16,6 +16,8 @@ export type Entry = {
   request?: string;
   /** It did not go, and somebody has to decide. */
   failed?: Outgoing;
+  /** Its photos are on their way. */
+  upload?: Outgoing["upload"];
 };
 export type ChatItem =
   /** `first` shows who, `last` shows when. */
@@ -56,7 +58,8 @@ export function chatDays(entries: Entry[], progress: ProgressLine[], { mine, new
       add(entry.at, { kind: "new", id: "new" });
     }
     const before = group?.entry;
-    const joins = before && (!before.open || (before.request !== undefined && before.request === entry.request)) && before.role === entry.role && before.name === entry.name && entry.at - before.at <= JOIN_MS
+    // Photos take a while. Meanwhile the message before them keeps its time and its check mark.
+    const joins = before && !entry.upload && (!before.open || (before.request !== undefined && before.request === entry.request)) && before.role === entry.role && before.name === entry.name && entry.at - before.at <= JOIN_MS
       && startOfDay(entry.at) <= startOfDay(before.at);
     const item: ChatItem = { kind: "message", id: entry.id, entry, first: !joins, last: true };
     if (joins) group!.last = false;

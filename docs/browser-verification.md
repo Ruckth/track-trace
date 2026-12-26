@@ -91,6 +91,7 @@ in `tests/browser/accessibility.test.ts`.
 | --- | --- | --- | --- | --- |
 | Draft focus, pin, camera teardown (staff/customer × en/th) | `#title`, `openMedia`, `addPin`, camera dialog | focus moves to the title and back to the file; every preview URL and camera track is released on remove and session expiry | none (no write); `draftStats` | provider uploads aborted, asserted 0 |
 | Camera in the chat (`chat-camera`) | camera button of the reply box, the shutter, small and full view, Back | photos stay in the draft, Back closes the camera only, the stream stops while somebody types and on close | none (no write) | Chromium's false camera |
+| Paste, drop and photos on their way (`composer-sending`) | the reply box and New issue, `outgoing-reply` | a photo stands in the chat at once and is saved once; words pass it; Cancel brings back words, photos and quote | `messages`, exactly one message per Send | uploads answered by the test, 0 to the provider |
 | Text-only creation (×4) | composer submit | one submit creates one Ticket without review steps | `getTicket` title, empty description and media | |
 | Project switch keeps captured draft (×2) | `Choose Project:` menu button → `menuitemradio`, resume | a draft keeps its Project after switching | `searchTickets` in POS; edit undo and conflict preserve server title | |
 | Cancel, retry, discard (×4) | `cancelUpload`, `discardDraft` | lost responses retry with identical intent; discard releases previews | exactly one Ticket per title | fake provider receipts recorded on the local backend only |

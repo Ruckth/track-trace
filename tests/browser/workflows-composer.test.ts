@@ -13,7 +13,7 @@ import { api } from "../../convex/_generated/api";
 import { EVIDENCE_DIR } from "../../scripts/browser-evidence";
 import type { Id } from "../../convex/_generated/dataModel";
 import { chatCopy } from "../../src/features/tickets/chat/chat-copy";
-import { answer, chooseProject, convex, copy, files, isUpload, openDetails, openPart, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language } from "./harness";
+import { answer, chooseProject, convex, copy, draftFiles, editPicture, files, isUpload, openDetails, openPart, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language } from "./harness";
 import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
@@ -65,7 +65,7 @@ test("mobile screenshot markup pans a long receipt and reviews the mask at its s
     const labels = markupLabels.en;
     const name = "long-receipt.png";
     await attachLongReceipt(page, name);
-    await page.getByRole("button", { name: copy("en", "editImageNamed", { name }), exact: true }).tap();
+    await editPicture(page, name);
     const editor = page.getByRole("dialog", { name: copy("en", "editDraftImage"), exact: true });
     const button = (name: string) => editor.getByRole("button", { name, exact: true });
     const surface = editor.getByRole("application");
@@ -128,7 +128,7 @@ test("desktop screenshot markup keeps its zoom center and Fine-tune selection on
     const labels = markupLabels.en;
     const name = "desktop-receipt.png";
     await attachLongReceipt(page, name);
-    await page.getByRole("button", { name: copy("en", "editImageNamed", { name }), exact: true }).click();
+    await editPicture(page, name);
     const dialog = page.getByRole("dialog", { name: copy("en", "editDraftImage"), exact: true });
     const control = (label: string) => dialog.getByRole("button", { name: label, exact: true });
     const surface = dialog.getByRole("application", { name: labels.canvasLabel });
@@ -195,7 +195,7 @@ test("screenshot markup wheel resizes a newly placed circle in one undo step whi
     const labels = markupLabels.en;
     const name = "wheel-receipt.png";
     await attachLongReceipt(page, name);
-    await page.getByRole("button", { name: copy("en", "editImageNamed", { name }), exact: true }).click();
+    await editPicture(page, name);
     const dialog = page.getByRole("dialog", { name: copy("en", "editDraftImage"), exact: true });
     const control = (label: string) => dialog.getByRole("button", { name: label, exact: true });
     const surface = dialog.getByRole("application", { name: labels.canvasLabel });
@@ -469,7 +469,7 @@ test("narrow touch screenshot markup keeps primary tools, Circle size slider and
     const labels = markupLabels.en;
     const name = "portrait-receipt.png";
     await attachLongReceipt(page, name);
-    await page.getByRole("button", { name: copy("en", "editImageNamed", { name }), exact: true }).tap();
+    await editPicture(page, name);
     const dialog = page.getByRole("dialog", { name: copy("en", "editDraftImage"), exact: true });
     const control = (label: string) => dialog.getByRole("button", { name: label, exact: true });
     const surface = dialog.getByRole("application", { name: labels.canvasLabel });
@@ -635,7 +635,7 @@ for (const [language, viewport] of [
     const place = (selector: string, x: number, y: number) => placeOnSurface(page.locator(selector).last(), x, y);
     try {
       await files(page, "checkout.png");
-      await control(t("editImageNamed", { name: "checkout.png" })).tap();
+      await editPicture(page, "checkout.png", language);
       await place('[role="application"]', .3, .35);
       await tapHere(labels.mask);
       await place('[role="application"]', .56, .5);
@@ -799,7 +799,7 @@ for (const [role, language] of [["customer", "en"], ["staff", "th"]] as const) {
         await viewer.getByRole("button", { name: copy(language, "editDraftImage"), exact: true }).click();
       } else {
         await viewer.getByRole("button", { name: copy(language, "closeDialog"), exact: true }).click();
-        await page.getByRole("button", { name: copy(language, "editImageNamed", { name: "private-receipt.png" }), exact: true }).click();
+        await editPicture(page, "private-receipt.png", language);
       }
       const dialog = page.getByRole("dialog", { name: copy(language, "editDraftImage"), exact: true });
       const control = (name: string) => dialog.getByRole("button", { name, exact: true });
@@ -872,16 +872,13 @@ for (const [role, language] of [["customer", "en"], ["staff", "th"]] as const) {
       assert.deepEqual(reviewed.mask, [24, 35, 48, 255]);
       await control(labels.apply).click();
       await dialog.waitFor({ state: "hidden" });
-      if (role === "customer") {
-        const updatedViewer = page.getByRole("dialog", { name: copy(language, "attachmentPhoto", { number: 1 }), exact: true });
-        await updatedViewer.getByRole("button", { name: copy(language, "editDraftImage"), exact: true }).waitFor();
-        await updatedViewer.getByRole("button", { name: copy(language, "closeDialog"), exact: true }).click();
-      }
-      const attachment = page.locator('[data-slot="sortable-item"] img').first();
-      const applied = await attachment.evaluate(async img => Array.from(
+      const updatedViewer = page.getByRole("dialog", { name: copy(language, "attachmentPhoto", { number: 1 }), exact: true });
+      await updatedViewer.getByRole("button", { name: copy(language, "editDraftImage"), exact: true }).waitFor();
+      const applied = await updatedViewer.locator("img[data-pin-surface]").evaluate(async img => Array.from(
         new Uint8Array(await (await fetch((img as HTMLImageElement).src)).arrayBuffer())));
       assert.deepEqual(applied, reviewed.bytes);
-      assert.doesNotMatch(await attachment.getAttribute("alt") ?? "", /private-receipt/);
+      await updatedViewer.getByRole("button", { name: copy(language, "closeDialog"), exact: true }).click();
+      assert.doesNotMatch((await draftFiles(page, language))[0], /private-receipt/);
       assert.equal(await page.locator("[data-attachment-row]").getByText(mediaUxCopy(language).noteCount(1), { exact: true }).isVisible(), true);
       assert.equal(uploads(), 0);
       assert.deepEqual(errors, []);
@@ -1193,14 +1190,15 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       let attachmentName = "draft.png";
       if (language === "en") {
         const labels = markupLabels[language];
-        await page.getByRole("button", { name: copy(language, "editImageNamed", { name: attachmentName }), exact: true }).click();
+        await editPicture(page, attachmentName, language);
         const editor = page.getByRole("dialog", { name: copy(language, "editDraftImage"), exact: true });
         const surface = editor.getByRole("application");
         await surface.click();
         await editor.getByRole("button", { name: labels.review, exact: true }).click();
         await editor.getByRole("button", { name: labels.apply, exact: true }).click();
         await editor.waitFor({ state: "hidden" });
-        attachmentName = (await page.locator('[data-slot="sortable-item"] img').first().getAttribute("alt"))!;
+        await page.getByRole("dialog").last().getByRole("button", { name: copy(language, "closeDialog"), exact: true }).click();
+        [attachmentName] = await draftFiles(page, language);
         assert.notEqual(attachmentName, "draft.png");
       }
       const releasedBeforeSubmit = (await stats(page)).revoked.length;

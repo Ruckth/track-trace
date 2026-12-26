@@ -1,3 +1,4 @@
+import type { DropProblem } from "@/lib/file-drop";
 import type { Language } from "@/lib/i18n";
 import type { Annotation } from "@/lib/types";
 import { IMAGE_SOURCE_BYTES } from "../../shared/image-limits";
@@ -12,14 +13,18 @@ export const MEDIA_ANNOTATION_MAX_LENGTH = MEDIA_POLICY.maxAnnotationTextLength;
 export type MediaCopy = {
   photoSlots: (used: number, limit: number, remaining: number) => string;
   videoSlots: (used: number, limit: number, remaining: number) => string;
-  makeCover: string;
-  makeCoverNamed: (name: string) => string;
+  makeFirst: string;
+  /** Said after a photo moved. */
+  placeOf: (place: number, all: number) => string;
+  orderHint: string;
   pasteFromClipboard: string;
   pasteNoMedia: string;
   pasteUnavailable: string;
   /** After a reload that Android caused. */
   phoneClosedPage: string;
-  dropActive: string;
+  /** On the sign over a place where files go. */
+  dropHint: string; dropProblem: Record<DropProblem, string>;
+  folder: string;
   selectionSummary: (added: number, skipped: number) => string;
   showReasons: (count: number) => string;
   hideReasons: string;
@@ -58,13 +63,15 @@ const copyByLanguage: Record<Language, MediaCopy> = {
   en: {
     photoSlots: (used, limit, remaining) => `Photos ${used}/${limit} · ${remaining} left`,
     videoSlots: (used, limit, remaining) => `Videos ${used}/${limit} · ${remaining} left`,
-    makeCover: "Make cover",
-    makeCoverNamed: (name) => `Make ${name} cover`,
+    makeFirst: "Make first",
+    placeOf: (place, all) => `Place ${place} of ${all}`,
+    orderHint: "Drag to change the order",
     pasteFromClipboard: "Paste file",
     pasteNoMedia: "No photo or video found on the clipboard.",
     pasteUnavailable: "Unable to read from the clipboard.",
     phoneClosedPage: "Your phone closed this page while the camera was open. Please take the photo again.",
-    dropActive: "Drop photos or videos to attach",
+    dropHint: "Not sent until you press Send", dropProblem: { type: "Only photos and videos", photos: `${MEDIA_IMAGE_LIMIT} photos is the most`, videos: `${MEDIA_VIDEO_LIMIT} videos is the most` },
+    folder: "This is a folder. Open it and drag the photos.",
     selectionSummary: (added, skipped) =>
       skipped > 0 ? `${added} added, ${skipped} skipped` : `${added} added`,
     showReasons: (count) => `Show reasons (${count})`,
@@ -105,13 +112,15 @@ const copyByLanguage: Record<Language, MediaCopy> = {
   th: {
     photoSlots: (used, limit, remaining) => `รูป ${used}/${limit} · เหลือ ${remaining}`,
     videoSlots: (used, limit, remaining) => `วิดีโอ ${used}/${limit} · เหลือ ${remaining}`,
-    makeCover: "ตั้งเป็นภาพปก",
-    makeCoverNamed: (name) => `ตั้ง ${name} เป็นภาพปก`,
+    makeFirst: "ย้ายไปแรกสุด",
+    placeOf: (place, all) => `ลำดับที่ ${place} จาก ${all}`,
+    orderHint: "ลากเพื่อเปลี่ยนลำดับ",
     pasteFromClipboard: "วางไฟล์",
     pasteNoMedia: "ไม่พบรูปหรือวิดีโอในคลิปบอร์ด",
     pasteUnavailable: "ไม่สามารถอ่านข้อมูลจากคลิปบอร์ดได้",
     phoneClosedPage: "มือถือปิดหน้านี้ตอนเปิดกล้อง กรุณาถ่ายรูปอีกครั้ง",
-    dropActive: "วางรูปหรือวิดีโอเพื่อแนบไฟล์",
+    dropHint: "ยังไม่ส่งจนกว่าคุณจะกดส่ง", dropProblem: { type: "ใส่ได้เฉพาะรูปและวิดีโอ", photos: `ใส่รูปได้มากที่สุด ${MEDIA_IMAGE_LIMIT} รูป`, videos: `ใส่วิดีโอได้มากที่สุด ${MEDIA_VIDEO_LIMIT} ไฟล์` },
+    folder: "นี่คือโฟลเดอร์ กรุณาเปิดแล้วลากรูปมาวาง",
     selectionSummary: (added, skipped) =>
       skipped > 0 ? `เพิ่มแล้ว ${added} ไฟล์ ข้าม ${skipped} ไฟล์` : `เพิ่มแล้ว ${added} ไฟล์`,
     showReasons: (count) => `ดูสาเหตุ (${count})`,
@@ -179,6 +188,12 @@ export function computeMediaCapacity(items: ReadonlyArray<{ isVideo: boolean }>)
     videoLimit: MEDIA_VIDEO_LIMIT,
     videoRemaining: Math.max(0, MEDIA_VIDEO_LIMIT - videoUsed),
   };
+}
+
+/** How many more files fit beside these. */
+export function roomBeside(items: ReadonlyArray<{ isVideo: boolean }>) {
+  const { imageRemaining: photos, videoRemaining: videos } = computeMediaCapacity(items);
+  return { photos, videos };
 }
 
 export type FileValidationCode =
@@ -345,42 +360,6 @@ export function shouldCarouselHandleKey(options: {
   if (options.altKey || options.ctrlKey || options.metaKey) return false;
   if (options.inInteractiveControl) return false;
   return options.isCarouselRoot || options.isCarouselNav;
-}
-
-export type DragCueState = {
-  depth: number;
-  active: boolean;
-};
-
-export type DragCueEvent =
-  | { type: "enter" }
-  | { type: "over" }
-  | { type: "leave"; targetPosition: "inside" | "outside" | "unknown" }
-  | { type: "reset" };
-
-/**
- * Keep dragenter/dragleave nesting depth synchronized across nested children,
- * external exits, and browsers or synthetic events that emit relatedTarget=null.
- */
-export function stepDragCueState(state: DragCueState, event: DragCueEvent): DragCueState {
-  switch (event.type) {
-    case "enter":
-      return { depth: state.depth + 1, active: true };
-    case "over":
-      return { depth: Math.max(1, state.depth), active: true };
-    case "leave": {
-      const nextDepth = Math.max(0, state.depth - 1);
-      if (event.targetPosition === "inside") {
-        return { depth: nextDepth, active: state.active };
-      }
-      if (event.targetPosition === "outside") {
-        return { depth: 0, active: false };
-      }
-      return { depth: nextDepth, active: nextDepth > 0 };
-    }
-    case "reset":
-      return { depth: 0, active: false };
-  }
 }
 
 /**

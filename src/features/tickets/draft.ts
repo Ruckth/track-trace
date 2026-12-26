@@ -1,8 +1,10 @@
 import type { Id } from "@convex/_generated/dataModel";
 import type { AnnotationDraftInput, AnnotationUpdateInput, PendingMedia } from "@/lib/types";
 import { attachmentName, editedAttachmentName, nameForPreparedAttachment } from "@/lib/attachment-names";
+import { dropLocalCopy } from "@/lib/local-copies";
 import { withoutPendingAnnotationsForMedia } from "@/lib/pending-annotations";
 import { distinguishUploadFiles, submitTicketDraft, type SubmitTicketDeps, type TicketDraft } from "@/lib/ticket-submit";
+import { errorCode } from "../../../shared/errors";
 import { MEDIA_POLICY } from "../../../shared/ticket-contracts";
 import { validateFiles } from "../../../shared/media-policy";
 
@@ -22,7 +24,7 @@ type ImageCrop = { x: number; y: number; width: number; height: number };
 type Resources = {
   prepareImage?: (file: File) => Promise<File>;
   /** Starts preparing a photo while the person is still writing; submitting picks up the same work. */
-  warmImage?: (file: File) => void;
+  warmImage?: (file: File) => Promise<unknown> | void;
   createURL: (file: File) => string; revokeURL: (url: string) => void; requestKey: () => string; now: () => number;
 };
 
@@ -57,9 +59,8 @@ export class DisposableTicketDraft {
   get lastSubmittedId() { return this.state.confirmedId; }
   constructor(readonly projectId: Id<"projects">, private resources: Resources = {
     prepareImage: optimizeImage,
-    // A photo that cannot be prepared is reported when it is submitted.
-    warmImage: file => { optimizeImage(file).catch(() => undefined); },
-    createURL: file => URL.createObjectURL(file), revokeURL: url => URL.revokeObjectURL(url),
+    warmImage: optimizeImage,
+    createURL: file => URL.createObjectURL(file), revokeURL: url => { dropLocalCopy(url); URL.revokeObjectURL(url); },
     requestKey: () => crypto.randomUUID(), now: () => Date.now(),
   }) {
     this.state = this.empty();
@@ -100,9 +101,20 @@ export class DisposableTicketDraft {
   setError = (error: unknown) => this.change({ error });
   addFiles = (files: File[]) => {
     if (!this.canEdit()) return;
-    this.change({ items: [...this.state.items, ...files.map(file => ({ id: this.resources.requestKey(), file, previewUrl: this.resources.createURL(file), isVideo: file.type.startsWith("video/") }))] });
-    for (const file of files) if (!file.type.startsWith("video/")) this.resources.warmImage?.(file);
+    const added = files.map(file => ({ id: this.resources.requestKey(), file, previewUrl: this.resources.createURL(file), isVideo: file.type.startsWith("video/") }));
+    this.change({ items: [...this.state.items, ...added] });
+    for (const item of added) if (!item.isVideo) void this.warm(item);
   };
+  /** This browser may not open a kind of picture, such as HEIC. It says so now, not after Send. */
+  private async warm(item: PendingMedia) {
+    try { await this.resources.warmImage?.(item.file); }
+    catch (error) {
+      // Any other failure may pass, so it is reported only when the photo is sent.
+      if (!/^IMAGE_(FORMAT|ANIMATION)_UNSUPPORTED$/.test(errorCode(error) ?? "") || !this.canEdit() || !this.state.items.includes(item)) return;
+      this.remove(item);
+      this.change({ error });
+    }
+  }
   renameAttachment = (id: string, input?: string) => {
     if (!this.canEdit()) return;
     const item = this.state.items.find(item => item.id === id);
@@ -167,6 +179,29 @@ export class DisposableTicketDraft {
   };
   deleteAnnotation = async (id: string) => {
     if (this.canEdit()) this.change({ annotations: this.state.annotations.filter(annotation => annotation.id !== id) });
+  };
+  /** What is in it goes on in a draft of its own, and this one is empty for the next words. */
+  split = () => {
+    if (!this.canEdit()) return undefined;
+    const part = new DisposableTicketDraft(this.projectId, this.resources);
+    part.state = { ...this.state, error: null };
+    part.lost = this.lost;
+    part.reviewedFiles = this.reviewedFiles;
+    this.lost = undefined;
+    this.reviewedFiles = new WeakSet();
+    this.change(this.empty());
+    return part;
+  };
+  /** Takes everything back from another draft, before what is in this one. Its upload stops. */
+  merge = (part: DisposableTicketDraft) => {
+    if (!this.canEdit() || part.disposed) return false;
+    const { items, annotations, description } = part.state;
+    for (const { file } of items) if (part.reviewedFiles.has(file)) this.reviewedFiles.add(file);
+    // The files are here now, so the other one does not free them.
+    part.state = { ...part.state, items: [], annotations: [] };
+    part.dispose();
+    this.change({ items: [...items, ...this.state.items], annotations: [...annotations, ...this.state.annotations], description: [description, this.state.description].filter(Boolean).join("\n") });
+    return true;
   };
   private release() {
     if (this.controller && !this.controller.signal.aborted) this.controller.abort();
