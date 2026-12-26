@@ -1,5 +1,5 @@
-import { Check, FileCode2, Link2, MapPin, MessageCircleQuestion, PenLine, Paperclip, PlayCircle, Send, X } from "lucide-react";
-import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from "react";
+import { Check, FileCode2, Link2, MapPin, Maximize2, MessageCircleQuestion, Minimize2, PenLine, Paperclip, PlayCircle, Send, X } from "lucide-react";
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
 import { toast } from "sonner";
 import { customerReplied } from "@/components/ticket-customer-reply";
 import { stretchedTarget } from "@/components/ticket-row";
@@ -24,6 +24,7 @@ import { DOUBLE_CLICK_MS, HOLD_MS, useSecondsLeft } from "@/lib/held-action";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { formatClock, isActiveAnnotation, type Ticket } from "@/lib/types";
 import { splitReply } from "@/lib/cut-text";
+import { COMPUTER, useMediaQuery } from "@/lib/use-media-query";
 import { addPlace, type DroppedFiles } from "@/lib/file-drop";
 import { partitionMediaFiles } from "@/lib/media-ux-copy";
 import { cn } from "@/lib/utils";
@@ -53,13 +54,21 @@ const yesNoNoReceiptErrors = new Set([
 
 const replyAction = "max-sm:size-control max-sm:p-0";
 const sendAction = "mb-[calc((var(--control)-var(--button))/2)] max-sm:size-button max-sm:p-0";
+/** Drawn as a picture on every screen. */
+const sendPicture = "mb-[calc((var(--control)-var(--button))/2)] size-button p-0";
 const iconAction = "size-control min-w-control p-0 text-muted-foreground";
+/** From this many lines on, a customer can have more room to write. */
+const MANY_LINES = 3;
+/** A press on a button beside the words leaves the focus in them, so the keyboard of a phone stays open. */
+const keepKeyboard = { onMouseDown: (event: MouseEvent) => event.preventDefault() };
 
-export function TicketReplyForm({ draft, state, ticket, role, writable, divided, textarea, send, needsAnswer, currentAnswer, question, questionLast, onAnswer }: {
+export function TicketReplyForm({ draft, state, ticket, role, writable, divided, textarea, send, needsAnswer, currentAnswer, question, bigger = false, onBigger, notFixed = false, onAnswer }: {
   /** A line above, when something stands over the form. */
   divided: boolean;
-  /** The question is the newest message, right above the form. */
-  questionLast: boolean;
+  /** Customers only: the box takes the place of the messages. */
+  bigger?: boolean; onBigger?: (bigger: boolean) => void;
+  /** They just said it is not fixed yet, so the next words are about how it is now. */
+  notFixed?: boolean;
   needsAnswer: boolean; currentAnswer?: TicketAnswer; question?: QuotedTicketMessage | null; onAnswer: () => void; draft: TicketReplyDraft; state: DraftSnapshot; ticket: Ticket; role: Message["role"]; writable: boolean;
   textarea: RefObject<HTMLTextAreaElement | null>; send: (args: Parameters<ReturnType<typeof useConversation>["send"]>[0]) => Promise<void>;
 }) {
@@ -200,24 +209,40 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
 
   // A customer writes in one row: files, link, words, send. Staff have more tools, on a row of their own.
   const customer = role === "customer";
+  const computer = useMediaQuery(COMPUTER);
+  const [manyLines, setManyLines] = useState(false);
+  useLayoutEffect(() => {
+    const box = textarea.current;
+    if (!onBigger || !box) return;
+    const { lineHeight, paddingTop, paddingBottom } = getComputedStyle(box);
+    setManyLines((box.scrollHeight - parseFloat(paddingTop) - parseFloat(paddingBottom)) / parseFloat(lineHeight) > MANY_LINES - .5);
+  }, [onBigger, textarea, state.description]);
   const choosing = !yesNo && linkField === undefined && !pickingPage && !pickingEvidence;
   const toolStyle = customer ? iconAction : replyAction;
-  const toolName = customer ? "sr-only" : "max-sm:sr-only";
   const attach = mediaEnabled && !yesNo && <><input ref={fileInput} data-slot="ticket-reply-files" type="file" accept="image/*,video/*" hidden multiple
     onChange={event => { addFiles({ files: Array.from(event.target.files ?? []), folders: [] }); event.target.value = ""; }} />
-    <Button type="button" size="sm" variant="ghost" className={toolStyle} disabled={!canEdit} hint={t("threadAddMedia")} onClick={() => fileInput.current?.click()}>
-      <Paperclip aria-hidden /><span className={toolName}>{t("threadAddMedia")}</span>
+    <Button type="button" size="sm" variant="ghost" className={toolStyle} disabled={!canEdit} hint={t("threadAddMedia")} onClick={() => fileInput.current?.click()} {...customer && keepKeyboard}>
+      <Paperclip aria-hidden /><span className={customer ? "sr-only" : "max-sm:sr-only"}>{t("threadAddMedia")}</span>
     </Button></>;
-  // On a phone a customer quotes a file from the file itself, which leaves the row to the words.
-  const cite = choosing && mediaEnabled && ticket.media.length > 0 && <Button type="button" size="sm" variant="ghost" className={cn(toolStyle, customer && "max-sm:hidden")}
+  // A customer quotes a file from the file itself, and an address in the words is enough.
+  const cite = !customer && choosing && mediaEnabled && ticket.media.length > 0 && <Button type="button" size="sm" variant="ghost" className={replyAction}
     disabled={!canEdit} hint={t("threadCiteEvidence")} onClick={() => setPickingEvidence(true)}>
-    <MapPin aria-hidden /><span className={toolName}>{t("threadCiteEvidence")}</span>
+    <MapPin aria-hidden /><span className="max-sm:sr-only">{t("threadCiteEvidence")}</span>
   </Button>;
-  const addAddress = choosing && <Button type="button" size="sm" variant="ghost" className={toolStyle} disabled={!canEdit} hint={t("threadLink")} onClick={() => setLinkField(link?.kind === "external" ? link.url : "")}>
-    <Link2 aria-hidden /><span className={toolName}>{t("threadLink")}</span>
+  const addAddress = !customer && choosing && <Button type="button" size="sm" variant="ghost" className={replyAction} disabled={!canEdit} hint={t("threadLink")} onClick={() => setLinkField(link?.kind === "external" ? link.url : "")}>
+    <Link2 aria-hidden /><span className="max-sm:sr-only">{t("threadLink")}</span>
   </Button>;
-  const placeholder = yesNo ? staffCopy.yesNoPlaceholder : t(!needsAnswer ? "threadWriteReply" : question ? "threadAnswerQuestion" : "threadWriteUpdate");
-  const message = <Textarea grow id={messageId} ref={textarea} className={cn("min-w-0", customer ? "flex-1" : "sm:col-span-2")} placeholder={placeholder} readOnly={!canEdit}
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    // Some keyboards choose a word with Enter. Browsers say so in two ways.
+    if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    const always = event.metaKey || event.ctrlKey;
+    if (!always && (!computer || event.shiftKey || event.altKey)) return;
+    event.preventDefault();
+    // While a staff reply waits, only its buttons decide.
+    if (!event.repeat && sendAt === undefined) event.currentTarget.form?.requestSubmit();
+  }
+  const placeholder = yesNo ? staffCopy.yesNoPlaceholder : notFixed ? copy.howIsItNow : needsAnswer && question ? copy.writeAnswer : t(needsAnswer ? "threadWriteUpdate" : "threadWriteReply");
+  const message = <Textarea grow={!bigger} id={messageId} ref={textarea} className={cn("min-w-0", !customer && "sm:col-span-2", customer && "rounded-[1.375rem] px-3.5", manyLines && onBigger && "pe-11", bigger && "h-full resize-none rounded-xl")} placeholder={placeholder} readOnly={!canEdit} onKeyDown={onKeyDown}
     value={shownAbove ? "" : state.description} onChange={event => {
       owner.setDescription(event.target.value);
       // An emptied box is a new start.
@@ -235,9 +260,9 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   const heldRow = `max-sm:col-[1/-1] ${requestReply ? "max-sm:row-start-3" : "max-sm:row-start-2"}`;
   // On a phone Send stands beside the words for everyone, where the keyboard cannot cover it.
   // "Send now" is wider, so there it joins the countdown below and the words keep their lines.
-  const submitButton = <Button type="submit" busy={busy} size={customer ? "default" : "sm"} className={cn(sendAt === undefined && sendAction, !customer && (sendAt === undefined ? "max-sm:col-start-2 max-sm:row-start-1" : cn("max-sm:justify-self-end", heldRow)))}
+  const submitButton = <Button type="submit" busy={busy} {...customer && keepKeyboard} size={customer ? "default" : "sm"} hint={customer ? t("sendReply") : undefined} className={cn(sendAt === undefined && (customer ? sendPicture : sendAction), !customer && (sendAt === undefined ? "max-sm:col-start-2 max-sm:row-start-1" : cn("max-sm:justify-self-end", heldRow)))}
     disabled={sendAt === undefined && !busy && (!canSubmit || !hasReply || tooLong || linkField !== undefined || pickingPage || pickingEvidence)}>
-    <Send aria-hidden className={sendAt === undefined ? undefined : "max-sm:hidden"} /><span className={sendAt === undefined ? "max-sm:sr-only" : undefined}>{sendAt === undefined ? t("sendReply") : words.sendNow}</span>
+    <Send aria-hidden className={sendAt === undefined ? undefined : "max-sm:hidden"} /><span className={customer ? "sr-only" : sendAt === undefined ? "max-sm:sr-only" : undefined}>{sendAt === undefined ? t("sendReply") : words.sendNow}</span>
   </Button>;
   const failed = state.error == null ? undefined : errorMessageKey(state.error);
   // One sentence says that the outcome is unknown, in the box when there is one.
@@ -258,10 +283,12 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     setPickingEvidence(false);
     owner.setError(null);
     textarea.current?.focus();
-  }} className={cn("min-w-0 space-y-1.5 pt-2", divided && "border-t ")}>
+  }} className={cn("min-w-0 space-y-1.5 pt-2", divided && "border-t", bigger && "flex min-h-0 flex-1 flex-col",
+    // Staff read the Ticket around it, so it only stays in view.
+    !customer && "sticky bottom-0 z-10 bg-background pb-1.5")}>
     <label htmlFor={messageId} className="sr-only">{t("replyLabel")}</label>
-    {/* Writing already answers the question right above. This line is for one further up, or when the reply was begun before it. */}
-    {needsAnswer && (answer === null || question && !questionLast && replyTo?._id !== question._id) && <div className="relative flex min-h-control min-w-0 items-center gap-2 border-l-2 border-primary px-2.5 text-control">
+    {/* Writing already answers the question right above. This line is for a reply that was begun before it. */}
+    {needsAnswer && answer === null && <div className="relative flex min-h-control min-w-0 items-center gap-2 border-l-2 border-primary px-2.5 text-control">
       <MessageCircleQuestion aria-hidden className="size-4 shrink-0 text-primary" />
       <button type="button" className={cn("shrink-0 font-semibold text-primary disabled:opacity-60", stretchedTarget)} disabled={locked || !currentAnswer}
         onClick={() => { onAnswer(); textarea.current?.focus(); }}>{t(question ? "threadAnswerQuestion" : "threadWriteUpdate")}</button>
@@ -363,7 +390,16 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     <ReplyCountLine count={shownAbove ? undefined : count} />
     {/* Without a question to read, say what the team wants. */}
     {customer && needsAnswer && !question && (question === null || !ticket.latestReply?.awaitingCustomer) && <p className="px-1 text-sm">{t("threadTeamWaits")}</p>}
-    {customer ? <div className="flex min-w-0 items-end gap-1">{attach}{cite}{addAddress}{message}{submitButton}</div>
+    {/* In the bigger box the words have the whole width, and the buttons stand below them. */}
+    {customer ? <div className={cn("min-w-0 gap-1", bigger ? "grid min-h-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)_auto]" : "flex items-end")}>
+      {attach}
+      <div className={cn("relative flex min-w-0", bigger ? "col-span-3 row-start-1 min-h-0" : "flex-1")}>
+        {message}
+        {onBigger && (bigger || manyLines) && <IconButton size="sm" className="absolute end-1 top-1 bg-background text-muted-foreground" label={bigger ? copy.smaller : copy.bigger}
+          {...keepKeyboard} onClick={() => onBigger(!bigger)}>{bigger ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}</IconButton>}
+      </div>
+      <div className={cn("flex", bigger && "col-start-3")}>{submitButton}</div>
+    </div>
     : <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-1 gap-y-1.5 max-sm:grid-cols-[minmax(0,1fr)_var(--control)]">
     {message}
     {requestReply && <div className="col-span-2 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -403,7 +439,8 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
       {progress !== null && <Progress className="flex-1" value={progress} label={t("submitting")} />}
       <Button type="button" variant="ghost" size="sm" className="ms-auto" onClick={owner.cancel}>{t("cancelUpload")}</Button>
     </div>}
-    <p role="status" className="text-sm text-muted-foreground">
+    {/* A sent reply already stands in the customer's chat with its check mark. */}
+    <p role="status" className={cn("text-sm text-muted-foreground", customer && !busy && !unsure && writable && "sr-only")}>
       {busy ? <SendingNote stage={state.stage} stalled={state.stalled}>{t("threadSending")}</SendingNote>
         : unsure ? failed !== "submissionUnknown" && t("threadRetry") : !writable ? t("threadClosed") : sent && !(sent === "questionSent" && customerReplied(ticket)) ? t(sent) : null}
     </p>

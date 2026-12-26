@@ -6,13 +6,14 @@ import path from "node:path";
 import { after } from "node:test";
 import type { BrowserContext, Locator, Page, Request } from "playwright";
 import { api, internal } from "../../convex/_generated/api";
+import { chatCopy } from "../../src/features/tickets/chat/chat-copy";
 import { questionCopy } from "../../src/features/questions/question-copy";
 import { staffInvitationIntent } from "../../shared/staff-invitation-intent";
 import { DOUBLE_CLICK_MS } from "../../src/lib/held-action";
 import { staffCopy } from "../../src/lib/staff-copy";
 import type { Id } from "../../convex/_generated/dataModel";
 import { newContext, redact } from "../../scripts/browser-evidence";
-import { answer, authStorageKeys, baseURL, hostedPageErrors, chooseProject, convex, copy, disclosure, files, localIdentityAdmin, openHeaderMenu, openPart, picture, projectSwitcher, stored, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language, LOCAL_CUSTOMER_PASSWORD } from "./harness";
+import { answer, authStorageKeys, baseURL, closeDetails, hostedPageErrors, chooseProject, convex, copy, disclosure, files, localIdentityAdmin, openDetails, openDetailsPart, openHeaderMenu, openPart, picture, projectSwitcher, stored, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language, LOCAL_CUSTOMER_PASSWORD } from "./harness";
 import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
@@ -111,18 +112,20 @@ test("customer merges a stale edit, archives, and brings it back", { timeout: 60
     });
     await page.goto(`${baseURL}/customer?project=${project.key}&ticket=${id}`);
     const edit = page.getByRole("button", { name: copy("en", "editTicket", {}, "customer"), exact: true });
+    await openDetails(page);
     await edit.click();
     const topic = page.locator("#customer-edit-title");
     await page.waitForFunction(() => document.activeElement?.id === "customer-edit-title");
     await topic.fill("Local draft title");
     assert.equal(await edit.count(), 0);
-    const leaves = [() => topic.press("Escape"), () => page.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).click()];
+    const close = page.getByRole("button", { name: chatCopy.en.close, exact: true });
+    const leaves = [() => topic.press("Escape"), () => close.click(), () => page.evaluate(() => window.history.back())];
     for (const leave of leaves) {
       await leave();
       await answer(page, copy("en", "discardTicketEdits"), "Escape");
       assert.equal(await topic.inputValue(), "Local draft title");
       assert.equal(new URL(page.url()).searchParams.get("ticket"), id);
-      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.id), leave === leaves[0] ? "customer-edit-title" : copy("en", "detailBack", {}, "customer"), "Escape returns focus to where the question started");
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.id), leave === leaves[0] ? "customer-edit-title" : chatCopy.en.close, "Escape returns focus to where the question started");
     }
     await convex.mutation(api.tickets.editTicket, { token, id, expectedVersion: 0, title, description: "Latest saved details" });
     await page.getByRole("button", { name: copy("en", "save"), exact: true }).click();
@@ -139,10 +142,10 @@ test("customer merges a stale edit, archives, and brings it back", { timeout: 60
     await page.getByRole("button", { name: "Apply choices", exact: true }).click();
     assert.equal(await topic.inputValue(), "Local draft title");
     await page.getByRole("button", { name: copy("en", "save"), exact: true }).click();
-    await page.getByRole("heading", { name: "Local draft title", exact: true }).waitFor();
+    await page.locator('[data-slot="chat-layer"]').getByText("Local draft title", { exact: true }).waitFor();
     assert.equal((await convex.query(api.tickets.getTicket, { token, id }))?.description, "Latest saved details again");
     // The history speaks to the customer. It does not say who changed the text, because the server does not tell them.
-    const history = await openPart(page, copy("en", "detailHistory", {}, "customer"));
+    const history = await openDetailsPart(page, copy("en", "detailHistory", {}, "customer"));
     await history.getByText("You sent this", { exact: true }).waitFor();
     assert.equal(await history.getByText("The text was changed", { exact: true }).count(), 3);
     assert.doesNotMatch(await history.innerText(), /Private|up to 30|\d:\d\d:\d\d/);
@@ -176,6 +179,7 @@ test("customer merges a stale edit, archives, and brings it back", { timeout: 60
     await page.locator("[data-sonner-toast]").getByRole("button", { name: copy("en", "undo"), exact: true }).click();
     await row.click();
     assert.equal(await lifecycle(), "active");
+    await openDetails(page);
     await archive.click();
     await page.waitForURL(url => !url.searchParams.has("ticket"));
     assert.equal(await page.getByRole("alertdialog").count(), 0);
@@ -197,7 +201,7 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
   const name = `Conversation ${language} ${crypto.randomUUID()}`;
   const description = "The receipt printer disconnects after its first print.";
   const question = `Which connection does your printer use? ${language}`;
-  const reply = `It uses Bluetooth. ${language}`;
+  const reply = `It uses Bluetooth, see https://example.com/device ${language}`;
   const replyBox = customer.page.getByLabel(copy(language, "replyLabel"), { exact: true });
   const customerSend = customer.page.getByRole("button", { name: copy(language, "sendReply"), exact: true });
   try {
@@ -209,7 +213,7 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     const id = new URL(customer.page.url()).searchParams.get("ticket") as Id<"tickets">;
     assert.ok(id);
 
-    await customer.page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true }).click();
+    await customer.page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true }).press("Enter");
     const customerRow = customer.page.locator(`[data-ticket-row="${id}"]`);
     assert.ok((await customerRow.locator("button[data-ticket-id]").getAttribute("aria-label"))?.includes(name));
     await customerRow.click();
@@ -228,12 +232,12 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     const removePhoto = customer.page.getByRole("button", { name: copy(language, "removeFile", { name: "reply-photo.png" }), exact: true });
     await removePhoto.waitFor();
     await replyBox.fill("It also happens on our second register.");
-    await customer.page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true }).click();
+    await customer.page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true }).press("Enter");
     await customerRow.click();
     assert.equal(await replyBox.inputValue(), "It also happens on our second register.");
     await removePhoto.click();
     await customerSend.click();
-    await customer.page.getByRole("status").getByText(copy(language, "replySent"), { exact: true }).waitFor();
+    await customer.page.getByRole("status").getByText(copy(language, "replySent"), { exact: true }).waitFor({ state: "attached" });
 
     staff = await open("staff", language);
     await staff.page.getByRole("button", { name: copy(language, "closeDialog"), exact: true }).click();
@@ -289,7 +293,7 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     await answerLine.waitFor({ state: "hidden" });
     assert.equal(await replyBox.evaluate(input => input === document.activeElement), true);
     assert.equal(await customerSend.isEnabled(), true);
-    await customer.page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true }).click();
+    await customer.page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true }).press("Enter");
     // The question itself is the line under "Your turn".
     await customer.page.locator(`[data-turn-row][data-ticket-row="${id}"]`).getByText(question).waitFor();
     if (language === "en") {
@@ -304,11 +308,9 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     await customerRow.click();
     if (language === "en") {
       await customer.page.locator("[data-message-id]").getByText("Staff update 12", { exact: true }).waitFor();
-      await customer.page.locator("[data-message-id]").getByText(question, { exact: true }).waitFor({ state: "hidden" });
       // Opened from "Your turn", the box already answers the question further up.
       await customer.page.getByText(copy(language, "threadQuoting", { quote: "details.html" }), { exact: true }).waitFor();
-      await customer.page.getByRole("button", { name: copy(language, "loadOlderMessages"), exact: true }).click();
-      await customer.page.locator("[data-message-id]").getByText(question, { exact: true }).waitFor();
+      await customer.page.locator("[data-message-id]").getByText(question, { exact: true }).scrollIntoViewIfNeeded();
     }
     const descriptionBox = await customer.page.locator("#customer-ticket-detail").getByText(description, { exact: true }).boundingBox();
     const questionBox = await customer.page.locator("[data-message-id]").getByText(question, { exact: true }).boundingBox();
@@ -318,8 +320,8 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     const sharedPage = customer.page.getByRole("link", { name: copy(language, "openPageNamed", { name: "details.html" }), exact: true });
     assert.equal(await sharedPage.getAttribute("href"), hostedUrl);
     if (language === "en") {
-      // From the top, no control is half scrolled under the sticky header, which axe reports as a small target.
-      await customer.page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+      // From the top, no control is half scrolled under the bar, which axe reports as a small target.
+      await customer.page.locator('[data-slot="chat-scroll"]').evaluate(element => { element.scrollTop = -element.scrollHeight; });
       await expectAccessible(customer.page, "Customer Ticket thread");
     }
     const [popup] = await Promise.all([customer.context.waitForEvent("page"), sharedPage.click()]);
@@ -329,34 +331,25 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     await customer.page.getByRole("button", { name: copy(language, "threadQuoteLinkNamed", { name: "details.html" }), exact: true }).click();
     await customer.page.getByText(copy(language, "threadQuoting", { quote: "details.html" }), { exact: true }).waitFor();
     assert.equal(await replyBox.evaluate(input => input === document.activeElement), true);
+    // An address in the words is enough; there is no link button to find first.
+    assert.equal(await customer.page.getByRole("button", { name: copy(language, "threadLink"), exact: true }).count(), 0);
     await replyBox.fill(reply);
-    await customer.page.getByRole("button", { name: copy(language, "threadLink"), exact: true }).click();
-    const address = customer.page.getByLabel(copy(language, "threadLinkAddress"), { exact: true });
-    await address.press("Escape");
-    assert.equal(await replyBox.inputValue(), reply, "Escape closes link entry and keeps the current reply");
-    await customer.page.getByRole("button", { name: copy(language, "threadLink"), exact: true }).click();
-    await address.fill("http://example.com/device");
-    await customer.page.getByRole("button", { name: copy(language, "threadAddLink"), exact: true }).click();
-    await customer.page.getByRole("alert").filter({ hasText: copy(language, "threadInvalidLink") }).waitFor();
-    await address.fill("https://example.com/device");
-    await customer.page.getByRole("button", { name: copy(language, "threadAddLink"), exact: true }).click();
-    await customer.page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true }).click();
+    await customer.page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true }).press("Enter");
     await customerRow.click();
     assert.equal(await replyBox.inputValue(), reply);
     await customer.page.getByText(copy(language, "threadQuoting", { quote: "details.html" }), { exact: true }).waitFor();
-    await customer.page.getByRole("button", { name: copy(language, "threadRemoveLink"), exact: true }).waitFor();
     await customerSend.click();
-    await customer.page.getByRole("status").getByText(copy(language, "replySent"), { exact: true }).waitFor();
-    await customer.page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true }).click();
+    await customer.page.getByRole("status").getByText(copy(language, "replySent"), { exact: true }).waitFor({ state: "attached" });
+    await customer.page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true }).press("Enter");
     // Their own last message says it; no second mark.
     await customerRow.getByText(copy(language, "feedLatestReply", { name: copy(language, "threadYou"), reply }), { exact: true }).waitFor();
     assert.equal(await customerRow.getByText(copy(language, "customerQueueYouReplied"), { exact: true }).count(), 0);
     await customerRow.click();
-    await staff.page.getByText(reply, { exact: true }).waitFor();
+    await staff.page.locator("[data-message-id]").filter({ hasText: reply }).waitFor();
     await staff.page.getByText(copy(language, "threadCustomerReplied"), { exact: true }).first().waitFor();
     // The answer is here, so nothing still says the Ticket waits for the customer.
     await staff.page.getByText(copy(language, "questionSent"), { exact: true }).waitFor({ state: "hidden" });
-    const external = staff.page.getByRole("link", { name: copy(language, "threadOpenLinkNamed", { name: "example.com" }), exact: true });
+    const external = staff.page.locator("[data-message-id]").filter({ hasText: reply }).getByRole("link", { name: "https://example.com/device", exact: true });
     assert.equal(await external.getAttribute("href"), "https://example.com/device");
     assert.equal(await external.getAttribute("rel"), "noopener noreferrer");
 
@@ -367,7 +360,7 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     await staff.page.waitForTimeout(DOUBLE_CLICK_MS);
     await staff.page.getByRole("button", { name: staffCopy[language].sendNow, exact: true }).click();
     await customer.page.getByText("Thanks. I can reproduce this now.", { exact: true }).waitFor();
-    await customer.page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true }).click();
+    await customer.page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true }).press("Enter");
     await customerRow.getByText(copy(language, "customerQueueYouReplied"), { exact: true }).waitFor();
     await customerRow.click();
     await replyBox.fill("I can test another version.");
@@ -387,13 +380,13 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
       assert.equal(await customer.page.locator(`#customer-ticket-detail button[aria-label="${copy(language, "detailMedia", { count: 1 })}"]`).count(), 0, "Reply media is not attributed to the opening post");
       await media.click();
       await disclosure(customer.page, copy(language, "detailMedia", { count: 1 }), { open: true }).waitFor();
+      await closeDetails(customer.page);
       await staff.page.getByRole("button", { name: copy(language, "threadOpenAttachment", { name: receipt.name }), exact: true }).waitFor();
     }
 
-    if (language === "en") {
-      await customer.page.getByRole("button", { name: copy(language, "loadOlderMessages"), exact: true }).click();
-      await sharedPage.waitFor();
-    }
+    // The rest of the conversation comes while the reader goes up.
+    await customer.page.locator('[data-slot="chat-scroll"]').evaluate(element => { element.scrollTop = -element.scrollHeight; });
+    await sharedPage.waitFor();
     await convex.mutation(api.pages.revokeTicketPage, { token: staff.token, pageId: published._id });
     await customer.page.getByText(copy(language, "threadPageUnavailable"), { exact: true }).waitFor();
     assert.equal(await sharedPage.count(), 0);
@@ -445,21 +438,14 @@ test("customer thread quotes exact files, notes and saved video moments via keyb
     const replyBox = customer.page.getByLabel(copy("en", "replyLabel"), { exact: true });
     const sendButton = customer.page.getByRole("button", { name: copy("en", "sendReply"), exact: true });
 
-    // 1. Keyboard picker flow: Escape closes picker cleanly, selecting a note populates composer and returns focus.
-    const citeButton = customer.page.getByRole("button", { name: copy("en", "threadCiteEvidence"), exact: true });
-    await citeButton.click();
-    const selector = customer.page.getByRole("combobox", { name: copy("en", "threadCiteEvidence"), exact: true });
-    await selector.waitFor();
-    await selector.press("Escape");
-    await selector.waitFor({ state: "hidden" });
-    await replyBox.and(customer.page.locator(":focus")).waitFor();
-
-    await citeButton.click();
-    await selector.selectOption(`annotation:${pointNote.id}`);
+    // 1. A note is quoted from the note itself: the photos close, and the words can follow at once.
+    assert.equal(await customer.page.getByRole("button", { name: copy("en", "threadCiteEvidence"), exact: true }).count(), 0);
+    await customer.page.getByRole("button", { name: chatCopy.en.photos, exact: true }).press("Enter");
+    await customer.page.getByRole("button", { name: copy("en", "threadQuoteNote"), exact: true }).first().press("Enter");
     await customer.page.getByText(copy("en", "threadAboutNote", { file: photo.name, label: pointNote.label }), { exact: true }).waitFor();
     await replyBox.and(customer.page.locator(":focus")).waitFor();
     await replyBox.fill("Look at the duplicate discount line here.");
-    await customer.page.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).click();
+    await customer.page.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).press("Enter");
     await customer.page.locator(`button[data-ticket-id="${id}"]`).click();
     await customer.page.getByText(copy("en", "threadAboutNote", { file: photo.name, label: pointNote.label }), { exact: true }).waitFor();
     assert.equal(await replyBox.inputValue(), "Look at the duplicate discount line here.");
@@ -514,7 +500,7 @@ test("customer thread quotes exact files, notes and saved video moments via keyb
     assert.equal(await noteQuoteButton.count(), 0);
 
     // 5. Customer Recent history excludes internal urgency changes.
-    const historyEntries = await openPart(customer.page, copy("en", "detailHistory"));
+    const historyEntries = await openDetailsPart(customer.page, copy("en", "detailHistory"));
     await historyEntries.getByText("You sent this", { exact: true }).waitFor();
     assert.equal(await historyEntries.getByText(/urgency/i).count(), 0);
     assert.equal(await historyEntries.getByText(copy("en", "actionAnnotationChanged"), { exact: true }).count(), 0);
@@ -704,9 +690,9 @@ test("a Waiting Ticket without a specific question explains how to send an updat
     assert.equal(await page.getByRole("button", { name: copy("en", "threadWriteUpdate"), exact: true }).count(), 0);
     await reply.fill("The terminal still restarts after the update.");
     await page.getByRole("button", { name: copy("en", "sendReply"), exact: true }).click();
-    await page.getByText(copy("en", "replySent"), { exact: true }).waitFor();
+    await page.getByText(copy("en", "replySent"), { exact: true }).waitFor({ state: "attached" });
     assert.equal((await convex.query(api.tickets.getTicket, { token: staffToken, id }))?.latestReply?.answeredCustomerRequest, true);
-    await page.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).click();
+    await page.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).press("Enter");
     await row.getByText(copy("en", "feedLatestReply", { name: copy("en", "threadYou"), reply: "The terminal still restarts after the update." }), { exact: true }).waitFor();
   } finally { await customer.context.close(); }
 });
@@ -2066,7 +2052,7 @@ test("authorized, malformed, wrong-Project and cross-customer Ticket deep links 
     await customer.page.goto(`${baseURL}/customer?project=POS&ticket=${seed.tickets[1]}`);
     const customerAuthorized = customer.page.getByRole("region", { name: "Ticket from Alice", exact: true });
     await customerAuthorized.waitFor();
-    await customerAuthorized.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).click();
+    await customerAuthorized.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).press("Enter");
     await customer.page.waitForURL(url => !url.searchParams.has("ticket"));
 
     for (const path of [

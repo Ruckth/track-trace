@@ -12,19 +12,17 @@ import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { archiveFailureDisposition, archiveReadDisposition } from "./customer-archive-recovery";
 import { useCustomerArchiveAdapter } from "./adapter";
 import { currentNotices, UNDO_MS } from "./operation-notices";
-import { preloadTicketDetail, TicketDetailPanel, type DetailNavigation } from "./ticket-detail-panel";
+import { CustomerIssuePanel, preloadCustomerIssue, type CustomerIssueProps } from "./customer-issue-panel";
 
 const AnswerView = lazyWithPreload(() => import("@/features/questions/answer-view").then(module => module.AnswerView));
 export const preloadAnswerView = AnswerView.preload;
 /** What opening an issue needs. The list asks for it once it is on screen. */
 export function preloadCustomerTicket() {
-  void preloadTicketDetail();
+  void preloadCustomerIssue();
   void preloadAnswerView();
 }
 
-export function CustomerTicketDialog(props: DetailNavigation & {
-  ticket: Ticket | null | undefined;
-  ticketId: string | null;
+export function CustomerTicketDialog(props: CustomerIssueProps & {
   /** Set while a question set is being answered; it takes the detail's place. */
   answer?: Omit<ComponentProps<typeof AnswerView>, "ticket" | "fallback">;
 }) {
@@ -63,7 +61,7 @@ export function CustomerTicketDialog(props: DetailNavigation & {
 
   return <>
     {props.answer && props.ticket ? <AnswerView {...props.answer} ticket={props.ticket} fallback={<Loading rows={3} />} />
-      : <TicketDetailPanel {...props} role="customer" onArchiveRequest={archiveNow} />}
+      : <CustomerIssuePanel {...props} onArchiveRequest={archiveNow} />}
     {target && props.ticketId === target.ticket._id && <CustomerArchive key={target.ticket._id} ticket={target.ticket} failure={target.failure}
       unresolvedVersion={unresolved.current.get(target.ticket._id)} onUncertain={version => {
         if (version === undefined) unresolved.current.delete(target.ticket._id);

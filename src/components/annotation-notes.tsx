@@ -21,7 +21,7 @@ export function DescriptionWithTags({
   text,
   annotations,
   onFocus,
-  renderText = part => part,
+  renderText,
 }: {
   text: string;
   annotations: Annotation[];
@@ -36,7 +36,7 @@ export function DescriptionWithTags({
     <p className="whitespace-pre-wrap text-sm leading-6 text-foreground">
       {parts.map((part, index) => {
         if (index % 2 === 0) {
-          return <Fragment key={index}>{renderText(part)}</Fragment>;
+          return <Fragment key={index}>{renderText ? renderText(part) : part}</Fragment>;
         }
         const annotation = annotations.find((item) => item.label === Number(part));
         if (!annotation) {

@@ -208,7 +208,8 @@ const routeTree = rootRoute.addChildren([
 export const router = createRouter({
   routeTree,
   defaultErrorComponent: WorkspaceError,
-  scrollRestoration: true,
+  // An open customer issue scrolls in a box of its own, which keeps its own place.
+  scrollRestoration: ({ location }) => !(normalizePathname(location.pathname) === APP_PATHS.customerHome && "ticket" in location.search),
   context: { auth: { status: "signed-out" } },
   parseSearch: parseWorkspaceSearch,
   stringifySearch: stringifyWorkspaceSearch,

@@ -23,13 +23,13 @@ for (const language of ["en", "th"] as const) test(`customer ${language}: Ticket
     const create = header.getByRole("button", { name: copy(language, "newTicket", {}, "customer"), exact: true });
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
-      // An open issue brings its own bar, which stays at the top while its page scrolls.
+      // An open issue brings its own bar, and nothing under it moves the page.
       const back = page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true });
       const bar = page.locator("#customer-ticket-detail > nav");
       assert.equal(await header.isVisible(), false);
       assert.ok((await bar.boundingBox())!.height <= 56);
-      await page.locator("#customer-ticket-detail").evaluate(el => { (el as HTMLElement).style.minHeight = "2000px"; });
       await page.evaluate(() => scrollTo({ top: 600, behavior: "instant" }));
+      assert.equal(await page.evaluate(() => scrollY), 0);
       assert.equal(Math.round((await bar.boundingBox())!.y), 0);
       await back.click();
       await header.waitFor();
@@ -153,7 +153,8 @@ test("customer search finds older and resolved Tickets", async () => {
     const nextId = await rows.nth(1).getAttribute("data-ticket-id");
     await rows.nth(1).click();
     await page.waitForFunction(id => new URL(location.href).searchParams.get("ticket") === id, nextId);
-    await page.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).click();
+    // On a computer the list stands beside the issue, and Back is there for the keyboard.
+    await page.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).press("Enter");
 
     // One query reaches every state: a resolved Ticket needs no second step.
     await query.fill(formatTicketNumber(fixed.ticketNumber, fixed.projectKey));

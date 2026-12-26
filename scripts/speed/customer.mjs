@@ -195,6 +195,9 @@ async function measure(build, results) {
     note("Open an issue: KB", Math.round((line.counts.toPhone - before) / 1024));
     note("Open a photo: something to see", await until(page, () => [...document.querySelectorAll("#customer-ticket-detail img")].some(image => image.complete && image.naturalWidth && image.getBoundingClientRect().width > 150), () => tap(page, "#customer-ticket-detail button:has([data-media-thumbs])")));
     note("Open a photo: sharp", await until(page, () => [...document.querySelectorAll("#customer-ticket-detail img[src$='/file']")].some(image => image.complete && image.naturalWidth && image.getBoundingClientRect().width > 150), undefined, { since: "touch" }));
+    // Photos lie over the chat; the box to write in is below them.
+    const over = page.locator('[data-slot="chat-layer"] button').first();
+    if (await over.count()) await over.tap();
     const text = `Reply ${randomBytes(4).toString("hex")}`;
     await page.locator("#customer-ticket-detail form textarea").fill(text);
     await page.evaluate(text => { window.__text = text; }, text);

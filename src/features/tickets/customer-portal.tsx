@@ -95,7 +95,6 @@ export function CustomerPortal({ viewer, onLogout }: {
     openTicket(id);
     setReplyTo(id);
   }
-  const answering = Boolean(ticket && navigation.ask);
   const foreignDraft = composer.foreignDraft;
   const composerLabel = foreignDraft
     ? (language === "th" ? "ทำฉบับร่างต่อ" : "Continue draft")
@@ -124,7 +123,7 @@ export function CustomerPortal({ viewer, onLogout }: {
     }} className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-background focus:p-3 focus:ring-2 focus:ring-ring">{t("skipToTickets")}</a>
     {/* One full-bleed bar with a line under it. On phones it is 44px: Project key, labeled create and account. An open issue has its own bar there. */}
     <header className={cn("sticky top-0 z-30 -mx-3 border-b bg-background sm:-mx-5 sm:px-5 max-sm:[&_button:focus-visible]:ring-inset",
-      answering ? "max-lg:hidden" : ticket && "max-sm:hidden")}>
+      ticket && "max-lg:hidden")}>
       <div className="mx-auto flex min-h-control min-w-0 max-w-6xl items-center gap-1 px-1 sm:flex-wrap sm:gap-3 sm:px-0 sm:py-1.5">
         <div className="min-w-[4.25rem] flex-1 sm:min-w-0">
           {projects && project ? <ProjectSwitcher compact projects={projects} current={project} onSelect={selectProject} />
@@ -158,12 +157,12 @@ export function CustomerPortal({ viewer, onLogout }: {
       </Suspense>
     </Dialog>
     {/* On phones a notice covers the end of the page, so the last action can be scrolled above it. */}
-    <div className={cn("mx-auto py-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] max-sm:pb-24 sm:py-5", ticket ? "max-w-6xl" : "max-w-3xl")}>
-      <h1 id="customer-tickets-heading" data-dialog-return-focus tabIndex={-1} className={cn("mb-2 scroll-mt-20 text-xl font-semibold tracking-tight text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:[&:not(:focus-visible)]:sr-only", ticket && "hidden lg:block")}>{t("yourTickets")}</h1>
+    <div className={cn("mx-auto grid items-start gap-4", ticket ? "max-w-6xl lg:grid-cols-[minmax(0,.85fr)_minmax(0,1.15fr)]" : "max-w-3xl")}>
+      <div className={cn("min-w-0 py-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] max-sm:pb-24 sm:py-5", ticket && "max-lg:hidden")}>
+      <h1 id="customer-tickets-heading" data-dialog-return-focus tabIndex={-1} className="mb-2 scroll-mt-20 text-xl font-semibold tracking-tight text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:[&:not(:focus-visible)]:sr-only">{t("yourTickets")}</h1>
       {draftStrip && composer.owner && composer.project
         ? <DraftStrip id="customer-draft-project" owner={composer.owner} project={composer.project} foreign={foreignDraft} busy={composer.busy}
             onContinue={composer.show} onDiscard={discardDraft} onStartCurrent={composer.startCurrentProject} /> : null}
-      <div className={cn("grid items-start gap-4", ticket && "lg:grid-cols-[minmax(0,.85fr)_minmax(0,1.15fr)]")}>
         <ProjectTicketsBoundary key={project?.key ?? requestedProject ?? "none"}>
           <CustomerHome project={project} email={viewer.email} onNewTicket={composer.hasDraft ? undefined : composer.show}
             onSelect={openTicket} onOpenAsk={openAsk} onReply={openReply}
@@ -171,9 +170,10 @@ export function CustomerPortal({ viewer, onLogout }: {
             ticketOpen={Boolean(ticket)} selectedId={selectedId} query={navigation.query}
             onQuery={navigation.setQuery} onVisibleIds={setVisibleIds} />
         </ProjectTicketsBoundary>
+      </div>
         <CustomerTicketDialog ticket={selected} ticketId={ticket} onClose={navigation.closeTicket}
           inResults={selectedId && visible.projectId === projectId ? visible.ids?.includes(selectedId) : undefined}
-          inline initialSection={navigation.section}
+          section={navigation.section === "reply" ? undefined : navigation.section} onOpenSection={navigation.openSection} onCloseSection={navigation.closeSection}
           answer={selected && projectId && navigation.ask ? { customerId: viewer.customerId, projectId, askId: navigation.ask,
             onBack: navigation.closeAsk, onConversation: () => navigation.openConversation(selected._id), onNext: (ticketId, askId) => navigation.openAsk(ticketId, askId, { replace: true }) } : undefined}
           onOpenPage={navigation.openPage} overlay={selected && navigation.page && !navigation.ask && <Suspense fallback={null}>
@@ -181,7 +181,6 @@ export function CustomerPortal({ viewer, onLogout }: {
           </Suspense>}
           onOpenAsk={askId => { if (selectedId) navigation.openAsk(selectedId, askId); }}
           focusReply={Boolean(selectedId) && replyTo === selectedId} onReplyFocused={() => setReplyTo(undefined)} />
-      </div>
     </div>
     <Dialog open={composer.open} mobileFullScreen dismissible={composer.closable} initialFocus={() => document.querySelector<HTMLElement>("[data-composer-step-heading]") ?? document.getElementById("customer-ticket-title")} onOpenChange={composer.setOpen}
       title={t("newTicket")} description={composer.project ? `${composer.project.name} (${composer.project.key})` : t("customerPortalSubtitle")}>

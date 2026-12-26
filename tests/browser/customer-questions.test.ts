@@ -296,6 +296,33 @@ test("customer questions: yes or no is answered in the list and can be changed t
   } finally { await context.close(); }
 });
 
+test("customer questions: in the chat they come one after another above the box, and words alone do not answer them", async () => {
+  const project = await createProject();
+  const id = await createIssue(project, "Receipt colours");
+  const [first, second] = [await sendYesNo(id, "Is the paper blue?"), await sendYesNo(id, "Is the ink black?")];
+  const { page, context, errors } = await open(project);
+  try {
+    await page.goto(`${baseURL}/customer?project=${project.key}&ticket=${id}`);
+    const dock = page.locator('[data-slot="dock-question"]'), box = page.locator("#customer-ticket-detail form textarea");
+    await dock.getByText("Is the paper blue?").waitFor();
+    assert.equal(await dock.getByText("Is the ink black?").count(), 0, "one at a time");
+    // With words in the box the buttons make room. The words are a message of their own.
+    await box.tap();
+    await box.fill("I am looking for it");
+    await button(dock, words.yes).waitFor({ state: "hidden" });
+    await button(page, copy("en", "sendReply")).tap();
+    await page.locator("[data-message-id]").filter({ hasText: "I am looking for it" }).waitFor();
+    await button(dock, words.yes).waitFor();
+    assert.equal((await readAsk(first))?.state, "open");
+    await button(dock, words.yes).tap();
+    await dock.getByText(answered(words.yes)).waitFor();
+    await dock.getByText("Is the ink black?").waitFor();
+    assert.equal((await readAsk(first))?.state, "answered");
+    assert.equal((await readAsk(second))?.state, "open");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test("customer questions: two lines answer side by side, a reply stays unread, a broken link says so", async () => {
   const project = await createProject();
   const [first, second, third] = [await createIssue(project, "Card reader is slow"), await createIssue(project, "Drawer does not open"), await createIssue(project, "Receipt prints twice")];

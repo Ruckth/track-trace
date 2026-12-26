@@ -35,6 +35,13 @@ function enclosingFunctionName(code: string, line: number): string {
 }
 
 /**
+ * A named function that the compiler moved into a cache block. It hides the variable of the same name around it,
+ * which then stays undefined for the first render. An arrow function in a `const` compiles correctly.
+ */
+const lostFunctions = (compiled: string) => [...compiled.matchAll(/^\s+(?:async )?function (\w+)\(/gm)].map(match => match[1])
+  .filter(name => new RegExp(`\\$\\[\\d+\\] = ${name};\\s*\\} else \\{[^}]*\\b${name} = \\$\\[`).test(compiled));
+
+/**
  * Known remaining React Compiler skips:
  * - Core workspace shells kept uncompiled after browser regressions (StaffWorkspace, CustomerPortal,
  *   CustomerTicketDialog, CustomerArchive, useWorkspaceNavigation)
@@ -91,12 +98,13 @@ const KNOWN_SKIPS = new Set([
 test("React Compiler compiles all core Ticket workspace code without unexpected skips", () => {
   const files = collectSourceFiles(path.join(repoRoot, "src"));
   const skipped = new Map<string, string[]>();
+  const lost: string[] = [];
   let compiledCount = 0;
 
   for (const file of files) {
     const code = fs.readFileSync(file, "utf8");
     const rel = path.relative(repoRoot, file).split(path.sep).join("/");
-    babel.transformSync(code, {
+    const output = babel.transformSync(code, {
       filename: file,
       babelrc: false,
       configFile: false,
@@ -127,8 +135,10 @@ test("React Compiler compiles all core Ticket workspace code without unexpected 
         ],
       ],
     });
+    lost.push(...lostFunctions(output?.code ?? "").map(name => `${rel}::${name}`));
   }
 
+  assert.deepEqual(lost, [], `Write these as \`const name = () => …\`, or they are undefined at first:\n${lost.join("\n")}`);
   assert.ok(compiledCount > 400, `Expected >400 compiled functions, got ${compiledCount}`);
 
   const unexpected = [...skipped.entries()]

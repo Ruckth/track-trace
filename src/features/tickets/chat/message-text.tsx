@@ -54,6 +54,10 @@ export function MessageText({ text, className, render }: { text: string; classNa
   const shown = folded ?? text;
   return <>
     {render ? render(shown) : <p className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", className)}><LinkedText text={shown} /></p>}
-    {folded && <Button type="button" variant="text" className="-ms-1.5" onClick={() => setOpen(true)}>{copy.readMore}</Button>}
+    {folded && <Button type="button" variant="text" className="-ms-1.5" data-fold onClick={event => {
+      // The button goes, so the focus stays with its message.
+      event.currentTarget.closest<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });
+      setOpen(true);
+    }}>{copy.readMore}</Button>}
   </>;
 }

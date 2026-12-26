@@ -1,0 +1,138 @@
+import { Archive, Images, Info, MessageCircleQuestion } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { DescriptionWithTags } from "@/components/annotation-notes";
+import { TicketStatusMark } from "@/components/ticket-status-mark";
+import { Button, IconButton } from "@/components/ui/button";
+import { Loading } from "@/components/ui/loading";
+import type { MediaViewerHandle } from "@/components/media-viewer";
+import { useNewestPage } from "@/features/pages/adapters/pages";
+import { PageAhead } from "@/features/pages/page-ahead";
+import { useI18n } from "@/lib/i18n";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
+import { fetchPhoto } from "@/lib/small-picture";
+import { type Annotation, isActiveAnnotation, type Ticket } from "@/lib/types";
+import { useMinute } from "@/lib/use-minute";
+import { cn } from "@/lib/utils";
+import { bangkokDay, dayName } from "../../../../shared/planned-day";
+import type { MessageEvidenceInput } from "../../../../shared/ticket-evidence";
+import { formatTicketNumber } from "../../../../shared/ticket-numbers";
+import { customerTicketState } from "../../../../shared/ticket-state";
+import type { CustomerIssueProps } from "../customer-issue-panel";
+import { customerStateKeys, customerStateMark } from "../customer-ticket-row";
+import { useTicketReplyDraft } from "../reply-draft";
+import { TicketAgreement } from "../ticket-agreement";
+import type { DetailSection } from "../use-workspace-navigation";
+import { useChatCopy } from "./chat-copy";
+import { CustomerChat } from "./customer-chat";
+import type { PhotoTarget } from "./issue-details";
+import type { AvailableMessageEvidence } from "./message-evidence";
+import { LinkedText, MessageText } from "./message-text";
+
+const loadDetails = () => import("./issue-details");
+const IssueDetails = lazyWithPreload(() => loadDetails().then(module => module.IssueDetails));
+
+/** What the bar of an open issue says beside Back: the topic, how far it is, and the two ways to more. */
+export function IssueBar({ ticket, heading, onOpenSection }: { ticket: Ticket; heading: string; onOpenSection: (section: DetailSection) => void }) {
+  const copy = useChatCopy();
+  return <>
+    <div className="min-w-0 flex-1 py-1">
+      <h2 id={heading} tabIndex={-1} className="truncate text-sm font-semibold leading-5 outline-none">{ticket.title}</h2>
+      <IssueState ticket={ticket} />
+    </div>
+    {ticket.media.length > 0 && <IconButton label={copy.photos} onClick={() => onOpenSection("media")}><Images aria-hidden /></IconButton>}
+    <IconButton label={copy.details} data-issue-details onClick={() => onOpenSection("details")}><Info aria-hidden /></IconButton>
+  </>;
+}
+
+/** Sent, being worked on, fixed: the bar shows how far it is, the words beside it say what to do, and by when it is ready. */
+function IssueState({ ticket }: { ticket: Ticket }) {
+  const { t, language } = useI18n();
+  const today = bangkokDay(useMinute());
+  const state = customerTicketState(ticket);
+  const reached = ticket.status === "done" ? 3 : ticket.status === "new" ? 1 : 2;
+  const day = ticket.status === "done" || ticket.lifecycle !== "active" ? undefined : ticket.plannedFor;
+  return <p className="flex min-w-0 items-center gap-2 text-xs leading-4">
+    <span aria-hidden data-slot="state-bar" className={cn("flex shrink-0 gap-0.5", reached === 3 ? "text-tone-emerald" : "text-primary")}>
+      {[1, 2, 3].map(step => <span key={step} className={cn("h-1.5 w-3.5 rounded-full forced-colors:[forced-color-adjust:none]",
+        step <= reached ? "bg-current forced-colors:bg-[Highlight]" : "bg-muted-foreground/25 forced-colors:bg-[GrayText]")} />)}
+    </span>
+    {state === "your_turn" ? <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-primary"><MessageCircleQuestion aria-hidden className="size-3.5" />{t(customerStateKeys[state])}</span>
+      : <TicketStatusMark className="shrink-0 text-xs" status={customerStateMark(state, ticket.status)} label={t(customerStateKeys[state])} />}
+    {day !== undefined && <span className="min-w-0 truncate text-muted-foreground">{t(day < today ? "wasPlannedFor" : "plannedFor", { day: dayName(day, language) })}</span>}
+  </p>;
+}
+
+/** An issue as its customer reads it: the chat, and over it the details. */
+export function CustomerIssue({ ticket, covered, heading, section, onOpenSection, onCloseSection, onOpenAsk, onOpenPage, focusReply, onReplyFocused, onViewerChange, onArchive }: Omit<CustomerIssueProps, "ticket" | "ticketId" | "onClose" | "inResults" | "overlay"> & {
+  ticket: Ticket; covered: boolean; heading: string;
+  onViewerChange: (handle: MediaViewerHandle | null) => void;
+  onArchive: () => Promise<void>;
+}) {
+  const { t, formatDate } = useI18n();
+  const archived = ticket.lifecycle === "archived";
+  const annotations = (ticket.annotations ?? []).filter(isActiveAnnotation);
+  // An archived issue opens no pages.
+  const openPage = archived ? undefined : onOpenPage;
+  const newest = useNewestPage(ticket._id, openPage !== undefined);
+  const draft = useTicketReplyDraft(ticket._id, ticket.projectId);
+  const quoteUnlocked = useSyncExternalStore(draft.subscribe, draft.canQuote);
+  const [target, setTarget] = useState<PhotoTarget>();
+  /** The words are about a photo now: details close, and the cursor goes to the reply box. */
+  const [quoted, setQuoted] = useState(false);
+  const firstFile = ticket.media.at(0);
+  const firstType = firstFile?.type, firstUrl = firstFile?.url;
+  // One tap from here to the details and the photos, so their code is ready, and the first photo too.
+  useEffect(() => {
+    let open = true;
+    const details = IssueDetails.preload();
+    if (firstType === undefined || firstUrl === undefined) return;
+    void details.then(loadDetails).then(module => module.preloadPhotos()).then(() => { if (open) fetchPhoto({ type: firstType, url: firstUrl }); }, () => undefined);
+    return () => { open = false; };
+  }, [firstType, firstUrl]);
+  const frame = useRef<HTMLDivElement>(null);
+
+  function openPhotos(next: Omit<PhotoTarget, "nonce">) {
+    setTarget(previous => ({ ...next, nonce: (previous?.nonce ?? 0) + 1 }));
+    onOpenSection("media");
+  }
+  function openMedia(key: string) {
+    const index = ticket.media.findIndex(file => file.key === key);
+    if (index >= 0) openPhotos({ index });
+  }
+  const openNote = (note: Annotation) => openPhotos({ index: note.mediaIndex, note });
+  function openEvidence(evidence: AvailableMessageEvidence) {
+    const note = evidence.kind === "annotation" ? annotations.find(item => item.id === evidence.annotationId) : undefined;
+    if (note) openNote(note);
+    else openMedia(evidence.mediaKey);
+  }
+  function quote(evidence: MessageEvidenceInput) {
+    draft.update({ evidence });
+    setQuoted(true);
+    onCloseSection();
+  }
+
+  const opening = <>
+    {ticket.description && <MessageText text={ticket.description} render={text => <DescriptionWithTags text={text} annotations={annotations} onFocus={openNote} renderText={part => <LinkedText text={part} />} />} />}
+    {ticket.agreed && <TicketAgreement key={ticket._id} ticketId={ticket._id} reference={formatTicketNumber(ticket.ticketNumber, ticket.projectKey)} staff={false} canChange={!archived}
+      returnFocus={() => document.getElementById(heading)} />}
+  </>;
+  const chat = !archived && ticket.hasCustomerOwner;
+  return <>
+    <div ref={frame} inert={covered} className="relative flex min-h-0 flex-1 flex-col">
+      {chat ? <CustomerChat ticket={ticket} covered={covered} opening={opening} onOpenMedia={openMedia} onOpenPage={openPage} onOpenEvidence={openEvidence} onOpenAsk={onOpenAsk}
+        onSeeChange={newest?.template === "result" ? () => openPage?.(newest.pageId) : undefined}
+        focusReply={focusReply || quoted} onReplyFocused={() => { setQuoted(false); onReplyFocused?.(); }} />
+        : <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3 sm:px-4">
+          {archived && <p className="flex items-center gap-2 text-sm font-medium"><Archive aria-hidden className="size-4 text-muted-foreground" />{t("archivedOn", { date: formatDate(ticket.archivedAt ?? ticket.updatedAt) })}</p>}
+          {opening}
+          {!ticket.description && !ticket.media.length && <p className="text-sm text-muted-foreground">{t("noDescription")}</p>}
+          <Button type="button" variant="outline" onClick={() => onOpenSection(ticket.media.length ? "media" : "details")}>{t(ticket.media.length ? "detailMedia" : "detailHistory", { count: ticket.media.length })}</Button>
+        </div>}
+    </div>
+    {covered && <IssueDetails ticket={ticket} target={section === "media" ? target ?? { index: 0, nonce: 0 } : undefined} onClose={onCloseSection} onOpenPage={onOpenPage}
+      onQuote={chat && ticket.status !== "done" && quoteUnlocked ? quote : undefined} onViewerChange={onViewerChange} onArchive={archived ? undefined : onArchive}
+      returnFocus={() => frame.current?.parentElement?.querySelector<HTMLElement>("[data-issue-details]") ?? null}
+      fallback={<div className="absolute inset-0 z-20 bg-background p-3"><Loading rows={2} /></div>} />}
+    {newest && <PageAhead key={newest.pageId} ticketId={ticket._id} pageId={newest.pageId} />}
+  </>;
+}

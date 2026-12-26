@@ -1084,7 +1084,7 @@ for (const role of ["staff", "customer"] as const) test(`${role}: Project switch
     assert.equal(new URL(page.url()).searchParams.get("project"), "POS");
     await page.getByRole("heading", { name, exact: true }).waitFor();
     // The successful submit selects its created Ticket. Back restores its list.
-    await page.getByRole("button", { name: copy("en", "detailBack", {}, role), exact: true }).click();
+    await page.getByRole("button", { name: copy("en", "detailBack", {}, role), exact: true }).press("Enter");
     if (role === "staff") await page.getByPlaceholder("Search", { exact: true }).fill(name);
     await page.locator(`button[data-ticket-id="${created._id}"]`).click();
     await page.waitForURL(url => url.searchParams.get("ticket") === created._id);
@@ -1119,7 +1119,7 @@ for (const role of ["staff", "customer"] as const) test(`${role}: Project switch
     assert.equal((await convex.query(api.tickets.getTicket, { token: seed.sessions[0], id: created._id }))?.title, `${name} externally`);
     await Promise.all([
       answer(page, copy("en", "discardTicketEdits", {}, role), "confirm"),
-      page.getByRole("button", { name: copy("en", "detailBack", {}, role), exact: true }).click(),
+      page.getByRole("button", { name: copy("en", "detailBack", {}, role), exact: true }).press("Enter"),
     ]);
     await page.getByRole("heading", { name: `${name} externally`, exact: true }).waitFor({ state: "hidden" });
     await page.locator(`button[data-ticket-id="${created._id}"]`).click();

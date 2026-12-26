@@ -7,13 +7,13 @@ import { useLeave, useSessionExpiry } from "./auth-store";
 import { SessionBoundary } from "./session-boundary";
 import type { WorkspacePart } from "./workspace-plan";
 import { preloadAnswerView } from "@/features/tickets/customer-ticket-dialog";
-import { preloadTicketDetail } from "@/features/tickets/ticket-detail-panel";
+import { preloadCustomerIssue } from "@/features/tickets/customer-issue-panel";
 
 const route = getRouteApi("/customer");
 const CustomerReport = lazy(() => import("@/features/reports/customer-report").then(module => ({ default: module.CustomerReport })));
 
 export function preloadParts(parts: WorkspacePart[]) {
-  if (parts.includes("ticket")) void preloadTicketDetail();
+  if (parts.includes("ticket")) void preloadCustomerIssue();
   if (parts.includes("answer")) void preloadAnswerView();
 }
 

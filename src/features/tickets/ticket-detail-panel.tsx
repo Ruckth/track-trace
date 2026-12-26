@@ -1,5 +1,5 @@
 import { ArrowLeft, Maximize2, Minimize2, ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import type { MediaViewerHandle } from "@/components/media-viewer";
 import { Button, IconButton } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { useI18n } from "@/lib/i18n";
 import { type Ticket, type TicketStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { formatTicketNumber, parseTicketReference } from "../../../shared/ticket-numbers";
+import { TicketListNotice } from "./ticket-list-notice";
 import { TicketReferenceCopy } from "./ticket-reference-copy";
 
 /**
@@ -18,8 +19,7 @@ import { TicketReferenceCopy } from "./ticket-reference-copy";
  * the list is on screen, or straight away when the address already names a Ticket.
  */
 const DetailContent = lazyWithPreload(() => import("./ticket-detail-content").then(module => module.DetailContent));
-const CustomerStatus = lazyWithPreload(() => import("./ticket-detail-content").then(module => module.CustomerStatus));
-export const preloadTicketDetail = () => Promise.all([DetailContent.preload(), CustomerStatus.preload()]);
+export const preloadTicketDetail = DetailContent.preload;
 
 export type DetailNavigation = {
   onClose: () => void;
@@ -29,12 +29,7 @@ export type DetailNavigation = {
   focusMode?: boolean;
   onToggleFocus?: () => void;
   inResults?: boolean;
-  initialSection?: "summary" | "media" | "reply" | null;
-  /** Customer only: opens a question set over this issue. */
-  onOpenAsk?: (askId: string) => void;
-  /** Customer only: opened to write the reply the team asked for. */
-  focusReply?: boolean;
-  onReplyFocused?: () => void;
+  initialSection?: "summary" | "media" | "reply" | "details" | null;
   /** Opens a template page over this Ticket. */
   onOpenPage?: (pageId: Id<"ticketPages">) => void;
   /** What lies over this Ticket, such as an open page. Inside, so closing it never closes the Ticket too. */
@@ -48,11 +43,11 @@ export type StaffDetailActions = {
   /** Resolves false when the restore outcome is unconfirmed; the Ticket then stays open. */
   onRestore?: (id: Id<"tickets">) => Promise<boolean | void>;
 };
-type RoleActions = ({ role: "staff" } & StaffDetailActions) | { role: "customer"; onArchiveRequest: (ticket: Ticket) => Promise<void> };
-export type PanelProps = DetailNavigation & RoleActions & {
+export type PanelProps = DetailNavigation & StaffDetailActions & {
   ticket: Ticket | null | undefined; ticketId: string | null;
 };
 
+/** An open Ticket as staff work on it. Customers have customer-issue-panel.tsx. */
 export function TicketDetailPanel(props: PanelProps) {
   const { t } = useI18n();
   const { ticket, ticketId, onPrevious, onNext, onToggleFocus, inline, initialSection } = props;
@@ -74,23 +69,22 @@ export function TicketDetailPanel(props: PanelProps) {
   const missing = ticket === null;
   const asked = missing ? parseTicketReference(ticketId) : null;
   const reference = ticket ? formatTicketNumber(ticket.ticketNumber, ticket.projectKey) : undefined;
-  // Customers have their list beside this, or one step back; staff walk through a queue.
-  const tools = missing ? null : props.role === "staff" ? <>
+  const tools = !missing && <>
     {onToggleFocus && <IconButton className="hidden lg:inline-flex" aria-pressed={props.focusMode} onClick={() => navigate(onToggleFocus)} label={t("queueFocus")}>
       {props.focusMode ? <Minimize2 /> : <Maximize2 />}
     </IconButton>}
     <IconButton disabled={!onPrevious} onClick={onPrevious && (() => navigate(onPrevious))} label={t("detailPrevious")}><ChevronLeft /></IconButton>
     <IconButton disabled={!onNext} onClick={onNext && (() => navigate(onNext))} label={t("detailNext")}><ChevronRight /></IconButton>
-  </> : ticket && <CustomerStatus ticket={ticket} fallback={null} />;
+  </>;
   const content = <>
     {ticket && <TicketListNotice key={`notice-${ticketId}`} inResults={props.inResults} archived={ticket.lifecycle === "archived"} />}
     {ticket ? <DetailContent key={ticket._id} {...props} onNext={onNext && (() => navigate(onNext))} ticket={ticket} onViewerChange={handle => { viewer.current = handle; }} heading={heading} fallback={<Loading rows={2} />} />
-      : !missing ? <Loading rows={2} /> : <Notice action={<Button size="sm" onClick={close}>{t(props.role === "staff" ? "detailBack" : "yourTickets")}</Button>}>
+      : !missing ? <Loading rows={2} /> : <Notice action={<Button size="sm" onClick={close}>{t("detailBack")}</Button>}>
         {asked && `${formatTicketNumber(asked.ticketNumber, asked.projectKey)} · `}{t("ticketMissing")}
       </Notice>}
     {ticket && props.overlay}
   </>;
-  if (inline) return <section id={props.role === "customer" ? "customer-ticket-detail" : "staff-ticket-detail"} tabIndex={-1} ref={panel} onKeyDown={event => {
+  if (inline) return <section id="staff-ticket-detail" tabIndex={-1} ref={panel} onKeyDown={event => {
     if (event.key === "Escape" && !event.defaultPrevented && !(event.target as Element).closest("[role=dialog], [role=alertdialog]")) {
       event.stopPropagation();
       close();
@@ -107,15 +101,4 @@ export function TicketDetailPanel(props: PanelProps) {
   </section>;
   return <Dialog open mobileFullScreen placement={props.focusMode ? "fullscreen" : "side"} onOpenChange={open => { if (!open) close(); }} title={reference ?? t("ticket")}
     actions={<>{reference && <TicketReferenceCopy iconOnly reference={reference} />}{tools}</>}>{content}</Dialog>;
-}
-
-function TicketListNotice({ inResults, archived }: { inResults?: boolean; archived: boolean }) {
-  const { t } = useI18n();
-  const [wasListed, setWasListed] = useState(inResults === true);
-  useEffect(() => { if (inResults) setWasListed(true); }, [inResults]);
-  const leftResults = wasListed && inResults === false;
-  // An archived Ticket shows its date and Restore, so there the news is for screen readers only.
-  return <p role="status" aria-live="polite" className={leftResults && !archived ? "text-xs text-muted-foreground" : "sr-only"}>
-    {leftResults && t(archived ? "detailArchivedOutsideResults" : "detailLeftResults")}
-  </p>;
 }

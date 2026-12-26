@@ -14,7 +14,7 @@ import type { Language } from "../../src/lib/language";
 import { addDays, bangkokDay, dayName, shortDay } from "../../shared/planned-day";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { expectAccessible } from "./a11y";
-import { baseURL, convex, copy, localIdentityAdmin, open, seed, suiteBrowser, workflowTest as test } from "./harness";
+import { baseURL, convex, copy, localIdentityAdmin, open, openDetailsPart, seed, suiteBrowser, workflowTest as test } from "./harness";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -101,7 +101,7 @@ async function flow(size: "computer" | "phone" | "small-th", language: Language,
     await expectAccessible(customer.page, "an issue with its planned day");
     await fits(customer.page);
     await shot(customer.page, `day-${size}-customer`);
-    await customer.page.getByRole("button", { name: copy(language, "detailHistory", {}, "customer"), exact: true }).click();
+    await openDetailsPart(customer.page, copy(language, "detailHistory", {}, "customer"));
     await customer.page.getByText(moved, { exact: true }).waitFor();
     await shot(customer.page, `day-${size}-customer-history`);
 

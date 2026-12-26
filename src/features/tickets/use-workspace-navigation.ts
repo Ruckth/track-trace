@@ -9,6 +9,8 @@ import {
 } from "@/app/workspace-search";
 
 export type { ListView } from "@/app/workspace-search";
+/** What a customer can open over the chat of an issue. */
+export type DetailSection = "details" | "media";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -19,6 +21,7 @@ declare module "@tanstack/react-router" {
     workspaceAskFromTicket?: string;
     workspaceStaffQueryId?: string;
     workspacePagePushed?: boolean;
+    workspaceSectionPushed?: boolean;
     /** The monthly report was opened from the list, so Back returns there. */
     workspaceReportPushed?: boolean;
   }
@@ -55,6 +58,7 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
     askPushed?: boolean;
     askFromTicket?: string;
     pagePushed?: boolean;
+    sectionPushed?: boolean;
     privateQuery?: string;
   }) => {
     const current = router.state.location;
@@ -81,6 +85,7 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
         options?.replace ? previous.workspaceTicketFromList : undefined : undefined,
       workspaceAskPushed: next.ask ? options?.askPushed || (options?.replace ? previous.workspaceAskPushed : undefined) : undefined,
       workspaceAskFromTicket: next.ask ? options?.askFromTicket ?? (options?.replace ? previous.workspaceAskFromTicket : undefined) : undefined,
+      workspaceSectionPushed: next.section ? options?.sectionPushed || (options?.replace ? previous.workspaceSectionPushed : undefined) : undefined,
       workspacePagePushed: next.page ? options?.pagePushed || (options?.replace ? previous.workspacePagePushed : undefined) : undefined,
     });
     return router.navigate({ to, search: to === APP_PATHS.staffLineSettings && previous.project === next.project
@@ -155,6 +160,12 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
         ...(newProject ? projectWorkspaceSearch(search, newProject.key, newProject.view) : search), ticket: id, section, ask: undefined, page: undefined, step: undefined,
       }), { replace: Boolean(ticket && !newProject), openedFromList: !ticket && !newProject }),
     changeTicket: (id: Id<"tickets">) => update(search => ({ ...search, ticket: id, section: undefined, ask: undefined, page: undefined, step: undefined }), { replace: true }),
+    /** Opens the details over the chat, so Back closes them first. */
+    openSection: (section: DetailSection) => update(search => search.section === section ? search : { ...search, section }, { sectionPushed: true }),
+    closeSection: () => {
+      if (location.state.workspaceSectionPushed) router.history.back();
+      else update(search => ({ ...search, section: undefined }), { replace: true });
+    },
     page: ticket ? search.page : undefined,
     /** The step of the page that a link named. */
     step: search.step,

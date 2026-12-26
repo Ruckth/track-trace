@@ -82,6 +82,13 @@ test("customer workflow links retain their search and media section, and old fil
   );
 });
 
+test("what lies over a customer's chat is in the address: its details, or the photos in them", () => {
+  for (const section of ["details", "media", "reply"] as const) {
+    assert.deepEqual(customerWorkspaceSearch(parseWorkspaceSearch(`?project=POS&ticket=abc123&section=${section}`)), { project: "POS", ticket: "abc123", section });
+  }
+  assert.equal(customerWorkspaceSearch(parseWorkspaceSearch("?ticket=abc123&section=history")).section, undefined);
+});
+
 test("customer links restore an open question set", () => {
   assert.deepEqual(customerWorkspaceSearch(parseWorkspaceSearch("?project=POS&ticket=abc123&ask=k57abc")), { project: "POS", ticket: "abc123", ask: "k57abc" });
   assert.equal(customerWorkspaceSearch({ ticket: "abc123", ask: "../x" }).ask, undefined);

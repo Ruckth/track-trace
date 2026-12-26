@@ -13,7 +13,7 @@ import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { outsideLine, TEMPLATE_SANDBOX, templateFormData } from "../../shared/ticket-pages";
 import { checkContent } from "../check-sample";
 import { expectAccessible } from "./a11y";
-import { answer, baseURL, convex, copy, fresh, open, openPart, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
+import { answer, baseURL, convex, copy, fresh, open, openDetailsPart, openPart, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
 import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
@@ -178,7 +178,7 @@ test("a customer sees no trace of a Result that only staff can open", async () =
     await closed.getByText(copy("en", "pageUnavailable", undefined, "customer")).waitFor();
     assert.equal(await page.getByText(title).count(), 0);
     await closed.getByRole("button", { name: copy("en", "closeDialog", undefined, "customer") }).click();
-    await openPart(detail, copy("en", "pagesTitle", undefined, "customer"));
+    await openDetailsPart(page, copy("en", "pagesTitle", undefined, "customer"));
     await detail.getByText(copy("en", "customerPagesHint", undefined, "customer")).waitFor();
     assert.equal(await detail.getByText(title).count(), 0);
     assert.equal(await page.locator("iframe").count(), 0);

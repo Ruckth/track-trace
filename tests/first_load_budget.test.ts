@@ -57,7 +57,8 @@ test("the first load of each screen stays within its budget", async () => {
   const main = firstLoad("src/app/app.tsx", new Set(first));
   const customer = firstLoad("src/app/customer-entry.tsx");
   const staff = firstLoad("src/app/staff-entry.tsx");
-  const issue = firstLoad("src/features/tickets/ticket-detail-content.tsx");
+  const issue = firstLoad("src/features/tickets/chat/customer-issue.tsx");
+  const ticket = firstLoad("src/features/tickets/ticket-detail-content.tsx");
   // Thai is the larger of the two.
   const thai = gzipSync(languageFile("th")).length;
   const added = (names: Set<string>) => gzipBytes([...names].filter(name => !main.has(name)));
@@ -75,7 +76,9 @@ test("the first load of each screen stays within its budget", async () => {
   };
   const onOpen = [/ticket-detail-content/, /answer-view/, /ticket-conversation/, /ticket-reply-form/, /src\/features\/tickets\/chat\//, /node_modules\/image-size\//];
   // Image sizes are read in the upload worker; opening a Ticket only needs the limit.
-  never(issue, "Ticket detail", [/node_modules\/image-size\//]);
+  never(ticket, "Ticket detail", [/node_modules\/image-size\//]);
+  // The photos, history and notes of an issue wait until somebody opens its details.
+  never(issue, "open issue", [/node_modules\/image-size\//, /issue-details/, /ticket-detail-content/, /ticket-conversation/, /media-viewer/, /@dnd-kit/]);
   // It runs before everything else, so the words, the router and the shared controls wait for the app.
   never(first, "first script", [/src\/lib\/i18n/, /-copy\.ts$(?<!start-copy\.ts)/, /src\/components\/(?!ui\/spinner-class)/, /src\/features\/.*\.tsx$/, /@tanstack/, /@base-ui/, /tailwind-merge/, /node_modules\/sonner\//]);
   never(main, "sign-in", [/node_modules\/zod\//, /customer-portal/, /staff-workspace/]);

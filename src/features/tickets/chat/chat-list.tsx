@@ -38,7 +38,8 @@ export function ChatList({ days, mine, opening, justSent = false, listRef, class
   const newest = justSent ? days.flatMap(day => day.items).filter(item => item.kind === "message" && item.entry.role === mine && !item.entry.open).at(-1)?.id : undefined;
   return <ol ref={listRef} className={cn("min-w-0", className)}>
     {days.map(day => <li key={day.start}>
-      <p data-slot="chat-day" className="flex justify-center pt-3"><span className="min-w-24 rounded-full border bg-background px-2.5 text-center text-xs font-semibold leading-5 text-muted-foreground">{dayName(day.start, language, copy)}</span></p>
+      {/* In a chat that scrolls by itself it stays in view. Over a message it shows only while the reader scrolls. */}
+      <p data-slot="chat-day" className="pointer-events-none flex justify-center pt-3 transition-opacity group-data-[slot=chat-scroll]/scroll:sticky group-data-[slot=chat-scroll]/scroll:-top-1.5 group-data-[slot=chat-scroll]/scroll:z-[1] data-[stuck]:opacity-0 group-data-[scrolling]/scroll:data-[stuck]:opacity-100"><span className="min-w-24 rounded-full border bg-background px-2.5 text-center text-xs font-semibold leading-5 text-muted-foreground">{dayName(day.start, language, copy)}</span></p>
       <ol>{day.items.map(item => item.kind === "message"
         ? <Message key={item.id} item={item} mine={mine} actions={actions} opening={item.entry.message ? undefined : opening} justSent={item.id === newest}
           chosen={chosen === item.id} onChoose={() => setChosen(before => before === item.id ? undefined : item.id)} />
@@ -56,7 +57,7 @@ function Progress({ line, mine }: { line: ProgressLine; mine: Side }) {
   const Icon = icons[line.word];
   const customer = mine === "customer";
   const text = { started: copy.teamStarted, fixed: copy.teamFixed, notFixed: customer ? copy.youNotFixed : copy.customerNotFixed, saidFixed: customer ? copy.youFixed : copy.customerFixed }[line.word];
-  return <li data-slot="chat-progress" className="flex items-start justify-center gap-1.5 pt-3 text-xs leading-5 text-muted-foreground">
+  return <li data-slot="chat-progress" data-place={line.id} className="flex items-start justify-center gap-1.5 pt-3 text-xs leading-5 text-muted-foreground">
     <Icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", line.word === "started" ? "text-primary" : line.word === "notFixed" ? "text-tone-amber" : "text-tone-emerald")} />
     <span>{text}{line.at !== undefined && <> · <time dateTime={new Date(line.at).toISOString()} title={formatDate(line.at)} className="whitespace-nowrap tabular-nums">{clockLabel(language, line.at)}</time></>}</span>
   </li>;

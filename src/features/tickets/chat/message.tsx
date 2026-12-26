@@ -49,7 +49,7 @@ export function Message({ item, mine, actions, chosen, onChoose, justSent, openi
   const slide = useSlide(reply);
   const text = message && !message.ask ? message.body : "";
 
-  return <li {...(message ? { "data-message-id": entry.id } : { "data-opening": "" })} tabIndex={-1} data-side={own ? "own" : "other"}
+  return <li {...(message ? { "data-message-id": entry.id } : { "data-opening": "" })} data-place={entry.id} tabIndex={-1} data-side={own ? "own" : "other"}
     className={cn("group/message flex min-w-0 flex-col rounded-md outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring", first ? "pt-2.5" : "pt-1", own ? "items-end" : "items-start")}>
     <span className={own || !first ? "sr-only" : "px-0.5 text-xs font-semibold leading-5"}>{author}</span>
     <div className={cn("flex w-full flex-wrap items-end gap-x-1.5 computer:flex-nowrap", own && "flex-row-reverse")}>

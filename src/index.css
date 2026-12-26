@@ -143,7 +143,7 @@
 
   @media (max-width: 639px) {
     /* What scrolls into view stops below the bar of an open Ticket. */
-    html:has(#customer-ticket-detail, #staff-ticket-detail) { scroll-padding-top: calc(var(--control) + .5rem); }
+    html:has(#staff-ticket-detail) { scroll-padding-top: calc(var(--control) + .5rem); }
     .dialog-body:has(> form > .composer-footer) { padding-bottom: 0; }
     .composer-footer { padding-bottom: calc(.75rem + env(safe-area-inset-bottom)); }
   }

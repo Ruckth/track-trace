@@ -311,9 +311,9 @@ const flows = {
     await hit(b("submitTicket"));
     await dialog().waitFor({ state: "hidden" });
     await page.getByRole("heading", { name: title, exact: true }).waitFor();
-    const reference = (await page.locator("#customer-ticket-detail nav").innerText()).match(/POS-\d+/)[0];
+    const reference = ref(await searchTitle(customer.token, title));
     finish();
-    await shot("confirmation", "The created Ticket opens at once, and a notice says that it was sent.");
+    await shot("confirmation", "The created Ticket opens at once as a chat, and one line says that it was sent.");
     obs.notes = { reference, decisionActivations: 2 };
     await hit(b("detailBack"));
     await page.locator("#customer-ticket-detail").waitFor({ state: "hidden" });
@@ -402,7 +402,10 @@ const flows = {
     await shot("your-turn");
     await hit(byRef(reference));
     await page.getByRole("heading", { name: fixture.waiting.title, exact: true }).waitFor();
-    await shot("detail-top");
+    await shot("chat");
+    await hit(page.locator("[data-issue-details]"));
+    await page.locator('[data-slot="chat-layer"]').waitFor();
+    await shot("details");
     const media = page.locator("summary").filter({ hasText: t("detailMedia", { count: 1 }) }).last();
     if (!await media.evaluate(summary => summary.parentElement.open)) await hit(media);
     const fileNote = page.getByText("This message appears after tapping Pay.", { exact: true }).last();
@@ -412,11 +415,12 @@ const flows = {
     }
     await scrollTo(fileNote);
     await shot("description-and-file-note");
-    const history = b("detailHistory");
+    const history = page.locator('[data-slot="chat-layer"] summary').filter({ hasText: t("detailHistory") });
     await hit(history);
-    await scrollTo(page.locator(`[id="${await history.getAttribute("aria-controls")}"] li`).last());
+    await scrollTo(history.locator("xpath=..").locator("li").last());
     await shot("expanded-history");
     finish();
+    await hit(page.locator('[data-slot="chat-layer"] button').first());
     await hit(detailBack());
     await byRef(reference).waitFor();
     await shot("close-focus-return");

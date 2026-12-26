@@ -27,13 +27,11 @@ import { planWaits, staffTicketActions } from "@/lib/staff-ticket-queue";
 import { type Annotation, isActiveAnnotation, type Ticket, type TicketStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
-import { customerTicketState } from "../../../shared/ticket-state";
 import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";
 import { TicketAssignment, TicketAssignmentButton } from "@/features/routing/ticket-assignment";
 import type { AvailableMessageEvidence } from "./chat/message-evidence";
-import { LinkedText, MessageText } from "./chat/message-text";
+import { LinkedText } from "./chat/message-text";
 import { TicketConversation } from "./ticket-conversation";
-import { customerStateKeys, customerStateMark } from "./customer-ticket-row";
 import { ClosingLines } from "./closing-lines";
 import { LastChange } from "./last-change-line";
 import { DetailEdit } from "./ticket-detail-edit";
@@ -49,12 +47,10 @@ import { formatRelativeTime } from "@/lib/relative-time";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { bangkokDay, shortDay } from "../../../shared/planned-day";
 import { TicketDayEdit, type DayEditHandle } from "./ticket-day-edit";
-import { TicketPlanned } from "./ticket-planned";
 import { useMinute } from "@/lib/use-minute";
 import type { PanelProps } from "./ticket-detail-panel";
 import { useNewestPage } from "@/features/pages/adapters/pages";
 import { PageAhead } from "@/features/pages/page-ahead";
-import { IssueAsks } from "@/features/questions/issue-asks";
 import { StaffAsks } from "@/features/questions/staff-asks";
 import { StaffTicketRead } from "./staff-ticket-read";
 import { urgencyBand } from "@/lib/urgency-score";
@@ -74,7 +70,6 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
   const stepCopy = useStepCopy();
   const today = bangkokDay(useMinute());
   const [planning, setPlanning] = useState(false);
-  const staff = props.role === "staff";
   const archived = ticket.lifecycle === "archived";
   const number = formatTicketNumber(ticket.ticketNumber, ticket.projectKey);
   const primary = staffTicketActions[ticket.status];
@@ -105,8 +100,8 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
   const dayButton = useRef<HTMLButtonElement>(null);
   const dayForm = useRef<DayEditHandle>(null);
   // Opened to write to a quiet chat. Once the cursor is there, a later change does not pull it back.
-  const [replyWanted, setReplyWanted] = useState(staff && initialSection === "reply");
-  useEffect(() => { if (staff && initialSection === "reply") setReplyWanted(true); }, [staff, initialSection]);
+  const [replyWanted, setReplyWanted] = useState(initialSection === "reply");
+  useEffect(() => { if (initialSection === "reply") setReplyWanted(true); }, [initialSection]);
   const replyDraft = useTicketReplyDraft(ticket._id, ticket.projectId);
   const quoteUnlocked = useSyncExternalStore(replyDraft.subscribe, replyDraft.canQuote);
   // An archived Ticket opens no pages.
@@ -177,7 +172,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
   }
 
   async function changeLifecycle() {
-    if (props.role !== "staff" || busy) return;
+    if (busy) return;
     setBusy(true);
     setError("");
     let done = false;
@@ -198,18 +193,16 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
     if (done && !props.inline) onClose();
   }
 
-  const numbered = (text: string) => <DescriptionWithTags text={text} annotations={annotations} onFocus={focusPin} renderText={part => <LinkedText text={part} />} />;
   const description = <>
     <TicketTagList tags={ticket.tags} />
-    {archived && !staff && <p className="text-sm font-medium">{t("archivedOn", { date: formatDate(ticket.archivedAt ?? ticket.updatedAt) })}</p>}
-    {staff && edit === "content" ? null : ticket.description ? staff ? numbered(ticket.description) : <MessageText text={ticket.description} render={numbered} />
+    {edit === "content" ? null : ticket.description ? <DescriptionWithTags text={ticket.description} annotations={annotations} onFocus={focusPin} renderText={part => <LinkedText text={part} />} />
       // Files can say it all, so only a Ticket with neither is called empty.
       : !ticket.media.length && <p className="text-sm text-muted-foreground">{t("noDescription")}</p>}
     {!!ticket.filesMissed && <p className="flex items-center gap-1 text-xs text-muted-foreground"><Paperclip aria-hidden className="size-3.5" />{missedCopy.filesMissed(ticket.filesMissed)}</p>}
   </>;
 
   // Only an issue with something written down in LINE asks for it.
-  const agreement = ticket.agreed && <TicketAgreement key={ticket._id} ticketId={ticket._id} reference={number} staff={staff} canChange={!archived}
+  const agreement = ticket.agreed && <TicketAgreement key={ticket._id} ticketId={ticket._id} reference={number} staff canChange={!archived}
     returnFocus={() => document.getElementById(props.heading)} />;
 
   const urgencyText = ticket.urgencyScore === undefined ? explorerCopy.bands.unscored
@@ -225,11 +218,11 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
     <CalendarDays aria-hidden />{day === undefined ? staffCopy.setDay : (passed ? staffCopy.wasDue : staffCopy.readyOn)(shortDay(day, language))}
   </Button>;
   const moveOn = () => {
-    if (props.role !== "staff" || props.statusBusy) return;
+    if (props.statusBusy) return;
     statusPressed.current = true;
     props.onMove(ticket._id, primary.status);
   };
-  const facts = props.role === "staff" && (archived ? <>
+  const facts = archived ? <>
     <span className="me-2 inline-flex min-h-control-sm items-center gap-1.5 text-control font-medium"><Archive aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       {t("archivedOn", { date: formatDate(ticket.archivedAt ?? ticket.updatedAt) })}</span>
     <TicketStatusMark status={ticket.status} />
@@ -250,7 +243,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
     {urgencyControl}
     {dayControl}
     <TicketAssignmentButton ticket={ticket} open={assigning} onToggle={() => setAssigning(!assigning)} />
-  </>);
+  </>;
 
   // A full-screen dialog on a phone leaves room to scroll the last action above a notice; the pages have their own.
   return <div className={cn("min-w-0 space-y-2.5 [overflow-wrap:anywhere]", !props.inline && "max-sm:pb-20")}>
@@ -258,35 +251,29 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
       <h2 id={props.heading} tabIndex={-1} className="min-w-0 flex-1 text-lg font-semibold leading-6 tracking-tight">{ticket.title}</h2>
       {/* A 44 px button overlaps the space around this 24 px line instead of stretching it. */}
       {!archived && edit !== "content" && <div className="flex h-6 shrink-0 items-center">
-        <IconButton size="sm" className="text-muted-foreground" ref={editButton} onClick={() => void changeEdit("content")} label={t(staff ? "edit" : "editTicket")}><Pencil /></IconButton>
+        <IconButton size="sm" className="text-muted-foreground" ref={editButton} onClick={() => void changeEdit("content")} label={t("edit")}><Pencil /></IconButton>
       </div>}
     </header>
-    {staff ? <TicketOpened ticket={ticket} /> : <TicketPlanned ticket={ticket} />}
-    {!archived && edit === "content" && <DetailEdit item={ticket} staff={staff} operations={operations} onClose={finishEdit} />}
-    {props.role === "staff" ? <>
-      {!archived && <StaffTicketRead key={ticket._id} id={ticket._id} />}
-      <StaffAsks ticket={ticket} facts={facts} lastChange={!archived && <LastChange ticket={ticket} returnFocus={() => document.getElementById(props.heading)} />}>
-        {!archived && props.statusRecovery}
-        {!archived && edit === "urgency" && <TicketUrgencyEdit ref={urgencyForm} item={ticket} operations={operations} onClose={finishEdit} />}
-        {!archived && !done && edit === "day" && <TicketDayEdit ref={dayForm} item={ticket} operations={operations} onClose={finishEdit} />}
-        <TicketAssignment ticket={ticket} open={assigning} />
-        {/* What was done the last time is read before anything else, so nobody has to look for it. */}
-        {!!ticket.cameBack && !done && !archived && <ClosingLines ticketId={ticket._id} labels={staffCopy} last={language === "th" ? "ครั้งก่อน" : "Last time"} />}
-        <div className="space-y-1.5">{description}</div>
-        {agreement}
-        {ticket.status === "done" && !archived && <ClosingLines ticketId={ticket._id} labels={staffCopy} />}
-      </StaffAsks>
-      {(ticket.steps || planning) && <Suspense fallback={<Loading rows={1} />}><TicketSteps ticket={ticket} /></Suspense>}
-      {archived ? <div className="space-y-1">
-        <Button disabled={busy} onClick={changeLifecycle}><RotateCcw />{busy ? staffCopy.restoring : t("restore")}</Button>
-        {error && <Notice>{error}</Notice>}
-      </div> : <TicketConversation ticket={ticket} role="staff" onOpenPage={openPage} onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest}
-        focusReply={replyWanted} onReplyFocused={() => setReplyWanted(false)} />}
-    </> : <>
-      {!archived && props.onOpenAsk && <IssueAsks ticket={ticket} onOpenAsk={props.onOpenAsk} onSeeChange={newest?.template === "result" ? () => openPage?.(newest.pageId) : undefined} />}
-      <TicketConversation ticket={ticket} role="customer" onOpenPage={openPage} onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest}
-        onOpenAsk={props.onOpenAsk} focusReply={props.focusReply} onReplyFocused={props.onReplyFocused}>{description}{agreement}</TicketConversation>
-    </>}
+    <TicketOpened ticket={ticket} />
+    {!archived && edit === "content" && <DetailEdit item={ticket} staff operations={operations} onClose={finishEdit} />}
+    {!archived && <StaffTicketRead key={ticket._id} id={ticket._id} />}
+    <StaffAsks ticket={ticket} facts={facts} lastChange={!archived && <LastChange ticket={ticket} returnFocus={() => document.getElementById(props.heading)} />}>
+      {!archived && props.statusRecovery}
+      {!archived && edit === "urgency" && <TicketUrgencyEdit ref={urgencyForm} item={ticket} operations={operations} onClose={finishEdit} />}
+      {!archived && !done && edit === "day" && <TicketDayEdit ref={dayForm} item={ticket} operations={operations} onClose={finishEdit} />}
+      <TicketAssignment ticket={ticket} open={assigning} />
+      {/* What was done the last time is read before anything else, so nobody has to look for it. */}
+      {!!ticket.cameBack && !done && !archived && <ClosingLines ticketId={ticket._id} labels={staffCopy} last={language === "th" ? "ครั้งก่อน" : "Last time"} />}
+      <div className="space-y-1.5">{description}</div>
+      {agreement}
+      {ticket.status === "done" && !archived && <ClosingLines ticketId={ticket._id} labels={staffCopy} />}
+    </StaffAsks>
+    {(ticket.steps || planning) && <Suspense fallback={<Loading rows={1} />}><TicketSteps ticket={ticket} /></Suspense>}
+    {archived ? <div className="space-y-1">
+      <Button disabled={busy} onClick={changeLifecycle}><RotateCcw />{busy ? staffCopy.restoring : t("restore")}</Button>
+      {error && <Notice>{error}</Notice>}
+    </div> : <TicketConversation ticket={ticket} onOpenPage={openPage} onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest}
+      focusReply={replyWanted} onReplyFocused={() => setReplyWanted(false)} />}
     <div className="border-t pt-1.5">
       {ticket.media.length > 0 && <Disclosure summaryRef={mediaButton} icon={<Paperclip aria-hidden />} title={t("detailMedia", { count: ticket.media.length })}
         aside={!mediaOpen && <>
@@ -316,53 +303,28 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
         </>}
       </Disclosure>}
       <DisclosureRow className="-mx-2" parts={[
-        { id: "pages", title: t("pagesTitle"), icon: <FileCode2 aria-hidden />, content: <div className="px-2"><Suspense fallback={<Loading />}><TicketPages ticket={ticket} staff={staff} onOpenPage={props.onOpenPage} /></Suspense></div> },
+        { id: "pages", title: t("pagesTitle"), icon: <FileCode2 aria-hidden />, content: <div className="px-2"><Suspense fallback={<Loading />}><TicketPages ticket={ticket} staff onOpenPage={props.onOpenPage} /></Suspense></div> },
         { id: "history", title: t("detailHistory"), icon: <History aria-hidden />, content: <div className="px-2">
-          <TicketHistory key={ticket._id} id={ticket._id} staff={staff} agreed={ticket.agreed} origin={ticket.origin} createdAt={ticket.createdAt} />
+          <TicketHistory key={ticket._id} id={ticket._id} staff agreed={ticket.agreed} origin={ticket.origin} createdAt={ticket.createdAt} />
         </div> },
-        ...(archived || !staff ? [] : [{ id: "more", title: t("detailActions"), icon: <Ellipsis aria-hidden />, content: <div className="space-y-3 px-2">
+        ...(archived ? [] : [{ id: "more", title: t("detailActions"), icon: <Ellipsis aria-hidden />, content: <div className="space-y-3 px-2">
           <Disclosure lazy title={t("ticketTags")}><TicketTagEditor item={ticket} /></Disclosure>
           <Button type="button" variant="outline" disabled={busy} className="text-destructive" onClick={() => setConfirming(true)}>{t("archiveAction")}</Button>
           {error && <Notice>{error}</Notice>}
         </div> }]),
       ]}>
-        {staff && !archived && !ticket.steps && !planning && ticket.status !== "done" && <Button type="button" variant="ghost" size="sm" className="text-muted-foreground"
+        {!archived && !ticket.steps && !planning && ticket.status !== "done" && <Button type="button" variant="ghost" size="sm" className="text-muted-foreground"
           hint={stepCopy.addSteps} onClick={() => setPlanning(true)}><ListPlus aria-hidden />{stepCopy.steps}</Button>}
-        {props.role === "customer" && !archived && <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" busy={busy} disabled={edit === "content"} onClick={() => {
-          const request = () => {
-            if (busy) return;
-            setBusy(true);
-            void props.onArchiveRequest(ticket).finally(() => setBusy(false));
-          };
-          if (viewer.current) viewer.current.requestClose(request);
-          else request();
-        }}><Archive aria-hidden />{t("archiveAction")}</Button>}
       </DisclosureRow>
     </div>
     {newest && <PageAhead key={newest.pageId} ticketId={ticket._id} pageId={newest.pageId} />}
-    {staff && <AlertDialog open={confirming} onOpenChange={setConfirming} title={staffCopy.archiveTitle(number)}
+    <AlertDialog open={confirming} onOpenChange={setConfirming} title={staffCopy.archiveTitle(number)}
       description={t("archiveConfirm")} confirmLabel={t("archiveAction")}
       onConfirm={() => {
         if (viewer.current) viewer.current.requestClose(() => { void changeLifecycle(); });
         else void changeLifecycle();
-      }} />}
+      }} />
   </div>;
-}
-
-/** What the state means for the customer, in the words of their list. It belongs to the title bar and arrives with the Ticket. */
-export function CustomerStatus({ ticket }: { ticket: Ticket }) {
-  const { t } = useI18n();
-  const state = customerTicketState(ticket);
-  // Sent, being worked on, fixed: the bar shows how far it is, the words beside it say what to do.
-  const reached = ticket.status === "done" ? 3 : ticket.status === "new" ? 1 : 2;
-  return <span className="inline-flex min-w-0 items-center gap-2">
-    <span aria-hidden data-slot="state-bar" className={cn("flex gap-0.5 max-[359px]:hidden", reached === 3 ? "text-tone-emerald" : "text-primary")}>
-      {[1, 2, 3].map(step => <span key={step} className={cn("h-1.5 w-4 rounded-full forced-colors:[forced-color-adjust:none]",
-        step <= reached ? "bg-current forced-colors:bg-[Highlight]" : "bg-muted-foreground/25 forced-colors:bg-[GrayText]")} />)}
-    </span>
-    {state === "your_turn" ? <Chip tone="primary" icon={MessageCircleQuestion}>{t(customerStateKeys[state])}</Chip>
-      : <TicketStatusMark status={customerStateMark(state, ticket.status)} label={t(customerStateKeys[state])} />}
-  </span>;
 }
 
 /** Who opened the Ticket and how long ago, and whether the customer had the last word. The exact dates are in its history. */

@@ -127,6 +127,25 @@ declare global { interface Window { draftStats: DraftStats } }
 export function disclosure(scope: Page | Locator, title: string, { open = false } = {}) {
   return scope.locator(open ? "details[open] > summary" : "summary").filter({ hasText: new RegExp(`^\\s*${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) });
 }
+/** The details over the chat of a customer's issue; opens them when they are closed. */
+export async function openDetails(page: Page) {
+  const details = page.locator('[data-slot="chat-layer"]');
+  if (!await details.count()) await page.locator("[data-issue-details]").click();
+  await details.waitFor();
+  return details;
+}
+/** Opens a part of those details by its title and returns it. */
+export async function openDetailsPart(page: Page, title: string) {
+  const details = await openDetails(page);
+  const summary = disclosure(details, title);
+  await summary.click();
+  return summary.locator("xpath=..");
+}
+export async function closeDetails(page: Page) {
+  const details = page.locator('[data-slot="chat-layer"]');
+  await details.locator("button").first().click();
+  await details.waitFor({ state: "detached" });
+}
 /** Opens a part of a shared DisclosureRow by its title and returns what it shows. */
 export async function openPart(scope: Page | Locator, title: string) {
   const button = scope.getByRole("button", { name: title, exact: true });
