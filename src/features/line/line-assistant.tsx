@@ -49,11 +49,14 @@ function useLineAiTask() {
 
 type Settings = NonNullable<ReturnType<typeof useLineAiSettings>>;
 
+/** The approved models that may answer, with what 1,000 messages cost in the first trial (docs/line-bots.md). */
+const answeringModels = { luna: { name: "Luna", cost: "$0.14" }, haiku: { name: "Haiku", cost: "$0.26" } };
+
 export function LineAiSetup({ projectId, settings, owner }: {
   projectId: ProjectSummary["_id"]; settings: Settings; owner: boolean;
 }) {
   const copy = useLineCopy();
-  const { testAndSave, disable, setPaused } = useLineAiSetupActions();
+  const { testAndSave, disable, setPaused, setChoiceModel } = useLineAiSetupActions();
   const connection = settings.connection;
   const [provider, setProvider] = useState<Provider>(settings.connection?.provider ?? "gemini");
   const { busy, error, run } = useLineAiTask();
@@ -83,6 +86,14 @@ export function LineAiSetup({ projectId, settings, owner }: {
       {providerNames[connection.provider]} · {connection.model} · ••••{connection.keyHint}
     </p>}
     {settings.answersError && <p className="text-sm text-muted-foreground">{copy.answerFailed(settings.answersError)}</p>}
+    {connection?.keyHint && connection.choiceModel && <Field label={copy.answeringModel}>
+      <Select value={connection.choiceModel} disabled={!owner || busy} onChange={event => {
+        const model = event.target.value as keyof typeof answeringModels;
+        void run(async () => { await setChoiceModel({ projectId, model }); toast.success(copy.modelSaved); });
+      }}>
+        {Object.entries(answeringModels).map(([value, { name, cost }]) => <option key={value} value={value}>{name} · {copy.modelCost(cost)}</option>)}
+      </Select>
+    </Field>}
     {owner && <form className="grid gap-3" onSubmit={submit}>
       <Field label={copy.provider}>
         <Select value={provider}

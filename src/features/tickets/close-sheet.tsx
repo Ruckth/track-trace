@@ -1,18 +1,21 @@
 import { Component, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { MessageCircle, Send } from "lucide-react";
+import { MessageCircle, Send, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogFooter } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
+import { useCopy } from "@/lib/i18n";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { useStepCopy } from "@/lib/step-copy";
-import { useTicketLineChat } from "./adapters/line";
+import { useDraftClosing, useDraftOffered, useTicketLineChat } from "./adapters/line";
+import { closeDraftCopy } from "./close-draft-copy";
 import { ClosePhotos } from "./close-photos";
 import { CLOSING_LIMIT, type Closing } from "../../../shared/ticket-closing";
 import type { ClosingDraft, CloseRequest } from "./use-close-sheet";
 
 type Line = "problem" | "changed" | "todo";
+const LINES: Line[] = ["problem", "changed", "todo"];
 
 /** A backend one release behind has no photos to offer, and closing still works. */
 class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -46,6 +49,26 @@ class OrSay extends Component<{ words: string; children: ReactNode }, { failed: 
   render() { return this.state.failed ? <Who>{this.props.words}</Who> : this.props.children; }
 }
 
+/** Asks the AI for the lines that are still empty. Nothing is asked until it is pressed, and nothing is sent by it. */
+function Draft({ ticketId, full, onLines }: { ticketId: CloseRequest["ticketId"]; full: boolean; onLines: (lines: Record<Line, string>) => boolean }) {
+  const offered = useDraftOffered(ticketId), draft = useDraftClosing(), copy = useCopy(closeDraftCopy);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<string>();
+  if (!offered) return null;
+  async function ask() {
+    setBusy(true);
+    setSaid(undefined);
+    const answer = await draft({ ticketId }).catch(() => ({ state: "failed" as const }));
+    setBusy(false);
+    if (answer.state !== "drafted") setSaid(copy[answer.state]);
+    else if (!onLines(answer.lines)) setSaid(copy.nothing);
+  }
+  return <div className="flex flex-wrap items-center gap-2">
+    <Button type="button" size="sm" variant="outline" busy={busy} disabled={full} onClick={() => void ask()}><Sparkles aria-hidden />{copy.draft}</Button>
+    <p role="status" className="text-xs text-muted-foreground">{said}</p>
+  </div>;
+}
+
 /** The one question before a Ticket that somebody outside sees is resolved: what was fixed, and what is still open. */
 export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel }: {
   open: boolean; request: CloseRequest; initial: ClosingDraft;
@@ -57,6 +80,9 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
   const copy = useStaffCopy(), stepCopy = useStepCopy();
   const { ticketId, reference, unanswered, left, hasCustomer } = request;
   const [draft, setDraft] = useState(initial);
+  // What is in the fields when an answer arrives, which can be later than the last render.
+  const latest = useRef(initial), shown = useRef(open);
+  shown.current = open;
   const problem = useRef<HTMLInputElement>(null), changed = useRef<HTMLInputElement>(null), todo = useRef<HTMLInputElement>(null);
   const only = useRef<HTMLButtonElement>(null);
   // A keyboard that opens by itself would cover "Close only".
@@ -64,9 +90,16 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
   const ready = Boolean(draft.problem.trim() && draft.changed.trim());
 
   function change(part: Partial<ClosingDraft>) {
-    const next = { ...draft, ...part };
+    const next = latest.current = { ...latest.current, ...part };
     setDraft(next);
     onDraft(next);
+  }
+  /** Only empty lines are filled, so no word of staff's is replaced. False: there was nothing to put anywhere. */
+  function fill(lines: Record<Line, string>) {
+    if (!shown.current) return true;
+    const empty = LINES.filter(key => lines[key] && !latest.current[key].trim());
+    if (empty.length) change(Object.fromEntries(empty.map(key => [key, lines[key]])));
+    return empty.length > 0;
   }
   const type = (key: Line, value: string) => change({ [key]: oneLine(value) });
   /** Enter walks down the fields and sends from the last one. */
@@ -93,6 +126,7 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
       </Notice>}
       {/* Above the fields: who reads decides what to write. */}
       <OrSay words={copy.closeUnknown}><Readers ticketId={ticketId} hasCustomer={hasCustomer} /></OrSay>
+      <Quiet><Draft ticketId={ticketId} full={LINES.every(key => draft[key].trim())} onLines={fill} /></Quiet>
       <Field label={copy.closingProblem}>{field("problem", problem, changed)}</Field>
       <Field label={copy.closingChanged}>{field("changed", changed, todo)}</Field>
       <Field label={copy.closingTodo} hint={copy.closingOptional}>{field("todo", todo)}</Field>
