@@ -18,12 +18,14 @@ import { TicketError } from "../../shared/ticket-errors";
 import { validateTicketText } from "../../shared/ticket-state";
 import { normalizeRequestId } from "../../convex/ticket_requests";
 import type { Deployment } from "./deployment";
-import { validated } from "./errors";
+import { internalError, validated } from "./errors";
 import { defaultDeps } from "./environment";
 import { callWithKey, ticketKey } from "./key";
 import { classifyRemoteError, executeTicketCommand, type LiveTicketCommand, type RunTrace, type TicketCliDeps } from "./run";
 import type { attachmentOutput, createOutput, dryRunOutput, pageListOutput, pagePublishOutput, pageRevokeOutput, pageShareOutput } from "./output";
 import { TicketSessions } from "./session";
+import type { StudyInput } from "../../shared/ticket-study";
+import { requireNoOpenStudy } from "./study-folder";
 
 export type * from "../../shared/ticket-agent";
 export { TicketError } from "../../shared/ticket-errors";
@@ -53,6 +55,7 @@ export class TicketClient extends AgentTickets {
   protected async send<K extends AgentCall>(name: K, args: AgentArgs<K>): Promise<AgentResult<K>> {
     const call = AGENT_FUNCTIONS[name] as unknown as (http: ConvexHttpClient, args: AgentArgs<K>) => Promise<AgentResult<K>>;
     try {
+      if (name === "change") requireNoOpenStudy(this.deps.studies, this.deps.now());
       const key = ticketKey(this.deps.env);
       if (key) return await callWithKey(this.deps, this.deployment, key, name, args);
       try {
@@ -93,6 +96,25 @@ export class TicketClient extends AgentTickets {
 
   async revokePage(ref: string, pageId: string) {
     return await this.command<ReturnType<typeof pageRevokeOutput>>({ kind: "pageRevoke", deployment: this.deployment, ref: ticketRef(ref), pageId });
+  }
+
+  /** Where this checkout keeps its studies, and the time that decides which are open. */
+  get studyPlace() {
+    if (this.deps.studies === undefined) throw internalError("This client has no folder for studies.");
+    return { folder: this.deps.studies, now: this.deps.now() };
+  }
+
+  /**
+   * Puts many Tickets into files, each for one cheap sub agent that the caller
+   * starts. No Ticket changes from this checkout until `studied` answered.
+   */
+  async study(question?: string, input: StudyInput = {}) {
+    return await (await import("./study")).startStudy(this, question, input, this.studyPlace);
+  }
+
+  /** The checked answer of a study, or which file still needs a sub agent. */
+  async studied(id?: string, options: { partial?: boolean; join?: boolean } = {}) {
+    return (await import("./study")).readStudy(id, options, this.studyPlace);
   }
 
   private creation(input: CreateInput, dryRun: boolean): LiveTicketCommand {
