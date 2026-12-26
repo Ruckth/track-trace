@@ -1,5 +1,5 @@
 import { requireLocalFixtures } from "../local_fixtures";
-import { checkLineChoice, lineChoiceSchema, type LineChoice, type LineChoiceInput } from "../../shared/line-choice";
+import { agreedChoice, checkLineChoice, lineChoiceSchema, needsSecondLook, type LineChoice, type LineChoiceInput } from "../../shared/line-choice";
 import { parseTicketReference } from "../../shared/ticket-numbers";
 import { MAX_TITLE_LENGTH } from "../../shared/ticket-state";
 
@@ -10,7 +10,8 @@ import { MAX_TITLE_LENGTH } from "../../shared/ticket-state";
  * never include provider bodies or customer content.
  *
  * A second fixed request, `askLineChoice`, lets the bot act on one message by
- * itself. It may be made only with the approved models in `lineChoiceModels`.
+ * itself. The app calls `chooseForLine`, which asks again before anything is
+ * done. It may be made only with the approved models in `lineChoiceModels`.
  *
  * Contracts (checked 2026-11-25, Gemini and OpenRouter models 2026-12-26):
  * - Gemini generateContent: https://ai.google.dev/api/generate-content,
@@ -49,7 +50,7 @@ export const localLineAiFixtureKey = "local-line-ai-fixture-key";
 export const lineAiLimits = {
   textChars: 8_000, files: 2, fileBytes: 8 * 1024 * 1024, totalBytes: 8 * 1024 * 1024,
   // Thinking counts toward outputTokens, and an answer cut off there is refused.
-  responseBytes: 256 * 1024, timeoutMs: 45_000, outputTokens: 16_384,
+  responseBytes: 256 * 1024, timeoutMs: 45_000, choiceTimeoutMs: 20_000, outputTokens: 16_384,
   titleChars: MAX_TITLE_LENGTH, descriptionChars: 2_000, replyChars: 500, evidenceItems: 5, evidenceChars: 200,
 } as const;
 
@@ -331,11 +332,12 @@ export async function scanLineRequest(connection: LineAiConnection, input: LineA
 }
 
 /** One POST to a provider. Every way it can go wrong becomes a stable code. */
-async function send<T>(url: string, headers: Record<string, string>, body: object, transport: typeof fetch, read: (body: Json) => T): Promise<T> {
+async function send<T>(url: string, headers: Record<string, string>, body: object, transport: typeof fetch, read: (body: Json) => T,
+  timeoutMs: number = lineAiLimits.timeoutMs): Promise<T> {
   try {
     const response = await transport(url, {
       method: "POST", headers, body: JSON.stringify(body), redirect: "error",
-      signal: AbortSignal.timeout(lineAiLimits.timeoutMs),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) {
       await response.body?.cancel();
@@ -418,8 +420,17 @@ export async function askLineChoice(connection: { model: LineChoiceModel; apiKey
       { role: "system", content: choiceInstructions },
       { role: "user", content: prepared.files.length ? [...prepared.files.map(openRouterFile), { type: "text", text: words }] : words },
     ],
-  }, transport, body => answerText("openrouter", body));
+  }, transport, body => answerText("openrouter", body), lineAiLimits.choiceTimeoutMs);
   return checkLineChoice(answer, input);
+}
+
+/**
+ * What the bot may do about one message. A choice that would write on a Ticket or erase the message is
+ * asked for twice; when the answers differ, a person looks. Both fit in one lease and one reply token.
+ */
+export async function chooseForLine(...asked: Parameters<typeof askLineChoice>): Promise<LineChoice> {
+  const first = await askLineChoice(...asked);
+  return needsSecondLook(first) ? agreedChoice(first, await askLineChoice(...asked)) : first;
 }
 
 const syntheticPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";

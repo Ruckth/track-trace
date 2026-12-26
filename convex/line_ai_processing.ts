@@ -2,7 +2,7 @@ import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import { createLine } from "./adapters/line";
 import { validateLineAttachment } from "./adapters/line_attachment";
-import { askLineChoice, lineAiLimits, lineAiModels, lineChoiceModel, scanLineRequest, type LineAiFile } from "./adapters/line_ai_provider";
+import { chooseForLine, lineAiLimits, lineAiModels, lineChoiceModel, scanLineRequest, type LineAiFile } from "./adapters/line_ai_provider";
 import { actOnChoice, asReply, choiceInput, settle } from "./domain/line_act";
 import { assistantEnrollment } from "./domain/line_ai_review";
 import { lineAiReleaseEnabled, openLineAiKey } from "./domain/line_ai_settings";
@@ -246,7 +246,7 @@ export const process = internalJobAction({
           suggestion = await scanLineRequest({ provider: connection.provider, model: lineAiModels[connection.provider], apiKey },
             { text: row.text, files });
         } else {
-          choice = await askLineChoice({ model: lineChoiceModel(connection.provider)!, apiKey }, authorization, files);
+          choice = await chooseForLine({ model: lineChoiceModel(connection.provider)!, apiKey }, authorization, files);
         }
       }
     } catch (error) {

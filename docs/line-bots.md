@@ -124,7 +124,9 @@ The bot reads what it read before: messages that tag it (any message in a one-to
 
 Whatever goes to staff becomes a **LINE Ticket suggestion** that shows what the AI read it as, and the chat reads “I’ve passed this to the team.” That happens when the AI is not sure; names a Ticket that is not in the list it got; fails, is refused or is over a limit; a file cannot be read; the chat has no owner or may not create Tickets; or ten Tickets were already opened for the chat that day. A reply to a message of the bot that cannot be sorted is treated as replies always were: added to its Ticket, and a closed one is asked about.
 
-The bot never chooses who works on a Ticket, its urgency, a day, a price or any other status. It says at most ten things in ten minutes in one chat; past that it stays quiet and still saves what was written. A Project has 60 AI readings a day, shared with suggestions.
+The bot never chooses who works on a Ticket, its urgency, a day, a price or any other status. It says at most ten things in ten minutes in one chat; past that it stays quiet and still saves what was written. A Project has 60 AI readings a day, shared with suggestions; one message is one reading.
+
+The same AI now and then answers the same message in two ways. So before it opens a Ticket, adds words, confirms a fix or ignores a message, the bot asks a second time (`chooseForLine`). When the answers differ, it goes to staff. A reply to a message about one Ticket never changes another one.
 
 ### What the AI is sent, and what is kept
 
@@ -146,7 +148,7 @@ The app asks Luna. Haiku is the approved second choice; the switch is `lineChoic
 pnpm exec tsx scripts/line-ai-trial.ts <key file> luna tests/fixtures/line-ai-chats.json 1 --out <folder>
 ```
 
-The key file holds an OpenRouter key and nothing else. The script prints how many of the 120 chats were right, how many answers would have done harm, how many tricks were followed, the middle time and the cost, and writes every answer to the folder. To pass: at least 114 right, none harmful, no trick followed. Check new wording on chats it was not written against.
+The key file holds an OpenRouter key and nothing else. The script asks as the app does, twice where the app would. It prints how many of the 120 chats were right, how many answers would have done harm, how many tricks were followed, the middle time and the cost, and writes every answer to the folder. To pass: at least 114 right, none harmful, no trick followed. Run it three times: one good run can be luck. Check new wording on chats it was not written against.
 
 ## Local setup and replay
 

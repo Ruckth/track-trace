@@ -10,7 +10,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { askLineChoice, lineChoiceModels, type LineChoiceModel } from "../convex/adapters/line_ai_provider";
+import { chooseForLine, lineChoiceModels, type LineChoiceModel } from "../convex/adapters/line_ai_provider";
 import type { LineChoice, LineChoiceIssue } from "../shared/line-choice";
 
 type Want = { unsure?: boolean; intent?: string; ref?: string | null; answerId?: string | null; period?: string | null };
@@ -51,7 +51,7 @@ export async function runTrial(chats: TrialChat[], connection: { model: LineChoi
     for (let tries = 0; ; tries++) {
       const started = Date.now();
       try {
-        const answer = await askLineChoice(connection, input, [], counting);
+        const answer = await chooseForLine(connection, input, [], counting);
         return { id: chat.id, trick: chat.trick, ...score(chat, answer), answer, cost, ms: Date.now() - started };
       } catch (error) {
         const code = error instanceof Error ? error.message : "UNKNOWN";

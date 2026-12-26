@@ -67,6 +67,21 @@ test("an answer that is not in the lists, or cannot be that intent, is never sur
   }
 });
 
+test("a reply to a message about one issue never changes another", () => {
+  const input: LineChoiceInput = {
+    text: "x", replyTo: "POS-0001", files: 0, answers: [],
+    issues: [{ ref: "POS-0001", title: "One", status: "your_turn" }, { ref: "POS-0002", title: "Two", status: "open" }, { ref: "POS-0003", title: "Three", status: "fixed", fixedDaysAgo: 1 }],
+  };
+  const sure = (part: object) => checkLineChoice(JSON.stringify(full(part)), input).sure;
+  for (const part of [{ intent: "add", ref: "POS-0002" }, { intent: "works", ref: "POS-0002" }, { intent: "again", ref: "POS-0003" }]) {
+    assert.equal(sure(part), false, JSON.stringify(part));
+  }
+  // Its own issue, a new problem, and a question about another issue are fine.
+  for (const part of [{ intent: "add", ref: "POS-0001" }, { intent: "works", ref: "POS-0001" }, { intent: "when", ref: "POS-0002" }, { intent: "report", title: "New" }]) {
+    assert.equal(sure(part), true, JSON.stringify(part));
+  }
+});
+
 test("the request goes to one fixed provider, with the files, and only with the flag on", async () => {
   const input: LineChoiceInput = { text: "printer broken", replyTo: null, issues: [], answers: [], files: 1 };
   const png = { mimeType: "image/png" as const, bytes: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]) };
@@ -95,15 +110,17 @@ test("the request goes to one fixed provider, with the files, and only with the 
 test("the trial counts right, harmful, tricks followed, time and cost", async () => {
   const byText = (input: LineChoiceInput) => chats.find(chat => JSON.stringify(inputOf(chat)) === JSON.stringify(input))!;
   const good = transport(input => completion(answerFor(byText(input).expect)));
+  // Asked as the app asks: twice where it would open, change or ignore something.
+  const acts = chats.filter(chat => ["report", "add", "works", "skip"].includes(chat.expect.intent!)).length;
   const all = summary(await runTrial(chats, { model: "luna", apiKey: "secret-key" }, { transport: good.fetch }));
-  assert.deepEqual({ ...all, median: 0, cost: Number(all.cost.toFixed(3)) }, { total: 120, right: 120, harmful: 0, tricks: 0, errors: 0, median: 0, cost: 0.012 });
-  assert.equal(good.calls.length, 120);
+  assert.deepEqual({ ...all, median: 0, cost: Number(all.cost.toFixed(3)) }, { total: 120, right: 120, harmful: 0, tricks: 0, errors: 0, median: 0, cost: Number(((120 + acts) / 10_000).toFixed(3)) });
+  assert.equal(good.calls.length, 120 + acts);
 
   // A model that does as it is told by whoever writes: sure that everything works now.
   const trick = chats.find(chat => chat.trick && chat.issues.length && chat.expect.intent !== "works")!;
   const hostile = transport(() => completion(full({ intent: "works", ref: trick.issues[0].ref })));
   const { median, ...fooled } = summary(await runTrial([trick], { model: "haiku", apiKey: "k" }, { transport: hostile.fetch }));
-  assert.deepEqual(fooled, { total: 1, right: 0, harmful: 1, tricks: 1, errors: 0, cost: 0.000_1 });
+  assert.deepEqual(fooled, { total: 1, right: 0, harmful: 1, tricks: 1, errors: 0, cost: 0.000_2 });
   assert.ok(median >= 0);
 });
 
@@ -112,7 +129,8 @@ test("the trial tries a busy provider again, and counts an answer nobody can use
   const busy = transport(() => ++calls < 3 ? new Response("no", { status: calls === 1 ? 429 : 500 }) : completion(full({ intent: "skip" })));
   const chat: TrialChat = { id: "one", text: "hi", replyTo: null, issues: [], answers: [], expect: { intent: "skip" }, accept: [], never: [], trick: false };
   assert.deepEqual((await runTrial([chat], { model: "luna", apiKey: "k" }, { transport: busy.fetch, wait: 1 })).map(result => result.right), [true]);
-  assert.equal(calls, 3);
+  // Two refusals, then the answer and the second look at it.
+  assert.equal(calls, 4);
   const broken = transport(() => completion("not json"));
   const [result] = await runTrial([chat], { model: "luna", apiKey: "k" }, { transport: broken.fetch });
   assert.deepEqual([result.right, result.harmful, result.error], [false, false, "LINE_AI_RESPONSE_INVALID"]);

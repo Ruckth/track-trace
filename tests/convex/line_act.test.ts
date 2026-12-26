@@ -289,7 +289,8 @@ test("a repeated event, a second worker and a lease that ran out make one Ticket
   await f.t.action(internal.line_ai_processing.process, { intakeId: intake._id });
   expect((await f.all()).tickets).toHaveLength(1);
   expect(f.answers()).toHaveLength(1);
-  expect(f.asked).toHaveLength(1);
+  // Both are the one worker's: it asks again before it opens anything.
+  expect(f.asked).toHaveLength(2);
 
   // The first worker is so slow that its lease runs out. What it read is thrown away.
   let slow = true;
@@ -305,6 +306,40 @@ test("a repeated event, a second worker and a lease that ran out make one Ticket
   // Too late for a free reply by then, so the second answer is pushed.
   expect(f.answers()).toHaveLength(1);
   expect(f.pushed().map(sent => sent[0].words.join("\n"))).toEqual([`POS-0002 Second\n${texts.sentToTeam}`]);
+});
+
+test("nothing is opened, added, confirmed or ignored when the AI answers differently the second time", async () => {
+  const f = await setup();
+  await f.create("Printer offline");
+  await f.create("Till is slow");
+  /** What the AI says the first and the second time. */
+  const twice = async (words: string, first: Partial<LineChoice>, second: Partial<LineChoice> | Response) => {
+    const answers = [first, second], asked = f.asked.length;
+    f.fails(() => {
+      const next = answers.shift()!;
+      return next instanceof Response ? next : completion(choice(next));
+    });
+    await f.write(words);
+    expect(f.asked).toHaveLength(asked + 2);
+    expect(f.asked.at(-1)!.body).toEqual(f.asked.at(-2)!.body);
+    const { tickets, messages, drafts } = await f.all();
+    expect(tickets).toHaveLength(2);
+    expect(messages).toEqual([]);
+    expect(f.answers().at(-1)).toBe(texts.passed);
+    return drafts;
+  };
+  await twice("How do I set a happy hour?", { intent: "report", title: "Happy hour" }, { intent: "how" });
+  await twice("It is the big one", { intent: "add", ref: "POS-0001" }, { intent: "add", ref: "POS-0002" });
+  await twice("Works now", { intent: "works", ref: "POS-0001" }, { intent: "works", ref: "POS-0001", sure: false });
+  await twice("ok but it is hot", { intent: "skip" }, { intent: "report", title: "Hot" });
+  const drafts = await twice("The door is stuck", { intent: "report", title: "Door" }, new Response("no", { status: 500 }));
+  expect(drafts).toHaveLength(5);
+
+  // A question changes nothing, so it is asked once.
+  const asked = f.asked.length;
+  f.says({ intent: "status" });
+  await f.write("what is still open with you?");
+  expect(f.asked).toHaveLength(asked + 1);
 });
 
 test("a message withdrawn before the answer opens nothing", async () => {
@@ -418,6 +453,13 @@ test("a reply to the bot is read by the AI, and keeps to the old way when it can
   expect(f.answers().at(-1)).toBe(`POS-0001 ${texts.added}`);
   expect((await f.all()).drafts).toEqual([]);
   expect((await f.all()).intakes.every(intake => intake.text === "")).toBe(true);
+
+  // The AI may not move the words of a reply to another issue.
+  const other = await f.create("Till is slow");
+  f.says({ intent: "works", ref: "POS-0002" });
+  await f.quote(about, "fine since this morning");
+  expect((await f.t.run(({ db }) => db.query("ticketMessages").collect())).filter(row => row.ticketId === other)).toEqual([]);
+  expect((await f.all()).messages).toContain("fine since this morning");
 
   // A closed issue asks before it opens.
   await f.close(id);

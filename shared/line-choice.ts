@@ -20,6 +20,14 @@ export type LineChoice = {
 
 export const lineChoiceLimits = { issues: 20, title: 80, summary: 500, points: 5, point: 120 } as const;
 
+/** Choices that write on a Ticket, or erase the message, with nobody looking first. */
+const settles: readonly LineIntent[] = ["report", "add", "works", "skip"];
+/** Whether to ask the AI once more before doing this: the same question now and then gets two answers. */
+export const needsSecondLook = (choice: LineChoice) => choice.sure && settles.includes(choice.intent);
+/** The first choice, sure only when the second one would do the same. */
+export const agreedChoice = (first: LineChoice, second: LineChoice): LineChoice =>
+  ({ ...first, sure: first.sure && second.sure && first.intent === second.intent && first.ref === second.ref });
+
 const nullable = { type: ["string", "null"] };
 export const lineChoiceSchema = {
   type: "object", additionalProperties: false,
@@ -57,7 +65,7 @@ export function checkLineChoice(raw: string, input: LineChoiceInput): LineChoice
   const issue = input.issues.find(item => item.ref === ref);
   if (ref !== null && !issue) doubt();
   if (answerId !== null && !input.answers.some(item => item.id === answerId)) doubt();
-  if (["again", "works", "add"].includes(kind) && !issue) doubt();
+  if (["again", "works", "add"].includes(kind) && (!issue || input.replyTo && ref !== input.replyTo)) doubt();
   if (kind === "again" && issue?.status !== "fixed") doubt();
   if (kind === "add" && issue?.status === "fixed") doubt();
   // These are about no single issue. One that names one anyway was read some other way.
