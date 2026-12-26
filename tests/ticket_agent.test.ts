@@ -53,8 +53,8 @@ test("find maps public statuses, repeatable flags and earlier spellings to one c
   assert.deepEqual(calls.find(call => call.path === "agent:find")?.args, { text: "paper jam", projectKeys: ["POS", "APP"], statuses: ["waiting", "done"], limit: 5 });
   const [head, columns, line] = stdout.split("\n");
   assert.equal(head, "1 Ticket; more: --after POS-0012");
-  assert.equal(columns, "ref,status,version,urgency,assignee,tags,updated,title");
-  assert.match(line, /^POS-0012,waiting_for_customer,3,80,Nok,a;b,\w+,Printer, "till" POS-0012$/);
+  assert.equal(columns, "ref,status,version,urgency,assignee,tags,ready,updated,title");
+  assert.match(line, /^POS-0012,waiting_for_customer,3,80,Nok,a;b,,\w+,Printer, "till" POS-0012$/);
   await run(["find", "--status", "open"]);
   assert.deepEqual(calls.at(-1)?.args, { statuses: ["new", "acknowledged", "in_progress", "waiting"] });
 });
@@ -91,6 +91,10 @@ test("update sends one change set, pads references and takes text from standard 
   const { run, calls } = deployment({ "agent:change": args => (args.refs as string[]).map(ref => row(ref, { status: "done", previousStatus: "waiting", changed: ref !== "APP-0002" })) });
   const { stdout } = await run(["update", "pos-1,APP-0002", "--status", "resolved", "--assignee", "me", "--tag", "x", "--urgency", "none"]);
   assert.deepEqual(calls.at(-1)?.args, { refs: ["POS-0001", "APP-0002"], status: "done", assignee: "me", addTags: ["x"], urgency: null });
+  await run(["update", "POS-0001", "--ready", "2027-01-14", "--why", "A part is late"]);
+  assert.deepEqual(calls.at(-1)?.args, { refs: ["POS-0001"], ready: "2027-01-14", why: "A part is late" });
+  await run(["update", "POS-0001", "--ready", "none"]);
+  assert.deepEqual(calls.at(-1)?.args, { refs: ["POS-0001"], ready: null });
   assert.match(stdout, /^1 changed, already so: APP-0002 \(POS-0001 waiting_for_customer -> resolved; /);
   // Tag names may contain commas, so only repeating the flag names several.
   await run(["update", "POS-0001", "--tag", "Wifi, LAN", "--tag", "till", "--untag", "a,b"]);

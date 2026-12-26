@@ -14,10 +14,12 @@ import { formatRelativeTime } from "@/lib/relative-time";
 import { useMinute } from "@/lib/use-minute";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { useStaffQuestionCopy } from "@/features/questions/staff-question-copy";
+import { useStaffCopy } from "@/lib/staff-copy";
+import { dayName } from "../../../shared/planned-day";
 import { inboxTickets, type InboxTicket } from "./inbox-tickets";
 import { useStaffInbox, useStaffMarkTicketRead, useStaffUnread } from "./adapters/inbox";
 
-type Props = { projectId: Id<"projects">; projectKey: string; openTicket: (id: Id<"tickets">) => void };
+type Props = { projectId: Id<"projects">; projectKey: string; openTicket: (id: Id<"tickets">, section?: "reply") => void };
 
 /** Opening a staff Ticket reads its customer replies. */
 export function StaffTicketRead({ id }: { id: Id<"tickets"> }) {
@@ -53,6 +55,7 @@ function InboxItems({ projectId, projectKey, openTicket, onClose }: Props & { on
   const { items, settings, setPreference, markRead } = useStaffInbox(projectId);
   const { t, language } = useI18n();
   const copy = useStaffQuestionCopy();
+  const staffCopy = useStaffCopy();
   const now = useMinute();
   const [saving, setSaving] = useState(false);
   const tickets = inboxTickets(items.results);
@@ -62,13 +65,16 @@ function InboxItems({ projectId, projectKey, openTicket, onClose }: Props & { on
   // A page can hold only items this person may no longer see; what they can see comes after it.
   const searching = !tickets.length && status !== "Exhausted";
   useEffect(() => { if (searching && canLoadMore) loadMore(50); }, [searching, canLoadMore, loadMore]);
-  const reason = (item: Item) => t(item.category === "intake" ? "inboxNew" : item.category === "assignment" ? "inboxAssigned"
+  const nudge = (item: Item) => item.kind === "quiet" ? staffCopy.nudgeQuiet : item.kind === "asked_when" ? staffCopy.nudgeAskedWhen
+    : item.kind === "due_today" ? staffCopy.nudgeDueToday : staffCopy.nudgeDueTomorrow(dayName(item.day!, language));
+  const reason = (item: Item) => item.category === "nudge" ? nudge(item) : t(item.category === "intake" ? "inboxNew" : item.category === "assignment" ? "inboxAssigned"
     : item.event === "answers" ? "inboxAnswered" : item.event === "fixed" ? "inboxConfirmedFixed"
     : item.event === "not_fixed" ? "inboxNotFixed" : "inboxNewReply");
 
   function open({ newest, reasons }: InboxTicket<Item>) {
     onClose();
-    openTicket(newest.ticketId);
+    // A quiet Ticket is opened to write in it.
+    openTicket(newest.ticketId, reasons.some(item => item.kind === "quiet") ? "reply" : undefined);
     // Reading the items is not worth waiting for: one that fails simply stays unread.
     Promise.all(reasons.map(item => markRead({ id: item.id }))).then(opened => {
       if (!opened.includes(true)) toast.info(t("inboxUnavailable"));
@@ -99,13 +105,13 @@ function InboxItems({ projectId, projectKey, openTicket, onClose }: Props & { on
       </div>}
     </section>
     <Disclosure className="border-t" icon={<Settings2 aria-hidden />} title={t("inboxSettings")}>
-      {(["intake", "assignment", "reply"] as const).map(category => <Choice key={category} disabled={!settings || saving} checked={settings?.[category] ?? false}
+      {(["intake", "assignment", "reply", "nudge"] as const).map(category => <Choice key={category} disabled={!settings || saving} checked={settings?.[category] ?? false}
         onChange={async event => {
           setSaving(true);
           try { await setPreference({ projectId, category, enabled: event.target.checked }); }
           catch (error) { toast.error(localizeError(error, t)); }
           setSaving(false);
-        }}>{category === "reply" ? copy.replySetting : t(category === "intake" ? "inboxIntake" : "inboxAssignments")}</Choice>)}
+        }}>{category === "nudge" ? staffCopy.reminderSetting : category === "reply" ? copy.replySetting : t(category === "intake" ? "inboxIntake" : "inboxAssignments")}</Choice>)}
     </Disclosure>
   </div>;
 }

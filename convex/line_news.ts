@@ -1,9 +1,11 @@
 /** Sends news and answers to LINE chats. What they say is composed in domain/line_compose.ts. */
 import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
+import type { Doc } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
 import { createLine } from "./adapters/line";
 import { flushNews, talkingChat } from "./domain/line_compose";
-import { chatLink, chatMaySee, lineTalkEnabled } from "./domain/line_news";
+import { chatHeard, chatLink, chatMaySee, lineTalkEnabled } from "./domain/line_news";
 import { readableTicket } from "./domain/operations";
 import { internalJobAction, internalJobMutation, staffQuery } from "./functions";
 import { lineAiReplyResult } from "./line_ai_review_schema";
@@ -25,6 +27,11 @@ export const flush = internalJobMutation({
 
 const settled = { messages: undefined, replyToken: undefined, replyUntil: undefined, leaseId: undefined, leaseExpiresAt: undefined };
 
+/** News that reached the chat, or may have. An answer to what the chat asked or tapped is no word from the team. */
+async function delivered(ctx: MutationCtx, row: Doc<"lineDeliveries">, state: Doc<"lineDeliveries">["state"]) {
+  if (!row.answer && (state === "accepted" || state === "unknown")) await chatHeard(ctx, row.chatId, row.ticketIds);
+}
+
 export const claim = internalJobMutation({
   name: "line_news:claim", args: delivery,
   handler: async (ctx, { deliveryId }) => {
@@ -37,7 +44,9 @@ export const claim = internalJobMutation({
       chatMaySee(talking.chat, await chatLink(ctx, id), await ctx.db.get(id))))).every(Boolean);
     // Only a push has a key that keeps LINE from posting it twice, so an answer is tried once.
     if (!talking || !visible || row.expiresAt <= now || row.attempt > againMs.length || (row.replyToken && uncertain)) {
-      await ctx.db.patch(deliveryId, { ...settled, state: uncertain ? "unknown" : "suppressed", updatedAt: now });
+      const state = uncertain ? "unknown" as const : "suppressed" as const;
+      await ctx.db.patch(deliveryId, { ...settled, state, updatedAt: now });
+      await delivered(ctx, row, state);
       return null;
     }
     const leaseId = crypto.randomUUID(), { quota } = talking.bot;
@@ -62,7 +71,9 @@ export const finish = internalJobMutation({
       return;
     }
     // A later refusal cannot tell what became of an attempt that got no answer.
-    await ctx.db.patch(deliveryId, { ...settled, uncertain, state: result === "accepted" ? result : uncertain ? "unknown" : result, updatedAt: now });
+    const state = result === "accepted" ? result : uncertain ? "unknown" as const : result;
+    await ctx.db.patch(deliveryId, { ...settled, uncertain, state, updatedAt: now });
+    await delivered(ctx, row, state);
   },
 });
 

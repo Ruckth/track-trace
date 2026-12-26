@@ -3,6 +3,7 @@ import { internal } from "./_generated/api";
 import { createLine } from "./adapters/line";
 import { currentReplyDestination, replyAttempts } from "./domain/line_ai_review";
 import { lineAiReleaseEnabled } from "./domain/line_ai_settings";
+import { chatHeard } from "./domain/line_news";
 import { internalJobAction, internalJobMutation, internalJobQuery } from "./functions";
 import { lineAiReplyResult } from "./line_ai_review_schema";
 import { openLineSecret } from "./line_crypto";
@@ -73,6 +74,8 @@ export const finish = internalJobMutation({
       state, hadUncertainAttempt, updatedAt: now, leaseExpiresAt: undefined, leaseId: undefined,
       ...(retryable ? {} : { text: undefined, eraseTextAt: undefined }),
     });
+    // Only now has the chat heard from the team.
+    if (state === "accepted" && row.ticketId) await chatHeard(ctx, row.chatId, [row.ticketId]);
   },
 });
 

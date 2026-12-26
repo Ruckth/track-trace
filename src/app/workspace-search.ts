@@ -10,7 +10,7 @@ export type WorkspaceSearch = {
   project?: string;
   ticket?: string;
   q?: string;
-  section?: "media";
+  section?: "media" | "reply";
   view?: WorkspaceView;
   filter?: typeof staffFilters[number];
   assignment?: "mine" | "unassigned";
@@ -39,7 +39,7 @@ const commonSearch = {
   // The scoped Convex read resolves external references and enforces access.
   ticket: id,
   q: value => typeof value === "string" && value.length > 0 && value.length <= MAX_WORKSPACE_QUERY_LENGTH ? value : undefined,
-  section: oneOf("media"),
+  section: oneOf("media", "reply"),
   page: id,
   step: value => typeof value === "string" && /^[1-9]\d{0,2}$/.test(value) ? value : undefined,
 } satisfies { [Key in keyof WorkspaceSearch]: Reader<WorkspaceSearch[Key]> };

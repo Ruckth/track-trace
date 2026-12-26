@@ -103,6 +103,8 @@ export const OPERATIONS: readonly Operation[] = [
       status: { type: "string", values: STATUSES, description: "New status." },
       assignee: { type: "string", description: "me, none, or a staff name." },
       urgency: { type: "string", description: "Score 1-100, or none to clear." },
+      ready: { type: "string", description: "Day it will be ready, like 2027-01-14, or none to remove it. The customer sees it." },
+      why: { type: "string", description: "With ready, when a day moves: why. The customer reads it." },
       tag: { type: "strings", description: "Tag to add." },
       untag: { type: "strings", description: "Tag to remove." },
       archive: { type: "boolean", description: "Archive; restorable for 30 days." },
@@ -111,10 +113,10 @@ export const OPERATIONS: readonly Operation[] = [
       description: { type: "string", description: "Replace the description; needs expected-version." },
       "expected-version": { type: "integer", description: "Refuse if the Ticket is no longer at this version." },
     },
-    run: async (tickets, { tickets: refs, archive, restore, urgency, "expected-version": expectedVersion, ...input }) => {
+    run: async (tickets, { tickets: refs, archive, restore, urgency, ready, "expected-version": expectedVersion, ...input }) => {
       if (archive && restore) throw inputError("INVALID_INPUT", "Use archive or restore, not both.");
       const score = urgency === undefined ? undefined : urgencyScore(urgency as string);
-      return changedText(await tickets.update(refs as string[], { ...input, urgency: score, expectedVersion, archived: archive ? true : restore ? false : undefined } as UpdateInput));
+      return changedText(await tickets.update(refs as string[], { ...input, urgency: score, ready: ready === "none" ? null : ready, expectedVersion, archived: archive ? true : restore ? false : undefined } as UpdateInput));
     },
   }),
   operation({

@@ -535,7 +535,7 @@ test("list and get return stable Ticket JSON shapes", async () => {
   assert.equal(listed.count, 1);
   assert.deepEqual(listed.tickets[0], {
     id: "ticket-id", ticket: "TKT-0007", ticketNumber: 7, project: "TKT", title: "Printer jams", description: "On long receipts",
-    status: "new", version: 0, archived: false, createdAt: 1_000, updatedAt: 1_000, origin: "staff", createdVia: "codex", mediaCount: 0, annotationCount: 0,
+    status: "new", version: 0, archived: false, createdAt: 1_000, updatedAt: 1_000, ready: null, origin: "staff", createdVia: "codex", mediaCount: 0, annotationCount: 0,
   });
   const found = JSON.parse((await runTicketCli(["get", "TKT-0007"], deps)).stdout);
   assert.deepEqual(found.ticket.media, []);

@@ -148,7 +148,7 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
     setLane: (next: NonNullable<WorkspaceSearch["lane"]>) => update(search => ({ ...search, lane: next }), { replace: true }),
     enterFocus: () => update(search => ({ ...search, view: "focus" }), { replace: true, focusOrigin: listView }),
     leaveFocus: () => update(search => ({ ...search, view: listView }), { replace: true }),
-    openTicket: (id: Id<"tickets">, section?: "media", newProject?: { key: string; view?: ListView }) =>
+    openTicket: (id: Id<"tickets">, section?: WorkspaceSearch["section"], newProject?: { key: string; view?: ListView }) =>
       update(search => ({
         ...(newProject ? projectWorkspaceSearch(search, newProject.key, newProject.view) : search), ticket: id, section, ask: undefined, page: undefined, step: undefined,
       }), { replace: Boolean(ticket && !newProject), openedFromList: !ticket && !newProject }),

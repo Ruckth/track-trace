@@ -60,6 +60,7 @@ export function ticketSummary(row: Doc<"tickets">, tags: PublicTag[], role: Read
     ...(row.customerCheck ? { customerCheck: row.customerCheck } : {}),
     ...(row.origin === "staff" ? { openedByStaff: true } : {}),
     ...(role === "staff" ? { urgencyScore: row.urgencyScore } : {}),
+    ...(row.plannedFor === undefined ? {} : { plannedFor: row.plannedFor }),
     // Staff-only: a blocked purge keeps an eligible archived Ticket restorable.
     ...(role === "staff" && row.lifecycle === "archived" && row.purgeBlocked ? { purgeBlocked: true as const } : {}),
     ...(role === "staff" && steps ? { steps } : {}),
@@ -83,6 +84,7 @@ export async function ticketDetail(ctx: { actor: { role: ReadRole }; session: { 
     ...(row.openAsks ? { openAsks: row.openAsks } : {}),
     ...(row.customerCheck ? { customerCheck: row.customerCheck } : {}),
     ...(role === "staff" && row.urgencyScore !== undefined ? { urgencyScore: row.urgencyScore } : {}),
+    ...(row.plannedFor === undefined ? {} : { plannedFor: row.plannedFor }),
     ...(role === "staff" && steps ? { steps } : {}),
     tagIds: row.tagIds ?? [], tags,
     ...(row.createdVia === undefined ? {} : { createdVia: row.createdVia }),

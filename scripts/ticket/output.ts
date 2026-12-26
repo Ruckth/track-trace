@@ -7,6 +7,7 @@
  */
 
 import { answersData } from "../../shared/customer-asks";
+import { isoDay } from "../../shared/planned-day";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import type { TicketContent } from "../../convex/ticket_requests";
 import type { Deployment } from "./deployment";
@@ -32,6 +33,7 @@ export function ticketSummary(ticket: TicketDocument) {
     archived: ticket.archivedAt !== undefined,
     createdAt: ticket.createdAt,
     updatedAt: ticket.updatedAt,
+    ready: ticket.plannedFor === undefined ? null : isoDay(ticket.plannedFor),
     origin: ticket.origin,
     createdVia: ticket.createdVia ?? null,
     mediaCount: ticket.media.length,

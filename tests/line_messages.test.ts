@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { yesNoQuestions, type AskQuestion } from "../shared/customer-asks";
 import {
-  askMessage, asksWhatIsOpen, awakeAt, fixedMessage, heading, lineStatus, lineTexts, openIssues, readTap, textMessage, type LineMessage,
+  askMessage, asksWhatIsOpen, asksWhen, awakeAt, fixedMessage, heading, lineStatus, lineTexts, openIssues, plannedNews, readTap, textMessage, whenAnswer, whenList, type LineMessage,
 } from "../shared/line-messages";
 
 const issue = { reference: "POS-0042", title: "Printer offline" };
@@ -80,4 +80,43 @@ test("customers read about issues, in their own language", () => {
   for (const text of words(lineTexts.th)) assert.match(text, /[ก-๙]/);
   assert.equal(lineStatus("acknowledged"), lineStatus("in_progress"));
   assert.equal(heading({ ...issue, title: "x".repeat(200) }).length, "POS-0042 ".length + 80);
+});
+
+test("asking when, in more of the ways it is asked", () => {
+  for (const words of ["วันไหน", "ได้วันไหน", "จะได้วันไหน", "ได้เมื่อไร", "ได้เมื่อไหร่", "จะได้เมื่อไร", "จะได้เมื่อไหร่ครับ", "เมื่อไรได้", "เมื่อไหร่ได้", "เมื่อไรจะได้", "เมื่อไหร่จะได้คะ",
+    "ETA?", "any eta", "when is it done", "when is done", "when is it fixed", "when will it be fixed", "when is fixed", "when will be fixed"])
+    assert.deepEqual(asksWhen(words), {}, words);
+});
+
+test("the words about a day, in both languages", () => {
+  const one = { reference: "POS-0001", title: "Printer offline" }, two = { reference: "POS-0002", title: "Dates are wrong" };
+  const words = (message: LineMessage) => message.type === "text" ? message.text : "";
+  const all = (texts: typeof lineTexts.en, day: string) => [
+    plannedNews(texts, day, false), plannedNews(texts, day, true), plannedNews(texts, day, true, "A part is late"),
+    whenAnswer(texts, { done: false, day, told: false }), whenAnswer(texts, { done: false, day, passed: true, told: true }),
+    whenAnswer(texts, { done: false, told: true }), whenAnswer(texts, { done: true, told: false }),
+    words(whenList(texts, [{ ...one, day }, two], 3, true)), words(openIssues(texts, [{ ...one, status: "working", day }, { ...two, status: "sent" }], 2)),
+  ];
+  assert.deepEqual(all(lineTexts.en, "Thu 14 Jan"), [
+    "Planned for Thu 14 Jan. If that changes, I’ll write here.", "New day: Thu 14 Jan.", "New day: Thu 14 Jan.\nWhy: A part is late",
+    "Planned for Thu 14 Jan. If that changes, I’ll write here.", "It was planned for Thu 14 Jan. No new day is set yet. I’ve told the team.",
+    "No day is set yet. I’ve told the team.", "Fixed",
+    "POS-0001 Printer offline\nPlanned for Thu 14 Jan.\n\nPOS-0002 Dates are wrong\nNo day is set yet.\n\n1 more\n\nI’ve told the team.",
+    "2 open issues\n\nPOS-0001 Printer offline\nWe’re on it · planned for Thu 14 Jan\n\nPOS-0002 Dates are wrong\nSent",
+  ]);
+  assert.deepEqual(all(lineTexts.th, "พฤ. 14 ม.ค."), [
+    "กำหนดเสร็จ พฤ. 14 ม.ค. ถ้าเลื่อนจะแจ้งที่นี่", "เลื่อนเป็น พฤ. 14 ม.ค.", "เลื่อนเป็น พฤ. 14 ม.ค.\nเหตุผล: A part is late",
+    "กำหนดเสร็จ พฤ. 14 ม.ค. ถ้าเลื่อนจะแจ้งที่นี่", "เดิมกำหนดเสร็จ พฤ. 14 ม.ค. ยังไม่มีวันใหม่ แจ้งทีมแล้ว",
+    "ยังไม่ได้กำหนดวันเสร็จ แจ้งทีมแล้ว", "แก้ไขแล้ว",
+    "POS-0001 Printer offline\nกำหนดเสร็จ พฤ. 14 ม.ค.\n\nPOS-0002 Dates are wrong\nยังไม่ได้กำหนดวันเสร็จ\n\nอีก 1 เรื่อง\n\nแจ้งทีมแล้ว",
+    "ยังไม่เสร็จ 2 เรื่อง\n\nPOS-0001 Printer offline\nทีมกำลังดูแล · กำหนดเสร็จ พฤ. 14 ม.ค.\n\nPOS-0002 Dates are wrong\nส่งแล้ว",
+  ]);
+});
+
+test("asking when, with or without a number", () => {
+  for (const words of ["when", "When ready?", "when will it be ready", "when pls", "เมื่อไร", "เมื่อไหร่ครับ", "เสร็จเมื่อไร", "เสร็จเมื่อไหร่คะ"])
+    assert.deepEqual(asksWhen(words), {}, words);
+  for (const words of ["when POS-7?", "POS-7 when", "pos-7 เสร็จเมื่อไหร่"]) assert.deepEqual(asksWhen(words), { reference: "POS-7" }, words);
+  for (const words of ["", "status", "when did this break?", "when POS-7 POS-8", "POS-7", "it stopped when I printed", "กี่โมงเสร็จ", "เสร็จไหม", "ได้มั้ย", "เมื่อไรได้ไหม"])
+    assert.equal(asksWhen(words), undefined, words);
 });

@@ -172,6 +172,38 @@ test("a change set applies to every Ticket or to none", async () => {
   expect(cleared).not.toHaveProperty("tags");
 });
 
+test("the ready day is set, moved with a reason, read back and removed", async () => {
+  const { t, staff, owned } = await fixture();
+  const [ref] = owned;
+  vi.useFakeTimers({ now: Date.UTC(2027, 0, 11, 3) });
+  const change = (input: { ready?: string | null; why?: string }) => t.mutation(api.agent.change, { token: staff, refs: [ref], ...input });
+  expect((await change({ ready: "2027-01-14" }))[0]).toMatchObject({ ready: "2027-01-14", changed: true });
+  expect((await change({ ready: "2027-01-15", why: "Testing with your printer first." }))[0]).toMatchObject({ ready: "2027-01-15" });
+  const [read] = await t.query(api.agent.read, { token: staff, refs: [ref], history: 5 });
+  if (read.missing) throw new Error("expected the Ticket");
+  expect(read).toMatchObject({ ready: "2027-01-15" });
+  expect(read.history[0]).toMatchObject({ ready: "2027-01-15", why: "Testing with your printer first." });
+  await expect(change({ ready: "2027-02-31" })).rejects.toMatchObject({ data: { code: "INVALID_READY" } });
+  for (const input of [{ why: "No day" }, { ready: null, why: "No day" }])
+    await expect(change(input)).rejects.toMatchObject({ data: { code: "INVALID_INPUT" } });
+  await expect(change({ ready: "2027-01-10" })).rejects.toMatchObject({ data: { code: "INVALID_PLANNED_DAY", ref } });
+  expect((await change({ ready: null }))[0]).not.toHaveProperty("ready");
+  vi.useRealTimers();
+});
+
+test("an empty ready day is refused, and one bad day changes no Ticket", async () => {
+  const { t, staff, owned } = await fixture();
+  const refs = owned.slice(0, 2);
+  vi.useFakeTimers({ now: Date.UTC(2027, 0, 11, 3) });
+  await t.mutation(api.agent.change, { token: staff, refs, ready: "2027-01-14" });
+  const kept = async () => (await t.query(api.agent.read, { token: staff, refs })).map(row => !row.missing && row.ready);
+  await expect(t.mutation(api.agent.change, { token: staff, refs, ready: "" })).rejects.toMatchObject({ data: { code: "INVALID_READY" } });
+  await expect(t.mutation(api.agent.change, { token: staff, refs, ready: "", why: "No day" })).rejects.toMatchObject({ data: { code: "INVALID_READY" } });
+  for (const why of ["", "No day"]) await expect(t.mutation(api.agent.change, { token: staff, refs, why })).rejects.toMatchObject({ data: { code: "INVALID_INPUT" } });
+  expect(await kept()).toEqual(["2027-01-14", "2027-01-14"]);
+  vi.useRealTimers();
+});
+
 test("replacing text needs the version that was read; stale versions report the current one", async () => {
   const { t, staff, owned } = await fixture();
   const [ref] = owned;

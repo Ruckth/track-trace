@@ -157,6 +157,36 @@ test("a signed request is scanned once and staff create and close one linked Tic
   expect(fake.push.mock.calls[2]?.[0]).toBe("Cgroup");
 });
 
+test("an approved reply counts as news to the chat only once LINE has taken it", async () => {
+  const f = await fixture();
+  await f.send([f.message("msg-1", "@POS Help Printer offline")]);
+  await f.runJobs(LINE_AI_FILE_WINDOW_MS + 1);
+  const [draft] = (await f.review()).drafts;
+  await f.t.mutation(api.line_ai_reviews.approve, {
+    token: f.token, draftId: draft._id, decision: { type: "create", title: "Printer offline", description: "Register 2", reply: draft.replies.create },
+  });
+  await f.runJobs();
+  const link = async () => (await f.t.run(({ db }) => db.query("lineAiTicketLinks").unique()))!;
+  const { _id: linkId } = await link();
+  await f.t.run(({ db }) => db.patch(linkId, { heardAt: 1 }));
+
+  fake.scan.mockResolvedValueOnce({ ...suggestion, intent: "close", title: null, description: null, ticketNumber: "POS-0001" });
+  await f.send([f.message("msg-2", "@POS Help POS-0001 is fixed")]);
+  await f.runJobs(LINE_AI_FILE_WINDOW_MS + 1);
+  const [closure] = (await f.review()).drafts;
+  const [{ version }] = await f.tickets();
+  fake.push.mockResolvedValueOnce("limited");
+  const reply = await f.t.mutation(api.line_ai_reviews.approve, {
+    token: f.token, draftId: closure._id, decision: { type: "close", ticketVersion: version, reply: closure.replies.close },
+  });
+  expect((await link()).heardAt).toBe(1);
+  await f.runJobs();
+  expect((await link()).heardAt).toBe(1);
+  await f.t.mutation(api.line_ai_reviews.retryReply, { token: f.token, replyId: reply._id });
+  await f.runJobs();
+  expect((await link()).heardAt).toBeGreaterThan(1);
+});
+
 test("a stale enrollment suppresses its queued reply and the Ticket stays committed", async () => {
   const f = await fixture();
   await f.send([f.message("msg-1", "@POS Help Printer offline")]);

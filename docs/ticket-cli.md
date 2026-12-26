@@ -106,6 +106,9 @@ Removing either setting closes both addresses. Rules and storage are in
 - Text output is a header line and one line per Ticket. A search with one or two
   matches prints them in full, which saves a second command. A search shows the
   Tickets with the most of its words and says when more could match.
+- The day a Ticket will be ready is `ready` (`2027-01-14`): a column in `find`, a
+  fact in `get`, a field of each SDK row, and `ready` (or `null`) in the
+  `--format json` Ticket. `get --history` shows each change with its `why`.
 - `get` prints `RESTRICTED` on a Ticket marked as restricted. Do not pass its text on
   to another model or tool.
 - Text a customer wrote is indented, so it cannot pass for the tool's own output.
@@ -119,7 +122,7 @@ Removing either setting closes both addresses. Rules and storage are in
 | `find [words]` | `--status` (`open` = not resolved), `--project`, `--assignee me\|none\|<name>`, `--archived`, `--limit` (20, at most 50), `--after`. `--status`, `--project` can repeat or take commas. |
 | `get <TICKET...>` | Up to 10 Tickets. `--messages` (5) and `--history` (0), at most 30 each. |
 | `create` | `--title`, `--description`, `--project`, `--image`, `--dry-run`, `--request-id`. |
-| `update <TICKET...>` | `--status`, `--assignee`, `--urgency 1-100\|none`, `--tag`, `--untag` (one name each; repeat for more), `--archive`, `--restore`, `--title`, `--description`, `--expected-version`. |
+| `update <TICKET...>` | `--status`, `--assignee`, `--urgency 1-100\|none`, `--ready 2027-01-14\|none` (the day it will be ready; the customer sees it), `--why` (with `--ready` when a day moves; the customer reads it), `--tag`, `--untag` (one name each; repeat for more), `--archive`, `--restore`, `--title`, `--description`, `--expected-version`. |
 | `reply <TICKET> <text>` | Message to the customer. `--ask` waits for their answer, `--status` applies in the same transaction, `--link`, `--request-id`. A retry with the same id changes nothing that was already done, the status included. |
 | `attach`, `page publish`, `page get`, `page share`, `page list`, `page revoke` | Images and [hosted pages](#hosted-pages). |
 | `page new`, `page names`, `page grab`, `page check` | [Template pages](page-templates.md): one content file becomes a page, with pictures taken from the app on this computer. |
