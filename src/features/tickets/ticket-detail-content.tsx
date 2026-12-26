@@ -51,7 +51,7 @@ import { useNewestPage } from "@/features/pages/adapters/pages";
 import { PageAhead } from "@/features/pages/page-ahead";
 import { IssueAsks } from "@/features/questions/issue-asks";
 import { StaffAsks } from "@/features/questions/staff-asks";
-import { StaffTicketRead } from "./ticket-inbox";
+import { StaffTicketRead } from "./staff-ticket-read";
 import { urgencyBand } from "@/lib/urgency-score";
 
 const MediaViewer = lazyWithPreload(() => import("@/components/media-viewer").then(module => module.MediaViewer));

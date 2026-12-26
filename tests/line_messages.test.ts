@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { yesNoQuestions, type AskQuestion } from "../shared/customer-asks";
 import {
-  askMessage, asksStory, asksWeek, asksWhatIsOpen, asksWhen, awakeAt, fixedMessage, heading, lineStatus, lineTexts, openIssues, plannedNews, readTap, reopenMessage, storyMessage,
-  textMessage, weekMessage, whenAnswer, whenList, type LineMessage,
+  askMessage, asksStory, asksWeek, asksWhatIsOpen, asksWhen, awakeAt, bangkokClock, fixedMessage, heading, lineStatus, lineTexts, morningAfter, nightNear, noticeMessage,
+  openIssues, plannedNews, readTap, reopenMessage, storyMessage, textMessage, weekMessage, whenAnswer, whenList, type LineMessage,
 } from "../shared/line-messages";
 
 const issue = { reference: "POS-0042", title: "Printer offline" };
@@ -98,6 +98,28 @@ test("customers read about issues, in their own language", () => {
   for (const text of words(lineTexts.th)) assert.match(text, /[ก-๙]/);
   assert.equal(lineStatus("acknowledged"), lineStatus("in_progress"));
   assert.equal(heading({ ...issue, title: "x".repeat(200) }).length, "POS-0042 ".length + 80);
+});
+
+test("news for many groups promises the next news in Bangkok time, with the day when it is not today", () => {
+  const at = (day: number, hour: number, minute = 0) => Date.UTC(2026, 10, day, hour - 7, minute), now = at(20, 14, 5);
+  assert.equal(bangkokClock("14:30", now), at(20, 14, 30));
+  assert.equal(bangkokClock("09:00", now), at(21, 9));
+  const said = (locale: "en" | "th", nextAt?: number) => (noticeMessage(locale, "Slow.", nextAt, now) as { text: string }).text;
+  assert.equal(said("en", at(20, 14, 30)), "Slow.\nNext news at 14:30.");
+  assert.equal(said("th", at(20, 14, 30)), "Slow.\nจะแจ้งอีกครั้ง 14:30 น.");
+  assert.match(said("en", at(21, 9)), /^Slow\.\nNext news at 21 Nov,? (at )?09:00\.$/);
+  // No promise, or one that has passed, adds nothing.
+  for (const nextAt of [undefined, at(20, 14)]) assert.equal(said("en", nextAt), "Slow.");
+});
+
+test("staff are asked about 8:00 from shortly before nine, and that choice is kept", () => {
+  // 21:00 and 8:00 in Bangkok.
+  const nine = Date.UTC(2026, 10, 20, 14), eight = Date.UTC(2026, 10, 21, 1), minute = 60_000;
+  assert.deepEqual([nine - 3 * minute, nine - 90_000, nine - 5_000, eight - 5_000, eight].map(nightNear), [false, true, true, true, false]);
+  assert.equal(morningAfter(nine - 5_000), eight);
+  assert.equal(morningAfter(nine - 30_000), eight);
+  assert.equal(morningAfter(eight - 90_000), eight);
+  assert.equal(morningAfter(eight + 5_000), eight + 5_000);
 });
 
 test("asking when, in more of the ways it is asked", () => {

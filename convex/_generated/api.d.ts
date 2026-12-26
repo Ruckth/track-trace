@@ -48,6 +48,8 @@ import type * as domain_line_media_staging from "../domain/line_media_staging.js
 import type * as domain_line_media_writes from "../domain/line_media_writes.js";
 import type * as domain_line_mode from "../domain/line_mode.js";
 import type * as domain_line_news from "../domain/line_news.js";
+import type * as domain_line_notice_promise from "../domain/line_notice_promise.js";
+import type * as domain_line_notices from "../domain/line_notices.js";
 import type * as domain_line_people from "../domain/line_people.js";
 import type * as domain_line_sent from "../domain/line_sent.js";
 import type * as domain_line_story from "../domain/line_story.js";
@@ -110,6 +112,8 @@ import type * as line_jobs from "../line_jobs.js";
 import type * as line_local from "../line_local.js";
 import type * as line_news from "../line_news.js";
 import type * as line_news_schema from "../line_news_schema.js";
+import type * as line_notice_schema from "../line_notice_schema.js";
+import type * as line_notices from "../line_notices.js";
 import type * as line_schema from "../line_schema.js";
 import type * as line_story_schema from "../line_story_schema.js";
 import type * as line_talk from "../line_talk.js";
@@ -200,6 +204,8 @@ declare const fullApi: ApiFromModules<{
   "domain/line_media_writes": typeof domain_line_media_writes;
   "domain/line_mode": typeof domain_line_mode;
   "domain/line_news": typeof domain_line_news;
+  "domain/line_notice_promise": typeof domain_line_notice_promise;
+  "domain/line_notices": typeof domain_line_notices;
   "domain/line_people": typeof domain_line_people;
   "domain/line_sent": typeof domain_line_sent;
   "domain/line_story": typeof domain_line_story;
@@ -262,6 +268,8 @@ declare const fullApi: ApiFromModules<{
   line_local: typeof line_local;
   line_news: typeof line_news;
   line_news_schema: typeof line_news_schema;
+  line_notice_schema: typeof line_notice_schema;
+  line_notices: typeof line_notices;
   line_schema: typeof line_schema;
   line_story_schema: typeof line_story_schema;
   line_talk: typeof line_talk;

@@ -65,7 +65,7 @@ export const lineTables = {
     lastMembershipAt: v.optional(v.number()),
     // The bot answers by itself (docs/line-bots.md), on top of the assistant switch above: since when,
     // the enrollment (`joinedAt`) that has been told so, and the message that tells it.
-    itselfAt: v.optional(v.number()), itselfTold: v.optional(v.number()), itselfNotice: v.optional(v.id("lineDeliveries")),
+    itselfAt: v.optional(v.number()), itselfTold: v.optional(v.number()), itselfDelivery: v.optional(v.id("lineDeliveries")),
     // New issues the bot opened on one Bangkok day.
     itselfOpened: v.optional(v.object({ day: v.number(), count: v.number() })),
   }).index("by_bot_chat", ["botId", "lineChatId"]),

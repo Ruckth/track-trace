@@ -28,13 +28,13 @@ export async function answersByItself(ctx: QueryCtx | MutationCtx, { project, bo
 /** Tells the chat once that people can now write in their own words. A message that did not arrive is sent again. */
 export async function tellChat(ctx: MutationCtx, chat: Doc<"lineChats">) {
   if (chat.itselfTold === chat.joinedAt) return;
-  const going = chat.itselfNotice && await ctx.db.get(chat.itselfNotice);
+  const going = chat.itselfDelivery && await ctx.db.get(chat.itselfDelivery);
   if (going?.state === "pending" && going.joinedAt === chat.joinedAt) return;
   const talking = await talkingChat(ctx, chat);
   if (!talking) return;
   const texts = lineTexts[talking.bot.locale];
-  const itselfNotice = await queueDelivery(ctx, talking, {
-    messages: [textMessage(chat.kind === "user" ? texts.ownWordsAlone : texts.ownWords)], ticketIds: [], notice: true,
+  const itselfDelivery = await queueDelivery(ctx, talking, {
+    messages: [textMessage(chat.kind === "user" ? texts.ownWordsAlone : texts.ownWords)], ticketIds: [], ownWords: true,
   });
-  await ctx.db.patch(chat._id, { itselfNotice });
+  await ctx.db.patch(chat._id, { itselfDelivery });
 }

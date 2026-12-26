@@ -41,11 +41,11 @@ export const listChats = staffQuery({
     return await Promise.all(chats.map(async chat => {
       const assistantEnabled = currentAssistantOptIn(chat, current.assistantRevision ?? 0, project?.inboxVisibilityVersion ?? 0);
       // Where the bot is set to answer by itself: whether the chat has been told so. It does not answer before.
-      const notice = assistantEnabled && chat.itselfAt !== undefined && chat.itselfTold !== chat.joinedAt
-        ? chat.itselfNotice && await ctx.db.get(chat.itselfNotice) : undefined;
+      const going = assistantEnabled && chat.itselfAt !== undefined && chat.itselfTold !== chat.joinedAt
+        ? chat.itselfDelivery && await ctx.db.get(chat.itselfDelivery) : undefined;
       const told = !assistantEnabled || chat.itselfAt === undefined ? undefined
         : chat.itselfTold === chat.joinedAt ? "yes" as const
-        : notice?.state === "pending" && notice.joinedAt === chat.joinedAt ? "sending" as const : "no" as const;
+        : going?.state === "pending" && going.joinedAt === chat.joinedAt ? "sending" as const : "no" as const;
       return { ...chat, assistantEnabled, told };
     }));
   },

@@ -78,3 +78,19 @@ export function useCaptureLinkTarget(projectKey: string, ticketNumber?: number) 
 export function useCaptureMedia(intakeId: Id<"lineCaptureIntakes">) {
   return useQuery(api.line_capture_media.list, { intakeId });
 }
+
+export function useLineNotices(projectId: Id<"projects">) {
+  return useQuery(api.line_notices.list, { projectId });
+}
+export type LineNotice = NonNullable<ReturnType<typeof useLineNotices>>["notices"][number];
+
+export function useLineNoticeActions() {
+  return {
+    count: useAction(api.line_notices.count),
+    send: useAction(api.line_notices.send),
+    end: useAction(api.line_notices.end),
+    retry: useAction(api.line_notices.retry),
+    undo: useMutation(api.line_notices.undo),
+  };
+}
+export type NoticeCount = Awaited<ReturnType<ReturnType<typeof useLineNoticeActions>["count"]>>;

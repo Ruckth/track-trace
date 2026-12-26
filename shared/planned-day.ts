@@ -62,6 +62,9 @@ export function shortDay(day: number, locale: DayLocale) {
 /** "Thu 14 Jan", "พฤ. 14 ม.ค.". */
 export const dayName = (day: number, locale: DayLocale) => `${NAMES[locale].days[weekday(day)]} ${shortDay(day, locale)}`;
 
+/** The clock time in Bangkok, as 14:30. */
+export const bangkokClockTime = (time: number) => new Date(time + 7 * 3_600_000).toISOString().slice(11, 16);
+
 /** This week's Friday while it is later than tomorrow, else undefined. */
 export function laterFriday(today: number) {
   const left = 5 - weekday(today);

@@ -60,6 +60,8 @@ const en = {
   saved: (label: string) => `Saved: ${label}`, thanks: "Thanks! This issue is closed.", keepGoing: "OK, we’ll keep working on it.",
   closed: "This question is closed.", answeredElsewhere: "This was already answered in the app.",
   openIssues: (count: number) => count === 1 ? "1 open issue" : `${count} open issues`, more: (count: number) => `${count} more`, none: "No open issues.",
+  // News for many groups.
+  worksAgain: "It works again. You don’t need to do anything.", nextNews: (time: string) => `Next news at ${time}.`,
   hello: "Hi! Our team will approve this chat soon. Then news about your issues comes here.\n\nTo see what is open, tag me and write “status”.\n\nI read only messages that tag me or reply to me, and files sent with them.",
   // What we fixed
   problem: "Problem", changed: "Changed", todo: "For you to do", worksNow: "Does it work now?",
@@ -98,6 +100,7 @@ const th: typeof en = {
   saved: label => `บันทึกคำตอบแล้ว: ${label}`, thanks: "ขอบคุณ ปิดเรื่องนี้แล้ว", keepGoing: "รับทราบ ทีมจะดูต่อให้",
   closed: "คำถามนี้ปิดแล้ว", answeredElsewhere: "คำถามนี้มีคนตอบในแอปแล้ว",
   openIssues: count => `ยังไม่เสร็จ ${count} เรื่อง`, more: count => `อีก ${count} เรื่อง`, none: "ไม่มีเรื่องค้าง",
+  worksAgain: "ใช้งานได้ตามปกติแล้ว ไม่ต้องทำอะไรเพิ่ม", nextNews: time => `จะแจ้งอีกครั้ง ${time} น.`,
   hello: "สวัสดี ทีมงานจะอนุมัติแชตนี้เร็ว ๆ นี้ จากนั้นข่าวของเรื่องที่แจ้งจะมาที่นี่\n\nถ้าอยากดูเรื่องที่ยังไม่เสร็จ ให้แท็กบอตแล้วพิมพ์ “สถานะ”\n\nบอตอ่านเฉพาะข้อความที่แท็กถึงบอตหรือตอบกลับบอต และไฟล์ที่ส่งมาด้วยกัน",
   // What we fixed
   problem: "ปัญหา", changed: "สิ่งที่แก้", todo: "สิ่งที่คุณต้องทำ", worksNow: "ใช้ได้แล้วไหม",
@@ -248,6 +251,29 @@ const HOUR = 3_600_000, BANGKOK = 7 * HOUR;
 export function awakeAt(time: number) {
   const local = time + BANGKOK, day = Math.floor(local / (24 * HOUR)) * 24 * HOUR, hour = (local - day) / HOUR;
   return hour < 8 ? day + 8 * HOUR - BANGKOK : hour >= 21 ? day + 32 * HOUR - BANGKOK : time;
+}
+
+/** Staff are asked "now or at 8:00" from shortly before nine: the clock their screen goes by can be a minute behind. */
+const NEAR_MS = 2 * 60_000;
+export const nightNear = (time: number) => awakeAt(time) !== time || awakeAt(time + NEAR_MS) !== time + NEAR_MS;
+/** When "at 8:00" goes, for whoever chose it where they were asked. */
+export const morningAfter = (time: number) => !nightNear(time) ? time : awakeAt(awakeAt(time) !== time ? time : time + NEAR_MS);
+
+const bangkokDay = (time: number) => Math.floor((time + BANGKOK) / (24 * HOUR));
+/** The next time the clock in Bangkok shows `clock` ("14:30"), after `now`. */
+export function bangkokClock(clock: string, now: number) {
+  const [hours, minutes] = clock.split(":").map(Number);
+  const at = bangkokDay(now) * 24 * HOUR - BANGKOK + hours * HOUR + minutes * 60_000;
+  return at > now ? at : at + 24 * HOUR;
+}
+/** News for many groups, as staff wrote it. A promised time for more stands under it, with its day when that is not today. */
+export function noticeMessage(locale: LineLocale, text: string, nextAt: number | undefined, now: number): LineMessage {
+  if (nextAt === undefined || nextAt <= now) return textMessage(text);
+  const time = new Intl.DateTimeFormat(locale === "th" ? "th-TH" : "en-GB", {
+    timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    ...(bangkokDay(nextAt) === bangkokDay(now) ? {} : { day: "numeric", month: "short" }),
+  }).format(nextAt);
+  return textMessage(`${text}\n${lineTexts[locale].nextNews(time)}`);
 }
 
 // Catch me up, and replies to the bot

@@ -20,9 +20,10 @@ export const stretchedTarget = "rounded text-start after:absolute after:inset-0 
  * title, one line of context, then the facts. `action` sits beside the row on
  * larger screens and beside the facts on phones.
  */
-export function TicketRow({ as: Element = "div", id, status, statusLabel, statusHidden = false, title, label, describedBy, reference, trailing, excerpt, excerptId, facts, chips, time, action, emphasis = true, selected = false, onSelect }: {
+export function TicketRow<Key extends string = Id<"tickets">>({ as: Element = "div", id, status, statusLabel, statusHidden = false, title, label, describedBy, reference, trailing, excerpt, excerptId, facts, chips, time, action, emphasis = true, selected = false, onSelect }: {
   as?: "div" | "article";
-  id: Id<"tickets">;
+  /** The Ticket's ID, or for an inbox row about something else, the ID of that. */
+  id: Key;
   /** Left out where the row reports an event instead of the Ticket's state. */
   status?: TicketStatus;
   statusLabel: string;
@@ -46,7 +47,7 @@ export function TicketRow({ as: Element = "div", id, status, statusLabel, status
   /** Bold title. Off for updates that were already read. */
   emphasis?: boolean;
   selected?: boolean;
-  onSelect: (id: Id<"tickets">) => void;
+  onSelect: (id: Key) => void;
 }) {
   return <Element data-ticket-row={id} className={cn("relative grid grid-cols-[minmax(8rem,1fr)_auto] items-center gap-x-2 px-1 py-2 transition-colors hover:bg-muted sm:grid-cols-[minmax(0,1fr)_auto] sm:px-2",
     selected && "shadow-[inset_3px_0_0_hsl(var(--primary))] forced-colors:outline forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight]")}>
