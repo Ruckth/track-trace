@@ -4,7 +4,8 @@
  * open. It takes writes only from our own Convex deployment. It keeps no list of
  * pages and knows nothing about Tickets. See docs/page-files.md.
  */
-import { checkRequest, PAGE_FOLDER, pageViewPath, readPass, signRequest, type PageView } from "../../shared/page-pass";
+import { PAGE_FOLDER, pageViewPath, readPass, type PageView } from "../../shared/page-pass";
+import { checkRequest, signRequest } from "../../shared/signing";
 import { isPageHtml, normalizePagePath, pageSecurityHeaders, sha256Hex, TEMPLATE_SANDBOX } from "../../shared/ticket-pages";
 
 /** The few things we use of Cloudflare's R2 binding. */

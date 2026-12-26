@@ -1,0 +1,14 @@
+{
+  // The app Worker (docs/media-files.md). `pnpm dev` runs it with a bucket on this
+  // computer; no Cloudflare account is needed for that.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "track-trace-app-dev",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false,
+  "workers_dev": true,
+  "preview_urls": false,
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "track-trace-media-dev" }],
+  // MEDIA_FILES_SECRET is a secret and CONVEX_SITE_URL differs per deployment. Neither is written here.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } }
+}

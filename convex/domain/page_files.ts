@@ -4,13 +4,14 @@
  * make the address of a page somebody may open. Whether they may is decided by
  * the caller. Sending and removing use the network, so only actions can do that.
  */
-import { makePass, PAGE_FOLDER, PASS_SECONDS, signRequest } from "../../shared/page-pass";
+import { makePass, PAGE_FOLDER, PASS_SECONDS } from "../../shared/page-pass";
+import { SECRET_LENGTH, signRequest } from "../../shared/signing";
 import { encodePagePath, sha256Hex, TEMPLATE_ENTRY } from "../../shared/ticket-pages";
 
 /** The Worker's address and the secret both sides hold. */
 export function pageFilesHost() {
   const url = (process.env.PAGE_FILES_URL ?? "").replace(/\/+$/, ""), secret = process.env.PAGE_FILES_SECRET ?? "";
-  return url && secret ? { url, secret } : null;
+  return url && secret.length >= SECRET_LENGTH ? { url, secret } : null;
 }
 function host() {
   const found = pageFilesHost();

@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 import { deletePageFiles, pageAddress, pageFilesHost, pageFolder, pageFrames, storePageFile } from "../convex/domain/page_files";
-import { checkRequest, makePass, PASS_SECONDS, readPass, signRequest } from "../shared/page-pass";
+import { makePass, PASS_SECONDS, readPass } from "../shared/page-pass";
+import { checkRequest, SIGNED_HEADERS, signRequest } from "../shared/signing";
 import { sha256Hex, TEMPLATE_SANDBOX } from "../shared/ticket-pages";
 import { newKey, SECRET, startPageWorker } from "./page-worker-host";
 
@@ -78,7 +79,7 @@ test("a changed or moved pass opens nothing", async () => {
   ]) assert.equal(await open(value), 404, value);
   // A request signature is not a pass.
   const request = await signRequest(SECRET, { method: "GET", path: `/p/${key}` });
-  assert.equal(await open(`${key}.${text}.${request["x-page-signature"]}`), 404);
+  assert.equal(await open(`${key}.${text}.${request[SIGNED_HEADERS.signature]}`), 404);
 });
 
 test("after the pass Convex is asked, once per minute", async () => {

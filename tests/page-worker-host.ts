@@ -4,7 +4,8 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { build } from "esbuild";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
-import { checkRequest, type PageView } from "../shared/page-pass";
+import type { PageView } from "../shared/page-pass";
+import { checkRequest } from "../shared/signing";
 
 export const SECRET = "test-only-page-files-secret-0123456789";
 

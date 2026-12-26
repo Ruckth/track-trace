@@ -13,7 +13,7 @@ import { localFixturesEnabled } from "./local_fixtures";
 import { pageFilesHost, pageFrames, storePageFile } from "./domain/page_files";
 import { drawPage, PageContentError, type DrawnPage } from "./page_drawing";
 import { TEMPLATE_LIMITS } from "../shared/page-templates/limits";
-import { checkRequest } from "../shared/page-pass";
+import { checkRequest } from "../shared/signing";
 import { pageFingerprintInput, isPageHtml, isPageSource, normalizePagePath, pageContentType, PAGE_LIMITS, PAGE_SOURCE, pageSecurityHeaders, SHARE_KEY_PATTERN, SPOT_STYLE, parseServedPath,
   sha256Hex, TEMPLATE_ENTRY, validatePageBundle, encodePagePath, type PageAudience, type PageTitle } from "../shared/ticket-pages";
 

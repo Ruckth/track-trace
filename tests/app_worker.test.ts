@@ -1,0 +1,224 @@
+// The app Worker is the only door to the photos and videos of Tickets. These
+// checks run it in Cloudflare's own engine.
+import assert from "node:assert/strict";
+import test, { after, before } from "node:test";
+import sharp from "sharp";
+import { GRANT_HEADER, makeGrant, mediaAddress, PIECE_BYTES, readGrant, readMediaAddress, receiptMatches, smallAddress, SMALL_PIXELS } from "../shared/media-pass";
+import { signRequest } from "../shared/signing";
+import { sha256Hex } from "../shared/ticket-pages";
+import { MEDIA_SECRET, newMediaKey, startAppWorker } from "./app-worker-host";
+
+let host: Awaited<ReturnType<typeof startAppWorker>>;
+before(async () => { host = await startAppWorker({ rememberSeconds: 1 }); });
+after(() => host.stop());
+
+const viewer = { session: "session1", ticket: "ticket1" };
+const soon = () => Math.floor(Date.now() / 1000) + 600;
+const picture = async (width = 32, height = 24, type: "webp" | "png" = "webp") => new Uint8Array(await sharp({ create: { width, height, channels: 3, background: "#3366cc" } }).toFormat(type).toBuffer());
+/** A file that starts like a phone video. Every byte depends on its place, so a wrong part shows. */
+function video(size: number) {
+  const bytes = new Uint8Array(size);
+  for (let index = 0; index < size; index++) bytes[index] = (index * 31 + (index >> 8)) & 255;
+  bytes.set([0, 0, 0, 24, ...Buffer.from("ftypmp42")]);
+  return bytes;
+}
+async function granted(size: number, type: string, key = newMediaKey(), until = soon()) {
+  return { key, headers: { [GRANT_HEADER]: await makeGrant(MEDIA_SECRET, { key, size, type, until }) } };
+}
+const put = (path: string, headers: Record<string, string>, body: Uint8Array) => fetch(`${host.url}/u/${path}`, { method: "PUT", headers, body: body as BodyInit });
+async function store(bytes: Uint8Array, type = "image/webp") {
+  const { key, headers } = await granted(bytes.length, type);
+  const response = await put(key, headers, bytes);
+  assert.equal(response.status, 200);
+  assert.ok(await receiptMatches(MEDIA_SECRET, key, (await response.json() as { receipt: string }).receipt));
+  return { key, headers };
+}
+const open = async (key: string, who = viewer) => host.url + await mediaAddress(MEDIA_SECRET, who, key);
+const bytesOf = async (response: Response) => new Uint8Array(await response.arrayBuffer());
+
+test("a stored photo opens for the person who may read the Ticket, and stays in their browser", async () => {
+  host.convex.readers.add("session1/ticket1");
+  const photo = await picture(), { key } = await store(photo), address = await open(key);
+  assert.equal(address, await open(key), "the address does not change, or the browser would download again");
+  const response = await fetch(address);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await bytesOf(response), photo);
+  for (const [name, value] of Object.entries({
+    "content-type": "image/webp", "content-length": String(photo.length), "cache-control": "private, max-age=604800, immutable", "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'none'; sandbox; frame-ancestors 'none'", "cross-origin-resource-policy": "same-origin", "referrer-policy": "no-referrer",
+  })) assert.equal(response.headers.get(name), value, name);
+  assert.equal((await fetch(address, { headers: { "if-none-match": response.headers.get("etag")! } })).status, 304);
+  assert.equal((await fetch(address, { method: "HEAD" })).headers.get("content-length"), String(photo.length));
+  assert.equal((await fetch(address, { method: "POST" })).status, 405);
+});
+
+test("the small picture stands in lists; without one the photo stands for itself", async () => {
+  host.convex.readers.add("session1/ticket1");
+  const photo = await picture(400, 300), small = await picture(160, 120), { key, headers } = await granted(photo.length, "image/webp");
+  assert.equal((await put(`${key}/small`, headers, small)).status, 204);
+  assert.equal((await put(key, headers, photo)).status, 200);
+  assert.deepEqual(await bytesOf(await fetch(smallAddress(await open(key)))), small);
+  const alone = await store(photo);
+  assert.deepEqual(await bytesOf(await fetch(smallAddress(await open(alone.key)))), photo);
+  const clip = await store(video(1_000), "video/mp4");
+  assert.equal((await fetch(smallAddress(await open(clip.key)))).status, 404, "a video is not a picture");
+});
+
+test("a changed address, another person and another Ticket get nothing", async () => {
+  host.convex.readers.add("session1/ticket1");
+  const { key } = await store(await picture()), other = await store(await picture()), address = await open(key);
+  const asked = host.convex.asked;
+  for (const wrong of [
+    address.replace(key, other.key), address.replace("session1", "session2"), address.replace("ticket1", "ticket2"), address.replace(/\/file$/, "/../../secret"),
+    address.replace(/\/file$/, "/large"), `${address}/more`, `${host.url}/m/${key}/file`, `${host.url}/m/x.y.z/${key}/file`, `${host.url}/media/${key}/file`, `${host.url}/`,
+  ]) assert.equal((await fetch(wrong)).status, 404, wrong);
+  assert.equal(host.convex.asked, asked, "Convex is not asked about a made-up address");
+  assert.equal((await fetch(await open(key, { session: "session3", ticket: "ticket1" }))).status, 404);
+  assert.equal((await fetch(await open(newMediaKey()))).status, 404);
+});
+
+test("access ends when Convex says so, and a failing Convex does not open anything", async () => {
+  const who = { session: "session9", ticket: "ticket9" };
+  const { key } = await store(await picture()), address = await open(key, who);
+  assert.equal((await fetch(address)).status, 404);
+  host.convex.readers.add("session9/ticket9");
+  await new Promise(resolve => setTimeout(resolve, 1_100));
+  assert.equal((await fetch(address)).status, 200);
+  const asked = host.convex.asked;
+  assert.equal((await fetch(address)).status, 200);
+  assert.equal(host.convex.asked, asked, "a yes is remembered");
+  host.convex.readers.delete("session9/ticket9");
+  await new Promise(resolve => setTimeout(resolve, 1_100));
+  const refused = await fetch(address);
+  assert.deepEqual([refused.status, refused.headers.get("cache-control")], [404, "no-store"]);
+  for (const answer of [500, 403, 302]) {
+    host.convex.answer = answer;
+    const closed = await fetch(await open(key, { session: `down${answer}`, ticket: "ticket9" }));
+    assert.deepEqual([closed.status, closed.headers.get("cache-control")], [503, "no-store"]);
+  }
+  host.convex.answer = undefined;
+  assert.equal(host.convex.unsigned, 0);
+});
+
+test("a player gets the parts of a video it asks for", async () => {
+  host.convex.readers.add("session1/ticket1");
+  const clip = video(5_000), { key } = await store(clip, "video/mp4"), address = await open(key);
+  const part = async (range: string) => { const response = await fetch(address, { headers: { range } }); return [response.status, response.headers.get("content-range"), await bytesOf(response)] as const; };
+  assert.deepEqual(await part("bytes=0-99"), [206, "bytes 0-99/5000", clip.subarray(0, 100)]);
+  assert.deepEqual(await part("bytes=4900-"), [206, "bytes 4900-4999/5000", clip.subarray(4_900)]);
+  assert.deepEqual(await part("bytes=-10"), [206, "bytes 4990-4999/5000", clip.subarray(4_990)]);
+  assert.deepEqual(await part("bytes=4990-9999"), [206, "bytes 4990-4999/5000", clip.subarray(4_990)]);
+  assert.deepEqual((await part("bytes=5000-")).slice(0, 2), [416, "bytes */5000"]);
+  assert.deepEqual((await part("bytes=1-2,4-5"))[0], 200);
+  assert.equal((await fetch(address)).headers.get("accept-ranges"), "bytes");
+});
+
+test("a grant stores one file: this name, size, type and time", async () => {
+  const photo = await picture(), { key, headers } = await granted(photo.length, "image/webp");
+  assert.equal((await put(newMediaKey(), headers, photo)).status, 403);
+  assert.equal((await put(key, {}, photo)).status, 403);
+  assert.equal((await put(key, { [GRANT_HEADER]: headers[GRANT_HEADER].slice(0, -2) + "xx" }, photo)).status, 403);
+  assert.equal((await put(key, (await granted(photo.length, "image/webp", key, Math.floor(Date.now() / 1000) - 1)).headers, photo)).status, 403);
+  assert.equal((await put(key, headers, new Uint8Array([...photo, 0]))).status, 400);
+  assert.equal((await put(key, headers, photo.with(0, 0))).status, 422);
+  // Real bytes under another name are refused: the grant says PNG, the file is WebP.
+  const wrong = await granted(photo.length, "image/png");
+  assert.equal((await put(wrong.key, wrong.headers, photo)).status, 422);
+  const page = new TextEncoder().encode("<!doctype html><script>alert(1)</script>"), html = await granted(page.length, "text/html"), clip = await granted(page.length, "video/mp4");
+  assert.equal((await put(html.key, html.headers, page)).status, 403);
+  assert.equal((await put(clip.key, clip.headers, page)).status, 422);
+  // Camera data inside a photo never gets stored.
+  const camera = new Uint8Array(await sharp(photo).withExif({ IFD0: { Copyright: "somebody" } }).webp().toBuffer()), exif = await granted(camera.length, "image/webp");
+  assert.equal((await put(exif.key, exif.headers, camera)).status, 422);
+  const stored = await host.names();
+  for (const name of [key, wrong.key, html.key, clip.key, exif.key]) assert.ok(!stored.some(item => item.includes(name)));
+});
+
+test("a stored file never changes, and its receipt can be fetched again", async () => {
+  host.convex.readers.add("session1/ticket1");
+  const first = await picture(32, 24), { key, headers } = await granted(first.length, "image/webp");
+  assert.equal((await fetch(`${host.url}/u/${key}`, { headers })).status, 404);
+  assert.equal((await put(key, headers, first)).status, 200);
+  const second = first.with(first.length - 1, first[first.length - 1] ^ 1);
+  assert.equal((await put(key, headers, second)).status, 200, "sending again is fine");
+  assert.deepEqual(await bytesOf(await fetch(await open(key))), first);
+  const again = await fetch(`${host.url}/u/${key}`, { headers });
+  assert.ok(await receiptMatches(MEDIA_SECRET, key, (await again.json() as { receipt: string }).receipt));
+  assert.ok(!await receiptMatches(MEDIA_SECRET, newMediaKey(), await (await fetch(`${host.url}/u/${key}`, { headers })).json().then(body => (body as { receipt: string }).receipt)));
+});
+
+test("a small picture must be a picture, and small", async () => {
+  const { key, headers } = await granted(1_000, "video/mp4");
+  assert.equal((await put(`${key}/small`, headers, new TextEncoder().encode("<svg/>"))).status, 422);
+  assert.equal((await put(`${key}/small`, headers, await picture(SMALL_PIXELS + 1, 10))).status, 422);
+  assert.equal((await put(`${key}/small`, headers, new Uint8Array(200_000))).status, 413);
+  assert.equal((await put(`${key}/small/more`, headers, await picture())).status, 404);
+  assert.equal((await put(`${key}/small`, headers, await picture(480, 270))).status, 204);
+});
+
+test("a long video arrives in pieces, and one lost piece is sent again", async () => {
+  host.convex.readers.add("session1/ticket1");
+  const clip = video(PIECE_BYTES * 2 + 1_234), { key, headers } = await granted(clip.length, "video/quicktime");
+  assert.equal((await put(key, headers, clip.subarray(0, 100))).status, 413, "too long for one piece");
+  const post = (path: string, body?: string) => fetch(`${host.url}/u/${key}/${path}`, { method: "POST", headers, body });
+  const start = await post("pieces");
+  assert.equal(start.status, 201);
+  const { upload } = await start.json() as { upload: string }, query = `?upload=${encodeURIComponent(upload)}`;
+  const piece = (number: number, body = clip.subarray((number - 1) * PIECE_BYTES, number * PIECE_BYTES)) => put(`${key}/pieces/${number}${query}`, headers, body);
+  assert.equal((await piece(1, clip.subarray(0, 100))).status, 400, "a short piece");
+  assert.equal((await piece(4, clip.subarray(0, 1_234))).status, 400, "a piece too many");
+  const etags: string[] = [];
+  for (const number of [3, 1, 2, 2]) {
+    const response = await piece(number);
+    assert.equal(response.status, 200);
+    etags[number - 1] = (await response.json() as { etag: string }).etag;
+  }
+  assert.equal((await post(`finish${query}`, JSON.stringify(etags.slice(1)))).status, 400);
+  const done = await post(`finish${query}`, JSON.stringify(etags));
+  assert.equal(done.status, 200);
+  assert.ok(await receiptMatches(MEDIA_SECRET, key, (await done.json() as { receipt: string }).receipt));
+  assert.deepEqual(await sha256Hex(await bytesOf(await fetch(await open(key)))), await sha256Hex(clip));
+  assert.equal((await post(`finish${query}`, JSON.stringify(etags))).status, 200, "a lost answer can be asked for again");
+  assert.equal((await post("pieces")).status, 200, "nothing starts over a stored file");
+});
+
+test("pieces that are not a video leave nothing behind", async () => {
+  const clip = video(PIECE_BYTES + 10).fill(65, 0, 16), { key, headers } = await granted(clip.length, "video/mp4");
+  const { upload } = await (await fetch(`${host.url}/u/${key}/pieces`, { method: "POST", headers })).json() as { upload: string }, query = `?upload=${encodeURIComponent(upload)}`;
+  const etags = [];
+  for (const number of [1, 2]) etags.push((await (await put(`${key}/pieces/${number}${query}`, headers, clip.subarray((number - 1) * PIECE_BYTES, number * PIECE_BYTES))).json() as { etag: string }).etag);
+  assert.equal((await fetch(`${host.url}/u/${key}/finish${query}`, { method: "POST", headers, body: JSON.stringify(etags) })).status, 422);
+  assert.ok(!(await host.names()).some(name => name.includes(key)));
+});
+
+test("only Convex removes files, and both sizes go", async () => {
+  const photo = await picture(), { key, headers } = await store(photo), kept = await store(photo);
+  await put(`${key}/small`, headers, photo);
+  const remove = async (keys: unknown, secret = MEDIA_SECRET, sent = keys) => {
+    const body = JSON.stringify(sent), sha256 = await sha256Hex(new TextEncoder().encode(JSON.stringify(keys)));
+    return (await fetch(`${host.url}/files`, { method: "DELETE", body, headers: await signRequest(secret, { method: "DELETE", path: "/files", sha256, type: "application/json" }) })).status;
+  };
+  assert.equal(await remove([key], "another-secret-of-enough-length-0123456789"), 403);
+  assert.equal(await remove([newMediaKey()], MEDIA_SECRET, [key]), 422);
+  for (const wrong of [["../x"], [key, 1], "x", { key }]) assert.equal(await remove(wrong), 400);
+  assert.equal((await fetch(`${host.url}/files`)).status, 404);
+  assert.equal(await remove([key]), 204);
+  assert.equal(await remove([key]), 204, "removing twice is fine");
+  const stored = await host.names();
+  assert.ok(!stored.some(name => name.includes(key)) && stored.includes(`media/${kept.key}/file`));
+});
+
+test("grants and addresses read back what was signed", async () => {
+  const key = newMediaKey(), grant = { key, size: 12, type: "image/png", until: 2_000 };
+  const text = await makeGrant(MEDIA_SECRET, grant);
+  assert.deepEqual(await readGrant(MEDIA_SECRET, text, 1_999_000), grant);
+  assert.equal(await readGrant(MEDIA_SECRET, text, 2_000_000), null);
+  for (const wrong of [null, "", ".", "a.b", `${text}.x`.slice(3)]) assert.equal(await readGrant(MEDIA_SECRET, wrong, 0), null);
+  const address = await mediaAddress(MEDIA_SECRET, viewer, key);
+  assert.deepEqual(await readMediaAddress(MEDIA_SECRET, address), { ...viewer, key, size: "file" });
+  assert.deepEqual(await readMediaAddress(MEDIA_SECRET, smallAddress(address)), { ...viewer, key, size: "small" });
+  assert.equal(smallAddress(`https://files.example${address}`), `https://files.example${address.replace(/file$/, "small")}`);
+  for (const other of ["blob:https://x/1", "https://example.com/photo.png", "/m/x/file"]) assert.equal(smallAddress(other), other);
+});
+
+test("the Worker stays small", () => assert.ok(host.size < 40_000, `${host.size} bytes`));
