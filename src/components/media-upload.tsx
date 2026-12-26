@@ -1,20 +1,20 @@
 import { AttachmentFilename } from "@/components/attachment-filename";
 import { attachmentName } from "@/lib/attachment-names";
 import { canMarkupImage, type PendingMedia } from "@/lib/types";
-import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
+import type { CameraViewHandle } from "@/components/camera-view";
+import { LostPhoto, useCameraButton, usePhoneCamera } from "@/components/phone-camera";
 import { Sortable, SortableItem, SortableItemHandle } from "@/components/reui/sortable";
 import { Button, IconButton } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Notice } from "@/components/ui/notice";
 import { Section } from "@/components/ui/section";
-import { supportsCamera } from "@/lib/camera";
 import { useI18n } from "@/lib/i18n";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import {
   computeMediaCapacity,
   mediaUxCopy,
   partitionMediaFiles,
   stepDragCueState,
-  validateCapturedPhoto,
   type DragCueEvent,
   type DragCueState,
 } from "@/lib/media-ux-copy";
@@ -34,6 +34,11 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
+/** Its code comes with the finger on the button. */
+const CameraCaptureDialog = lazyWithPreload(() => import("@/components/camera-capture-dialog").then(module => module.CameraCaptureDialog));
+/** Where a photo from the phone's own camera belongs, if the page has to load again. */
+const NEW_ISSUE = "new-issue";
+
 type SelectionSummary = {
   added: number;
   skipped: number;
@@ -50,6 +55,8 @@ export function MediaUploadField({
   onPreviewItem,
   onEditImage,
   onRequestRemove,
+  onRemove = onRequestRemove,
+  onCameraChange,
   annotationCounts = {},
   disabled = false,
 }: {
@@ -61,15 +68,26 @@ export function MediaUploadField({
   onEditImage?: (item: PendingMedia) => void;
   onPreviewItem?: (item: PendingMedia) => void;
   onRequestRemove: (item: PendingMedia) => void;
+  /** Without a question: a photo that was only just taken. */
+  onRemove?: (item: PendingMedia) => void;
+  /** The way to close the camera while it is open, for the Back button of a phone. The photos stay. */
+  onCameraChange?: (close: (() => void) | null) => void;
   annotationCounts?: Record<string, number>;
   disabled?: boolean;
 }) {
   const { t, language } = useI18n();
   const copy = mediaUxCopy(language);
   const uploadInputRef = useRef<HTMLInputElement>(null);
-  const cameraInputRef = useRef<HTMLInputElement>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraSeen, setCameraSeen] = useState(false);
   if (disabled && cameraOpen) setCameraOpen(false);
+  if (cameraOpen && !cameraSeen) setCameraSeen(true);
+  const closeCamera = useRef<CameraViewHandle>(null);
+  useEffect(() => {
+    if (!cameraOpen || !onCameraChange) return;
+    onCameraChange(() => setCameraOpen(false));
+    return () => onCameraChange(null);
+  }, [cameraOpen, onCameraChange]);
   const [isDragging, setDragging] = useState(false);
   const dragStateRef = useRef<DragCueState>({ depth: 0, active: false });
   const [positioning, setPositioning] = useState<string | null>(null);
@@ -230,21 +248,8 @@ export function MediaUploadField({
     if (event.dataTransfer.files.length > 0) addFiles(event.dataTransfer.files);
   }
 
-  function openCamera() {
-    if (supportsCamera(window.navigator.mediaDevices)) {
-      setCameraOpen(true);
-      return;
-    }
-    cameraInputRef.current?.click();
-  }
-
-  const validateCapture = useCallback(
-    (file: File) => {
-      const code = validateCapturedPhoto(file, items);
-      return code ? t(code) : null;
-    },
-    [items, t],
-  );
+  const phone = usePhoneCamera(NEW_ISSUE, addFiles);
+  const cameraButton = useCameraButton(CameraCaptureDialog, () => setCameraOpen(true), phone.open);
 
   return (
     <div
@@ -278,7 +283,7 @@ export function MediaUploadField({
           type="button"
           variant="outline"
           disabled={disabled}
-          onClick={openCamera}
+          {...cameraButton}
         >
           <Camera aria-hidden="true" />
           {t("takePhoto")}
@@ -366,25 +371,9 @@ export function MediaUploadField({
         </p>
       ) : null}
 
-      <input
-        ref={cameraInputRef}
-        className="hidden"
-        disabled={disabled}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        onChange={(event) => {
-          if (event.target.files) addFiles(event.target.files);
-          event.target.value = "";
-        }}
-      />
-      <CameraCaptureDialog
-        open={cameraOpen}
-        onOpenChange={setCameraOpen}
-        onCapture={(file) => addFiles([file])}
-        onUseFilePicker={() => cameraInputRef.current?.click()}
-        validateCapture={validateCapture}
-      />
+      {phone.input}
+      <LostPhoto place={NEW_ISSUE} />
+      {cameraSeen && <CameraCaptureDialog open={cameraOpen} onOpenChange={setCameraOpen} items={items} place={NEW_ISSUE} onFiles={addFiles} onRemove={onRemove} handle={closeCamera} fallback={null} />}
       <input
         ref={uploadInputRef}
         data-slot="ticket-draft-files"

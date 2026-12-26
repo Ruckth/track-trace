@@ -13,7 +13,6 @@ import {
   shouldCarouselHandleKey,
   stepDragCueState,
   summarizeAnnotationUpdate,
-  validateCapturedPhoto,
 } from "../src/lib/media-ux-copy";
 import { MEDIA_POLICY } from "../shared/ticket-contracts";
 import { IMAGE_SOURCE_BYTES } from "../shared/image-optimization";
@@ -81,16 +80,6 @@ test("A reply counts the photos already in the issue and names each one that doe
   // An iPhone photo whose type the system does not know is still a photo.
   assert.equal(partitionMediaFiles([fakeFile("IMG_1.HEIC", "")], []).accepted.length, 1);
   assert.equal(partitionMediaFiles([fakeFile("notes", "")], []).rejected.length, 1);
-});
-
-test("UX-105: validateCapturedPhoto checks photo slot and source size before approval", () => {
-  const fullPhotos = Array.from({ length: MEDIA_IMAGE_LIMIT }, () => ({ isVideo: false }));
-  assert.equal(validateCapturedPhoto({ type: "image/jpeg", size: 1024 }, fullPhotos), "imageLimit");
-  assert.equal(
-    validateCapturedPhoto({ type: "image/jpeg", size: IMAGE_SOURCE_BYTES + 1 }, []),
-    "sourceImageTooLarge",
-  );
-  assert.equal(validateCapturedPhoto({ type: "image/jpeg", size: 2048 }, []), null);
 });
 
 test("UX-109, UX-110, UX-125: note limits, localized target captions, and draft delete copy", () => {
@@ -224,9 +213,7 @@ test("bilingual copy covers EN and TH cleanly with distinct strings", () => {
   const en = mediaUxCopy("en");
   const th = mediaUxCopy("th");
   assert.notEqual(en.makeCover, th.makeCover);
-  assert.notEqual(en.retryCamera, th.retryCamera);
-  assert.notEqual(en.retakePhoto, th.retakePhoto);
-  assert.notEqual(en.usePhoto, th.usePhoto);
+  assert.notEqual(en.phoneClosedPage, th.phoneClosedPage);
   assert.notEqual(en.retryFile, th.retryFile);
   assert.notEqual(en.zoomIn, th.zoomIn);
   assert.notEqual(en.zoomOut, th.zoomOut);

@@ -11,7 +11,8 @@ import { emptyTable, languageFile } from "../scripts/text-files";
 // Raise a budget only for code the first screen really needs; otherwise load it lazily.
 // Node's gzip differs between machines: CI (x64) gets up to 270 B more than a Mac for the same code, so a pass here with less room than that can fail there.
 // Holds the answers a customer saw last (src/lib/last-seen.ts), so coming back does not wait for the server.
-const FIRST_SCRIPT_BYTES = 114_300;
+// Icons of the camera count here (+0.3 KB), because this build puts every icon in one file. Vite loads them with the camera.
+const FIRST_SCRIPT_BYTES = 114_700;
 // Signing out removes unsent answers and replies (src/lib/kept-words.ts), so that much loads with sign-in.
 const SIGN_IN_BYTES = 243_300;
 // Its rows ask for what they open before the tap (adapters/open-early.ts) and fold fixed issues with Disclosure.

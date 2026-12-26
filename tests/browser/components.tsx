@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { mount } from "./mount";
 import { LanguageProvider, useI18n } from "../../src/lib/i18n";
 import { AnnotationList } from "../../src/components/annotation-notes";
+import type { CameraViewHandle } from "@/components/camera-view";
 import { CameraCaptureDialog } from "../../src/components/camera-capture-dialog";
 import { MediaUploadField } from "../../src/components/media-upload";
 import { MediaViewer, type MediaViewerHandle } from "../../src/components/media-viewer";
@@ -151,16 +152,14 @@ function MediaUploadDragHarness() {
 
 function CameraCaptureHarness() {
   const [open, setOpen] = useState(false);
-  const [captured, setCaptured] = useState<string[]>([]);
+  const [items, setItems] = useState<PendingMedia[]>([]);
+  const close = useRef<CameraViewHandle>(null);
   return <section aria-label="Camera capture harness" className="grid justify-items-start gap-2">
     <button type="button" onClick={() => setOpen(true)}>Open camera</button>
-    <output id="captured-files">{captured.join(",")}</output>
-    <CameraCaptureDialog
-      open={open}
-      onOpenChange={setOpen}
-      onCapture={file => setCaptured(prev => [...prev, `${file.name}:${file.type}:${file.size}`])}
-      onUseFilePicker={() => {}}
-    />
+    <output id="captured-files" className="break-all">{items.map(item => `${item.file.type}:${item.file.size > 0}`).join(",")}</output>
+    <CameraCaptureDialog open={open} onOpenChange={setOpen} items={items} place="harness" handle={close}
+      onFiles={files => setItems(before => [...before, ...files.map(file => ({ id: crypto.randomUUID(), file, previewUrl: "", isVideo: false }))])}
+      onRemove={photo => setItems(before => before.filter(item => item.id !== photo.id))} />
   </section>;
 }
 

@@ -17,7 +17,7 @@ import { useI18n } from "@/lib/i18n";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { canMarkupImage, type PendingMedia } from "@/lib/types";
 import { Brush, SlidersHorizontal } from "lucide-react";
-import { lazy, Suspense, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import type { MediaViewerHandle } from "@/components/media-viewer";
 import type { ComposerStep, DisposableTicketDraft } from "./draft";
@@ -148,13 +148,16 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
     else setSelectedMediaId(null);
   }
 
-  // Back closes the photo that covers the form, with its own question, before it closes the form itself.
+  const [closeCamera, setCloseCamera] = useState<(() => void) | null>(null);
+  const cameraChanged = useCallback((close: (() => void) | null) => setCloseCamera(() => close), []);
+  // Back closes the photo or the camera that covers the form, with its own question, before it closes the form itself.
   useBlocker({
-    disabled: !active || (editingItem === null && selectedMediaId === null),
+    disabled: !active || (editingItem === null && selectedMediaId === null && closeCamera === null),
     enableBeforeUnload: false,
     shouldBlockFn: ({ action }) => {
       if (action === "PUSH" || action === "REPLACE") return false;
-      if (editingItem) requestCloseEditor();
+      if (closeCamera) closeCamera();
+      else if (editingItem) requestCloseEditor();
       else requestCloseViewer();
       return true;
     },
@@ -271,7 +274,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
       </div>}
       {mediaEnabled !== false && (!guided || currentStep === 2) && <div id={mediaId} role="group" aria-label={t("stepMedia")} tabIndex={-1} className="space-y-2">
         {mediaEnabled ? <MediaUploadField fallback={pickerLoading} items={items} ticketTitle={title} onRenameAttachment={owner.renameAttachment} onItemsChange={setItems} onFilesAdded={owner.addFiles}
-          onEditImage={setEditingItem} onPreviewItem={openMedia} onRequestRemove={requestPendingItemRemoval}
+          onEditImage={setEditingItem} onPreviewItem={openMedia} onRequestRemove={requestPendingItemRemoval} onRemove={owner.remove} onCameraChange={cameraChanged}
           annotationCounts={annotationCounts} disabled={!active || editsDisabled} /> : pickerLoading}
         {/* Each file says how many notes it has, so the hint goes once somebody knows how. */}
         {items.length > 0 && !annotations.length && <p className="text-control text-muted-foreground">{t("pinHint")}</p>}

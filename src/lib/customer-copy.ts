@@ -44,7 +44,6 @@ const en = {
   ticketMissing: "This issue is no longer available.",
   draftLocked: "Sending. Add notes after.",
   readOnlyNoteDraft: "Read-only now. Copy your note before closing.",
-  cameraDescription: "Take a photo here.",
   annotationLimitExceeded: "This issue has too many notes.",
   pilotMediaDisabled: "Text only for now.",
 
@@ -119,7 +118,6 @@ const th: Record<keyof typeof en, string> = {
   ticketMissing: "ไม่พบเรื่องนี้แล้ว",
   draftLocked: "กำลังส่ง เพิ่มหมายเหตุได้ภายหลัง",
   readOnlyNoteDraft: "แก้ไม่ได้แล้ว คัดลอกหมายเหตุไว้ก่อนปิด",
-  cameraDescription: "ถ่ายรูปได้ที่นี่",
   annotationLimitExceeded: "เรื่องนี้มีหมายเหตุเต็มแล้ว",
   pilotMediaDisabled: "ตอนนี้ส่งได้เฉพาะข้อความ",
 

@@ -17,16 +17,13 @@ export type MediaCopy = {
   pasteFromClipboard: string;
   pasteNoMedia: string;
   pasteUnavailable: string;
+  /** After a reload that Android caused. */
+  phoneClosedPage: string;
   dropActive: string;
   selectionSummary: (added: number, skipped: number) => string;
   showReasons: (count: number) => string;
   hideReasons: string;
   noteCount: (count: number) => string;
-  retryCamera: string;
-  capturingPhoto: string;
-  capturedPreview: string;
-  retakePhoto: string;
-  usePhoto: string;
   draftModeStatus: string;
   imageModeStatus: string;
   videoModeStatus: string;
@@ -66,17 +63,13 @@ const copyByLanguage: Record<Language, MediaCopy> = {
     pasteFromClipboard: "Paste file",
     pasteNoMedia: "No photo or video found on the clipboard.",
     pasteUnavailable: "Unable to read from the clipboard.",
+    phoneClosedPage: "Your phone closed this page while the camera was open. Please take the photo again.",
     dropActive: "Drop photos or videos to attach",
     selectionSummary: (added, skipped) =>
       skipped > 0 ? `${added} added, ${skipped} skipped` : `${added} added`,
     showReasons: (count) => `Show reasons (${count})`,
     hideReasons: "Hide reasons",
     noteCount: (count) => (count === 1 ? "1 note" : `${count} notes`),
-    retryCamera: "Retry camera",
-    capturingPhoto: "Capturing photo…",
-    capturedPreview: "Captured photo preview",
-    retakePhoto: "Retake",
-    usePhoto: "Use photo",
     draftModeStatus: "Editing note",
     imageModeStatus: "Click where the problem is, or use the arrow keys.",
     videoModeStatus: "Go to the right moment, then click where the problem is, or use the arrow keys.",
@@ -117,17 +110,13 @@ const copyByLanguage: Record<Language, MediaCopy> = {
     pasteFromClipboard: "วางไฟล์",
     pasteNoMedia: "ไม่พบรูปหรือวิดีโอในคลิปบอร์ด",
     pasteUnavailable: "ไม่สามารถอ่านข้อมูลจากคลิปบอร์ดได้",
+    phoneClosedPage: "มือถือปิดหน้านี้ตอนเปิดกล้อง กรุณาถ่ายรูปอีกครั้ง",
     dropActive: "วางรูปหรือวิดีโอเพื่อแนบไฟล์",
     selectionSummary: (added, skipped) =>
       skipped > 0 ? `เพิ่มแล้ว ${added} ไฟล์ ข้าม ${skipped} ไฟล์` : `เพิ่มแล้ว ${added} ไฟล์`,
     showReasons: (count) => `ดูสาเหตุ (${count})`,
     hideReasons: "ซ่อนสาเหตุ",
     noteCount: (count) => `${count} หมายเหตุ`,
-    retryCamera: "ลองเปิดกล้องอีกครั้ง",
-    capturingPhoto: "กำลังถ่ายรูป…",
-    capturedPreview: "ตัวอย่างรูปที่ถ่าย",
-    retakePhoto: "ถ่ายใหม่",
-    usePhoto: "ใช้รูปนี้",
     draftModeStatus: "กำลังแก้ไขหมายเหตุ",
     imageModeStatus: "คลิกตรงจุดที่มีปัญหา หรือใช้ปุ่มลูกศร",
     videoModeStatus: "เลื่อนไปช่วงที่มีปัญหา แล้วคลิกตรงจุดนั้น หรือใช้ปุ่มลูกศร",
@@ -243,17 +232,6 @@ export function partitionMediaFiles(
   }
 
   return { accepted, rejected };
-}
-
-export function validateCapturedPhoto(
-  file: Pick<File, "size" | "type">,
-  existing: ReadonlyArray<{ isVideo: boolean }>,
-): FileValidationCode | null {
-  if (!file.type.startsWith("image/")) return "imageVideoOnly";
-  if (file.size > IMAGE_SOURCE_BYTES) return "sourceImageTooLarge";
-  const imageCount = existing.filter((item) => !item.isVideo).length;
-  if (imageCount >= MEDIA_IMAGE_LIMIT) return "imageLimit";
-  return null;
 }
 
 export type TimeMarkCluster = {

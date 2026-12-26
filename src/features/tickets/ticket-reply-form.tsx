@@ -1,7 +1,8 @@
-import { Check, FileCode2, Link2, MapPin, Maximize2, MessageCircleQuestion, Minimize2, PenLine, Paperclip, PlayCircle, Send, X } from "lucide-react";
+import { Camera, Check, FileCode2, Images, Link2, MapPin, Maximize2, MessageCircleQuestion, Minimize2, PenLine, Paperclip, PlayCircle, Plus, Send, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
 import { toast } from "sonner";
 import { customerReplied } from "@/components/ticket-customer-reply";
+import { LostPhoto, useCameraButton, usePhoneCamera } from "@/components/phone-camera";
 import { stretchedTarget } from "@/components/ticket-row";
 import { Button, IconButton } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
@@ -26,7 +27,7 @@ import { formatClock, isActiveAnnotation, type Ticket } from "@/lib/types";
 import { splitReply } from "@/lib/cut-text";
 import { COMPUTER, useMediaQuery } from "@/lib/use-media-query";
 import { addPlace, type DroppedFiles } from "@/lib/file-drop";
-import { partitionMediaFiles } from "@/lib/media-ux-copy";
+import { computeMediaCapacity, partitionMediaFiles } from "@/lib/media-ux-copy";
 import { cn } from "@/lib/utils";
 import { errorCode } from "../../../shared/errors";
 import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";
@@ -59,14 +60,19 @@ const sendPicture = "mb-[calc((var(--control)-var(--button))/2)] size-button p-0
 const iconAction = "size-control min-w-control p-0 text-muted-foreground";
 /** From this many lines on, a customer can have more room to write. */
 const MANY_LINES = 3;
+const noCamera = { preload: async () => {}, isReady: () => false };
 /** A press on a button beside the words leaves the focus in them, so the keyboard of a phone stays open. */
 const keepKeyboard = { onMouseDown: (event: MouseEvent) => event.preventDefault() };
 
-export function TicketReplyForm({ draft, state, ticket, role, writable, divided, textarea, send, post, needsAnswer, currentAnswer, question, bigger = false, onBigger, notFixed = false, onAnswer }: {
+export function TicketReplyForm({ draft, state, ticket, role, writable, divided, textarea, send, post, needsAnswer, currentAnswer, question, bigger = false, onBigger, typing = false, camera, onCamera, notFixed = false, onAnswer }: {
   /** A line above, when something stands over the form. */
   divided: boolean;
   /** Customers only: the box takes the place of the messages. */
   bigger?: boolean; onBigger?: (bigger: boolean) => void;
+  /** The keyboard of a phone is open, so the words need the room. */
+  typing?: boolean;
+  /** Customers on a phone: opens the camera over the chat. */
+  camera?: { preload: () => Promise<void>; isReady: () => boolean }; onCamera?: () => void;
   /** They just said it is not fixed yet, so the next words are about how it is now. */
   notFixed?: boolean;
   needsAnswer: boolean; currentAnswer?: TicketAnswer; question?: QuotedTicketMessage | null; onAnswer: () => void; draft: TicketReplyDraft; state: DraftSnapshot; ticket: Ticket; role: Message["role"]; writable: boolean;
@@ -134,6 +140,13 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     draft.update({ lostFiles: undefined });
     setSent(undefined);
   }
+
+  const phone = usePhoneCamera(ticket._id, files => addFiles({ files, folders: [] }));
+  const cameraButton = useCameraButton(camera ?? noCamera, () => {
+    // Full before it opens: the reason stands where the photos would be.
+    if (computeMediaCapacity([...ticket.media.map(file => ({ isVideo: file.type.startsWith("video/") })), ...state.items]).imageRemaining > 0) onCamera?.();
+    else setTaken(before => ({ added: 0, rejected: [], folders: [], full: true, nonce: (before?.nonce ?? 0) + 1 }));
+  }, phone.open);
 
   // The whole conversation takes dropped files, not only this box.
   const take = useRef(addFiles);
@@ -230,11 +243,19 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   }, [onBigger, textarea, state.description]);
   const choosing = !yesNo && linkField === undefined && !pickingPage && !pickingEvidence;
   const toolStyle = customer ? iconAction : replyAction;
+  // While somebody writes on a phone, one button stands for both ways to add a photo.
+  const [showAdd, setShowAdd] = useState(false);
+  if (showAdd && !typing) setShowAdd(false);
+  const folded = customer && typing && !showAdd && !bigger;
   const attach = mediaEnabled && !yesNo && <><input ref={fileInput} data-slot="ticket-reply-files" type="file" accept="image/*,video/*" hidden multiple
     onChange={event => { addFiles({ files: Array.from(event.target.files ?? []), folders: [] }); event.target.value = ""; }} />
-    <Button type="button" size="sm" variant="ghost" className={toolStyle} disabled={!canEdit} hint={t("threadAddMedia")} onClick={() => fileInput.current?.click()} {...customer && keepKeyboard}>
-      <Paperclip aria-hidden /><span className={customer ? "sr-only" : "max-sm:sr-only"}>{t("threadAddMedia")}</span>
-    </Button></>;
+    {onCamera && phone.input}
+    {folded ? <IconButton className="text-muted-foreground" label={copy.addPhoto} disabled={!canEdit} onClick={() => setShowAdd(true)} {...keepKeyboard}><Plus aria-hidden /></IconButton> : <>
+      {onCamera && <IconButton className="text-muted-foreground" data-camera-button label={t("camera")} disabled={!canEdit} {...cameraButton}><Camera aria-hidden /></IconButton>}
+      <Button type="button" size="sm" variant="ghost" className={toolStyle} disabled={!canEdit} hint={t("threadAddMedia")} onClick={() => fileInput.current?.click()} {...customer && keepKeyboard}>
+        {customer ? <Images aria-hidden /> : <Paperclip aria-hidden />}<span className={customer ? "sr-only" : "max-sm:sr-only"}>{t("threadAddMedia")}</span>
+      </Button>
+    </>}</>;
   // A customer quotes a file from the file itself, and an address in the words is enough.
   const cite = !customer && choosing && mediaEnabled && ticket.media.length > 0 && <Button type="button" size="sm" variant="ghost" className={replyAction}
     disabled={!canEdit} hint={t("threadCiteEvidence")} onClick={() => setPickingEvidence(true)}>
@@ -397,13 +418,14 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
       </Suspense>
     </Dialog>}
     {taken && <FilesNote key={taken.nonce} taken={taken} />}
+    {onCamera && <LostPhoto place={ticket._id} />}
     {lostFiles && !state.items.length && <p className="px-1 text-xs text-muted-foreground">{copy.photosLost(lostFiles)}</p>}
     <ReplyCountLine count={count} />
     {/* Without a question to read, say what the team wants. */}
     {customer && needsAnswer && !question && (question === null || !ticket.latestReply?.awaitingCustomer) && <p className="px-1 text-sm">{t("threadTeamWaits")}</p>}
     {/* In the bigger box the words have the whole width, and the buttons stand below them. */}
     {customer ? <div className={cn("min-w-0 gap-1", bigger ? "grid min-h-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)_auto]" : "flex items-end")}>
-      {attach}
+      <div className="flex shrink-0">{attach}</div>
       <div className={cn("relative flex min-w-0", bigger ? "col-span-3 row-start-1 min-h-0" : "flex-1")}>
         {message}
         {onBigger && (bigger || manyLines) && <IconButton size="sm" className="absolute end-1 top-1 bg-background text-muted-foreground" label={bigger ? copy.smaller : copy.bigger}

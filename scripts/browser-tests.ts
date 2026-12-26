@@ -66,7 +66,7 @@ async function main() {
       const customerQuestions = "tests/browser/customer-questions.test.ts";
       const ownerSetup = "tests/browser/owner-setup.test.ts";
       const files = suite === "customer-queue" ? [customerQueue, customerQuestions] : [
-        ...(suite === "workflows" || suite === "chat" ? ["tests/browser/customer-chat.test.ts", "tests/browser/gallery.test.ts"] : []),
+        ...(suite === "workflows" || suite === "chat" ? ["tests/browser/customer-chat.test.ts", "tests/browser/chat-camera.test.ts", "tests/browser/gallery.test.ts"] : []),
         ...(suite === "workflows" || suite === "composer" ? [
           "tests/browser/workflows-composer.test.ts",
           "tests/browser/composer-sending.test.ts",

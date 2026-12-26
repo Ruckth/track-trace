@@ -109,7 +109,7 @@ dark, English and Thai), **C** `tests/browser/components.test.ts` (mounted harne
 | --- | --- | --- | --- |
 | Upload field & file picker | `media-upload` | Live | W draft media, E |
 | Upload progress & completion | `ui/progress`, `ticket-composer`, `ticket-reply-form` | Live | W upload cancel/sign-out |
-| Camera capture | `camera-capture-dialog` | Live | W camera teardown and focus |
+| Camera | `camera-view`, in `chat-camera` (the chat, full or small) and `camera-capture-dialog` (New issue); `lib/camera-session` holds the stream | Live | `camera_session`, `chat-camera`, W camera teardown and focus |
 | Image viewer & carousel | `media-viewer`, `media-slides`, `ui/carousel` | Live | A media dialog |
 | Video viewer | `media-slides` `VideoSlide` | Live | W video pin |
 | Annotation marker & popover | `annotation-overlays` | Live | W pointer pin removal |

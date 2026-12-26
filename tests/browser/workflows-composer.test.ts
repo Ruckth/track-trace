@@ -1,5 +1,6 @@
 // Ticket creation, draft lifecycle, and attachment editing.
 import { markupLabels } from "../../src/lib/markup-labels";
+import { cameraCopy } from "../../src/lib/camera-copy";
 import { mediaUxCopy } from "../../src/lib/media-ux-copy";
 import { routingFieldCopy } from "../../src/features/routing/routing-field-copy";
 import assert from "node:assert/strict";
@@ -920,38 +921,45 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       const camera = page.getByRole("dialog", { name: copy(language, "camera"), exact: true });
       await camera.getByRole("button", { name: copy(language, "takePhoto"), exact: true }).waitFor({ state: "visible" });
       await page.waitForFunction(() => window.draftStats.streams.length > 0);
+      const words = cameraCopy[language], rows = page.locator("[data-attachment-row]");
       if (language === "en") {
-        const labels = mediaUxCopy(language);
-        const capture = camera.getByRole("button", { name: copy(language, "takePhoto"), exact: true });
-        const sheetPreview = camera.getByRole("img", { name: labels.capturedPreview, exact: true });
-        const draftFilesBeforeCapture = (await stats(page)).created.length;
-        await capture.click();
-        await sheetPreview.waitFor();
-        assert.equal(await page.locator('[data-slot="sortable-item"]').count(), 0, "review alone does not add a draft file");
-        assert.equal((await stats(page)).created.length, draftFilesBeforeCapture + 1, "review preview reuses one blob URL");
-        await camera.getByRole("button", { name: labels.retakePhoto, exact: true }).click();
-        await sheetPreview.waitFor({ state: "hidden" });
-        await page.waitForFunction(before => window.draftStats.revoked.length === before + 1, draftFilesBeforeCapture);
-        await capture.click();
-        await sheetPreview.waitFor();
-        await camera.getByRole("button", { name: labels.usePhoto, exact: true }).click();
-        await page.waitForFunction(before => window.draftStats.created.length === before + 3 && window.draftStats.revoked.length === before + 2, draftFilesBeforeCapture);
+        // Photos in a row: each is a file of the draft at once, one goes again, and two stay.
+        await camera.locator('[data-slot="shutter"]:not([aria-disabled])').waitFor();
+        for (let count = 1; count <= 3; count++) {
+          await camera.locator('[data-slot="shutter"]').click();
+          await camera.getByRole("button", { name: words.use(count), exact: true }).waitFor();
+          assert.equal(await rows.count(), count);
+        }
+        assert.equal((await stats(page)).streams.length, 1, "the camera stays open");
+        await camera.getByRole("button", { name: words.removePhoto(2), exact: true }).click();
+        await camera.getByRole("button", { name: words.use(2), exact: true }).click();
+        await camera.waitFor({ state: "hidden" });
+        assert.equal(await rows.count(), 2);
+        // Back closes the camera first, and then the form.
+        await page.getByRole("button", { name: copy(language, "takePhoto"), exact: true }).click();
+        await camera.waitFor();
+        await page.goBack();
+        await camera.waitFor({ state: "hidden" });
+        await title.waitFor();
+        assert.equal(await rows.count(), 2);
       } else {
-        await camera.getByRole("button", { name: copy(language, "cancel"), exact: true }).click();
+        await camera.getByRole("button", { name: copy(language, "closeDialog"), exact: true }).click();
         await files(page);
       }
       await camera.waitFor({ state: "hidden" });
       await page.waitForFunction(() => window.draftStats.stops.length === window.draftStats.streams.length);
+      const before = (await stats(page)).streams.length;
       await page.getByRole("button", { name: copy(language, "takePhoto"), exact: true }).click();
-      await page.waitForFunction(() => window.draftStats.streams.length === 2);
+      await page.waitForFunction(before => window.draftStats.streams.length === before + 1, before);
       // Expiry while a camera is open unmounts the whole role experience.
       // The document stays loaded so instrumentation observes React teardown.
       // Server-side sign-out: the session watcher clears the local session.
       await convex.mutation(api.auth.signOut, { refreshToken });
-      await page.waitForFunction(() => window.draftStats.revoked.length === window.draftStats.created.length && window.draftStats.revoked.length >= 2 && window.draftStats.stops.length === 2);
+      await page.waitForFunction(() => window.draftStats.revoked.length === window.draftStats.created.length && window.draftStats.revoked.length >= 2 && window.draftStats.stops.length === window.draftStats.streams.length);
       await (role === "staff" ? page.getByRole("button", { name: copy(language, "continueWithGoogle"), exact: true }) : page.locator("#customer-password")).waitFor({ state: "visible" });
       const observed = await stats(page);
-      assert.deepEqual(observed.revoked, observed.created);
+      // Each once. A camera photo has a small picture of its own, which goes before the file does.
+      assert.deepEqual([...observed.revoked].sort(), [...observed.created].sort());
       assert.equal(new Set(observed.stops).size, observed.stops.length);
       assert.equal(uploads(), 0);
       assert.deepEqual(errors, []);

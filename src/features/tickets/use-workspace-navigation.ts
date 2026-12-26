@@ -86,6 +86,7 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
       workspaceAskPushed: next.ask ? options?.askPushed || (options?.replace ? previous.workspaceAskPushed : undefined) : undefined,
       workspaceAskFromTicket: next.ask ? options?.askFromTicket ?? (options?.replace ? previous.workspaceAskFromTicket : undefined) : undefined,
       workspaceSectionPushed: next.section ? options?.sectionPushed || (options?.replace ? previous.workspaceSectionPushed : undefined) : undefined,
+      workspaceCamera: undefined,
       workspacePagePushed: next.page ? options?.pagePushed || (options?.replace ? previous.workspacePagePushed : undefined) : undefined,
     });
     return router.navigate({ to, search: to === APP_PATHS.staffLineSettings && previous.project === next.project

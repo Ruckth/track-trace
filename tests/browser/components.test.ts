@@ -5,9 +5,11 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { after, test as nodeTest } from "node:test";
-import type { BrowserContextOptions, Page } from "playwright";
+import AxeBuilder from "@axe-core/playwright";
+import type { BrowserContextOptions, Locator, Page } from "playwright";
 import { capture, EVIDENCE_DIR, newContext } from "../../scripts/browser-evidence";
 import { baseURL, copy, open as openWith, suiteBrowser, type Language } from "./harness";
+import { cameraCopy } from "../../src/lib/camera-copy";
 import { mediaUxCopy } from "../../src/lib/media-ux-copy";
 import { touchBox } from "./touch";
 
@@ -363,110 +365,179 @@ test("media upload nested drag/drop cue stays synchronized across nested leaves,
   } finally { await context.close(); }
 });
 
-test("camera capture encodes JPEG once per shot, reuses Blob URL preview, and releases on retake, use, and cancel", async () => {
-  const context = await newContext(await browsers.get(), {
-    reducedMotion: "reduce",
-    permissions: ["camera"],
-    viewport: { width: 1280, height: 900 },
-  });
-  await context.addInitScript(() => {
-    localStorage.setItem("ease-pos-tracking-language", "en");
-    const stats = { toDataURL: 0, toBlob: 0, created: [] as string[], revoked: [] as string[] };
-    Object.assign(window, { __cameraStats: stats });
-    const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
-    HTMLCanvasElement.prototype.toDataURL = function (...args) {
-      stats.toDataURL += 1;
-      return origToDataURL.apply(this, args);
-    };
-    const origToBlob = HTMLCanvasElement.prototype.toBlob;
+/** A page with a camera whose canvases, pictures and streams are counted. */
+async function cameraPage(viewport = { width: 390, height: 844 }, language: "en" | "th" = "en", { refuse, userAgent, permission = "denied" }: { refuse?: string; userAgent?: string; permission?: string } = {}) {
+  const phone = viewport.width < 768;
+  const context = await newContext(await browsers.get(), { reducedMotion: "reduce", permissions: ["camera"], viewport, hasTouch: phone, isMobile: phone, ...(userAgent ? { userAgent } : {}) });
+  await context.addInitScript(({ language, refuse, permission }) => {
+    localStorage.setItem("ease-pos-tracking-language", language);
+    const stats = { canvases: 0, jpegs: 0, asked: 0, created: [] as string[], revoked: [] as string[], tracks: [] as MediaStreamTrack[] };
+    Object.assign(window, { cameraStats: stats });
+    const toBlob = HTMLCanvasElement.prototype.toBlob, large = new Set<HTMLCanvasElement>();
     HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
-      stats.toBlob += 1;
-      return origToBlob.call(this, callback, type, quality);
+      if (type === "image/jpeg") { stats.jpegs += 1; large.add(this); stats.canvases = large.size; }
+      return toBlob.call(this, callback, type, quality);
     };
-    const origCreate = URL.createObjectURL.bind(URL);
-    const origRevoke = URL.revokeObjectURL.bind(URL);
-    URL.createObjectURL = (blob) => {
-      const url = origCreate(blob);
-      stats.created.push(url);
-      return url;
+    const create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL);
+    URL.createObjectURL = blob => { const url = create(blob); stats.created.push(url); return url; };
+    URL.revokeObjectURL = url => { stats.revoked.push(url); revoke(url); };
+    const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async constraints => {
+      stats.asked += 1;
+      if (refuse) throw new DOMException("no", refuse);
+      const stream = await ask(constraints);
+      stats.tracks.push(...stream.getTracks());
+      return stream;
     };
-    URL.revokeObjectURL = (url) => {
-      stats.revoked.push(url);
-      origRevoke(url);
-    };
-  });
+    if (refuse) navigator.permissions.query = async () => ({ state: permission }) as PermissionStatus;
+  }, { language, refuse, permission });
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
+  await page.goto(`${baseURL}/tests/browser/components.html?case=camera-capture`);
+  await page.getByRole("button", { name: "Open camera", exact: true }).click();
+  const camera = page.getByRole("dialog", { name: copy(language, "camera"), exact: true });
+  const stats = () => page.evaluate(() => {
+    const { tracks, ...rest } = (window as unknown as { cameraStats: { canvases: number; jpegs: number; asked: number; created: string[]; revoked: string[]; tracks: MediaStreamTrack[] } }).cameraStats;
+    return { ...rest, running: tracks.filter(track => track.readyState === "live").length };
+  });
+  return { context, page, camera, stats, errors, words: cameraCopy[language], shutter: camera.locator('[data-slot="shutter"]'), files: page.locator("#captured-files") };
+}
+const readyShutter = (camera: Locator) => camera.locator('[data-slot="shutter"]:not([aria-disabled])').waitFor();
+
+test("the camera takes photos in a row on one canvas, one per tap, and deleting frees every picture", async () => {
+  const { context, page, camera, stats, errors, words, shutter, files } = await cameraPage();
   try {
-    const labels = mediaUxCopy("en");
-    await page.goto(`${baseURL}/tests/browser/components.html?case=camera-capture`);
-    const readStats = () => page.evaluate(() => (window as unknown as { __cameraStats: { toDataURL: number; toBlob: number; created: string[]; revoked: string[] } }).__cameraStats);
-
-    await page.getByRole("button", { name: "Open camera", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: copy("en", "camera"), exact: true });
-    const takePhoto = dialog.getByRole("button", { name: copy("en", "takePhoto"), exact: true });
-    await page.waitForFunction(() => {
-      const btn = [...document.querySelectorAll("button")].find(el => el.textContent?.trim() === "Take photo");
-      return Boolean(btn && !btn.hasAttribute("disabled"));
-    });
-    const preview = dialog.getByRole("img", { name: labels.capturedPreview, exact: true });
+    await readyShutter(camera);
+    assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute("data-camera-close")), true, "the focus starts on Close");
     // Without asking for a size the browser gives 640 × 480.
-    assert.deepEqual(await dialog.locator("video").evaluate(video => [(video as HTMLVideoElement).videoWidth, (video as HTMLVideoElement).videoHeight]), [1920, 1440]);
-
-    // Two activations in the same task must produce one JPEG and one preview.
-    await takePhoto.evaluate(element => {
-      const button = element as HTMLButtonElement;
-      button.click();
-      button.click();
-    });
-    await preview.waitFor();
-    await shot(page, "media-camera-review");
-    assert.match((await preview.getAttribute("src")) ?? "", /^blob:/);
-    const afterShot1 = await readStats();
-    assert.equal(afterShot1.toDataURL, 0);
-    assert.equal(afterShot1.toBlob, 1);
-    assert.equal(afterShot1.created.length, 1);
-    assert.equal(afterShot1.revoked.length, 0);
-    assert.equal(await page.locator("#captured-files").textContent(), "");
-
-    // Retake releases the first preview URL.
-    await dialog.getByRole("button", { name: labels.retakePhoto, exact: true }).click();
-    await preview.waitFor({ state: "hidden" });
-    const afterRetake = await readStats();
-    assert.deepEqual(afterRetake.revoked, afterRetake.created);
-    assert.equal(await page.locator("#captured-files").textContent(), "");
-
-    // Shot 2 + Use photo encodes once more and releases preview URL on approval.
-    await takePhoto.click();
-    await preview.waitFor();
-    await dialog.getByRole("button", { name: labels.usePhoto, exact: true }).click();
-    await dialog.waitFor({ state: "hidden" });
-    const afterUse = await readStats();
-    assert.equal(afterUse.toDataURL, 0);
-    assert.equal(afterUse.toBlob, 2);
-    assert.deepEqual(afterUse.revoked, afterUse.created);
-    await page.locator("#captured-files").filter({ hasText: "image/jpeg" }).waitFor();
-    const approved = await page.locator("#captured-files").textContent();
-
-    // Shot 3 + Cancel releases preview URL on dismiss.
-    await page.getByRole("button", { name: "Open camera", exact: true }).click();
-    await page.waitForFunction(() => {
-      const btn = [...document.querySelectorAll("button")].find(el => el.textContent?.trim() === "Take photo");
-      return Boolean(btn && !btn.hasAttribute("disabled"));
-    });
-    await takePhoto.click();
-    await preview.waitFor();
-    await dialog.getByRole("button", { name: copy("en", "cancel"), exact: true }).click();
-    await dialog.waitFor({ state: "hidden" });
-    const afterCancel = await readStats();
-    assert.equal(afterCancel.toDataURL, 0);
-    assert.equal(afterCancel.toBlob, 3);
-    assert.deepEqual(afterCancel.revoked, afterCancel.created);
-    assert.equal(await page.locator("#captured-files").textContent(), approved);
+    assert.deepEqual(await camera.locator("video").evaluate(video => [(video as HTMLVideoElement).videoWidth, (video as HTMLVideoElement).videoHeight]), [1920, 1440]);
+    // Two taps in the same moment make one photo.
+    await shutter.evaluate(element => { (element as HTMLButtonElement).click(); (element as HTMLButtonElement).click(); });
+    await camera.getByRole("button", { name: words.use(1), exact: true }).waitFor();
+    assert.equal((await stats()).jpegs, 1);
+    for (let count = 2; count <= 10; count++) {
+      await shutter.click();
+      await camera.getByRole("button", { name: words.use(count), exact: true }).waitFor();
+    }
+    await camera.getByText(words.of(10, 10), { exact: true }).waitFor();
+    await camera.getByText(words.full, { exact: true }).waitFor();
+    // It says that it is full, and keeps the focus.
+    assert.deepEqual([await shutter.getAttribute("aria-disabled"), await shutter.evaluate(element => element === document.activeElement)], ["true", true]);
+    await shutter.click({ force: true });
+    assert.deepEqual([(await stats()).jpegs, (await stats()).canvases, (await stats()).asked], [10, 1, 1]);
+    await camera.locator('[data-slot="camera-strip"] img').nth(9).waitFor();
+    await shot(page, "camera-ten-photos");
+    // One goes, the others stay.
+    await camera.getByRole("button", { name: words.removePhoto(1), exact: true }).click();
+    await camera.getByRole("button", { name: words.use(9), exact: true }).waitFor();
+    await readyShutter(camera);
+    // Close asks first, with the focus on Keep.
+    await camera.getByRole("button", { name: copy("en", "closeDialog"), exact: true }).click();
+    await camera.getByRole("group", { name: words.keep(9) }).waitFor();
+    await page.waitForFunction(label => document.activeElement?.textContent === label, words.keepThem);
+    await page.keyboard.press("Escape");
+    await camera.getByRole("group", { name: words.keep(9) }).waitFor({ state: "detached" });
+    assert.equal((await stats()).running, 1);
+    await camera.getByRole("button", { name: copy("en", "closeDialog"), exact: true }).click();
+    await camera.getByRole("button", { name: words.remove, exact: true }).click();
+    await camera.waitFor({ state: "detached" });
+    assert.equal(await files.textContent(), "");
+    const after = await stats();
+    assert.deepEqual([after.running, [...after.revoked].sort()], [0, [...after.created].sort()]);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
+});
+
+test("Use keeps the photos and closes the camera, and without photos it closes at once", async () => {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 735 }]) {
+    const { context, page, camera, stats, errors, words, shutter, files } = await cameraPage(viewport);
+    try {
+      await readyShutter(camera);
+      await shutter.click();
+      await camera.getByRole("button", { name: words.use(1), exact: true }).click();
+      await camera.waitFor({ state: "detached" });
+      assert.equal(await files.textContent(), "image/jpeg:true");
+      assert.equal((await stats()).running, 0);
+      await page.getByRole("button", { name: "Open camera", exact: true }).click();
+      await readyShutter(camera);
+      assert.equal(await camera.getByRole("button", { name: words.use(1), exact: true }).count(), 0, "the strip starts empty");
+      // Tab stays inside.
+      for (let press = 0; press < 6; press++) {
+        await page.keyboard.press("Tab");
+        await page.waitForFunction(() => document.activeElement?.closest('[role="dialog"]'));
+      }
+      await page.keyboard.press("Escape");
+      await camera.waitFor({ state: "detached" });
+      assert.deepEqual([(await stats()).running, await files.textContent()], [0, "image/jpeg:true"]);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
+});
+
+test("the camera fits small phones in both languages, and passes the accessibility scan", async () => {
+  for (const language of ["en", "th"] as const) for (const width of [320, 390]) {
+    const { context, page, camera, shutter, words } = await cameraPage({ width, height: 700 }, language);
+    try {
+      await readyShutter(camera);
+      for (let count = 1; count <= 3; count++) { await shutter.click(); await camera.getByRole("button", { name: words.use(count), exact: true }).waitFor(); }
+      await camera.locator('[data-slot="camera-strip"] img').nth(2).waitFor();
+      assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth <= innerWidth, [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].filter(button => {
+        const box = button.getBoundingClientRect();
+        return box.left < 0 || box.right > innerWidth || box.bottom > innerHeight || Boolean(button.textContent) && button.scrollWidth > button.clientWidth + 1;
+      }).map(button => button.textContent || button.ariaLabel)]), [true, []], `${language} ${width}`);
+      const { violations } = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
+      assert.deepEqual(violations.map(({ id, nodes }) => [id, nodes.map(node => node.html)]), []);
+      await shot(page, `camera-${width}-${language}`);
+    } finally { await context.close(); }
+  }
+});
+
+const PHONE_NAMES = {
+  chrome: "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+  safari: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1",
+  line: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Safari Line/15.12.0",
+};
+test("a blocked camera shows the way for this browser, and the phone's own camera still adds a photo", async () => {
+  for (const language of ["en", "th"] as const) for (const [name, userAgent] of Object.entries(PHONE_NAMES)) {
+    const { context, page, camera, stats, words, files } = await cameraPage({ width: 390, height: 844 }, language, { refuse: "NotAllowedError", userAgent });
+    try {
+      const help = camera.getByRole("alert");
+      await help.getByRole("heading", { name: name === "line" ? words.insideApp : words.blocked, exact: true }).waitFor();
+      assert.deepEqual(await help.getByRole("listitem").allTextContents(), name === "line" ? [] : [`1${name === "chrome" ? words.menuStep : words.iconStep}`, `2${words.turnOn}`]);
+      // The filled button is the one that helps most.
+      assert.equal(await help.locator("button.bg-primary").textContent(), name === "line" ? words.phone : words.tryAgain);
+      assert.equal(await help.getByRole("link", { name: words.openOutside }).count(), Number(name === "line"));
+      if (name === "line") assert.match((await help.getByRole("link").getAttribute("href"))!, /[?&]openExternalBrowser=1$/);
+      if (language === "en") await shot(page, `camera-blocked-${name}`);
+      // Try again asks once more.
+      await help.getByRole("button", { name: words.tryAgain, exact: true }).click();
+      await page.waitForFunction(() => (window as unknown as { cameraStats: { asked: number } }).cameraStats.asked === 2);
+      await help.getByRole("heading", { level: 3 }).waitFor();
+      const chooser = page.waitForEvent("filechooser");
+      await help.getByRole("button", { name: words.phone, exact: true }).click();
+      const input = await chooser;
+      assert.equal(await input.element().getAttribute("capture"), "environment");
+      await input.setFiles({ name: "IMG_1.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") });
+      await files.filter({ hasText: "image/png:true" }).waitFor();
+      await camera.waitFor({ state: "detached" });
+      assert.equal((await stats()).running, 0);
+    } finally { await context.close(); }
+  }
+});
+
+test("a question that was only closed can come again, and a computer without a camera offers files", async () => {
+  const closed = await cameraPage(undefined, "en", { refuse: "NotAllowedError", permission: "prompt" });
+  try {
+    await closed.camera.getByText(closed.words.notAllowedYet, { exact: true }).waitFor();
+    assert.equal(await closed.camera.getByRole("listitem").count(), 0);
+  } finally { await closed.context.close(); }
+  const none = await cameraPage({ width: 1280, height: 735 }, "en", { refuse: "NotFoundError" });
+  try {
+    await none.camera.getByRole("heading", { name: none.words.none, exact: true }).waitFor();
+    assert.deepEqual(await none.camera.getByRole("alert").getByRole("button").allTextContents(), [none.words.tryAgain, none.words.choose]);
+  } finally { await none.context.close(); }
 });
 
 test("grouped timeline note close and Escape restore focus to the originating group trigger even for timestamp-only entries after rerender", async () => {

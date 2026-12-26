@@ -11,6 +11,7 @@ import type { Id } from "@convex/_generated/dataModel";
 import { formatTicketNumber } from "../../../../shared/ticket-numbers";
 import { customerTicketState } from "../../../../shared/ticket-state";
 import { quoteOf, type SendArgs, type TicketMessage } from "../adapters/conversation";
+import { openAsksInOrder } from "../customer-queue";
 import { TicketReplyForm } from "../ticket-reply-form";
 import { useChatCopy } from "./chat-copy";
 import { ChatList } from "./chat-list";
@@ -23,10 +24,13 @@ import type { AvailableMessageEvidence } from "./message-evidence";
 import { ConnectionLine } from "./message-way";
 import { NextIssue } from "./next-issue";
 import { ReplyDock } from "./reply-dock";
+import { useCameraStep } from "./use-camera-step";
 import { useChatPages } from "./use-chat-pages";
 import { useMissedFailure, useOutbox, useOutgoing, useTaken } from "./use-outbox";
 import { useThread } from "./use-thread";
 
+/** Its code comes with the finger on the camera button. */
+const ChatCamera = lazyWithPreload(() => import("./chat-camera").then(module => module.ChatCamera));
 const FindBar = lazyWithPreload(() => import("./find-bar").then(module => module.FindBar));
 export const preloadFind = FindBar.preload;
 
@@ -56,6 +60,12 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
   const textarea = useRef<HTMLTextAreaElement>(null);
   const scroll = useRef<ChatScrollHandle>(null);
   const [bigger, setBigger] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [camera, setCamera] = useState<"full" | "small">();
+  const [atEnd, setAtEnd] = useState(false);
+  // Behind the full camera nobody reads the messages.
+  const seen = atEnd && camera !== "full";
+  useEffect(() => { onSeen(seen); }, [seen, onSeen]);
   const outbox = useOutbox(), outgoing = useOutgoing(outbox, ticket._id);
   const missed = useMissedFailure(outbox);
   const thread = useThread({ ticket, role: "customer", textarea, outgoing, newFrom: reading?.newFrom, replyWanted: focusReply && !covered, onReplyFocused });
@@ -70,6 +80,7 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
   const [answered, setAnswered] = useState(false);
   // A closed issue takes no words, and the box may have gone while it was large.
   const large = bigger && writable;
+  if (camera && !writable) setCamera(undefined);
 
   // On a computer the box is ready for typing. On a phone that would open the keyboard over what there is to read.
   const ready = computer && !loading && writable && !covered;
@@ -90,6 +101,7 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
   // Arrow functions: the React compiler loses a named one here.
   const send = async (args: SendArgs) => {
     setBigger(false);
+    setCamera(undefined);
     scroll.current?.toEnd();
     await thread.send(args);
   };
@@ -106,6 +118,7 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
   /** Words need no waiting: they stand in the chat at once, and go when they can. */
   const post = (args: SendArgs) => {
     setBigger(false);
+    setCamera(undefined);
     scroll.current?.toEnd();
     const quoted: Pick<TicketMessage, "_id" | "role" | "body" | "link" | "media"> | undefined = args.inReplyTo && messages.results.find(message => message._id === args.inReplyTo);
     const number = formatTicketNumber(ticket.ticketNumber, ticket.projectKey);
@@ -122,9 +135,31 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
     if (restore) toast(copy.deleted, { action: { label: t("undo"), onClick: restore } });
   };
 
+  /** What to take a photo of: the message being answered, the open question, or what the team said last. */
+  const newest = thread.shown.at(0);
+  const request = replyTo?.body || (onOpenAsk && openAsksInOrder(ticket.openAsks).at(0)?.title) || question?.body || (newest?.role === "staff" ? newest.body : undefined);
+  /** Where the focus goes once the camera has gone: with photos to Send, else to the button that opened it. */
+  const afterCamera = useRef<string>(undefined);
+  const closeCamera = (toSend: boolean) => {
+    afterCamera.current = toSend ? "button[type=submit]" : "[data-camera-button]";
+    setCamera(undefined);
+  };
+  useEffect(() => {
+    if (camera || !afterCamera.current) return;
+    textarea.current?.form?.querySelector<HTMLElement>(afterCamera.current)?.focus({ preventScroll: true });
+    afterCamera.current = undefined;
+  }, [camera]);
+  /** The files of the reply when the camera opened. */
+  const itemsBefore = useRef(0);
+  useCameraStep(camera === "full", () => closeCamera(state.items.length > itemsBefore.current));
+
   return <>
+    {camera && writable && <ChatCamera ticket={ticket} items={state.items} request={request} resting={typing || covered} textarea={textarea}
+      small={camera === "small"} onSmall={small => setCamera(small ? "small" : "full")}
+      onAdd={files => { draft.owner.addFiles(files); draft.owner.setError(null); draft.update({ lostFiles: undefined }); }}
+      onRemove={draft.owner.remove} onClose={closeCamera} fallback={null} />}
     <div hidden={large} className={large ? undefined : "flex min-h-0 flex-1 flex-col"}>
-      {loading ? <div className="flex-1 px-3 pt-3"><Loading rows={3} /></div> : <ChatScroll ref={scroll} ticketId={ticket._id} mine="customer" newFrom={reading.newFrom} shown={!large} onEnd={onSeen} entries={thread.entries} messages={messages} pages={pages}>
+      {loading ? <div className="flex-1 px-3 pt-3"><Loading rows={3} /></div> : <ChatScroll ref={scroll} ticketId={ticket._id} mine="customer" newFrom={reading.newFrom} shown={!large} onEnd={setAtEnd} entries={thread.entries} messages={messages} pages={pages}>
         <FindWord value={word}><ChatList days={thread.days} mine="customer" justSent={thread.justSent} found={foundId}
           opening={opening} openingFiles={openingMedia} notesOn={notesOn}
           onRetry={waitsForQuestion ? undefined : retry} onDiscard={discard}
@@ -136,7 +171,7 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
     </div>
     {finding && <FindBar slot={finding.slot} messages={messages} older={pages.older} onFound={setFound} onClose={finding.onClose} fallback={null}
       texts={thread.entries.map(entry => ({ id: entry.id, text: entry.message ? wordsOf(entry.message) : ticket.description }))} />}
-    <ReplyDock away={Boolean(finding) && !computer} bigger={large} onSmaller={() => setBigger(false)}>{typing => <>
+    <ReplyDock away={Boolean(finding) && !computer} bigger={large} onSmaller={() => setBigger(false)} onTyping={setTyping}>{typing => <>
       <DockQuestion ticket={ticket} typing={typing} hasWords={Boolean(state.description.trim())} onOpenAsk={onOpenAsk} onSeeChange={onSeeChange}
         written={question && answer !== null && replyTo?._id !== question._id && thread.shown.at(0)?._id !== question._id ? question.body || t("threadTeamWaits") : undefined} onWrite={thread.answer} />
       {onOpenNext && !typing && !state.description && (answered || given.length > 0) && customerTicketState(ticket) !== "your_turn"
@@ -144,6 +179,7 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
       <ConnectionLine />
       <TicketReplyForm draft={draft} state={state} ticket={ticket} role="customer" writable={writable} divided={false} textarea={textarea} send={send} post={post}
         needsAnswer={thread.needsAnswer} currentAnswer={thread.currentAnswer} question={question} onAnswer={thread.answer}
+        typing={typing} camera={ChatCamera} onCamera={computer || camera ? undefined : () => { itemsBefore.current = state.items.length; setBigger(false); setCamera("full"); }}
         bigger={large} onBigger={setBigger} notFixed={notFixed && !thread.needsAnswer} />
     </>}</ReplyDock>
   </>;

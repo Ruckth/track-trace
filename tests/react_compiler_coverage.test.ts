@@ -60,7 +60,6 @@ const KNOWN_SKIPS = new Set([
   "src/components/auth-screens.tsx::FixtureCustomerSignIn",
   "src/components/auth-screens.tsx::FixtureRecovery",
   "src/components/auth-screens.tsx::PendingInvitation",
-  "src/components/camera-capture-dialog.tsx::CameraCaptureDialog",
   "src/components/image-markup-canvas.tsx::ImageMarkupCanvas",
   "src/components/image-markup-canvas.tsx::ImageMarkupPreview",
   "src/components/image-markup-editor.tsx::ImageMarkupEditor",

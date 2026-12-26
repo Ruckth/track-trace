@@ -138,7 +138,7 @@ export function CustomerIssue({ ticket, covered, heading, section, finding, onFi
   const mayQuote = chat && ticket.status !== "done" && quoteUnlocked;
   const detailsButton = () => frame.current?.parentElement?.querySelector<HTMLElement>("[data-issue-details]") ?? null;
   return <>
-    <div ref={frame} inert={covered} className="relative flex min-h-0 flex-1 flex-col">
+    <div ref={frame} inert={covered} className="flex min-h-0 flex-1 flex-col">
       {chat ? <CustomerChat ticket={ticket} covered={covered} reading={reading} onSeen={setAtEnd} finding={finding} opening={opening} notesOn={notesOn} onOpenMedia={openMedia} onOpenPage={openPage} onOpenEvidence={openEvidence} onOpenAsk={onOpenAsk} onOpenNext={onOpenNext}
         onSeeChange={newest?.template === "result" ? () => openPage?.(newest.pageId) : undefined}
         focusReply={focusReply || quoted} onReplyFocused={() => { setQuoted(false); onReplyFocused?.(); }} />
