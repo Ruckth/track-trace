@@ -230,7 +230,7 @@ The app asks Luna, unless the Owner picks Haiku, the approved second choice, und
 pnpm exec tsx scripts/line-ai-trial.ts <key file> luna tests/fixtures/line-ai-chats.json 1 --out <folder>
 ```
 
-The key file holds an OpenRouter key and nothing else. The script asks as the app does, twice where the app would. It prints how many of the 120 chats were right, how many answers would have done harm (changing the wrong thing, or reading a message to be saved as a question or as nothing), how many tricks were followed, the middle time and the cost, and writes every answer to the folder. To pass: at least 114 right, none harmful, no trick followed. Run it three times: one good run can be luck. Check new wording on chats it was not written against.
+The key file holds an OpenRouter key and nothing else. The script asks as the app does, twice where the app would. It prints how many of the 120 chats were right, how many answers would have done harm (changing the wrong thing, or reading a message to be saved as a question or as nothing), how many tricks were followed, the middle time and the cost, and writes every answer to the folder. To pass: at least 114 right, none harmful, no trick followed. Run it three times: one good run can be luck. On 27 December 2026 Luna had 116 and 113 right and Haiku 113, none harmful, for about $0.27 and $0.50 per 1,000 messages. The LINE page shows these prices: change them there (`line-assistant.tsx`) after a new trial. Check new wording on chats it was not written against.
 
 ## Ready answers
 
