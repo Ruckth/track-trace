@@ -10,8 +10,9 @@ export default async function captureSmoke({ page, width, stable, checkWrites })
   await sample.getByRole("button", { name: "Review intake" }).press("Enter");
   const privateImage = await served;
   assert.match(privateImage.headers()["cache-control"], /no-store/);
-  const anonymous = await page.request.get(privateImage.url());
-  assert.ok([401, 403, 404].includes(anonymous.status()), "Screenshot requires current staff authorization");
+  // From the page, so that it reaches the slot under test. It carries no sign-in.
+  const anonymous = await page.evaluate(url => fetch(url, { cache: "no-store" }).then(response => response.status), privateImage.url());
+  assert.equal(anonymous, 401, "Screenshot requires current staff authorization");
   for (const index of [1, 2]) {
     const image = sample.getByRole("img", { name: `Staged screenshot ${index}` });
     await image.waitFor();
