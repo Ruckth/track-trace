@@ -13,6 +13,13 @@ export type AnswerLanguages = Partial<Record<LineLocale, AnswerWording>>;
 export const wordingIn = (answer: AnswerLanguages, locale: LineLocale) => answer[locale] ?? answer[locale === "th" ? "en" : "th"]!;
 export const languageOf = (text: string): LineLocale => /[฀-๿]/.test(text) ? "th" : "en";
 
+/**
+ * The page a save carries. The one an answer has (`kept`) stays until staff choose another, also before the
+ * list has loaded and when the list no longer holds it. Another one has to be on the list.
+ */
+export const pageToSave = <Id extends string>(picked: string, kept: Id | undefined, listed: readonly { id: Id }[] | undefined): Id | undefined =>
+  !picked ? undefined : picked === kept ? kept : listed?.find(page => page.id === picked)?.id;
+
 const cut = (text: string, length: number) => {
   const characters = Array.from(text);
   return characters.length <= length ? text : `${characters.slice(0, length - 1).join("")}…`;

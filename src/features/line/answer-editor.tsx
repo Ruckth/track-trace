@@ -10,12 +10,12 @@ import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/lib/i18n";
-import { ANSWER_LIMITS, type AnswerLanguages } from "../../../shared/line-answers";
+import { ANSWER_LIMITS, pageToSave, type AnswerLanguages } from "../../../shared/line-answers";
 import type { LineLocale } from "../../../shared/line-messages";
-import { useAnswerPages, useReadyActions } from "./adapters/ready";
+import { useAnswerPages, useReadyActions, type ReadyAnswer } from "./adapters/ready";
 import { answerProblem, stepLines, useAnswerCopy } from "./answer-copy";
 
-export type AnswerDraft = AnswerLanguages & { id?: Id<"lineAnswers">; pageId?: Id<"ticketPages"> };
+export type AnswerDraft = AnswerLanguages & { id?: Id<"lineAnswers">; pageId?: Id<"ticketPages">; page?: ReadyAnswer["page"] };
 
 type Typed = { question: string; answer: string; steps: string };
 const typed = (words: AnswerLanguages[LineLocale]): Typed => ({ question: words?.question ?? "", answer: words?.answer ?? "", steps: words?.steps.join("\n") ?? "" });
@@ -37,8 +37,11 @@ export function AnswerEditor({ projectId, initial, from, close }: {
   const shown = words[locale];
   // What was said about the old words goes as soon as they change.
   const set = (part: Partial<Typed>) => { setProblem(undefined); setWords(old => ({ ...old, [locale]: { ...old[locale], ...part } })); };
-  // A page that can no longer be linked is not in the list, and is not saved again.
-  const page = pages?.find(item => item.id === pageId);
+  // The page an answer has stays until staff choose another, also when the list does not hold it.
+  const kept = initial?.id ? initial.pageId : undefined;
+  const chosen = pageToSave(pageId, kept, pages);
+  const unlisted = kept && !pages?.some(item => item.id === kept) ? kept : undefined;
+  const titled = (title: NonNullable<ReadyAnswer["page"]>["title"]) => typeof title === "string" ? title : title?.[language];
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -48,7 +51,7 @@ export function AnswerEditor({ projectId, initial, from, close }: {
     const wording = (item: LineLocale) => written.includes(item) ? { question: words[item].question, answer: words[item].answer, steps: stepLines(words[item].steps) } : undefined;
     setBusy(true);
     setProblem(undefined);
-    void save({ projectId, id: initial?.id, th: wording("th"), en: wording("en"), pageId: page?.id, from }).then(saved => {
+    void save({ projectId, id: initial?.id, th: wording("th"), en: wording("en"), pageId: chosen, from }).then(saved => {
       toast.success(saved.on || initial?.id ? copy.saved : copy.savedOff);
       close();
     }, error => { setProblem(answerProblem(copy, error)); setBusy(false); });
@@ -60,12 +63,17 @@ export function AnswerEditor({ projectId, initial, from, close }: {
       <Field label={copy.question}><Input lang={locale} maxLength={ANSWER_LIMITS.question} value={shown.question} onChange={event => set({ question: event.target.value })} /></Field>
       <Field label={copy.answer}><Textarea grow lang={locale} maxLength={ANSWER_LIMITS.answer} value={shown.answer} onChange={event => set({ answer: event.target.value })} /></Field>
       <Field label={copy.steps} hint={copy.stepsHint}><Textarea grow lang={locale} value={shown.steps} onChange={event => set({ steps: event.target.value })} /></Field>
-      <Field label={copy.page}><Select value={page ? pageId : ""} disabled={!pages} onChange={event => setPageId(event.target.value)}>
+      <Field label={copy.page}><Select value={chosen ?? ""} disabled={!pages} onChange={event => setPageId(event.target.value)}>
         <option value="">{copy.noPage}</option>
-        {pages?.map(item => <option key={item.id} value={item.id}>{item.reference} · {typeof item.title === "string" ? item.title : item.title[language]}</option>)}
+        {unlisted && <option value={unlisted}>{titled(initial?.page?.title) ?? copy.thisPage}</option>}
+        {pages?.map(item => <option key={item.id} value={item.id}>{item.reference} · {titled(item.title)}</option>)}
       </Select></Field>
+      {initial?.page?.why && chosen === kept && <Notice tone="warning" role={undefined}>{copy.pageWhy[initial.page.why]}</Notice>}
       {problem && <Notice>{problem}</Notice>}
-      <DialogFooter onCancel={close} busy={busy}><Button type="submit" busy={busy}>{copy.save}</Button></DialogFooter>
+      <DialogFooter onCancel={close} busy={busy}>
+        {/* A page picked for a new answer is only known to be good once the list is here. */}
+        <Button type="submit" busy={busy} disabled={!pages && !!pageId && pageId !== kept}>{copy.save}</Button>
+      </DialogFooter>
     </form>
   </Dialog>;
 }

@@ -24,7 +24,7 @@ export function ReadyAnswers({ project, ask }: { project: ProjectSummary; ask: (
   const [editing, setEditing] = useState<AnswerDraft | true>();
   if (!list) return null;
   const run = (work: Promise<unknown>) => void work.catch(error => toast.error(answerProblem(copy, error)));
-  const draft = ({ id, th, en, page }: ReadyAnswer): AnswerDraft => ({ id, th, en, pageId: page?.id });
+  const draft = ({ id, th, en, page }: ReadyAnswer): AnswerDraft => ({ id, th, en, pageId: page?.id, page });
   const answers = <Rows aria-label={copy.title} className="border-b-0">{list.answers.map(answer => {
     const { question } = wordingIn(answer, language);
     return <li key={answer.id} className="flex items-center gap-1 py-1.5">

@@ -1,14 +1,11 @@
 // Ready answers: the bot asks the team, and nothing reaches the chat until somebody of the team taps.
-import type { FunctionReturnType } from "convex/server";
-import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from "vitest";
+import { describe, expect, test, vi, type Mock } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { lineAiModels } from "../../convex/adapters/line_ai_provider";
-import { sealLineAiKey } from "../../convex/domain/line_ai_settings";
-import type { LineChoice, LineChoiceInput } from "../../shared/line-choice";
-import { lineTexts, type LineMessage } from "../../shared/line-messages";
+import { lineTexts } from "../../shared/line-messages";
 import { bangkokDay } from "../../shared/planned-day";
-import { HOUR, lineTalkSetup, MINUTE, MORNING } from "./line-talk-fixture";
+import { DAY, lineReadySetup, PAPER, QUESTION, texts } from "./line-ready-fixture";
+import { HOUR, MINUTE, MORNING } from "./line-talk-fixture";
 import { TOKEN } from "./ticket-routing-fixture";
 
 const line = vi.hoisted(() => ({ pushMessages: vi.fn(), replyMessages: vi.fn(), member: vi.fn(), quota: vi.fn(), getContent: vi.fn() }));
@@ -16,104 +13,7 @@ vi.mock("../../convex/adapters/line", async original => ({
   ...await original<typeof import("../../convex/adapters/line")>(), createLine: () => line,
 }));
 
-const base = lineTalkSetup(line);
-const ai = vi.fn();
-beforeEach(() => {
-  vi.stubEnv("LINE_AI_ENABLED", "true");
-  vi.stubGlobal("fetch", ai);
-  // LINE no longer has what was sent. No test here needs a real picture.
-  line.getContent.mockRejectedValue(new Error("LINE_CONTENT_GONE"));
-});
-afterEach(() => { vi.unstubAllGlobals(); });
-
-const texts = lineTexts.en;
-const DAY = 24 * HOUR;
-const completion = (part: Partial<LineChoice>) => Response.json({ choices: [{ finish_reason: "stop", message: { role: "assistant", content:
-  JSON.stringify({ intent: "skip", ref: null, answerId: null, period: null, title: null, summary: null, points: [], sure: true, ...part }) } }] });
-const PAPER = { question: "How do I change the paper roll?", answer: "Open the lid and drop a new roll in.", steps: ["Lift the lid", "Put the roll in, paper under it", "Close until it clicks"] };
-const QUESTION = "how do I change the printer paper?";
-
-async function setup() {
-  const f = await base();
-  const { t, chatId, botId, projectId, joinedAt } = f;
-  const ids: string[] = [];
-  const name = async (_to: string, sent: LineMessage[]) => ({ ids: sent.map(() => { ids.push(`bot-${ids.length + 1}`); return ids.at(-1)!; }) });
-  (line.pushMessages as Mock).mockImplementation(name);
-  (line.replyMessages as Mock).mockImplementation(name);
-  const keyCipher = await sealLineAiKey(projectId, "openrouter", "synthetic-openrouter-key");
-  await t.run(async ({ db }) => {
-    await db.patch(botId, { locale: "en" });
-    await db.insert("lineAiConnections", {
-      projectId, provider: "openrouter", model: lineAiModels.openrouter, keyCipher, keyHint: "-key", enabled: true,
-      revision: 1, authorizationRevision: 1, testedAt: MORNING - HOUR, updatedAt: MORNING - HOUR,
-    });
-  });
-  /** Everything the AI got, and what it says next. */
-  const asked: { raw: string; input: LineChoiceInput }[] = [];
-  let answer = (_input: LineChoiceInput): Partial<LineChoice> => ({});
-  ai.mockImplementation(async (_url: string, init: RequestInit) => {
-    const content = JSON.parse(String(init.body)).messages[1].content;
-    const input = JSON.parse(typeof content === "string" ? content : content.at(-1).text) as LineChoiceInput;
-    asked.push({ raw: String(init.body), input });
-    return completion(answer(input));
-  });
-  /** It asks how, and the AI picks the first ready answer it was offered, or what `pick` says. */
-  const how = (pick: (input: LineChoiceInput) => string | null = input => input.answers[0]?.id ?? null, ref: string | null = null) => {
-    answer = input => ({ intent: "how", answerId: pick(input), ref });
-  };
-  const turn = (enabled: boolean, own?: boolean) =>
-    t.mutation(api.line.setAssistantEnabled, { chatId, token: TOKEN.owner, joinedAt, enabled, itself: own });
-  await turn(true, true);
-  await f.wait();
-  await f.wait();
-  line.pushMessages.mockClear();
-
-  const read = async () => { await f.wait(16_000); await f.wait(); };
-  const write = async (text: string) => { await f.say(text); await read(); };
-  const staff = { token: TOKEN.owner };
-  const save = (words = PAPER, extra: { pageId?: Id<"ticketPages">; from?: Id<"lineQuestions"> } = {}) =>
-    t.mutation(api.line_ready.save, { ...staff, projectId, en: words, ...extra });
-  const questions = () => t.run(({ db }) => db.query("lineQuestions").collect());
-  const question = async () => (await questions()).at(-1)!;
-  const view = async (id?: Id<"lineQuestions">) => (await t.query(api.line_ready.question, { ...staff, id: id ?? (await question())._id })) as
-    // One that no longer waits has less to show, and the checks below say so where that is meant.
-    Extract<FunctionReturnType<typeof api.line_ready.question>, { text: string }>;
-  /** Send, as the dialog does it: what was shown, or other words. */
-  const send = async (input: { words?: { answer: string; steps: string[] }; token?: string } = {}) => {
-    const shown = await view();
-    const ready = shown.answer && "id" in shown.answer ? shown.answer : undefined;
-    const result = await t.mutation(api.line_ready.send, {
-      token: input.token ?? TOKEN.owner, id: shown.id,
-      ...(ready ? { answerId: ready.id, seen: ready.seen } : {}), ...(input.words ? { words: input.words } : {}),
-    });
-    await f.wait();
-    await f.wait();
-    return result;
-  };
-  const answers = () => t.run(({ db }) => db.query("lineAnswers").collect());
-  /** The questions in the intake person's inbox. */
-  const nudges = async () => (await t.query(api.staff_inbox.page, { token: TOKEN.primary, projectId, paginationOpts: { numItems: 50, cursor: null } }))
-    .page.filter(item => item.kind === "line_question");
-  const page = (ticketId: Id<"tickets">, fields: object = {}) => t.run(async ({ db }) => db.insert("ticketPages", {
-    ticketId, projectId, requestId: `page-${ticketId}-${Object.keys(fields).join()}`, actorRole: "staff", sessionId: (await db.query("sessionAdmissions").first())!._id,
-    audience: "customer", template: "guide", title: "Change the paper roll", folder: "a".repeat(32), inputDigest: "digest", entryPath: "index.html",
-    manifest: [], files: [], totalBytes: 1, state: "published", expiresAt: MORNING + 365 * DAY, publishedAt: MORNING, createdAt: MORNING, updatedAt: MORNING, ...fields,
-  }));
-  /** Every message that went to the chat since the bot was switched on, as words. */
-  const said = () => {
-    const order = [...line.replyMessages.mock.invocationCallOrder, ...line.pushMessages.mock.invocationCallOrder];
-    return [...f.replied(), ...f.pushed()].map((sent, index) => ({ at: order[index], words: sent.map(message => message.words.join("\n")).join("\n") }))
-      .sort((a, b) => a.at - b.at).map(item => item.words);
-  };
-  const lastPush = () => f.pushed().at(-1)![0];
-  const tapOn = async (label: string, message = lastPush(), userId?: string) => { await f.tap(message.taps[label], userId); };
-  const chat = (fields: object) => t.run(({ db }) => db.patch(chatId, fields));
-  const intakes = () => t.run(({ db }) => db.query("lineAiIntakes").collect());
-  const messages = () => t.run(async ({ db }) => (await db.query("ticketMessages").collect()).map(row => row.body));
-  const tickets = () => t.run(({ db }) => db.query("tickets").collect());
-  const drafts = () => t.run(({ db }) => db.query("lineAiDrafts").collect());
-  return { ...f, asked, how, turn, read, write, save, questions, question, view, send, answers, nudges, page, said, lastPush, tapOn, chat, intakes, messages, tickets, drafts };
-}
+const setup = lineReadySetup(line);
 
 test("the AI gets only the questions; the group reads that the team was asked, and nothing else goes without a tap", async () => {
   const f = await setup();
@@ -147,7 +47,8 @@ test("the AI gets only the questions; the group reads that the team was asked, a
   expect(f.said()).toEqual([texts.askedTeam]);
   expect(await f.question()).toMatchObject({ state: "expired" });
   expect((await f.question()).text).toBeUndefined();
-  expect(await f.nudges()).toEqual([]);
+  // Its line goes, and one that says how many ran out stays, without the words.
+  expect(await f.nudges()).toMatchObject([{ line: "unanswered", ended: 1, title: "" }]);
   await expect(f.t.mutation(api.line_ready.send, { token: TOKEN.owner, id: (await f.question())._id, words: { answer: "Late", steps: [] } })).rejects.toThrow("LINE_QUESTION_GONE");
 });
 
@@ -237,9 +138,10 @@ describe("an answer that is no longer the one that was found is not sent", () =>
     await f.send();
     expect(f.lastPush().links).toEqual([]);
     expect(f.lastPush().words).not.toContain(texts.fullGuide);
-    // The same checks when it is saved.
-    const id = (await f.answers())[0]._id;
-    await expect(f.t.mutation(api.line_ready.save, { token: TOKEN.owner, projectId: f.projectId, id, en: PAPER, pageId })).rejects.toThrow("LINE_ANSWER_PAGE");
+    // The same checks when a page is picked. The one an answer already has stays.
+    await expect(f.save(PAPER, { pageId })).rejects.toThrow("LINE_ANSWER_PAGE");
+    await f.t.mutation(api.line_ready.save, { token: TOKEN.owner, projectId: f.projectId, id: (await f.answers())[0]._id, en: PAPER, pageId });
+    expect((await f.answers())[0].pageId).toBe(pageId);
   });
 
   test("a page of another customer is not linked", async () => {
@@ -429,37 +331,35 @@ describe("the two buttons", () => {
     await f.tapOn(texts.stillStuck, f.message);
     expect(await f.messages()).toEqual([]);
     expect(f.said().at(-1)).toBe(texts.stuckTold);
-    // Staff get the words, with no number of the issue the chat may not hear of.
-    expect(await f.drafts()).toMatchObject([{ suggestion: { intent: "create", ticketNumber: null } }]);
+    // Staff get the words and which issue it was about. The group reads neither.
+    expect(await f.drafts()).toMatchObject([{ suggestion: { intent: "clarify", ticketNumber: "POS-0001" }, understood: { intent: "again", ref: "POS-0001" } }]);
+    expect(f.said().at(-1)).not.toContain("POS-0001");
   });
 
-  test("after a week the words are gone and the buttons are closed", async () => {
+  test("after a week the words are gone, and Still stuck asks to write it again", async () => {
     const f = await sent();
     await f.wait(7 * DAY + MINUTE);
     expect((await f.question()).text).toBeUndefined();
     await f.tapOn(texts.stillStuck, f.message);
-    expect(f.said().at(-1)).toBe(texts.closed);
+    expect(f.said().at(-1)).toBe(texts.writeItAgain);
+    // Also once the month is over and nothing of it is kept.
+    await f.t.run(async ({ db }) => db.delete((await db.query("lineQuestions").first())!._id));
+    await f.tapOn(texts.stillStuck, f.message);
+    expect(f.said().filter(words => words === texts.writeItAgain)).toHaveLength(2);
   });
 });
 
-test("photos sent with a question are counted for staff, and follow its words only when Still stuck opens an issue", async () => {
+test("a question with a photo waits for staff as a suggestion that keeps it, as any other message does", async () => {
   const f = await setup();
   await f.save();
   f.how();
   await f.say(QUESTION);
   await f.receive({ type: "message", message: { id: "photo-1", type: "image", contentProvider: { type: "line" } } });
   await f.read();
-  expect(await f.question()).toMatchObject({ files: [{ messageId: "photo-1", type: "image" }] });
-  expect((await f.view()).files).toBe(1);
-  await f.send();
-  const copies = () => f.t.run(({ db }) => db.query("lineFileCopies").collect());
-  expect(await copies()).toEqual([]);
-  await f.tapOn(texts.stillStuck);
-  await f.wait(MINUTE);
-  await f.wait();
-  // LINE has let the photo go by now, so the issue says one file short.
-  expect(await f.tickets()).toMatchObject([{ media: [], filesMissed: 1 }]);
-  expect(await copies()).toEqual([]);
+  expect(await f.questions()).toEqual([]);
+  expect((await f.intakes()).at(-1)).toMatchObject({ state: "draft", text: QUESTION, files: [{ messageId: "photo-1", type: "image" }] });
+  expect(await f.drafts()).toMatchObject([{ state: "review" }]);
+  expect(f.said()).toEqual([texts.passed]);
 });
 
 test("the same person asking the same thing within ten minutes makes one reminder", async () => {

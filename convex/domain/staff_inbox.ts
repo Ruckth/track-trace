@@ -131,7 +131,8 @@ async function reminderProject(ctx: MutationCtx, projectId: Id<"projects">) {
 
 /**
  * A reminder about something that is no Ticket: to one person while they still work here, else to intake.
- * The LINE suggestions are one line however many it stands for, so the unread one before it goes.
+ * The LINE suggestions, and the questions from LINE that ran out, are one line however many it stands for,
+ * so the unread one before it goes.
  */
 export async function notifyProjectNudge(ctx: MutationCtx, projectId: Id<"projects">,
   about: { kind: NudgeKind; noticeId?: Id<"lineNotices">; reportMonth?: number; ended?: number }, staffId?: string) {
@@ -142,7 +143,7 @@ export async function notifyProjectNudge(ctx: MutationCtx, projectId: Id<"projec
     const preference = await staffPreferences(ctx, projectId, staffId);
     if (!categoryEnabled(preference, "nudge")) continue;
     let { ended } = about;
-    if (about.kind === "line_waiting") {
+    if (about.kind === "line_waiting" || about.kind === "line_question") {
       const unread = await ctx.db.query("staffInbox").withIndex("by_recipient_read",
         q => q.eq("projectId", projectId).eq("staffId", staffId).eq("readAt", undefined)).order("desc").take(200);
       for (const item of unread) {
@@ -172,6 +173,14 @@ export async function notifyQuestionNudge(ctx: MutationCtx, projectId: Id<"proje
       projectVisibilityVersion: open.project.inboxVisibilityVersion ?? 0, projectId, category: "nudge", kind: "line_question", questionId, staffId,
       ...(intakeMembership ? { intakeMembership } : {}), visibilityVersion: 0, preferenceGeneration: generation(preference, "nudge"), ...open.epoch,
     });
+  }
+}
+
+/** The questions that wait about a Ticket follow it to whoever has it now. */
+export async function passOnQuestions(ctx: MutationCtx, ticketId: Id<"tickets">) {
+  const ticket = (await ctx.db.get(ticketId))!;
+  for (const question of await ctx.db.query("lineQuestions").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(100)) {
+    if (question.state === "waiting" && question.expiresAt > Date.now()) await notifyQuestionNudge(ctx, question.projectId, question._id, ticket);
   }
 }
 
@@ -315,6 +324,8 @@ export async function staffInboxReader(ctx: Reader, projectId: Id<"projects">, s
     // How many ended unread stays to be read. That some wait is said only while one does.
     if (item.kind === "line_waiting") return item.ended !== undefined || await waits(projectId) ? { lineSuggestions: item.ended === undefined ? "waiting" as const : "ended" as const } : null;
     if (item.kind === "line_question") {
+      // How many ran out stays to be read.
+      if (item.ended !== undefined) return { unanswered: item.ended };
       // Gone as soon as somebody answered it, it was taken back or its day is over.
       const question = await ctx.db.get(item.questionId!);
       return question?.state === "waiting" && question.expiresAt > Date.now() ? { question } : null;

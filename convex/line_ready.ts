@@ -10,6 +10,7 @@ import { lineTalkEnabled } from "./domain/line_news";
 import { readPageFile } from "./domain/page_files";
 import { checkWords, heldBack, sendAnswer } from "./domain/line_ready";
 import { answerPage } from "./domain/line_ready_page";
+import { notifyProjectNudge } from "./domain/staff_inbox";
 import { internalJobMutation, lineStaffAction, staffMutation, staffQuery } from "./functions";
 import { ANSWER_LIMITS, answerFromPage, wordingIn, type AnswerLanguages, type AnswerWording } from "../shared/line-answers";
 import { PAGE_SOURCE } from "../shared/ticket-pages";
@@ -88,7 +89,7 @@ export const question = staffQuery({
           ...(answer.pageId ? { page: await pageOf(ctx, row.projectId, answer.pageId, chat) } : {}),
         };
     return {
-      ...base, text: row.text ?? "", locale, ...(person?.name ? { asker: person.name } : {}), ...(row.files ? { files: row.files.length } : {}),
+      ...base, text: row.text ?? "", locale, ...(person?.name ? { asker: person.name } : {}),
       ...(chat.kind === "user" ? { person: true as const } : {}),
       ...(ticket ? { issue: { ticketId: ticket._id, ...issueOf(ticket) } } : {}),
       ...(ready ? { answer: ready } : {}), ...(held.why ? { held: held.why } : {}),
@@ -141,14 +142,15 @@ export const save = staffMutation({
     await lineProject(ctx, projectId);
     const th = wording(input.th), en = wording(input.en), now = Date.now();
     if (!th && !en) throw new Error("INVALID_INPUT");
-    if (pageId && (await answerPage(ctx, projectId, pageId)).why) throw new Error("LINE_ANSWER_PAGE");
+    const answer = id ? await answerFor(ctx, id) : undefined;
+    if (answer && (answer.projectId !== projectId || answer.removedAt !== undefined)) throw new Error("LINE_ANSWER_GONE");
+    // The page an answer has stays until staff choose another: one that cannot be linked now is left out when sent.
+    if (pageId && pageId !== answer?.pageId && (await answerPage(ctx, projectId, pageId)).why) throw new Error("LINE_ANSWER_PAGE");
     const words = { th, en, pageId, updatedAt: now };
-    if (id) {
-      const answer = await answerFor(ctx, id);
-      if (answer.projectId !== projectId || answer.removedAt !== undefined) throw new Error("LINE_ANSWER_GONE");
+    if (answer) {
       // Two people who save at once still give a sender a new version to look at.
-      await ctx.db.patch(id, { ...words, updatedAt: Math.max(now, answer.updatedAt + 1) });
-      return { id, on: answer.on };
+      await ctx.db.patch(answer._id, { ...words, updatedAt: Math.max(now, answer.updatedAt + 1) });
+      return { id: answer._id, on: answer.on };
     }
     if ((await answersOf(ctx, projectId).take(ANSWER_LIMITS.kept)).length >= ANSWER_LIMITS.kept) throw new Error("LINE_ANSWER_LIST_FULL");
     const last = await ctx.db.query("lineAnswers").withIndex("by_project_number", q => q.eq("projectId", projectId)).order("desc").first();
@@ -183,6 +185,7 @@ export const restore = staffMutation({
   handler: async (ctx, { id }) => {
     const answer = await answerFor(ctx, id);
     if (answer.removedAt === undefined) return;
+    if ((await answersOf(ctx, answer.projectId).take(ANSWER_LIMITS.kept)).length >= ANSWER_LIMITS.kept) throw new Error("LINE_ANSWER_LIST_FULL");
     await ctx.db.patch(id, { removedAt: undefined, on: answer.on && !await full(ctx, answer.projectId) });
   },
 });
@@ -192,13 +195,16 @@ export const pages = staffQuery({
   name: "line_ready:pages", args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
     await lineProject(ctx, projectId);
-    const rows = await ctx.db.query("ticketPages").withIndex("by_project", q => q.eq("projectId", projectId).eq("state", "published")).order("desc").take(100);
-    const found = await Promise.all(rows.filter(row => row.template && !row.priced && row.audience !== "staff").map(async row => {
-      if ((await answerPage(ctx, projectId, row._id)).why) return null;
-      const ticket = (await ctx.db.get(row.ticketId))!;
-      return { id: row._id, title: row.title ?? row.entryPath, reference: issueOf(ticket).reference };
-    }));
-    return found.filter(row => row !== null);
+    const found: { id: Id<"ticketPages">; title: NonNullable<Doc<"ticketPages">["title"]>; reference: string }[] = [];
+    let scanned = 0;
+    for await (const row of ctx.db.query("ticketPages").withIndex("by_project", q => q.eq("projectId", projectId).eq("state", "published")).order("desc")) {
+      if (row.template && !row.priced && row.audience !== "staff" && !(await answerPage(ctx, projectId, row._id)).why) {
+        const ticket = (await ctx.db.get(row.ticketId))!;
+        found.push({ id: row._id, title: row.title ?? row.entryPath, reference: issueOf(ticket).reference });
+      }
+      if (found.length === 100 || ++scanned === 300) break;
+    }
+    return found;
   },
 });
 
@@ -220,7 +226,10 @@ export const expire = internalJobMutation({
   name: "line_ready:expire", args: { id: questionId },
   handler: async (ctx, { id }) => {
     const row = await ctx.db.get(id);
-    if (row?.state === "waiting" && row.expiresAt <= Date.now()) await ctx.db.patch(id, { state: "expired", text: undefined, files: undefined });
+    if (row?.state !== "waiting" || row.expiresAt > Date.now()) return;
+    await ctx.db.patch(id, { state: "expired", text: undefined });
+    // The chat read that the team was asked, so the team hears how many ran out, without the words.
+    await notifyProjectNudge(ctx, row.projectId, { kind: "line_question", ended: 1 });
   },
 });
 
@@ -229,6 +238,6 @@ export const erase = internalJobMutation({
   name: "line_ready:erase", args: { id: questionId, sentAt: v.number() },
   handler: async (ctx, { id, sentAt }) => {
     const row = await ctx.db.get(id);
-    if (row?.state === "sent" && row.sentAt === sentAt) await ctx.db.patch(id, { text: undefined, files: undefined });
+    if (row?.state === "sent" && row.sentAt === sentAt) await ctx.db.patch(id, { text: undefined });
   },
 });

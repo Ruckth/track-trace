@@ -63,6 +63,7 @@ const enAnswers = {
   askedTeam: "I’ve asked the team.", fullGuide: "See the full guide", thatHelped: "That helped", stillStuck: "Still stuck",
   glad: "Good to hear.", gladWorking: "Good. We’ll keep working on it.", stuckTold: "OK, I’ve told the team.",
   stuckAfter: (question: string) => `Still stuck after: ${question}`,
+  writeItAgain: "Please write it again and tag me, so the team can help.",
 };
 /** A problem that came back, and what was agreed. */
 const enAgain = {
@@ -134,6 +135,7 @@ const thAnswers: typeof enAnswers = {
   askedTeam: "ถามทีมให้แล้ว", fullGuide: "ดูคู่มือทั้งหมด", thatHelped: "ใช้ได้แล้ว", stillStuck: "ยังติดอยู่",
   glad: "ดีเลย", gladWorking: "ดีเลย ทีมจะดูแลเรื่องนี้ต่อ", stuckTold: "รับทราบ แจ้งทีมแล้ว",
   stuckAfter: question => `ลองแล้วยังติดอยู่: ${question}`,
+  writeItAgain: "ช่วยแท็กบอตแล้วพิมพ์มาอีกครั้ง ทีมจะได้ช่วยดู",
 };
 const thAgain: typeof enAgain = {
   sameAs: (issue, day) => `ใช่เรื่องเดียวกับ ${issue} ที่แก้ไขเมื่อ ${day} ไหม`, sameYes: "ใช่ เรื่องเดิม", sameNo: "ไม่ใช่ เรื่องใหม่",

@@ -1,4 +1,4 @@
-import { notifyAssignee, passOnReplies } from "./staff_inbox";
+import { notifyAssignee, passOnQuestions, passOnReplies } from "./staff_inbox";
 import { openForStaff } from "./shop_rewards";
 import { v } from "convex/values";
 import { requireCurrentVersion } from "../../shared/ticket-state";
@@ -45,6 +45,7 @@ export async function assignManually(ctx: MutationCtx & { session: Doc<"sessionA
     assignment: after, assigneeStaffId: input.assignee, version, updatedAt: now,
     ...(assigneeChanged ? { assigneeEventId: input.assignee === undefined ? undefined : eventId } : {}),
   });
+  if (assigneeChanged) await passOnQuestions(ctx, ticket._id);
   if (input.assignee && assigneeChanged) {
     await notifyAssignee(ctx, ticket, input.assignee, eventId);
     const assigneeId = ctx.db.normalizeId("staff", input.assignee);
@@ -88,7 +89,10 @@ export const undoAssign = mutationOperation({
     await ctx.db.patch(ticket._id, {
       assignment: event.before, assigneeStaffId: event.before?.assignee, assigneeEventId: event.previousAssigneeEventId, version, updatedAt: now,
     });
-    if (event.before?.assignee !== ticket.assigneeStaffId) await passOnReplies(ctx, ticket._id, event.createdAt);
+    if (event.before?.assignee !== ticket.assigneeStaffId) {
+      await passOnReplies(ctx, ticket._id, event.createdAt);
+      await passOnQuestions(ctx, ticket._id);
+    }
     return { version };
   },
 });

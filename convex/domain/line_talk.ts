@@ -202,19 +202,25 @@ export async function hold(ctx: MutationCtx, chat: Doc<"lineChats">, row: Omit<H
   return heldId;
 }
 
+/** The start of a text, no longer than `limit` as the app counts it. No character is split. */
+export function startOf(text: string, limit: number) {
+  if (text.length <= limit) return text;
+  const characters = Array.from(text);
+  let count = 0, length = 0;
+  while (length + characters[count].length <= limit) length += characters[count++].length;
+  // A mark stays with its letter, and a joined emoji stays whole.
+  while (count > 1 && (/^[\p{M}\p{Emoji_Modifier}\u200d]/u.test(characters[count]) || characters[count - 1] === "\u200d")) count--;
+  return characters.slice(0, count).join("");
+}
+
 /**
  * A title no longer than a Ticket takes: the start of what somebody wrote, for an issue nobody named, or what
- * the AI offered. The length is counted as the Ticket counts it, and no character is split.
+ * the AI offered.
  */
 export function firstWords(text: string) {
   const clean = text.replace(/[\s\p{Cc}]+/gu, " ").trim();
   if (clean.length <= MAX_TITLE_LENGTH) return clean;
-  const characters = Array.from(clean);
-  let count = 0, length = 0;
-  while (length + characters[count].length < MAX_TITLE_LENGTH) length += characters[count++].length;
-  // A mark stays with its letter, and a joined emoji stays whole.
-  while (count > 1 && (/^[\p{M}\p{Emoji_Modifier}\u200d]/u.test(characters[count]) || characters[count - 1] === "\u200d")) count--;
-  const cut = characters.slice(0, count).join("");
+  const cut = startOf(clean, MAX_TITLE_LENGTH - 1);
   // Thai has no spaces between words, so a cut there stays where it falls.
   const space = cut.lastIndexOf(" ");
   return `${space > cut.length / 2 ? cut.slice(0, space) : cut}…`;

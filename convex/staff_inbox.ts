@@ -18,7 +18,7 @@ const projectArgs = { projectId: v.id("projects") };
 /** What an inbox row is about: a Ticket, a notice whose next news is late, a question a chat asked, the LINE suggestions, or a month's reports. */
 type About = {
   title: string; ticketId?: Id<"tickets">; number?: number; noticeId?: Id<"lineNotices">; nextAt?: number; questionId?: Id<"lineQuestions">;
-  line?: "waiting" | "ended"; ended?: number; reportMonth?: number; drafts?: number;
+  line?: "waiting" | "ended" | "unanswered"; ended?: number; reportMonth?: number; drafts?: number;
 };
 
 export const page = staffQuery({
@@ -39,6 +39,7 @@ export const page = staffQuery({
       const about: About = "ticketNumber" in found ? { ticketId: found._id, number: found.ticketNumber, title: found.title }
         // The screen words these two.
         : "lineSuggestions" in found ? { title: "", line: found.lineSuggestions, ...(item.ended === undefined ? {} : { ended: item.ended }) }
+        : "unanswered" in found ? { title: "", line: "unanswered" as const, ended: found.unanswered }
         : "question" in found ? { questionId: found.question._id, title: (found.question.text ?? "").slice(0, 80) }
         : "reportMonth" in found ? { ...found, title: "" }
         // The first words of the notice. They are erased long before the row.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ANSWER_LIMITS, answerFromPage, languageOf, wordingIn } from "../shared/line-answers";
+import { ANSWER_LIMITS, answerFromPage, languageOf, pageToSave, wordingIn } from "../shared/line-answers";
 
 const step = (words: unknown) => ({ do: words, moves: [] });
 
@@ -29,4 +29,14 @@ test("an answer is read in the language asked for, or the one it has", () => {
   assert.equal(languageOf("how?"), "en");
   const en = { question: "Q", answer: "A", steps: [] };
   assert.equal(wordingIn({ en }, "th"), en);
+});
+
+test("a save keeps the page an answer has until another is chosen, also before the list has loaded", () => {
+  const list = [{ id: "other" }];
+  assert.equal(pageToSave("kept", "kept", undefined), "kept");
+  assert.equal(pageToSave("kept", "kept", list), "kept");
+  assert.equal(pageToSave("", "kept", list), undefined);
+  assert.equal(pageToSave("other", "kept", list), "other");
+  // A page for a new answer has to be on the list.
+  assert.equal(pageToSave("gone", undefined, list), undefined);
 });
