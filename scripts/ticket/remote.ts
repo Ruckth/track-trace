@@ -65,7 +65,9 @@ export type TicketPageShareInput = { id: TicketDocument["_id"]; pageId: string; 
 export type TicketPagePublishInput = { ticket: string; requestId: string; bundle: PageBundle };
 export type TicketTemplatePublishInput = { ticket: string; requestId: string; source: string; pictures: Array<{ name: string; bytes: Uint8Array }>; designs?: Array<{ name: string; code: string }>; /** The page that gets this as its new version. */ replace?: string };
 export type TicketPageSource = PageSource & { /** Reads one of its files. */ picture: (file: string) => Promise<Uint8Array> };
-export type TicketPagePublishResult = TicketPage & { created: boolean; requestId: string };
+export type TicketPagePublishResult = TicketPage & { created: boolean; requestId: string;
+  /** What the Ticket's LINE chat would read once the page is shared. Absent: no chat reads along. */
+  group?: { chat: string } & ({ kind: "page"; pictures: number } | { kind: "price"; accepts: boolean } | { kind: "questions" }) };
 
 export type TicketSteps = FunctionReturnType<typeof api.steps.read>;
 export type StepLink = NonNullable<FunctionArgs<typeof api.steps.update>["links"]>[number];

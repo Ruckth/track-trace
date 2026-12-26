@@ -165,8 +165,19 @@ function pageFacts({ pageId, url, entry, fileCount, totalBytes, template, title,
   return { ...(url ? { url } : {}), pageId, entry, fileCount, totalBytes, ...(template ? { template, title, audience: audience ?? "link", appUrl, ...(customerUrl ? { customerUrl } : {}) } : {}) };
 }
 
+/** What goes to the LINE chat, in words, so whoever shares the page knows before. */
+function lineChatWords(group: TicketPagePublishResult["group"]) {
+  if (!group) return undefined;
+  const gets = group.kind === "page" ? `the title, ${group.pictures === 1 ? "1 picture" : group.pictures ? `${group.pictures} pictures` : "no picture"} and Open`
+    : group.kind === "questions" ? "the questions and an Answer button, without pictures"
+      : `only "We have a price for you" and Open: no amount, picture or word of the page`;
+  const accepted = group.kind === "price" && !group.accepts ? ` It never reads "Price accepted": for that, give the page a decision "start" with an option "yes".` : "";
+  return `Once shared, the LINE chat "${group.chat}" gets ${gets}.${accepted}`;
+}
+
 export function pagePublishOutput(deployment: Deployment, ticket: string, page: TicketPagePublishResult, { warnings = [], questions = 0, replaced, changed }: { warnings?: string[]; questions?: number; replaced?: boolean; changed?: string[] } = {}) {
-  return { ok: true as const, deployment, ticket, ...pageFacts(page), created: page.created, requestId: page.requestId, ...(replaced ? { replaced } : {}), ...(changed ? { changed } : {}), ...(questions ? { questions } : {}), ...(warnings.length ? { warnings } : {}) };
+  const lineChat = lineChatWords(page.group);
+  return { ok: true as const, deployment, ticket, ...pageFacts(page), ...(lineChat ? { lineChat } : {}), created: page.created, requestId: page.requestId, ...(replaced ? { replaced } : {}), ...(changed ? { changed } : {}), ...(questions ? { questions } : {}), ...(warnings.length ? { warnings } : {}) };
 }
 
 export function pageListOutput(deployment: Deployment, ticket: string, pages: TicketPage[]) {

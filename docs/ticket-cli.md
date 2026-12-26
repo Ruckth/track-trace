@@ -594,6 +594,11 @@ The server reads it again, draws the page and stores it. No HTML is sent.
   The message is sent once, when the page leaves staff only. Going from `customer` to
   `link` sends nothing. After a page is taken back, sharing it again gives a new link.
   A retry with the same `--request-id` changes nothing and prints the first answer.
+- When the Ticket’s LINE chat reads along, `page publish` also prints `lineChat`: what the chat will
+  get once the page is shared, for example `Once shared, the LINE chat "Shop team" gets the title,
+  3 pictures and Open.` A `priced` page sends no title, picture or amount. Those pictures can be
+  opened by anyone who has their address ([how](line-bots.md#pictures-guides-and-prices)).
+  The share dialog in the app can leave them out; `page share` sends them.
 - A Plan with `decisions` brings [questions](customer-questions.md#the-questions-of-a-plan).
   `page publish` prints how many (`questions`), and sharing it with the customer sends them in the same
   message and prints their id as `ask`. `./ticket answers` prints the choices, with the `pageId`.

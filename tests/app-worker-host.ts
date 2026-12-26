@@ -14,7 +14,9 @@ export async function startAppWorker({ rememberSeconds = 60 } = {}) {
   const readers = new Set<string>();
   /** What Convex says about a LINE screenshot, when the right sign-in comes along. */
   const line = new Map<string, { status: number; body: object }>();
-  const convex = { readers, line, asked: 0, unsigned: 0, answer: undefined as number | undefined };
+  /** Pictures for LINE groups that Convex says are open, by name. */
+  const open = new Set<string>();
+  const convex = { readers, line, open, asked: 0, unsigned: 0, answer: undefined as number | undefined };
   const server = createServer(async (request, response) => {
     convex.asked++;
     const headers = new Headers(Object.entries(request.headers).flatMap<[string, string]>(([name, value]) => typeof value === "string" ? [[name, value]] : []));
@@ -26,7 +28,8 @@ export async function startAppWorker({ rememberSeconds = 60 } = {}) {
       response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
       return;
     }
-    response.writeHead(readers.has(request.url!.replace("/v1/media-views/", "")) ? 200 : 404).end();
+    const chosen = /^\/v1\/chat-pictures\/(.+)$/.exec(request.url!)?.[1];
+    response.writeHead((chosen ? open.has(chosen) : readers.has(request.url!.replace("/v1/media-views/", ""))) ? 200 : 404).end();
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const worker = new Miniflare(convertV4MiniflareOptions({

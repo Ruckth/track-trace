@@ -661,7 +661,7 @@ test("a week shows no word of a priced page and nothing of a restricted issue", 
   await f.say("this week");
   const [week, question] = f.replied().at(-1)!;
   expect(week.words[0]).toContain(`${texts.waiting}\nPOS-0001 Pay by QR`);
-  expect(question.words.join(" ")).toContain(texts.questions(1));
+  expect(question.words).toEqual(["POS-0001 Pay by QR", texts.priceReady, texts.open]);
   expect(JSON.stringify((line.replyMessages as Mock).mock.calls.map(([, messages]) => messages))).not.toMatch(/8,000|baht|Wages|salar|POS-0002/i);
 });
 

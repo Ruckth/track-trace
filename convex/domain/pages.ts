@@ -19,6 +19,8 @@ import { askQuestionValidator } from "../ask_schema";
 import { ASK_LIMITS } from "../../shared/customer-asks";
 import { draftForPage, endPageAsk, pageAskFor, replacePageAsk, requireReplaceableAsk } from "./asks";
 import { ticketAsks } from "./ask_hooks";
+import { takeBackPage } from "./chat_pictures";
+import { CHAT_PICTURES } from "../../shared/chat-picture";
 import { mutationOperation, queryOperation } from "./operation";
 import { readableTicket, requireWritableTicket } from "./operations";
 import { requireUsableProject } from "./projects";
@@ -33,7 +35,7 @@ type Ctx = QueryCtx | MutationCtx;
 type AnyActor = Actor<Id<"customers">>;
 
 const manifestValidator = v.array(v.object({ path: v.string(), size: v.number(), sha256: v.string(), rasterType: v.optional(v.string()) }));
-const templateValidator = v.object({ name: v.string(), title: v.union(v.string(), v.object({ th: v.string(), en: v.string() })), preview: v.optional(v.string()), priced: v.optional(v.literal(true)), asks: v.optional(v.literal(true)) });
+const templateValidator = v.object({ name: v.string(), title: v.union(v.string(), v.object({ th: v.string(), en: v.string() })), preview: v.optional(v.string()), priced: v.optional(v.literal(true)), asks: v.optional(v.literal(true)), pictures: v.optional(v.array(v.string())) });
 
 export function siteUrl() {
   const url = process.env.CONVEX_SITE_URL;
@@ -203,7 +205,7 @@ export const reservePage = mutationOperation({
     if (args.template?.asks && !replaces && (await ticketAsks(ctx, ticket._id)).length >= ASK_LIMITS.asksPerTicket) throw new Error("ASK_LIMIT");
     const pageId = await ctx.db.insert("ticketPages", {
       ticketId: ticket._id, projectId: ticket.projectId, requestId, ...actorFields(actor), sessionId: session._id,
-      ...(replaces ? { replaces } : {}), ...(audience ? { audience } : {}), ...(args.template ? { template: args.template.name, title: args.template.title, ...(args.template.preview ? { preview: args.template.preview } : {}), ...(args.template.priced ? { priced: true as const } : {}) } : {}), inputDigest, folder: "", entryPath: bundle.entry, manifest, files: [], totalBytes: bundle.totalBytes,
+      ...(replaces ? { replaces } : {}), ...(audience ? { audience } : {}), ...(args.template ? { template: args.template.name, title: args.template.title, ...(args.template.preview ? { preview: args.template.preview } : {}), ...(args.template.priced ? { priced: true as const } : {}), ...(args.template.pictures?.length ? { pictures: args.template.pictures.slice(0, CHAT_PICTURES) } : {}) } : {}), inputDigest, folder: "", entryPath: bundle.entry, manifest, files: [], totalBytes: bundle.totalBytes,
       state: "staging", expiresAt: now + STAGING_TTL_MS, createdAt: now, updatedAt: now,
     });
     // The page's own id and content name its folder, so nothing ever lands in the folder of another version.
@@ -246,7 +248,9 @@ export const commitPage = mutationOperation({
 async function replaceVersion(ctx: Parameters<typeof replacePageAsk>[0], ticket: Doc<"tickets">, next: Doc<"ticketPages">, pageId: Id<"ticketPages">, ask: Parameters<typeof replacePageAsk>[3]) {
   const page = await requireReplaceable(ctx, ticket._id, pageId, { name: next.template!, priced: next.priced, asks: ask && true }), now = Date.now();
   await replacePageAsk(ctx, ticket, page, ask);
-  const version = ({ folder, entryPath, manifest, files, totalBytes, title, preview, priced }: Doc<"ticketPages">) => ({ folder, entryPath, manifest, files, totalBytes, title, preview, priced });
+  const version = ({ folder, entryPath, manifest, files, totalBytes, title, preview, priced, pictures }: Doc<"ticketPages">) => ({ folder, entryPath, manifest, files, totalBytes, title, preview, priced, pictures });
+  // The open copies showed the old version, or a page that is a price now.
+  await takeBackPage(ctx, page._id);
   await ctx.db.patch(next._id, { ...version(page), state: "revoked", revokedAt: now, reclaimAfter: now, updatedAt: now });
   await ctx.db.patch(page._id, { ...version(next), publishedAt: now, updatedAt: now });
   return (await ctx.db.get(page._id))!;
@@ -320,6 +324,7 @@ export const revokeTicketPage = mutationOperation({
 });
 
 async function revoke(ctx: MutationCtx, row: Doc<"ticketPages">) {
+  await takeBackPage(ctx, row._id);
   const now = Date.now();
   await ctx.db.patch(row._id, { state: "revoked", revokedAt: now, reclaimAfter: now, updatedAt: now });
 }

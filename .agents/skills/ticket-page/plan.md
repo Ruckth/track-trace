@@ -96,6 +96,8 @@ start from `tasks` in [parts.md](parts.md).
 - `icon`: one of the names in [icon-names.ts](../../../shared/page-templates/icon-names.ts).
 - A question is something only they can decide. At most three, each with what you recommend. The app asks
   them beside the page once a person shares it, and `./ticket answers <TICKET>` prints the choices.
+- A plan with a price whose customer is in a LINE group: give the question that says go ahead the id
+  `start` and its yes the option `yes`. The group then reads that the price was accepted, never the amount.
 - Price rows with neither `fixed` nor `when` become one more question. After an answer the page cannot
   change or go away.
 - `money`: only prices somebody gave you. The page counts the total. `vat` is in percent; without it

@@ -25,6 +25,7 @@ crons.interval("recover LINE analysis", { minutes: 1 }, internal.line_ai_process
 crons.interval("recover LINE replies", { minutes: 1 }, internal.line_ai_delivery.recover);
 crons.interval("recover LINE news", { minutes: 1 }, internal.line_news.recover);
 crons.interval("expire LINE news", { hours: 1 }, internal.line_news.expire);
+crons.interval("expire unused chat pictures", { hours: 1 }, internal.chat_pictures.expire);
 // Sends from 9:00 in Bangkok, and writes down what it sent.
 crons.hourly("remind about planned days", { minuteUTC: 0 }, internal.planned.remind, {});
 // 9:00 in Bangkok. Writes drafts from the first workday of a month through the 7th.
