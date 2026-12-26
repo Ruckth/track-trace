@@ -8,6 +8,7 @@ import { noteReport, notTheirs } from "./domain/customer_reports";
 import { flushNews, talkingChat } from "./domain/line_compose";
 import { chatHeard, chatLink, chatMaySee, lineTalkEnabled } from "./domain/line_news";
 import { expireNotices, newsOver, noteNotice, recoverNotices } from "./domain/line_notices";
+import { heldBack, readyDelivered } from "./domain/line_ready";
 import { recordSent, sentIds, sentResult } from "./domain/line_sent";
 import { readableTicket } from "./domain/operations";
 import { internalJobAction, internalJobMutation, staffQuery } from "./functions";
@@ -32,6 +33,7 @@ const settled = { messages: undefined, replyToken: undefined, replyUntil: undefi
 
 /** News that reached the chat, or may have. An answer to what the chat asked or tapped is no word from the team. */
 async function delivered(ctx: MutationCtx, row: Doc<"lineDeliveries">, state: Doc<"lineDeliveries">["state"]) {
+  if (row.questionId) await readyDelivered(ctx, row.questionId, state);
   if (state !== "accepted" && state !== "unknown") return;
   if (!row.answer) await chatHeard(ctx, row.chatId, row.ticketIds);
   if (!row.ownWords) return;
@@ -52,7 +54,10 @@ export const claim = internalJobMutation({
       chatMaySee(talking.chat, await chatLink(ctx, id), await ctx.db.get(id))))).every(Boolean);
     // Only a push has a key that keeps LINE from posting it twice, so an answer is tried once.
     // News for many groups and a ready report are news: a chat that switched it off meanwhile gets none.
-    const off = (row.noticeChatId !== undefined || row.reportId !== undefined) && talking?.chat.notify === "off";
+    // An answer staff tapped is not sent to a chat that was switched off or changed owner since.
+    const question = row.questionId && await ctx.db.get(row.questionId);
+    const off = (row.noticeChatId !== undefined || row.reportId !== undefined) && talking?.chat.notify === "off"
+      || !!question && !!(await heldBack(ctx, question)).why;
     const over = await newsOver(ctx, row) || await notTheirs(ctx, row, talking?.chat);
     // Saying that people can write in their own words, after that was switched off again, would be untrue.
     const stale = row.ownWords && !(talking?.chat.assistantEnabled && talking.chat.itselfAt !== undefined);
@@ -152,6 +157,8 @@ export const expire = internalJobMutation({
       ctx.db.query("lineTalkEvents").withIndex("by_received", q => q.lte("receivedAt", now - 7 * day)).take(100),
       ctx.db.query("lineSent").withIndex("by_sent", q => q.lte("sentAt", now - 90 * day)).take(500),
       ctx.db.query("lineReopens").withIndex("by_created", q => q.lte("createdAt", now - 30 * day)).take(100),
+      ctx.db.query("lineQuestions").withIndex("by_created", q => q.lte("createdAt", now - 30 * day)).take(100),
+      ctx.db.query("lineAnswers").withIndex("by_removed", q => q.gte("removedAt", 0).lte("removedAt", now - 30 * day)).take(100),
     ]);
     for (const row of old.flat()) await ctx.db.delete(row._id);
     await expireNotices(ctx, now);

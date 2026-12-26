@@ -406,10 +406,14 @@ export async function askLineChoice(connection: { model: LineChoiceModel; apiKey
   const prepared = checkInput({ text: input.text, files });
   if (connection.apiKey === localLineAiFixtureKey) {
     requireLocalFixtures();
+    // "How …" asks for a ready answer: the one whose question the message holds, or none.
+    const how = /^how |ยังไง/i.test(input.text.trim());
     return checkLineChoice(JSON.stringify({
-      intent: "report", ref: null, answerId: null, period: null, title: Array.from(input.text.replace(/\s+/g, " ")).slice(0, 60).join(""),
+      intent: how ? "how" : "report", ref: null, period: null,
+      answerId: how ? input.answers.find(item => input.text.includes(item.question))?.id ?? null : null,
+      title: how ? null : Array.from(input.text.replace(/\s+/g, " ")).slice(0, 60).join(""),
       // A message that ends with "?" is one the fixture is not sure of, to try what goes to staff.
-      summary: null, points: [], sure: !input.text.trim().endsWith("?"),
+      summary: null, points: [], sure: how || !input.text.trim().endsWith("?"),
     }), input);
   }
   if (process.env.TICKET_LOCAL_PREVIEW === "true") fail("LINE_AI_PREVIEW_REQUIRES_FIXTURE");

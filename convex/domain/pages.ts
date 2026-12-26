@@ -19,6 +19,7 @@ import { askQuestionValidator } from "../ask_schema";
 import { ASK_LIMITS } from "../../shared/customer-asks";
 import { draftForPage, endPageAsk, pageAskFor, replacePageAsk, requireReplaceableAsk } from "./asks";
 import { ticketAsks } from "./ask_hooks";
+import { lineTalkEnabled } from "./line_news";
 import { takeBackPage } from "./chat_pictures";
 import { CHAT_PICTURES } from "../../shared/chat-picture";
 import { mutationOperation, queryOperation } from "./operation";
@@ -398,7 +399,13 @@ export const openPage = mutationOperation({
     const key = open?.key ?? makeShareKey();
     if (open) await ctx.db.patch(open._id, { expiresAt });
     else await ctx.db.insert("ticketPageViews", { ticketId: ticket._id, pageId: page._id, ...(staffId ? { staffId } : {}), ...(customerId ? { customerId } : {}), key, expiresAt });
-    return { url: await pageAddress(key, viewOf(page, true)), title: page.title ?? page.entryPath, template: page.template, version: page.publishedAt, askId: await pageAskFor(ctx, page) };
+    // Staff can make a ready answer of a guide where a LINE bot serves the Project.
+    const answerable = !!staffId && page.template === "guide" && await lineTalkEnabled(ctx)
+      && !!await ctx.db.query("lineBots").withIndex("by_project", q => q.eq("projectId", ticket.projectId)).first();
+    return {
+      url: await pageAddress(key, viewOf(page, true)), title: page.title ?? page.entryPath, template: page.template, version: page.publishedAt, askId: await pageAskFor(ctx, page),
+      ...(answerable ? { answerable: true as const } : {}),
+    };
   },
 });
 

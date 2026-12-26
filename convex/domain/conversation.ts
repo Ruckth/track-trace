@@ -26,7 +26,7 @@ import { applyTicketChange } from "./tickets";
 import { latestStaffRequest } from "./turn";
 import { mutationOperation, queryOperation } from "./operation";
 
-const MAX_BODY = 2000;
+export const MAX_BODY = 2000;
 const QUOTE_EXCERPT = 200;
 
 type Message = Doc<"ticketMessages">;

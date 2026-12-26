@@ -169,7 +169,7 @@ The bot reads what it read before: messages that tag it (any message in a one-to
 | A problem that came back | [The bot asks whether it is the same](#a-problem-that-came-back). |
 | Writing down what was decided | [The bot shows the points and asks](#what-was-agreed). |
 | Asking what was decided | What somebody confirmed, with its day and who. |
-| How to do something | Not built yet: goes to staff. |
+| How to do something | The team is asked, and a [ready answer](#ready-answers) goes when somebody sends it. |
 
 Whatever goes to staff becomes a **LINE Ticket suggestion** that shows what the AI read it as, or that it was not sure and between what, and the chat reads “I’ve passed this to the team.” That happens when the AI is not sure; names a Ticket that is not in the list it got; fails, is refused or is over a limit; the chat has no owner or may not create Tickets; or ten Tickets were already opened for the chat that day. A reply to a message of the bot that cannot be sorted is treated as replies always were: added to its Ticket, and a closed one is asked about.
 
@@ -215,7 +215,8 @@ The request goes to OpenRouter and the one company that runs the model (OpenAI f
 
 - the message without the tag, with anybody else tagged in it as “@…”, and the files sent with it;
 - up to 20 Tickets of that chat: number, title, whether it is open, waiting for the customer or fixed, and how many days ago. Open ones first, then those fixed in the last 90 days;
-- the number of the Ticket the message replies to, also when it was fixed too long ago to be listed.
+- the number of the Ticket the message replies to, also when it was fixed too long ago to be listed;
+- the questions of up to 40 [ready answers](#ready-answers) that are on, each in the language of the message where there is one. Never an answer, a step or a page.
 
 It never holds Restricted or archived Tickets, another chat’s Tickets, anybody’s name or LINE ID, a staff note or a message of the Ticket. Titles go as they are written.
 
@@ -230,6 +231,31 @@ pnpm exec tsx scripts/line-ai-trial.ts <key file> luna tests/fixtures/line-ai-ch
 ```
 
 The key file holds an OpenRouter key and nothing else. The script asks as the app does, twice where the app would. It prints how many of the 120 chats were right, how many answers would have done harm (changing the wrong thing, or reading a message to be saved as a question or as nothing), how many tricks were followed, the middle time and the cost, and writes every answer to the folder. To pass: at least 114 right, none harmful, no trick followed. Run it three times: one good run can be luck. Check new wording on chats it was not written against.
+
+## Ready answers
+
+A chat asks how to do something. The AI only finds which listed question fits, and **nothing goes to the chat until a person of the team taps**. The rules are in `convex/domain/line_ready.ts`, the functions in `convex/line_ready.ts`, the screens in `src/features/line/`. It works where the bot answers by itself and the chat has news on. With news off, or with a photo or file, a question goes to staff as a suggestion, like other messages, and the suggestion keeps the files.
+
+**The list** is on the Project’s LINE page, one per Project. An answer has a question and an answer in Thai, English or both, up to 5 steps, and if wanted one page. **Add**, the pencil, the switch and the bin (with **Undo**) do the rest. Each row says how often it was sent and helped. At most 40 are on; one saved past that starts off. **Make an answer from this page**, under a guide, fills the question, answer, steps and page from the page’s own words, and staff check them before saving. A page can be linked when it is a shared template page of the Project without a price. An answer keeps its page until staff choose another, also when it can no longer be linked; the form then says why, and it is left out when sent. No answer may name a price (`namesMoney` in `shared/line-messages.ts`): an amount with a currency, or a number of two digits or more beside a price word, in digits or words. A single digit is let through, as “Price 2” can be a button.
+
+**A question** gets “I’ve asked the team.” in the chat and nothing else. Whoever has the Ticket it is about, or else the intake team, gets one line in the inbox, **Asks how**. It shows the question as written and exactly what would go: the answer, its steps, the page button and the two buttons. **Send**, **Change** (your words, this once) or **Not now**. The line follows the Ticket to whoever has it now. When nothing fits, or two looks of the AI disagree, the box is empty: write an answer, send it, and **Keep in list** if it will be asked again. The answer goes in the chat’s language.
+
+Everything is checked again at the tap, and the chat once more just before the message leaves:
+
+- A question is sent once, however many people tap.
+- Nothing goes when the chat left or was switched off, has another Ticket owner, or the issue is no longer its own. The screen says which.
+- An answer that was switched off or deleted is not sent, and one that was changed is shown again first, also before **Change** sends.
+- A page that was taken back, shows a price or is not open to this customer is left out. The screen says so before the tap.
+- An answer that does not reach the chat comes back to the team, marked as not sent, with another 24 hours.
+
+**That helped** counts once. **Still stuck** is saved under the name of whoever asked, whoever taps, and a very long question is cut to fit.
+
+- On an open issue of the question it becomes the customer’s message “Still stuck after: …”.
+- On a fixed one the chat is asked whether to open it again, and the question comes back to the team too, in case nobody taps.
+- With no issue, a new one is opened the same way as any other from the chat, with the same limits and the same answer.
+- When none of these can be done, the words wait for staff as a suggestion, which names the issue they were about. Where that cannot be either, the question comes back to the team.
+
+A question waits 24 hours. Then nothing is sent, its words are erased, and its line becomes one that counts the questions that ran out, without their words. The same person asking the same thing about the same issue within 10 minutes makes no second one. Once an answer went, the words are kept 7 days for **Still stuck**; after that the chat is asked to write it again. A withdrawn message erases them at once. The record, without words, is deleted after 30 days, or with its Ticket; a deleted answer is removed for good after 30 days.
 
 ## Local setup and replay
 
@@ -253,7 +279,7 @@ pnpm line:replay fixtures/line/leave.json --bot "Replay bot POS"
 
 Replay signs a fixture with the selected local fixture bot's channel secret and posts to this worktree's loopback Convex site port. Fixture bots use a simulated LINE adapter. The follow and unfollow fixtures exercise 1:1 chats. Event IDs and timestamps are fixed so a repeat exercises deduplication. To exercise a new lifecycle, use fresh event IDs and increasing timestamps.
 
-For the assistant, set `LINE_AI_ENABLED=true` with `pnpm convex:local env set LINE_AI_ENABLED true` and enter `local-line-ai-fixture-key` in **Project AI connection**. This key is accepted only by the disposable fixture provider. Approve the fixture chat and turn on its assistant, then replay a text event with a current timestamp, a fresh event and message ID, and a bot mention marked `isSelf: true`. The fixture model and LINE push run without external API requests. To try **Answers**, set `LINE_TALK_ENABLED=true` too, test the fixture key with OpenRouter, give the chat a Ticket owner and choose **Answers**; the fixture model then takes every message for a new problem, and is not sure of one that ends with “?”.
+For the assistant, set `LINE_AI_ENABLED=true` with `pnpm convex:local env set LINE_AI_ENABLED true` and enter `local-line-ai-fixture-key` in **Project AI connection**. This key is accepted only by the disposable fixture provider. Approve the fixture chat and turn on its assistant, then replay a text event with a current timestamp, a fresh event and message ID, and a bot mention marked `isSelf: true`. The fixture model and LINE push run without external API requests. To try **Answers**, set `LINE_TALK_ENABLED=true` too, test the fixture key with OpenRouter, give the chat a Ticket owner and choose **Answers**; the fixture model then takes every message for a new problem, and is not sure of one that ends with “?”. One that starts with “how ” or holds “ยังไง” asks how, and the ready answer whose question it holds is the one that fits.
 
 The webhook records group, room and 1:1 lifecycle events. New groups and rooms need staff approval for their current enrollment. A newer join starts a fresh enrollment, even if it arrives before the preceding leave. Signed delivery for an archived Project is acknowledged without storing events. Queued events are checked again at claim and settlement. Staff can choose whether new 1:1 chats need approval and who owns future Tickets for an approved chat. Message intake requires the assistant to be enabled for the chat.
 

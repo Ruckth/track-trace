@@ -83,7 +83,7 @@ test.each(["en", "th"] as const)("each thing the AI may pick, in %s", async loca
   expect((await f.all()).intakes.at(-1)).toMatchObject({ state: "ignored", text: "", outcome: { did: "skipped" } });
 
   // What comes in a later step goes to a person, as does anything the AI is not sure of.
-  for (const part of [{ intent: "how" as const }, { intent: "report" as const, title: "Maybe", sure: false }]) {
+  for (const part of [{ intent: "report" as const, title: "Maybe", sure: false }]) {
     const tickets = (await f.all()).tickets;
     f.says(part);
     await f.write(`Something for ${part.intent}`);
@@ -360,7 +360,7 @@ test("past ten answers in ten minutes the bot says nothing, and still saves what
   await f.write("One more detail");
   f.says({ intent: "report", title: "Another" });
   await f.write("One more problem");
-  f.says({ intent: "how" });
+  f.says({ intent: "agreed" });
   await f.write("One more thing to pass on");
   expect(f.answers()).toHaveLength(10);
   const { messages, tickets, drafts, intakes } = await f.all();
@@ -636,7 +636,7 @@ test("a reply about an issue fixed long ago never writes on another one", async 
 
 test("one inbox line however many wait, gone when none does, and it says how many ended unread", async () => {
   const f = await setup();
-  f.says({ intent: "how" });
+  f.says({ intent: "agreed" });
   await f.write("How do I do this?");
   await f.write("And that?");
   const [first, second] = (await f.all()).drafts;

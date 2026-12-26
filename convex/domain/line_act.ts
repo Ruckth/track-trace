@@ -17,6 +17,7 @@ import { lastClose } from "./closings";
 import { issueOf, queueDelivery, statusEvent } from "./line_compose";
 import { planFiles, sentWith } from "./line_files";
 import { lineSession } from "./line_people";
+import { askedQuestions, askTeam } from "./line_ready";
 import { sentAbout } from "./line_sent";
 import { chatTickets } from "./line_story";
 import { passToStaff, understood, type Passed } from "./line_suggestions";
@@ -78,7 +79,7 @@ export async function choiceInput(ctx: MutationCtx, row: Intake, chat: Doc<"line
     // Named also when it is not listed, fixed too long ago: writing on another one is then unsure.
     replyTo = reference;
   }
-  return { text: maskTags(row.text, row.tags), replyTo, issues, answers: [], files: row.files.length };
+  return { text: maskTags(row.text, row.tags), replyTo, issues, answers: await askedQuestions(ctx, chat.projectId, row.text), files: row.files.length };
 }
 
 async function say(ctx: MutationCtx, talking: Talking, row: Intake, said: Said) {
@@ -201,6 +202,7 @@ async function sayAgreed(ctx: MutationCtx, talking: Talking, row: Intake, ticket
 async function carryOut(ctx: MutationCtx, talking: Talking, row: Intake, choice: LineChoice): Promise<Result | Blocked | undefined> {
   const { intent, ref, period } = choice, { chat } = talking;
   if (intent === "skip") return { did: "skipped" };
+  if (intent === "how") return await askTeam(ctx, talking, row, choice);
   if (intent === "report") return await openIssue(ctx, talking, row, choice.title!);
   if (intent === "add" || intent === "works") return await onIssue(ctx, talking, row, intent, ref!);
   if (intent === "again") return await askSame(ctx, talking, row, choice);

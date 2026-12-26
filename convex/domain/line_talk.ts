@@ -7,7 +7,7 @@
  */
 import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { sealLineSecret } from "../line_crypto";
 import type { LineChoice, LinePeriod } from "../../shared/line-choice";
@@ -34,6 +34,7 @@ import { chatLink, chatMaySee, linkToChat, lineTalkOn } from "./line_news";
 import { passToStaff } from "./line_suggestions";
 import { assistantEnrollment } from "./line_ai_review";
 import { lineNameReader, lineSession } from "./line_people";
+import { readyTap, withdrawQuestion } from "./line_ready";
 import { sentAbout, sentIn, type SentAbout } from "./line_sent";
 import { chatTickets, dayOf, periodOfChat, storyOf } from "./line_story";
 import { askedWhen } from "./planned";
@@ -162,6 +163,7 @@ async function withdraw(ctx: MutationCtx, botId: Id<"lineBots">, event: TalkEven
   for (const row of await ctx.db.query("lineReopens").withIndex("by_message", q => q.eq("chatId", chat._id).eq("messageId", event.unsent!)).take(5)) {
     await ctx.db.patch(row._id, { words: undefined, title: undefined, points: undefined, files: undefined, turnedAway: undefined });
   }
+  await withdrawQuestion(ctx, chat._id, event.unsent!);
 }
 
 /** Returns the messages the bot takes only because they reply to it, so nothing else reads them. */
@@ -187,7 +189,7 @@ export const note = (ticket: Doc<"tickets">, text: string, personId?: Id<"linePe
   ({ messages: [textMessage(`${issueOf(ticket).reference} ${text}`)], ticketIds: [ticket._id], personId });
 
 /** The customer the chat answers for: active, and still in the Project. */
-export async function chatOwner(ctx: MutationCtx, chat: Doc<"lineChats">) {
+export async function chatOwner(ctx: Pick<QueryCtx, "db">, chat: Doc<"lineChats">) {
   const owner = chat.ownerCustomerId && await ctx.db.get(chat.ownerCustomerId);
   return owner && owner.status === "active" && await isMember(ctx, chat.projectId, { role: "customer", customerId: owner._id }) ? owner : undefined;
 }
@@ -200,19 +202,25 @@ export async function hold(ctx: MutationCtx, chat: Doc<"lineChats">, row: Omit<H
   return heldId;
 }
 
+/** The start of a text, no longer than `limit` as the app counts it. No character is split. */
+export function startOf(text: string, limit: number) {
+  if (text.length <= limit) return text;
+  const characters = Array.from(text);
+  let count = 0, length = 0;
+  while (length + characters[count].length <= limit) length += characters[count++].length;
+  // A mark stays with its letter, and a joined emoji stays whole.
+  while (count > 1 && (/^[\p{M}\p{Emoji_Modifier}\u200d]/u.test(characters[count]) || characters[count - 1] === "\u200d")) count--;
+  return characters.slice(0, count).join("");
+}
+
 /**
  * A title no longer than a Ticket takes: the start of what somebody wrote, for an issue nobody named, or what
- * the AI offered. The length is counted as the Ticket counts it, and no character is split.
+ * the AI offered.
  */
 export function firstWords(text: string) {
   const clean = text.replace(/[\s\p{Cc}]+/gu, " ").trim();
   if (clean.length <= MAX_TITLE_LENGTH) return clean;
-  const characters = Array.from(clean);
-  let count = 0, length = 0;
-  while (length + characters[count].length < MAX_TITLE_LENGTH) length += characters[count++].length;
-  // A mark stays with its letter, and a joined emoji stays whole.
-  while (count > 1 && (/^[\p{M}\p{Emoji_Modifier}\u200d]/u.test(characters[count]) || characters[count - 1] === "\u200d")) count--;
-  const cut = characters.slice(0, count).join("");
+  const cut = startOf(clean, MAX_TITLE_LENGTH - 1);
   // Thai has no spaces between words, so a cut there stays where it falls.
   const space = cut.lastIndexOf(" ");
   return `${space > cut.length / 2 ? cut.slice(0, space) : cut}…`;
@@ -249,8 +257,8 @@ const plainly = (text: string): Said => ({ messages: [textMessage(text)], ticket
  * Words a tap could not do anything with wait for staff, under the chat's settings of now, so that staff see
  * them. False: with the assistant off for the chat nobody would.
  */
-async function handOver(ctx: MutationCtx, held: Held, words: string, passed: { choice: LineChoice; warning?: string }) {
-  const intake = held.intakeId && await ctx.db.get(held.intakeId);
+export async function handOver(ctx: MutationCtx, intakeId: Id<"lineAiIntakes"> | undefined, words: string, passed: { choice: LineChoice; warning?: string }) {
+  const intake = intakeId && await ctx.db.get(intakeId);
   const still = intake && await assistantEnrollment(ctx, { botId: intake.botId, chatId: intake.chatId, projectId: intake.projectId, joinedAt: intake.joinedAt });
   if (!intake || !still) return false;
   const current = {
@@ -263,7 +271,7 @@ async function handOver(ctx: MutationCtx, held: Held, words: string, passed: { c
 }
 
 /** What staff read the words as, when a tap hands them over. */
-const readAs = (intent: "report" | "again", ref: string | null, title: string | null): LineChoice =>
+export const readAs = (intent: "report" | "again", ref: string | null, title: string | null): LineChoice =>
   ({ intent, ref, answerId: null, period: null, title, summary: null, points: [], sure: true });
 
 /**
@@ -282,11 +290,12 @@ async function somethingNew(ctx: MutationCtx, talking: Talking, event: Doc<"line
       personId: event.senderDigest === held.digest ? made.personId : undefined,
     };
   }
-  const passed = await handOver(ctx, held, words, { warning: made, choice: readAs("report", null, title) });
+  const passed = await handOver(ctx, held.intakeId, words, { warning: made, choice: readAs("report", null, title) });
   return plainly(passed ? texts.passed : texts.notPassed);
 }
 
 async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEvents">, tap: Exclude<LineTap, { kind: "work" }>): Promise<Said | undefined> {
+  if (tap.kind === "help") return await readyTap(ctx, talking, event, tap);
   const { chat, bot } = talking, texts = lineTexts[bot.locale];
   const askId = tap.kind === "ask" ? ctx.db.normalizeId("customerAsks", tap.id) : null, ask = askId && await ctx.db.get(askId);
   const changeId = tap.kind === "fixed" ? ctx.db.normalizeId("ticketEvents", tap.id) : null, change = changeId && await ctx.db.get(changeId);
@@ -331,7 +340,7 @@ async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEv
     if (later || (!done && expectsPlainAnswer(ticket))) {
       // Somebody said it is back, so staff get the words.
       if (!held!.again) return say(later ? texts.closed : now);
-      const passed = await handOver(ctx, held!, words, { choice: readAs("again", issueOf(ticket).reference, null) });
+      const passed = await handOver(ctx, held!.intakeId, words, { choice: readAs("again", issueOf(ticket).reference, null) });
       return say(passed ? texts.passed : texts.notPassed);
     }
     const tapper = done ? await act() : undefined;
@@ -582,7 +591,8 @@ export async function actOnTalk(ctx: MutationCtx, event: Doc<"lineTalkEvents">) 
   if (event.tap !== undefined) {
     const tap = readTap(event.tap);
     const said = tap && (tap.kind === "work" ? await workTapped(ctx, talking, event.senderDigest, tap) : await tapped(ctx, talking, event, tap));
-    if (said) await queueDelivery(ctx, talking, { ...said, answers: event });
+    // "Still stuck" may have said what there is to say already, and only names who tapped.
+    if (said?.messages.length) await queueDelivery(ctx, talking, { ...said, answers: event });
     return said?.personId;
   }
   if (event.words !== undefined) return await addFromReply(ctx, talking, event);

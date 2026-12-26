@@ -99,6 +99,10 @@ test("every sure choice is asked twice, and counts only when the second would do
   assert.deepEqual(agreedChoice(add, { ...add, sure: false }), { ...add, sure: false });
   assert.deepEqual(agreedChoice(add, { ...add, ref: "POS-0002" }), { ...add, sure: false, other: { intent: "add", ref: "POS-0002" } });
   assert.equal(agreedChoice(one({ intent: "story", period: "today" }), one({ intent: "story", period: "this_month" })).sure, false);
+  // Two looks that pick another ready answer pick none, and a person is asked either way.
+  const how = { ...one({ intent: "how" }), answerId: "a1" };
+  assert.deepEqual(agreedChoice(how, how), how);
+  assert.deepEqual(agreedChoice(how, { ...how, answerId: "a2" }), { ...how, answerId: null });
   // A title either answer gave to a new problem is kept.
   const report = one({ intent: "report", title: "Kitchen printer", summary: "Dead again." });
   for (const [first, second] of [[status, report], [report, status]]) {
@@ -125,6 +129,13 @@ test("a title with an amount and a currency stays out of the chat", () => {
     "ส่วนลดห้าร้อยบาท", "Price 3 thousand yen", "ยอด 250.- ซ้ำ", "Total 99THB",
   ]) assert.equal(namesMoney(title), true, title);
   for (const title of ["Printer 2 offline", "Baht symbol missing on receipts", "Table 500 is not shown", "Thbx 3 error", "ราคาไม่ขึ้นที่โต๊ะ 4", "Poundcake button 2 stuck"]) {
+    assert.equal(namesMoney(title), false, title);
+  }
+  // Also beside a price word without a currency, or with the number written out.
+  for (const title of ["ราคา 120", "ราคาคือ ๔๕๐", "ค่าบริการห้าร้อย", "ห้าบาท", "five dollars", "Twenty-five pounds more", "The price is 450", "A fee of fifty"]) {
+    assert.equal(namesMoney(title), true, title);
+  }
+  for (const title of ["Press the pound key (#) 2 times", "Press Price 2", "Feed 20 lines", "The baht sign is missing on one till", "Check the price list, page 12"]) {
     assert.equal(namesMoney(title), false, title);
   }
   assert.equal(heading({ reference: "POS-0001", title: "Charge of 500 baht" }), "POS-0001");

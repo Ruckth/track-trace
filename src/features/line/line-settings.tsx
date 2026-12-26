@@ -22,6 +22,8 @@ import { useCaptureSettings, useLineActions, useLineAiSettings, useLineBots, use
 import { ChatCaptureSwitch, LineCapture } from "./line-capture";
 import { LineAiReviews, LineAiSetup, providerNames } from "./line-assistant";
 import { LineNotices } from "./line-notices";
+import { AnswerQuestion } from "./answer-question";
+import { ReadyAnswers } from "./ready-answers";
 import { LineWorkQuestion } from "./line-work";
 import { useLineCopy } from "./line-copy";
 import { chatSettings, chatTarget, useTask } from "./line-task";
@@ -232,13 +234,15 @@ function BotDetail({ bot, back, assistant }: { bot: LineBot; back: () => void; a
 
 export function LineSettings({ project, selected, onSelect, owner, notice }: {
   project: ProjectSummary; selected?: string; onSelect: (bot?: LineBot["_id"]) => void; owner: boolean;
-  /** Opened for this notice: the page starts at the news to groups. */
+  /** Opened for this notice, where the page starts at the news to groups, or for a question, as `question:{id}`. */
   notice?: string;
 }) {
   const copy = useLineCopy();
   const bots = useLineBots(project._id);
   const ai = useLineAiSettings(project._id);
   const [adding, setAdding] = useState(false);
+  const question = notice?.startsWith("question:") ? notice.slice("question:".length) : undefined;
+  const [asked, setAsked] = useState(question);
   const bot = bots?.find(item => item._id === selected);
   const assistant: AssistantState = {
     offered: !!ai?.releaseEnabled, ready: !!ai?.releaseEnabled && !!ai.connection?.enabled,
@@ -251,16 +255,19 @@ export function LineSettings({ project, selected, onSelect, owner, notice }: {
     <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">{copy.projectBots(project.name)}</h2><Button onClick={() => setAdding(true)}>{copy.addBot}</Button></div>
     {bots?.map(bot => bot.state === "active" && <WaitingChats key={bot._id} bot={bot} assistant={assistant} />)}
     {!bots ? <Loading label={copy.loadingBots} /> : !bots.length && <EmptyState title={copy.noBots} />}
-    {!!bots?.length && <Rows>{bots.map(bot => <li key={bot._id}>
+    {/* Each part below starts with its own line. */}
+    {!!bots?.length && <Rows className="border-b-0">{bots.map(bot => <li key={bot._id}>
       <button type="button" onClick={() => onSelect(bot._id)} className="flex w-full items-center justify-between gap-3 px-1 py-3 text-left hover:bg-muted">
         <span>{bot.name} <span className="text-sm text-muted-foreground">{bot.basicId}</span></span><Chip className="shrink-0 whitespace-nowrap">{copy.botStates[bot.state]}</Chip>
       </button>
     </li>)}</Rows>}
-    {!!bots?.length && <LineNotices project={project} show={notice} />}
+    {/* What waits for a decision comes first, and the settings last. */}
+    {ai?.releaseEnabled && <LineAiReviews projectId={project._id} projectKey={project.key} connected={!!ai.connection?.keyHint} />}
+    {!!bots?.length && <ReadyAnswers project={project} ask={setAsked} />}
+    {!!bots?.length && <LineNotices project={project} show={question ? undefined : notice} />}
+    {asked && <AnswerQuestion key={asked} id={asked} close={() => setAsked(undefined)} />}
     <LineCapture project={project} owner={owner} />
     {ai?.releaseEnabled && <>
-      {/* What waits for a decision comes before the settings. */}
-      <LineAiReviews projectId={project._id} projectKey={project.key} connected={!!ai.connection?.keyHint} />
       {/* The bot asks it of issues it opened, which takes the assistant. */}
       {!!bots?.length && <LineWorkQuestion projectId={project._id} />}
       {/* Without a bot there is nothing for the assistant to read. A saved key stays within reach. */}

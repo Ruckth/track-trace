@@ -190,6 +190,8 @@ type Talking = NonNullable<Awaited<ReturnType<typeof talkingChat>>>;
 /** `answers`: the reply token of what somebody just said or tapped. `spoken`: it was said, so it counts towards the limit. */
 export async function queueDelivery(ctx: MutationCtx, { chat, bot, project }: Talking, input: {
   messages: LineMessage[]; ticketIds: Id<"tickets">[]; about?: Id<"tickets">[][]; noticeChatId?: Id<"lineNoticeChats">; reportId?: Id<"customerReports">; spoken?: boolean; answers?: { replyToken?: string; receivedAt: number };
+  /** It carries the answer a person of the team just sent to this question. */
+  questionId?: Id<"lineQuestions">;
   /** It says that people can now write in their own words. */
   ownWords?: boolean;
 }) {
@@ -202,6 +204,7 @@ export async function queueDelivery(ctx: MutationCtx, { chat, bot, project }: Ta
     ...(input.about ? { about: input.about } : {}),
     ...(input.spoken ? { spokenAt: now } : {}),
     ...(input.ownWords ? { ownWords: true } : {}),
+    ...(input.questionId ? { questionId: input.questionId } : {}),
     ...(input.answers?.replyToken ? { replyToken: input.answers.replyToken, replyUntil: input.answers.receivedAt + REPLY_TOKEN_MS } : {}),
     retryKey: crypto.randomUUID(), state: "pending", attempt: 0, nextAt: now, createdAt: now, updatedAt: now, expiresAt: now + DELIVERY_FRESH_MS,
   });

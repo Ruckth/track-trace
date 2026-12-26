@@ -10,7 +10,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
-import { Rows } from "@/components/ui/section";
+import { Rows, Section } from "@/components/ui/section";
 import { Segmented } from "@/components/ui/segmented";
 import { Textarea } from "@/components/ui/textarea";
 import { useSecondsLeft } from "@/lib/held-action";
@@ -225,8 +225,7 @@ export function LineNotices({ project, show }: { project: ProjectSummary; show?:
     return () => clearTimeout(timer);
   }, [show, ready]);
   if (!data || (!data.on && !data.notices.length)) return null;
-  // The list of bots above ends in a line, so this part draws none of its own.
-  return <section ref={section} className="scroll-mt-16 space-y-2">
+  return <Section as="section" ref={section} className="scroll-mt-16 space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">{copy.title}</h3>
       {data.on && <Button type="button" size="sm" disabled={!data.groups} onClick={() => setSheet({})}>{copy.write}</Button>}
@@ -236,5 +235,5 @@ export function LineNotices({ project, show }: { project: ProjectSummary; show?:
       focus={justSent === notice.noticeId} writeEnd={() => setSheet({ noticeId: notice.noticeId })} />)}</Rows>}
     {sheet && <NoticeSheet project={project} noticeId={sheet.noticeId} close={() => setSheet(undefined)}
       sent={noticeId => { setSheet(undefined); setJustSent(noticeId); }} />}
-  </section>;
+  </Section>;
 }

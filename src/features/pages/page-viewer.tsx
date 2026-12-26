@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { ListChecks, Plus } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -12,10 +12,14 @@ import { localizeError, useI18n } from "@/lib/i18n";
 import type { Ticket } from "@/lib/types";
 import { pageChoices } from "../../../shared/page-questions";
 import { pageName } from "../../../shared/ticket-pages";
+import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { usePage } from "./adapters/pages";
 import { usePageCopy } from "./page-copy";
 import { PageFrame } from "./page-frame";
 import { SharePage } from "./share-page";
+
+// Staff only, and only where a LINE bot serves the Project.
+const AnswerFromPage = lazy(() => import("@/features/line/answer-from-page").then(module => ({ default: module.AnswerFromPage })));
 
 /** A template page over the Ticket, on the whole screen. Back and the close button lead to the Ticket. */
 export function PageViewer({ ticket, pageId, step, staff, back, onNewIssue, onOpenAsk, onClose }: {
@@ -44,5 +48,8 @@ export function PageViewer({ ticket, pageId, step, staff, back, onNewIssue, onOp
         </> : <Loading rows={3} />}
       </div>}
     {page && next && <div className="flex shrink-0 justify-center px-2 pt-1.5 pb-[calc(.375rem+env(safe-area-inset-bottom))] empty:hidden">{next}</div>}
+    {staff && page?.answerable && <div className="flex shrink-0 justify-center px-2 py-1.5"><Suspense fallback={null}>
+      <AnswerFromPage projectId={ticket.projectId} reference={formatTicketNumber(ticket.ticketNumber, ticket.projectKey)} pageId={pageId} />
+    </Suspense></div>}
   </Dialog>;
 }

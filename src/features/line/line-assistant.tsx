@@ -6,7 +6,6 @@ import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Disclosure } from "@/components/ui/disclosure";
-import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Loading } from "@/components/ui/loading";
@@ -291,7 +290,7 @@ export function LineAiReviews({ projectId, projectKey, connected }: { projectId:
   return <Section as="section" className="grid gap-3">
     <h3 ref={heading} tabIndex={-1} className="font-semibold outline-none">{copy.suggestions}{drafts.length > 0 && ` (${drafts.length}${status === "Exhausted" ? "" : "+"})`}</h3>
     {status === "LoadingFirstPage" && <Loading label={copy.loadingSuggestions} />}
-    {status === "Exhausted" && !results.length && <EmptyState title={copy.noSuggestions} />}
+    {status === "Exhausted" && !results.length && <p className="text-sm text-muted-foreground">{copy.noSuggestions}</p>}
     {drafts.map(draft => <Suggestion key={draft._id} draft={draft} projectKey={projectKey} nextFocus={() => heading.current} />)}
     {unavailableCount > 0 && <Notice tone="info">
       {copy.unavailable(unavailableCount)}

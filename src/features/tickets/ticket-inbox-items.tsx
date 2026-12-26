@@ -37,6 +37,7 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, open
   const searching = !tickets.length && status !== "Exhausted";
   useEffect(() => { if (searching && canLoadMore) loadMore(50); }, [searching, canLoadMore, loadMore]);
   const nudge = (item: Item) => item.kind === "line_waiting" ? item.line === "ended" ? nudgeCopy.lineEnded : nudgeCopy.lineWaiting
+    : item.kind === "line_question" ? item.line === "unanswered" ? nudgeCopy.unanswered : nudgeCopy.lineQuestion
     : item.kind === "cannot_work" ? nudgeCopy.cannotWork
     : item.kind === "reports_ready" ? nudgeCopy.sendReports
     : item.kind === "news_late" ? nudgeCopy.newsLate(bangkokClockTime(item.nextAt!)) : item.kind === "quiet" ? nudgeCopy.quiet : item.kind === "asked_when" ? nudgeCopy.askedWhen
@@ -47,7 +48,8 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, open
 
   function open({ newest, reasons }: InboxTicket<Item>) {
     onClose();
-    if (newest.noticeId || newest.line) openNotice(newest.noticeId);
+    if (newest.questionId) openNotice(`question:${newest.questionId}`);
+    else if (newest.noticeId || newest.line) openNotice(newest.noticeId);
     else if (newest.reportMonth !== undefined) openReports();
     // A quiet Ticket is opened to write in it.
     else openTicket(newest.ticketId!, reasons.some(item => item.kind === "quiet") ? "reply" : undefined);
@@ -63,11 +65,11 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, open
         : tickets.length ? <TicketList>{tickets.map(ticket => {
           const { newest, unread, reasons } = ticket;
           const month = newest.reportMonth;
-          const about = newest.ticketId ?? newest.noticeId ?? newest.line ?? `${month}`;
+          const about = newest.questionId ?? newest.ticketId ?? newest.noticeId ?? newest.line ?? `${month}`;
           // News for groups, LINE suggestions and the monthly reports are about no one Ticket.
           const reference = newest.number !== undefined ? formatTicketNumber(newest.number, projectKey) : month === undefined ? "LINE" : projectKey;
           const title = month !== undefined ? nudgeCopy.reports(monthName(month, language), newest.drafts!)
-            : newest.line === "ended" ? nudgeCopy.lineEndedTitle(newest.ended!) : newest.line ? nudgeCopy.lineTitle : newest.title;
+            : newest.line === "ended" ? nudgeCopy.lineEndedTitle(newest.ended!) : newest.line === "unanswered" ? nudgeCopy.unansweredTitle(newest.ended!) : newest.line ? nudgeCopy.lineTitle : newest.title;
           const why = [...new Set(reasons.map(reason))].join(" · ");
           return <li key={about}>
             <TicketRow<string> id={about} statusLabel={why} title={title} emphasis={unread.length > 0} reference={reference}

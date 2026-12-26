@@ -58,6 +58,13 @@ const enWords = {
   today: (day: string) => `Today, ${day}`, thisMonth: (days: string) => `This month, ${days}`,
   quietToday: "No news for today.", quietThisMonth: "No news for this month.",
 };
+/** Ready answers: what the chat reads when somebody asks how to do something. */
+const enAnswers = {
+  askedTeam: "I’ve asked the team.", fullGuide: "See the full guide", thatHelped: "That helped", stillStuck: "Still stuck",
+  glad: "Good to hear.", gladWorking: "Good. We’ll keep working on it.", stuckTold: "OK, I’ve told the team.",
+  stuckAfter: (question: string) => `Still stuck after: ${question}`,
+  writeItAgain: "Please write it again and tag me, so the team can help.",
+};
 /** A problem that came back, and what was agreed. */
 const enAgain = {
   sameAs: (issue: string, day: string) => `Is it the same as ${issue}, fixed on ${day}?`, sameYes: "Yes, the same", sameNo: "No, something new",
@@ -74,6 +81,7 @@ const enReport = {
   reportNumbers: (fixed: number, open: number, usual: string) => `Fixed: ${fixed}\nOpen at month end: ${open}\nUsual fix time: ${usual}`,
 };
 const en = {
+  ...enAnswers,
   ...enPlanned,
   ...enStory,
   ...enWords,
@@ -123,6 +131,12 @@ const thWords: typeof enWords = {
   today: day => `วันนี้ ${day}`, thisMonth: days => `เดือนนี้ ${days}`,
   quietToday: "วันนี้ยังไม่มีความคืบหน้า", quietThisMonth: "เดือนนี้ยังไม่มีความคืบหน้า",
 };
+const thAnswers: typeof enAnswers = {
+  askedTeam: "ถามทีมให้แล้ว", fullGuide: "ดูคู่มือทั้งหมด", thatHelped: "ใช้ได้แล้ว", stillStuck: "ยังติดอยู่",
+  glad: "ดีเลย", gladWorking: "ดีเลย ทีมจะดูแลเรื่องนี้ต่อ", stuckTold: "รับทราบ แจ้งทีมแล้ว",
+  stuckAfter: question => `ลองแล้วยังติดอยู่: ${question}`,
+  writeItAgain: "ช่วยแท็กบอตแล้วพิมพ์มาอีกครั้ง ทีมจะได้ช่วยดู",
+};
 const thAgain: typeof enAgain = {
   sameAs: (issue, day) => `ใช่เรื่องเดียวกับ ${issue} ที่แก้ไขเมื่อ ${day} ไหม`, sameYes: "ใช่ เรื่องเดิม", sameNo: "ไม่ใช่ เรื่องใหม่",
   openWithLast: "เปิดเรื่องอีกครั้งแล้ว ทีมเห็นว่าครั้งก่อนแก้อย่างไร",
@@ -137,6 +151,7 @@ const thReport: typeof enReport = {
   reportNumbers: (fixed, open, usual) => `แก้ไขแล้ว: ${fixed} เรื่อง\nค้างเมื่อสิ้นเดือน: ${open} เรื่อง\nเวลาแก้โดยทั่วไป: ${usual}`,
 };
 const th: typeof en = {
+  ...thAnswers,
   ...thPlanned,
   ...thStory,
   ...thWords,
@@ -172,11 +187,20 @@ const cut = (text: string, length: number) => {
 
 export const textMessage = (text: string): LineMessage => ({ type: "text",
   text: text.length <= LINE_TEXT ? text : `${text.slice(0, LINE_TEXT - 1).replace(/[\uD800-\uDBFF]$/, "")}…` });
-/** The first line of anything about one issue. */
 const amount = /[0-9๐-๙]|ร้อย|พัน|หมื่น|แสน|ล้าน|\b(?:hundred|thousand|million)\b/i;
-const currency = /[฿$€£¥]|บาท|สตางค์|ดอลลาร์|ยูโร|เยน|หยวน|[0-9๐-๙]\s*(?:บ\.|\.-)|(?<![a-z])(?:baht|thb|usd|eur|gbp|jpy|cny|sgd|dollars?|euros?|pounds?|yen|yuan|satang)(?![a-z])/i;
-/** An amount with a currency. No price goes into a LINE message, so such a title stays in the app. */
-export const namesMoney = (words: string) => amount.test(words) && currency.test(words);
+// "The pound key" is a button.
+const coins = String.raw`(?<![a-z])(?:baht|thb|usd|eur|gbp|jpy|cny|sgd|dollars?|euros?|pounds?(?!\s*(?:key|sign|symbol|button))|yen|yuan|satang)(?![a-z])`;
+const thaiCoins = "บาท|สตางค์|ดอลลาร์|ยูโร|เยน|หยวน";
+const currency = new RegExp(String.raw`[฿$€£¥]|${thaiCoins}|[0-9๐-๙]\s*(?:บ\.|\.-)|${coins}`, "i");
+const tens = "ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety";
+const units = "one|two|three|four|five|six|seven|eight|nine", thaiUnits = "หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า";
+// A number written as a word counts only right beside the money: "one receipt" is no price.
+const spelled = new RegExp(String.raw`(?:\b(?:${units}|${tens})[\s-]*${coins}|(?:${thaiUnits}|เอ็ด|สิบ)\s*(?:${thaiCoins}))`, "i");
+// Beside a price word no currency is needed. One digit alone may be a button, as "Price 2" on a till.
+const priced = new RegExp(String.raw`(?:ราคา|ค่าบริการ|ค่าธรรมเนียม|ค่าใช้จ่าย|(?<![a-z])(?:price[sd]?|costs?|fees?))(?:\s*(?:คือ|อยู่ที่|เพียง|แค่|ละ|is|of|only|[:=])){0,2}\s*(?:[0-9๐-๙][0-9๐-๙,]|(?:${thaiUnits}|ยี่)?(?:สิบ|ร้อย|พัน|หมื่น|แสน|ล้าน)|(?:(?:${units})[\s-]*)?(?:${tens}|hundred|thousand|million)\b)`, "i");
+/** An amount with a currency, or beside a price word. No price goes into a LINE message, so such a title stays in the app. */
+export const namesMoney = (words: string) => amount.test(words) && currency.test(words) || spelled.test(words) || priced.test(words);
+/** The first line of anything about one issue. */
 export const heading = (issue: { reference: string; title: string }) =>
   namesMoney(issue.title) ? issue.reference : `${issue.reference} ${cut(issue.title, 80)}`;
 
@@ -194,8 +218,11 @@ const bubble = (altText: string, contents: Part[]): LineMessage =>
 
 /** What a button sends back. The server checks that the chat may use it. */
 export type LineTap = { kind: "ask"; id: string; version: number; choice: string } | { kind: "fixed"; id: string; fixed: boolean }
-  | { kind: "reopen"; id: string; open: boolean } | { kind: "agree"; id: string; right: boolean } | { kind: "work"; id: string; works: boolean };
+  | { kind: "reopen"; id: string; open: boolean } | { kind: "agree"; id: string; right: boolean } | { kind: "work"; id: string; works: boolean }
+  /** Under a ready answer. `version` names the sending, so an old button cannot speak for a later one. */
+  | { kind: "help"; id: string; version: number; helped: boolean };
 const tapData = (tap: LineTap) => tap.kind === "ask" ? `1|ask|${tap.id}|${tap.version}|${tap.choice}`
+  : tap.kind === "help" ? `1|help|${tap.id}|${tap.version}|${tap.helped ? "yes" : "no"}`
   : `1|${tap.kind}|${tap.id}|${(tap.kind === "fixed" ? tap.fixed : tap.kind === "reopen" ? tap.open : tap.kind === "agree" ? tap.right : tap.works) ? "yes" : "no"}`;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -203,6 +230,7 @@ export function readTap(data: string): LineTap | undefined {
   const [version, kind, id, ...rest] = data.split("|");
   if (version !== "1" || !ID.test(id ?? "")) return undefined;
   if (kind === "ask" && rest.length === 2 && /^\d{1,15}$/.test(rest[0]) && ID.test(rest[1])) return { kind, id, version: Number(rest[0]), choice: rest[1] };
+  if (kind === "help" && rest.length === 2 && /^\d{1,15}$/.test(rest[0]) && (rest[1] === "yes" || rest[1] === "no")) return { kind, id, version: Number(rest[0]), helped: rest[1] === "yes" };
   if ((kind === "fixed" || kind === "reopen" || kind === "agree" || kind === "work") && rest.length === 1 && (rest[0] === "yes" || rest[0] === "no")) {
     const yes = rest[0] === "yes";
     return kind === "fixed" ? { kind, id, fixed: yes } : kind === "reopen" ? { kind, id, open: yes } : kind === "agree" ? { kind, id, right: yes } : { kind, id, works: yes };
@@ -422,6 +450,28 @@ export function reopenMessage(texts: LineTexts, issue: Issue, id: string): LineM
   const tap = (open: boolean) => { const label = open ? texts.openYes : texts.openNo; return button(label, tapAction(issue, label, { kind: "reopen", id, open }), undefined, true); };
   return bubble(`${issue.reference} · ${texts.openAgain}`, [small(heading(issue)), strong(texts.openAgain),
     { type: "box", layout: "horizontal", spacing: "sm", margin: "md", contents: [tap(true), tap(false)] }]);
+}
+
+/**
+ * A ready answer staff tapped Send on: its words, its steps, its page, and two buttons. `id` names the
+ * question it answers and `version` this sending of it.
+ */
+export function readyMessage(texts: LineTexts, ready: {
+  issue?: Issue; answer: string; steps: string[]; link?: string; id: string; version: number;
+}): LineMessage {
+  const { issue, answer, steps, link, id, version } = ready;
+  const tap = (helped: boolean) => {
+    const label = helped ? texts.thatHelped : texts.stillStuck;
+    const data = tapData({ kind: "help", id, version, helped });
+    return button(label, { type: "postback", label: cut(label, LABEL), data, displayText: cut(issue ? `${issue.reference} · ${label}` : label, DISPLAY) }, undefined, true);
+  };
+  return bubble(issue ? `${issue.reference} · ${answer}` : answer, [
+    ...(issue ? [small(heading(issue))] : []),
+    strong(answer),
+    ...steps.map((step, index): Part => ({ type: "text", text: `${index + 1}. ${step}`, size: "sm", color: INK, wrap: true, margin: "sm" })),
+    ...(link ? [{ type: "box" as const, layout: "vertical" as const, margin: "md" as const, contents: [button(texts.fullGuide, { type: "uri", label: cut(texts.fullGuide, LABEL), uri: link }, undefined, true)] }] : []),
+    { type: "box", layout: "horizontal", spacing: "sm", margin: "md", contents: [tap(true), tap(false)] },
+  ]);
 }
 
 /** The answer to a new issue that also asks whether work can go on. `note`: something more the chat should know. */
