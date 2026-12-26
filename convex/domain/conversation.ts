@@ -4,7 +4,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { actorFields, type Actor } from "../authz";
 import { hasLegacyAccess, requireLegacyMedia } from "../pilot_access";
-import { messageEvidenceValidator, messageLinkValidator, storedMediaValidator } from "../schema";
+import { createAnnotationRecord } from "../annotation_state";
+import { annotationCreateInputValidator, messageEvidenceValidator, messageLinkValidator, storedMediaValidator } from "../schema";
 import { expectsPlainAnswer, requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
 import { messageAsk } from "./asks";
 import { recordCustomerAlert } from "./inbox";
@@ -23,7 +24,7 @@ import { readableTicket } from "./operations";
 import { ticketExcerpt } from "./reads";
 import { pageLink, pageVisible } from "./pages";
 import { requireUsableProject } from "./projects";
-import { applyTicketChange } from "./tickets";
+import { applyTicketChange, recordAnnotationEvent } from "./tickets";
 import { latestStaffRequest } from "./turn";
 import { mutationOperation, queryOperation } from "./operation";
 
@@ -230,6 +231,8 @@ export const sendMessage = mutationOperation({
     link: v.optional(messageLinkValidator),
     evidence: v.optional(messageEvidenceValidator),
     media: v.optional(v.array(storedMediaValidator)),
+    /** Notes on the sent files. `mediaIndex` counts within `media`. */
+    annotations: v.optional(v.array(annotationCreateInputValidator)),
     uploadIntentId: v.optional(v.id("uploadIntents")),
     uploadIntentSecret: v.optional(v.string()),
   },
@@ -257,6 +260,7 @@ export const sendMessage = mutationOperation({
       requireLegacyMedia();
       if (!await hasLegacyAccess(ctx)) throw new Error("PILOT_MEDIA_DISABLED");
     }
+    if (args.annotations?.length && !hasMedia) throw new Error("INVALID_INPUT");
     if (hasMedia) {
       requireLegacyMedia();
       if (!media.length) throw new Error("UPLOAD_INCOMPLETE");
@@ -286,11 +290,13 @@ export const sendMessage = mutationOperation({
     if (ticket.status === "done") throw new Error("TICKET_RESOLVED");
     const replyTarget = args.inReplyTo && await ctx.db.get(args.inReplyTo);
     if (args.inReplyTo && (!replyTarget || replyTarget.ticketId !== ticket._id)) throw new Error("INVALID_INPUT");
+    // The Ticket may change while a customer's photos upload. Refusing them then would mean uploading them again.
+    const lateFiles = actor.role === "customer" && hasMedia;
     const expectsAnswer = actor.role === "customer" && expectsPlainAnswer(ticket);
     if (Boolean(args.answeringRequest) !== expectsAnswer) throw new Error("VERSION_CONFLICT");
     if (expectsAnswer) {
       // The answer names the question it is for, apart from any message it quotes.
-      requireCurrentVersion(ticket, args.expectedVersion!);
+      if (!lateFiles) requireCurrentVersion(ticket, args.expectedVersion!);
       const request = ticket.latestReply?.awaitingCustomer ? await latestStaffRequest(ctx, args.id) : null;
       if (args.answerRequest === undefined || args.answerRequest !== (request?._id ?? null)
         || (ticket.latestReply?.awaitingCustomer && !request)) throw new Error("VERSION_CONFLICT");
@@ -307,7 +313,7 @@ export const sendMessage = mutationOperation({
       if (!note || !ticket.media[note.mediaIndex]) throw new Error("COMMENT_NOT_FOUND");
     }
     // Ticket state changes keep the optimistic version guard; plain thread posts do not.
-    if (requestReply || hasMedia) {
+    if (requestReply || (hasMedia && !lateFiles)) {
       if (args.expectedVersion === undefined) throw new Error("VERSION_CONFLICT");
       requireCurrentVersion(ticket, args.expectedVersion);
     }
@@ -324,8 +330,17 @@ export const sendMessage = mutationOperation({
       doc = (await ctx.db.get(doc._id))!;
     }
     if (intent && allMedia) {
-      await applyTicketChange(ctx, {
-        doc, expectedVersion: doc.version, changes: { media: allMedia }, action: "media_attached", author, now: Date.now(),
+      const now = Date.now(), before = doc.media.length;
+      const label = doc.annotations.reduce((most, note) => Math.max(most, note.label), 0);
+      const notes = (args.annotations ?? []).map((note, index) => {
+        const record = createAnnotationRecord(allMedia.slice(before), note, label + index + 1, crypto.randomUUID(), now);
+        return { ...record, mediaIndex: before + record.mediaIndex };
+      });
+      const { eventId } = await applyTicketChange(ctx, {
+        doc, expectedVersion: doc.version, changes: { media: allMedia, ...(notes.length ? { annotations: [...doc.annotations, ...notes] } : {}) }, action: "media_attached", author, now,
+      });
+      for (const note of notes) await recordAnnotationEvent(ctx, {
+        ticketEventId: eventId, ticketId: doc._id, annotationId: note.id, action: "created", after: note, createdAt: now, ...author,
       });
       await attachIntentAssets(ctx, intent, doc._id);
     }

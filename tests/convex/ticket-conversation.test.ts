@@ -195,7 +195,6 @@ test("message media joins the Ticket ledger atomically, enforces intent ownershi
   await expect(t.mutation(api.conversations.send, { ...args, token: staff })).rejects.toThrow("UPLOAD_INTENT_NOT_FOUND");
   await expect(t.mutation(api.conversations.send, { ...args, token: bob })).rejects.toThrow("TICKET_UNAVAILABLE");
   await expect(t.mutation(api.conversations.send, { ...args, uploadIntentSecret: undefined })).rejects.toThrow("UPLOAD_INTENT_INVALID");
-  await expect(t.mutation(api.conversations.send, { ...args, expectedVersion: 5 })).rejects.toThrow("VERSION_CONFLICT");
   const messageId = await t.mutation(api.conversations.send, args);
   const ticket = (await t.query(api.tickets.getTicket, { token: staff, id }))!;
   expect(ticket).toMatchObject({ version: 1 });
@@ -206,6 +205,79 @@ test("message media joins the Ticket ledger atomically, enforces intent ownershi
   await expect(t.mutation(api.conversations.send, { ...args, media: [{ ...media[0], key: "fake-other" }] })).rejects.toThrow("REQUEST_ID_CONFLICT");
   await expect(t.mutation(api.conversations.send, { ...args, uploadIntentSecret: "wrong" })).rejects.toThrow("UPLOAD_INTENT_NOT_FOUND");
   expect((await page(staff)).page[0]).toMatchObject({ _id: messageId, media: [{ key, ...file, url: expect.stringMatching(new RegExp(`^/m/[^/]+/${key}/file$`)) as string }] });
+});
+
+const stored = (name: string) => ({ key: `seed-${name}`, name, size: 1, type: "image/png" });
+
+test("one photo too many: nothing of the message is saved", async () => {
+  const { t, alice, id } = await fixture();
+  const names = Array.from({ length: 10 }, (_, index) => `${index}.png`);
+  await t.run(ctx => ctx.db.patch(id, { media: names.map(stored) }));
+  const intent = await t.mutation(api.uploads.createUploadIntent, { token: alice, idempotencyKey: "eleventh-photo-request", files: [{ name: "11.png", size: 1, type: "image/png" }] });
+  const count = () => t.run(async ctx => (await ctx.db.query("ticketMessages").collect()).length);
+  const before = await count();
+  await expect(t.mutation(api.conversations.send, {
+    token: alice, id, body: "One more", requestId: "eleventh-photo", expectedVersion: 0, media: await sentMedia(intent), uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret,
+  })).rejects.toThrow("MEDIA_LIMIT_EXCEEDED");
+  expect(await count()).toBe(before);
+  expect((await t.run(ctx => ctx.db.get(id)))!.media.map(file => file.name)).toEqual(names);
+});
+
+test("notes come with their files: each on its own file, with the next numbers, once", async () => {
+  const { t, staff, alice, id } = await fixture();
+  await t.run(ctx => ctx.db.patch(id, { media: ["a.png", "b.png", "c.png"].map(stored) }));
+  const first = await t.mutation(api.annotations.addAnnotation, { token: staff, id, expectedVersion: 0, mediaIndex: 0, kind: "point", x: 0.1, y: 0.1, text: "Before" });
+  const upload = async (token: string, requestId: string) => {
+    const files = ["one.png", "two.png"].map(name => ({ name, size: 1, type: "image/png" }));
+    const intent = await t.mutation(api.uploads.createUploadIntent, { token, idempotencyKey: `${requestId}-upload-key`, files });
+    return { token, id, body: "", requestId, expectedVersion: first.version, media: await sentMedia(intent), uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret };
+  };
+  const note = (mediaIndex: number, text: string) => ({ mediaIndex, kind: "point" as const, x: 0.5, y: 0.25, text });
+  const send = await upload(alice, "notes-with-files");
+  const { media: _, uploadIntentId: _id, uploadIntentSecret: _secret, ...words } = send;
+  await expect(t.mutation(api.conversations.send, { ...words, body: "No file", annotations: [note(0, "Where?")] })).rejects.toThrow("INVALID_INPUT");
+  // A note counts within the sent files, so it cannot reach one that was there before.
+  for (const annotations of [[note(2, "Outside")], [note(-1, "Outside")]]) await expect(t.mutation(api.conversations.send, { ...send, annotations })).rejects.toThrow("INVALID_MEDIA_INDEX");
+  await expect(t.mutation(api.conversations.send, { ...send, annotations: [note(0, " ")] })).rejects.toThrow("COMMENT_TEXT_REQUIRED");
+  const ticketOf = async () => (await t.run(ctx => ctx.db.get(id)))!;
+  expect((await ticketOf()).media).toHaveLength(3);
+
+  const annotations = [note(1, "The total"), note(0, "The name")];
+  const messageId = await t.mutation(api.conversations.send, { ...send, annotations });
+  const saved = await ticketOf();
+  expect(saved.version).toBe(first.version + 1);
+  expect(saved.annotations.map(({ label, mediaIndex, text }) => [label, saved.media[mediaIndex].name, text])).toEqual([[1, "a.png", "Before"], [2, "two.png", "The total"], [3, "one.png", "The name"]]);
+  expect(await t.mutation(api.conversations.send, { ...send, annotations })).toBe(messageId);
+  expect((await ticketOf()).annotations).toHaveLength(3);
+  const events = await t.run(ctx => ctx.db.query("annotationEvents").collect());
+  expect(events.filter(event => event.ticketId === id && event.actorRole === "customer").map(event => event.after?.text)).toEqual(["The total", "The name"]);
+});
+
+test("a customer's photos arrive although the Ticket changed while they were uploading", async () => {
+  const { t, staff, alice, id, question } = await fixture();
+  const upload = async (token: string, requestId: string) => {
+    const intent = await t.mutation(api.uploads.createUploadIntent, { token, idempotencyKey: `${requestId}-upload-key`, files: [{ name: `${requestId}.png`, size: 1, type: "image/png" }] });
+    return { token, id, body: "", requestId, media: await sentMedia(intent), uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret };
+  };
+  const ordinary = await upload(alice, "late-photo"), team = await upload(staff, "team-photo");
+  await t.mutation(api.tickets.updateTicketStatus, { token: staff, id, expectedVersion: 0, status: "in_progress" });
+  await t.mutation(api.conversations.send, { ...ordinary, expectedVersion: 0 });
+  await expect(t.mutation(api.conversations.send, { ...team, requestReply: false, expectedVersion: 0 })).rejects.toThrow("VERSION_CONFLICT");
+
+  // An answer is still tied to its question, but not to everything else that may change meanwhile.
+  const version = async () => (await t.run(ctx => ctx.db.get(id)))!.version;
+  const asked = await t.mutation(api.conversations.send, { ...question, requestId: "ask-photo", expectedVersion: await version() });
+  const answer = { ...await upload(alice, "answer-photo"), answeringRequest: true, answerRequest: asked, expectedVersion: await version() };
+  await t.mutation(api.conversations.send, { ...team, requestReply: false, expectedVersion: await version() });
+  const again = await t.mutation(api.conversations.send, { ...question, requestId: "ask-again", expectedVersion: await version() });
+  await expect(t.mutation(api.conversations.send, answer)).rejects.toThrow("VERSION_CONFLICT");
+  await t.mutation(api.conversations.send, { ...answer, answerRequest: again });
+  expect((await t.run(ctx => ctx.db.get(id)))!.media.map(file => file.name).slice(-3)).toEqual(["late-photo.png", "team-photo.png", "answer-photo.png"]);
+
+  // Words that came first are the answer. The photos that were on their way are then an ordinary message.
+  const late = { ...await upload(alice, "late-answer"), expectedVersion: 0 };
+  await expect(t.mutation(api.conversations.send, { ...late, answeringRequest: true, answerRequest: again })).rejects.toThrow("VERSION_CONFLICT");
+  await t.mutation(api.conversations.send, late);
 });
 
 test("message access respects ownership, Project membership and archive status even on retries", async () => {
