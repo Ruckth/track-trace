@@ -186,8 +186,8 @@ export function ChatScroll({ ticketId, mine, newFrom, shown = true, onEnd, entri
     <div ref={box} data-slot="chat-scroll" role="region" aria-label={t("ticketConversation")} tabIndex={0} onScroll={onScroll}
       // A folded text opens downwards, also at the very end.
       onClickCapture={event => { if ((event.target as Element).closest("[data-fold]")) place.current = readPlace(box.current!); }}
-      className={cn("group/scroll flex min-h-0 flex-1 flex-col-reverse overflow-y-auto overflow-x-hidden overscroll-contain px-3 outline-none [overflow-anchor:none] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-4", !placed && "invisible")}>
-      <div ref={inner} className="min-w-0 shrink-0 pb-3">
+      className={cn("group/scroll flex min-h-0 flex-1 flex-col-reverse overflow-y-auto overflow-x-hidden overscroll-contain px-3 outline-none [overflow-anchor:none] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-4 lg:ps-6", !placed && "invisible")}>
+      <div ref={inner} className="mx-auto w-full min-w-0 max-w-[860px] shrink-0 pb-3">
         {(status === "CanLoadMore" || status === "LoadingMore") && <div className="flex justify-center pt-1">
           <Button type="button" size="sm" variant="ghost" className="text-muted-foreground" busy={status === "LoadingMore"} onClick={older}>{t("loadOlderMessages")}</Button>
         </div>}
@@ -195,7 +195,7 @@ export function ChatScroll({ ticketId, mine, newFrom, shown = true, onEnd, entri
       </div>
     </div>
     {!placed && <div className="absolute inset-0 px-3 pt-3"><Loading rows={3} /></div>}
-    {placed && (away || back) && <div className="pointer-events-none absolute inset-x-0 bottom-2 z-10 flex justify-center px-3">
+    {placed && (away || back) && <div className="print:hidden pointer-events-none absolute inset-x-0 bottom-2 z-10 flex justify-center px-3">
       <Button type="button" size="sm" variant="outline" className="pointer-events-auto bg-background" onClick={() => {
         if (!back) { toEnd(true); return; }
         setBack(undefined);

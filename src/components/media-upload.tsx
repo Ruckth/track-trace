@@ -116,7 +116,7 @@ export function MediaUploadField({
   useEffect(() => {
     const place = field.current?.closest("form") ?? field.current;
     if (!place || disabled) return;
-    return addPlace(place, { label: dropLabel, room: () => roomBeside(latest.current.items), take: ({ files, folders }) => latest.current.addFiles(files, folders) });
+    return addPlace(place, { name: "new", label: dropLabel, room: () => roomBeside(latest.current.items), take: ({ files, folders }) => latest.current.addFiles(files, folders) });
   }, [disabled, dropLabel]);
 
   async function handleClipboardPasteAction() {

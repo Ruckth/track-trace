@@ -350,6 +350,7 @@ test("customer questions: two lines answer side by side, a reply stays unread, a
     await turn(page, third).locator(`[data-ticket-id="${third}"]`).tap();
     await button(view(page), words.conversation).tap();
     await page.locator("#customer-ticket-detail").getByText("We found the cause.").first().waitFor();
+    await page.waitForTimeout(1500); // Read after a second on it, not by passing.
     await page.goto(`${baseURL}/customer?project=${project.key}`);
     await turn(page, third).waitFor();
     await turn(page, third).locator("[data-unread]").waitFor({ state: "detached" });
@@ -525,7 +526,7 @@ test("customer questions: signing out leaves no answers on the device", async ()
     // On a phone the account menu is on the list, one step behind the issue.
     await button(view(page), words.back).tap();
     await button(page, copy("en", "detailBack", {}, "customer")).tap();
-    await button(page.locator("main > header"), copy("en", "customerQueueMore")).tap();
+    await button(page.locator("#customer-list > header"), copy("en", "customerQueueMore")).tap();
     await page.getByRole("menuitem", { name: copy("en", "signOut"), exact: true }).tap();
     await page.waitForURL(url => url.pathname.includes("login"), { timeout: 30_000 });
     assert.equal(await stored(), 0);
@@ -588,8 +589,8 @@ test("customer questions: Thai screens fit, read and pass accessibility checks",
     await page.locator(`[data-ticket-id="${working}"]`).click();
     await page.getByRole("heading", { name: "หน้าจอค้างตอนปิดยอด" }).waitFor();
     await shot(page, "th-1440-issue");
+    // Yes or no is answered in the chat, so the row opens it.
     await turn(page, drawer).locator(`[data-ticket-id="${drawer}"]`).click();
-    await button(view(page), thai.conversation).click();
     await page.locator("#customer-ticket-detail").getByRole("region", { name: thai.questions }).waitFor();
     await shot(page, "th-1440-issue-asked");
     await page.setViewportSize(phone.viewport);
@@ -597,7 +598,7 @@ test("customer questions: Thai screens fit, read and pass accessibility checks",
     await shot(page, "th-390-issue-asked");
     await page.goto(`${baseURL}/customer?project=${project.key}`);
     await turn(page, drawer).waitFor();
-    await button(page.locator("main > header"), copy("th", "customerQueueMore")).tap();
+    await button(page.locator("#customer-list > header"), copy("th", "customerQueueMore")).tap();
     await page.getByRole("menuitem", { name: copy("th", "accountTitle"), exact: true }).tap();
     const preference = page.getByRole("dialog").getByRole("checkbox", { name: copy("th", "statusInboxPreference"), exact: true });
     await preference.waitFor();

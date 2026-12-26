@@ -38,6 +38,6 @@ export function ChatLayer({ title, onClose, returnFocus, children }: {
       <IconButton ref={close} label={copy.close} onClick={onClose}><X aria-hidden /></IconButton>
       <h3 id={id} className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h3>
     </div>
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-2 sm:px-4">{children}</div>
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-2 sm:px-4 lg:ps-6">{children}</div>
   </div>;
 }

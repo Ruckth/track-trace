@@ -9,7 +9,7 @@ import { useSendMessage } from "@/features/tickets/adapters/conversation";
 import { changeAnswer, type AnswerGiven } from "./answers-given";
 import { fill, useQuestionCopy } from "./question-copy";
 import { MAX_REPLY_LENGTH } from "../../../shared/reply-text";
-import { YesNoButtons } from "./turn-row";
+import { YesNoButtons } from "./yes-no-buttons";
 
 /** The answer in place of the buttons. Change brings them back and sends nothing until the other one is chosen. */
 export function GivenAnswer({ answer, locked, busy, onAnswer }: {
@@ -27,7 +27,7 @@ export function GivenAnswer({ answer, locked, busy, onAnswer }: {
     else void onAnswer(yes).then(() => back(from));
   }} />;
   const said = fixed ? (answer.yes ? copy.fixedYes : copy.fixedNo) : answer.yes ? copy.yes : copy.no;
-  return <span className="flex min-w-0 flex-wrap items-center justify-end gap-x-1 text-control">
+  return <span className="flex min-w-0 flex-wrap items-center gap-x-1 text-control">
     <span role="status" className="font-medium">{fill(copy.youAnswered, { x: said })}</span>
     {locked ? <span className="text-xs text-muted-foreground">{copy.lockedLine}</span>
       : <Button type="button" size="sm" variant="text" data-answer={answer.key} autoFocus={returned} onClick={() => setChanging(true)}>{copy.change}</Button>}
@@ -57,8 +57,8 @@ export function NotFixedNote({ answer }: { answer: AnswerGiven }) {
     setBusy(false);
   }
 
-  if (answer.note) return <p role="status" className="px-1 pb-2 text-xs text-muted-foreground [overflow-wrap:anywhere] sm:px-3">{fill(copy.noteSent, { x: answer.note })}</p>;
-  return <form className="flex items-center gap-1.5 px-1 pb-2 sm:px-3" onSubmit={event => { void submit(event); }}>
+  if (answer.note) return <p role="status" className="px-1 pb-2 text-xs text-muted-foreground [overflow-wrap:anywhere] lg:px-3">{fill(copy.noteSent, { x: answer.note })}</p>;
+  return <form className="flex items-center gap-1.5 px-1 pb-2 lg:px-3" onSubmit={event => { void submit(event); }}>
     <Input aria-label={copy.howIsItNow} placeholder={copy.howIsItNow} maxLength={MAX_REPLY_LENGTH} value={text} readOnly={busy} onChange={event => setText(event.target.value)} />
     <Button type="submit" variant="outline" busy={busy} aria-disabled={!text.trim() || undefined}>{copy.send}</Button>
   </form>;

@@ -1,13 +1,19 @@
-import { useContext, useMemo, useSyncExternalStore } from "react";
+import { useContext, useSyncExternalStore } from "react";
 import { ReplyDrafts } from "./reply-drafts";
 import { keptVersion, onKept, unsentReplies, type Unsent } from "./saved-replies";
 
-const none: ReadonlyMap<string, Unsent> = new Map();
+type UnsentReplies = ReadonlyMap<string, Unsent>;
+const none: UnsentReplies = new Map();
+/** The same answer until something else is kept, as React expects. */
+let last: { person: string; version: number; unsent: UnsentReplies } | undefined;
+function unsentNow(person: string) {
+  const version = keptVersion();
+  if (last?.person !== person || last.version !== version) last = { person, version, unsent: unsentReplies(person) };
+  return last.unsent;
+}
 
 /** What has not arrived, per issue: for lists that say so. */
 export function useUnsentReplies() {
   const person = useContext(ReplyDrafts)?.person;
-  const version = useSyncExternalStore(onKept, keptVersion);
-  // The version says that the kept words are others now.
-  return useMemo(() => { void version; return person === undefined ? none : unsentReplies(person); }, [person, version]);
+  return useSyncExternalStore(onKept, () => person === undefined ? none : unsentNow(person));
 }

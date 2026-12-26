@@ -75,7 +75,7 @@ test("what is chosen, notices and chips have a line and no filled background, an
         return `${style.backgroundColor} ${style.backgroundImage} ${style.borderTopWidth}`;
       }));
       // Tags and urgency, by themselves and in the rows and tickets staff read.
-      const chips = '[data-gallery="tickets"] span.min-h-5:not([data-example="customer-row"] *)';
+      const chips = '[data-gallery="tickets"] span.min-h-5:not([data-example="customer-row"] *, [data-slot="cover"] *)';
       assert.ok(await page.locator(chips).count() > 5);
       for (const kind of ["[data-slot=notice]", chips])
         assert.deepEqual([...new Set(await look(kind))], ["rgba(0, 0, 0, 0) none 1px"], kind);

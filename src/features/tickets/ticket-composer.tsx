@@ -29,10 +29,12 @@ export const preloadDraftFiles = MediaUploadField.preload;
 
 /** Presentation never owns files: closing, previewing, and remounting keep the
  * Project-bound draft and its retry identity in the existing draft controller. */
-export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscard }: {
+export function TicketComposer({ draftOwner, active, role, late = false, onSubmitted, onDiscard }: {
   draftOwner: DisposableTicketDraft;
   active: boolean;
   role: "staff" | "customer";
+  /** It arrives after its window opened, so it takes the focus itself. */
+  late?: boolean;
   /** Not called when the form closed while it was sending: whoever closed it stays where they are. */
   onSubmitted: (id?: Id<"tickets">) => void;
   /** Offers to throw the draft away, above Send. */
@@ -46,7 +48,6 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
   /** The photo that is open, large. */
   const [openId, setOpenId] = useState<string | null>(null);
   const [issue, setIssue] = useState<ReturnType<typeof ticketDraftIssue>>(null);
-  const [focusRequest, setFocusRequest] = useState<string | null>(null);
   const errorSummary = useRef<HTMLDivElement>(null);
   const guided = role === "customer" && step !== null;
   const failed = !busy && (Boolean(error) || canceled);
@@ -57,6 +58,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
   const descriptionId = role === "customer" ? "customer-ticket-description" : "description";
 
   const stepHeadingId = `${titleId}-step`;
+  const [focusRequest, setFocusRequest] = useState(late ? guided ? stepHeadingId : titleId : null);
   const mediaId = `${titleId}-media`;
   const detailRequired = ticketDraftIssue({ title, description }) !== null;
   const currentStep = guided && step !== 1 && detailRequired ? 1 : step === 2 && mediaEnabled === false ? 3 : step;

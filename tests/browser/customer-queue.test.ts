@@ -1,12 +1,28 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { after } from "node:test";
+import type { Page } from "playwright";
 import { api } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
+import { chatCopy } from "../../src/features/tickets/chat/chat-copy";
+import { questionCopy } from "../../src/features/questions/question-copy";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
-import { baseURL, convex, copy, open as openWith, projectSwitcher, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
+import { baseURL, convex, copy, open as openWith, picture, projectSwitcher, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
 import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
-after(() => browsers.close());
+const [staff, alice] = seed.sessions, posProject = seed.projects.find(project => project.key === "POS")!.id;
+const made: Id<"tickets">[] = [];
+after(async () => {
+  await browsers.close();
+  // The suites after this one read Alice's list, where these would push the older issues off the first page.
+  for (const id of made) {
+    const ticket = await convex.query(api.tickets.getTicket, { token: staff, id });
+    if (ticket && ticket.archivedAt === undefined) await convex.mutation(api.tickets.archiveTicket, { token: staff, id, expectedVersion: ticket.version });
+  }
+});
 const open = async (language?: Language) => openWith(await browsers.get(), "customer", language);
 
 for (const language of ["en", "th"] as const) test(`customer ${language}: Ticket header fits in one phone row`, async () => {
@@ -14,7 +30,7 @@ for (const language of ["en", "th"] as const) test(`customer ${language}: Ticket
   try {
     await page.goto(`${baseURL}/customer?project=POS&ticket=${seed.tickets[1]}`);
     await page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true }).waitFor();
-    const header = page.locator("main > header");
+    const header = page.locator("#customer-list > header");
     const wordmark = header.getByText(copy(language, "appName"), { exact: true });
     const project = projectSwitcher(page, language);
     // Unread news sits on the rows now, so the header has no inbox.
@@ -60,7 +76,7 @@ test("customer opening viewport keeps the first Ticket below one sticky toolbar"
   try {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${baseURL}/customer?project=POS`);
-    const toolbar = page.locator("main > header");
+    const toolbar = page.locator("#customer-list > header");
     const first = page.locator("button[data-ticket-id]").first();
     await first.waitFor();
     const bounds = await first.boundingBox();
@@ -232,9 +248,270 @@ test("customer who signs out leaves no list in the tab", async () => {
   try {
     await page.goto(`${baseURL}/customer?project=POS`);
     await page.waitForFunction(() => Object.keys(sessionStorage).some(key => key.startsWith("track-ease.last.tickets.")));
-    await page.locator("main > header").getByRole("button", { name: copy("en", "customerQueueMore"), exact: true }).click();
+    await page.locator("#customer-list > header").getByRole("button", { name: copy("en", "customerQueueMore"), exact: true }).click();
     await page.getByRole("menuitem", { name: copy("en", "signOut"), exact: true }).click();
     await page.waitForURL(url => url.pathname === "/customer/login");
     assert.deepEqual(await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith("track-ease.last."))), []);
   } finally { await context.close(); }
+});
+
+/** Issues that nobody answered yet, the last one on top. */
+async function makeIssues(...names: string[]) {
+  const ids: Id<"tickets">[] = [];
+  for (const name of names) ids.push(await convex.mutation(api.tickets.createTicket, { token: alice, projectId: posProject, requestId: crypto.randomUUID(),
+    title: `${name} ${crypto.randomUUID().slice(0, 8)}`, description: `${name}: it stops after the second copy.`, media: [], annotations: [] }) as Id<"tickets">);
+  made.push(...ids);
+  return ids;
+}
+const teamSays = (id: Id<"tickets">, body: string) => convex.mutation(api.conversations.send, { token: staff, id, body, requestReply: false, requestId: crypto.randomUUID() });
+const rowOf = (page: Page, id: string) => page.locator(`[data-ticket-row="${id}"]`);
+const chatOf = (page: Page) => page.locator("#customer-ticket-detail");
+const openIssue = (page: Page) => new URL(page.url()).searchParams.get("ticket");
+const listWidth = (page: Page) => page.locator("#customer-list").evaluate(list => Math.round(list.getBoundingClientRect().width));
+/** Straight to an address, past the form that `open` leaves open. */
+async function openAt(id?: string, width = 1280, height = 800) {
+  const opened = await open();
+  await opened.page.setViewportSize({ width, height });
+  await opened.page.goto(`${baseURL}/customer?project=POS${id ? `&ticket=${id}` : ""}`);
+  await opened.page.locator("[data-ticket-row]").first().waitFor({ state: "attached" });
+  if (id) await chatOf(opened.page).locator('[data-slot="bubble"]').first().waitFor();
+  return opened;
+}
+
+test("customer list and chat stand side by side from 1024 pixels, and each scrolls on its own", async () => {
+  const [id] = await makeIssues("Side by side");
+  for (let index = 0; index < 14; index++) await teamSays(id, `Message ${index + 1} of the team`);
+  const { page, context, errors } = await openAt();
+  try {
+    // Nothing opens by itself: that would mark it as read.
+    await page.getByText(copy("en", "chooseIssue", {}, "customer"), { exact: true }).waitFor();
+    assert.equal(openIssue(page), null);
+    await rowOf(page, id).getByRole("button").first().click();
+    await chatOf(page).locator('[data-slot="bubble"]').first().waitFor();
+    const list = page.locator("#customer-list"), chat = page.locator('[data-slot="chat-scroll"]');
+    const tops = () => page.evaluate(() => [scrollY, document.querySelector("#customer-list")!.scrollTop, document.querySelector('[data-slot="chat-scroll"]')!.scrollTop]);
+    for (const width of [1280, 1024]) {
+      await page.setViewportSize({ width, height: 800 });
+      await list.evaluate(element => { element.scrollTop = 120; });
+      await chat.evaluate(element => { element.scrollTop = 0; });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth), true, `the page is as large as the window at ${width}`);
+      const over = async (part: typeof list, by: number) => { const box = (await part.boundingBox())!; await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.wheel(0, by); await page.waitForTimeout(250); };
+      const [, before] = await tops();
+      assert.equal(before, 120);
+      await over(chat, -400);
+      const moved = await tops();
+      assert.deepEqual(moved.slice(0, 2), [0, 120], "the list stays where it was");
+      assert.ok(moved[2] < 0);
+      await over(list, 200);
+      const after = await tops();
+      assert.ok(after[1] > 120 && after[0] === 0);
+      assert.equal(after[2], moved[2], "the chat stays where it was");
+      const bars = await page.evaluate(() => [document.querySelector("#customer-list > header")!, document.querySelector("#customer-ticket-detail > nav")!].map(bar => Math.round(bar.getBoundingClientRect().bottom)));
+      assert.equal(bars[0], bars[1], "one line runs under both bars");
+    }
+    // One pixel less and the chat fills the window. The address stays.
+    await page.setViewportSize({ width: 1023, height: 800 });
+    await list.waitFor({ state: "hidden" });
+    assert.deepEqual(await chatOf(page).evaluate(panel => { const box = panel.getBoundingClientRect(); return [box.x, box.y, box.width, box.height]; }), [0, 0, 1023, 800]);
+    assert.equal(openIssue(page), id);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: on paper an issue is whole and the list stays behind", async () => {
+  const [id] = await makeIssues("On paper");
+  for (let index = 0; index < 14; index++) await teamSays(id, `Printed message ${index + 1}\nwith a second line`);
+  const { page, context } = await openAt(id);
+  try {
+    for (const width of [1280, 794]) {
+      await page.emulateMedia({ media: "print" });
+      await page.setViewportSize({ width, height: 800 });
+      assert.equal(await page.locator("#customer-list").isVisible(), false);
+      assert.equal(await page.locator('[data-slot="reply-dock"]').isVisible(), false);
+      assert.deepEqual(await page.evaluate(() => {
+        const chat = document.querySelector('[data-slot="chat-scroll"]')!, last = [...chat.querySelectorAll("[data-message-id]")].at(-1)!;
+        return { cut: chat.scrollHeight > chat.clientHeight + 1, long: document.documentElement.scrollHeight > 1000, inside: last.getBoundingClientRect().bottom + scrollY <= document.documentElement.scrollHeight + 1 };
+      }), { cut: false, long: true, inside: true });
+      await page.emulateMedia({ media: null });
+    }
+  } finally { await context.close(); }
+});
+
+test("customer: the list takes the width it is given, by mouse and by keys, and keeps it", async () => {
+  const [id] = await makeIssues("Width");
+  const { page, context, errors } = await openAt(id);
+  try {
+    const line = page.getByRole("separator", { name: copy("en", "listWidth"), exact: true });
+    const usual = await listWidth(page);
+    assert.equal(usual, Math.round(1280 * .37));
+    assert.deepEqual(await line.evaluate(element => ["aria-valuemin", "aria-valuenow", "aria-valuemax", "aria-controls"].map(name => element.getAttribute(name))), ["280", String(usual), "640", "customer-list"]);
+    const box = (await line.boundingBox())!;
+    // A mouse finds it up to 24 pixels into the chat.
+    await page.mouse.move(box.x + 12, 400);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 14, 400);
+    assert.equal(await listWidth(page), usual, "a hand that shakes moves nothing");
+    await page.mouse.move(box.x + 12 - 100, 400, { steps: 5 });
+    await page.mouse.up();
+    assert.equal(await listWidth(page), usual - 100);
+    await page.reload();
+    await chatOf(page).locator('[data-slot="bubble"]').first().waitFor();
+    assert.equal(await listWidth(page), usual - 100, "also after a reload");
+    await line.focus();
+    for (const [key, width] of [["ArrowRight", usual - 76], ["ArrowLeft", usual - 100], ["Home", 280], ["End", 640], ["Enter", usual], ["Enter", Math.round(1280 * .46)], [" ", usual]] as const) {
+      await page.keyboard.press(key);
+      assert.equal(await listWidth(page), width, key);
+      assert.equal(await line.getAttribute("aria-valuenow"), String(width));
+    }
+    const at = (await line.boundingBox())!;
+    await page.mouse.click(at.x + 10, 300);
+    assert.equal(await listWidth(page), Math.round(1280 * .46), "a click makes it wide");
+    // A width chosen on a large screen leaves half of a small one for the chat.
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await page.keyboard.press("End");
+    await page.setViewportSize({ width: 1680, height: 800 });
+    await page.keyboard.press("End");
+    assert.equal(await listWidth(page), 840);
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await page.waitForFunction(() => document.querySelector("[role=separator]")?.getAttribute("aria-valuenow") === "550");
+    assert.equal(await listWidth(page), 550);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: Alt with an arrow goes from issue to issue, and one that was only passed stays new", async () => {
+  const [first, passed, last, third] = await makeIssues("Opened", "Passed", "Last", "Third");
+  // News puts them on top, the newest first.
+  await teamSays(passed, "Please read this");
+  await teamSays(first, "And this");
+  const { page, context, errors } = await openAt();
+  try {
+    const isNew = (id: string) => rowOf(page, id).getByText(questionCopy.en.newReply, { exact: true });
+    const current = (id: string) => page.locator(`button[data-ticket-id="${id}"][aria-current="true"]`).waitFor();
+    await isNew(first).waitFor();
+    assert.deepEqual(await page.locator('[data-home-section="sent"] button[data-ticket-id]').evaluateAll(rows => rows.slice(0, 4).map(row => (row as HTMLElement).dataset.ticketId)), [first, passed, third, last]);
+    await rowOf(page, first).getByRole("button").first().click();
+    await chatOf(page).locator('[data-slot="bubble"]').first().waitFor();
+    for (const next of [passed, third, last]) {
+      await page.keyboard.press("Alt+ArrowDown");
+      await current(next);
+    }
+    assert.equal(openIssue(page), last);
+    await page.waitForTimeout(1500);
+    assert.equal(await isNew(passed).count(), 1);
+    await page.keyboard.press("Alt+ArrowUp");
+    await current(third);
+    // With another key, or in a menu, they are somebody else's.
+    await page.keyboard.press("Alt+Shift+ArrowDown");
+    await page.keyboard.press("Control+Alt+ArrowDown");
+    await page.locator("#customer-list > header").getByRole("button", { name: copy("en", "customerQueueMore"), exact: true }).click();
+    await page.getByRole("menu").waitFor();
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.waitForTimeout(150);
+    assert.equal(openIssue(page), third);
+    await page.keyboard.press("Escape");
+    await page.getByRole("menu").waitFor({ state: "detached" });
+    // All of it is one step back.
+    await page.goBack();
+    await page.getByText(copy("en", "chooseIssue", {}, "customer"), { exact: true }).waitFor();
+    assert.equal(openIssue(page), null);
+    // Somebody who stays has read it.
+    await rowOf(page, passed).getByRole("button").first().click();
+    await isNew(passed).waitFor({ state: "detached" });
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: the slash key looks for a word only while the chat has the focus", async () => {
+  const [id] = await makeIssues("Slash");
+  const { page, context } = await openAt(id);
+  try {
+    const box = chatOf(page).locator("form textarea"), find = chatOf(page).getByRole("textbox", { name: chatCopy.en.find, exact: true });
+    await box.click();
+    await page.keyboard.type("1/2 ฝา");
+    assert.equal(await box.inputValue(), "1/2 ฝา");
+    assert.equal(await find.count(), 0);
+    await box.fill("");
+    for (const key of ["/", "ฝ"]) {
+      await page.locator('[data-slot="chat-scroll"]').focus();
+      // Playwright has no Thai keyboard.
+      if (key === "/") await page.keyboard.press(key);
+      else await page.evaluate(key => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); }, key);
+      await find.waitFor();
+      assert.equal(await find.inputValue(), "", "the key itself is not looked for");
+      await page.keyboard.press("Escape");
+      await find.waitFor({ state: "detached" });
+    }
+    await page.locator("#customer-tickets-heading").focus();
+    await page.keyboard.press("/");
+    await page.waitForTimeout(150);
+    assert.equal(await find.count(), 0, "not from the list");
+    // The menu tells what the keys do.
+    await page.locator("#customer-list > header").getByRole("button", { name: copy("en", "customerQueueMore"), exact: true }).click();
+    await page.getByRole("menu").getByText(copy("en", "keyNextIssue", {}, "customer"), { exact: true }).waitFor();
+  } finally { await context.close(); }
+});
+
+test("customer: words that were not sent stand on their row until they are", async () => {
+  const [first, second] = await makeIssues("Unsent words", "Another one");
+  const { page, context, errors } = await openAt(first);
+  try {
+    const box = chatOf(page).locator("form textarea");
+    await box.fill("The paper is new");
+    const unsent = rowOf(page, first).getByText(copy("en", "notSentYet"), { exact: true });
+    assert.equal(await unsent.count(), 0, "the open one shows them in its box");
+    await rowOf(page, second).getByRole("button").first().click();
+    await unsent.waitFor();
+    assert.match(await rowOf(page, first).innerText(), /Not sent: The paper is new/);
+    await page.reload();
+    await unsent.waitFor();
+    await rowOf(page, first).getByRole("button").first().click();
+    await unsent.waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("#customer-ticket-detail form textarea")?.value === "The paper is new");
+    await chatOf(page).getByRole("button", { name: copy("en", "sendReply"), exact: true }).click();
+    await chatOf(page).locator("[data-message-id]").filter({ hasText: "The paper is new" }).waitFor();
+    await rowOf(page, second).getByRole("button").first().click();
+    await rowOf(page, first).getByText(/^You: The paper is new/).waitFor();
+    assert.equal(await unsent.count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: files dropped on an issue wait in its reply box, and on top of the list they begin a new one", async () => {
+  const [first, second, closed] = await makeIssues("Keeps its words", "Takes the photo", "Finished one");
+  await convex.mutation(api.tickets.updateTicketStatus, { token: staff, id: closed, status: "done", expectedVersion: (await convex.query(api.tickets.getTicket, { token: staff, id: closed }))!.version });
+  const folder = mkdtempSync(path.join(tmpdir(), "ticket-row-drop-"));
+  const { page, context, errors } = await openAt(first);
+  try {
+    const photo = path.join(folder, "receipt.png");
+    writeFileSync(photo, Buffer.from(await picture.arrayBuffer()));
+    await page.locator('[data-slot="file-drop"]').waitFor({ state: "attached" });
+    const session = await context.newCDPSession(page);
+    const drag = async (part: ReturnType<typeof rowOf>, ...types: ("dragEnter" | "dragOver" | "drop" | "dragCancel")[]) => {
+      await part.scrollIntoViewIfNeeded();
+      const box = (await part.boundingBox())!, x = box.x + box.width / 3, y = box.y + box.height / 2;
+      for (const type of types) await session.send("Input.dispatchDragEvent", { type, x, y, data: { items: [], files: [photo], dragOperationsMask: 1 } });
+    };
+    const box = chatOf(page).locator("form textarea");
+    await box.fill("Words of the first one");
+    await drag(rowOf(page, second), "dragEnter", "dragOver", "drop");
+    await page.waitForFunction(id => new URL(location.href).searchParams.get("ticket") === id, second);
+    const remove = page.getByRole("button", { name: copy("en", "removeFile", { name: "receipt.png" }), exact: true });
+    await chatOf(page).locator("[data-photo]").waitFor();
+    assert.equal(await box.inputValue(), "");
+    assert.equal((await convex.query(api.conversations.page, { token: alice, id: second, paginationOpts: { numItems: 5, cursor: null } })).page.length, 0, "nothing is sent");
+    await rowOf(page, first).getByText(/^Not sent: Words of the first one/).waitFor();
+    await rowOf(page, first).getByRole("button").first().click();
+    await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("#customer-ticket-detail form textarea")?.value === "Words of the first one");
+    assert.equal(await chatOf(page).locator("[data-photo]").count(), 0);
+    await rowOf(page, second).getByText(/^Not sent: 1 photo/).waitFor();
+    // The top of the list begins a new issue with them.
+    await drag(page.locator("#customer-list > header"), "dragEnter", "dragOver", "drop");
+    const form = page.getByRole("dialog", { name: copy("en", "newTicket", {}, "customer"), exact: true });
+    await form.locator("[data-photo]").waitFor();
+    assert.equal(await form.locator("[data-photo]").count(), 1);
+    assert.equal(openIssue(page), first);
+    assert.ok(await remove.count() >= 1);
+    assert.deepEqual(errors, []);
+  } finally { rmSync(folder, { recursive: true, force: true }); await context.close(); }
 });

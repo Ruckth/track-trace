@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { carriesFiles, nothingFits, readFiles, whyNot } from "../src/lib/file-drop";
+import { addPlace, carriesFiles, handOver, nothingFits, readFiles, whyNot, type DroppedFiles } from "../src/lib/file-drop";
 
 const drag = (types: string[], defaultPrevented = false) => ({ defaultPrevented, dataTransfer: { types } as unknown as DataTransfer });
 const item = (type: string, kind = "file") => ({ kind, type });
@@ -40,4 +40,23 @@ test("Folders are told apart from files", () => {
   const items = [entry(photo, false, "receipt.jpg"), entry(new File([], "Photos"), true, "Photos")];
   assert.deepEqual(readFiles({ items, files: [] } as unknown as DataTransfer), { files: [photo], folders: ["Photos"] });
   assert.deepEqual(readFiles({ items: [], files: [photo] } as unknown as DataTransfer), { files: [photo], folders: [] });
+});
+
+test("Files dropped on an issue wait for its reply box, once, and go straight in when it is open", () => {
+  const files = (name: string): DroppedFiles => ({ files: [new File(["x"], name, { type: "image/jpeg" })], folders: [] });
+  const taken: string[][] = [];
+  const box = (name: string) => addPlace({} as Element, { name, label: "", room: () => ({ photos: 10, videos: 3 }), take: dropped => { taken.push([name, ...dropped.files.map(file => file.name)]); } });
+  handOver("issue b", files("one.jpg"));
+  handOver("issue b", files("two.jpg"));
+  const closeA = box("issue a");
+  assert.deepEqual(taken, []);
+  const closeB = box("issue b");
+  assert.deepEqual(taken, [["issue b", "one.jpg", "two.jpg"]]);
+  handOver("issue b", files("three.jpg"));
+  assert.deepEqual(taken.at(-1), ["issue b", "three.jpg"]);
+  closeA();
+  closeB();
+  const close = box("issue b");
+  assert.equal(taken.length, 2, "nothing is given twice");
+  close();
 });

@@ -71,7 +71,7 @@ function Switcher() {
 function Rows() {
   const [selected, setSelected] = useState<string>("");
   return <ul aria-label="Ticket rows" className="grid gap-2">{rows.map(item => <li key={item._id}>
-    <CustomerTicketRow item={item} selected={item._id === selected} onSelect={setSelected} />
+    <CustomerTicketRow found item={item} selected={item._id === selected} onOpen={() => setSelected(item._id)} />
   </li>)}</ul>;
 }
 

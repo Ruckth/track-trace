@@ -164,8 +164,8 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   const dropLabel = t("dropIntoTicket");
   useEffect(() => {
     const chat = form.current?.closest("[data-chat]");
-    if (chat && canTakeFiles) return addPlace(chat, { label: dropLabel, room: () => roomBeside(newest.current.allMedia), take: dropped => newest.current.addFiles(dropped) });
-  }, [canTakeFiles, dropLabel]);
+    if (chat && canTakeFiles) return addPlace(chat, { name: ticket._id, label: dropLabel, room: () => roomBeside(newest.current.allMedia), take: dropped => newest.current.addFiles(dropped) });
+  }, [canTakeFiles, dropLabel, ticket._id]);
   usePaste({
     form: () => form.current, enabled: canEdit, onFiles: canTakeFiles ? files => addFiles({ files, folders: [] }) : undefined,
     onWords: words => !yesNo && !state.description && !link && /^https:\/\/\S+$/i.test(words.trim()) && addLink(words.trim()),

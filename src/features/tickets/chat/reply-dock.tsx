@@ -26,7 +26,7 @@ export function ReplyDock({ away, bigger, onSmaller, onTyping, children }: {
     observer.observe(element);
     return () => { observer.disconnect(); page.style.removeProperty("--dock-height"); };
   }, []);
-  return <div ref={dock} hidden={away} data-slot="reply-dock" className={cn(!away && "shrink-0 border-t px-2 sm:px-4", bigger && "flex min-h-0 flex-1 flex-col",
+  return <div ref={dock} hidden={away} data-slot="reply-dock" className={cn(!away && "shrink-0 border-t px-2 sm:px-4 lg:ps-6 [&>*]:mx-auto [&>*]:w-full [&>*]:max-w-[860px]", bigger && "flex min-h-0 flex-1 flex-col",
     // Room for the home bar of an iPhone, which the keyboard covers.
     typing ? "pb-1.5" : "pb-[max(.5rem,env(safe-area-inset-bottom))]")}
     onFocus={event => setWriting(event.target instanceof HTMLTextAreaElement)} onBlur={() => setWriting(false)}

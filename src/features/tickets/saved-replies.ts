@@ -24,7 +24,7 @@ export function onKept(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 function changed() {
-  if (!listeners.size) return;
+  if (!listeners.size) { version++; return; }
   clearTimeout(news);
   news = setTimeout(() => { version++; listeners.forEach(listener => listener()); }, 300);
 }

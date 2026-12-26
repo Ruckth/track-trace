@@ -1,6 +1,6 @@
 import type { DisposableTicketDraft } from "./draft";
-import { TicketComposer } from "./ticket-composer";
 import type { Id } from "@convex/_generated/dataModel";
+import { TicketComposer } from "./ticket-composer-lazy";
 
 /** Both the direct form and the optional guide use the shared Ticket draft. */
 export function CustomerTicketWizard(props: {

@@ -9,7 +9,6 @@ import { Notice } from "@/components/ui/notice";
 import { useI18n } from "@/lib/i18n";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import type { Ticket } from "@/lib/types";
-import { followKeyboard } from "@/lib/visible-area";
 import { formatTicketNumber, parseTicketReference } from "../../../shared/ticket-numbers";
 import { TicketListNotice } from "./ticket-list-notice";
 import type { DetailSection } from "./use-workspace-navigation";
@@ -49,7 +48,6 @@ export function CustomerIssuePanel(props: CustomerIssueProps & { onArchiveReques
   useEffect(() => {
     if (!ticketId) return;
     void preloadCustomerIssue();
-    return followKeyboard(panel.current!);
   }, [ticketId]);
   // What opens over the chat, and a reply to write, take the focus themselves.
   const arrive = useEffectEvent(() => { if (!section && !focusReply) panel.current?.focus({ preventScroll: true }); });
@@ -75,13 +73,20 @@ export function CustomerIssuePanel(props: CustomerIssueProps & { onArchiveReques
   }
   return <section id="customer-ticket-detail" data-chat tabIndex={-1} ref={panel} aria-label={ticket ? finding ? ticket.title : undefined : t("ticket")} aria-labelledby={ticket && !finding ? heading : undefined}
     onKeyDown={event => {
+      // One key, and only while the focus is in the chat: people who speak to their computer can press it by accident. "ฝ" is the same key on a Thai keyboard.
+      if ((event.key === "/" || event.key === "ฝ") && find && !finding && !covered && !event.defaultPrevented && !event.altKey && !event.ctrlKey && !event.metaKey
+        && !(event.target as Element).closest("input, textarea, select, [contenteditable], [role=dialog], [role=alertdialog], [role=menu]")) {
+        event.preventDefault();
+        find();
+        return;
+      }
       if (event.key !== "Escape" || event.defaultPrevented || (event.target as Element).closest("[role=dialog], [role=alertdialog]")) return;
       event.stopPropagation();
       if (finding) endFind();
       else close();
     }}
-    className="z-20 flex min-w-0 flex-col bg-background outline-none [overflow-wrap:anywhere] max-lg:fixed max-lg:inset-x-0 max-lg:top-[var(--visible-top,0px)] max-lg:h-[var(--visible-height,100dvh)] lg:sticky lg:top-[calc(var(--button)+.8125rem)] lg:h-[calc(100dvh-var(--button)-.8125rem)] lg:border-s">
-    <nav aria-label={t("ticket")} inert={covered && !finding} className="flex min-h-[calc(var(--control)+.5rem)] shrink-0 items-center gap-1 border-b px-1 pt-[env(safe-area-inset-top)] sm:px-2 lg:ps-4">
+    className="relative flex min-w-0 flex-col bg-background outline-none [overflow-wrap:anywhere] max-lg:fixed max-lg:inset-x-0 max-lg:top-[var(--visible-top,0px)] max-lg:z-20 max-lg:h-[var(--visible-height,100dvh)] lg:h-full">
+    <nav aria-label={t("ticket")} inert={covered && !finding} className="flex min-h-[max(3rem,calc(var(--control)+.5rem))] shrink-0 items-center gap-1 border-b px-1 pt-[env(safe-area-inset-top)] sm:px-2 lg:ps-6">
       {finding ? <div ref={setSlot} className="flex min-w-0 flex-1 items-center gap-1" /> : <>
       {/* On a computer the list stands beside it, so this shows only for the keyboard. */}
       <IconButton className="lg:sr-only lg:focus-visible:not-sr-only" onClick={close} label={t("detailBack")}><ArrowLeft /></IconButton>
@@ -90,7 +95,7 @@ export function CustomerIssuePanel(props: CustomerIssueProps & { onArchiveReques
       </>}
     </nav>
     {ticket ? <>
-      <TicketListNotice key={`notice-${ticketId}`} className="shrink-0 border-b px-3 py-1 sm:px-4" inResults={props.inResults} archived={ticket.lifecycle === "archived"} />
+      <TicketListNotice key={`notice-${ticketId}`} className="shrink-0 border-b px-3 py-1 sm:px-4 lg:ps-6" inResults={props.inResults} archived={ticket.lifecycle === "archived"} />
       <CustomerIssue key={ticket._id} {...props} ticket={ticket} covered={covered} heading={heading} finding={finding && slot ? { slot, onClose: endFind } : undefined} onFind={find} onCloseSection={() => leave(props.onCloseSection)}
         onViewerChange={handle => { viewer.current = handle; }} onArchive={() => new Promise<void>(done => leave(() => { void props.onArchiveRequest(ticket).finally(done); }))}
         fallback={<div className="flex-1 px-3 pt-3"><Loading rows={3} /></div>} />

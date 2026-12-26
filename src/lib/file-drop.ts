@@ -7,6 +7,10 @@ export type DropPlace = {
   label: string;
   /** How many more it takes. */
   room: () => { photos: number; videos: number };
+  /** For files dropped on something that opens it, such as its row in a list. */
+  name?: string;
+  /** Small parts get a small sign, and a row only while the files are over it. */
+  look?: "row" | "bar";
 };
 export type DroppedFiles = { files: File[]; /** Names of folders, which cannot be added. */ folders: string[] };
 
@@ -14,9 +18,23 @@ export type DroppedFiles = { files: File[]; /** Names of folders, which cannot b
 export const QUIET_MS = 700;
 
 const places = new Map<Element, DropPlace>();
+/** Files for a part that is not open yet. */
+const waiting = new Map<string, DroppedFiles>();
 export function addPlace(element: Element, place: DropPlace) {
   places.set(element, place);
+  const early = place.name === undefined ? undefined : waiting.get(place.name);
+  if (early) {
+    waiting.delete(place.name!);
+    place.take(early);
+  }
   return () => { if (places.get(element) === place) places.delete(element); };
+}
+/** Gives files to the part with this name, now or as soon as it opens. */
+export function handOver(name: string, dropped: DroppedFiles) {
+  const open = [...places.values()].find(place => place.name === name);
+  if (open) { open.take(dropped); return; }
+  const before = waiting.get(name);
+  waiting.set(name, before ? { files: [...before.files, ...dropped.files], folders: [...before.folders, ...dropped.folders] } : dropped);
 }
 export function placeAt(target: EventTarget | null) {
   for (let element = target instanceof Element ? target : null; element; element = element.parentElement) {

@@ -5,7 +5,7 @@ import { answerState } from "./answers-given";
 import { useAnswersGiven, useQuickAnswers } from "./fix-check";
 import { GivenAnswer } from "./given-answer";
 import { useQuestionCopy } from "./question-copy";
-import { YesNoButtons } from "./turn-row";
+import { YesNoButtons } from "./yes-no-buttons";
 
 /** Under a page that shows the result: "Is it fixed?" on an issue that is done, the answer once it is given, and later a way to say that it came back. */
 export function FixedCheck({ ticket }: { ticket: Ticket }) {

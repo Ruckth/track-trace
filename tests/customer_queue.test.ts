@@ -5,8 +5,9 @@ import test from "node:test";
 import type { Id } from "../convex/_generated/dataModel";
 import type { TicketSummary } from "../shared/ticket-contracts";
 import {
-  addMatches, customerQueuePageArgs, homeSections, loadedMatches, nextAsk, openAsksInOrder, reasonFor, showSearch, unreadReasons, withAnswers,
+  addMatches, homeSections, loadedMatches, nextAsk, openAsksInOrder, reasonFor, secondLine, showSearch, turnOf, unreadReasons, withAnswers,
 } from "../src/features/tickets/customer-queue";
+import { customerQueuePageArgs } from "../src/features/tickets/list-reads";
 import { nextTurn } from "../src/features/tickets/next-turn";
 import { type AnswerGiven, answerState, answersGiven, forgetAnswers, forgetAnswersOf, forgetConfirmed, rememberAnswer } from "../src/features/questions/answers-given";
 
@@ -43,6 +44,31 @@ test("Your turn sorts by needed-by day, then newest", () => {
     row("no-day-new", "waiting", 3), row("soon", "new", 4, { openAsks: [ask("b", 1, 2_000), ask("c", 2, 500)] }),
   ];
   assert.deepEqual(ids(homeSections(rows).yourTurn), ["soon", "later", "no-day-new", "no-day-old"]);
+});
+
+test("a row in Your turn asks for its most pressing question, a reply, or whether it is fixed", () => {
+  const first = ask("dated", 9, 100), yesNo = { ...ask("Is it printing?", 1), kind: "yesno" as const };
+  assert.deepEqual(turnOf(row("set", "waiting", 1, { openAsks: [yesNo, first] })), { kind: "questions", ask: first, others: 1 });
+  assert.deepEqual(turnOf(row("yesno", "waiting", 1, { openAsks: [yesNo] })), { kind: "yesno", ask: yesNo, others: 0 });
+  assert.deepEqual(turnOf(row("reply", "waiting", 1)), { kind: "reply", ask: undefined, others: 0 });
+  assert.deepEqual(turnOf(row("fixed", "done", 1, { customerCheck: "asked" })), { kind: "fixed", ask: undefined, others: 0 });
+});
+
+test("the second line says who spoke last, what a question is about, and never the topic again", () => {
+  const reply = { role: "staff" as const, at: 2, excerpt: "We added it", awaitingCustomer: false, answeredCustomerRequest: false };
+  const said = { kind: "said", hasLink: undefined, fromAnswers: undefined };
+  // A yes or no question is the bold line, so the topic stands under it. A fixed one asks there.
+  assert.deepEqual(secondLine(row("yesno", "waiting", 1, { latestReply: reply }), "yesno"), { kind: "topic" });
+  assert.deepEqual(secondLine(row("fixed", "done", 1, { latestReply: reply }), "fixed"), { kind: "fixed" });
+  assert.deepEqual(secondLine(row("team", "waiting", 1, { latestReply: reply }), "reply"), { ...said, by: "team", text: "We added it", photos: 0 });
+  assert.deepEqual(secondLine(row("you", "in_progress", 1, { latestReply: { ...reply, role: "customer", excerpt: "", photos: 2 } })), { ...said, by: "you", text: "", photos: 2 });
+  assert.deepEqual(secondLine(row("link", "in_progress", 1, { latestReply: { ...reply, excerpt: "", hasLink: true } })), { ...said, by: "team", text: "", hasLink: true, photos: 0 });
+  // Nobody has answered yet: the words it was sent with, or its photos.
+  assert.deepEqual(secondLine(row("sent", "new", 1)), { kind: "said", by: "you", text: "Printer context", photos: 0 });
+  assert.deepEqual(secondLine(row("photos", "new", 1, { excerpt: "", mediaCount: 3, photoCount: 3 })), { kind: "said", by: "you", text: "", photos: 3 });
+  assert.deepEqual(secondLine(row("for you", "new", 1, { openedByStaff: true })), { kind: "said", by: "team", text: "Printer context", photos: 0 });
+  assert.equal(secondLine(row("Printer context ", "new", 1)), undefined);
+  assert.equal(secondLine(row("empty", "new", 1, { excerpt: " " })), undefined);
 });
 
 test("an issue opens its most pressing ask and Next moves on to another one", () => {

@@ -30,6 +30,9 @@ export function useUnread(projectId: Id<"projects"> | undefined) {
   return useLastSeen(projectId && `unread.${projectId}`, useQuery(api.inbox.unread, projectId ? { projectId } : "skip"));
 }
 
+/** An issue passed on the way to another one stays unread. */
+const READ_MS = 1_000;
+
 /**
  * Reading an open issue. Returns since when its messages were unread when it opened, once the server has said so:
  * an answer from before this visit may be wrong. `seen` tells that the newest one is on the screen now, so what
@@ -45,7 +48,9 @@ export function useReading({ _id: ticketId, projectId }: { _id: Id<"tickets">; p
   const upTo = seen && visible ? news?.date : undefined;
   useEffect(() => {
     // A lost mark only leaves the dot; the next opening tries again.
-    if (upTo !== undefined) void markTicketRead({ ticketId, upTo }).catch(() => {});
+    if (upTo === undefined) return;
+    const timer = setTimeout(() => void markTicketRead({ ticketId, upTo }).catch(() => {}), READ_MS);
+    return () => clearTimeout(timer);
   }, [ticketId, upTo, markTicketRead]);
   return opened;
 }

@@ -100,6 +100,9 @@ const en = {
   customerQueueDraftProject: "Your draft stays in {{project}}. Continue it or discard it before starting a Ticket in another Project.",
   customerQueueYouReplied: "Reply sent",
   customerQueueYesterday: "Yesterday",
+  onePhoto: "1 photo", manyPhotos: "{{count}} photos", notSentYet: "Not sent:",
+  chooseIssue: "Choose an issue, or start a new one.", listWidth: "Width of the list", dropForNew: "Drop here for a new issue",
+  keyNextIssue: "Next issue", keyFind: "Find in this chat", keyNewLine: "New line",
   customerQueueDraftLabel: "Unsent draft",
 
   queueAcknowledge: "Acknowledge",
@@ -676,6 +679,9 @@ const th: Record<keyof typeof en, string> = {
   customerQueueDraftProject: "ฉบับร่างยังอยู่ใน {{project}} ทำต่อหรือลบทิ้งก่อนเริ่ม Ticket ในโปรเจกต์อื่น",
   customerQueueYouReplied: "ส่งคำตอบแล้ว",
   customerQueueYesterday: "เมื่อวาน",
+  onePhoto: "1 รูป", manyPhotos: "{{count}} รูป", notSentYet: "ยังไม่ส่ง:",
+  chooseIssue: "เลือกเรื่อง หรือแจ้งเรื่องใหม่", listWidth: "ความกว้างของรายการ", dropForNew: "วางที่นี่เพื่อแจ้งเรื่องใหม่",
+  keyNextIssue: "เรื่องถัดไป", keyFind: "ค้นหาในแชตนี้", keyNewLine: "ขึ้นบรรทัดใหม่",
   customerQueueDraftLabel: "ฉบับร่างที่ยังไม่ส่ง",
 
   queueAcknowledge: "รับเรื่อง",

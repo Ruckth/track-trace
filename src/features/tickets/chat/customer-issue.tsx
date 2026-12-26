@@ -142,7 +142,7 @@ export function CustomerIssue({ ticket, covered, heading, section, finding, onFi
       {chat ? <CustomerChat ticket={ticket} covered={covered} reading={reading} onSeen={setAtEnd} finding={finding} opening={opening} notesOn={notesOn} onOpenMedia={openMedia} onOpenPage={openPage} onOpenEvidence={openEvidence} onOpenAsk={onOpenAsk} onOpenNext={onOpenNext}
         onSeeChange={newest?.template === "result" ? () => openPage?.(newest.pageId) : undefined}
         focusReply={focusReply || quoted} onReplyFocused={() => { setQuoted(false); onReplyFocused?.(); }} />
-        : <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3 sm:px-4">
+        : <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3 sm:px-4 lg:ps-6">
           {archived && <p className="flex items-center gap-2 text-sm font-medium"><Archive aria-hidden className="size-4 text-muted-foreground" />{t("archivedOn", { date: formatDate(ticket.archivedAt ?? ticket.updatedAt) })}</p>}
           {opening}
           {!ticket.description && !ticket.media.length && <p className="text-sm text-muted-foreground">{t("noDescription")}</p>}

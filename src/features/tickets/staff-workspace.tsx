@@ -35,7 +35,7 @@ import { useStaffTickets, useTicketCapabilities, useTicketTags, useWorkspaceTick
 import { SubmitTicket } from "./staff-composer";
 import { StaffTicketDialog } from "./staff-ticket-dialog";
 import { preloadTicketDetail } from "./ticket-detail-panel";
-import { preloadDraftFiles } from "./ticket-composer";
+import { preloadComposer, preloadComposerFiles } from "./ticket-composer-lazy";
 import { useComposer } from "./use-composer";
 import { useTicketOperations } from "./use-ticket-operations";
 import { currentNotices } from "./operation-notices";
@@ -249,7 +249,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   useEffect(() => {
     // What is on screen comes first: on a slow line a Ticket's code must not compete with
     // the board's, or with the file section of a New Ticket window that is already open.
-    if (listed) void Promise.all([listView === "board" && preloadStaffBoard(), composer.open && preloadDraftFiles()]).then(preloadTicketDetail).then(preloadCloseSheet);
+    if (listed) void Promise.all([listView === "board" && preloadStaffBoard(), composer.open && preloadComposerFiles()]).then(preloadTicketDetail).then(preloadComposer).then(preloadCloseSheet);
   }, [listed, listView, composer.open]);
   const [laneSort, setLaneSort] = useState<LaneSort>("newest");
   const laneSortSelect = <Select value={laneSort} onChange={event => setLaneSort(event.target.value === "urgency" ? "urgency" : "newest")}>

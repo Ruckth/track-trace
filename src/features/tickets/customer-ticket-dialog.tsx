@@ -17,10 +17,7 @@ import { CustomerIssuePanel, preloadCustomerIssue, type CustomerIssueProps } fro
 const AnswerView = lazyWithPreload(() => import("@/features/questions/answer-view").then(module => module.AnswerView));
 export const preloadAnswerView = AnswerView.preload;
 /** What opening an issue needs. The list asks for it once it is on screen. */
-export function preloadCustomerTicket() {
-  void preloadCustomerIssue();
-  void preloadAnswerView();
-}
+export const preloadCustomerTicket = () => Promise.all([preloadCustomerIssue(), preloadAnswerView()]);
 
 export function CustomerTicketDialog(props: CustomerIssueProps & {
   /** Set while a question set is being answered; it takes the detail's place. */

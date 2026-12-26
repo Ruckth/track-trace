@@ -4,17 +4,6 @@ import { answerState, type AnswerGiven } from "@/features/questions/answers-give
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { customerTicketState } from "../../../shared/ticket-state";
 
-export type CustomerQueueGroup = "active" | "waiting" | "done";
-
-export function customerQueuePageArgs(
-  projectId: Id<"projects"> | undefined,
-  group: CustomerQueueGroup,
-  enabled = true,
-) {
-  if (!projectId || !enabled) return "skip" as const;
-  return { projectId, lifecycle: "active" as const, customerGroup: group };
-}
-
 type OpenAsk = NonNullable<TicketSummary["openAsks"]>[number];
 
 /** Nearest needed-by day first, then the one that has waited longest. */
@@ -53,6 +42,26 @@ export function withAnswers(rows: TicketSummary[], given: readonly AnswerGiven[]
       && answerState(answer, live) !== "over") shown.set(answer.ticketId, answer.row);
   }
   return [...shown.values()];
+}
+
+/** What an issue in Your turn asks for. */
+export type Turn = { kind: "questions" | "yesno" | "reply" | "fixed"; ask?: OpenAsk; /** Questions behind this one. */ others: number };
+export function turnOf(row: TicketSummary): Turn {
+  const [ask, ...others] = openAsksInOrder(row.openAsks);
+  return { kind: ask?.kind ?? (row.status === "done" ? "fixed" : "reply"), ask, others: others.length };
+}
+
+/** The line under the bold one: who spoke last and what they said, or what a question is about. Never the bold words again. */
+export type SecondLine = { kind: "topic" } | { kind: "fixed" }
+  | { kind: "said"; by: "you" | "team"; text: string; fromAnswers?: true; hasLink?: boolean; photos: number };
+export function secondLine(row: TicketSummary, turn?: Turn["kind"]): SecondLine | undefined {
+  if (turn === "yesno") return { kind: "topic" };
+  if (turn === "fixed") return { kind: "fixed" };
+  const reply = row.latestReply;
+  if (reply) return { kind: "said", by: reply.role === "staff" ? "team" : "you", text: reply.excerpt, fromAnswers: reply.fromAnswers, hasLink: reply.hasLink, photos: reply.photos ?? 0 };
+  const text = (row.excerpt ?? "").trim();
+  if (text === row.title.trim() || (!text && !row.mediaCount)) return undefined;
+  return { kind: "said", by: row.openedByStaff ? "team" : "you", text, photos: row.photoCount ?? 0 };
 }
 
 /** The next open ask in the Project once one has been answered. */

@@ -92,14 +92,14 @@ function Shell({ title, sub, onBack, onConversation, progress, footer, bodyRef, 
   }
   return <section id="customer-ticket-detail" data-answer-view tabIndex={-1} onKeyDown={onKeyDown} aria-label={title}
     className={cn("flex min-w-0 flex-col bg-background outline-none [overflow-wrap:anywhere] max-lg:fixed max-lg:inset-0 max-lg:z-40",
-      pane ? "lg:fixed lg:inset-0 lg:z-40 lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:grid-rows-[auto_minmax(0,1fr)_auto]" : "lg:sticky lg:border-s lg:top-[4.75rem] lg:max-h-[calc(100dvh-6rem)]")}>
+      pane ? "lg:fixed lg:inset-0 lg:z-40 lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:grid-rows-[auto_minmax(0,1fr)_auto]" : "lg:h-full")}>
     <header className="col-start-2 flex shrink-0 items-start gap-1 px-1 pt-[max(.25rem,env(safe-area-inset-top))] sm:px-2">
       <IconButton label={copy.back} onClick={onBack}><ArrowLeft aria-hidden /></IconButton>
       <div className="min-w-0 flex-1">{progress}</div>
       {onConversation && <IconButton data-conversation label={copy.conversation} onClick={onConversation}><MessageCircle aria-hidden /></IconButton>}
     </header>
     {pane && <Suspense fallback={null}>{pane}</Suspense>}
-    <div ref={bodyRef} className="col-start-2 min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-3 pb-3 pt-1 sm:px-4 sm:pb-4">
+    <div ref={bodyRef} className="col-start-2 min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-3 pb-3 pt-1 sm:px-4 sm:pb-4 lg:ps-6">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
         <h2 data-answer-title tabIndex={-1} className="line-clamp-1 min-w-0 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">{title}</h2>
         {sub}

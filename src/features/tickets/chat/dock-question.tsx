@@ -7,7 +7,7 @@ import { useAnswersGiven, useQuickAnswers } from "@/features/questions/fix-check
 import { GivenAnswer } from "@/features/questions/given-answer";
 import { NeededBy } from "@/features/questions/needed-by-chip";
 import { fill, useQuestionCopy } from "@/features/questions/question-copy";
-import { YesNoButtons } from "@/features/questions/turn-row";
+import { YesNoButtons } from "@/features/questions/yes-no-buttons";
 import type { Ticket } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { openAsksInOrder } from "../customer-queue";

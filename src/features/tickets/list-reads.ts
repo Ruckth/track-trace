@@ -3,7 +3,6 @@ import { workspaceStatuses, workspaceList } from "@/app/workspace-search";
 import { defaultStaffView, isCustomerPath, isWorkspacePath, workspaceAddress } from "@/app/workspace-plan";
 import { pickProject } from "@/lib/projects";
 import type { TicketAssignmentFilter } from "../../../shared/ticket-routing";
-import { customerQueuePageArgs } from "./customer-queue";
 
 /** What a staff list asks the server for. */
 export function staffListReads(view: string, filter: string, query: string, assignmentFilter?: TicketAssignmentFilter) {
@@ -18,6 +17,17 @@ export function staffListReads(view: string, filter: string, query: string, assi
     lifecycle: archived ? "archived" as const : "active" as const,
     showTotals: view === "board" && !query && !archived && !assignmentFilter,
   };
+}
+
+export type CustomerQueueGroup = "active" | "waiting" | "done";
+
+export function customerQueuePageArgs(
+  projectId: Id<"projects"> | undefined,
+  group: CustomerQueueGroup,
+  enabled = true,
+) {
+  if (!projectId || !enabled) return "skip" as const;
+  return { projectId, lifecycle: "active" as const, customerGroup: group };
 }
 
 const CUSTOMER_GROUPS = ["waiting", "active", "done"] as const;
