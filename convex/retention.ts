@@ -10,6 +10,8 @@ import { reserveIntentAssets, requireOwnedUploadIntent } from "./domain/media";
 import { mediaFilesHost } from "./domain/media_files";
 import { tombstoneTicketRequests } from "./domain/requests";
 import { retireTicketPages } from "./domain/pages";
+import { forgetCopy, takeBackTicket } from "./domain/chat_pictures";
+import { CHAT_FILE } from "../shared/chat-picture";
 import { settlePurgedTicket } from "./domain/shop_rewards";
 import { hasLegacyAccess, mediaCleanupEnabled, activeDeploymentProject, requireLegacyAccess } from "./pilot_access";
 
@@ -64,7 +66,12 @@ export const claim = internalJobMutation({
     const leaseId = crypto.randomUUID();
     const leaseExpiresAt = now + JOB_POLICY.leaseMs;
     await patchMediaJob(ctx, job, { state: "running", attempt, leaseId, leaseStartedAt: now, leaseExpiresAt, updatedAt: now });
+    // An open picture for a LINE group is nobody's media: its name is all there is to it.
     for (const key of job.keys) {
+      if (job.kind === "chat_pictures") {
+        if (!CHAT_FILE.test(key)) return await failJob(ctx, (await ctx.db.get(job._id))!, "ownership_conflict");
+        continue;
+      }
       const asset = await ctx.db.query("mediaAssets").withIndex("by_key", q => q.eq("key", key)).unique();
       if (!asset || asset.jobId !== job._id || (asset.lifecycle !== "deleting" && asset.lifecycle !== "deleted")) {
         return await failJob(ctx, (await ctx.db.get(job._id))!, "ownership_conflict");
@@ -94,12 +101,15 @@ export const checkpoint = internalJobMutation({
     if (job.completedKeys.includes(args.key)) return true;
     const now = Date.now();
     if (args.outcome === "deleted" || args.outcome === "absent_verified") {
-      const asset = await ctx.db.query("mediaAssets").withIndex("by_key", q => q.eq("key", args.key)).unique();
-      if (!asset || asset.jobId !== job._id || asset.lifecycle !== "deleting") {
-        await failJob(ctx, job, "ownership_conflict");
-        return false;
+      if (job.kind === "chat_pictures") await forgetCopy(ctx, args.key.slice("chat/".length));
+      else {
+        const asset = await ctx.db.query("mediaAssets").withIndex("by_key", q => q.eq("key", args.key)).unique();
+        if (!asset || asset.jobId !== job._id || asset.lifecycle !== "deleting") {
+          await failJob(ctx, job, "ownership_conflict");
+          return false;
+        }
+        await ctx.db.patch(asset._id, { lifecycle: "deleted", updatedAt: now });
       }
-      await ctx.db.patch(asset._id, { lifecycle: "deleted", updatedAt: now });
       await patchMediaJob(ctx, job, { completedKeys: [...job.completedKeys, args.key], lastOutcome: args.outcome, updatedAt: now });
       return true;
     }
@@ -173,7 +183,9 @@ export const advance = internalJobMutation({
       }
       // Hosted pages stop serving with the Ticket row; their blobs join the gated reclaim sweep.
       const pagesRetired = await retireTicketPages(ctx, ticketId);
-      if (pagesRetired && [...batches, suggestionRequests].every(batch => batch.length < AUDIT_BATCH)
+      // Open copies closed when the Ticket left; here their files join the queue.
+      const copiesTaken = await takeBackTicket(ctx, ticketId, AUDIT_BATCH);
+      if (pagesRetired && copiesTaken && [...batches, suggestionRequests].every(batch => batch.length < AUDIT_BATCH)
         && [questionSets, questionAnswers].every(batch => batch.length < ASK_CONTENT_BATCH)) phase = "complete";
     }
     if (phase === "complete") {

@@ -5,9 +5,11 @@
  * A plan takes its questions along: they go out with the page, in the same message.
  */
 import { v } from "convex/values";
+import { internal } from "../_generated/api";
 import { requireLegacyAccess } from "../pilot_access";
 import { normalizeRequestId } from "../ticket_requests";
 import { askToSend, endPageAsk, resumePageAsk, sendForPage } from "./asks";
+import { takeBackPage } from "./chat_pictures";
 import { messageSentBy, postTeamMessage } from "./conversation";
 import { mutationOperation } from "./operation";
 import { requireWritableTicket } from "./operations";
@@ -26,6 +28,8 @@ export const sharePage = mutationOperation({
     silent: v.optional(v.boolean()),
     /** With it: when the take-back withdrew the page's questions, so the same ones open again. */
     withdrawnAt: v.optional(v.number()),
+    /** False: the LINE chat gets the title and Open, and no picture of the page. */
+    pictures: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     await requireLegacyAccess(ctx);
@@ -49,7 +53,10 @@ export const sharePage = mutationOperation({
     const change = { audience, shareKey: audience === undefined ? makeShareKey() : undefined, updatedAt: Date.now() };
     // Refused after an answer, before anything changes.
     const withdrawnAt = audience === "staff" ? await endPageAsk(ctx, page, false) : undefined;
-    await ctx.db.patch(page._id, change);
+    await ctx.db.patch(page._id, { ...change, ...(args.pictures === undefined ? {} : { noPictures: args.pictures ? undefined : true as const }) });
+    // Taken back, or left out: no copy stays open. Otherwise make what is missing before the message goes.
+    if (audience === "staff" || args.pictures === false) await takeBackPage(ctx, page._id);
+    else await ctx.scheduler.runAfter(0, internal.chat_picture_actions.copyPage, { pageId: page._id });
     if (args.silent && args.withdrawnAt !== undefined) await resumePageAsk(ctx, ticket, page, args.withdrawnAt);
     // Shared by link while the Ticket had no customer: they hear of it, and are asked, once they can.
     const told = !args.silent && ticket.ownerCustomerId !== undefined && audience !== "staff" && (page.audience === "staff" || ask?.state === "draft");

@@ -8,8 +8,18 @@ import { Notice } from "@/components/ui/notice";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { useStepCopy } from "@/lib/step-copy";
 import { useTicketLineChat } from "./adapters/line";
+import { ClosePhotos } from "./close-photos";
 import { CLOSING_LIMIT, type Closing } from "../../../shared/ticket-closing";
 import type { ClosingDraft, CloseRequest } from "./use-close-sheet";
+
+type Line = "problem" | "changed" | "todo";
+
+/** A backend one release behind has no photos to offer, and closing still works. */
+class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? null : this.props.children; }
+}
 
 /** A pasted line break would be refused; here it is only a space. */
 const oneLine = (value: string) => value.replace(/[\r\n\u2028\u2029]+/g, " ");
@@ -53,11 +63,12 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
   const [touch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
   const ready = Boolean(draft.problem.trim() && draft.changed.trim());
 
-  function type(key: keyof ClosingDraft, value: string) {
-    const next = { ...draft, [key]: oneLine(value) };
+  function change(part: Partial<ClosingDraft>) {
+    const next = { ...draft, ...part };
     setDraft(next);
     onDraft(next);
   }
+  const type = (key: Line, value: string) => change({ [key]: oneLine(value) });
   /** Enter walks down the fields and sends from the last one. */
   function enter(event: KeyboardEvent, next?: RefObject<HTMLInputElement | null>) {
     if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
@@ -66,7 +77,7 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
     event.preventDefault();
     (next ?? missing)!.current?.focus();
   }
-  const field = (key: keyof ClosingDraft, ref: RefObject<HTMLInputElement | null>, next?: RefObject<HTMLInputElement | null>) =>
+  const field = (key: Line, ref: RefObject<HTMLInputElement | null>, next?: RefObject<HTMLInputElement | null>) =>
     <Input ref={ref} value={draft[key]} maxLength={CLOSING_LIMIT} autoComplete="off" enterKeyHint={next ? "next" : "send"} className="max-sm:scroll-mb-16"
       onChange={event => type(key, event.target.value)} onKeyDown={event => enter(event, next)} />;
 
@@ -74,7 +85,7 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
     initialFocus={() => (touch ? only : problem).current}>
     <form className="space-y-2.5" onSubmit={event => {
       event.preventDefault();
-      if (ready) onAnswer({ problem: draft.problem, changed: draft.changed, ...(draft.todo.trim() ? { todo: draft.todo } : {}) });
+      if (ready) onAnswer({ problem: draft.problem, changed: draft.changed, ...(draft.todo.trim() ? { todo: draft.todo } : {}), ...(draft.pictures?.length ? { pictures: draft.pictures } : {}) });
     }}>
       {(unanswered > 0 || left > 0) && <Notice tone="warning">
         {unanswered > 0 && <><p className="font-semibold">{copy.unansweredTitle(unanswered)}</p><p>{copy.unansweredBody(reference)}</p></>}
@@ -85,6 +96,7 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
       <Field label={copy.closingProblem}>{field("problem", problem, changed)}</Field>
       <Field label={copy.closingChanged}>{field("changed", changed, todo)}</Field>
       <Field label={copy.closingTodo} hint={copy.closingOptional}>{field("todo", todo)}</Field>
+      <Quiet><ClosePhotos ticketId={ticketId} picked={draft.pictures ?? []} onPick={pictures => change({ pictures })} /></Quiet>
       {/* On a phone the keyboard takes half the screen, and both ways out stay above it. */}
       <DialogFooter className="max-sm:sticky max-sm:-bottom-2 max-sm:border-t max-sm:bg-background max-sm:pb-3.5 max-sm:pt-2">
         <Button ref={only} type="button" variant="outline" onClick={() => onAnswer()}>{copy.closeOnly}</Button>

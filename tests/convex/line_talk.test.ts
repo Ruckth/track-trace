@@ -178,7 +178,7 @@ test("a question about a price tells the group only that there is one", async ()
   await f.wait(21_000);
   await f.wait();
   const [[question]] = f.pushed();
-  expect(question).toMatchObject({ words: ["POS-0001 Pay by QR", "1 question", "Answer"], taps: {} });
+  expect(question).toMatchObject({ words: ["POS-0001 Pay by QR", texts.priceReady, texts.open], taps: {} });
   expect(new URL(question.links[0]).searchParams.get("ask")).toBe(askId);
   await f.say("status");
   expect(JSON.stringify([line.pushMessages.mock.calls, line.replyMessages.mock.calls])).not.toMatch(/8,000|baht/);

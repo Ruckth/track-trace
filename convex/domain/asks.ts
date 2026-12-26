@@ -16,6 +16,7 @@ import {
 import { requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
 import { hashTicketRequest, normalizeRequestId } from "../ticket_requests";
 import { askQuestions, openAskSummaries, ticketAsks } from "./ask_hooks";
+import { priceAccepted } from "../../shared/page-questions";
 import { dropUnreadAskAlerts, dropUnreadUpdate, recordCustomerAlert, unreadAskAlerts } from "./inbox";
 import { queueLineNews } from "./line_news";
 import { lineNameReader } from "./line_people";
@@ -494,6 +495,8 @@ export const answer = mutationOperation({
     // A changed answer is one piece of news, not two.
     if (row) await undoStaffReply(ctx, ticket._id, "answers", ask.changedAt ?? ask.answeredAt);
     await notifyStaffReply(ctx, ticket, "answers");
+    // Composed when it goes out, so an answer changed back before then says nothing.
+    if (ask.pageId && priceAccepted(answers) && (await ctx.db.get(ask.pageId))?.priced) await queueLineNews(ctx, ticket, { kind: "accepted", ask });
     return result(row?.submittedAt ?? now, row ? now : undefined);
   },
 });

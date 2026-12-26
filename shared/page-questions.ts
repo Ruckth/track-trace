@@ -10,6 +10,10 @@ import { PAGE_WORDS } from "./page-templates/words";
 
 /** The question about the prices somebody can switch on or off, and "no, thanks" when there is only one. */
 export const PAGE_EXTRAS = "extras", PAGE_NO_EXTRA = "none";
+
+/** A priced page's question that asks to go ahead, and its yes. Only that answer tells the LINE group "Price accepted". */
+export const PAGE_START = "start", PAGE_START_YES = "yes";
+export const priceAccepted = (answers: readonly AskAnswer[]) => answers.some(answer => answer.questionId === PAGE_START && answer.choices?.length === 1 && answer.choices[0] === PAGE_START_YES);
 export const isExtra = (item: MoneyPart["items"][number]) => !item.fixed && !item.when;
 
 /**

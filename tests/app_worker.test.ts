@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { request as httpRequest } from "node:http";
 import test, { after, before } from "node:test";
 import sharp from "sharp";
-import { deleteMedia, newLineFile, storeLineFile } from "../convex/domain/media_files";
+import { deleteMedia, newLineFile, storeChatFile, storeLineFile } from "../convex/domain/media_files";
 import { GRANT_HEADER, makeGrant, mediaAddress, PIECE_BYTES, readGrant, readMediaAddress, receiptMatches, smallAddress, SMALL_PIXELS } from "../shared/media-pass";
 import { isOtherContent, signRequest } from "../shared/signing";
 import { sha256Hex } from "../shared/ticket-pages";
@@ -298,6 +298,57 @@ test("a screenshot from LINE opens only with a staff sign-in that Convex accepts
   await deleteMedia([key]);
   assert.ok(!(await host.names()).includes(key));
   assert.equal((await look("shot1?revision=2", "Bearer staff")).status, 404);
+});
+
+test("a picture for a LINE group opens to anyone, only while Convex says so, and nothing else is open there", async () => {
+  Object.assign(process.env, { MEDIA_FILES_URL: host.url, MEDIA_FILES_SECRET: MEDIA_SECRET });
+  const jpeg = async (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: "#3366cc" } }).jpeg();
+  const photo = new Uint8Array(await (await jpeg(1024, 768)).toBuffer()), name = newMediaKey();
+  await storeChatFile(name, photo);
+  assert.ok((await host.names()).includes(`chat/${name}`));
+  const address = `${host.url}/v1/chat-picture/${name}.jpg`;
+  // Stored and not chosen: closed.
+  assert.equal((await fetch(address)).status, 404);
+  host.convex.open.add(name);
+  const shown = await fetch(address);
+  assert.equal(shown.status, 200);
+  assert.deepEqual(await bytesOf(shown), photo);
+  for (const [header, value] of Object.entries({
+    "content-type": "image/jpeg", "content-length": String(photo.length), "x-content-type-options": "nosniff", "cache-control": "public, max-age=600",
+    "cross-origin-resource-policy": "cross-origin", "content-security-policy": "default-src 'none'; sandbox; frame-ancestors 'none'", "referrer-policy": "no-referrer", "x-robots-tag": "noindex",
+  })) assert.equal(shown.headers.get(header), value, header);
+  // Taken back: the next look is refused, and nothing is remembered here.
+  host.convex.open.delete(name);
+  assert.equal((await fetch(address)).status, 404);
+  host.convex.open.add(name);
+  host.convex.answer = 500;
+  const failed = await fetch(address);
+  assert.deepEqual([failed.status, failed.headers.get("cache-control")], [503, "no-store"]);
+  host.convex.answer = undefined;
+
+  // No other method, no other spelling, no list. A name that is not here costs Convex nothing.
+  for (const method of ["HEAD", "POST", "PUT", "DELETE", "OPTIONS"]) assert.equal((await fetch(address, { method })).status, 405, method);
+  host.convex.asked = 0;
+  for (const path of [`/v1/chat-picture/${newMediaKey()}.jpg`, "/v1/chat-picture/", "/v1/chat-picture/x.jpg", `/v1/chat-picture/${name}`, `/v1/chat-picture/${name}.png`, `/v1/chat-picture/${name}.jpg/x`,
+    `/v1/chat-picture/${name}.jpg?size=big`, `/v1/chat-picture/../chat/${name}.jpg`, `/chat/${name}`]) {
+    const wrong = await fetch(host.url + path);
+    assert.ok(wrong.status === 404 || !(wrong.headers.get("content-type") ?? "").startsWith("image/"), `${path} ${wrong.status}`);
+    await wrong.body?.cancel();
+  }
+  assert.equal(host.convex.asked, 0);
+
+  // Only Convex stores one, and only a small JPEG without camera notes.
+  assert.equal((await fetch(`${host.url}/files/chat/${newMediaKey()}`, { method: "PUT", body: photo, headers: { "content-type": "image/jpeg" } })).status, 403);
+  const notes = new Uint8Array(await (await jpeg(10, 10)).withExif({ IFD0: { Make: "A phone" } }).toBuffer());
+  for (const wrong of [notes, new Uint8Array(await (await jpeg(1025, 10)).toBuffer()), await picture(10, 10, "png"), new TextEncoder().encode("<script>")]) {
+    await assert.rejects(storeChatFile(newMediaKey(), new Uint8Array(wrong)), /MEDIA_NOT_STORED: 422/);
+  }
+  await assert.rejects(storeChatFile("x", photo), /MEDIA_NOT_STORED: 400/);
+  await assert.rejects(storeChatFile(newMediaKey(), new Uint8Array(1024 * 1024 + 1)), /MEDIA_NOT_STORED: 413/);
+
+  await deleteMedia([`chat/${name}`]);
+  assert.ok(!(await host.names()).includes(`chat/${name}`));
+  assert.equal((await fetch(address)).status, 404);
 });
 
 test("every screen gets the start page, and a missing file is never one", async () => {

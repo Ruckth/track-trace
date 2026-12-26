@@ -3,7 +3,7 @@ import type { Id } from "@convex/_generated/dataModel";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import type { Closing } from "../../../shared/ticket-closing";
 
-export type ClosingDraft = { problem: string; changed: string; todo: string };
+export type ClosingDraft = { problem: string; changed: string; todo: string; pictures?: string[] };
 export type CloseRequest = { ticketId: Id<"tickets">; reference: string; unanswered: number; left: number; hasCustomer: boolean };
 type Answer = { closing?: Closing };
 
