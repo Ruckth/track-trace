@@ -6,7 +6,7 @@ import { chooseForLine, lineAiLimits, lineAiModels, lineChoiceModel, scanLineReq
 import { actOnChoice, asReply, choiceInput, passOn, settle } from "./domain/line_act";
 import { maskTags } from "./domain/line_ai_intake";
 import { assistantEnrollment } from "./domain/line_ai_review";
-import { lineAiReleaseEnabled, openLineAiKey, readLineAiConnection } from "./domain/line_ai_settings";
+import { lineAiReleaseEnabled, openLineAiKey, readLineAiConnection, reserveReading } from "./domain/line_ai_settings";
 import { talkingChat } from "./domain/line_compose";
 import { answersByItself } from "./domain/line_mode";
 import { askName } from "./domain/line_people";
@@ -23,8 +23,6 @@ import { parseTicketReference } from "../shared/ticket-numbers";
 const intake = { intakeId: v.id("lineAiIntakes") };
 const lease = { ...intake, leaseId: v.string(), connectionRevision: v.number() };
 const leaseMs = 90_000;
-const dayMs = 24 * 60 * 60_000;
-const scansPerProjectPerDay = 60;
 const maxAttempts = 2;
 const scanWarnings = new Set([
   "LINE_AI_KEY_REJECTED", "LINE_AI_KEY_UNREADABLE", "LINE_AI_QUOTA_EXCEEDED", "LINE_AI_RATE_LIMITED",
@@ -46,17 +44,6 @@ const lineChoice = v.object({
 async function leased(ctx: MutationCtx, intakeId: Id<"lineAiIntakes">, leaseId: string) {
   const row = await ctx.db.get(intakeId);
   return row?.state === "processing" && row.leaseId === leaseId && (row.leaseExpiresAt ?? 0) > Date.now() ? row : null;
-}
-
-/** One AI reading of the Project's day. */
-async function reserve(ctx: MutationCtx, projectId: Id<"projects">) {
-  const day = Math.floor(Date.now() / dayMs);
-  const usage = await ctx.db.query("lineAiUsage").withIndex("by_project_day",
-    q => q.eq("projectId", projectId).eq("day", day)).unique();
-  if (usage && usage.scans >= scansPerProjectPerDay) return false;
-  if (usage) await ctx.db.patch(usage._id, { scans: usage.scans + 1 });
-  else await ctx.db.insert("lineAiUsage", { projectId, day, scans: 1 });
-  return true;
 }
 
 /** What stopped a message for good, for the record kept without its words. */
@@ -152,7 +139,7 @@ export const beginScan = internalJobMutation({
     if (!row || row.state !== "processing" || row.leaseId !== leaseId
       || (row.leaseExpiresAt ?? 0) <= now || row.expiresAt <= now
       || !await assistantEnrollment(ctx, { ...row, connectionRevision })) return "denied" as const;
-    return await reserve(ctx, row.projectId) ? "approved" as const : "quota" as const;
+    return await reserveReading(ctx, row.projectId) ? "approved" as const : "quota" as const;
   },
 });
 
@@ -163,7 +150,7 @@ export const beginChoice = internalJobMutation({
     const row = await leased(ctx, intakeId, leaseId);
     const enrollment = row && row.expiresAt > Date.now() && await assistantEnrollment(ctx, { ...row, connectionRevision });
     if (!row || !enrollment || !await answersByItself(ctx, enrollment, row.messageTimestamp)) return "denied";
-    if (!await reserve(ctx, row.projectId)) return "quota";
+    if (!await reserveReading(ctx, row.projectId)) return "quota";
     await ctx.db.patch(intakeId, { askedAt: Date.now() });
     return await choiceInput(ctx, row, enrollment.chat);
   },
@@ -278,7 +265,7 @@ export const process = internalJobAction({
           suggestion = await scanLineRequest({ provider: connection.provider, model: lineAiModels[connection.provider], apiKey },
             { text: maskTags(row.text, row.tags), files });
         } else {
-          choice = await chooseForLine({ model: lineChoiceModel(connection.provider)!, apiKey }, authorization, files);
+          choice = await chooseForLine({ model: lineChoiceModel(connection.provider, connection.choiceModel)!, apiKey }, authorization, files);
         }
       }
     } catch (error) {

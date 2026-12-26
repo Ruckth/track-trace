@@ -38,6 +38,7 @@ import { stepSummary } from "./step_summary";
 import { legacyMediaEnabled, projectInDeployment, requireLegacyMedia } from "../pilot_access";
 import { validateFiles } from "../../shared/media-policy";
 import { acceptMedia, attachIntentAssets, requireAttachedMedia, requireOwnedUploadIntent } from "./media";
+import { wasDrafted } from "./line_draft";
 import {
   applyTicketChange,
   createTicketRecord,
@@ -445,7 +446,8 @@ export async function changeStatus(ctx: MutationAccess, args: ObjectType<typeof 
     action: "status_changed",
     author: { sessionId: session._id, ...actorFields(actor) },
     now: Date.now(),
-    ...(args.closing ? { closing: { lines: args.closing, by } } : {}),
+    // Lines that go out exactly as the AI drafted them are the AI's.
+    ...(args.closing ? { closing: { lines: args.closing, by: by === "staff" && await wasDrafted(ctx, doc._id, args.closing) ? "ai" : by } } : {}),
   });
   return { eventId, version };
 }
