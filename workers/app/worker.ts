@@ -2,13 +2,15 @@
  * The app Worker: it serves the app, and it is the only door to the photos and videos
  * of Tickets in Cloudflare R2. It stores a file when its grant from Convex is good and the file
  * is what the grant says. It shows a file when Convex says this person may read
- * this Ticket. Screenshots from LINE are here too, for staff only. It keeps no list
+ * this Ticket. Screenshots from LINE are here too, for staff only. The one thing it
+ * shows to anyone is a chosen picture for a LINE group. It keeps no list
  * and knows nothing else. See docs/media-files.md.
  */
 import {
   GRANT_HEADER, LINE_BYTES, LINE_FILE, lineViewPath, makeReceipt, MEDIA_KEY, MEDIA_PARTS, mediaObject, mediaViewPath, PIECE_BYTES, readGrant, readMediaAddress, SMALL_BYTES, SMALL_PIXELS,
   type LineView, type MediaGrant, type MediaViewer,
 } from "../../shared/media-pass";
+import { CHAT_FILE, CHAT_PICTURE_BYTES, CHAT_PICTURE_PATH, CHAT_PICTURE_SIDE, chatFile, chatPictureCheckPath } from "../../shared/chat-picture";
 import { isMediaType, isVideoStart } from "../../shared/media-policy";
 import { assertPreparedRaster } from "../../shared/raster-structure";
 import { checkRequest, isOtherContent, signRequest } from "../../shared/signing";
@@ -147,6 +149,40 @@ async function showLine(request: Request, url: URL, env: AppWorkerEnv) {
 }
 
 // ---------------------------------------------------------------------------
+// The one open door
+
+/** Short, so a picture taken back is gone from stores along the way too. */
+const CHAT_SECONDS = 600;
+
+/**
+ * `GET /v1/chat-picture/{name}.jpg`: a picture for a LINE group, open to anyone who
+ * has the address. A name that is not here costs Convex nothing; one that is, opens
+ * only while Convex says so. Nothing else is told apart: every no is a plain 404.
+ */
+async function showChatPicture(request: Request, url: URL, env: AppWorkerEnv) {
+  const name = CHAT_PICTURE_PATH.exec(url.pathname)?.[1];
+  if (!name || url.search) return answer(404);
+  if (request.method !== "GET") return answer(405);
+  try {
+    const file = await env.MEDIA.get(chatFile(name));
+    if (!file?.body) return answer(404);
+    const response = await askConvex(env, chatPictureCheckPath(name));
+    if (response.status !== 200) {
+      await file.body.cancel();
+      if (response.status === 404) return answer(404);
+      throw new Error(`Convex answered ${response.status}`);
+    }
+    return new Response(file.body, { headers: {
+      ...SAFE, "Cross-Origin-Resource-Policy": "cross-origin", "Cache-Control": `public, max-age=${CHAT_SECONDS}`,
+      "Content-Type": "image/jpeg", "Content-Length": String(file.size),
+    } });
+  } catch (error) {
+    problem("chat picture not shown", error);
+    return answer(503);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Sending
 
 const NEW_ONLY = () => new Headers({ "If-None-Match": "*" });
@@ -252,7 +288,8 @@ async function send(request: Request, url: URL, env: AppWorkerEnv) {
 
 // ---------------------------------------------------------------------------
 // Only from our own Convex: `PUT /files/line/{name}` keeps a screenshot from LINE,
-// and `DELETE /files` removes the files in a signed list.
+// `PUT /files/chat/{name}` a picture for a group, and `DELETE /files` removes the
+// files in a signed list.
 
 async function keepLine(request: Request, url: URL, env: AppWorkerEnv) {
   const signed = await checkRequest(env.MEDIA_FILES_SECRET, request);
@@ -268,14 +305,31 @@ async function keepLine(request: Request, url: URL, env: AppWorkerEnv) {
   return answer(204);
 }
 
+async function keepChatPicture(request: Request, url: URL, env: AppWorkerEnv) {
+  const signed = await checkRequest(env.MEDIA_FILES_SECRET, request);
+  if (!signed) return answer(403);
+  const name = url.pathname.slice("/files/".length), size = Number(request.headers.get("content-length") ?? NaN);
+  if (!CHAT_FILE.test(name) || request.headers.get("content-type") !== "image/jpeg") return answer(400);
+  if (!(size > 0 && size <= CHAT_PICTURE_BYTES)) return answer(413);
+  const bytes = await request.arrayBuffer();
+  if (bytes.byteLength !== size || await sha256Hex(bytes) !== signed.sha256) return answer(422);
+  // Looked at again here: a small JPEG that carries no camera notes, or nothing is stored.
+  if (!isPicture(bytes, "image/jpeg", CHAT_PICTURE_SIDE)) return answer(422);
+  try { await env.MEDIA.put(name, bytes, metadata("image/jpeg")); } catch (error) {
+    problem("chat picture not stored", error);
+    return answer(503);
+  }
+  return answer(204);
+}
+
 async function remove(request: Request, env: AppWorkerEnv) {
   const signed = await checkRequest(env.MEDIA_FILES_SECRET, request);
   if (!signed) return answer(403);
   const body = await request.arrayBuffer();
   if (await sha256Hex(body) !== signed.sha256) return answer(422);
   const keys: unknown = JSON.parse(new TextDecoder().decode(body));
-  if (!Array.isArray(keys) || keys.length > 100 || !keys.every(key => typeof key === "string" && (MEDIA_KEY.test(key) || LINE_FILE.test(key)))) return answer(400);
-  if (keys.length) await env.MEDIA.delete(keys.flatMap((key: string) => LINE_FILE.test(key) ? [key] : MEDIA_PARTS.map(part => mediaObject(key, part))));
+  if (!Array.isArray(keys) || keys.length > 100 || !keys.every(key => typeof key === "string" && (MEDIA_KEY.test(key) || LINE_FILE.test(key) || CHAT_FILE.test(key)))) return answer(400);
+  if (keys.length) await env.MEDIA.delete(keys.flatMap((key: string) => MEDIA_KEY.test(key) ? MEDIA_PARTS.map(part => mediaObject(key, part)) : [key]));
   return answer(204);
 }
 
@@ -297,8 +351,10 @@ export default {
     if (area === "m") return ["GET", "HEAD"].includes(request.method) ? await show(request, url, env) : answer(405);
     if (area === "u") return await send(request, url, env);
     if (area === "l") return request.method === "GET" ? await showLine(request, url, env) : answer(405);
-    if (area === "files" && request.method === "PUT") return await keepLine(request, url, env);
+    if (url.pathname.startsWith("/v1/chat-picture/")) return await showChatPicture(request, url, env);
+    if (area === "files" && request.method === "PUT") return await (url.pathname.startsWith("/files/chat/") ? keepChatPicture : keepLine)(request, url, env);
     if (url.pathname === "/files" && request.method === "DELETE") return await remove(request, env);
-    return ["files", "assets"].includes(area) ? answer(404) : await startPage(request, url, env);
+    // `chat/` is where the pictures lie in the bucket. It is never a screen of the app.
+    return ["files", "assets", "chat"].includes(area) ? answer(404) : await startPage(request, url, env);
   },
 };

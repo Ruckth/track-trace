@@ -61,6 +61,8 @@ export default defineConfig({
     proxy: {
       // Photos and videos: the app Worker serves these on the app's own host (workers/app).
       "^/(m|u|l)/": appWorker,
+      // The open pictures for LINE groups.
+      "^/v1/chat-picture/": appWorker,
     },
   },
   build: {

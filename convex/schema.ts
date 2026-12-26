@@ -6,6 +6,7 @@ import { lineCaptureTables } from "./line_capture_schema";
 import { lineNewsTables } from "./line_news_schema";
 import { lineNoticeTables } from "./line_notice_schema";
 import { closingTables } from "./closing_schema";
+import { chatPictureTables } from "./chat_picture_schema";
 import { lineStoryTables } from "./line_story_schema";
 
 import { defineSchema, defineTable } from "convex/server";
@@ -27,7 +28,7 @@ export const ticketStatus = v.union(
   v.literal("done"),
 );
 
-export const mediaJobKind = v.union(v.literal("cancellation"), v.literal("intent_expiry"), v.literal("ticket_purge"));
+export const mediaJobKind = v.union(v.literal("cancellation"), v.literal("intent_expiry"), v.literal("ticket_purge"), v.literal("chat_pictures"));
 export const mediaJobState = v.union(v.literal("pending"), v.literal("running"), v.literal("completed"), v.literal("failed"), v.literal("superseded"));
 
 const ticketLifecycle = v.union(v.literal("active"), v.literal("archived"), v.literal("purging"));
@@ -172,6 +173,7 @@ export default defineSchema({
   ...lineNewsTables,
   ...lineNoticeTables,
   ...closingTables,
+  ...chatPictureTables,
   ...lineStoryTables,
   ...askTables,
 
@@ -613,6 +615,8 @@ export default defineSchema({
     preview: v.optional(v.string()),
     // It shows a price, so staff are asked to look twice before anybody with the link can open it.
     priced: v.optional(v.literal(true)),
+    // Its first pictures, by path, which a LINE group may see when it is shared; and that staff left them out.
+    pictures: v.optional(v.array(v.string())), noPictures: v.optional(v.literal(true)),
     // Where the page Worker finds the files (docs/page-files.md).
     folder: v.string(),
     // An action is removing the folder until then, so the page cannot be sent again now.

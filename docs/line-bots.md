@@ -18,7 +18,7 @@ With `LINE_TALK_ENABLED=true` the bot tells an approved chat what happens to the
 | A staff reply | The words. Files and pages are links into the app, which asks for a sign-in |
 | A question with one choice | The question with a button for each answer and “Not sure” |
 | Any other question set | Its title and a link into the app |
-| A question that belongs to a page with a price | That there is a question, and a link into the app. Its words can name the price, and everyone in the group reads along |
+| A page with a price is shared, or asks its questions | [Only that there is a price](#pictures-guides-and-prices), and **Open** |
 | The Ticket is resolved | “We fixed this. Does it work now?” with two buttons, or “Fixed” when nobody is asked. With the [lines about the fix](#what-we-fixed), these stand above the question |
 | Staff set the day it will be ready | “Planned for Thu 14 Jan. If that changes, I’ll write here.” |
 | The day moves or is removed | “New day: Fri 15 Jan.”, with “Why: …” when staff gave a reason, or “No day is set right now.” |
@@ -78,6 +78,31 @@ An hourly job (`convex/planned.ts`, rules in `convex/domain/planned.ts`) puts re
 - when somebody in the chat asks “when” and there is no day to give, at most once a day for each Ticket.
 
 Tickets that wait for the customer, are resolved or are archived get no day or quiet reminder, and an unread one is hidden. A reminder that nobody can receive is tried again each hour while it is still due. Each person can turn reminders off under **Ticket inbox** settings. A Ticket linked to a chat before this existed gets no quiet reminder until the chat next hears of it.
+
+## Pictures, guides and prices
+
+| What happens | What the chat gets |
+| --- | --- |
+| Staff share a template page | Its title, up to three of its pictures and **Open**. A page for anyone with the link opens without sign-in; a customer page asks for it |
+| Staff share a page that asks questions | The questions, as above. No picture |
+| Staff share a `priced` page | “We have a price for you”, the issue heading and **Open**. No title, picture, amount or question words |
+| The owner says yes to the price in the app | “Price accepted. We’ll start.”, without the amount. After a no: nothing |
+| A Ticket is resolved with chosen photos | The closing message with up to three of them. Tapping one opens it |
+
+- “Price accepted” needs to know which answer is a yes: the page’s decision with the id `start` and the option `yes`. Without it nothing is said.
+- The share dialog shows what the chat will read, with the pictures. **With these pictures** unticked leaves them out. `./ticket page publish` prints the same in `lineChat`.
+- In the closing sheet the Ticket’s own photos are small buttons that stay pressed. The browser makes the copy at the press, so closing waits for nothing. A photo that could not be stored is left out.
+- A message never waits for a picture and is never held back by one.
+- An issue opened again keeps its closing photos open: the message with them still stands in the group. Undo of the close, taking back, deleting, restricting and archiving close them.
+- The bot does not check a picture’s address before it sends: LINE’s documentation does not say that it fetches a picture before it accepts a message.
+
+### The open pictures
+
+LINE shows a picture only from an open `https` address. So a chosen picture gets a copy of its own: a new JPEG, at most 1024 px on the long side and 1 MB, without EXIF, at `/v1/chat-picture/{32 random hex digits}.jpg` on the app. Nothing about the Ticket is in the address, nothing lists the addresses, and the original stays private. Only template pages that are not `priced` and photos somebody chose are ever copied. A Restricted Ticket gets none, and neither does a Ticket without a customer or without a chat that hears about it.
+
+Each row of `chatPictures` says which choice it belongs to, and the app Worker asks Convex at every look whether that choice still stands. So the address stops at once (10 minutes for a browser or LINE that kept it) when a page is taken back, gets a new version or becomes `priced`, when a close is undone, when the Ticket is deleted, archived or restricted, and when LINE talk is off. The file itself is removed by a [media job](media-files.md#removing), so it waits for `MEDIA_CLEANUP_ENABLED=true`. A copy that no close came to use goes after a day, and stays while the pilot’s retention hold is on. LINE may keep showing a picture that a phone has already loaded.
+
+Messages carry pictures only when `MEDIA_FILES_URL` starts with `https://`. On this computer it does not, so local messages have none; the dialogs still show them. The code is in `convex/domain/chat_pictures.ts`, `convex/chat_pictures.ts` and `convex/chat_picture_actions.ts`.
 
 ## News for many groups
 

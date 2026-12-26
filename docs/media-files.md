@@ -2,7 +2,8 @@
 
 Photos and videos of Tickets, and screenshots from LINE, are in one private Cloudflare R2
 bucket. A small program at Cloudflare, the **app Worker** (`workers/app/`), is the only door
-to it and also serves the app itself. Nothing in the bucket has a public address. Pages have
+to it and also serves the app itself. Nothing in the bucket has a public address, except the
+[copies chosen for a LINE group](#open-pictures-for-line-groups). Pages have
 a Worker and a bucket of their own, on another domain: [page-files.md](page-files.md).
 
 ```
@@ -52,6 +53,17 @@ person and one Ticket. It has no end time, so the browser can keep the photo for
 | Convex does not answer | The photo stays closed (503). The photo viewer offers to try again |
 
 Only the reader's own browser keeps a copy. Cloudflare's shared cache is not used.
+
+## Open pictures for LINE groups
+
+The one thing anyone can read without signing in: copies that somebody chose for a LINE group
+([which, and when they stop](line-bots.md#pictures-guides-and-prices)). They are named
+`chat/{32 random hex digits}`. Convex sends them as a signed `PUT /files/chat/{name}`, and the
+Worker takes only a JPEG of at most 1024 px and 1 MB.
+
+`GET /v1/chat-picture/{name}.jpg` is the public address. Before sending the file the Worker asks
+Convex (`GET /v1/chat-pictures/{name}`, signed) whether it may still be seen. Everything unknown,
+taken back or removed is a 404, other methods are refused, and it is cached for 10 minutes at most.
 
 ## Screenshots from LINE
 
