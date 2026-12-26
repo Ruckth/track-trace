@@ -8,6 +8,8 @@ import { translate, translations, type TranslationKey } from "../src/lib/i18n";
 
 const root = resolve(import.meta.dirname, "..");
 const forbidden = /ticket|ทิกเก็ต|ตั๋ว/i;
+/** Other names for an issue that we do not use. */
+const otherNames = /feedback|\breports?\b|\bcards?\b/i;
 const languages = ["en", "th"] as const;
 const keys = Object.keys(translations.en) as TranslationKey[];
 
@@ -45,6 +47,7 @@ test("no string a customer can be given mentions a Ticket", () => {
   for (const language of languages) for (const key of keys) {
     if (STAFF_ONLY_KEYS.includes(key)) continue;
     assert.doesNotMatch(translate(language, key, {}, "customer"), forbidden, `${language} ${key}`);
+    assert.doesNotMatch(translate(language, key, {}, "customer"), otherNames, `${language} ${key}`);
   }
 });
 

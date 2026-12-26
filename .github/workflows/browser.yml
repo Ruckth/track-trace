@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [composer, workspace]
+        suite: [composer, workspace, chat]
     runs-on: ubuntu-24.04
     # Longer than BROWSER_STAGE_TIMEOUT_MS in scripts/browser-tests.ts, so a hung suite still leaves its evidence.
     timeout-minutes: 45

@@ -44,6 +44,9 @@ export function useConversation(id: Id<"tickets">, role: "staff" | "customer") {
   return { messages, send };
 }
 
+/** Status changes to show between the messages. Asked for together with the first of them. */
+export const useTicketProgress = (id: Id<"tickets">) => useQuery(api.conversations.progress, { id });
+
 export function useOpenReplyRequest(id: Id<"tickets">, enabled: boolean) {
   return useQuery(api.conversations.openRequest, enabled ? { id } : "skip");
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chatCopy } from "../src/features/tickets/chat/chat-copy";
+import { foldedText, textParts } from "../src/features/tickets/chat/message-text";
 import { cutAt, splitReply } from "../src/lib/cut-text";
 import { MAX_REPLY_LENGTH, MAX_REPLY_PARTS } from "../shared/reply-text";
 
@@ -73,4 +74,25 @@ test("English and Thai chat words have the same keys, and never say Ticket", () 
     assert.doesNotMatch(en, /ticket|report|card|feedback/i, key);
     assert.doesNotMatch(th, /ticket|ตั๋ว/i, key);
   }
+});
+
+const links = (text: string) => textParts(text).filter(part => part.href).map(part => part.text);
+test("only https addresses become links, without the sentence around them", () => {
+  assert.deepEqual(links("ดูที่ https://example.com/a?b=1ครับ"), ["https://example.com/a?b=1"]);
+  assert.deepEqual(links("See https://example.com/a. Thanks (https://example.com/b), or https://example.com/a_(b)!"), ["https://example.com/a", "https://example.com/b", "https://example.com/a_(b)"]);
+  for (const text of ["http://example.com", "https://me:secret@example.com", "javascript:alert(1)", "https://", "example.com"]) assert.deepEqual(links(text), []);
+  for (const text of ["a https://example.com b", "https://example.com", "none", ""]) assert.equal(textParts(text).map(part => part.text).join(""), text);
+});
+
+test("a long text folds near 800 letters, never inside an address, a word or a Thai mark", () => {
+  assert.equal(foldedText("word ".repeat(180).trim()), undefined);
+  const folded = foldedText("word ".repeat(300))!;
+  assert.ok(folded.length > 700 && folded.length <= 801);
+  assert.match(folded, /word…$/);
+  const address = `https://example.com/${"a".repeat(120)}`;
+  assert.equal(foldedText(`${"x ".repeat(360)}${address} ${"y ".repeat(200)}`)!.includes("https"), false);
+  const thai = "เครื่องพิมพ์ใบเสร็จหยุดทำงานหลังจากเที่ยงทุกวันและต้องปิดเปิดใหม่".repeat(20);
+  const shown = foldedText(thai)!.slice(0, -1);
+  assert.ok(thai.startsWith(shown));
+  assert.doesNotMatch(thai.slice(shown.length)[0], /[\u0e30-\u0e3a\u0e45\u0e47-\u0e4e]/);
 });

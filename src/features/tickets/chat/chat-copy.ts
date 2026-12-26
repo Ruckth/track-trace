@@ -2,6 +2,11 @@ import { useCopy } from "@/lib/i18n";
 
 /** Words of the chat. Customers read "issue", never "Ticket", and staff use the same chat. */
 const en = {
+  today: "Today", yesterday: "Yesterday", newLine: "New",
+  copy: "Copy", copied: "Copied", readMore: "Read more", sent: "Sent",
+  teamStarted: "The team started", teamFixed: "The team fixed it",
+  youNotFixed: "You said it is not fixed yet", youFixed: "You said it is fixed",
+  customerNotFixed: "The customer said it is not fixed yet", customerFixed: "The customer said it is fixed",
   charactersLeft: (n: number) => n === 1 ? "1 character left" : `${n} characters left`,
   goesAs: (n: number) => `Goes as ${n} messages`,
   tooMany: (n: number) => n === 1 ? "1 character too many" : `${n.toLocaleString("en-US")} characters too many`,
@@ -12,6 +17,11 @@ const en = {
 export type ChatCopy = typeof en;
 
 const th: ChatCopy = {
+  today: "วันนี้", yesterday: "เมื่อวาน", newLine: "ใหม่",
+  copy: "คัดลอก", copied: "คัดลอกแล้ว", readMore: "อ่านต่อ", sent: "ส่งแล้ว",
+  teamStarted: "ทีมเริ่มดูแลแล้ว", teamFixed: "ทีมแก้ไขแล้ว",
+  youNotFixed: "คุณบอกว่ายังใช้ไม่ได้", youFixed: "คุณบอกว่าใช้ได้แล้ว",
+  customerNotFixed: "ลูกค้าบอกว่ายังใช้ไม่ได้", customerFixed: "ลูกค้าบอกว่าใช้ได้แล้ว",
   charactersLeft: n => `เหลือ ${n} ตัวอักษร`,
   goesAs: n => `จะส่งเป็น ${n} ข้อความ`,
   tooMany: n => `เกิน ${n.toLocaleString("en-US")} ตัวอักษร`,

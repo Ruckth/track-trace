@@ -30,7 +30,10 @@ export function askFirstQuestions(client: ConvexReactClient, { pathname, search 
     if (!reads) return;
     if (reads.ticket) {
       client.prewarmQuery({ query: api.tickets.getWorkspaceTicket, args: reads.ticket, ...keep });
-      const messagesOf = (id: Id<"tickets">) => askFirstPage(client, api.conversations.page, { id }, FIRST_MESSAGES, KEEP_MS);
+      const messagesOf = (id: Id<"tickets">) => {
+        askFirstPage(client, api.conversations.page, { id }, FIRST_MESSAGES, KEEP_MS);
+        client.prewarmQuery({ query: api.conversations.progress, args: { id }, ...keep });
+      };
       if (reads.ask) client.prewarmQuery({ query: api.asks.get, args: { id: reads.ask }, ...keep });
       else if (TICKET_ID.test(reads.ticket.ticket)) messagesOf(reads.ticket.ticket as Id<"tickets">);
       else whenAnswered(client.watchQuery(api.tickets.getWorkspaceTicket, reads.ticket), ticket => {

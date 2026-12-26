@@ -61,7 +61,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   /** The question is the newest message, right above the form. */
   questionLast: boolean;
   needsAnswer: boolean; currentAnswer?: TicketAnswer; question?: QuotedTicketMessage | null; onAnswer: () => void; draft: TicketReplyDraft; state: DraftSnapshot; ticket: Ticket; role: Message["role"]; writable: boolean;
-  textarea: RefObject<HTMLTextAreaElement | null>; send: ReturnType<typeof useConversation>["send"];
+  textarea: RefObject<HTMLTextAreaElement | null>; send: (args: Parameters<ReturnType<typeof useConversation>["send"]>[0]) => Promise<void>;
 }) {
   const { t, language, formatDate } = useI18n();
   const { createUploadIntent, cancelUploadIntent } = useDraftAdapter();

@@ -30,7 +30,9 @@ import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { customerTicketState } from "../../../shared/ticket-state";
 import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";
 import { TicketAssignment, TicketAssignmentButton } from "@/features/routing/ticket-assignment";
-import { TicketConversation, type AvailableMessageEvidence } from "./ticket-conversation";
+import type { AvailableMessageEvidence } from "./chat/message-evidence";
+import { LinkedText, MessageText } from "./chat/message-text";
+import { TicketConversation } from "./ticket-conversation";
 import { customerStateKeys, customerStateMark } from "./customer-ticket-row";
 import { ClosingLines } from "./closing-lines";
 import { LastChange } from "./last-change-line";
@@ -196,10 +198,11 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
     if (done && !props.inline) onClose();
   }
 
+  const numbered = (text: string) => <DescriptionWithTags text={text} annotations={annotations} onFocus={focusPin} renderText={part => <LinkedText text={part} />} />;
   const description = <>
     <TicketTagList tags={ticket.tags} />
     {archived && !staff && <p className="text-sm font-medium">{t("archivedOn", { date: formatDate(ticket.archivedAt ?? ticket.updatedAt) })}</p>}
-    {staff && edit === "content" ? null : ticket.description ? <DescriptionWithTags text={ticket.description} annotations={annotations} onFocus={focusPin} />
+    {staff && edit === "content" ? null : ticket.description ? staff ? numbered(ticket.description) : <MessageText text={ticket.description} render={numbered} />
       // Files can say it all, so only a Ticket with neither is called empty.
       : !ticket.media.length && <p className="text-sm text-muted-foreground">{t("noDescription")}</p>}
     {!!ticket.filesMissed && <p className="flex items-center gap-1 text-xs text-muted-foreground"><Paperclip aria-hidden className="size-3.5" />{missedCopy.filesMissed(ticket.filesMissed)}</p>}

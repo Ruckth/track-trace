@@ -11,6 +11,9 @@ function format(language: Language, kind: "time" | "day" | "year", timestamp: nu
 /** A day of this year or the next, such as "22 Jan". */
 export const dayLabel = (language: Language, timestamp: number) => format(language, "day", timestamp);
 
+/** The time of day, such as "14:05". */
+export const clockLabel = (language: Language, timestamp: number) => format(language, "time", timestamp);
+
 /** Today shows the time, yesterday a word, this year the day, older the full date. `clock` adds the time to those days. */
 export function activityLabel(language: Language, timestamp: number, yesterday: string, clock = false) {
   const now = Date.now();

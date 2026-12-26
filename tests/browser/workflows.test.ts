@@ -281,6 +281,8 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     assert.equal(await replyBox.inputValue(), "An ordinary note started before the question.");
     // Quoting the question is not yet answering it: the line above the box stays until it is pressed.
     const answerLine = customer.page.getByRole("button", { name: copy(language, "threadAnswerQuestion"), exact: true });
+    // A phone shows what a message can do once it is tapped.
+    await customer.page.locator("[data-message-id]").filter({ hasText: question }).locator('[data-slot="bubble"]').click();
     await customer.page.locator("[data-message-id]").filter({ hasText: question }).getByRole("button", { name: new RegExp("^" + copy(language, "threadReply")) }).click();
     assert.equal(await customerSend.isDisabled(), true);
     await answerLine.click();
@@ -2362,8 +2364,8 @@ test("originals over the request limit are prepared in the browser and stay with
   const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const folder = await mkdtemp(path.join(tmpdir(), "ticket-page-large-"));
-  // Uncompressed noise: 2200 × 1800 RGBA is about 15.8 MB, over the 10 MiB page limit.
-  const photo = await sharp({ create: { width: 2200, height: 1800, channels: 4, background: "#000", noise: { type: "gaussian", mean: 128, sigma: 50 } } }).png({ compressionLevel: 0 }).toBuffer();
+  // Uncompressed grain, as on a photo: 2200 × 1800 RGBA is about 15.8 MB, over the 10 MiB page limit.
+  const photo = await sharp({ create: { width: 2200, height: 1800, channels: 4, background: "#000", noise: { type: "gaussian", mean: 128, sigma: 8 } } }).png({ compressionLevel: 0 }).toBuffer();
   await writeFile(path.join(folder, "index.html"), '<img alt="Large photo" src="photo.png">');
   await writeFile(path.join(folder, "photo.png"), photo);
   const f = await open("staff");

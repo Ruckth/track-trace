@@ -3,6 +3,7 @@
 // ?lang=th or ?only=buttons. gallery.test.ts checks size, overflow and axe.
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { ArrowRight, Columns3, List, MoreHorizontal, Paperclip, Pencil, Plus, SearchX, Table2, Trash2, X } from "lucide-react";
+import { ChatExample } from "./gallery-chat";
 import { AttachmentsExample, TicketsExample } from "./gallery-tickets";
 import { TicketFilterPopover } from "../../src/components/ticket-filter-popover";
 import { TicketStatusDot } from "../../src/components/ticket-status-mark";
@@ -236,6 +237,7 @@ mount(<LanguageProvider>
     <Overlays />
     <Section id="tickets" title="Ticket status, chips, rows and card"><TicketsExample /></Section>
     <Section id="attachments" title="Draft attachments"><AttachmentsExample /></Section>
+    <Section id="chat" title="Chat"><ChatExample /></Section>
   </main>
   <HintHost />
 </LanguageProvider>);

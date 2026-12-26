@@ -59,20 +59,20 @@ async function main() {
     if (suite === "explore") process.exitCode = await run("explore", ["tsx", "--tsconfig", "tsconfig.test.json", "tests/browser/explore-draft.ts"]);
     else {
       const grep = process.env.BROWSER_GREP;
-      // Composer tests take roughly as long as the remaining workflows once the
-      // smaller suites and Explorer are included with the composer.
+      // Three groups of about the same length, so none passes 20 minutes in CI. The composer
+      // group also has the smaller suites and Explorer, the chat group the component gallery.
       const customerQueue = "tests/browser/customer-queue.test.ts";
       // These run after the other suites: they add Projects of their own.
       const customerQuestions = "tests/browser/customer-questions.test.ts";
       const ownerSetup = "tests/browser/owner-setup.test.ts";
       const files = suite === "customer-queue" ? [customerQueue, customerQuestions] : [
-        ...(suite !== "workspace" ? [
+        ...(suite === "workflows" || suite === "chat" ? ["tests/browser/customer-chat.test.ts", "tests/browser/gallery.test.ts"] : []),
+        ...(suite === "workflows" || suite === "composer" ? [
           "tests/browser/workflows-composer.test.ts",
           "tests/browser/composer-sending.test.ts",
           "tests/browser/accessibility.test.ts",
           "tests/browser/routing.test.ts",
           "tests/browser/components.test.ts",
-          "tests/browser/gallery.test.ts",
           "tests/browser/first-screen.test.ts",
           "tests/browser/encoders.test.ts",
           "tests/browser/page-templates.test.ts",
@@ -82,9 +82,9 @@ async function main() {
           "tests/browser/page-worker.test.ts",
           "tests/browser/page-tools.test.ts",
         ] : []),
-        ...(suite !== "composer" ? ["tests/browser/workflows.test.ts", "tests/browser/staff-questions.test.ts", "tests/browser/closing.test.ts", "tests/browser/again.test.ts", "tests/browser/chat-pictures.test.ts", "tests/browser/steps.test.ts", "tests/browser/ticket-key.test.ts", "tests/browser/line.test.ts", "tests/browser/line-notices.test.ts", "tests/browser/line-answers.test.ts", "tests/browser/line-team.test.ts", "tests/browser/monthly-report.test.ts", "tests/browser/ticket-pages.test.ts", customerQueue, customerQuestions, "tests/browser/app-look.test.ts", "tests/browser/staff-queue.test.ts", "tests/browser/planned.test.ts", ownerSetup] : []),
+        ...(suite === "workflows" || suite === "workspace" ? ["tests/browser/workflows.test.ts", "tests/browser/staff-questions.test.ts", "tests/browser/closing.test.ts", "tests/browser/again.test.ts", "tests/browser/chat-pictures.test.ts", "tests/browser/steps.test.ts", "tests/browser/ticket-key.test.ts", "tests/browser/line.test.ts", "tests/browser/line-notices.test.ts", "tests/browser/line-answers.test.ts", "tests/browser/line-team.test.ts", "tests/browser/monthly-report.test.ts", "tests/browser/ticket-pages.test.ts", customerQueue, customerQuestions, "tests/browser/app-look.test.ts", "tests/browser/staff-queue.test.ts", "tests/browser/planned.test.ts", ownerSetup] : []),
         // Before/after screenshots of real routes run only when a label is given.
-        ...(suite !== "workspace" && process.env.EVIDENCE_LABEL ? ["tests/browser/evidence.test.ts"] : []),
+        ...(suite !== "workspace" && suite !== "chat" && process.env.EVIDENCE_LABEL ? ["tests/browser/evidence.test.ts"] : []),
       ];
       const workflows = await run("workflows", ["tsx", "--tsconfig", "tsconfig.test.json", "--test", "--test-concurrency=1",
         ...(grep ? [`--test-name-pattern=${grep}`] : []), ...files]);

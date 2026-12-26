@@ -1,5 +1,6 @@
 import type { Config } from "tailwindcss";
 import animate from "tailwindcss-animate";
+import plugin from "tailwindcss/plugin";
 
 export default {
   darkMode: ["class"],
@@ -45,5 +46,11 @@ export default {
       },
     },
   },
-  plugins: [animate],
+  plugins: [animate,
+    // The same test as the compact sizes in src/index.css and COMPUTER in src/lib/use-media-query.ts: a wide window and a mouse.
+    // `finger:` is every other screen.
+    plugin(({ addVariant }) => {
+      addVariant("computer", "@media (min-width: 768px) and (pointer: fine)");
+      addVariant("finger", "@media not all and (min-width: 768px) and (pointer: fine)");
+    })],
 } satisfies Config;

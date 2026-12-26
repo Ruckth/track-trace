@@ -19,7 +19,8 @@ const SIGN_IN_BYTES = 243_300;
 const CUSTOMER_WORKSPACE_BYTES = 77_200;
 const STAFF_WORKSPACE_BYTES = 110_500;
 // What a customer's first issue adds to the list: the chat and everything around it.
-const OPEN_ISSUE_BYTES = 64_400;
+// The two sides, days, folding, links, progress lines and sliding are part of the first thing it shows (+2.7 KB).
+const OPEN_ISSUE_BYTES = 67_500;
 
 const root = path.resolve(import.meta.dirname, "..");
 const files = new Map<string, Uint8Array>();
@@ -72,7 +73,7 @@ test("the first load of each screen stays within its budget", async () => {
   const never = (names: Set<string>, screen: string, patterns: RegExp[]) => {
     for (const pattern of patterns) assert.deepEqual(sources(names).filter(source => pattern.test(source)), [], `${screen} loads ${pattern}`);
   };
-  const onOpen = [/ticket-detail-content/, /answer-view/, /ticket-conversation/, /ticket-reply-form/, /node_modules\/image-size\//];
+  const onOpen = [/ticket-detail-content/, /answer-view/, /ticket-conversation/, /ticket-reply-form/, /src\/features\/tickets\/chat\//, /node_modules\/image-size\//];
   // Image sizes are read in the upload worker; opening a Ticket only needs the limit.
   never(issue, "Ticket detail", [/node_modules\/image-size\//]);
   // It runs before everything else, so the words, the router and the shared controls wait for the app.
