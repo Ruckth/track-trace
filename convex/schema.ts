@@ -7,6 +7,7 @@ import { lineNewsTables } from "./line_news_schema";
 import { lineNoticeTables } from "./line_notice_schema";
 import { closingTables } from "./closing_schema";
 import { lineStoryTables } from "./line_story_schema";
+import { customerReportTables } from "./customer_report_schema";
 
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
@@ -113,7 +114,7 @@ const ticketEventAction = v.union(
 );
 
 const replyEvent = v.union(v.literal("reply"), v.literal("answers"), v.literal("fixed"), v.literal("not_fixed"));
-export const nudgeKind = v.union(v.literal("due_tomorrow"), v.literal("due_today"), v.literal("quiet"), v.literal("asked_when"), v.literal("news_late"));
+export const nudgeKind = v.union(v.literal("due_tomorrow"), v.literal("due_today"), v.literal("quiet"), v.literal("asked_when"), v.literal("news_late"), v.literal("reports_ready"));
 
 const ticketStateValidator = v.object({
   title: v.string(),
@@ -173,6 +174,7 @@ export default defineSchema({
   ...lineNoticeTables,
   ...closingTables,
   ...lineStoryTables,
+  ...customerReportTables,
   ...askTables,
 
   projectIntakeStaff: defineTable({
@@ -187,8 +189,9 @@ export default defineSchema({
   }).index("by_project_staff", ["projectId", "staffId"]),
   staffInbox: defineTable({
     projectId: v.id("projects"), staffId: v.string(),
-    // A reminder about something else than a Ticket names that instead: the notice whose news is late.
-    ticketId: v.optional(v.id("tickets")), noticeId: v.optional(v.id("lineNotices")),
+    // A reminder about something else than a Ticket names that instead: the notice whose news is late,
+    // or the month whose reports wait to be sent.
+    ticketId: v.optional(v.id("tickets")), noticeId: v.optional(v.id("lineNotices")), reportMonth: v.optional(v.number()),
     category: v.union(v.literal("intake"), v.literal("assignment"), v.literal("reply"), v.literal("nudge")),
     // Set on `reply` items only.
     event: v.optional(replyEvent),
@@ -203,7 +206,8 @@ export default defineSchema({
     // Pilot epoch and preference generation at insertion; the epoch is absent outside a pilot.
     pilotEpoch: v.optional(v.string()), preferenceGeneration: v.number(),
   }).index("by_recipient", ["projectId", "staffId"]).index("by_ticket", ["ticketId"])
-    .index("by_recipient_read", ["projectId", "staffId", "readAt"]).index("by_notice", ["noticeId"]),
+    .index("by_recipient_read", ["projectId", "staffId", "readAt"]).index("by_notice", ["noticeId"])
+    .index("by_report", ["projectId", "reportMonth"]),
   customerInbox: defineTable({
     customerId: v.id("customers"), memberId: v.id("projectMembers"),
     projectId: v.id("projects"), ticketId: v.id("tickets"),

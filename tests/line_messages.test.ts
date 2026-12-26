@@ -93,7 +93,9 @@ test("a status keeps quiet from nine at night to eight in the morning in Bangkok
 });
 
 test("customers read about issues, in their own language", () => {
-  const words = (texts: object) => Object.values(texts).map(text => typeof text === "function" ? text(2) as string : text as string);
+  // The monthly page is the one thing called a report.
+  const words = (texts: object) => Object.entries(texts).filter(([key]) => key !== "reportReady")
+    .map(([, text]) => typeof text === "function" ? text(2) as string : text as string);
   for (const text of [...words(lineTexts.en), ...words(lineTexts.th)]) assert.doesNotMatch(text, /ticket|feedback|\breports?\b|\bcards?\b/i);
   for (const text of words(lineTexts.th)) assert.match(text, /[ก-๙]/);
   assert.equal(lineStatus("acknowledged"), lineStatus("in_progress"));

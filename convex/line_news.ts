@@ -45,8 +45,8 @@ export const claim = internalJobMutation({
     const visible = talking?.chat.joinedAt === row.joinedAt && (await Promise.all(row.ticketIds.map(async id =>
       chatMaySee(talking.chat, await chatLink(ctx, id), await ctx.db.get(id))))).every(Boolean);
     // Only a push has a key that keeps LINE from posting it twice, so an answer is tried once.
-    // News for many groups is news: a group that switched it off meanwhile gets none.
-    const off = row.noticeChatId !== undefined && talking?.chat.notify === "off";
+    // News for many groups and a ready report are news: a chat that switched it off meanwhile gets none.
+    const off = (row.noticeChatId !== undefined || row.reportId !== undefined) && talking?.chat.notify === "off";
     const over = await newsOver(ctx, row);
     if (!talking || !visible || off || over || row.expiresAt <= now || row.attempt > againMs.length || (row.replyToken && uncertain)) {
       const state = uncertain ? "unknown" as const : "suppressed" as const;

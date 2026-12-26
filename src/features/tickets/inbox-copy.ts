@@ -7,7 +7,9 @@ const en = {
   quiet: "Quiet for 3 workdays · send them an update",
   askedWhen: "Asked “when?” in LINE · set a day",
   newsLate: (time: string) => `Next news was promised for ${time} · Write to groups`,
-  setting: "Receive reminders about ready days, quiet Tickets and late news",
+  reports: (month: string, customers: number) => `${month} reports, ${customers} ${customers === 1 ? "customer" : "customers"}`,
+  sendReports: "Read them and send",
+  setting: "Receive reminders about ready days, quiet Tickets, late news and monthly reports",
 };
 
 const th: typeof en = {
@@ -16,7 +18,9 @@ const th: typeof en = {
   quiet: "เงียบมา 3 วันทำการ · ส่งข่าวให้ลูกค้า",
   askedWhen: "มีคนถามใน LINE ว่าเสร็จเมื่อไร · กำหนดวัน",
   newsLate: time => `สัญญาจะแจ้งอีกครั้ง ${time} น. · เขียนถึงกลุ่ม`,
-  setting: "รับการเตือนเรื่องวันกำหนดเสร็จ Ticket ที่เงียบ และข่าวที่เลยเวลา",
+  reports: (month, customers) => `สรุปประจำเดือน${month} ${customers} ลูกค้า`,
+  sendReports: "อ่านแล้วกดส่ง",
+  setting: "รับการเตือนเรื่องวันกำหนดเสร็จ Ticket ที่เงียบ ข่าวที่เลยเวลา และสรุปประจำเดือน",
 };
 
 export const inboxCopy = { en, th };

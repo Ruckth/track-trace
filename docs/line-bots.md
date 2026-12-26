@@ -90,6 +90,18 @@ One piece of news for many chats of a Project, such as “Card payments are slow
 - One push per chat through `lineDeliveries`, each with its own retry key. A chat that failed does not stop the others. **Try again** is offered for 24 hours, and only where LINE surely posted nothing. A push that got no answer shows as **May not have arrived**.
 - The words are erased 30 days after they were last sent. The row with each chat’s outcome is deleted after a year.
 
+## Monthly report
+
+One page per customer and Project for the month before: what was fixed and what is still open, made to be printed or saved as PDF. It uses no AI. The rules are in `convex/domain/customer_reports.ts`, the functions in `convex/customer_reports.ts`.
+
+- An hourly job writes the drafts from 9:00 Bangkok on the first workday of a month (Monday to Friday; the app knows no holidays), for each customer of a Project with at least one issue fixed that month. A draft that exists is not written again. A month whose first workday passes with the job not running gets no drafts.
+- Months are calendar months in Bangkok. **Fixed:** closed in the month and still closed when the draft is made. **Open:** not resolved at the end of the month’s last day. **Usual fix time:** the middle time from opened to fixed, in days, or hours under one day. Restricted and archived Tickets are in no number and no list. A customer’s newest 1,000 Tickets in a Project are read, and the lists keep 200 fixed and 100 open.
+- The numbers, the list and two plain lines in Thai and English are saved with the draft and do not change with the Tickets. Staff can change the lines, **Make again** (which also resets the lines) or **Skip**.
+- The intake team gets one inbox line with the number of customers that wait. It opens the drafts, which are also under **Manage Project**, **Monthly reports**. With nobody on intake, nobody is told.
+- **Send all** and **Send** wait 10 seconds with **Undo**. Then the customer has the page in the app, under their list. It needs sign-in and only its own customer opens it.
+- Each approved chat of that customer with news on gets one message: “Your January report is ready”, the three numbers and **Open**. From 21:00 it waits until 8:00. Nothing goes while `LINE_TALK_ENABLED` is off. It goes through `lineDeliveries` with its own retry key.
+- A Ticket that is deleted leaves the saved lists; the numbers stay. The app has no way to delete a customer, so no report is deleted that way.
+
 ## LINE Ticket assistant
 
 The assistant is off by default. It requires a legacy or disposable deployment, `LINE_AI_ENABLED=true`, and the existing `LINE_SECRETS_KEY`. The named-account pilot keeps it unavailable. Use a test LINE channel and synthetic messages for verification.
