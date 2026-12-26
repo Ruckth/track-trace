@@ -176,6 +176,8 @@ async function askFor(id: Id<"tickets">, body: string) {
   const { version } = (await convex.query(api.tickets.getTicket, { token: staff(), id }))!;
   await convex.mutation(api.conversations.send, { token: staff(), id, body, requestId: crypto.randomUUID(), requestReply: true, expectedVersion: version });
 }
+/** Everything so far was read, so the chat opens at the newest message. */
+const read = (id: Id<"tickets">) => convex.mutation(api.inbox.markTicketRead, { token: alice(), ticketId: id });
 async function talk(id: Id<"tickets">, from: number, to: number) {
   for (let index = from; index <= to; index++) await say(index % 3 ? staff() : alice(), id, `Message ${index}. It has a few more words, so it takes two lines on a phone.`);
 }
@@ -185,6 +187,7 @@ test("customer: with many messages the box and what is asked stay in view, on a 
   await talk(id, 1, 23);
   await askFor(id, "Which printer is it?");
   await say(staff(), id, "The one at the counter, or the one in the kitchen?");
+  await read(id);
   const { context, page, errors } = await openChat("customer", id, phone);
   try {
     for (const viewport of [{ width: 390, height: 844 }, { width: 390, height: 450 }, { width: 640, height: 450 }]) {
@@ -209,6 +212,7 @@ test("customer: what is read stays where it is while the keyboard opens, message
   await talk(id, 1, 40);
   await say(staff(), id, Array.from({ length: 40 }, (_, index) => `Line ${index + 1} of a long text.`).join("\n"));
   await talk(id, 41, 52);
+  await read(id);
   const { context, page, errors } = await openChat("customer", id, phone);
   try {
     await chat(page).evaluate(element => { element.scrollTop = -60; });
@@ -343,6 +347,7 @@ test("customer: a quote opens the first of 60 messages, and one tap goes back to
   const first = (await convex.query(api.conversations.page, { token: alice(), id, paginationOpts: { numItems: 1, cursor: null } })).page[0]._id;
   await talk(id, 2, 59);
   await convex.mutation(api.conversations.send, { token: staff(), id, body: "About your first message", requestId: crypto.randomUUID(), inReplyTo: first, requestReply: false });
+  await read(id);
   const { context, page, errors } = await openChat("customer", id, { ...phone });
   try {
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -498,7 +503,7 @@ test("customer: an issue opens at the first of its new messages, and they count 
   const id = await makeIssue("News");
   await talk(id, 1, 26);
   // What the customer says makes everything before it old.
-  await convex.mutation(api.inbox.markTicketRead, { token: alice(), ticketId: id });
+  await read(id);
   await say(alice(), id, "What about today?");
   const long = (name: string) => `${name}. ${"A few more words about the printer, so that this one is long. ".repeat(6)}`;
   for (const name of ["News one", "News two", "News three", "News four"]) await say(staff(), id, long(name));
@@ -536,7 +541,7 @@ test("customer: an issue opens at the first of its new messages, and they count 
     assert.deepEqual(first.errors, []);
   } finally { await first.context.close(); }
   // From a link, further back than the first page.
-  await convex.mutation(api.inbox.markTicketRead, { token: alice(), ticketId: id });
+  await read(id);
   for (let index = 1; index <= 14; index++) await say(staff(), id, `Later ${index}. It has a few more words, so it takes two lines on a phone.`);
   const { context, page, errors } = await openChat("customer", id, phone);
   try {
