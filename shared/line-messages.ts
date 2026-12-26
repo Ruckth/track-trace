@@ -29,8 +29,19 @@ const enPlanned = {
   noDayNow: "No day is set right now.", noDay: "No day is set yet.", toldTeam: "I’ve told the team.",
   dayPassed: (day: string) => `It was planned for ${day}. No new day is set yet.`, listDay: (day: string) => `planned for ${day}`,
 };
+/** Catch me up, and replies to the bot. */
+const enStory = {
+  thisWeek: (days: string) => `This week, ${days}`, lastWeek: (days: string) => `Last week, ${days}`,
+  quietThisWeek: "No news for this week.", quietLastWeek: "No news for last week.",
+  added: "Added to this issue.",
+  writeNumber: "Which issue? Write its number too, or reply to that issue’s own message.",
+  openAgain: "This issue is closed. Open it again?", openYes: "Yes, open it", openNo: "No", staysClosed: "OK, it stays closed.",
+  started: "We started", asked: (title: string) => `We asked: ${title}`, askedSomething: "We asked a question",
+  answered: "Question answered", openedAgain: "Opened again",
+};
 const en = {
   ...enPlanned,
+  ...enStory,
   working: "We’re on it", waiting: "Your turn", sent: "Sent", done: "Fixed",
   isItFixed: "We fixed this. Does it work now?", fixedYes: "Yes, it works", fixedNo: "Not yet",
   yes: "Yes", no: "No", unsure: "Not sure",
@@ -39,7 +50,7 @@ const en = {
   saved: (label: string) => `Saved: ${label}`, thanks: "Thanks! This issue is closed.", keepGoing: "OK, we’ll keep working on it.",
   closed: "This question is closed.", answeredElsewhere: "This was already answered in the app.",
   openIssues: (count: number) => count === 1 ? "1 open issue" : `${count} open issues`, more: (count: number) => `${count} more`, none: "No open issues.",
-  hello: "Hi! Our team will approve this chat soon. Then news about your issues comes here.\n\nTo see what is open, tag me and write “status”.\n\nI read only messages that tag me, and files sent with them.",
+  hello: "Hi! Our team will approve this chat soon. Then news about your issues comes here.\n\nTo see what is open, tag me and write “status”.\n\nI read only messages that tag me or reply to me, and files sent with them.",
   // What we fixed
   problem: "Problem", changed: "Changed", todo: "For you to do", worksNow: "Does it work now?",
 };
@@ -49,8 +60,18 @@ const thPlanned: typeof enPlanned = {
   noDayNow: "ตอนนี้ยังไม่มีกำหนดวันเสร็จ", noDay: "ยังไม่ได้กำหนดวันเสร็จ", toldTeam: "แจ้งทีมแล้ว",
   dayPassed: day => `เดิมกำหนดเสร็จ ${day} ยังไม่มีวันใหม่`, listDay: day => `กำหนดเสร็จ ${day}`,
 };
+const thStory: typeof enStory = {
+  thisWeek: days => `สัปดาห์นี้ ${days}`, lastWeek: days => `สัปดาห์ที่แล้ว ${days}`,
+  quietThisWeek: "สัปดาห์นี้ยังไม่มีความคืบหน้า", quietLastWeek: "สัปดาห์ที่แล้วไม่มีความคืบหน้า",
+  added: "เพิ่มลงในเรื่องนี้แล้ว",
+  writeNumber: "เรื่องไหน พิมพ์เลขเรื่องมาด้วย หรือตอบกลับข้อความของเรื่องนั้น",
+  openAgain: "เรื่องนี้ปิดแล้ว จะเปิดใหม่ไหม", openYes: "เปิดใหม่", openNo: "ไม่ต้อง", staysClosed: "รับทราบ ยังปิดเรื่องไว้",
+  started: "ทีมเริ่มดูแล", asked: title => `ทีมถาม: ${title}`, askedSomething: "ทีมส่งคำถามมา",
+  answered: "ตอบคำถามแล้ว", openedAgain: "เปิดเรื่องอีกครั้ง",
+};
 const th: typeof en = {
   ...thPlanned,
+  ...thStory,
   working: "ทีมกำลังดูแล", waiting: "รอคุณตอบ", sent: "ส่งแล้ว", done: "แก้ไขแล้ว",
   isItFixed: "ทีมแก้ไขแล้ว ใช้ได้แล้วไหม", fixedYes: "ได้แล้ว", fixedNo: "ยังไม่ได้",
   yes: "ใช่", no: "ไม่ใช่", unsure: "ไม่แน่ใจ",
@@ -59,7 +80,7 @@ const th: typeof en = {
   saved: label => `บันทึกคำตอบแล้ว: ${label}`, thanks: "ขอบคุณ ปิดเรื่องนี้แล้ว", keepGoing: "รับทราบ ทีมจะดูต่อให้",
   closed: "คำถามนี้ปิดแล้ว", answeredElsewhere: "คำถามนี้มีคนตอบในแอปแล้ว",
   openIssues: count => `ยังไม่เสร็จ ${count} เรื่อง`, more: count => `อีก ${count} เรื่อง`, none: "ไม่มีเรื่องค้าง",
-  hello: "สวัสดี ทีมงานจะอนุมัติแชตนี้เร็ว ๆ นี้ จากนั้นข่าวของเรื่องที่แจ้งจะมาที่นี่\n\nถ้าอยากดูเรื่องที่ยังไม่เสร็จ ให้แท็กบอตแล้วพิมพ์ “สถานะ”\n\nบอตอ่านเฉพาะข้อความที่แท็กถึงบอต และไฟล์ที่ส่งมาด้วยกัน",
+  hello: "สวัสดี ทีมงานจะอนุมัติแชตนี้เร็ว ๆ นี้ จากนั้นข่าวของเรื่องที่แจ้งจะมาที่นี่\n\nถ้าอยากดูเรื่องที่ยังไม่เสร็จ ให้แท็กบอตแล้วพิมพ์ “สถานะ”\n\nบอตอ่านเฉพาะข้อความที่แท็กถึงบอตหรือตอบกลับบอต และไฟล์ที่ส่งมาด้วยกัน",
   // What we fixed
   problem: "ปัญหา", changed: "สิ่งที่แก้", todo: "สิ่งที่คุณต้องทำ", worksNow: "ใช้ได้แล้วไหม",
 };
@@ -94,15 +115,19 @@ const bubble = (altText: string, contents: Part[]): LineMessage =>
   ({ type: "flex", altText: cut(altText, ALT_TEXT), contents: { type: "bubble", body: { type: "box", layout: "vertical", contents } } });
 
 /** What a button sends back. The server checks that the chat may use it. */
-export type LineTap = { kind: "ask"; id: string; version: number; choice: string } | { kind: "fixed"; id: string; fixed: boolean };
-const tapData = (tap: LineTap) => tap.kind === "ask" ? `1|ask|${tap.id}|${tap.version}|${tap.choice}` : `1|fixed|${tap.id}|${tap.fixed ? "yes" : "no"}`;
+export type LineTap = { kind: "ask"; id: string; version: number; choice: string } | { kind: "fixed"; id: string; fixed: boolean }
+  | { kind: "reopen"; id: string; open: boolean };
+const tapData = (tap: LineTap) => tap.kind === "ask" ? `1|ask|${tap.id}|${tap.version}|${tap.choice}`
+  : `1|${tap.kind}|${tap.id}|${(tap.kind === "fixed" ? tap.fixed : tap.open) ? "yes" : "no"}`;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function readTap(data: string): LineTap | undefined {
   const [version, kind, id, ...rest] = data.split("|");
   if (version !== "1" || !ID.test(id ?? "")) return undefined;
   if (kind === "ask" && rest.length === 2 && /^\d{1,15}$/.test(rest[0]) && ID.test(rest[1])) return { kind, id, version: Number(rest[0]), choice: rest[1] };
-  if (kind === "fixed" && rest.length === 1 && (rest[0] === "yes" || rest[0] === "no")) return { kind, id, fixed: rest[0] === "yes" };
+  if ((kind === "fixed" || kind === "reopen") && rest.length === 1 && (rest[0] === "yes" || rest[0] === "no")) {
+    return kind === "fixed" ? { kind, id, fixed: rest[0] === "yes" } : { kind, id, open: rest[0] === "yes" };
+  }
   return undefined;
 }
 
@@ -185,23 +210,79 @@ const whenWords = new Set([
   "วันไหน", "ได้วันไหน", "จะได้วันไหน", "ได้เมื่อไร", "ได้เมื่อไหร่", "จะได้เมื่อไร", "จะได้เมื่อไหร่", "เมื่อไรได้", "เมื่อไหร่ได้", "เมื่อไรจะได้", "เมื่อไหร่จะได้",
   "เมื่อไร", "เมื่อไหร่", "เสร็จเมื่อไร", "เสร็จเมื่อไหร่", "จะเสร็จเมื่อไร", "จะเสร็จเมื่อไหร่", "เมื่อไรเสร็จ", "เมื่อไหร่เสร็จ", "เมื่อไรจะเสร็จ", "เมื่อไหร่จะเสร็จ", "เสร็จวันไหน", "จะเสร็จวันไหน",
 ]);
-/**
- * Somebody asks the bot when it is ready, about one issue or all of them.
- * `reference` is the number as written, upper case: `POS-7`.
- */
-export function asksWhen(text: string): { reference?: string } | undefined {
-  const references = text.match(/(?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9]{1,9}-\d{1,9}(?!\d)/g) ?? [];
+/** Issue numbers as somebody wrote them: `POS-7`. */
+export const writtenReferences = (text: string): string[] => text.match(/(?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9]{1,9}-\d{1,9}(?!\d)/g) ?? [];
+/** One of these fixed requests, about one issue or none. `reference` is the number as written, upper case. */
+function request(text: string, known: Set<string>): { reference?: string } | undefined {
+  const references = writtenReferences(text);
   if (references.length > 1) return undefined;
   const [written] = references;
   let words = plain(written ? text.replace(written, " ") : text);
   // Politeness at the end asks nothing else.
   words = words.replace(/(\s*(ครับ|คะ|ค่ะ|คับ|จ้า|นะ))+$/, "").replace(/ (please|pls)$/, "");
-  return whenWords.has(words.trim()) ? written ? { reference: written.toUpperCase() } : {} : undefined;
+  return known.has(words.trim()) ? written ? { reference: written.toUpperCase() } : {} : undefined;
 }
+/** Somebody asks the bot when it is ready, about one issue or all of them. */
+export const asksWhen = (text: string) => request(text, whenWords);
 
 const HOUR = 3_600_000, BANGKOK = 7 * HOUR;
 /** Nobody hears a status at night: from 21:00 to 8:00 in Bangkok it waits for the morning. */
 export function awakeAt(time: number) {
   const local = time + BANGKOK, day = Math.floor(local / (24 * HOUR)) * 24 * HOUR, hour = (local - day) / HOUR;
   return hour < 8 ? day + 8 * HOUR - BANGKOK : hour >= 21 ? day + 32 * HOUR - BANGKOK : time;
+}
+
+// Catch me up, and replies to the bot
+
+const storyWords = new Set(["what happened", "เกิดอะไรขึ้น", "ถึงไหนแล้ว"]);
+/** Somebody asks what happened to one issue. */
+export const asksStory = (text: string) => request(text, storyWords);
+const thisWeek = new Set(["this week", "สัปดาห์นี้", "อาทิตย์นี้"]), lastWeek = new Set(["last week", "สัปดาห์ที่แล้ว", "อาทิตย์ที่แล้ว"]);
+/** Somebody asks what happened this week or last week. */
+export function asksWeek(text: string) {
+  if (writtenReferences(text).length) return undefined;
+  return request(text, thisWeek) ? "this" as const : request(text, lastWeek) ? "last" as const : undefined;
+}
+/** Words that mean the list only when the bot is tagged. As a reply to a message they are about its issue. */
+export const looseWords = (text: string) => ["", "open", "list", "help"].includes(plain(text));
+
+/** At most this many issues stand under one heading of a week. */
+export const WEEK_LIST = 10;
+/** `days`: the week in words. `line`: what was changed. `day`: the planned day in words. */
+export function weekMessage(texts: LineTexts, week: {
+  last: boolean; days: string; fixed: (Issue & { line?: string })[]; working: (Issue & { day?: string })[]; waiting: Issue[];
+}): LineMessage {
+  const { last, days, fixed, working, waiting } = week;
+  if (!fixed.length && !working.length && !waiting.length) return textMessage(last ? texts.quietLastWeek : texts.quietThisWeek);
+  const part = <T extends Issue>(name: string, issues: T[], line: (issue: T) => string) => issues.length
+    ? [[name, ...issues.slice(0, WEEK_LIST).map(line), ...(issues.length > WEEK_LIST ? [texts.more(issues.length - WEEK_LIST)] : [])].join("\n")] : [];
+  return textMessage([
+    (last ? texts.lastWeek : texts.thisWeek)(days),
+    ...part(texts.done, fixed, issue => `${heading(issue)}${issue.line ? `\n– ${cut(issue.line, 100)}` : ""}`),
+    ...part(texts.working, working, issue => `${heading(issue)}${issue.day ? ` · ${texts.listDay(issue.day)}` : ""}`),
+    ...part(texts.waiting, waiting, heading),
+  ].join("\n\n"));
+}
+
+/** A story is no longer than this, not counting its heading. */
+export const STORY_LINES = 12;
+/** The dated facts about one issue, oldest first. What does not fit is left out from the old end. */
+export function storyMessage(issue: Issue, facts: { day: string; lines: string[] }[]): LineMessage {
+  const head = heading(issue), kept: string[] = [];
+  let lines = 0, length = head.length;
+  for (const fact of [...facts].reverse()) {
+    const text = `${fact.day} · ${fact.lines.join("\n")}`;
+    lines += fact.lines.length;
+    length += text.length + 1;
+    if (kept.length && (lines > STORY_LINES || length > LINE_TEXT)) break;
+    kept.unshift(text);
+  }
+  return textMessage([head, ...kept].join("\n"));
+}
+
+/** Asked when somebody adds words to a closed issue. The words stay on the server; `id` names them. */
+export function reopenMessage(texts: LineTexts, issue: Issue, id: string): LineMessage {
+  const tap = (open: boolean) => { const label = open ? texts.openYes : texts.openNo; return button(label, tapAction(issue, label, { kind: "reopen", id, open }), undefined, true); };
+  return bubble(`${issue.reference} · ${texts.openAgain}`, [small(heading(issue)), strong(texts.openAgain),
+    { type: "box", layout: "horizontal", spacing: "sm", margin: "md", contents: [tap(true), tap(false)] }]);
 }

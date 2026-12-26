@@ -76,3 +76,19 @@ test("an answer uses the reply token, and names and the monthly count come from 
   const unlimited = createLine("test-token", async url => Response.json(String(url).endsWith("/quota") ? { type: "none" } : { totalUsage: 5 }));
   assert.deepEqual(await unlimited.quota(), { used: 5 });
 });
+
+test("the IDs LINE gives the messages come back, in order, or not at all", async () => {
+  const messages = [{ type: "text" as const, text: "One" }, { type: "text" as const, text: "Two" }];
+  const both = { sentMessages: [{ id: "461230966842064897", quoteToken: "q" }, { id: "461230966842064898" }] };
+  const responses = [
+    Response.json(both), Response.json(both, { status: 409, headers: { "x-line-accepted-request-id": "accepted" } }),
+    // Without every ID there is nothing to tell which message is which.
+    Response.json({ sentMessages: [{ id: "461230966842064897" }, {}] }), Response.json({}),
+  ];
+  const line = createLine("test-token", async () => responses.shift()!);
+  const ids = { ids: ["461230966842064897", "461230966842064898"] };
+  assert.deepEqual(await line.replyMessages("token", messages), ids);
+  assert.deepEqual(await line.pushMessages("group-id", messages, "key"), ids);
+  assert.equal(await line.pushMessages("group-id", messages, "key"), "accepted");
+  assert.equal(await line.replyMessages("token", messages), "accepted");
+});

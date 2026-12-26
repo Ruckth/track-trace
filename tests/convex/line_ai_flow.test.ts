@@ -187,6 +187,20 @@ test("an approved reply counts as news to the chat only once LINE has taken it",
   expect((await link()).heardAt).toBeGreaterThan(1);
 });
 
+test("a reply to an approved answer will find its Ticket", async () => {
+  fake.push.mockResolvedValue({ ids: ["answer-1"] });
+  const f = await fixture();
+  await f.send([f.message("msg-1", "@POS Help Printer offline")]);
+  await f.runJobs(LINE_AI_FILE_WINDOW_MS + 1);
+  const [draft] = (await f.review()).drafts;
+  await f.t.mutation(api.line_ai_reviews.approve, {
+    token: f.token, draftId: draft._id, decision: { type: "create", title: "Printer offline", description: "Register 2", reply: draft.replies.create },
+  });
+  await f.runJobs();
+  const [{ _id: ticketId }] = await f.tickets();
+  expect(await f.t.run(({ db }) => db.query("lineSent").collect())).toMatchObject([{ chatId: f.chatId, messageId: "answer-1", ticketId }]);
+});
+
 test("a stale enrollment suppresses its queued reply and the Ticket stays committed", async () => {
   const f = await fixture();
   await f.send([f.message("msg-1", "@POS Help Printer offline")]);

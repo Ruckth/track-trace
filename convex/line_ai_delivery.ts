@@ -1,9 +1,10 @@
-import { v, type Infer } from "convex/values";
+import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import { createLine } from "./adapters/line";
+import { createLine, type LineSent } from "./adapters/line";
 import { currentReplyDestination, replyAttempts } from "./domain/line_ai_review";
 import { lineAiReleaseEnabled } from "./domain/line_ai_settings";
 import { chatHeard } from "./domain/line_news";
+import { recordSent, sentIds, sentResult } from "./domain/line_sent";
 import { internalJobAction, internalJobMutation, internalJobQuery } from "./functions";
 import { lineAiReplyResult } from "./line_ai_review_schema";
 import { openLineSecret } from "./line_crypto";
@@ -61,8 +62,8 @@ export const authorize = internalJobQuery({
 
 export const finish = internalJobMutation({
   name: "line_ai_delivery:finish",
-  args: { ...lease, result: v.union(lineAiReplyResult, v.literal("suppressed")) },
-  handler: async (ctx, { replyId, leaseId, result }) => {
+  args: { ...lease, result: v.union(lineAiReplyResult, v.literal("suppressed")), ids: v.optional(v.array(v.string())) },
+  handler: async (ctx, { replyId, leaseId, result, ids }) => {
     const row = await ctx.db.get(replyId);
     if (!row || row.state !== "pending" || row.leaseId !== leaseId) return;
     const now = Date.now();
@@ -75,7 +76,11 @@ export const finish = internalJobMutation({
       ...(retryable ? {} : { text: undefined, eraseTextAt: undefined }),
     });
     // Only now has the chat heard from the team.
-    if (state === "accepted" && row.ticketId) await chatHeard(ctx, row.chatId, [row.ticketId]);
+    if (state === "accepted" && row.ticketId) {
+      await chatHeard(ctx, row.chatId, [row.ticketId]);
+      // A reply to it is a message on this Ticket.
+      if (ids) await recordSent(ctx, row, ids, () => [row.ticketId!]);
+    }
   },
 });
 
@@ -85,16 +90,17 @@ export const send = internalJobAction({
     const job = await ctx.runMutation(internal.line_ai_delivery.claim, { replyId });
     if (!job) return;
     const { leaseId, tokenCipher, retryKey, to, text } = job;
-    let result: Infer<typeof lineAiReplyResult> | "suppressed" = "suppressed";
+    let sent: LineSent | "suppressed" = "suppressed";
     try {
       const line = createLine(await openLineSecret(tokenCipher));
       if (await ctx.runQuery(internal.line_ai_delivery.authorize, { replyId, leaseId, tokenCipher })) {
-        result = await line.push(to, text, retryKey);
+        sent = await line.push(to, text, retryKey);
       }
     } catch {
       // A credential error or an interrupted authorization cannot prove delivery.
-      result = "unknown";
+      sent = "unknown";
     }
-    await ctx.runMutation(internal.line_ai_delivery.finish, { replyId, leaseId, result });
+    const result = sent === "suppressed" ? sent : sentResult(sent), ids = sent === "suppressed" ? undefined : sentIds(sent);
+    await ctx.runMutation(internal.line_ai_delivery.finish, { replyId, leaseId, result, ...(ids ? { ids } : {}) });
   },
 });

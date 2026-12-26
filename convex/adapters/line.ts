@@ -5,18 +5,24 @@ type Profile = { displayName: string; pictureUrl?: string };
 type BotInfo = Profile & { userId: string; basicId: string };
 type WebhookTest = { success: boolean; statusCode?: number; reason?: string };
 type PushResult = "accepted" | "unknown" | "rejected" | "limited";
+/** What became of a send. When LINE took the messages and named each, their IDs stand for "accepted". */
+export type LineSent = PushResult | { ids: string[] };
 const maxContentBytes = 8 * 1024 * 1024;
 
 export const localLineFixtureToken = "local-line-fixture-token";
 
-const fixtureTransport: typeof fetch = async (input) => {
+const fixtureTransport: typeof fetch = async (input, init) => {
   const path = new URL(String(input)).pathname;
   if (path.endsWith("/summary")) return Response.json({ groupName: "Fixture group" });
   if (path.endsWith("/count")) return Response.json({ count: 3 });
   if (path.endsWith("/quota/consumption")) return Response.json({ totalUsage: 12 });
   if (path.endsWith("/quota")) return Response.json({ type: "limited", value: 300 });
   if (path.includes("/profile/") || path.includes("/member/")) return Response.json({ displayName: "Fixture user" });
-  if (path.endsWith("/leave") || path.endsWith("/reply") || path.endsWith("/push")) return Response.json({});
+  if (path.endsWith("/leave")) return Response.json({});
+  if (path.endsWith("/reply") || path.endsWith("/push")) {
+    const { messages } = JSON.parse(String(init?.body)) as { messages: unknown[] };
+    return Response.json({ sentMessages: messages.map(() => ({ id: crypto.randomUUID() })) });
+  }
   return new Response(null, { status: 404 });
 };
 
@@ -53,11 +59,18 @@ export function createLine(token: string, transport: typeof fetch = fetch) {
     }
   }
 
+  /** The IDs LINE gave the messages, in their order. Without all of them there is nothing to remember. */
+  async function taken(response: Response): Promise<LineSent> {
+    const body = await response.json().catch(() => null) as { sentMessages?: { id?: unknown }[] } | null;
+    const ids = body?.sentMessages?.flatMap(({ id }) => typeof id === "string" && id.length > 0 && id.length <= 64 ? [id] : []);
+    return ids?.length && ids.length === body!.sentMessages!.length ? { ids } : "accepted";
+  }
+
   /** Whether LINE took the messages. Unknown: it may have, so only a call with a retry key may be made again. */
-  async function deliver(path: "message/reply" | "message/push", body: object, retryKey?: string): Promise<PushResult> {
+  async function deliver(path: "message/reply" | "message/push", body: object, retryKey?: string): Promise<LineSent> {
     try {
       const response = await send("api.line.me", path, "POST", body, retryKey);
-      if (response.ok || (response.status === 409 && response.headers.has("x-line-accepted-request-id"))) return "accepted";
+      if (response.ok || (response.status === 409 && response.headers.has("x-line-accepted-request-id"))) return await taken(response);
       if (response.status === 429) return "limited";
       return response.status >= 500 ? "unknown" : "rejected";
     } catch {

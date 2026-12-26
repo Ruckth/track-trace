@@ -15,7 +15,7 @@ export const act = internalJobMutation({
     if (!event || event.doneAt !== undefined) return;
     const personId = await actOnTalk(ctx, event), person = personId && await ctx.db.get(personId), now = Date.now();
     const unknown = !!person && !!event.senderCipher && (person.name === undefined || person.updatedAt < now - nameMs);
-    await ctx.db.patch(eventId, { doneAt: now, replyToken: undefined, ...(unknown ? {} : { senderCipher: undefined }) });
+    await ctx.db.patch(eventId, { doneAt: now, replyToken: undefined, words: undefined, ...(unknown ? {} : { senderCipher: undefined }) });
     if (unknown) await ctx.scheduler.runAfter(0, internal.line_talk.learnName, { eventId, personId: person._id });
   },
 });
@@ -48,5 +48,13 @@ export const learnName = internalJobAction({
       name = (await createLine(await openLineSecret(job.tokenCipher)).member(job.kind, job.lineChatId, await openLineSecret(job.senderCipher))).displayName;
     } catch { name = undefined; }
     await ctx.runMutation(internal.line_talk.nameLearned, { eventId, personId, name });
+  },
+});
+
+/** Words that waited a day for "Open it again?". */
+export const forget = internalJobMutation({
+  name: "line_talk:forget", args: { heldId: v.id("lineReopens") },
+  handler: async (ctx, { heldId }) => {
+    if (await ctx.db.get(heldId)) await ctx.db.patch(heldId, { words: undefined });
   },
 });

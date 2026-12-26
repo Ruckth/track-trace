@@ -82,14 +82,18 @@ export const accept = internalJobMutation({
       await ctx.scheduler.runAfter(45_000, internal.line_jobs.process, { eventId });
     }
     // A Project switched to capture has one intake writer; legacy AI still records unsend fences.
-    const aiEvents = assistantEvents && await captureProject(ctx, bot.projectId)
-      ? assistantEvents.filter(row => row.eventType === "unsend") : assistantEvents;
+    // Replies to the bot are its own, so this comes first: what it takes nobody else reads.
+    const taken = talkEvents?.length ? await acceptLineTalk(ctx, botId, talkEvents) : undefined;
+    const left = <T extends { eventType: string; messageId: string }>(rows: T[] | undefined) =>
+      taken?.size ? rows?.filter(row => row.eventType === "unsend" || !taken.has(row.messageId)) : rows;
+    const assistant = left(assistantEvents), captured = left(captureEvents);
+    const aiEvents = assistant && await captureProject(ctx, bot.projectId)
+      ? assistant.filter(row => row.eventType === "unsend") : assistant;
     if (aiEvents?.length) {
       await acceptLineAiEvents(ctx, { bot, events: aiEvents, now }, { onSchedule: scheduleLineAiIntake });
     }
-    if (captureEvents?.length) await acceptLineCaptureEvents(ctx, { bot, events: captureEvents, now });
+    if (captured?.length) await acceptLineCaptureEvents(ctx, { bot, events: captured, now });
     if (mediaEvents?.length) await ingestCaptureMediaEvents(ctx, { botId, events: mediaEvents });
-    if (talkEvents?.length) await acceptLineTalk(ctx, botId, talkEvents);
     return 200;
   },
 });
@@ -166,8 +170,8 @@ export async function receiveLineWebhook(ctx: ActionCtx, request: Request) {
   let talkEvents;
   try {
     talkEvents = await trimLineTalk(bot._id, body.events);
-    // The bot answers these itself, so nobody has to read them.
-    const answered = new Set(talkEvents.map(event => event.messageId));
+    // The bot answers these itself, so nobody has to read them. Whether a reply is one of them is settled with the database.
+    const answered = new Set(talkEvents.flatMap(event => event.ifOurs ? [] : event.messageId ?? []));
     const rest = body.events.filter(event => !(event?.type === "message" && answered.has(event.message?.id)));
     assistantEvents = await trimLineAiEvents(bot._id, rest);
     capture = await trimLineCaptureEvents(bot._id, rest);
