@@ -45,7 +45,7 @@ const enStory = {
 const enWords = {
   ownWords: "You can now write to me in your own words: tag me or reply to me. An AI sorts what is sent to me. I still read only messages that tag me or reply to me, and files sent with them.",
   ownWordsAlone: "You can now write to me in your own words. An AI sorts what you send me here.",
-  sentToTeam: "Sent to our team.", passed: "I’ve passed this to the team.",
+  sentToTeam: "Sent to our team.", passed: "I’ve passed this to the team.", notPassed: "I couldn’t pass this on. Please contact the team directly.",
   today: (day: string) => `Today, ${day}`, thisMonth: (days: string) => `This month, ${days}`,
   quietToday: "No news for today.", quietThisMonth: "No news for this month.",
 };
@@ -96,7 +96,7 @@ const thStory: typeof enStory = {
 const thWords: typeof enWords = {
   ownWords: "ต่อไปนี้พิมพ์ถึงบอตด้วยคำพูดของคุณเองได้ แท็กบอตหรือตอบกลับบอต จะมี AI ช่วยแยกข้อความที่ส่งถึงบอต บอตยังอ่านเฉพาะข้อความที่แท็กถึงบอตหรือตอบกลับบอต และไฟล์ที่ส่งมาด้วยกัน",
   ownWordsAlone: "ต่อไปนี้พิมพ์ถึงบอตด้วยคำพูดของคุณเองได้ จะมี AI ช่วยแยกข้อความที่คุณส่งมาที่นี่",
-  sentToTeam: "ส่งให้ทีมแล้ว", passed: "ส่งต่อให้ทีมแล้ว",
+  sentToTeam: "ส่งให้ทีมแล้ว", passed: "ส่งต่อให้ทีมแล้ว", notPassed: "ส่งต่อให้ทีมไม่ได้ กรุณาติดต่อทีมโดยตรง",
   today: day => `วันนี้ ${day}`, thisMonth: days => `เดือนนี้ ${days}`,
   quietToday: "วันนี้ยังไม่มีความคืบหน้า", quietThisMonth: "เดือนนี้ยังไม่มีความคืบหน้า",
 };

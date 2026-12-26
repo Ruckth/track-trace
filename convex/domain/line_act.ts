@@ -176,7 +176,7 @@ async function askAgreed(ctx: MutationCtx, talking: Talking, row: Intake, ticket
   const points = listed.map(point => point.replace(/[\s\p{Cc}]+/gu, " ").trim()).filter(Boolean);
   const { person } = await writer(ctx, chat, owner, row);
   const heldId = await hold(ctx, chat, { ticketId: ticket._id, messageId: row.messageId, points, digest: row.senderDigest ?? "unknown" });
-  await say(ctx, talking, row, { messages: [agreeMessage(lineTexts[bot.locale], issueOf(ticket), heldId, agreedPoints(points))], ticketIds: [ticket._id] });
+  await say(ctx, talking, row, { messages: [agreeMessage(lineTexts[bot.locale], issueOf(ticket), heldId, agreedPoints(points, ticket.projectKey))], ticketIds: [ticket._id] });
   return { did: "asked", personId: person._id };
 }
 

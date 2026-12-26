@@ -9,13 +9,18 @@ const WISHES = [
   "next week", "Done by the 3rd", "พรุ่งนี้", "อีกสองวัน", "ปลายเดือน", "จ่ายเงินสด", "Paid by 1/2", "เวลา ๓ ทุ่ม", "Ready in December",
 ];
 
+// What the audit found unmarked.
+WISHES.push(
+  "ห้าร้อย", "คิดเพิ่มสองพัน", "fifty extra", "ห้าร้อย บ.", "สอง บ.", "ภายในศุกร์", "ก่อนศุกร์", "เย็นนี้", "ส่งคืนนี้", "บ่ายสาม", "in May", "on Sat", "Sat is fine",
+  "by sun", "tmr", "พน.", "ก่อนสงกรานต์", "before Christmas", "Ready May-15", "pay total-500", "done at-5pm", "within-30", "OTHER-0001", "POS-15", "สามหมื่น", "สองล้าน", "สิบ", "ตอนเช้า",
+);
 const PLAIN = [
-  "Logo in blue", "โลโก้สีน้ำเงิน", "Print the table name in bold", "พิมพ์ชื่อโต๊ะตัวใหญ่", "Same as POS-0231", "Saturation higher", "A mayor button", "เปลี่ยนสีปุ่ม",
+  "Logo in blue", "We may add a logo", "ติดตั้งให้เรียบร้อย", "ความสัมพันธ์กับระบบเดิม", "Fix POS-0231 first", "โลโก้สีน้ำเงิน", "Print the table name in bold", "พิมพ์ชื่อโต๊ะตัวใหญ่", "Same as POS-0231", "Saturation higher", "A mayor button", "เปลี่ยนสีปุ่ม",
 ];
 
 test("a date, an amount or money makes a point a wish, in Thai and English", () => {
-  for (const point of WISHES) assert.equal(isWish(point), true, point);
-  for (const point of PLAIN) assert.equal(isWish(point), false, point);
+  for (const point of WISHES) assert.equal(isWish(point, "POS"), true, point);
+  for (const point of PLAIN) assert.equal(isWish(point, "POS"), false, point);
 });
 
 test("get says how often an issue came back, what was done last time and what was agreed", () => {

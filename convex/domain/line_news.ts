@@ -73,8 +73,9 @@ export async function queueLineNews(ctx: MutationCtx, ticket: Doc<"tickets">, ne
     : news.kind === "unagreed" ? `unagreed:${news.agreementId}`
     : news.kind === "ask" ? `ask:${news.ask._id}:${news.ask.sentAt}` : `reminder:${news.ask._id}:${news.ask.remindedAt}`;
   const row = await ctx.db.query("lineNews").withIndex("by_chat_key", q => q.eq("chatId", chat._id).eq("joinedAt", chat.joinedAt).eq("key", key)).unique();
-  // A question that is open again after an Undo is no news to a chat that has it.
-  if (row && (row.state === "waiting" || (row.state === "sent" && !current))) return;
+  // A question that is open again after an Undo is no news to a chat that has it. Taken back once more while
+  // it still waits, an agreement gets the whole time for Undo again.
+  if (row && ((row.state === "waiting" && kind !== "unagreed") || (row.state === "sent" && !current))) return;
   // Taking an agreement back waits as a status does, so that Undo sends nothing.
   const dueAt = current || kind === "unagreed" ? awakeAt(now + STATUS_WAIT_MS) : now + WORDS_WAIT_MS;
   const fresh = { state: "waiting" as const, dueAt, updatedAt: now };

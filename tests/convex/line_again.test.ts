@@ -68,9 +68,12 @@ test("Yes opens it again as Not yet does, marked as come back, with last time's 
   expect(read).toMatchObject({ again: 1, lastTime: LINES });
   await expectErased(f);
   // Fixed once more, it is not come back a second time until it is opened again.
-  await change(f, f.id, "done");
+  await change(f, f.id, "done", LINES);
   expect(await f.ticket(f.id)).toMatchObject({ cameBack: 1 });
   expect(await f.t.query(api.closings.lastTime, { token: TOKEN.owner, ticketId: f.id })).toBeNull();
+  const [fixed] = await f.t.query(api.agent.read, { token: TOKEN.owner, refs: ["POS-0001"] });
+  expect(fixed).toMatchObject({ again: 1 });
+  expect(fixed).not.toHaveProperty("lastTime");
   await change(f, f.id, "in_progress");
   expect(await f.ticket(f.id)).toMatchObject({ cameBack: 2 });
 });
@@ -132,6 +135,117 @@ test.each<[string, object, "LINE_AI_ACT_DAILY_ISSUES" | "LINE_AI_ACT_CREATE_OFF"
   expect(page.page).toMatchObject([{ state: "review", text: WORDS, warning }]);
 });
 
+test.each<[string, string, string | null]>([
+  // 100 characters as a person counts them, 101 as a Ticket does.
+  ["a long Thai message with one emoji", `${"ก".repeat(99)}🙂`, null],
+  ["a title of emojis from the AI", WORDS, "🙂".repeat(60)],
+])("No opens an issue for %s, with a title a Ticket takes", async (_name, words, title) => {
+  const f = await asked({}, words, title);
+  await f.tap(f.no);
+  const made = (await f.all()).tickets[1];
+  expect(made.description).toBe(words);
+  expect(made.title.length).toBeLessThanOrEqual(100);
+  expect(made.title).toMatch(title === null ? /^ก+…$/ : /^(🙂)+…$/u);
+  expect(said(f)).toContain(texts.sentToTeam);
+});
+
+test("a new problem with a long title of emojis is opened too", async () => {
+  const f = await setup();
+  f.says({ intent: "report", title: "🙂".repeat(60) });
+  await f.write("The printer is broken");
+  const [made] = (await f.all()).tickets;
+  expect(made.title).toMatch(/^(🙂)+…$/u);
+  expect(made.title.length).toBeLessThanOrEqual(100);
+});
+
+const updateChat = async (f: Fixture, settings: { ownerCustomerId?: Id<"customers">; allowCreate: boolean }) => {
+  await f.t.mutation(api.line.updateChat, { token: TOKEN.owner, chatId: f.chatId, joinedAt: f.joinedAt, approve: false, notify: "own", ...settings });
+};
+const connectAgain = async (f: Fixture) => {
+  for (const enabled of [false, true]) await f.t.mutation(api.line.updateBot, { token: TOKEN.owner, botId: f.botId, enabled });
+};
+
+test.each<[string, (f: Fixture) => Promise<unknown>, boolean]>([
+  ["the Ticket owner is taken off the chat", f => updateChat(f, { allowCreate: true }), true],
+  ["new issues are switched off for the chat", f => updateChat(f, { ownerCustomerId: f.customerId, allowCreate: false }), true],
+  ["the assistant is switched off", f => f.turn(false), false],
+  ["the bot is connected again", connectAgain, false],
+  ["the bot is connected again and the assistant turned on", async f => { await connectAgain(f); await f.turn(true, true); await f.wait(); }, true],
+  ["a new issue is not allowed and the assistant was turned off and on", async f => {
+    await updateChat(f, { ownerCustomerId: f.customerId, allowCreate: false });
+    await f.turn(false);
+    await f.turn(true, true);
+    await f.wait();
+  }, true],
+])("No after %s says passed only when staff can see the words", async (_name, make, visible) => {
+  const f = await asked();
+  await make(f);
+  // With an owner and leave to create, a new issue is simply opened.
+  if (_name.includes("assistant") || _name.includes("connected")) await f.t.run(({ db }) => db.patch(f.chatId, { allowCreate: false }));
+  await f.tap(f.no);
+  expect((await f.all()).tickets).toHaveLength(1);
+  expect(said(f)).toBe(visible ? texts.passed : texts.notPassed);
+  expect((await f.review()).map(row => row.state === "review" && row.text)).toEqual(visible ? [WORDS] : []);
+  await expectErased(f);
+});
+
+test("words handed to staff late in the day wait the whole time from then", async () => {
+  const f = await asked();
+  await f.wait(23 * HOUR);
+  await f.wait();
+  await updateChat(f, { ownerCustomerId: f.customerId, allowCreate: false });
+  await f.tap(f.no);
+  const { drafts, intakes } = await f.all();
+  expect(drafts.at(-1)!.expiresAt - Date.now()).toBeGreaterThan(6 * DAY);
+  expect(intakes.at(-1)!.expiresAt).toBe(drafts.at(-1)!.expiresAt);
+  await f.wait(2 * DAY);
+  await f.wait();
+  expect(await f.review()).toMatchObject([{ state: "review", text: WORDS }]);
+});
+
+test("only the chat that was asked can answer, with Yes and with No", async () => {
+  const f = await asked();
+  await f.t.run(async ({ db }) => {
+    const other = (await db.query("lineChats").withIndex("by_bot_chat", q => q.eq("botId", f.botId).eq("lineChatId", "Cother")).unique())!;
+    await db.patch(other._id, { ownerCustomerId: f.customerId });
+  });
+  const count = f.replied().length;
+  await f.tap(f.no, "Usom", "Cother");
+  await f.tap(f.yes, "Usom", "Cother");
+  expect(f.replied()).toHaveLength(count);
+  expect((await f.all()).tickets).toHaveLength(1);
+  expect(await held(f)).toMatchObject([{ words: WORDS }]);
+});
+
+test("closing and taking that back is not coming back", async () => {
+  const f = await setup(), id = await f.create("Receipt printer stopped");
+  const { eventId } = await change(f, id, "done") as { eventId: Id<"ticketEvents"> };
+  await f.t.mutation(api.tickets.undoTicketStatus, { token: TOKEN.owner, eventId, expectedVersion: (await f.ticket(id)).version });
+  expect((await f.ticket(id)).status).not.toBe("done");
+  expect(await f.ticket(id)).not.toHaveProperty("cameBack");
+});
+
+/** Ten things said in ten minutes: no more is said or asked. */
+async function saidAll(f: Fixture) {
+  f.says({ intent: "status" });
+  for (let count = 0; count < 10; count++) await f.write(`Question ${count}`);
+  expect(f.answers()).toHaveLength(10);
+}
+
+test.each<[string, Parameters<Fixture["says"]>[0]]>([
+  ["whether it is the same", { intent: "again", ref: "POS-0001" }],
+  ["what was agreed", { intent: "agreed", ref: "POS-0001" }],
+])("past the answer limit %s goes to staff instead", async (_name, part) => {
+  const f = await setup(), id = await f.create("Receipt printer stopped");
+  if ("intent" in part && part.intent === "again") await change(f, id, "done");
+  await saidAll(f);
+  f.says(part);
+  await f.write(WORDS);
+  expect(f.answers()).toHaveLength(10);
+  expect((await f.all()).intakes.at(-1)).toMatchObject({ state: "draft", text: WORDS });
+  expect(await held(f)).toEqual([]);
+});
+
 test("two people tapping gives one result", async () => {
   const f = await asked();
   await f.tap(f.yes);
@@ -187,9 +301,29 @@ test("opened meanwhile, Yes only adds the words; fixed again meanwhile, an old Y
   await change(f, f.id, "in_progress");
   await change(f, f.id, "done");
   await f.tap(taps[texts.sameYes]);
-  expect(said(f)).toBe(`POS-0001 ${texts.closed}`);
+  // The old button changes nothing, and the words are not lost.
+  await handedOver(f, "Back once more");
   expect((await f.ticket(f.id)).status).toBe("done");
+  expect(await messagesOf(f, f.id)).toEqual([WORDS]);
 });
+
+test("Yes after the team asked something hands the words to staff, not to the question", async () => {
+  const f = await asked({}, WORDS, "Kitchen printer");
+  await change(f, f.id, "in_progress");
+  await f.reply(f.id, "Which printer is it?", { requestReply: true, expectedVersion: (await f.ticket(f.id)).version });
+  await f.wait(MINUTE);
+  await f.wait();
+  await f.tap(f.yes);
+  await handedOver(f, WORDS);
+  expect(await messagesOf(f, f.id)).not.toContain(WORDS);
+  await expectErased(f);
+});
+
+/** The chat reads that it was passed on, and staff find the words with what they were about. */
+async function handedOver(f: Fixture, words: string) {
+  expect(said(f)).toBe(`POS-0001 ${texts.passed}`);
+  expect(await f.review()).toMatchObject([{ state: "review", text: words, understood: { intent: "again", ref: "POS-0001" } }]);
+}
 
 test.each<[string, (f: Fixture, id: Id<"tickets">) => Promise<unknown>]>([
   ["restricted", (f, id) => f.restrict(id)],
@@ -386,6 +520,43 @@ test("a newer agreement replaces the older one, which stays in history, and an o
   expect(said(f)).not.toContain("blue");
 });
 
+test("an old question cannot bring back what was taken back", async () => {
+  const f = await toAgree(["Logo in blue"]);
+  await f.wait(MINUTE);
+  f.says({ intent: "agree", points: ["Logo in red"] });
+  await f.write("Red after all");
+  await f.tap(last(f).taps[texts.right]);
+  const [red] = await agreements(f);
+  await f.t.mutation(api.agreements.takeBack, { token: TOKEN.owner, agreementId: red._id });
+  await f.tap(f.right);
+  expect(said(f)).toBe(`POS-0001 ${texts.closed}`);
+  expect(await agreements(f)).toHaveLength(1);
+  expect((await shown(f, f.id))!.current).toBeNull();
+});
+
+test("points are asked and written only for an issue of the chat's Ticket owner", async () => {
+  const f = await toAgree(["Logo in blue"]);
+  await f.patch(f.id, { ownerCustomerId: undefined });
+  await f.tap(f.right);
+  expect(said(f)).toBe(`POS-0001 ${texts.closed}`);
+  expect(await agreements(f)).toEqual([]);
+  const count = (await held(f)).length;
+  f.says({ intent: "agree", ref: "POS-0001", points: ["Logo in green"] });
+  await f.write("Green after all");
+  await passedOn(f, "Green after all");
+  expect(await held(f)).toHaveLength(count);
+});
+
+test("a reply about one issue writes the points on that one", async () => {
+  const f = await setup();
+  await f.create("Printer offline");
+  const logo = await f.create("Logo on receipts"), about = await f.news(logo);
+  f.says({ intent: "agree", points: ["Blue"] });
+  await f.quote(about, "Note this");
+  await f.tap(last(f).taps[texts.right]);
+  expect(await agreements(f)).toMatchObject([{ ticketId: logo }]);
+});
+
 /** Confirmed, and whatever it took to say so has gone. */
 async function agreed() {
   const f = await toAgree(["Logo in blue"]);
@@ -418,6 +589,29 @@ test("Undo within the waiting time sends nothing", async () => {
   await goes(f);
   expect(f.pushed()).toEqual([]);
   expect((await shown(f, f.id))!.current).toBe(f.agreementId);
+});
+
+test("taken back a second time, the group hears it only after the whole time for Undo", async () => {
+  const f = await agreed();
+  await takeBack(f, f.agreementId);
+  await f.wait(MINUTE);
+  await putBack(f, f.agreementId);
+  await f.wait(55_000);
+  await takeBack(f, f.agreementId);
+  await goes(f, MINUTE);
+  expect(f.pushed()).toEqual([]);
+  await goes(f, 2 * MINUTE);
+  expect(f.pushed()).toHaveLength(1);
+});
+
+test("nothing is said about one taken back once a newer one is confirmed", async () => {
+  const f = await agreed();
+  await takeBack(f, f.agreementId);
+  f.says({ intent: "agree", points: ["Logo in green"] });
+  await f.write("Green after all");
+  await f.tap(last(f).taps[texts.right]);
+  await goes(f);
+  expect(f.pushed()).toEqual([]);
 });
 
 test("taken back at night, the group hears it at 8:00, and not from another chat's switch", async () => {

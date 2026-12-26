@@ -138,8 +138,8 @@ The same AI now and then answers the same message in two ways, and whatever the 
 
 The AI can say that an issue of this chat, fixed in the last 90 days, is back. Nothing is reopened yet. The bot asks whether it is the same as that issue, fixed on that day, with last time’s **Changed** line under it, and two buttons.
 
-- **Yes, the same** opens it as **Not yet** does, with the person’s words as the message. Open again meanwhile, the words are only added.
-- **No, something new** opens a new issue from the same words, under the rules and the limit of ten a day above. The title is the AI’s when it gave one, else the first words. When none may be opened, the words go to staff and the chat reads that they were passed on.
+- **Yes, the same** opens it as **Not yet** does, with the person’s words as the message. Open again meanwhile, the words are only added. When the team has asked something since, or it was fixed again meanwhile, the words go to staff instead.
+- **No, something new** opens a new issue from the same words, under the rules and the limit of ten a day above. The title is the AI’s when it gave one, else the first words. When none may be opened, the words go to staff, wait there a week and the chat reads that they were passed on. With the assistant off for the chat staff would not see them, so the chat reads that they could not be passed on.
 - The words wait at most a day in `lineReopens`, the table of **Open it again?**, and are erased by either tap, by an unsend and after the day. A later tap reads “This question is closed.”
 - Another chat’s issue, a restricted or archived one, one fixed longer ago and one of somebody who is no longer the chat’s Ticket owner are never asked about.
 
@@ -149,7 +149,7 @@ The AI can say that an issue of this chat, fixed in the last 90 days, is back. N
 
 The AI picks up to five points of at most 120 characters from a message about one issue: the one it names, the one replied to, or the only open one of the chat. Otherwise the message goes to staff. The bot shows the points and asks **Did I get this right?** Nothing counts before somebody taps **Right**; **Not right** erases them.
 
-- A point with a number, an amount, money or a date in Thai or English is marked **customer’s wish**, in the chat and in the app. Code decides it (`shared/agreement.ts`), and marks it when in doubt. It never becomes a day, a price or a promise.
+- A point with a number, an amount, money or a date in Thai or English is marked **customer’s wish**, in the chat and in the app. Code decides it (`shared/agreement.ts`), and marks it when in doubt. Only the Project’s own issue numbers, as the app writes them, are not amounts. It never becomes a day, a price or a promise.
 - Confirmed points are rows of `ticketAgreements`, with who confirmed and when. A newer one replaces the older one, which stays in the Ticket’s **History**. An older question tapped after a newer confirmation is closed.
 - “What did we agree?” is answered from the newest confirmed one only. Without one: “Nothing is written down for this issue yet.”
 - Staff see the points on the Ticket and in `./ticket get`, and the customer sees them on their issue in the app. Staff can **Take back** the newest, with Undo; the chat is told in one line. The one before it does not come back by itself.

@@ -26,7 +26,7 @@ export async function recordAgreement(ctx: MutationCtx, ticket: Doc<"tickets">, 
 /** `by`: the LINE name of who confirmed, empty while it is unknown. */
 export async function agreementView(ctx: Reader, row: Doc<"ticketAgreements">) {
   return {
-    _id: row._id, _creationTime: row._creationTime, at: row.createdAt, points: agreedPoints(row.points),
+    _id: row._id, _creationTime: row._creationTime, at: row.createdAt, points: agreedPoints(row.points, (await ctx.db.get(row.ticketId))?.projectKey),
     by: (await ctx.db.get(row.personId))?.name ?? "", replaced: row.replacedBy !== undefined,
     ...(row.takenBackAt === undefined ? {} : { takenBackAt: row.takenBackAt }),
   };
