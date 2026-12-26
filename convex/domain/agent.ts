@@ -13,13 +13,19 @@ import { normalizeTagName } from "../../shared/tag-rules";
 import { errorCode } from "../../shared/errors";
 import { projectInDeployment } from "../pilot_access";
 import { ticketStatus } from "../schema";
+import { closingValidator } from "../closing_schema";
+import { CLOSING_RULE, cleanClosing, sameClosing } from "../../shared/ticket-closing";
+import { currentClosing } from "./closings";
+import { groupLanguage } from "./line_news";
 import { messageSentBy, recentMessages, sendMessage } from "./conversation";
 import { fullAddress } from "./media_files";
 import { mutationOperation, queryOperation } from "./operation";
 import { keyNameReader } from "./key_audit";
-import { archiveTicket, createTextTicket, editTicket, restoreTicket, updateTicketStatus, updateUrgencyScore } from "./operations";
+import { archiveTicket, changeStatus, createTextTicket, editTicket, restoreTicket, updateUrgencyScore } from "./operations";
 import { listTicketPages } from "./pages";
+import { updatePlannedFor } from "./planned";
 import { activeProjects } from "./projects";
+import { isoDay, readIsoDay } from "../../shared/planned-day";
 import { OPEN_STATUSES, projectTotals, ticketDetail, ticketTagResolver } from "./reads";
 import { requireRoutingStaff, routingStaffDirectory, routingStaffReader } from "./routing_identity";
 import { setTicketTags } from "./tags";
@@ -56,6 +62,7 @@ function rowReader(ctx: Reader) {
       createdAt: row.createdAt, updatedAt: row.updatedAt,
       ...(assignee ? { assignee: assignee.name } : {}),
       ...(row.urgencyScore === undefined ? {} : { urgency: row.urgencyScore }),
+      ...(row.plannedFor === undefined ? {} : { ready: isoDay(row.plannedFor) }),
       ...(tags.length ? { tags: tags.map(tag => tag.name) } : {}),
       ...(row.media.length ? { fileCount: row.media.length } : {}),
       ...(row.latestReply ? { lastReply: { role: row.latestReply.role, at: row.latestReply.at } } : {}),
@@ -286,9 +293,10 @@ export const read = queryOperation({
     return await Promise.all(args.refs.map(async ref => {
       const doc = await ticketByRef(ctx, ref);
       if (!doc) return { ref, missing: true as const };
-      const [row, thread, pages, events] = await Promise.all([
+      const [row, thread, pages, events, closing, language] = await Promise.all([
         toRow(doc), recentMessages(ctx, doc, messageLimit), listTicketPages.handler(ctx, { id: doc._id }),
         historyLimit ? ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", doc._id)).order("desc").take(historyLimit) : [],
+        currentClosing(ctx, doc), groupLanguage(ctx, doc),
       ]);
       // The shared projection applies the deployment's media policy.
       const { description, media, annotations, hasCustomerOwner, origin } = await ticketDetail(ctx, doc, []);
@@ -297,6 +305,9 @@ export const read = queryOperation({
         // Always answered, never left out: a caller must be able to tell "no" from a server that cannot say.
         restricted: doc.routingClassification?.restricted === true,
         messages: thread.messages, moreMessages: thread.hasMore,
+        ...(closing ? { closing } : {}),
+        /** What the Ticket's LINE group reads in, for whoever writes to it. */
+        ...(language ? { groupLanguage: language } : {}),
         files: media.map(({ name, type, size, url }) => ({ name, type, size, url: fullAddress(url) })),
         notes: annotations.filter(note => note.deletedAt === undefined).map(note => ({
           label: note.label, text: note.text, file: media[note.mediaIndex]?.name ?? "",
@@ -307,6 +318,9 @@ export const read = queryOperation({
         history: await Promise.all(events.map(async event => ({
           at: event.createdAt, action: event.action, by: event.actorRole, key: await keyName(event.sessionId),
           ...(event.before && event.after && event.before.status !== event.after.status ? { from: event.before.status, to: event.after.status } : {}),
+          ...(event.before && event.after && event.before.plannedFor !== event.after.plannedFor
+            ? { ready: event.after.plannedFor === undefined ? "none" : isoDay(event.after.plannedFor) } : {}),
+          ...(event.reason ? { why: event.reason } : {}),
         }))),
       };
     }));
@@ -332,12 +346,18 @@ const changeArgs = {
   description: v.optional(v.string()),
   status: v.optional(ticketStatus),
   urgency: v.optional(v.union(v.number(), v.null())),
+  /** The day it will be ready, `2027-01-14`; null removes it. */
+  ready: v.optional(v.union(v.string(), v.null())),
+  /** Why the day moved. The customer reads it. */
+  why: v.optional(v.string()),
   addTags: v.optional(v.array(v.string())),
   removeTags: v.optional(v.array(v.string())),
   assignee: v.optional(v.string()),
   archived: v.optional(v.boolean()),
   /** Sent to the customer. `ask` waits for their answer. */
   reply: v.optional(v.object({ body: v.string(), ask: v.optional(v.boolean()), link: v.optional(v.string()), requestId: v.string() })),
+  /** The lines the customer reads about the fix; only with status done, on one Ticket. */
+  closing: v.optional(closingValidator),
 };
 
 async function tagIdsByName(ctx: MutationCtx, names: string[]) {
@@ -371,6 +391,15 @@ export const change = mutationOperation({
     if (replacesText && args.expectedVersion === undefined) throw refused("EXPECTED_VERSION_REQUIRED", "Read the Ticket, then pass its version to replace text.");
     if (reply?.ask && args.status !== undefined && args.status !== "waiting") throw refused("INVALID_INPUT", "Asking the customer already sets waiting_for_customer.");
     if (args.archived && reply?.ask) throw refused("INVALID_INPUT", "An archived Ticket cannot wait for a customer.");
+    if (args.closing && refs.length > 1) throw refused("INVALID_INPUT", "Problem, changed and todo belong to one Ticket. Resolve Tickets that need them one at a time.");
+    if (args.closing && args.status !== "done") throw refused("INVALID_INPUT", "Problem, changed and todo go with status resolved.");
+    let closing: typeof args.closing;
+    try { closing = args.closing && cleanClosing(args.closing); }
+    catch { throw refused("CLOSING_INVALID", CLOSING_RULE); }
+    // Only null removes the day: an empty text is a wrong day like any other.
+    const writes = typeof args.ready === "string", day = writes ? readIsoDay(args.ready!) : undefined;
+    if (writes && day === undefined) throw refused("INVALID_READY", `"${args.ready}" is not a day. Write it like 2027-01-14, or none.`);
+    if (args.why !== undefined && !writes) throw refused("INVALID_INPUT", "why goes with a day in ready.");
 
     const [add, remove, assignee] = await Promise.all([
       tagIdsByName(ctx, args.addTags ?? []), tagIdsByName(ctx, args.removeTags ?? []),
@@ -409,8 +438,12 @@ export const change = mutationOperation({
       if (args.expectedVersion !== undefined && found.version !== args.expectedVersion) {
         throw refused("VERSION_CONFLICT", `Now at version ${found.version}, status ${found.status}.`, ref);
       }
+      if (closing && found.status === "done") {
+        const saved = await currentClosing(ctx, found);
+        if (!saved || !sameClosing(saved, closing)) throw refused("TICKET_RESOLVED", "It is resolved already, and the lines go with the change that resolves it. Reopen it first.", ref);
+      }
       const setStatus = async () => {
-        if (args.status !== undefined) await updateTicketStatus.handler(ctx, { id, status: args.status, expectedVersion: (await current()).version });
+        if (args.status !== undefined) await changeStatus(ctx, { id, status: args.status, expectedVersion: (await current()).version, closing }, "agent");
       };
       if (args.archived === false && found.lifecycle === "archived") await restoreTicket.handler(ctx, { id, expectedVersion: found.version });
       // A resolved Ticket accepts no replies, so reopening comes first and resolving last.
@@ -428,6 +461,9 @@ export const change = mutationOperation({
       }
       if (args.urgency !== undefined) {
         await updateUrgencyScore.handler(ctx, { id, urgencyScore: args.urgency ?? undefined, expectedVersion: (await current()).version });
+      }
+      if (args.ready !== undefined) {
+        await updatePlannedFor.handler(ctx, { id, plannedFor: day, reason: args.why, expectedVersion: (await current()).version });
       }
       if (args.assignee !== undefined) {
         const doc = await current();

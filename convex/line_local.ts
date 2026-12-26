@@ -2,8 +2,10 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { localLineFixtureToken } from "./adapters/line";
 import { linkToChat } from "./domain/line_news";
+import { notifyStaffNudge } from "./domain/staff_inbox";
 import { internalJobAction, internalJobMutation } from "./functions";
 import { openLineSecret, sealLineSecret } from "./line_crypto";
+import { nudgeKind } from "./schema";
 import { requireLocalFixtures } from "./local_fixtures";
 
 function localSite(sitePort: number) {
@@ -70,6 +72,16 @@ export const replay = internalJobAction({
     });
     if (!response.ok) throw new Error("LINE_REPLAY_WEBHOOK_REJECTED");
     return { status: response.status };
+  },
+});
+
+/** One reminder in the staff inbox now, to look at it without waiting days. */
+export const nudge = internalJobMutation({
+  name: "line_local:nudge", args: { ticketId: v.id("tickets"), kind: nudgeKind, day: v.optional(v.number()) },
+  handler: async (ctx, { ticketId, kind, day }) => {
+    requireLocalFixtures();
+    const ticket = await ctx.db.get(ticketId);
+    return !!ticket && await notifyStaffNudge(ctx, ticket, kind, day);
   },
 });
 

@@ -1,0 +1,44 @@
+import { Component, type ReactNode } from "react";
+import type { Id } from "@convex/_generated/dataModel";
+import { useCopy } from "@/lib/i18n";
+import { useTicketClosing } from "./adapters/closing";
+import { closingCopy } from "./closing-copy";
+
+type Props = {
+  ticketId: Id<"tickets">;
+  /** Staff read their own words over the lines. */
+  labels?: typeof closingCopy.en;
+  /** For a row of a list: what changed, and what there is to do. */
+  brief?: boolean;
+};
+
+/** A backend that is one release behind has no lines to give, and the Ticket stays readable. */
+class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? null : this.props.children; }
+}
+
+/** What was wrong, what was changed, and what the customer does now. */
+export function ClosingLines(props: Props) {
+  return <Quiet key={props.ticketId}><Lines {...props} /></Quiet>;
+}
+
+function Lines({ ticketId, labels, brief }: Props) {
+  const lines = useTicketClosing(ticketId), own = useCopy(closingCopy);
+  const words = labels ?? own;
+  if (!lines) return null;
+  if (brief) return <span data-closing className="block min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere] sm:col-start-1">
+    <span className="line-clamp-1">{lines.changed}</span>
+    {lines.todo && <span className="line-clamp-2 text-foreground">{words.closingTodo}: {lines.todo}</span>}
+  </span>;
+  const shown = [[words.closingProblem, lines.problem], [words.closingChanged, lines.changed], [words.closingTodo, lines.todo]] as const;
+  return <div role="group" aria-label={words.closingWhat} data-closing>
+    <dl className="space-y-1 border-s-2 border-tone-emerald ps-2.5 text-control [overflow-wrap:anywhere]">
+      {shown.map(([label, text]) => text && <div key={label}>
+        <dt className="text-xs text-muted-foreground">{label}</dt>
+        <dd>{text}</dd>
+      </div>)}
+    </dl>
+  </div>;
+}

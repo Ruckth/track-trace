@@ -1,10 +1,12 @@
 /** Sends news and answers to LINE chats. What they say is composed in domain/line_compose.ts. */
 import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
+import type { Doc } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
 import { createLine } from "./adapters/line";
 import { flushNews, talkingChat } from "./domain/line_compose";
+import { chatHeard, chatLink, chatMaySee, lineTalkEnabled } from "./domain/line_news";
 import { expireNotices, newsOver, noteNotice, recoverNotices } from "./domain/line_notices";
-import { chatLink, chatMaySee, lineTalkEnabled } from "./domain/line_news";
 import { readableTicket } from "./domain/operations";
 import { internalJobAction, internalJobMutation, staffQuery } from "./functions";
 import { lineAiReplyResult } from "./line_ai_review_schema";
@@ -26,6 +28,11 @@ export const flush = internalJobMutation({
 
 const settled = { messages: undefined, replyToken: undefined, replyUntil: undefined, leaseId: undefined, leaseExpiresAt: undefined };
 
+/** News that reached the chat, or may have. An answer to what the chat asked or tapped is no word from the team. */
+async function delivered(ctx: MutationCtx, row: Doc<"lineDeliveries">, state: Doc<"lineDeliveries">["state"]) {
+  if (!row.answer && (state === "accepted" || state === "unknown")) await chatHeard(ctx, row.chatId, row.ticketIds);
+}
+
 export const claim = internalJobMutation({
   name: "line_news:claim", args: delivery,
   handler: async (ctx, { deliveryId }) => {
@@ -44,6 +51,7 @@ export const claim = internalJobMutation({
       const state = uncertain ? "unknown" as const : "suppressed" as const;
       await ctx.db.patch(deliveryId, { ...settled, state, updatedAt: now });
       await noteNotice(ctx, row, state);
+      await delivered(ctx, row, state);
       return null;
     }
     const leaseId = crypto.randomUUID(), { quota } = talking.bot;
@@ -71,6 +79,7 @@ export const finish = internalJobMutation({
     const state = result === "accepted" ? result : uncertain ? "unknown" as const : result;
     await ctx.db.patch(deliveryId, { ...settled, uncertain, state, updatedAt: now });
     await noteNotice(ctx, row, state);
+    await delivered(ctx, row, state);
   },
 });
 
@@ -147,6 +156,8 @@ export const forTicket = staffQuery({
     const state = last?.deliveryId && (await ctx.db.get(last.deliveryId))?.state;
     return {
       chat: talking.chat.displayNameOverride ?? talking.chat.name,
+      // One person reads there, not a group.
+      ...(talking.chat.kind === "user" ? { person: true as const } : {}),
       // Replies and questions are for a customer. Without one only the status goes there.
       statusOnly: ticket.ownerCustomerId === undefined,
       missed: state === "limited" ? "limit" as const : state === "rejected" || state === "unknown" ? "failed" as const : null,

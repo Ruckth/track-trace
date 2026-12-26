@@ -3,6 +3,7 @@ import { RotateCcw, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Ticket } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { ClosingLines } from "@/features/tickets/closing-lines-lazy";
 import { openAsksInOrder } from "@/features/tickets/customer-queue";
 import { usePageCopy } from "@/features/pages/page-copy";
 import { answerState } from "./answers-given";
@@ -33,6 +34,7 @@ export function IssueAsks({ ticket, onOpenAsk, onSeeChange }: { ticket: Ticket; 
         {ask.remindedAt !== undefined && <span className="font-medium text-foreground">{copy.reminder}</span>}
       </>}
       buttons={ask.kind === "yesno" && <YesNoButtons busy={quick.busy(ask.id)} onAnswer={yes => void quick.yesNo(ticket, ask, yes)} />} />)}
+    {ticket.status === "done" && <div className="py-1.5"><ClosingLines ticketId={ticket._id} /></div>}
     <FixedCheck ticket={ticket}>
       {onSeeChange && <Button type="button" variant="outline" onClick={onSeeChange}><Sparkles aria-hidden className="text-primary" />{pageCopy.seeChange}</Button>}
     </FixedCheck>

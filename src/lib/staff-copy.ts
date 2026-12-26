@@ -69,6 +69,13 @@ const en = {
   sendNow: "Send now",
   unansweredTitle: (count: number): string => count === 1 ? "The customer has not answered 1 question" : `The customer has not answered ${count} questions`,
   unansweredBody: (ticket: string) => `Resolving ${ticket} withdraws what is still open. Undo brings it back.`,
+  // Resolving, with what was fixed
+  closeTitle: (ticket: string) => `Close ${ticket}`,
+  closingWhat: "What we fixed", closingProblem: "Problem", closingChanged: "Changed", closingTodo: "For them to do", closingOptional: "Optional",
+  closeOnly: "Close only", closeSend: "Close and send",
+  closeToLine: (chat: string) => `LINE · ${chat}`, closeToGroup: ": the whole group reads, no prices.", closeToApp: "The customer reads this in the app.",
+  closeToBoth: (chat: string) => `App and LINE · ${chat}`,
+  closeUnknown: "LINE could not be checked. A group may read this: no prices.",
   unsentTitle: "A reply was not sent",
   unsentBody: "Signing out deletes it. Cancel to open its Ticket and send it again.",
   archiveTitle: (ticket: string) => `Archive ${ticket}?`,
@@ -106,6 +113,19 @@ const en = {
   purgeTicket: (reference: string) => `Ticket ${reference}`,
   openArchived: "Open in archive",
   backToTicket: "Back to the Ticket",
+  // The ready day
+  readyDay: "Ready day", setDay: "Set a day",
+  readyOn: (day: string) => `Ready ${day}`, wasDue: (day: string) => `Was due ${day}`,
+  tomorrow: "Tomorrow", thisFriday: "This Friday", nextWeek: "Next week", pickDay: "Pick a day",
+  why: "Why?", whyHint: "The customer reads this.", removeDay: "Remove day",
+  setDayTo: (day: string) => `Set ${day}`,
+  dayMoved: (day: string | undefined): string => day ? `Somebody set ${day} meanwhile. Check, then choose again.` : "Somebody removed the day meanwhile. Check, then choose again.",
+  // Reminders in the inbox: what happened, then what to do
+  nudgeDueTomorrow: (day: string) => `Due ${day} · finish it or move the day`,
+  nudgeDueToday: "Due today · finish it or move the day",
+  nudgeQuiet: "Quiet for 3 workdays · send them an update",
+  nudgeAskedWhen: "Asked “when?” in LINE · set a day",
+  reminderSetting: "Receive reminders about ready days and quiet Tickets",
 };
 
 const th: typeof en = {
@@ -171,6 +191,12 @@ const th: typeof en = {
   sendNow: "ส่งเลย",
   unansweredTitle: count => `ลูกค้ายังไม่ได้ตอบ ${count} คำถาม`,
   unansweredBody: ticket => `ถ้าปิด ${ticket} คำถามที่ยังเปิดอยู่จะถูกยกเลิก เปลี่ยนใจแล้วกดเลิกทำได้`,
+  closeTitle: ticket => `ปิด ${ticket}`,
+  closingWhat: "สิ่งที่แก้ไข", closingProblem: "ปัญหา", closingChanged: "สิ่งที่แก้", closingTodo: "สิ่งที่ลูกค้าต้องทำ", closingOptional: "ไม่บังคับ",
+  closeOnly: "ปิดอย่างเดียว", closeSend: "ปิดและส่ง",
+  closeToLine: chat => `LINE · ${chat}`, closeToGroup: " ทุกคนในกลุ่มเห็น ห้ามใส่ราคา", closeToApp: "ลูกค้าอ่านได้ในแอป",
+  closeToBoth: chat => `แอปและ LINE · ${chat}`,
+  closeUnknown: "ตรวจ LINE ไม่ได้ กลุ่มอาจเห็นข้อความนี้ ห้ามใส่ราคา",
   unsentTitle: "มีข้อความที่ยังส่งไม่สำเร็จ",
   unsentBody: "ถ้าออกจากระบบ ข้อความนี้จะหายไป กดยกเลิกเพื่อกลับไปส่งใหม่",
   archiveTitle: ticket => `เก็บ ${ticket} เข้าคลัง?`,
@@ -206,6 +232,17 @@ const th: typeof en = {
   purgeTicket: reference => `Ticket ${reference}`,
   openArchived: "เปิดในคลัง",
   backToTicket: "กลับไปที่ Ticket",
+  readyDay: "วันที่จะเสร็จ", setDay: "กำหนดวัน",
+  readyOn: day => `เสร็จ ${day}`, wasDue: day => `เลยกำหนด ${day}`,
+  tomorrow: "พรุ่งนี้", thisFriday: "ศุกร์นี้", nextWeek: "สัปดาห์หน้า", pickDay: "เลือกวัน",
+  why: "เพราะอะไร", whyHint: "ลูกค้าจะอ่านข้อความนี้", removeDay: "ลบวัน",
+  setDayTo: day => `กำหนด ${day}`,
+  dayMoved: day => day ? `ระหว่างนี้มีคนกำหนดเป็น ${day} ตรวจสอบแล้วเลือกอีกครั้ง` : "ระหว่างนี้มีคนลบวันออก ตรวจสอบแล้วเลือกอีกครั้ง",
+  nudgeDueTomorrow: day => `ครบกำหนด ${day} · ทำให้เสร็จหรือเลื่อนวัน`,
+  nudgeDueToday: "ครบกำหนดวันนี้ · ทำให้เสร็จหรือเลื่อนวัน",
+  nudgeQuiet: "เงียบมา 3 วันทำการ · ส่งข่าวให้ลูกค้า",
+  nudgeAskedWhen: "มีคนถามใน LINE ว่าเสร็จเมื่อไร · กำหนดวัน",
+  reminderSetting: "รับการเตือนเรื่องวันกำหนดเสร็จและ Ticket ที่เงียบ",
 };
 
 export type StaffCopy = typeof en;

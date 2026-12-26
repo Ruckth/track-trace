@@ -2,9 +2,11 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
-import { LINE_MESSAGES, LINE_TEXT, askMessage, fixedMessage, heading, lineStatus, lineTexts, textMessage, type LineMessage, type LineTexts } from "../../shared/line-messages";
+import { LINE_MESSAGES, LINE_TEXT, askMessage, fixedMessage, heading, lineStatus, lineTexts, plannedNews, textMessage, type LineLocale, type LineMessage, type LineTexts } from "../../shared/line-messages";
+import { dayName } from "../../shared/planned-day";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { askQuestions } from "./ask_hooks";
+import { currentClosing } from "./closings";
 import { admittedLineProject } from "./line";
 import { currentLineLifecycle } from "./line_ai_review";
 import { chatLink, chatMaySee, lineTalkEnabled, STATUS_WAIT_MS } from "./line_news";
@@ -47,10 +49,24 @@ export async function statusEvent(ctx: Reader, ticketId: Id<"tickets">) {
   return events.find(event => event.before?.status !== event.after?.status);
 }
 
+/** Why the day it has now was chosen, as whoever moved it wrote. */
+async function movedBecause(ctx: Reader, ticket: Ticket) {
+  const events = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").take(50);
+  return events.find(event => event.action === "planned_changed" && event.after?.plannedFor === ticket.plannedFor)?.reason;
+}
+
 type Piece = { line: string } | { message: LineMessage };
 
 /** What one row still has to say, or nothing. */
-async function pieceOf(ctx: Reader, row: Doc<"lineNews">, ticket: Ticket, link: Doc<"lineAiTicketLinks">, texts: LineTexts): Promise<Piece | undefined> {
+async function pieceOf(ctx: Reader, row: Doc<"lineNews">, ticket: Ticket, link: Doc<"lineAiTicketLinks">, locale: LineLocale): Promise<Piece | undefined> {
+  const texts = lineTexts[locale];
+  if (row.kind === "planned") {
+    const day = ticket.plannedFor;
+    // A fixed issue has no day left to talk about.
+    if (ticket.status === "done" || link.planned === day) return undefined;
+    if (day === undefined) return { line: texts.noDayNow };
+    return { line: plannedNews(texts, dayName(day, locale), link.planned !== undefined, link.planned === undefined ? undefined : await movedBecause(ctx, ticket)) };
+  }
   if (row.kind === "status") {
     const status = lineStatus(ticket.status);
     if (link.told === status) return undefined;
@@ -58,7 +74,8 @@ async function pieceOf(ctx: Reader, row: Doc<"lineNews">, ticket: Ticket, link: 
     // What the team waits for is a question or a message of its own.
     if (status !== "done") return undefined;
     const fixed = ticket.customerCheck === "asked" ? await statusEvent(ctx, ticket._id) : undefined;
-    return fixed ? { message: fixedMessage(texts, issueOf(ticket), fixed._id) } : { line: texts.done };
+    const closing = await currentClosing(ctx, ticket);
+    return fixed || closing ? { message: fixedMessage(texts, issueOf(ticket), fixed?._id, closing ?? undefined) } : { line: texts.done };
   }
   if (row.kind === "reply") {
     const message = await ctx.db.get(row.messageId!);
@@ -104,16 +121,19 @@ export async function flushNews(ctx: MutationCtx, chatId: Id<"lineChats">) {
   const chat = talking?.chat.notify === "off" ? undefined : talking?.chat;
   const blocks: Block[] = [], sent: Id<"lineNews">[] = [], shown = new Set<string>();
   let left = rows.length === limit;
+  // "We're on it" reads before the day, whichever was set first.
+  rows.sort((a, b) => Number(a.kind === "planned") - Number(b.kind === "planned") || a.dueAt - b.dueAt);
   for (const row of rows) {
     const link = await chatLink(ctx, row.ticketId), ticket = await ctx.db.get(row.ticketId);
     const piece = chat && talking && link && row.joinedAt === chat.joinedAt && chatMaySee(chat, link, ticket)
-      ? await pieceOf(ctx, row, ticket, link, lineTexts[talking.bot.locale]) : undefined;
+      ? await pieceOf(ctx, row, ticket, link, talking.bot.locale) : undefined;
     // A question and its reminder are one message.
     const key = piece && "message" in piece ? JSON.stringify(piece.message) : undefined;
     if (!piece || (key && shown.has(key))) await ctx.db.patch(row._id, { state: "dropped", updatedAt: now });
     else if (place(blocks, ticket!, piece)) { sent.push(row._id); if (key) shown.add(key); }
     else { left = true; continue; }
     if (row.kind === "status" && chat && link && ticket) await ctx.db.patch(link._id, { told: lineStatus(ticket.status) });
+    if (row.kind === "planned" && piece && link && ticket) await ctx.db.patch(link._id, { planned: ticket.plannedFor });
   }
   if (left) await ctx.scheduler.runAfter(1_000, internal.line_news.flush, { chatId });
   if (!talking || !sent.length) return;
@@ -132,6 +152,7 @@ export async function queueDelivery(ctx: MutationCtx, { chat, bot, project }: Ta
   const deliveryId = await ctx.db.insert("lineDeliveries", {
     chatId: chat._id, joinedAt: chat.joinedAt, botId: bot._id, projectId: project._id, ticketIds: input.ticketIds, messages: JSON.stringify(input.messages),
     ...(input.noticeChatId ? { noticeChatId: input.noticeChatId } : {}),
+    ...(input.answers ? { answer: true } : {}),
     ...(input.answers?.replyToken ? { replyToken: input.answers.replyToken, replyUntil: input.answers.receivedAt + REPLY_TOKEN_MS } : {}),
     retryKey: crypto.randomUUID(), state: "pending", attempt: 0, nextAt: now, createdAt: now, updatedAt: now, expiresAt: now + DELIVERY_FRESH_MS,
   });

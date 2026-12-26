@@ -642,7 +642,8 @@ test("purging a Resolved Ticket unlinks its shop reward and leaves the ledger an
     media: [], requestId: "shop-purge-request" });
   const { staffId } = await whoami(f.t, f.staff);
   await f.t.mutation(api.ticket_routing.assign, { token: f.staff, ticketId, assignee: staffId!, held: false, expectedVersion: 0 });
-  await f.t.mutation(api.tickets.updateTicketStatus, { token: f.staff, id: ticketId, status: "done", expectedVersion: 1 });
+  await f.t.mutation(api.tickets.updateTicketStatus, { token: f.staff, id: ticketId, status: "done", expectedVersion: 1,
+    closing: { problem: "It stopped.", changed: "New cable." } });
   await f.t.mutation(api.tickets.archiveTicket, { token: f.staff, id: ticketId, expectedVersion: 2 });
   await f.t.run(ctx => ctx.db.patch(ticketId, { archivedAt: Date.now() - ARCHIVE_RETENTION_MS }));
   const shop = () => f.t.run(async ctx => ({
@@ -659,6 +660,8 @@ test("purging a Resolved Ticket unlinks its shop reward and leaves the ledger an
   await f.t.mutation(internal.retention.advance, args);
   await f.t.mutation(internal.retention.advance, args);
   expect(await f.t.run(ctx => ctx.db.get(ticketId))).toBeNull();
+  await f.drain();
+  expect(await f.t.run(ctx => ctx.db.query("ticketClosings").collect())).toEqual([]);
 
   const { ticketId: _purged, ...unlinked } = before.rewards[0];
   const after = await shop();

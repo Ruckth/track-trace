@@ -22,7 +22,7 @@ const STAFF_ONLY_KEYS: readonly TranslationKey[] = [
   "archivedTicket", "movedTo", "dragTicket", "boardColumnCards", "boardStatusTabs", "ticketProgress",
   "detailPrevious", "detailNext",
   // Tags, urgency and asking a customer for a reply.
-  "tagCreated", "tooManyTags", "urgencyScoreHint", "questionSent", "threadResolved",
+  "tagCreated", "tooManyTags", "urgencyScoreHint", "plannedTicketClosed", "questionSent", "threadResolved",
   // Operations health.
   "healthSuperseded", "healthPurge", "healthPurgeBlocked", "healthRepairRequired",
   // Project administration and hosted-page publishing.

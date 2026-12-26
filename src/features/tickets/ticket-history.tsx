@@ -39,7 +39,7 @@ export function TicketHistory({ id, staff, origin, createdAt }: { id: Id<"ticket
     ...annotationActivity.results.map(event => ({ kind: "annotation" as const, event })),
   ].sort((a, b) => b.event.createdAt - a.event.createdAt || b.event._creationTime - a.event._creationTime || a.event._id.localeCompare(b.event._id));
 
-  const customerWords: Partial<Record<string, string>> = staff ? {} : { created: origin === "customer" ? copy.sentByYou : copy.openedByTeam, edited: copy.textChanged };
+  const customerWords: Partial<Record<string, string>> = staff ? {} : { created: origin === "customer" ? copy.sentByYou : copy.openedByTeam, edited: copy.textChanged, planned_undone: "" };
 
   return <div className="space-y-2">
     {/* Until the older events are loaded, nothing below says when the Ticket was made. */}

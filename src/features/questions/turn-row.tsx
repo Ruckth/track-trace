@@ -25,11 +25,14 @@ function Art({ kind, example }: { kind: TurnKind; example?: { kind: "text" | "co
  * One thing the customer can do, as a line in a list: tapping it does the next
  * thing, and two buttons answer without leaving.
  */
-export function TurnRow({ ticketId, kind, example, questionCount, title, meta, label, onOpen, buttons, selected = false }: {
+export function TurnRow({ ticketId, kind, example, questionCount, title, note, meta, label, onOpen, buttons, selected = false }: {
   ticketId: Id<"tickets">; kind: TurnKind; example?: { kind: "text" | "code"; text: string };
   /** For a set of questions. */
   questionCount?: number;
-  title: string; meta: ReactNode; label: string; onOpen: () => void;
+  title: string;
+  /** Words under the title that need the row's whole width, also beside buttons. */
+  note?: ReactNode;
+  meta: ReactNode; label: string; onOpen: () => void;
   buttons?: ReactNode; selected?: boolean;
 }) {
   const copy = useQuestionCopy();
@@ -43,12 +46,13 @@ export function TurnRow({ ticketId, kind, example, questionCount, title, meta, l
         className={cn("-my-0.5 block min-h-6 w-full", stretchedTarget)} onClick={onOpen}>
         <span className="line-clamp-2 text-sm font-semibold leading-5">{title}</span>
       </button>
+      {note}
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 sm:contents">
         <div className="flex min-w-20 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground sm:col-start-1">
           {kind === "questions" && questionCount !== undefined && <span className="font-semibold text-foreground">{questionCount === 1 ? copy.oneQuestion : fill(copy.manyQuestions, { n: questionCount })}</span>}
           {meta}
         </div>
-        {buttons && <div role="group" aria-label={kind === "fixed" ? `${title}, ${copy.isItFixed}` : title} className="relative z-[1] ms-auto flex shrink-0 gap-1.5 pt-1 sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:pt-0">{buttons}</div>}
+        {buttons && <div role="group" aria-label={kind === "fixed" ? `${title}, ${copy.isItFixed}` : title} className="relative z-[1] ms-auto flex shrink-0 gap-1.5 pt-1 sm:col-start-2 sm:row-span-3 sm:row-start-1 sm:pt-0">{buttons}</div>}
       </div>
     </div>
     {!buttons && <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />}

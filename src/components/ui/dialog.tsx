@@ -32,6 +32,8 @@ type DialogProps = {
   /** With placement "fullscreen": the content takes everything below the header, edge to edge, and scrolls itself. */
   fill?: boolean;
   placement?: "center" | "side" | "fullscreen";
+  /** With placement "center": a narrow dialog for a short form. */
+  size?: "sm";
   children: React.ReactNode;
 };
 
@@ -74,7 +76,7 @@ function useStickyEdge(enabled: boolean) {
   return setEdge;
 }
 
-export function Dialog({ open, onOpenChange, title, description, actions, dismissible = true, keepMounted = false, mobileFullScreen = false, mobileWorkspace = false, workspace = false, wide = false, fill = false, placement = "center", initialFocus, returnFocus, clearHeader = false, children }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, actions, dismissible = true, keepMounted = false, mobileFullScreen = false, mobileWorkspace = false, workspace = false, wide = false, fill = false, placement = "center", size, initialFocus, returnFocus, clearHeader = false, children }: DialogProps) {
   const { t } = useI18n();
   const finalFocus = useReturnFocus(open, returnFocus);
   const stickyEdge = useStickyEdge(clearHeader);
@@ -117,6 +119,7 @@ export function Dialog({ open, onOpenChange, title, description, actions, dismis
           side
             ? "md:left-auto md:w-[min(42rem,75%)] md:border-s"
             : placement === "center" && "sm:bottom-auto sm:left-1/2 sm:right-auto sm:top-1/2 sm:w-[calc(100%-2rem)] sm:max-w-3xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:max-h-[calc(100dvh-2rem)]",
+          size === "sm" && "sm:max-w-md",
           mobileWorkspace && "max-sm:inset-x-0 max-sm:bottom-auto max-sm:top-[var(--dialog-top,0px)] max-sm:flex max-sm:h-[var(--dialog-height,100dvh)] max-sm:max-h-none max-sm:flex-col max-sm:overflow-hidden max-sm:rounded-none",
           workspace && placement === "fullscreen" && "sm:flex sm:flex-col sm:overflow-hidden",
           fill && "flex h-dvh flex-col overflow-hidden",

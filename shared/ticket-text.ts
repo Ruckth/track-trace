@@ -20,9 +20,9 @@ export const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
 export const indented = (value: string) => value.split(/\r?\n/).map(line => `  ${line}`).join("\n");
 const size = (bytes: number) => bytes < 1_048_576 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1_048_576).toFixed(1)} MB`;
 
-const COLUMNS = "ref,status,version,urgency,assignee,tags,updated,title";
+const COLUMNS = "ref,status,version,urgency,assignee,tags,ready,updated,title";
 function rowLine(row: TicketRow, now: number) {
-  return [row.ref, row.status, row.version, row.urgency ?? "", row.assignee ?? "", row.tags?.join(";") ?? "", age(row.updatedAt, now),
+  return [row.ref, row.status, row.version, row.urgency ?? "", row.assignee ?? "", row.tags?.join(";") ?? "", row.ready ?? "", age(row.updatedAt, now),
     `${row.archived ? "[archived] " : ""}${oneLine(row.title)}`].join(",");
 }
 export const table = (rows: TicketRow[], now = Date.now()) => [COLUMNS, ...rows.map(row => rowLine(row, now))].join("\n");
@@ -51,13 +51,16 @@ export function foundText({ tickets, hasMore, after, search }: FoundTickets, now
 function detail(ticket: Ticket, descriptionChars: number) {
   const facts = [
     ticket.ref, ticket.status, `version ${ticket.version}`, ...(ticket.archived ? ["ARCHIVED"] : []), ...(ticket.restricted ? ["RESTRICTED"] : []),
-    ...(ticket.urgency === undefined ? [] : [`urgency ${ticket.urgency}`]), `assignee ${ticket.assignee ?? "none"}`,
+    ...(ticket.urgency === undefined ? [] : [`urgency ${ticket.urgency}`]), ...(ticket.ready ? [`ready ${ticket.ready}`] : []), `assignee ${ticket.assignee ?? "none"}`,
     ...(ticket.tags ? [`tags ${ticket.tags.join(";")}`] : []), `from ${ticket.origin}`, `created ${stamp(ticket.createdAt)}`, `updated ${stamp(ticket.updatedAt)}`,
   ];
   const lines = [facts.join(", "), `Title: ${oneLine(ticket.title)}`];
   const description = ticket.description.trim();
   if (description) lines.push("Description:", indented(description.slice(0, descriptionChars)));
   if (description.length > descriptionChars) lines.push(`(${description.length - descriptionChars} more characters: get ${ticket.ref})`);
+  if (ticket.closing) lines.push("Resolved with (the customer reads this):", `  Problem: ${oneLine(ticket.closing.problem)}`, `  Changed: ${oneLine(ticket.closing.changed)}`,
+    ...(ticket.closing.todo ? [`  To do: ${oneLine(ticket.closing.todo)}`] : []));
+  if (ticket.groupLanguage) lines.push(`Their LINE group reads ${ticket.groupLanguage === "th" ? "Thai (th)" : "English (en)"}: write what goes to the customer in that language.`);
   if (ticket.files.length) lines.push(`Files (${ticket.files.length}):`, ...ticket.files.map(file => `  ${oneLine(file.name)}, ${file.type}, ${size(file.size)}, ${file.url}`));
   if (ticket.notes.length) lines.push(`Notes on files (${ticket.notes.length}):`, ...ticket.notes.map(note =>
     `  ${oneLine(note.file)} ${"time" in note && note.time !== undefined ? `at ${note.time}s` : "x" in note ? `at ${note.x},${note.y}` : ""}: ${oneLine(`${note.label} ${note.text}`)}`));
@@ -70,7 +73,7 @@ function detail(ticket: Ticket, descriptionChars: number) {
   } else if (!ticket.canReply && !ticket.archived) lines.push("No customer is linked, so this Ticket takes no replies.");
   if (ticket.pages.length) lines.push(`Pages (${ticket.pages.length}):`, ...ticket.pages.map(page => `  ${pageLine(page)}`));
   if (ticket.history.length) lines.push("History (newest first):", ...ticket.history.map(event =>
-    `  ${stamp(event.at)} ${event.by}${event.key ? ` through key "${oneLine(event.key)}"` : ""} ${event.action}${event.from ? ` ${event.from} -> ${event.to}` : ""}`));
+    `  ${stamp(event.at)} ${event.by}${event.key ? ` through key "${oneLine(event.key)}"` : ""} ${event.action}${event.from ? ` ${event.from} -> ${event.to}` : ""}${event.ready ? ` ready ${event.ready}` : ""}${event.why ? ` "${oneLine(event.why)}"` : ""}`));
   return lines.join("\n");
 }
 export const ticketsText = (tickets: Ticket[], descriptionChars = Infinity) => tickets.map(ticket => detail(ticket, descriptionChars)).join("\n\n");

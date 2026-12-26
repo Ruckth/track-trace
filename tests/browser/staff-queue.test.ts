@@ -107,6 +107,8 @@ test("the Board folds finished Tickets away, keeps the one just resolved in its 
     await page.getByRole("button", { name: `Resolve · ${now.reference} (Resolved)`, exact: true }).click();
     await card(now.id).waitFor();
     assert.equal(await card(old.id).count(), 0);
+    // The row is faded while the change is being written; the notice says it is done.
+    await notices(page, now.reference).getByText(`${now.reference} · Resolved`, { exact: true }).waitFor();
     await expectAccessible(page, "Board with finished Tickets folded");
     await fold.click();
     await card(old.id).waitFor();
