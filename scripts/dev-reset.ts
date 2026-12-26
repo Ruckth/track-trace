@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -12,7 +12,7 @@ import { seedAsOwner } from "./dev-reset/session";
 import { readSnapshot } from "./dev-reset/snapshot";
 import { localResetTarget, validateDevelopmentTarget } from "./dev-reset-target.mjs";
 import { loadPorts } from "./worktree-ports.mjs";
-import { parseEnvironment, runDevelopment, validatePasswords, verifyDeploymentUrl } from "./dev-reset/runner";
+import { parseEnvironment, runDevelopment, verifyDeploymentUrl } from "./dev-reset/runner";
 import { ConvexTicketRemote, type SessionTokens } from "./ticket/remote";
 import { googleLoopbackSignIn } from "./ticket/google-login";
 
@@ -45,9 +45,6 @@ async function main() {
   const url = local ? `http://127.0.0.1:${loadPorts().CONVEX_CLOUD_PORT}` : `https://${target.slice(4)}.convex.cloud`;
   // Confirm the guessed hostname serves this exact deployment before any writes.
   if (!local) await verifyDeploymentUrl(url, target);
-  const suppliedCustomer = process.env.DEV_RESET_CUSTOMER_PASSWORD;
-  const customer = suppliedCustomer ?? `reset passphrase 1 ${randomBytes(24).toString("base64url")}`;
-  if (mode === "execute" || mode === "resume") validatePasswords([customer]);
   async function cli(args: string[], env = process.env) {
     try {
       if (!local) return await runDevelopment(args, target, config.deployment, env);
@@ -134,18 +131,16 @@ async function main() {
         const resultFile = resolve(directory, "verification.json");
         rmSync(resultFile, { force: true });
         await cli(["dev", "--once", "--typecheck", "disable", "--start", "pnpm exec tsx scripts/dev-reset-seed.ts"], {
-          ...process.env, DEV_RESET_URL: url, DEV_RESET_RESULT_FILE: resultFile, DEV_RESET_CUSTOMER_PASSWORD: customer,
+          ...process.env, DEV_RESET_URL: url, DEV_RESET_RESULT_FILE: resultFile,
         });
         try { result = JSON.parse(readFileSync(resultFile, "utf8")); } catch { throw new Error("RESET_VERIFICATION_DID_NOT_COMPLETE"); }
       } else {
         const owner: SessionTokens = await ownerGoogleSignIn("2 of 2, fresh Owner session for seeding");
-        result = await seedAsOwner(url, owner, customer);
+        result = await seedAsOwner(url, owner);
         writeFileSync(resolve(directory, "verification.json"), JSON.stringify(result), { mode: 0o600 });
       }
       if (result.ok !== true) throw new Error(`RESET_VERIFICATION_FAILED${typeof result.error === "string" ? ` (${result.error})` : ""}`);
       console.log(JSON.stringify(result));
-      // Supplied credentials need no echo. Generated credentials are printed exactly once, after the customers exist.
-      if (suppliedCustomer === undefined) console.log(`Generated customer password (alice, bob): ${customer}`);
     },
   };
   let latest: Manifest | undefined;

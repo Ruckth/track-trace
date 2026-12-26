@@ -13,12 +13,11 @@ const LOCAL_OWNER_EMAIL = "owner@local.test";
 
 async function main() {
   const url = process.env.DEV_RESET_URL;
-  const customer = process.env.DEV_RESET_CUSTOMER_PASSWORD;
   const resultFile = process.env.DEV_RESET_RESULT_FILE;
-  if (!url || !isLoopbackDeployment(url) || !customer || !resultFile) throw new Error("RESET_SEED_CONFIGURATION_REQUIRED");
+  if (!url || !isLoopbackDeployment(url) || !resultFile) throw new Error("RESET_SEED_CONFIGURATION_REQUIRED");
   const owner = await new ConvexTicketRemote().signInLocalFixture(url, LOCAL_OWNER_EMAIL);
   if (!owner) throw new Error("RESET_OWNER_SESSION_REQUIRED");
-  writeFileSync(resultFile, JSON.stringify(await seedAsOwner(url, owner, customer)), { mode: 0o600 });
+  writeFileSync(resultFile, JSON.stringify(await seedAsOwner(url, owner)), { mode: 0o600 });
 }
 main().catch(error => {
   const message = `RESET_SEED_OR_VERIFICATION_FAILED: ${error instanceof Error ? error.message.split("\n")[0] : "unknown"}`;

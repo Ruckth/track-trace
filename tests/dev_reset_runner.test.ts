@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { parseEnvironment, runDevelopment, validatePasswords, verifyDeploymentUrl } from "../scripts/dev-reset/runner";
+import { parseEnvironment, runDevelopment, verifyDeploymentUrl } from "../scripts/dev-reset/runner";
 
 const recorded = "dev:disposable-123";
 async function withSettings(settings: string, run: () => Promise<void>) {
@@ -70,16 +70,6 @@ test("environment list parsing refuses unparsed text, malformed quotes and dupli
   assert.deepEqual(parseEnvironment('MEDIA_CLEANUP_ENABLED=false\nMULTILINE=\'first\nsecond\'\nTOKEN="private"\n'), { MEDIA_CLEANUP_ENABLED: "false", MULTILINE: "first\nsecond", TOKEN: "private" });
   assert.deepEqual(parseEnvironment(""), {});
   assert.deepEqual(parseEnvironment("MEDIA_CLEANUP_ENABLED= false \n"), { MEDIA_CLEANUP_ENABLED: " false " });
-});
-
-test("supplied reset passwords require 24 characters, a letter and a digit", () => {
-  assert.throws(() => validatePasswords(["a1" + "😀".repeat(11)]), /RESET_CREDENTIALS_REQUIRE_24/);
-  assert.throws(() => validatePasswords(["a1".repeat(55)]), /RESET_PASSWORD_TOO_LONG/);
-  assert.throws(() => validatePasswords(["a1".repeat(15) + " "]), /RESET_PASSWORD_HAS_SURROUNDING_WHITESPACE/);
-  for (const password of ["", "Aa1short", "a".repeat(24), "1".repeat(24), "!".repeat(24)]) {
-    assert.throws(() => validatePasswords([password]), /RESET_CREDENTIALS_REQUIRE/);
-  }
-  assert.doesNotThrow(() => validatePasswords(["Ab1" + "!".repeat(21)]));
 });
 
 test("deployment URL must be reachable and return the exact deployment name before destructive work", async () => {
