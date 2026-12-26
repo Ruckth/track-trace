@@ -33,6 +33,8 @@ test("router keeps the ready app through a failed candidate and falls back when 
         .end(req.url === "/__slot_health" ? release : `<h1>Slot ${name}</h1>`)),
       cloud: await start((req, res) => res.writeHead(200).end('{"status":"success","value":null}')),
       site: await start((req, res) => res.writeHead(404).end()),
+      files: await start((req, res) => res.writeHead(404).end()),
+      pages: await start((req, res) => res.writeHead(404).end()),
       proxy: await start((req, res) => res.writeHead(204).end()),
     };
   }

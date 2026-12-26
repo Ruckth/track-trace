@@ -15,12 +15,12 @@ export function readState(directory) {
 const fallbackFile = resolve(import.meta.dirname, "workflow.html");
 const headers = { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" };
 const isPort = value => Number.isInteger(value) && value >= 1024 && value <= 65535;
-const validSlot = slot => slot && [slot.app, slot.cloud, slot.site, slot.proxy].every(isPort);
+const validSlot = slot => slot && [slot.app, slot.cloud, slot.site, slot.files, slot.pages, slot.proxy].every(isPort);
 
 function csp(slot) {
   const connect = slot ? [origin(slot.cloud), origin(slot.site), `ws://127.0.0.1:${slot.cloud}`].join(" ") : "";
   const script = slot ? "'self'" : "'self' 'unsafe-inline'";
-  return `default-src 'none'; script-src ${script}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${slot ? origin(slot.site) : ""}; media-src 'self' blob: ${slot ? origin(slot.site) : ""}; font-src 'self' data:; connect-src 'self' ${connect}; worker-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-src ${slot ? origin(slot.site) : "'none'"}; object-src 'none'`;
+  return `default-src 'none'; script-src ${script}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' ${connect}; worker-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-src ${slot ? origin(slot.pages) : "'none'"}; object-src 'none'`;
 }
 
 export async function slotHealthy(slot) {
@@ -64,7 +64,7 @@ ${lastCheck ? item("Last check", `${lastCheck.result} · slot ${lastCheck.slot.t
 const publicSlot = slot => slot && {
   name: slot.name, sha: slot.sha, release: slot.release, snapshot: slot.snapshot, checkedAt: slot.checkedAt,
   integrations: { line: "Synthetic replay", model: "Synthetic preview · model disabled",
-    storage: "Synthetic preview · local Convex storage", delivery: "Synthetic preview · external delivery disabled" },
+    storage: "Synthetic preview · local Workers and buckets", delivery: "Synthetic preview · external delivery disabled" },
 };
 
 export function createPreviewRouter({ directory, prototype = fallbackFile }) {
@@ -119,7 +119,8 @@ export function createPreviewRouter({ directory, prototype = fallbackFile }) {
       return;
     }
     const app = request({ hostname: "127.0.0.1", port: slot.app, path: req.url, method: req.method,
-      headers: { accept: req.headers.accept ?? "*/*" }, timeout: 3000 }, upstream => {
+      // The last three are for photos, videos and screenshots from LINE.
+      headers: { accept: req.headers.accept ?? "*/*", ...Object.fromEntries(["authorization", "range", "if-none-match"].flatMap(name => req.headers[name] ? [[name, req.headers[name]]] : [])) }, timeout: 3000 }, upstream => {
       if (upstream.statusCode >= 500) {
         upstream.resume();
         if (candidate) res.writeHead(503, headers).end();
@@ -128,6 +129,7 @@ export function createPreviewRouter({ directory, prototype = fallbackFile }) {
       }
       res.writeHead(upstream.statusCode, { ...headers,
         "content-type": upstream.headers["content-type"] ?? "application/octet-stream",
+        ...Object.fromEntries(["cache-control", "content-range", "accept-ranges", "etag"].flatMap(name => upstream.headers[name] ? [[name, upstream.headers[name]]] : [])),
         "content-security-policy": csp(slot), "x-track-trace-preview": slot.name, "x-track-trace-preview-sha": slot.sha });
       upstream.pipe(res);
     });
