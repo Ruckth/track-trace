@@ -8,8 +8,9 @@ import { MAX_TITLE_LENGTH } from "../../shared/ticket-state";
  * be a single strictly validated suggestion. Errors are stable codes only and
  * never include provider bodies or customer content.
  *
- * Contracts (checked 2026-11-25):
- * - Gemini generateContent: https://ai.google.dev/api/generate-content
+ * Contracts (checked 2026-11-25, Gemini and OpenRouter models 2026-12-26):
+ * - Gemini generateContent: https://ai.google.dev/api/generate-content,
+ *   https://aistudio.google.com/docs/models/gemini-helium
  * - OpenRouter chat completions, provider routing, PDF inputs:
  *   https://openrouter.ai/docs/api-reference/chat-completion,
  *   https://openrouter.ai/docs/features/provider-routing, https://openrouter.ai/docs/features/multimodal/pdfs
@@ -30,11 +31,11 @@ export type LineAiSuggestion = {
 
 export const lineAiProviders = ["gemini", "openrouter", "claude", "openai"] as const;
 
-/** The only model each provider may be called with. */
+/** The only model each provider may be called with. Connections saved with an earlier one move to it. */
 export const lineAiModels: Record<LineAiProvider, string> = {
-  gemini: "gemini-4-neon",
+  gemini: "gemini-helium",
   // Pinned to Google AI Studio with no fallback and no OCR/parser plugin.
-  openrouter: "google/gemini-4-neon",
+  openrouter: "google/gemini-helium",
   claude: "claude-sonnet-5-5",
   openai: "gpt-6.2-sol",
 };
@@ -43,7 +44,8 @@ export const localLineAiFixtureKey = "local-line-ai-fixture-key";
 
 export const lineAiLimits = {
   textChars: 8_000, files: 2, fileBytes: 8 * 1024 * 1024, totalBytes: 8 * 1024 * 1024,
-  responseBytes: 256 * 1024, timeoutMs: 45_000, outputTokens: 4_096,
+  // Thinking counts toward outputTokens, and an answer cut off there is refused.
+  responseBytes: 256 * 1024, timeoutMs: 45_000, outputTokens: 16_384,
   titleChars: MAX_TITLE_LENGTH, descriptionChars: 2_000, replyChars: 500, evidenceItems: 5, evidenceChars: 200,
 } as const;
 
@@ -130,13 +132,15 @@ function request(connection: LineAiConnection, { text, files }: Prepared): Reque
         generationConfig: {
           responseMimeType: "application/json", responseJsonSchema: lineAiSuggestionSchema,
           maxOutputTokens: lineAiLimits.outputTokens, candidateCount: 1,
+          // The default is high: slower and dearer than sorting one message needs.
+          thinkingConfig: { thinkingLevel: "LOW" },
         },
       },
     };
     case "openrouter": return {
       url: urls.openrouter(), headers: { ...json, Authorization: `Bearer ${apiKey}` },
       body: {
-        model, max_tokens: lineAiLimits.outputTokens,
+        model, max_tokens: lineAiLimits.outputTokens, reasoning: { effort: "low" },
         provider: {
           order: ["google-ai-studio"], only: ["google-ai-studio"], allow_fallbacks: false,
           require_parameters: true, data_collection: "deny",

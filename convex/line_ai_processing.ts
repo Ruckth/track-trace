@@ -2,7 +2,7 @@ import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import { createLine } from "./adapters/line";
 import { validateLineAttachment } from "./adapters/line_attachment";
-import { lineAiLimits, scanLineRequest, type LineAiFile } from "./adapters/line_ai_provider";
+import { lineAiLimits, lineAiModels, scanLineRequest, type LineAiFile } from "./adapters/line_ai_provider";
 import { assistantEnrollment } from "./domain/line_ai_review";
 import { lineAiReleaseEnabled, openLineAiKey } from "./domain/line_ai_settings";
 import { internalJobAction, internalJobMutation, internalJobQuery } from "./functions";
@@ -163,7 +163,7 @@ export const process = internalJobAction({
         const authorization = await ctx.runMutation(internal.line_ai_processing.beginScan, scope);
         if (authorization === "quota") throw new Error("LINE_AI_DAILY_LIMIT");
         if (authorization !== "approved") throw new Error("LINE_AI_UNAVAILABLE");
-        suggestion = await scanLineRequest({ provider: connection.provider, model: connection.model, apiKey },
+        suggestion = await scanLineRequest({ provider: connection.provider, model: lineAiModels[connection.provider], apiKey },
           { text: row.text, files });
       }
     } catch (error) {
