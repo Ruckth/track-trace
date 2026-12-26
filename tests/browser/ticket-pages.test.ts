@@ -13,7 +13,7 @@ import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { outsideLine, TEMPLATE_SANDBOX, templateFormData } from "../../shared/ticket-pages";
 import { checkContent } from "../check-sample";
 import { expectAccessible } from "./a11y";
-import { answer, baseURL, convex, copy, open, openPart, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
+import { answer, baseURL, convex, copy, fresh, open, openPart, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
 import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
@@ -48,7 +48,7 @@ async function publish(token: string, id: Id<"tickets">, key = crypto.randomUUID
   const files = plan?.files ?? await Promise.all(names.map(async path => ({ path, bytes: await readFile(new URL(path, example)) })));
   const content = plan?.content ?? change(JSON.parse(await readFile(new URL("result.json", example), "utf8")) as Content);
   const body = templateFormData(JSON.stringify({ ...content, title }), files.map(({ path, bytes }) => ({ path, blob: new Blob([new Uint8Array(bytes)]) })));
-  const response = await fetch(`${siteUrl}/v1/tickets/${reference}/pages`, { method: "POST", body, headers: { Authorization: `Bearer ${token}`, "Idempotency-Key": key, ...(replace ? { "X-Ticket-Page-Replace": replace } : {}) } });
+  const response = await fetch(`${siteUrl}/v1/tickets/${reference}/pages`, { method: "POST", body, headers: { Authorization: `Bearer ${await fresh(token)}`, "Idempotency-Key": key, ...(replace ? { "X-Ticket-Page-Replace": replace } : {}) } });
   const page = await response.json() as { pageId: Id<"ticketPages">; appUrl: string; code?: string };
   assert.equal(response.status, 201, JSON.stringify(page));
   return { ...page, title, reference, project: ticket.projectKey };
