@@ -152,6 +152,29 @@ export const pageMessages = queryOperation({
   },
 });
 
+const PROGRESS_EVENTS = 60;
+const PROGRESS_LINES = 30;
+
+/**
+ * Status changes to show between the messages, newest first. A change that was taken back is not one, and in Waiting
+ * the question itself is the news. It says which side made a change, never who.
+ */
+export const ticketProgress = queryOperation({
+  args: { id: v.id("tickets") },
+  handler: async (ctx, { id }) => {
+    const ticket = await readableTicket(ctx, ctx.actor, id);
+    if (!ticket?.ownerCustomerId) return [];
+    const events = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", id)).order("desc").take(PROGRESS_EVENTS);
+    const undone = new Set(events.flatMap(event => event.action === "status_undone" && event.sourceEventId ? [event.sourceEventId] : []));
+    return events.flatMap(event => {
+      const { before, after, action } = event;
+      if (!before || !after || before.status === after.status || after.status === "waiting" || action === "status_undone" || undone.has(event._id)) return [];
+      // Messages sort by this time too, and rows of one call share it.
+      return [{ id: event._id, at: event._creationTime, status: after.status, by: event.actorRole === "customer" ? "customer" as const : "team" as const }];
+    }).slice(0, PROGRESS_LINES);
+  },
+});
+
 /** The newest thread messages, oldest first, for one-shot staff tool reads. */
 export async function recentMessages(ctx: QueryCtx, ticket: Doc<"tickets">, limit: number) {
   if (!ticket.ownerCustomerId || limit < 1) return { messages: [], hasMore: false };

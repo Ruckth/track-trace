@@ -48,6 +48,28 @@ test("asking is atomic and replayable; the thread stays open to both sides witho
   expect((await t.query(api.tickets.getTicket, { token: staff, id }))?.status).toBe("waiting");
 });
 
+test("progress says which side changed the status, leaves out what was taken back, and tells nobody else", async () => {
+  const { t, staff, alice, bob, id } = await fixture();
+  const lines = async (token: string) => (await t.query(api.conversations.progress, { token, id })).map(({ status, by }) => [status, by]);
+  const version = async () => (await t.query(api.tickets.getTicket, { token: staff, id }))!.version;
+  const move = async (status: "acknowledged" | "in_progress" | "waiting" | "done") => t.mutation(api.tickets.updateTicketStatus, { token: staff, id, status, expectedVersion: await version() });
+  await move("in_progress");
+  const { eventId } = await move("done");
+  await t.mutation(api.tickets.undoTicketStatus, { token: staff, eventId: eventId!, expectedVersion: await version() });
+  expect(await lines(alice)).toEqual([["in_progress", "team"]]);
+  await move("waiting");
+  await move("in_progress");
+  await move("done");
+  await t.mutation(api.asks.confirmFixed, { token: alice, ticketId: id, expectedVersion: await version(), fixed: false });
+  expect((await lines(alice)).slice(0, 3)).toEqual([[expect.any(String), "customer"], ["done", "team"], ["in_progress", "team"]]);
+  expect((await lines(alice)).flat()).not.toContain("waiting");
+  expect(await lines(staff)).toEqual(await lines(alice));
+  expect(await lines(bob)).toEqual([]);
+  // It names no person, and sorts between the messages of the same moment.
+  const [newest] = await t.query(api.conversations.progress, { token: alice, id });
+  expect(Object.keys(newest).sort()).toEqual(["at", "by", "id", "status"]);
+});
+
 test("a long text goes in one call as up to five messages: all or none, in order, with one alert, once", async () => {
   const { t, staff, alice, id, question, page } = await fixture();
   const inbox = async () => (await t.run(ctx => ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", id)).collect())).filter(item => item.kind === "reply");
