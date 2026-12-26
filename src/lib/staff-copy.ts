@@ -87,6 +87,7 @@ const en = {
   urgencyInvalid: "Enter a whole number from 1 to 100, or leave it empty to clear.",
   // Project
   manageProject: "Manage Project",
+  monthlyReports: "Monthly reports",
   removeTitle: (name: string, project: string) => `Remove ${name} from ${project}?`,
   removeBody: "They lose access to this Project's Tickets. You can invite them again later.",
   removeConfirm: "Remove member",
@@ -202,6 +203,7 @@ const th: typeof en = {
   keepScore: "ใช้คะแนนของฉัน",
   urgencyInvalid: "กรอกจำนวนเต็ม 1 ถึง 100 หรือเว้นว่างเพื่อล้างค่า",
   manageProject: "จัดการโปรเจกต์",
+  monthlyReports: "สรุปประจำเดือน",
   removeTitle: (name, project) => `นำ ${name} ออกจาก ${project}?`,
   removeBody: "สมาชิกจะเข้าถึง Ticket ของโปรเจกต์นี้ไม่ได้อีก สามารถเชิญกลับมาได้ภายหลัง",
   removeConfirm: "นำสมาชิกออก",

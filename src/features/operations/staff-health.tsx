@@ -10,15 +10,18 @@ import { Loading } from "@/components/ui/loading";
 import { Segmented } from "@/components/ui/segmented";
 import { Rows } from "@/components/ui/section";
 import { APP_PATHS } from "@/lib/app-routes";
-import { localizeError, useI18n } from "@/lib/i18n";
+import { localizeError, useI18n, useCopy } from "@/lib/i18n";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { cn } from "@/lib/utils";
 import { useHealth, useJobDiagnostics } from "./adapters/health";
 
-import { stateTotals } from "./health-totals";
+import { healthKinds, stateTotals } from "./health-totals";
 
 const kinds = { cancellation: "healthCancellation", intent_expiry: "healthExpiry", ticket_purge: "healthPurge" } as const;
+/** The open pictures of LINE groups are named here, so the first screen does not carry the words. */
+const ownKinds = { en: { chat_pictures: "LINE pictures" }, th: { chat_pictures: "รูปใน LINE" } };
+const kindName = (kind: keyof typeof kinds | "chat_pictures", t: ReturnType<typeof useI18n>["t"], own: typeof ownKinds.en) => kind === "chat_pictures" ? own[kind] : t(kinds[kind]);
 const states = { pending: "healthPending", running: "healthRunning", completed: "healthCompleted", failed: "healthFailed", superseded: "healthSuperseded" } as const;
 const outcomes = { deleted: "healthDeleted", absent_verified: "healthDeleted", failed_retryable: "healthRetry", failed_permanent: "healthPermanent",
   unknown: "healthUnknown", not_configured: "healthNotConfigured", ownership_conflict: "healthConflict" } as const;
@@ -31,6 +34,7 @@ const diagnosticViews = [
 export function StaffHealth() {
   const { t, formatDate } = useI18n();
   const s = useStaffCopy();
+  const own = useCopy(ownKinds);
   const health = useHealth();
   const expired = useJobDiagnostics("expired");
   const [view, setView] = useState<"failed" | "pending" | "expired">("failed");
@@ -97,9 +101,9 @@ export function StaffHealth() {
             </tr>
           </thead>
           <tbody role="rowgroup" className="block divide-y md:table-row-group md:divide-y-0">
-            {Object.entries(kinds).map(([kind, label]) => <tr role="row" key={kind}
+            {healthKinds.map(kind => <tr role="row" key={kind}
               className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-3 py-2 md:table-row md:p-0">
-              <th role="rowheader" scope="row" className="w-full pb-0.5 text-start text-[13px] font-semibold leading-5 md:w-auto md:border-t md:border-border md:py-2.5 md:pe-2 md:ps-3 md:text-sm md:font-medium">{t(label)}</th>
+              <th role="rowheader" scope="row" className="w-full pb-0.5 text-start text-[13px] font-semibold leading-5 md:w-auto md:border-t md:border-border md:py-2.5 md:pe-2 md:ps-3 md:text-sm md:font-medium">{kindName(kind, t, own)}</th>
               {Object.entries(states).map(([state, stateLabel], index, all) => {
                 const value = health.counts[`${kind}:${state}`] ?? 0;
                 const alert = state === "failed" && value > 0;
@@ -141,6 +145,7 @@ export function StaffHealth() {
 function JobDiagnostics({ view }: { view: "failed" | "pending" | "expired" }) {
   const { t, formatDate } = useI18n();
   const s = useStaffCopy();
+  const own = useCopy(ownKinds);
   const jobs = useJobDiagnostics(view);
   const inFlight = useRef(new Set<string>());
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
@@ -167,7 +172,7 @@ function JobDiagnostics({ view }: { view: "failed" | "pending" | "expired" }) {
       {jobs.results.map(job => <li key={job.jobId} className="flex flex-col gap-2.5 py-3 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-3">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <p className="font-semibold leading-5 text-foreground">{t(kinds[job.kind])}</p>
+            <p className="font-semibold leading-5 text-foreground">{kindName(job.kind, t, own)}</p>
             <Chip tone={job.state === "failed" ? "red" : "neutral"}>{t(states[job.state])}</Chip>
           </div>
           {job.ticket ? <p className="flex flex-wrap items-center gap-x-2 text-[13px] leading-5">

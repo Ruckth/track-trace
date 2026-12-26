@@ -12,7 +12,8 @@ import { pageQuestions } from "../shared/page-questions";
 import type { PagePicture } from "../shared/page-templates/draw";
 import { hasPrice, pagePictures, pageTitle, parsePage, problemLines } from "../shared/page-templates/parse";
 import { firstPicture, paperPlaces, renderPage } from "../shared/page-templates/render";
-import type { PageProblem } from "../shared/page-templates/types";
+import type { PageProblem, TemplatePage } from "../shared/page-templates/types";
+import { CHAT_PICTURES } from "../shared/chat-picture";
 import { isPageHtml, PAGE_SOURCE, sha256Hex, TEMPLATE_ENTRY, type PageTitle } from "../shared/ticket-pages";
 
 /** Mistakes in the content file, each with its place, for whoever wrote it. */
@@ -25,7 +26,7 @@ export class PageContentError extends Error {
 }
 
 export type DrawnFile = { path: string; blob: Blob; size: number; sha256: string; rasterType?: string };
-export type DrawnPage = { template: { name: string; title: PageTitle; preview?: string; priced?: true }; ask?: ReturnType<typeof pageQuestions>; files: DrawnFile[] };
+export type DrawnPage = { template: { name: string; title: PageTitle; preview?: string; priced?: true; pictures?: string[] }; ask?: ReturnType<typeof pageQuestions>; files: DrawnFile[] };
 
 /** Small pictures share a call; the calls run side by side. */
 const TOGETHER = 6, TOGETHER_BYTES = 1024 * 1024, CALLS = 3;
@@ -43,6 +44,12 @@ function base64(bytes: Uint8Array) {
 
 async function storedFile(path: string, bytes: Uint8Array<ArrayBuffer>, rasterType?: string): Promise<DrawnFile> {
   return { path, blob: new Blob([bytes]), size: bytes.length, sha256: await sha256Hex(bytes), ...(rasterType ? { rasterType } : {}) };
+}
+
+/** The first screens a LINE group may see of a shared page. A live design's own pictures are parts of its screens, not screens. */
+function chatPictures(page: TemplatePage, names: Record<string, string>) {
+  const own = { ...page, parts: page.parts.filter(part => part.type !== "design") };
+  return [...new Set(pagePictures(own).map(name => names[name]))].slice(0, CHAT_PICTURES);
 }
 
 export async function drawPage(ctx: ActionCtx, source: string, sent: readonly { path: string; blob: Blob }[]): Promise<DrawnPage> {
@@ -83,7 +90,7 @@ export async function drawPage(ctx: ActionCtx, source: string, sent: readonly { 
   // The order of the files is part of the page's identity, so it may not depend on which call came back first.
   const pictures = [...files.values()].sort((a, b) => a.path < b.path ? -1 : 1);
   return {
-    template: { name: page.template, title: pageTitle(page), ...(preview ? { preview } : {}), ...(hasPrice(page) ? { priced: true as const } : {}) },
+    template: { name: page.template, title: pageTitle(page), ...(preview ? { preview } : {}), ...(hasPrice(page) ? { priced: true as const } : { pictures: chatPictures(page, names) }) },
     ask: pageQuestions(page),
     files: [
       ...pictures,

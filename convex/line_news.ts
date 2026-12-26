@@ -4,6 +4,7 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { createLine, type LineSent } from "./adapters/line";
+import { noteReport, notTheirs } from "./domain/customer_reports";
 import { flushNews, talkingChat } from "./domain/line_compose";
 import { chatHeard, chatLink, chatMaySee, lineTalkEnabled } from "./domain/line_news";
 import { expireNotices, newsOver, noteNotice, recoverNotices } from "./domain/line_notices";
@@ -50,9 +51,9 @@ export const claim = internalJobMutation({
     const visible = talking?.chat.joinedAt === row.joinedAt && (await Promise.all(row.ticketIds.map(async id =>
       chatMaySee(talking.chat, await chatLink(ctx, id), await ctx.db.get(id))))).every(Boolean);
     // Only a push has a key that keeps LINE from posting it twice, so an answer is tried once.
-    // News for many groups is news: a group that switched it off meanwhile gets none.
-    const off = row.noticeChatId !== undefined && talking?.chat.notify === "off";
-    const over = await newsOver(ctx, row);
+    // News for many groups and a ready report are news: a chat that switched it off meanwhile gets none.
+    const off = (row.noticeChatId !== undefined || row.reportId !== undefined) && talking?.chat.notify === "off";
+    const over = await newsOver(ctx, row) || await notTheirs(ctx, row, talking?.chat);
     // Saying that people can write in their own words, after that was switched off again, would be untrue.
     const stale = row.ownWords && !(talking?.chat.assistantEnabled && talking.chat.itselfAt !== undefined);
     if (!talking || !visible || off || over || stale || row.expiresAt <= now || row.attempt > againMs.length || (row.replyToken && uncertain)) {
@@ -87,6 +88,7 @@ export const finish = internalJobMutation({
     const state = result === "accepted" ? result : uncertain ? "unknown" as const : result;
     await ctx.db.patch(deliveryId, { ...settled, uncertain, state, updatedAt: now });
     await noteNotice(ctx, row, state);
+    await noteReport(ctx, row, state);
     await delivered(ctx, row, state);
     // A reply to one of these finds its issue.
     if (ids) await recordSent(ctx, row, ids, index => row.about?.[index] ?? row.ticketIds);

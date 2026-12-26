@@ -5,6 +5,7 @@
  * See docs/media-files.md.
  */
 import type { Doc, Id } from "../_generated/dataModel";
+import { chatFile } from "../../shared/chat-picture";
 import { makeGrant, makeReceipt, mediaAddress, receiptMatches } from "../../shared/media-pass";
 import { sha256Hex } from "../../shared/ticket-pages";
 import { sendSigned, workerHost } from "./worker_host";
@@ -43,6 +44,12 @@ export const newLineFile = () => `line/${newMediaKey()}`;
 /** Sends a screenshot that Convex downloaded from LINE. Sending it twice is fine. */
 export async function storeLineFile(key: string, file: { bytes: Uint8Array<ArrayBuffer>; sha256: string; contentType: string }) {
   const response = await sendSigned(host(), "PUT", `/files/${key}`, { sha256: file.sha256, type: file.contentType, body: file.bytes });
+  if (response.status !== 204) throw new Error(`MEDIA_NOT_STORED: ${response.status}`);
+}
+
+/** Sends the open copy of a chosen picture (shared/chat-picture.ts). Sending it twice is fine. */
+export async function storeChatFile(name: string, bytes: Uint8Array<ArrayBuffer>) {
+  const response = await sendSigned(host(), "PUT", `/files/${chatFile(name)}`, { sha256: await sha256Hex(bytes), type: "image/jpeg", body: bytes });
   if (response.status !== 204) throw new Error(`MEDIA_NOT_STORED: ${response.status}`);
 }
 
