@@ -52,7 +52,7 @@ async function main() {
     start(["node", "scripts/local-worker.mjs", "pages"]);
     let readiness = 1;
     try { await Promise.all([ready(baseURL, 200), // The Workers answer, and know nothing about this address.
-      ready(`http://127.0.0.1:${ports.UPLOAD_API_PORT}/`, 404),
+      ready(`http://127.0.0.1:${ports.UPLOAD_API_PORT}/files`, 404),
       ready(`http://127.0.0.1:${ports.PAGE_FILES_PORT}/`, 404)]); readiness = 0; }
     finally { updateManifest(manifest => { manifest.stages.push({ name: "servers-ready", exitCode: readiness, durationMs: Date.now() - started }); }); }
     if (suite === "explore") process.exitCode = await run("explore", ["tsx", "--tsconfig", "tsconfig.test.json", "tests/browser/explore-draft.ts"]);
