@@ -120,8 +120,12 @@ test("AVIF: still AV1 output is clean; an EXIF item or embedded colour profile i
   rejects(new Uint8Array(await solid(20, 10, "#159").withMetadata({ exif: { IFD0: { Copyright: "Ease POS" } } }).avif().toBuffer()));
 });
 
-test("prepared images must fit Full HD and be a supported container", async () => {
+test("prepared images fit 1920 px on both sides and are a supported container", async () => {
+  const upright = new Uint8Array(await solid(1440, 1920, "#000").png().toBuffer());
+  assert.deepEqual([assertPreparedRaster(upright).width, assertPreparedRaster(upright).height], [1440, 1920]);
+  assert.equal(await validatePreparedRaster(upright), "image/png");
   rejects(new Uint8Array(await solid(1921, 10, "#000").png().toBuffer()));
+  rejects(new Uint8Array(await solid(10, 1921, "#000").png().toBuffer()));
   rejects(new Uint8Array(Buffer.from("plain text, not an image")));
   rejects(new Uint8Array());
 });

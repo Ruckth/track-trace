@@ -412,6 +412,8 @@ test("camera capture encodes JPEG once per shot, reuses Blob URL preview, and re
       return Boolean(btn && !btn.hasAttribute("disabled"));
     });
     const preview = dialog.getByRole("img", { name: labels.capturedPreview, exact: true });
+    // Without asking for a size the browser gives 640 × 480.
+    assert.deepEqual(await dialog.locator("video").evaluate(video => [(video as HTMLVideoElement).videoWidth, (video as HTMLVideoElement).videoHeight]), [1920, 1440]);
 
     // Two activations in the same task must produce one JPEG and one preview.
     await takePhoto.evaluate(element => {

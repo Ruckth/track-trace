@@ -158,6 +158,14 @@ test("a stored file never changes, and its receipt can be fetched again", async 
   assert.ok(!await receiptMatches(MEDIA_SECRET, newMediaKey(), await (await fetch(`${host.url}/u/${key}`, { headers })).json().then(body => (body as { receipt: string }).receipt)));
 });
 
+test("an upright photo is stored at 1440 × 1920, and nothing longer than 1920 px on a side", async () => {
+  await store(await picture(1440, 1920));
+  for (const long of [await picture(20, 1921), await picture(1921, 20)]) {
+    const { key, headers } = await granted(long.length, "image/webp");
+    assert.equal((await put(key, headers, long)).status, 422);
+  }
+});
+
 test("a small picture must be a picture, and small", async () => {
   const { key, headers } = await granted(1_000, "video/mp4");
   assert.equal((await put(`${key}/small`, headers, new TextEncoder().encode("<svg/>"))).status, 422);

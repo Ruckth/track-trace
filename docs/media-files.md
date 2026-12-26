@@ -20,7 +20,7 @@ signatures and asks Convex.
 
 1. Convex makes an upload (`uploads:createUploadIntent`). Every file gets a random name of
    32 characters and a **grant**: name, size, type and an end time, signed.
-2. The sender makes the photo smaller (at most 1920 × 1080) and a small picture of it
+2. The sender makes the photo smaller (at most 1920 px on its longest side) and a small picture of it
    (short side 160 px, a few KB).
 3. Both go straight to the Worker. It looks at the bytes: a file that is not what its grant
    says is refused. It checks the structure of a picture and the start of a video, and does

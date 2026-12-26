@@ -25,6 +25,12 @@ test("camera requests an environment-facing video stream without audio", async (
   assert.deepEqual(requested, environmentCameraConstraints);
 });
 
+test("the camera is asked for a picture large enough to read, as a wish and never as a must", () => {
+  const video = environmentCameraConstraints.video as MediaTrackConstraints;
+  assert.deepEqual([video.width, video.height], [{ ideal: 1920 }, { ideal: 1440 }]);
+  assert.doesNotMatch(JSON.stringify(environmentCameraConstraints), /exact|min|aspectRatio/);
+});
+
 test("camera support detection rejects missing APIs", () => {
   assert.equal(supportsCamera(undefined), false);
   assert.equal(supportsCamera({ getUserMedia: undefined } as unknown as CameraProvider), false);

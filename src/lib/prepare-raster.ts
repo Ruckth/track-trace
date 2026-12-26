@@ -2,9 +2,8 @@ import {
   encodedName,
   fitImage,
   IMAGE_ERRORS,
-  IMAGE_HEIGHT,
   IMAGE_SOURCE_BYTES,
-  IMAGE_WIDTH,
+  IMAGE_SIDE,
   imageErrorCode,
   inspectRaster,
   pixelPolicy,
@@ -61,7 +60,7 @@ const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
 
 /**
  * Prepare one image in the browser with the native canvas encoders: fit within
- * Full HD, remove metadata, then keep the smallest encoding that looks the same
+ * IMAGE_SIDE, remove metadata, then keep the smallest encoding that looks the same
  * as the resized reference. The result always passes `assertPreparedRaster`.
  * Throws one of `IMAGE_ERRORS`.
  */
@@ -80,7 +79,7 @@ async function prepare(file: File) {
   const traits = rasterTraits(source, info.type);
   if (traits.animated || info.type === "image/x-icon") {
     // Canvas encoders write a single frame, so animations keep their own bytes.
-    const tooLarge = info.width > IMAGE_WIDTH || info.height > IMAGE_HEIGHT;
+    const tooLarge = info.width > IMAGE_SIDE || info.height > IMAGE_SIDE;
     if (traits.animated && (tooLarge || info.type === "image/avif")) throw new Error(IMAGE_ERRORS.animation);
     return output(file, { bytes: source, type: info.type }, withoutMetadata(source, info.type), info.type);
   }

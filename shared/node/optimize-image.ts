@@ -2,17 +2,16 @@ import sharp from "sharp";
 import {
   encodedName,
   IMAGE_ERRORS,
-  IMAGE_HEIGHT,
   IMAGE_SOURCE_BYTES,
   IMAGE_SOURCE_PIXELS,
-  IMAGE_WIDTH,
+  IMAGE_SIDE,
   imageErrorCode,
   inspectRaster,
   pixelPolicy,
 } from "../image-optimization";
 import { assertPreparedRaster, cleanCopy, rasterTraits, withoutMetadata } from "../raster-structure";
 
-const fit = { width: IMAGE_WIDTH, height: IMAGE_HEIGHT, fit: "inside", withoutEnlargement: true } as const;
+const fit = { width: IMAGE_SIDE, height: IMAGE_SIDE, fit: "inside", withoutEnlargement: true } as const;
 const decodeOptions = { limitInputPixels: IMAGE_SOURCE_PIXELS, failOn: "warning" } as const;
 
 /** Sharp recognises only Node Buffers from its own realm (Convex actions may pass others). */
@@ -22,7 +21,7 @@ const buffer = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset
 const decodesHeic = () => (sharp.format.heif?.input.fileSuffix ?? []).includes(".heic");
 
 /**
- * Prepare one image with Sharp: fit within Full HD, remove metadata, then keep
+ * Prepare one image with Sharp: fit within IMAGE_SIDE, remove metadata, then keep
  * the smallest encoding that looks the same as the resized reference.
  * Throws one of `IMAGE_ERRORS`.
  */
@@ -52,13 +51,13 @@ export async function optimizeImage(file: File): Promise<File> {
 type Source = { type: string; width: number; height: number };
 
 /**
- * Animations within Full HD keep their frames and timing byte for byte, minus
+ * Animations within IMAGE_SIDE keep their frames and timing byte for byte, minus
  * metadata. Larger GIF and WebP animations are resized to lossless animated WebP
  * with every frame and delay checked; libvips cannot write APNG or animated AVIF.
  */
 async function animation(source: Uint8Array<ArrayBuffer>, info: Source) {
   if (info.type === "image/avif") throw new Error(IMAGE_ERRORS.animation);
-  if (info.width <= IMAGE_WIDTH && info.height <= IMAGE_HEIGHT)
+  if (info.width <= IMAGE_SIDE && info.height <= IMAGE_SIDE)
     return { bytes: withoutMetadata(source, info.type), type: info.type };
   if (info.type !== "image/gif" && info.type !== "image/webp") throw new Error(IMAGE_ERRORS.animation);
   const input = sharp(buffer(source), { ...decodeOptions, animated: true });

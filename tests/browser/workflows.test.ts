@@ -2308,7 +2308,7 @@ test("customer cannot choose an HTML file or folder on their Ticket", async () =
   } finally { await f.context.close(); }
 });
 
-test("publishing an HTML screenshot fits Full HD and preserves transparent pixels", async () => {
+test("publishing an HTML screenshot fits 1920 px and preserves transparent pixels", async () => {
   const { default: sharp } = await import("sharp");
   const source = await sharp({ create: { width: 3000, height: 300, channels: 4, background: "#1495ac80" } }).png().toBuffer();
   const html = '<img alt="Ticket screenshot" src="data:image/png;base64,' + source.toString("base64") + '">';
@@ -2357,7 +2357,7 @@ async function trackPublishes(context: BrowserContext) {
   };
 }
 
-test("originals over the request limit are prepared in the browser and stay within Full HD", { timeout: 120_000 }, async () => {
+test("originals over the request limit are prepared in the browser and stay within 1920 px", { timeout: 120_000 }, async () => {
   const { default: sharp } = await import("sharp");
   const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
@@ -2380,7 +2380,7 @@ test("originals over the request limit are prepared in the browser and stay with
     assert.ok(posts[0].bytes < photo.length / 2, `request ${posts[0].bytes} bytes`);
     const stored = Buffer.from(await (await fetch(new URL("photo.png", (await link.getAttribute("href"))!))).arrayBuffer());
     const meta = await sharp(stored).metadata();
-    assert.deepEqual([meta.width, meta.height], [1320, 1080]);
+    assert.deepEqual([meta.width, meta.height], [1920, 1571]);
     assert.deepEqual(f.errors, []);
   } finally { await f.context.close(); await rm(folder, { recursive: true, force: true }); }
 });
@@ -2431,7 +2431,7 @@ test("staff: the real sample page publishes, renders every screenshot and opens 
     const images = await Promise.all(after.map(async (output, index) => {
       const original = before[index];
       const fitted = fitImage(original.width, original.height);
-      // Full HD bounds, aspect and alpha hold; pixels pass the same comparison the encoder used.
+      // The size limit, aspect and alpha hold; pixels pass the same comparison the encoder used.
       assert.deepEqual([output.width, output.height], [fitted.width, fitted.height], `image ${index} size`);
       assert.equal(output.alpha && !original.alpha ? "alpha added" : "ok", "ok", `image ${index} alpha`);
       const reference = await sharp(original.bytes).rotate().resize(fitted.width, fitted.height, { fit: "fill" }).ensureAlpha().raw().toBuffer();

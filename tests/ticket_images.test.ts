@@ -81,13 +81,13 @@ test("a failed CLI send says whether the store refused the image and never expos
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("normalization fits Full HD, respects EXIF rotation and removes capture metadata", async () => {
+test("normalization fits 1920 px on the longest side, respects EXIF rotation and removes capture metadata", async () => {
   const { optimizeImage } = await import("../shared/node/optimize-image");
   const input = await sharp({create:{width:3000,height:1500,channels:3,background:"#489"}})
     .jpeg().withMetadata({orientation:6}).toBuffer();
   const result=await optimizeImage(new File([new Uint8Array(input)],"camera.jpg",{type:"image/jpeg"}));
   const meta=await sharp(await result.arrayBuffer()).metadata();
-  assert.deepEqual([meta.width,meta.height],[540,1080]);
+  assert.deepEqual([meta.width,meta.height],[960,1920]);
   assert.equal(meta.exif,undefined);
   assert.equal(meta.orientation,undefined);
 });
@@ -164,16 +164,16 @@ const photoJpeg = async (width: number, height: number) => {
 test("a resized phone photo becomes a much smaller lossy image whose brightness detail is intact", async () => {
   const { optimizeImage } = await import("../shared/node/optimize-image");
   const { faithfulPixels, pixelPolicy } = await import("../shared/image-optimization");
-  const source = await photoJpeg(2000, 1400);
+  const source = await photoJpeg(3000, 2100);
   const output = await optimizeImage(new File([new Uint8Array(source)], "counter.jpg", { type: "image/jpeg" }));
   assert.notEqual(output.type, "image/png");
   assert.ok(output.size < source.length / 4, `${output.size} of ${source.length} bytes`);
   const bytes = Buffer.from(await output.arrayBuffer());
   const meta = await sharp(bytes).metadata();
-  assert.deepEqual([meta.width, meta.height, meta.exif], [1543, 1080, undefined]);
-  const reference = await sharp(source).resize(1543, 1080).ensureAlpha().raw().toBuffer();
+  assert.deepEqual([meta.width, meta.height, meta.exif], [1920, 1344, undefined]);
+  const reference = await sharp(source).resize(1920, 1344).ensureAlpha().raw().toBuffer();
   const pixels = await sharp(bytes).ensureAlpha().raw().toBuffer();
-  assert.equal(pixelPolicy(reference, 1543).photo, true);
+  assert.equal(pixelPolicy(reference, 1920).photo, true);
   assert(faithfulPixels(reference, pixels, true));
 });
 

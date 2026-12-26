@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { IMAGE_ERRORS, IMAGE_HEIGHT, IMAGE_SOURCE_PIXELS, IMAGE_WIDTH } from "../image-optimization.js";
+import { IMAGE_ERRORS, IMAGE_SIDE, IMAGE_SOURCE_PIXELS } from "../image-optimization.js";
 import { assertPreparedRaster } from "../raster-structure.js";
 
 /**
@@ -23,8 +23,8 @@ export async function validatePreparedRaster(bytes: Uint8Array<ArrayBuffer>) {
     if (
       meta.exif || meta.xmp || meta.iptc || meta.icc || meta.comments?.length ||
       (meta.pages ?? 1) !== frames ||
-      (meta.width ?? 0) > IMAGE_WIDTH ||
-      (meta.pageHeight ?? meta.height ?? 0) > IMAGE_HEIGHT ||
+      (meta.width ?? 0) > IMAGE_SIDE ||
+      (meta.pageHeight ?? meta.height ?? 0) > IMAGE_SIDE ||
       (meta.width ?? 0) * (meta.height ?? 0) > IMAGE_SOURCE_PIXELS
     )
       throw new Error(IMAGE_ERRORS.invalid);

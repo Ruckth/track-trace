@@ -3,15 +3,15 @@ import { IMAGE_SOURCE_BYTES } from "./image-limits.js";
 
 export { IMAGE_SOURCE_BYTES };
 export const IMAGE_SOURCE_PIXELS = 40_000_000;
-export const IMAGE_WIDTH = 1920;
-export const IMAGE_HEIGHT = 1080;
+/** The longest a stored picture may be on either side, so an upright receipt stays as sharp as a wide one. */
+export const IMAGE_SIDE = 1920;
 
 /** Error codes shared by the browser, CLI and server image pipelines. */
 export const IMAGE_ERRORS = {
   /** Unreadable, malformed, over the source limits, or not a supported raster. */
   invalid: "IMAGE_INVALID",
-  /** An animation we cannot keep: APNG or animated AVIF over Full HD, animated AVIF
-   * anywhere, or any animation over Full HD in the browser (no animated encoder). */
+  /** An animation we cannot keep: APNG or animated AVIF over IMAGE_SIDE, animated AVIF
+   * anywhere, or any animation over IMAGE_SIDE in the browser (no animated encoder). */
   animation: "IMAGE_ANIMATION_UNSUPPORTED",
   /** A recognised format this runtime cannot decode, such as HEIC outside Safari. */
   format: "IMAGE_FORMAT_UNSUPPORTED",
@@ -46,7 +46,7 @@ export function readRasterHeader(bytes: Uint8Array) {
 }
 
 /** Detect the format and declared size from the header, before decoding anything. */
-export function inspectRaster(bytes: Uint8Array, fullHD = false) {
+export function inspectRaster(bytes: Uint8Array, prepared = false) {
   try {
     if (!bytes.length || bytes.length > IMAGE_SOURCE_BYTES) throw Error();
     const image = readRasterHeader(bytes);
@@ -61,7 +61,7 @@ export function inspectRaster(bytes: Uint8Array, fullHD = false) {
         frame.width * frame.height > IMAGE_SOURCE_PIXELS
       )
         throw Error();
-      if (fullHD && (frame.width > IMAGE_WIDTH || frame.height > IMAGE_HEIGHT))
+      if (prepared && (frame.width > IMAGE_SIDE || frame.height > IMAGE_SIDE))
         throw Error();
     }
     return { type, width: image.width, height: image.height };
@@ -71,7 +71,7 @@ export function inspectRaster(bytes: Uint8Array, fullHD = false) {
 }
 
 export function fitImage(width: number, height: number) {
-  const scale = Math.min(1, IMAGE_WIDTH / width, IMAGE_HEIGHT / height);
+  const scale = Math.min(1, IMAGE_SIDE / width, IMAGE_SIDE / height);
   return {
     width: Math.max(1, Math.round(width * scale)),
     height: Math.max(1, Math.round(height * scale)),

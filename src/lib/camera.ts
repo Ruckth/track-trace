@@ -4,9 +4,13 @@ export type CameraProvider = {
 
 export type CameraErrorKey = "cameraPermissionDenied" | "cameraUnavailable" | "cameraStartFailed";
 
+/**
+ * Without a size the browser gives 640 × 480, too small to read a receipt. Always the wide numbers: the browser
+ * turns the picture on an upright phone, and asking for upright numbers records sideways on some iPhones.
+ */
 export const environmentCameraConstraints: MediaStreamConstraints = {
   audio: false,
-  video: { facingMode: { ideal: "environment" } },
+  video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1440 } },
 };
 
 export function supportsCamera(provider: CameraProvider | undefined): provider is CameraProvider {
