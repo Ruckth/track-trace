@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import { sha256Hex } from "../shared/ticket-pages";
-import { deletePageFiles, pageAddress, pageFilesHost, pageFolder, storePageFile } from "./domain/page_files";
+import { PAGE_SOURCE, sha256Hex } from "../shared/ticket-pages";
+import { deletePageFiles, pageAddress, pageFilesHost, pageFolder, readPageFile, sendWork, storePageFile, takeWork } from "./domain/page_files";
 import { internalJobAction } from "./functions";
 
 /** Removes the files of a page that ended. Started only by the gated `pages:reclaim`, which starts it again if it fails. */
@@ -27,6 +27,7 @@ export const check = internalJobAction({
     if (!pageFilesHost()) return { ok: false, result: { settings: "PAGE_FILES_URL or PAGE_FILES_SECRET is missing" } };
     const text = `<!doctype html><title>Sample</title><p>${crypto.randomUUID()}</p>`, bytes = new TextEncoder().encode(text);
     const sha256 = await sha256Hex(bytes), folder = pageFolder("check", sha256), file = "index.html";
+    const view = { folder, entry: file, drawn: false, frames: [] };
     const key = (await sha256Hex(crypto.getRandomValues(new Uint8Array(32)))).slice(0, 43);
     const result: Record<string, string> = {};
     const step = async (name: string, expected: number, run: () => Promise<Response | void>) => {
@@ -37,11 +38,17 @@ export const check = internalJobAction({
       } catch (error) { result[name] = error instanceof Error ? error.message : "failed"; }
     };
     await step("store", 201, () => storePageFile(folder, { path: file, sha256, contentType: "text/html; charset=utf-8", bytes: new Blob([bytes]) }));
-    await step("open with a pass", 200, async () => fetch(await pageAddress(key, folder)));
+    await step("open with a pass", 200, async () => fetch(await pageAddress(key, view)));
     // No page has this key, so after the pass this deployment says no.
-    await step("closed when Convex says no", 404, async () => fetch(await pageAddress(key, folder, [], -1)));
-    await step("delete", 204, () => deletePageFiles(folder, [file]));
-    await step("gone", 404, async () => fetch(await pageAddress(key, folder)));
+    await step("closed when Convex says no", 404, async () => fetch(await pageAddress(key, view, file, -1)));
+    await step("source is closed", 404, async () => {
+      await storePageFile(folder, { path: PAGE_SOURCE, sha256, contentType: "application/json; charset=utf-8", bytes: new Blob([bytes]) });
+      return fetch(await pageAddress(key, view, PAGE_SOURCE));
+    });
+    await step("read the source back", 200, async () => new Response(await readPageFile(folder, PAGE_SOURCE)));
+    await step("a picture on its way", 200, async () => new Response(await takeWork(await sendWork(bytes.buffer))));
+    await step("delete", 204, () => deletePageFiles(folder, [file, PAGE_SOURCE]));
+    await step("gone", 404, async () => fetch(await pageAddress(key, view)));
     return { ok: Object.values(result).every(value => value === "ok"), result };
   },
 });

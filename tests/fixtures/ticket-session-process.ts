@@ -22,7 +22,7 @@ const outcome = await runTicketCli(process.argv.slice(2), {
   newRequestId: randomUUID,
   now: Date.now,
   env: {},
-  images: { prepare: async () => [], upload: async () => [] },
+  images: { prepare: async () => [], send: async () => [] },
 });
 if (outcome.stdout) process.stdout.write(outcome.stdout);
 if (outcome.stderr) process.stderr.write(outcome.stderr);

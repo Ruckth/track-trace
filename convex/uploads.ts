@@ -1,19 +1,36 @@
-import { validateFiles, sameFiles, fileSignature, MAX_MEDIA_FILES } from "../shared/media-policy";
-import { actorMutation, actorQuery, trustedCallbackMutation, requireCallbackCredential, legacyUploadTransportQuery, internalJobMutation } from "./functions";
+import { validateFiles, sameFiles, MAX_MEDIA_FILES } from "../shared/media-policy";
+import { actorMutation } from "./functions";
 import { v } from "convex/values";
-import { mediaItemValidator, pendingFileValidator } from "./schema";
-import { requireClosedPilot, requireCurrentPilotEpoch, requireLegacyMedia } from "./pilot_access";
+import { pendingFileValidator } from "./schema";
+import type { Doc } from "./_generated/dataModel";
+import { requireLegacyMedia } from "./pilot_access";
 import { actorFields } from "./authz";
-import { requireOwnedUploadIntent, recordUpload, reserveIntentAssets } from "./domain/media";
+import { requireOwnedUploadIntent, reserveIntentAssets } from "./domain/media";
+import { fullAddress, grantFor, newMediaKey, receiptFor } from "./domain/media_files";
 
-export const legacyTransportAvailable = legacyUploadTransportQuery();
-
-const INTENT_TTL_MS = 30 * 60 * 1000;
+/** Time to send everything. A phone on a slow line needs most of it for a long video. */
+const INTENT_TTL_MS = 60 * 60 * 1000;
+/** Uploads one person may start in an hour without using them. Files cost space until they are cleaned up. */
+const MAX_UNUSED_PER_HOUR = 40;
 
 function makeSecret() {
   const bytes = new Uint8Array(24);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** Where every file goes and the right to send it there. A used upload comes with its receipts instead. */
+async function handle(intent: Pick<Doc<"uploadIntents">, "_id" | "secret" | "ticketId" | "files" | "expiresAt">, resumed: boolean) {
+  return {
+    intentId: intent._id, secret: intent.secret, ticketId: intent.ticketId,
+    /** Some files may have arrived before, so ask the Worker first. */
+    resumed,
+    /** For a tool outside the browser. The app itself serves the Worker on its own host. */
+    host: fullAddress(""),
+    files: await Promise.all(intent.files.map(async file => ({
+      ...file, ...(intent.ticketId ? { receipt: await receiptFor(file.key) } : { grant: await grantFor(file, intent.expiresAt) }),
+    }))),
+  };
 }
 
 export const createUploadIntent = actorMutation({
@@ -26,40 +43,37 @@ export const createUploadIntent = actorMutation({
     requireLegacyMedia();
     const { session, actor } = ctx;
     const idempotencyKey = args.idempotencyKey.trim();
-    if (idempotencyKey.length < 16 || idempotencyKey.length > 128) {
+    if (idempotencyKey.length < 16 || idempotencyKey.length > 128 || !args.files.length) {
       throw new Error("INVALID_UPLOAD_REQUEST");
     }
     validateFiles(args.files);
 
+    const now = Date.now();
     const existing = await ctx.db
       .query("uploadIntents")
       .withIndex("by_idempotency", (q) => q.eq("actorRole", actor.role).eq("actorCustomerId", actor.customerId)
         .eq("actorStaffId", actor.staffId).eq("idempotencyKey", idempotencyKey))
       .order("desc")
       .first();
-    const reusable = existing && (existing.status === "attached" || (existing.status === "pending" && existing.expiresAt > Date.now()));
-    if (reusable && !sameFiles(existing.expectedFiles, args.files)) {
-      throw new Error("UPLOAD_REQUEST_CONFLICT");
-    }
-    if (existing && existing.status === "pending" && existing.expiresAt > Date.now()) {
-      // Ownership is durable; the privileged staff recording capability is bound
-      // to the session which most recently acquired this intent.
-      // A retry starts the upload again, so it gets the full time again.
-      await ctx.db.patch(existing._id, { sessionId: session._id, expiresAt: Date.now() + INTENT_TTL_MS });
-      return { intentId: existing._id, secret: existing.secret, ticketId: existing.ticketId, uploadedFiles: existing.uploadedFiles };
-    }
-    if (existing?.status === "attached" && existing.ticketId) {
-      return { intentId: existing._id, secret: existing.secret, ticketId: existing.ticketId, uploadedFiles: existing.uploadedFiles };
+    if (existing && (existing.status === "attached" || (existing.status === "pending" && existing.expiresAt > now))) {
+      if (!sameFiles(existing.files, args.files)) throw new Error("UPLOAD_REQUEST_CONFLICT");
+      if (existing.status === "attached") return await handle(existing, true);
+      // A retry gets the full time again.
+      const expiresAt = now + INTENT_TTL_MS;
+      await ctx.db.patch(existing._id, { expiresAt });
+      return await handle({ ...existing, expiresAt }, true);
     }
 
-    const now = Date.now();
-    const secret = makeSecret();
+    const recent = await ctx.db.query("uploadIntents").withIndex("by_actor", q => q.eq("actorRole", actor.role).eq("actorCustomerId", actor.customerId)
+      .eq("actorStaffId", actor.staffId).gt("createdAt", now - 60 * 60 * 1000)).order("desc").take(200);
+    if (recent.filter(intent => intent.status !== "attached").length >= MAX_UNUSED_PER_HOUR) throw new Error("TOO_MANY_UPLOADS");
+
+    const files = args.files.map(({ name, size, type }) => ({ key: newMediaKey(), name, size, type }));
     const intentId = await ctx.db.insert("uploadIntents", {
       sessionId: session._id,
-      secret,
+      secret: makeSecret(),
       idempotencyKey,
-      expectedFiles: args.files,
-      uploadedFiles: [],
+      files,
       status: "pending",
       // Recorded so the ticket created from this intent can be checked against
       // the same actor that requested the upload.
@@ -68,59 +82,8 @@ export const createUploadIntent = actorMutation({
       expiresAt: now + INTENT_TTL_MS,
       updatedAt: now,
     });
-    return { intentId, secret, ticketId: undefined, uploadedFiles: [] };
-  },
-});
-
-export const validateUploadIntent = actorQuery({
-  name: "uploads:validateUploadIntent",
-  args: {
-    callbackToken: v.string(),
-    intentId: v.id("uploadIntents"),
-    secret: v.string(),
-    files: v.array(pendingFileValidator),
-  },
-  handler: async (ctx, args) => {
-    requireLegacyMedia();
-    requireCallbackCredential(args.callbackToken);
-    const { actor } = ctx;
-    const intent = await ctx.db.get(args.intentId);
-    const files = [...(intent?.uploadedFiles ?? []), ...args.files];
-    try { validateFiles(files); }
-    catch { return false; }
-    return Boolean(
-      intent
-      && intent.actorRole === actor.role
-      && intent.actorCustomerId === actor.customerId
-      && intent.actorStaffId === actor.staffId
-      && intent.secret === args.secret
-      && intent.status === "pending"
-      && intent.expiresAt > Date.now()
-      && args.files.length > 0
-      && files.every((file, index) => files.slice(0, index + 1).filter(item => fileSignature(item) === fileSignature(file)).length
-        <= intent.expectedFiles.filter(item => fileSignature(item) === fileSignature(file)).length),
-    );
-  },
-});
-
-export const recordUploadedFile = trustedCallbackMutation({
-  name: "uploads:recordUploadedFile",
-  args: {
-    callbackToken: v.optional(v.string()),
-    intentId: v.id("uploadIntents"),
-    secret: v.string(),
-    file: mediaItemValidator,
-    rejectedImage: v.optional(v.boolean()),
-  },
-  handler: async (ctx, args) => {
-    requireLegacyMedia();
-    const intent = await ctx.db.get(args.intentId);
-    if (!intent || intent.secret !== args.secret) {
-      throw new Error("UPLOAD_INTENT_INVALID");
-    }
-    if (ctx.staffSessionId && intent.sessionId !== ctx.staffSessionId) throw new Error("UPLOAD_INTENT_NOT_FOUND");
-    if (args.rejectedImage && ctx.staffSessionId) throw new Error("TRUSTED_CALLBACK_REQUIRED");
-    return await recordUpload(ctx, intent, args.file, ctx.staffSessionId ? "staff" : "callback", args.rejectedImage);
+    for (const { key } of files) await ctx.db.insert("mediaAssets", { key, intentId, lifecycle: "pending", createdAt: now, updatedAt: now });
+    return await handle((await ctx.db.get(intentId))!, false);
   },
 });
 
@@ -135,10 +98,7 @@ export const cancelUploadIntent = actorMutation({
     const intentId = ctx.db.normalizeId("uploadIntents", args.intentId);
     if (!intentId) throw new Error("UPLOAD_INTENT_NOT_FOUND");
     const intent = requireOwnedUploadIntent(await ctx.db.get(intentId), ctx.actor, args.secret);
-    // Separate lifecycle reads keep historical deletions from hiding the bounded
-    // accepted uploads which still need a reservation.
-    const assets = (await Promise.all((["pending", "deleting", "deleted"] as const).map(lifecycle =>
-      ctx.db.query("mediaAssets").withIndex("by_intent", q => q.eq("intentId", intent._id).eq("lifecycle", lifecycle)).take(MAX_MEDIA_FILES)))).flat();
+    const assets = await ctx.db.query("mediaAssets").withIndex("by_intent", q => q.eq("intentId", intent._id)).take(MAX_MEDIA_FILES);
     const jobIds = await reserveIntentAssets(ctx, intent, assets.filter(asset => !asset.ticketId), "cancellation");
     if (intent.status === "pending" || intent.status === "expiring") await ctx.db.patch(intent._id, { status: "cancelled", updatedAt: Date.now() });
     const jobs = await Promise.all(jobIds.map(id => ctx.db.get(id)));
@@ -146,24 +106,5 @@ export const cancelUploadIntent = actorMutation({
     // for other assets newly cancelled in this transaction.
     if (jobs.some(job => job?.state === "failed")) return { state: "failed" as const, jobIds };
     return { state: jobs.some(job => job?.state !== "completed") ? "queued" as const : "completed" as const, jobIds };
-  },
-});
-
-/** Operator reconciliation of a known late outcome. Public callback credentials
- * have no authority here. Keep the original intent and reserve any orphan.
- */
-export const reconcileLateCallback = internalJobMutation({
-  name: "uploads:reconcileLateCallback",
-  args: {
-    epoch: v.string(),
-    intentId: v.id("uploadIntents"),
-    intentSecret: v.string(),
-    file: mediaItemValidator,
-  },
-  handler: async (ctx, args) => {
-    requireCurrentPilotEpoch(args.epoch, requireClosedPilot().epoch);
-    const intent = await ctx.db.get(args.intentId);
-    if (!intent || intent.secret !== args.intentSecret) throw new Error("UPLOAD_INTENT_INVALID");
-    return await recordUpload(ctx, intent, args.file, "history");
   },
 });

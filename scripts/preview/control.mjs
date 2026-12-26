@@ -16,7 +16,7 @@ const fixtureEnv = {
   ...LOCAL_IDENTITY_PLACEHOLDERS,
   LOCAL_FIXTURES_ENABLED: "true", TICKET_LOCAL_PREVIEW: "true", TICKET_DEPLOYMENT_MODE: "legacy",
   IDENTITY_SENDER: "local", IDENTITY_CODE_KEY: "local-only-identity-code-key-0123456789abcdef",
-  UPLOAD_CALLBACK_SECRET: "local-only-callback-fixture", MEDIA_CLEANUP_ENABLED: "false", LINE_AI_ENABLED: "false",
+  MEDIA_CLEANUP_ENABLED: "false", LINE_AI_ENABLED: "false",
 };
 
 function git(cwd, args) {

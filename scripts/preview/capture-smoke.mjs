@@ -5,7 +5,7 @@ export default async function captureSmoke({ page, width, stable, checkWrites })
   await page.goto(`${stable}/staff/settings/line?project=POS`);
   const dialog = page.getByRole("dialog", { name: "LINE", exact: true });
   const sample = dialog.getByRole("listitem").filter({ hasText: "Receipt preview cuts off the total" }).first();
-  const served = page.waitForResponse(response => response.url().includes("/v1/line-capture/media/")
+  const served = page.waitForResponse(response => new URL(response.url()).pathname.startsWith("/l/")
     && response.request().method() === "GET" && response.ok());
   await sample.getByRole("button", { name: "Review intake" }).press("Enter");
   const privateImage = await served;

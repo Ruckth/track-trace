@@ -1,12 +1,13 @@
 /**
- * The app Worker: the only door to the photos and videos of Tickets in
- * Cloudflare R2. It stores a file when its grant from Convex is good and the file
+ * The app Worker: it serves the app, and it is the only door to the photos and videos
+ * of Tickets in Cloudflare R2. It stores a file when its grant from Convex is good and the file
  * is what the grant says. It shows a file when Convex says this person may read
- * this Ticket. It keeps no list and knows nothing else. See docs/media-files.md.
+ * this Ticket. Screenshots from LINE are here too, for staff only. It keeps no list
+ * and knows nothing else. See docs/media-files.md.
  */
 import {
-  GRANT_HEADER, makeReceipt, MEDIA_KEY, mediaObject, mediaViewPath, PIECE_BYTES, readGrant, readMediaAddress, SMALL_BYTES, SMALL_PIXELS,
-  type MediaGrant, type MediaViewer,
+  GRANT_HEADER, LINE_BYTES, LINE_FILE, lineViewPath, makeReceipt, MEDIA_KEY, mediaObject, mediaViewPath, PIECE_BYTES, readGrant, readMediaAddress, SMALL_BYTES, SMALL_PIXELS,
+  type LineView, type MediaGrant, type MediaViewer,
 } from "../../shared/media-pass";
 import { isMediaType, isVideoStart } from "../../shared/media-policy";
 import { assertPreparedRaster } from "../../shared/raster-structure";
@@ -20,13 +21,15 @@ type Pieces = { uploadId: string; uploadPart(number: number, body: ReadableStrea
 type Bucket = {
   head(name: string): Promise<Stored | null>;
   get(name: string, options?: { onlyIf?: Headers; range?: { offset: number; length: number } }): Promise<Stored | null>;
-  put(name: string, body: ArrayBuffer, options: Metadata & { onlyIf?: Headers }): Promise<Stored | null>;
+  put(name: string, body: ArrayBuffer | ReadableStream, options: Metadata & { onlyIf?: Headers; sha256?: string }): Promise<Stored | null>;
   delete(names: string[]): Promise<void>;
   createMultipartUpload(name: string, options: Metadata): Promise<Pieces>;
   resumeMultipartUpload(name: string, uploadId: string): Pieces;
 };
 export type AppWorkerEnv = {
   MEDIA: Bucket;
+  /** The built app. */
+  ASSETS: { fetch(request: Request): Promise<Response> };
   /** The same secret as in Convex. */
   MEDIA_FILES_SECRET: string;
   CONVEX_SITE_URL: string;
@@ -53,13 +56,15 @@ const NO_SECONDS = 5;
 /** Answers from Convex, for this copy of the Worker only. */
 const remembered = new Map<string, { until: number; yes: boolean }>();
 
+const askConvex = async (env: AppWorkerEnv, path: string, search = "", more: Record<string, string> = {}) => await fetch(`${env.CONVEX_SITE_URL.replace(/\/+$/, "")}${path}${search}`, {
+  headers: { ...await signRequest(env.MEDIA_FILES_SECRET, { method: "GET", path }), ...more }, redirect: "manual", signal: AbortSignal.timeout(5_000),
+});
+
 /** May this person read this Ticket now? Convex decides; a yes counts for a minute. */
 async function mayRead(env: AppWorkerEnv, viewer: MediaViewer) {
   const now = Date.now(), path = mediaViewPath(viewer), known = remembered.get(path);
   if (known && known.until > now) return known.yes;
-  const response = await fetch(`${env.CONVEX_SITE_URL.replace(/\/+$/, "")}${path}`, {
-    headers: await signRequest(env.MEDIA_FILES_SECRET, { method: "GET", path }), redirect: "manual", signal: AbortSignal.timeout(5_000),
-  });
+  const response = await askConvex(env, path);
   if (!response.ok && response.status !== 404) throw new Error(`Convex answered ${response.status}`);
   const yes = response.ok, seconds = Number(env.REMEMBER_SECONDS ?? 60);
   if (remembered.size >= MAX_REMEMBERED) remembered.clear();
@@ -109,6 +114,28 @@ async function show(request: Request, url: URL, env: AppWorkerEnv) {
   if (!file.body) return new Response(null, { status: 304, headers });
   if (!range) return new Response(file.body, { headers: { ...headers, "Content-Length": String(file.size) } });
   return new Response(file.body, { status: 206, headers: { ...headers, "Content-Length": String(range.end - range.start + 1), "Content-Range": `bytes ${range.start}-${range.end}/${file.size}` } });
+}
+
+/**
+ * `GET /l/{media}?revision=`: a screenshot from a LINE group, for staff only. The app
+ * sends the reader's sign-in, Convex checks everything again for every look, and
+ * nobody keeps a copy.
+ */
+async function showLine(request: Request, url: URL, env: AppWorkerEnv) {
+  const [, , media = "", ...rest] = url.pathname.split("/"), authorization = request.headers.get("authorization");
+  if (rest.length || !/^[a-z0-9]{1,64}$/.test(media)) return answer(400);
+  if (!authorization) return answer(401, { ok: false, code: "AUTH_REQUIRED" });
+  try {
+    const response = await askConvex(env, lineViewPath(media), url.search, { authorization });
+    if (response.status >= 400 && response.status < 500) return answer(response.status, await response.json());
+    if (response.status !== 200) throw new Error(`Convex answered ${response.status}`);
+    const { key } = await response.json() as LineView, file = LINE_FILE.test(key) ? await env.MEDIA.get(key) : null, type = file?.httpMetadata?.contentType ?? "";
+    if (!file?.body || !isImage(type)) return answer(404, { ok: false, code: "MEDIA_UNAVAILABLE" });
+    return new Response(file.body, { headers: { ...SAFE, "Cache-Control": "no-store", "Content-Type": type, "Content-Length": String(file.size) } });
+  } catch (error) {
+    problem("LINE screenshot not shown", error);
+    return answer(503);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -206,7 +233,22 @@ async function send(request: Request, url: URL, env: AppWorkerEnv) {
 }
 
 // ---------------------------------------------------------------------------
-// Removing: `DELETE /files` with a signed list of keys, only from our own Convex.
+// Only from our own Convex: `PUT /files/line/{name}` keeps a screenshot from LINE,
+// and `DELETE /files` removes the files in a signed list.
+
+async function keepLine(request: Request, url: URL, env: AppWorkerEnv) {
+  const signed = await checkRequest(env.MEDIA_FILES_SECRET, request);
+  if (!signed) return answer(403);
+  const name = url.pathname.slice("/files/".length), type = request.headers.get("content-type") ?? "", size = Number(request.headers.get("content-length") ?? NaN);
+  if (!LINE_FILE.test(name) || type !== "image/png" && type !== "image/jpeg") return answer(400);
+  if (!(size > 0 && size <= LINE_BYTES) || !request.body) return answer(413);
+  // R2 compares the content with the signed hash and stores nothing when they differ.
+  try { await env.MEDIA.put(name, request.body, { ...metadata(type), sha256: signed.sha256 }); } catch (error) {
+    problem("LINE screenshot not stored", error);
+    return answer(422);
+  }
+  return answer(204);
+}
 
 async function remove(request: Request, env: AppWorkerEnv) {
   const signed = await checkRequest(env.MEDIA_FILES_SECRET, request);
@@ -214,9 +256,21 @@ async function remove(request: Request, env: AppWorkerEnv) {
   const body = await request.arrayBuffer();
   if (await sha256Hex(body) !== signed.sha256) return answer(422);
   const keys: unknown = JSON.parse(new TextDecoder().decode(body));
-  if (!Array.isArray(keys) || keys.length > 100 || !keys.every(key => typeof key === "string" && MEDIA_KEY.test(key))) return answer(400);
-  if (keys.length) await env.MEDIA.delete(keys.flatMap((key: string) => [mediaObject(key, "file"), mediaObject(key, "small")]));
+  if (!Array.isArray(keys) || keys.length > 100 || !keys.every(key => typeof key === "string" && (MEDIA_KEY.test(key) || LINE_FILE.test(key)))) return answer(400);
+  if (keys.length) await env.MEDIA.delete(keys.flatMap((key: string) => LINE_FILE.test(key) ? [key] : [mediaObject(key, "file"), mediaObject(key, "small")]));
   return answer(204);
+}
+
+/**
+ * Every screen of the app is the same start page; the app reads the address. Files of
+ * the build never get here (wrangler.jsonc), so a name with a dot is a file that is gone.
+ */
+async function startPage(request: Request, url: URL, env: AppWorkerEnv) {
+  if (!["GET", "HEAD"].includes(request.method)) return answer(405);
+  if (url.pathname.split("/").at(-1)!.includes(".")) return answer(404);
+  const page = await env.ASSETS.fetch(new Request(new URL("/", url), request)), headers = new Headers(page.headers);
+  headers.set("X-Content-Type-Options", "nosniff");
+  return new Response(page.body, { status: page.status, headers });
 }
 
 export default {
@@ -224,7 +278,9 @@ export default {
     const url = new URL(request.url), area = url.pathname.split("/")[1];
     if (area === "m") return ["GET", "HEAD"].includes(request.method) ? await show(request, url, env) : answer(405);
     if (area === "u") return await send(request, url, env);
+    if (area === "l") return request.method === "GET" ? await showLine(request, url, env) : answer(405);
+    if (area === "files" && request.method === "PUT") return await keepLine(request, url, env);
     if (url.pathname === "/files" && request.method === "DELETE") return await remove(request, env);
-    return answer(404);
+    return ["files", "assets"].includes(area) ? answer(404) : await startPage(request, url, env);
   },
 };

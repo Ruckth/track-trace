@@ -14,7 +14,7 @@ root="$(git rev-parse --show-toplevel)"
 out="$root/test-results/linux-rehearsal"
 rm -rf "$out"; mkdir -p "$out"
 args="$(printf '%q ' "$@")"
-cid="$(docker --context "$context" create --shm-size=1g -e REHEARSAL_ARGS="$args" -e GITHUB_SHA="$(git rev-parse HEAD)" -e CI=true -e BROWSER_TRACE=off -e MEDIA_CLEANUP_ENABLED=false -e UPLOADTHING_TOKEN= \
+cid="$(docker --context "$context" create --shm-size=1g -e REHEARSAL_ARGS="$args" -e GITHUB_SHA="$(git rev-parse HEAD)" -e CI=true -e BROWSER_TRACE=off -e MEDIA_CLEANUP_ENABLED=false \
   -w /work ubuntu:24.04 bash -lc '
 set -euo pipefail
 stage() { echo "::stage $1 $(date -u +%H:%M:%S)"; }

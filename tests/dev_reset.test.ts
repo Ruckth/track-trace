@@ -5,11 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import AdmZip from "adm-zip";
 import { inventory, reset, resetReadiness, resume, type Manifest, type ResetBackend, type ResetProvider, type Snapshot } from "../scripts/dev-reset/core";
-import { fakeResetProvider, uploadthingResetProvider } from "../scripts/dev-reset/provider";
+import { fakeResetProvider, workerResetProvider } from "../scripts/dev-reset/provider";
 import { readSnapshot } from "../scripts/dev-reset/snapshot";
 import { localDeploymentName, localResetTarget } from "../scripts/dev-reset-target.mjs";
+import { MEDIA_SECRET, newMediaKey, startAppWorker } from "./app-worker-host";
+import { makeGrant } from "../shared/media-pass";
 
-const config = { deployment: "dev:disposable-123", uploadthingAppId: "dev-app" };
+const config = { deployment: "dev:disposable-123" };
 /** A development target ready for the post-clear Owner bootstrap. */
 const ready = {
   MEDIA_CLEANUP_ENABLED: "false", TICKET_DEPLOYMENT_MODE: "legacy", CLERK_OAUTH_CLIENT_ID: "client", CLERK_OAUTH_CLIENT_SECRET: "secret",
@@ -40,8 +42,7 @@ function fixture(data: Snapshot = oldData) {
     seedAndVerify: async () => { calls.push("seed-and-verify"); },
   };
   const provider: ResetProvider = {
-    kind: "uploadthing", appId: async () => { calls.push("app"); return "dev-app"; },
-    ownedKeys: async keys => { calls.push("list"); return new Set(keys); }, delete: async () => { calls.push("delete"); return { outcome: "deleted" }; },
+    kind: "worker", verify: async () => { calls.push("verify"); }, owns: () => true, delete: async () => { calls.push("delete"); return { outcome: "deleted" }; },
   };
   return { calls, saved, state, backend, provider, save: async (manifest: Manifest) => { saved.push(structuredClone(manifest)); } };
 }
@@ -70,45 +71,45 @@ test("inspect inventories all source paths and counts without any backend/provid
   assert.deepEqual(manifest.unresolved, [{ key: "owned", sources: ["tickets/old-ticket.media[0].key"], outcome: "unverified" }]);
   assert.equal(deps.saved.length, 1);
 });
-test("provider app mismatch refuses before ownership lookup, deletion or clearing", async () => {
-  const deps = fixture(); deps.provider.appId = async () => "wrong-app";
-  await assert.rejects(reset(execute, deps), /RESET_PROVIDER_APP_MISMATCH/);
+test("the inventory names every screenshot from LINE, also those that are no longer shown", () => {
+  const found = inventory({ intakeMedia: [{ _id: "row", key: "line/shown", dropped: ["line/old", "line/older"] }] }, "dev:disposable-123");
+  assert.deepEqual(found.media.map(({ key, sources }) => [key, ...sources]), [
+    ["line/old", "intakeMedia/row.dropped"], ["line/older", "intakeMedia/row.dropped"], ["line/shown", "intakeMedia/row.key"],
+  ]);
+});
+test("a storage that does not verify refuses before deletion or clearing", async () => {
+  const deps = fixture(); deps.provider.verify = async () => { throw new Error("RESET_PROVIDER_UNVERIFIED"); };
+  await assert.rejects(reset(execute, deps), /RESET_PROVIDER_UNVERIFIED/);
   assert.deepEqual(deps.calls, ["environment", "inventory"]);
   assert.equal(deps.saved[0].unresolved[0].key, "owned");
-  assert.throws(() => uploadthingResetProvider(Buffer.from(JSON.stringify({ appId: "wrong-app" })).toString("base64"), config.uploadthingAppId), /RESET_PROVIDER_APP_MISMATCH/);
+  for (const [url, secret] of [[undefined, MEDIA_SECRET], ["https://files.example.invalid", undefined], ["https://files.example.invalid", "short"]]) {
+    assert.throws(() => workerResetProvider(url, secret), /RESET_PROVIDER_NOT_CONFIGURED/);
+  }
 });
-test("provider identity comes from authenticated app info; a forged token appId cannot authorize deletion", async () => {
-  const deps = fixture();
-  const token = Buffer.from(JSON.stringify({ appId: config.uploadthingAppId, apiKey: "fake-key-only" })).toString("base64");
-  deps.provider = uploadthingResetProvider(token, config.uploadthingAppId, {
-    fetch: async (url, options) => {
-      assert.equal(url, "https://api.uploadthing.com/v7/getAppInfo");
-      assert.equal(options?.method, "POST");
-      return new Response(JSON.stringify({ appId: "production-app" }));
-    },
-    client: () => ({ listFiles: async () => { throw new Error("must not list"); }, deleteFiles: async () => { throw new Error("must not delete"); } }),
-  });
-  await assert.rejects(reset(execute, deps), /RESET_PROVIDER_APP_UNVERIFIED/);
-  assert.equal(deps.calls.includes("clear"), false);
-  assert.equal(deps.saved[0].unresolved[0].key, "owned");
-});
-test("provider scopes inventory to authenticated uploaded files and checks deletion counts (fake requests only)", async () => {
-  const token = Buffer.from(JSON.stringify({ appId: config.uploadthingAppId, apiKey: "fake-key-only" })).toString("base64");
-  const deletes: unknown[] = [];
-  const provider = uploadthingResetProvider(token, config.uploadthingAppId, {
-    fetch: async () => new Response(JSON.stringify({ appId: config.uploadthingAppId })),
-    client: () => ({
-      listFiles: async () => ({ files: [{ key: "owned", id: "id", name: "example", size: 1, customId: null, status: "Uploaded", uploadedAt: 0 }], hasMore: false }),
-      deleteFiles: async keys => { deletes.push(keys); return { success: true, deletedCount: 0 }; },
-    }),
-  });
-  await assert.rejects(provider.ownedKeys(["owned"]), /RESET_PROVIDER_APP_UNVERIFIED/);
-  assert.equal(await provider.appId(), config.uploadthingAppId);
-  const owned = await provider.ownedKeys(["owned", "other-app-key"]);
-  assert.equal(owned.has("owned"), true);
-  assert.equal(owned.has("other-app-key"), false);
-  assert.deepEqual(await provider.delete("owned"), { outcome: "unknown" });
-  assert.deepEqual(deletes, [["owned"]]);
+test("only the Worker that knows the secret verifies, and it removes exactly the names this app makes (real Worker)", async () => {
+  const host = await startAppWorker();
+  try {
+    const stranger = fixture();
+    stranger.provider = workerResetProvider(host.url, "another-secret-of-enough-length-0123456789");
+    await assert.rejects(reset(execute, stranger), /RESET_PROVIDER_UNVERIFIED/);
+    assert.equal(stranger.calls.includes("clear"), false);
+    assert.equal(stranger.saved[0].unresolved[0].key, "owned");
+
+    const gone = newMediaKey(), kept = newMediaKey(), line = `line/${newMediaKey()}`;
+    for (const key of [gone, kept]) {
+      const bytes = new Uint8Array([0, 0, 0, 24, ...Buffer.from("ftypmp42")]);
+      const grant = await makeGrant(MEDIA_SECRET, { key, size: bytes.length, type: "video/mp4", until: Math.floor(Date.now() / 1000) + 600 });
+      assert.equal((await fetch(`${host.url}/u/${key}`, { method: "PUT", headers: { "x-upload-grant": grant }, body: bytes })).status, 200);
+    }
+    const provider = workerResetProvider(host.url, MEDIA_SECRET);
+    await assert.rejects(provider.delete(gone), /RESET_PROVIDER_OWNERSHIP_UNVERIFIED/);
+    await provider.verify();
+    assert.deepEqual([gone, line, "owned", "../x"].map(key => provider.owns(key)), [true, true, false, false]);
+    await assert.rejects(provider.delete("owned"), /RESET_PROVIDER_OWNERSHIP_UNVERIFIED/);
+    assert.deepEqual(await provider.delete(gone), { outcome: "deleted" });
+    assert.deepEqual(await provider.delete(line), { outcome: "deleted" });
+    assert.deepEqual(await host.names(), [`media/${kept}/file`]);
+  } finally { await host.stop(); }
 });
 test("provider failure and uncertain acknowledgements retain unresolved keys before old rows clear", async () => {
   for (const outcome of ["throws", "unknown", "failed_retryable", "failed_permanent"] as const) {
@@ -127,12 +128,12 @@ test("provider failure and uncertain acknowledgements retain unresolved keys bef
 test("only proven scoped media is deleted; re-export precedes clear and configuration precedes push", async () => {
   const deps = fixture();
   const result = await reset(execute, deps);
-  assert.deepEqual(deps.calls, ["environment", "inventory", "app", "list", "delete", "environment", "inventory", "clear", "inventory", "configure", "inventory", "push", "inventory", "bootstrap", "seed-and-verify"]);
+  assert.deepEqual(deps.calls, ["environment", "inventory", "verify", "delete", "environment", "inventory", "clear", "inventory", "configure", "inventory", "push", "inventory", "bootstrap", "seed-and-verify"]);
   assert.deepEqual(deps.saved.slice(-5).map(item => item.stage), ["rows-cleared", "configured", "pushed", "owner-ready", "verified"]);
   assert.equal(result.unresolved.length, 0);
   assert.equal(deps.saved[1].media[0].outcome, "unknown");
   assert.equal(result.stage, "verified");
-  const unowned = fixture(); unowned.provider.ownedKeys = async () => new Set();
+  const unowned = fixture(); unowned.provider.owns = () => false;
   assert.equal((await reset(execute, unowned)).unresolved[0].outcome, "unverified");
   assert.equal(unowned.calls.includes("delete"), false);
 });
@@ -267,7 +268,8 @@ test("execution rechecks deployment mode and cleanup before the authorized clear
   for (const [change, error] of [
     [{ TICKET_DEPLOYMENT_MODE: "named-pilot" }, /RESET_LEGACY_MODE_REQUIRED/],
     [{ MEDIA_CLEANUP_ENABLED: "true" }, /RESET_SCHEDULERS_NOT_PAUSED/],
-    [{ UPLOADTHING_TOKEN: "restored" }, /RESET_PROVIDER_TOKEN_MUST_BE_REMOVED/],
+    [{ UPLOADTHING_TOKEN: "restored" }, /RESET_STORAGE_SETTING_MUST_BE_REMOVED/],
+    [{ MEDIA_FILES_SECRET: "restored" }, /RESET_STORAGE_SETTING_MUST_BE_REMOVED/],
   ] as const) {
     const deps = fixture();
     let reads = 0;
@@ -278,45 +280,22 @@ test("execution rechecks deployment mode and cleanup before the authorized clear
   }
 });
 
-test("old cron token must be removed, including an empty token, before inventory", async () => {
-  for (const token of ["old-secret", ""]) {
+test("storage settings must be removed, including empty ones, before inventory", async () => {
+  for (const name of ["MEDIA_FILES_SECRET", "UPLOADTHING_TOKEN"]) for (const value of ["old-secret", ""]) {
     const deps = fixture();
-    deps.backend.environment = async () => ({ ...ready, UPLOADTHING_TOKEN: token });
-    await assert.rejects(reset(execute, deps), /RESET_PROVIDER_TOKEN_MUST_BE_REMOVED/);
+    deps.backend.environment = async () => ({ ...ready, [name]: value });
+    await assert.rejects(reset(execute, deps), /RESET_STORAGE_SETTING_MUST_BE_REMOVED/);
     assert.deepEqual(deps.calls, []);
     assert.equal(deps.saved.length, 0);
   }
 });
 
-test("failed, partial or malformed provider listing aborts all deletion and clearing, even on an empty backend", async () => {
-  const token = Buffer.from(JSON.stringify({ appId: config.uploadthingAppId, apiKey: "fake" })).toString("base64");
-  for (const failure of ["first", "second", "empty", "malformed", "duplicate"]) {
-    const deps = fixture();
-    let lists = 0;
-    let deletes = 0;
-    deps.provider = uploadthingResetProvider(token, config.uploadthingAppId, {
-      fetch: async () => new Response(JSON.stringify({ appId: config.uploadthingAppId })),
-      client: () => ({
-        listFiles: async () => {
-          lists++;
-          if (failure === "first" || (lists === 2 && failure === "second")) throw new Error("list failed");
-          if (lists === 2 && failure === "empty") return { files: [], hasMore: true };
-          if (lists === 2 && failure === "malformed") return JSON.parse('{"files":[]}');
-          return { files: [{ key: "owned", id: "id", name: "example", size: 1, customId: null, status: "Uploaded", uploadedAt: 0 }], hasMore: true };
-        },
-        deleteFiles: async () => { deletes++; return { success: true, deletedCount: 1 }; },
-      }),
-    });
-    await assert.rejects(reset(execute, deps), /list failed|RESET_PROVIDER_INCOMPLETE_INVENTORY/);
-    assert.equal(deletes, 0);
-    assert.equal(deps.calls.includes("clear"), false);
-    // A failed list must not expose even its successfully fetched first page.
-    await assert.rejects(deps.provider.delete("owned"), /RESET_PROVIDER_OWNERSHIP_UNVERIFIED/);
-  }
+test("an unreachable storage aborts all deletion and clearing, even on an empty backend", async () => {
   const empty = fixture();
   empty.backend.snapshot = async () => ({});
-  empty.provider.ownedKeys = async () => { throw new Error("listing failed"); };
-  await assert.rejects(reset({ ...execute, expect: { ...reviewed, media: [] } }, empty), /listing failed/);
+  empty.provider.verify = async () => { throw new Error("RESET_PROVIDER_UNVERIFIED"); };
+  await assert.rejects(reset({ ...execute, expect: { ...reviewed, media: [] } }, empty), /RESET_PROVIDER_UNVERIFIED/);
+  assert.equal(empty.calls.includes("delete"), false);
   assert.equal(empty.calls.includes("clear"), false);
 });
 

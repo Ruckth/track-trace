@@ -10,8 +10,7 @@ const baseURL = `http://127.0.0.1:${ports.VITE_PORT}`;
 const children: ChildProcess[] = [];
 const env = { ...process.env, TICKET_DEPLOYMENT_MODE: "legacy", VITE_CONVEX_URL: cloud, CONVEX_URL: cloud, VITE_LOCAL_FIXTURE_SIGN_IN: "true",
   VITE_PILOT_PRIVACY_NOTICE_EN: "https://privacy.example.test/en", VITE_PILOT_PRIVACY_NOTICE_TH: "https://privacy.example.test/th",
-  VITE_CONVEX_SITE_URL: `http://127.0.0.1:${ports.CONVEX_SITE_PORT}`,
-  UPLOADTHING_TOKEN: "", UPLOAD_CALLBACK_SECRET: "local-only-callback-fixture", BROWSER_BASE_URL: baseURL };
+  VITE_CONVEX_SITE_URL: `http://127.0.0.1:${ports.CONVEX_SITE_PORT}`, BROWSER_BASE_URL: baseURL, REMEMBER_SECONDS: "1" };
 function start(args: string[]) {
   const child = spawn("pnpm", ["exec", ...args], { env, stdio: "inherit", detached: true });
   children.push(child);
@@ -49,11 +48,11 @@ async function main() {
   try {
     const started = Date.now();
     start(["vite", "--host", "127.0.0.1"]);
-    start(["tsx", "server/index.ts"]);
-    start(["node", "scripts/pages/worker.mjs"]);
+    start(["node", "scripts/local-worker.mjs", "app"]);
+    start(["node", "scripts/local-worker.mjs", "pages"]);
     let readiness = 1;
-    try { await Promise.all([ready(baseURL, 200), ready(`http://127.0.0.1:${ports.UPLOAD_API_PORT}/health`, 200),
-      // The page Worker answers, and knows nothing about this address.
+    try { await Promise.all([ready(baseURL, 200), // The Workers answer, and know nothing about this address.
+      ready(`http://127.0.0.1:${ports.UPLOAD_API_PORT}/`, 404),
       ready(`http://127.0.0.1:${ports.PAGE_FILES_PORT}/`, 404)]); readiness = 0; }
     finally { updateManifest(manifest => { manifest.stages.push({ name: "servers-ready", exitCode: readiness, durationMs: Date.now() - started }); }); }
     if (suite === "explore") process.exitCode = await run("explore", ["tsx", "--tsconfig", "tsconfig.test.json", "tests/browser/explore-draft.ts"]);

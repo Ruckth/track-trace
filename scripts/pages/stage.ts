@@ -13,6 +13,7 @@ import { pageFormData } from "../../shared/ticket-pages";
 import { parsePlanFile } from "../../shared/ticket-steps";
 import type { PageLanguage } from "../../shared/page-templates/types";
 import { TicketCliError, EXIT } from "../ticket/errors";
+import { sendSamples, type SampleUpload } from "../local-media";
 import { loadPorts } from "../worktree-ports.mjs";
 import type { PageStage } from "./stage-file";
 
@@ -21,7 +22,6 @@ export type StageSession = { token: string; refresh: string };
 type Args = Record<string, unknown> & { token?: string };
 type Row = { _id: string; projectKey: string; ticketNumber: number; version: number; status: string; createdAt: number; lifecycle?: string };
 type Status = "new" | "in_progress" | "waiting" | "done";
-type UploadFile = { name: string; size: number; type: string };
 
 /** The sample photos by the name a screen shows for them. */
 const PHOTOS = { "error-screen.png": "screen", "counter.png": "counter", "extra.png": "slip", "screen.png": "screen", "slip.png": "slip" } as const;
@@ -43,7 +43,7 @@ export function trackTraceStage(root: string) {
     query: (fn: unknown, { token, ...args }: Args): Promise<any> => client(token).query(fn as FunctionReference<"query">, args),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     mutation: (fn: unknown, { token, ...args }: Args): Promise<any> => client(token).mutation(fn as FunctionReference<"mutation">, args).catch((error: Error) => {
-      if (error.message.includes("UPLOAD_CALLBACK_NOT_CONFIGURED")) throw new Error(`This checkout has no sample data yet. ${SETUP}`);
+      if (error.message.includes("MEDIA_STORAGE_NOT_CONFIGURED")) throw new Error(`This checkout has no sample data yet. ${SETUP}`);
       throw error;
     }),
   };
@@ -76,18 +76,14 @@ export function trackTraceStage(root: string) {
   }
 
   /**
-   * Nothing leaves this computer. With `uploads`, a photo sent from the screen is
-   * recorded like a real one, but its file stays here.
+   * Nothing leaves this computer. With `uploads`, a photo can be sent from the
+   * screen; its file goes to this checkout's own app Worker.
    */
   async function network(context: BrowserContext, { uploads }: { uploads: boolean }) {
     const allowed = Object.values(ports).map(String);
     await context.route("**/*", async route => {
       const url = new URL(route.request().url());
-      if (url.hostname === "fixture.invalid") {
-        const photo = photos[url.pathname.slice(1)];
-        return photo ? route.fulfill({ contentType: "image/png", body: photo }) : route.abort();
-      }
-      if (/^\/api\/uploadthing/.test(url.pathname)) return route.abort();
+      if (!uploads && url.pathname.startsWith("/u/")) return route.abort();
       if (url.hostname === "127.0.0.1" && allowed.includes(url.port)) return route.continue();
       if (["data:", "blob:"].includes(url.protocol)) return route.continue();
       return route.abort();
@@ -98,35 +94,8 @@ export function trackTraceStage(root: string) {
         void socket.close();
         return;
       }
-      const server = socket.connectToServer();
-      if (!uploads || !url.pathname.endsWith("/sync")) return;
-      const intents = new Map<unknown, UploadFile[]>();
-      socket.onMessage(raw => {
-        const message = JSON.parse(String(raw)) as { type: string; udfPath?: string; requestId?: unknown; args: { files?: UploadFile[] }[] };
-        if (message.type === "Mutation" && message.udfPath === "uploads:createUploadIntent") intents.set(message.requestId, message.args[0].files ?? []);
-        server.send(raw);
-      });
-      let incoming = Promise.resolve();
-      server.onMessage(raw => {
-        incoming = incoming.then(async () => {
-          const message = JSON.parse(String(raw)) as { type: string; requestId?: unknown; success?: boolean; result: { ticketId?: string; intentId: string; secret: string } };
-          const files = message.type === "MutationResponse" && intents.get(message.requestId);
-          if (!message.success || !files || message.result.ticketId) return socket.send(raw);
-          intents.delete(message.requestId);
-          const uploadedFiles = [];
-          for (const file of files) uploadedFiles.push(await recordPhoto(message.result, file));
-          socket.send(JSON.stringify({ ...message, result: { ...message.result, uploadedFiles } }));
-        }).catch((error: Error) => {
-          console.error("Fixture callback:", error.message);
-          void socket.close();
-        });
-      });
+      socket.connectToServer();
     });
-  }
-  async function recordPhoto(intent: { intentId: string; secret: string }, file: UploadFile) {
-    const recorded = { ...file, key: `page-stage-${crypto.randomUUID()}`, url: `https://fixture.invalid/${file.name}` };
-    await convex.mutation(api.uploads.recordUploadedFile, { callbackToken: "local-only-callback-fixture", intentId: intent.intentId, secret: intent.secret, file: recorded });
-    return recorded;
   }
 
   const referenceOf = (row: Row) => `${row.projectKey}-${String(row.ticketNumber).padStart(4, "0")}`;
@@ -158,14 +127,13 @@ export function trackTraceStage(root: string) {
   type CustomerTicket = { projectId: string; title: string; description: string; status: Status; photo?: { name: keyof typeof PHOTOS; note: string; x: number; y: number } };
   async function newCustomerTicket({ staff, customer }: { staff: StageSession; customer: StageSession }, { projectId, title, description, status, photo }: CustomerTicket) {
     const requestId = crypto.randomUUID();
-    const files = photo ? [{ name: photo.name, size: photos[photo.name].length, type: "image/png" }] : [];
-    const intent = await convex.mutation(api.uploads.createUploadIntent, { token: customer.token, idempotencyKey: requestId, files }) as { intentId: string; secret: string };
-    const media = [];
-    for (const file of files) media.push(await recordPhoto(intent, file));
+    const upload: SampleUpload | undefined = photo && await convex.mutation(api.uploads.createUploadIntent, { token: customer.token, idempotencyKey: requestId,
+      files: [{ name: photo.name, size: photos[photo.name].length, type: "image/png" }] });
     const id = await convex.mutation(api.tickets.createTicket, {
-      token: customer.token, projectId, title, description, media: media.map(({ key, url, name, type, size }) => ({ key, url, name, type, size })),
+      token: customer.token, projectId, title, description,
+      media: photo && upload ? await sendSamples(upload, [new File([new Uint8Array(photos[photo.name])], photo.name, { type: "image/png" })]) : [],
       annotations: photo ? [{ mediaIndex: 0, kind: "point", x: photo.x, y: photo.y, text: photo.note }] : [],
-      requestId, uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret,
+      requestId, ...(upload ? { uploadIntentId: upload.intentId, uploadIntentSecret: upload.secret } : {}),
     }) as string;
     const row = (await readTicket(staff.token, id))!;
     if (status !== "new") await convex.mutation(api.tickets.updateTicketStatus, { token: staff.token, id: row._id, status, expectedVersion: row.version });

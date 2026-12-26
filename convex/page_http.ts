@@ -1,7 +1,7 @@
 /**
  * HTTP edges for hosted Ticket pages. Publishing reserves, stages and commits
- * through internal mutations; serving resolves every request against the
- * committed row before reading bytes. Neither route writes the database itself.
+ * through internal mutations and sends the files to the page Worker, which serves
+ * them and asks `answerPageView` who may. No route writes the database itself.
  */
 import { packImage, unpackImage } from "./image_transfer";
 import { ConvexError } from "convex/values";
@@ -10,12 +10,12 @@ import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { errorCode } from "../shared/errors";
 import { localFixturesEnabled } from "./local_fixtures";
-import { pageFilesHost, pageFrames, storePageFile } from "./domain/page_files";
+import { pageFilesHost, pageFrames, readPageFile, storePageFile } from "./domain/page_files";
 import { drawPage, PageContentError, type DrawnPage } from "./page_drawing";
 import { TEMPLATE_LIMITS } from "../shared/page-templates/limits";
 import { checkRequest } from "../shared/signing";
-import { pageFingerprintInput, isPageHtml, isPageSource, normalizePagePath, pageContentType, PAGE_LIMITS, PAGE_SOURCE, pageSecurityHeaders, SHARE_KEY_PATTERN, SPOT_STYLE, parseServedPath,
-  sha256Hex, TEMPLATE_ENTRY, validatePageBundle, encodePagePath, type PageAudience, type PageTitle } from "../shared/ticket-pages";
+import { pageFingerprintInput, isPageHtml, isPageSource, normalizePagePath, pageContentType, PAGE_LIMITS, PAGE_SOURCE, SHARE_KEY_PATTERN,
+  sha256Hex, TEMPLATE_ENTRY, validatePageBundle, type PageAudience, type PageTitle } from "../shared/ticket-pages";
 
 const STATUS: Record<string, number> = {
   AUTH_REQUIRED: 401, SESSION_EXPIRED: 401, ORIGIN_NOT_ALLOWED: 403, LEGACY_ACCESS_DISABLED: 403,
@@ -203,10 +203,10 @@ async function prepareFile(ctx: ActionCtx, file: SourceFile, prepared: boolean) 
   if (raster || isPageHtml(file.path)) {
     const bytes = await blob.arrayBuffer();
     if (raster || /data:image\//i.test(new TextDecoder().decode(bytes))) {
-      const output = await ctx.runAction(internal.page_image_actions.prepare, { path: file.path, bytes: await packImage(ctx, bytes), prepared });
+      const output = await ctx.runAction(internal.page_image_actions.prepare, { path: file.path, bytes: await packImage(bytes), prepared });
       rasterType = output.rasterType;
       if (output.bytes) {
-        const result = await unpackImage(ctx, output.bytes);
+        const result = await unpackImage(output.bytes);
         blob = new Blob([result]);
         sha256 = await sha256Hex(result);
       }
@@ -215,27 +215,23 @@ async function prepareFile(ctx: ActionCtx, file: SourceFile, prepared: boolean) 
   return { ...file, blob, size: blob.size, rasterType, sha256 };
 }
 
-/** Files of one page stored at the same time and recorded together; each step is a round trip. */
+/** Files of one page sent at the same time and recorded together. */
 const STORE_TOGETHER = 6;
 
-/** Sends every file of a template page, a few at a time, and records what arrived even when one failed. */
-async function storeTemplate(ctx: ActionCtx, pageId: Id<"ticketPages">, folder: string, files: PreparedFile[], writes: { path: string; marker: string; contentType: string }[]) {
-  const sent: string[] = [], stored: { marker: string; path: string; sha256: string; size: number; storageId: Id<"_storage"> }[] = [];
-  const queue = [...files];
+/** Sends the files, a few at a time, and records what arrived even when one failed, so a retry sends only the rest. */
+async function storeFiles(ctx: ActionCtx, pageId: Id<"ticketPages">, folder: string, files: PreparedFile[]) {
+  const paths: string[] = [], queue = [...files];
   let failed: { reason: unknown } | undefined;
   await Promise.all(Array.from({ length: STORE_TOGETHER }, async () => {
     for (let file = queue.shift(); file && !failed; file = queue.shift()) {
-      const { path, sha256, size, blob } = file, write = writes.find(item => item.path === path);
+      const { path, sha256, blob, rasterType } = file;
       try {
-        if (write) stored.push({ marker: write.marker, path, sha256, size, storageId: await ctx.storage.store(new Blob([blob], { type: write.contentType })) });
-        else if (!isPageSource(path)) {
-          await storePageFile(folder, { path, sha256, contentType: file.rasterType ?? pageContentType(path), bytes: blob });
-          sent.push(path);
-        }
+        await storePageFile(folder, { path, sha256, contentType: rasterType ?? (isPageSource(path) ? "application/json; charset=utf-8" : pageContentType(path)), bytes: blob });
+        paths.push(path);
       } catch (reason) { failed ??= { reason }; }
     }
   }));
-  if (sent.length || stored.length) await ctx.runMutation(internal.pages.recordStaged, { pageId, files: stored, sent });
+  if (paths.length) await ctx.runMutation(internal.pages.recordStored, { pageId, paths });
   if (failed) throw failed.reason;
 }
 
@@ -296,11 +292,11 @@ export async function publishPage(ctx: ActionCtx, request: Request) {
     })));
     if (previous.digest && previous.digest !== sourceDigest) throw reject("PAGE_REQUEST_CONFLICT");
     if (previous.published) return json(request, 200, published(previous.published, false, requestId));
+    if (!pageFilesHost()) throw reject("PAGE_HOST_NOT_CONFIGURED");
     let files: PreparedFile[] = [];
     let manifest = previous.manifest;
     let drawn: DrawnPage | undefined;
     if (source.page !== undefined) {
-      if (!pageFilesHost()) throw reject("PAGE_HOST_NOT_CONFIGURED");
       // Also on a retry: the drawing needs the size of every picture.
       drawn = await drawPage(ctx, source.page, source.files.filter(file => !isPageSource(file.path)));
       files = drawn.files;
@@ -314,32 +310,15 @@ export async function publishPage(ctx: ActionCtx, request: Request) {
       return json(request, 200, published(reservation.page, false, requestId));
     }
     pageId = reservation.pageId;
-    if (!drawn && previous.manifest) {
-      const missing = new Set(reservation.writes.map(write => write.path));
-      const remaining = source.files.splice(0).filter(file => missing.has(file.path));
-      files = await prepareFiles(ctx, remaining, prepared);
-    }
+    const staged = new Set(reservation.staged);
+    if (!drawn && previous.manifest) files = await prepareFiles(ctx, source.files.splice(0).filter(file => !staged.has(file.path)), prepared);
     // A codec update during an interrupted publish may produce different bytes.
     // Fail before storing new blobs or mixing outputs from different manifests.
     for (const file of files) {
       const expected = reservation.manifest.find(item => item.path === file.path);
       if (!expected || expected.sha256 !== file.sha256 || expected.size !== file.size) throw reject("PAGE_REQUEST_CONFLICT");
     }
-    if (reservation.folder) {
-      const staged = new Set(reservation.staged.map(file => file.path));
-      await storeTemplate(ctx, pageId, reservation.folder, files.filter(file => !staged.has(file.path)), reservation.writes);
-    } else for (let start = 0; start < reservation.writes.length; start += STORE_TOGETHER) {
-      const stores = await Promise.allSettled(reservation.writes.slice(start, start + STORE_TOGETHER).map(async write => {
-        const file = files.find(item => item.path === write.path)!;
-        return { marker: write.marker, path: file.path, sha256: file.sha256, size: file.size,
-          storageId: await ctx.storage.store(new Blob([file.blob], { type: write.contentType })) };
-      }));
-      // What was stored is recorded even when another file failed, so a retry sends only the missing ones.
-      const stored = stores.flatMap(store => store.status === "fulfilled" ? [store.value] : []);
-      if (stored.length) await ctx.runMutation(internal.pages.recordStaged, { pageId, files: stored });
-      const failed = stores.find(store => store.status === "rejected");
-      if (failed) throw failed.reason;
-    }
+    await storeFiles(ctx, pageId, reservation.folder, files.filter(file => !staged.has(file.path)));
     const page = await ctx.runMutation(internal.pages.commit, { pageId, ...(drawn?.ask ? { ask: drawn.ask } : {}) });
     return json(request, 201, published(page, true, requestId));
   } catch (error) {
@@ -376,9 +355,9 @@ export async function pageSource(ctx: ActionCtx, request: Request) {
     if (!match) return json(request, 404, { ok: false, code: "NOT_FOUND" });
     await requireIdentity(ctx, request);
     const page = await ctx.runMutation(internal.pages.source, { ticket: ticketIn(match[1]), pageId: match[2] });
-    const stored = await ctx.storage.get(page.source);
+    const stored = await readPageFile(page.folder, PAGE_SOURCE);
     if (!stored) throw reject("PAGE_UNAVAILABLE");
-    return json(request, 200, { ok: true, template: page.template, ...JSON.parse(await stored.text()) as object });
+    return json(request, 200, { ok: true, template: page.template, ...JSON.parse(new TextDecoder().decode(stored)) as object });
   } catch (error) {
     return failure(request, (error instanceof PublishError ? error.message : errorCode(error)) || "INTERNAL_ERROR");
   }
@@ -392,38 +371,4 @@ export async function answerPageView(ctx: ActionCtx, request: Request) {
   const key = new URL(request.url).pathname.split("/")[3] ?? "";
   const view = SHARE_KEY_PATTERN.test(key) ? await ctx.runQuery(internal.pages.view, { key }) : null;
   return view ? answer(200, view) : answer(404);
-}
-
-function unavailable(headers: Record<string, string>) {
-  return new Response("This page is not available.", { status: 404, headers: { ...headers, "Content-Type": "text/plain; charset=utf-8" } });
-}
-
-/**
- * `GET /p/{key}/{path}`: anyone with the share link, while published and the Ticket is active.
- * A staff member's viewing address works the same way for an hour, and only it may be framed.
- */
-export async function servePage(ctx: ActionCtx, request: Request) {
-  const site = process.env.CONVEX_SITE_URL ?? new URL(request.url).origin;
-  const parsed = parseServedPath(new URL(request.url).pathname);
-  let headers = pageSecurityHeaders(site, parsed?.shareKey ?? "invalid");
-  if (!parsed) return unavailable(headers);
-  const resolved = await ctx.runQuery(internal.pages.resolve, { shareKey: parsed.shareKey, path: parsed.path });
-  if (!resolved) return unavailable(headers);
-  if (resolved.framed) headers = pageSecurityHeaders(site, parsed.shareKey, allowedOrigins());
-  if (resolved.redirect !== undefined) {
-    return new Response(null, { status: 302, headers: { ...headers, Location: `/p/${parsed.shareKey}/${encodePagePath(resolved.redirect)}` } });
-  }
-  if (!resolved.storageId || !resolved.contentType) return unavailable(headers);
-  if (resolved.contentType.startsWith("image/") && resolved.sha256) {
-    const tag = '"' + resolved.sha256 + '"';
-    headers["ETag"] = tag;
-    headers["Cache-Control"] = "private, no-cache, must-revalidate";
-    if (request.headers.get("if-none-match")?.split(",").some(value => value.trim().replace(/^W\//, "") === tag)) {
-      return new Response(null, {status:304, headers});
-    }
-  }
-  const blob = await ctx.storage.get(resolved.storageId);
-  if (!blob) return unavailable(headers);
-  const body = resolved.framed && resolved.contentType.startsWith("text/html") ? new Blob([blob, SPOT_STYLE]) : blob;
-  return new Response(body, { status: 200, headers: { ...headers, "Content-Type": resolved.contentType } });
 }

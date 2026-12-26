@@ -18,10 +18,10 @@ import { useHealth, useJobDiagnostics } from "./adapters/health";
 
 import { stateTotals } from "./health-totals";
 
-const kinds = { cancellation: "healthCancellation", intent_expiry: "healthExpiry", rejected_upload: "healthRejected", ticket_purge: "healthPurge" } as const;
+const kinds = { cancellation: "healthCancellation", intent_expiry: "healthExpiry", ticket_purge: "healthPurge" } as const;
 const states = { pending: "healthPending", running: "healthRunning", completed: "healthCompleted", failed: "healthFailed", superseded: "healthSuperseded" } as const;
 const outcomes = { deleted: "healthDeleted", absent_verified: "healthDeleted", failed_retryable: "healthRetry", failed_permanent: "healthPermanent",
-  unknown: "healthUnknown", not_configured: "healthNotConfigured", ownership_unverified: "healthUnverified", ownership_conflict: "healthConflict" } as const;
+  unknown: "healthUnknown", not_configured: "healthNotConfigured", ownership_conflict: "healthConflict" } as const;
 const diagnosticViews = [
   { value: "failed", labelKey: "healthFailed" },
   { value: "pending", labelKey: "healthPending" },
@@ -38,11 +38,10 @@ export function StaffHealth() {
   const counts = useId();
   if (!health || expired.status === "LoadingFirstPage") return <Loading />;
   const totals = stateTotals(health.counts);
-  const { uploadThingToken, callbackSecret, mediaCleanupEnabled } = health.configuration;
-  // Credentials are Configured or Missing; cleanup is an intentional switch, Enabled or Disabled.
+  const { storage, mediaCleanupEnabled } = health.configuration;
+  // Storage is Configured or Missing; cleanup is an intentional switch, Enabled or Disabled.
   const rows = [
-    { label: s.storageLabel, ok: uploadThingToken, state: uploadThingToken ? s.configured : s.missing, effect: s.storageEffect(uploadThingToken), Icon: uploadThingToken ? CircleCheck : CircleSlash },
-    { label: s.callbackLabel, ok: callbackSecret, state: callbackSecret ? s.configured : s.missing, effect: s.callbackEffect(callbackSecret), Icon: callbackSecret ? CircleCheck : CircleSlash },
+    { label: s.storageLabel, ok: storage, state: storage ? s.configured : s.missing, effect: s.storageEffect(storage), Icon: storage ? CircleCheck : CircleSlash },
     { label: s.cleanupLabel, ok: mediaCleanupEnabled, state: mediaCleanupEnabled ? s.enabled : s.disabled, effect: s.cleanupEffect(mediaCleanupEnabled), Icon: mediaCleanupEnabled ? CircleCheck : CircleMinus, intentional: true },
   ];
   const setup = rows.filter(row => !row.ok && !row.intentional);

@@ -1,68 +1,38 @@
-import { UTApi } from "uploadthing/server";
-import { providerStorage } from "../../shared/storage";
+import { sendSigned, workerHost } from "../../convex/domain/worker_host";
+import { LINE_FILE, MEDIA_KEY } from "../../shared/media-pass";
+import { sha256Hex } from "../../shared/ticket-pages";
 import type { ResetProvider } from "./core";
 
 /** Local execution never constructs a network client. Arbitrary keys remain unresolved. */
 export function fakeResetProvider(): ResetProvider {
-  return { kind: "fake", appId: async () => "local-fake", ownedKeys: async keys => new Set(keys.filter(key => key.startsWith("local-fake-"))),
-    delete: async () => ({ outcome: "deleted" }) };
+  return { kind: "fake", verify: async () => {}, owns: key => key.startsWith("local-fake-"), delete: async () => ({ outcome: "deleted" }) };
 }
 
-type ProviderClient = Pick<UTApi, "listFiles" | "deleteFiles">;
-export function uploadthingResetProvider(token: string | undefined, expectedAppId: string, dependencies: {
-  fetch?: typeof fetch; client?: (token: string) => ProviderClient;
-} = {}): ResetProvider {
-  // UTApi's app scope comes from this token's appId (installed SDK v7).
-  // Check it before constructing the client or authenticating a read.
-  let id: string; let apiKey: string;
-  try { ({ appId: id, apiKey } = JSON.parse(Buffer.from(token ?? "", "base64").toString("utf8"))); }
-  catch { throw new Error("RESET_PROVIDER_TOKEN_INVALID"); }
-  if (!id || id !== expectedAppId) throw new Error("RESET_PROVIDER_APP_MISMATCH");
-  if (!apiKey || typeof apiKey !== "string") throw new Error("RESET_PROVIDER_TOKEN_INVALID");
-  const api = (dependencies.client ?? (token => new UTApi({ token, apiUrl: "https://api.uploadthing.com", logLevel: "None" })))(token!);
-  const storage = providerStorage(api);
-  let owned: Set<string> | undefined;
+/**
+ * The app Worker of this development installation. Only it holds the secret, it
+ * reaches one bucket, and it removes exactly the names it is given. A name this
+ * app never makes, such as one of the storage used before, stays unresolved.
+ */
+export function workerResetProvider(url: string | undefined, secret: string | undefined): ResetProvider {
+  const host = workerHost(url, secret);
+  if (!host) throw new Error("RESET_PROVIDER_NOT_CONFIGURED");
+  async function remove(keys: string[]) {
+    const body = new TextEncoder().encode(JSON.stringify(keys));
+    return (await sendSigned(host!, "DELETE", "/files", { sha256: await sha256Hex(body), type: "application/json", body, signal: AbortSignal.timeout(20_000) })).status === 204;
+  }
+  const owns = (key: string) => MEDIA_KEY.test(key) || LINE_FILE.test(key);
   let verified = false;
   return {
-    kind: "uploadthing",
-    async appId() {
-      // The token is editable JSON. Check the app controlled by its API key,
-      // not just its claimed appId. UTApi v7 does not expose getAppInfo.
-      // https://docs.uploadthing.com/api-reference/openapi-spec
-      try {
-        const response = await (dependencies.fetch ?? fetch)("https://api.uploadthing.com/v7/getAppInfo", {
-          method: "POST", headers: { "x-uploadthing-api-key": apiKey }, redirect: "error", signal: AbortSignal.timeout(20_000),
-        });
-        if (!response.ok || (await response.json()).appId !== expectedAppId) throw new Error("mismatch");
-        verified = true;
-        return expectedAppId;
-      } catch { throw new Error("RESET_PROVIDER_APP_UNVERIFIED"); }
+    kind: "worker",
+    // Removing nothing proves that this Worker knows the secret.
+    async verify() {
+      if (!await remove([]).catch(() => false)) throw new Error("RESET_PROVIDER_UNVERIFIED");
+      verified = true;
     },
-    async ownedKeys() {
-      if (!verified) throw new Error("RESET_PROVIDER_APP_UNVERIFIED");
-      {
-        const listed = new Set<string>();
-        const seen = new Set<string>();
-        let offset = 0;
-        while (true) {
-          const page = await api.listFiles({ limit: 500, offset });
-          if (!Array.isArray(page.files) || typeof page.hasMore !== "boolean") throw new Error("RESET_PROVIDER_INCOMPLETE_INVENTORY");
-          for (const file of page.files) {
-            if (typeof file.key !== "string" || !file.key || seen.has(file.key)) throw new Error("RESET_PROVIDER_INCOMPLETE_INVENTORY");
-            seen.add(file.key);
-            if (file.status === "Uploaded") listed.add(file.key);
-          }
-          if (!page.hasMore) break;
-          if (!page.files.length) throw new Error("RESET_PROVIDER_INCOMPLETE_INVENTORY");
-          offset += page.files.length;
-        }
-        owned = listed;
-      }
-      return owned;
-    },
-    delete: async key => {
-      if (!verified || !owned?.has(key)) throw new Error("RESET_PROVIDER_OWNERSHIP_UNVERIFIED");
-      return storage.deleteFiles([key]);
+    owns,
+    async delete(key) {
+      if (!verified || !owns(key)) throw new Error("RESET_PROVIDER_OWNERSHIP_UNVERIFIED");
+      return { outcome: await remove([key]) ? "deleted" : "unknown" };
     },
   };
 }

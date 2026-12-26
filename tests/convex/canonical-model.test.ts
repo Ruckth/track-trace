@@ -3,6 +3,7 @@ import { beforeEach, afterEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import schema from "../../convex/schema";
 import { modules } from "./modules";
+import { MEDIA_ENV } from "./media-fixture";
 
 beforeEach(() => { vi.stubEnv("LOCAL_FIXTURES_ENABLED", "true"); vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3212"); vi.stubEnv("MEDIA_CLEANUP_ENABLED", "true"); });
 afterEach(() => vi.unstubAllEnvs());
@@ -102,10 +103,9 @@ test("domain Project membership and Ticket ownership remain independent of entry
 
 test("both roles create and edit text-only Tickets; workflow, urgency and restore remain staff controls", async () => {
   const { t, seed, staff, alice } = await fixture();
-  const intent = await t.mutation(api.uploads.createUploadIntent, { token: alice, idempotencyKey: "customer-text-only", files: [] });
   const id = await t.mutation(api.tickets.createTicket, {
     token: alice, projectId: seed.projects[0].id, title: " Customer Ticket ", description: " Text only ", media: [],
-    uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret, requestId: "customer-text-only",
+    requestId: "customer-text-only",
   });
   const customer = await t.query(api.tickets.getTicket, { token: alice, id });
   expect(customer).toMatchObject({ title: "Customer Ticket", description: "Text only", lifecycle: "active", version: 0, media: [], annotations: [], origin: "customer" });
@@ -148,7 +148,7 @@ test("annotations enforce ownership and media validity; both roles can annotate 
   const point = { id, expectedVersion: 0, mediaIndex: 0, kind: "point" as const, x: 0.2, y: 0.3, text: "Point here" };
   await expect(t.mutation(api.annotations.addAnnotation, { ...point, token: alice })).rejects.toThrow("INVALID_MEDIA_INDEX");
   // Metadata fixture only. No upload or real provider call.
-  await t.run(ctx => ctx.db.patch(id, { media: [{ key: "fake-only", name: "fixture.png", type: "image/png", size: 1, url: "https://fixture.invalid/image.png" }] }));
+  await t.run(ctx => ctx.db.patch(id, { media: [{ key: "fake-only", name: "fixture.png", type: "image/png", size: 1 }] }));
   await expect(t.mutation(api.annotations.addAnnotation, { ...point, token: bob })).rejects.toThrow("TICKET_UNAVAILABLE");
   const { annotationId } = await t.mutation(api.annotations.addAnnotation, { ...point, token: alice });
   await t.mutation(api.annotations.updateAnnotation, { token: staff, id, annotationId, expectedVersion: 1, text: "Reviewed note" });
@@ -183,24 +183,6 @@ test("seed is repeatable and final model numbering, totals and purging reads agr
   await expect(t.mutation(api.tickets.restoreTicket, { token: staff, id, expectedVersion: 0 })).rejects.toMatchObject({ data: { code: "TICKET_PURGING" } });
 });
 
-test("trusted callback constructor rejects customers, unconfigured credentials and foreign staff sessions", async () => {
-  const { t, alice, staff } = await fixture();
-  const intent = await t.mutation(api.uploads.createUploadIntent, { token: staff, idempotencyKey: "trusted-recording", files: [{ name: "fixture.png", size: 1, type: "image/png" }] });
-  const input = { intentId: intent.intentId, secret: intent.secret, file: { key: "fake-recording", name: "fixture.png", size: 1, type: "image/png", url: "https://fixture.invalid/image.png" } };
-  vi.stubEnv("UPLOAD_CALLBACK_SECRET", "");
-  await expect(t.mutation(api.uploads.recordUploadedFile, input)).rejects.toThrow("UPLOAD_CALLBACK_NOT_CONFIGURED");
-  vi.stubEnv("UPLOAD_CALLBACK_SECRET", "server-only");
-  await expect(t.mutation(api.uploads.recordUploadedFile, { ...input, callbackToken: "forged" })).rejects.toThrow("TRUSTED_CALLBACK_REQUIRED");
-  await expect(t.mutation(api.uploads.recordUploadedFile, { ...input, token: alice })).rejects.toThrow("STAFF_ONLY");
-  const other = await t.mutation(fixtures.staff, { email: "other@fixture.test", role: "staff" });
-  await expect(t.mutation(api.uploads.recordUploadedFile, { ...input, token: other.session })).rejects.toThrow("UPLOAD_INTENT_NOT_FOUND");
-  await expect(t.mutation(api.uploads.recordUploadedFile, { ...input, token: staff, callbackToken: "server-only" })).rejects.toThrow("MIXED_CREDENTIALS");
-  await t.mutation(api.uploads.recordUploadedFile, { ...input, token: staff });
-  await t.mutation(api.uploads.recordUploadedFile, { ...input, callbackToken: "server-only" });
-  expect(await t.run(ctx => ctx.db.get(intent.intentId))).toMatchObject({ uploadedFiles: [input.file] });
-});
-
-
 test("local fixtures reject missing, malformed and remote deployment URLs even with opt-in", async () => {
   for (const url of ["", "invalid", "https://shared.convex.cloud", "http://127.0.0.1.evil.test"]) {
     vi.stubEnv("CONVEX_CLOUD_URL", url);
@@ -217,11 +199,13 @@ test("customer Ticket listing uses explicit Project identity", async () => {
 });
 
 test("customer handlers deny status/urgency undo, media attachment and Ticket-number lookup", async () => {
+  vi.stubEnv("MEDIA_FILES_URL", MEDIA_ENV.MEDIA_FILES_URL);
+  vi.stubEnv("MEDIA_FILES_SECRET", MEDIA_ENV.MEDIA_FILES_SECRET);
   const { t, alice, staff, seed } = await fixture();
   const id = seed.tickets[1];
   const status = await t.mutation(api.tickets.updateTicketStatus, { token: staff, id, status: "acknowledged", expectedVersion: 0 });
   const urgency = await t.mutation(api.tickets.updateUrgencyScore, { token: staff, id, urgencyScore: 50, expectedVersion: 1 });
-  const intent = await t.mutation(api.uploads.createUploadIntent, { token: alice, idempotencyKey: "customer-denied-media-attach", files: [] });
+  const intent = await t.mutation(api.uploads.createUploadIntent, { token: alice, idempotencyKey: "customer-denied-media-attach", files: [{ name: "fixture.png", size: 1, type: "image/png" }] });
   await expect(t.mutation(api.tickets.undoTicketStatus, { token: alice, eventId: status.eventId!, expectedVersion: 2 }))
     .rejects.toMatchObject({ data: { code: "STAFF_ONLY" } });
   await expect(t.mutation(api.tickets.undoUrgencyScore, { token: alice, eventId: urgency.eventId!, expectedVersion: 2 }))

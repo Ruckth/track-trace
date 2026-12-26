@@ -1,6 +1,6 @@
 {
-  // The app Worker (docs/media-files.md). `pnpm dev` runs it with a bucket on this
-  // computer; no Cloudflare account is needed for that.
+  // The app Worker (docs/media-files.md): the app itself, and the photos and videos.
+  // `pnpm dev` runs it with a bucket on this computer; no Cloudflare account is needed for that.
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "track-trace-app-dev",
   "main": "worker.ts",
@@ -8,7 +8,19 @@
   "send_metrics": false,
   "workers_dev": true,
   "preview_urls": false,
+  // Files of the build are served without starting the Worker, with the headers in
+  // public/_headers. Everything else reaches the Worker, so a file that is gone is a
+  // plain 404 and never the start page.
+  "assets": { "directory": "../../dist", "binding": "ASSETS" },
   "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "track-trace-media-dev" }],
   // MEDIA_FILES_SECRET is a secret and CONVEX_SITE_URL differs per deployment. Neither is written here.
-  "observability": { "enabled": true, "logs": { "invocation_logs": false } }
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  // `--env production`. Its own domain is set when it goes live.
+  "env": {
+    "production": {
+      "name": "track-trace-app",
+      "workers_dev": false,
+      "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "track-trace-media" }]
+    }
+  }
 }

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 import sharp from "sharp";
+import { deleteMedia, newLineFile, storeLineFile } from "../convex/domain/media_files";
 import { GRANT_HEADER, makeGrant, mediaAddress, PIECE_BYTES, readGrant, readMediaAddress, receiptMatches, smallAddress, SMALL_PIXELS } from "../shared/media-pass";
 import { signRequest } from "../shared/signing";
 import { sha256Hex } from "../shared/ticket-pages";
@@ -13,6 +14,12 @@ before(async () => { host = await startAppWorker({ rememberSeconds: 1 }); });
 after(() => host.stop());
 
 const viewer = { session: "session1", ticket: "ticket1" };
+/** A copy with one byte changed. */
+function changed(bytes: Uint8Array, at: number, value: number) {
+  const copy = new Uint8Array(bytes);
+  copy[at] = value;
+  return copy;
+}
 const soon = () => Math.floor(Date.now() / 1000) + 600;
 const picture = async (width = 32, height = 24, type: "webp" | "png" = "webp") => new Uint8Array(await sharp({ create: { width, height, channels: 3, background: "#3366cc" } }).toFormat(type).toBuffer());
 /** A file that starts like a phone video. Every byte depends on its place, so a wrong part shows. */
@@ -70,8 +77,9 @@ test("a changed address, another person and another Ticket get nothing", async (
   const asked = host.convex.asked;
   for (const wrong of [
     address.replace(key, other.key), address.replace("session1", "session2"), address.replace("ticket1", "ticket2"), address.replace(/\/file$/, "/../../secret"),
-    address.replace(/\/file$/, "/large"), `${address}/more`, `${host.url}/m/${key}/file`, `${host.url}/m/x.y.z/${key}/file`, `${host.url}/media/${key}/file`, `${host.url}/`,
+    address.replace(/\/file$/, "/large"), `${address}/more`, `${host.url}/m/${key}/file`, `${host.url}/m/x.y.z/${key}/file`,
   ]) assert.equal((await fetch(wrong)).status, 404, wrong);
+  assert.equal(await (await fetch(`${host.url}/media/${key}/file`)).text(), "start page for /", "its name in the bucket is no address");
   assert.equal(host.convex.asked, asked, "Convex is not asked about a made-up address");
   assert.equal((await fetch(await open(key, { session: "session3", ticket: "ticket1" }))).status, 404);
   assert.equal((await fetch(await open(newMediaKey()))).status, 404);
@@ -120,7 +128,7 @@ test("a grant stores one file: this name, size, type and time", async () => {
   assert.equal((await put(key, { [GRANT_HEADER]: headers[GRANT_HEADER].slice(0, -2) + "xx" }, photo)).status, 403);
   assert.equal((await put(key, (await granted(photo.length, "image/webp", key, Math.floor(Date.now() / 1000) - 1)).headers, photo)).status, 403);
   assert.equal((await put(key, headers, new Uint8Array([...photo, 0]))).status, 400);
-  assert.equal((await put(key, headers, photo.with(0, 0))).status, 422);
+  assert.equal((await put(key, headers, changed(photo, 0, 0))).status, 422);
   // Real bytes under another name are refused: the grant says PNG, the file is WebP.
   const wrong = await granted(photo.length, "image/png");
   assert.equal((await put(wrong.key, wrong.headers, photo)).status, 422);
@@ -139,7 +147,7 @@ test("a stored file never changes, and its receipt can be fetched again", async 
   const first = await picture(32, 24), { key, headers } = await granted(first.length, "image/webp");
   assert.equal((await fetch(`${host.url}/u/${key}`, { headers })).status, 404);
   assert.equal((await put(key, headers, first)).status, 200);
-  const second = first.with(first.length - 1, first[first.length - 1] ^ 1);
+  const second = changed(first, first.length - 1, first[first.length - 1] ^ 1);
   assert.equal((await put(key, headers, second)).status, 200, "sending again is fine");
   assert.deepEqual(await bytesOf(await fetch(await open(key))), first);
   const again = await fetch(`${host.url}/u/${key}`, { headers });
@@ -206,6 +214,65 @@ test("only Convex removes files, and both sizes go", async () => {
   assert.equal(await remove([key]), 204, "removing twice is fine");
   const stored = await host.names();
   assert.ok(!stored.some(name => name.includes(key)) && stored.includes(`media/${kept.key}/file`));
+});
+
+test("a screenshot from LINE opens only with a staff sign-in that Convex accepts, every time", async () => {
+  Object.assign(process.env, { MEDIA_FILES_URL: host.url, MEDIA_FILES_SECRET: MEDIA_SECRET });
+  const photo = new Uint8Array(await picture(40, 30, "png")), key = newLineFile(), sha256 = await sha256Hex(photo);
+  await storeLineFile(key, { bytes: photo, sha256, contentType: "image/png" });
+  assert.ok((await host.names()).includes(key));
+  const look = (path: string, authorization?: string, method = "GET") => fetch(`${host.url}/l/${path}`, { method, headers: authorization ? { authorization } : {} });
+  host.convex.line.set("shot1?revision=2", { status: 200, body: { key } });
+  host.convex.asked = 0;
+  for (let i = 0; i < 2; i++) {
+    const response = await look("shot1?revision=2", "Bearer staff");
+    assert.deepEqual([response.status, response.headers.get("content-type"), response.headers.get("cache-control"), response.headers.get("content-security-policy")],
+      [200, "image/png", "no-store", "default-src 'none'; sandbox; frame-ancestors 'none'"]);
+    assert.deepEqual(await bytesOf(response), photo);
+  }
+  assert.equal(host.convex.asked, 2, "a yes is never remembered");
+  assert.equal((await look("shot1?revision=2")).status, 401);
+  assert.equal(host.convex.asked, 2, "without a sign-in nobody is asked");
+  const other = await look("shot1?revision=2", "Bearer customer");
+  assert.deepEqual([other.status, await other.json()], [401, { ok: false, code: "SESSION_EXPIRED" }]);
+  // Every reason Convex gives reaches the app as it is.
+  for (const [status, code] of [[403, "STAFF_ONLY"], [404, "MEDIA_UNAVAILABLE"], [409, "MEDIA_REVISION_MISMATCH"], [410, "MEDIA_WITHDRAWN"]] as const) {
+    host.convex.line.set("shot1", { status, body: { ok: false, code } });
+    const refused = await look("shot1", "Bearer staff");
+    assert.deepEqual([refused.status, refused.headers.get("cache-control"), await refused.json()], [status, "no-store", { ok: false, code }]);
+  }
+  // Convex can only ever name a screenshot, never a customer's photo.
+  const { key: ticketPhoto } = await store(await picture());
+  for (const name of [`media/${ticketPhoto}/file`, "line/x", ""]) {
+    host.convex.line.set("shot2", { status: 200, body: { key: name } });
+    assert.equal((await look("shot2", "Bearer staff")).status, 404, name);
+  }
+  host.convex.line.set("shot3", { status: 500, body: {} });
+  assert.equal((await look("shot3", "Bearer staff")).status, 503);
+  for (const path of ["", "a/b", "A.b"]) assert.equal((await look(path, "Bearer staff")).status, 400, path);
+  assert.equal((await look("shot1?revision=2", "Bearer staff", "POST")).status, 405);
+
+  await assert.rejects(storeLineFile(newLineFile(), { bytes: photo, sha256: "0".repeat(64), contentType: "image/png" }), /MEDIA_NOT_STORED: 422/);
+  await assert.rejects(storeLineFile(newLineFile(), { bytes: photo, sha256, contentType: "text/html" }), /MEDIA_NOT_STORED: 400/);
+  await assert.rejects(storeLineFile(`media/${newMediaKey()}/file`, { bytes: photo, sha256, contentType: "image/png" }), /MEDIA_NOT_STORED: 400/);
+  assert.equal((await fetch(`${host.url}/files/${key}`, { method: "PUT", body: photo, headers: { "content-type": "image/png" } })).status, 403);
+  await deleteMedia([key]);
+  assert.ok(!(await host.names()).includes(key));
+  assert.equal((await look("shot1?revision=2", "Bearer staff")).status, 404);
+});
+
+test("every screen gets the start page, and a missing file is never one", async () => {
+  for (const path of ["/staff", "/customer/join?code=1", "/staff/settings/line", "/nothing/here"]) {
+    const page = await fetch(host.url + path);
+    assert.deepEqual([page.status, page.headers.get("cache-control"), page.headers.get("x-content-type-options"), await page.text()],
+      [200, "public, max-age=0, must-revalidate", "nosniff", "start page for /"], path);
+  }
+  // A browser with an older start page asks for code that is gone. It must not keep a wrong answer.
+  for (const path of ["/assets/index-old.js", "/assets/x", "/robots.txt", "/files", "/files/x"]) {
+    const gone = await fetch(host.url + path);
+    assert.deepEqual([gone.status, gone.headers.get("cache-control")], [404, "no-store"], path);
+  }
+  assert.equal((await fetch(`${host.url}/staff`, { method: "POST" })).status, 405);
 });
 
 test("grants and addresses read back what was signed", async () => {

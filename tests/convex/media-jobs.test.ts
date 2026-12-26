@@ -5,25 +5,16 @@ import type { Doc, Id } from "../../convex/_generated/dataModel";
 import schema from "../../convex/schema";
 import { modules } from "./modules";
 import { ARCHIVE_RETENTION_MS, AUDIT_BATCH, JOB_POLICY, SWEEP_LIMIT, createMediaJob } from "../../convex/domain/media_jobs";
-import type { Storage } from "../../shared/storage";
-import { StorageConfigurationError } from "../../shared/storage";
+import { StorageConfigurationError, type Storage } from "../../convex/adapters/storage";
 import type { StorageDeletionOutcome } from "../../shared/ticket-contracts";
-import { cancelUploadHandler } from "../../server/handlers/cancel-upload";
-import { legacyMediaTransport } from "../../server/media-transport";
-import { createUploadApp } from "../../server/app";
-import { POST } from "../../api/uploads/cancel";
+import { MEDIA_ENV, sentMedia } from "./media-fixture";
 import * as retention from "../../convex/retention";
 import type { FunctionArgs } from "convex/server";
 import type { MutationCtx } from "../../convex/_generated/server";
-import { MAX_MEDIA_FILES } from "../../shared/media-policy";
+import { MEDIA_POLICY } from "../../shared/ticket-contracts";
 
 const provider = vi.hoisted(() => ({ factory: vi.fn() }));
-vi.mock("../../convex/adapters/storage", () => ({ createStorage: provider.factory }));
-const httpRuntime = vi.hoisted(() => ({ cancelUpload: vi.fn(), transportAvailable: vi.fn() }));
-vi.mock("../../server/runtime", () => ({ createServerRuntime: () => ({
-  convex: { query: () => httpRuntime.transportAvailable() },
-  cancelUpload: (request: Request) => httpRuntime.cancelUpload(request),
-}) }));
+vi.mock("../../convex/adapters/storage", async actual => ({ ...await actual<typeof import("../../convex/adapters/storage")>(), createStorage: provider.factory }));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -37,7 +28,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-11-14T00:00:00Z"));
   vi.stubEnv("LOCAL_FIXTURES_ENABLED", "true");
   vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3212");
-  vi.stubEnv("UPLOAD_CALLBACK_SECRET", "fake-callback");
+  for (const [name, value] of Object.entries(MEDIA_ENV)) vi.stubEnv(name, value);
   vi.stubEnv("MEDIA_CLEANUP_ENABLED", "true");
   provider.factory.mockReset();
 });
@@ -47,25 +38,25 @@ async function fixture(testModules = modules) {
   const t = identityTest(testModules);
   const seed = await t.mutation(internal.seed.install, {});
   const [staff, alice, bob] = seed.sessions;
-  const storage: Storage = { deleteFiles: vi.fn<Storage["deleteFiles"]>(async () => ({ outcome: "deleted" })), verifyAppKey: vi.fn(async () => true) };
+  const storage: Storage = { deleteFiles: vi.fn<Storage["deleteFiles"]>(async () => ({ outcome: "deleted" })) };
   provider.factory.mockReturnValue(storage);
   let sequence = 0;
-  async function upload(count = 1, source: "callback" | "staff" = "callback") {
+  /** An upload whose files all reached the Worker: `media` is what the client hands in. */
+  async function upload(count = 1, token = alice) {
     const serial = ++sequence;
-    const files = Array.from({ length: count }, (_, index) => ({ key: `fake-${serial}-${index}`, url: `https://fake.invalid/${serial}/${index}`,
-      name: `${index}.png`, size: 1, type: "image/png" }));
     const handle = await t.mutation(api.uploads.createUploadIntent, {
-      token: source === "staff" ? staff : alice, idempotencyKey: `media-job-request-${serial}`, files: files.map(({ name, size, type }) => ({ name, size, type })),
+      token, idempotencyKey: `media-job-request-${serial}`,
+      files: Array.from({ length: count }, (_, index) => ({ name: `${index}.png`, size: 1, type: "image/png" })),
     });
-    for (const file of files) await t.mutation(api.uploads.recordUploadedFile, {
-      intentId: handle.intentId, secret: handle.secret, file,
-      ...(source === "callback" ? { callbackToken: "fake-callback" } : { token: staff }),
-    });
-    return { ...handle, files, token: source === "staff" ? staff : alice };
+    const files = handle.files.map(({ key, name, size, type }) => ({ key, name, size, type }));
+    return { ...handle, files, media: await sentMedia(handle), token };
   }
-  const cancel = (input: Awaited<ReturnType<typeof upload>>) => t.mutation(api.uploads.cancelUploadIntent, {
-    token: input.token, intentId: input.intentId, secret: input.secret,
-  });
+  /** Cancels, then moves the clock to when the files may be removed. */
+  const cancel = async (input: Awaited<ReturnType<typeof upload>>) => {
+    const result = await t.mutation(api.uploads.cancelUploadIntent, { token: input.token, intentId: input.intentId, secret: input.secret });
+    for (const id of result.jobIds) vi.setSystemTime(Math.max(Date.now(), (await t.run(ctx => ctx.db.get(id)))!.availableAt));
+    return result;
+  };
   const job = (id: Id<"mediaJobs">) => t.run(ctx => ctx.db.get(id));
   const assets = () => t.run(ctx => ctx.db.query("mediaAssets").collect());
   const drain = () => t.finishAllScheduledFunctions(() => vi.runAllTimers(), 100);
@@ -73,7 +64,7 @@ async function fixture(testModules = modules) {
     const handle = await upload(count);
     const requestId = `purge-${sequence}-request`;
     const ticketId = await t.mutation(api.tickets.createTicket, { token: alice, projectId: seed.projects[0].id, title: "Purge fixture", description: "Fixture",
-      media: handle.files, requestId, uploadIntentId: handle.intentId, uploadIntentSecret: handle.secret });
+      media: handle.media, requestId, uploadIntentId: handle.intentId, uploadIntentSecret: handle.secret });
     await t.mutation(api.tickets.archiveTicket, { token: alice, id: ticketId, expectedVersion: 0 });
     await t.run(ctx => ctx.db.patch(ticketId, { archivedAt: Date.now() - ARCHIVE_RETENTION_MS }));
     return { ...handle, ticketId, requestId };
@@ -143,22 +134,45 @@ test("permanent, exhausted and unknown failures remain reserved and visible thro
   }
 });
 
-test("staff unattached keys need positive app verification; unverified keys are never deleted", async () => {
+test("files of a cancelled upload are removed only an hour after the last right to send them ended", async () => {
   const f = await fixture();
-  f.storage.verifyAppKey = vi.fn(async () => false);
-  const handle = await f.upload(1, "staff");
-  const [id] = (await f.cancel(handle)).jobIds;
-  await f.drain();
-  expect(f.storage.verifyAppKey).toHaveBeenCalledWith(handle.files[0].key);
+  const handle = await f.upload(MEDIA_POLICY.image.maxCount, f.staff);
+  const intent = (await f.t.run(ctx => ctx.db.get(handle.intentId)))!;
+  const { jobIds } = await f.t.mutation(api.uploads.cancelUploadIntent, { token: f.staff, intentId: handle.intentId, secret: handle.secret });
+  expect(jobIds).toHaveLength(MEDIA_POLICY.image.maxCount);
+  expect((await f.assets()).every(asset => asset.lifecycle === "deleting")).toBe(true);
+  for (const id of jobIds) expect(await f.job(id)).toMatchObject({ state: "pending", availableAt: intent.expiresAt + 60 * 60_000 });
+  vi.setSystemTime(intent.expiresAt + 60 * 60_000 - 1);
+  expect(await f.t.mutation(internal.retention.claim, { jobId: jobIds[0] })).toBeNull();
+  expect(await f.t.mutation(internal.retention.recover, {})).toBe(0);
   expect(f.storage.deleteFiles).not.toHaveBeenCalled();
-  expect(await f.job(id)).toMatchObject({ state: "failed", lastOutcome: "ownership_unverified" });
-  expect(await f.assets()).toMatchObject([{ lifecycle: "deleting", jobId: id }]);
-  const verified = await f.upload(1, "staff");
-  f.storage.verifyAppKey = vi.fn(async () => true);
-  const [verifiedId] = (await f.cancel(verified)).jobIds;
   await f.drain();
-  expect(await f.job(verifiedId)).toMatchObject({ state: "completed" });
-  expect(f.storage.deleteFiles).toHaveBeenCalledExactlyOnceWith([verified.files[0].key]);
+  expect((await f.assets()).every(asset => asset.lifecycle === "deleted")).toBe(true);
+  expect(vi.mocked(f.storage.deleteFiles).mock.calls.flatMap(([keys]) => keys).sort()).toEqual(handle.files.map(file => file.key).sort());
+});
+
+test("cleanup asks the app Worker to remove the file and asks again when the answer is not yes", async () => {
+  const f = await fixture();
+  const { createStorage } = await vi.importActual<typeof import("../../convex/adapters/storage")>("../../convex/adapters/storage");
+  provider.factory.mockImplementation(createStorage);
+  const send = vi.fn(async (_url: string, _init: RequestInit) => new Response(null, { status: 403 }));
+  vi.stubGlobal("fetch", send);
+  try {
+    const handle = await f.upload();
+    const [id] = (await f.cancel(handle)).jobIds;
+    await f.t.action(internal.media_job_actions.run, { jobId: id });
+    expect(await f.job(id)).toMatchObject({ state: "pending", attempt: 1, lastOutcome: "unknown", completedKeys: [] });
+    send.mockImplementation(async () => new Response(null, { status: 204 }));
+    vi.setSystemTime((await f.job(id))!.availableAt);
+    await f.t.action(internal.media_job_actions.run, { jobId: id });
+    expect(await f.job(id)).toMatchObject({ state: "completed", attempt: 2, completedKeys: [handle.files[0].key] });
+    const [url, init] = send.mock.calls[1];
+    expect(url).toBe(`${MEDIA_ENV.MEDIA_FILES_URL}/files`);
+    expect(init.method).toBe("DELETE");
+    expect(new TextDecoder().decode(init.body as Uint8Array)).toBe(JSON.stringify([handle.files[0].key]));
+    vi.stubEnv("MEDIA_FILES_SECRET", "");
+    expect(() => createStorage()).toThrow("STORAGE_NOT_CONFIGURED");
+  } finally { vi.unstubAllGlobals(); }
 });
 
 test("an ownership-conflicted archived Ticket does not block later purge batches", async () => {
@@ -211,6 +225,8 @@ test("disabled destructive sweeps leave archived Tickets restorable while expiry
   expect(provider.factory).not.toHaveBeenCalled();
   await f.t.mutation(api.tickets.restoreTicket, { token: f.staff, id: archived.ticketId, expectedVersion: 1 });
   vi.stubEnv("MEDIA_CLEANUP_ENABLED", "true");
+  expect(await f.t.mutation(internal.retention.recover, {})).toBe(0);
+  vi.setSystemTime(job.availableAt);
   expect(await f.t.mutation(internal.retention.recover, {})).toBe(1);
   await f.drain();
   expect(await f.job(job._id)).toMatchObject({ state: "completed" });
@@ -254,7 +270,6 @@ test("disabled cancellation queues reservations and defers execution without con
   expect(deferredJob).not.toHaveProperty("leaseId");
   expect(deferredJob).not.toHaveProperty("lastOutcome");
   expect(provider.factory).not.toHaveBeenCalled();
-  expect(f.storage.verifyAppKey).not.toHaveBeenCalled();
   expect(f.storage.deleteFiles).not.toHaveBeenCalled();
   expect(console.info).not.toHaveBeenCalled();
   // Duplicate wakeups before availableAt neither log nor change the job.
@@ -283,15 +298,15 @@ test("disabled cancellation queues and reserves, then enabling recovery complete
   await f.drain();
   expect(await f.job(id)).toMatchObject({ state: "completed", attempt: 1 });
   expect(await f.assets()).toMatchObject([{ lifecycle: "deleted", jobId: id }]);
-  expect(f.storage.deleteFiles).toHaveBeenCalledExactlyOnceWith([handle.files[0].key]);
+  expect(f.storage.deleteFiles).toHaveBeenCalledExactlyOnceWith([handle.files[0].key], expect.any(AbortSignal));
   expect(await f.cancel(handle)).toEqual({ state: "completed", jobIds: [id] });
 });
 
 test("disabling cleanup fences expired leases and pauses already scheduled provider work", async () => {
   const f = await fixture();
   const [runningId] = (await f.cancel(await f.upload())).jobIds;
-  const claimed = (await f.t.mutation(internal.retention.claim, { jobId: runningId }))!;
   const [pendingId] = (await f.cancel(await f.upload())).jobIds;
+  const claimed = (await f.t.mutation(internal.retention.claim, { jobId: runningId }))!;
   vi.stubEnv("MEDIA_CLEANUP_ENABLED", "false");
   vi.setSystemTime(claimed.leaseExpiresAt! + 1);
   const scheduled = await f.t.run(ctx => ctx.db.system.query("_scheduled_functions").collect());
@@ -342,34 +357,7 @@ test("disabling cleanup defers a new job while allowing an admitted provider cal
 
   await f.drain();
   expect(await f.job(firstId)).toMatchObject({ state: "completed", attempt: 1, completedKeys: [first.files[0].key] });
-  expect(f.storage.deleteFiles).toHaveBeenCalledExactlyOnceWith([first.files[0].key]);
-});
-
-test("disabled rejected callbacks queue reserved receipts without scheduling deletion or allowing attachment", async () => {
-  const f = await fixture();
-  const handle = await f.upload();
-  const late = { ...handle.files[0], key: "disabled-extra-key" };
-  vi.stubEnv("MEDIA_CLEANUP_ENABLED", "");
-  const args = { callbackToken: "fake-callback", intentId: handle.intentId, secret: handle.secret, file: late };
-  const result = await f.t.mutation(api.uploads.recordUploadedFile, args);
-  expect(result).toMatchObject({ state: "queued", jobIds: [expect.any(String)] });
-  expect(await f.t.mutation(api.uploads.recordUploadedFile, args)).toEqual(result);
-  const asset = (await f.assets()).find(row => row.key === late.key)!;
-  expect(asset.lifecycle).toBe("deleting");
-  const [id] = (await f.t.run(ctx => ctx.db.query("mediaJobs").collect())).map(job => job._id);
-  expect(asset.jobId).toBe(id);
-  expect(await f.job(id)).toMatchObject({ state: "pending", attempt: 0 });
-  expect((await f.t.run(ctx => ctx.db.system.query("_scheduled_functions").collect())).filter(job => job.name !== "staff_inbox:deliverIntake")).toEqual([]);
-  await f.drain();
-  expect(provider.factory).not.toHaveBeenCalled();
-  await expect(f.t.mutation(api.tickets.createTicket, { token: f.alice, projectId: f.seed.projects[0].id,
-    title: "Blocked attachment", description: "", requestId: "disabled-rejected-attachment", media: [late],
-    uploadIntentId: handle.intentId, uploadIntentSecret: handle.secret })).rejects.toThrow("MEDIA_NOT_ATTACHABLE");
-  vi.stubEnv("MEDIA_CLEANUP_ENABLED", "true");
-  expect(await f.t.mutation(internal.retention.recover, {})).toBe(1);
-  await f.drain();
-  expect((await f.assets()).find(row => row.key === late.key)).toMatchObject({ lifecycle: "deleted" });
-  expect((await f.assets()).find(row => row.key === handle.files[0].key)).toMatchObject({ lifecycle: "pending" });
+  expect(f.storage.deleteFiles).toHaveBeenCalledExactlyOnceWith([first.files[0].key], expect.any(AbortSignal));
 });
 
 test("failed jobs can be requeued internally without releasing reservations or replaying completed keys", async () => {
@@ -388,7 +376,7 @@ test("failed jobs can be requeued internally without releasing reservations or r
   expect((await f.assets()).map(asset => asset.lifecycle)).toEqual(["deleted", "deleting"]);
   f.storage.deleteFiles = vi.fn<Storage["deleteFiles"]>(async () => ({ outcome: "deleted" }));
   await f.drain();
-  expect(f.storage.deleteFiles).toHaveBeenCalledExactlyOnceWith([handle.files[1].key]);
+  expect(f.storage.deleteFiles).toHaveBeenCalledExactlyOnceWith([handle.files[1].key], expect.any(AbortSignal));
   expect(await f.job(job._id)).toMatchObject({ state: "completed" });
   expect(await f.t.mutation(internal.retention.requeue, { jobId: job._id })).toBe(false);
 });
@@ -461,7 +449,7 @@ test("a timeout while awaiting a checkpoint cannot start the next provider reque
     }
   });
   await f.t.action(internal.media_job_actions.run, { jobId: job._id });
-  expect(f.storage.deleteFiles).toHaveBeenCalledExactlyOnceWith([handle.files[0].key]);
+  expect(f.storage.deleteFiles).toHaveBeenCalledExactlyOnceWith([handle.files[0].key], expect.any(AbortSignal));
   expect(await f.job(job._id)).toMatchObject({ state: "running", completedKeys: [handle.files[0].key] });
 });
 
@@ -470,7 +458,7 @@ test("expiry and attachment compete atomically, and cleaned and cancelled termin
   const attached = await f.upload();
   const attach = (handle: typeof attached) => f.t.mutation(api.tickets.createTicket, {
     token: f.alice, projectId: f.seed.projects[0].id, title: "Expiry fixture", description: "Fixture", requestId: `expiry-${handle.intentId}`,
-    media: handle.files, uploadIntentId: handle.intentId, uploadIntentSecret: handle.secret,
+    media: handle.media, uploadIntentId: handle.intentId, uploadIntentSecret: handle.secret,
   });
   const id = await attach(attached);
   await f.t.run(ctx => ctx.db.patch(attached.intentId, { expiresAt: Date.now() - 1 }));
@@ -590,7 +578,11 @@ test("crash before deletion checkpoint cannot credit an already-absent response 
 
 test("large audit histories renew leases and finish after lease expiry with an exhausted provider budget", async () => {
   const f = await fixture();
-  const handle = await f.archived(0);
+  const requestId = "large-audit-request";
+  const input = { token: f.alice, projectId: f.seed.projects[0].id, title: "Purge fixture", description: "Fixture", media: [], requestId };
+  const handle = { ticketId: await f.t.mutation(api.tickets.createTicket, input) };
+  await f.t.mutation(api.tickets.archiveTicket, { token: f.alice, id: handle.ticketId, expectedVersion: 0 });
+  await f.t.run(ctx => ctx.db.patch(handle.ticketId, { archivedAt: Date.now() - ARCHIVE_RETENTION_MS }));
   await f.t.run(async ctx => {
     for (let index = 0; index < AUDIT_BATCH * 2 + 7; index++) {
       await ctx.db.insert("ticketEvents", { ticketId: handle.ticketId, action: "edited", sessionId: (await ctx.db.query("sessionAdmissions").first())!._id,
@@ -641,17 +633,13 @@ test("large audit histories renew leases and finish after lease expiry with an e
   expect(await stepRows()).toBe(0);
   expect(await f.job(pending._id)).toMatchObject({ state: "completed", phase: "complete", attempt: JOB_POLICY.maxAttempts });
   expect(f.storage.deleteFiles).not.toHaveBeenCalled();
-  await expect(f.t.mutation(api.tickets.createTicket, {
-    token: f.alice, projectId: f.seed.projects[0].id, title: "Purge fixture", description: "Fixture", media: handle.files,
-    requestId: handle.requestId, uploadIntentId: handle.intentId, uploadIntentSecret: handle.secret,
-  })).rejects.toThrow("TICKET_UNAVAILABLE");
+  await expect(f.t.mutation(api.tickets.createTicket, input)).rejects.toThrow("TICKET_UNAVAILABLE");
 });
 
 test("purging a Resolved Ticket unlinks its shop reward and leaves the ledger and wallet unchanged", async () => {
   const f = await fixture();
-  const handle = await f.upload(0);
   const ticketId = await f.t.mutation(api.tickets.createTicket, { token: f.alice, projectId: f.seed.projects[0].id, title: "Paid purge", description: "Fixture",
-    media: [], requestId: "shop-purge-request", uploadIntentId: handle.intentId, uploadIntentSecret: handle.secret });
+    media: [], requestId: "shop-purge-request" });
   const { staffId } = await whoami(f.t, f.staff);
   await f.t.mutation(api.ticket_routing.assign, { token: f.staff, ticketId, assignee: staffId!, held: false, expectedVersion: 0 });
   await f.t.mutation(api.tickets.updateTicketStatus, { token: f.staff, id: ticketId, status: "done", expectedVersion: 1 });
@@ -678,40 +666,26 @@ test("purging a Resolved Ticket unlinks its shop reward and leaves the ledger an
   expect(after.rewards[0]).not.toHaveProperty("ticketId");
 });
 
-test("both HTTP adapters share real authorization and malformed-input behavior and provide authorized queued progress", async () => {
+test("cancellation refuses other people and made-up ids, and reports queued then completed progress", async () => {
   const f = await fixture();
   vi.stubEnv("MEDIA_CLEANUP_ENABLED", "");
   const handle = await f.upload();
-  const handler = cancelUploadHandler({ cancel: args => f.t.mutation(api.uploads.cancelUploadIntent, args) });
-  httpRuntime.cancelUpload.mockImplementation(handler);
-  const checkBackend = () => f.t.query(api.uploads.legacyTransportAvailable, {});
-  httpRuntime.transportAvailable.mockImplementation(checkBackend);
-  const hono = createUploadApp({ cancelUpload: legacyMediaTransport(process.env, checkBackend, handler) }, async () => new Response());
-  const request = (body: string, token = f.alice) => new Request("http://fake.invalid/api/uploads/cancel", {
-    method: "POST", body, headers: { authorization: `Bearer ${token}` },
-  });
-  const body = JSON.stringify({ intentId: handle.intentId, secret: handle.secret });
-  const cases = [["not-json", f.alice], ["null", f.alice], ["[]", f.alice], ['{"intentId":1}', f.alice], [body, "expired"], [body, f.bob],
-    [JSON.stringify({ intentId: handle.intentId, secret: "wrong" }), f.alice],
-    [JSON.stringify({ intentId: "malformed-id", secret: "fake" }), f.alice]];
-  for (const [input, token] of cases) {
-    const responses = await Promise.all([POST(request(input, token)), hono.request(request(input, token))]);
-    expect(responses[0].status).toBe(responses[1].status);
-    expect([400, 401]).toContain(responses[0].status);
-    expect(await responses[0].json()).toEqual(await responses[1].json());
+  const own = { token: f.alice, intentId: handle.intentId, secret: handle.secret };
+  for (const change of [{ token: "expired" }, { token: f.bob }, { token: f.staff }, { secret: "wrong" }, { intentId: "malformed-id" }]) {
+    await expect(f.t.mutation(api.uploads.cancelUploadIntent, { ...own, ...change })).rejects.toThrow();
   }
-  const queued = await (await POST(request(body))).json();
-  expect(queued).toMatchObject({ ok: true, state: "queued", jobIds: [expect.any(String)] });
-  expect(queued).not.toHaveProperty("deletedCount");
-  const progressArgs = { token: f.alice, intentId: handle.intentId, secret: handle.secret, jobId: queued.jobIds[0] };
-  expect(await f.t.query(api.retention.progress, progressArgs)).toMatchObject({ state: "pending", completedCount: 0 });
-  expect(await (await hono.request(request(body))).json()).toEqual(queued);
+  expect((await f.assets()).every(asset => asset.lifecycle === "pending" && !asset.jobId)).toBe(true);
+  const queued = await f.cancel(handle);
+  expect(queued).toEqual({ state: "queued", jobIds: [expect.any(String)] });
+  const progress = { ...own, jobId: queued.jobIds[0] };
+  expect(await f.t.query(api.retention.progress, progress)).toMatchObject({ state: "pending", completedCount: 0 });
+  expect(await f.cancel(handle)).toEqual(queued);
   expect(provider.factory).not.toHaveBeenCalled();
   vi.stubEnv("MEDIA_CLEANUP_ENABLED", "true");
   expect(await f.t.mutation(internal.retention.recover, {})).toBe(1);
   await f.drain();
-  expect(await f.t.query(api.retention.progress, progressArgs)).toMatchObject({ state: "completed", completedCount: 1 });
-  expect(await (await hono.request(request(body))).json()).toMatchObject({ ok: true, state: "completed", jobIds: queued.jobIds });
+  expect(await f.t.query(api.retention.progress, progress)).toMatchObject({ state: "completed", completedCount: 1 });
+  expect(await f.cancel(handle)).toEqual({ state: "completed", jobIds: queued.jobIds });
 });
 
 test("bounded expiry and recovery scans recover lost pending wakeups", async () => {
@@ -720,7 +694,7 @@ test("bounded expiry and recovery scans recover lost pending wakeups", async () 
     const session = (await ctx.db.query("sessionAdmissions").first())!;
     for (let index = 0; index < SWEEP_LIMIT + 3; index++) await ctx.db.insert("uploadIntents", {
       sessionId: session._id, actorRole: "staff", secret: "fake", idempotencyKey: `expired-${index}`,
-      expectedFiles: [], uploadedFiles: [], status: "pending", createdAt: Date.now(), updatedAt: Date.now(), expiresAt: Date.now() - 1,
+      files: [], status: "pending", createdAt: Date.now(), updatedAt: Date.now(), expiresAt: Date.now() - 1,
     });
   });
   expect(await f.t.mutation(internal.retention.expireIntents, {})).toBe(SWEEP_LIMIT);
@@ -772,7 +746,7 @@ test("action budget queues an unknown result while a late provider response cann
   expect(await f.job(id)).toMatchObject({ state: "failed", lastOutcome: "unknown", completedKeys: [] });
 });
 
-test("a rejected late callback after cleanup gets its own job without reopening a cleaned intent", async () => {
+test("cancelling after cleanup neither reopens a cleaned upload nor lets its files be attached", async () => {
   const f = await fixture();
   const handle = await f.upload();
   await f.t.run(ctx => ctx.db.patch(handle.intentId, { expiresAt: Date.now() - 1 }));
@@ -780,54 +754,28 @@ test("a rejected late callback after cleanup gets its own job without reopening 
   await f.drain();
   const terminal = await f.t.run(ctx => ctx.db.get(handle.intentId));
   expect(terminal).toMatchObject({ status: "cleaned" });
-  const late = { ...handle.files[0], key: "fake-late-key", url: "https://fake.invalid/late" };
-  const queued = await f.t.mutation(api.uploads.recordUploadedFile, {
-    callbackToken: "fake-callback", intentId: handle.intentId, secret: handle.secret, file: late,
-  });
-  expect(queued).toMatchObject({ state: "queued", jobIds: [expect.any(String)] });
-  expect(await f.cancel(handle)).toMatchObject({ state: "queued" });
+  expect(await f.cancel(handle)).toMatchObject({ state: "completed" });
   expect(await f.t.run(ctx => ctx.db.get(handle.intentId))).toEqual(terminal);
-  await f.drain();
-  expect((await f.assets()).find(asset => asset.key === late.key)).toMatchObject({ lifecycle: "deleted" });
-  expect(await f.t.run(ctx => ctx.db.get(handle.intentId))).toEqual(terminal);
+  await expect(f.t.mutation(api.tickets.createTicket, { token: f.alice, projectId: f.seed.projects[0].id, title: "Too late", description: "",
+    requestId: "cleaned-attachment-request", media: handle.media, uploadIntentId: handle.intentId, uploadIntentSecret: handle.secret }))
+    .rejects.toThrow("UPLOAD_INTENT_INVALID");
+  expect(f.storage.deleteFiles).toHaveBeenCalledTimes(1);
 });
 
-test("a failed rejected-upload job cannot roll back cancellation reservations for other owned assets", async () => {
+test("one file's failed cleanup does not stop another's, and cancel says so", async () => {
   const f = await fixture();
-  const handle = await f.upload();
-  const rejected = { ...handle.files[0], key: "rejected-extra-key", name: "undeclared.png" };
-  await f.t.mutation(api.uploads.recordUploadedFile, {
-    callbackToken: "fake-callback", intentId: handle.intentId, secret: handle.secret, file: rejected,
-  });
-  f.storage.deleteFiles = vi.fn<Storage["deleteFiles"]>(async keys => ({ outcome: keys[0] === rejected.key ? "failed_permanent" : "deleted" }));
+  const handle = await f.upload(2);
+  const [stuck, other] = handle.files;
+  f.storage.deleteFiles = vi.fn<Storage["deleteFiles"]>(async keys => ({ outcome: keys[0] === stuck.key ? "failed_permanent" : "deleted" }));
+  await f.cancel(handle);
   await f.drain();
-  const cancelled = await f.cancel(handle);
-  expect(cancelled).toMatchObject({ state: "failed", jobIds: [expect.any(String), expect.any(String)] });
-  expect(await f.t.run(ctx => ctx.db.get(handle.intentId))).toMatchObject({ status: "cancelled" });
-  expect((await f.assets()).find(asset => asset.key === handle.files[0].key)).toMatchObject({ lifecycle: "deleting", jobId: expect.any(String) });
-  await f.drain();
-  expect((await f.assets()).find(asset => asset.key === handle.files[0].key)).toMatchObject({ lifecycle: "deleted" });
-  expect((await f.assets()).find(asset => asset.key === rejected.key)).toMatchObject({ lifecycle: "deleting" });
-});
-
-test("bounded cancellation reads do not let historical deleted assets hide pending accepted uploads", async () => {
-  const f = await fixture();
-  const handle = await f.upload();
-  for (let index = 0; index < MAX_MEDIA_FILES + 2; index++) {
-    await f.t.mutation(api.uploads.recordUploadedFile, { callbackToken: "fake-callback", intentId: handle.intentId,
-      secret: handle.secret, file: { ...handle.files[0], key: `rejected-history-${index}`, name: "undeclared.png" } });
-  }
-  await f.drain();
-  const result = await f.cancel(handle);
-  expect(result.state).toBe("queued");
-  expect((await f.assets()).find(asset => asset.key === handle.files[0].key)).toMatchObject({ lifecycle: "deleting", jobId: expect.any(String) });
-  await f.drain();
-  expect((await f.assets()).every(asset => asset.lifecycle === "deleted")).toBe(true);
+  expect(await f.cancel(handle)).toMatchObject({ state: "failed", jobIds: [expect.any(String), expect.any(String)] });
+  expect((await f.assets()).find(asset => asset.key === stuck.key)).toMatchObject({ lifecycle: "deleting" });
+  expect((await f.assets()).find(asset => asset.key === other.key)).toMatchObject({ lifecycle: "deleted" });
 });
 
 test("staff health exposes configuration failure, retry and terminal failure with bounded redacted data and logs", async () => {
   const f = await fixture();
-  vi.stubEnv("UPLOADTHING_TOKEN", "private-token-marker");
   const handle = await f.upload();
   const [jobId] = (await f.cancel(handle)).jobIds;
   provider.factory.mockImplementation(() => { throw new StorageConfigurationError(); });
@@ -835,7 +783,7 @@ test("staff health exposes configuration failure, retry and terminal failure wit
   const health = () => f.t.query(api.retention.health, { token: f.staff });
   const details = (view: "pending" | "failed" | "expired") => f.t.query(api.retention.diagnostics, { token: f.staff, view, paginationOpts: { numItems: 25, cursor: null } });
   const configuration = await health();
-  expect(configuration.configuration).toEqual({ uploadThingToken: true, callbackSecret: true, mediaCleanupEnabled: true });
+  expect(configuration.configuration).toEqual({ storage: true, mediaCleanupEnabled: true });
   expect(configuration.oldestPendingAt).toBe((await f.job(jobId))!.createdAt);
   expect(configuration.counts["cancellation:pending"]).toBe(1);
   const missing = await details("pending");
@@ -862,7 +810,7 @@ test("staff health exposes configuration failure, retry and terminal failure wit
     expect(log.keyCount).toBe(1);
   }
   const publicFixtures = JSON.stringify([configuration, missing, retry, failed, logs]);
-  for (const secret of ["private-token-marker", "fake-callback", handle.secret, f.staff, f.alice, handle.files[0].key, handle.files[0].url]) expect(publicFixtures).not.toContain(secret);
+  for (const secret of [MEDIA_ENV.MEDIA_FILES_SECRET, handle.secret, f.staff, f.alice, handle.files[0].key]) expect(publicFixtures).not.toContain(secret);
   expect(publicFixtures).not.toMatch(/https?:|resourceScope|completedKeys|leaseId|description|title/);
   for (const token of [f.alice, f.bob, "invalid-token"]) {
     await expect(f.t.query(api.retention.health, { token })).rejects.toThrow();
@@ -874,8 +822,8 @@ test("staff health exposes configuration failure, retry and terminal failure wit
   await f.t.mutation(internal.retention.expireIntents, {});
   await f.t.mutation(internal.retention.claimPurges, {});
   expect(console.info).not.toHaveBeenCalled();
-  vi.stubEnv("UPLOADTHING_TOKEN", ""); vi.stubEnv("UPLOAD_CALLBACK_SECRET", ""); vi.stubEnv("MEDIA_CLEANUP_ENABLED", "");
-  expect((await health()).configuration).toEqual({ uploadThingToken: false, callbackSecret: false, mediaCleanupEnabled: false });
+  vi.stubEnv("MEDIA_FILES_SECRET", ""); vi.stubEnv("MEDIA_CLEANUP_ENABLED", "");
+  expect((await health()).configuration).toEqual({ storage: false, mediaCleanupEnabled: false });
 });
 
 test("health counters remain exact across all kinds, lease recovery, completion and staff requeue; diagnostic pages are bounded", async () => {
@@ -886,7 +834,7 @@ test("health counters remain exact across all kinds, lease recovery, completion 
     for (const [key, value] of Object.entries(health.counts)) expect(value).toBe(jobs.filter(job => `${job.kind}:${job.state}` === key).length);
     expect(health.oldestPendingAt).toBe(jobs.filter(job => job.state === "pending").sort((a, b) => a.createdAt - b.createdAt)[0]?.createdAt ?? null);
   };
-  for (const kind of ["cancellation", "intent_expiry", "rejected_upload", "ticket_purge"] as const) {
+  for (const kind of ["cancellation", "intent_expiry", "ticket_purge"] as const) {
     await f.t.run(ctx => createMediaJob(ctx, { kind, resourceScope: `counter:${kind}`, keys: [] }));
   }
   await assertCounters();
@@ -925,11 +873,13 @@ test("health counters remain exact across all kinds, lease recovery, completion 
   await assertCounters();
 });
 
-test("staff diagnostics show ownership_unverified and purgeBlocked while requeue preserves ownership checks", async () => {
+test("staff diagnostics show ownership_conflict and purgeBlocked while requeue preserves ownership checks", async () => {
   const f = await fixture();
-  const unverified = await f.upload(1, "staff");
-  f.storage.verifyAppKey = vi.fn(async () => false);
-  const [jobId] = (await f.cancel(unverified)).jobIds;
+  const orphan = await f.upload(1, f.staff);
+  const [jobId] = (await f.cancel(orphan)).jobIds;
+  await f.t.run(async ctx => {
+    await ctx.db.delete((await ctx.db.query("mediaAssets").withIndex("by_key", q => q.eq("key", orphan.files[0].key)).unique())!._id);
+  });
   await f.drain();
   const blocked = await f.archived(1);
   await f.t.run(async ctx => {
@@ -938,10 +888,11 @@ test("staff diagnostics show ownership_unverified and purgeBlocked while requeue
   });
   await f.t.mutation(internal.retention.claimPurges, {});
   const details = await f.t.query(api.retention.diagnostics, { token: f.staff, view: "failed", paginationOpts: { numItems: 25, cursor: null } });
-  expect(details.page.find(job => job.jobId === jobId)).toMatchObject({ lastOutcome: "ownership_unverified" });
+  expect(details.page.find(job => job.jobId === jobId)).toMatchObject({ lastOutcome: "ownership_conflict" });
   const purge = details.page.find(job => job.kind === "ticket_purge")!;
   expect(purge).toMatchObject({ lastOutcome: "ownership_conflict", purgeBlocked: true });
-  expect(JSON.stringify(details)).not.toMatch(/Purge fixture|Fixture|https?:|fake-\d-\d/);
+  expect(JSON.stringify(details)).not.toMatch(/Purge fixture|Fixture|https?:/);
+  for (const { key } of [...orphan.files, ...blocked.files]) expect(JSON.stringify(details)).not.toContain(key);
   expect(await f.t.mutation(api.retention.requeueFailed, { token: f.staff, jobId: purge.jobId })).toBe(false);
   expect(await f.t.run(ctx => ctx.db.get(blocked.ticketId))).toMatchObject({ lifecycle: "archived", purgeBlocked: true });
   // UX-046: only the Ticket-linked purge carries a reference; unrelated jobs carry none.

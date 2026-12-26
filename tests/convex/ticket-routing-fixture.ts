@@ -59,9 +59,8 @@ export async function routingFixture() {
   let sequence = 0;
   const create = async (title = "Fixture Ticket", token = TOKEN.owner, routingClassification?: { product?: string; symptom?: string; restricted: boolean }) => {
     const requestId = `test-routing-intent-${++sequence}`;
-    const { intentId, secret } = await t.mutation(api.uploads.createUploadIntent, { token, idempotencyKey: requestId, files: [] });
     const ticketId = await t.mutation(api.tickets.createTicket, { token, requestId, title, description: "synthetic-canary.txt", projectId,
-      media: [], uploadIntentId: intentId, uploadIntentSecret: secret, routingClassification });
+      media: [], routingClassification });
     // Deliver intake alerts; works whether or not the calling test mocks timers.
     await t.finishAllScheduledFunctions(() => { if (vi.isFakeTimers()) vi.runAllTimers(); });
     return ticketId;

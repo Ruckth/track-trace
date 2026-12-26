@@ -38,7 +38,7 @@ function keyed(origin: string, env: NodeJS.ProcessEnv = {}, target: "local" | "d
   const deps: TicketCliDeps = {
     remote: new ConvexTicketRemote(), config: { load: async () => ({ version: 1, clientId: "c", deployments: { dev: { url } } }), save: forbidden("the config") },
     credentials: { get: forbidden("the Keychain"), set: forbidden("the Keychain"), delete: forbidden("the Keychain"), exclusive: forbidden("the Keychain") },
-    signIn: forbidden("the browser"), newRequestId: () => "generated-id", now: () => 0, images: { prepare: async () => [], upload: forbidden("uploads") },
+    signIn: forbidden("the browser"), newRequestId: () => "generated-id", now: () => 0, images: { prepare: async () => [], send: forbidden("uploads") },
     env: { TICKET_KEY: KEY, TICKET_LOCAL_CONVEX_URL: "http://127.0.0.1:1", TICKET_LOCAL_CONVEX_SITE_URL: origin, ...env },
   };
   const client = new TicketClient(target, deps);

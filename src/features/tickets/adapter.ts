@@ -38,6 +38,7 @@ export function useDraftAdapter() {
   return {
     createTicket: useMutation(api.tickets.createTicket),
     createUploadIntent: useMutation(api.uploads.createUploadIntent),
+    cancelUploadIntent: useMutation(api.uploads.cancelUploadIntent),
   };
 }
 

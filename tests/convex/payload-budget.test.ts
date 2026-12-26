@@ -119,11 +119,11 @@ test("a full list of template pages carries titles, never the files behind them"
   const [staff, customer] = seed.sessions, id = seed.tickets[1];
   await t.run(async ctx => {
     const { projectId } = (await ctx.db.get(id))!;
-    const files = Array.from({ length: 121 }, (_, index) => ({ path: `${String(index).padStart(16, "0")}.avif`, sha256: "a".repeat(64), size: 80_000, contentType: "image/avif" }));
+    const files = Array.from({ length: 121 }, (_, index) => ({ path: `${String(index).padStart(16, "0")}.avif`, sha256: "a".repeat(64), size: 80_000 }));
     for (let index = 0; index < 20; index++) await ctx.db.insert("ticketPages", {
       ticketId: id, projectId, requestId: `page-${index}`, actorRole: "staff", sessionId: (await ctx.db.query("sessionAdmissions").first())!._id, inputDigest: "b".repeat(64), entryPath: "index.html", state: "published",
       audience: "staff", template: "result", title: { th: "ก".repeat(60), en: "E".repeat(60) }, folder: `pages/${index}/${"c".repeat(16)}`,
-      manifest: [], files, discarded: [], totalBytes: 9_000_000, createdAt: index, updatedAt: index, expiresAt: index, publishedAt: index,
+      manifest: [], files, totalBytes: 9_000_000, createdAt: index, updatedAt: index, expiresAt: index, publishedAt: index,
     });
   });
   const list = await t.query(api.pages.listTicketPages, { token: staff, id });

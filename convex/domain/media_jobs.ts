@@ -12,16 +12,16 @@ export const AUDIT_BATCH = 100;
 export const ARCHIVE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 export async function createMediaJob(ctx: MutationCtx, input: Pick<Doc<"mediaJobs">,
-  "kind" | "resourceScope" | "keys"> & Partial<Pick<Doc<"mediaJobs">, "intentId" | "ticketId">>): Promise<Id<"mediaJobs">> {
+  "kind" | "resourceScope" | "keys"> & Partial<Pick<Doc<"mediaJobs">, "intentId" | "ticketId" | "availableAt">>): Promise<Id<"mediaJobs">> {
   // Reservations keep the resource exclusive even after terminal failure.
   const existing = await ctx.db.query("mediaJobs").withIndex("by_scope", q => q.eq("resourceScope", input.resourceScope)).first();
   if (existing) return existing._id;
-  const now = Date.now();
+  const now = Date.now(), availableAt = input.availableAt ?? now;
   const enabled = await mediaCleanupEnabled(ctx);
   const id = await ctx.db.insert("mediaJobs", { ...input, completedKeys: [], phase: "delete_media", state: "pending",
-    attempt: 0, maxAttempts: JOB_POLICY.maxAttempts, availableAt: now, createdAt: now, updatedAt: now });
+    attempt: 0, maxAttempts: JOB_POLICY.maxAttempts, availableAt, createdAt: now, updatedAt: now });
   await updateJobCounters(ctx, null, (await ctx.db.get(id))!);
-  if (enabled) await ctx.scheduler.runAfter(0, internal.media_job_actions.run, { jobId: id });
+  if (enabled) await ctx.scheduler.runAt(availableAt, internal.media_job_actions.run, { jobId: id });
   return id;
 }
 

@@ -10,19 +10,19 @@ import { accessTokenSessionId } from "../../convex/identity_rules";
 import { LOCAL_CUSTOMER_PASSWORD } from "../../convex/local_identity";
 import { pilotManifestDigest } from "../../shared/pilot-manifest";
 import { firstEpoch, nextEpoch, pilotOrigin, pilotSettings, releaseEvidence, restorePlan } from "../fixtures/pilot";
-import { fixtures, identityTest } from "./identity-harness";
+import { fixtures, identityTest, whoami } from "./identity-harness";
 import { modules } from "./modules";
+import { MEDIA_ENV, sentMedia } from "./media-fixture";
 
 const storage = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock("../../convex/adapters/storage", () => ({ createStorage: storage.create }));
 
-const file = { key: "synthetic-old-key", url: "https://media.invalid/old-object", name: "canary.png", type: "image/png", size: 10 };
-const pending = { name: file.name, type: file.type, size: file.size };
+const pending = { name: "canary.png", type: "image/png", size: 10 };
 const paging = { cursor: null, numItems: 10 };
 beforeEach(() => {
   vi.stubEnv("CONVEX_CLOUD_URL", pilotOrigin);
   vi.stubEnv("LOCAL_FIXTURES_ENABLED", "true");
-  vi.stubEnv("UPLOAD_CALLBACK_SECRET", "synthetic-old-callback");
+  for (const [name, value] of Object.entries(MEDIA_ENV)) vi.stubEnv(name, value);
   vi.stubEnv("MEDIA_CLEANUP_ENABLED", "false");
   storage.create.mockReset();
 });
@@ -49,20 +49,18 @@ async function fixture() {
   const handle = await t.mutation(api.uploads.createUploadIntent, {
     token: customer, idempotencyKey: "previous-legitimate-upload", files: [pending, pending, pending],
   });
-  const create = async (key: string, uploaded: typeof file, owner: string) => {
+  const create = async (key: string, owner: string) => {
     const intent = await t.mutation(api.uploads.createUploadIntent, {
       token: owner, idempotencyKey: key, files: [pending],
     });
-    await t.mutation(api.uploads.recordUploadedFile, {
-      intentId: intent.intentId, secret: intent.secret, file: uploaded, callbackToken: "synthetic-old-callback",
-    });
     return t.mutation(api.tickets.createTicket, {
       token: owner, projectId, title: "Synthetic historical Ticket", description: "Plain text",
-      requestId: key, media: [uploaded], uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret,
+      requestId: key, media: await sentMedia(intent), uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret,
       annotations: [{ mediaIndex: 0, kind: "point", x: 0.5, y: 0.5, text: "hidden annotation canary" }],
     });
   };
-  const id = await create("historical-ticket-request", file, customer);
+  const id = await create("historical-ticket-request", customer);
+  const file = (await t.run(ctx => ctx.db.get(id)))!.media[0];
   const excluded = await t.mutation(api.tickets.createTextTicket, {
     token: staff, projectKey: "APP", title: "Excluded Project canary", description: "", requestId: "excluded-ticket-request",
   });
@@ -100,7 +98,7 @@ async function fixture() {
     },
   };
   return {
-    t, staff, customer, other, projectId, otherProjectId, id, excluded: excluded.ticket._id, handle, create,
+    t, staff, customer, other, projectId, otherProjectId, id, excluded: excluded.ticket._id, file, handle, create,
     principals, oldInvitation, reconcile, signIn,
   };
 }
@@ -118,15 +116,17 @@ async function configure(raw: string, epoch: string, previousEpoch?: string) {
   }
 }
 
-test("removed legacy auth, pre-pilot sessions, media RPC and callbacks cannot cross pilot entry boundaries", async () => {
+test("removed legacy auth, pre-pilot sessions, media RPC and file addresses cannot cross pilot entry boundaries", async () => {
   const f = await fixture();
   const originalCode = await confirmNewRecoveryCode(f, f.customer);
   const excludedInvitation = await f.t.mutation(api.identity.createCustomerInvitation, {
     eligibilityConfirmed: true, token: f.staff, projectId: f.otherProjectId,
   });
+  const mayRead = async (token: string) => f.t.query(internal.media_views.mayRead, { session: (await whoami(f.t, token)).admissionId, ticket: f.id });
+  expect(await mayRead(f.customer)).toBe(true);
   const raw = JSON.stringify(releaseEvidence(f.projectId));
   await configure(raw, firstEpoch);
-  expect(await f.t.query(api.uploads.legacyTransportAvailable, {})).toBe(false);
+  expect(await mayRead(f.customer)).toBe(false);
   // The shared staff password, public signup and raw-token session endpoints no longer exist.
   for (const name of ["auth:login", "auth:currentSession", "auth:logout", "customers:register", "customers:login"]) {
     await expect(f.t.mutation(makeFunctionReference<"mutation">(name), {})).rejects.toThrow();
@@ -136,9 +136,9 @@ test("removed legacy auth, pre-pilot sessions, media RPC and callbacks cannot cr
   await expect(f.t.action(api.auth.signInWithPassword, { username: "alice", password: LOCAL_CUSTOMER_PASSWORD }))
     .rejects.toThrow("PILOT_UNAVAILABLE");
   expect(await f.t.query(api.identity.viewer, { token: f.staff })).toBeNull();
-  const callback = { intentId: f.handle.intentId, secret: f.handle.secret, file: { ...file, key: "synthetic-late" } };
-  for (const authority of [{ callbackToken: "synthetic-old-callback" }, { token: f.staff }]) {
-    await expect(f.t.mutation(api.uploads.recordUploadedFile, { ...callback, ...authority })).rejects.toThrow("LEGACY_ACCESS_DISABLED");
+  const cancel = { intentId: f.handle.intentId, secret: f.handle.secret };
+  for (const token of [f.customer, f.staff]) {
+    await expect(f.t.mutation(api.uploads.cancelUploadIntent, { ...cancel, token })).rejects.toThrow("PILOT_UNAVAILABLE");
   }
   await expect(f.t.mutation(internal.pilot_release.install, { manifest: raw + "\n" })).rejects.toThrow("PILOT_MANIFEST_MISMATCH");
   await f.t.mutation(internal.pilot_release.install, { manifest: raw });
@@ -171,14 +171,10 @@ test("removed legacy auth, pre-pilot sessions, media RPC and callbacks cannot cr
   for (const token of [alice, owner]) {
     await expect(f.t.mutation(api.uploads.createUploadIntent, { token, idempotencyKey: "synthetic-media-attempt", files: [pending] }))
       .rejects.toThrow("PILOT_MEDIA_DISABLED");
-    await expect(f.t.query(api.uploads.validateUploadIntent, {
-      token, callbackToken: "synthetic-old-callback", intentId: f.handle.intentId, secret: f.handle.secret, files: [pending],
-    })).rejects.toThrow("PILOT_MEDIA_DISABLED");
+    await expect(f.t.mutation(api.uploads.cancelUploadIntent, { ...cancel, token })).rejects.toThrow("PILOT_MEDIA_DISABLED");
+    expect(await mayRead(token)).toBe(false);
     expect(await f.t.query(api.pilot_release.ticketCapabilities, { token })).toEqual({ mediaEnabled: false, lineEnabled: false });
   }
-  await expect(f.t.mutation(api.uploads.recordUploadedFile, { ...callback, callbackToken: "synthetic-old-callback" }))
-    .rejects.toThrow("LEGACY_ACCESS_DISABLED");
-  await expect(f.t.mutation(api.uploads.recordUploadedFile, { ...callback, token: owner })).rejects.toThrow("LEGACY_ACCESS_DISABLED");
   await expect(f.t.mutation(api.projects.createProject, { token: owner, name: "Unreviewed", key: "NEW" })).rejects.toThrow("LEGACY_ACCESS_DISABLED");
   await expect(f.t.query(api.line.listBots, { token: owner, projectId: f.projectId })).rejects.toThrow("LEGACY_ACCESS_DISABLED");
   await expect(f.t.action(api.line.addBot, {
@@ -237,18 +233,19 @@ test("removed legacy auth, pre-pilot sessions, media RPC and callbacks cannot cr
   expect(await f.t.run(ctx => ctx.db.query("customers").withIndex("by_username", q => q.eq("username", "pilot_new")).unique()))
     .toMatchObject({ pilotEpoch: firstEpoch });
 
-  // Accidentally pointing a legacy upload runtime at an installed pilot still
-  // fails even if the backend has lost every environment pilot marker.
+  // An installed pilot still refuses files even if the backend has lost every
+  // environment pilot marker.
   for (const key of Object.keys(pilotSettings(firstEpoch, ""))) {
     if (key.startsWith("TICKET_PILOT_")) vi.stubEnv(key, undefined);
   }
   vi.stubEnv("TICKET_DEPLOYMENT_MODE", "legacy");
-  expect(await f.t.query(api.uploads.legacyTransportAvailable, {})).toBe(false);
+  expect(await mayRead(owner)).toBe(false);
   await expect(f.t.query(api.tickets.getTicket, { token: owner, id: f.id })).rejects.toThrow("PILOT_UNAVAILABLE");
 });
 
 test("named Ticket operations redact old media and deny attachment writes for both roles", async () => {
   const f = await fixture();
+  const { file } = f;
   const historicalNoteId = await f.t.run(async ctx => (await ctx.db.get(f.id))!.annotations[0].id);
   await f.t.mutation(api.conversations.send, {
     token: f.customer, id: f.id, body: "Historical evidence reply", requestId: "historical-evidence-reply",
@@ -263,6 +260,7 @@ test("named Ticket operations redact old media and deny attachment writes for bo
   await confirmNewRecoveryCode(f, sessions.other);
   const ticket = { id: f.id };
   const page = { projectId: f.projectId, lifecycle: "active" as const, paginationOpts: paging };
+  const [sent] = await sentMedia(f.handle);
   for (const role of ["staff", "customer"] as const) {
     const token = sessions[role];
     expect(await f.t.query(api.tickets.getTicket, { token, ...ticket })).toMatchObject({ media: [], annotations: [] });
@@ -275,7 +273,7 @@ test("named Ticket operations redact old media and deny attachment writes for bo
     const thread = await f.t.query(api.conversations.page, { token, id: f.id, paginationOpts: paging });
     expect(thread.page).toHaveLength(1);
     expect(thread.page[0]).not.toHaveProperty("evidence");
-    expect(JSON.stringify(thread)).not.toMatch(/synthetic-old-key|media\.invalid|canary\.png|hidden annotation/);
+    expect(JSON.stringify(thread)).not.toMatch(new RegExp(`${file.key}|/m/|canary\\.png|hidden annotation`));
     await expect(f.t.mutation(api.conversations.send, {
       token, id: f.id, body: "Blocked file quote", requestId: `pilot-ev-file-${role}`, expectedVersion: 0,
       ...(role === "staff" ? { requestReply: false } : {}),
@@ -291,7 +289,7 @@ test("named Ticket operations redact old media and deny attachment writes for bo
     expect((await f.t.query(api.tickets.searchTickets, { token, projectId: f.projectId, lifecycle: "active", search: "historical" })).matches)
       .toEqual([expect.objectContaining({ _id: f.id, mediaCount: 0, annotationCount: 0 })]);
     const input = { token, projectId: f.projectId, requestId: `new-text-${role}`, title: "Synthetic text only", description: "", media: [] };
-    await expect(f.t.mutation(api.tickets.createTicket, { ...input, media: [file] })).rejects.toThrow("PILOT_MEDIA_DISABLED");
+    await expect(f.t.mutation(api.tickets.createTicket, { ...input, media: [sent] })).rejects.toThrow("PILOT_MEDIA_DISABLED");
     await expect(f.t.mutation(api.tickets.createTicket, { ...input, uploadIntentId: f.handle.intentId, uploadIntentSecret: f.handle.secret }))
       .rejects.toThrow("PILOT_MEDIA_DISABLED");
     const id = await f.t.mutation(api.tickets.createTicket, input);
@@ -318,9 +316,9 @@ test("named Ticket operations redact old media and deny attachment writes for bo
   ] as const;
   expect(projections[0].page.find(row => row._id === f.id)).toMatchObject({ media: [], annotations: [] });
   expect(projections[1]).toMatchObject({ media: [], annotations: [] });
-  expect(JSON.stringify(projections)).not.toMatch(/synthetic-old-key|media.invalid|canary.png|hidden annotation/);
+  expect(JSON.stringify(projections)).not.toMatch(new RegExp(`${file.key}|/m/|canary\\.png|hidden annotation`));
   await expect(f.t.mutation(api.tickets.attachTicketMedia, {
-    token: sessions.staff, ...ticket, media: [file], uploadIntentId: f.handle.intentId, uploadIntentSecret: f.handle.secret,
+    token: sessions.staff, ...ticket, media: [sent], uploadIntentId: f.handle.intentId, uploadIntentSecret: f.handle.secret,
     expectedVersion: 0, requestId: "old-intent-attach",
   })).rejects.toThrow("PILOT_MEDIA_DISABLED");
   await expect(f.t.mutation(api.annotations.addAnnotation, {
@@ -329,12 +327,13 @@ test("named Ticket operations redact old media and deny attachment writes for bo
   expect(await f.t.run(ctx => ctx.db.get(f.id))).toMatchObject({ media: [file], annotations: [expect.objectContaining({ text: "hidden annotation canary" })] });
 });
 
-test("rehearses an older installed snapshot behind a rotated external epoch without reviving sessions, callbacks or cleanup", async () => {
+test("rehearses an older installed snapshot behind a rotated external epoch without reviving sessions, uploads or cleanup", async () => {
   const f = await fixture();
   await f.t.mutation(api.tickets.archiveTicket, { token: f.customer, id: f.id, expectedVersion: 0 });
   await f.t.run(ctx => ctx.db.patch(f.id, { archivedAt: Date.now() - ARCHIVE_RETENTION_MS - 1 }));
-  const purgeFile = { ...file, key: "synthetic-purge-key" };
-  const purgeTarget = await f.create("historical-purge-request", purgeFile, f.customer);
+  const { file } = f;
+  const purgeTarget = await f.create("historical-purge-request", f.customer);
+  const purgeFile = (await f.t.run(ctx => ctx.db.get(purgeTarget)))!.media[0];
   await f.t.mutation(api.tickets.archiveTicket, { token: f.customer, id: purgeTarget, expectedVersion: 0 });
   const purgeJob = await f.t.run(async ctx => {
     // Model the persisted state after an old purge claim, before provider work.
@@ -346,15 +345,15 @@ test("rehearses an older installed snapshot behind a rotated external epoch with
     await ctx.db.patch(purgeTarget, { lifecycle: "purging" });
     return { job, asset: asset._id };
   });
-  const pendingFile = { ...file, key: "synthetic-pending" };
-  const lateFile = { ...file, key: "synthetic-late" };
-  await f.t.mutation(api.uploads.recordUploadedFile, {
-    intentId: f.handle.intentId, secret: f.handle.secret, file: pendingFile, callbackToken: "synthetic-old-callback",
-  });
   const cancelled = await f.t.mutation(api.uploads.cancelUploadIntent, {
     token: f.customer, intentId: f.handle.intentId, secret: f.handle.secret,
   });
+  expect(cancelled.jobIds).toHaveLength(3);
   const jobId = cancelled.jobIds[0];
+  const pendingKey = f.handle.files[0].key;
+  // Past its waiting hour, so only the pilot's gates keep it from running.
+  await f.t.run(ctx => ctx.db.patch(jobId, { availableAt: Date.now() }));
+  const late = { intentId: f.handle.intentId, uploadIntentSecret: f.handle.secret };
   const firstManifest = JSON.stringify(releaseEvidence(f.projectId));
   await configure(firstManifest, firstEpoch);
   await f.t.mutation(internal.pilot_release.install, { manifest: firstManifest });
@@ -398,15 +397,12 @@ test("rehearses an older installed snapshot behind a rotated external epoch with
   vi.stubEnv("TICKET_PILOT_TRAFFIC", "open");
   await expect(f.t.query(internal.pilot_release.checkAdmission, { capability: "browser" })).rejects.toThrow("PILOT_UNAVAILABLE");
   vi.stubEnv("TICKET_PILOT_TRAFFIC", "closed");
-  const late = { intentId: f.handle.intentId, intentSecret: f.handle.secret, file: lateFile };
-  await expect(f.t.mutation(api.uploads.recordUploadedFile, {
-    intentId: late.intentId, secret: late.intentSecret, file: lateFile, callbackToken: "synthetic-old-callback",
-  })).rejects.toThrow("LEGACY_ACCESS_DISABLED");
-  await expect(f.t.mutation(internal.uploads.reconcileLateCallback, { ...late, epoch: firstEpoch })).rejects.toThrow("PILOT_STALE_AUTHORITY");
-  const reconciled = await f.t.mutation(internal.uploads.reconcileLateCallback, { ...late, epoch: nextEpoch });
-  expect(reconciled).toMatchObject({ state: "queued" });
-  expect(await f.t.mutation(internal.uploads.reconcileLateCallback, { ...late, epoch: nextEpoch })).toEqual(reconciled);
-  expect(await f.t.run(ctx => ctx.db.get(f.handle.intentId))).toMatchObject({ status: "cancelled", uploadedFiles: [pendingFile] });
+  // A file that arrives now has a good receipt, and still cannot be put anywhere.
+  await expect(f.t.mutation(api.tickets.createTicket, {
+    token: firstAlice, projectId: f.projectId, title: "Late", description: "", requestId: "late-upload-request",
+    media: await sentMedia(f.handle), uploadIntentId: late.intentId, uploadIntentSecret: late.uploadIntentSecret,
+  })).rejects.toThrow("PILOT_UNAVAILABLE");
+  expect(await f.t.run(ctx => ctx.db.get(f.handle.intentId))).toMatchObject({ status: "cancelled" });
   await expect(f.t.mutation(internal.identity.reconcilePilotPrincipal, { epoch: firstEpoch, customerId: f.principals.alice._id }))
     .rejects.toThrow("PILOT_STALE_AUTHORITY");
 
@@ -415,7 +411,7 @@ test("rehearses an older installed snapshot behind a rotated external epoch with
   expect(await f.t.mutation(internal.retention.claimPurges, {})).toBe(0);
   expect(await f.t.mutation(internal.retention.expireIntents, {})).toBe(0);
   expect(await f.t.mutation(internal.retention.recover, {})).toBe(0);
-  expect(await f.t.run(ctx => ctx.db.get(jobId))).toMatchObject({ state: "pending", attempt: 0, keys: [pendingFile.key] });
+  expect(await f.t.run(ctx => ctx.db.get(jobId))).toMatchObject({ state: "pending", attempt: 0, keys: [pendingKey] });
   expect(await f.t.run(ctx => ctx.db.get(purgeJob.job))).toMatchObject({ state: "pending", attempt: 0, keys: [purgeFile.key] });
   expect(await f.t.run(ctx => ctx.db.get(purgeJob.asset))).toMatchObject({ lifecycle: "deleting", jobId: purgeJob.job });
   expect(storage.create).not.toHaveBeenCalled();
@@ -455,10 +451,6 @@ test("rehearses an older installed snapshot behind a rotated external epoch with
   expect(fresh.id).not.toBe(suggestionId);
   expect(await f.t.mutation(api.ticket_routing.reviewSuggestion, { token: owner, suggestionId: fresh.id!, decision: "accept" })).toMatchObject({ status: "accepted" });
 
-  vi.stubEnv("TICKET_PILOT_TRAFFIC", "closed");
-  await expect(f.t.mutation(internal.uploads.reconcileLateCallback, { ...late, epoch: nextEpoch })).resolves.toEqual(reconciled);
-  vi.stubEnv("TICKET_PILOT_TRAFFIC", "open");
-  await expect(f.t.mutation(internal.uploads.reconcileLateCallback, { ...late, epoch: nextEpoch })).rejects.toThrow("PILOT_MAINTENANCE_REQUIRED");
   vi.stubEnv("MEDIA_CLEANUP_ENABLED", "true");
   await f.t.action(internal.media_job_actions.run, { jobId });
   expect(storage.create).not.toHaveBeenCalled();

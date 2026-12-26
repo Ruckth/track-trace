@@ -4,14 +4,14 @@
  * open. It takes writes only from our own Convex deployment. It keeps no list of
  * pages and knows nothing about Tickets. See docs/page-files.md.
  */
-import { PAGE_FOLDER, pageViewPath, readPass, type PageView } from "../../shared/page-pass";
+import { PAGE_FOLDER, pageViewPath, readPass, WORK_FOLDER, type PageView } from "../../shared/page-pass";
 import { checkRequest, signRequest } from "../../shared/signing";
-import { isPageHtml, normalizePagePath, pageSecurityHeaders, sha256Hex, TEMPLATE_SANDBOX } from "../../shared/ticket-pages";
+import { encodePagePath, isPageHtml, normalizePagePath, PAGE_SOURCE, pageSecurityHeaders, sha256Hex, SPOT_STYLE, TEMPLATE_SANDBOX } from "../../shared/ticket-pages";
 
 /** The few things we use of Cloudflare's R2 binding. */
 type StoredFile = { size: number; httpEtag: string; httpMetadata?: { contentType?: string }; body?: ReadableStream };
 type Bucket = {
-  get(name: string, options: { onlyIf: Headers }): Promise<StoredFile | null>;
+  get(name: string, options?: { onlyIf: Headers }): Promise<StoredFile | null>;
   put(name: string, body: ReadableStream | null, options: { sha256: string; httpMetadata: { contentType: string } }): Promise<unknown>;
   delete(names: string[]): Promise<void>;
 };
@@ -50,65 +50,88 @@ function closed(headers: Record<string, string>, status: 404 | 503) {
   });
 }
 
+/** `/p/{address}` opens the first file of the page, and `/p/{address}/folder/` the `index.html` in it. */
 async function serve(request: Request, url: URL, env: PageWorkerEnv) {
   const [, , segment = "", ...rest] = url.pathname.split("/");
-  const locked = pageSecurityHeaders(url.origin, "invalid");
+  const locked = pageSecurityHeaders(url.origin, "invalid"), first = rest.join("") === "";
   const address = await readPass(env.PAGE_FILES_SECRET, segment);
-  let path: string;
-  try { path = normalizePagePath(rest.map(decodeURIComponent).join("/")); } catch { return closed(locked, 404); }
+  let path = "";
+  try { if (!first) path = normalizePagePath(rest.map(decodeURIComponent).join("/").replace(/\/$/, "/index.html")); } catch { return closed(locked, 404); }
   if (!address) return closed(locked, 404);
-  let view: PageView | null;
-  if (address.pass && address.pass.until * 1000 > Date.now()) view = address.pass;
+  let view: Omit<PageView, "entry"> & { entry?: string } | null;
+  if (address.pass && address.pass.until * 1000 > Date.now() && !first) view = address.pass;
   else try { view = await ask(env, address.key); } catch (error) {
     console.error("page view check failed", error instanceof Error ? error.message : error);
     return closed(locked, 503);
   }
   if (!view || !PAGE_FOLDER.test(view.folder)) return closed(locked, 404);
 
+  const headers = pageSecurityHeaders(url.origin, segment, view.frames, view.drawn ? TEMPLATE_SANDBOX : undefined);
+  if (first) return new Response(null, { status: 302, headers: { ...headers, Location: `/p/${segment}/${encodePagePath(view.entry ?? "")}` } });
   const file = await env.PAGES.get(`${view.folder}/${path}`, { onlyIf: request.headers });
   if (!file) return closed(locked, 404);
-  const headers = pageSecurityHeaders(url.origin, segment, view.frames, TEMPLATE_SANDBOX);
-  // Pictures are named after their content, so a stored copy is always right. The page itself is never stored.
+  // The files behind an address never change, except when a page we draw gets a new version. Its pictures are
+  // named after their content, so a stored copy is always right. The page itself is never stored.
   if (!isPageHtml(path)) headers["Cache-Control"] = "private, max-age=3600, immutable";
   headers["ETag"] = file.httpEtag;
   if (!file.body) return new Response(null, { status: 304, headers });
-  return new Response(file.body, { headers: { ...headers, "Content-Type": file.httpMetadata?.contentType ?? "application/octet-stream", "Content-Length": String(file.size) } });
+  headers["Content-Type"] = file.httpMetadata?.contentType ?? "application/octet-stream";
+  // Staff jump from a step to a place in an agent's page. Our own pages mark the place themselves.
+  if (view.frames.length && !view.drawn && isPageHtml(path)) return new Response(file.body.pipeThrough(ending(SPOT_STYLE)), { headers });
+  return new Response(file.body, { headers: { ...headers, "Content-Length": String(file.size) } });
 }
+
+/** Lets a file through and adds a text at its end. */
+const ending = (text: string) => new TransformStream<Uint8Array, Uint8Array>({ flush(controller) { controller.enqueue(new TextEncoder().encode(text)); } });
 
 const refuse = (status: number) => new Response(null, { status });
 
-/** `PUT /files/{folder}/{path}` stores one file. `DELETE /files/{folder}` removes the files named in its body. */
-async function change(request: Request, url: URL, env: PageWorkerEnv) {
+/** The name in the bucket, or `null` for a name we do not make. */
+function storedName(folder: string, path: string) {
+  if (folder === WORK_FOLDER) return /^[0-9a-f]{32}$/.test(path) ? `${folder}/${path}` : null;
+  if (!PAGE_FOLDER.test(folder)) return null;
+  try { return `${folder}/${path === PAGE_SOURCE ? path : normalizePagePath(path)}`; } catch { return null; }
+}
+
+/**
+ * Only for Convex: `PUT /files/{folder}/{path}` stores one file, `GET` reads one back,
+ * and `DELETE /files/{folder}` removes the files named in its body.
+ */
+async function keep(request: Request, url: URL, env: PageWorkerEnv) {
   const signed = await checkRequest(env.PAGE_FILES_SECRET, request);
   if (!signed) return refuse(403);
-  let name: string;
-  try { name = url.pathname.slice("/files/".length).split("/").map(decodeURIComponent).join("/"); } catch { return refuse(400); }
-  const folder = name.split("/").slice(0, 3).join("/");
-  if (!PAGE_FOLDER.test(folder)) return refuse(400);
-  const inFolder = (path: string) => `${folder}/${normalizePagePath(path)}`;
-  if (request.method === "PUT") {
-    if (Number(request.headers.get("content-length") ?? Infinity) > MAX_FILE_BYTES) return refuse(413);
-    const contentType = request.headers.get("content-type") ?? "application/octet-stream";
-    try { name = inFolder(name.slice(folder.length + 1)); } catch { return refuse(400); }
-    // R2 compares the content with the signed hash and stores nothing when they differ.
-    try { await env.PAGES.put(name, request.body, { sha256: signed.sha256, httpMetadata: { contentType } }); } catch (error) {
-      console.error("page file not stored", error instanceof Error ? error.message : error);
-      return refuse(422);
-    }
-    return refuse(201);
+  let parts: string[];
+  try { parts = url.pathname.slice("/files/".length).split("/").map(decodeURIComponent); } catch { return refuse(400); }
+  const depth = parts[0] === WORK_FOLDER ? 1 : 3, folder = parts.slice(0, depth).join("/");
+  if (request.method === "DELETE") {
+    const body = await request.arrayBuffer();
+    if (await sha256Hex(body) !== signed.sha256) return refuse(422);
+    let names: (string | null)[];
+    try { names = (JSON.parse(new TextDecoder().decode(body)) as string[]).map(path => storedName(folder, path)); } catch { return refuse(400); }
+    if (parts.length !== depth || names.includes(null)) return refuse(400);
+    if (names.length) await env.PAGES.delete(names as string[]);
+    return refuse(204);
   }
-  const body = await request.arrayBuffer();
-  if (await sha256Hex(body) !== signed.sha256) return refuse(422);
-  let names: string[];
-  try { names = (JSON.parse(new TextDecoder().decode(body)) as string[]).map(inFolder); } catch { return refuse(400); }
-  if (names.length) await env.PAGES.delete(names);
-  return refuse(204);
+  const name = storedName(folder, parts.slice(depth).join("/"));
+  if (!name) return refuse(400);
+  if (request.method === "GET") {
+    const file = await env.PAGES.get(name);
+    return file?.body ? new Response(file.body, { headers: { "Content-Type": "application/octet-stream", "Content-Length": String(file.size), "Cache-Control": "no-store" } }) : refuse(404);
+  }
+  if (Number(request.headers.get("content-length") ?? Infinity) > MAX_FILE_BYTES) return refuse(413);
+  const contentType = request.headers.get("content-type") ?? "application/octet-stream";
+  // R2 compares the content with the signed hash and stores nothing when they differ.
+  try { await env.PAGES.put(name, request.body, { sha256: signed.sha256, httpMetadata: { contentType } }); } catch (error) {
+    console.error("page file not stored", error instanceof Error ? error.message : error);
+    return refuse(422);
+  }
+  return refuse(201);
 }
 
 export default {
   async fetch(request: Request, env: PageWorkerEnv): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname.startsWith("/files/") && ["PUT", "DELETE"].includes(request.method)) return await change(request, url, env);
+    if (url.pathname.startsWith("/files/") && ["GET", "PUT", "DELETE"].includes(request.method)) return await keep(request, url, env);
     if (url.pathname.startsWith("/p/") && request.method === "GET") return await serve(request, url, env);
     return refuse(url.pathname.startsWith("/p/") || url.pathname.startsWith("/files/") ? 405 : 404);
   },

@@ -15,6 +15,7 @@ import * as retire from "./domain/line_media_retire";
 import * as staffMedia from "./domain/line_media_staff";
 import * as staging from "./domain/line_media_staging";
 import * as writes from "./domain/line_media_writes";
+import { deleteMedia, storeLineFile } from "./domain/media_files";
 import { fetchCapturedLineContent, validateCapturedImage } from "./line_capture_media_fetch";
 import {
   intakeMediaContentType,
@@ -53,9 +54,7 @@ export const reserveWrite = internalJobMutation({
   args: {
     ...mediaIdArg,
     leaseId: v.string(),
-    sha256: v.string(),
     size: v.number(),
-    contentType: intakeMediaContentType,
   },
   handler: (ctx, args) => writes.reserveMediaWrite(ctx, args),
 });
@@ -65,13 +64,12 @@ export const recordStaged = internalJobMutation({
   args: {
     ...mediaIdArg,
     leaseId: v.string(),
-    marker: v.string(),
+    key: v.string(),
     sha256: v.string(),
     size: v.number(),
     contentType: intakeMediaContentType,
     width: v.number(),
     height: v.number(),
-    storageId: v.id("_storage"),
   },
   handler: (ctx, args) => writes.recordStagedMedia(ctx, args),
 });
@@ -93,7 +91,7 @@ export const failAttempt = internalJobMutation({
   handler: (ctx, args) => staging.failMediaAttempt(ctx, args),
 });
 
-/** Runs the bounded download, validation, reservation and private storage write for one item. */
+/** Runs the bounded download, validation, reservation and private write for one item. */
 export async function stageCapturedMedia(
   ctx: ActionCtx,
   mediaId: Id<"intakeMedia">,
@@ -144,27 +142,27 @@ export async function stageCapturedMedia(
     return;
   }
 
-  // Reserve a durable write marker BEFORE storing bytes so interrupted writes stay reconcilable.
+  // The name is on the row BEFORE the bytes are sent, so whatever arrives can be removed.
   const reservation = await ctx.runMutation(internal.line_capture_media.reserveWrite, {
     mediaId,
     leaseId,
-    sha256: validated.sha256,
     size: validated.size,
-    contentType: validated.contentType,
   });
   if (!reservation.ok) return;
 
-  const storageId = await ctx.storage.store(new Blob([fetched.bytes], { type: reservation.writeContentType }));
+  try { await storeLineFile(reservation.key, { bytes: fetched.bytes, sha256: validated.sha256, contentType: validated.contentType }); } catch {
+    await ctx.runMutation(internal.line_capture_media.failAttempt, { mediaId, leaseId });
+    return;
+  }
   await ctx.runMutation(internal.line_capture_media.recordStaged, {
     mediaId,
     leaseId,
-    marker: reservation.marker,
+    key: reservation.key,
     sha256: validated.sha256,
     size: validated.size,
     contentType: validated.contentType,
     width: validated.width,
     height: validated.height,
-    storageId,
   });
 }
 
@@ -186,12 +184,6 @@ export const withdrawForIntake = internalJobMutation({
   handler: (ctx, args) => retire.withdrawMediaForIntake(ctx, args),
 });
 
-export const reconcileWrites = internalJobMutation({
-  name: "line_capture_media:reconcileWrites",
-  args: {},
-  handler: ctx => writes.reconcileDueMediaWrites(ctx),
-});
-
 export const expireMedia = internalJobMutation({
   name: "line_capture_media:expireMedia",
   args: { limit: v.optional(v.number()) },
@@ -204,13 +196,31 @@ export const recoverStaging = internalJobMutation({
   handler: (ctx, { limit }) => staging.recoverStagedMedia(ctx, { limit }),
 });
 
-export const reclaimFixture = internalJobMutation({
-  name: "line_capture_media:reclaimFixture",
+export const reclaim = internalJobMutation({
+  name: "line_capture_media:reclaim",
   args: { limit: v.optional(v.number()) },
-  handler: (ctx, { limit }) => retire.reclaimFixtureMediaStorage(ctx, { limit }),
+  handler: (ctx, { limit }) => retire.reclaimMediaFiles(ctx, { limit }),
 });
 
-/** Called by the private authenticated HTTP bytes route with forwarded Convex Auth JWT. */
+const clearedFiles = { files: v.array(v.object({ ...mediaIdArg, keys: v.array(v.string()) })) };
+
+/** Removes files at Cloudflare. Started only by the gated `reclaim`, which starts it again if it fails. */
+export const clear = internalJobAction({
+  name: "line_capture_media:clear",
+  args: clearedFiles,
+  handler: async (ctx, { files }) => {
+    await deleteMedia(files.flatMap(file => file.keys));
+    await ctx.runMutation(internal.line_capture_media.cleared, { files });
+  },
+});
+
+export const cleared = internalJobMutation({
+  name: "line_capture_media:cleared",
+  args: clearedFiles,
+  handler: (ctx, { files }) => retire.finishMediaCleanup(ctx, files),
+});
+
+/** Asked for every look, with the sign-in the app Worker passed on. */
 export const resolveForStaff = internalStaffQuery({
   name: "line_capture_media:resolveForStaff",
   args: { mediaId: v.string(), expectedRevision: v.optional(v.number()) },

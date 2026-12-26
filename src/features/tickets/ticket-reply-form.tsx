@@ -1,7 +1,6 @@
 import { Check, FileCode2, Link2, MapPin, MessageCircleQuestion, PenLine, Paperclip, PlayCircle, Send, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from "react";
 import { toast } from "sonner";
-import { useAccessToken } from "@/app/adapter";
 import { customerReplied } from "@/components/ticket-customer-reply";
 import { stretchedTarget } from "@/components/ticket-row";
 import { Button, IconButton } from "@/components/ui/button";
@@ -62,8 +61,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   textarea: RefObject<HTMLTextAreaElement | null>; send: ReturnType<typeof useConversation>["send"];
 }) {
   const { t, language, formatDate } = useI18n();
-  const { createUploadIntent } = useDraftAdapter();
-  const accessToken = useAccessToken();
+  const { createUploadIntent, cancelUploadIntent } = useDraftAdapter();
   const mediaEnabled = useTicketCapabilities()?.mediaEnabled === true;
   const messageId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -157,9 +155,8 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     const retry = state.retryLocked;
     let moved: Delivery;
     const ok = await owner.submit({
-      token: accessToken ?? "",
       mediaEnabled: mediaEnabled && state.items.length > 0,
-      createUploadIntent,
+      createUploadIntent, cancelUploadIntent,
       noReceiptErrors: yesNo ? yesNoNoReceiptErrors : replyNoReceiptErrors,
       createTicket: async ({ requestId, description, media, uploadIntentId, uploadIntentSecret }) => {
         // A retry keeps the draft's requestId, so the question is asked once.

@@ -3,10 +3,12 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import schema from "../../convex/schema";
 import { modules } from "./modules";
+import { MEDIA_ENV, sentMedia } from "./media-fixture";
 
 beforeEach(() => {
   vi.stubEnv("LOCAL_FIXTURES_ENABLED", "true");
   vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3212");
+  for (const [name, value] of Object.entries(MEDIA_ENV)) vi.stubEnv(name, value);
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -94,7 +96,7 @@ test("links are normalized HTTPS or same-Ticket published pages attached by staf
   const projectId = await t.run(async ctx => (await ctx.db.get(id))!.projectId);
   const insertPage = (ticketId: typeof id, state: "published" | "staging" | "revoked", shareKey?: string) => t.run(ctx => ctx.db.insert("ticketPages", {
     ticketId, projectId, requestId: crypto.randomUUID(), actorRole: "staff", sessionId, inputDigest: "d", entryPath: "reports/index.html",
-    manifest: [], files: [], discarded: [], totalBytes: 0, state, ...(shareKey ? { shareKey } : {}), expiresAt: Date.now() + 1e6, createdAt: Date.now(), updatedAt: Date.now(),
+    manifest: [], files: [], folder: "pages/seed/0000000000000000", totalBytes: 0, state, ...(shareKey ? { shareKey } : {}), expiresAt: Date.now() + 1e6, createdAt: Date.now(), updatedAt: Date.now(),
   }));
   const own = await insertPage(id, "published", "share-own");
   const staged = await insertPage(id, "staging");
@@ -118,8 +120,9 @@ test("links are normalized HTTPS or same-Ticket published pages attached by staf
   const quoting = await t.mutation(api.conversations.send, { token: alice, id, body: "About this report", requestId: "quote", expectedVersion: 0, inReplyTo: pageMessage });
 
   const rows = async () => Object.fromEntries((await page(alice)).page.map(row => [row._id, row]));
-  const pageLink = { kind: "page", pageId: own, title: "reports/index.html", url: "http://127.0.0.1:3213/p/share-own/reports/index.html" };
-  vi.stubEnv("CONVEX_SITE_URL", "http://127.0.0.1:3213");
+  const pageLink = { kind: "page", pageId: own, title: "reports/index.html", url: "http://127.0.0.1:8788/p/share-own/reports/index.html" };
+  vi.stubEnv("PAGE_FILES_URL", "http://127.0.0.1:8788");
+  vi.stubEnv("PAGE_FILES_SECRET", "test-only-page-files-secret-0123456789");
   let view = await rows();
   expect(view[external].link).toEqual({ kind: "external", url: "https://example.com/a?b=1#c" });
   expect(view[pageMessage].link).toEqual(pageLink);
@@ -133,10 +136,9 @@ test("links are normalized HTTPS or same-Ticket published pages attached by staf
 
 test("message media joins the Ticket ledger atomically, enforces intent ownership and replays", async () => {
   const { t, staff, alice, bob, id, page } = await fixture();
-  vi.stubEnv("UPLOAD_CALLBACK_SECRET", "fake-callback-secret");
-  const media = [{ key: "fake-msg-1", name: "shot.png", size: 1, type: "image/png", url: "https://fixture.invalid/shot.png" }];
-  const intent = await t.mutation(api.uploads.createUploadIntent, { token: alice, idempotencyKey: "message-media-request", files: media.map(({ name, size, type }) => ({ name, size, type })) });
-  for (const file of media) await t.mutation(api.uploads.recordUploadedFile, { intentId: intent.intentId, secret: intent.secret, file, callbackToken: "fake-callback-secret" });
+  const file = { name: "shot.png", size: 1, type: "image/png" };
+  const intent = await t.mutation(api.uploads.createUploadIntent, { token: alice, idempotencyKey: "message-media-request", files: [file] });
+  const media = await sentMedia(intent), [{ key }] = media;
   const args = { token: alice, id, body: "", requestId: "media-1", expectedVersion: 0, media, uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret };
   await expect(t.mutation(api.conversations.send, { ...args, token: staff })).rejects.toThrow("UPLOAD_INTENT_NOT_FOUND");
   await expect(t.mutation(api.conversations.send, { ...args, token: bob })).rejects.toThrow("TICKET_UNAVAILABLE");
@@ -145,13 +147,13 @@ test("message media joins the Ticket ledger atomically, enforces intent ownershi
   const messageId = await t.mutation(api.conversations.send, args);
   const ticket = (await t.query(api.tickets.getTicket, { token: staff, id }))!;
   expect(ticket).toMatchObject({ version: 1 });
-  expect(await t.run(async ctx => (await ctx.db.get(id))!.media.map(item => item.key))).toContain("fake-msg-1");
-  const asset = await t.run(ctx => ctx.db.query("mediaAssets").withIndex("by_key", q => q.eq("key", "fake-msg-1")).unique());
+  expect(await t.run(async ctx => (await ctx.db.get(id))!.media.map(item => item.key))).toContain(key);
+  const asset = await t.run(ctx => ctx.db.query("mediaAssets").withIndex("by_key", q => q.eq("key", key)).unique());
   expect(asset).toMatchObject({ lifecycle: "attached", ticketId: id });
   expect(await t.mutation(api.conversations.send, args)).toBe(messageId);
   await expect(t.mutation(api.conversations.send, { ...args, media: [{ ...media[0], key: "fake-other" }] })).rejects.toThrow("REQUEST_ID_CONFLICT");
   await expect(t.mutation(api.conversations.send, { ...args, uploadIntentSecret: "wrong" })).rejects.toThrow("UPLOAD_INTENT_NOT_FOUND");
-  expect((await page(staff)).page[0]).toMatchObject({ _id: messageId, media });
+  expect((await page(staff)).page[0]).toMatchObject({ _id: messageId, media: [{ key, ...file, url: expect.stringMatching(new RegExp(`^/m/[^/]+/${key}/file$`)) as string }] });
 });
 
 test("message access respects ownership, Project membership and archive status even on retries", async () => {
@@ -197,9 +199,9 @@ test("staff-created Tickets expose the conversation only to staff and their mapp
 test("evidence quotes reference same-Ticket active files, notes and video moments with replay and safe unavailability", async () => {
   const { t, seed, id, staff, alice, bob, page } = await fixture();
   const foreignId = seed.tickets[2]; // Bob's Ticket
-  const photo = { key: "fake-ev-photo", name: "checkout-receipt.jpg", size: 1200, type: "image/jpeg", url: "https://fixture.invalid/receipt.jpg" };
-  const video = { key: "fake-ev-video", name: "till-print.mp4", size: 6800, type: "video/mp4", url: "https://fixture.invalid/print.mp4" };
-  const foreignFile = { key: "fake-ev-foreign", name: "bob-only.png", size: 500, type: "image/png", url: "https://fixture.invalid/bob.png" };
+  const photo = { key: "fake-ev-photo", name: "checkout-receipt.jpg", size: 1200, type: "image/jpeg" };
+  const video = { key: "fake-ev-video", name: "till-print.mp4", size: 6800, type: "video/mp4" };
+  const foreignFile = { key: "fake-ev-foreign", name: "bob-only.png", size: 500, type: "image/png" };
 
   await t.run(async ctx => {
     await ctx.db.patch(id, { media: [photo, video] });
@@ -307,18 +309,14 @@ test("evidence quotes reference same-Ticket active files, notes and video moment
 
 test("Ticket purge retention deletes conversation messages containing evidence references", async () => {
   const { t, id, alice, staff } = await fixture();
-  vi.stubEnv("UPLOAD_CALLBACK_SECRET", "fake-callback-secret");
   vi.stubEnv("MEDIA_CLEANUP_ENABLED", "true");
-  const photo = { key: "fake-purge-ev", name: "purge-receipt.png", size: 1, type: "image/png", url: "https://fixture.invalid/purge.png" };
   const intent = await t.mutation(api.uploads.createUploadIntent, {
-    token: alice, idempotencyKey: "purge-evidence-upload", files: [{ name: photo.name, size: photo.size, type: photo.type }],
+    token: alice, idempotencyKey: "purge-evidence-upload", files: [{ name: "purge-receipt.png", size: 1, type: "image/png" }],
   });
-  await t.mutation(api.uploads.recordUploadedFile, {
-    intentId: intent.intentId, secret: intent.secret, file: photo, callbackToken: "fake-callback-secret",
-  });
+  const media = await sentMedia(intent);
   const attachMsg = await t.mutation(api.conversations.send, {
     token: alice, id, body: "Receipt attached", requestId: "purge-ev-1", expectedVersion: 0,
-    media: [photo], uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret,
+    media, uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret,
   });
   const note = await t.mutation(api.annotations.addAnnotation, {
     token: alice, id, expectedVersion: 1, mediaIndex: 0, kind: "point", x: 0.3, y: 0.3, text: "Check line item",
@@ -335,7 +333,7 @@ test("Ticket purge retention deletes conversation messages containing evidence r
   const claimed = await t.mutation(internal.retention.claim, { jobId: job!._id });
   expect(claimed?.leaseId).toBeTruthy();
   const fence = { jobId: job!._id, attempt: claimed!.attempt, leaseId: claimed!.leaseId! };
-  expect(await t.mutation(internal.retention.checkpoint, { ...fence, key: photo.key, outcome: "deleted" })).toBe(true);
+  expect(await t.mutation(internal.retention.checkpoint, { ...fence, key: media[0].key, outcome: "deleted" })).toBe(true);
   // Advance through delete_media -> delete_ticket -> delete_events -> complete.
   for (let step = 0; step < 4; step++) await t.mutation(internal.retention.advance, fence);
   expect(await t.run(ctx => ctx.db.get(attachMsg))).toBeNull();

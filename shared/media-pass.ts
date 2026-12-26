@@ -17,6 +17,14 @@ export const MEDIA_KEY = /^[0-9a-f]{32}$/;
 export type MediaSize = "file" | "small";
 export const mediaObject = (key: string, size: MediaSize) => `media/${key}/${size}`;
 
+/** A screenshot from LINE. Convex sends it, and nobody else is ever told its name. */
+export const LINE_FILE = /^line\/[0-9a-f]{32}$/;
+export const LINE_BYTES = 8 * 1024 * 1024;
+/** Where the Worker asks for one, with the reader's own sign-in. */
+export const lineViewPath = (media: string) => `/v1/line-capture/media/${media}`;
+/** Convex's answer when that person may see it now. */
+export type LineView = { key: string };
+
 /** Larger files travel in pieces, so a dropped line costs one piece. R2 wants equal pieces of 5 MiB or more. */
 export const PIECE_BYTES = 8 * 1024 * 1024;
 /** A small picture is a few kilobytes; a still from a video somewhat more. */

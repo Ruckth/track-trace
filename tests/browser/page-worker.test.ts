@@ -33,6 +33,8 @@ const setup = () => ready ??= (async () => {
   return { app: `http://127.0.0.1:${(app.address() as AddressInfo).port}`, folder, paths: ["index.html", ...pictures.map(picture => picture.file)], host };
 })();
 
+const view = (folder: string, frames: string[] = []) => ({ folder, entry: "index.html", drawn: true, frames });
+
 for (const [engine, type] of Object.entries({ chromium, firefox, webkit })) test(`the page and all its pictures load in the frame (${engine})`, async () => {
   const { app, folder, host } = await setup();
   const browser = await type.launch();
@@ -41,7 +43,7 @@ for (const [engine, type] of Object.entries({ chromium, firefox, webkit })) test
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => { if (message.type() === "error" && !/favicon/.test(message.text())) errors.push(message.text()); });
-    await page.goto(`${app}/?${encodeURIComponent(await pageAddress(newKey(), folder, [app]))}`);
+    await page.goto(`${app}/?${encodeURIComponent(await pageAddress(newKey(), view(folder, [app])))}`);
     const frame = page.frameLocator("iframe");
     // Every step shows its own picture from the bucket.
     for (let step = 1; step <= 5; step++) {
@@ -54,7 +56,7 @@ for (const [engine, type] of Object.entries({ chromium, firefox, webkit })) test
 
     // A page anyone with the link may open is never shown inside another site.
     const key = newKey();
-    host.convex.views.set(key, { folder, frames: [] });
+    host.convex.views.set(key, view(folder));
     await page.goto(`${host.url}/p/${key}/index.html`);
     await page.getByRole("heading", { name: "Deposits when booking" }).waitFor();
     await page.goto(`${app}/?${encodeURIComponent(`${host.url}/p/${key}/index.html`)}`);
@@ -74,8 +76,8 @@ test("a page taken back stops loading its next picture, and a deleted one is gon
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     const key = newKey();
-    host.convex.views.set(key, { folder, frames: [app] });
-    await page.goto(`${app}/?${encodeURIComponent(await pageAddress(key, folder, [app], -1))}`);
+    host.convex.views.set(key, view(folder, [app]));
+    await page.goto(`${app}/?${encodeURIComponent(await pageAddress(key, view(folder, [app]), undefined, -1))}`);
     const frame = page.frameLocator("iframe");
     await frame.locator(".cap .do").waitFor();
     host.convex.views.delete(key);
@@ -83,7 +85,7 @@ test("a page taken back stops loading its next picture, and a deleted one is gon
     await frame.getByRole("button", { name: /^Step 4:/ }).click();
     await frame.getByRole("button", { name: "Tap to try again" }).waitFor();
 
-    const open = await pageAddress(newKey(), folder, [app]);
+    const open = await pageAddress(newKey(), view(folder, [app]));
     assert.equal((await fetch(open)).status, 200);
     await deletePageFiles(folder, paths);
     assert.equal((await fetch(open)).status, 404);

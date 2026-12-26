@@ -1,33 +1,24 @@
 import { optimizeImage } from "../../shared/node/optimize-image";
 import { validatePreparedRaster } from "../../shared/node/validate-raster";
-import { IMAGE_ERRORS, IMAGE_SOURCE_BYTES } from "../../shared/image-optimization";
+import { IMAGE_ERRORS, IMAGE_SOURCE_BYTES, IMAGE_SOURCE_PIXELS } from "../../shared/image-optimization";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { promisify } from "node:util";
-import { UTApi } from "uploadthing/server";
-import { authError, inputError, mapInputError, remoteError } from "./errors";
+import sharp from "sharp";
+import { SMALL_PIXELS } from "../../shared/media-pass";
+import { MediaRefusedError, sendMedia, type MediaTarget, type SendRequest, type StoredMedia } from "../../shared/send-media";
+import { inputError, mapInputError, remoteError } from "./errors";
 
 const MAX_TICKET_IMAGES = 10;
 const MAX_TICKET_IMAGE_BYTES = 8 * 1024 * 1024;
 
-export type TicketMediaItem = {
-  key: string;
-  name: string;
-  size: number;
-  type: string;
-  url: string;
-};
-
 export interface TicketImages {
   prepare(sources: string[]): Promise<File[]>;
-  upload(files: File[]): Promise<TicketMediaItem[]>;
+  /** Sends every file to the app Worker and returns its receipts, in the same order. */
+  send(files: Array<{ target: MediaTarget; file: File }>, options: { host: string; resumed: boolean }): Promise<StoredMedia[]>;
 }
-
-type UploadProvider = { uploadFiles(files: File[]): Promise<Array<{ data: {
-  key: string; name: string; size: number; type: string; ufsUrl: string;
-} | null }>> };
 
 const IMAGE_TYPES: Record<string, string> = {
   ".avif": "image/avif",
@@ -146,9 +137,8 @@ async function optimizeStaffImage(original: File) {
 
 /**
  * Resolve local paths and HTTPS links into bounded, optimized image files.
- * Staff uploads are recorded with the staff session rather than through the
- * provider callback, so each prepared file is also verified here with the same
- * byte validation the callback applies.
+ * Each prepared file is checked here as the app Worker will check it, so a file
+ * it would refuse is named before anything is sent.
  */
 export async function prepareTicketImages(sources: string[], fetcher: typeof fetch = fetch, optimize = optimizeStaffImage) {
   if (sources.length > MAX_TICKET_IMAGES) {
@@ -168,42 +158,27 @@ export async function prepareTicketImages(sources: string[], fetcher: typeof fet
   return images;
 }
 
-/** Upload prepared images with the server SDK; links and paths share one store. */
-export class UploadThingTicketImages implements TicketImages {
-  private readonly provider?: UploadProvider;
-  constructor(token: string | undefined, providerFactory: (token: string) => UploadProvider = token => new UTApi({ token })) {
-    if (token) {
-      try { this.provider = providerFactory(token); }
-      catch { /* upload() returns the typed failure inside the CLI JSON boundary. */ }
-    }
-  }
+const request: SendRequest = async (method, url, { headers, body, signal }) => {
+  const response = await fetch(url, { method, headers, body, signal });
+  return { status: response.status, body: await response.json().catch(() => null) };
+};
 
-  prepare(sources: string[]) {
-    return prepareTicketImages(sources);
-  }
-
-  async upload(files: File[]) {
-    if (!this.provider) {
-      throw authError(
-        "UPLOAD_NOT_CONFIGURED",
-        "Image upload requires UPLOADTHING_TOKEN.",
-        "Configure UPLOADTHING_TOKEN, then retry with the same --request-id.",
-      );
-    }
-    let results;
-    try { results = await this.provider.uploadFiles(files); }
-    catch { throw remoteError("Image upload outcome is unknown. Retry with the same --request-id."); }
-    return results.map((result) => {
-      if (!result.data) {
-        throw remoteError("Image upload failed. Retry with the same --request-id.");
-      }
-      return {
-        key: result.data.key,
-        name: result.data.name,
-        size: result.data.size,
-        type: result.data.type,
-        url: result.data.ufsUrl,
-      };
-    });
-  }
+/** The copy lists show: the short side fills a small square on a sharp screen. */
+async function smallCopy(file: Blob) {
+  const bytes = await sharp(await file.arrayBuffer(), { limitInputPixels: IMAGE_SOURCE_PIXELS }).rotate()
+    .resize({ width: 160, height: 160, fit: "outside", withoutEnlargement: true })
+    .resize({ width: SMALL_PIXELS, height: SMALL_PIXELS, fit: "inside", withoutEnlargement: true })
+    .webp({ quality: 60 }).toBuffer();
+  return new Blob([new Uint8Array(bytes)], { type: "image/webp" });
 }
+
+export const ticketImages: TicketImages = {
+  prepare: sources => prepareTicketImages(sources),
+  async send(files, { host, resumed }) {
+    try { return await sendMedia(files, { host, resumed, request, small: smallCopy }); }
+    catch (error) {
+      throw remoteError(error instanceof MediaRefusedError ? "The file store did not accept an image. Retry with the same --request-id."
+        : "Image upload outcome is unknown. Retry with the same --request-id.");
+    }
+  },
+};
