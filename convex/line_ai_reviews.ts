@@ -4,7 +4,6 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { actorFields } from "./authz";
-import { closingValidator } from "./closing_schema";
 import { lineProject } from "./domain/line";
 import { chatLink, linkToChat } from "./domain/line_news";
 import {
@@ -105,15 +104,14 @@ const decision = v.union(
   v.object({ type: v.literal("create"), title: v.string(), description: v.string(), reply: v.string() }),
   v.object({ type: v.literal("close"), ticketVersion: v.number(), reply: v.string(),
     /** The `open` work the approver saw. A new question or step can leave the version as it was. */
-    seen: v.optional(v.string()),
-    closing: v.optional(closingValidator) }),
+    seen: v.optional(v.string()) }),
   v.object({ type: v.literal("clarify"), reply: v.string() }),
 );
 
 async function approvalDigest(input: Infer<typeof decision>) {
   const { text: reply } = validatedLineReply(input.reply);
   const content = input.type === "create" ? validateTicketText(input.title, input.description)
-    : input.type === "close" ? { ticketVersion: input.ticketVersion, ...(input.closing && { closing: input.closing }) } : {};
+    : input.type === "close" ? { ticketVersion: input.ticketVersion } : {};
   const { inputDigest } = await hashTicketRequest(JSON.stringify({ type: input.type, ...content, reply }));
   return inputDigest;
 }
@@ -157,7 +155,6 @@ export const approve = staffMutation({
       await applyTicketChange(ctx, {
         doc: target, expectedVersion: decision.ticketVersion, changes: { status: "done" },
         action: "status_changed", author, now,
-        ...(decision.closing ? { closing: { lines: decision.closing, by: "staff" as const } } : {}),
       });
       // The approved reply says so already.
       await ctx.db.patch((await chatLink(ctx, target._id))!._id, { told: "done" });

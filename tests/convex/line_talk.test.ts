@@ -488,6 +488,66 @@ test("lines of a restricted Ticket reach no chat, and nothing is sent while the 
   await f.wait();
   expect(line.pushMessages).not.toHaveBeenCalled();
   expect(await f.shown(own, TOKEN.customer)).toEqual(CLOSING);
+  // Restricted keeps it out of chats. Its own customer and staff still read it in the app, and no other customer does.
+  const stranger = await f.t.mutation(fixtures.customer, { username: "someoneelse", projectIds: [f.projectId] });
+  expect(await f.shown(secretTicket, TOKEN.customer)).toEqual(CLOSING);
+  expect(await f.shown(secretTicket)).toEqual(CLOSING);
+  expect(await f.shown(secretTicket, stranger.session)).toBeNull();
+  expect(await f.shown(own, stranger.session)).toBeNull();
+});
+
+test("on a resolved Ticket the same lines change nothing, and other lines are refused", async () => {
+  const f = await closingSetup(), id = await f.create("Printer offline");
+  vi.setSystemTime(MORNING);
+  await f.close(id, CLOSING);
+  await f.arrive();
+  const { version } = await f.ticket(id);
+  // The current version, so the answer comes from the lines and not from a stale read.
+  expect(await f.close(id, { ...CLOSING, problem: ` ${CLOSING.problem} ` })).toEqual({ eventId: null, version });
+  await expect(f.close(id, { ...CLOSING, changed: "Something else." })).rejects.toMatchObject({ data: { code: "TICKET_RESOLVED" } });
+  await f.arrive();
+  expect(await f.ticket(id)).toMatchObject({ status: "done", version });
+  expect(await f.saved()).toMatchObject([CLOSING]);
+  expect(line.pushMessages).toHaveBeenCalledOnce();
+});
+
+test("resolved again with new lines and taken back within the wait, the group hears that work goes on", async () => {
+  const f = await closingSetup(), id = await f.create("Printer offline");
+  vi.setSystemTime(MORNING);
+  await f.close(id, CLOSING);
+  await f.arrive();
+  await f.reopen(id);
+  const { eventId } = await f.close(id, { problem: "It stopped again.", changed: "New cable." }) as { eventId: Id<"ticketEvents"> };
+  await f.t.mutation(api.tickets.undoTicketStatus, { token: TOKEN.owner, eventId, expectedVersion: (await f.ticket(id)).version });
+  // The reopening is real news; the close that was taken back is not.
+  expect((await f.arrive())!.words).toEqual([`POS-0001 Printer offline\n${texts.working}`]);
+  expect(line.pushMessages).toHaveBeenCalledTimes(2);
+  expect(await f.saved()).toMatchObject([CLOSING]);
+});
+
+test("two Tickets resolved within the wait reach the group in one request, each with its own lines", async () => {
+  const f = await closingSetup(), printer = await f.create("Printer offline"), dates = await f.create("Dates are wrong");
+  vi.setSystemTime(MORNING);
+  await f.close(printer, { problem: "No paper came out.", changed: "New cable." });
+  await f.close(dates, CLOSING);
+  await f.arrive();
+  expect(line.pushMessages).toHaveBeenCalledOnce();
+  expect(f.pushed()[0].map(message => message.words.slice(0, -3))).toEqual([
+    ["POS-0001 Printer offline", texts.done, texts.problem, "No paper came out.", texts.changed, "New cable."],
+    ["POS-0002 Dates are wrong", ...LINES],
+  ]);
+});
+
+test("a chat that hears no news keeps what it last heard when lines are saved", async () => {
+  const f = await closingSetup(), id = await f.create("Printer offline");
+  const told = () => f.t.run(async ({ db }) => (await db.query("lineAiTicketLinks").collect())[0].told);
+  vi.setSystemTime(MORNING);
+  await f.close(id, CLOSING);
+  await f.arrive();
+  await f.t.run(({ db }) => db.patch(f.chatId, { notify: "off" }));
+  await f.reopen(id);
+  await f.close(id, { problem: "It stopped again.", changed: "New cable." });
+  expect(await told()).toBe("done");
 });
 
 test("an agent resolves with the lines, once, and reads which language the group has", async () => {
@@ -525,4 +585,15 @@ test("a reply that resolves carries the lines, and its retry sends nothing again
   expect(words.split("Please try it now.")).toHaveLength(2);
   expect(words.split(CLOSING.changed)).toHaveLength(2);
   expect(await f.saved()).toHaveLength(1);
+});
+
+test("only a Ticket from a chat, without a customer, is marked to be asked about before it resolves", async () => {
+  const f = await closingSetup();
+  const fromChat = await f.create("Opened by staff", TOKEN.owner), customers = await f.create("Printer offline");
+  const { ticket: alone } = await f.t.mutation(api.tickets.createTextTicket, { token: TOKEN.owner, projectKey: "POS", title: "Nobody outside", description: "Fixture", requestId: "alone-1" });
+  const read = async (id: Id<"tickets">, token = TOKEN.owner) => (await f.t.query(api.tickets.getTicket, { token, id }))!;
+  expect(await read(fromChat)).toMatchObject({ lineLinked: true });
+  for (const other of [await read(alone._id), await read(customers), await read(customers, TOKEN.customer)]) expect(other).not.toHaveProperty("lineLinked");
+  await f.close(fromChat);
+  expect(await read(fromChat)).not.toHaveProperty("lineLinked");
 });

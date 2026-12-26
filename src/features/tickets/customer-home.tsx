@@ -195,7 +195,7 @@ function YourTurn({ rows, live, headingId, headingClass, selectedId, unread, onS
         {answers.map(answer => <AnsweredTurn key={answer.key} answer={answer} row={row} current={current} selected={row._id === selectedId} quick={quick}
           onOpen={() => answer.ask ? onOpenAsk(row._id, answer.ask.id) : onSelect(row._id)} />)}
         {waits.has(row._id) && <TurnRow ticketId={row._id} kind={kind} example={ask?.example} questionCount={ask?.questionCount} title={title} label={label} selected={row._id === selectedId} onOpen={open}
-          note={kind === "fixed" && <ClosingLines fallback={null} ticketId={row._id} brief />}
+          note={kind === "fixed" && <ClosingLines ticketId={row._id} brief />}
           meta={<>
             {kind === "fixed" ? <span className="font-semibold text-tone-emerald">{copy.isItFixed}</span>
               // Leaves room for the unread dot, which would otherwise drop to a line of its own.

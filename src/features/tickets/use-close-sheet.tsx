@@ -16,7 +16,9 @@ export const clearClosingDrafts = () => drafts.clear();
 
 /** Asks what goes with a close and waits for the answer. Null keeps the Ticket open. Render `sheet` once. */
 export function useCloseSheet() {
-  const [request, setRequest] = useState<CloseRequest | null>(null);
+  /** A new number for every time it is asked, so no answer is left standing in the fields. */
+  const [request, setRequest] = useState<(CloseRequest & { turn: number }) | null>(null);
+  const turns = useRef(0);
   const [open, setOpen] = useState(false);
   const pending = useRef<((answer: Answer | null) => void) | null>(null);
   const settle = useCallback((answer: Answer | null) => {
@@ -28,12 +30,12 @@ export function useCloseSheet() {
   const ask = useCallback((next: CloseRequest) => new Promise<Answer | null>(resolve => {
     pending.current?.(null);
     pending.current = resolve;
-    setRequest(next);
+    setRequest({ ...next, turn: ++turns.current });
     setOpen(true);
   }), []);
   /** The Ticket is resolved, so its draft has done its work. */
   const resolved = useCallback((ticketId: string) => { drafts.delete(ticketId); }, []);
-  const sheet = request && <CloseSheet fallback={null} key={request.ticketId} open={open} request={request} initial={drafts.get(request.ticketId) ?? { problem: "", changed: "", todo: "" }}
+  const sheet = request && <CloseSheet fallback={null} key={request.turn} open={open} request={request} initial={drafts.get(request.ticketId) ?? { problem: "", changed: "", todo: "" }}
     onDraft={draft => { drafts.set(request.ticketId, draft); }} onAnswer={closing => settle({ closing })} onCancel={() => settle(null)} />;
   return { ask, resolved, sheet };
 }

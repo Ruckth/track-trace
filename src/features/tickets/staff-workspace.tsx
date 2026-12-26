@@ -134,7 +134,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     return { ...shown, ...fresh, version };
   }
   /** Every way to resolve a Ticket passes here, so work that is left is never closed by accident. */
-  async function moveItem(shown: Parameters<typeof moves.moveItem>[0] & Pick<TicketSummary, "status" | "steps"> & { hasCustomerOwner?: boolean }, status: TicketStatus) {
+  async function moveItem(shown: Parameters<typeof moves.moveItem>[0] & Pick<TicketSummary, "status" | "steps"> & { hasCustomerOwner?: boolean; lineLinked?: boolean }, status: TicketStatus) {
     let item: typeof shown;
     const live = currentNotices();
     // The reply may ask something, and a resolved Ticket takes none.
@@ -148,8 +148,10 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     const left = item.steps ? item.steps.total - item.steps.done : 0;
     const unanswered = item.openAsks?.reduce((total, asked) => total + asked.questionCount, 0) ?? 0;
     const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
-    // Somebody outside sees it: a customer in the app, or a LINE group. They can be told what was fixed.
-    const seenOutside = status === "done" && (item.hasCustomerOwner === true || lineEnabled && Boolean(await readLineChat(item._id).catch(() => null)));
+    // Somebody outside sees it: a customer in the app, or a LINE group. Only a Ticket that came from a chat
+    // has to be asked about, so no other resolve waits. When the question fails, ask the person.
+    const seenOutside = status === "done" && (item.hasCustomerOwner === true
+      || item.lineLinked === true && lineEnabled && Boolean(await readLineChat(item._id).catch(() => true)));
     let closing: Closing | undefined;
     // Another Project is open by now, and these questions are not about it.
     if (seenOutside) {

@@ -118,6 +118,17 @@ test("the lines about a fix travel with the change that resolves one Ticket, and
     assert.equal(outcome.exitCode, EXIT.invalidInput);
     assert.match(outcome.stderr, /^error INVALID_INPUT: --problem and --changed go together/);
   }
+  // Lines the server would refuse are refused before any call, naming the rule.
+  const update = ["update", "POS-0001", "--status", "resolved"];
+  for (const argv of [[...update, "--problem", "   ", "--changed", "b"], [...update, "--problem", "a", "--changed", "b\nc"],
+    [...update, "--problem", "a", "--changed", "b", "--todo", "x".repeat(301)]]) {
+    const outcome = await run(argv);
+    assert.equal(outcome.exitCode, EXIT.invalidInput);
+    assert.match(outcome.stderr, /^error CLOSING_INVALID: Problem and changed are needed; each line has at most 300 characters/);
+  }
+  const two = await run(["update", "POS-0001", "POS-0002", "--status", "resolved", "--problem", "a", "--changed", "b"]);
+  assert.equal(two.exitCode, EXIT.invalidInput);
+  assert.match(two.stderr, /^error INVALID_INPUT: Problem, changed and todo belong to one Ticket/);
   assert.equal(calls.length, sent);
   const { stdout } = await run(["get", "POS-0001"]);
   assert.match(stdout, /Resolved with \(the customer reads this\):\n  Problem: It stopped\.\n  Changed: New cable\.\nTheir LINE group reads Thai \(th\)/);

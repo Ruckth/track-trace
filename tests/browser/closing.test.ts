@@ -5,11 +5,12 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { after } from "node:test";
 import type { FunctionReference } from "convex/server";
-import type { Page } from "playwright";
+import type { BrowserContext, Locator, Page } from "playwright";
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { questionCopy } from "../../src/features/questions/question-copy";
 import { staffCopy } from "../../src/lib/staff-copy";
+import { parsePlanFile } from "../../shared/ticket-steps";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { loadPorts } from "../../scripts/worktree-ports.mjs";
 import { expectAccessible } from "./a11y";
@@ -48,8 +49,8 @@ async function shot(page: Page, name: string) {
 }
 const fits = async (page: Page) => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true, "page overflows sideways");
 
-async function staff(language: "en" | "th" = "en", device = {}) {
-  const f = await open(await browsers.get(), "staff", language, undefined, device);
+async function staff(language: "en" | "th" = "en", device = {}, configure?: (context: BrowserContext) => Promise<void>) {
+  const f = await open(await browsers.get(), "staff", language, configure, device);
   await f.page.getByRole("dialog").getByRole("button", { name: copy(language, "closeDialog"), exact: true }).click();
   const words = staffCopy[language];
   const sheet = (reference: string) => f.page.getByRole("dialog", { name: words.closeTitle(reference), exact: true });
@@ -118,6 +119,126 @@ test("closing: the lines are typed with the keyboard, kept after Escape, sent, a
   }
 });
 
+type SyncMessage = { type: string; requestId?: number; udfPath?: string; modifications?: { udfPath?: string }[] };
+/** Changes what this browser says to the server, or answers in its place. */
+const rewire = (change: (message: SyncMessage, answer: (reply: object) => void) => SyncMessage | undefined) => async (context: BrowserContext) => {
+  await context.routeWebSocket(url => url.pathname.endsWith("/sync"), socket => {
+    const server = socket.connectToServer();
+    socket.onMessage(raw => {
+      const message = change(JSON.parse(String(raw)), reply => socket.send(JSON.stringify(reply)));
+      if (message) server.send(JSON.stringify(message));
+    });
+    server.onMessage(raw => socket.send(raw));
+  });
+};
+
+/** A keyboard takes the lower part of a phone, and the field being typed in and both ways out stay above it. */
+async function aboveKeyboard(page: Page, sheet: Locator, words: (typeof staffCopy)["en" | "th"], name: string) {
+  const todo = sheet.getByLabel(words.closingTodo);
+  // Both buttons are on, so a hit test can find them.
+  for (const [label, text] of [[words.closingProblem, "Drawer stuck."], [words.closingChanged, "New spring."]] as const) {
+    if (!await sheet.getByLabel(label).inputValue()) await sheet.getByLabel(label).fill(text);
+  }
+  await todo.focus();
+  await page.setViewportSize({ width: 360, height: 400 });
+  await page.waitForTimeout(300);
+  await todo.evaluate(element => element.scrollIntoView({ block: "nearest" }));
+  await shot(page, name);
+  for (const control of [todo, sheet.getByRole("button", { name: words.closeOnly, exact: true }), sheet.getByRole("button", { name: words.closeSend, exact: true })]) {
+    // Not only inside the screen: nothing may lie over it either.
+    assert.equal(await control.evaluate(element => {
+      const { top, bottom, left, width } = element.getBoundingClientRect();
+      return top >= 0 && bottom <= innerHeight && element.contains(document.elementFromPoint(left + width / 2, bottom - 4));
+    }), true, `covered: ${await control.evaluate(element => element.textContent || element.getAttribute("enterkeyhint"))}`);
+  }
+  await page.setViewportSize(phone.viewport);
+}
+
+test("closing: a resolve that fails keeps the text, and the next time starts empty", async () => {
+  const ticket = await customerTicket(`Tax is missing ${crypto.randomUUID().slice(0, 6)}`);
+  let fail = false;
+  const f = await staff("en", {}, rewire((message, answer) => {
+    if (!fail || message.type !== "Mutation" || message.udfPath !== "tickets:updateTicketStatus") return message;
+    fail = false;
+    answer({ type: "MutationResponse", requestId: message.requestId, success: false, result: "Connection interrupted", logLines: [] });
+    return undefined;
+  }));
+  const { page, words, sheet, resolve } = f;
+  const open = sheet(ticket.reference);
+  const fields = [words.closingProblem, words.closingChanged].map(label => open.getByLabel(label));
+  const values = () => Promise.all(fields.map(field => field.inputValue()));
+  try {
+    await page.goto(`${baseURL}/staff?project=POS&view=queue&ticket=${ticket.id}`);
+    await resolve(ticket.reference).click();
+    await fields[0].fill("No tax on the receipt.");
+    await fields[1].fill("Tax is printed again.");
+    fail = true;
+    await open.getByRole("button", { name: words.closeSend, exact: true }).click();
+    await open.waitFor({ state: "hidden" });
+    await page.locator("[data-sonner-toast]").filter({ hasText: ticket.reference }).waitFor();
+    assert.equal(await statusOf(ticket.id), "in_progress");
+    await resolve(ticket.reference).click();
+    assert.deepEqual(await values(), ["No tax on the receipt.", "Tax is printed again."]);
+    await open.getByRole("button", { name: words.closeSend, exact: true }).click();
+    await until(async () => await statusOf(ticket.id) === "done", "the resolved status");
+
+    // Reopened and resolved again, with no other sheet in between.
+    await page.getByRole("button", { name: `${copy("en", "queueReopen")} · ${ticket.reference}`, exact: true }).click();
+    await until(async () => await statusOf(ticket.id) !== "done", "the reopened status");
+    await resolve(ticket.reference).click();
+    await open.waitFor();
+    assert.deepEqual(await values(), ["", ""]);
+    assert.equal(await open.getByRole("button", { name: words.closeSend, exact: true }).isDisabled(), true);
+    assert.deepEqual(f.errors, []);
+  } finally { await f.context.close(); }
+});
+
+/** A Project of its own with a bot that has joined one group. */
+async function lineGroup(letter: string) {
+  const key = `${letter}${crypto.randomUUID().replace(/-/g, "").slice(0, 7).toUpperCase()}`;
+  const project = await convex.mutation(api.projects.createProject, { token: staffToken(), name: `LINE ${key}`, key });
+  const admin = localIdentityAdmin();
+  const { slug } = await admin(internal.line_local.seed, { projectKey: key });
+  await admin(internal.line_local.replay as unknown as FunctionReference<"mutation", "internal", { sitePort: number; botSelector: string; fixture: string }>, {
+    sitePort: Number(loadPorts().CONVEX_SITE_PORT), botSelector: slug,
+    fixture: JSON.stringify([{ webhookEventId: crypto.randomUUID(), timestamp: Date.now(), source: { type: "group", groupId: key }, replyToken: "fixture-reply-token", type: "join" }]),
+  });
+  const [bot] = await convex.query(api.line.listBots, { token: staffToken(), projectId: project._id });
+  const chat = async () => (await convex.query(api.line.listChats, { token: staffToken(), botId: bot._id }))[0];
+  await until(async () => Boolean(await chat()), "the group");
+  after(async () => { await admin(internal.projects.setArchived, { projectId: project._id, archived: true }); });
+  return { key, projectId: project._id, chat: await chat(), link: (ticketId: Id<"tickets">) => admin(internal.line_local.link, { ticketId }) };
+}
+
+test("closing: only a Ticket from a chat asks LINE first, and when that fails the sheet says so", async () => {
+  const group = await lineGroup("U");
+  async function staffTicket(title: string) {
+    const { ticket } = await convex.mutation(api.tickets.createTextTicket, { token: staffToken(), projectKey: group.key, title, description: "Fixture", requestId: crypto.randomUUID() });
+    await convex.mutation(api.tickets.updateTicketStatus, { token: staffToken(), id: ticket._id, status: "in_progress", expectedVersion: ticket.version });
+    return { id: ticket._id, reference: formatTicketNumber(ticket.ticketNumber, group.key) };
+  }
+  const [alone, linked] = [await staffTicket("Nobody outside"), await staffTicket("From the group")];
+  await group.link(linked.id);
+  // The question about the chat fails for every Ticket here.
+  const f = await staff("en", {}, rewire(message => {
+    for (const asked of message.modifications ?? []) if (asked.udfPath === "line_news:forTicket") asked.udfPath = "line_news:unreachable";
+    return message;
+  }));
+  const resolve = (reference: string) => f.page.getByRole("button", { name: `${copy("en", "queueResolve")} · ${reference} (${copy("en", "done")})`, exact: true });
+  try {
+    await f.page.goto(`${baseURL}/staff?project=${group.key}&view=queue`);
+    // No chat: one tap resolves it, so nothing was asked first.
+    await resolve(alone.reference).click();
+    await until(async () => await statusOf(alone.id) === "done", "the resolved status");
+    assert.equal(await f.page.getByRole("dialog").count(), 0);
+    await resolve(linked.reference).click();
+    await f.sheet(linked.reference).getByText(f.words.closeUnknown, { exact: true }).waitFor();
+    await f.page.keyboard.press("Escape");
+    await f.sheet(linked.reference).waitFor({ state: "hidden" });
+    assert.equal(await statusOf(linked.id), "in_progress");
+  } finally { await f.context.close(); }
+});
+
 test("closing: Close only is one tap on a phone, and Escape on the Board keeps the Ticket open", async () => {
   const [quick, board] = [await customerTicket(`Drawer stuck ${crypto.randomUUID().slice(0, 6)}`), await customerTicket(`Board ${crypto.randomUUID().slice(0, 6)}`)];
   const small = await staff("en", phone);
@@ -131,6 +252,7 @@ test("closing: Close only is one tap on a phone, and Escape on the Board keeps t
     await fits(small.page);
     await shot(small.page, "close-sheet-phone");
     await expectAccessible(small.page, "closing sheet on a phone");
+    await aboveKeyboard(small.page, open, small.words, "close-sheet-phone-keyboard");
     await only.tap();
     await until(async () => await statusOf(quick.id) === "done", "the resolved status");
     assert.equal(await linesOf(quick.id), null);
@@ -151,43 +273,55 @@ test("closing: Close only is one tap on a phone, and Escape on the Board keeps t
   } finally { await wide.context.close(); }
 });
 
-test("closing: the sheet names the LINE group, in Thai", async () => {
-  const key = `C${crypto.randomUUID().replace(/-/g, "").slice(0, 7).toUpperCase()}`;
-  const project = await convex.mutation(api.projects.createProject, { token: staffToken(), name: `LINE ${key}`, key });
-  const admin = localIdentityAdmin();
-  const { slug } = await admin(internal.line_local.seed, { projectKey: key });
-  await admin(internal.line_local.replay as unknown as FunctionReference<"mutation", "internal", { sitePort: number; botSelector: string; fixture: string }>, {
-    sitePort: Number(loadPorts().CONVEX_SITE_PORT), botSelector: slug,
-    fixture: JSON.stringify([{ webhookEventId: crypto.randomUUID(), timestamp: Date.now(), source: { type: "group", groupId: key }, replyToken: "fixture-reply-token", type: "join" }]),
-  });
-  const [bot] = await convex.query(api.line.listBots, { token: staffToken(), projectId: project._id });
-  const chat = async () => (await convex.query(api.line.listChats, { token: staffToken(), botId: bot._id }))[0];
-  await until(async () => Boolean(await chat()), "the group");
+test("closing: the sheet says who reads, also with open steps and a question, in Thai on a phone", async () => {
+  const group = await lineGroup("C"), { key } = group, project = { _id: group.projectId };
   const invite = await convex.mutation(api.identity.createCustomerInvitation, { token: staffToken(), projectId: project._id, eligibilityConfirmed: true });
   await convex.mutation(api.identity.joinWithInvitation, { token: customerToken(), invitation: invite.secret });
   const [member] = await convex.query(api.projects.listProjectMembers, { token: staffToken(), projectId: project._id });
-  const found = await chat();
+  const found = group.chat;
   await convex.mutation(api.line.updateChat, { token: staffToken(), chatId: found._id, joinedAt: found.joinedAt, approve: true, allowCreate: false, notify: "own", ownerCustomerId: member.customerId });
   const ticket = await customerTicket("Printer offline", project._id);
-  await admin(internal.line_local.link, { ticketId: ticket.id });
+  await group.link(ticket.id);
+  const token = staffToken(), plan = parsePlanFile({ screens: { parts: ["Receipt"] } });
+  await convex.mutation(api.steps.savePlan, { token, ticket: ticket.reference, ...plan });
+  await convex.mutation(api.steps.approve, { token, id: ticket.id, revision: (await convex.query(api.steps.forTicket, { token, id: ticket.id }))!.revision });
+  await convex.mutation(api.asks.sendYesNo, { token, ticketId: ticket.id, prompt: "Does it print now?", requestId: crypto.randomUUID() });
+  const { version } = (await convex.query(api.tickets.getTicket, { token, id: ticket.id }))!;
+  await convex.mutation(api.tickets.updateTicketStatus, { token, id: ticket.id, status: "in_progress", expectedVersion: version });
+
+  for (const [device, name] of [[{}, "desktop"], [phone, "phone"]] as const) {
+    const english = await staff("en", device);
+    try {
+      await english.page.goto(`${baseURL}/staff?project=${key}&view=queue&ticket=${ticket.id}`);
+      await english.resolve(ticket.reference).click();
+      const open = english.sheet(ticket.reference);
+      await open.getByText(english.words.closeToBoth(found.name), { exact: true }).waitFor();
+      await open.getByText(english.words.unansweredTitle(1)).waitFor();
+      await open.getByLabel(english.words.closingProblem).fill("The receipt printer stopped after midnight.");
+      await open.getByLabel(english.words.closingChanged).fill("The till now uses Bangkok time.");
+      await fits(english.page);
+      await shot(english.page, `close-sheet-group-${name}`);
+      if (device === phone) await aboveKeyboard(english.page, open, english.words, "close-sheet-group-phone-keyboard");
+    } finally { await english.context.close(); }
+  }
 
   const f = await staff("th", phone);
   try {
     await f.page.goto(`${baseURL}/staff?project=${key}&view=queue&ticket=${ticket.id}`);
     await f.resolve(ticket.reference).tap();
     const open = f.sheet(ticket.reference);
-    await open.getByText(f.words.closeToLine(found.name), { exact: true }).waitFor();
+    await open.getByText(f.words.closeToBoth(found.name), { exact: true }).waitFor();
     await open.getByLabel(f.words.closingProblem).fill("เครื่องพิมพ์ไม่ทำงาน");
     await open.getByLabel(f.words.closingChanged).fill("เปลี่ยนสายใหม่แล้ว");
     await fits(f.page);
-    await shot(f.page, "close-sheet-phone-th");
+    await shot(f.page, "close-sheet-group-phone-th");
     await expectAccessible(f.page, "closing sheet in Thai");
+    await aboveKeyboard(f.page, open, f.words, "close-sheet-group-phone-keyboard-th");
     await open.getByRole("button", { name: f.words.closeSend, exact: true }).tap();
     await until(async () => await statusOf(ticket.id) === "done", "the resolved status");
     assert.equal((await linesOf(ticket.id))?.changed, "เปลี่ยนสายใหม่แล้ว");
     assert.deepEqual(f.errors, []);
   } finally {
     await f.context.close();
-    await admin(internal.projects.setArchived, { projectId: project._id, archived: true });
   }
 });

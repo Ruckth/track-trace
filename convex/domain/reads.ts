@@ -5,6 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx, MutationCtx } from "../_generated/server";
 import { customerQueueGroup, ticketStatus } from "../schema";
 import { parseTicketReference } from "../../shared/ticket-numbers";
+import { chatLink, lineTalkOn } from "./line_news";
 import { queryOperation } from "./operation";
 import { readOnce } from "./read_once";
 import { requireRoutingStaff } from "./routing_identity";
@@ -46,7 +47,21 @@ export function ticketExcerpt(description: string, limit = 200) {
 
 type ReadRole = "staff" | "customer";
 
-export function ticketSummary(row: Doc<"tickets">, tags: PublicTag[], role: ReadRole, steps?: StepSummary) {
+/**
+ * A Ticket without a customer that came from a LINE chat. Only for those does resolving
+ * ask who else reads; every other Ticket is resolved without waiting for an answer.
+ */
+async function lineLinked(ctx: Pick<QueryCtx, "db">, row: Doc<"tickets">, role: ReadRole) {
+  return role === "staff" && !row.ownerCustomerId && row.status !== "done" && lineTalkOn() && !!await chatLink(ctx, row._id);
+}
+
+/** What a list row needs besides the Ticket itself. */
+async function summaryOf(ctx: QueryCtx, row: Doc<"tickets">, tags: PublicTag[], role: ReadRole) {
+  const [steps, linked] = await Promise.all([stepSummary(ctx, row, role), lineLinked(ctx, row, role)]);
+  return ticketSummary(row, tags, role, steps, linked);
+}
+
+export function ticketSummary(row: Doc<"tickets">, tags: PublicTag[], role: ReadRole, steps?: StepSummary, linked?: boolean) {
   if (row.lifecycle === "purging") throw new Error("TICKET_UNAVAILABLE");
   const mediaEnabled = legacyMediaEnabled();
   return {
@@ -61,6 +76,7 @@ export function ticketSummary(row: Doc<"tickets">, tags: PublicTag[], role: Read
     ...(row.origin === "staff" ? { openedByStaff: true } : {}),
     // Resolving asks what to tell the customer, also from a list.
     ...(role === "staff" && row.ownerCustomerId ? { hasCustomerOwner: true } : {}),
+    ...(linked ? { lineLinked: true as const } : {}),
     ...(role === "staff" ? { urgencyScore: row.urgencyScore } : {}),
     // Staff-only: a blocked purge keeps an eligible archived Ticket restorable.
     ...(role === "staff" && row.lifecycle === "archived" && row.purgeBlocked ? { purgeBlocked: true as const } : {}),
@@ -74,13 +90,14 @@ export function ticketSummary(row: Doc<"tickets">, tags: PublicTag[], role: Read
 }
 
 /** Everything about one Ticket for the person who asks. Its files open only for them. */
-export async function ticketDetail(ctx: { actor: { role: ReadRole }; session: { _id: Id<"sessionAdmissions"> } }, row: Doc<"tickets">, tags: PublicTag[], steps?: StepSummary) {
+export async function ticketDetail(ctx: { db: QueryCtx["db"]; actor: { role: ReadRole }; session: { _id: Id<"sessionAdmissions"> } }, row: Doc<"tickets">, tags: PublicTag[], steps?: StepSummary) {
   if (row.lifecycle === "purging") throw new Error("TICKET_UNAVAILABLE");
   const { role } = ctx.actor, mediaEnabled = legacyMediaEnabled();
   return {
     _id: row._id, _creationTime: row._creationTime, projectId: row.projectId, projectKey: row.projectKey,
     ticketNumber: row.ticketNumber, version: row.version, title: row.title, description: row.description,
     status: row.status, lifecycle: row.lifecycle, origin: row.origin, hasCustomerOwner: !!row.ownerCustomerId,
+    ...(await lineLinked(ctx, row, role) ? { lineLinked: true as const } : {}),
     ...(row.latestReply ? { latestReply: row.latestReply } : {}),
     ...(row.openAsks ? { openAsks: row.openAsks } : {}),
     ...(row.customerCheck ? { customerCheck: row.customerCheck } : {}),
@@ -150,7 +167,7 @@ export const pageTickets = {
   handler: async (ctx: Parameters<typeof pageTicketRows.handler>[0], args: Parameters<typeof pageTicketRows.handler>[1]) => {
     const result = await pageTicketRows.handler(ctx, args);
     const resolveTags = ticketTagResolver(ctx);
-    return { ...result, page: await Promise.all(result.page.map(async row => ticketSummary(row, await resolveTags(row), ctx.actor.role, await stepSummary(ctx, row, ctx.actor.role)))) };
+    return { ...result, page: await Promise.all(result.page.map(async row => summaryOf(ctx, row, await resolveTags(row), ctx.actor.role))) };
   },
 };
 
@@ -237,7 +254,7 @@ export const searchTickets = queryOperation({
         && (args.status === undefined || row.status === args.status)
         && (!args.assignmentFilter || row.assigneeStaffId === assignee)
         && (ctx.actor.role === "staff" || row.ownerCustomerId === ctx.actor.customerId);
-      if (visible) return { matches: [ticketSummary(row, await resolveTicketTags(ctx, row), ctx.actor.role, await stepSummary(ctx, row, ctx.actor.role))], hasMore: false };
+      if (visible) return { matches: [await summaryOf(ctx, row, await resolveTicketTags(ctx, row), ctx.actor.role)], hasMore: false };
     }
     const searchLane = (status?: Doc<"tickets">["status"]) => ctx.db.query("tickets").withSearchIndex("search_text", q => {
       const scoped = q.search("searchText", search).eq("projectId", project._id).eq("lifecycle", args.lifecycle);
@@ -249,7 +266,7 @@ export const searchTickets = queryOperation({
       ? await mergeRankedLanes((ctx.actor.role === "customer" ? CUSTOMER_ACTIVE_STATUSES : OPEN_STATUSES).map(searchLane))
       : await searchLane(args.status).take(SEARCH_LIMIT + 1);
     const resolveTags = ticketTagResolver(ctx);
-    const matches = await Promise.all(rows.slice(0, SEARCH_LIMIT).map(async row => ticketSummary(row, await resolveTags(row), ctx.actor.role, await stepSummary(ctx, row, ctx.actor.role))));
+    const matches = await Promise.all(rows.slice(0, SEARCH_LIMIT).map(async row => summaryOf(ctx, row, await resolveTags(row), ctx.actor.role)));
     return { matches, hasMore: rows.length > SEARCH_LIMIT };
   },
 });

@@ -85,12 +85,15 @@ export async function queueLineNews(ctx: MutationCtx, ticket: Doc<"tickets">, ne
  */
 export async function lineStatusChanged(ctx: MutationCtx, ticketId: Id<"tickets">, { silent, closed }: { silent: boolean; closed: boolean }) {
   if (!await lineTalkEnabled(ctx)) return;
-  const ticket = (await ctx.db.get(ticketId))!, link = await chatLink(ctx, ticketId);
+  const ticket = (await ctx.db.get(ticketId))!;
   if (silent) {
+    const link = await chatLink(ctx, ticketId);
     if (link) await ctx.db.patch(link._id, { told: lineStatus(ticket.status) });
     return;
   }
   // Reopened and resolved again within the waiting time. Forgetting "Fixed" also lets an Undo say that work goes on.
-  if (closed && link?.told === "done") await ctx.db.patch(link._id, { told: undefined });
+  // A chat that hears nothing now keeps what it last heard.
+  const news = closed ? await newsChat(ctx, ticket) : null;
+  if (news?.link.told === "done") await ctx.db.patch(news.link._id, { told: undefined });
   await queueLineNews(ctx, ticket, { kind: "status" });
 }

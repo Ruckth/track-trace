@@ -4,6 +4,7 @@
  * this list, so they cannot drift apart.
  */
 import type { AgentTickets, Closing, CreateInput, FindInput, UpdateInput } from "./ticket-agent";
+import { CLOSING_RULE, cleanClosing } from "./ticket-closing";
 import { inputError } from "./ticket-errors";
 import { MAX_URGENCY_SCORE, MIN_URGENCY_SCORE } from "./ticket-state";
 import { changedText, commandText, foundText, overviewText, table, ticketsText } from "./ticket-text";
@@ -54,8 +55,9 @@ const CLOSING_FIELDS = {
 
 function closingLines({ problem, changed, todo }: Input, status: Input[string]): Closing | undefined {
   if (problem === undefined && changed === undefined && todo === undefined) return undefined;
-  if (status !== "resolved" || !problem || !changed) throw inputError("INVALID_INPUT", "--problem and --changed go together with --status resolved.");
-  return { problem, changed, ...(todo === undefined ? {} : { todo }) } as Closing;
+  if (status !== "resolved" || problem === undefined || changed === undefined) throw inputError("INVALID_INPUT", "--problem and --changed go together with --status resolved.");
+  try { return cleanClosing({ problem, changed, ...(todo === undefined ? {} : { todo }) } as Closing); }
+  catch { throw inputError("CLOSING_INVALID", CLOSING_RULE); }
 }
 
 function operation<const F extends Record<string, Field>>(definition: Omit<Operation, "fields" | "run"> & { fields: F; run(tickets: AgentTickets, input: Input): Promise<string> }): Operation {
@@ -128,6 +130,7 @@ export const OPERATIONS: readonly Operation[] = [
     run: async (tickets, { tickets: refs, archive, restore, urgency, "expected-version": expectedVersion, problem, changed, todo, ...input }) => {
       if (archive && restore) throw inputError("INVALID_INPUT", "Use archive or restore, not both.");
       const closing = closingLines({ problem, changed, todo }, input.status);
+      if (closing && (refs as string[]).length > 1) throw inputError("INVALID_INPUT", "Problem, changed and todo belong to one Ticket. Resolve Tickets that need them one at a time.");
       const score = urgency === undefined ? undefined : urgencyScore(urgency as string);
       return changedText(await tickets.update(refs as string[], { ...input, closing, urgency: score, expectedVersion, archived: archive ? true : restore ? false : undefined } as UpdateInput));
     },
