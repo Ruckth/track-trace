@@ -354,6 +354,7 @@ export default {
     if (url.pathname.startsWith("/v1/chat-picture/")) return await showChatPicture(request, url, env);
     if (area === "files" && request.method === "PUT") return await (url.pathname.startsWith("/files/chat/") ? keepChatPicture : keepLine)(request, url, env);
     if (url.pathname === "/files" && request.method === "DELETE") return await remove(request, env);
-    return ["files", "assets"].includes(area) ? answer(404) : await startPage(request, url, env);
+    // `chat/` is where the pictures lie in the bucket. It is never a screen of the app.
+    return ["files", "assets", "chat"].includes(area) ? answer(404) : await startPage(request, url, env);
   },
 };

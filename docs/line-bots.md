@@ -86,18 +86,20 @@ Tickets that wait for the customer, are resolved or are archived get no day or q
 | Staff share a page that asks questions | The questions, as above. No picture |
 | Staff share a `priced` page | “We have a price for you”, the issue heading and **Open**. No title, picture, amount or question words |
 | The owner says yes to the price in the app | “Price accepted. We’ll start.”, without the amount. After a no: nothing |
-| A Ticket is resolved with ticked photos | The closing message with up to three of them. Tapping one opens it |
+| A Ticket is resolved with chosen photos | The closing message with up to three of them. Tapping one opens it |
 
 - “Price accepted” needs to know which answer is a yes: the page’s decision with the id `start` and the option `yes`. Without it nothing is said.
 - The share dialog shows what the chat will read, with the pictures. **With these pictures** unticked leaves them out. `./ticket page publish` prints the same in `lineChat`.
-- In the closing sheet the Ticket’s own photos are small tiles to tick. The browser makes the copy at the tick, so closing waits for nothing. A photo that could not be stored is left out.
+- In the closing sheet the Ticket’s own photos are small buttons that stay pressed. The browser makes the copy at the press, so closing waits for nothing. A photo that could not be stored is left out.
 - A message never waits for a picture and is never held back by one.
+- An issue opened again keeps its closing photos open: the message with them still stands in the group. Undo of the close, taking back, deleting, restricting and archiving close them.
+- The bot does not check a picture’s address before it sends: LINE’s documentation does not say that it fetches a picture before it accepts a message.
 
 ### The open pictures
 
-LINE shows a picture only from an open `https` address. So a chosen picture gets a copy of its own: a new JPEG, at most 1024 px on the long side and 1 MB, without EXIF, at `/v1/chat-picture/{32 random hex digits}.jpg` on the app. Nothing about the Ticket is in the address, nothing lists the addresses, and the original stays private. Only template pages that are not `priced` and photos somebody ticked are ever copied. A Restricted Ticket gets none.
+LINE shows a picture only from an open `https` address. So a chosen picture gets a copy of its own: a new JPEG, at most 1024 px on the long side and 1 MB, without EXIF, at `/v1/chat-picture/{32 random hex digits}.jpg` on the app. Nothing about the Ticket is in the address, nothing lists the addresses, and the original stays private. Only template pages that are not `priced` and photos somebody chose are ever copied. A Restricted Ticket gets none, and neither does a Ticket without a customer or without a chat that hears about it.
 
-Each row of `chatPictures` says which choice it belongs to, and the app Worker asks Convex at every look whether that choice still stands. So the address stops at once (10 minutes for a browser or LINE that kept it) when a page is taken back, gets a new version or becomes `priced`, when a close is undone, when the Ticket is deleted, archived or restricted, and when LINE talk is off. The file itself is removed by a [media job](media-files.md#removing), so it waits for `MEDIA_CLEANUP_ENABLED=true`. A copy that no close came to use goes after a day. LINE may keep showing a picture that a phone has already loaded.
+Each row of `chatPictures` says which choice it belongs to, and the app Worker asks Convex at every look whether that choice still stands. So the address stops at once (10 minutes for a browser or LINE that kept it) when a page is taken back, gets a new version or becomes `priced`, when a close is undone, when the Ticket is deleted, archived or restricted, and when LINE talk is off. The file itself is removed by a [media job](media-files.md#removing), so it waits for `MEDIA_CLEANUP_ENABLED=true`. A copy that no close came to use goes after a day, and stays while the pilot’s retention hold is on. LINE may keep showing a picture that a phone has already loaded.
 
 Messages carry pictures only when `MEDIA_FILES_URL` starts with `https://`. On this computer it does not, so local messages have none; the dialogs still show them. The code is in `convex/domain/chat_pictures.ts`, `convex/chat_pictures.ts` and `convex/chat_picture_actions.ts`.
 

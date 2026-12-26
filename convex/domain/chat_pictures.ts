@@ -9,7 +9,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { CHAT_PICTURES, chatFile, chatPicturePath } from "../../shared/chat-picture";
 import type { ChatImage } from "../../shared/line-messages";
 import { admittedLineProject } from "./line";
-import { lineTalkEnabled } from "./line_news";
+import { lineTalkEnabled, newsChat } from "./line_news";
 import { mediaFilesHost, newMediaKey } from "./media_files";
 import { createMediaJob } from "./media_jobs";
 
@@ -21,8 +21,12 @@ const WRITE_WINDOW_MS = 11 * 60_000;
 /** A copy of a photo that no close came to use. */
 export const UNUSED_COPY_MS = 24 * 60 * 60_000;
 
-export const pageMayShow = (page: Doc<"ticketPages">) => page.state === "published" && !!page.template && !page.priced && page.audience !== "staff";
+export const pageMayShow = (page: Doc<"ticketPages">) => page.state === "published" && !!page.template && !page.priced && !page.noPictures && page.audience !== "staff";
 export const ticketMayShow = (ticket: Doc<"tickets">) => ticket.lifecycle === "active" && ticket.routingClassification?.restricted !== true;
+
+/** The chat that hears of this Ticket's pages. Without a customer it hears the status only. */
+export const pageChat = async (ctx: Reader, ticket: Doc<"tickets">) =>
+  ticket.ownerCustomerId !== undefined && ticketMayShow(ticket) ? await newsChat(ctx, ticket) : null;
 
 /** The close lines of a Ticket that carry this photo. */
 export async function closingHas(ctx: Reader, ticketId: Id<"tickets">, mediaKey: string) {

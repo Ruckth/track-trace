@@ -7,6 +7,7 @@ import sharp from "sharp";
 import { beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import type { LineSent } from "../../convex/adapters/line";
 import { ARCHIVE_RETENTION_MS } from "../../convex/domain/media_jobs";
 import { chatPictureCheckPath } from "../../shared/chat-picture";
 import { addDays, bangkokDay } from "../../shared/planned-day";
@@ -14,10 +15,11 @@ import { lineTexts, type LineMessage } from "../../shared/line-messages";
 import { assertPreparedRaster } from "../../shared/raster-structure";
 import { checkRequest, signRequest } from "../../shared/signing";
 import { sha256Hex, templateFormData } from "../../shared/ticket-pages";
+import { jpegWithNotes, notesIn, pngWithText } from "../metadata-fixture";
 import { lineTalkSetup, MINUTE, MORNING, HOUR } from "./line-talk-fixture";
 import { MEDIA_ENV } from "./media-fixture";
-import { installPageWorker } from "./page-worker-fixture";
-import { TOKEN } from "./ticket-routing-fixture";
+import { installPageWorker, pageWorker } from "./page-worker-fixture";
+import { STAFF, TOKEN } from "./ticket-routing-fixture";
 
 const line = vi.hoisted(() => ({ pushMessages: vi.fn(), replyMessages: vi.fn(), member: vi.fn(), quota: vi.fn() }));
 vi.mock("../../convex/adapters/line", async original => ({
@@ -342,6 +344,18 @@ test("a price accepted at night is said in the morning", async () => {
   expect(f.pushed()).toEqual([[{ words: [`POS-0001 Card reader\n${texts.priceAccepted}`], taps: {}, links: [] }]]);
 });
 
+/** LINE names what it takes, `bot-1` on. Returns how somebody in the group replies to one of those. */
+async function named(f: Awaited<ReturnType<typeof fixture>>) {
+  let count = 0, said = 0;
+  const name = async (_to: string, sent: LineMessage[]): Promise<LineSent> => ({ ids: sent.map(() => `bot-${++count}`) });
+  line.pushMessages.mockImplementation(name);
+  line.replyMessages.mockImplementation(name);
+  return async (quotedMessageId: string, text: string) => {
+    await f.receive({ type: "message", message: { id: `said-${++said}`, type: "text", quotedMessageId, text } });
+    await f.wait(MINUTE);
+  };
+}
+
 /** A small clean JPEG, as the browser makes one of a ticked photo. */
 const jpeg = async (width = 60, height = 80) => new Uint8Array(await sharp({ create: { width, height, channels: 3, background: "#1457ad" } }).jpeg().toBuffer()).buffer;
 const LINES = { problem: "The drawer stayed shut", changed: "Replaced the lock" };
@@ -451,12 +465,178 @@ test("deleting the Ticket deletes its copies", async () => {
   expect(files.size).toBe(4);
   // The made-up photos have no stored files of their own, so the purge gets an empty list.
   await f.t.run(({ db }) => db.patch(f.id, { media: [] }));
+  // Cleanup is off. A page taken back leaves its jobs waiting, and no purge is claimed.
+  await f.share(f.id, pageId, "staff");
   await f.t.mutation(api.tickets.archiveTicket, { token: TOKEN.owner, id: f.id, expectedVersion: (await f.ticket(f.id)).version });
   await f.t.run(({ db }) => db.patch(f.id, { archivedAt: Date.now() - ARCHIVE_RETENTION_MS }));
+  await f.t.mutation(internal.retention.claimPurges, {});
+  await f.send(MINUTE);
+  expect(await f.t.run(({ db }) => db.get(f.id))).not.toBeNull();
+  expect((await f.jobs()).map(job => job.state)).toEqual(["pending", "pending", "pending"]);
+  expect(files.size).toBe(4);
+
   vi.stubEnv("MEDIA_CLEANUP_ENABLED", "true");
+  await f.t.mutation(internal.retention.recover, {});
   await f.t.mutation(internal.retention.claimPurges, {});
   for (let step = 0; step < 6; step++) await f.send(MINUTE);
   expect(await f.t.run(({ db }) => db.get(f.id))).toBeNull();
   expect(await f.copies()).toEqual([]);
+  expect((await f.jobs()).map(job => job.state)).toEqual(["completed", "completed", "completed", "completed"]);
   expect(files.size).toBe(0);
+});
+
+test("a page shared without pictures stays without them", async () => {
+  const f = await fixture(), id = await f.create("Pay by QR"), { pageId } = await f.publish(id);
+  const prepare = async () => {
+    await f.t.mutation(api.chat_pictures.preparePage, { token: TOKEN.owner, ticketId: id, pageId });
+    await f.settle();
+  };
+  const noPictures = async () => (await f.t.run(({ db }) => db.get(pageId)))!.noPictures;
+  const open = async () => (await f.copies()).filter(copy => copy.state !== "gone");
+  await f.share(id, pageId, "customer", { pictures: false });
+  await prepare();
+  expect(await noPictures()).toBe(true);
+  expect(await open()).toEqual([]);
+
+  // Staff only again, the share dialog makes the choice anew.
+  await f.share(id, pageId, "staff");
+  await prepare();
+  expect(await noPictures()).toBeUndefined();
+  expect(await open()).toHaveLength(3);
+
+  // And a copy that should not be there stays closed.
+  await f.share(id, pageId, "link");
+  const urls = (await open()).map(copy => f.address(copy.name));
+  expect(await f.opens(urls[0])).toBe(true);
+  await f.t.run(({ db }) => db.patch(pageId, { noPictures: true }));
+  for (const url of urls) expect(await f.opens(url)).toBe(false);
+});
+
+test("a Ticket without a customer gets no copy, also for a page shared by link", async () => {
+  const f = await fixture(), id = await f.create("Nobody to tell", TOKEN.owner);
+  const page = await f.publish(id);
+  expect(page.group).toBeUndefined();
+  await f.share(id, page.pageId, "link");
+  expect(await f.copies()).toEqual([]);
+  expect(files.size).toBe(0);
+});
+
+test("a Ticket restricted while its copies are made gets none", async () => {
+  const f = await fixture(), id = await f.create("Pay by QR");
+  const fetch = globalThis.fetch;
+  let restricted = false;
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    // The first read of a page picture: the slow part has begun.
+    if (!restricted && init.method === "GET" && url.includes("/files/pages/")) {
+      restricted = true;
+      await f.t.run(({ db }) => db.patch(id, { routingClassification: { restricted: true, reviewed: false } }));
+    }
+    return await fetch(url, init);
+  });
+  await f.publish(id);
+  expect(restricted).toBe(true);
+  expect(await f.copies()).toEqual([]);
+  expect(files.size).toBe(0);
+});
+
+test("a page's copies carry no place, preview, comment or text", async () => {
+  const f = await fixture(), id = await f.create("Pay by QR");
+  // Published while the bot is off, so no copy exists before the files are swapped.
+  vi.stubEnv("LINE_TALK_ENABLED", "false");
+  const { pageId } = await f.publish(id);
+  vi.stubEnv("LINE_TALK_ENABLED", "true");
+  const image = () => sharp({ create: { width: 90, height: 60, channels: 3, background: "#1457ad" } });
+  const noted = jpegWithNotes(await image().jpeg().toBuffer(), await image().resize(16).jpeg().toBuffer());
+  const texted = pngWithText(await image().png().toBuffer());
+  expect((await sharp(Buffer.from(noted)).metadata()).exif).toBeDefined();
+  expect(notesIn(noted)).toEqual(expect.arrayContaining(["Exif", "PhoneMakerMarker", "private-comment-marker", "a second picture inside"]));
+  expect(Buffer.from(texted).includes("private-comment-marker")).toBe(true);
+  const page = (await f.t.run(({ db }) => db.get(pageId)))!;
+  for (const [at, bytes] of [noted, texted, noted].entries()) {
+    const name = [...pageWorker.bucket.keys()].find(key => key.includes(page.folder!) && key.endsWith(page.pictures![at]))!;
+    expect(name).toBeDefined();
+    pageWorker.bucket.set(name, { bytes: new Uint8Array(bytes), type: "image/jpeg" });
+  }
+  await f.share(id, pageId, "customer");
+  expect(files.size).toBe(3);
+  for (const stored of files.values()) {
+    expect(notesIn(stored)).toEqual([]);
+    expect(assertPreparedRaster(stored)).toMatchObject({ type: "image/jpeg", width: 90, height: 60 });
+  }
+});
+
+test("a page that becomes a price before its message goes sends nothing of itself", async () => {
+  const f = await fixture(), only = [WORDS.title, WORDS.prompt, WORDS.yes, WORDS.item, "8,000", "8000", "baht"];
+  const plan = (title: string, money: boolean) => {
+    const full = JSON.parse(priced) as { parts: { type: string }[] };
+    return JSON.stringify({ ...full, title, parts: full.parts.filter(part => part.type === "flow" || money && part.type === "money") });
+  };
+  const id = await f.create("Card reader"), first = await f.publish(id, plan("The reader plan", false), []);
+  expect(first.group).toEqual({ kind: "page", chat: "Shop group", pictures: 0 });
+  await f.share(id, first.pageId, "customer", { message: "It will be 8,000 baht" });
+  await f.publish(id, plan(WORDS.title, true), [], { "X-Ticket-Page-Replace": first.pageId });
+  expect((await f.t.run(({ db }) => db.get(first.pageId)))!.priced).toBe(true);
+  await f.send();
+  expect(f.pushed()).toEqual([[{ words: ["POS-0001 Card reader", texts.priceReady, texts.open], taps: {}, links: [expect.any(String)] }]]);
+  for (const word of [...only, "The reader plan"]) expect(JSON.stringify(messages())).not.toContain(word);
+
+  // With pictures too: the guide's title and copies stay out.
+  const guide = await f.create("Pay by QR"), { pageId } = await f.publish(guide);
+  await f.share(guide, pageId, "customer");
+  await f.t.run(({ db }) => db.patch(pageId, { priced: true }));
+  await f.send();
+  expect(pictures(last())).toEqual([]);
+  expect(JSON.stringify(last())).not.toContain("Deposits when booking");
+  for (const copy of await f.copies()) expect(await f.opens(f.address(copy.name))).toBe(false);
+});
+
+test("no copy of another Ticket's photo, none in an archived Project, none for disabled staff", async () => {
+  const f = await withPhotos(), [first] = f.keys;
+  const other = await f.t.mutation(api.projects.createProject, { token: TOKEN.owner, key: "APP", name: "Other shop app" });
+  const theirs = await f.t.mutation(api.tickets.createTicket, { token: TOKEN.owner, requestId: "theirs", title: "Theirs", description: "x", projectId: other._id, media: [] });
+  const key = "f".repeat(32);
+  await f.t.run(({ db }) => db.patch(theirs, { media: [{ key, name: "theirs.jpg", size: 10, type: "image/jpeg" }] }));
+  await expect(f.tick(key)).rejects.toThrow("INVALID_INPUT");
+  await f.t.run(({ db }) => db.patch(STAFF.primary as Id<"staff">, { status: "disabled" }));
+  await expect(f.t.action(api.chat_pictures.addPhoto, { token: TOKEN.primary, ticketId: f.id, mediaKey: first, bytes: await jpeg() })).rejects.toThrow();
+  await f.t.run(({ db }) => db.patch(f.projectId, { archivedAt: Date.now() }));
+  await expect(f.tick(first)).rejects.toThrow();
+  expect(await f.copies()).toEqual([]);
+  expect(files.size).toBe(0);
+});
+
+test("a reply to each message of one delivery reaches its own issue", async () => {
+  const f = await fixture(), quote = await named(f);
+  const shown = await f.create("Pay by QR"), other = await f.create("Printer offline"), { pageId } = await f.publish(shown);
+  await f.status(shown, "in_progress");
+  await f.share(shown, pageId, "customer", { message: "How to take a deposit" });
+  await f.status(other, "in_progress");
+  await f.send();
+  // One request: the first issue's words and its page with pictures, then the other issue's status.
+  expect(line.pushMessages).toHaveBeenCalledTimes(1);
+  expect(last().map(message => message.type)).toEqual(["text", "flex", "text"]);
+  expect(pictures(last()[1])).toHaveLength(3);
+  for (const [index, words] of ["About the words", "About the picture", "About the printer"].entries()) await quote(`bot-${index + 1}`, words);
+  const said = async (ticketId: Id<"tickets">) => (await f.t.run(({ db }) => db.query("ticketMessages").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).collect()))
+    .filter(message => message.role === "customer").map(message => message.body);
+  expect(await said(shown)).toEqual(["About the words", "About the picture"]);
+  expect(await said(other)).toEqual(["About the printer"]);
+});
+
+test("a reply to a price message finds its issue and brings no word of the page into the group", async () => {
+  const f = await fixture(), quote = await named(f);
+  const id = await f.create("Card reader"), page = await f.publish(id, priced, []);
+  await f.share(id, page.pageId, "customer", { message: "Here is the price: 8,000 baht" });
+  await f.send(MINUTE);
+  await quote("bot-1", "What happened?");
+  await quote("bot-1", "status");
+  await quote("bot-1", "when");
+  await quote("bot-1", "this week");
+  await quote("bot-1", "Please come on Monday");
+  const answers = f.replied();
+  expect(answers).toHaveLength(5);
+  for (const answer of answers) expect(answer[0].words.join(" ")).toContain("POS-0001");
+  expect(answers.at(-1)![0].words).toEqual([`POS-0001 ${texts.added}`]);
+  expect(await f.t.run(async ({ db }) => (await db.query("ticketMessages").withIndex("by_ticket", q => q.eq("ticketId", id)).collect()).at(-1)!.body)).toBe("Please come on Monday");
+  expect(JSON.stringify(messages())).not.toMatch(new RegExp([WORDS.title, WORDS.prompt, WORDS.yes, WORDS.item, "8,000", "8000", "baht"].join("|"), "i"));
 });

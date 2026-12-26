@@ -12,7 +12,7 @@ const en = { photos: "Photos for the chat", failed: "A photo could not be added.
 const th: typeof en = { photos: "รูปที่จะส่งในแชต", failed: "เพิ่มรูปไม่สำเร็จ ข้อความจะส่งโดยไม่มีรูปนั้น", photo: name => `ส่ง ${name}` };
 const words = { en, th };
 
-/** The Ticket's own photos, small, to tick. A tick makes the chat's copy at once, so sending waits for nothing. */
+/** The Ticket's own photos, small, to choose. A chosen one makes the chat's copy at once, so sending waits for nothing. */
 export function ClosePhotos({ ticketId, picked, onPick }: { ticketId: Id<"tickets">; picked: string[]; onPick: (picked: string[]) => void }) {
   const copy = useCopy(words);
   const photos = useChatPhotos(ticketId);
@@ -20,17 +20,19 @@ export function ClosePhotos({ ticketId, picked, onPick }: { ticketId: Id<"ticket
   const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
   const sent = useRef(new Set<string>());
   useEffect(() => {
-    // Also the ticks of a sheet opened again: their copies may be gone.
+    // Also the choices of a sheet opened again: their copies may be gone.
     for (const { key, url } of photos ?? []) {
       if (!picked.includes(key) || sent.current.has(key)) continue;
       sent.current.add(key);
-      const missed = () => { sent.current.delete(key); setFailed(before => new Set(before).add(key)); };
+      // It stays in `sent`: only letting go of it and choosing it again tries once more.
+      const missed = () => setFailed(before => new Set(before).add(key));
       void chatCopy(url).then(bytes => add({ ticketId, mediaKey: key, bytes })).then(stored => { if (!stored) missed(); }, missed);
     }
   }, [photos, picked, add, ticketId]);
   if (!photos?.length) return null;
   const full = picked.length >= CHAT_PICTURES;
   function toggle(key: string, on: boolean) {
+    if (!on) sent.current.delete(key);
     setFailed(before => { const next = new Set(before); next.delete(key); return next; });
     onPick(on ? [...picked, key] : picked.filter(item => item !== key));
   }
@@ -39,12 +41,11 @@ export function ClosePhotos({ ticketId, picked, onPick }: { ticketId: Id<"ticket
     <div className="flex flex-wrap gap-1.5">
       {photos.map(({ key, name, url }) => {
         const on = picked.includes(key);
-        return <label key={key} className={cn("relative size-14 overflow-hidden rounded-md border has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
-          on && "border-primary ring-2 ring-primary", !on && full ? "cursor-not-allowed opacity-40" : "cursor-pointer")}>
-          <input type="checkbox" className="sr-only" aria-label={copy.photo(name)} checked={on} disabled={!on && full} onChange={event => toggle(key, event.target.checked)} />
+        return <button key={key} type="button" aria-label={copy.photo(name)} aria-pressed={on} disabled={!on && full} onClick={() => toggle(key, !on)}
+          className={cn("relative size-14 overflow-hidden rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-40", on && "ring-2 ring-primary")}>
           <img src={smallPictureUrl(url)} alt="" className="size-full object-cover" />
           {on && <Check aria-hidden className="absolute end-0.5 top-0.5 size-4 rounded-full bg-primary p-0.5 text-primary-foreground" />}
-        </label>;
+        </button>;
       })}
     </div>
     {picked.some(key => failed.has(key)) && <p role="alert" className="text-xs text-destructive">{copy.failed}</p>}

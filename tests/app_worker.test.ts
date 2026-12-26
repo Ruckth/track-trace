@@ -330,9 +330,9 @@ test("a picture for a LINE group opens to anyone, only while Convex says so, and
   for (const method of ["HEAD", "POST", "PUT", "DELETE", "OPTIONS"]) assert.equal((await fetch(address, { method })).status, 405, method);
   host.convex.asked = 0;
   for (const path of [`/v1/chat-picture/${newMediaKey()}.jpg`, "/v1/chat-picture/", "/v1/chat-picture/x.jpg", `/v1/chat-picture/${name}`, `/v1/chat-picture/${name}.png`, `/v1/chat-picture/${name}.jpg/x`,
-    `/v1/chat-picture/${name}.jpg?size=big`, `/v1/chat-picture/../chat/${name}.jpg`, `/chat/${name}`]) {
+    `/v1/chat-picture/${name}.jpg?size=big`, `/v1/chat-picture/../chat/${name}.jpg`, `/chat/${name}`, `/chat/${newMediaKey()}`, "/chat/", "/chat"]) {
     const wrong = await fetch(host.url + path);
-    assert.ok(wrong.status === 404 || !(wrong.headers.get("content-type") ?? "").startsWith("image/"), `${path} ${wrong.status}`);
+    assert.deepEqual([wrong.status, wrong.headers.get("cache-control")], [404, "no-store"], path);
     await wrong.body?.cancel();
   }
   assert.equal(host.convex.asked, 0);

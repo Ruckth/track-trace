@@ -11,7 +11,7 @@ import { internalActorMutation, internalJobMutation, internalJobQuery, lineStaff
 import { assertStaffActor } from "./authz";
 import { legacyMediaEnabled, requireLegacyAccess } from "./pilot_access";
 import { askQuestions, ticketAsks } from "./domain/ask_hooks";
-import { keepCopy, mayOpenChatPicture, pageCopies, photoCopy, reserveCopy, takeBack, takeBackCopy, ticketMayShow, UNUSED_COPY_MS } from "./domain/chat_pictures";
+import { keepCopy, mayOpenChatPicture, pageChat, pageCopies, photoCopy, reserveCopy, takeBack, takeBackCopy, ticketMayShow, UNUSED_COPY_MS } from "./domain/chat_pictures";
 import { newsChat } from "./domain/line_news";
 import { mediaFilesHost, storeChatFile, withAddresses } from "./domain/media_files";
 import { readableTicket, requireWritableTicket } from "./domain/operations";
@@ -19,6 +19,7 @@ import { requireUsableProject } from "./domain/projects";
 import { CHAT_PICTURE_BYTES, CHAT_PICTURE_SIDE, CHAT_PICTURES } from "../shared/chat-picture";
 import { PAGE_START, PAGE_START_YES } from "../shared/page-questions";
 import { assertPreparedRaster } from "../shared/raster-structure";
+import { retentionHeld } from "../shared/pilot-settings";
 import { checkRequest } from "../shared/signing";
 
 export const mayOpen = internalJobQuery({
@@ -48,7 +49,7 @@ export const pagePlan = internalJobQuery({
     const page = await ctx.db.get(pageId), ticket = page && await ctx.db.get(page.ticketId);
     // A new page is still staff only: its copies stay closed until it is shared.
     if (!page || !ticket || page.state !== "published" || !page.template || page.priced || page.noPictures || !page.pictures?.length) return null;
-    if (!ticketMayShow(ticket) || !mediaFilesHost() || !await newsChat(ctx, ticket) || await asksSomething(ctx, page)) return null;
+    if (!mediaFilesHost() || !await pageChat(ctx, ticket) || await asksSomething(ctx, page)) return null;
     const have = new Set((await pageCopies(ctx, pageId)).map(copy => copy.order));
     const missing = page.pictures.slice(0, CHAT_PICTURES).flatMap((path, order) => have.has(order) ? [] : [{ path, order }]);
     return missing.length ? { folder: page.folder, missing } : null;
@@ -60,8 +61,9 @@ export const reservePageCopy = internalJobMutation({
   args: { pageId: v.id("ticketPages"), folder: v.string(), order: v.number(), width: v.number(), height: v.number(), thumb: v.string() },
   handler: async (ctx, { pageId, folder, ...picture }) => {
     const page = await ctx.db.get(pageId);
-    // Taken back, replaced or made a price while the copy was being made.
-    if (!page || page.folder !== folder || page.state !== "published" || page.priced || page.noPictures) return null;
+    const ticket = page && await ctx.db.get(page.ticketId);
+    // Taken back, replaced, made a price or restricted while the copy was being made.
+    if (!page || !ticket || page.folder !== folder || page.state !== "published" || page.priced || page.noPictures || !await pageChat(ctx, ticket)) return null;
     if ((await pageCopies(ctx, pageId)).some(copy => copy.order === picture.order)) return null;
     return await reserveCopy(ctx, { ticketId: page.ticketId, pageId, ...picture });
   },
@@ -77,8 +79,7 @@ async function sharedPage(ctx: QueryCtx, ticket: Doc<"tickets">, pageId: string)
 
 /** What the chat of this Ticket would read of a page once it is shared. Null: nothing. */
 async function pageNewsFor(ctx: QueryCtx, ticket: Doc<"tickets">, page: Doc<"ticketPages">) {
-  // Without a customer the chat hears the status only.
-  const talking = ticket.ownerCustomerId !== undefined ? await newsChat(ctx, ticket) : null;
+  const talking = await pageChat(ctx, ticket);
   if (!talking) return null;
   const chat = { chat: talking.chat.displayNameOverride ?? talking.chat.name, ...(talking.chat.kind === "user" ? { person: true as const } : {}) };
   const ask = (await ticketAsks(ctx, ticket._id)).find(item => item.pageId === page._id);
@@ -123,7 +124,8 @@ export const preparePage = staffMutation({
     const ticket = await requireWritableTicket(ctx, ctx.actor, args.ticketId);
     await requireUsableProject(ctx, ctx.actor, ticket.projectId);
     const page = await sharedPage(ctx, ticket, args.pageId);
-    if (!page) return null;
+    // Only before it goes out: a page shared without pictures stays without them.
+    if (page?.audience !== "staff") return null;
     // Opened again after "without pictures": the choice is made anew.
     if (page.noPictures) await ctx.db.patch(page._id, { noPictures: undefined });
     await ctx.scheduler.runAfter(0, internal.chat_picture_actions.copyPage, { pageId: page._id });
@@ -192,6 +194,7 @@ export const addPhoto = lineStaffAction({
 export const expire = internalJobMutation({
   name: "chat_pictures:expire", args: {},
   handler: async ctx => {
+    if (retentionHeld(process.env)) return 0;
     const rows = await ctx.db.query("chatPictures").withIndex("by_expires", q => q.gt("expiresAt", 0).lte("expiresAt", Date.now())).take(25);
     await takeBack(ctx, rows);
     return rows.length;

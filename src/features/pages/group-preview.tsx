@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MessageCircle } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
 import { Choice } from "@/components/ui/choice";
@@ -10,15 +10,17 @@ const en = {
   price: "“We have a price for you” and Open. No amount, picture or word of the page.",
   questions: "Its questions and an Answer button. No picture.",
   page: (name: string) => `“${name}” and Open.`,
-  withPictures: "With these pictures", making: "Getting the pictures ready…",
+  withPictures: "With these pictures", making: "Getting the pictures ready…", slow: "No pictures yet. If they are not ready, it goes without them.",
 };
 const th: typeof en = {
   reads: chat => `${chat} จะเห็นใน LINE:`,
   price: "“มีราคาให้คุณดูแล้ว” กับปุ่มเปิดดู ไม่มีราคา รูป หรือข้อความในหน้า",
   questions: "คำถามของหน้านี้กับปุ่มตอบ ไม่มีรูป",
   page: name => `“${name}” กับปุ่มเปิดดู`,
-  withPictures: "ส่งรูปเหล่านี้ด้วย", making: "กำลังเตรียมรูป…",
+  withPictures: "ส่งรูปเหล่านี้ด้วย", making: "กำลังเตรียมรูป…", slow: "ยังไม่มีรูป ถ้ารูปไม่พร้อม จะส่งโดยไม่มีรูป",
 };
+/** After this long without any, the copies may not come. */
+const SLOW_MS = 15_000;
 const words = { en, th };
 
 /** What the LINE chat will read, before staff share a page. Nothing shows without a chat. */
@@ -36,6 +38,13 @@ export function GroupPreview({ ticketId, pageId, name, pictures, onPictures }: {
     asked.current = true;
     void prepare({ ticketId, pageId }).catch(() => {});
   }, [missing, prepare, ticketId, pageId]);
+  const waiting = preview?.kind === "page" && preview.pictures > 0 && !preview.thumbs.length;
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
   if (!preview) return null;
   return <div role="group" aria-label={copy.reads(preview.chat)} className="space-y-1.5 border-s-2 border-tone-emerald ps-2.5 text-control">
     <p className="flex items-start gap-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]"><MessageCircle aria-hidden className="mt-px size-3.5 shrink-0" />{copy.reads(preview.chat)}</p>
@@ -43,9 +52,9 @@ export function GroupPreview({ ticketId, pageId, name, pictures, onPictures }: {
     {preview.kind === "page" && preview.pictures > 0 && <>
       {preview.thumbs.length > 0
         ? <div className={pictures ? "flex gap-1.5" : "flex gap-1.5 opacity-30"}>
-          {preview.thumbs.map((thumb, index) => <img key={index} src={thumb} alt="" className="size-16 rounded-md border object-cover object-top" />)}
+          {preview.thumbs.map((thumb, index) => <img key={index} src={thumb} alt="" className="size-16 rounded-md object-cover object-top" />)}
         </div>
-        : <p className="text-xs text-muted-foreground">{copy.making}</p>}
+        : <p role="status" className="text-xs text-muted-foreground">{slow ? copy.slow : copy.making}</p>}
       <Choice checked={pictures} onChange={event => onPictures(event.target.checked)}>{copy.withPictures}</Choice>
     </>}
   </div>;
