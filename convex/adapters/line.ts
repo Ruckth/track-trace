@@ -59,18 +59,23 @@ export function createLine(token: string, transport: typeof fetch = fetch) {
     }
   }
 
-  /** The IDs LINE gave the messages, in their order. Without all of them there is nothing to remember. */
-  async function taken(response: Response): Promise<LineSent> {
-    const body = await response.json().catch(() => null) as { sentMessages?: { id?: unknown }[] } | null;
-    const ids = body?.sentMessages?.flatMap(({ id }) => typeof id === "string" && id.length > 0 && id.length <= 64 ? [id] : []);
-    return ids?.length && ids.length === body!.sentMessages!.length ? { ids } : "accepted";
+  /**
+   * The IDs LINE gave the messages, in their order. LINE took them whatever the body holds, and without exactly
+   * one ID for each there is nothing to remember: it could land on the wrong issue.
+   */
+  async function taken(response: Response, messages: number): Promise<LineSent> {
+    const body = await response.json().catch(() => null) as { sentMessages?: unknown } | null;
+    const sent = body?.sentMessages;
+    if (!Array.isArray(sent) || sent.length !== messages) return "accepted";
+    const ids = (sent as ({ id?: unknown } | null)[]).flatMap(row => typeof row?.id === "string" && row.id.length > 0 && row.id.length <= 64 ? [row.id] : []);
+    return ids.length === messages ? { ids } : "accepted";
   }
 
   /** Whether LINE took the messages. Unknown: it may have, so only a call with a retry key may be made again. */
-  async function deliver(path: "message/reply" | "message/push", body: object, retryKey?: string): Promise<LineSent> {
+  async function deliver(path: "message/reply" | "message/push", body: { messages: LineMessage[] } & ({ to: string } | { replyToken: string }), retryKey?: string): Promise<LineSent> {
     try {
       const response = await send("api.line.me", path, "POST", body, retryKey);
-      if (response.ok || (response.status === 409 && response.headers.has("x-line-accepted-request-id"))) return await taken(response);
+      if (response.ok || (response.status === 409 && response.headers.has("x-line-accepted-request-id"))) return await taken(response, body.messages.length);
       if (response.status === 429) return "limited";
       return response.status >= 500 ? "unknown" : "rejected";
     } catch {

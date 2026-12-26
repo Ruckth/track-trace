@@ -59,7 +59,7 @@ export const lineNewsTables = {
     senderCipher: v.optional(v.string()),
     receivedAt: v.number(), doneAt: v.optional(v.number()),
   }).index("by_bot_event", ["botId", "webhookEventId"])
-    .index("by_bot_unsent", ["botId", "unsent"])
+    .index("by_bot_unsent", ["botId", "lineChatId", "unsent"])
     .index("by_received", ["receivedAt"]),
   // Who tapped. Ticket history names their session, as it does for a Ticket key.
   linePeople: defineTable({

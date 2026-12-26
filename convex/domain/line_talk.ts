@@ -25,7 +25,7 @@ import { LINE_AI_MAX_TEXT_LENGTH, normalizeTriggerText, opaqueLineSenderDigest, 
 import { askNews, asksAboutPrice, issueOf, queueDelivery, statusEvent, talkingChat } from "./line_compose";
 import { chatLink, chatMaySee, lineTalkOn } from "./line_news";
 import { lineNameReader, lineSession } from "./line_people";
-import { sentAbout, type SentAbout } from "./line_sent";
+import { sentAbout, sentIn, type SentAbout } from "./line_sent";
 import { chatTickets, dayOf, storyOf, weekOfChat } from "./line_story";
 import { askedWhen } from "./planned";
 import { isMember } from "./projects";
@@ -119,8 +119,11 @@ const chatOf = (ctx: MutationCtx, botId: Id<"lineBots">, lineChatId: string) =>
 
 /** A reply to a message of the bot in this chat. Words for an issue also need somebody they can be saved for. */
 async function repliesToBot(ctx: MutationCtx, botId: Id<"lineBots">, event: TalkEvent) {
-  const talking = await talkingChat(ctx, await chatOf(ctx, botId, event.lineChatId));
-  if (!talking || event.timestamp < talking.chat.joinedAt) return false;
+  const chat = await chatOf(ctx, botId, event.lineChatId);
+  // Most replies are between two people. This settles those before the bot, its Project and its lifecycle are read.
+  if (!chat || !await sentIn(ctx, chat._id, event.quoted!).first()) return false;
+  const talking = await talkingChat(ctx, chat);
+  if (!talking || event.timestamp < chat.joinedAt) return false;
   const { rows, seen } = await sentAbout(ctx, talking.chat, event.quoted!);
   if (!rows.length) return false;
   // About an issue the chat may not hear of now, it gets no answer and nobody else reads it either.
@@ -189,15 +192,18 @@ async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEv
     const words = held!.words;
     if (words === undefined || Date.now() >= held!.createdAt + REOPEN_MS) return say(texts.closed);
     await ctx.db.patch(held!._id, { words: undefined });
-    if (!tap.open) return say(texts.staysClosed);
+    const done = ticket.status === "done", now = texts[lineStatus(ticket.status)];
+    if (!tap.open) return say(done ? texts.staysClosed : now);
     // An old button cannot speak for a later fix.
-    if (ticket.status === "done" && (await statusEvent(ctx, ticket._id))?._id !== held!.closeEventId) return say(texts.closed);
-    const { person, as } = await act();
-    if (ticket.status === "done") await confirmFixed.handler(as, { ticketId: ticket._id, fixed: false, expectedVersion: ticket.version });
+    if (done && (await statusEvent(ctx, ticket._id))?._id !== held!.closeEventId) return say(texts.closed);
+    // Already open, and the team has asked something since: these words were not written as its answer.
+    if (!done && expectsPlainAnswer(ticket)) return say(now);
+    const tapper = done ? await act() : undefined;
+    if (tapper) await confirmFixed.handler(tapper.as, { ticketId: ticket._id, fixed: false, expectedVersion: ticket.version });
     // Under the name of who wrote the words, which need not be who tapped.
     const { session } = await lineSession(ctx, chat, owner, held!.digest);
-    await addWords({ ...as, session }, ticket._id, words, `line:${event._id}`);
-    return say(texts.keepGoing, person._id);
+    await addWords({ ...ctx, actor: { role: "customer", customerId: owner._id }, session }, ticket._id, words, `line:${event._id}`);
+    return tapper ? say(texts.keepGoing, tapper.person._id) : say(texts.added);
   }
 
   if (tap.kind === "fixed") {
@@ -352,7 +358,7 @@ async function whenAsked(ctx: MutationCtx, talking: Talking, reference: string, 
 /** The words of a reply go on its issue. A closed one is opened again only on a yes. */
 async function addFromReply(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEvents">): Promise<Id<"linePeople"> | undefined> {
   const { chat, bot } = talking, texts = lineTexts[bot.locale], words = event.words!;
-  if (await ctx.db.query("lineTalkEvents").withIndex("by_bot_unsent", q => q.eq("botId", event.botId).eq("unsent", event.messageId!)).first()) return undefined;
+  if (await ctx.db.query("lineTalkEvents").withIndex("by_bot_unsent", q => q.eq("botId", event.botId).eq("lineChatId", event.lineChatId).eq("unsent", event.messageId!)).first()) return undefined;
   const about = await sentAbout(ctx, chat, event.quoted!), limited = await saidEnough(ctx, chat);
   const answers = async (said: Said) => { await queueDelivery(ctx, talking, { ...said, answers: event, spoken: true }); };
   let ticket: Doc<"tickets"> | undefined = about.seen[0];

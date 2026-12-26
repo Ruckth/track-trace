@@ -2,6 +2,8 @@
 import { expect, test, vi, type Mock } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import type { MutationCtx } from "../../convex/_generated/server";
+import { acceptLineTalk } from "../../convex/domain/line_talk";
 import { lineTexts, type LineMessage } from "../../shared/line-messages";
 import { fixtures } from "./identity-harness";
 import { HOUR, lineTalkSetup, MINUTE, MORNING } from "./line-talk-fixture";
@@ -41,7 +43,7 @@ async function setup() {
     } }, eventId, chat);
     return id;
   };
-  const unsend = (messageId: string) => f.receive({ type: "unsend", unsend: { messageId }, replyToken: undefined });
+  const unsend = (messageId: string, chat = "Cgroup") => f.receive({ type: "unsend", unsend: { messageId }, replyToken: undefined, source: source("Usom", chat) }, undefined, chat);
   const saved = async (ticketId: Id<"tickets">) => (await f.t.run(({ db }) => db.query("ticketMessages").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).collect()))
     .filter(row => row.role === "customer").map(row => row.body);
   /** The words of everything the bot has said as an answer, newest last. */
@@ -63,7 +65,25 @@ async function setup() {
     return f.pushed().at(-1)![0];
   };
   const restrict = (id: Id<"tickets">) => f.t.run(({ db }) => db.patch(id, { routingClassification: { restricted: true, reviewed: true } }));
-  return { ...f, ids, quote, unsend, saved, answers, last, counts, news, close, arrive, restrict };
+  /** A page with a price, and the question that belongs to it. */
+  const price = (id: Id<"tickets">, askId: Id<"customerAsks">) => f.t.run(async ({ db }) => {
+    const { projectId } = (await db.get(id))!, { sessionId } = (await db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", id)).first())!;
+    const pageId = await db.insert("ticketPages", {
+      ticketId: id, projectId, requestId: "plan", actorRole: "staff", sessionId: sessionId!, audience: "customer", template: "plan", title: "Plan", priced: true,
+      inputDigest: "plan", entryPath: "index.html", folder: "plan", manifest: [], files: [], totalBytes: 0, state: "published", expiresAt: MORNING, createdAt: MORNING, updatedAt: MORNING,
+    });
+    await db.patch(askId, { pageId });
+  });
+  /** Turns the assistant on for the group, and tells what it has read. */
+  const assistant = async () => {
+    vi.stubEnv("LINE_AI_ENABLED", "true");
+    scan.mockResolvedValue({ intent: "ignore", title: null, description: null, ticketNumber: null, reply: null, evidence: [] });
+    await f.t.action(api.line_ai_settings.testAndSave, { projectId: f.projectId, token: TOKEN.owner, provider: "gemini", apiKey: "synthetic-model-key" });
+    await f.t.mutation(api.line.setAssistantEnabled, { chatId: f.chatId, token: TOKEN.owner, joinedAt: f.joinedAt, enabled: true });
+    await f.wait(MINUTE);
+    return async () => (await f.t.run(({ db }) => db.query("lineAiIntakes").collect())).map(intake => intake.text);
+  };
+  return { ...f, ids, quote, unsend, saved, answers, last, counts, news, close, arrive, restrict, price, assistant };
 }
 
 test("a reply to a message of the bot is a message on the issue, once, under the name of who wrote it", async () => {
@@ -96,14 +116,8 @@ test("a reply answers the team when the team waits for an answer", async () => {
 });
 
 test("a reply to a person’s or another bot’s message is left to whoever reads messages next", async () => {
-  vi.stubEnv("LINE_AI_ENABLED", "true");
-  const f = await setup(), id = await f.create("Printer offline");
-  scan.mockResolvedValue({ intent: "ignore", title: null, description: null, ticketNumber: null, reply: null, evidence: [] });
-  await f.t.action(api.line_ai_settings.testAndSave, { projectId: f.projectId, token: TOKEN.owner, provider: "gemini", apiKey: "synthetic-model-key" });
-  await f.t.mutation(api.line.setAssistantEnabled, { chatId: f.chatId, token: TOKEN.owner, joinedAt: f.joinedAt, enabled: true });
-  await f.wait(MINUTE);
+  const f = await setup(), id = await f.create("Printer offline"), read = await f.assistant();
   const about = await f.news(id);
-  const read = async () => (await f.t.run(({ db }) => db.query("lineAiIntakes").collect())).map(intake => intake.text);
   await f.quote("a-persons-message", "thanks");
   await f.quote("a-persons-message", "the till is broken too", { tag: true });
   expect(await read()).toEqual(["the till is broken too"]);
@@ -124,7 +138,7 @@ test("a reply about an issue the chat may not hear of gets no answer and saves n
   // As if the third message had gone to the other shop’s group.
   await f.t.run(async ({ db }) => {
     const other = (await db.query("lineChats").collect()).find(chat => chat.lineChatId === "Cother")!;
-    for (const row of await db.query("lineSent").withIndex("by_message", q => q.eq("messageId", third)).collect()) await db.patch(row._id, { chatId: other._id });
+    for (const row of (await db.query("lineSent").collect()).filter(row => row.messageId === third)) await db.patch(row._id, { chatId: other._id });
   });
   const before = f.counts();
   for (const quoted of [first, second, third]) {
@@ -289,6 +303,11 @@ test("a withdrawn message is not added", async () => {
   expect(f.last().words).toEqual([`POS-0001 ${texts.closed}`]);
   expect(await f.saved(id)).toEqual([]);
   expect(await f.ticket(id)).toMatchObject({ status: "done" });
+  // One withdrawn in another chat is not this one.
+  const other = await f.create("Till offline"), more = await f.news(other);
+  await f.unsend("theirs", "Cother");
+  await f.quote(more, "Still broken", { messageId: "theirs" });
+  expect(await f.saved(other)).toEqual(["Still broken"]);
 });
 
 test("this week and last week, with what was fixed, what goes on and what waits", async () => {
@@ -400,14 +419,7 @@ test("a story never holds the price, a withdrawn question or a restricted issue"
   const askId = await f.yesNo(id, "OK to start for 8,000 baht?");
   const withdrawn = await f.yesNo(id, "Asked by mistake?");
   await f.t.mutation(api.asks.withdraw, { token: TOKEN.owner, id: withdrawn });
-  await f.t.run(async ({ db }) => {
-    const { projectId } = (await db.get(id))!, { sessionId } = (await db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", id)).first())!;
-    const pageId = await db.insert("ticketPages", {
-      ticketId: id, projectId, requestId: "plan", actorRole: "staff", sessionId: sessionId!, audience: "customer", template: "plan", title: "Plan", priced: true,
-      inputDigest: "plan", entryPath: "index.html", folder: "plan", manifest: [], files: [], totalBytes: 0, state: "published", expiresAt: MORNING, createdAt: MORNING, updatedAt: MORNING,
-    });
-    await db.patch(askId, { pageId });
-  });
+  await f.price(id, askId);
   await f.restrict(hidden);
   await f.say("what happened POS-1");
   expect(f.last().words[0]).toContain(texts.askedSomething);
@@ -503,4 +515,183 @@ test("a stranger who owns the chat now gets nothing saved", async () => {
   await f.quote(about, "what happened?");
   expect(await f.saved(id)).toEqual([]);
   expect(f.counts()).toBe(count);
+});
+
+test("with several messages in one request, each of LINE’s numbers leads to its own issue", async () => {
+  const f = await setup(), printer = await f.create("Printer offline"), logo = await f.create("Logo on receipts");
+  await f.yesNo(logo, "Blue or black?");
+  await f.wait(MINUTE);
+  await f.wait();
+  await f.say("status");
+  expect(f.replied().at(-1)).toHaveLength(2);
+  const [list, question] = f.ids.slice(-2);
+  await f.quote(question, "what happened?");
+  expect(f.last().words[0]).toMatch(/^POS-0002 /);
+  await f.quote(question, "Black, please");
+  await f.quote(list, "Black, please");
+  expect(f.last().words).toEqual([texts.writeNumber]);
+  expect([...await f.saved(printer), ...await f.saved(logo)]).toEqual(["Black, please"]);
+
+  await f.reply(printer, "We ordered a part.");
+  await f.reply(logo, "We are drawing it.");
+  await f.wait(MINUTE);
+  await f.wait();
+  expect(f.pushed().at(-1)!.map(message => message.words.join(" ").match(/POS-\d+/)![0])).toEqual(["POS-0001", "POS-0002"]);
+  const [first, second] = f.ids.slice(-2);
+  await f.quote(first, "About the part");
+  await f.quote(second, "About the drawing");
+  expect(await f.saved(printer)).toEqual(["About the part"]);
+  expect(await f.saved(logo)).toEqual(["Black, please", "About the drawing"]);
+});
+
+test("a push tried again after silence keeps the numbers LINE gives with its “already accepted”", async () => {
+  const f = await setup(), id = await f.create("Printer offline");
+  const { createLine } = await vi.importActual<typeof import("../../convex/adapters/line")>("../../convex/adapters/line");
+  const keys: (string | null)[] = [];
+  const transport: typeof fetch = async (_url, init) => {
+    keys.push(new Headers(init?.headers).get("X-Line-Retry-Key"));
+    if (keys.length === 1) throw new Error("no answer");
+    return Response.json({ sentMessages: [{ id: "after-silence" }] }, { status: 409, headers: { "x-line-accepted-request-id": "first" } });
+  };
+  (line.pushMessages as Mock).mockImplementation((to: string, messages: LineMessage[], key: string) => createLine("test-token", transport).pushMessages(to, messages, key));
+  await f.reply(id, "We are looking at it.");
+  for (let step = 0; step < 2; step++) {
+    await f.wait(MINUTE);
+    await f.wait();
+  }
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).toBe(keys[0]);
+  await f.quote("after-silence", "Still broken");
+  expect(await f.saved(id)).toEqual(["Still broken"]);
+});
+
+test("a tap on an issue that is open again opens nothing and answers no newer question", async () => {
+  const f = await setup();
+  const asked = async (title: string) => {
+    const id = await f.create(title);
+    await f.close(id);
+    await f.arrive();
+    await f.quote(f.ids.at(-1)!, "It stopped again");
+    const { taps } = f.last();
+    await f.status(id, "in_progress");
+    return { id, taps };
+  };
+  const opened = async (id: Id<"tickets">) => (await f.t.run(({ db }) => db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", id)).collect())).length;
+
+  const plain = await asked("Printer offline"), changes = await opened(plain.id);
+  await f.tap(plain.taps[texts.openYes]);
+  expect(f.last().words).toEqual([`POS-0001 ${texts.added}`]);
+  expect(await f.saved(plain.id)).toEqual(["It stopped again"]);
+  expect(await opened(plain.id)).toBe(changes);
+  expect((await f.ticket(plain.id)).latestReply).not.toHaveProperty("answeredCustomerRequest");
+
+  const questioned = await asked("Dates are wrong");
+  await f.reply(questioned.id, "Which till is it?", { requestReply: true, expectedVersion: (await f.ticket(questioned.id)).version });
+  await f.tap(questioned.taps[texts.openYes]);
+  expect(f.last().words).toEqual([`POS-0002 ${texts.waiting}`]);
+  expect(await f.saved(questioned.id)).toEqual([]);
+  expect((await f.ticket(questioned.id)).latestReply).toMatchObject({ role: "staff", awaitingCustomer: true });
+
+  const no = await asked("Till offline");
+  await f.tap(no.taps[texts.openNo]);
+  expect(f.last().words).toEqual([`POS-0003 ${texts.working}`]);
+  expect(await f.saved(no.id)).toEqual([]);
+});
+
+test("two people tapping yes open it once and save the words once", async () => {
+  const f = await setup(), id = await f.create("Printer offline");
+  await f.close(id);
+  await f.arrive();
+  await f.quote(f.ids.at(-1)!, "It stopped again");
+  const { taps } = f.last();
+  await f.tap(taps[texts.openYes], "Usom");
+  await f.tap(taps[texts.openYes], "Unok");
+  expect(f.answers().slice(-2)).toEqual([`POS-0001 ${texts.keepGoing}`, `POS-0001 ${texts.closed}`]);
+  expect(await f.saved(id)).toEqual(["It stopped again"]);
+  const events = await f.t.run(({ db }) => db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", id)).collect());
+  expect(events.filter(event => event.before?.status === "done" && event.after?.status === "in_progress")).toHaveLength(1);
+});
+
+test("a day later a tap opens nothing, also before the words are erased", async () => {
+  const f = await setup(), id = await f.create("Printer offline");
+  await f.close(id);
+  await f.arrive();
+  await f.quote(f.ids.at(-1)!, "Broken at night");
+  const { taps } = f.last();
+  vi.setSystemTime(Date.now() + DAY);
+  expect((await f.t.run(({ db }) => db.query("lineReopens").collect())).map(row => row.words)).toEqual(["Broken at night"]);
+  await f.tap(taps[texts.openYes]);
+  expect(f.last().words).toEqual([`POS-0001 ${texts.closed}`]);
+  expect(await f.ticket(id)).toMatchObject({ status: "done" });
+  expect(await f.saved(id)).toEqual([]);
+});
+
+test("a week starts on Monday at midnight in Bangkok, also over the new year", async () => {
+  const f = await setup(), sunday = await f.create("Sunday night"), monday = await f.create("Monday midnight");
+  const closeAt = async (at: number, id: Id<"tickets">) => {
+    vi.setSystemTime(at);
+    await f.close(id);
+  };
+  const told = async (request: string) => {
+    await f.say(request);
+    return f.last().words[0];
+  };
+  const fixed = (heading: string, ...issues: string[]) => `${heading}\n\n${[texts.done, ...issues].join("\n")}`;
+  // Sunday 23:59 and Monday 00:00 in Bangkok.
+  await closeAt(Date.UTC(2026, 10, 22, 16, 59), sunday);
+  await closeAt(Date.UTC(2026, 10, 22, 17), monday);
+  expect(await told("this week")).toBe(fixed("This week, 23–29 Nov", "POS-0002 Monday midnight"));
+  expect(await told("last week")).toBe(fixed("Last week, 16–22 Nov", "POS-0001 Sunday night"));
+
+  const before = await f.create("Before the week"), first = await f.create("First minute"), final = await f.create("Last minute");
+  await closeAt(Date.UTC(2026, 11, 27, 16, 59), before);
+  await closeAt(Date.UTC(2026, 11, 27, 17), first);
+  await closeAt(Date.UTC(2027, 0, 3, 16, 59), final);
+  const newYear = ["POS-0005 Last minute", "POS-0004 First minute"];
+  expect(await told("this week")).toBe(fixed("This week, 28 Dec – 3 Jan", ...newYear));
+  vi.setSystemTime(Date.UTC(2027, 0, 3, 17));
+  expect(await told("last week")).toBe(fixed("Last week, 28 Dec – 3 Jan", ...newYear));
+});
+
+test("a week shows no word of a priced page and nothing of a restricted issue", async () => {
+  const f = await setup(), id = await f.create("Pay by QR"), hidden = await f.create("Wages are wrong");
+  await f.price(id, await f.yesNo(id, "OK to start for 8,000 baht?"));
+  await f.close(hidden, { problem: "Salaries were short.", changed: "The salary table is right now." });
+  await f.restrict(hidden);
+  await f.say("this week");
+  const [week, question] = f.replied().at(-1)!;
+  expect(week.words[0]).toContain(`${texts.waiting}\nPOS-0001 Pay by QR`);
+  expect(question.words.join(" ")).toContain(texts.questions(1));
+  expect(JSON.stringify((line.replyMessages as Mock).mock.calls.map(([, messages]) => messages))).not.toMatch(/8,000|baht|Wages|salar|POS-0002/i);
+});
+
+test("a reply about a restricted or archived issue is read by nobody, the assistant neither", async () => {
+  const f = await setup(), restricted = await f.create("Wages are wrong"), archived = await f.create("Old printer"), read = await f.assistant();
+  const numbers = [await f.news(restricted), await f.news(archived)];
+  await f.restrict(restricted);
+  await f.t.mutation(api.tickets.archiveTicket, { token: TOKEN.owner, id: archived, expectedVersion: (await f.ticket(archived)).version });
+  for (const quoted of numbers) {
+    await f.quote(quoted, "Still broken");
+    await f.quote(quoted, "Still broken", { tag: true });
+  }
+  expect(await read()).toEqual([]);
+  // The assistant is on, and reads what is not the bot’s.
+  await f.quote("a-persons-message", "the till is broken too", { tag: true });
+  expect(await read()).toEqual(["the till is broken too"]);
+});
+
+test("a reply between two people is settled before the bot, its Project and its lifecycle are read", async () => {
+  const f = await setup(), read: string[] = [];
+  await f.t.run(async ctx => {
+    // Notes the table of every query, and every other use of the database.
+    const db = new Proxy(ctx.db, { get: (target, key) => (...args: unknown[]) => {
+      read.push(key === "query" ? String(args[0]) : String(key));
+      return (Reflect.get(target, key) as (...args: unknown[]) => unknown).apply(target, args);
+    } });
+    const taken = await acceptLineTalk({ ...ctx, db } as unknown as MutationCtx, f.botId, [
+      { webhookEventId: "between", lineChatId: "Cgroup", timestamp: Date.now(), messageId: "m", quoted: "a-persons-message", words: "thanks", ifOurs: true },
+    ]);
+    expect(taken.size).toBe(0);
+  });
+  expect(read).toEqual(["lineTalkEvents", "lineChats", "lineSent"]);
 });

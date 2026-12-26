@@ -10,7 +10,7 @@ export const lineStoryTables = {
     ...enrollment, messageId: v.string(), ticketId: v.id("tickets"), sentAt: v.number(),
     // A reply to this message was already asked to name the issue.
     hinted: v.optional(v.boolean()),
-  }).index("by_message", ["messageId"])
+  }).index("by_message", ["chatId", "messageId"])
     .index("by_ticket", ["ticketId"])
     .index("by_sent", ["sentAt"]),
   // Words added to a closed issue, while the chat is asked whether to open it again.

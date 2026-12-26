@@ -15,14 +15,16 @@ export async function recordSent(ctx: MutationCtx, chat: { chatId: Id<"lineChats
   }
 }
 
+export const sentIn = (ctx: MutationCtx, chatId: Id<"lineChats">, messageId: string) =>
+  ctx.db.query("lineSent").withIndex("by_message", q => q.eq("chatId", chatId).eq("messageId", messageId));
+
 /**
  * A message of the bot in this chat since it joined this time. `rows` is empty when it is not one, or was
  * about no issue. `seen` leaves out the issues this chat may no longer hear about.
  */
 export async function sentAbout(ctx: MutationCtx, chat: Doc<"lineChats">, messageId: string) {
   // A week names at most thirty issues.
-  const rows = (await ctx.db.query("lineSent").withIndex("by_message", q => q.eq("messageId", messageId)).take(40))
-    .filter(row => row.chatId === chat._id && row.joinedAt === chat.joinedAt);
+  const rows = (await sentIn(ctx, chat._id, messageId).take(40)).filter(row => row.joinedAt === chat.joinedAt);
   const seen: Doc<"tickets">[] = [];
   for (const { ticketId } of rows) {
     const ticket = await ctx.db.get(ticketId);

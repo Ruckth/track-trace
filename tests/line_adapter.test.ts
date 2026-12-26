@@ -85,10 +85,17 @@ test("the IDs LINE gives the messages come back, in order, or not at all", async
     // Without every ID there is nothing to tell which message is which.
     Response.json({ sentMessages: [{ id: "461230966842064897" }, {}] }), Response.json({}),
   ];
+  // An accepted answer stays accepted whatever it holds, and IDs that are not one for each message are none.
+  const odd = [{ sentMessages: {} }, { sentMessages: [null, null] }, { sentMessages: "two" }, { sentMessages: [{ id: "1" }] },
+    { sentMessages: [{ id: "1" }, { id: "2" }, { id: "3" }] }, null, "taken"];
   const line = createLine("test-token", async () => responses.shift()!);
   const ids = { ids: ["461230966842064897", "461230966842064898"] };
   assert.deepEqual(await line.replyMessages("token", messages), ids);
   assert.deepEqual(await line.pushMessages("group-id", messages, "key"), ids);
   assert.equal(await line.pushMessages("group-id", messages, "key"), "accepted");
   assert.equal(await line.replyMessages("token", messages), "accepted");
+  for (const body of odd) {
+    responses.push(Response.json(body));
+    assert.equal(await line.pushMessages("group-id", messages, "key"), "accepted", JSON.stringify(body));
+  }
 });
