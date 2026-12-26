@@ -8,6 +8,7 @@ import { useConvex, useMutation, useQuery } from "convex/react";
 import { usePaginatedQuery } from "./adapters/early-pages";
 import { customerQueuePageArgs, type CustomerQueueGroup } from "./customer-queue";
 import { staffListReads } from "./list-reads";
+import { useLastSeen } from "@/lib/last-seen";
 import { isTicketSearchWithinLimits } from "../../../shared/ticket-contracts";
 
 /** Browser mutation transport. Operations and rendering never construct clients. */
@@ -69,6 +70,11 @@ export function useTicketActivity(id: Id<"tickets"> | null) {
   return { ticketActivity, annotationActivity, mediaEnabled };
 }
 
+/** Enough for the screens a customer sees when coming back. */
+const KEPT_ROWS = 20;
+/** Everything that waits for the customer is loaded and kept, so it can be sorted by needed-by day. */
+const WAITING_BOUND = 100;
+
 export function useCustomerTickets(projectId: Id<"projects"> | undefined, group: CustomerQueueGroup, enabled = true) {
   const page = usePaginatedQuery(api.tickets.pageTickets, customerQueuePageArgs(projectId, group, enabled), { initialNumItems: 20 });
   // If a rollout compatibility scan crosses only nonmatching unbackfilled rows
@@ -77,11 +83,21 @@ export function useCustomerTickets(projectId: Id<"projects"> | undefined, group:
   // non-empty sparse groups return matches on the first page.
   const scanning = page.results.length === 0
     && (page.status === "CanLoadMore" || page.status === "LoadingMore");
-  const { loadMore, status } = page;
+  const { loadMore, status, results } = page;
+  const waiting = status === "LoadingFirstPage", more = status !== "Exhausted";
+  const unsorted = group === "waiting" && more && results.length < WAITING_BOUND;
   useEffect(() => {
-    if (scanning && status === "CanLoadMore") loadMore(20);
-  }, [scanning, status, loadMore]);
-  return { ...page, scanning };
+    if ((scanning || unsorted) && status === "CanLoadMore") loadMore(20);
+  }, [scanning, unsorted, status, loadMore]);
+  const answer = useMemo(() => waiting || scanning || unsorted ? undefined
+    : { rows: group === "waiting" ? results : results.slice(0, KEPT_ROWS), more }, [waiting, scanning, unsorted, group, results, more]);
+  const last = useLastSeen(projectId && enabled ? `tickets.${projectId}.${group}` : undefined, answer);
+  // The rows from before this visit, with nothing more to load until the server has answered.
+  // A part of what waits would put another issue first for a moment, so it does not replace the whole.
+  if (last && (waiting || (unsorted && last.rows.length > results.length))) {
+    return { ...page, results: last.rows, status: last.more ? "LoadingMore" as const : "Exhausted" as const, scanning: false, fromBefore: true };
+  }
+  return { ...page, scanning, fromBefore: false };
 }
 
 /** Every issue of the Project, whatever its state. */

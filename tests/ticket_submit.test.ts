@@ -5,10 +5,12 @@ import { submitTicketDraft } from "../src/lib/ticket-submit";
 import { ConvexError } from "convex/values";
 import { UploadThingError } from "uploadthing/server";
 
-test("a ticket without media keeps idempotency but skips UploadThing", async () => {
-  const intentId = "intent-without-media" as Id<"uploadIntents">;
-  let uploadCalled = false;
-  let intentFiles: Array<{ name: string; size: number; type: string }> | undefined;
+/** One photo that is already uploaded, for what happens around its intent. */
+const photo = new File(["image"], "fixture.png", { type: "image/png" });
+const recorded = { key: "recorded-key", name: photo.name, size: photo.size, type: photo.type, url: "https://fixture.invalid/image.png" };
+const photos = [{ id: "pending", file: photo, previewUrl: "blob:fake", isVideo: false }];
+
+test("a ticket without media keeps idempotency and goes out in one call, without asking to upload", async () => {
   let createdMediaLength = -1;
   const phases: string[] = [];
   const ticketId = "text-only-ticket" as Id<"tickets">;
@@ -16,21 +18,15 @@ test("a ticket without media keeps idempotency but skips UploadThing", async () 
   const confirmed = await submitTicketDraft(
     {
       token: "session-token",
-      createUploadIntent: async (args) => {
-        intentFiles = args.files;
-        return { intentId, secret: "s".repeat(48), uploadedFiles: [] };
-      },
-      uploadMedia: async () => {
-        uploadCalled = true;
-        return [];
-      },
+      mediaEnabled: true,
+      createUploadIntent: async () => assert.fail("Nothing to upload"),
+      uploadMedia: async () => assert.fail("Nothing to upload"),
       onProgress: () => phases.push("uploading"),
       onSaving: () => phases.push("saving"),
       createTicket: async (args) => {
         phases.push("create");
         createdMediaLength = args.media.length;
-        assert.equal(args.uploadIntentId, intentId);
-        assert.equal(args.uploadIntentSecret, "s".repeat(48));
+        assert.equal("uploadIntentId" in args, false);
         assert.equal(args.requestId, "draft-idempotency-key");
         return ticketId;
       },
@@ -44,8 +40,6 @@ test("a ticket without media keeps idempotency but skips UploadThing", async () 
     },
   );
 
-  assert.deepEqual(intentFiles, []);
-  assert.equal(uploadCalled, false);
   assert.equal(createdMediaLength, 0);
   assert.deepEqual(phases, ["saving", "create"]);
   assert.equal(confirmed, ticketId);
@@ -56,7 +50,7 @@ test("an attached intent still validates the original create request through its
   let uploaded = false;
   await assert.rejects(submitTicketDraft({
     token: "session-token",
-    createUploadIntent: async () => ({ intentId: "attached-intent" as Id<"uploadIntents">, secret: "secret", uploadedFiles: [], ticketId: "existing-ticket" as Id<"tickets"> }),
+    createUploadIntent: async () => ({ intentId: "attached-intent" as Id<"uploadIntents">, secret: "secret", uploadedFiles: [recorded], ticketId: "existing-ticket" as Id<"tickets"> }),
     uploadMedia: async () => { uploaded = true; return []; },
     createTicket: async args => {
       checked = true;
@@ -64,7 +58,7 @@ test("an attached intent still validates the original create request through its
       assert.equal(args.title, "Changed draft");
       throw new ConvexError({ code: "REQUEST_ID_CONFLICT" });
     },
-  }, { title: "Changed draft", description: "", items: [], annotations: [], idempotencyKey: "original-request-id" }), /REQUEST_ID_CONFLICT/);
+  }, { title: "Changed draft", description: "", items: photos, annotations: [], idempotencyKey: "original-request-id" }), /REQUEST_ID_CONFLICT/);
   assert.equal(checked, true);
   assert.equal(uploaded, false);
 });
@@ -91,12 +85,12 @@ test("browser reconciles a lost create response with identical input and never c
       const calls: unknown[] = [];
       const submit = submitTicketDraft({
         token: "session",
-        createUploadIntent: async () => ({ intentId: "intent" as Id<"uploadIntents">, secret: "secret", uploadedFiles: [] }),
+        createUploadIntent: async () => ({ intentId: "intent" as Id<"uploadIntents">, secret: "secret", uploadedFiles: [recorded] }),
         createTicket: async args => {
           calls.push(args);
           if (unresolved || calls.length === 1) throw new Error("Response lost");
         },
-      }, { title: "Ticket", description: "", items: [], annotations: [], idempotencyKey: "original-request-id" });
+      }, { title: "Ticket", description: "", items: photos, annotations: [], idempotencyKey: "original-request-id" });
       if (unresolved) await assert.rejects(submit, /UPLOAD_WRITE_UNKNOWN/);
       else await submit;
       assert.equal(calls.length, 2);
@@ -118,10 +112,10 @@ test("definitive browser rejection queues guarded cleanup and a request conflict
   try {
     await assert.rejects(submitTicketDraft({
       token: "session",
-      createUploadIntent: async () => ({ intentId: "intent" as Id<"uploadIntents">, secret: "secret", uploadedFiles: [] }),
+      createUploadIntent: async () => ({ intentId: "intent" as Id<"uploadIntents">, secret: "secret", uploadedFiles: [recorded] }),
       createTicket: async () => { throw new ConvexError({ code: "REQUEST_ID_CONFLICT" }); },
       onRequestConflict: () => { conflicts++; },
-    }, { title: "Ticket", description: "", items: [], annotations: [], idempotencyKey: "original-request-id" }), /REQUEST_ID_CONFLICT/);
+    }, { title: "Ticket", description: "", items: photos, annotations: [], idempotencyKey: "original-request-id" }), /REQUEST_ID_CONFLICT/);
     assert.equal(conflicts, 1);
     assert.equal(cancellations, 1);
   } finally { globalThis.fetch = originalFetch; }
@@ -180,9 +174,9 @@ test("a rejected reconciliation after response loss still never authorizes brows
   try {
     await assert.rejects(submitTicketDraft({
       token: "session",
-      createUploadIntent: async () => ({ intentId: "intent" as Id<"uploadIntents">, secret: "secret", uploadedFiles: [] }),
+      createUploadIntent: async () => ({ intentId: "intent" as Id<"uploadIntents">, secret: "secret", uploadedFiles: [recorded] }),
       createTicket: async () => { throw new Error(++attempts === 1 ? "Response lost" : "SESSION_EXPIRED"); },
-    }, { title: "Ticket", description: "", items: [], annotations: [], idempotencyKey: "original-request-id" }), /UPLOAD_WRITE_UNKNOWN/);
+    }, { title: "Ticket", description: "", items: photos, annotations: [], idempotencyKey: "original-request-id" }), /UPLOAD_WRITE_UNKNOWN/);
     assert.equal(attempts, 2);
     assert.equal(cancellations, 0);
   } finally { globalThis.fetch = originalFetch; }
@@ -222,9 +216,9 @@ test("abort during an unknown create never cancels the intent or renews the rece
   try {
     await assert.rejects(submitTicketDraft({
       token: "token", signal: controller.signal, onRequestConflict: () => { renewed++; },
-      createUploadIntent: async () => ({ intentId: "intent" as Id<"uploadIntents">, secret: "secret", uploadedFiles: [] }),
+      createUploadIntent: async () => ({ intentId: "intent" as Id<"uploadIntents">, secret: "secret", uploadedFiles: [recorded] }),
       createTicket: async () => { controller.abort(); throw new Error("response lost"); },
-    }, { title: "Ticket", description: "", items: [], annotations: [], idempotencyKey: "keep-key" }), /UPLOAD_WRITE_UNKNOWN/);
+    }, { title: "Ticket", description: "", items: photos, annotations: [], idempotencyKey: "keep-key" }), /UPLOAD_WRITE_UNKNOWN/);
     assert.equal(cancelled, 0);
     assert.equal(renewed, 0);
   } finally { globalThis.fetch = originalFetch; }
@@ -239,9 +233,9 @@ test("an abort before create renews the draft key even when its cancellation is 
   try {
     await assert.rejects(submitTicketDraft({
       token: "token", signal: controller.signal, onRequestConflict: () => { renewed++; }, onCleanupError: () => { reported++; },
-      createUploadIntent: async () => { controller.abort(); return { intentId: "intent" as Id<"uploadIntents">, secret: "secret", uploadedFiles: [] }; },
+      createUploadIntent: async () => { controller.abort(); return { intentId: "intent" as Id<"uploadIntents">, secret: "secret", uploadedFiles: [recorded] }; },
       createTicket: async () => { assert.fail("Cancelled before create"); },
-    }, { title: "Ticket", description: "", items: [], annotations: [], idempotencyKey: "keep-key" }), { name: "AbortError" });
+    }, { title: "Ticket", description: "", items: photos, annotations: [], idempotencyKey: "keep-key" }), { name: "AbortError" });
     // No create was sent under the old key, so no Ticket can exist for it.
     assert.equal(renewed, 1);
     assert.equal(reported, 1);
@@ -262,10 +256,10 @@ test("aborting a reconciliation before create preserves the earlier uncertain re
       onRequestConflict: () => { renewals++; },
       createUploadIntent: async () => {
         controller.abort();
-        return { intentId: "intent" as Id<"uploadIntents">, secret: "secret", uploadedFiles: [] };
+        return { intentId: "intent" as Id<"uploadIntents">, secret: "secret", uploadedFiles: [recorded] };
       },
       createTicket: async () => { assert.fail("Cancelled before create"); },
-    }, { title: "Ticket", description: "", items: [], annotations: [], idempotencyKey: "original-request-id" }), { name: "AbortError" });
+    }, { title: "Ticket", description: "", items: photos, annotations: [], idempotencyKey: "original-request-id" }), { name: "AbortError" });
     assert.equal(cancellations, 0);
     assert.equal(renewals, 0);
   } finally { globalThis.fetch = originalFetch; }
@@ -279,7 +273,7 @@ test("an authorization failure during receipt reconciliation preserves the reque
     onRequestConflict: () => { renewals++; },
     createUploadIntent: async () => { throw new ConvexError({ code: "SESSION_EXPIRED" }); },
     createTicket: async () => { assert.fail("Authorization failed before create"); },
-  }, { title: "Ticket", description: "", items: [], annotations: [], idempotencyKey: "original-request-id" }), /SESSION_EXPIRED/);
+  }, { title: "Ticket", description: "", items: photos, annotations: [], idempotencyKey: "original-request-id" }), /SESSION_EXPIRED/);
   assert.equal(renewals, 0);
 });
 

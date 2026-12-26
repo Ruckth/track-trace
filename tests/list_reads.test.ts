@@ -35,6 +35,7 @@ test("a customer address asks for the three home groups", () => {
 test("a linked Ticket is asked for only in the Project its link names", () => {
   assert.deepEqual(read("/staff", "?project=app&ticket=APP-0001")?.ticket, { projectId: app, ticket: "APP-0001" });
   assert.deepEqual(read("/customer/", "?ticket=v57abc&ask=k57")?.ticket, { projectId: pos, ticket: "v57abc" });
+  assert.deepEqual([read("/customer", "?ticket=v57abc&ask=k57")?.ask, read("/customer", "?ask=k57")?.ask], ["k57", undefined]);
   // An unknown Project falls back to the first one, without the Ticket.
   assert.deepEqual(read("/staff", "?project=GONE&ticket=GONE-0001"), { ...read("/staff"), ticket: null });
   assert.equal(read("/staff", "?ticket=not%20an%20id")?.ticket, null);

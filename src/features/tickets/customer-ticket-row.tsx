@@ -8,7 +8,6 @@ import { Check, Images, MapPin } from "lucide-react";
 import type { TicketSummary } from "../../../shared/ticket-contracts";
 import { answerWords, useQuestionCopy } from "@/features/questions/question-copy";
 import { localizeAnswerSummary } from "../../../shared/customer-asks";
-import { cn } from "@/lib/utils";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { customerTicketState, expectsPlainAnswer } from "../../../shared/ticket-state";
 
@@ -25,12 +24,10 @@ export const customerStateKeys = {
  * One customer Ticket in the private feed: title, one line of the latest
  * message, its state in words, then who owes the next step and when it last moved.
  */
-export function CustomerTicketRow({ item, selected, unread, unreadShown = true, stateShown = false, onSelect }: {
+export function CustomerTicketRow({ item, selected, unread, stateShown = false, onSelect }: {
   item: TicketSummary;
   /** Why it is unread, in words. */
   unread?: string;
-  /** Off where the heading says the same: the dot stays. */
-  unreadShown?: boolean;
   /** The heading above already names the state. */
   stateShown?: boolean;
   selected: boolean;
@@ -62,7 +59,7 @@ export function CustomerTicketRow({ item, selected, unread, unreadShown = true, 
     trailing={youReplied && <Chip id={replyStateId} tone="emerald" icon={Check} className="shrink-0">{t("customerQueueYouReplied")}</Chip>}
     facts={<>
       {unread && <span id={unreadId} data-unread className="inline-flex items-center gap-1 font-semibold text-primary">
-        <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" /><span className={cn(!unreadShown && "sr-only")}>{unread}</span>
+        <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" />{unread}
       </span>}
       {item.openedByStaff && <span>{t("threadTeam")}</span>}
       {item.mediaCount > 0 && <span className="inline-flex items-center gap-1 tabular-nums">

@@ -1,23 +1,37 @@
+import { useEffect } from "react";
 import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useAuthActions, useAuthToken } from "@convex-dev/auth/react";
 import { useOauth } from "@convex-dev/auth/methods/oauth/react";
 import { useOauthSignIn } from "@convex-dev/auth/methods/oauth/react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
+import { forgetLastSeen, useLastSeen } from "@/lib/last-seen";
+import { isCustomerPath, isWorkspacePath } from "./workspace-plan";
 
 type TokenResult = { status: "complete"; tokens: { accessToken: string; refreshToken: string; refreshTokenExpiresAt: number; userId: string } }
   | { status: "error"; userError: { error: string; retryAfterMs?: number } };
 
+/** Only customers get their last screen back; it holds nothing for staff. */
+const onCustomerPage = (name: string) => isCustomerPath(window.location.pathname) && isWorkspacePath(window.location.pathname) ? name : undefined;
+
 /**
  * The live session's principal, or null when signed out, stale or disabled.
  * Without a saved session the server can only answer null, so a visitor sees
- * the sign-in form without waiting for it.
+ * the sign-in form without waiting for it. A customer who comes back is who
+ * they were a moment ago until the server says otherwise: that opens only what
+ * this tab showed last, and every read and change is still checked there.
  */
 export function useViewer() {
   const viewer = useQuery(api.identity.viewer, {});
   const { isLoading } = useConvexAuth();
   const token = useAuthToken();
-  return viewer === undefined && !isLoading && token === null ? null : viewer;
+  // Queries wait for the token once it is read, so nothing is asked without it.
+  const last = useLastSeen(token === null ? undefined : onCustomerPage("viewer"),
+    viewer?.kind === "customer" && !viewer.recoveryEnrollmentRequired ? viewer : undefined);
+  const ended = viewer !== undefined && (viewer?.kind !== "customer" || viewer.recoveryEnrollmentRequired);
+  useEffect(() => { if (ended) forgetLastSeen(); }, [ended]);
+  if (viewer !== undefined) return viewer;
+  return !isLoading && token === null ? null : last;
 }
 
 export function useSessionActions() {
@@ -97,7 +111,7 @@ export function useTeamAdministration(open: boolean) {
   };
 }
 
-export function useProjects() { return useQuery(api.projects.listProjects, {}); }
+export function useProjects() { return useLastSeen(onCustomerPage("projects"), useQuery(api.projects.listProjects, {})); }
 export function useCreateProject() { return useMutation(api.projects.createProject); }
 export function useProjectMembers(projectId: Id<"projects">, open: boolean, owner: boolean) {
   return {

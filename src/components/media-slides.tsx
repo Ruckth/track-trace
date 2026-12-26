@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import { mediaUxCopy } from "@/lib/media-ux-copy";
+import { smallPictureUrl } from "@/lib/small-picture";
 import { formatClock, type Annotation, type MediaItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AlertCircle, RotateCcw } from "lucide-react";
@@ -27,6 +28,8 @@ type SlideProps = {
   savedTime?: number;
   onTimeChange?: (key: string, time: number) => void;
   onLoadErrorChange?: (key: string, failed: boolean) => void;
+  /** The photo is on screen, so the line is free for the next one. */
+  onShown?: () => void;
   annotations: Annotation[];
   annotateMode: boolean;
   movingPin?: PinPosition;
@@ -207,10 +210,19 @@ function MediaLoadFallback({ name, onRetry }: { name: string; onRetry: () => voi
   );
 }
 
+/** The small copy the lists already have, in the photo's place until the photo itself arrives. */
+function PhotoAhead({ url }: { url: string }) {
+  const small = smallPictureUrl(url);
+  const [failed, setFailed] = useState(false);
+  if (small === url || failed) return null;
+  return <img aria-hidden alt="" src={small} onError={() => setFailed(true)} className="pointer-events-none absolute inset-2 h-[calc(100%-1rem)] w-[calc(100%-1rem)] select-none object-contain blur-[2px]" />;
+}
+
 export function ImageSlide({
   item,
   index,
   onLoadErrorChange,
+  onShown,
   annotations,
   annotateMode,
   movingPin,
@@ -225,6 +237,7 @@ export function ImageSlide({
 }: SlideProps) {
   const { t } = useI18n();
   const { failed, retryKey, retry, onLoaded, onFailed } = useMediaLoad(item, onLoadErrorChange);
+  const [shownUrl, setShownUrl] = useState<string>();
   const effectiveAnnotate = annotateMode && !failed;
   const placement = usePinPosition<HTMLImageElement>(effectiveAnnotate, movingPin);
   const photoArea = useRef<HTMLDivElement>(null);
@@ -246,10 +259,11 @@ export function ImageSlide({
       <div
         ref={photoArea}
         className={cn(
-          "flex h-[42vh] items-center justify-center p-2 sm:h-[48vh]",
+          "relative flex h-[42vh] items-center justify-center p-2 sm:h-[48vh]",
           workspace && "max-sm:min-h-0 max-sm:flex-1",
         )}
       >
+        {!failed && shownUrl !== item.url && <PhotoAhead key={item.url} url={item.url} />}
         {failed ? (
           <MediaLoadFallback name={item.name} onRetry={retry} />
         ) : (
@@ -266,7 +280,11 @@ export function ImageSlide({
               tabIndex={effectiveAnnotate ? 0 : undefined}
               onFocus={effectiveAnnotate ? placement.onFocus : undefined}
               onBlur={effectiveAnnotate ? placement.onBlur : undefined}
-              onLoad={onLoaded}
+              onLoad={() => {
+                setShownUrl(item.url);
+                onLoaded();
+                onShown?.();
+              }}
               onError={onFailed}
               onKeyDown={(event) => {
                 if (effectiveAnnotate) {

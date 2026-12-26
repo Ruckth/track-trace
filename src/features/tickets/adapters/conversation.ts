@@ -1,13 +1,41 @@
+import { useMemo } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { usePaginatedQuery } from "./early-pages";
+import type { OptimisticLocalStore } from "convex/browser";
+import type { FunctionArgs } from "convex/server";
+import { FIRST_MESSAGES, usePaginatedQuery } from "./early-pages";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 
 export const useSendMessage = () => useMutation(api.conversations.send);
 
-export function useConversation(id: Id<"tickets">, enabled: boolean) {
-  const messages = usePaginatedQuery(api.conversations.page, enabled ? { id } : "skip", { initialNumItems: 10 });
-  const send = useSendMessage();
+const SENDING = "sending:";
+/** A customer's own message that the server has not confirmed yet. */
+export const isSending = (message: { _id: string }) => message._id.startsWith(SENDING);
+
+/**
+ * Shows a customer's message in the thread while it is still on its way. Convex
+ * swaps it for the saved one in the same moment, and takes it back when sending
+ * fails: the words are still in the reply box then. Files are uploaded first and
+ * have a progress bar of their own.
+ */
+export function showSending(store: Pick<OptimisticLocalStore, "getAllQueries" | "setQuery">, sent: FunctionArgs<typeof api.conversations.send>) {
+  if (sent.media?.length) return;
+  const pages = store.getAllQueries(api.conversations.page).filter(({ args, value }) => args.id === sent.id && value);
+  const quoted = sent.inReplyTo ? pages.flatMap(({ value }) => value!.page).find(message => message._id === sent.inReplyTo) : undefined;
+  for (const { args, value } of pages) {
+    if (args.paginationOpts.cursor !== null || !value) continue;
+    store.setQuery(api.conversations.page, args, { ...value, page: [{
+      _id: (SENDING + sent.requestId) as Id<"ticketMessages">, _creationTime: Date.now(), role: "customer", body: sent.body.trim(), media: [],
+      ...(quoted ? { inReplyTo: quoted._id, quote: { id: quoted._id, role: quoted.role, body: quoted.body, ...(quoted.link ? { link: quoted.link } : {}), ...(quoted.media.length ? { hasMedia: true } : {}) } } : {}),
+      ...(sent.link?.kind === "external" ? { link: sent.link } : {}),
+    }, ...value.page] });
+  }
+}
+
+export function useConversation(id: Id<"tickets">, role: "staff" | "customer") {
+  const messages = usePaginatedQuery(api.conversations.page, { id }, { initialNumItems: FIRST_MESSAGES });
+  const plain = useSendMessage();
+  const send = useMemo(() => role === "customer" ? plain.withOptimisticUpdate(showSending) : plain, [plain, role]);
   return { messages, send };
 }
 

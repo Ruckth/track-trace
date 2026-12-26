@@ -72,7 +72,7 @@ const sendYesNo = async (ticketId: Id<"tickets">, prompt: string) =>
 
 const readAsk = (id: Id<"customerAsks">) => convex.query(api.asks.get, { token: alice, id });
 const readTicket = async (id: Id<"tickets">) => (await convex.query(api.tickets.getTicket, { token: alice, id }))!;
-async function move(id: Id<"tickets">, status: "in_progress" | "done") {
+async function move(id: Id<"tickets">, status: "in_progress" | "waiting" | "done") {
   const ticket = await readTicket(id);
   await convex.mutation(api.tickets.updateTicketStatus, { token: staff, id, status, expectedVersion: ticket.version });
 }
@@ -359,7 +359,12 @@ test("customer questions: Is it fixed is answered both ways, and it can happen a
     await button(turn(page, ticket), words.fixedYes).tap();
     await turn(page, ticket).getByText(answered(words.fixedYes), { exact: true }).waitFor();
     assert.equal((await readTicket(ticket)).status, "done");
+    // Confirmed: it is no longer among the open issues, and one tap away.
     await page.reload();
+    await page.getByRole("heading", { name: copy("en", "customerNothingOpen"), exact: true }).waitFor();
+    assert.equal(await page.locator("button[data-ticket-id]").count(), 0);
+    await shot(page, "en-390-nothing-open");
+    await page.locator("summary").filter({ hasText: `${copy("en", "customerStateFixed")} (1)` }).tap();
     await page.locator(`[data-home-section="fixed"] [data-ticket-id="${ticket}"]`).tap();
     const detail = page.locator("#customer-ticket-detail");
     await button(detail, words.happenedAgain).waitFor();
@@ -367,6 +372,52 @@ test("customer questions: Is it fixed is answered both ways, and it can happen a
     await button(detail, words.happenedAgain).tap();
     await button(detail, words.happenedAgain).waitFor({ state: "detached" });
     assert.notEqual((await readTicket(ticket)).status, "done");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer questions: a confirmed issue leaves the list when another one is opened, and search still finds it", async () => {
+  const project = await createProject();
+  const fixed = await createIssue(project, "Drawer stays shut");
+  const other = await createIssue(project, "Screen freezes");
+  await move(fixed, "done");
+  const { page, context, errors } = await open(project);
+  try {
+    await button(turn(page, fixed), words.fixedYes).tap();
+    // Until then the answer can be changed where it was given.
+    await turn(page, fixed).getByText(answered(words.fixedYes), { exact: true }).waitFor();
+    await page.locator(`button[data-ticket-id="${other}"]`).tap();
+    await page.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).tap();
+    await page.locator(`button[data-ticket-id="${other}"]`).waitFor();
+    assert.deepEqual(await page.locator("button[data-ticket-id]").evaluateAll(rows => rows.map(row => (row as HTMLElement).dataset.ticketId)), [other]);
+    const fold = page.locator("summary").filter({ hasText: `${copy("en", "customerStateFixed")} (1)` });
+    // The customer checked it without opening it, so nothing on it is new.
+    await fold.tap();
+    await page.locator(`button[data-ticket-id="${fixed}"]`).waitFor();
+    assert.equal(await page.locator("[data-home-section=fixed] [data-unread]").count(), 0);
+    await page.goto(`${baseURL}/customer?project=${project.key}&q=Drawer`);
+    await page.locator(`button[data-ticket-id="${fixed}"]`).waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer questions: the question needed soonest is first on coming back, however many wait", async () => {
+  const project = await createProject();
+  // More than one page from the server, which sends the newest issues first.
+  const soonest = await createIssue(project, "Till will not open");
+  await sendYesNo(soonest, "May we restart the till?");
+  for (let number = 1; number <= 21; number++) await move(await createIssue(project, `Printer ${number}`), "waiting");
+  const { page, context, errors } = await open(project);
+  try {
+    const first = page.locator("[data-home-section=your-turn] button[data-ticket-id]").first();
+    await page.waitForFunction(id => document.querySelector("[data-home-section=your-turn] button[data-ticket-id]")?.getAttribute("data-ticket-id") === id, soonest);
+    await page.waitForFunction(prefix => Object.keys(sessionStorage).filter(key => key.startsWith(prefix)).length === 3, `track-ease.last.tickets.${project.id}.`);
+    // The server stays silent, so this is what the phone remembers.
+    await page.routeWebSocket(url => url.pathname.endsWith("/sync"), () => {});
+    await page.reload();
+    await first.waitFor();
+    assert.equal(await first.getAttribute("data-ticket-id"), soonest);
+    assert.equal(await page.locator("[data-home-section=your-turn] h2").innerText().then(text => text.match(/\d+/)?.[0]), "22");
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

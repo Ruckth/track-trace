@@ -5,6 +5,9 @@ import {
 } from "convex/react";
 import { getFunctionName, type FunctionArgs, type FunctionReference, type PaginationResult } from "convex/server";
 
+/** How many messages an issue opens with. */
+export const FIRST_MESSAGES = 10;
+
 const firstPage = <Query extends PaginatedQueryReference>(args: PaginatedQueryArgs<Query>, numItems: number) =>
   ({ ...args, paginationOpts: { numItems, cursor: null } }) as FunctionArgs<Query>;
 const listKey = (query: PaginatedQueryReference, args: object) => JSON.stringify([getFunctionName(query),
@@ -12,10 +15,15 @@ const listKey = (query: PaginatedQueryReference, args: object) => JSON.stringify
 /** The lists whose first page was asked for before the code that shows them arrived, with the size of that page. */
 const startedEarly = new Map<string, number>();
 
+/** A first page to ask for ahead of time. The list that shows it then reads this answer instead of asking again. */
+export function earlyPage<Query extends PaginatedQueryReference>(query: Query, args: PaginatedQueryArgs<Query>, numItems: number) {
+  startedEarly.set(listKey(query, args), numItems);
+  return { query, args: firstPage(args, numItems) };
+}
+
 /** Asks for a first page ahead of time and keeps it for `keepMs`, or for as long as something shows it. */
 export function askFirstPage<Query extends PaginatedQueryReference>(client: ConvexReactClient, query: Query, args: PaginatedQueryArgs<Query>, numItems: number, keepMs: number) {
-  startedEarly.set(listKey(query, args), numItems);
-  client.prewarmQuery({ query, args: firstPage(args, numItems), extendSubscriptionFor: keepMs });
+  client.prewarmQuery({ ...earlyPage(query, args, numItems), extendSubscriptionFor: keepMs });
 }
 
 /**

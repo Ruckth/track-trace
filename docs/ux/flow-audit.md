@@ -76,6 +76,27 @@ score per flow weights its weakest viewport most.
 
 Write findings as `[blocker|major|minor|polish] description — file:line — suggested change`.
 
+## Finished issues step aside (26 December 2026)
+
+F1, F3, F4, F5, F7, F9 and F10 were recorded again, 24 cases. All ran through on the first
+attempt, within their budgets, with no page errors, nothing wider than the screen, and at
+least 44 px to touch on a phone. The person who made the change looked at the pictures;
+nobody scored the flows again, so the scores below stay the last ones.
+- F3: the customer's list shows only what is open. Issues that are fixed and checked are one closed line at its end, "Fixed (8)". When all are finished the list says "Nothing open". Search still finds them.
+- F3: a finished issue has no blue dot, unless a reply on it was never read.
+- F5: the Resolved lane shows the Tickets that still wait for the customer's check. The others are under "Finished". A search or a status filter shows them all in place.
+- F5: a Ticket that was just resolved stays where it is until the Board is left, so Undo is at hand.
+
+## Speed pass on the customer side (25 December 2026)
+
+Only F1 to F4 and F9 were recorded again, 16 cases. All ran through on the first attempt,
+within their budgets, with no page errors, nothing wider than the screen, and at least
+44 px to touch on a phone. The layout and the number of activations did not change, so
+nobody scored them again: the scores below stay the last ones. What became faster is in
+[customer-speed.md](customer-speed.md).
+- F4: a customer's reply stands in the thread while it is being sent. If sending fails, its words return to the box.
+- F3: a photo shows a small blurred copy until it is sharp.
+
 ## Latest result (25 December 2026, fewer lines per Ticket)
 
 All 30 cases were recorded in this version. All ran through on the first attempt, within

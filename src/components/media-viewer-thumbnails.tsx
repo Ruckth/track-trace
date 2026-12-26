@@ -1,3 +1,4 @@
+import { SmallPicture } from "@/components/small-picture";
 import { Carousel, CarouselContent, CarouselItem, type CarouselApi } from "@/components/ui/carousel";
 import { useI18n } from "@/lib/i18n";
 import { isVideoMedia, type MediaItem } from "@/lib/types";
@@ -57,7 +58,7 @@ export function MediaViewerThumbnails({
                   />
                 </>
               ) : (
-                <img className="h-full w-full object-cover" src={item.url} alt="" loading="lazy" />
+                <SmallPicture className="h-full w-full object-cover" url={item.url} loading="lazy" />
               )}
             </button>
           </CarouselItem>

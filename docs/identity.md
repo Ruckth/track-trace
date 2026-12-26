@@ -47,6 +47,14 @@ On an Auth upgrade:
    requires that unconsumed flow. A first Clerk sign-in creates a **pending**
    identity that can only read and accept a staff invitation.
 
+**Coming back.** For customers only, the tab also keeps the last viewer,
+Projects, issue lists and unread marks in `sessionStorage`, beside its session
+(`src/lib/last-seen.ts`). A reload shows them until the server answers, usually
+well under a second. They grant nothing: every read and change is still checked
+as above. Signing out, a session that ended, a closed tab and a new build all
+drop them. A customer whose access was just removed can therefore see the list
+this tab already showed them for that moment, and then the sign-in page.
+
 ## Interface for peers (assignment, inbox, routing, T3 doctor)
 
 Use these; do not add token arguments or read identity tables directly for

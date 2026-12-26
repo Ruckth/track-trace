@@ -8,7 +8,7 @@ import type { TicketStatus } from "../../src/lib/types";
 import { staffCopy } from "../../src/lib/staff-copy";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { expectAccessible } from "./a11y";
-import { answer, baseURL, convex, copy, open, suiteBrowser, workflowTest as test } from "./harness";
+import { answer, baseURL, convex, copy, open, seed, suiteBrowser, workflowTest as test } from "./harness";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -90,6 +90,48 @@ test("resolving from the queue moves the keyboard to the next row, and Undo brin
     await page.waitForFunction(reference => [...document.querySelectorAll('[data-sonner-toast]:not([data-removed="true"])')].filter(toast => toast.textContent!.includes(reference)).length === 0, a.reference);
     await page.locator(`[data-ticket-row="${a.id}"]`).getByText(copy("en", "waiting"), { exact: true }).first().waitFor();
     assert.equal((await read(a.id)).status, "waiting");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("the Board folds finished Tickets away, keeps the one just resolved in its place, and a filter shows them all", async () => {
+  const { page, context, add, go, errors } = await workspace();
+  try {
+    const old = await add("Finished before", undefined, "done"), now = await add("Resolve me", undefined, "in_progress");
+    await go("view=board");
+    const lane = page.locator('[data-slot="kanban-column"][data-value="done"]');
+    const card = (id: string) => lane.locator(`button[data-ticket-id="${id}"]`);
+    const fold = lane.locator("summary").filter({ hasText: staffCopy.en.finished });
+    await fold.waitFor();
+    assert.equal(await card(old.id).count(), 0);
+    await page.getByRole("button", { name: `Resolve · ${now.reference} (Resolved)`, exact: true }).click();
+    await card(now.id).waitFor();
+    assert.equal(await card(old.id).count(), 0);
+    await expectAccessible(page, "Board with finished Tickets folded");
+    await fold.click();
+    await card(old.id).waitFor();
+    await go("view=board");
+    await fold.waitFor();
+    assert.equal(await lane.locator("button[data-ticket-id]").count(), 0);
+    await go("view=board&filter=done");
+    await until(page, ["Resolve me", "Finished before"]);
+    assert.equal(await fold.count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("a resolved Ticket stays on the Board until the customer has confirmed the fix", async () => {
+  const { page, context, errors } = await open(await browsers.get(), "staff");
+  const project = seed.projects.find(item => item.key === "APP")!, alice = seed.sessions[1];
+  try {
+    const id = await convex.mutation(api.tickets.createTicket, { token: alice, projectId: project.id, requestId: crypto.randomUUID(), title: `Check ${crypto.randomUUID().slice(0, 8)}`, description: "", media: [], annotations: [] });
+    const { version } = (await convex.query(api.tickets.getTicket, { token: alice, id }))!;
+    const { version: resolved } = await convex.mutation(api.tickets.updateTicketStatus, { token: seed.sessions[0], id, status: "done", expectedVersion: version });
+    await page.goto(`${baseURL}/staff?project=APP&view=board`);
+    const card = page.locator(`[data-slot="kanban-column"][data-value="done"] button[data-ticket-id="${id}"]`);
+    await card.waitFor();
+    await convex.mutation(api.asks.confirmFixed, { token: alice, ticketId: id, fixed: true, expectedVersion: resolved });
+    await card.waitFor({ state: "detached" });
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

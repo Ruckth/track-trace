@@ -89,6 +89,8 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   const busy = isDraftSubmitting(state);
   const sendAt = useSyncExternalStore(draft.subscribe, draft.getSendAt);
   const locked = busy || state.retryLocked || sendAt !== undefined;
+  // Words without files already stand in the thread. They come back here when sending fails.
+  const shownAbove = role === "customer" && state.stage === "saving" && !state.items.length;
   // A held reply goes with the Ticket as it is then, and may go after this form has closed.
   const latest = useRef(ticket);
   const open = useRef(false);
@@ -206,7 +208,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   </Button>;
   const placeholder = yesNo ? staffCopy.yesNoPlaceholder : t(!needsAnswer ? "threadWriteReply" : question ? "threadAnswerQuestion" : "threadWriteUpdate");
   const message = <Textarea grow id={messageId} ref={textarea} className={cn("min-w-0", customer ? "flex-1" : "sm:col-span-2")} maxLength={2000} placeholder={placeholder} readOnly={!canEdit}
-    value={state.description} onChange={event => { owner.setDescription(event.target.value); setSent(undefined); }}
+    value={shownAbove ? "" : state.description} onChange={event => { owner.setDescription(event.target.value); setSent(undefined); }}
     onPaste={event => {
       if (!canEdit) return;
       const files = event.clipboardData.files;

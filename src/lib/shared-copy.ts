@@ -573,6 +573,7 @@ const en = {
   customerStateWorking: "We're on it",
   customerStateYourTurn: "Your turn",
   customerStateFixed: "Fixed",
+  customerNothingOpen: "Nothing open",
 } as const;
 
 const th: Record<keyof typeof en, string> = {
@@ -1145,6 +1146,7 @@ const th: Record<keyof typeof en, string> = {
   customerStateWorking: "ทีมกำลังดูแล",
   customerStateYourTurn: "รอคุณตอบ",
   customerStateFixed: "แก้ไขแล้ว",
+  customerNothingOpen: "ไม่มีเรื่องค้างอยู่",
 };
 
 export type TranslationKey = keyof typeof en;

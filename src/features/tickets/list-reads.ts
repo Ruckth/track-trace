@@ -37,11 +37,11 @@ export function firstReads(pathname: string, search: string, phone: boolean, pro
   // A Ticket belongs to the Project its link names. The workspace drops it when it has to open another one.
   const ticket = address.ticket && (!requested || requested === project.key) ? { projectId, ticket: address.ticket } : null;
   if (isCustomerPath(pathname)) {
-    return { projectId, ticket, showTotals: false, lists: CUSTOMER_GROUPS.map(group => customerQueuePageArgs(projectId, group)).filter(args => args !== "skip") };
+    return { projectId, ticket, ask: ticket ? address.ask : undefined, showTotals: false, lists: CUSTOMER_GROUPS.map(group => customerQueuePageArgs(projectId, group)).filter(args => args !== "skip") };
   }
   const { listView, filter } = workspaceList("staff", address, defaultStaffView(phone));
   const { lifecycle, status, useLanes, enabledLanes, showTotals } = staffListReads(listView, filter, address.q ?? "", address.assignment);
   const assignmentFilter = lifecycle === "archived" ? undefined : address.assignment;
   const statuses = address.q ? [] : useLanes ? enabledLanes : [status];
-  return { projectId, ticket, showTotals, lists: statuses.map(status => ({ projectId, lifecycle, status, assignmentFilter })) };
+  return { projectId, ticket, ask: undefined, showTotals, lists: statuses.map(status => ({ projectId, lifecycle, status, assignmentFilter })) };
 }

@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { smallPicture } from "./small-picture.js";
 
 export function createUploadApp(
   runtime: { cancelUpload(request: Request): Promise<Response> },
@@ -13,6 +14,7 @@ export function createUploadApp(
   }));
   app.get("/health", c => c.json({ ok: true }));
   app.all("/api/uploadthing", c => uploadHandler(c.req.raw));
+  app.get("/api/small-picture", c => smallPicture(c.req.raw));
   app.post("/api/uploads/cancel", c => runtime.cancelUpload(c.req.raw));
   return app;
 }

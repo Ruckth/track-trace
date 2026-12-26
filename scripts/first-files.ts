@@ -36,9 +36,9 @@ export function firstFiles(bundle: Rollup.OutputBundle, base = "/") {
 }
 
 /**
- * Names the first screen's files in index.html. The page asks for the app beside
- * the first script, and the first script asks for the files of its address
- * (src/app/first-files.ts), instead of each waiting for the one before it.
+ * Names the first screen's files in index.html, so the page and the first script
+ * can ask for them (src/app/first-files.ts) instead of each waiting for the one
+ * before it.
  */
 export function firstFilesPlugin(): Plugin {
   let base = "/";
@@ -52,11 +52,8 @@ export function firstFilesPlugin(): Plugin {
         // Other pages, such as the visual pilot's, have none of these files.
         if (!bundle || path !== "/index.html") return;
         const { app, parts } = firstFiles(bundle, base);
-        return [
-          ...app.map(href => ({ tag: "link", attrs: { rel: "modulepreload", crossorigin: true, href }, injectTo: "head" as const })),
-          // Plain data, not a script: a content security policy needs no hash for it.
-          { tag: "script", attrs: { type: "application/json", id: "first-files" }, children: JSON.stringify(parts), injectTo: "head" as const },
-        ];
+        // Plain data, not a script: a content security policy needs no hash for it.
+        return [{ tag: "script", attrs: { type: "application/json", id: "first-files" }, children: JSON.stringify({ app, ...parts }), injectTo: "head" as const }];
       },
     },
   };

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Announcements, UniqueIdentifier } from "@dnd-kit/core";
-import { GripVertical } from "lucide-react";
+import { CircleCheck, GripVertical } from "lucide-react";
 import { toast } from "sonner";
 import { useSelectedTicket } from "@/features/tickets/adapter";
 import type { TicketSummary } from "../../shared/ticket-contracts";
@@ -20,6 +20,7 @@ import { useStableAction } from "@/lib/use-stable-action";
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { Button, IconButton } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Segmented } from "@/components/ui/segmented";
 import type { OpenTicket } from "@/components/staff-ticket-row";
 import { TicketCard } from "@/components/ticket-card";
@@ -28,6 +29,7 @@ import { TicketStatusDot, TicketStatusMark } from "@/components/ticket-status-ma
 import { statusMeta } from "@/components/ticket-status";
 import { cn } from "@/lib/utils";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
+import { customerTicketState } from "../../shared/ticket-state";
 import {
   BOARD_COLUMNS,
   reconcileColumns,
@@ -98,6 +100,8 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
   const { t, language } = useI18n();
   const [initialHighest] = useState(() => highestTicketNumber(items));
   const [pending, setPending] = useState<PendingMoves<TicketSummary>>({});
+  // What was just resolved here stays where it was put until the Board is left.
+  const [resolvedHere, setResolvedHere] = useState<ReadonlySet<string>>(new Set());
   const columns = useMemo(() => reconcileColumns(projectId, items, constrained ? {} : pending), [projectId, items, pending, constrained]);
   const phone = useMediaQuery("(max-width: 639px)");
   const standardShortcuts = useMediaQuery("(min-width: 768px)");
@@ -186,15 +190,23 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
     });
   }, [visibleStatuses]);
 
+  /** Resolved with no customer check to wait for: nothing is left to do. A search or a filter shows these like any other. */
+  const finished = (row: TicketSummary) => !constrained && visibleStatuses.length > 1 && customerTicketState(row) === "fixed" && !resolvedHere.has(row._id);
+
   async function move(item: TicketSummary, status: TicketStatus) {
+    const forgetResolved = () => setResolvedHere(ids => { if (!ids.has(item._id)) return ids; const next = new Set(ids); next.delete(item._id); return next; });
+    if (status === "done") setResolvedHere(ids => new Set([...ids, item._id]));
+    else forgetResolved();
     // Filtered results are bounded by the current query. Only its subscription
     // can decide whether a moved Ticket still belongs in that result set.
     if (constrained) {
-      await onMoveCard(item, status);
+      const version = await onMoveCard(item, status);
+      if (status === "done" && version === null) forgetResolved();
       return;
     }
     if (pendingRef.current[item._id] && !pendingRef.current[item._id].observed) return;
     if (pendingMoveCount(pendingRef.current) >= 10) {
+      if (status === "done") forgetResolved();
       toast.info(t("pendingMoveLimit"));
       return;
     }
@@ -203,6 +215,7 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
     pendingRef.current = { ...pendingRef.current, [item._id]: entry };
     setPending(pendingRef.current);
     const version = await onMoveCard(item, status);
+    if (status === "done" && version === null) forgetResolved();
     setPending(current => finishMove(current, item._id, operationId, version));
   }
 
@@ -263,12 +276,14 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
           className="items-stretch gap-0 grid-cols-[repeat(var(--lane-count),minmax(0,1fr))]"
           style={{ "--lane-count": shownStatuses.length } as CSSProperties}
         >
-          {shownStatuses.map(status => (
-            <BoardColumn
+          {shownStatuses.map(status => {
+            const rows = sortLane(columns[status], laneSort);
+            return <BoardColumn
               key={status}
               id={`${boardId}-${status}`}
               status={status}
-              items={sortLane(columns[status], laneSort)}
+              items={rows.filter(row => !finished(row))}
+              finished={rows.filter(finished)}
               arrivals={arrivals}
               dropTarget={dragFrom !== null && dragFrom !== status}
               // Until the list has the confirmed move, the next one would be ignored.
@@ -283,8 +298,8 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
               draggable={enableDrag}
               directMoves={phone}
               named={chooser}
-            />
-          ))}
+            />;
+          })}
         </KanbanBoard>
       </div>
       <KanbanOverlay className="hidden lg:block">
@@ -307,6 +322,7 @@ function BoardColumn({
   id,
   status,
   items,
+  finished,
   onSelect,
   onMoveCard,
   draggable,
@@ -324,6 +340,8 @@ function BoardColumn({
   id: string;
   status: TicketStatus;
   items: TicketSummary[];
+  /** Folded at the end of the lane. */
+  finished: TicketSummary[];
   onSelect: OpenTicket;
   onMoveCard: MoveTicket;
   /** Direct status actions are available even when the drag handle is hidden. */
@@ -343,10 +361,17 @@ function BoardColumn({
   const { t } = useI18n();
   const meta = statusMeta(status);
   const label = t(meta.labelKey);
-  const count = shown ?? total ?? items.length;
+  const count = shown ?? total ?? items.length + finished.length;
+  const [finishedOpen, setFinishedOpen] = useState(false);
   const c = useExplorerCopy();
   const s = useStaffCopy();
   const loadingMore = page?.status === "LoadingMore";
+  const tickets = (rows: TicketSummary[]) => rows.map(item => <LaneTicket key={item._id} item={item} arrived={arrivals.includes(item._id)} draggable={draggable} directMoves={directMoves}
+    busy={Boolean(busy?.has(item._id) || saving(item._id))} onSelect={onSelect} onMove={onMoveCard} />);
+  const older = page && (page.status === "CanLoadMore" || loadingMore) ? <div className="flex flex-wrap items-center gap-2">
+    <Button type="button" variant="outline" busy={loadingMore} onClick={() => page.loadMore(20)}>{loadingMore ? s.loadingOlder : t("loadOlder")}</Button>
+    {total !== undefined && <span className="text-xs tabular-nums text-muted-foreground">{s.laneLoaded(items.length + finished.length, total)}</span>}
+  </div> : null;
 
   return (
     <KanbanColumn id={id} value={status} draggable={false} className="relative min-w-0 snap-start border-s px-2 first:border-s-0 first:ps-0 last:pe-0">
@@ -358,19 +383,16 @@ function BoardColumn({
         {shown !== undefined && loaded !== undefined && <p className="text-xs text-muted-foreground">
           {c.matching(shown, loaded)}{total !== undefined && ` · ${c.laneTotal(total)}`}
         </p>}
-        {items.length === 0 ? (
+        {items.length > 0 ? tickets(items) : (finished.length === 0 || (draggable && dropTarget)) && (
           <div className={cn("grid min-h-24 place-items-center p-3 text-center text-control text-muted-foreground",
             draggable && dropTarget && "rounded-lg border border-dashed border-primary font-medium text-primary")}>
             {draggable && dropTarget ? s.dropHere(label) : shown === undefined ? s.emptyLane(label) : c.loadedEmpty}
           </div>
-        ) : (
-          items.map(item => <LaneTicket key={item._id} item={item} arrived={arrivals.includes(item._id)} draggable={draggable} directMoves={directMoves}
-            busy={Boolean(busy?.has(item._id) || saving(item._id))} onSelect={onSelect} onMove={onMoveCard} />)
         )}
-        {page && (page.status === "CanLoadMore" || loadingMore) ? <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" busy={loadingMore} onClick={() => page.loadMore(20)}>{loadingMore ? s.loadingOlder : t("loadOlder")}</Button>
-          {total !== undefined && <span className="text-xs tabular-nums text-muted-foreground">{s.laneLoaded(items.length, total)}</span>}
-        </div> : null}
+        {finished.length > 0 && <Disclosure icon={<CircleCheck aria-hidden />} title={`${s.finished} (${finished.length}${older ? "+" : ""})`} open={finishedOpen} onOpenChange={setFinishedOpen} className="px-1">
+          {finishedOpen && <div className="-mx-1 divide-y">{tickets(finished)}</div>}
+        </Disclosure>}
+        {older}
       </KanbanColumnContent>
     </KanbanColumn>
   );

@@ -3,8 +3,8 @@ import type { TicketRoutingClassification } from "../../shared/ticket-routing";
  * The single submit pipeline for new tickets, shared by the staff composer and
  * the customer composer.
  *
- * For media-enabled deployments, an intent is claimed first (idempotently), files upload
- * against that intent, and only then is the Ticket created. Unknown writes are
+ * With files, an intent is claimed first (idempotently), they upload against that
+ * intent, and only then is the Ticket created. Unknown writes are
  * reconciled with the same input; only definitive rejections queue cleanup.
  */
 
@@ -133,8 +133,10 @@ export async function submitTicketDraft(deps: SubmitTicketDeps, draft: TicketDra
       creating = maybeWritten = true;
       deps.onSaving?.();
     };
-    if (deps.mediaEnabled === false) {
-      if (draft.items.length || draft.annotations.length) throw new Error("PILOT_MEDIA_DISABLED");
+    const words = !draft.items.length && !draft.annotations.length;
+    if (deps.mediaEnabled === false && !words) throw new Error("PILOT_MEDIA_DISABLED");
+    // Words alone need no permission to upload, which would cost a round trip.
+    if (words) {
       startSaving();
       return await reconcileUploadWrite(() => deps.createTicket({
         requestId: draft.idempotencyKey, title: draft.title,

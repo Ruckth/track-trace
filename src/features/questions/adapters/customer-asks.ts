@@ -3,6 +3,7 @@ import { useMutation, useQueries, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
+import { useLastSeen } from "@/lib/last-seen";
 
 export function useAsk(id: string) {
   return useQuery(api.asks.get, { id });
@@ -25,7 +26,7 @@ export function useCustomerAskActions() {
 
 /** The newest unread item of each issue in this Project. */
 export function useUnread(projectId: Id<"projects"> | undefined) {
-  return useQuery(api.inbox.unread, projectId ? { projectId } : "skip");
+  return useLastSeen(projectId && `unread.${projectId}`, useQuery(api.inbox.unread, projectId ? { projectId } : "skip"));
 }
 
 /** An open issue is read, including news that arrives while it stays open. */
