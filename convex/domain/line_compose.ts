@@ -182,12 +182,13 @@ export async function flushNews(ctx: MutationCtx, chatId: Id<"lineChats">) {
 type Talking = NonNullable<Awaited<ReturnType<typeof talkingChat>>>;
 /** `answers`: the reply token of what somebody just said or tapped. `spoken`: it was said, so it counts towards the limit. */
 export async function queueDelivery(ctx: MutationCtx, { chat, bot, project }: Talking, input: {
-  messages: LineMessage[]; ticketIds: Id<"tickets">[]; about?: Id<"tickets">[][]; noticeChatId?: Id<"lineNoticeChats">; spoken?: boolean; answers?: { replyToken?: string; receivedAt: number };
+  messages: LineMessage[]; ticketIds: Id<"tickets">[]; about?: Id<"tickets">[][]; noticeChatId?: Id<"lineNoticeChats">; reportId?: Id<"customerReports">; spoken?: boolean; answers?: { replyToken?: string; receivedAt: number };
 }) {
   const now = Date.now();
   const deliveryId = await ctx.db.insert("lineDeliveries", {
     chatId: chat._id, joinedAt: chat.joinedAt, botId: bot._id, projectId: project._id, ticketIds: input.ticketIds, messages: JSON.stringify(input.messages),
     ...(input.noticeChatId ? { noticeChatId: input.noticeChatId } : {}),
+    ...(input.reportId ? { reportId: input.reportId } : {}),
     ...(input.answers ? { answer: true } : {}),
     ...(input.about ? { about: input.about } : {}),
     ...(input.spoken ? { spokenAt: now } : {}),

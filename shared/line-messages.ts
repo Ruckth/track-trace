@@ -42,9 +42,15 @@ const enStory = {
   started: "We started", asked: (title: string) => `We asked: ${title}`, askedSomething: "We asked a question",
   answered: "Question answered", openedAgain: "Opened again",
 };
+/** The monthly report is ready. */
+const enReport = {
+  reportReady: (month: string) => `Your ${month} report is ready`,
+  reportNumbers: (fixed: number, open: number, usual: string) => `Fixed: ${fixed}\nOpen at month end: ${open}\nUsual fix time: ${usual}`,
+};
 const en = {
   ...enPlanned,
   ...enStory,
+  ...enReport,
   ...enPictures,
   working: "We’re on it", waiting: "Your turn", sent: "Sent", done: "Fixed",
   isItFixed: "We fixed this. Does it work now?", fixedYes: "Yes, it works", fixedNo: "Not yet",
@@ -76,9 +82,14 @@ const thStory: typeof enStory = {
   started: "ทีมเริ่มดูแล", asked: title => `ทีมถาม: ${title}`, askedSomething: "ทีมส่งคำถามมา",
   answered: "ตอบคำถามแล้ว", openedAgain: "เปิดเรื่องอีกครั้ง",
 };
+const thReport: typeof enReport = {
+  reportReady: month => `สรุปประจำเดือน${month}พร้อมแล้ว`,
+  reportNumbers: (fixed, open, usual) => `แก้ไขแล้ว: ${fixed} เรื่อง\nค้างเมื่อสิ้นเดือน: ${open} เรื่อง\nเวลาแก้โดยทั่วไป: ${usual}`,
+};
 const th: typeof en = {
   ...thPlanned,
   ...thStory,
+  ...thReport,
   ...thPictures,
   working: "ทีมกำลังดูแล", waiting: "รอคุณตอบ", sent: "ส่งแล้ว", done: "แก้ไขแล้ว",
   isItFixed: "ทีมแก้ไขแล้ว ใช้ได้แล้วไหม", fixedYes: "ได้แล้ว", fixedNo: "ยังไม่ได้",
@@ -348,4 +359,14 @@ export function reopenMessage(texts: LineTexts, issue: Issue, id: string): LineM
   const tap = (open: boolean) => { const label = open ? texts.openYes : texts.openNo; return button(label, tapAction(issue, label, { kind: "reopen", id, open }), undefined, true); };
   return bubble(`${issue.reference} · ${texts.openAgain}`, [small(heading(issue)), strong(texts.openAgain),
     { type: "box", layout: "horizontal", spacing: "sm", margin: "md", contents: [tap(true), tap(false)] }]);
+}
+
+// Monthly report
+
+/** Three numbers and a way to open it. Nothing about any one issue goes to the chat. `month` and `usual` are in words. */
+export function reportMessage(texts: LineTexts, report: { month: string; fixed: number; open: number; usual: string }, link?: string): LineMessage {
+  const ready = texts.reportReady(report.month), numbers = texts.reportNumbers(report.fixed, report.open, report.usual);
+  if (!link) return textMessage(`${ready}\n${numbers}`);
+  return bubble(ready, [strong(ready), small(numbers),
+    { type: "box", layout: "vertical", margin: "md", contents: [button(texts.open, { type: "uri", label: texts.open, uri: link }, undefined, true)] }]);
 }

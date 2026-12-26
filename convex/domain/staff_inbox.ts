@@ -129,10 +129,11 @@ async function reminderProject(ctx: MutationCtx, projectId: Id<"projects">) {
 }
 
 /** A reminder about something that is no Ticket: to one person while they still work here, else to intake. */
-export async function notifyProjectNudge(ctx: MutationCtx, projectId: Id<"projects">, about: { kind: NudgeKind; noticeId: Id<"lineNotices"> }, staffId: string) {
+export async function notifyProjectNudge(ctx: MutationCtx, projectId: Id<"projects">,
+  about: { kind: NudgeKind } & ({ noticeId: Id<"lineNotices"> } | { reportMonth: number }), staffId?: string) {
   const open = await reminderProject(ctx, projectId);
   if (!open) return;
-  const recipients: Recipient[] = (await routingStaffById(ctx, staffId))?.active ? [{ staffId }] : await intakeTeam(ctx, projectId);
+  const recipients: Recipient[] = staffId && (await routingStaffById(ctx, staffId))?.active ? [{ staffId }] : await intakeTeam(ctx, projectId);
   for (const { staffId, intakeMembership } of recipients) {
     const preference = await staffPreferences(ctx, projectId, staffId);
     if (!categoryEnabled(preference, "nudge")) continue;
@@ -175,6 +176,13 @@ async function staleNudge(ctx: Reader, item: Doc<"staffInbox">, ticket: Doc<"tic
   if (item.kind === "asked_when") return ticket.plannedFor !== undefined && ticket.plannedFor >= bangkokDay(Date.now());
   const link = await ctx.db.query("lineAiTicketLinks").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).unique();
   return (link?.heardAt ?? 0) > item._creationTime;
+}
+
+/** The reports of one month that still wait for staff. Once each is sent or skipped, the reminder goes. */
+async function waitingReports(ctx: Reader, projectId: Id<"projects">, month: number) {
+  const drafts = (await ctx.db.query("customerReports").withIndex("by_project_month",
+    q => q.eq("projectId", projectId).eq("month", month).eq("state", "draft")).take(500)).length;
+  return drafts ? { reportMonth: month, drafts } : null;
 }
 
 /** The Ticket went back to somebody who was not told what the customer said since. */
@@ -270,7 +278,8 @@ export async function staffInboxReader(ctx: Reader, projectId: Id<"projects">, s
       const member = item.intakeMembership && await ctx.db.get(item.intakeMembership);
       if (!member || member.staffId !== staffId || member.projectId !== item.projectId) return null;
     }
-    if (!item.ticketId) return item.noticeId ? await openPromise(ctx, item.noticeId, projectId) : null;
+    if (!item.ticketId) return item.noticeId ? await openPromise(ctx, item.noticeId, projectId)
+      : item.reportMonth === undefined ? null : await waitingReports(ctx, projectId, item.reportMonth);
     const ticket = await ticketOf(item.ticketId);
     if (!ticket || ticket.projectId !== item.projectId || ticket.lifecycle !== "active" ||
       (ticket.inboxVisibilityVersion ?? 0) !== item.visibilityVersion) return null;

@@ -1,4 +1,5 @@
 import { getRouteApi } from "@tanstack/react-router";
+import { lazy, Suspense } from "react";
 import { CustomerPortal } from "@/features/tickets/customer-portal";
 import { TicketReplyDraftProvider } from "@/features/tickets/reply-drafts";
 import { loginPathForRole } from "@/lib/app-routes";
@@ -9,6 +10,7 @@ import { preloadAnswerView } from "@/features/tickets/customer-ticket-dialog";
 import { preloadTicketDetail } from "@/features/tickets/ticket-detail-panel";
 
 const route = getRouteApi("/customer");
+const CustomerReport = lazy(() => import("@/features/reports/customer-report").then(module => ({ default: module.CustomerReport })));
 
 export function preloadParts(parts: WorkspacePart[]) {
   if (parts.includes("ticket")) void preloadTicketDetail();
@@ -19,13 +21,16 @@ export function preloadParts(parts: WorkspacePart[]) {
 export function CustomerEntry() {
   const { viewer } = route.useRouteContext();
   const leave = useLeave();
+  // A page without a Ticket is a monthly report.
+  const { ticket, page } = route.useSearch();
+  const report = !ticket && page;
   const onExpired = useSessionExpiry(loginPathForRole("customer"));
   if (viewer?.kind !== "customer") return null;
   const onLogout = () => leave(loginPathForRole("customer"));
   return (
     <SessionBoundary key={viewer.customerId} onExpired={onExpired}>
       <TicketReplyDraftProvider>
-        <CustomerPortal viewer={viewer} onLogout={onLogout} />
+        {report ? <Suspense><CustomerReport id={report} /></Suspense> : <CustomerPortal viewer={viewer} onLogout={onLogout} />}
       </TicketReplyDraftProvider>
     </SessionBoundary>
   );

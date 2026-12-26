@@ -13,6 +13,7 @@ import { retireTicketPages } from "./domain/pages";
 import { forgetCopy, takeBackTicket } from "./domain/chat_pictures";
 import { CHAT_FILE } from "../shared/chat-picture";
 import { settlePurgedTicket } from "./domain/shop_rewards";
+import { forgetInReports } from "./domain/customer_reports";
 import { hasLegacyAccess, mediaCleanupEnabled, activeDeploymentProject, requireLegacyAccess } from "./pilot_access";
 
 const ASK_CONTENT_BATCH = 10;
@@ -148,6 +149,7 @@ export const advance = internalJobMutation({
       const lineLink = await ctx.db.query("lineAiTicketLinks").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).unique();
       if (lineLink) await ctx.db.delete(lineLink._id);
       await settlePurgedTicket(ctx, ticket._id);
+      await forgetInReports(ctx, ticket);
       await ctx.db.delete(ticket._id);
       phase = "delete_events";
     } else if (phase === "delete_events") {

@@ -25,6 +25,8 @@ export const lineNewsTables = {
     ...enrollment, botId: v.id("lineBots"), projectId: v.id("projects"), ticketIds: v.array(v.id("tickets")),
     // News for many groups: which group's line of which notice this is.
     noticeChatId: v.optional(v.id("lineNoticeChats")),
+    // The line that says a monthly report is ready.
+    reportId: v.optional(v.id("customerReports")),
     // JSON, erased once the request is settled.
     messages: v.optional(v.string()),
     // It answers something said or tapped in the chat, so it is no news from the team.

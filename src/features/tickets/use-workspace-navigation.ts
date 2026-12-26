@@ -19,6 +19,8 @@ declare module "@tanstack/react-router" {
     workspaceAskFromTicket?: string;
     workspaceStaffQueryId?: string;
     workspacePagePushed?: boolean;
+    /** The monthly report was opened from the list, so Back returns there. */
+    workspaceReportPushed?: boolean;
   }
 }
 
