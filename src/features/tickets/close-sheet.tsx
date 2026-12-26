@@ -1,4 +1,4 @@
-import { Component, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { Component, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { MessageCircle, Send, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogFooter } from "@/components/ui/dialog";
@@ -81,8 +81,11 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
   const { ticketId, reference, unanswered, left, hasCustomer } = request;
   const [draft, setDraft] = useState(initial);
   // What is in the fields when an answer arrives, which can be later than the last render.
-  const latest = useRef(initial), shown = useRef(open);
-  shown.current = open;
+  const latest = useRef(initial), shown = useRef(false);
+  useEffect(() => {
+    shown.current = open;
+    return () => { shown.current = false; };
+  }, [open]);
   const problem = useRef<HTMLInputElement>(null), changed = useRef<HTMLInputElement>(null), todo = useRef<HTMLInputElement>(null);
   const only = useRef<HTMLButtonElement>(null);
   // A keyboard that opens by itself would cover "Close only".
