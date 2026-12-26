@@ -20,6 +20,8 @@ export function useTicketAdapter() {
     undoStatus: useMutation(api.tickets.undoTicketStatus),
     urgency: useMutation(api.tickets.updateUrgencyScore),
     undoUrgency: useMutation(api.tickets.undoUrgencyScore),
+    planned: useMutation(api.tickets.updatePlannedFor),
+    undoPlanned: useMutation(api.tickets.undoPlannedFor),
     archive: useMutation(api.tickets.archiveTicket),
     restore: useMutation(api.tickets.restoreTicket),
     addAnnotation: useMutation(api.annotations.addAnnotation),

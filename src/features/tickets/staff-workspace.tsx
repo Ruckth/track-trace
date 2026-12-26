@@ -279,7 +279,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     if (selectedId && !snapshot.current.includes(selectedId) && order.includes(selectedId)) snapshot.current = order;
   }, [selectedId, order]);
   const { previous, next } = queueNeighbors(selectedId, order, snapshot.current);
-  const onSelect = (id: TicketId, section?: "media") => {
+  const onSelect = (id: TicketId, section?: "media" | "reply") => {
     focusSource.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (project) returnPoint.current = { project: project.key, id, scroll: window.scrollY };
     snapshot.current = currentOrder.current;

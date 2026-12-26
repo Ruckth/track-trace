@@ -23,7 +23,9 @@ import { mutationOperation, queryOperation } from "./operation";
 import { keyNameReader } from "./key_audit";
 import { archiveTicket, changeStatus, createTextTicket, editTicket, restoreTicket, updateUrgencyScore } from "./operations";
 import { listTicketPages } from "./pages";
+import { updatePlannedFor } from "./planned";
 import { activeProjects } from "./projects";
+import { isoDay, readIsoDay } from "../../shared/planned-day";
 import { OPEN_STATUSES, projectTotals, ticketDetail, ticketTagResolver } from "./reads";
 import { requireRoutingStaff, routingStaffDirectory, routingStaffReader } from "./routing_identity";
 import { setTicketTags } from "./tags";
@@ -60,6 +62,7 @@ function rowReader(ctx: Reader) {
       createdAt: row.createdAt, updatedAt: row.updatedAt,
       ...(assignee ? { assignee: assignee.name } : {}),
       ...(row.urgencyScore === undefined ? {} : { urgency: row.urgencyScore }),
+      ...(row.plannedFor === undefined ? {} : { ready: isoDay(row.plannedFor) }),
       ...(tags.length ? { tags: tags.map(tag => tag.name) } : {}),
       ...(row.media.length ? { fileCount: row.media.length } : {}),
       ...(row.latestReply ? { lastReply: { role: row.latestReply.role, at: row.latestReply.at } } : {}),
@@ -315,6 +318,9 @@ export const read = queryOperation({
         history: await Promise.all(events.map(async event => ({
           at: event.createdAt, action: event.action, by: event.actorRole, key: await keyName(event.sessionId),
           ...(event.before && event.after && event.before.status !== event.after.status ? { from: event.before.status, to: event.after.status } : {}),
+          ...(event.before && event.after && event.before.plannedFor !== event.after.plannedFor
+            ? { ready: event.after.plannedFor === undefined ? "none" : isoDay(event.after.plannedFor) } : {}),
+          ...(event.reason ? { why: event.reason } : {}),
         }))),
       };
     }));
@@ -340,6 +346,10 @@ const changeArgs = {
   description: v.optional(v.string()),
   status: v.optional(ticketStatus),
   urgency: v.optional(v.union(v.number(), v.null())),
+  /** The day it will be ready, `2027-01-14`; null removes it. */
+  ready: v.optional(v.union(v.string(), v.null())),
+  /** Why the day moved. The customer reads it. */
+  why: v.optional(v.string()),
   addTags: v.optional(v.array(v.string())),
   removeTags: v.optional(v.array(v.string())),
   assignee: v.optional(v.string()),
@@ -386,6 +396,10 @@ export const change = mutationOperation({
     let closing: typeof args.closing;
     try { closing = args.closing && cleanClosing(args.closing); }
     catch { throw refused("CLOSING_INVALID", CLOSING_RULE); }
+    // Only null removes the day: an empty text is a wrong day like any other.
+    const writes = typeof args.ready === "string", day = writes ? readIsoDay(args.ready!) : undefined;
+    if (writes && day === undefined) throw refused("INVALID_READY", `"${args.ready}" is not a day. Write it like 2027-01-14, or none.`);
+    if (args.why !== undefined && !writes) throw refused("INVALID_INPUT", "why goes with a day in ready.");
 
     const [add, remove, assignee] = await Promise.all([
       tagIdsByName(ctx, args.addTags ?? []), tagIdsByName(ctx, args.removeTags ?? []),
@@ -447,6 +461,9 @@ export const change = mutationOperation({
       }
       if (args.urgency !== undefined) {
         await updateUrgencyScore.handler(ctx, { id, urgencyScore: args.urgency ?? undefined, expectedVersion: (await current()).version });
+      }
+      if (args.ready !== undefined) {
+        await updatePlannedFor.handler(ctx, { id, plannedFor: day, reason: args.why, expectedVersion: (await current()).version });
       }
       if (args.assignee !== undefined) {
         const doc = await current();

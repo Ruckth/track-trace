@@ -325,6 +325,8 @@ export const PUBLIC_REGISTRATIONS: Record<string, string> = {
   "tickets.ts:undoTicketEdit": "actorMutation",
   "tickets.ts:undoTicketStatus": "staffMutation",
   "tickets.ts:undoUrgencyScore": "staffMutation",
+  "tickets.ts:updatePlannedFor": "staffMutation",
+  "tickets.ts:undoPlannedFor": "staffMutation",
   "tickets.ts:updateTicketStatus": "staffMutation",
   "tickets.ts:updateUrgencyScore": "staffMutation",
   "uploads.ts:cancelUploadIntent": "actorMutation",

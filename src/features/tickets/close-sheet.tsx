@@ -21,11 +21,11 @@ function Who({ children }: { children: ReactNode }) {
   </p>;
 }
 
-/** Who reads the lines. With a group, its members too, so no price belongs in them. */
+/** Who reads the lines. In a group everybody does, so no price belongs in them. */
 function Readers({ ticketId, hasCustomer }: { ticketId: CloseRequest["ticketId"]; hasCustomer: boolean }) {
   const copy = useStaffCopy(), line = useTicketLineChat(ticketId);
   if (line === undefined) return null;
-  if (line) return <Who>{(hasCustomer ? copy.closeToBoth : copy.closeToLine)(line.chat)}</Who>;
+  if (line) return <Who>{(hasCustomer ? copy.closeToBoth : copy.closeToLine)(line.chat)}{!line.person && copy.closeToGroup}</Who>;
   return hasCustomer ? <Who>{copy.closeToApp}</Who> : null;
 }
 

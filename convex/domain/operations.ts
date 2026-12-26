@@ -118,6 +118,7 @@ function publicTicketEvent(event: Doc<"ticketEvents">, mediaEnabled: boolean, ro
     ...historyRole(event, role),
     before: state(event.before),
     after: state(event.after),
+    ...(event.reason === undefined ? {} : { reason: event.reason }),
     sourceEventId: event.sourceEventId,
     createdAt: event.createdAt,
   };

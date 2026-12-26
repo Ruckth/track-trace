@@ -118,6 +118,8 @@ export const OPERATIONS: readonly Operation[] = [
       status: { type: "string", values: STATUSES, description: "New status." },
       assignee: { type: "string", description: "me, none, or a staff name." },
       urgency: { type: "string", description: "Score 1-100, or none to clear." },
+      ready: { type: "string", description: "Day it will be ready, like 2027-01-14, or none to remove it. The customer sees it." },
+      why: { type: "string", description: "With ready, when a day moves: why. The customer reads it." },
       tag: { type: "strings", description: "Tag to add." },
       untag: { type: "strings", description: "Tag to remove." },
       archive: { type: "boolean", description: "Archive; restorable for 30 days." },
@@ -127,12 +129,12 @@ export const OPERATIONS: readonly Operation[] = [
       "expected-version": { type: "integer", description: "Refuse if the Ticket is no longer at this version." },
       ...CLOSING_FIELDS,
     },
-    run: async (tickets, { tickets: refs, archive, restore, urgency, "expected-version": expectedVersion, problem, changed, todo, ...input }) => {
+    run: async (tickets, { tickets: refs, archive, restore, urgency, ready, "expected-version": expectedVersion, problem, changed, todo, ...input }) => {
       if (archive && restore) throw inputError("INVALID_INPUT", "Use archive or restore, not both.");
       const closing = closingLines({ problem, changed, todo }, input.status);
       if (closing && (refs as string[]).length > 1) throw inputError("INVALID_INPUT", "Problem, changed and todo belong to one Ticket. Resolve Tickets that need them one at a time.");
       const score = urgency === undefined ? undefined : urgencyScore(urgency as string);
-      return changedText(await tickets.update(refs as string[], { ...input, closing, urgency: score, expectedVersion, archived: archive ? true : restore ? false : undefined } as UpdateInput));
+      return changedText(await tickets.update(refs as string[], { ...input, closing, urgency: score, ready: ready === "none" ? null : ready, expectedVersion, archived: archive ? true : restore ? false : undefined } as UpdateInput));
     },
   }),
   operation({

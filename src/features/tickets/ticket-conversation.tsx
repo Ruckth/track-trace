@@ -33,7 +33,7 @@ type Props = {
   onOpenEvidence: (evidence: AvailableMessageEvidence) => void;
   evidenceRequest?: { item: MessageEvidenceInput; nonce: number } | null;
 } & (
-  { role: "staff"; children?: never; onOpenAsk?: never; focusReply?: never; onReplyFocused?: never }
+  { role: "staff"; children?: never; onOpenAsk?: never; focusReply?: boolean; onReplyFocused?: () => void }
   | { role: "customer"; children: ReactNode; onOpenAsk?: (askId: string) => void; focusReply?: boolean; onReplyFocused?: () => void }
 );
 

@@ -48,6 +48,8 @@ export type CreateInput = { title: string; description?: string; project?: strin
 export type ReplyInput = { body: string; ask?: boolean; link?: string; requestId?: string };
 export type UpdateInput = {
   status?: TicketStatus; assignee?: string; urgency?: number | null; tag?: string[]; untag?: string[]; archived?: boolean;
+  /** The day it will be ready, `2027-01-14`; null removes it. `why` says why it moved, and the customer reads it. */
+  ready?: string | null; why?: string;
   /** Replacing text needs `expectedVersion` from a read. */
   title?: string; description?: string; expectedVersion?: number;
   /** What the customer reads about the fix. Only with status resolved, on one Ticket. */
