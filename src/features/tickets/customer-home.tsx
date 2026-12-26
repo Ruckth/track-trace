@@ -77,7 +77,7 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOp
 
   const pending = searching ? !invalidSearch && search === undefined : !loaded;
   // What is loaded already answers most searches before the server does.
-  const near = !searching || invalidSearch ? [] : loadedMatches(Object.values(sections).flat(), text);
+  const near = !searching || invalidSearch ? [] : loadedMatches(Object.values(homeSections(live)).flat(), text);
   const found = searching && !invalidSearch && search ? addMatches(near, search.matches) : near;
   const open = [...sections.yourTurn, ...sections.sent, ...sections.working];
   // A fixed issue still belongs to the list while its fold is closed.

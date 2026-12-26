@@ -21,7 +21,9 @@ function storageApp(env: Environment) {
 
 async function readOriginal(url: URL, read: typeof fetch) {
   const response = await read(url, { redirect: "error", signal: AbortSignal.timeout(10_000) });
-  if (!response.ok || !response.body || Number(response.headers.get("content-length") ?? 0) > ORIGINAL_BYTES) {
+  const type = response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+  if (!response.ok || !response.body || Number(response.headers.get("content-length") ?? 0) > ORIGINAL_BYTES
+    || (type && !type.startsWith("image/") && type !== "application/octet-stream")) {
     await response.body?.cancel();
     return undefined;
   }
@@ -54,7 +56,7 @@ export async function smallPicture(request: Request, env: Environment = process.
     const original = await readOriginal(new URL(`https://${app}.ufs.sh/f/${key}`), read);
     if (!original) return missing();
     const small = await sharp(original, { limitInputPixels: IMAGE_SOURCE_PIXELS })
-      .resize({ width: SIDE, height: SIDE, fit: "outside", withoutEnlargement: true }).webp({ quality: 60 }).toBuffer();
+      .rotate().resize({ width: SIDE, height: SIDE, fit: "outside", withoutEnlargement: true }).webp({ quality: 60 }).toBuffer();
     return new Response(new Uint8Array(small), { headers: { "Content-Type": "image/webp", "Cache-Control": KEEP, "X-Content-Type-Options": "nosniff" } });
   } catch {
     return missing();

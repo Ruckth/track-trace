@@ -46,9 +46,20 @@ test("the small picture address never reads anything but one stored file", async
 
 test("a file that is missing, too large or no photo answers 404, so the page shows the original", async () => {
   const large = () => new Response(new ReadableStream({ pull(controller) { controller.enqueue(new Uint8Array(1024 * 1024)); } }));
-  for (const answer of [() => new Response("gone", { status: 404 }), () => new Response("a video"), large, () => new Response("x", { headers: { "content-length": "99999999" } }), () => { throw new Error("offline"); }]) {
+  let videoRead = false, videoCancelled = false;
+  const video = () => new Response(new ReadableStream({ pull() { videoRead = true; }, cancel() { videoCancelled = true; } }, { highWaterMark: 0 }), { headers: { "content-type": "video/mp4" } });
+  for (const answer of [() => new Response("gone", { status: 404 }), () => new Response("a video"), large, video, () => new Response("x", { headers: { "content-length": "99999999" } }), () => { throw new Error("offline"); }]) {
     assert.equal((await ask("?key=abc", token("shopapp"), answer)).response.status, 404);
   }
+  assert.deepEqual([videoRead, videoCancelled], [false, true]);
+});
+
+test("a small picture keeps an EXIF-rotated phone photo upright", async () => {
+  const sideways = await sharp({ create: { width: 1600, height: 1200, channels: 3, background: "#4080c0" } }).withMetadata({ orientation: 6 }).jpeg().toBuffer();
+  const { response } = await ask("?key=portrait", token("shopapp"), () => new Response(new Uint8Array(sideways), { headers: { "content-type": "image/jpeg" } }));
+  assert.equal(response.status, 200);
+  const { width, height } = await sharp(Buffer.from(await response.arrayBuffer())).metadata();
+  assert.deepEqual([width, height], [160, 213]);
 });
 
 test("only stored photos have a small address", () => {
@@ -92,6 +103,14 @@ test("a sent reply stands at the end of its own thread at once, with what it ans
   assert.deepEqual([first.role, first.body, first.quote?.body, first.media], ["customer", "Epson TM-T82", "Which model?", []]);
   assert.deepEqual(rest.map(item => [item._id as string, isSending(item)]), [["m2", false], ["m1", false]]);
   assert.deepEqual([pages[1].value.page.length, pages[2].value.page.length], [1, 0]);
+});
+
+test("a sent reply quoting an older-page or attachment-only message keeps its quote", () => {
+  const { pages, store } = thread();
+  pages[1].value.page[0] = { ...pages[1].value.page[0], body: "", media: [{ key: "k", name: "a.png", size: 1, type: "image/png", url: "https://fixture.invalid/a.png" }] };
+  showSending(store, { ...sent, inReplyTo: "m0" as Id<"ticketMessages"> });
+  const [first] = pages[0].value.page;
+  assert.deepEqual([first.inReplyTo, first.quote?.id, first.quote?.hasMedia], ["m0", "m0", true]);
 });
 
 test("a reply with files waits for its upload and is not shown before", () => {

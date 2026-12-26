@@ -194,15 +194,19 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
   const finished = (row: TicketSummary) => !constrained && visibleStatuses.length > 1 && customerTicketState(row) === "fixed" && !resolvedHere.has(row._id);
 
   async function move(item: TicketSummary, status: TicketStatus) {
+    const forgetResolved = () => setResolvedHere(ids => { if (!ids.has(item._id)) return ids; const next = new Set(ids); next.delete(item._id); return next; });
     if (status === "done") setResolvedHere(ids => new Set([...ids, item._id]));
+    else forgetResolved();
     // Filtered results are bounded by the current query. Only its subscription
     // can decide whether a moved Ticket still belongs in that result set.
     if (constrained) {
-      await onMoveCard(item, status);
+      const version = await onMoveCard(item, status);
+      if (status === "done" && version === null) forgetResolved();
       return;
     }
     if (pendingRef.current[item._id] && !pendingRef.current[item._id].observed) return;
     if (pendingMoveCount(pendingRef.current) >= 10) {
+      if (status === "done") forgetResolved();
       toast.info(t("pendingMoveLimit"));
       return;
     }
@@ -211,6 +215,7 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
     pendingRef.current = { ...pendingRef.current, [item._id]: entry };
     setPending(pendingRef.current);
     const version = await onMoveCard(item, status);
+    if (status === "done" && version === null) forgetResolved();
     setPending(current => finishMove(current, item._id, operationId, version));
   }
 
@@ -384,9 +389,10 @@ function BoardColumn({
             {draggable && dropTarget ? s.dropHere(label) : shown === undefined ? s.emptyLane(label) : c.loadedEmpty}
           </div>
         )}
-        {finished.length > 0 ? <Disclosure icon={<CircleCheck aria-hidden />} title={s.finished} open={finishedOpen} onOpenChange={setFinishedOpen} className="px-1">
-          {finishedOpen && <div className="-mx-1 divide-y">{tickets(finished)}{older}</div>}
-        </Disclosure> : older}
+        {finished.length > 0 && <Disclosure icon={<CircleCheck aria-hidden />} title={`${s.finished} (${finished.length}${older ? "+" : ""})`} open={finishedOpen} onOpenChange={setFinishedOpen} className="px-1">
+          {finishedOpen && <div className="-mx-1 divide-y">{tickets(finished)}</div>}
+        </Disclosure>}
+        {older}
       </KanbanColumnContent>
     </KanbanColumn>
   );

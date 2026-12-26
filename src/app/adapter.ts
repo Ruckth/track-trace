@@ -6,13 +6,13 @@ import { useOauthSignIn } from "@convex-dev/auth/methods/oauth/react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { forgetLastSeen, useLastSeen } from "@/lib/last-seen";
-import { isCustomerPath } from "./workspace-plan";
+import { isCustomerPath, isWorkspacePath } from "./workspace-plan";
 
 type TokenResult = { status: "complete"; tokens: { accessToken: string; refreshToken: string; refreshTokenExpiresAt: number; userId: string } }
   | { status: "error"; userError: { error: string; retryAfterMs?: number } };
 
 /** Only customers get their last screen back; it holds nothing for staff. */
-const onCustomerPage = (name: string) => isCustomerPath(window.location.pathname) ? name : undefined;
+const onCustomerPage = (name: string) => isCustomerPath(window.location.pathname) && isWorkspacePath(window.location.pathname) ? name : undefined;
 
 /**
  * The live session's principal, or null when signed out, stale or disabled.
@@ -28,7 +28,7 @@ export function useViewer() {
   // Queries wait for the token once it is read, so nothing is asked without it.
   const last = useLastSeen(token === null ? undefined : onCustomerPage("viewer"),
     viewer?.kind === "customer" && !viewer.recoveryEnrollmentRequired ? viewer : undefined);
-  const ended = viewer !== undefined && viewer?.kind !== "customer";
+  const ended = viewer !== undefined && (viewer?.kind !== "customer" || viewer.recoveryEnrollmentRequired);
   useEffect(() => { if (ended) forgetLastSeen(); }, [ended]);
   if (viewer !== undefined) return viewer;
   return !isLoading && token === null ? null : last;

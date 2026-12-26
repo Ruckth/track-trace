@@ -75,8 +75,9 @@ export function loadedMatches(rows: TicketSummary[], query: string) {
 
 /** The server's matches come below those already on screen: a row never moves away under a finger. */
 export function addMatches(shown: TicketSummary[], matches: TicketSummary[]) {
+  const byId = new Map(matches.map(row => [row._id, row]));
   const known = new Set(shown.map(row => row._id));
-  return [...shown, ...matches.filter(row => !known.has(row._id))];
+  return [...shown.map(row => byId.get(row._id) ?? row), ...matches.filter(row => !known.has(row._id))];
 }
 
 /** A short list needs no search field. */

@@ -142,7 +142,8 @@ test("a confirmed fix leaves the list once another issue is opened; every other 
 
 test("the server's matches come below the ones already on screen, which stay where they are", () => {
   const [a, b, c, d] = ["a", "b", "c", "d"].map((id, index) => row(id, "new", index));
-  assert.deepEqual(addMatches([b, a], [d, a, c]), [b, a, d, c]);
+  const freshA = { ...a, status: "done" as const };
+  assert.deepEqual(addMatches([b, a], [d, freshA, c]), [b, freshA, d, c]);
   assert.deepEqual(addMatches([], [c, a]), [c, a]);
 });
 

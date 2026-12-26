@@ -44,19 +44,22 @@ function hold(client: ConvexReactClient, openings: Opening[]) {
  */
 export function useOpenEarly(rows: Row[], ready: boolean) {
   const client = useConvex();
+  const held = ready ? rows.slice(0, READY_ROWS) : [];
   // Rows change with all news of an issue; what they open with seldom does.
-  const first = JSON.stringify(ready ? rows.slice(0, READY_ROWS).map(opening) : []);
+  const first = JSON.stringify(held.map(opening));
   useEffect(() => {
     const stop = hold(client, JSON.parse(first) as Opening[]);
     // The next rows are held before these are let go, so what both share is not asked again.
     return () => { setTimeout(stop); };
   }, [client, first]);
-  const touched = useRef(new Set<string>());
+  const touched = useRef(new Map<string, () => void>());
+  useEffect(() => () => { touched.current.forEach(stop => stop()); touched.current.clear(); }, [client]);
   return (id: string | undefined) => {
+    if (!ready || !id || held.some(item => item._id === id) || touched.current.has(id)) return;
     const row = rows.find(item => item._id === id);
-    if (!row || touched.current.has(row._id)) return;
-    touched.current.add(row._id);
+    if (!row) return;
     const stop = hold(client, [opening(row)]);
-    setTimeout(() => { touched.current.delete(row._id); stop(); }, KEEP_MS);
+    const timer = setTimeout(() => { touched.current.delete(id); stop(); }, KEEP_MS);
+    touched.current.set(id, () => { clearTimeout(timer); stop(); });
   };
 }

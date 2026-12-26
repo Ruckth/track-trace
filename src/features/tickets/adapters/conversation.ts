@@ -20,12 +20,13 @@ export const isSending = (message: { _id: string }) => message._id.startsWith(SE
  */
 export function showSending(store: Pick<OptimisticLocalStore, "getAllQueries" | "setQuery">, sent: FunctionArgs<typeof api.conversations.send>) {
   if (sent.media?.length) return;
-  for (const { args, value } of store.getAllQueries(api.conversations.page)) {
-    if (args.id !== sent.id || args.paginationOpts.cursor !== null || !value) continue;
-    const quoted = value.page.find(message => message._id === sent.inReplyTo);
+  const pages = store.getAllQueries(api.conversations.page).filter(({ args, value }) => args.id === sent.id && value);
+  const quoted = sent.inReplyTo ? pages.flatMap(({ value }) => value!.page).find(message => message._id === sent.inReplyTo) : undefined;
+  for (const { args, value } of pages) {
+    if (args.paginationOpts.cursor !== null || !value) continue;
     store.setQuery(api.conversations.page, args, { ...value, page: [{
       _id: (SENDING + sent.requestId) as Id<"ticketMessages">, _creationTime: Date.now(), role: "customer", body: sent.body.trim(), media: [],
-      ...(quoted ? { inReplyTo: quoted._id, quote: { id: quoted._id, role: quoted.role, body: quoted.body, ...(quoted.link ? { link: quoted.link } : {}) } } : {}),
+      ...(quoted ? { inReplyTo: quoted._id, quote: { id: quoted._id, role: quoted.role, body: quoted.body, ...(quoted.link ? { link: quoted.link } : {}), ...(quoted.media.length ? { hasMedia: true } : {}) } } : {}),
       ...(sent.link?.kind === "external" ? { link: sent.link } : {}),
     }, ...value.page] });
   }

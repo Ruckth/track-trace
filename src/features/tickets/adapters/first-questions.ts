@@ -43,7 +43,8 @@ export function askFirstQuestions(client: ConvexReactClient, { pathname, search 
   };
   client.prewarmQuery({ query: api.projects.listProjects, args: {}, ...keep });
   const before = isCustomerPath(pathname) ? lastSeen<Parameters<typeof ask>[0]>("projects") : undefined;
-  if (before) { ask(before); return; }
+  const requested = new URLSearchParams(search).get("project")?.trim().toUpperCase();
+  if (before?.length && (!requested || before.some(project => project.key === requested))) { ask(before); return; }
   whenAnswered(client.watchQuery(api.identity.viewer, {}), viewer => {
     // Someone at the other role's address is about to be sent home, and a customer without a recovery code saves one first.
     if (viewer.kind !== (isCustomerPath(pathname) ? "customer" : "staff") || (viewer.kind === "customer" && viewer.recoveryEnrollmentRequired)) return;

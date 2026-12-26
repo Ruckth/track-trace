@@ -215,7 +215,7 @@ function PhotoAhead({ url }: { url: string }) {
   const small = smallPictureUrl(url);
   const [failed, setFailed] = useState(false);
   if (small === url || failed) return null;
-  return <img aria-hidden alt="" src={small} onError={() => setFailed(true)} className="absolute inset-2 h-[calc(100%-1rem)] w-[calc(100%-1rem)] object-contain blur-[2px]" />;
+  return <img aria-hidden alt="" src={small} onError={() => setFailed(true)} className="pointer-events-none absolute inset-2 h-[calc(100%-1rem)] w-[calc(100%-1rem)] select-none object-contain blur-[2px]" />;
 }
 
 export function ImageSlide({
