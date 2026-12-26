@@ -50,7 +50,7 @@ export function foundText({ tickets, hasMore, after, search }: FoundTickets, now
 
 function detail(ticket: Ticket, descriptionChars: number) {
   const facts = [
-    ticket.ref, ticket.status, `version ${ticket.version}`, ...(ticket.archived ? ["ARCHIVED"] : []),
+    ticket.ref, ticket.status, `version ${ticket.version}`, ...(ticket.archived ? ["ARCHIVED"] : []), ...(ticket.restricted ? ["RESTRICTED"] : []),
     ...(ticket.urgency === undefined ? [] : [`urgency ${ticket.urgency}`]), `assignee ${ticket.assignee ?? "none"}`,
     ...(ticket.tags ? [`tags ${ticket.tags.join(";")}`] : []), `from ${ticket.origin}`, `created ${stamp(ticket.createdAt)}`, `updated ${stamp(ticket.updatedAt)}`,
   ];

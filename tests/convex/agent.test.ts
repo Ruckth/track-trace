@@ -229,6 +229,19 @@ test("a blank assignee, such as an unset shell variable, is not the only person 
   }
 });
 
+test("read always says whether a Ticket is restricted, also for one nobody classified", async () => {
+  const { t, staff, owned, stored, refOf } = await fixture();
+  const [marked, open, unclassified] = owned;
+  const idOf = async (ref: string) => (await stored()).tickets.find(row => refOf(row) === ref)!._id;
+  const [markedId, openId] = [await idOf(marked), await idOf(open)];
+  await t.run(async ctx => {
+    await ctx.db.patch(markedId, { routingClassification: { restricted: true, reviewed: false } });
+    await ctx.db.patch(openId, { routingClassification: { product: "printer", restricted: false, reviewed: true } });
+  });
+  const rows = await t.query(api.agent.read, { token: staff, refs: [marked, open, unclassified] });
+  expect(rows.map(row => !row.missing && row.restricted)).toEqual([true, false, false]);
+});
+
 test("agent payloads stay small", async () => {
   const { t, staff, owned } = await fixture();
   const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
