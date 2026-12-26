@@ -175,7 +175,9 @@ export const advance = internalJobMutation({
       // Question sets can each be large, so they and their answers go in smaller batches.
       const questionSets = await ctx.db.query("questionSets").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(ASK_CONTENT_BATCH);
       const questionAnswers = await ctx.db.query("questionAnswers").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(ASK_CONTENT_BATCH);
-      const batches = [events, annotations, messages, assignments, suggestions, customerInbox, staffInbox, lineReplies, lineNews, lineSent, lineReopens, closings, stepPlans, stepParts, stepLinks, stepEvents, pageViews, asks];
+      const lineFileCopies = await ctx.db.query("lineFileCopies").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
+      const lineWorkAsks = await ctx.db.query("lineWorkAsks").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
+      const batches = [events, annotations, messages, assignments, suggestions, customerInbox, staffInbox, lineReplies, lineNews, lineSent, lineReopens, closings, stepPlans, stepParts, stepLinks, stepEvents, pageViews, asks, lineFileCopies, lineWorkAsks];
       for (const row of [...questionSets, ...questionAnswers]) await ctx.db.delete(row._id);
       for (const row of batches.flat()) await ctx.db.delete(row._id);
       // Keep caller-scoped request IDs reserved while clearing every result and Ticket reference.

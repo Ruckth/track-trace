@@ -36,6 +36,7 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, onCl
   const searching = !tickets.length && status !== "Exhausted";
   useEffect(() => { if (searching && canLoadMore) loadMore(50); }, [searching, canLoadMore, loadMore]);
   const nudge = (item: Item) => item.kind === "line_waiting" ? item.line === "ended" ? nudgeCopy.lineEnded : nudgeCopy.lineWaiting
+    : item.kind === "cannot_work" ? nudgeCopy.cannotWork
     : item.kind === "news_late" ? nudgeCopy.newsLate(bangkokClockTime(item.nextAt!)) : item.kind === "quiet" ? nudgeCopy.quiet : item.kind === "asked_when" ? nudgeCopy.askedWhen
     : item.kind === "due_today" ? nudgeCopy.dueToday : nudgeCopy.dueTomorrow(dayName(item.day!, language));
   const reason = (item: Item) => item.category === "nudge" ? nudge(item) : t(item.category === "intake" ? "inboxNew" : item.category === "assignment" ? "inboxAssigned"

@@ -171,8 +171,8 @@ export const beginChoice = internalJobMutation({
 
 /** Does it, marks the message handled and queues the answer, all at once or not at all. */
 export const act = internalJobMutation({
-  name: "line_ai_processing:act", args: { ...lease, choice: v.optional(lineChoice), warning: v.optional(v.string()), failed: v.optional(v.boolean()) },
-  handler: async (ctx, { intakeId, leaseId, connectionRevision, choice, warning, failed }) => {
+  name: "line_ai_processing:act", args: { ...lease, choice: v.optional(lineChoice), warning: v.optional(v.string()), failed: v.optional(v.boolean()), unread: v.optional(v.boolean()) },
+  handler: async (ctx, { intakeId, leaseId, connectionRevision, choice, warning, failed, unread }) => {
     const row = await leased(ctx, intakeId, leaseId);
     if (!row || !await lineAiReleaseEnabled(ctx)) return;
     const enrollment = await assistantEnrollment(ctx, { ...row, connectionRevision });
@@ -180,7 +180,7 @@ export const act = internalJobMutation({
     const personId = await actOnChoice(ctx, row, {
       talking: await talkingChat(ctx, enrollment.chat),
       itself: row.outcome === undefined && await answersByItself(ctx, enrollment, row.messageTimestamp),
-      connection: enrollment.connection, choice, warning, failed,
+      connection: enrollment.connection, choice, warning, failed, unread,
     });
     if (await askName(ctx, row._id, personId, row.senderCipher)) await ctx.db.patch(row._id, { senderCipher: row.senderCipher });
   },
@@ -241,6 +241,7 @@ export const process = internalJobAction({
     let suggestion: Infer<typeof lineAiSuggestion> = manualSuggestion;
     let choice: LineChoice | undefined;
     let warning: string | undefined;
+    let unread = false;
     // Nothing is sent to an AI for a reply the bot may no longer answer by itself, or a message read before.
     if (itself || !act) try {
       if (attempt > maxAttempts) throw new Error("LINE_AI_UNAVAILABLE");
@@ -255,10 +256,13 @@ export const process = internalJobAction({
           try {
             if (file.type === "video") throw new Error("LINE_CONTENT_UNSUPPORTED");
             const content = await line.getContent(file.messageId);
-            fileBytes += content.bytes.byteLength;
-            if (fileBytes > lineAiLimits.totalBytes) throw new Error("LINE_CONTENT_TOO_LARGE");
+            if (fileBytes + content.bytes.byteLength > lineAiLimits.totalBytes) throw new Error("LINE_CONTENT_TOO_LARGE");
             files.push(await validateLineAttachment(content.bytes, content.mimeType));
+            fileBytes += content.bytes.byteLength;
           } catch {
+            unread = true;
+            // Where the bot acts by itself the words still count, and the Ticket says which file it could not take.
+            if (itself) continue;
             warning = "LINE_AI_ATTACHMENT_UNAVAILABLE";
             break;
           }
@@ -282,7 +286,7 @@ export const process = internalJobAction({
     }
     if (!act) return void await ctx.runMutation(internal.line_ai_processing.finish, { ...scope, suggestion, warning });
     try {
-      await ctx.runMutation(internal.line_ai_processing.act, { ...scope, choice, warning });
+      await ctx.runMutation(internal.line_ai_processing.act, { ...scope, choice, warning, unread });
     } catch {
       // What the answer asked for could not be done, and none of it was. A person looks instead.
       await ctx.runMutation(internal.line_ai_processing.act, { ...scope, choice, warning: "LINE_AI_UNAVAILABLE", failed: true });

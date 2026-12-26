@@ -34,6 +34,8 @@ import { chatTickets, dayOf, periodOfChat, storyOf } from "./line_story";
 import { askedWhen } from "./planned";
 import { isMember } from "./projects";
 import { latestStaffRequest } from "./turn";
+import { workTapped } from "./line_work";
+import { planFiles, type SentWith } from "./line_files";
 
 const LIST = 10;
 /** Spoken requests answered in one chat within ten minutes. Past it the bot says nothing. */
@@ -182,7 +184,7 @@ export async function chatOwner(ctx: MutationCtx, chat: Doc<"lineChats">) {
   return owner && owner.status === "active" && await isMember(ctx, chat.projectId, { role: "customer", customerId: owner._id }) ? owner : undefined;
 }
 
-async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEvents">, tap: LineTap): Promise<Said | undefined> {
+async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEvents">, tap: Exclude<LineTap, { kind: "work" }>): Promise<Said | undefined> {
   const { chat, bot } = talking, texts = lineTexts[bot.locale];
   const askId = tap.kind === "ask" ? ctx.db.normalizeId("customerAsks", tap.id) : null, ask = askId && await ctx.db.get(askId);
   const changeId = tap.kind === "fixed" ? ctx.db.normalizeId("ticketEvents", tap.id) : null, change = changeId && await ctx.db.get(changeId);
@@ -214,7 +216,9 @@ async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEv
     // Under the name of who wrote the words, which need not be who tapped.
     const { session } = await lineSession(ctx, chat, owner, held!.digest);
     await addWords({ ...ctx, actor: { role: "customer", customerId: owner._id }, session }, ticket._id, words, `line:${event._id}`);
-    return tapper ? say(texts.keepGoing, tapper.person._id) : say(texts.added);
+    const sent = { textMessageId: held!.messageId, files: held!.files ?? [] };
+    const left = await planFiles(ctx, talking, ticket._id, sent, { sessionId: session._id, customerId: owner._id }) ? ` ${texts.fileLeftOut}` : "";
+    return tapper ? say(texts.keepGoing + left, tapper.person._id) : say(texts.added + left);
   }
 
   if (tap.kind === "fixed") {
@@ -368,6 +372,8 @@ async function whenAsked(ctx: MutationCtx, talking: Talking, reference: string, 
 
 type Reply = {
   words: string; messageId: string; senderDigest?: string; requestId: string;
+  /** Photos sent with the words. They go where the words go. */
+  files?: SentWith["files"];
   answers: { replyToken?: string; receivedAt: number };
 };
 
@@ -392,11 +398,13 @@ export async function keepReply(ctx: MutationCtx, talking: Talking, ticket: Doc<
   if (ticket.status !== "done") {
     await addWords({ ...ctx, actor: { role: "customer", customerId: owner._id }, session }, ticket._id, reply.words, reply.requestId);
     saved = "added";
-    if (!limited) await answers(note(ticket, texts.added));
+    const sent = { textMessageId: reply.messageId, files: reply.files ?? [] };
+    const left = await planFiles(ctx, talking, ticket._id, sent, { sessionId: session._id, customerId: owner._id });
+    if (!limited) await answers(note(ticket, left ? `${texts.added} ${texts.fileLeftOut}` : texts.added));
   } else if (!limited) {
     const heldId = await ctx.db.insert("lineReopens", {
       chatId: chat._id, joinedAt: chat.joinedAt, ticketId: ticket._id, closeEventId: (await statusEvent(ctx, ticket._id))?._id,
-      messageId: reply.messageId, words: reply.words, digest, createdAt: Date.now(),
+      messageId: reply.messageId, words: reply.words, digest, createdAt: Date.now(), ...(reply.files?.length ? { files: reply.files } : {}),
     });
     await ctx.scheduler.runAfter(REOPEN_MS, internal.line_talk.forget, { heldId });
     saved = "asked";
@@ -447,7 +455,8 @@ export async function actOnTalk(ctx: MutationCtx, event: Doc<"lineTalkEvents">) 
   // Something from before the bot joined this time is not this chat's to use.
   if (!talking || event.timestamp < talking.chat.joinedAt) return undefined;
   if (event.tap !== undefined) {
-    const tap = readTap(event.tap), said = tap && await tapped(ctx, talking, event, tap);
+    const tap = readTap(event.tap);
+    const said = tap && (tap.kind === "work" ? await workTapped(ctx, talking, event.senderDigest, tap) : await tapped(ctx, talking, event, tap));
     if (said) await queueDelivery(ctx, talking, { ...said, answers: event });
     return said?.personId;
   }

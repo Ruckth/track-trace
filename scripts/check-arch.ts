@@ -174,6 +174,8 @@ export const PUBLIC_REGISTRATIONS: Record<string, string> = {
   "line_capture.ts:acknowledgeCorrection": "staffMutation",
   "line_capture_media.ts:list": "staffQuery",
   "line_news.ts:forTicket": "staffQuery",
+  "line_work.ts:get": "staffQuery",
+  "line_work.ts:save": "staffMutation",
   "chat_pictures.ts:forPage": "staffQuery",
   "chat_pictures.ts:preparePage": "staffMutation",
   "chat_pictures.ts:photos": "staffQuery",

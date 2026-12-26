@@ -1,5 +1,6 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
+import { lineAiFileRef } from "./line_schema";
 
 const enrollment = { chatId: v.id("lineChats"), joinedAt: v.number() };
 
@@ -22,6 +23,8 @@ export const lineStoryTables = {
     words: v.optional(v.string()),
     // Who wrote them.
     digest: v.string(), createdAt: v.number(),
+    // Photos sent with them, which go on the issue when they do.
+    files: v.optional(v.array(lineAiFileRef)),
   }).index("by_ticket", ["ticketId"])
     .index("by_message", ["chatId", "messageId"])
     .index("by_created", ["createdAt"]),

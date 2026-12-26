@@ -102,6 +102,7 @@ export async function ticketDetail(ctx: { db: QueryCtx["db"]; actor: { role: Rea
     ...(row.latestReply ? { latestReply: row.latestReply } : {}),
     ...(row.openAsks ? { openAsks: row.openAsks } : {}),
     ...(row.customerCheck ? { customerCheck: row.customerCheck } : {}),
+    ...(row.filesMissed ? { filesMissed: row.filesMissed } : {}),
     ...(role === "staff" && row.urgencyScore !== undefined ? { urgencyScore: row.urgencyScore } : {}),
     ...(row.plannedFor === undefined ? {} : { plannedFor: row.plannedFor }),
     ...(role === "staff" && steps ? { steps } : {}),

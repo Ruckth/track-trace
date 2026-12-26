@@ -13,6 +13,7 @@ import { customerTicketState, validateTicketText } from "../../shared/ticket-sta
 import { confirmFixed } from "./asks";
 import { lastClose } from "./closings";
 import { issueOf, queueDelivery, statusEvent } from "./line_compose";
+import { planFiles } from "./line_files";
 import { linkToChat } from "./line_news";
 import { lineSession } from "./line_people";
 import { sentAbout } from "./line_sent";
@@ -23,6 +24,7 @@ import {
   addWords, catchUp, chatOwner, issueNamed, keepReply, note, repliedIssue, saidEnough, whatHappened, whatIsOpen, whenIsItReady,
   type Said, type Talking,
 } from "./line_talk";
+import { askToWork } from "./line_work";
 import { createTicketRecord } from "./tickets";
 
 type Intake = Doc<"lineAiIntakes">;
@@ -108,8 +110,12 @@ async function openIssue(ctx: MutationCtx, talking: Talking, row: Intake, title:
   });
   await linkToChat(ctx, ticket, chat);
   await ctx.db.patch(chat._id, { itselfOpened: { day: today, count: count + 1 } });
+  const left = await planFiles(ctx, talking, ticket._id, { textMessageId: row.messageId, files: row.files }, { sessionId: session._id, customerId: owner._id });
   if (!limited) {
-    await say(ctx, talking, row, { messages: [textMessage(`${heading(issueOf(ticket))}\n${texts.sentToTeam}`)], ticketIds: [ticket._id] });
+    const extra = left ? texts.fileLeftOut : undefined;
+    const message = await askToWork(ctx, talking, ticket, extra)
+      ?? textMessage([heading(issueOf(ticket)), texts.sentToTeam, extra].filter(Boolean).join("\n"));
+    await say(ctx, talking, row, { messages: [message], ticketIds: [ticket._id] });
   }
   return { did: "opened", personId: person._id };
 }
@@ -132,8 +138,11 @@ async function onIssue(
   const limited = await saidEnough(ctx, chat);
   const { person, as } = await writer(ctx, chat, owner, row);
   let did: Result["did"] = "added", text = texts.added;
-  if (ticket.status !== "done") await addWords(as, ticket._id, row.text, `line-ai:${row._id}`);
-  else {
+  if (ticket.status !== "done") {
+    await addWords(as, ticket._id, row.text, `line-ai:${row._id}`);
+    const sent = { textMessageId: row.messageId, files: row.files };
+    if (await planFiles(ctx, talking, ticket._id, sent, { sessionId: as.session._id, customerId: owner._id })) text = `${text} ${texts.fileLeftOut}`;
+  } else {
     did = "confirmed";
     text = texts.thanks;
     if (ticket.customerCheck === "asked") await confirmFixed.handler(as, { ticketId: ticket._id, fixed: true, expectedVersion: ticket.version });
@@ -172,7 +181,7 @@ export async function asReply(ctx: MutationCtx, talking: Talking, row: Intake): 
   // A closed one is opened only on a yes, which is not asked for past the answer limit.
   if (ticket.status === "done" && await saidEnough(ctx, talking.chat)) return undefined;
   const { personId, saved } = await keepReply(ctx, talking, ticket, owner, {
-    words: row.text, messageId: row.messageId, senderDigest: row.senderDigest, requestId: `line-ai:${row._id}`,
+    words: row.text, messageId: row.messageId, senderDigest: row.senderDigest, requestId: `line-ai:${row._id}`, files: row.files,
     answers: { replyToken: row.replyToken, receivedAt: row.createdAt },
   });
   return saved && { did: saved === "asked" ? "asked" : "kept", personId };
@@ -242,8 +251,10 @@ export async function actOnChoice(ctx: MutationCtx, row: Intake, input: {
   talking: Talking | null; itself: boolean; connection: Doc<"lineAiConnections">; choice?: LineChoice; warning?: string;
   /** Doing it failed. Nothing is tried again: it goes to a person. */
   failed?: boolean;
+  /** A file could not be read. Staff see that on a suggestion; it stops nothing else. */
+  unread?: boolean;
 }): Promise<Id<"linePeople"> | undefined> {
-  const { talking, itself, connection, choice, warning, failed } = input;
+  const { talking, itself, connection, choice, warning, failed, unread } = input;
   const about = row.quoted !== undefined && talking ? await sentAbout(ctx, talking.chat, row.quoted) : undefined;
   // A reply about an issue the chat may no longer hear of: nothing is done with it, and it gets no answer.
   const hidden = !!about && !about.seen.length;
@@ -266,7 +277,7 @@ export async function actOnChoice(ctx: MutationCtx, row: Intake, input: {
     }
   }
   await passOn(ctx, row, {
-    connection, choice, warning: warning ?? (blocked === "LINE_AI_ACT_PERSON" ? undefined : blocked),
+    connection, choice, warning: warning ?? (blocked && blocked !== "LINE_AI_ACT_PERSON" ? blocked : unread ? "LINE_AI_ATTACHMENT_UNAVAILABLE" : undefined),
     tell: talking && itself && !hidden && !again ? talking : undefined,
   });
   return undefined;

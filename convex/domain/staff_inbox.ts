@@ -185,6 +185,8 @@ export async function notifyStaffNudge(ctx: MutationCtx, ticket: Doc<"tickets">,
 async function staleNudge(ctx: Reader, item: Doc<"staffInbox">, ticket: Doc<"tickets">) {
   if (ticket.status === "done") return true;
   // While the customer has the next step, only their question still waits for the team.
+  // Neither is answered by what the chat writes next: somebody there cannot work.
+  if (item.kind === "cannot_work") return false;
   if (ticket.status === "waiting" && item.kind !== "asked_when") return true;
   if (item.kind === "due_tomorrow" || item.kind === "due_today") return ticket.plannedFor !== item.day;
   if (item.kind === "asked_when") return ticket.plannedFor !== undefined && ticket.plannedFor >= bangkokDay(Date.now());

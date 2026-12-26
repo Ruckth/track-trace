@@ -46,7 +46,7 @@ export function TicketActivityEntry({ event, label, tags, tagsLoading }: { event
   const plain = !label && values.length > 0 && ["status_changed", "urgency_changed", "planned_changed", "tags_changed"].includes(event.action);
   return <>
     <span className="font-medium text-foreground">
-      {[!plain && (label ?? (event.action === "archived" ? copy.archived : t(actionKeys[event.action]))), ...values].filter(Boolean).join(" · ")}
+      {[!plain && (label ?? (event.action === "archived" || event.action === "can_work" || event.action === "cannot_work" ? copy[event.action] : t(actionKeys[event.action]))), ...values].filter(Boolean).join(" · ")}
     </span>
     {before && after && textChanges.length > 0 && <Disclosure title={copy.textChanges}>
       {textChanges.map(field => <div key={field} className="space-y-1 border-l pl-3">
