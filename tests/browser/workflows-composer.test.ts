@@ -874,7 +874,7 @@ for (const [role, language] of [["customer", "en"], ["staff", "th"]] as const) {
       await dialog.waitFor({ state: "hidden" });
       const updatedViewer = page.getByRole("dialog", { name: copy(language, "attachmentPhoto", { number: 1 }), exact: true });
       await updatedViewer.getByRole("button", { name: copy(language, "editDraftImage"), exact: true }).waitFor();
-      const applied = await updatedViewer.locator("img[data-pin-surface]").evaluate(async img => Array.from(
+      const applied = await updatedViewer.locator('img[draggable="false"]').evaluate(async img => Array.from(
         new Uint8Array(await (await fetch((img as HTMLImageElement).src)).arrayBuffer())));
       assert.deepEqual(applied, reviewed.bytes);
       await updatedViewer.getByRole("button", { name: copy(language, "closeDialog"), exact: true }).click();
@@ -912,7 +912,8 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       assert.equal((await stats(page)).revoked.length, 0);
       await page.getByRole("button", { name: copy(language, "removeFile", { name: "draft.png" }), exact: true }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: copy(language, "removeMedia"), exact: true }).click();
-      await page.waitForFunction(() => window.draftStats.revoked.length === 1);
+      // The photo and its small copy both go.
+      await page.waitForFunction(() => window.draftStats.revoked.length > 0 && window.draftStats.revoked.length === window.draftStats.created.length);
       assert.equal(await page.locator("[data-attachment-row]").getByText(mediaUxCopy(language).noteCount(1), { exact: true }).count(), 0);
       await page.getByRole("button", { name: copy(language, "takePhoto"), exact: true }).click();
       const camera = page.getByRole("dialog", { name: copy(language, "camera"), exact: true });
@@ -1236,7 +1237,8 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
         assert.equal(saved?.media[0]?.name, attachmentName);
         assert.equal(saved?.annotations?.[0]?.text, "Keep this pin");
       }
-      assert.deepEqual((await stats(page)).revoked, (await stats(page)).created);
+      const sent = await stats(page);
+      assert.deepEqual([...sent.revoked].sort(), [...sent.created].sort());
       // A separate Discard action is the only UI action here that drops content.
       await page.getByRole("button", { name: copy(language, "newTicket", {}, role), exact: true }).first().click();
       await title.fill("Discard this draft");
@@ -1248,7 +1250,8 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       await page.getByRole("dialog").getByRole("button", { name: copy(language, "discardDraft"), exact: true }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: copy(language, "discardDraft"), exact: true }).click();
       await page.getByRole("dialog").waitFor({ state: "hidden" });
-      assert.deepEqual((await stats(page)).revoked, (await stats(page)).created);
+      const released = await stats(page);
+      assert.deepEqual([...released.revoked].sort(), [...released.created].sort());
       await page.getByRole("button", { name: copy(language, "newTicket", {}, role), exact: true }).first().click();
       assert.equal(await title.inputValue(), "");
       assert.equal(uploads(), 0);

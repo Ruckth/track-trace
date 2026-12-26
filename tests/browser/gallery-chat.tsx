@@ -34,7 +34,7 @@ const entries: Entry[] = [
   said("customer", noon - day + 60 * minute, "long", { body: long }),
   said("customer", noon - day + 61 * minute, "thai", { body: thai }),
   said("staff", noon - 30 * minute, "ask", { body: "Which printers stop?", ask: { id: "ask", kind: "questions", state: "open", title: "Which printers stop?", questionCount: 3 } as TicketMessage["ask"] }),
-  said("staff", noon - 29 * minute, "note", { body: "Is it this cable?", evidence: { kind: "annotation", available: true, annotationId: "a", annotationKind: "point", label: "1", mediaIndex: 0, mediaKey: "one.png", mediaName: "one.png", text: "The cable at the back" } as unknown as TicketMessage["evidence"] }),
+  said("staff", noon - 29 * minute, "note", { body: "Is it this cable?", evidence: { kind: "annotation", available: true, annotationId: "a", annotationKind: "point", label: 1, mediaKey: "one.png", mediaName: "one.png", mediaType: "image/png", text: "The cable at the back" } }),
   said("staff", noon - 28 * minute, "gone", { body: "And this one?", evidence: { kind: "media", available: false } as TicketMessage["evidence"] }),
   said("customer", noon - 10 * minute, "short", { body: "ok" }),
 ];
