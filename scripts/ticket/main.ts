@@ -12,14 +12,17 @@ import { runTicketCli } from "./run";
 import { runScript } from "./script";
 import { TicketClient, TicketError } from "./sdk";
 import { commandText, errorText } from "../../shared/ticket-text";
+import type { StudyInput } from "../../shared/ticket-study";
 
 const PROGRAM = "./ticket";
+type Described = Pick<Operation, "name" | "summary" | "fields">;
 type Outcome = { exitCode: number; stdout: string; stderr: string };
 type Parsed = Record<string, string | string[] | number | boolean | undefined>;
 
 /** Session, image and page commands keep their established flags. */
 const OTHER_COMMANDS = [
   ["attach <TICKET> --image <path|url> --expected-version <n>", "Add images to an existing Ticket."],
+  ["study \"<question>\" [--since 24h]  |  study show", "A cheap sub agent reads 20 or more Tickets for you. See help study."],
   ["steps <TICKET> [target=state...] [--open] [--plan <steps.json>] [--say <text>] [--ask <question>]", "Read, plan or update the steps of a big Ticket. Prints JSON."],
   ["ask <TICKET> <questions.json> [--send] [--needed-by <date>]  |  answers <TICKET>", "Questions for the customer and their answers. Prints JSON. Send only when the user asked for it."],
   ["page new result <folder>  |  page check <file.json>", "Make a template page: an example to change, then pictures from the local app, every mistake at once, and one sheet to look at. See .agents/skills/ticket-page."],
@@ -36,7 +39,21 @@ const ALIASES: Record<string, { name: string; add?: string[] }> = {
   list: { name: "find" }, status: { name: "update" }, archive: { name: "update", add: ["--archive"] }, restore: { name: "update", add: ["--restore"] },
 };
 
-function signature({ name, fields }: Operation) {
+/** Prepares files for sub agents, so it is a command of this computer and no tool for remote apps. */
+const STUDY: Described = {
+  name: "study", summary: "Many Tickets read by a cheap sub agent that you start: this makes the file it reads. Then `study show` checks its answer and prints one short list. Best from about 20 Tickets.",
+  fields: {
+    question: { type: "string", positional: true, description: "In quotes. Without one, every Ticket is summed up: need, urgency, what is missing." },
+    tickets: { type: "strings", positional: true, description: "Only these Tickets, instead of a filter." },
+    status: operationNamed("find")!.fields.status, project: operationNamed("find")!.fields.project, assignee: operationNamed("find")!.fields.assignee,
+    since: { type: "string", description: "Created in this period, for example 24h or 7d; then every status counts. Without it: open Tickets." },
+    limit: { type: "integer", description: "Newest Tickets to read, 1-200; 100 by default." },
+    "per-file": { type: "integer", description: "Most Tickets for each sub agent, 1-100; 100 by default." },
+  },
+};
+const commandNamed = (name: string): Described | undefined => name === STUDY.name ? STUDY : operationNamed(name);
+
+function signature({ name, fields }: Described) {
   const parts = Object.entries(fields).map(([key, field]) => {
     if (field.positional) return field.required ? `<${key}${field.type === "strings" ? "..." : ""}>` : `[${key}]`;
     const flag = field.type === "boolean" ? `--${key}` : `--${key} <${field.values ? field.values.join("|") : field.type === "integer" ? "n" : key}>`;
@@ -48,7 +65,7 @@ function signature({ name, fields }: Operation) {
 function helpText(command?: string, under?: string) {
   const definition = under && !under.startsWith("-") ? commandDefinition(`${command} ${under}`) : undefined;
   if (definition) return [usageFor(definition), definition.summary, ...[...definition.arguments, ...definition.options].map(item => `  ${item.name}${"value" in item && item.value ? ` <${item.value}>` : ""}: ${item.description}`)].join("\n");
-  const chosen = command && operationNamed(ALIASES[command]?.name ?? command);
+  const chosen = command && commandNamed(ALIASES[command]?.name ?? command);
   if (chosen) {
     return [`${PROGRAM} ${signature(chosen)}`, chosen.summary,
       ...Object.entries(chosen.fields).map(([key, field]) => `  ${field.positional ? key : `--${key}`}: ${field.description}`)].join("\n");
@@ -66,7 +83,7 @@ const NEXT = [
   `      ${PROGRAM} update <TICKET...> [--status S] [--assignee me] [--tag T]  |  ${PROGRAM} help`,
 ].join("\n");
 
-function parse(operation: Operation, argv: string[]): Parsed {
+function parse(operation: Described, argv: string[]): Parsed {
   const values: Parsed = {};
   const words: string[] = [];
   const flags = Object.entries(operation.fields).filter(([, field]) => !field.positional).map(([key]) => `--${key}`);
@@ -117,10 +134,26 @@ async function readStdin() {
 }
 
 /** `-` in any one text field reads standard input. */
-async function fillFromStdin(operation: Operation, input: Parsed, stdin: () => Promise<string>) {
+async function fillFromStdin(operation: Described, input: Parsed, stdin: () => Promise<string>) {
   const piped = Object.keys(operation.fields).filter(key => operation.fields[key].type === "string" && input[key] === "-");
   if (piped.length > 1) throw usageError("STDIN_REUSED", "Only one value can come from standard input.");
   if (piped.length) input[piped[0]] = (await stdin()).trim();
+}
+
+const REFERENCE = /^[a-z][a-z0-9]{1,9}-\d+$/i;
+async function study(args: string[], client: TicketClient, stdin: () => Promise<string>) {
+  const { startedText, studyFollowUp } = await import("./study");
+  const followUp = studyFollowUp(args, client.studyPlace);
+  if (followUp !== undefined) return followUp;
+  const input = parse(STUDY, args);
+  await fillFromStdin(STUDY, input, stdin);
+  const { question, tickets, "per-file": perFile, ...filter } = input as { question?: string; tickets?: string[]; "per-file"?: number } & StudyInput;
+  // The question may be left out, so the first word can already be a Ticket.
+  const first = question !== undefined && REFERENCE.test(question);
+  const named = [...(first ? [question] : []), ...(tickets ?? [])];
+  const word = named.find(item => !REFERENCE.test(item));
+  if (word !== undefined) throw usageError("UNEXPECTED_ARGUMENT", `"${word}" is not a Ticket reference. Put the whole question in quotes.`);
+  return startedText(await client.study(first ? undefined : question, { ...filter, perFile, ...(named.length ? { tickets: named } : {}) }));
 }
 
 /** Takes the options every command accepts out of argv. */
@@ -191,6 +224,7 @@ export async function ticketMain(argv: string[], deps: MainDeps = {}): Promise<O
       await runScript(source, connect(target), line => { printed.push(line); });
       return ok(printed.join("\n") || "done; the script printed and returned nothing");
     }
+    if (first === STUDY.name) return ok(await study(args, connect(target), deps.stdin ?? readStdin));
     const alias = ALIASES[first];
     const operation = operationNamed(alias?.name ?? first);
     if (!operation) {

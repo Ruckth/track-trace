@@ -14,6 +14,7 @@ import { MacOsKeychainCredentialStore, type CredentialStore, type StoredCredenti
 import type { TicketImages } from "./images";
 import { ConvexTicketRemote } from "./remote";
 import type { TicketCliDeps } from "./run";
+import { studyFolder } from "./study-folder";
 
 /** Seeded by `seed:install`; exists only on a loopback backend with LOCAL_FIXTURES_ENABLED. */
 const LOCAL_OWNER = "owner@local.test";
@@ -79,5 +80,6 @@ export function defaultDeps(target: Deployment): TicketCliDeps {
       TICKET_LOCAL_CONVEX_SITE_URL: `http://127.0.0.1:${ports.CONVEX_SITE_PORT}`,
     },
     images: new LazyImages(),
+    studies: studyFolder(root),
   };
 }
