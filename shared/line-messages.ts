@@ -142,6 +142,12 @@ export function awakeAt(time: number) {
   return hour < 8 ? day + 8 * HOUR - BANGKOK : hour >= 21 ? day + 32 * HOUR - BANGKOK : time;
 }
 
+/** Staff are asked "now or at 8:00" from shortly before nine: the clock their screen goes by can be a minute behind. */
+const NEAR_MS = 2 * 60_000;
+export const nightNear = (time: number) => awakeAt(time) !== time || awakeAt(time + NEAR_MS) !== time + NEAR_MS;
+/** When "at 8:00" goes, for whoever chose it where they were asked. */
+export const morningAfter = (time: number) => !nightNear(time) ? time : awakeAt(awakeAt(time) !== time ? time : time + NEAR_MS);
+
 const bangkokDay = (time: number) => Math.floor((time + BANGKOK) / (24 * HOUR));
 /** The next time the clock in Bangkok shows `clock` ("14:30"), after `now`. */
 export function bangkokClock(clock: string, now: number) {

@@ -256,12 +256,20 @@ test("a round that a restart left waiting is picked up, and old news is not sent
   const f = await setup();
   const hold = () => f.t.run(async ({ db }) => {
     const notice = (await db.query("lineNotices").order("desc").first())!;
-    await db.patch(notice._id, { sendAt: Date.now() - 2 * MINUTE });
+    await db.patch(notice._id, { sendAt: Date.now() - ago });
   });
+  let ago = 2 * MINUTE;
   await f.send({ chats: [f.ticked[1]] });
   await hold();
   await f.goes();
   expect(line.pushMessages).not.toHaveBeenCalled();
+  // Reading many groups may take this long, so no second job starts yet.
+  await f.t.mutation(internal.line_news.recover, {});
+  await f.wait();
+  await f.wait();
+  expect(line.pushMessages).not.toHaveBeenCalled();
+  ago = 6 * MINUTE;
+  await hold();
   await f.t.mutation(internal.line_news.recover, {});
   await f.wait();
   await f.wait();
@@ -330,6 +338,177 @@ test("an ending stops the news that never arrived, so it cannot come after it", 
   await f.goes();
   await f.wait(30 * SECOND);
   expect(f.pushed()).toEqual([["Cenglish", [lineTexts.en.worksAgain]]]);
+});
+
+/** 21:00 in Bangkok. */
+const NINE = MORNING + 11 * HOUR;
+const EIGHT = MORNING + 22 * HOUR;
+
+test("notices that wait for 8:00 count against the month, and the first of them still goes", async () => {
+  const f = await setup();
+  vi.setSystemTime(NINE + HOUR);
+  // Each bot has 15 left: enough for its group once, not twice.
+  line.quota.mockResolvedValue({ limit: 300, used: 285 });
+  await f.send({ morning: true });
+  await expect(f.send({ morning: true })).rejects.toThrow("LINE_NOTICE_LIMIT");
+  line.quota.mockResolvedValue({ limit: 300, used: 0 });
+  await f.send({ morning: true });
+  // The month shrank meanwhile: there is room for one of the two.
+  line.quota.mockResolvedValue({ limit: 300, used: 285 });
+  await f.wait(EIGHT - Date.now() + 10);
+  await f.wait();
+  await f.wait();
+  expect(line.pushMessages).toHaveBeenCalledTimes(2);
+  expect([await f.states(1), await f.states(0)]).toEqual([{ Cthai: "sent", Cenglish: "sent" }, { Cthai: "limit", Cenglish: "limit" }]);
+});
+
+test("Ticket news on its way counts against the month, and a free answer does not", async () => {
+  const f = await setup();
+  const deliveryId = await f.t.run(async ({ db }) => {
+    // Another group of the Thai bot.
+    const chat = (await db.query("lineChats").collect()).find(item => item.lineChatId === "Cmuted")!, later = Date.now() + HOUR;
+    await db.patch(chat._id, { memberCount: 5 });
+    return await db.insert("lineDeliveries", {
+      chatId: chat._id, joinedAt: chat.joinedAt, botId: chat.botId, projectId: chat.projectId, ticketIds: [], messages: "[]",
+      retryKey: "ticket-news", state: "pending", attempt: 0, nextAt: later, createdAt: Date.now(), updatedAt: Date.now(), expiresAt: later + DAY,
+    });
+  });
+  // 8 for the group, 5 for the news that waits.
+  line.quota.mockResolvedValue({ limit: 300, used: 288 });
+  await expect(f.send({ chats: [f.ticked[0]] })).rejects.toThrow("LINE_NOTICE_LIMIT");
+  await f.t.run(({ db }) => db.patch(deliveryId, { replyToken: "fresh", replyUntil: Date.now() + MINUTE }));
+  await f.send({ chats: [f.ticked[0]] });
+});
+
+test("when LINE does not say what is left for one bot, no bot's groups get the notice", async () => {
+  const f = await setup();
+  await f.send();
+  let asked = 0;
+  line.quota.mockImplementation(async () => {
+    if (asked++ % 2 === 0) throw new Error("LINE_API_REQUEST_FAILED");
+    return { limit: 300, used: 21 };
+  });
+  await f.goes();
+  expect(line.pushMessages).not.toHaveBeenCalled();
+  expect((await f.list())[0].sendAt).toBeDefined();
+  await f.wait(30 * SECOND);
+  await f.wait(5 * MINUTE);
+  await f.wait();
+  expect(line.pushMessages).not.toHaveBeenCalled();
+  expect(await f.states()).toEqual({ Cthai: "failed", Cenglish: "failed" });
+});
+
+test("a chat of another Project is dropped before LINE is asked, and each chat is asked once", async () => {
+  const f = await setup();
+  const other = await f.t.run(async ({ db }) => (await db.query("lineChats").collect()).find(chat => chat.lineChatId === "Cother")!);
+  await expect(f.send({ chats: [{ chatId: other._id, joinedAt: other.joinedAt }] })).rejects.toThrow("LINE_CHAT_STATE_CHANGED");
+  expect(line.count).not.toHaveBeenCalled();
+  expect(line.quota).not.toHaveBeenCalled();
+  await f.send({ chats: [f.ticked[0], f.ticked[0]] });
+  expect(line.count).toHaveBeenCalledTimes(1);
+});
+
+test("an ending waits for the news that is being sent this moment, and keeps its two tries", async () => {
+  const f = await setup();
+  line.pushMessages.mockResolvedValue("limited");
+  const noticeId = await f.send({ chats: [f.ticked[0]] });
+  await f.goes();
+  line.pushMessages.mockReset().mockResolvedValue("accepted");
+  await f.t.action(api.line_notices.end, {
+    token: TOKEN.owner, projectId: f.projectId, noticeId, textTh: lineTexts.th.worksAgain, chats: [f.ticked[0]], morning: false,
+  });
+  const leaseEnd = Date.now() + 45 * SECOND;
+  await f.t.run(async ({ db }) => db.patch((await db.query("lineDeliveries").first())!._id, { leaseId: "being-sent", leaseExpiresAt: leaseEnd }));
+  await f.goes();
+  expect(line.pushMessages).not.toHaveBeenCalled();
+  expect(await f.t.run(({ db }) => db.get(noticeId))).toMatchObject({ sendAt: leaseEnd + SECOND, attempt: 0, ending: true });
+  await f.wait(leaseEnd + SECOND - Date.now() + 10);
+  await f.wait();
+  await f.wait();
+  expect(f.pushed()).toEqual([["Cthai", [lineTexts.th.worksAgain]]]);
+});
+
+test("an ending that the month cannot take leaves the news that waits for another try", async () => {
+  const f = await setup();
+  line.pushMessages.mockImplementation(async (to: string) => to === "Cthai" ? "limited" : "accepted");
+  const noticeId = await f.send();
+  await f.goes();
+  line.pushMessages.mockReset().mockResolvedValue("accepted");
+  // Exactly the 20 of the ending are left: the news it cancels is not counted as well.
+  line.quota.mockResolvedValue({ limit: 300, used: 280 });
+  await f.t.action(api.line_notices.end, {
+    token: TOKEN.owner, projectId: f.projectId, noticeId, textTh: lineTexts.th.worksAgain, textEn: lineTexts.en.worksAgain, chats: f.ticked, morning: false,
+  });
+  line.quota.mockResolvedValue({ limit: 300, used: 299 });
+  await f.goes();
+  await f.wait(30 * SECOND);
+  await f.wait();
+  expect(f.pushed()).toEqual([["Cthai", [thai]]]);
+  expect((await f.list())[0].endedAt).toBeUndefined();
+  // The Thai group never had the news, so it gets the news and hears of no ending.
+  expect(await f.states()).toEqual({ Cthai: "sent", Cenglish: "limit" });
+});
+
+test("news that still waits is not sent after the others were told it works again", async () => {
+  const f = await setup();
+  line.pushMessages.mockImplementation(async (to: string) => to === "Cthai" ? "limited" : "accepted");
+  const noticeId = await f.send();
+  await f.goes();
+  line.pushMessages.mockReset().mockResolvedValue("accepted");
+  await f.t.action(api.line_notices.end, {
+    token: TOKEN.owner, projectId: f.projectId, noticeId, textEn: lineTexts.en.worksAgain, chats: [f.ticked[1]], morning: false,
+  });
+  await f.goes();
+  await f.wait(30 * SECOND);
+  await f.wait();
+  expect(f.pushed()).toEqual([["Cenglish", [lineTexts.en.worksAgain]]]);
+});
+
+test("a Send pressed in the last minute before nine can still wait for 8:00", async () => {
+  const f = await setup();
+  const press = async (at: number, morning: boolean) => {
+    vi.setSystemTime(at);
+    await f.send({ morning, chats: [f.ticked[1]] });
+    return (await f.list())[0].sendAt;
+  };
+  expect(await press(NINE - 30 * SECOND, true)).toBe(EIGHT);
+  expect(await press(NINE - 5 * SECOND, true)).toBe(EIGHT);
+  // "Send now" still means now: ten seconds later, just after nine.
+  expect(await press(NINE - 5 * SECOND, false)).toBeLessThan(NINE + 6 * SECOND);
+});
+
+test("a plan without a limit takes every notice", async () => {
+  const f = await setup();
+  line.quota.mockResolvedValue({ used: 100_000 });
+  const counted = await f.t.action(api.line_notices.count, { token: TOKEN.owner, projectId: f.projectId });
+  expect(counted.bots.map(bot => bot.left)).toEqual([undefined, undefined]);
+  await f.send();
+  await f.goes();
+  expect(await f.states()).toEqual({ Cthai: "sent", Cenglish: "sent" });
+});
+
+test("Try again ends a day after the news went, also when an ending was started and taken back", async () => {
+  const f = await setup();
+  line.pushMessages.mockResolvedValue("rejected");
+  const noticeId = await f.send({ chats: [f.ticked[0]] });
+  await f.goes();
+  line.pushMessages.mockResolvedValue("accepted");
+  await f.send({ chats: [f.ticked[1]] });
+  await f.goes();
+  vi.setSystemTime(MORNING + 23 * HOUR);
+  expect((await f.row("Cthai", 1)).retry).toBe(true);
+  // An ending needs a group that had the news.
+  await f.t.run(async ({ db }) => db.patch((await db.query("lineNoticeChats").first())!._id, { state: "sent" }));
+  await f.t.action(api.line_notices.end, {
+    token: TOKEN.owner, projectId: f.projectId, noticeId, textTh: lineTexts.th.worksAgain, chats: [f.ticked[0]], morning: false,
+  });
+  await f.t.mutation(api.line_notices.undo, { token: TOKEN.owner, noticeId });
+  await f.t.run(async ({ db }) => db.patch((await db.query("lineNoticeChats").first())!._id, { state: "failed" }));
+  vi.setSystemTime(MORNING + 25 * HOUR);
+  const row = await f.row("Cthai", 1);
+  expect(row.retry).toBe(false);
+  await expect(f.t.action(api.line_notices.retry, { token: TOKEN.owner, projectId: f.projectId, rowId: row.rowId }))
+    .rejects.toThrow("LINE_NOTICE_NO_RETRY");
 });
 
 test("a promised time that a later notice about the same group covers is not overdue twice", async () => {

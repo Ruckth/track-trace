@@ -3,7 +3,7 @@ import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import { createLine } from "./adapters/line";
 import { flushNews, talkingChat } from "./domain/line_compose";
-import { expireNotices, noteNotice, recoverNotices } from "./domain/line_notices";
+import { expireNotices, newsOver, noteNotice, recoverNotices } from "./domain/line_notices";
 import { chatLink, chatMaySee, lineTalkEnabled } from "./domain/line_news";
 import { readableTicket } from "./domain/operations";
 import { internalJobAction, internalJobMutation, staffQuery } from "./functions";
@@ -39,7 +39,8 @@ export const claim = internalJobMutation({
     // Only a push has a key that keeps LINE from posting it twice, so an answer is tried once.
     // News for many groups is news: a group that switched it off meanwhile gets none.
     const off = row.noticeChatId !== undefined && talking?.chat.notify === "off";
-    if (!talking || !visible || off || row.expiresAt <= now || row.attempt > againMs.length || (row.replyToken && uncertain)) {
+    const over = await newsOver(ctx, row);
+    if (!talking || !visible || off || over || row.expiresAt <= now || row.attempt > againMs.length || (row.replyToken && uncertain)) {
       const state = uncertain ? "unknown" as const : "suppressed" as const;
       await ctx.db.patch(deliveryId, { ...settled, state, updatedAt: now });
       await noteNotice(ctx, row, state);

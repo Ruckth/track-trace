@@ -8,8 +8,8 @@ import { assertStaffActor } from "./authz";
 import { lineProject } from "./domain/line";
 import { lineTalkEnabled } from "./domain/line_news";
 import {
-  botsShort, heard, holdNotice, launchNotice, messagesLeft, noticeChat, noticeChats, noticeWords, onTheWay, postponeNotice,
-  resendNotice, retryable, rowsOf, NOTICE_CHATS,
+  botsShort, heard, holdNotice, launchNotice, messagesLeft, newsIds, noticeChat, noticeChats, noticeWords, onTheWay, postponeNotice,
+  resendNotice, retryable, rowsOf, NOTICE_CHATS, type Checked,
 } from "./domain/line_notices";
 import { internalActorMutation, internalJobAction, internalJobMutation, internalJobQuery, lineStaffAction, staffMutation, staffQuery } from "./functions";
 import { openLineSecret } from "./line_crypto";
@@ -30,8 +30,10 @@ const target = v.object({
 });
 type Target = Infer<typeof target>;
 
-const targetOf = async (ctx: Pick<QueryCtx, "db">, chatId: Id<"lineChats">): Promise<Target | undefined> => {
-  const talking = await noticeChat(ctx, await ctx.db.get(chatId));
+/** Another Project's chat is nothing here: its bot's token is never touched. */
+const targetOf = async (ctx: Pick<QueryCtx, "db">, projectId: Id<"projects">, chatId: Id<"lineChats">): Promise<Target | undefined> => {
+  const found = await ctx.db.get(chatId);
+  const talking = found?.projectId === projectId ? await noticeChat(ctx, found) : null;
   if (!talking) return undefined;
   const { chat, bot } = talking;
   return {
@@ -75,8 +77,9 @@ export const targets = internalActorMutation({
       ids = [row.chatId];
     }
     ids ??= (await noticeChats(ctx, projectId)).map(({ chat }) => chat._id);
-    if (ids.length > NOTICE_CHATS) throw new Error("LINE_NOTICE_TOO_MANY");
-    return (await Promise.all(ids.map(id => targetOf(ctx, id)))).filter(item => item !== undefined);
+    const once = [...new Set(ids)];
+    if (once.length > NOTICE_CHATS) throw new Error("LINE_NOTICE_TOO_MANY");
+    return (await Promise.all(once.map(id => targetOf(ctx, projectId, id)))).filter(item => item !== undefined);
   },
 });
 
@@ -107,22 +110,25 @@ async function readLine(targets: Target[]) {
   return { sizes: sizes.filter(item => counted.has(item.chatId)), quotas };
 }
 
-/** Nothing can be checked, so nothing may go. */
-const blind = (found: Target[], quotas: Infer<typeof quota>[]) => found.length > 0 && !quotas.length;
+/** LINE did not say what is left for some bot of the round, so that bot's groups cannot be checked. */
+const unsaid = (found: Target[], quotas: Infer<typeof quota>[]) => found.some(item => !quotas.some(month => month.botId === item.botId));
 
 /** For a press on a button, which says at once that LINE did not answer. */
 async function askLine(found: Target[]) {
   const read = await readLine(found);
-  if (blind(found, read.quotas)) throw new Error("LINE_API_REQUEST_FAILED");
+  // One silent bot only greys out its own groups, so that staff can untick them.
+  if (found.length && !read.quotas.length) throw new Error("LINE_API_REQUEST_FAILED");
   return read;
 }
 
 export const noteSizes = internalActorMutation({
-  name: "line_notices:noteSizes", args: { ...project, sizes: v.array(size), quotas: v.array(quota) },
-  handler: async (ctx, { projectId, sizes, quotas }): Promise<{ botId: Id<"lineBots">; left?: number }[]> => {
+  name: "line_notices:noteSizes", args: { ...project, noticeId: v.optional(v.id("lineNotices")), sizes: v.array(size), quotas: v.array(quota) },
+  handler: async (ctx, { projectId, noticeId, sizes, quotas }): Promise<{ botId: Id<"lineBots">; left?: number }[]> => {
     assertStaffActor(ctx.actor);
     await lineProject(ctx, projectId);
-    const now = Date.now(), reserved = await onTheWay(ctx, projectId);
+    // For an ending, the news that it would cancel is not counted.
+    const rows = noticeId ? (await rowsOf(ctx, noticeId)).filter(heard) : [];
+    const now = Date.now(), reserved = await onTheWay(ctx, projectId, { cancels: await newsIds(ctx, rows) });
     for (const { chatId, people } of sizes) {
       const chat = await ctx.db.get(chatId);
       if (chat?.projectId === projectId && chat.memberCount !== people && chat.kind !== "user") await ctx.db.patch(chatId, { memberCount: people });
@@ -149,7 +155,7 @@ export const count = lineStaffAction({
   handler: async (ctx, args): Promise<NoticeCount> => {
     const found = await ctx.runMutation(internal.line_notices.targets, args);
     const { sizes, quotas } = await askLine(found);
-    const bots = await ctx.runMutation(internal.line_notices.noteSizes, { projectId: args.projectId, sizes, quotas });
+    const bots = await ctx.runMutation(internal.line_notices.noteSizes, { ...args, sizes, quotas });
     return {
       bots,
       chats: found.map(({ chatId, joinedAt, name, locale, botId, botName }) =>
@@ -161,7 +167,8 @@ export const count = lineStaffAction({
 const checked = { sizes: v.array(size), quotas: v.array(quota) };
 
 /** The ticked chats as they are now, each with its people. Anything that changed stops the send, so staff see it first. */
-async function going(ctx: MutationCtx, projectId: Id<"projects">, chats: Infer<typeof ticked>, sizes: Infer<typeof size>[], quotas: Infer<typeof quota>[]) {
+async function going(ctx: MutationCtx, projectId: Id<"projects">, chats: Infer<typeof ticked>, sizes: Infer<typeof size>[], quotas: Infer<typeof quota>[],
+  checked?: Checked) {
   if (!chats.length) throw new Error("LINE_NOTICE_NO_GROUPS");
   if (chats.length > NOTICE_CHATS) throw new Error("LINE_NOTICE_TOO_MANY");
   const list = await Promise.all([...new Map(chats.map(chat => [chat.chatId, chat])).values()].map(async ({ chatId, joinedAt }) => {
@@ -172,7 +179,7 @@ async function going(ctx: MutationCtx, projectId: Id<"projects">, chats: Infer<t
     if (people === undefined) throw new Error("LINE_NOTICE_GROUP_UNREADABLE");
     return { talking, people };
   }));
-  if ((await botsShort(ctx, projectId, list, quotas)).size) throw new Error("LINE_NOTICE_LIMIT");
+  if ((await botsShort(ctx, projectId, list, quotas, checked)).size) throw new Error("LINE_NOTICE_LIMIT");
   return list;
 }
 
@@ -230,9 +237,11 @@ export const createEnd = internalActorMutation({
     if (chats.some(chat => !rows.some(row => row.chatId === chat.chatId && row.joinedAt === chat.joinedAt && heard(row)))) {
       throw new Error("LINE_CHAT_STATE_CHANGED");
     }
-    const list = await going(ctx, current.projectId, chats, sizes, quotas);
+    const cancels = await newsIds(ctx, rows.filter(row => chats.some(chat => chat.chatId === row.chatId)));
+    const list = await going(ctx, current.projectId, chats, sizes, quotas, { cancels });
     const { th, en } = noticeWords({ th: textTh, en: textEn }, list.map(({ talking }) => talking.bot.locale));
-    await ctx.db.patch(noticeId, { endTextTh: th, endTextEn: en, ending: true, wordsAt: Date.now() });
+    // `wordsAt` stays: an ending that is taken back must not restart the time for Try again.
+    await ctx.db.patch(noticeId, { endTextTh: th, endTextEn: en, ending: true, wordsAt: current.wordsAt ?? Date.now() });
     for (const row of rows) {
       const item = list.find(({ talking }) => talking.chat._id === row.chatId);
       await ctx.db.patch(row._id, { endDeliveryId: undefined, endState: item ? "waiting" : undefined, ...(item ? { people: item.people } : {}) });
@@ -276,7 +285,8 @@ export const resend = internalActorMutation({
     if (!row) throw new Error("LINE_NOTICE_GONE");
     const current = await onNotice(ctx, row.noticeId), again = retryable(current, row, Date.now());
     if (!again) throw new Error("LINE_NOTICE_NO_RETRY");
-    const [{ talking, people }] = await going(ctx, current.projectId, [{ chatId: row.chatId, joinedAt: row.joinedAt }], sizes, quotas);
+    const cancels = again.end ? await newsIds(ctx, [row]) : undefined;
+    const [{ talking, people }] = await going(ctx, current.projectId, [{ chatId: row.chatId, joinedAt: row.joinedAt }], sizes, quotas, { cancels });
     await resendNotice(ctx, current, row, talking, people, again.end);
   },
 });
@@ -295,7 +305,7 @@ export const waiting = internalJobQuery({
     const current = await ctx.db.get(noticeId);
     if (current?.sendAt !== sendAt) return null;
     const rows = (await rowsOf(ctx, noticeId)).filter(row => current.ending ? row.endState === "waiting" : row.state === "waiting");
-    return (await Promise.all(rows.map(row => targetOf(ctx, row.chatId)))).filter(item => item !== undefined);
+    return (await Promise.all(rows.map(row => targetOf(ctx, current.projectId, row.chatId)))).filter(item => item !== undefined);
   },
 });
 
@@ -316,7 +326,8 @@ export const start = internalJobAction({
     const found = await ctx.runQuery(internal.line_notices.waiting, args);
     if (!found) return;
     const read = await readLine(found);
-    if (blind(found, read.quotas)) await ctx.runMutation(internal.line_notices.postpone, args);
+    // Nobody presses anything now, so nothing goes to anybody until every bot has said.
+    if (unsaid(found, read.quotas)) await ctx.runMutation(internal.line_notices.postpone, args);
     else await ctx.runMutation(internal.line_notices.launch, { ...args, ...read });
   },
 });

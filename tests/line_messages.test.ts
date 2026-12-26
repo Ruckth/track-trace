@@ -3,6 +3,7 @@ import test from "node:test";
 import { yesNoQuestions, type AskQuestion } from "../shared/customer-asks";
 import {
   askMessage, asksWhatIsOpen, awakeAt, bangkokClock, fixedMessage, heading, lineStatus, lineTexts, noticeMessage, openIssues, readTap, textMessage, type LineMessage,
+  morningAfter, nightNear
 } from "../shared/line-messages";
 
 const issue = { reference: "POS-0042", title: "Printer offline" };
@@ -92,4 +93,14 @@ test("news for many groups promises the next news in Bangkok time, with the day 
   assert.match(said("en", at(21, 9)), /^Slow\.\nNext news at 21 Nov,? (at )?09:00\.$/);
   // No promise, or one that has passed, adds nothing.
   for (const nextAt of [undefined, at(20, 14)]) assert.equal(said("en", nextAt), "Slow.");
+});
+
+test("staff are asked about 8:00 from shortly before nine, and that choice is kept", () => {
+  // 21:00 and 8:00 in Bangkok.
+  const nine = Date.UTC(2026, 10, 20, 14), eight = Date.UTC(2026, 10, 21, 1), minute = 60_000;
+  assert.deepEqual([nine - 3 * minute, nine - 90_000, nine - 5_000, eight - 5_000, eight].map(nightNear), [false, true, true, true, false]);
+  assert.equal(morningAfter(nine - 5_000), eight);
+  assert.equal(morningAfter(nine - 30_000), eight);
+  assert.equal(morningAfter(eight - 90_000), eight);
+  assert.equal(morningAfter(eight + 5_000), eight + 5_000);
 });

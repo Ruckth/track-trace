@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ConvexError } from "convex/values";
 import { toast } from "sonner";
-import { awakeAt, bangkokClock, lineTexts, type LineLocale } from "../../../shared/line-messages";
+import { bangkokClock, lineTexts, nightNear, type LineLocale } from "../../../shared/line-messages";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
 import { Dialog, DialogFooter } from "@/components/ui/dialog";
@@ -42,9 +42,10 @@ function NoticeSheet({ project, noticeId, close, sent }: {
   const [next, setNext] = useState("");
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
+  // State lags a second press by a render; this does not.
+  const sending = useRef(false);
   const [requestId] = useState(() => crypto.randomUUID());
-  const minute = useMinute();
-  const night = awakeAt(minute) !== minute;
+  const night = nightNear(useMinute());
 
   const read = useCallback(() => {
     setCounted(undefined);
@@ -68,9 +69,11 @@ function NoticeSheet({ project, noticeId, close, sent }: {
   const missing = (locale: LineLocale) => ticked.some(chat => chat.locale === locale) && !text[locale].trim();
 
   function submit(morning: boolean) {
+    if (sending.current) return;
     setTried(true);
     setProblem(undefined);
     if (needed.some(missing)) return;
+    sending.current = true;
     setBusy(true);
     const chats = ticked.map(({ chatId, joinedAt }) => ({ chatId, joinedAt }));
     const words = { textTh: needed.includes("th") ? text.th : undefined, textEn: needed.includes("en") ? text.en : undefined };
@@ -82,12 +85,14 @@ function NoticeSheet({ project, noticeId, close, sent }: {
       setProblem(words);
       // What LINE or the chats say has changed, so it is read again.
       if (code === "LINE_CHAT_STATE_CHANGED" || code === "LINE_NOTICE_GROUP_UNREADABLE" || code === "LINE_NOTICE_LIMIT") read();
+      sending.current = false;
       setBusy(false);
     });
   }
   const ready = !!ticked.length && !short;
 
-  return <Dialog open onOpenChange={close} title={ending ? copy.worksAgain : copy.write}>
+  // It stays open while it sends, so the words and what went wrong are not lost.
+  return <Dialog open onOpenChange={close} dismissible={!busy} title={ending ? copy.worksAgain : copy.write}>
     <form className="grid gap-3" onSubmit={(event: FormEvent) => { event.preventDefault(); if (ready) submit(night); }}>
       {!ending && <Segmented label={copy.kind} value={kind} onChange={setKind}
         options={[{ value: "problem", label: copy.problem }, { value: "planned", label: copy.planned }]} />}
@@ -143,6 +148,7 @@ function NoticeRow({ project, notice, focus, writeEnd }: { project: ProjectSumma
   const { formatDate } = useI18n();
   const { undo, retry } = useLineNoticeActions();
   const [busy, setBusy] = useState<string>();
+  const running = useRef(false);
   const [shown, setShown] = useState<boolean>();
   const undoButton = useRef<HTMLButtonElement>(null);
   const now = useMinute();
@@ -154,8 +160,13 @@ function NoticeRow({ project, notice, focus, writeEnd }: { project: ProjectSumma
     return () => clearTimeout(timer);
   }, [focus, waiting]);
   const run = (key: string, work: () => Promise<unknown>) => {
+    if (running.current) return;
+    running.current = true;
     setBusy(key);
-    void work().catch(error => { toast.error(problemIn(copy, error).words); }).finally(() => setBusy(undefined));
+    void work().catch(error => { toast.error(problemIn(copy, error).words); }).finally(() => {
+      running.current = false;
+      setBusy(undefined);
+    });
   };
   const states = notice.chats.map(chat => chat.endState ?? chat.state);
   const summary = outcomes.map(state => {
