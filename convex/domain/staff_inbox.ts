@@ -2,6 +2,7 @@ import { activeDeploymentProject, epochStamp } from "../pilot_access";
 import { ROUTING_LIMITS } from "../../shared/ticket-routing";
 import { inboxEpoch, inboxRetentionMs } from "./inbox";
 import { readOnce } from "./read_once";
+import { bangkokDay } from "../../shared/planned-day";
 import { routingStaffById } from "./routing_identity";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -15,7 +16,7 @@ export function staffPreferences(ctx: Reader, projectId: Id<"projects">, staffId
     q => q.eq("projectId", projectId).eq("staffId", staffId)).unique();
 }
 
-const generationField = { intake: "intakeGeneration", assignment: "assignmentGeneration", reply: "replyGeneration" } as const;
+const generationField = { intake: "intakeGeneration", assignment: "assignmentGeneration", reply: "replyGeneration", nudge: "nudgeGeneration" } as const;
 const generation = (preference: Preference, category: Category) => preference?.[generationField[category]] ?? 0;
 export const categoryEnabled = (preference: Preference, category: Category) => preference?.[category] !== false;
 
@@ -28,7 +29,7 @@ export async function setStaffPreference(ctx: MutationCtx, projectId: Id<"projec
   if (categoryEnabled(preference, category) === enabled) return;
   const next = {
     intake: categoryEnabled(preference, "intake"), assignment: categoryEnabled(preference, "assignment"),
-    reply: categoryEnabled(preference, "reply"), [category]: enabled,
+    reply: categoryEnabled(preference, "reply"), nudge: categoryEnabled(preference, "nudge"), [category]: enabled,
     [generationField[category]]: generation(preference, category) + 1,
   };
   if (preference) await ctx.db.patch(preference._id, next);
@@ -66,13 +67,8 @@ export async function notifyStaffReply(ctx: MutationCtx, ticket: Doc<"tickets">,
   await alertStaff(ctx, ticket, event);
 }
 
-/**
- * Goes to the active assignee, otherwise to the active intake team. Unread
- * `reply` items for one Ticket and person collapse into the newest.
- */
-async function alertStaff(ctx: MutationCtx, ticket: Doc<"tickets">, event: ReplyEvent) {
-  const project = await activeDeploymentProject(ctx, ticket.projectId);
-  if (!project) return;
+/** Whoever has the Ticket, otherwise the active intake team. */
+async function ticketTeam(ctx: MutationCtx, ticket: Doc<"tickets">) {
   const assignee = ticket.assigneeStaffId && (await routingStaffById(ctx, ticket.assigneeStaffId))?.active
     ? ticket.assigneeStaffId : undefined;
   const recipients: { staffId: string; intakeMembership?: Id<"projectIntakeStaff"> }[] = [];
@@ -84,6 +80,17 @@ async function alertStaff(ctx: MutationCtx, ticket: Doc<"tickets">, event: Reply
       if ((await routingStaffById(ctx, member.staffId))?.active) recipients.push({ staffId: member.staffId, intakeMembership: member._id });
     }
   }
+  return recipients;
+}
+
+/**
+ * Goes to the active assignee, otherwise to the active intake team. Unread
+ * `reply` items for one Ticket and person collapse into the newest.
+ */
+async function alertStaff(ctx: MutationCtx, ticket: Doc<"tickets">, event: ReplyEvent) {
+  const project = await activeDeploymentProject(ctx, ticket.projectId);
+  if (!project) return;
+  const recipients = await ticketTeam(ctx, ticket);
   if (!recipients.length) return;
   const epoch = epochStamp(await inboxEpoch(ctx));
   const unread = await unreadReplies(ctx, ticket._id);
@@ -99,6 +106,50 @@ async function alertStaff(ctx: MutationCtx, ticket: Doc<"tickets">, event: Reply
       visibilityVersion: ticket.inboxVisibilityVersion ?? 0, preferenceGeneration: generation(preference, "reply"), ...epoch,
     });
   }
+}
+
+type NudgeKind = NonNullable<Doc<"staffInbox">["kind"]>;
+/** The day's two reminders are about one thing, so the later one takes the place of the earlier. */
+const nudgeAbout = (kind: NudgeKind) => kind === "due_tomorrow" || kind === "due_today" ? "due" : kind;
+
+/** A reminder to whoever has the Ticket, or to intake. Returns whether anybody gets it. */
+export async function notifyStaffNudge(ctx: MutationCtx, ticket: Doc<"tickets">, kind: NudgeKind, day?: number) {
+  let project: Doc<"projects"> | null, currentEpoch: string | undefined;
+  try {
+    [project, currentEpoch] = await Promise.all([activeDeploymentProject(ctx, ticket.projectId), inboxEpoch(ctx)]);
+  } catch (error) {
+    // A closed pilot gets no reminders, and the hourly job goes on.
+    if (error instanceof Error && (error.message === "PILOT_UNAVAILABLE" || error.message === "PILOT_CAPABILITY_DISABLED")) return false;
+    throw error;
+  }
+  if (!project) return false;
+  const recipients = await ticketTeam(ctx, ticket);
+  if (!recipients.length) return false;
+  const epoch = epochStamp(currentEpoch);
+  const unread = (await ctx.db.query("staffInbox").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").take(100))
+    .filter(item => item.category === "nudge" && item.readAt === undefined && nudgeAbout(item.kind!) === nudgeAbout(kind));
+  let reached = false;
+  for (const { staffId, intakeMembership } of recipients) {
+    const preference = await staffPreferences(ctx, ticket.projectId, staffId);
+    if (!categoryEnabled(preference, "nudge")) continue;
+    for (const item of unread) if (item.staffId === staffId) await ctx.db.delete(item._id);
+    await ctx.db.insert("staffInbox", {
+      projectVisibilityVersion: project.inboxVisibilityVersion ?? 0, projectId: ticket.projectId, ticketId: ticket._id,
+      category: "nudge", kind, ...(day === undefined ? {} : { day }), staffId, ...(intakeMembership ? { intakeMembership } : {}),
+      visibilityVersion: ticket.inboxVisibilityVersion ?? 0, preferenceGeneration: generation(preference, "nudge"), ...epoch,
+    });
+    reached = true;
+  }
+  return reached;
+}
+
+/** A reminder that what happened since has answered, or a closed Ticket, is no longer shown. */
+async function staleNudge(ctx: Reader, item: Doc<"staffInbox">, ticket: Doc<"tickets">) {
+  if (ticket.status === "done") return true;
+  if (item.kind === "due_tomorrow" || item.kind === "due_today") return ticket.plannedFor !== item.day;
+  if (item.kind === "asked_when") return ticket.plannedFor !== undefined && ticket.plannedFor >= bangkokDay(Date.now());
+  const link = await ctx.db.query("lineAiTicketLinks").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).unique();
+  return (link?.heardAt ?? 0) > item._creationTime;
 }
 
 /** The Ticket went back to somebody who was not told what the customer said since. */
@@ -195,7 +246,8 @@ export async function staffInboxReader(ctx: Reader, projectId: Id<"projects">, s
     const ticket = await ticketOf(item.ticketId);
     if (!ticket || ticket.projectId !== item.projectId || ticket.lifecycle !== "active" ||
       (ticket.inboxVisibilityVersion ?? 0) !== item.visibilityVersion) return null;
-    if (item.category === "reply" && ticket.assigneeStaffId !== staffId) {
+    if (item.category === "nudge" && await staleNudge(ctx, item, ticket)) return null;
+    if ((item.category === "reply" || item.category === "nudge") && ticket.assigneeStaffId !== staffId) {
       // With an active assignee only they see it; otherwise the current intake team does.
       if (ticket.assigneeStaffId && (await routingStaffById(ctx, ticket.assigneeStaffId))?.active) return null;
       const member = await ctx.db.query("projectIntakeStaff").withIndex("by_project_staff",

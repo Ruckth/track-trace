@@ -20,10 +20,15 @@ With `LINE_TALK_ENABLED=true` the bot tells an approved chat what happens to the
 | Any other question set | Its title and a link into the app |
 | A question that belongs to a page with a price | That there is a question, and a link into the app. Its words can name the price, and everyone in the group reads along |
 | The Ticket is resolved | “We fixed this. Does it work now?” with two buttons, or “Fixed” when nobody is asked |
-| Somebody tags the bot and writes “status” or “สถานะ”, or nothing | What is open, and up to four questions that wait |
+| Staff set the day it will be ready | “Planned for Thu 14 Jan. If that changes, I’ll write here.” |
+| The day moves or is removed | “New day: Fri 15 Jan.”, with “Why: …” when staff gave a reason, or “No day is set right now.” |
+| Somebody tags the bot and writes “status” or “สถานะ”, or nothing | What is open, each with its day, and up to four questions that wait |
+| Somebody tags the bot and writes “when” or “เมื่อไร”, with or without a Ticket number | The saved day. Without one: “No day is set yet. I’ve told the team.” |
 
 - A Ticket has at most one chat: the one it was created from. Linking a LINE message to an existing Ticket connects them only when the Ticket and the chat have the same owner. A restricted or archived Ticket, and one that belongs to somebody else, is never mentioned.
 - **Send news to this group** is a switch on each chat, under **Approve chat** and **Edit**. Without a Ticket owner the chat gets only the status. Switched off, the bot still answers taps and requests.
+- The day is read as it stands when the message goes, so set and undo sends nothing. Set in the same two minutes as “We’re on it”, both are one message. It waits for the morning like a status.
+- “When” is matched on fixed words (`asksWhen` in `shared/line-messages.ts`). A number that is not this chat’s gets no answer.
 - A status waits two minutes, so changes that follow each other are one message and an Undo sends nothing. From 21:00 to 8:00 in Bangkok it waits for the morning. Replies and questions go after 20 seconds, also at night.
 - A tap runs the same operation as in the app, for the chat’s Ticket owner. The person has a `sessionAdmissions` row of their own (`method: "line"`), which cannot sign in, so staff see **LINE · name** on the answer and in **History**. The chat can change its own answer. An answer given in the app stands. The LINE user ID is kept sealed only until the name is known.
 - An answer to a tap or a request uses LINE’s free reply token. If LINE refuses the token, the same words go as a push. A push that got no answer is tried again after 30 seconds and 5 minutes under the same retry key; an answer is never sent twice.
@@ -33,6 +38,18 @@ With `LINE_TALK_ENABLED=true` the bot tells an approved chat what happens to the
 From 1 February 2027, reply tokens in Thailand need a registration through a LINE agency partner. Without it LINE refuses them, and answers then count as pushes.
 
 To try it locally, set `LINE_TALK_ENABLED` to `true` with `pnpm convex:local env set`, approve the fixture chat, and connect a Ticket with `pnpm convex:local run line_local:link '{"ticketId":"..."}'`. The fixture bot takes every message without sending it. `tests/convex/line_talk.test.ts` plays whole conversations.
+
+## Days and reminders
+
+Staff set the day under the Ticket’s title (**Set a day**) or with `./ticket update POS-7 --ready 2027-01-14`. It is a day in Bangkok, from today to a year ahead, kept in `tickets.plannedFor` with its history and Undo. The customer sees it on the issue. Everything here except the chat messages works without LINE.
+
+An hourly job (`convex/planned.ts`, rules in `convex/domain/planned.ts`) puts reminders in the staff inbox from 9:00 Bangkok time, for whoever has the Ticket, or else intake:
+
+- on the last workday before the day, and on the day. A day chosen after that time gets no reminder for it;
+- when the chat has heard nothing about the Ticket for three whole workdays (Monday to Friday). This one needs LINE on and the chat’s news switch on, and comes once until the chat hears something again. Opening it puts the cursor in the reply box;
+- when somebody in the chat asks “when” and there is no day to give, at most once a day for each Ticket.
+
+Tickets that wait for the customer, are resolved or are archived get no day or quiet reminder. Each person can turn reminders off under **Ticket inbox** settings. A Ticket linked to a chat before this existed gets no quiet reminder until the chat next hears of it.
 
 ## LINE Ticket assistant
 

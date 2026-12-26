@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { OpenTicket } from "@/components/staff-ticket-row";
 import { TicketCustomerReply } from "@/components/ticket-customer-reply";
+import { useTicketDue } from "@/components/ticket-due";
 import { TicketCounts, TicketUpdated } from "@/components/ticket-facts";
 import { stretchedTarget } from "@/components/ticket-row";
 import { TicketRowAction, type MoveTicket } from "@/components/ticket-row-action";
@@ -23,6 +24,7 @@ export function TicketCard({ item, onSelect, onMove, handle, busy = false, direc
 }) {
   const { t } = useI18n();
   const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
+  const due = useTicketDue(item);
   return <article data-ticket-row={item._id} className="relative grid min-w-0 gap-0.5 px-1 pb-1 pt-2 transition-colors hover:bg-muted">
     <div className="flex min-w-0 items-start gap-1">
       <button type="button" data-ticket-id={item._id} className={cn("min-w-0 flex-1", stretchedTarget)}
@@ -36,6 +38,7 @@ export function TicketCard({ item, onSelect, onMove, handle, busy = false, direc
       <span className="font-mono">{reference}</span>
       <TicketUpdated item={item} />
       {item.urgencyScore !== undefined && <TicketUrgency score={item.urgencyScore} />}
+      {due}
       <TicketStepFacts item={item} />
       <TicketCustomerReply item={item} />
       <TicketTagList tags={item.tags ?? []} />

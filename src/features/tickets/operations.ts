@@ -11,6 +11,7 @@ type Functions = {
   edit: typeof api.tickets.editTicket; undoEdit: typeof api.tickets.undoTicketEdit;
   status: typeof api.tickets.updateTicketStatus; undoStatus: typeof api.tickets.undoTicketStatus;
   urgency: typeof api.tickets.updateUrgencyScore; undoUrgency: typeof api.tickets.undoUrgencyScore;
+  planned: typeof api.tickets.updatePlannedFor; undoPlanned: typeof api.tickets.undoPlannedFor;
   archive: typeof api.tickets.archiveTicket; restore: typeof api.tickets.restoreTicket;
   addAnnotation: typeof api.annotations.addAnnotation; updateAnnotation: typeof api.annotations.updateAnnotation;
   undoAnnotation: typeof api.annotations.undoAnnotationUpdate; removeAnnotation: typeof api.annotations.removeAnnotation;
@@ -18,7 +19,7 @@ type Functions = {
 };
 export type TicketAdapter = { [K in keyof Functions]: (args: FunctionArgs<Functions[K]>) => Promise<FunctionReturnType<Functions[K]>> };
 type TicketTarget = { _id: Id<"tickets">; version: number; ticketNumber: number; projectKey: string };
-export type OperationMessage = "ticketUpdated" | "statusUpdated" | "urgencySaved" | "ticketArchived" | "ticketDeleted" | "ticketRestored" | "commentUpdated" | "commentDeleted" | "commentRestored";
+export type OperationMessage = "ticketUpdated" | "statusUpdated" | "urgencySaved" | "daySaved" | "dayRemoved" | "ticketArchived" | "ticketDeleted" | "ticketRestored" | "commentUpdated" | "commentDeleted" | "commentRestored";
 export class TicketOperationFailure extends Error {
   readonly data: { code: string };
   readonly disposition: "conflict" | "rejected" | "unknown";
@@ -62,6 +63,9 @@ export function ticketOperations(adapter: TicketAdapter, notices: OperationNotic
       ...target(item), status, ...(status === "done" && { seenAsks: item.openAsks?.map(ask => ask.id) ?? [] }),
     }), "statusUpdated", result => adapter.undoStatus({ eventId: result.eventId!, expectedVersion: result.version }), status, live),
     urgency: (item: TicketTarget, urgencyScore: number | undefined) => announce(item, () => adapter.urgency({ ...target(item), urgencyScore }), "urgencySaved", result => adapter.undoUrgency({ eventId: result.eventId!, expectedVersion: result.version })),
+    /** `reason` says why a day moved, and the customer reads it. */
+    planned: (item: TicketTarget, plannedFor: number | undefined, reason?: string) => announce(item, () => adapter.planned({ ...target(item), plannedFor, ...(reason && { reason }) }),
+      plannedFor === undefined ? "dayRemoved" : "daySaved", result => adapter.undoPlanned({ eventId: result.eventId!, expectedVersion: result.version })),
     archive: (item: TicketTarget, customer = false, live?: () => boolean) => settle(() => adapter.archive(target(item)), result =>
       notices.success(customer ? "ticketDeleted" : "ticketArchived", reference(item), customer ? undefined : () => run(() => adapter.restore({ id: item._id, expectedVersion: result.version }))), live),
     restore: (item: TicketTarget) => settle(() => adapter.restore(target(item)), () => notices.success("ticketRestored", reference(item))),

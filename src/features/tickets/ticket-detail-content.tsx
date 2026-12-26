@@ -1,4 +1,4 @@
-import { Archive, ArrowRight, ChevronDown, Ellipsis, FileCode2, Flag, History, ListPlus, MessageCircleQuestion, Paperclip, Pencil, RotateCcw, StickyNote } from "lucide-react";
+import { Archive, ArrowRight, CalendarDays, ChevronDown, Ellipsis, FileCode2, Flag, History, ListPlus, MessageCircleQuestion, Paperclip, Pencil, RotateCcw, StickyNote } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AnnotationList, DescriptionWithTags } from "@/components/annotation-notes";
 import { MediaThumbs } from "@/components/media-thumbs";
@@ -41,6 +41,9 @@ import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStepCopy } from "@/lib/step-copy";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { useStaffCopy } from "@/lib/staff-copy";
+import { bangkokDay, shortDay } from "../../../shared/planned-day";
+import { TicketDayEdit, type DayEditHandle } from "./ticket-day-edit";
+import { TicketPlanned } from "./ticket-planned";
 import { useMinute } from "@/lib/use-minute";
 import type { PanelProps } from "./ticket-detail-panel";
 import { useNewestPage } from "@/features/pages/adapters/pages";
@@ -67,7 +70,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
   const archived = ticket.lifecycle === "archived";
   const number = formatTicketNumber(ticket.ticketNumber, ticket.projectKey);
   const primary = staffTicketActions[ticket.status];
-  const [edit, setEdit] = useState<"content" | "urgency" | null>(null);
+  const [edit, setEdit] = useState<"content" | "urgency" | "day" | null>(null);
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -91,6 +94,11 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
   const urgencyButton = useRef<HTMLButtonElement>(null);
   const urgencyForm = useRef<UrgencyEditHandle>(null);
   const statusPressed = useRef(false);
+  const dayButton = useRef<HTMLButtonElement>(null);
+  const dayForm = useRef<DayEditHandle>(null);
+  // Opened to write to a quiet chat. Once the cursor is there, a later change does not pull it back.
+  const [replyWanted, setReplyWanted] = useState(staff && initialSection === "reply");
+  useEffect(() => { if (staff && initialSection === "reply") setReplyWanted(true); }, [staff, initialSection]);
   const replyDraft = useTicketReplyDraft(ticket._id, ticket.projectId);
   const quoteUnlocked = useSyncExternalStore(replyDraft.subscribe, replyDraft.canQuote);
   // An archived Ticket opens no pages.
@@ -148,13 +156,14 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
     setEvidenceRequest(previous => ({ item, nonce: (previous?.nonce ?? 0) + 1 }));
   }
 
-  /** A typed score that is not saved yet is asked about first. */
+  /** A typed score or day that is not saved yet is asked about first. */
   async function changeEdit(next: typeof edit) {
-    if (edit !== "urgency" || await urgencyForm.current?.canLeave() !== false) setEdit(next);
+    const open = edit === "urgency" ? urgencyForm : edit === "day" ? dayForm : null;
+    if (await open?.current?.canLeave() !== false) setEdit(next);
   }
 
   function finishEdit() {
-    const trigger = edit === "content" ? editButton : urgencyButton;
+    const trigger = edit === "content" ? editButton : edit === "day" ? dayButton : urgencyButton;
     setEdit(null);
     requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
   }
@@ -196,6 +205,11 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
     {ticket.urgencyScore === undefined ? <><Flag aria-hidden />{explorerCopy.bands.unscored}</> : <TicketUrgency score={ticket.urgencyScore} />}
   </Button>;
   const done = ticket.status === "done";
+  const day = ticket.plannedFor;
+  const dayControl = !done && <Button type="button" ref={dayButton} size="sm" variant="ghost" hint={staffCopy.readyDay} aria-expanded={edit === "day"} disabled={edit === "content"}
+    className={cn("px-1.5", day !== undefined && day < bangkokDay(Date.now()) ? "text-tone-red" : "text-muted-foreground")} onClick={() => void changeEdit(edit === "day" ? null : "day")}>
+    <CalendarDays aria-hidden />{day === undefined ? staffCopy.setDay : staffCopy.readyOn(shortDay(day, language))}
+  </Button>;
   const moveOn = () => {
     if (props.role !== "staff" || props.statusBusy) return;
     statusPressed.current = true;
@@ -220,6 +234,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
       </div>}
     </div>
     {urgencyControl}
+    {dayControl}
     <TicketAssignmentButton ticket={ticket} open={assigning} onToggle={() => setAssigning(!assigning)} />
   </>);
 
@@ -232,13 +247,14 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
         <IconButton size="sm" className="text-muted-foreground" ref={editButton} onClick={() => void changeEdit("content")} label={t(staff ? "edit" : "editTicket")}><Pencil /></IconButton>
       </div>}
     </header>
-    {staff && <TicketOpened ticket={ticket} />}
+    {staff ? <TicketOpened ticket={ticket} /> : <TicketPlanned ticket={ticket} />}
     {!archived && edit === "content" && <DetailEdit item={ticket} staff={staff} operations={operations} onClose={finishEdit} />}
     {props.role === "staff" ? <>
       {!archived && <StaffTicketRead key={ticket._id} id={ticket._id} />}
       <StaffAsks ticket={ticket} facts={facts} lastChange={!archived && <LastChange ticket={ticket} returnFocus={() => document.getElementById(props.heading)} />}>
         {!archived && props.statusRecovery}
         {!archived && edit === "urgency" && <TicketUrgencyEdit ref={urgencyForm} item={ticket} operations={operations} onClose={finishEdit} />}
+        {!archived && !done && edit === "day" && <TicketDayEdit ref={dayForm} item={ticket} operations={operations} onClose={finishEdit} />}
         <TicketAssignment ticket={ticket} open={assigning} />
         <div className="space-y-1.5">{description}</div>
       </StaffAsks>
@@ -246,7 +262,8 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
       {archived ? <div className="space-y-1">
         <Button disabled={busy} onClick={changeLifecycle}><RotateCcw />{busy ? staffCopy.restoring : t("restore")}</Button>
         {error && <Notice>{error}</Notice>}
-      </div> : <TicketConversation ticket={ticket} role="staff" onOpenPage={openPage} onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest} />}
+      </div> : <TicketConversation ticket={ticket} role="staff" onOpenPage={openPage} onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest}
+        focusReply={replyWanted} onReplyFocused={() => setReplyWanted(false)} />}
     </> : <>
       {!archived && props.onOpenAsk && <IssueAsks ticket={ticket} onOpenAsk={props.onOpenAsk} onSeeChange={newest?.template === "result" ? () => openPage?.(newest.pageId) : undefined} />}
       <TicketConversation ticket={ticket} role="customer" onOpenPage={openPage} onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest}

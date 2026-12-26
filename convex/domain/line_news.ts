@@ -30,6 +30,7 @@ export async function linkToChat(ctx: MutationCtx, ticket: Doc<"tickets">, chat:
   if (await chatLink(ctx, ticket._id)) return;
   await ctx.db.insert("lineAiTicketLinks", {
     projectId: ticket.projectId, chatId: chat._id, joinedAt: chat.joinedAt, ticketId: ticket._id, ticketNumber: ticket.ticketNumber, told: lineStatus(ticket.status),
+    heardAt: Date.now(), ...(teamHasIt(ticket) ? {} : { resting: true }),
   });
 }
 
@@ -50,6 +51,7 @@ export async function newsChat(ctx: Reader, ticket: Doc<"tickets">) {
 
 type News =
   | { kind: "status" }
+  | { kind: "planned" }
   | { kind: "reply"; messageId: Id<"ticketMessages"> }
   | { kind: "ask" | "reminder"; ask: Pick<Doc<"customerAsks">, "_id" | "sentAt" | "remindedAt"> };
 
@@ -57,12 +59,14 @@ export async function queueLineNews(ctx: MutationCtx, ticket: Doc<"tickets">, ne
   const chat = (await newsChat(ctx, ticket))?.chat;
   if (!chat) return;
   const now = Date.now(), { kind } = news;
-  const key = kind === "status" ? `status:${ticket._id}` : kind === "reply" ? `reply:${news.messageId}`
-    : kind === "ask" ? `ask:${news.ask._id}:${news.ask.sentAt}` : `reminder:${news.ask._id}:${news.ask.remindedAt}`;
+  // These say how the Ticket is when they are sent, so one row each is enough and each can be news again.
+  const current = kind === "status" || kind === "planned";
+  const key = news.kind === "status" || news.kind === "planned" ? `${kind}:${ticket._id}` : news.kind === "reply" ? `reply:${news.messageId}`
+    : news.kind === "ask" ? `ask:${news.ask._id}:${news.ask.sentAt}` : `reminder:${news.ask._id}:${news.ask.remindedAt}`;
   const row = await ctx.db.query("lineNews").withIndex("by_chat_key", q => q.eq("chatId", chat._id).eq("joinedAt", chat.joinedAt).eq("key", key)).unique();
   // A question that is open again after an Undo is no news to a chat that has it.
-  if (row && (row.state === "waiting" || (row.state === "sent" && kind !== "status"))) return;
-  const dueAt = kind === "status" ? awakeAt(now + STATUS_WAIT_MS) : now + WORDS_WAIT_MS;
+  if (row && (row.state === "waiting" || (row.state === "sent" && !current))) return;
+  const dueAt = current ? awakeAt(now + STATUS_WAIT_MS) : now + WORDS_WAIT_MS;
   const fresh = { state: "waiting" as const, dueAt, updatedAt: now };
   if (row) await ctx.db.patch(row._id, { ...fresh, deliveryId: undefined });
   else await ctx.db.insert("lineNews", {
@@ -79,4 +83,29 @@ export async function lineStatusChanged(ctx: MutationCtx, ticketId: Id<"tickets"
   if (!silent) return await queueLineNews(ctx, ticket, { kind: "status" });
   const link = await chatLink(ctx, ticketId);
   if (link) await ctx.db.patch(link._id, { told: lineStatus(ticket.status) });
+}
+
+export async function linePlannedChanged(ctx: MutationCtx, ticketId: Id<"tickets">) {
+  if (!await lineTalkEnabled(ctx)) return;
+  await queueLineNews(ctx, (await ctx.db.get(ticketId))!, { kind: "planned" });
+}
+
+/** A Ticket that is the team's to move: not closed, not waiting for the customer. */
+export const teamHasIt = (ticket: Doc<"tickets">) => ticket.lifecycle === "active" && ticket.status !== "done" && ticket.status !== "waiting";
+
+/** Keeps closed and waiting Tickets out of the search for quiet ones. Also while the bot is off, so it is right when it comes on. */
+export async function restQuiet(ctx: MutationCtx, ticketId: Id<"tickets">) {
+  const link = await chatLink(ctx, ticketId);
+  if (!link) return;
+  const resting = !teamHasIt((await ctx.db.get(ticketId))!) || (link.quietNudged !== undefined && link.quietNudged === link.heardAt);
+  if (resting !== (link.resting === true)) await ctx.db.patch(link._id, { resting: resting || undefined });
+}
+
+/** Something about these Tickets is on its way to their chat. */
+export async function chatHeard(ctx: MutationCtx, chatId: Id<"lineChats">, ticketIds: Id<"tickets">[]) {
+  const now = Date.now();
+  for (const ticketId of ticketIds) {
+    const link = await chatLink(ctx, ticketId), ticket = link?.chatId === chatId ? await ctx.db.get(ticketId) : null;
+    if (link && ticket) await ctx.db.patch(link._id, { heardAt: now, resting: teamHasIt(ticket) ? undefined : true });
+  }
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { yesNoQuestions, type AskQuestion } from "../shared/customer-asks";
 import {
-  askMessage, asksWhatIsOpen, awakeAt, fixedMessage, heading, lineStatus, lineTexts, openIssues, readTap, textMessage, type LineMessage,
+  askMessage, asksWhatIsOpen, asksWhen, awakeAt, fixedMessage, heading, lineStatus, lineTexts, openIssues, readTap, textMessage, type LineMessage,
 } from "../shared/line-messages";
 
 const issue = { reference: "POS-0042", title: "Printer offline" };
@@ -80,4 +80,12 @@ test("customers read about issues, in their own language", () => {
   for (const text of words(lineTexts.th)) assert.match(text, /[ก-๙]/);
   assert.equal(lineStatus("acknowledged"), lineStatus("in_progress"));
   assert.equal(heading({ ...issue, title: "x".repeat(200) }).length, "POS-0042 ".length + 80);
+});
+
+test("asking when, with or without a number", () => {
+  for (const words of ["when", "When ready?", "when will it be ready", "when pls", "เมื่อไร", "เมื่อไหร่ครับ", "เสร็จเมื่อไร", "เสร็จเมื่อไหร่คะ"])
+    assert.deepEqual(asksWhen(words), {}, words);
+  for (const words of ["when POS-7?", "POS-7 when", "pos-7 เสร็จเมื่อไหร่"]) assert.deepEqual(asksWhen(words), { reference: "POS-7" }, words);
+  for (const words of ["", "status", "when did this break?", "when POS-7 POS-8", "POS-7", "it stopped when I printed"])
+    assert.equal(asksWhen(words), undefined, words);
 });

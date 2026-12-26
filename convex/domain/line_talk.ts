@@ -11,14 +11,18 @@ import { internal } from "../_generated/api";
 import { sealLineSecret } from "../line_crypto";
 import { ASK_UNSURE } from "../../shared/customer-asks";
 import {
-  asksWhatIsOpen, choiceName, lineStatus, lineTexts, LINE_MESSAGES, openIssues, readTap, tappable, textMessage, type LineMessage, type LineTap,
+  asksWhatIsOpen, asksWhen, choiceName, heading, lineStatus, lineTexts, LINE_MESSAGES, openIssues, readTap, tappable, textMessage, whenAnswer, whenList,
+  type LineLocale, type LineMessage, type LineTap,
 } from "../../shared/line-messages";
+import { bangkokDay, dayName } from "../../shared/planned-day";
+import { parseTicketReference } from "../../shared/ticket-numbers";
 import { askQuestions, ticketAsks } from "./ask_hooks";
 import { answer, confirmFixed } from "./asks";
 import { normalizeTriggerText, opaqueLineSenderDigest, parseSelfMentions } from "./line_ai_intake";
 import { askNews, asksAboutPrice, issueOf, queueDelivery, statusEvent, talkingChat } from "./line_compose";
 import { chatLink, chatMaySee, lineTalkOn } from "./line_news";
 import { lineNameReader, lineSession } from "./line_people";
+import { askedWhen } from "./planned";
 import { isMember } from "./projects";
 
 const LIST = 10;
@@ -26,14 +30,15 @@ const LIST = 10;
 export const lineTalkEvent = v.object({
   webhookEventId: v.string(), lineChatId: v.string(), timestamp: v.number(), tap: v.optional(v.string()),
   replyToken: v.optional(v.string()), senderDigest: v.optional(v.string()), senderCipher: v.optional(v.string()),
-  /** The message asked what is open, so nothing else should read it. */
+  when: v.optional(v.string()),
+  /** The message asked what is open or when it is ready, so nothing else should read it. */
   messageId: v.optional(v.string()),
 });
 type TalkEvent = Infer<typeof lineTalkEvent>;
 
 const short = (value: unknown, limit = 256): value is string => typeof value === "string" && value.length > 0 && value.length <= limit;
 
-/** Taps on our buttons, and messages that ask what is open. Anything else is left to whoever reads messages. */
+/** Taps on our buttons, and messages that ask what is open or when. Anything else is left to whoever reads messages. */
 export async function trimLineTalk(botId: string, rawEvents: unknown[]): Promise<TalkEvent[]> {
   if (!lineTalkOn()) return [];
   const found: TalkEvent[] = [];
@@ -55,7 +60,10 @@ export async function trimLineTalk(botId: string, rawEvents: unknown[]): Promise
       if (kind !== "text" || typeof text !== "string" || !short(id)) continue;
       const { hasSelf, spans } = parseSelfMentions(mention, text.length), words = normalizeTriggerText(text, spans);
       // Alone with the bot nobody has to tag it, so there only the words count.
-      if ((hasSelf || (from.type === "user" && words)) && asksWhatIsOpen(words)) found.push({ ...common, messageId: id });
+      if (!hasSelf && (from.type !== "user" || !words)) continue;
+      const when = asksWhen(words);
+      if (when) found.push({ ...common, messageId: id, when: when.reference ?? "" });
+      else if (asksWhatIsOpen(words)) found.push({ ...common, messageId: id });
     }
   }
   return found;
@@ -112,27 +120,71 @@ async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEv
   return say(texts.saved(tap.choice === ASK_UNSURE ? texts.unsure : label), person._id);
 }
 
-/** Everything this chat asked for that is not done, newest first, and the questions that wait for it. */
-async function whatIsOpen(ctx: MutationCtx, { chat, bot }: Talking): Promise<Said> {
-  const texts = lineTexts[bot.locale];
+/** Everything this chat asked for that is not done, newest first. */
+async function openInChat(ctx: MutationCtx, chat: Doc<"lineChats">) {
   const links = await ctx.db.query("lineAiTicketLinks").withIndex("by_chat_ticket", q => q.eq("chatId", chat._id).eq("joinedAt", chat.joinedAt)).order("desc").take(200);
   const open: { ticket: Doc<"tickets">; link: Doc<"lineAiTicketLinks"> }[] = [];
   for (const link of links) {
     const ticket = await ctx.db.get(link.ticketId);
     if (chatMaySee(chat, link, ticket) && ticket.status !== "done") open.push({ ticket, link });
   }
+  return open;
+}
+
+/** The chat has just read the day it has, or that it has none, so that is no news later. */
+async function knowsDay(ctx: MutationCtx, link: Doc<"lineAiTicketLinks">, ticket: Doc<"tickets">) {
+  if (link.planned !== ticket.plannedFor) await ctx.db.patch(link._id, { planned: ticket.plannedFor });
+}
+
+/** The day in words, and whether it has passed. */
+const dayOf = (ticket: Doc<"tickets">, locale: LineLocale) => ticket.plannedFor === undefined ? {}
+  : { day: dayName(ticket.plannedFor, locale), passed: ticket.plannedFor < bangkokDay(Date.now()) };
+
+/** The open issues, and the questions that wait for the chat. */
+async function whatIsOpen(ctx: MutationCtx, { chat, bot }: Talking): Promise<Said> {
+  const texts = lineTexts[bot.locale], open = await openInChat(ctx, chat);
   const shown = open.slice(0, LIST), questions: LineMessage[] = [];
   for (const { ticket, link } of shown) {
     const status = lineStatus(ticket.status);
     // They have just read it, so the same status is no news later.
     if (link.told !== status) await ctx.db.patch(link._id, { told: status });
+    await knowsDay(ctx, link, ticket);
     if (!ticket.openAsks?.length) continue;
     for (const ask of await ticketAsks(ctx, ticket._id)) if (ask.state === "open" && questions.length < LINE_MESSAGES - 1) questions.push(await askNews(ctx, ticket, ask, texts));
   }
   return {
-    messages: [openIssues(texts, shown.map(({ ticket }) => ({ ...issueOf(ticket), status: lineStatus(ticket.status) })), open.length), ...questions],
+    messages: [openIssues(texts, shown.map(({ ticket }) => {
+      const { day, passed } = dayOf(ticket, bot.locale);
+      return { ...issueOf(ticket), status: lineStatus(ticket.status), ...(day && !passed ? { day } : {}) };
+    }), open.length), ...questions],
     ticketIds: shown.map(({ ticket }) => ticket._id),
   };
+}
+
+/** "When?" is answered from the saved day. Without one the team hears that somebody asked. */
+async function whenIsItReady(ctx: MutationCtx, { chat, bot, project }: Talking, reference: string): Promise<Said | undefined> {
+  const texts = lineTexts[bot.locale];
+  if (reference) {
+    // A number that is not this chat's gets no answer, so it tells nothing about it.
+    const [key, digits] = reference.split("-"), parsed = parseTicketReference(`${key}-${digits.padStart(4, "0")}`);
+    const link = parsed?.projectKey === project.key ? await ctx.db.query("lineAiTicketLinks").withIndex("by_chat_ticket",
+      q => q.eq("chatId", chat._id).eq("joinedAt", chat.joinedAt).eq("ticketNumber", parsed.ticketNumber)).unique() : null;
+    const ticket = link && await ctx.db.get(link.ticketId);
+    if (!link || !chatMaySee(chat, link, ticket)) return undefined;
+    const done = ticket.status === "done", { day, passed } = dayOf(ticket, bot.locale);
+    const told = !done && (!day || passed) && await askedWhen(ctx, ticket);
+    if (!done) await knowsDay(ctx, link, ticket);
+    return { messages: [textMessage(`${heading(issueOf(ticket))}\n${whenAnswer(texts, { done, day, passed, told })}`)], ticketIds: [ticket._id] };
+  }
+  const open = await openInChat(ctx, chat), shown = open.slice(0, LIST), issues = [];
+  let told = false;
+  for (const { ticket, link } of shown) {
+    const issue = { ...issueOf(ticket), ...dayOf(ticket, bot.locale) };
+    if ((!issue.day || issue.passed) && await askedWhen(ctx, ticket)) told = true;
+    await knowsDay(ctx, link, ticket);
+    issues.push(issue);
+  }
+  return { messages: [whenList(texts, issues, open.length, told)], ticketIds: shown.map(({ ticket }) => ticket._id) };
 }
 
 /** Does what one tap or request asks for and queues the answer. Returns whose name to look up. */
@@ -142,7 +194,8 @@ export async function actOnTalk(ctx: MutationCtx, event: Doc<"lineTalkEvents">) 
   // Something from before the bot joined this time is not this chat's to use.
   if (!talking || event.timestamp < talking.chat.joinedAt) return undefined;
   const tap = event.tap === undefined ? undefined : readTap(event.tap);
-  const said = event.tap === undefined ? await whatIsOpen(ctx, talking) : tap && await tapped(ctx, talking, event, tap);
+  const said = event.when !== undefined ? await whenIsItReady(ctx, talking, event.when)
+    : event.tap === undefined ? await whatIsOpen(ctx, talking) : tap && await tapped(ctx, talking, event, tap);
   if (said) await queueDelivery(ctx, talking, { ...said, answers: event });
   return said?.personId;
 }

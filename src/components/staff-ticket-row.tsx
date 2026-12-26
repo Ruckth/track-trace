@@ -1,6 +1,7 @@
 import type { Id } from "@convex/_generated/dataModel";
 import { statusMeta } from "@/components/ticket-status";
 import { customerReplied, TicketCustomerReply } from "@/components/ticket-customer-reply";
+import { useTicketDue } from "@/components/ticket-due";
 import { TicketCounts, TicketUpdated } from "@/components/ticket-facts";
 import { TicketPurgeEligibility } from "@/components/ticket-purge-eligibility";
 import { TicketRow } from "@/components/ticket-row";
@@ -26,14 +27,15 @@ export function StaffTicketRow({ item, onSelect, onMove, onRestore, selected, bu
   const { t } = useI18n();
   const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
   const archived = item.lifecycle === "archived";
+  const due = useTicketDue(item);
   return <TicketRow as="article" id={item._id} status={item.status} statusLabel={archived ? t("archive") : t(statusMeta(item.status).labelKey)}
     // The heading of the Archive names it for every row, and "Customer replied" says more than "Waiting".
     statusHidden={archived || (item.status === "waiting" && customerReplied(item))}
     title={item.title} label={`${t("viewTicket", { ticket: reference })} · ${item.title}`} reference={reference} excerpt={item.excerpt}
     trailing={item.urgencyScore !== undefined && <TicketUrgency score={item.urgencyScore} />}
     facts={<>{archived && <TicketPurgeEligibility archivedAt={item.archivedAt} blocked={"purgeBlocked" in item && item.purgeBlocked === true} />}<TicketCounts item={item} /></>}
-    chips={(item.steps?.total || customerReplied(item) || item.tags?.length) ? <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
-      <TicketStepFacts item={item} /><TicketCustomerReply item={item} /><TicketTagList tags={item.tags ?? []} />
+    chips={(due || item.steps?.total || customerReplied(item) || item.tags?.length) ? <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
+      {due}<TicketStepFacts item={item} /><TicketCustomerReply item={item} /><TicketTagList tags={item.tags ?? []} />
     </span> : undefined}
     // The date it is kept until says when it was archived.
     time={!archived && <TicketUpdated item={item} />}

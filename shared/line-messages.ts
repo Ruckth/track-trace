@@ -21,7 +21,15 @@ const ALT_TEXT = 400;
 const LABEL = 40;
 const DISPLAY = 300;
 
+/** The day an issue will be ready. */
+const enPlanned = {
+  plannedFor: (day: string) => `Planned for ${day}.`, plannedHint: "If that changes, I’ll write here.",
+  newDay: (day: string) => `New day: ${day}.`, why: (reason: string) => `Why: ${reason}`,
+  noDayNow: "No day is set right now.", noDay: "No day is set yet.", toldTeam: "I’ve told the team.",
+  dayPassed: (day: string) => `It was planned for ${day}. No new day is set yet.`, listDay: (day: string) => `planned for ${day}`,
+};
 const en = {
+  ...enPlanned,
   working: "We’re on it", waiting: "Your turn", sent: "Sent", done: "Fixed",
   isItFixed: "We fixed this. Does it work now?", fixedYes: "Yes, it works", fixedNo: "Not yet",
   yes: "Yes", no: "No", unsure: "Not sure",
@@ -32,7 +40,14 @@ const en = {
   openIssues: (count: number) => count === 1 ? "1 open issue" : `${count} open issues`, more: (count: number) => `${count} more`, none: "No open issues.",
   hello: "Hi! Our team will approve this chat soon. Then news about your issues comes here.\n\nTo see what is open, tag me and write “status”.\n\nI read only messages that tag me, and files sent with them.",
 };
+const thPlanned: typeof enPlanned = {
+  plannedFor: day => `กำหนดเสร็จ ${day}`, plannedHint: "ถ้าเลื่อนจะแจ้งที่นี่",
+  newDay: day => `เลื่อนเป็น ${day}`, why: reason => `เหตุผล: ${reason}`,
+  noDayNow: "ตอนนี้ยังไม่มีกำหนดวันเสร็จ", noDay: "ยังไม่ได้กำหนดวันเสร็จ", toldTeam: "แจ้งทีมแล้ว",
+  dayPassed: day => `เดิมกำหนดเสร็จ ${day} ยังไม่มีวันใหม่`, listDay: day => `กำหนดเสร็จ ${day}`,
+};
 const th: typeof en = {
+  ...thPlanned,
   working: "ทีมกำลังดูแล", waiting: "รอคุณตอบ", sent: "ส่งแล้ว", done: "แก้ไขแล้ว",
   isItFixed: "ทีมแก้ไขแล้ว ใช้ได้แล้วไหม", fixedYes: "ได้แล้ว", fixedNo: "ยังไม่ได้",
   yes: "ใช่", no: "ไม่ใช่", unsure: "ไม่แน่ใจ",
@@ -123,14 +138,52 @@ export function fixedMessage(texts: LineTexts, issue: Issue, eventId: string): L
     { type: "box", layout: "horizontal", spacing: "sm", margin: "md", contents: [tap(true), tap(false)] }]);
 }
 
-export function openIssues(texts: LineTexts, issues: (Issue & { status: LineStatus })[], total: number): LineMessage {
+/** `day`: already in words. Left out when none is set, or it has passed. */
+export function openIssues(texts: LineTexts, issues: (Issue & { status: LineStatus; day?: string })[], total: number): LineMessage {
   if (!total) return textMessage(texts.none);
-  return textMessage([texts.openIssues(total), ...issues.map(issue => `${heading(issue)}\n${texts[issue.status]}`), ...(total > issues.length ? [texts.more(total - issues.length)] : [])].join("\n\n"));
+  return textMessage([texts.openIssues(total), ...issues.map(issue => `${heading(issue)}\n${texts[issue.status]}${issue.day ? ` · ${texts.listDay(issue.day)}` : ""}`), ...(total > issues.length ? [texts.more(total - issues.length)] : [])].join("\n\n"));
+}
+
+/** A new day, or one the chat heard about that moved. */
+export const plannedNews = (texts: LineTexts, day: string, moved: boolean, reason?: string) =>
+  !moved ? `${texts.plannedFor(day)} ${texts.plannedHint}` : reason ? `${texts.newDay(day)}\n${texts.why(reason)}` : texts.newDay(day);
+
+/** The answer about one issue somebody asked "when?" about. `day` is in words; `told`: the team hears that somebody asked. */
+export function whenAnswer(texts: LineTexts, issue: { done: boolean; day?: string; passed?: boolean; told: boolean }) {
+  if (issue.done) return texts.done;
+  if (issue.day && !issue.passed) return `${texts.plannedFor(issue.day)} ${texts.plannedHint}`;
+  return [issue.day ? texts.dayPassed(issue.day) : texts.noDay, issue.told ? texts.toldTeam : ""].filter(Boolean).join(" ");
+}
+
+/** The open issues and their days, for "when?" without a number. */
+export function whenList(texts: LineTexts, issues: (Issue & { day?: string; passed?: boolean })[], total: number, told: boolean): LineMessage {
+  if (!total) return textMessage(texts.none);
+  const lines = issues.map(issue => `${heading(issue)}\n${!issue.day ? texts.noDay : issue.passed ? texts.dayPassed(issue.day) : texts.plannedFor(issue.day)}`);
+  return textMessage([...lines, ...(total > issues.length ? [texts.more(total - issues.length)] : []), ...(told ? [texts.toldTeam] : [])].join("\n\n"));
 }
 
 const commands = new Set(["", "status", "open", "list", "help", "whats open", "what is open", "สถานะ", "เช็คสถานะ", "เช็กสถานะ", "มีอะไรค้าง", "มีอะไรค้างบ้าง", "ค้างอะไรบ้าง", "เรื่องค้าง"]);
+const plain = (text: string) => text.toLowerCase().replace(/[?!.,’'"“”]/g, "").replace(/\s+/g, " ").trim();
 /** Somebody asks the bot what is open. Tagging it without words asks the same. */
-export const asksWhatIsOpen = (text: string) => commands.has(text.toLowerCase().replace(/[?!.,’'"“”]/g, "").replace(/\s+/g, " ").trim());
+export const asksWhatIsOpen = (text: string) => commands.has(plain(text));
+
+const whenWords = new Set([
+  "when", "when ready", "ready when", "when is it ready", "when will it be ready", "when will it be done", "when is ready", "when will be ready", "when will be done",
+  "เมื่อไร", "เมื่อไหร่", "เสร็จเมื่อไร", "เสร็จเมื่อไหร่", "จะเสร็จเมื่อไร", "จะเสร็จเมื่อไหร่", "เมื่อไรเสร็จ", "เมื่อไหร่เสร็จ", "เมื่อไรจะเสร็จ", "เมื่อไหร่จะเสร็จ", "เสร็จวันไหน", "จะเสร็จวันไหน",
+]);
+/**
+ * Somebody asks the bot when it is ready, about one issue or all of them.
+ * `reference` is the number as written, upper case: `POS-7`.
+ */
+export function asksWhen(text: string): { reference?: string } | undefined {
+  const references = text.match(/(?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9]{1,9}-\d{1,9}(?!\d)/g) ?? [];
+  if (references.length > 1) return undefined;
+  const [written] = references;
+  let words = plain(written ? text.replace(written, " ") : text);
+  // Politeness at the end asks nothing else.
+  words = words.replace(/(\s*(ครับ|คะ|ค่ะ|คับ|จ้า|นะ))+$/, "").replace(/ (please|pls)$/, "");
+  return whenWords.has(words.trim()) ? written ? { reference: written.toUpperCase() } : {} : undefined;
+}
 
 const HOUR = 3_600_000, BANGKOK = 7 * HOUR;
 /** Nobody hears a status at night: from 21:00 to 8:00 in Bangkok it waits for the morning. */

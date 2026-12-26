@@ -29,7 +29,7 @@ export type DetailNavigation = {
   focusMode?: boolean;
   onToggleFocus?: () => void;
   inResults?: boolean;
-  initialSection?: "summary" | "media" | null;
+  initialSection?: "summary" | "media" | "reply" | null;
   /** Customer only: opens a question set over this issue. */
   onOpenAsk?: (askId: string) => void;
   /** Customer only: opened to write the reply the team asked for. */
@@ -62,7 +62,7 @@ export function TicketDetailPanel(props: PanelProps) {
   // The Ticket and the code that shows it load side by side.
   useEffect(() => { if (ticketId) void preloadTicketDetail(); }, [ticketId]);
   useEffect(() => {
-    if (ticketId && inline && initialSection !== "media") panel.current?.focus();
+    if (ticketId && inline && initialSection !== "media" && initialSection !== "reply") panel.current?.focus();
   }, [ticketId, inline, initialSection]);
 
   function navigate(action: () => void) {

@@ -99,6 +99,8 @@ const ticketEventAction = v.union(
   v.literal("edit_undone"),
   v.literal("urgency_changed"),
   v.literal("urgency_undone"),
+  v.literal("planned_changed"),
+  v.literal("planned_undone"),
   v.literal("status_changed"),
   v.literal("status_undone"),
   v.literal("archived"),
@@ -108,6 +110,7 @@ const ticketEventAction = v.union(
 );
 
 const replyEvent = v.union(v.literal("reply"), v.literal("answers"), v.literal("fixed"), v.literal("not_fixed"));
+export const nudgeKind = v.union(v.literal("due_tomorrow"), v.literal("due_today"), v.literal("quiet"), v.literal("asked_when"));
 
 const ticketStateValidator = v.object({
   title: v.string(),
@@ -115,6 +118,7 @@ const ticketStateValidator = v.object({
   description: v.optional(v.string()),
   status: ticketStatus,
   urgencyScore: v.optional(v.number()),
+  plannedFor: v.optional(v.number()),
   version: v.number(),
   mediaCount: v.number(),
   annotationCount: v.number(),
@@ -173,12 +177,16 @@ export default defineSchema({
     projectId: v.id("projects"), staffId: v.string(), intake: v.boolean(), assignment: v.boolean(),
     intakeGeneration: v.optional(v.number()), assignmentGeneration: v.optional(v.number()),
     reply: v.optional(v.boolean()), replyGeneration: v.optional(v.number()),
+    nudge: v.optional(v.boolean()), nudgeGeneration: v.optional(v.number()),
   }).index("by_project_staff", ["projectId", "staffId"]),
   staffInbox: defineTable({
     projectId: v.id("projects"), staffId: v.string(), ticketId: v.id("tickets"),
-    category: v.union(v.literal("intake"), v.literal("assignment"), v.literal("reply")),
+    category: v.union(v.literal("intake"), v.literal("assignment"), v.literal("reply"), v.literal("nudge")),
     // Set on `reply` items only.
     event: v.optional(replyEvent),
+    // Set on `nudge` items only, with the planned day it is about.
+    kind: v.optional(nudgeKind),
+    day: v.optional(v.number()),
     // Unread news this item took the place of, oldest first, so an undo brings it back.
     replaced: v.optional(v.array(replyEvent)),
     assignmentEventId: v.optional(v.id("ticketAssignmentEvents")),
@@ -243,6 +251,10 @@ export default defineSchema({
     status: ticketStatus,
     customerQueueGroup,
     urgencyScore: v.optional(v.number()),
+    // The day it will be ready: the start of one day in Bangkok (shared/planned-day.ts).
+    plannedFor: v.optional(v.number()),
+    // Reminders about that day already sent, so none is sent twice. Each holds the day it was sent for.
+    nudged: v.optional(v.object({ before: v.optional(v.number()), on: v.optional(v.number()), asked: v.optional(v.number()) })),
     assignment: v.optional(assignment),
     assigneeStaffId: v.optional(v.string()),
     // The assignment event that began the current assignee's interval.
@@ -273,6 +285,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_lifecycle_archive", ["lifecycle", "purgeBlocked", "archivedAt"])
+    .index("by_planned", ["lifecycle", "plannedFor"])
     .index("by_project_assignee_lane", ["projectId", "lifecycle", "assigneeStaffId", "status", "ticketNumber"])
     .index("by_project_assignee", ["projectId", "lifecycle", "assigneeStaffId", "ticketNumber"])
     .index("by_project_number", ["projectId", "ticketNumber"])
@@ -495,6 +508,8 @@ export default defineSchema({
     actorCustomerId: v.optional(v.id("customers")),
     actorStaffId: v.optional(v.id("staff")),
     sourceEventId: v.optional(v.id("ticketEvents")),
+    // Why the planned day moved. The customer reads it.
+    reason: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index("by_ticket", ["ticketId", "createdAt"]),

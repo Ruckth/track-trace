@@ -1,6 +1,7 @@
 import { actorMutation, actorQuery, customerMutation, customerQuery, staffMutation, staffQuery } from "./functions";
 import * as operations from "./domain/operations";
 
+import * as planned from "./domain/planned";
 import * as reads from "./domain/reads";
 import * as tags from "./domain/tags";
 
@@ -23,6 +24,8 @@ export const attachTicketMedia = staffMutation({ name: "tickets:attachTicketMedi
 export const updateTicketStatus = staffMutation({ name: "tickets:updateTicketStatus", ...operations.updateTicketStatus });
 export const updateUrgencyScore = staffMutation({ name: "tickets:updateUrgencyScore", ...operations.updateUrgencyScore });
 export const undoUrgencyScore = staffMutation({ name: "tickets:undoUrgencyScore", ...operations.undoUrgencyScore });
+export const updatePlannedFor = staffMutation({ name: "tickets:updatePlannedFor", ...planned.updatePlannedFor });
+export const undoPlannedFor = staffMutation({ name: "tickets:undoPlannedFor", ...planned.undoPlannedFor });
 export const undoTicketStatus = staffMutation({ name: "tickets:undoTicketStatus", ...operations.undoTicketStatus });
 export const undoTicketEdit = actorMutation({ name: "tickets:undoTicketEdit", ...operations.undoTicketEdit });
 export const editTicket = actorMutation({ name: "tickets:editTicket", ...operations.editTicket });

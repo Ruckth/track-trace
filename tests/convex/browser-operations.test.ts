@@ -18,6 +18,7 @@ function browserAdapter(t: ReturnType<typeof identityTest>, token: string): Tick
     edit: args => t.mutation(api.tickets.editTicket, { ...args, token }), undoEdit: args => t.mutation(api.tickets.undoTicketEdit, { ...args, token }),
     status: args => t.mutation(api.tickets.updateTicketStatus, { ...args, token }), undoStatus: args => t.mutation(api.tickets.undoTicketStatus, { ...args, token }),
     urgency: args => t.mutation(api.tickets.updateUrgencyScore, { ...args, token }), undoUrgency: args => t.mutation(api.tickets.undoUrgencyScore, { ...args, token }),
+    planned: args => t.mutation(api.tickets.updatePlannedFor, { ...args, token }), undoPlanned: args => t.mutation(api.tickets.undoPlannedFor, { ...args, token }),
     archive: args => t.mutation(api.tickets.archiveTicket, { ...args, token }), restore: args => t.mutation(api.tickets.restoreTicket, { ...args, token }),
     addAnnotation: args => t.mutation(api.annotations.addAnnotation, { ...args, token }), updateAnnotation: args => t.mutation(api.annotations.updateAnnotation, { ...args, token }),
     undoAnnotation: args => t.mutation(api.annotations.undoAnnotationUpdate, { ...args, token }), removeAnnotation: args => t.mutation(api.annotations.removeAnnotation, { ...args, token }),

@@ -31,8 +31,16 @@ export const lineAiReviewTables = {
     joinedAt: v.number(), ticketNumber: v.number(),
     // The last status the chat heard, or knows because it made the change itself.
     told: v.optional(v.union(v.literal("sent"), v.literal("working"), v.literal("waiting"), v.literal("done"))),
+    // The planned day the chat knows. Absent: it knows of none.
+    planned: v.optional(v.number()),
+    // When the chat last heard anything about this Ticket.
+    heardAt: v.optional(v.number()),
+    // No quiet reminder can come: the Ticket is closed or waits for the customer, or one was sent for this `heardAt`.
+    resting: v.optional(v.boolean()),
+    quietNudged: v.optional(v.number()),
   }).index("by_chat_ticket", ["chatId", "joinedAt", "ticketNumber"])
-    .index("by_ticket", ["ticketId"]),
+    .index("by_ticket", ["ticketId"])
+    .index("by_heard", ["resting", "heardAt"]),
   lineAiReplies: defineTable({
     draftId: v.id("lineAiDrafts"), projectId: v.id("projects"), botId: v.id("lineBots"),
     chatId: v.id("lineChats"), joinedAt: v.number(), chatRevision: v.number(), botRevision: v.number(),
