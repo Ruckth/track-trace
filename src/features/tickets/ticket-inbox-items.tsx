@@ -36,7 +36,9 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, open
   // A page can hold only items this person may no longer see; what they can see comes after it.
   const searching = !tickets.length && status !== "Exhausted";
   useEffect(() => { if (searching && canLoadMore) loadMore(50); }, [searching, canLoadMore, loadMore]);
-  const nudge = (item: Item) => item.kind === "reports_ready" ? nudgeCopy.sendReports : item.kind === "news_late" ? nudgeCopy.newsLate(bangkokClockTime(item.nextAt!)) : item.kind === "quiet" ? nudgeCopy.quiet : item.kind === "asked_when" ? nudgeCopy.askedWhen
+  const nudge = (item: Item) => item.kind === "line_waiting" ? item.line === "ended" ? nudgeCopy.lineEnded : nudgeCopy.lineWaiting
+    : item.kind === "reports_ready" ? nudgeCopy.sendReports
+    : item.kind === "news_late" ? nudgeCopy.newsLate(bangkokClockTime(item.nextAt!)) : item.kind === "quiet" ? nudgeCopy.quiet : item.kind === "asked_when" ? nudgeCopy.askedWhen
     : item.kind === "due_today" ? nudgeCopy.dueToday : nudgeCopy.dueTomorrow(dayName(item.day!, language));
   const reason = (item: Item) => item.category === "nudge" ? nudge(item) : t(item.category === "intake" ? "inboxNew" : item.category === "assignment" ? "inboxAssigned"
     : item.event === "answers" ? "inboxAnswered" : item.event === "fixed" ? "inboxConfirmedFixed"
@@ -44,7 +46,7 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, open
 
   function open({ newest, reasons }: InboxTicket<Item>) {
     onClose();
-    if (newest.noticeId) openNotice(newest.noticeId);
+    if (newest.noticeId || newest.line) openNotice(newest.noticeId);
     else if (newest.reportMonth !== undefined) openReports();
     // A quiet Ticket is opened to write in it.
     else openTicket(newest.ticketId!, reasons.some(item => item.kind === "quiet") ? "reply" : undefined);
@@ -60,10 +62,11 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, open
         : tickets.length ? <TicketList>{tickets.map(ticket => {
           const { newest, unread, reasons } = ticket;
           const month = newest.reportMonth;
-          const about = newest.ticketId ?? newest.noticeId ?? `${month}`;
-          // News for groups and the monthly reports are about no one Ticket.
+          const about = newest.ticketId ?? newest.noticeId ?? newest.line ?? `${month}`;
+          // News for groups, LINE suggestions and the monthly reports are about no one Ticket.
           const reference = newest.number !== undefined ? formatTicketNumber(newest.number, projectKey) : month === undefined ? "LINE" : projectKey;
-          const title = month === undefined ? newest.title : nudgeCopy.reports(monthName(month, language), newest.drafts!);
+          const title = month !== undefined ? nudgeCopy.reports(monthName(month, language), newest.drafts!)
+            : newest.line === "ended" ? nudgeCopy.lineEndedTitle(newest.ended!) : newest.line ? nudgeCopy.lineTitle : newest.title;
           const why = [...new Set(reasons.map(reason))].join(" · ");
           return <li key={about}>
             <TicketRow<string> id={about} statusLabel={why} title={title} emphasis={unread.length > 0} reference={reference}

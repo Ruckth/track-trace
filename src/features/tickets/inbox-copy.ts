@@ -7,9 +7,13 @@ const en = {
   quiet: "Quiet for 3 workdays · send them an update",
   askedWhen: "Asked “when?” in LINE · set a day",
   newsLate: (time: string) => `Next news was promised for ${time} · Write to groups`,
+  lineTitle: "LINE suggestions",
+  lineWaiting: "Waiting for review · open LINE",
+  lineEndedTitle: (count: number) => count === 1 ? "1 LINE suggestion ended unread" : `${count} LINE suggestions ended unread`,
+  lineEnded: "Not reviewed in time · check the chats",
   reports: (month: string, customers: number) => `${month} reports, ${customers} ${customers === 1 ? "customer" : "customers"}`,
   sendReports: "Read them and send",
-  setting: "Receive reminders about ready days, quiet Tickets, late news and monthly reports",
+  setting: "Receive reminders about ready days, quiet Tickets, late news, LINE messages and monthly reports",
 };
 
 const th: typeof en = {
@@ -18,9 +22,13 @@ const th: typeof en = {
   quiet: "เงียบมา 3 วันทำการ · ส่งข่าวให้ลูกค้า",
   askedWhen: "มีคนถามใน LINE ว่าเสร็จเมื่อไร · กำหนดวัน",
   newsLate: time => `สัญญาจะแจ้งอีกครั้ง ${time} น. · เขียนถึงกลุ่ม`,
+  lineTitle: "Ticket ที่แนะนำจาก LINE",
+  lineWaiting: "รอตรวจ · เปิดหน้า LINE",
+  lineEndedTitle: count => `คำแนะนำจาก LINE หมดอายุโดยไม่มีคนอ่าน ${count} รายการ`,
+  lineEnded: "ไม่ได้ตรวจทันเวลา · เปิดดูในแชต",
   reports: (month, customers) => `สรุปประจำเดือน${month} ${customers} ลูกค้า`,
   sendReports: "อ่านแล้วกดส่ง",
-  setting: "รับการเตือนเรื่องวันกำหนดเสร็จ Ticket ที่เงียบ ข่าวที่เลยเวลา และสรุปประจำเดือน",
+  setting: "รับการเตือนเรื่องวันกำหนดเสร็จ Ticket ที่เงียบ ข่าวที่เลยเวลา ข้อความ LINE และสรุปประจำเดือน",
 };
 
 export const inboxCopy = { en, th };

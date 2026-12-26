@@ -3,6 +3,7 @@
  * read "issue" (Thai "เรื่อง"), never "Ticket". Pure: no network, no database.
  */
 import { ASK_UNSURE, optionLabel, type AskQuestion } from "./customer-asks";
+import type { LinePeriod } from "./line-choice";
 import type { Closing } from "./ticket-closing";
 
 export type LineLocale = "th" | "en";
@@ -42,6 +43,14 @@ const enStory = {
   started: "We started", asked: (title: string) => `We asked: ${title}`, askedSomething: "We asked a question",
   answered: "Question answered", openedAgain: "Opened again",
 };
+/** The bot answers by itself (docs/line-bots.md): the chat is told, and what it says to what it read. */
+const enWords = {
+  ownWords: "You can now write to me in your own words: tag me or reply to me. An AI sorts what is sent to me. I still read only messages that tag me or reply to me, and files sent with them.",
+  ownWordsAlone: "You can now write to me in your own words. An AI sorts what you send me here.",
+  sentToTeam: "Sent to our team.", passed: "I’ve passed this to the team.",
+  today: (day: string) => `Today, ${day}`, thisMonth: (days: string) => `This month, ${days}`,
+  quietToday: "No news for today.", quietThisMonth: "No news for this month.",
+};
 /** The monthly report is ready. */
 const enReport = {
   reportReady: (month: string) => `Your ${month} report is ready`,
@@ -50,6 +59,7 @@ const enReport = {
 const en = {
   ...enPlanned,
   ...enStory,
+  ...enWords,
   ...enReport,
   ...enPictures,
   working: "We’re on it", waiting: "Your turn", sent: "Sent", done: "Fixed",
@@ -82,6 +92,13 @@ const thStory: typeof enStory = {
   started: "ทีมเริ่มดูแล", asked: title => `ทีมถาม: ${title}`, askedSomething: "ทีมส่งคำถามมา",
   answered: "ตอบคำถามแล้ว", openedAgain: "เปิดเรื่องอีกครั้ง",
 };
+const thWords: typeof enWords = {
+  ownWords: "ต่อไปนี้พิมพ์ถึงบอตด้วยคำพูดของคุณเองได้ แท็กบอตหรือตอบกลับบอต จะมี AI ช่วยแยกข้อความที่ส่งถึงบอต บอตยังอ่านเฉพาะข้อความที่แท็กถึงบอตหรือตอบกลับบอต และไฟล์ที่ส่งมาด้วยกัน",
+  ownWordsAlone: "ต่อไปนี้พิมพ์ถึงบอตด้วยคำพูดของคุณเองได้ จะมี AI ช่วยแยกข้อความที่คุณส่งมาที่นี่",
+  sentToTeam: "ส่งให้ทีมแล้ว", passed: "ส่งต่อให้ทีมแล้ว",
+  today: day => `วันนี้ ${day}`, thisMonth: days => `เดือนนี้ ${days}`,
+  quietToday: "วันนี้ยังไม่มีความคืบหน้า", quietThisMonth: "เดือนนี้ยังไม่มีความคืบหน้า",
+};
 const thReport: typeof enReport = {
   reportReady: month => `สรุปประจำเดือน${month}พร้อมแล้ว`,
   reportNumbers: (fixed, open, usual) => `แก้ไขแล้ว: ${fixed} เรื่อง\nค้างเมื่อสิ้นเดือน: ${open} เรื่อง\nเวลาแก้โดยทั่วไป: ${usual}`,
@@ -89,6 +106,7 @@ const thReport: typeof enReport = {
 const th: typeof en = {
   ...thPlanned,
   ...thStory,
+  ...thWords,
   ...thReport,
   ...thPictures,
   working: "ทีมกำลังดูแล", waiting: "รอคุณตอบ", sent: "ส่งแล้ว", done: "แก้ไขแล้ว",
@@ -120,7 +138,12 @@ const cut = (text: string, length: number) => {
 export const textMessage = (text: string): LineMessage => ({ type: "text",
   text: text.length <= LINE_TEXT ? text : `${text.slice(0, LINE_TEXT - 1).replace(/[\uD800-\uDBFF]$/, "")}…` });
 /** The first line of anything about one issue. */
-export const heading = (issue: { reference: string; title: string }) => `${issue.reference} ${cut(issue.title, 80)}`;
+const amount = /[0-9๐-๙]|ร้อย|พัน|หมื่น|แสน|ล้าน|\b(?:hundred|thousand|million)\b/i;
+const currency = /[฿$€£¥]|บาท|สตางค์|ดอลลาร์|ยูโร|เยน|หยวน|[0-9๐-๙]\s*(?:บ\.|\.-)|(?<![a-z])(?:baht|thb|usd|eur|gbp|jpy|cny|sgd|dollars?|euros?|pounds?|yen|yuan|satang)(?![a-z])/i;
+/** An amount with a currency. No price goes into a LINE message, so such a title stays in the app. */
+export const namesMoney = (words: string) => amount.test(words) && currency.test(words);
+export const heading = (issue: { reference: string; title: string }) =>
+  namesMoney(issue.title) ? issue.reference : `${issue.reference} ${cut(issue.title, 80)}`;
 
 const GREY = "#6B7280", INK = "#111111", GREEN = "#047857", LINE = "#D1D5DB";
 const small = (text: string): Part => ({ type: "text", text, size: "xs", color: GREY, wrap: true });
@@ -322,16 +345,20 @@ export const looseWords = (text: string) => ["", "open", "list", "help"].include
 
 /** At most this many issues stand under one heading of a week. */
 export const WEEK_LIST = 10;
-/** `days`: the week in words. `line`: what was changed. `day`: the planned day in words. */
+const periodTexts = {
+  today: ["today", "quietToday"], this_week: ["thisWeek", "quietThisWeek"], last_week: ["lastWeek", "quietLastWeek"], this_month: ["thisMonth", "quietThisMonth"],
+} as const satisfies Record<LinePeriod, readonly [keyof LineTexts, keyof LineTexts]>;
+
+/** `days`: the period in words. `line`: what was changed. `day`: the planned day in words. */
 export function weekMessage(texts: LineTexts, week: {
-  last: boolean; days: string; fixed: (Issue & { line?: string })[]; working: (Issue & { day?: string })[]; waiting: Issue[];
+  period: LinePeriod; days: string; fixed: (Issue & { line?: string })[]; working: (Issue & { day?: string })[]; waiting: Issue[];
 }): LineMessage {
-  const { last, days, fixed, working, waiting } = week;
-  if (!fixed.length && !working.length && !waiting.length) return textMessage(last ? texts.quietLastWeek : texts.quietThisWeek);
+  const { period, days, fixed, working, waiting } = week, [title, quiet] = periodTexts[period];
+  if (!fixed.length && !working.length && !waiting.length) return textMessage(texts[quiet]);
   const part = <T extends Issue>(name: string, issues: T[], line: (issue: T) => string) => issues.length
     ? [[name, ...issues.slice(0, WEEK_LIST).map(line), ...(issues.length > WEEK_LIST ? [texts.more(issues.length - WEEK_LIST)] : [])].join("\n")] : [];
   return textMessage([
-    (last ? texts.lastWeek : texts.thisWeek)(days),
+    texts[title](days),
     ...part(texts.done, fixed, issue => `${heading(issue)}${issue.line ? `\n– ${cut(issue.line, 100)}` : ""}`),
     ...part(texts.working, working, issue => `${heading(issue)}${issue.day ? ` · ${texts.listDay(issue.day)}` : ""}`),
     ...part(texts.waiting, waiting, heading),

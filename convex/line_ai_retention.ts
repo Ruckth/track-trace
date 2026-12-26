@@ -1,3 +1,4 @@
+import { tellUnread } from "./domain/line_suggestions";
 import { internalJobMutation } from "./functions";
 import { retentionHeld } from "../shared/pilot-settings";
 
@@ -31,6 +32,7 @@ export const expire = internalJobMutation({
           : row.state,
       });
     }
+    await tellUnread(ctx, drafts);
     for (const row of [...drafts, ...replies, ...usage]) await ctx.db.delete(row._id);
   },
 });

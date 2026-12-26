@@ -1,5 +1,6 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
+import { lineChoiceIntent } from "./line_schema";
 
 export const lineAiIntent = v.union(v.literal("create"), v.literal("close"), v.literal("clarify"), v.literal("skip"));
 export const lineAiSuggestion = v.object({
@@ -22,6 +23,14 @@ export const lineAiReviewTables = {
     intakeId: v.id("lineAiIntakes"), projectId: v.id("projects"),
     state: v.union(v.literal("review"), v.literal("acted"), v.literal("dismissed")),
     suggestion: lineAiSuggestion, warning: v.optional(v.string()),
+    // What the AI read a message to be, when a chat the bot answers by itself passed it to the team.
+    // `sure` false: it was not sure, or `other`, its second answer, differed.
+    understood: v.optional(v.object({
+      intent: lineChoiceIntent, ref: v.optional(v.string()), sure: v.optional(v.boolean()),
+      other: v.optional(v.object({ intent: lineChoiceIntent, ref: v.optional(v.string()) })),
+    })),
+    // The chat was told that it was passed on. It waits longer, and counts when it ends unread.
+    told: v.optional(v.boolean()),
     connectionRevision: v.number(), authorizationRevision: v.number(), createdAt: v.number(), expiresAt: v.number(),
   }).index("by_intake", ["intakeId"])
     .index("by_project_review_state", ["projectId", "state", "expiresAt"])

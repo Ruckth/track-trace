@@ -3,7 +3,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import type { Actor } from "./authz";
-import { lineAiModels, scanLineRequest, syntheticLineAiInput } from "./adapters/line_ai_provider";
+import { askLineChoice, lineAiModels, scanLineRequest, syntheticLineAiInput, lineChoiceModel, type LineChoiceModel } from "./adapters/line_ai_provider";
 import { lineProject } from "./domain/line";
 import {
   lineAiOwnerProject, lineAiReleaseEnabled, publicLineAiConnection, readLineAiConnection, sealLineAiKey,
@@ -18,11 +18,15 @@ export const get = staffQuery({
   name: "line_ai_settings:get", args: project,
   handler: async (ctx, { projectId }) => {
     await lineProject(ctx, projectId);
+    const connection = await readLineAiConnection(ctx, projectId);
     return {
       releaseEnabled: await lineAiReleaseEnabled(ctx),
       canManage: ctx.actor.role === "staff" && ctx.actor.staffRole === "owner",
       models: lineAiModels,
-      connection: publicLineAiConnection(await readLineAiConnection(ctx, projectId)),
+      connection: publicLineAiConnection(connection),
+      // The saved connection is to a model that was tried for answering chats by itself, and it answered the test.
+      answersItself: !!connection && !!lineChoiceModel(connection.provider) && !connection.answersError,
+      answersError: connection?.keyCipher ? connection.answersError : undefined,
     };
   },
 });
@@ -93,7 +97,10 @@ export const beginTest = internalActorMutation({
 
 export const commitTest = internalActorMutation({
   name: "line_ai_settings:commitTest",
-  args: { ...project, provider: lineAiProvider, model: v.string(), keyCipher: v.string(), keyHint: v.string(), expectedRevision: v.number() },
+  args: {
+    ...project, provider: lineAiProvider, model: v.string(), keyCipher: v.string(), keyHint: v.string(), expectedRevision: v.number(),
+    answersError: v.optional(v.string()),
+  },
   handler: async (ctx, { projectId, expectedRevision, ...fields }) => {
     await permitTest(ctx, projectId);
     const row = await readLineAiConnection(ctx, projectId);
@@ -101,7 +108,7 @@ export const commitTest = internalActorMutation({
     if ((row?.revision ?? 0) !== expectedRevision) throw new Error("LINE_AI_CONNECTION_CHANGED");
     const now = Date.now();
     const next = {
-      ...fields, enabled: row?.keyCipher ? row.enabled : true, revision: expectedRevision + 1,
+      ...fields, answersError: fields.answersError, enabled: row?.keyCipher ? row.enabled : true, revision: expectedRevision + 1,
       testedAt: now, updatedAt: now, updatedBy: editor(ctx),
     };
     if (row) {
@@ -113,7 +120,19 @@ export const commitTest = internalActorMutation({
   },
 });
 
-/** Owner-only: proves the key with one synthetic text, image and PDF request, then saves it. */
+/** Answering by itself asks another model, so one small made-up message tries it too. Returns why it failed. */
+async function tryAnswering(model: LineChoiceModel, apiKey: string) {
+  try {
+    await askLineChoice({ model, apiKey }, { text: "Synthetic connection test. Thank you.", replyTo: null, issues: [], answers: [], files: 0 });
+  } catch (error) {
+    return error instanceof Error ? error.message : "LINE_AI_PROVIDER_UNAVAILABLE";
+  }
+}
+
+/**
+ * Owner-only: proves the key with one synthetic text, image and PDF request, then saves it. Where the bot
+ * could answer by itself with it, the answering model is tried too; a failure there still saves the key.
+ */
 export const testAndSave = lineStaffAction({
   name: "line_ai_settings:testAndSave",
   args: { ...project, provider: lineAiProvider, apiKey: v.string() },
@@ -124,9 +143,11 @@ export const testAndSave = lineStaffAction({
     const model = lineAiModels[provider];
     // A failed test throws a stable code and leaves the saved connection untouched.
     await scanLineRequest({ provider, model, apiKey: key }, syntheticLineAiInput());
+    const answering = lineChoiceModel(provider);
+    const answersError = answering ? await tryAnswering(answering, key) : undefined;
     return await ctx.runMutation(internal.line_ai_settings.commitTest, {
       projectId, provider, model, keyCipher: await sealLineAiKey(projectId, provider, key), keyHint: key.slice(-4),
-      expectedRevision: revision,
+      expectedRevision: revision, ...(answersError ? { answersError } : {}),
     });
   },
 });

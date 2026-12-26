@@ -5,6 +5,16 @@ type ReplyMode = "create" | "close" | "clarify";
 const many = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
 
 /** The LINE settings page. Staff only. Names of things in LINE's own console stay as LINE writes them. */
+/** Why the answering model failed its test, in a few words. */
+const failures: Record<string, string> = {
+  LINE_AI_KEY_REJECTED: "the key was rejected", LINE_AI_REQUEST_REJECTED: "the key has no access to it",
+  LINE_AI_QUOTA_EXCEEDED: "billing or quota limit", LINE_AI_RATE_LIMITED: "too many requests", LINE_AI_PROVIDER_UNAVAILABLE: "it did not respond",
+};
+const thFailures: Record<string, string> = {
+  LINE_AI_KEY_REJECTED: "คีย์ถูกปฏิเสธ", LINE_AI_REQUEST_REJECTED: "คีย์นี้ใช้โมเดลนั้นไม่ได้",
+  LINE_AI_QUOTA_EXCEEDED: "ติดวงเงินหรือโควตา", LINE_AI_RATE_LIMITED: "เรียกถี่เกินไป", LINE_AI_PROVIDER_UNAVAILABLE: "ไม่ตอบกลับ",
+};
+
 const en = {
   // Bots
   bots: "LINE bots", projectBots: (project: string) => `${project} · LINE bots`,
@@ -57,6 +67,25 @@ const en = {
   turnOnAssistant: "Turn on assistant",
   tellFirst: (kind: ChatKind, provider: string) => `Tell the ${kind === "group" ? "group" : "chat"} first: messages to the bot are read by ${provider}.`,
   someProvider: "the AI provider",
+  assistant: "Assistant", assistantIn: (chat: string) => `Assistant in ${chat}`,
+  modeOff: "Off", modeSuggests: "Suggests", modeAnswers: "Answers",
+  answerNeedsTalk: "Answering is off on this server.",
+  answerNeedsProvider: "Answering needs an OpenRouter connection.",
+  answerNeedsOwner: "Answering needs a Ticket owner for this chat.",
+  answerFailed: (code: string) => `Answers is not available: the answering model failed the connection test (${failures[code] ?? "it gave no usable answer"}).`,
+  answerStopped: (why: "paused" | "disconnected") => `Assistant ${why}. Messages to the bot are not read meanwhile.`,
+  notSure: (two?: string[]) => two ? `AI was not sure: ${two[0]}, or ${two[1]}.` : "AI was not sure.",
+  answerTitle: (chat: string) => `Let the bot answer in ${chat}?`,
+  answerSends: (count: number | undefined) => count === undefined ? "This goes to the chat now. LINE counts it once for each person there."
+    : `This goes to the chat now. It uses ${many(count, "LINE message", "LINE messages")}.`,
+  answerTold: "The chat was told before. Nothing is sent now.",
+  turnOn: "Turn on", telling: "Telling the chat…", notTold: "Not told yet, so the bot only suggests.", sendAgain: "Send again",
+  readAs: (what: string) => `AI read it as ${what}.`,
+  readings: {
+    report: "a new problem", add: "more about a Ticket", when: "asking when", status: "asking what is open", story: "asking what happened",
+    again: "a problem that came back", how: "asking how", agree: "asking to write down what was decided", agreed: "asking what was decided",
+    works: "saying it works now", skip: "nothing to do",
+  },
   approveChat: "Approve chat", reject: "Reject",
   nothingSent: (kind: ChatKind) => `Nothing is sent to the ${kind === "group" ? "group" : "chat"}, and you can undo it.`,
   // News in the chat
@@ -75,7 +104,7 @@ const en = {
   provider: "Provider", model: (model: string) => `Model · ${model}`, apiKey: "API key",
   geminiPaid: "Use a key from a paid Google project. With a free key, Google may use the messages to improve its products.",
   testAndSave: "Test and save", checking: "Checking…", providerSaved: "Provider verified and saved",
-  enableAssistant: "Enable assistant", pauseAssistant: "Pause assistant", resumeAssistant: "Resume assistant",
+  pauseAssistant: "Pause assistant", resumeAssistant: "Resume assistant",
   disconnectProvider: "Disconnect provider", disconnect: "Disconnect",
   disconnectTitle: (provider: string) => `Disconnect ${provider}?`,
   disconnectBody: "The API key is deleted and must be entered again to use it.",
@@ -127,6 +156,9 @@ const en = {
     LINE_API_REQUEST_FAILED: "LINE could not complete that request. Check the bot credentials and try again.",
     LINE_BOT_FIELDS_INVALID: "Check the bot name and credentials.",
     LINE_AI_CONNECTION_REQUIRED: "Test and save the Project AI connection before enabling this chat.",
+    LINE_TALK_DISABLED: "Answering is off on this server.",
+    LINE_AI_MODEL_NOT_APPROVED: "Answering needs an OpenRouter connection.",
+    LINE_CHAT_OWNER_REQUIRED: "Answering needs a Ticket owner for this chat.",
   } as Record<string, string>,
   assistantFailed: "The action could not be completed.",
   assistantErrors: {
@@ -164,6 +196,10 @@ const en = {
     LINE_AI_DAILY_LIMIT: "This Project reached its daily scan limit.",
     LINE_AI_REQUEST_REJECTED: "The provider declined this scan.",
     LINE_AI_RESPONSE_INVALID: "The provider returned a response that could not be used.",
+    LINE_AI_UNAVAILABLE: "A model suggestion was unavailable.",
+    LINE_AI_ACT_NO_OWNER: "This chat has no Ticket owner, so the bot did nothing.",
+    LINE_AI_ACT_CREATE_OFF: "New Tickets are off for this chat, so the bot opened none.",
+    LINE_AI_ACT_DAILY_ISSUES: "The bot already opened 10 Tickets for this chat today.",
   } as Record<string, string>,
 };
 
@@ -217,6 +253,25 @@ const th: typeof en = {
   turnOnAssistant: "เปิดผู้ช่วย",
   tellFirst: (kind, provider) => `บอกคนใน${place(kind)}ก่อนว่า ${provider} จะอ่านข้อความที่ส่งถึงบอต`,
   someProvider: "ผู้ให้บริการ AI",
+  assistant: "ผู้ช่วย", assistantIn: chat => `ผู้ช่วยใน ${chat}`,
+  modeOff: "ปิด", modeSuggests: "แนะนำ", modeAnswers: "ตอบเอง",
+  answerNeedsTalk: "เซิร์ฟเวอร์นี้ยังไม่เปิดให้บอตตอบ",
+  answerNeedsProvider: "จะให้ตอบเอง ต้องเชื่อม AI ผ่าน OpenRouter",
+  answerNeedsOwner: "จะให้ตอบเอง ต้องตั้งเจ้าของ Ticket ของแชตนี้ก่อน",
+  answerFailed: code => `ยังให้ตอบเองไม่ได้ โมเดลที่ใช้ตอบไม่ผ่านการทดสอบ (${thFailures[code] ?? "ไม่ได้คำตอบที่ใช้ได้"})`,
+  answerStopped: why => `${why === "paused" ? "ผู้ช่วยหยุดชั่วคราว" : "ผู้ช่วยไม่ได้เชื่อมต่อ"} ระหว่างนี้บอตจะไม่อ่านข้อความที่ส่งถึง`,
+  notSure: two => two ? `AI ไม่แน่ใจ: ${two[0]} หรือ${two[1]}` : "AI ไม่แน่ใจ",
+  answerTitle: chat => `ให้บอตตอบเองใน ${chat} ไหม`,
+  answerSends: count => count === undefined ? "ข้อความนี้จะส่งเข้าแชตทันที LINE นับหนึ่งข้อความต่อหนึ่งคนในแชต"
+    : `ข้อความนี้จะส่งเข้าแชตทันที ใช้ข้อความ LINE ${count} ข้อความ`,
+  answerTold: "เคยแจ้งแชตนี้แล้ว จะไม่ส่งข้อความอีก",
+  turnOn: "เปิดใช้", telling: "กำลังแจ้งแชต…", notTold: "ยังแจ้งไม่สำเร็จ บอตจึงยังแค่แนะนำ", sendAgain: "ส่งอีกครั้ง",
+  readAs: what => `AI เข้าใจว่า${what}`,
+  readings: {
+    report: "เป็นปัญหาใหม่", add: "เป็นข้อมูลเพิ่มของ Ticket", when: "ถามว่าจะเสร็จเมื่อไร", status: "ถามว่ามีเรื่องอะไรค้างอยู่", story: "ถามว่าเกิดอะไรขึ้น",
+    again: "ปัญหาเดิมกลับมาอีก", how: "ถามวิธีทำ", agree: "ขอให้จดข้อตกลง", agreed: "ถามว่าตกลงอะไรไว้",
+    works: "แจ้งว่าใช้ได้แล้ว", skip: "ไม่ต้องทำอะไร",
+  },
   approveChat: "อนุมัติแชต", reject: "ไม่อนุมัติ",
   nothingSent: kind => `ระบบจะไม่ส่งอะไรไปที่${place(kind)} และคุณเลิกทำได้`,
   nothingSentNow: "ตอนนี้ยังไม่ส่งอะไร และคุณเลิกทำได้",
@@ -233,7 +288,7 @@ const th: typeof en = {
   provider: "ผู้ให้บริการ", model: model => `โมเดล · ${model}`, apiKey: "คีย์ API",
   geminiPaid: "ใช้คีย์จากโปรเจกต์ Google แบบเสียเงิน ถ้าเป็นคีย์ฟรี Google อาจนำข้อความไปใช้พัฒนาผลิตภัณฑ์ของตน",
   testAndSave: "ทดสอบและบันทึก", checking: "กำลังตรวจสอบ…", providerSaved: "ตรวจสอบและบันทึกแล้ว",
-  enableAssistant: "เปิดผู้ช่วย", pauseAssistant: "พักผู้ช่วย", resumeAssistant: "ใช้ผู้ช่วยต่อ",
+  pauseAssistant: "พักผู้ช่วย", resumeAssistant: "ใช้ผู้ช่วยต่อ",
   disconnectProvider: "เลิกเชื่อมต่อ AI", disconnect: "เลิกเชื่อมต่อ",
   disconnectTitle: provider => `เลิกเชื่อมต่อ ${provider}?`,
   disconnectBody: "คีย์ API จะถูกลบ ถ้าจะใช้อีกต้องใส่ใหม่",
@@ -283,6 +338,9 @@ const th: typeof en = {
     LINE_API_REQUEST_FAILED: "LINE ทำคำขอนี้ไม่สำเร็จ โปรดตรวจรหัสของบอตแล้วลองใหม่",
     LINE_BOT_FIELDS_INVALID: "โปรดตรวจชื่อและรหัสของบอต",
     LINE_AI_CONNECTION_REQUIRED: "ทดสอบและบันทึก AI ของโปรเจกต์ก่อนเปิดใช้กับแชตนี้",
+    LINE_TALK_DISABLED: "เซิร์ฟเวอร์นี้ยังไม่เปิดให้บอตตอบ",
+    LINE_AI_MODEL_NOT_APPROVED: "จะให้ตอบเอง ต้องเชื่อม AI ผ่าน OpenRouter",
+    LINE_CHAT_OWNER_REQUIRED: "จะให้ตอบเอง ต้องตั้งเจ้าของ Ticket ของแชตนี้ก่อน",
   },
   assistantFailed: "ทำรายการไม่สำเร็จ",
   assistantErrors: {
@@ -320,6 +378,10 @@ const th: typeof en = {
     LINE_AI_DAILY_LIMIT: "วันนี้โปรเจกต์ใช้ AI ครบจำนวนแล้ว",
     LINE_AI_REQUEST_REJECTED: "ผู้ให้บริการไม่รับคำขอนี้",
     LINE_AI_RESPONSE_INVALID: "ผู้ให้บริการส่งคำตอบที่ใช้ไม่ได้",
+    LINE_AI_UNAVAILABLE: "AI แนะนำให้ไม่ได้",
+    LINE_AI_ACT_NO_OWNER: "แชตนี้ยังไม่มีเจ้าของ Ticket บอตจึงไม่ได้ทำอะไร",
+    LINE_AI_ACT_CREATE_OFF: "แชตนี้ปิดการเปิด Ticket ใหม่ไว้ บอตจึงไม่ได้เปิด",
+    LINE_AI_ACT_DAILY_ISSUES: "วันนี้บอตเปิด Ticket ให้แชตนี้ครบ 10 เรื่องแล้ว",
   },
 };
 

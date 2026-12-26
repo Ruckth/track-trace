@@ -1,10 +1,10 @@
 export type InboxTicket<Item> = { newest: Item; unread: Item[]; reasons: Item[] };
 
-/** One row per Ticket, notice or month of reports, newest first. Its unread items say why it is here; once read, the newest does. */
-export function inboxTickets<Item extends { ticketId?: string; noticeId?: string; reportMonth?: number; read: boolean }>(items: Item[]): InboxTicket<Item>[] {
+/** One row per Ticket, notice or month of reports, or for the LINE suggestions, newest first. Its unread items say why it is here; once read, the newest does. */
+export function inboxTickets<Item extends { ticketId?: string; noticeId?: string; line?: string; reportMonth?: number; read: boolean }>(items: Item[]): InboxTicket<Item>[] {
   const groups = new Map<string, Item[]>();
   for (const item of items) {
-    const about = item.ticketId ?? item.noticeId ?? `${item.reportMonth}`;
+    const about = item.ticketId ?? item.noticeId ?? item.line ?? `${item.reportMonth}`;
     groups.set(about, [...groups.get(about) ?? [], item]);
   }
   return [...groups.values()].map(group => {

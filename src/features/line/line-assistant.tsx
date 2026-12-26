@@ -82,6 +82,7 @@ export function LineAiSetup({ projectId, settings, owner }: {
     {connection?.keyHint && <p className="text-sm">
       {providerNames[connection.provider]} · {connection.model} · ••••{connection.keyHint}
     </p>}
+    {settings.answersError && <p className="text-sm text-muted-foreground">{copy.answerFailed(settings.answersError)}</p>}
     {owner && <form className="grid gap-3" onSubmit={submit}>
       <Field label={copy.provider}>
         <Select value={provider}
@@ -124,6 +125,14 @@ function decisionOn(draftId: string) {
 /** What closing ends, for the person who approves it. */
 const stillOpen = (copy: LineCopy, { unanswered, stepsLeft }: NonNullable<LineAiDraft["target"]>) =>
   [unanswered && copy.withdraws(unanswered), stepsLeft && copy.stepsLeft(stepsLeft)].filter(Boolean);
+
+/** What the AI read the message as. Where it was not sure, it does not read as if it were. */
+function readingLine(copy: LineCopy, { intent, ref, sure, other }: NonNullable<LineAiDraft["understood"]>) {
+  const read = (one: { intent: typeof intent; ref?: string }) => `${copy.readings[one.intent]}${one.ref ? ` (${one.ref})` : ""}`;
+  if (sure !== false) return `${copy.readAs(copy.readings[intent])}${ref ? ` · ${ref}` : ""}`;
+  const differ = other && (other.intent !== intent || other.ref !== ref);
+  return copy.notSure(differ ? [read({ intent, ref }), read(other)] : undefined);
+}
 
 /** The reply as LINE shows it: the server puts the Ticket number in, or adds it at the end. */
 function shownReply(reply: string, number?: string) {
@@ -208,6 +217,7 @@ function Suggestion({ draft, projectKey, nextFocus }: { draft: LineAiDraft; proj
     </div> : <form className="grid gap-3" onSubmit={send}>
       <p className="text-xs text-muted-foreground">{draft.chatName} · {formatDate(draft.createdAt)}</p>
       <p className="whitespace-pre-wrap break-words border-s-2 border-input ps-3 text-sm">{draft.text}</p>
+      {draft.understood && <p className="text-sm text-muted-foreground">{readingLine(copy, draft.understood)}</p>}
       {draft.warning && <p className="text-sm text-muted-foreground">
         {copy.warned(copy.scanWarnings[draft.warning] ?? copy.scanFailed)}
       </p>}

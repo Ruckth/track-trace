@@ -32,7 +32,12 @@ const settled = { messages: undefined, replyToken: undefined, replyUntil: undefi
 
 /** News that reached the chat, or may have. An answer to what the chat asked or tapped is no word from the team. */
 async function delivered(ctx: MutationCtx, row: Doc<"lineDeliveries">, state: Doc<"lineDeliveries">["state"]) {
-  if (!row.answer && (state === "accepted" || state === "unknown")) await chatHeard(ctx, row.chatId, row.ticketIds);
+  if (state !== "accepted" && state !== "unknown") return;
+  if (!row.answer) await chatHeard(ctx, row.chatId, row.ticketIds);
+  if (!row.ownWords) return;
+  // The chat knows that the bot now answers by itself. It acts on what is written from here on, and stays off if switched off meanwhile.
+  const chat = await ctx.db.get(row.chatId);
+  if (chat?.joinedAt === row.joinedAt && chat.itselfTold !== row.joinedAt) await ctx.db.patch(chat._id, { itselfTold: row.joinedAt, ...(chat.itselfAt === undefined ? {} : { itselfAt: Date.now() }) });
 }
 
 export const claim = internalJobMutation({
@@ -49,7 +54,9 @@ export const claim = internalJobMutation({
     // News for many groups and a ready report are news: a chat that switched it off meanwhile gets none.
     const off = (row.noticeChatId !== undefined || row.reportId !== undefined) && talking?.chat.notify === "off";
     const over = await newsOver(ctx, row) || await notTheirs(ctx, row, talking?.chat);
-    if (!talking || !visible || off || over || row.expiresAt <= now || row.attempt > againMs.length || (row.replyToken && uncertain)) {
+    // Saying that people can write in their own words, after that was switched off again, would be untrue.
+    const stale = row.ownWords && !(talking?.chat.assistantEnabled && talking.chat.itselfAt !== undefined);
+    if (!talking || !visible || off || over || stale || row.expiresAt <= now || row.attempt > againMs.length || (row.replyToken && uncertain)) {
       const state = uncertain ? "unknown" as const : "suppressed" as const;
       await ctx.db.patch(deliveryId, { ...settled, state, updatedAt: now });
       await noteNotice(ctx, row, state);

@@ -7,10 +7,10 @@ import { actorFields } from "./authz";
 import { lineProject } from "./domain/line";
 import { chatLink, linkToChat } from "./domain/line_news";
 import {
-  assistantEnrollment, currentChatOwner, currentReplyDestination, linkedTicket, replyAttempts,
+  currentChatOwner, currentReplyDestination, currentSuggestion, linkedTicket, replyAttempts,
   replyFreshnessMs, replyHistoryMs, reviewReplyDefaults, validatedLineReply,
 } from "./domain/line_ai_review";
-import { lineAiReleaseEnabled, matchesLineAiAuthorization } from "./domain/line_ai_settings";
+import { lineAiReleaseEnabled } from "./domain/line_ai_settings";
 import { stepSummary } from "./domain/step_summary";
 import { applyTicketChange, createTicketRecord } from "./domain/tickets";
 import { staffMutation, staffQuery } from "./functions";
@@ -21,14 +21,6 @@ import { validateTicketText } from "../shared/ticket-state";
 const project = { projectId: v.id("projects") };
 const draftId = { draftId: v.id("lineAiDrafts") };
 const replyId = { replyId: v.id("lineAiReplies") };
-
-async function currentDraft(ctx: Pick<QueryCtx, "db">, draft: Doc<"lineAiDrafts">, now: number) {
-  if (draft.state !== "review" || draft.expiresAt <= now) return null;
-  const intake = await ctx.db.get(draft.intakeId);
-  if (!intake || intake.projectId !== draft.projectId || intake.state !== "draft" || intake.expiresAt <= now) return null;
-  const enrollment = await assistantEnrollment(ctx, { ...intake, connectionRevision: undefined });
-  return enrollment && matchesLineAiAuthorization(enrollment.connection, draft) ? { ...enrollment, intake } : null;
-}
 
 async function replyReceipt(ctx: Pick<QueryCtx, "db">, row: Doc<"lineAiReplies">, now: number) {
   return {
@@ -67,13 +59,13 @@ export const list = staffQuery({
       q => q.eq("projectId", projectId).eq("state", "review")).order("desc")
       .paginate(boundedPage(paginationOpts));
     const page = await Promise.all(rows.page.map(async draft => {
-      const current = await currentDraft(ctx, draft, now);
+      const current = await currentSuggestion(ctx, draft, now);
       if (!current) return { _id: draft._id, state: "unavailable" as const };
       const { intake, bot, chat, project } = current;
       const suggested = draft.suggestion;
       const target = suggested.intent === "close" && await linkedTicket(ctx, chat, project, suggested.ticketNumber);
       return {
-        _id: draft._id, state: "review" as const, warning: draft.warning, createdAt: draft.createdAt,
+        _id: draft._id, state: "review" as const, warning: draft.warning, understood: draft.understood, createdAt: draft.createdAt,
         chatName: chat.displayNameOverride ?? chat.name, kind: chat.kind, text: intake.text,
         suggestion: suggested, canCreate: chat.allowCreate,
         replies: reviewReplyDefaults(bot.locale, draft.warning === "LINE_AI_ATTACHMENT_UNAVAILABLE"),
@@ -129,7 +121,7 @@ export const approve = staffMutation({
       if (receipt.decisionDigest !== decisionDigest) throw new Error("LINE_AI_APPROVAL_CONFLICT");
       return replyReceipt(ctx, receipt, now);
     }
-    const current = await currentDraft(ctx, draft, now);
+    const current = await currentSuggestion(ctx, draft, now);
     if (!current) throw new Error("LINE_AI_DRAFT_UNAVAILABLE");
     const staffId = ctx.session.staffId;
     if (!staffId) throw new Error("NAMED_STAFF_REQUIRED");
@@ -184,7 +176,7 @@ export const dismiss = staffMutation({
     const draft = await ctx.db.get(draftId);
     if (!draft) throw new Error("LINE_AI_DRAFT_UNAVAILABLE");
     await lineProject(ctx, draft.projectId);
-    const current = await currentDraft(ctx, draft, Date.now());
+    const current = await currentSuggestion(ctx, draft, Date.now());
     if (!current) throw new Error("LINE_AI_DRAFT_UNAVAILABLE");
     await ctx.db.patch(draftId, { state: "dismissed" });
     await ctx.db.patch(current.intake._id, { state: "ignored", text: "", files: [] });

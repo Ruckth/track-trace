@@ -252,6 +252,16 @@ test("one line in the inbox counts the customers, and goes once each is sent or 
   expect(await f.inbox()).toEqual([{ month: DECEMBER, drafts: 1 }]);
 });
 
+test("a new month's line leaves the unread one of the month before", async () => {
+  const f = await reports();
+  await f.fixed("Printer offline", at(2027, 1, 12), at(2027, 1, 13));
+  await f.job(at(2027, 2, 1, 9));
+  // February is shorter than the 30 days an inbox line lasts.
+  await f.fixed("Till is slow", at(2027, 2, 9), at(2027, 2, 10));
+  await f.job(at(2027, 3, 1, 9));
+  expect((await f.inbox()).map(item => item.month).sort()).toEqual([JANUARY, FEBRUARY]);
+});
+
 test("sending twice sends once, and Undo sends nothing", async () => {
   const f = await reports();
   await f.fixed("Printer offline", at(2026, 12, 3), at(2026, 12, 4));

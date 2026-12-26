@@ -49,6 +49,30 @@ export async function assistantEnrollment(ctx: DbContext, scope: Enrollment) {
   return { project, bot, chat, connection };
 }
 
+/**
+ * The suggestion with what it is about, while staff may still act on it. Who owns the chat, and whether it
+ * may create Tickets, can change meanwhile: approving reads both again.
+ */
+export async function currentSuggestion(ctx: DbContext, draft: Doc<"lineAiDrafts">, now: number) {
+  if (draft.state !== "review" || draft.expiresAt <= now) return null;
+  const intake = await ctx.db.get(draft.intakeId);
+  if (!intake || intake.projectId !== draft.projectId || intake.state !== "draft" || intake.expiresAt <= now) return null;
+  const enrollment = await assistantEnrollment(ctx, { ...intake, chatRevision: undefined, connectionRevision: undefined });
+  // Switched off since, even if it is on again.
+  if (!enrollment || draft.createdAt < (enrollment.chat.assistantEnabledAt ?? 0)
+    || !matchesLineAiAuthorization(enrollment.connection, draft)) return null;
+  return { ...enrollment, intake };
+}
+
+/** Whether any suggestion of the Project waits for staff. */
+export async function suggestionWaits(ctx: DbContext, projectId: Id<"projects">) {
+  const now = Date.now();
+  const drafts = await ctx.db.query("lineAiDrafts").withIndex("by_project_review_state",
+    q => q.eq("projectId", projectId).eq("state", "review").gt("expiresAt", now)).take(50);
+  for (const draft of drafts) if (await currentSuggestion(ctx, draft, now)) return true;
+  return false;
+}
+
 export async function currentReplyDestination(ctx: DbContext, row: Doc<"lineAiReplies">) {
   const enrollment = await assistantEnrollment(ctx, { ...row, connectionRevision: undefined });
   if (!enrollment || !matchesLineAiAuthorization(enrollment.connection, row)) return null;

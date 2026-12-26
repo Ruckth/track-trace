@@ -115,7 +115,7 @@ const ticketEventAction = v.union(
 );
 
 const replyEvent = v.union(v.literal("reply"), v.literal("answers"), v.literal("fixed"), v.literal("not_fixed"));
-export const nudgeKind = v.union(v.literal("due_tomorrow"), v.literal("due_today"), v.literal("quiet"), v.literal("asked_when"), v.literal("news_late"), v.literal("reports_ready"));
+export const nudgeKind = v.union(v.literal("due_tomorrow"), v.literal("due_today"), v.literal("quiet"), v.literal("asked_when"), v.literal("news_late"), v.literal("line_waiting"), v.literal("reports_ready"));
 
 const ticketStateValidator = v.object({
   title: v.string(),
@@ -200,6 +200,8 @@ export default defineSchema({
     // Set on `nudge` items only, with the planned day it is about.
     kind: v.optional(nudgeKind),
     day: v.optional(v.number()),
+    // On a `line_waiting` item: how many LINE suggestions ended unread, instead of saying that some wait.
+    ended: v.optional(v.number()),
     // Unread news this item took the place of, oldest first, so an undo brings it back.
     replaced: v.optional(v.array(replyEvent)),
     assignmentEventId: v.optional(v.id("ticketAssignmentEvents")),

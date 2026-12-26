@@ -3,6 +3,7 @@ import { ROUTING_LIMITS } from "../../shared/ticket-routing";
 import { inboxEpoch, inboxRetentionMs } from "./inbox";
 import { readOnce } from "./read_once";
 import { openPromise } from "./line_notice_promise";
+import { suggestionWaits } from "./line_ai_review";
 import { bangkokDay } from "../../shared/planned-day";
 import { routingStaffById } from "./routing_identity";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -128,17 +129,31 @@ async function reminderProject(ctx: MutationCtx, projectId: Id<"projects">) {
   }
 }
 
-/** A reminder about something that is no Ticket: to one person while they still work here, else to intake. */
+/**
+ * A reminder about something that is no Ticket: to one person while they still work here, else to intake.
+ * The LINE suggestions are one line however many it stands for, so the unread one before it goes.
+ */
 export async function notifyProjectNudge(ctx: MutationCtx, projectId: Id<"projects">,
-  about: { kind: NudgeKind } & ({ noticeId: Id<"lineNotices"> } | { reportMonth: number }), staffId?: string) {
+  about: { kind: NudgeKind; noticeId?: Id<"lineNotices">; reportMonth?: number; ended?: number }, staffId?: string) {
   const open = await reminderProject(ctx, projectId);
   if (!open) return;
   const recipients: Recipient[] = staffId && (await routingStaffById(ctx, staffId))?.active ? [{ staffId }] : await intakeTeam(ctx, projectId);
   for (const { staffId, intakeMembership } of recipients) {
     const preference = await staffPreferences(ctx, projectId, staffId);
     if (!categoryEnabled(preference, "nudge")) continue;
+    let { ended } = about;
+    if (about.kind === "line_waiting") {
+      const unread = await ctx.db.query("staffInbox").withIndex("by_recipient_read",
+        q => q.eq("projectId", projectId).eq("staffId", staffId).eq("readAt", undefined)).order("desc").take(200);
+      for (const item of unread) {
+        if (item.kind !== about.kind || (item.ended === undefined) !== (ended === undefined)) continue;
+        // What ended unread adds up.
+        if (ended !== undefined) ended += item.ended!;
+        await ctx.db.delete(item._id);
+      }
+    }
     await ctx.db.insert("staffInbox", {
-      projectVisibilityVersion: open.project.inboxVisibilityVersion ?? 0, projectId, ...about, category: "nudge", staffId,
+      projectVisibilityVersion: open.project.inboxVisibilityVersion ?? 0, projectId, ...about, ...(ended === undefined ? {} : { ended }), category: "nudge", staffId,
       ...(intakeMembership ? { intakeMembership } : {}), visibilityVersion: 0, preferenceGeneration: generation(preference, "nudge"), ...open.epoch,
     });
   }
@@ -260,7 +275,7 @@ export async function deliverIntakeAlerts(
  * same epoch, Project and Ticket visibility, preference generation (with the
  * category still enabled), intake membership row, and assignment interval.
  * Returns what the item is about: its Ticket, or for an item without one the
- * thing it names, which has its own way to stop mattering.
+ * notice or the LINE suggestions, which have their own way to stop mattering.
  */
 export async function staffInboxReader(ctx: Reader, projectId: Id<"projects">, staffId: string) {
   const [project, preference, epoch] = await Promise.all([
@@ -268,6 +283,7 @@ export async function staffInboxReader(ctx: Reader, projectId: Id<"projects">, s
   ]);
   // One Ticket often has several items, and a Ticket row can be large.
   const ticketOf = readOnce((id: Id<"tickets">) => ctx.db.get(id));
+  const waits = readOnce((id: Id<"projects">) => suggestionWaits(ctx, id));
   return async (item: Doc<"staffInbox">) => {
     if (!project || item.staffId !== staffId || item.projectId !== projectId || item.pilotEpoch !== epoch
       || item._creationTime < Date.now() - inboxRetentionMs
@@ -278,6 +294,8 @@ export async function staffInboxReader(ctx: Reader, projectId: Id<"projects">, s
       const member = item.intakeMembership && await ctx.db.get(item.intakeMembership);
       if (!member || member.staffId !== staffId || member.projectId !== item.projectId) return null;
     }
+    // How many ended unread stays to be read. That some wait is said only while one does.
+    if (item.kind === "line_waiting") return item.ended !== undefined || await waits(projectId) ? { lineSuggestions: item.ended === undefined ? "waiting" as const : "ended" as const } : null;
     if (!item.ticketId) return item.noticeId ? await openPromise(ctx, item.noticeId, projectId)
       : item.reportMonth === undefined ? null : await waitingReports(ctx, projectId, item.reportMonth);
     const ticket = await ticketOf(item.ticketId);

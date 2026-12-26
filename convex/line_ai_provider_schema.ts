@@ -11,6 +11,8 @@ export const lineAiTables = {
     keyCipher: v.optional(v.string()), keyHint: v.optional(v.string()),
     enabled: v.boolean(), revision: v.number(), authorizationRevision: v.number(),
     testedAt: v.optional(v.number()), updatedAt: v.number(), updatedBy: v.optional(v.id("staff")),
+    // Why the answering model failed the test. Present, the connection only makes suggestions.
+    answersError: v.optional(v.string()),
   }).index("by_project", ["projectId"]),
   lineAiConnectionEvents: defineTable({
     projectId: v.id("projects"), provider: lineAiProvider, model: v.string(), revision: v.number(),
