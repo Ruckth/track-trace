@@ -21,6 +21,6 @@ export const lineNewIssueTables = {
   }).index("by_ticket", ["ticketId"]),
   lineWorkQuestions: defineTable({
     projectId: v.id("projects"), off: v.boolean(), en: v.optional(v.string()), th: v.optional(v.string()),
-    updatedAt: v.number(), updatedBy: v.id("staff"),
+    updatedAt: v.number(), updatedBy: v.optional(v.id("staff")),
   }).index("by_project", ["projectId"]),
 };

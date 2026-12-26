@@ -57,10 +57,16 @@ const enWords = {
   today: (day: string) => `Today, ${day}`, thisMonth: (days: string) => `This month, ${days}`,
   quietToday: "No news for today.", quietThisMonth: "No news for this month.",
 };
+/** The monthly report is ready. */
+const enReport = {
+  reportReady: (month: string) => `Your ${month} report is ready`,
+  reportNumbers: (fixed: number, open: number, usual: string) => `Fixed: ${fixed}\nOpen at month end: ${open}\nUsual fix time: ${usual}`,
+};
 const en = {
   ...enPlanned,
   ...enStory,
   ...enWords,
+  ...enReport,
   ...enPictures,
   ...enNewIssue,
   working: "We’re on it", waiting: "Your turn", sent: "Sent", done: "Fixed",
@@ -105,10 +111,15 @@ const thWords: typeof enWords = {
   today: day => `วันนี้ ${day}`, thisMonth: days => `เดือนนี้ ${days}`,
   quietToday: "วันนี้ยังไม่มีความคืบหน้า", quietThisMonth: "เดือนนี้ยังไม่มีความคืบหน้า",
 };
+const thReport: typeof enReport = {
+  reportReady: month => `สรุปประจำเดือน${month}พร้อมแล้ว`,
+  reportNumbers: (fixed, open, usual) => `แก้ไขแล้ว: ${fixed} เรื่อง\nค้างเมื่อสิ้นเดือน: ${open} เรื่อง\nเวลาแก้โดยทั่วไป: ${usual}`,
+};
 const th: typeof en = {
   ...thPlanned,
   ...thStory,
   ...thWords,
+  ...thReport,
   ...thPictures,
   ...thNewIssue,
   working: "ทีมกำลังดูแล", waiting: "รอคุณตอบ", sent: "ส่งแล้ว", done: "แก้ไขแล้ว",
@@ -396,4 +407,14 @@ export function workMessage(texts: LineTexts, issue: Issue, id: string, question
   const tap = (works: boolean) => { const label = works ? texts.workYes : texts.workNo; return button(label, tapAction(issue, label, { kind: "work", id, works }), undefined, true); };
   return bubble(`${heading(issue)}\n${texts.sentToTeam} ${question}`, [small(heading(issue)), small(texts.sentToTeam), ...(note ? [small(note)] : []), strong(question),
     { type: "box", layout: "horizontal", spacing: "sm", margin: "md", contents: [tap(true), tap(false)] }]);
+}
+
+// Monthly report
+
+/** Three numbers and a way to open it. Nothing about any one issue goes to the chat. `month` and `usual` are in words. */
+export function reportMessage(texts: LineTexts, report: { month: string; fixed: number; open: number; usual: string }, link?: string): LineMessage {
+  const ready = texts.reportReady(report.month), numbers = texts.reportNumbers(report.fixed, report.open, report.usual);
+  if (!link) return textMessage(`${ready}\n${numbers}`);
+  return bubble(ready, [strong(ready), small(numbers),
+    { type: "box", layout: "vertical", margin: "md", contents: [button(texts.open, { type: "uri", label: texts.open, uri: link }, undefined, true)] }]);
 }

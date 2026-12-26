@@ -131,9 +131,10 @@ async function reminderProject(ctx: MutationCtx, projectId: Id<"projects">) {
 
 /**
  * A reminder about something that is no Ticket: to one person while they still work here, else to intake.
- * About no notice either, it is one line however many it stands for, so the unread one before it goes.
+ * The LINE suggestions are one line however many it stands for, so the unread one before it goes.
  */
-export async function notifyProjectNudge(ctx: MutationCtx, projectId: Id<"projects">, about: { kind: NudgeKind; noticeId?: Id<"lineNotices">; ended?: number }, staffId?: string) {
+export async function notifyProjectNudge(ctx: MutationCtx, projectId: Id<"projects">,
+  about: { kind: NudgeKind; noticeId?: Id<"lineNotices">; reportMonth?: number; ended?: number }, staffId?: string) {
   const open = await reminderProject(ctx, projectId);
   if (!open) return;
   const recipients: Recipient[] = staffId && (await routingStaffById(ctx, staffId))?.active ? [{ staffId }] : await intakeTeam(ctx, projectId);
@@ -141,7 +142,7 @@ export async function notifyProjectNudge(ctx: MutationCtx, projectId: Id<"projec
     const preference = await staffPreferences(ctx, projectId, staffId);
     if (!categoryEnabled(preference, "nudge")) continue;
     let { ended } = about;
-    if (!about.noticeId) {
+    if (about.kind === "line_waiting") {
       const unread = await ctx.db.query("staffInbox").withIndex("by_recipient_read",
         q => q.eq("projectId", projectId).eq("staffId", staffId).eq("readAt", undefined)).order("desc").take(200);
       for (const item of unread) {
@@ -192,6 +193,13 @@ async function staleNudge(ctx: Reader, item: Doc<"staffInbox">, ticket: Doc<"tic
   if (item.kind === "asked_when") return ticket.plannedFor !== undefined && ticket.plannedFor >= bangkokDay(Date.now());
   const link = await ctx.db.query("lineAiTicketLinks").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).unique();
   return (link?.heardAt ?? 0) > item._creationTime;
+}
+
+/** The reports of one month that still wait for staff. Once each is sent or skipped, the reminder goes. */
+async function waitingReports(ctx: Reader, projectId: Id<"projects">, month: number) {
+  const drafts = (await ctx.db.query("customerReports").withIndex("by_project_month",
+    q => q.eq("projectId", projectId).eq("month", month).eq("state", "draft")).take(500)).length;
+  return drafts ? { reportMonth: month, drafts } : null;
 }
 
 /** The Ticket went back to somebody who was not told what the customer said since. */
@@ -290,7 +298,8 @@ export async function staffInboxReader(ctx: Reader, projectId: Id<"projects">, s
     }
     // How many ended unread stays to be read. That some wait is said only while one does.
     if (item.kind === "line_waiting") return item.ended !== undefined || await waits(projectId) ? { lineSuggestions: item.ended === undefined ? "waiting" as const : "ended" as const } : null;
-    if (!item.ticketId) return item.noticeId ? await openPromise(ctx, item.noticeId, projectId) : null;
+    if (!item.ticketId) return item.noticeId ? await openPromise(ctx, item.noticeId, projectId)
+      : item.reportMonth === undefined ? null : await waitingReports(ctx, projectId, item.reportMonth);
     const ticket = await ticketOf(item.ticketId);
     if (!ticket || ticket.projectId !== item.projectId || ticket.lifecycle !== "active" ||
       (ticket.inboxVisibilityVersion ?? 0) !== item.visibilityVersion) return null;

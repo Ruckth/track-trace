@@ -12,6 +12,7 @@ import { formatRelativeTime } from "@/lib/relative-time";
 import { useMinute } from "@/lib/use-minute";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { useStaffQuestionCopy } from "@/features/questions/staff-question-copy";
+import { monthName } from "../../../shared/customer-report";
 import { bangkokClockTime, dayName } from "../../../shared/planned-day";
 import { useInboxCopy } from "./inbox-copy";
 import { inboxTickets, type InboxTicket } from "./inbox-tickets";
@@ -21,7 +22,7 @@ import { useStaffInbox } from "./adapters/inbox";
 type Item = ReturnType<typeof useStaffInbox>["items"]["results"][number];
 
 /** What the inbox shows once it is open. It loads then, so the first screen does not wait for it. */
-export function InboxItems({ projectId, projectKey, openTicket, openNotice, onClose }: InboxProps & { onClose: () => void }) {
+export function InboxItems({ projectId, projectKey, openTicket, openNotice, openReports, onClose }: InboxProps & { onClose: () => void }) {
   const { items, settings, setPreference, markRead } = useStaffInbox(projectId);
   const { t, language } = useI18n();
   const copy = useStaffQuestionCopy();
@@ -37,6 +38,7 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, onCl
   useEffect(() => { if (searching && canLoadMore) loadMore(50); }, [searching, canLoadMore, loadMore]);
   const nudge = (item: Item) => item.kind === "line_waiting" ? item.line === "ended" ? nudgeCopy.lineEnded : nudgeCopy.lineWaiting
     : item.kind === "cannot_work" ? nudgeCopy.cannotWork
+    : item.kind === "reports_ready" ? nudgeCopy.sendReports
     : item.kind === "news_late" ? nudgeCopy.newsLate(bangkokClockTime(item.nextAt!)) : item.kind === "quiet" ? nudgeCopy.quiet : item.kind === "asked_when" ? nudgeCopy.askedWhen
     : item.kind === "due_today" ? nudgeCopy.dueToday : nudgeCopy.dueTomorrow(dayName(item.day!, language));
   const reason = (item: Item) => item.category === "nudge" ? nudge(item) : t(item.category === "intake" ? "inboxNew" : item.category === "assignment" ? "inboxAssigned"
@@ -46,6 +48,7 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, onCl
   function open({ newest, reasons }: InboxTicket<Item>) {
     onClose();
     if (newest.noticeId || newest.line) openNotice(newest.noticeId);
+    else if (newest.reportMonth !== undefined) openReports();
     // A quiet Ticket is opened to write in it.
     else openTicket(newest.ticketId!, reasons.some(item => item.kind === "quiet") ? "reply" : undefined);
     // Reading the items is not worth waiting for: one that fails simply stays unread.
@@ -59,9 +62,12 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, onCl
       {searching ? <Loading rows={3} />
         : tickets.length ? <TicketList>{tickets.map(ticket => {
           const { newest, unread, reasons } = ticket;
-          const about = newest.ticketId ?? newest.noticeId ?? newest.line!;
-          const title = newest.line === "ended" ? nudgeCopy.lineEndedTitle(newest.ended!) : newest.line ? nudgeCopy.lineTitle : newest.title;
-          const reference = newest.number === undefined ? "LINE" : formatTicketNumber(newest.number, projectKey);
+          const month = newest.reportMonth;
+          const about = newest.ticketId ?? newest.noticeId ?? newest.line ?? `${month}`;
+          // News for groups, LINE suggestions and the monthly reports are about no one Ticket.
+          const reference = newest.number !== undefined ? formatTicketNumber(newest.number, projectKey) : month === undefined ? "LINE" : projectKey;
+          const title = month !== undefined ? nudgeCopy.reports(monthName(month, language), newest.drafts!)
+            : newest.line === "ended" ? nudgeCopy.lineEndedTitle(newest.ended!) : newest.line ? nudgeCopy.lineTitle : newest.title;
           const why = [...new Set(reasons.map(reason))].join(" · ");
           return <li key={about}>
             <TicketRow<string> id={about} statusLabel={why} title={title} emphasis={unread.length > 0} reference={reference}
