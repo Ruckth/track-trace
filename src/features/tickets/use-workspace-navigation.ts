@@ -160,8 +160,8 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
         ...(newProject ? projectWorkspaceSearch(search, newProject.key, newProject.view) : search), ticket: id, section, ask: undefined, page: undefined, step: undefined,
       }), { replace: Boolean(ticket && !newProject), openedFromList: !ticket && !newProject }),
     changeTicket: (id: Id<"tickets">) => update(search => ({ ...search, ticket: id, section: undefined, ask: undefined, page: undefined, step: undefined }), { replace: true }),
-    /** Opens the details over the chat, so Back closes them first. */
-    openSection: (section: DetailSection) => update(search => search.section === section ? search : { ...search, section }, { sectionPushed: true }),
+    /** Opens the details or a photo over the chat, so Back closes it first. From the details to a photo is no second step. */
+    openSection: (section: DetailSection) => update(search => search.section === section ? search : { ...search, section }, { sectionPushed: !search.section || location.state.workspaceSectionPushed, replace: Boolean(search.section) }),
     closeSection: () => {
       if (location.state.workspaceSectionPushed) router.history.back();
       else update(search => ({ ...search, section: undefined }), { replace: true });

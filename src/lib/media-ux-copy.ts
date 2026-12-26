@@ -43,13 +43,8 @@ export type MediaCopy = {
   activeMediaAnnouncement: (kind: "photo" | "video", number: number, total: number, name: string) => string;
   mediaLoadFailed: string;
   retryFile: string;
-  inspectImage: string;
-  inspectDialogTitle: (name: string) => string;
   zoomIn: string;
   zoomOut: string;
-  zoomActual: string;
-  zoomReset: string;
-  zoomLevel: (percent: number, mode: "fit" | "zoom") => string;
   groupedNotesButton: (count: number, time: string) => string;
   groupedNotesHeading: (count: number, time: string) => string;
   closeGroup: string;
@@ -100,13 +95,8 @@ const copyByLanguage: Record<Language, MediaCopy> = {
       `${kind === "video" ? "Video" : "Photo"} ${number} of ${total}: ${name}`,
     mediaLoadFailed: "This file could not be loaded.",
     retryFile: "Retry file",
-    inspectImage: "Inspect image",
-    inspectDialogTitle: (name) => `Inspect ${name}`,
     zoomIn: "Zoom in",
     zoomOut: "Zoom out",
-    zoomActual: "100%",
-    zoomReset: "Reset",
-    zoomLevel: (percent, mode) => (mode === "fit" ? "Fit to view" : `${percent}%`),
     groupedNotesButton: (count, time) => `${count} notes at ${time}`,
     groupedNotesHeading: (count, time) => `${count} notes near ${time}`,
     closeGroup: "Close timestamp group",
@@ -156,13 +146,8 @@ const copyByLanguage: Record<Language, MediaCopy> = {
       `${kind === "video" ? "วิดีโอ" : "รูป"}ที่ ${number} จาก ${total}: ${name}`,
     mediaLoadFailed: "ไม่สามารถโหลดไฟล์นี้ได้",
     retryFile: "ลองโหลดไฟล์อีกครั้ง",
-    inspectImage: "ขยายดูรูป",
-    inspectDialogTitle: (name) => `ขยายดู ${name}`,
     zoomIn: "ขยายเข้า",
     zoomOut: "ย่อออก",
-    zoomActual: "100%",
-    zoomReset: "รีเซ็ต",
-    zoomLevel: (percent, mode) => (mode === "fit" ? "พอดีหน้าจอ" : `${percent}%`),
     groupedNotesButton: (count, time) => `${count} หมายเหตุที่ ${time}`,
     groupedNotesHeading: (count, time) => `${count} หมายเหตุใกล้เวลา ${time}`,
     closeGroup: "ปิดรายการช่วงเวลานี้",

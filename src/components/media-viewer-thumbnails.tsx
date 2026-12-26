@@ -12,6 +12,7 @@ export function MediaViewerThumbnails({
   selectedIndex,
   locked,
   workspace,
+  full,
   setApi,
   onSelect,
 }: {
@@ -19,6 +20,8 @@ export function MediaViewerThumbnails({
   selectedIndex: number;
   locked: boolean;
   workspace: boolean;
+  /** Small squares in one line, so the photo above keeps its room. */
+  full: boolean;
   setApi: (api: CarouselApi) => void;
   onSelect: (index: number) => void;
 }) {
@@ -33,7 +36,7 @@ export function MediaViewerThumbnails({
     >
       <CarouselContent className="-ml-2">
         {media.map((item, index) => (
-          <CarouselItem key={item.key} slideIndex={index} className="basis-1/5 pl-2 sm:basis-1/6">
+          <CarouselItem key={item.key} slideIndex={index} className={cn("pl-2", full ? "basis-auto" : "basis-1/5 sm:basis-1/6")}>
             <button
               type="button"
               onClick={() => onSelect(index)}
@@ -41,8 +44,9 @@ export function MediaViewerThumbnails({
               aria-current={index === selectedIndex ? "true" : undefined}
               aria-label={t("mediaNumber", { number: index + 1 })}
               className={cn(
-                "relative block aspect-square w-full overflow-hidden rounded-md border-2 bg-black transition-all",
-                workspace && "max-sm:aspect-auto max-sm:h-control",
+                "relative block overflow-hidden rounded-md border-2 bg-black transition-all",
+                full ? "size-12" : "aspect-square w-full",
+                workspace && !full && "max-sm:aspect-auto max-sm:h-control",
                 index === selectedIndex
                   ? "border-primary opacity-100"
                   : "border-transparent opacity-50 hover:opacity-80",

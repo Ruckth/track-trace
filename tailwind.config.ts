@@ -52,5 +52,7 @@ export default {
     plugin(({ addVariant }) => {
       addVariant("computer", "@media (min-width: 768px) and (pointer: fine)");
       addVariant("finger", "@media not all and (min-width: 768px) and (pointer: fine)");
+      // A photo that fills its window: on a phone always, elsewhere inside `data-room`.
+      addVariant("room", ["@media not all and (min-width: 640px)", "[data-room] &"]);
     })],
 } satisfies Config;

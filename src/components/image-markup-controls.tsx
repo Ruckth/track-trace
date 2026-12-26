@@ -6,7 +6,8 @@ import type { MarkupLabels } from "@/lib/markup-labels";
 import { cn } from "@/lib/utils";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Circle, Crop, Eraser, Hand, Minus, MousePointer2, MoveHorizontal, Plus, Redo2, Shrink, Square, Undo2, X } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import type { MarkupTool, MarkupZoom } from "./image-markup-canvas";
+import type { MarkupTool } from "./image-markup-canvas";
+import type { ImageZoom } from "./image-zoom";
 import { useWheelResize } from "./image-markup-wheel";
 
 export type StrokeChoice = "thin" | "medium" | "thick";
@@ -70,7 +71,7 @@ export function HistoryControls({ labels, canUndo, canRedo, onUndo, onRedo }: {
 
 /** Zoom out / level / zoom in, fit width and fit image (named on wider screens), then optional actions such as Undo/Redo. */
 export function ZoomControls({ zoom, labels, actions, onFit }: {
-  zoom: MarkupZoom; labels: MarkupLabels; actions?: ReactNode; onFit?: () => void;
+  zoom: ImageZoom; labels: MarkupLabels; actions?: ReactNode; onFit?: () => void;
 }) {
   const fits: Array<["width" | "fit", string, ReactNode, () => void]> = [
     ["width", labels.fitWidth, <MoveHorizontal aria-hidden="true" />, zoom.fitWidth],
@@ -100,7 +101,7 @@ export function ZoomControls({ zoom, labels, actions, onFit }: {
 
 /** Keep the fitted image stationary while the phone's zoom choices are open. */
 export function CompactViewBar({ zoom, labels, actions, children, disabled }: {
-  zoom: MarkupZoom; labels: MarkupLabels; actions: ReactNode; children: ReactNode; disabled: boolean;
+  zoom: ImageZoom; labels: MarkupLabels; actions: ReactNode; children: ReactNode; disabled: boolean;
 }) {
   const [open, setOpen] = useState(false);
   return (

@@ -190,14 +190,26 @@ async function measure(build, results) {
     await settle(page);
     const before = line.counts.toPhone;
     note("Open an issue: messages", await until(page, () => document.querySelectorAll("#customer-ticket-detail [data-message-id]").length > 3, () => tap(page, row(talk))));
-    note("Open an issue: small pictures", await until(page, () => { const all = [...document.querySelectorAll("#customer-ticket-detail [data-media-thumbs] img")]; return all.length > 3 && all.every(image => image.complete && image.naturalWidth); }, undefined, { since: "touch" }));
+    note("Open an issue: small pictures", await until(page, () => { const all = [...document.querySelectorAll(`#customer-ticket-detail :is([data-slot="pictures"], [data-media-thumbs]) img`)]; return all.length > 3 && all.every(image => image.complete && image.naturalWidth); }, undefined, { since: "touch" }));
     await settle(page);
     note("Open an issue: KB", Math.round((line.counts.toPhone - before) / 1024));
-    note("Open a photo: something to see", await until(page, () => [...document.querySelectorAll("#customer-ticket-detail img")].some(image => image.complete && image.naturalWidth && image.getBoundingClientRect().width > 150), () => tap(page, "#customer-ticket-detail button:has([data-media-thumbs])")));
-    note("Open a photo: sharp", await until(page, () => [...document.querySelectorAll("#customer-ticket-detail img[src$='/file']")].some(image => image.complete && image.naturalWidth && image.getBoundingClientRect().width > 150), undefined, { since: "touch" }));
+    // Builds before the photo window show the photos inside the issue.
+    const tile = '#customer-ticket-detail :is([data-slot="pictures"] button, button:has([data-media-thumbs]))';
+    const chatTop = () => page.evaluate(() => { const box = document.querySelector("#customer-ticket-detail [data-message-id]").getBoundingClientRect(); return box.top; });
+    await page.locator(tile).first().scrollIntoViewIfNeeded();
+    const top = await chatTop();
+    const large = image => image.complete && image.naturalWidth && image.getBoundingClientRect().width > 300;
+    await page.evaluate(source => { window.__large = new Function(`return (${source})`)(); }, String(large));
+    note("Open a photo: something to see", await until(page, () => [...document.querySelectorAll("img")].some(window.__large), () => tap(page, tile)));
+    note("Open a photo: sharp", await until(page, () => [...document.querySelectorAll("img[src$='/file']")].some(window.__large), undefined, { since: "touch" }));
     // Photos lie over the chat; the box to write in is below them.
     const over = page.locator('[data-slot="chat-layer"] button').first();
     if (await over.count()) await over.tap();
+    else if (await page.getByRole("dialog").count()) {
+      await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).tap();
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+    }
+    note("Open and close a photo: px the chat moved", Math.round(Math.abs(await chatTop() - top)));
     const text = `Reply ${randomBytes(4).toString("hex")}`;
     await page.locator("#customer-ticket-detail form textarea").fill(text);
     await page.evaluate(text => { window.__text = text; }, text);

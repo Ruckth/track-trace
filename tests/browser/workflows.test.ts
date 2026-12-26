@@ -13,7 +13,7 @@ import { DOUBLE_CLICK_MS } from "../../src/lib/held-action";
 import { staffCopy } from "../../src/lib/staff-copy";
 import type { Id } from "../../convex/_generated/dataModel";
 import { newContext, redact } from "../../scripts/browser-evidence";
-import { answer, authStorageKeys, baseURL, closeDetails, hostedPageErrors, chooseProject, convex, copy, disclosure, files, localIdentityAdmin, openDetails, openDetailsPart, openHeaderMenu, openPart, picture, projectSwitcher, stored, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language, LOCAL_CUSTOMER_PASSWORD } from "./harness";
+import { answer, authStorageKeys, baseURL, closePhotos, hostedPageErrors, chooseProject, convex, copy, disclosure, files, localIdentityAdmin, openDetails, openDetailsPart, openHeaderMenu, openPart, photoDialog, picture, projectSwitcher, stored, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language, LOCAL_CUSTOMER_PASSWORD } from "./harness";
 import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
@@ -375,13 +375,13 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
       await convex.mutation(api.conversations.send, {
         token: customer.token, id, body: "", ...sent, requestId: crypto.randomUUID(), expectedVersion: writable.version,
       });
-      const media = customer.page.getByRole("button", { name: copy(language, "threadOpenAttachment", { name: receipt.name }), exact: true });
+      const media = customer.page.locator(`[data-message-id] button[title="${receipt.name}"]`);
       await media.waitFor();
-      assert.equal(await customer.page.locator(`#customer-ticket-detail button[aria-label="${copy(language, "detailMedia", { count: 1 })}"]`).count(), 0, "Reply media is not attributed to the opening post");
+      assert.equal(await customer.page.locator('[data-opening] [data-slot="pictures"]').count(), 0, "Reply media is not attributed to the opening post");
       await media.click();
-      await disclosure(customer.page, copy(language, "detailMedia", { count: 1 }), { open: true }).waitFor();
-      await closeDetails(customer.page);
-      await staff.page.getByRole("button", { name: copy(language, "threadOpenAttachment", { name: receipt.name }), exact: true }).waitFor();
+      await photoDialog(customer.page).getByRole("img", { name: receipt.name }).waitFor();
+      await closePhotos(customer.page);
+      await staff.page.locator(`[data-message-id] button[title="${receipt.name}"]`).waitFor();
     }
 
     // The rest of the conversation comes while the reader goes up.
@@ -441,7 +441,8 @@ test("customer thread quotes exact files, notes and saved video moments via keyb
     // 1. A note is quoted from the note itself: the photos close, and the words can follow at once.
     assert.equal(await customer.page.getByRole("button", { name: copy("en", "threadCiteEvidence"), exact: true }).count(), 0);
     await customer.page.getByRole("button", { name: chatCopy.en.photos, exact: true }).press("Enter");
-    await customer.page.getByRole("button", { name: copy("en", "threadQuoteNoteNamed", { label: pointNote.label }), exact: true }).first().press("Enter");
+    await photoDialog(customer.page).locator("li button").filter({ hasText: pointNote.text }).press("Enter");
+    await photoDialog(customer.page).getByRole("button", { name: copy("en", "threadQuoteNote"), exact: true }).press("Enter");
     await customer.page.getByText(copy("en", "threadAboutNote", { file: photo.name, label: pointNote.label }), { exact: true }).waitFor();
     await replyBox.and(customer.page.locator(":focus")).waitFor();
     await replyBox.fill("Look at the duplicate discount line here.");
@@ -457,12 +458,14 @@ test("customer thread quotes exact files, notes and saved video moments via keyb
       .filter({ hasText: "Look at the duplicate discount line here." })
       .getByRole("button", { name: new RegExp(photo.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) });
     await noteQuoteButton.click();
-    await disclosure(customer.page, copy("en", "detailMedia", { count: 2 }), { open: true }).waitFor();
+    await photoDialog(customer.page).waitFor();
     await customer.page.getByRole("heading", { name: copy("en", "noteLabel", { number: pointNote.label }), exact: true }).waitFor();
     await customer.page.waitForFunction(pinId => document.activeElement?.getAttribute("data-pin-id") === pinId, pointNote.id);
 
-    // 2. Quote a saved video moment directly from the annotation list, send, and jump back to it.
-    await customer.page.getByRole("button", { name: copy("en", "threadQuoteMoment", { time: "0:04" }), exact: true }).first().click();
+    // 2. Quote a saved video moment directly from the notes in the details, send, and jump back to it.
+    await closePhotos(customer.page);
+    const noteList = await openDetailsPart(customer.page, `${copy("en", "commentsOnMedia")}2`);
+    await noteList.getByRole("button", { name: copy("en", "threadQuoteMoment", { time: "0:04" }), exact: true }).first().click();
     await customer.page.getByText(copy("en", "threadAboutMoment", { file: video.name, time: "0:04" }), { exact: true }).waitFor();
     await replyBox.and(customer.page.locator(":focus")).waitFor();
     await replyBox.fill("The pause happens right at four seconds.");
@@ -490,6 +493,7 @@ test("customer thread quotes exact files, notes and saved video moments via keyb
     await fileQuoteButton.waitFor();
     await fileQuoteButton.click();
     await customer.page.locator(`video[aria-label="${video.name}"]`).waitFor();
+    await closePhotos(customer.page);
 
     // 4. Soft-deleting the photo note switches the sent quote safely to unavailable without leaking deleted text.
     const latest = (await convex.query(api.tickets.getTicket, { token: customer.token, id }))!;

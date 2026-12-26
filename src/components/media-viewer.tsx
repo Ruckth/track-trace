@@ -23,7 +23,7 @@ import {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type { EmblaCarouselType } from "embla-carousel";
-import { MapPin, MessageCircle, MessageSquareText, ZoomIn } from "lucide-react";
+import { MapPin, MessageCircle, MessageSquareText, ZoomIn, ZoomOut } from "lucide-react";
 import {
   forwardRef,
   useCallback,
@@ -32,13 +32,13 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
 import { AnnotationDraftForm } from "./annotation-draft-form";
 import { PinDetails } from "./annotation-overlays";
-import { ImageInspectDialog } from "./image-inspect-dialog";
-import { ImageSlide, VideoSlide } from "./media-slides";
+import { ImageSlide, VideoSlide, type PhotoZoom } from "./media-slides";
 import { MediaViewerThumbnails } from "./media-viewer-thumbnails";
 
 export type MediaViewerHandle = {
@@ -52,6 +52,11 @@ export type DraftTarget = Omit<AnnotationDraftInput, "text">;
 export type FocusRequest = { id: string; nonce: number } | null;
 
 export type NoteOpenOrigin = { source: "group"; clusterId: string };
+
+/** By how much of the screen a key moves a zoomed photo. */
+const PAN_KEYS: Record<string, [number, number] | undefined> = {
+  ArrowLeft: [-0.25, 0], ArrowRight: [0.25, 0], ArrowUp: [0, -0.25], ArrowDown: [0, 0.25],
+};
 
 function findGroupTrigger(container: HTMLElement, noteId: string, clusterId?: string): HTMLElement | null {
   const byMember = Array.from(container.querySelectorAll<HTMLElement>("[data-pin-group]")).find((element) =>
@@ -73,6 +78,8 @@ export const MediaViewer = forwardRef<
     disabled?: boolean;
     readOnly?: boolean;
     workspace?: boolean;
+    /** The viewer is the whole window, inside `data-room`: photo first, everything else below it. */
+    full?: boolean;
     allowDeleteRecovery?: boolean;
     onMediaChange?: (index: number) => void;
     renderImageAction?: (index: number) => ReactNode;
@@ -89,8 +96,9 @@ export const MediaViewer = forwardRef<
     initialIndex = 0,
     disabled = false,
     readOnly = false,
-    workspace = false,
-    allowDeleteRecovery = !workspace,
+    full = false,
+    workspace = full,
+    allowDeleteRecovery = full || !workspace,
     onMediaChange,
     renderImageAction,
     onQuoteMedia,
@@ -135,7 +143,9 @@ export const MediaViewer = forwardRef<
   const [actionError, setActionError] = useState("");
   const [focus, setFocus] = useState<FocusRequest>(null);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [inspectOpen, setInspectOpen] = useState(false);
+  const zoom = useRef<PhotoZoom>(null);
+  const [zoomed, setZoomed] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
   const [failedMedia, setFailedMedia] = useState<Record<string, boolean>>({});
   const [navAnnouncement, setNavAnnouncement] = useState("");
   const videoTimesRef = useRef<Record<string, number>>({});
@@ -225,7 +235,6 @@ export const MediaViewer = forwardRef<
     prevSelectedIndexRef.current = selectedIndex;
     const item = media[selectedIndex];
     if (!item) return;
-    setInspectOpen(false);
     setNavAnnouncement(
       copy.activeMediaAnnouncement(
         isVideoMedia(item) ? "video" : "photo",
@@ -243,6 +252,8 @@ export const MediaViewer = forwardRef<
   }, []);
 
   const highlightNote = useCallback((annotation: Annotation) => {
+    // Its place may be outside what a zoomed photo shows.
+    zoom.current?.fit();
     setOpenId(annotation.id);
     focusNonceRef.current += 1;
     setFocus({ id: annotation.id, nonce: focusNonceRef.current });
@@ -265,7 +276,6 @@ export const MediaViewer = forwardRef<
     setListOpen(false);
     setFocus(null);
     setActionError("");
-    setInspectOpen(false);
   }, []);
 
   useImperativeHandle(
@@ -316,6 +326,8 @@ export const MediaViewer = forwardRef<
     (_api: EmblaCarouselType, event: MouseEvent | TouchEvent) => {
       if (media.length <= 1) return false;
       if (mediaLockedRef.current) return false;
+      // A finger moves a zoomed photo.
+      if (zoom.current?.zoomed()) return false;
       const target = event.target as Element | null;
       if (target?.closest("video")) return false;
       return true;
@@ -425,7 +437,6 @@ export const MediaViewer = forwardRef<
     setDraft(null);
     setDraftError("");
     setOpenId(null);
-    setInspectOpen(false);
     setActionError("");
   }
 
@@ -528,196 +539,193 @@ export const MediaViewer = forwardRef<
   const modeStatusText = movingId ? (touch ? copy.moveModeTouch : copy.moveModeStatus) : editingDraft ? copy.draftModeStatus : placementStatus;
   const noteSaved = savedNoteIndex === selectedIndex && !draft && !movingId;
 
-  return (
-    <fieldset
-      ref={fieldset}
-      disabled={disabled}
-      className={cn(
-        "min-w-0 space-y-2",
-        workspace && "max-sm:flex max-sm:min-h-0 max-sm:flex-1 max-sm:flex-col max-sm:gap-2 max-sm:space-y-0",
-      )}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || discard || confirmingDeletion || inspectOpen || !(mediaLocked || selectedNote)) {
-          return;
-        }
-        // Confirmation dialogs render in portals. Their Escape belongs to that dialog.
-        if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (repositioning) endRepositioning();
-        else requestNoteChange(mediaLocked && editText === null ? finishPlacement : closeNote);
+  const zoomKey = (event: KeyboardEvent<HTMLFieldSetElement>) => {
+    const photo = zoom.current, target = event.target as Element;
+    if (!photo || event.metaKey || event.ctrlKey || event.altKey || !event.currentTarget.contains(target) || target.closest("input, textarea, select")) return;
+    const way = photo.zoomed() && !placing ? PAN_KEYS[event.key] : undefined;
+    const act = way ? () => photo.pan(...way) : { "+": photo.in, "=": photo.in, "-": photo.out, "0": photo.fit }[event.key];
+    if (!act) return;
+    event.preventDefault();
+    act();
+  };
+
+  const status = movingId || annotateMode ? (
+    <span role="status">{noteSaved ? `${t("pinAdded")} · ` : ""}{modeStatusText}</span>
+  ) : noteSaved ? (
+    <span role="status" className="font-medium text-foreground">{t("pinAdded")}</span>
+  ) : null;
+  /* The main action, so it never wraps to a line below the others. */
+  const addNote = !readOnly && !mediaLocked && (
+    <Button
+      type="button"
+      ref={addButton}
+      variant="outline"
+      onClick={() => {
+        setAnnotateMode(true);
+        setSavedNoteIndex(null);
+        setOpenId(null);
+        setListOpen(false);
+        setActionError("");
+        setDraftError("");
       }}
     >
-      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-        {navAnnouncement}
-      </span>
-
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+      <MapPin aria-hidden="true" />
+      {t("addPin")}
+    </Button>
+  );
+  const zoomButton = activeItem && !activeIsVideo && !activeMediaFailed && !editingDraft && (
+    <IconButton variant="outline" className={full ? "ms-auto" : undefined} label={zoomed ? copy.zoomOut : copy.zoomIn} onClick={() => zoom.current?.toggle()}>
+      {zoomed ? <ZoomOut aria-hidden="true" /> : <ZoomIn aria-hidden="true" />}
+    </IconButton>
+  );
+  const quoteFile = !readOnly && !mediaLocked && onQuoteMedia && activeItem && (
+    <Button
+      type="button"
+      variant={full ? "default" : "outline"}
+      hint={activeItem.name}
+      onClick={() => onQuoteMedia(selectedIndex)}
+    >
+      <MessageCircle aria-hidden="true" />
+      {t("threadQuoteFile")}
+    </Button>
+  );
+  const toolbar = (
+    <div className={cn("flex shrink-0 flex-wrap items-center gap-1.5", !full && "justify-end")}>
+      {full ? status && <p className="basis-full text-sm leading-5 text-muted-foreground">{status}</p> : (
         <p className="mr-auto text-sm leading-5 text-muted-foreground">
-          {movingId || annotateMode ? (
-            <span role="status">{noteSaved ? `${t("pinAdded")} · ` : ""}{modeStatusText}</span>
-          ) : noteSaved ? (
-            <span role="status" className="font-medium text-foreground">{t("pinAdded")}</span>
-          ) : (
+          {status ?? (
             <span className={workspace ? "max-sm:sr-only" : undefined}>
               {selectedIndex + 1} / {media.length}
             </span>
           )}
         </p>
-        {/* The main action, so it never wraps to a line below the others. */}
-        {!readOnly && !mediaLocked && (
-          <Button
-            type="button"
-            ref={addButton}
-            variant="outline"
-            onClick={() => {
-              setAnnotateMode(true);
-              setSavedNoteIndex(null);
-              setOpenId(null);
-              setListOpen(false);
-              setActionError("");
-              setDraftError("");
-            }}
-          >
-            <MapPin aria-hidden="true" />
-            {t("addPin")}
-          </Button>
-        )}
-        {!mediaLocked && activeItem && !activeIsVideo && !activeMediaFailed && (
-          <Button
-            type="button"
-            variant="outline"
-            hint={copy.inspectImage}
-            onClick={() => setInspectOpen(true)}
-          >
-            <ZoomIn aria-hidden="true" />
-            <span className="max-sm:sr-only">{copy.inspectImage}</span>
-          </Button>
-        )}
-        {!mediaLocked && !readOnly && renderImageAction?.(selectedIndex)}
-        {repositioning && (
-          <Button
-            type="button"
-            variant="ghost"
-            className="shrink-0"
-            onClick={endRepositioning}
-          >
-            {t("cancelMove")}
-          </Button>
-        )}
-        {!readOnly && (movingId || annotateMode) && !draft && (
-          <Button
-            type="button"
-            variant="ghost"
-            className="shrink-0"
-            onClick={() => requestNoteChange(finishPlacement)}
-            disabled={saving}
-          >
-            {t(movingId ? "cancelMove" : "placementDone")}
-          </Button>
-        )}
-        {!readOnly && !mediaLocked && onQuoteMedia && activeItem && (
-          <Button
-            type="button"
-            variant="outline"
-            hint={activeItem.name}
-            onClick={() => onQuoteMedia(selectedIndex)}
-          >
-            <MessageCircle aria-hidden="true" />
-            {t("threadQuoteFile")}
-          </Button>
-        )}
-        {workspace && !annotateMode && !movingId && !noteUnavailableWhileEditing && currentNotes.length > 0 && (
-          <IconButton
-            ref={noteListButton}
-            variant="outline"
-            aria-expanded={listOpen}
-            label={t("noteListCount", { count: currentNotes.length })}
-            onClick={() => setListOpen((open) => !open)}
-          >
-            <MessageSquareText aria-hidden="true" />
-          </IconButton>
-        )}
-      </div>
+      )}
+      {full && quoteFile}
+      {addNote}
+      {!full && zoomButton}
+      {!mediaLocked && !readOnly && renderImageAction?.(selectedIndex)}
+      {repositioning && (
+        <Button
+          type="button"
+          variant="ghost"
+          className="shrink-0"
+          onClick={endRepositioning}
+        >
+          {t("cancelMove")}
+        </Button>
+      )}
+      {!readOnly && (movingId || annotateMode) && !draft && (
+        <Button
+          type="button"
+          variant="ghost"
+          className="shrink-0"
+          onClick={() => requestNoteChange(finishPlacement)}
+          disabled={saving}
+        >
+          {t(movingId ? "cancelMove" : "placementDone")}
+        </Button>
+      )}
+      {!full && quoteFile}
+      {full && zoomButton}
+      {workspace && !full && !annotateMode && !movingId && !noteUnavailableWhileEditing && currentNotes.length > 0 && (
+        <IconButton
+          ref={noteListButton}
+          variant="outline"
+          aria-expanded={listOpen}
+          label={t("noteListCount", { count: currentNotes.length })}
+          onClick={() => setListOpen((open) => !open)}
+        >
+          <MessageSquareText aria-hidden="true" />
+        </IconButton>
+      )}
+    </div>
+  );
 
-      {actionError ? (
-        <Notice className="shrink-0">{actionError}</Notice>
+  const photos = (
+    <Carousel
+      ref={stage}
+      setApi={setMainApi}
+      opts={carouselOpts}
+      keyboardNavigation={!mediaLocked}
+      inertOffscreenSlides
+      // Arrow keys work as soon as the window is open.
+      {...(full && activeItem ? { tabIndex: -1, "data-photo-stage": "", "aria-label": copy.activeMediaAnnouncement(activeIsVideo ? "video" : "photo", selectedIndex + 1, media.length, activeItem.name) } : {})}
+      className={cn(
+        "overflow-hidden bg-black",
+        full ? "outline-none" : "rounded-lg border",
+        workspace && "room:min-h-14 room:flex-1 room:[&>div:first-child]:h-full",
+      )}
+    >
+      <CarouselContent className={cn("-ml-0", workspace && "room:h-full")}>
+        {media.map((item, index) => {
+          const Slide = isVideoMedia(item) ? VideoSlide : ImageSlide;
+          const isSelected = index === selectedIndex;
+          const activeMovingPin =
+            repositioning && draft
+              ? { id: "draft", x: draft.x, y: draft.y, time: draft.time }
+              : tentativeMove && tentativeMove.mediaIndex === index && movingId
+                ? { id: movingId, x: tentativeMove.x, y: tentativeMove.y, time: tentativeMove.time }
+                : movingAnnotation;
+          return (
+            <CarouselItem
+              key={item.key}
+              slideIndex={index}
+              inert={!isSelected || undefined}
+              aria-hidden={!isSelected || undefined}
+              className={cn("pl-0", workspace && "room:flex room:h-full room:min-h-0 room:flex-col")}
+            >
+              {isSelected && (
+                <Slide
+                  item={item}
+                  index={index}
+                  active={isSelected}
+                  savedTime={videoTimesRef.current[item.key]}
+                  onTimeChange={handleVideoTimeChange}
+                  onLoadErrorChange={handleMediaLoadErrorChange}
+                  onShown={() => fetchPhoto(media[index + 1])}
+                  zoomRef={zoom}
+                  onZoomed={setZoomed}
+                  annotations={annotations.filter((note) => note.mediaIndex === index)}
+                  annotateMode={placing}
+                  movingPin={activeMovingPin}
+                  tentativePin={
+                    tentativeMove &&
+                    tentativeMove.mediaIndex === index &&
+                    tentativeMove.x !== undefined &&
+                    tentativeMove.y !== undefined
+                      ? { x: tentativeMove.x, y: tentativeMove.y }
+                      : null
+                  }
+                  draft={draft?.mediaIndex === index && !repositioning ? draft : null}
+                  workspace={workspace}
+                  pinsPassive={annotateMode || Boolean(movingId)}
+                  focus={focus}
+                  openId={openId}
+                  onOpenChange={(id, origin) => selectNote(id, false, origin)}
+                  onSurfaceClick={handleSurfaceClick}
+                />
+              )}
+            </CarouselItem>
+          );
+        })}
+      </CarouselContent>
+      {media.length > 1 && !mediaLocked ? (
+        <>
+          <CarouselPrevious className="left-2 border-none bg-black/50 text-white hover:bg-black/70" />
+          <CarouselNext className="right-2 border-none bg-black/50 text-white hover:bg-black/70" />
+        </>
       ) : null}
+    </Carousel>
+  );
 
-      <Carousel
-        setApi={setMainApi}
-        opts={carouselOpts}
-        keyboardNavigation={!mediaLocked}
-        inertOffscreenSlides
-        className={cn(
-          "overflow-hidden rounded-lg border bg-black",
-          workspace && "max-sm:min-h-14 max-sm:flex-1 max-sm:[&>div:first-child]:h-full",
-        )}
-      >
-        <CarouselContent className={cn("-ml-0", workspace && "max-sm:h-full")}>
-          {media.map((item, index) => {
-            const Slide = isVideoMedia(item) ? VideoSlide : ImageSlide;
-            const isSelected = index === selectedIndex;
-            const activeMovingPin =
-              repositioning && draft
-                ? { id: "draft", x: draft.x, y: draft.y, time: draft.time }
-                : tentativeMove && tentativeMove.mediaIndex === index && movingId
-                  ? { id: movingId, x: tentativeMove.x, y: tentativeMove.y, time: tentativeMove.time }
-                  : movingAnnotation;
-            return (
-              <CarouselItem
-                key={item.key}
-                slideIndex={index}
-                inert={!isSelected || undefined}
-                aria-hidden={!isSelected || undefined}
-                className={cn("pl-0", workspace && "max-sm:flex max-sm:h-full max-sm:min-h-0 max-sm:flex-col")}
-              >
-                {isSelected && (
-                  <Slide
-                    item={item}
-                    index={index}
-                    active={isSelected}
-                    savedTime={videoTimesRef.current[item.key]}
-                    onTimeChange={handleVideoTimeChange}
-                    onLoadErrorChange={handleMediaLoadErrorChange}
-                    onShown={() => fetchPhoto(media[index + 1])}
-                    annotations={annotations.filter((note) => note.mediaIndex === index)}
-                    annotateMode={placing}
-                    movingPin={activeMovingPin}
-                    tentativePin={
-                      tentativeMove &&
-                      tentativeMove.mediaIndex === index &&
-                      tentativeMove.x !== undefined &&
-                      tentativeMove.y !== undefined
-                        ? { x: tentativeMove.x, y: tentativeMove.y }
-                        : null
-                    }
-                    draft={draft?.mediaIndex === index && !repositioning ? draft : null}
-                    workspace={workspace}
-                    pinsPassive={annotateMode || Boolean(movingId)}
-                    focus={focus}
-                    openId={openId}
-                    onOpenChange={(id, origin) => selectNote(id, false, origin)}
-                    onSurfaceClick={handleSurfaceClick}
-                  />
-                )}
-              </CarouselItem>
-            );
-          })}
-        </CarouselContent>
-        {media.length > 1 && !mediaLocked ? (
-          <>
-            <CarouselPrevious className="left-2 border-none bg-black/50 text-white hover:bg-black/70" />
-            <CarouselNext className="right-2 border-none bg-black/50 text-white hover:bg-black/70" />
-          </>
-        ) : null}
-      </Carousel>
-
+  const below = (
+    <>
       <MediaViewerThumbnails
         media={media}
         selectedIndex={selectedIndex}
         locked={mediaLocked}
         workspace={workspace}
+        full={full}
         setApi={setThumbApi}
         onSelect={showMedia}
       />
@@ -726,7 +734,7 @@ export const MediaViewer = forwardRef<
         <div
           className={cn(
             "shrink-0 space-y-2 border-t pt-2",
-            workspace && "max-sm:max-h-[calc(100%-4rem)] max-sm:overflow-y-auto",
+            workspace && "room:max-h-[calc(100%-4rem)] room:overflow-y-auto",
           )}
         >
           <Notice tone="warning">{t(readOnly ? "readOnlyNoteDraft" : "removedNoteDraft")}</Notice>
@@ -741,8 +749,24 @@ export const MediaViewer = forwardRef<
           </Button>
         </div>
       )}
+      {full && !noteUnavailableWhileEditing && !annotateMode && !movingId && !selectedNote && currentNotes.length > 0 && (
+        <ul className="max-h-28 overflow-y-auto">
+          {currentNotes.map((note) => (
+            <li key={note.id}>
+              <button
+                type="button"
+                onClick={() => selectNote(note.id, true)}
+                className="flex min-h-control w-full items-center gap-2 rounded-lg py-1 text-start text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              >
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground">{note.label}</span>
+                <span className="line-clamp-2 min-w-0 flex-1">{note.text}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {!noteUnavailableWhileEditing && !annotateMode && !movingId && (selectedNote || (listOpen && currentNotes.length > 0)) && (
-        <div className={cn("shrink-0", workspace && "max-sm:max-h-[52%] max-sm:overflow-y-auto")}>
+        <div className={cn("shrink-0", workspace && "room:max-h-[52%] room:overflow-y-auto")}>
           {workspace && listOpen && (
             <ul className="flex max-h-24 flex-wrap gap-1 overflow-y-auto pb-1">
               {currentNotes.map((note) => (
@@ -799,10 +823,54 @@ export const MediaViewer = forwardRef<
           onSave={() => void saveDraft()}
         />
       )}
+    </>
+  );
+  const problem = actionError ? <Notice className="shrink-0">{actionError}</Notice> : null;
 
-      {activeItem && !activeIsVideo && !activeMediaFailed ? (
-        <ImageInspectDialog open={inspectOpen} onOpenChange={setInspectOpen} item={activeItem} />
-      ) : null}
+  return (
+    <fieldset
+      ref={fieldset}
+      disabled={disabled}
+      className={cn(
+        "min-w-0",
+        !full && "space-y-2",
+        workspace && "room:flex room:min-h-0 room:flex-1 room:flex-col room:space-y-0",
+        workspace && !full && "room:gap-2",
+      )}
+      onKeyDownCapture={zoomKey}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || discard || confirmingDeletion || !(mediaLocked || selectedNote)) {
+          return;
+        }
+        // Confirmation dialogs render in portals. Their Escape belongs to that dialog.
+        if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (repositioning) endRepositioning();
+        else requestNoteChange(mediaLocked && editText === null ? finishPlacement : closeNote);
+      }}
+    >
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {navAnnouncement}
+      </span>
+
+      {full ? (
+        <>
+          {photos}
+          <div className="max-h-[60%] shrink-0 space-y-2 overflow-y-auto border-t px-3 pb-[calc(.5rem+env(safe-area-inset-bottom))] pt-2 sm:px-4">
+            {problem}
+            {below}
+            {!editingDraft && toolbar}
+          </div>
+        </>
+      ) : (
+        <>
+          {toolbar}
+          {problem}
+          {photos}
+          {below}
+        </>
+      )}
 
       <AlertDialog
         open={discard !== null}

@@ -3,6 +3,7 @@ import { useState, type ReactNode, type Ref } from "react";
 import { clockLabel } from "@/lib/activity-time";
 import { useI18n } from "@/lib/i18n";
 import type { Language } from "@/lib/language";
+import type { MediaItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useChatCopy, type ChatCopy } from "./chat-copy";
 import { startOfDay, type ChatDay, type Side } from "./items";
@@ -24,10 +25,10 @@ function dayName(start: number, language: Language, copy: ChatCopy) {
 }
 
 /** The conversation: days, groups of messages, and what the team did between them. */
-export function ChatList({ days, mine, opening, justSent = false, found, listRef, className, ...actions }: MessageActions & {
+export function ChatList({ days, mine, opening, openingFiles, justSent = false, found, listRef, className, ...actions }: MessageActions & {
   days: ChatDay[]; mine: Side;
   /** The text and files the issue began with, for the entry without a message. */
-  opening?: ReactNode;
+  opening?: ReactNode; openingFiles?: MediaItem[];
   /** The reader sent something while this page was open: their newest message shows a check mark. */
   justSent?: boolean;
   /** The message where a word was found. */
@@ -43,7 +44,7 @@ export function ChatList({ days, mine, opening, justSent = false, found, listRef
       {/* In a chat that scrolls by itself it stays in view. Over a message it shows only while the reader scrolls. */}
       <p data-slot="chat-day" className="pointer-events-none flex justify-center pt-3 transition-opacity group-data-[slot=chat-scroll]/scroll:sticky group-data-[slot=chat-scroll]/scroll:-top-1.5 group-data-[slot=chat-scroll]/scroll:z-[1] data-[stuck]:opacity-0 group-data-[scrolling]/scroll:data-[stuck]:opacity-100"><span className="min-w-24 rounded-full border bg-background px-2.5 text-center text-xs font-semibold leading-5 text-muted-foreground">{dayName(day.start, language, copy)}</span></p>
       <ol>{day.items.map(item => item.kind === "message"
-        ? <Message key={item.id} item={item} mine={mine} actions={actions} opening={item.entry.message ? undefined : opening} justSent={item.id === newest} found={item.id === found}
+        ? <Message key={item.id} item={item} mine={mine} actions={actions} opening={opening} openingFiles={openingFiles} justSent={item.id === newest} found={item.id === found}
           chosen={chosen === item.id} onChoose={() => setChosen(before => before === item.id ? undefined : item.id)} />
         : item.kind === "new" ? <li key="new" data-slot="chat-new" className="flex items-center gap-2.5 pt-3 text-xs font-semibold text-primary before:h-px before:flex-1 before:bg-primary/50 after:h-px after:flex-1 after:bg-primary/50">{copy.newLine}</li>
         : <Progress key={item.id} line={item.line} mine={mine} />)}</ol>

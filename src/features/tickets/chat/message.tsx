@@ -5,16 +5,17 @@ import { Button } from "@/components/ui/button";
 import { AskMessage } from "@/features/questions/ask-message";
 import { clockLabel } from "@/lib/activity-time";
 import { useI18n } from "@/lib/i18n";
+import type { MediaItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { pageName } from "../../../../shared/ticket-pages";
 import type { TicketMessage } from "../adapters/conversation";
 import { useChatCopy } from "./chat-copy";
 import type { ChatItem, Side } from "./items";
 import { MessageEvidence, quoteButton, quoteStyle, type AvailableMessageEvidence } from "./message-evidence";
-import { MessageFiles } from "./message-files";
 import { MessageLink, SharedPageLink } from "./message-link";
 import { MessageText } from "./message-text";
 import { MessageWay } from "./message-way";
+import { PictureBlock } from "./picture-block";
 import { useSlide } from "./use-slide";
 
 export type MessageActions = {
@@ -24,6 +25,8 @@ export type MessageActions = {
   canJump?: (messageId: Id<"ticketMessages">) => boolean;
   onOpenAsk?: (askId: string) => void;
   onOpenMedia: (key: string) => void;
+  /** How many notes are on a file. */
+  notesOn?: (key: string) => number;
   /** Opens a template page over the Ticket. */
   onOpenPage?: (pageId: Id<"ticketPages">) => void;
   onOpenEvidence: (evidence: AvailableMessageEvidence) => void;
@@ -32,7 +35,7 @@ export type MessageActions = {
 };
 
 /** One bubble with who, when and what can be done with it. Customers and staff use the same one. */
-export function Message({ item, mine, actions, chosen, onChoose, justSent, found, opening }: {
+export function Message({ item, mine, actions, chosen, onChoose, justSent, found, opening, openingFiles }: {
   item: Extract<ChatItem, { kind: "message" }>; mine: Side; actions: MessageActions;
   /** On a phone a tap shows the actions. */
   chosen: boolean; onChoose: () => void;
@@ -42,6 +45,7 @@ export function Message({ item, mine, actions, chosen, onChoose, justSent, found
   found: boolean;
   /** What stands in the first bubble, instead of a message. */
   opening?: ReactNode;
+  openingFiles?: MediaItem[];
 }) {
   const { t, formatDate, language } = useI18n();
   const copy = useChatCopy();
@@ -53,19 +57,26 @@ export function Message({ item, mine, actions, chosen, onChoose, justSent, found
   const reply = message && !entry.open && actions.onReply ? () => actions.onReply!(message) : undefined;
   const slide = useSlide(reply);
   const text = message && !message.ask ? message.body : "";
+  const files = message ? message.media : openingFiles ?? [];
+  // Photos alone need no bubble around nothing.
+  const said = message ? Boolean(message.body || message.quote || message.evidence || message.ask || message.link) : Boolean(opening);
+  const shape = "min-w-0 max-w-[min(100%_-_5.5rem,28.75rem)] touch-pan-y touch-pinch-zoom computer:max-w-[min(100%_-_16rem,28.75rem)]";
+  // A tap is a shortcut to buttons that keyboards and screen readers reach by themselves.
+  const bubble = said && <div data-slot="bubble" {...slide} onClick={event => {
+    if (!(event.target as Element).closest("a, button") && window.getSelection()?.isCollapsed !== false) onChoose();
+  }} className={cn(shape, "space-y-1.5 rounded-2xl border px-3 py-1.5 text-sm leading-relaxed", own ? "rounded-ee-md border-primary/60" : "rounded-ss-md", found && "outline outline-2 outline-primary")}>
+    {message ? <Content message={message} mine={mine} actions={actions} onReply={reply} /> : opening}
+  </div>;
+  const pictures = files.length > 0 && <div {...slide} className={shape}><PictureBlock files={files} notesOn={actions.notesOn} onOpen={actions.onOpenMedia} /></div>;
 
   return <li {...(message ? { "data-message-id": entry.id } : { "data-opening": "" })} data-place={entry.id} tabIndex={-1} data-side={own ? "own" : "other"}
     className={cn("group/message flex min-w-0 flex-col rounded-md outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring", first ? "pt-2.5" : "pt-1", own ? "items-end" : "items-start")}>
     <span className={own || !first ? "sr-only" : "px-0.5 text-xs font-semibold leading-5"}>{author}</span>
+    {bubble && pictures && <div className={cn("flex w-full pb-1", own && "flex-row-reverse")}>{bubble}</div>}
     <div className={cn("flex w-full flex-wrap items-end gap-x-1.5 computer:flex-nowrap", own && "flex-row-reverse")}>
-      {/* A tap is a shortcut to buttons that keyboards and screen readers reach by themselves. */}
-      <div data-slot="bubble" {...slide} onClick={event => {
-        if (!(event.target as Element).closest("a, button") && window.getSelection()?.isCollapsed !== false) onChoose();
-      }} className={cn("min-w-0 max-w-[min(100%_-_5.5rem,28.75rem)] touch-pan-y touch-pinch-zoom space-y-1.5 rounded-2xl border px-3 py-1.5 text-sm leading-relaxed computer:max-w-[min(100%_-_16rem,28.75rem)]",
-        own ? "rounded-ee-md border-primary/60" : "rounded-ss-md", found && "outline outline-2 outline-primary")}>
-        {message ? <Content message={message} mine={mine} actions={actions} onReply={reply} /> : opening}
-      </div>
-      {last && !entry.open && <span className="flex h-5 shrink-0 items-center gap-0.5 text-xs text-muted-foreground">
+      {pictures || bubble}
+      {/* Beside a photo without words it is the place to tap for the actions. */}
+      {last && !entry.open && <span onClick={said ? undefined : onChoose} className="flex h-5 shrink-0 items-center gap-0.5 text-xs text-muted-foreground">
         {justSent && <Check role="img" aria-label={copy.sent} className="size-3.5" />}
         <time dateTime={new Date(entry.at).toISOString()} title={formatDate(entry.at)} className="tabular-nums">
           <span className="sr-only">{formatDate(entry.at)}</span><span aria-hidden>{clockLabel(language, entry.at)}</span>
@@ -94,7 +105,7 @@ export const wordsOf = ({ ask, link, body }: TicketMessage) => !ask ? body
 
 function Content({ message, mine, actions, onReply }: { message: TicketMessage; mine: Side; actions: MessageActions; onReply?: () => void }) {
   const { t, language } = useI18n();
-  const { quote, evidence, ask, link, media, inReplyTo } = message;
+  const { quote, evidence, ask, link, inReplyTo } = message;
   const quoteText = quote && [
     t(quote.role === mine && mine === "customer" ? "threadYou" : quote.role === "staff" ? "threadTeam" : "threadCustomer"),
     quote.link?.kind === "page" ? pageName(quote.link.title, language) : quote.body || quote.link?.url || (quote.hasMedia && t("feedAttachmentReply")),
@@ -110,6 +121,5 @@ function Content({ message, mine, actions, onReply }: { message: TicketMessage; 
     {words && <MessageText text={words} />}
     {link?.kind === "page" && link.template ? <SharedPageLink link={link} ask={ask} onOpen={actions.onOpenPage} onAnswer={actions.onOpenAsk} />
       : link && ask?.state !== "withdrawn" && <MessageLink link={link} onQuote={onReply} />}
-    {media.length > 0 && <MessageFiles files={media} onOpen={actions.onOpenMedia} />}
   </>;
 }

@@ -3,9 +3,10 @@ import {
 } from "@/lib/image-markup";
 import type { MarkupLabels } from "@/lib/markup-labels";
 import { cn } from "@/lib/utils";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { ZoomControls } from "./image-markup-controls";
 import { useWheelResize } from "./image-markup-wheel";
+import { clamp, useImageZoom, type ImageZoom } from "./image-zoom";
 
 export type MarkupTool = "select" | "pan" | "circle" | "crop" | "mask" | "erase";
 export type MarkupPoint = { x: number; y: number };
@@ -14,8 +15,6 @@ type Side = "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 
 const SIDES: Exclude<Side, "move">[] = ["nw", "n", "ne", "w", "e", "sw", "s", "se"];
 const DRAG_THRESHOLD = 6; // CSS px before a press becomes a drag
-
-export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /** Moves (side "move") or resizes one edge/corner of a rect, kept inside the image and at least `min` px. */
 export function adjustRect<T extends MarkupRect>(m: T, side: Side, dx: number, dy: number, W: number, H: number, min: number): T {
@@ -64,112 +63,12 @@ const rectFrom = (a: MarkupPoint, b: MarkupPoint): MarkupRect => ({
 const STAGE = "flex min-h-12 flex-1 flex-col gap-2";
 const VIEWPORT = "mx-auto min-h-12 max-w-full shrink overflow-auto overscroll-contain rounded-md border";
 
-/** Zoom stops in CSS px per source px; 100% shows real pixels, 400% makes one pixel easy to hit. */
-const ZOOM_STOPS = [0.1, 0.25, 0.5, 1, 2, 4];
-const MAX_DETAIL = 4;
-const MAX_LAYOUT_EDGE = 60_000; // CSS px guard for extremely long images
-type ZoomView = "fit" | "width" | number;
-
-/**
- * Fit / fit-width / stepped zoom for a scrollable viewport showing a W×H source.
- * Zoom changes keep the viewport centre on the same source point.
- */
-export function useMarkupZoom(W: number, H: number) {
-  const viewport = useRef<HTMLDivElement>(null);
-  const stage = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState<ZoomView>("fit");
-  const [box, setBox] = useState({ width: 0, maxHeight: 220 });
-  const anchor = useRef<{ point: MarkupPoint; client?: MarkupPoint } | null>(null);
-
-  useLayoutEffect(() => {
-    const el = viewport.current;
-    const st = stage.current;
-    if (!el || !st) return;
-    const below = Array.from(st.children).filter((child) => child instanceof HTMLElement && child !== el) as HTMLElement[];
-    const measure = () => {
-      // Reserve space for the content below the photo and its frame border.
-      const gap = parseFloat(getComputedStyle(st).rowGap) || 0;
-      const reserved = below.reduce((sum, child) => sum + child.offsetHeight + gap, 0);
-      const width = Math.max(1, st.clientWidth - 2);
-      const maxHeight = Math.max(48, st.clientHeight - 2 - reserved);
-      setBox((b) => b.width === width && b.maxHeight === maxHeight ? b : { width, maxHeight });
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    for (const child of [st, ...below]) observer.observe(child);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => { setView("fit"); }, [W, H]);
-
-  const fitScale = Math.min(box.width / W, box.maxHeight / H, 2);
-  const widthScale = Math.max(fitScale, Math.min(box.width / W, 2));
-  const maxScale = Math.max(widthScale, Math.min(MAX_DETAIL, MAX_LAYOUT_EDGE / Math.max(W, H)));
-  const scale = clamp(view === "fit" ? fitScale : view === "width" ? widthScale : view, fitScale, maxScale) || 1;
-  const display = { width: Math.max(1, Math.round(W * scale)), height: Math.max(1, Math.round(H * scale)) };
-
-  const keepPoint = useCallback((el: HTMLDivElement, point: MarkupPoint, atScale: number, client?: MarkupPoint) => {
-    const rect = el.getBoundingClientRect();
-    const offset = client
-      ? { x: client.x - rect.left - el.clientLeft, y: client.y - rect.top - el.clientTop }
-      : { x: el.clientWidth / 2, y: el.clientHeight / 2 };
-    const leading = Math.max(0, (el.clientWidth - Math.round(W * atScale)) / 2);
-    el.scrollLeft = point.x * atScale + leading - offset.x;
-    el.scrollTop = point.y * atScale - offset.y;
-  }, [W]);
-
-  useLayoutEffect(() => {
-    const el = viewport.current, a = anchor.current;
-    anchor.current = null;
-    if (el && a) keepPoint(el, a.point, scale, a.client);
-  }, [keepPoint, scale, view]);
-
-  function zoomTo(next: ZoomView) {
-    if (next === view) return;
-    const el = viewport.current;
-    if (el) {
-      const leading = Math.max(0, (el.clientWidth - display.width) / 2);
-      const offset = { x: el.clientWidth / 2, y: el.clientHeight / 2 };
-      anchor.current = { point: { x: (el.scrollLeft + offset.x - leading) / scale, y: (el.scrollTop + offset.y) / scale } };
-    }
-    setView(next);
-  }
-
-  function pinchTo(next: number, point: MarkupPoint, client: MarkupPoint) {
-    const el = viewport.current;
-    if (!el) return;
-    const nextScale = clamp(next, fitScale, maxScale);
-    if (nextScale === scale) {
-      anchor.current = null;
-      keepPoint(el, point, scale, client);
-    } else {
-      anchor.current = { point, client };
-    }
-    setView(nextScale <= fitScale ? "fit" : nextScale);
-  }
-  const eps = 1e-6;
-  return {
-    viewport, stage, view, scale, display, maxHeight: box.maxHeight, pinchTo,
-    percent: Math.round(scale * 100),
-    canZoomIn: scale < maxScale - eps,
-    canZoomOut: scale > fitScale + eps,
-    zoomIn: () => zoomTo(Math.min(maxScale, ZOOM_STOPS.find((z) => z > scale * 1.01) ?? maxScale)),
-    zoomOut: () => {
-      const next = [...ZOOM_STOPS].reverse().find((z) => z < scale * 0.99);
-      zoomTo(next === undefined || next <= fitScale + eps ? "fit" : next);
-    },
-    fit: () => zoomTo("fit"),
-    fitWidth: () => zoomTo("width"),
-  };
-}
-export type MarkupZoom = ReturnType<typeof useMarkupZoom>;
-
 /** Exact exported bytes, zoomable and natively scrollable (touch swipe, wheel, arrow keys). */
 export function ImageMarkupPreview({ url, alt, width, height, labels, onLoad, onError }: {
   url: string; alt: string; width: number; height: number; labels: MarkupLabels;
   onLoad: (width: number, height: number) => void; onError: () => void;
 }) {
-  const zoom = useMarkupZoom(width || 1, height || 1);
+  const zoom = useImageZoom(width || 1, height || 1);
   const known = width > 0 && height > 0;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -217,7 +116,7 @@ export function ImageMarkupCanvas({
   /** Shown at the end of the view row, e.g. Undo and Redo. */
   actions?: ReactNode;
   /** Kept directly under the photo, e.g. the tool hint or size control; receives the zoom for compact layouts. */
-  below?: (zoom: MarkupZoom) => ReactNode;
+  below?: (zoom: ImageZoom) => ReactNode;
   /** Leaves out the view row: `below` then carries the zoom and history controls (phones). */
   compact?: boolean;
   onSelect: (id: number | null) => void;
@@ -234,7 +133,7 @@ export function ImageMarkupCanvas({
   onWheelEnd: () => void;
 }) {
   const W = image.width, H = image.height;
-  const zoom = useMarkupZoom(W, H);
+  const zoom = useImageZoom(W, H);
   const { viewport, scale, display } = zoom;
   const canvas = useRef<HTMLCanvasElement>(null);
   const svg = useRef<SVGSVGElement>(null);

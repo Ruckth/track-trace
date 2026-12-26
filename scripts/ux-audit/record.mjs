@@ -403,18 +403,17 @@ const flows = {
     await hit(byRef(reference));
     await page.getByRole("heading", { name: fixture.waiting.title, exact: true }).waitFor();
     await shot("chat");
+    // The photo stands in the chat and opens over it, with the note below.
+    const tile = page.locator('[data-slot="pictures"] button').first();
+    await scrollTo(tile);
+    await hit(tile);
+    await page.getByRole("dialog").getByText("This message appears after tapping Pay.", { exact: true }).waitFor();
+    await shot("description-and-file-note");
+    await hit(page.getByRole("dialog").getByRole("button", { name: t("closeDialog"), exact: true }));
+    await page.getByRole("dialog").waitFor({ state: "detached" });
     await hit(page.locator("[data-issue-details]"));
     await page.locator('[data-slot="chat-layer"]').waitFor();
     await shot("details");
-    const media = page.locator("summary").filter({ hasText: t("detailMedia", { count: 1 }) }).last();
-    if (!await media.evaluate(summary => summary.parentElement.open)) await hit(media);
-    const fileNote = page.getByText("This message appears after tapping Pay.", { exact: true }).last();
-    if (!(await fileNote.isVisible())) {
-      const notes = page.getByRole("button", { name: new RegExp("^" + t("commentsOnMedia")) }).last();
-      if (await notes.count() && await notes.getAttribute("aria-expanded") === "false") await hit(notes);
-    }
-    await scrollTo(fileNote);
-    await shot("description-and-file-note");
     const history = page.locator('[data-slot="chat-layer"] summary').filter({ hasText: t("detailHistory") });
     await hit(history);
     await scrollTo(history.locator("xpath=..").locator("li").last());

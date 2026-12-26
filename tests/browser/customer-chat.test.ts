@@ -1,5 +1,6 @@
 // The chat of one issue: its two sides, and what can be done with a message by finger, mouse and keyboard.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { after } from "node:test";
 import type { Locator, Page } from "playwright";
 import { api } from "../../convex/_generated/api";
@@ -7,11 +8,12 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { chatCopy } from "../../src/features/tickets/chat/chat-copy";
 import { questionCopy } from "../../src/features/questions/question-copy";
 import { expectAccessible } from "./a11y";
-import { answer, baseURL, convex, copy, open, seed, suiteBrowser, workflowTest as test } from "./harness";
+import { answer, baseURL, convex, copy, open, openDetails, picture, seed, stored, suiteBrowser, workflowTest as test } from "./harness";
 import { formatBoxes, filledBoxes } from "./plain-app";
 import { touchBoxes } from "./touch";
 
 const browsers = suiteBrowser();
+const video = new File([new Uint8Array(await readFile("tests/browser/pin-video.webm"))], "pin-video.webm", { type: "video/webm" });
 const made: Id<"tickets">[] = [];
 after(async () => {
   await browsers.close();
@@ -613,4 +615,124 @@ test("customer: a word is found in the first of 60 messages, also inside a Thai 
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   }
+});
+
+const photos = (count: number) => Array.from({ length: count }, (_, index) => new File([picture], `photo-${index + 1}.png`, { type: picture.type }));
+/** A message with files, as the app saves it. */
+const show = async (token: string, id: Id<"tickets">, body: string, files: File[]) => convex.mutation(api.conversations.send, {
+  token, id, body, requestId: crypto.randomUUID(), ...(token === staff() ? { requestReply: false } : {}),
+  expectedVersion: (await convex.query(api.tickets.getTicket, { token: staff(), id }))!.version, ...await stored(token, files),
+});
+const blocks = (page: Page) => page.locator('[data-message-id] [data-slot="pictures"]');
+const scrolled = (page: Page) => chat(page).evaluate(element => element.scrollTop);
+const photoWindow = (page: Page, name: string) => page.getByRole("dialog", { name, exact: true });
+
+test("customer: photos stand in blocks that keep their height while they load, and each one has a name", async () => {
+  const id = await makeIssue("Blocks"), names = chatCopy.en;
+  for (const count of [1, 2, 3]) await show(alice(), id, count === 1 ? "" : `${count} photos`, photos(count));
+  const { context, page, errors } = await open(await browsers.get(), "customer", "en", undefined, phone);
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await context.route(url => url.pathname.startsWith("/m/"), async route => { await held; await route.continue(); });
+  try {
+    await page.goto(`${baseURL}/customer?project=POS&ticket=${id}`, { waitUntil: "commit" });
+    await blocks(page).nth(2).waitFor();
+    const sizes = () => blocks(page).evaluateAll(all => all.map(block => { const { width, height } = block.getBoundingClientRect(); return [Math.round(width), Math.round(height)]; }));
+    const loaded = () => blocks(page).locator("img").evaluateAll(all => all.filter(image => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0).length);
+    const before = await sizes();
+    assert.equal(await loaded(), 0);
+    assert.deepEqual(before, [[248, 186], [248, 123], [248, 166]]);
+    release();
+    await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('[data-message-id] [data-slot="pictures"] img')].every(image => image.complete && image.naturalWidth > 0));
+    assert.deepEqual(await sizes(), before);
+    // A photo without words has no empty bubble.
+    assert.equal(await page.locator("[data-message-id]").first().locator('[data-slot="bubble"]').count(), 0);
+
+    // From four on it is one square. The last tile says how many more there are, a video shows its play sign.
+    await show(staff(), id, "This is how it should look", [video, ...photos(4)]);
+    await blocks(page).nth(3).waitFor();
+    assert.deepEqual((await sizes())[3], [248, 248]);
+    const tiles = await blocks(page).nth(3).getByRole("button").evaluateAll(all => all.map(button => button.getAttribute("aria-label")));
+    assert.deepEqual(tiles, [names.file(true, 1, 5), names.file(false, 2, 5), names.file(false, 3, 5), `${names.file(false, 4, 5)}, ${names.more(1)}`]);
+    assert.deepEqual(await blocks(page).first().getByRole("button").evaluateAll(all => all.map(button => button.getAttribute("aria-label"))), [names.file(false, 1, 1)]);
+    await expectAccessible(page, "photos in the chat");
+    assert.deepEqual(errors, []);
+  } finally { release(); await context.close(); }
+});
+
+test("customer: a photo opens over the chat, Back closes it first, and the chat has not moved", async () => {
+  const id = await makeIssue("Photo window"), names = chatCopy.en;
+  await say(staff(), id, "Photos of the receipts would help.");
+  await show(alice(), id, "Here they are", photos(4));
+  for (let index = 1; index <= 12; index++) await say(alice(), id, `Word ${index}`);
+  await read(id);
+  for (const device of [phone, {}]) {
+    const { context, page, errors } = await openChat("customer", id, device);
+    try {
+      const third = blocks(page).getByRole("button", { name: names.file(false, 3, 4), exact: true });
+      await third.scrollIntoViewIfNeeded();
+      await settled(page);
+      const before = await scrolled(page), top = (await third.boundingBox())!.y, address = page.url();
+      if (device === phone) await third.tap(); else await third.click();
+      await photoWindow(page, names.file(false, 3, 4)).waitFor();
+      assert.equal(await scrolled(page), before, "opening moves nothing");
+      await expectAccessible(page, "photo window");
+      // The keys work at once, and the arrows do for a finger.
+      if (device === phone) await page.getByRole("button", { name: copy("en", "nextSlide"), exact: true }).tap(); else await page.keyboard.press("ArrowRight");
+      await photoWindow(page, names.file(false, 4, 4)).waitFor();
+      await page.goBack();
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+      assert.equal(page.url(), address);
+      assert.equal(await scrolled(page), before, "closing moves nothing");
+      assert.equal((await third.boundingBox())!.y, top);
+      await page.waitForFunction(label => document.activeElement?.getAttribute("aria-label") === label, names.file(false, 3, 4));
+
+      // The button in the bar starts at the first one. Escape closes too, and the issue stays open.
+      await press(page, names.photos).click();
+      await photoWindow(page, names.file(false, 1, 4)).waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+      assert.equal(page.url(), address);
+      assert.equal(await scrolled(page), before);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
+});
+
+test("customer: a note that is not saved holds the photo open, and a question about the photo goes to the reply box", async () => {
+  const id = await makeIssue("Photo note"), names = chatCopy.en;
+  await show(alice(), id, "Look here", photos(2));
+  const { context, page, errors } = await openChat("customer", id, phone);
+  try {
+    const first = blocks(page).getByRole("button").first();
+    await first.tap();
+    const photo = photoWindow(page, names.file(false, 1, 2));
+    await photo.getByRole("button", { name: copy("en", "addPin"), exact: true }).tap();
+    await photo.locator("img[data-pin-surface]").tap({ position: { x: 60, y: 60 } });
+    await photo.getByRole("textbox").fill("The total is wrong");
+    await page.goBack();
+    await answer(page, copy("en", "discardChanges"), "cancel");
+    assert.equal(await photo.getByRole("textbox").inputValue(), "The total is wrong");
+    await photo.getByRole("button", { name: copy("en", "savePin"), exact: true }).tap();
+    await photo.getByRole("textbox").waitFor({ state: "detached" });
+    await photo.getByRole("button", { name: copy("en", "placementDone"), exact: true }).tap();
+    await photo.getByRole("button", { name: /The total is wrong/ }).first().waitFor();
+    // Saved, so nothing is asked now.
+    await page.goBack();
+    await photo.waitFor({ state: "detached" });
+    await blocks(page).getByRole("button", { name: `${names.file(false, 1, 2)}, ${names.notes(1)}`, exact: true }).tap();
+    await photo.getByRole("button", { name: copy("en", "threadQuoteFile"), exact: true }).tap();
+    await photo.waitFor({ state: "detached" });
+    assert.equal(await box(page).evaluate(element => element === document.activeElement), true, "the cursor is in the reply box");
+
+    // The details list the notes. One tap there opens its photo, and Back is then the chat.
+    const details = await openDetails(page);
+    await details.getByText(copy("en", "commentsOnMedia"), { exact: true }).tap();
+    await details.getByRole("button", { name: /The total is wrong/ }).first().tap();
+    await photo.locator("[data-note-details]").waitFor();
+    await page.goBack();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    assert.match(page.url(), new RegExp(`ticket=${id}$`));
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
 });

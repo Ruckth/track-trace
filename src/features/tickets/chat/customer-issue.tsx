@@ -25,12 +25,12 @@ import { TicketAgreement } from "../ticket-agreement";
 import type { DetailSection } from "../use-workspace-navigation";
 import { useChatCopy } from "./chat-copy";
 import { CustomerChat, preloadFind } from "./customer-chat";
-import type { PhotoTarget } from "./issue-details";
 import type { AvailableMessageEvidence } from "./message-evidence";
 import { LinkedText, MessageText } from "./message-text";
+import type { PhotoTarget } from "./photo-dialog";
 
-const loadDetails = () => import("./issue-details");
-const IssueDetails = lazyWithPreload(() => loadDetails().then(module => module.IssueDetails));
+const IssueDetails = lazyWithPreload(() => import("./issue-details").then(module => module.IssueDetails));
+const PhotoDialog = lazyWithPreload(() => import("./photo-dialog").then(module => module.PhotoDialog));
 
 /** What the bar of an open issue says beside Back: the topic, how far it is, and the two ways to more. */
 export function IssueBar({ ticket, heading, onFind, onOpenSection }: { ticket: Ticket; heading: string; onFind?: () => void; onOpenSection: (section: DetailSection) => void }) {
@@ -65,7 +65,7 @@ function IssueState({ ticket }: { ticket: Ticket }) {
   </p>;
 }
 
-/** An issue as its customer reads it: the chat, and over it the details. */
+/** An issue as its customer reads it: the chat, and over it the details or a photo. */
 export function CustomerIssue({ ticket, covered, heading, section, finding, onFind, onOpenSection, onCloseSection, onOpenAsk, onOpenNext, onOpenPage, focusReply, onReplyFocused, onViewerChange, onArchive }: Omit<CustomerIssueProps, "ticket" | "ticketId" | "onClose" | "inResults" | "overlay"> & {
   ticket: Ticket; covered: boolean; heading: string;
   finding?: { slot: Element; onClose: () => void }; onFind?: () => void;
@@ -83,7 +83,16 @@ export function CustomerIssue({ ticket, covered, heading, section, finding, onFi
   const newest = useNewestPage(ticket._id, openPage !== undefined);
   const draft = useTicketReplyDraft(ticket._id, ticket.projectId);
   const quoteUnlocked = useSyncExternalStore(draft.subscribe, draft.canQuote);
-  const [target, setTarget] = useState<PhotoTarget>();
+  const [target, setTarget] = useState<PhotoTarget>({ index: 0, nonce: 0 });
+  // An issue without photos has no photo to open.
+  const photosOpen = section === "media" && ticket.media.length > 0;
+  /** The target it was last open for. Opened again without a new one, for example by the button in the bar, it starts at the first photo. */
+  const [used, setUsed] = useState({ open: false, nonce: -1 });
+  if (photosOpen !== used.open) {
+    const next = photosOpen && used.nonce === target.nonce ? { index: 0, nonce: target.nonce + 1 } : target;
+    if (next !== target) setTarget(next);
+    setUsed({ open: photosOpen, nonce: photosOpen ? next.nonce : used.nonce });
+  }
   /** The words are about a photo now: details close, and the cursor goes to the reply box. */
   const [quoted, setQuoted] = useState(false);
   const firstFile = ticket.media.at(0);
@@ -91,22 +100,23 @@ export function CustomerIssue({ ticket, covered, heading, section, finding, onFi
   // One tap from here to the details and the photos, so their code is ready, and the first photo too.
   useEffect(() => {
     let open = true;
-    const details = IssueDetails.preload();
+    void IssueDetails.preload();
     void preloadFind();
     if (firstType === undefined || firstUrl === undefined) return;
-    void details.then(loadDetails).then(module => module.preloadPhotos()).then(() => { if (open) fetchPhoto({ type: firstType, url: firstUrl }); }, () => undefined);
+    void PhotoDialog.preload().then(() => { if (open) fetchPhoto({ type: firstType, url: firstUrl }); });
     return () => { open = false; };
   }, [firstType, firstUrl]);
   const frame = useRef<HTMLDivElement>(null);
 
   function openPhotos(next: Omit<PhotoTarget, "nonce">) {
-    setTarget(previous => ({ ...next, nonce: (previous?.nonce ?? 0) + 1 }));
+    setTarget(previous => ({ ...next, nonce: previous.nonce + 1 }));
     onOpenSection("media");
   }
   function openMedia(key: string) {
     const index = ticket.media.findIndex(file => file.key === key);
     if (index >= 0) openPhotos({ index });
   }
+  const notesOn = (key: string) => annotations.filter(note => ticket.media[note.mediaIndex]?.key === key).length;
   const openNote = (note: Annotation) => openPhotos({ index: note.mediaIndex, note });
   function openEvidence(evidence: AvailableMessageEvidence) {
     const note = evidence.kind === "annotation" ? annotations.find(item => item.id === evidence.annotationId) : undefined;
@@ -119,14 +129,17 @@ export function CustomerIssue({ ticket, covered, heading, section, finding, onFi
     onCloseSection();
   }
 
-  const opening = <>
-    {ticket.description && <MessageText text={ticket.description} render={text => <DescriptionWithTags text={text} annotations={annotations} onFocus={openNote} renderText={part => <LinkedText text={part} />} />} />}
+  const first = ticket.description || (ticket.agreed || ticket.media.length ? "" : ticket.title);
+  const opening = (first || ticket.agreed) && <>
+    {first && <MessageText text={first} render={text => <DescriptionWithTags text={text} annotations={annotations} onFocus={openNote} renderText={part => <LinkedText text={part} />} />} />}
     {ticket.agreed && <TicketAgreement key={ticket._id} ticketId={ticket._id} reference={formatTicketNumber(ticket.ticketNumber, ticket.projectKey)} staff={false} canChange={!archived}
       returnFocus={() => document.getElementById(heading)} />}
   </>;
+  const mayQuote = chat && ticket.status !== "done" && quoteUnlocked;
+  const detailsButton = () => frame.current?.parentElement?.querySelector<HTMLElement>("[data-issue-details]") ?? null;
   return <>
     <div ref={frame} inert={covered} className="relative flex min-h-0 flex-1 flex-col">
-      {chat ? <CustomerChat ticket={ticket} covered={covered} reading={reading} onSeen={setAtEnd} finding={finding} opening={opening} onOpenMedia={openMedia} onOpenPage={openPage} onOpenEvidence={openEvidence} onOpenAsk={onOpenAsk} onOpenNext={onOpenNext}
+      {chat ? <CustomerChat ticket={ticket} covered={covered} reading={reading} onSeen={setAtEnd} finding={finding} opening={opening} notesOn={notesOn} onOpenMedia={openMedia} onOpenPage={openPage} onOpenEvidence={openEvidence} onOpenAsk={onOpenAsk} onOpenNext={onOpenNext}
         onSeeChange={newest?.template === "result" ? () => openPage?.(newest.pageId) : undefined}
         focusReply={focusReply || quoted} onReplyFocused={() => { setQuoted(false); onReplyFocused?.(); }} />
         : <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3 sm:px-4">
@@ -136,9 +149,10 @@ export function CustomerIssue({ ticket, covered, heading, section, finding, onFi
           <Button type="button" variant="outline" onClick={() => onOpenSection(ticket.media.length ? "media" : "details")}>{t(ticket.media.length ? "detailMedia" : "detailHistory", { count: ticket.media.length })}</Button>
         </div>}
     </div>
-    {covered && <IssueDetails ticket={ticket} target={section === "media" ? target ?? { index: 0, nonce: 0 } : undefined} onClose={onCloseSection} onOpenPage={onOpenPage} onFind={onFind && (() => { onFind(); onCloseSection(); })}
-      onQuote={chat && ticket.status !== "done" && quoteUnlocked ? quote : undefined} onViewerChange={onViewerChange} onArchive={archived ? undefined : onArchive}
-      returnFocus={() => frame.current?.parentElement?.querySelector<HTMLElement>("[data-issue-details]") ?? null}
+    {used.nonce >= 0 && <PhotoDialog ticket={ticket} open={photosOpen} target={target} onClose={onCloseSection} onQuote={mayQuote ? quote : undefined} onViewerChange={onViewerChange} returnFocus={detailsButton}
+      fallback={photosOpen && <div className="absolute inset-0 z-20 bg-background p-3"><Loading rows={2} /></div>} />}
+    {covered && !photosOpen && <IssueDetails ticket={ticket} onClose={onCloseSection} onOpenPhotos={note => note ? openNote(note) : openPhotos({ index: 0 })} onOpenPage={onOpenPage} onFind={onFind && (() => { onFind(); onCloseSection(); })}
+      onQuote={mayQuote ? quote : undefined} onArchive={archived ? undefined : onArchive} returnFocus={detailsButton}
       fallback={<div className="absolute inset-0 z-20 bg-background p-3"><Loading rows={2} /></div>} />}
     {newest && <PageAhead key={newest.pageId} ticketId={ticket._id} pageId={newest.pageId} />}
   </>;

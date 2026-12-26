@@ -146,6 +146,12 @@ export async function closeDetails(page: Page) {
   await details.locator("button").first().click();
   await details.waitFor({ state: "detached" });
 }
+/** The window that shows the photos and videos of a customer's issue. */
+export const photoDialog = (page: Page) => page.getByRole("dialog").filter({ has: page.locator("[data-photo-stage]") });
+export async function closePhotos(page: Page) {
+  await photoDialog(page).getByRole("button", { name: translate("en", "closeDialog") }).or(photoDialog(page).getByRole("button", { name: translate("th", "closeDialog") })).click();
+  await photoDialog(page).waitFor({ state: "detached" });
+}
 /** Opens a part of a shared DisclosureRow by its title and returns what it shows. */
 export async function openPart(scope: Page | Locator, title: string) {
   const button = scope.getByRole("button", { name: title, exact: true });

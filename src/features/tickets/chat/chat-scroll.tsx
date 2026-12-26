@@ -144,7 +144,7 @@ export function ChatScroll({ ticketId, mine, newFrom, shown = true, onEnd, entri
       if (Math.abs(element.scrollTop - from) > SHORT_JUMP) setBack({ place: before });
     }
     row.focus({ preventScroll: true });
-    row.querySelector("[data-slot=bubble]")?.animate([{ outline: "2px solid hsl(var(--primary))" }, { outline: "2px solid transparent" }], { duration: 1500, easing: "ease-in" });
+    row.querySelector("[data-slot=bubble], [data-slot=pictures]")?.animate([{ outline: "2px solid hsl(var(--primary))" }, { outline: "2px solid transparent" }], { duration: 1500, easing: "ease-in" });
   }
   function showFound(messageId: string) {
     const element = box.current, row = element && placeRow(element, messageId);

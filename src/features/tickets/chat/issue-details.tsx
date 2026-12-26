@@ -1,15 +1,11 @@
-import { Archive, FileCode2, History, Images, Pencil, Search, StickyNote } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Archive, ChevronRight, FileCode2, History, Images, Pencil, Search, StickyNote } from "lucide-react";
+import { useRef, useState } from "react";
 import { AnnotationList } from "@/components/annotation-notes";
 import { MediaThumbs } from "@/components/media-thumbs";
-import type { MediaViewerHandle } from "@/components/media-viewer";
 import { TicketTagList } from "@/components/ticket-tags";
 import { Button, IconButton } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
-import { Loading } from "@/components/ui/loading";
 import { useI18n } from "@/lib/i18n";
-import { lazyWithPreload } from "@/lib/lazy-with-preload";
-import { mediaUxCopy } from "@/lib/media-ux-copy";
 import { type Annotation, isActiveAnnotation, type Ticket } from "@/lib/types";
 import type { Id } from "@convex/_generated/dataModel";
 import type { MessageEvidenceInput } from "../../../../shared/ticket-evidence";
@@ -22,46 +18,26 @@ import { useTicketOperations } from "../use-ticket-operations";
 import { useChatCopy } from "./chat-copy";
 import { ChatLayer } from "./chat-layer";
 
-const MediaViewer = lazyWithPreload(() => import("@/components/media-viewer").then(module => module.MediaViewer));
-export const preloadPhotos = MediaViewer.preload;
-
-/** The file, and the note on it, that was tapped in the chat. */
-export type PhotoTarget = { index: number; note?: Annotation; nonce: number };
-
-/** Everything about an issue that is not said in its chat: the number, the topic, photos with their notes, pages and history. */
-export function IssueDetails({ ticket, target, onClose, onFind, onOpenPage, onQuote, onViewerChange, onArchive, returnFocus }: {
+/** Everything about an issue that is not said in its chat: the number, the topic, all photos, the notes on them, pages and history. */
+export function IssueDetails({ ticket, onClose, onFind, onOpenPhotos, onOpenPage, onQuote, onArchive, returnFocus }: {
   ticket: Ticket;
-  /** Opened for the photos. */
-  target?: PhotoTarget;
-  onClose: () => void; onFind?: () => void; onOpenPage?: (pageId: Id<"ticketPages">) => void;
+  onClose: () => void; onFind?: () => void;
+  /** Opens the photo window, at a note when one is given. */
+  onOpenPhotos: (note?: Annotation) => void;
+  onOpenPage?: (pageId: Id<"ticketPages">) => void;
   onQuote?: (evidence: MessageEvidenceInput) => void;
-  onViewerChange: (handle: MediaViewerHandle | null) => void;
   onArchive?: () => Promise<void>;
   returnFocus: () => HTMLElement | null;
 }) {
-  const { t, language, formatDate } = useI18n();
+  const { t, formatDate } = useI18n();
   const copy = useChatCopy();
   const operations = useTicketOperations();
-  const viewer = useRef<MediaViewerHandle | null>(null);
-  const photos = useRef<HTMLElement>(null), editButton = useRef<HTMLButtonElement>(null);
-  const [photosOpen, setPhotosOpen] = useState(target !== undefined);
+  const editButton = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const archived = ticket.lifecycle === "archived";
   const annotations = (ticket.annotations ?? []).filter(isActiveAnnotation);
   const deleted = (ticket.annotations ?? []).filter(note => !isActiveAnnotation(note));
-  const pending = useRef(target?.note);
-
-  useEffect(() => {
-    if (!target) return;
-    photos.current?.focus({ preventScroll: true });
-    photos.current?.scrollIntoView({ block: "start" });
-  }, [target]);
-
-  function focusPin(note: Annotation) {
-    photos.current?.scrollIntoView({ block: "start" });
-    viewer.current?.focusAnnotation(note);
-  }
 
   return <ChatLayer title={copy.details} onClose={onClose} returnFocus={returnFocus}>
     <div className="mx-auto max-w-2xl space-y-2.5">
@@ -81,32 +57,18 @@ export function IssueDetails({ ticket, target, onClose, onFind, onOpenPage, onQu
       </div>}
       <TicketTagList tags={ticket.tags} />
       <div className="divide-y border-y">
-        {ticket.media.length > 0 && <Disclosure summaryRef={photos} icon={<Images aria-hidden />} title={t("detailMedia", { count: ticket.media.length })}
-          aside={!photosOpen && <>
-            {annotations.length > 0 && <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-normal text-muted-foreground"><StickyNote aria-hidden className="size-3.5" />{mediaUxCopy(language).noteCount(annotations.length)}</span>}
-            <MediaThumbs media={ticket.media} />
-          </>}
-          open={photosOpen} onOpenChange={open => {
-            // The viewer may still hold an unsaved note, so it decides whether the section can close.
-            if (!open && viewer.current) viewer.current.requestClose(() => setPhotosOpen(false));
-            else setPhotosOpen(open);
-          }}>
-          {photosOpen && <>
-            <MediaViewer fallback={<Loading />} ref={handle => {
-              viewer.current = handle;
-              onViewerChange(handle);
-              if (handle && pending.current) { handle.focusAnnotation(pending.current); pending.current = undefined; }
-            }} media={ticket.media} initialIndex={target?.index ?? 0} annotations={annotations} readOnly={archived}
-              onQuoteMedia={onQuote && (index => { const file = ticket.media[index]; if (file) onQuote({ kind: "media", mediaKey: file.key }); })}
-              onQuoteAnnotation={onQuote && (note => onQuote({ kind: "annotation", annotationId: note.id }))}
-              onCreateAnnotation={async input => { await operations.addAnnotation(ticket, input); }}
-              onUpdateAnnotation={async input => { await operations.updateAnnotation(ticket, input); }}
-              onDeleteAnnotation={id => operations.removeAnnotation(ticket, id)} />
-            <AnnotationList annotations={annotations} deletedAnnotations={deleted} readOnly={archived} onFocus={focusPin}
-              onQuote={onQuote && (note => onQuote({ kind: "annotation", annotationId: note.id }))}
-              onUpdate={async (annotationId, text) => { await operations.updateAnnotation(ticket, { annotationId, text }); }}
-              onDelete={id => operations.removeAnnotation(ticket, id)} onRestore={id => operations.restoreAnnotation(ticket, id)} />
-          </>}
+        {ticket.media.length > 0 && <button type="button" onClick={() => onOpenPhotos()}
+          className="flex min-h-control w-full items-center gap-2 rounded-lg py-1 text-start text-control font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground">
+          <Images aria-hidden />
+          <span className="min-w-0 flex-1">{t("detailMedia", { count: ticket.media.length })}</span>
+          <MediaThumbs media={ticket.media} />
+          <ChevronRight aria-hidden />
+        </button>}
+        {(annotations.length > 0 || deleted.length > 0) && <Disclosure icon={<StickyNote aria-hidden />} title={t("commentsOnMedia")} aside={annotations.length > 0 && <span className="text-xs font-normal text-muted-foreground">{annotations.length}</span>}>
+          <AnnotationList untitled annotations={annotations} deletedAnnotations={deleted} media={ticket.media} readOnly={archived} onFocus={onOpenPhotos}
+            onQuote={onQuote && (note => onQuote({ kind: "annotation", annotationId: note.id }))}
+            onUpdate={async (annotationId, text) => { await operations.updateAnnotation(ticket, { annotationId, text }); }}
+            onDelete={id => operations.removeAnnotation(ticket, id)} onRestore={id => operations.restoreAnnotation(ticket, id)} />
         </Disclosure>}
         <Disclosure lazy icon={<FileCode2 aria-hidden />} title={t("pagesTitle")}><TicketPages ticket={ticket} staff={false} onOpenPage={onOpenPage} /></Disclosure>
         <Disclosure lazy icon={<History aria-hidden />} title={t("detailHistory")}>

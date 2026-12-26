@@ -9,17 +9,31 @@ import {
   type CSSProperties,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type Ref,
 } from "react";
 
 import { DraftPin, PinMarker } from "./annotation-overlays";
+import { useImageZoom } from "./image-zoom";
+import { useZoomGestures } from "./image-zoom-gestures";
 import type { DraftTarget, FocusRequest, NoteOpenOrigin } from "./media-viewer";
 import { NoteTimeline } from "./note-timeline";
 
 type PinPosition = Pick<Annotation, "id" | "x" | "y" | "time">;
+
+/** What the buttons and keys around a photo do with it. */
+export type PhotoZoom = {
+  zoomed: () => boolean;
+  in: () => void; out: () => void; fit: () => void;
+  /** Close enough to read, or the whole photo again. */
+  toggle: () => void;
+  /** Moves by parts of what is on the screen. */
+  pan: (x: number, y: number) => void;
+};
 
 type SlideProps = {
   item: MediaItem;
@@ -30,6 +44,8 @@ type SlideProps = {
   onLoadErrorChange?: (key: string, failed: boolean) => void;
   /** The photo is on screen, so the line is free for the next one. */
   onShown?: () => void;
+  zoomRef?: Ref<PhotoZoom>;
+  onZoomed?: (zoomed: boolean) => void;
   annotations: Annotation[];
   annotateMode: boolean;
   movingPin?: PinPosition;
@@ -223,6 +239,8 @@ export function ImageSlide({
   index,
   onLoadErrorChange,
   onShown,
+  zoomRef,
+  onZoomed,
   annotations,
   annotateMode,
   movingPin,
@@ -241,6 +259,22 @@ export function ImageSlide({
   const effectiveAnnotate = annotateMode && !failed;
   const placement = usePinPosition<HTMLImageElement>(effectiveAnnotate, movingPin);
   const photoArea = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const known = !failed && size.width > 0 && size.height > 0;
+  // A small photo keeps its own size until somebody zooms.
+  const zoom = useImageZoom(size.width || 1, size.height || 1, 1);
+  const zoomed = known && zoom.canZoomOut;
+  useZoomGestures(zoom, size.width, size.height, known);
+  useImperativeHandle(zoomRef, () => ({
+    zoomed: () => zoomed,
+    in: known ? zoom.zoomIn : () => undefined, out: zoom.zoomOut, fit: zoom.fit,
+    toggle: zoomed ? zoom.fit : known ? () => zoom.zoomTo(zoom.closeUp) : () => undefined,
+    pan: (x, y) => {
+      const view = zoom.viewport.current;
+      view?.scrollBy({ left: x * view.clientWidth, top: y * view.clientHeight });
+    },
+  }));
+  useEffect(() => onZoomed?.(zoomed), [onZoomed, zoomed]);
 
   useLayoutEffect(() => {
     const area = photoArea.current;
@@ -260,66 +294,80 @@ export function ImageSlide({
         ref={photoArea}
         className={cn(
           "relative flex h-[42vh] items-center justify-center p-2 sm:h-[48vh]",
-          workspace && "max-sm:min-h-0 max-sm:flex-1",
+          workspace && "room:min-h-0 room:flex-1",
         )}
       >
         {!failed && shownUrl !== item.url && <PhotoAhead key={item.url} url={item.url} />}
-        {failed ? (
-          <MediaLoadFallback name={item.name} onRetry={retry} />
-        ) : (
-          <div className="relative inline-flex max-h-full max-w-full">
-            <img
-              key={retryKey}
-              src={item.url}
-              alt={item.name}
-              draggable={false}
-              ref={placement.surface}
-              data-pin-surface={effectiveAnnotate ? true : undefined}
-              role={effectiveAnnotate ? "button" : undefined}
-              aria-label={effectiveAnnotate ? t("markPoint") : undefined}
-              tabIndex={effectiveAnnotate ? 0 : undefined}
-              onFocus={effectiveAnnotate ? placement.onFocus : undefined}
-              onBlur={effectiveAnnotate ? placement.onBlur : undefined}
-              onLoad={() => {
-                setShownUrl(item.url);
-                onLoaded();
-                onShown?.();
-              }}
-              onError={onFailed}
-              onKeyDown={(event) => {
-                if (effectiveAnnotate) {
-                  placement.onKeyDown(event, (point) =>
-                    onSurfaceClick({ mediaIndex: index, kind: "point", ...point }),
-                  );
-                }
-              }}
-              className={cn(
-                "max-h-[calc(42vh-1rem)] max-w-full object-contain sm:max-h-[calc(48vh-1rem)]",
-                workspace && "max-sm:max-h-[var(--photo-height)]",
-                effectiveAnnotate && "cursor-crosshair",
-              )}
-              onClick={(event) => {
-                if (!effectiveAnnotate) {
-                  onOpenChange(null);
-                  return;
-                }
-                const { x, y } = relativePoint(event, event.currentTarget);
-                onSurfaceClick({ mediaIndex: index, kind: "point", x, y });
-              }}
-            />
-            <SlidePins
-              annotations={annotations}
-              placement={effectiveAnnotate ? placement : null}
-              movingPin={movingPin}
-              tentativePin={tentativePin}
-              pinsPassive={pinsPassive}
-              draft={draft}
-              focus={focus}
-              openId={openId}
-              onOpenChange={onOpenChange}
-            />
-          </div>
-        )}
+        <div ref={zoom.stage} className="absolute inset-2 flex items-center justify-center">
+          {failed ? (
+            <MediaLoadFallback name={item.name} onRetry={retry} />
+          ) : (
+            <div
+              ref={zoom.viewport}
+              data-zoomed={zoomed || undefined}
+              // The browser's own pinch and double tap would enlarge the whole page.
+              className={cn(zoomed
+                ? "absolute -inset-2 flex touch-pan-x touch-pan-y overflow-auto overscroll-contain cursor-grab data-[dragging]:cursor-grabbing"
+                : "inline-flex max-h-full max-w-full touch-pan-y")}
+            >
+              <div className={cn("relative", zoomed ? "m-auto shrink-0" : "inline-flex max-h-full max-w-full")} style={zoomed ? zoom.display : undefined}>
+                <img
+                  key={retryKey}
+                  src={item.url}
+                  alt={item.name}
+                  draggable={false}
+                  ref={placement.surface}
+                  data-pin-surface={effectiveAnnotate ? true : undefined}
+                  role={effectiveAnnotate ? "button" : undefined}
+                  aria-label={effectiveAnnotate ? t("markPoint") : undefined}
+                  tabIndex={effectiveAnnotate ? 0 : undefined}
+                  onFocus={effectiveAnnotate ? placement.onFocus : undefined}
+                  onBlur={effectiveAnnotate ? placement.onBlur : undefined}
+                  onLoad={(event) => {
+                    setSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight });
+                    setShownUrl(item.url);
+                    onLoaded();
+                    onShown?.();
+                  }}
+                  onError={onFailed}
+                  onKeyDown={(event) => {
+                    if (effectiveAnnotate) {
+                      placement.onKeyDown(event, (point) =>
+                        onSurfaceClick({ mediaIndex: index, kind: "point", ...point }),
+                      );
+                    }
+                  }}
+                  className={cn(
+                    zoomed ? "size-full max-w-none" : [
+                      "max-h-[calc(42vh-1rem)] max-w-full object-contain sm:max-h-[calc(48vh-1rem)]",
+                      workspace && "room:max-h-[var(--photo-height)]",
+                    ],
+                    effectiveAnnotate && "cursor-crosshair",
+                  )}
+                  onClick={(event) => {
+                    if (!effectiveAnnotate) {
+                      onOpenChange(null);
+                      return;
+                    }
+                    const { x, y } = relativePoint(event, event.currentTarget);
+                    onSurfaceClick({ mediaIndex: index, kind: "point", x, y });
+                  }}
+                />
+                <SlidePins
+                  annotations={annotations}
+                  placement={effectiveAnnotate ? placement : null}
+                  movingPin={movingPin}
+                  tentativePin={tentativePin}
+                  pinsPassive={pinsPassive}
+                  draft={draft}
+                  focus={focus}
+                  openId={openId}
+                  onOpenChange={onOpenChange}
+                />
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </>
   );
@@ -521,7 +569,7 @@ export function VideoSlide({
       <div
         className={cn(
           "flex min-h-[42vh] flex-col items-center justify-center gap-2 p-2 sm:min-h-[48vh]",
-          workspace && "max-sm:min-h-0 max-sm:flex-1 max-sm:overflow-y-auto",
+          workspace && "room:min-h-0 room:flex-1 room:overflow-y-auto",
         )}
       >
         {failed ? (
@@ -532,13 +580,13 @@ export function VideoSlide({
               ref={videoArea}
               className={cn(
                 "contents",
-                workspace && "max-sm:grid max-sm:min-h-0 max-sm:w-full max-sm:flex-1 max-sm:place-items-center",
+                workspace && "room:grid room:min-h-0 room:w-full room:flex-1 room:place-items-center",
               )}
             >
               <div
                 className={cn(
                   "relative inline-flex max-h-full min-h-0 max-w-full",
-                  workspace && "max-sm:w-[var(--video-width)] max-sm:aspect-[var(--video-ratio)]",
+                  workspace && "room:aspect-[var(--video-ratio)] room:w-[var(--video-width)]",
                 )}
                 style={
                   workspace
@@ -557,7 +605,7 @@ export function VideoSlide({
                   preload="metadata"
                   className={cn(
                     "max-h-[34vh] max-w-full sm:max-h-[40vh]",
-                    workspace && "max-sm:size-full max-sm:max-h-none max-sm:object-contain",
+                    workspace && "room:size-full room:max-h-none room:object-contain",
                   )}
                   onLoadedMetadata={(event) => {
                     onLoaded();

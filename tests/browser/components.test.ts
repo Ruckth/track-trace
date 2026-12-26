@@ -621,6 +621,96 @@ test("offscreen thumbnails are inert and excluded from keyboard while visible th
   } finally { await context.close(); }
 });
 
+const photoState = (page: Page) => page.evaluate(() => {
+  const photo = document.querySelector<HTMLImageElement>('[aria-roledescription="slide"]:not([inert]) img[alt^="Attachment"]')!;
+  const view = photo.closest("[data-zoomed]");
+  const pin = document.querySelector("[data-pin-id]")?.getBoundingClientRect(), box = photo.getBoundingClientRect();
+  return { name: photo.alt, width: Math.round(box.width), zoomed: view !== null, left: view?.scrollLeft ?? 0, top: view?.scrollTop ?? 0,
+    pin: pin && [(pin.x + pin.width / 2 - box.x) / box.width, (pin.y + pin.height / 2 - box.y) / box.height].map(value => Math.round(value * 100)) };
+});
+
+test("a photo zooms by button, keys, double click and trackpad, and the mouse moves it", async () => {
+  const { context, page, errors } = await harness("case=removed-note", { width: 560, height: 600 });
+  try {
+    await page.waitForFunction(() => document.querySelector<HTMLImageElement>('img[alt="Attachment 1.png"]')?.complete);
+    const whole = await photoState(page), words = mediaUxCopy("en");
+    assert.equal(whole.zoomed, false);
+    await page.getByRole("button", { name: words.zoomIn, exact: true }).click();
+    const near = await photoState(page);
+    assert.ok(near.zoomed && near.width >= whole.width * 1.9, `the button makes it ${near.width} from ${whole.width}`);
+    assert.ok(near.pin!.every((at, axis) => Math.abs(at - whole.pin![axis]) <= 1), `a note stays on its spot: ${near.pin} from ${whole.pin}`);
+    // The keys work from any button of the viewer.
+    await page.keyboard.press("+");
+    const nearer = await photoState(page);
+    assert.ok(nearer.width > near.width);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowDown");
+    const moved = await photoState(page);
+    assert.ok(moved.name === whole.name && moved.left > nearer.left && moved.top > nearer.top, "arrow keys move the photo");
+    await page.keyboard.press("-");
+    assert.equal((await photoState(page)).width, near.width);
+    await page.keyboard.press("0");
+    assert.deepEqual(await photoState(page), whole);
+
+    const photo = page.getByRole("img", { name: "Attachment 1.png" }), box = (await photo.boundingBox())!;
+    const spot = { x: box.x + box.width * .25, y: box.y + box.height * .25 };
+    await page.mouse.dblclick(spot.x, spot.y);
+    const close = await photoState(page), after = (await photo.boundingBox())!;
+    assert.ok(close.zoomed);
+    // The photo ends at its own edge, so a spot near a corner may move a little.
+    assert.ok(Math.abs((spot.x - after.x) / after.width - .25) < .13 && Math.abs((spot.y - after.y) / after.height - .25) < .13, "it grows around the spot");
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x - 60, at.y - 30, { steps: 4 });
+    await page.mouse.up();
+    const dragged = await photoState(page);
+    assert.deepEqual([dragged.left - close.left, dragged.top - close.top, dragged.name], [60, 30, whole.name]);
+    await page.mouse.dblclick(at.x, at.y);
+    assert.equal((await photoState(page)).zoomed, false);
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, -60);
+    await page.keyboard.up("Control");
+    await page.waitForFunction(() => document.querySelector("[data-zoomed]"));
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("two fingers zoom a photo and one finger then moves it, instead of going to the next one", async () => {
+  const { context, page, errors } = await harness("case=removed-note", { width: 390, height: 664 }, "en", { isMobile: true, hasTouch: true });
+  try {
+    await page.waitForFunction(() => document.querySelector<HTMLImageElement>('img[alt="Attachment 1.png"]')?.complete);
+    const session = await context.newCDPSession(page), whole = await photoState(page);
+    const box = (await page.getByRole("img", { name: "Attachment 1.png" }).boundingBox())!, y = box.y + box.height / 2, middle = box.x + box.width / 2;
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...points: [number, number][]) => session.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    const swipe = async (by: number) => {
+      const from = middle - by / 2;
+      await touch("touchStart", [from, y]);
+      for (let step = 1; step <= 8; step++) await touch("touchMove", [from + by * step / 8, y]);
+      await touch("touchEnd");
+      await page.waitForTimeout(500);
+    };
+    await touch("touchStart", [middle - 30, y], [middle + 30, y]);
+    for (let step = 1; step <= 6; step++) await touch("touchMove", [middle - 30 - step * 10, y], [middle + 30 + step * 10, y]);
+    await touch("touchEnd");
+    const near = await photoState(page);
+    assert.ok(near.zoomed && Math.abs(near.width / whole.width - 3) < .1, `three times as far apart: ${near.width} from ${whole.width}`);
+    assert.equal(await page.evaluate(() => window.visualViewport!.scale), 1, "the page keeps its size");
+    await swipe(-90);
+    const moved = await photoState(page);
+    assert.equal(moved.name, "Attachment 1.png");
+    assert.ok(moved.left > near.left + 40, `the photo moved from ${near.left} to ${moved.left}`);
+
+    // A double tap shows all of it again, and then a swipe goes on.
+    for (let tap = 0; tap < 2; tap++) await page.touchscreen.tap(middle, y);
+    await page.waitForFunction(() => !document.querySelector("[data-zoomed]"));
+    // More than half of the width, so it counts without being fast.
+    await swipe(-230);
+    await page.locator('[aria-roledescription="slide"]:not([inert]) img[alt="Attachment 2.png"]').waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test("corner pin overlays stay unclipped inside carousel bounds at 320 px and 200% zoom", async () => {
   const { context, page, errors } = await harness("case=viewer-corner-pins", { width: 320, height: 568 });
   try {

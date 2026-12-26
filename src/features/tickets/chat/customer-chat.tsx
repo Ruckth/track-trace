@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
-import { MediaThumbs } from "@/components/media-thumbs";
-import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
 import { useAnswersGiven } from "@/features/questions/fix-check";
 import { ClosingLines } from "@/features/tickets/closing-lines-lazy";
@@ -33,7 +31,7 @@ const FindBar = lazyWithPreload(() => import("./find-bar").then(module => module
 export const preloadFind = FindBar.preload;
 
 /** The messages of an issue, and the box to answer in below them. */
-export function CustomerChat({ ticket, covered, reading, onSeen, finding, opening, onOpenMedia, onOpenPage, onOpenEvidence, onOpenAsk, onOpenNext, onSeeChange, focusReply, onReplyFocused }: {
+export function CustomerChat({ ticket, covered, reading, onSeen, finding, opening, notesOn, onOpenMedia, onOpenPage, onOpenEvidence, onOpenAsk, onOpenNext, onSeeChange, focusReply, onReplyFocused }: {
   ticket: Ticket;
   /** Something lies over the chat. */
   covered: boolean;
@@ -45,6 +43,7 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
   finding?: { slot: Element; onClose: () => void };
   /** The words the issue began with. */
   opening: ReactNode;
+  notesOn: (key: string) => number;
   onOpenMedia: (key: string) => void; onOpenPage?: (pageId: Id<"ticketPages">) => void; onOpenEvidence: (evidence: AvailableMessageEvidence) => void;
   onOpenAsk?: (askId: string) => void; onSeeChange?: () => void;
   /** Goes on to another issue, at its question when it has one. */
@@ -127,13 +126,7 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
     <div hidden={large} className={large ? undefined : "flex min-h-0 flex-1 flex-col"}>
       {loading ? <div className="flex-1 px-3 pt-3"><Loading rows={3} /></div> : <ChatScroll ref={scroll} ticketId={ticket._id} mine="customer" newFrom={reading.newFrom} shown={!large} onEnd={onSeen} entries={thread.entries} messages={messages} pages={pages}>
         <FindWord value={word}><ChatList days={thread.days} mine="customer" justSent={thread.justSent} found={foundId}
-          opening={<>
-            {opening}
-            {openingMedia.length > 0 && <Button type="button" variant="ghost" wrap className="-ms-2 px-2" aria-label={t("detailMedia", { count: openingMedia.length })}
-              onClick={() => onOpenMedia(openingMedia[0].key)}>
-              <MediaThumbs media={openingMedia} />{openingMedia.length > 1 && openingMedia.length}
-            </Button>}
-          </>}
+          opening={opening} openingFiles={openingMedia} notesOn={notesOn}
           onRetry={waitsForQuestion ? undefined : retry} onDiscard={discard}
           onReply={canQuote ? thread.quote : undefined} onJump={messageId => void scroll.current?.jumpTo(messageId)}
           onOpenAsk={onOpenAsk} onOpenMedia={onOpenMedia} onOpenPage={onOpenPage} onOpenEvidence={onOpenEvidence} /></FindWord>

@@ -65,6 +65,7 @@ export function AnnotationList({
   media,
   readOnly = false,
   allowDeleteRecovery = true,
+  untitled = false,
   onFocus,
   onQuote,
   onUpdate,
@@ -76,6 +77,8 @@ export function AnnotationList({
   media?: MediaItem[];
   readOnly?: boolean;
   allowDeleteRecovery?: boolean;
+  /** What it stands in names it already. */
+  untitled?: boolean;
   onFocus: (annotation: Annotation) => void;
   onQuote?: (annotation: Annotation) => void;
   onUpdate: (annotationId: string, text: string) => Promise<void>;
@@ -145,9 +148,9 @@ export function AnnotationList({
 
   return (
     <div className="space-y-1.5">
-      <p className="text-control font-medium text-muted-foreground">
+      {!untitled && <p className="text-control font-medium text-muted-foreground">
         {t("commentsOnMedia")}
-      </p>
+      </p>}
       {error ? (
         <Notice>{error}</Notice>
       ) : null}

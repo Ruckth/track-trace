@@ -228,8 +228,8 @@ test("bilingual copy covers EN and TH cleanly with distinct strings", () => {
   assert.notEqual(en.retakePhoto, th.retakePhoto);
   assert.notEqual(en.usePhoto, th.usePhoto);
   assert.notEqual(en.retryFile, th.retryFile);
-  assert.notEqual(en.inspectImage, th.inspectImage);
-  assert.notEqual(en.zoomReset, th.zoomReset);
+  assert.notEqual(en.zoomIn, th.zoomIn);
+  assert.notEqual(en.zoomOut, th.zoomOut);
   assert.notEqual(en.showFullText, th.showFullText);
 });
 
