@@ -10,6 +10,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { sealLineSecret } from "../line_crypto";
+import type { LinePeriod } from "../../shared/line-choice";
 import { ASK_UNSURE } from "../../shared/customer-asks";
 import {
   asksStory, asksWeek, asksWhatIsOpen, asksWhen, choiceName, heading, lineStatus, lineTexts, LINE_MESSAGES, looseWords, openIssues, readTap,
@@ -21,12 +22,14 @@ import { expectsPlainAnswer } from "../../shared/ticket-state";
 import { askQuestions, ticketAsks } from "./ask_hooks";
 import { answer, confirmFixed } from "./asks";
 import { sendMessage } from "./conversation";
-import { LINE_AI_MAX_TEXT_LENGTH, normalizeTriggerText, opaqueLineSenderDigest, parseSelfMentions } from "./line_ai_intake";
+import { acceptLineAiEvents, LINE_AI_MAX_TEXT_LENGTH, normalizeTriggerText, opaqueLineSenderDigest, parseSelfMentions } from "./line_ai_intake";
+import { readLineAiConnection } from "./line_ai_settings";
+import { answersByItself } from "./line_mode";
 import { askNews, asksAboutPrice, issueOf, queueDelivery, statusEvent, talkingChat } from "./line_compose";
 import { chatLink, chatMaySee, lineTalkOn } from "./line_news";
 import { lineNameReader, lineSession } from "./line_people";
 import { sentAbout, sentIn, type SentAbout } from "./line_sent";
-import { chatTickets, dayOf, storyOf, weekOfChat } from "./line_story";
+import { chatTickets, dayOf, periodOfChat, storyOf } from "./line_story";
 import { askedWhen } from "./planned";
 import { isMember } from "./projects";
 import { latestStaffRequest } from "./turn";
@@ -128,8 +131,14 @@ async function repliesToBot(ctx: MutationCtx, botId: Id<"lineBots">, event: Talk
   if (!rows.length) return false;
   // About an issue the chat may not hear of now, it gets no answer and nobody else reads it either.
   if (event.words === undefined || !seen.length) return true;
+  // Where the bot answers by itself, every reply to it is read, whoever owns the issue.
+  if (await readsByItself(ctx, talking, event.timestamp)) return true;
   const owner = await chatOwner(ctx, talking.chat);
   return !!owner && seen.some(ticket => ticket.ownerCustomerId === owner._id);
+}
+
+async function readsByItself(ctx: MutationCtx, talking: Talking, at: number) {
+  return await answersByItself(ctx, { ...talking, connection: await readLineAiConnection(ctx, talking.project._id) }, at);
 }
 
 /** A withdrawn message adds nothing: what waits for "Open it again?" goes, and a late delivery finds the mark. */
@@ -158,15 +167,15 @@ export async function acceptLineTalk(ctx: MutationCtx, botId: Id<"lineBots">, ev
   return taken;
 }
 
-type Talking = NonNullable<Awaited<ReturnType<typeof talkingChat>>>;
+export type Talking = NonNullable<Awaited<ReturnType<typeof talkingChat>>>;
 /** `about`: the issues of each message, when they are not all of `ticketIds`. */
-type Said = { messages: LineMessage[]; ticketIds: Id<"tickets">[]; about?: Id<"tickets">[][]; personId?: Id<"linePeople"> };
+export type Said = { messages: LineMessage[]; ticketIds: Id<"tickets">[]; about?: Id<"tickets">[][]; personId?: Id<"linePeople"> };
 /** A line about one issue. */
-const note = (ticket: Doc<"tickets">, text: string, personId?: Id<"linePeople">): Said =>
+export const note = (ticket: Doc<"tickets">, text: string, personId?: Id<"linePeople">): Said =>
   ({ messages: [textMessage(`${issueOf(ticket).reference} ${text}`)], ticketIds: [ticket._id], personId });
 
 /** The customer the chat answers for: active, and still in the Project. */
-async function chatOwner(ctx: MutationCtx, chat: Doc<"lineChats">) {
+export async function chatOwner(ctx: MutationCtx, chat: Doc<"lineChats">) {
   const owner = chat.ownerCustomerId && await ctx.db.get(chat.ownerCustomerId);
   return owner && owner.status === "active" && await isMember(ctx, chat.projectId, { role: "customer", customerId: owner._id }) ? owner : undefined;
 }
@@ -226,7 +235,7 @@ async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEv
 }
 
 /** A customer's message on the issue, as the app would send it. */
-async function addWords(as: Parameters<typeof sendMessage.handler>[0], ticketId: Id<"tickets">, body: string, requestId: string) {
+export async function addWords(as: Parameters<typeof sendMessage.handler>[0], ticketId: Id<"tickets">, body: string, requestId: string) {
   const ticket = (await as.db.get(ticketId))!;
   // While the team waits for an answer, what the customer writes is that answer.
   const answering = expectsPlainAnswer(ticket) ? {
@@ -265,7 +274,7 @@ function withQuestions(message: LineMessage, shown: Id<"tickets">[], questions: 
 }
 
 /** The open issues, and the questions that wait for the chat. */
-async function whatIsOpen(ctx: MutationCtx, { chat, bot }: Talking): Promise<Said> {
+export async function whatIsOpen(ctx: MutationCtx, { chat, bot }: Talking): Promise<Said> {
   const texts = lineTexts[bot.locale], open = await openInChat(ctx, chat);
   const shown = open.slice(0, LIST);
   for (const { ticket, link } of shown) {
@@ -281,11 +290,11 @@ async function whatIsOpen(ctx: MutationCtx, { chat, bot }: Talking): Promise<Sai
   return withQuestions(list, shown.map(({ ticket }) => ticket._id), await openQuestions(ctx, shown.map(({ ticket }) => ticket), texts));
 }
 
-async function catchUp(ctx: MutationCtx, { chat, bot }: Talking, last: boolean): Promise<Said> {
-  const texts = lineTexts[bot.locale], week = await weekOfChat(ctx, chat, bot.locale, last);
+export async function catchUp(ctx: MutationCtx, { chat, bot }: Talking, period: LinePeriod): Promise<Said> {
+  const texts = lineTexts[bot.locale], week = await periodOfChat(ctx, chat, bot.locale, period);
   const fixed = week.fixed.slice(0, WEEK_LIST), working = week.working.slice(0, WEEK_LIST), waiting = week.waiting.slice(0, WEEK_LIST);
   const message = weekMessage(texts, {
-    last, days: week.days,
+    period, days: week.days,
     fixed: week.fixed.map(({ ticket, line }) => ({ ...issueOf(ticket), line })),
     working: week.working.map(ticket => {
       const { day, passed } = dayOf(ticket, bot.locale);
@@ -298,7 +307,7 @@ async function catchUp(ctx: MutationCtx, { chat, bot }: Talking, last: boolean):
 }
 
 /** A number as written, as this chat's issue. Another chat's number finds nothing, so it tells nothing about it. */
-async function issueNamed(ctx: MutationCtx, { chat, project }: Talking, reference: string) {
+export async function issueNamed(ctx: MutationCtx, { chat, project }: Talking, reference: string) {
   const [key, digits] = reference.split("-"), parsed = parseTicketReference(`${key}-${digits.padStart(4, "0")}`);
   const link = parsed?.projectKey === project.key ? await ctx.db.query("lineAiTicketLinks").withIndex("by_chat_ticket",
     q => q.eq("chatId", chat._id).eq("joinedAt", chat.joinedAt).eq("ticketNumber", parsed.ticketNumber)).unique() : null;
@@ -313,7 +322,7 @@ async function whichOne(ctx: MutationCtx, { bot }: Talking, { rows, seen }: Sent
   return { messages: [textMessage(lineTexts[bot.locale].writeNumber)], ticketIds: seen.map(ticket => ticket._id) };
 }
 
-async function whatHappened(ctx: MutationCtx, talking: Talking, reference: string, about?: SentAbout): Promise<Said | undefined> {
+export async function whatHappened(ctx: MutationCtx, talking: Talking, reference: string, about?: SentAbout): Promise<Said | undefined> {
   if (!reference && about && about.rows.length > 1) return await whichOne(ctx, talking, about);
   const ticket = reference ? (await issueNamed(ctx, talking, reference))?.ticket : about?.seen[0];
   if (!ticket) return undefined;
@@ -322,7 +331,7 @@ async function whatHappened(ctx: MutationCtx, talking: Talking, reference: strin
 }
 
 /** "When?" is answered from the saved day. Without one the team hears that somebody asked. */
-async function whenIsItReady(ctx: MutationCtx, talking: Talking, reference: string): Promise<Said | undefined> {
+export async function whenIsItReady(ctx: MutationCtx, talking: Talking, reference: string): Promise<Said | undefined> {
   const { chat, bot } = talking, texts = lineTexts[bot.locale];
   if (reference) {
     const named = await issueNamed(ctx, talking, reference);
@@ -344,7 +353,7 @@ async function whenIsItReady(ctx: MutationCtx, talking: Talking, reference: stri
 }
 
 /** Ten spoken requests were answered in this chat lately. Taps do not count. */
-async function saidEnough(ctx: MutationCtx, chat: Doc<"lineChats">) {
+export async function saidEnough(ctx: MutationCtx, chat: Doc<"lineChats">) {
   const lately = await ctx.db.query("lineDeliveries").withIndex("by_spoken", q => q.eq("chatId", chat._id).gt("spokenAt", Date.now() - ANSWER_WINDOW_MS)).take(ANSWERS);
   return lately.length >= ANSWERS;
 }
@@ -355,39 +364,79 @@ async function whenAsked(ctx: MutationCtx, talking: Talking, reference: string, 
   return about.seen[0] && await whenIsItReady(ctx, talking, issueOf(about.seen[0]).reference);
 }
 
-/** The words of a reply go on its issue. A closed one is opened again only on a yes. */
-async function addFromReply(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEvents">): Promise<Id<"linePeople"> | undefined> {
-  const { chat, bot } = talking, texts = lineTexts[bot.locale], words = event.words!;
-  if (await ctx.db.query("lineTalkEvents").withIndex("by_bot_unsent", q => q.eq("botId", event.botId).eq("lineChatId", event.lineChatId).eq("unsent", event.messageId!)).first()) return undefined;
-  const about = await sentAbout(ctx, chat, event.quoted!), limited = await saidEnough(ctx, chat);
-  const answers = async (said: Said) => { await queueDelivery(ctx, talking, { ...said, answers: event, spoken: true }); };
-  let ticket: Doc<"tickets"> | undefined = about.seen[0];
-  if (about.rows.length > 1) {
-    const written = writtenReferences(words).map(reference => reference.split("-"));
-    const named = about.seen.filter(row => written.some(([key, digits]) => key.toUpperCase() === row.projectKey && Number(digits) === row.ticketNumber));
-    ticket = named.length === 1 ? named[0] : undefined;
-    if (!ticket) {
-      const asked = limited ? undefined : await whichOne(ctx, talking, about);
-      if (asked) await answers(asked);
-      return undefined;
-    }
-  }
-  const owner = await chatOwner(ctx, chat);
-  if (!ticket || !owner || ticket.ownerCustomerId !== owner._id) return undefined;
-  const digest = event.senderDigest ?? "unknown";
+type Reply = {
+  words: string; messageId: string; senderDigest?: string; requestId: string;
+  answers: { replyToken?: string; receivedAt: number };
+};
+
+/** The one issue a reply speaks of: the only one of the message replied to, or the one whose number it writes. */
+export function repliedIssue({ rows, seen }: SentAbout, words: string): Doc<"tickets"> | undefined {
+  if (rows.length <= 1) return seen[0];
+  const written = writtenReferences(words).map(reference => reference.split("-"));
+  const named = seen.filter(row => written.some(([key, digits]) => key.toUpperCase() === row.projectKey && Number(digits) === row.ticketNumber));
+  return named.length === 1 ? named[0] : undefined;
+}
+
+/**
+ * The words of a reply go on its issue. A closed one is opened again only on a yes, which is asked for only
+ * within the answer limit. `saved`: the words are kept, on the issue or until that yes.
+ */
+export async function keepReply(ctx: MutationCtx, talking: Talking, ticket: Doc<"tickets">, owner: Doc<"customers">, reply: Reply) {
+  const { chat, bot } = talking, texts = lineTexts[bot.locale], limited = await saidEnough(ctx, chat);
+  const answers = async (said: Said) => { await queueDelivery(ctx, talking, { ...said, answers: reply.answers, spoken: true }); };
+  const digest = reply.senderDigest ?? "unknown";
   const { person, session } = await lineSession(ctx, chat, owner, digest);
+  let saved: "added" | "asked" | undefined;
   if (ticket.status !== "done") {
-    await addWords({ ...ctx, actor: { role: "customer", customerId: owner._id }, session }, ticket._id, words, `line:${event._id}`);
+    await addWords({ ...ctx, actor: { role: "customer", customerId: owner._id }, session }, ticket._id, reply.words, reply.requestId);
+    saved = "added";
     if (!limited) await answers(note(ticket, texts.added));
   } else if (!limited) {
     const heldId = await ctx.db.insert("lineReopens", {
       chatId: chat._id, joinedAt: chat.joinedAt, ticketId: ticket._id, closeEventId: (await statusEvent(ctx, ticket._id))?._id,
-      messageId: event.messageId!, words, digest, createdAt: Date.now(),
+      messageId: reply.messageId, words: reply.words, digest, createdAt: Date.now(),
     });
     await ctx.scheduler.runAfter(REOPEN_MS, internal.line_talk.forget, { heldId });
+    saved = "asked";
     await answers({ messages: [reopenMessage(texts, issueOf(ticket), heldId)], ticketIds: [ticket._id] });
   }
-  return person._id;
+  return { personId: person._id, saved };
+}
+
+/** Where the bot answers by itself, the AI reads a reply first. What it cannot sort goes the way of step 3. */
+async function handToAi(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEvents">) {
+  const { chat, bot } = talking, messageId = event.messageId!;
+  if (!event.senderDigest || !await readsByItself(ctx, talking, event.timestamp)) return false;
+  // Words about an issue the chat may not hear of are never sent anywhere.
+  if (!(await sentAbout(ctx, chat, event.quoted!)).seen.length) return false;
+  await acceptLineAiEvents(ctx, { bot, now: Date.now(), events: [{
+    eventType: "text", webhookEventId: event.webhookEventId, timestamp: event.timestamp, kind: chat.kind, lineChatId: chat.lineChatId,
+    messageId, senderDigest: event.senderDigest, text: event.words!, quoted: event.quoted,
+    ...(event.replyToken ? { replyToken: event.replyToken } : {}), ...(event.senderCipher ? { senderCipher: event.senderCipher } : {}),
+  }] }, {
+    onSchedule: async (_ctx, { intakeId, availableAt }) => {
+      await ctx.scheduler.runAfter(Math.max(0, availableAt - Date.now()), internal.line_ai_processing.process, { intakeId });
+    },
+  });
+  return !!await ctx.db.query("lineAiIntakes").withIndex("by_bot_message", q => q.eq("botId", bot._id).eq("messageId", messageId)).unique();
+}
+
+/** A reply in words: read by the AI where the bot answers by itself, and otherwise saved on its issue. */
+async function addFromReply(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEvents">): Promise<Id<"linePeople"> | undefined> {
+  const { chat } = talking, words = event.words!;
+  if (await ctx.db.query("lineTalkEvents").withIndex("by_bot_unsent", q => q.eq("botId", event.botId).eq("lineChatId", event.lineChatId).eq("unsent", event.messageId!)).first()) return undefined;
+  if (await handToAi(ctx, talking, event)) return undefined;
+  const about = await sentAbout(ctx, chat, event.quoted!), ticket = repliedIssue(about, words);
+  if (!ticket && about.rows.length > 1) {
+    const asked = await saidEnough(ctx, chat) ? undefined : await whichOne(ctx, talking, about);
+    if (asked) await queueDelivery(ctx, talking, { ...asked, answers: event, spoken: true });
+    return undefined;
+  }
+  const owner = await chatOwner(ctx, chat);
+  if (!ticket || !owner || ticket.ownerCustomerId !== owner._id) return undefined;
+  return (await keepReply(ctx, talking, ticket, owner, {
+    words, messageId: event.messageId!, senderDigest: event.senderDigest, requestId: `line:${event._id}`, answers: event,
+  })).personId;
 }
 
 /** Does what one tap, request or reply asks for and queues the answer. Returns whose name to look up. */
@@ -406,7 +455,7 @@ export async function actOnTalk(ctx: MutationCtx, event: Doc<"lineTalkEvents">) 
   const about = event.quoted === undefined ? undefined : await sentAbout(ctx, talking.chat, event.quoted);
   // A reply to what was said about an issue the chat may not hear of now gets no answer, whatever it asks.
   if (about?.rows.length && !about.seen.length) return undefined;
-  const said = event.week !== undefined ? await catchUp(ctx, talking, event.week === "last")
+  const said = event.week !== undefined ? await catchUp(ctx, talking, event.week === "last" ? "last_week" : "this_week")
     : event.story !== undefined ? await whatHappened(ctx, talking, event.story, about)
     : event.when !== undefined ? await whenAsked(ctx, talking, event.when, about)
     : await whatIsOpen(ctx, talking);

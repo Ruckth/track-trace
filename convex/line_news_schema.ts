@@ -31,6 +31,8 @@ export const lineNewsTables = {
     about: v.optional(v.array(v.array(v.id("tickets")))),
     // It answers a spoken request, and counts towards the chat's limit.
     spokenAt: v.optional(v.number()),
+    // It tells the chat that the bot now answers by itself. Once LINE takes it, the chat counts as told.
+    notice: v.optional(v.boolean()),
     // An answer costs nothing while LINE's reply token is fresh.
     replyToken: v.optional(v.string()), replyUntil: v.optional(v.number()),
     retryKey: v.string(),

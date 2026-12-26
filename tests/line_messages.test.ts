@@ -153,7 +153,7 @@ test("asking what happened, to one issue or in a week", () => {
 test("a long week names ten under each heading, and a long story keeps the newest facts", () => {
   const issues = Array.from({ length: 15 }, (_, at) => ({ reference: `POS-${String(at + 1).padStart(4, "0")}`, title: "x".repeat(200) }));
   for (const texts of Object.values(lineTexts)) {
-    const week = weekMessage(texts, { last: false, days: "16–22 Nov", fixed: issues.map(issue => ({ ...issue, line: "y".repeat(300) })), working: issues, waiting: issues });
+    const week = weekMessage(texts, { period: "this_week", days: "16–22 Nov", fixed: issues.map(issue => ({ ...issue, line: "y".repeat(300) })), working: issues, waiting: issues });
     assert.ok(week.type === "text" && week.text.length <= 5_000 && !week.text.endsWith("…"));
     assert.equal(week.text.split(texts.more(5)).length, 4);
     assert.ok(!week.text.includes("POS-0011"));

@@ -20,6 +20,8 @@ export type AssistantState = {
   /** Its provider is connected and not paused. */
   ready: boolean;
   provider: string;
+  /** The connection is to a model that may answer chats by itself. */
+  answers: boolean;
 };
 
 const chatName = (chat: LineChat) => chat.displayNameOverride ?? chat.name;

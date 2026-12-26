@@ -208,6 +208,9 @@ function Suggestion({ draft, projectKey, nextFocus }: { draft: LineAiDraft; proj
     </div> : <form className="grid gap-3" onSubmit={send}>
       <p className="text-xs text-muted-foreground">{draft.chatName} · {formatDate(draft.createdAt)}</p>
       <p className="whitespace-pre-wrap break-words border-s-2 border-input ps-3 text-sm">{draft.text}</p>
+      {draft.understood && <p className="text-sm text-muted-foreground">
+        {copy.readAs(copy.readings[draft.understood.intent])}{draft.understood.ref && ` · ${draft.understood.ref}`}
+      </p>}
       {draft.warning && <p className="text-sm text-muted-foreground">
         {copy.warned(copy.scanWarnings[draft.warning] ?? copy.scanFailed)}
       </p>}

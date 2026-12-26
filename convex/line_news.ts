@@ -30,7 +30,10 @@ const settled = { messages: undefined, replyToken: undefined, replyUntil: undefi
 
 /** News that reached the chat, or may have. An answer to what the chat asked or tapped is no word from the team. */
 async function delivered(ctx: MutationCtx, row: Doc<"lineDeliveries">, state: Doc<"lineDeliveries">["state"]) {
-  if (!row.answer && (state === "accepted" || state === "unknown")) await chatHeard(ctx, row.chatId, row.ticketIds);
+  if (state !== "accepted" && state !== "unknown") return;
+  if (!row.answer) await chatHeard(ctx, row.chatId, row.ticketIds);
+  // The chat knows that the bot now answers by itself, so from here on it does.
+  if (row.notice && (await ctx.db.get(row.chatId))?.joinedAt === row.joinedAt) await ctx.db.patch(row.chatId, { itselfTold: row.joinedAt });
 }
 
 export const claim = internalJobMutation({
@@ -44,7 +47,9 @@ export const claim = internalJobMutation({
     const visible = talking?.chat.joinedAt === row.joinedAt && (await Promise.all(row.ticketIds.map(async id =>
       chatMaySee(talking.chat, await chatLink(ctx, id), await ctx.db.get(id))))).every(Boolean);
     // Only a push has a key that keeps LINE from posting it twice, so an answer is tried once.
-    if (!talking || !visible || row.expiresAt <= now || row.attempt > againMs.length || (row.replyToken && uncertain)) {
+    // A notice about a switch that was turned off again would say something untrue.
+    const stale = row.notice && !(talking?.chat.assistantEnabled && talking.chat.itselfAt !== undefined);
+    if (!talking || !visible || stale || row.expiresAt <= now || row.attempt > againMs.length || (row.replyToken && uncertain)) {
       const state = uncertain ? "unknown" as const : "suppressed" as const;
       await ctx.db.patch(deliveryId, { ...settled, state, updatedAt: now });
       await delivered(ctx, row, state);

@@ -1,5 +1,6 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
+import { lineIntents } from "../shared/line-choice";
 
 export const locale = v.union(v.literal("th"), v.literal("en"));
 export const kind = v.union(v.literal("group"), v.literal("room"), v.literal("user"));
@@ -27,6 +28,7 @@ export const lineAiIntakeState = v.union(
   v.literal("failed"),
   v.literal("acted"),
 );
+export const lineChoiceIntent = v.union(...lineIntents.map(intent => v.literal(intent)));
 export const lineAiEventOutcome = v.union(
   v.literal("created"),
   v.literal("file_attached"),
@@ -61,6 +63,11 @@ export const lineTables = {
     approvedAt: v.optional(v.number()), approvedBy: v.optional(v.id("staff")),
     joinedAt: v.number(), leftAt: v.optional(v.number()), lastEventAt: v.number(),
     lastMembershipAt: v.optional(v.number()),
+    // The bot answers by itself (docs/line-bots.md), on top of the assistant switch above: since when,
+    // the enrollment (`joinedAt`) that has been told so, and the message that tells it.
+    itselfAt: v.optional(v.number()), itselfTold: v.optional(v.number()), itselfNotice: v.optional(v.id("lineDeliveries")),
+    // New issues the bot opened on one Bangkok day.
+    itselfOpened: v.optional(v.object({ day: v.number(), count: v.number() })),
   }).index("by_bot_chat", ["botId", "lineChatId"]),
   lineInboundEvents: defineTable({
     botId: v.id("lineBots"), ...inbound,
@@ -92,6 +99,17 @@ export const lineTables = {
     leaseExpiresAt: v.optional(v.number()),
     error: v.optional(v.string()),
     unsentAt: v.optional(v.number()),
+    // For a chat the bot answers by itself. The reply token and the sealed LINE user ID are erased once
+    // the message is settled. `quoted` is the message of the bot it replies to.
+    replyToken: v.optional(v.string()), senderCipher: v.optional(v.string()), quoted: v.optional(v.string()),
+    // What the AI chose and what was done, without words.
+    outcome: v.optional(v.object({
+      intent: v.optional(lineChoiceIntent), ref: v.optional(v.string()), sure: v.optional(v.boolean()),
+      did: v.union(v.literal("opened"), v.literal("added"), v.literal("confirmed"), v.literal("answered"), v.literal("skipped"),
+        /* Over the answer limit, so nothing was said. */ v.literal("quiet"),
+        /* Step 3 took the reply: added to its issue, or asked whether to open it again. */ v.literal("kept"), v.literal("asked"),
+        /* It waits in the LINE Ticket suggestions. */ v.literal("passed")),
+    })),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

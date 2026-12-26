@@ -2,15 +2,22 @@ import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { admittedLineProject, currentAssistantOptIn } from "./line";
+import { answersByItself } from "./line_mode";
 import { currentLineLifecycle } from "./line_ai_review";
 import { readLineAiConnection } from "./line_ai_settings";
 import { kind, lineAiFileType } from "../line_schema";
 import { retentionHeld } from "../../shared/pilot-settings";
+import { sealLineSecret } from "../line_crypto";
 
 export const LINE_AI_MAX_TEXT_LENGTH = 2000;
 export const LINE_AI_MAX_RAW_TEXT_LENGTH = 20_000;
 export const LINE_AI_MAX_FILES = 2;
 export const LINE_AI_FILE_WINDOW_MS = 2 * 60 * 1000;
+/**
+ * Where the bot answers by itself it cannot wait two minutes: this gives a file sent right after the words
+ * time to arrive, and leaves the answer inside LINE's free reply token.
+ */
+export const LINE_AI_ANSWER_WAIT_MS = 15_000;
 const MAX_RECENT_FILES = 8;
 export const LINE_AI_INTAKE_TTL_MS = 24 * 60 * 60 * 1000;
 export const LINE_AI_DEDUP_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -30,6 +37,8 @@ export const lineAiInboundEvent = v.union(
     eventType: v.literal("text"),
     senderDigest: v.string(),
     text: v.string(),
+    // Kept only where the bot answers by itself. `quoted`: the message of the bot it replies to.
+    replyToken: v.optional(v.string()), senderCipher: v.optional(v.string()), quoted: v.optional(v.string()),
   }),
   v.object({
     ...baseEventFields,
@@ -288,6 +297,7 @@ export async function trimLineAiEvents(botId: string, rawEvents: unknown[]): Pro
     if (!enabled) continue;
     const senderDigest = await opaqueLineSenderDigest(botId, extracted.lineChatId, extracted.senderUserId);
     if (extracted.eventType === "text") {
+      const { replyToken } = raw as { replyToken?: unknown };
       parsed.push({
         eventType: "text",
         webhookEventId: extracted.webhookEventId,
@@ -297,6 +307,8 @@ export async function trimLineAiEvents(botId: string, rawEvents: unknown[]): Pro
         messageId: extracted.messageId,
         senderDigest,
         text: extracted.text,
+        senderCipher: await sealLineSecret(extracted.senderUserId),
+        ...(shortId(replyToken) ? { replyToken } : {}),
       });
     } else {
       parsed.push({
@@ -440,6 +452,8 @@ async function ensureUnsendFence(
 
 async function handleTextEvent(
   ctx: MutationCtx,
+  project: Doc<"projects">,
+  connection: Doc<"lineAiConnections">,
   bot: Doc<"lineBots">,
   event: Extract<LineAiInboundEvent, { eventType: "text" }>,
   now: number,
@@ -465,7 +479,9 @@ async function handleTextEvent(
 
   const windowEndsAt = event.timestamp + LINE_AI_FILE_WINDOW_MS;
   const expiresAt = now + LINE_AI_INTAKE_TTL_MS;
-  const availableAt = Math.max(now, Math.min(windowEndsAt, now + LINE_AI_FILE_WINDOW_MS));
+  const itself = await answersByItself(ctx, { project, bot, chat, connection }, event.timestamp);
+  const availableAt = itself ? now + LINE_AI_ANSWER_WAIT_MS
+    : Math.max(now, Math.min(windowEndsAt, now + LINE_AI_FILE_WINDOW_MS));
   const scope = fileScope(bot, chat, authority, event.senderDigest);
   const intake = {
     ...scope,
@@ -475,6 +491,7 @@ async function handleTextEvent(
     messageId: event.messageId,
     text,
     files: [],
+    ...(itself || event.quoted ? { replyToken: event.replyToken, senderCipher: event.senderCipher, quoted: event.quoted } : {}),
     state: "pending" as const,
     messageTimestamp: event.timestamp,
     windowEndsAt,
@@ -622,6 +639,7 @@ async function handleUnsendEvent(
         state: "ignored",
         text: "",
         files: [],
+        replyToken: undefined, senderCipher: undefined,
         unsentAt: event.timestamp,
         leaseId: undefined,
         leaseExpiresAt: undefined,
@@ -708,7 +726,7 @@ export async function acceptLineAiEvents(
     if (!authority || event.timestamp < Math.max(authority.connectionUpdatedAt, now - LINE_AI_INTAKE_TTL_MS)
       || event.timestamp > now + 5 * 60_000) continue;
     if (event.eventType === "text") {
-      await handleTextEvent(ctx, bot, event, now, authority, options?.onSchedule);
+      await handleTextEvent(ctx, project, connection!, bot, event, now, authority, options?.onSchedule);
     } else {
       await handleFileEvent(ctx, bot, event, now, authority);
     }

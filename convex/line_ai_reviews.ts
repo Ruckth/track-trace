@@ -73,7 +73,7 @@ export const list = staffQuery({
       const suggested = draft.suggestion;
       const target = suggested.intent === "close" && await linkedTicket(ctx, chat, project, suggested.ticketNumber);
       return {
-        _id: draft._id, state: "review" as const, warning: draft.warning, createdAt: draft.createdAt,
+        _id: draft._id, state: "review" as const, warning: draft.warning, understood: draft.understood, createdAt: draft.createdAt,
         chatName: chat.displayNameOverride ?? chat.name, kind: chat.kind, text: intake.text,
         suggestion: suggested, canCreate: chat.allowCreate,
         replies: reviewReplyDefaults(bot.locale, draft.warning === "LINE_AI_ATTACHMENT_UNAVAILABLE"),

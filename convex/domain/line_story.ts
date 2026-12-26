@@ -4,6 +4,7 @@
  */
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import type { LinePeriod } from "../../shared/line-choice";
 import { lineStatus, lineTexts, type LineLocale } from "../../shared/line-messages";
 import { addDays, bangkokDay, dayName, shortDay } from "../../shared/planned-day";
 import { ticketAsks } from "./ask_hooks";
@@ -35,17 +36,30 @@ function span(from: number, to: number, locale: LineLocale) {
   return last.endsWith(` ${month.join(" ")}`) ? `${date}–${last}` : `${first} – ${last}`;
 }
 
+/** The first day of a period and the day after its last, in Bangkok. A week is Monday to Sunday. */
+function bounds(period: LinePeriod) {
+  const today = bangkokDay(Date.now());
+  if (period === "today") return { start: today, end: addDays(today, 1) };
+  if (period === "this_month") {
+    const at = new Date(today + 7 * HOUR), days = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 0)).getUTCDate();
+    const start = addDays(today, 1 - at.getUTCDate());
+    return { start, end: addDays(start, days) };
+  }
+  const monday = addDays(today, -((new Date(today + 7 * HOUR).getUTCDay() + 6) % 7));
+  const start = addDays(monday, period === "last_week" ? -7 : 0);
+  return { start, end: addDays(start, 7) };
+}
+
 /**
- * A week is Monday to Sunday in Bangkok. Fixed: closed in it and still closed. The
- * other two headings say how things stand now, for what existed by the end of it.
+ * Fixed: closed in the period and still closed. The other two headings say how
+ * things stand now, for what existed by the end of it.
  */
-export async function weekOfChat(ctx: MutationCtx, chat: Doc<"lineChats">, locale: LineLocale, last: boolean) {
-  const today = bangkokDay(Date.now()), monday = addDays(today, -((new Date(today + 7 * HOUR).getUTCDay() + 6) % 7));
-  const start = addDays(monday, last ? -7 : 0), end = addDays(start, 7);
+export async function periodOfChat(ctx: MutationCtx, chat: Doc<"lineChats">, locale: LineLocale, period: LinePeriod) {
+  const { start, end } = bounds(period);
   const fixed: { ticket: Doc<"tickets">; at: number; line?: string }[] = [], working: Doc<"tickets">[] = [], waiting: Doc<"tickets">[] = [];
   for (const { ticket } of await chatTickets(ctx, chat)) {
     if (ticket.status === "done") {
-      // One that has not changed since the week began was not closed in it.
+      // One that has not changed since the period began was not closed in it.
       const close = ticket.updatedAt >= start ? await lastClose(ctx, ticket._id) : undefined;
       if (close && close.at >= start && close.at < end) fixed.push({ ticket, at: close.at, line: close.lines?.changed });
     } else if (ticket._creationTime < end) {
@@ -55,7 +69,7 @@ export async function weekOfChat(ctx: MutationCtx, chat: Doc<"lineChats">, local
     }
   }
   fixed.sort((a, b) => b.at - a.at);
-  return { days: span(start, addDays(start, 6), locale), fixed, working, waiting };
+  return { days: period === "today" ? shortDay(start, locale) : span(start, addDays(end, -1), locale), fixed, working, waiting };
 }
 
 /** Dated facts about one issue, oldest first. A change that was taken back is not one. */

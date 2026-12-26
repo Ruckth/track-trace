@@ -3,7 +3,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import type { Actor } from "./authz";
-import { lineAiModels, scanLineRequest, syntheticLineAiInput } from "./adapters/line_ai_provider";
+import { lineAiModels, scanLineRequest, syntheticLineAiInput, lineChoiceModel } from "./adapters/line_ai_provider";
 import { lineProject } from "./domain/line";
 import {
   lineAiOwnerProject, lineAiReleaseEnabled, publicLineAiConnection, readLineAiConnection, sealLineAiKey,
@@ -18,11 +18,14 @@ export const get = staffQuery({
   name: "line_ai_settings:get", args: project,
   handler: async (ctx, { projectId }) => {
     await lineProject(ctx, projectId);
+    const connection = await readLineAiConnection(ctx, projectId);
     return {
       releaseEnabled: await lineAiReleaseEnabled(ctx),
       canManage: ctx.actor.role === "staff" && ctx.actor.staffRole === "owner",
       models: lineAiModels,
-      connection: publicLineAiConnection(await readLineAiConnection(ctx, projectId)),
+      connection: publicLineAiConnection(connection),
+      // The saved connection is to a model that was tried for answering chats by itself.
+      answersItself: !!connection && !!lineChoiceModel(connection.provider),
     };
   },
 });

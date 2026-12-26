@@ -2,36 +2,38 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { createLine } from "./adapters/line";
+import { askName } from "./domain/line_people";
 import { actOnTalk } from "./domain/line_talk";
 import { internalJobAction, internalJobMutation, internalJobQuery } from "./functions";
 import { openLineSecret } from "./line_crypto";
 
-const nameMs = 24 * 60 * 60_000;
+/** A tap or a request, or a message the AI read: each may hold a sealed LINE id until the name is known. */
+const from = v.union(v.id("lineTalkEvents"), v.id("lineAiIntakes"));
 
 export const act = internalJobMutation({
   name: "line_talk:act", args: { eventId: v.id("lineTalkEvents") },
   handler: async (ctx, { eventId }) => {
     const event = await ctx.db.get(eventId);
     if (!event || event.doneAt !== undefined) return;
-    const personId = await actOnTalk(ctx, event), person = personId && await ctx.db.get(personId), now = Date.now();
-    const unknown = !!person && !!event.senderCipher && (person.name === undefined || person.updatedAt < now - nameMs);
-    await ctx.db.patch(eventId, { doneAt: now, replyToken: undefined, words: undefined, ...(unknown ? {} : { senderCipher: undefined }) });
-    if (unknown) await ctx.scheduler.runAfter(0, internal.line_talk.learnName, { eventId, personId: person._id });
+    const personId = await actOnTalk(ctx, event);
+    const asked = await askName(ctx, eventId, personId, event.senderCipher);
+    await ctx.db.patch(eventId, { doneAt: Date.now(), replyToken: undefined, words: undefined, ...(asked ? {} : { senderCipher: undefined }) });
   },
 });
 
 export const nameless = internalJobQuery({
-  name: "line_talk:nameless", args: { eventId: v.id("lineTalkEvents") },
+  name: "line_talk:nameless", args: { eventId: from },
   handler: async (ctx, { eventId }) => {
     const event = await ctx.db.get(eventId), bot = event && await ctx.db.get(event.botId);
-    const chat = event && await ctx.db.query("lineChats").withIndex("by_bot_chat", q => q.eq("botId", event.botId).eq("lineChatId", event.lineChatId)).unique();
+    const chat = !event ? null : "chatId" in event ? await ctx.db.get(event.chatId)
+      : await ctx.db.query("lineChats").withIndex("by_bot_chat", q => q.eq("botId", event.botId).eq("lineChatId", event.lineChatId)).unique();
     return event?.senderCipher && bot?.state === "active" && chat?.state === "active"
       ? { senderCipher: event.senderCipher, tokenCipher: bot.tokenCipher, kind: chat.kind, lineChatId: chat.lineChatId } : null;
   },
 });
 
 export const nameLearned = internalJobMutation({
-  name: "line_talk:nameLearned", args: { eventId: v.id("lineTalkEvents"), personId: v.id("linePeople"), name: v.optional(v.string()) },
+  name: "line_talk:nameLearned", args: { eventId: from, personId: v.id("linePeople"), name: v.optional(v.string()) },
   handler: async (ctx, { eventId, personId, name }) => {
     if (await ctx.db.get(eventId)) await ctx.db.patch(eventId, { senderCipher: undefined });
     if (name && await ctx.db.get(personId)) await ctx.db.patch(personId, { name: name.slice(0, 120), updatedAt: Date.now() });
@@ -40,7 +42,7 @@ export const nameLearned = internalJobMutation({
 
 /** The answer is saved already; who gave it follows a moment later, or stays unknown. */
 export const learnName = internalJobAction({
-  name: "line_talk:learnName", args: { eventId: v.id("lineTalkEvents"), personId: v.id("linePeople") },
+  name: "line_talk:learnName", args: { eventId: from, personId: v.id("linePeople") },
   handler: async (ctx, { eventId, personId }): Promise<void> => {
     const job = await ctx.runQuery(internal.line_talk.nameless, { eventId });
     let name: string | undefined;

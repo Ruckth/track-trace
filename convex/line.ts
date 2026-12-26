@@ -4,10 +4,13 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { assertStaffActor } from "./authz";
 import { createLine } from "./adapters/line";
+import { lineChoiceModel } from "./adapters/line_ai_provider";
 import { currentAssistantOptIn, lineBot, lineChat, lineProject, publicBot, webhookUrl } from "./domain/line";
 import { currentLineLifecycle } from "./domain/line_ai_review";
 import { captureChatOptIn } from "./domain/line_capture";
 import { lineAiReleaseEnabled, readLineAiConnection } from "./domain/line_ai_settings";
+import { tellChat } from "./domain/line_mode";
+import { chatOwner } from "./domain/line_talk";
 import { staffQuery, staffMutation, internalActorMutation, lineStaffAction } from "./functions";
 import { openLineSecret, sealLineSecret } from "./line_crypto";
 import { lineTalkEnabled } from "./domain/line_news";
@@ -35,8 +38,15 @@ export const listChats = staffQuery({
     const current = await lineBot(ctx, botId);
     const project = await ctx.db.get(current.projectId);
     const chats = await ctx.db.query("lineChats").withIndex("by_bot_chat", q => q.eq("botId", botId)).collect();
-    return chats.map(chat => ({
-      ...chat, assistantEnabled: currentAssistantOptIn(chat, current.assistantRevision ?? 0, project?.inboxVisibilityVersion ?? 0),
+    return await Promise.all(chats.map(async chat => {
+      const assistantEnabled = currentAssistantOptIn(chat, current.assistantRevision ?? 0, project?.inboxVisibilityVersion ?? 0);
+      // Where the bot is set to answer by itself: whether the chat has been told so. It does not answer before.
+      const notice = assistantEnabled && chat.itselfAt !== undefined && chat.itselfTold !== chat.joinedAt
+        ? chat.itselfNotice && await ctx.db.get(chat.itselfNotice) : undefined;
+      const told = !assistantEnabled || chat.itselfAt === undefined ? undefined
+        : chat.itselfTold === chat.joinedAt ? "yes" as const
+        : notice?.state === "pending" && notice.joinedAt === chat.joinedAt ? "sending" as const : "no" as const;
+      return { ...chat, assistantEnabled, told };
     }));
   },
 });
@@ -103,7 +113,7 @@ export const setChatState = staffMutation({
     if (intake) await ctx.db.delete(intake._id);
     await ctx.db.patch(chatId, {
       state, ...(state === "pending" ? { approvedAt: undefined, approvedBy: undefined } : {}),
-      assistantEnabled: false, assistantEnabledAt: undefined, assistantOptIn: undefined, assistantRevision: seen + 1,
+      assistantEnabled: false, assistantEnabledAt: undefined, assistantOptIn: undefined, itselfAt: undefined, assistantRevision: seen + 1,
     });
     return { revision: seen + 1 };
   },
@@ -111,8 +121,9 @@ export const setChatState = staffMutation({
 
 export const setAssistantEnabled = staffMutation({
   name: "line:setAssistantEnabled",
-  args: { ...chat, joinedAt: v.number(), enabled: v.boolean() },
-  handler: async (ctx, { chatId, joinedAt, enabled }) => {
+  // `itself`: the bot also answers by itself, and not only suggests to staff. Left out, that stays as it is.
+  args: { ...chat, joinedAt: v.number(), enabled: v.boolean(), itself: v.optional(v.boolean()) },
+  handler: async (ctx, { chatId, joinedAt, enabled, itself }) => {
     const current = await lineChat(ctx, chatId);
     if (current.joinedAt !== joinedAt) throw new Error("LINE_CHAT_ENROLLMENT_CHANGED");
     let assistantOptIn;
@@ -127,17 +138,29 @@ export const setAssistantEnabled = staffMutation({
       if (await ctx.db.query("lineCaptureProjects").withIndex("by_project", q => q.eq("projectId", current.projectId)).unique()) {
         throw new Error("LINE_CAPTURE_ACTIVE");
       }
+      if (itself) {
+        if (!await lineTalkEnabled(ctx)) throw new Error("LINE_TALK_DISABLED");
+        if (!connection.keyCipher || !lineChoiceModel(connection.provider)) throw new Error("LINE_AI_MODEL_NOT_APPROVED");
+        if (!await chatOwner(ctx, current)) throw new Error("LINE_CHAT_OWNER_REQUIRED");
+      }
       const botRevision = bot.assistantRevision ?? 0;
       const projectVisibilityVersion = project.inboxVisibilityVersion ?? 0;
-      if (currentAssistantOptIn(current, botRevision, projectVisibilityVersion)) return;
+      if (currentAssistantOptIn(current, botRevision, projectVisibilityVersion)) {
+        // Between suggesting and answering, what waits for staff stays. Asked again, the chat is told again if it was not reached.
+        if (itself === undefined) return;
+        await ctx.db.patch(chatId, { itselfAt: itself ? current.itselfAt ?? Date.now() : undefined });
+        if (itself) await tellChat(ctx, (await ctx.db.get(chatId))!);
+        return;
+      }
       assistantOptIn = { botRevision, projectVisibilityVersion };
     } else if (!current.assistantEnabled) {
       return;
     }
     await ctx.db.patch(chatId, {
       assistantEnabled: enabled, assistantRevision: (current.assistantRevision ?? 0) + 1,
-      assistantEnabledAt: enabled ? Date.now() : undefined, assistantOptIn,
+      assistantEnabledAt: enabled ? Date.now() : undefined, assistantOptIn, itselfAt: enabled && itself ? Date.now() : undefined,
     });
+    if (enabled && itself) await tellChat(ctx, (await ctx.db.get(chatId))!);
   },
 });
 
@@ -356,7 +379,7 @@ export const manageRemoval = internalActorMutation({
     if (current.lastEventAt !== expectedEventAt) return null;
     // lastEventAt stays on LINE's clock, so a rejoin still queued here is not mistaken for a stale event.
     if (current.state !== "left") await ctx.db.patch(chatId, {
-      state: "left", leftAt: Date.now(), assistantEnabled: false, assistantEnabledAt: undefined, assistantOptIn: undefined,
+      state: "left", leftAt: Date.now(), assistantEnabled: false, assistantEnabledAt: undefined, assistantOptIn: undefined, itselfAt: undefined,
       assistantRevision: (current.assistantRevision ?? 0) + 1,
     });
     return null;
