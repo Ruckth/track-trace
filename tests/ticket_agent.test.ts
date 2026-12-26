@@ -119,6 +119,14 @@ test("customer text is indented so it cannot pass for the tool's own output", as
   assert.match(stdout, /^POS-0012, waiting_for_customer, version 3/);
 });
 
+test("get marks a restricted Ticket", async () => {
+  const { run } = deployment({ "agent:read": args => (args.refs as string[]).map(ref => ({ ...row(ref), missing: false, restricted: ref === "POS-0001", description: "", origin: "customer", canReply: true,
+    messages: [], moreMessages: false, files: [], notes: [], pages: [], history: [] })) });
+  const { stdout } = await run(["get", "POS-0001", "POS-0002"]);
+  assert.match(stdout, /^POS-0001, waiting_for_customer, version 3, RESTRICTED,/);
+  assert.match(stdout, /^POS-0002, waiting_for_customer, version 3, assignee none/m);
+});
+
 test("update sends one change set, pads references and takes text from standard input", async () => {
   const { run, calls } = deployment({ "agent:change": args => (args.refs as string[]).map(ref => row(ref, { status: "done", previousStatus: "waiting", changed: ref !== "APP-0002" })) });
   const { stdout } = await run(["update", "pos-1,APP-0002", "--status", "resolved", "--assignee", "me", "--tag", "x", "--urgency", "none"]);

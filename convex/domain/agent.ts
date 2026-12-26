@@ -293,6 +293,8 @@ export const read = queryOperation({
       const { description, media, annotations, hasCustomerOwner, origin } = ticketDetail(doc, [], "staff");
       return {
         ...row, missing: false as const, description, origin, canReply: hasCustomerOwner && doc.lifecycle === "active",
+        // Always answered, never left out: a caller must be able to tell "no" from a server that cannot say.
+        restricted: doc.routingClassification?.restricted === true,
         messages: thread.messages, moreMessages: thread.hasMore,
         files: media.map(({ name, type, size, url }) => ({ name, type, size, url })),
         notes: annotations.filter(note => note.deletedAt === undefined).map(note => ({
