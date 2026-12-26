@@ -11,12 +11,15 @@ import { emptyTable, languageFile } from "../scripts/text-files";
 // Raise a budget only for code the first screen really needs; otherwise load it lazily.
 // Node's gzip differs between machines: CI (x64) gets up to 270 B more than a Mac for the same code, so a pass here with less room than that can fail there.
 // Holds the answers a customer saw last (src/lib/last-seen.ts), so coming back does not wait for the server.
-const FIRST_SCRIPT_BYTES = 114_000;
-const SIGN_IN_BYTES = 242_500;
+const FIRST_SCRIPT_BYTES = 114_300;
+// Signing out removes unsent answers and replies (src/lib/kept-words.ts), so that much loads with sign-in.
+const SIGN_IN_BYTES = 243_300;
 // Its rows ask for what they open before the tap (adapters/open-early.ts) and fold fixed issues with Disclosure.
 // It also chooses between the list and a monthly report, which loads on its own.
 const CUSTOMER_WORKSPACE_BYTES = 77_200;
 const STAFF_WORKSPACE_BYTES = 110_500;
+// What a customer's first issue adds to the list: the chat and everything around it.
+const OPEN_ISSUE_BYTES = 64_400;
 
 const root = path.resolve(import.meta.dirname, "..");
 const files = new Map<string, Uint8Array>();
@@ -53,6 +56,7 @@ test("the first load of each screen stays within its budget", async () => {
   const main = firstLoad("src/app/app.tsx", new Set(first));
   const customer = firstLoad("src/app/customer-entry.tsx");
   const staff = firstLoad("src/app/staff-entry.tsx");
+  const issue = firstLoad("src/features/tickets/ticket-detail-content.tsx");
   // Thai is the larger of the two.
   const thai = gzipSync(languageFile("th")).length;
   const added = (names: Set<string>) => gzipBytes([...names].filter(name => !main.has(name)));
@@ -61,6 +65,7 @@ test("the first load of each screen stays within its budget", async () => {
     ["sign-in", gzipBytes(main) + thai, SIGN_IN_BYTES],
     ["customer workspace", added(customer), CUSTOMER_WORKSPACE_BYTES],
     ["staff workspace", added(staff), STAFF_WORKSPACE_BYTES],
+    ["open issue", added(new Set([...issue].filter(name => !customer.has(name)))), OPEN_ISSUE_BYTES],
   ] as const) assert.ok(bytes <= budget, `${screen} downloads ${bytes} B gzip, over its ${budget} B budget`);
 
   // Named, because a small slip here hides inside the headroom above.
@@ -69,7 +74,7 @@ test("the first load of each screen stays within its budget", async () => {
   };
   const onOpen = [/ticket-detail-content/, /answer-view/, /ticket-conversation/, /ticket-reply-form/, /node_modules\/image-size\//];
   // Image sizes are read in the upload worker; opening a Ticket only needs the limit.
-  never(firstLoad("src/features/tickets/ticket-detail-content.tsx"), "Ticket detail", [/node_modules\/image-size\//]);
+  never(issue, "Ticket detail", [/node_modules\/image-size\//]);
   // It runs before everything else, so the words, the router and the shared controls wait for the app.
   never(first, "first script", [/src\/lib\/i18n/, /-copy\.ts$(?<!start-copy\.ts)/, /src\/components\/(?!ui\/spinner-class)/, /src\/features\/.*\.tsx$/, /@tanstack/, /@base-ui/, /tailwind-merge/, /node_modules\/sonner\//]);
   never(main, "sign-in", [/node_modules\/zod\//, /customer-portal/, /staff-workspace/]);

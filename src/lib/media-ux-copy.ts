@@ -230,7 +230,8 @@ export function partitionMediaFiles(
 
   for (const file of files) {
     const isVideo = file.type.startsWith("video/") && isMediaType(file.type);
-    const isImage = file.type.startsWith("image/");
+    // Some systems know no type for the photos of an iPhone.
+    const isImage = file.type.startsWith("image/") || (!file.type && /\.hei[cf]$/i.test(file.name));
     if (!isVideo && !isImage) {
       rejected.push({ file, code: "imageVideoOnly" });
       continue;

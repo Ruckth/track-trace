@@ -23,20 +23,23 @@ import { pageName } from "../../../shared/ticket-pages";
 import { DOUBLE_CLICK_MS, HOLD_MS, useSecondsLeft } from "@/lib/held-action";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { formatClock, isActiveAnnotation, type Ticket } from "@/lib/types";
+import { splitReply } from "@/lib/cut-text";
+import { addPlace, type DroppedFiles } from "@/lib/file-drop";
+import { partitionMediaFiles } from "@/lib/media-ux-copy";
 import { cn } from "@/lib/utils";
 import { errorCode } from "../../../shared/errors";
-import { IMAGE_SOURCE_BYTES } from "../../../shared/image-limits";
-import { validateFiles } from "../../../shared/media-policy";
-import { MEDIA_POLICY } from "../../../shared/ticket-contracts";
 import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { MAX_TICKET_REPLY_LINK_LENGTH, normalizeTicketReplyUrl } from "../../../shared/ticket-reply-link";
 import { useDraftAdapter, useTicketCapabilities } from "./adapter";
 import type { useConversation, TicketMessage as Message } from "./adapters/conversation";
 import { useConversationPages } from "./adapters/pages";
+import { useChatCopy } from "./chat/chat-copy";
+import { FilesNote, type FilesTaken } from "./chat/files-note";
+import { ReplyCountLine, replyCount } from "./chat/reply-count";
 import { isDraftSubmitting, type DraftSnapshot } from "./draft";
 import { SendingNote } from "./stalled-note";
-import type { Delivery, QuotedTicketMessage, ReplyLink, TicketAnswer, TicketReplyDraft } from "./reply-drafts";
+import type { Delivery, QuotedTicketMessage, ReplyLink, TicketAnswer, TicketReplyDraft } from "./reply-draft";
 
 const TicketPages = lazy(() => import("./ticket-pages").then(module => ({ default: module.TicketPages })));
 
@@ -69,8 +72,9 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   const { owner } = draft;
   const staffCopy = useStaffQuestionCopy();
   const words = useStaffCopy();
+  const copy = useChatCopy();
   const { sendYesNo } = useStaffAskActions();
-  const { replyTo, evidence, link, requestReply, yesNo: wantsYesNo, answer, submittedAnswer } = useSyncExternalStore(draft.subscribe, draft.getSelection);
+  const { replyTo, evidence, link, requestReply, yesNo: wantsYesNo, answer, submittedAnswer, lostFiles } = useSyncExternalStore(draft.subscribe, draft.getSelection);
   const setEvidence = (next?: MessageEvidenceInput) => draft.update({ evidence: next });
   const setLink = (next?: ReplyLink) => draft.update({ link: next });
   const [linkField, setLinkField] = useState<string>();
@@ -79,6 +83,8 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   const [publishingPage, setPublishingPage] = useState(false);
   const [pageUploadBusy, setPageUploadBusy] = useState(false);
   const [sent, setSent] = useState<"replySent" | "questionSent">();
+  const [taken, setTaken] = useState<FilesTaken & { nonce: number }>();
+  const form = useRef<HTMLFormElement>(null);
   const pages = useConversationPages(ticket._id, role === "staff" && mediaEnabled && (pickingPage || link?.kind === "page"));
   // A page only staff can open cannot go to the customer in a reply.
   const linkable = pages?.filter(page => page.url);
@@ -99,28 +105,34 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   }, []);
   const canEdit = writable && !locked && (!needsAnswer || Boolean(answer ?? currentAnswer));
   const canSubmit = state.retryLocked || (writable && (!needsAnswer || (answer !== null && Boolean(answer ?? currentAnswer))));
+  const canTakeFiles = canEdit && mediaEnabled && !(role === "staff" && requestReply && wantsYesNo === true);
   const hasReply = Boolean(state.description.trim() || link || state.items.length);
   // Two buttons carry one short question and nothing else.
   const extras = Boolean(state.items.length || link || replyTo || evidence);
   const yesNo = role === "staff" && requestReply && wantsYesNo === true && !extras;
-  const tooLong = yesNo && state.description.trim().length > ASK_LIMITS.prompt;
+  const count = yesNo ? undefined : replyCount(state.description);
+  const tooLong = yesNo ? state.description.trim().length > ASK_LIMITS.prompt : count?.kind === "over";
   const quoteLabel = replyTo && (replyTo.link?.kind === "page" ? pageName(replyTo.link.title, language) : replyTo.body || replyTo.link?.url || t("threadReply"));
 
-  function addFiles(files: FileList) {
-    if (!canEdit || !mediaEnabled || !files.length) return;
-    const next = Array.from(files);
-    if (next.some(file => /\.html?$/i.test(file.name))) { owner.setError(new Error("IMAGE_VIDEO_ONLY")); return; }
-    const pending = [...state.items.map(item => item.file), ...next];
-    if (pending.some(file => file.type.startsWith("image/") && file.size > IMAGE_SOURCE_BYTES)) { owner.setError(new Error("IMAGE_SOURCE_TOO_LARGE")); return; }
-    try {
-      // The draft makes every photo smaller and of a type we keep, such as a HEIC from an iPhone, and checks again then.
-      validateFiles([...ticket.media, ...pending.map(({ name, type, size }) => type.startsWith("image/")
-        ? { name, type: "image/jpeg", size: Math.min(size, MEDIA_POLICY.image.maxBytes) } : { name, type, size })]);
-      owner.addFiles(next);
-      owner.setError(null);
-      setSent(undefined);
-    } catch (error) { owner.setError(error); }
+  function addFiles({ files, folders }: DroppedFiles) {
+    if (!canTakeFiles || !(files.length || folders.length)) return;
+    // The limit is for the whole Ticket. The draft makes every photo smaller and checks again then.
+    const { accepted, rejected } = partitionMediaFiles(files, [...ticket.media.map(file => ({ isVideo: file.type.startsWith("video/") })), ...state.items]);
+    setTaken(before => ({ added: accepted.length, rejected, folders, nonce: (before?.nonce ?? 0) + 1 }));
+    if (!accepted.length) return;
+    owner.addFiles(accepted);
+    owner.setError(null);
+    draft.update({ lostFiles: undefined });
+    setSent(undefined);
   }
+
+  // The whole conversation takes dropped files, not only this box.
+  const take = useRef(addFiles);
+  useEffect(() => { take.current = addFiles; });
+  useEffect(() => {
+    const chat = form.current?.closest("[data-chat]");
+    if (chat && canTakeFiles) return addPlace(chat, { take: dropped => take.current(dropped) });
+  }, [canTakeFiles]);
 
   function addLink(value: string) {
     try {
@@ -161,8 +173,9 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
         // A retry keeps the draft's requestId, so the question is asked once.
         if (yesNo) { moved = (await sendYesNo({ ticketId: ticket._id, prompt: description, requestId })).moved; return; }
         const { version, status } = latest.current;
+        const [first, ...rest] = splitReply(description);
         await send({
-          id: ticket._id, expectedVersion: boundAnswer?.version ?? version, body: description, requestId,
+          id: ticket._id, expectedVersion: boundAnswer?.version ?? version, body: first?.body ?? "", more: rest.length ? rest.map(part => part.body) : undefined, requestId,
           inReplyTo: replyTo?._id, requestReply: role === "staff" ? requestReply : undefined, link,
           answeringRequest: role === "customer" ? Boolean(boundAnswer) : undefined,
           answerRequest: boundAnswer?.request,
@@ -176,6 +189,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     });
     if (ok) {
       draft.clear();
+      setTaken(undefined);
       setSent(requestReply ? "questionSent" : "replySent");
     } else if (errorCode(owner.getSnapshot().error) === "VERSION_CONFLICT") {
       draft.update({ answer: null });
@@ -190,7 +204,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   const toolStyle = customer ? iconAction : replyAction;
   const toolName = customer ? "sr-only" : "max-sm:sr-only";
   const attach = mediaEnabled && !yesNo && <><input ref={fileInput} data-slot="ticket-reply-files" type="file" accept="image/*,video/*" hidden multiple
-    onChange={event => { if (event.target.files) addFiles(event.target.files); event.target.value = ""; }} />
+    onChange={event => { addFiles({ files: Array.from(event.target.files ?? []), folders: [] }); event.target.value = ""; }} />
     <Button type="button" size="sm" variant="ghost" className={toolStyle} disabled={!canEdit} hint={t("threadAddMedia")} onClick={() => fileInput.current?.click()}>
       <Paperclip aria-hidden /><span className={toolName}>{t("threadAddMedia")}</span>
     </Button></>;
@@ -203,13 +217,18 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     <Link2 aria-hidden /><span className={toolName}>{t("threadLink")}</span>
   </Button>;
   const placeholder = yesNo ? staffCopy.yesNoPlaceholder : t(!needsAnswer ? "threadWriteReply" : question ? "threadAnswerQuestion" : "threadWriteUpdate");
-  const message = <Textarea grow id={messageId} ref={textarea} className={cn("min-w-0", customer ? "flex-1" : "sm:col-span-2")} maxLength={2000} placeholder={placeholder} readOnly={!canEdit}
-    value={shownAbove ? "" : state.description} onChange={event => { owner.setDescription(event.target.value); setSent(undefined); }}
+  const message = <Textarea grow id={messageId} ref={textarea} className={cn("min-w-0", customer ? "flex-1" : "sm:col-span-2")} placeholder={placeholder} readOnly={!canEdit}
+    value={shownAbove ? "" : state.description} onChange={event => {
+      owner.setDescription(event.target.value);
+      // An emptied box is a new start.
+      if (!event.target.value && lostFiles) draft.update({ lostFiles: undefined });
+      setSent(undefined);
+    }}
     onPaste={event => {
       if (!canEdit) return;
       const files = event.clipboardData.files;
       if (yesNo) return;
-      if (files.length && mediaEnabled) { event.preventDefault(); addFiles(files); return; }
+      if (files.length && mediaEnabled) { event.preventDefault(); addFiles({ files: Array.from(files), folders: [] }); return; }
       const text = event.clipboardData.getData("text").trim();
       if (!state.description && !link && /^https:\/\/\S+$/i.test(text) && addLink(text)) event.preventDefault();
     }} />;
@@ -226,7 +245,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
 
   // The customer's own page already says "Fixed" at the top.
   if (!writable && !hasReply && !state.retryLocked) return role === "staff" ? <p className="py-2 text-sm text-muted-foreground">{t("threadResolved")}</p> : null;
-  return <><form onSubmit={submit} onFocusCapture={() => {
+  return <><form ref={form} onSubmit={submit} onFocusCapture={() => {
     if (role === "customer" && !locked && draft.getSelection().answer === undefined && (!needsAnswer || currentAnswer)) {
       draft.update({ answer: currentAnswer ?? null });
     }
@@ -339,6 +358,9 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
         }} />
       </Suspense>
     </Dialog>}
+    {taken && <FilesNote key={taken.nonce} taken={taken} />}
+    {lostFiles && !state.items.length && <p className="px-1 text-xs text-muted-foreground">{copy.photosLost(lostFiles)}</p>}
+    <ReplyCountLine count={shownAbove ? undefined : count} />
     {/* Without a question to read, say what the team wants. */}
     {customer && needsAnswer && !question && (question === null || !ticket.latestReply?.awaitingCustomer) && <p className="px-1 text-sm">{t("threadTeamWaits")}</p>}
     {customer ? <div className="flex min-w-0 items-end gap-1">{attach}{cite}{addAddress}{message}{submitButton}</div>

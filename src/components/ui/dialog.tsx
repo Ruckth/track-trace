@@ -3,6 +3,7 @@ import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { followKeyboard } from "@/lib/visible-area";
 import { keepInnerFocus } from "@/components/ui/dialog-focus";
 import { useI18n } from "@/lib/i18n";
 
@@ -88,22 +89,7 @@ export function Dialog({ open, onOpenChange, title, description, actions, dismis
     if (mobileWorkspace) setPopup(node);
   }, [mobileWorkspace]);
   React.useEffect(() => {
-    const element = popup;
-    const viewport = window.visualViewport;
-    if (!open || !mobileWorkspace || !element || !viewport) return;
-    const fitViewport = () => {
-      // Let browser magnification work normally. A keyboard changes height at the same scale.
-      if (Math.abs(viewport.scale - 1) > 0.01) return;
-      element.style.setProperty("--dialog-height", `${viewport.height}px`);
-      element.style.setProperty("--dialog-top", `${viewport.offsetTop}px`);
-    };
-    fitViewport();
-    viewport.addEventListener("resize", fitViewport);
-    viewport.addEventListener("scroll", fitViewport);
-    return () => {
-      viewport.removeEventListener("resize", fitViewport);
-      viewport.removeEventListener("scroll", fitViewport);
-    };
+    if (open && mobileWorkspace && popup) return followKeyboard(popup);
   }, [open, mobileWorkspace, popup]);
   return (
     <BaseDialog.Root open={open} onOpenChange={(next, event) => { if (next || dismissible) onOpenChange(next); else event.cancel(); }}>
@@ -120,7 +106,7 @@ export function Dialog({ open, onOpenChange, title, description, actions, dismis
             ? "md:left-auto md:w-[min(42rem,75%)] md:border-s"
             : placement === "center" && "sm:bottom-auto sm:left-1/2 sm:right-auto sm:top-1/2 sm:w-[calc(100%-2rem)] sm:max-w-3xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:max-h-[calc(100dvh-2rem)]",
           size === "sm" && "sm:max-w-md",
-          mobileWorkspace && "max-sm:inset-x-0 max-sm:bottom-auto max-sm:top-[var(--dialog-top,0px)] max-sm:flex max-sm:h-[var(--dialog-height,100dvh)] max-sm:max-h-none max-sm:flex-col max-sm:overflow-hidden max-sm:rounded-none",
+          mobileWorkspace && "max-sm:inset-x-0 max-sm:bottom-auto max-sm:top-[var(--visible-top,0px)] max-sm:flex max-sm:h-[var(--visible-height,100dvh)] max-sm:max-h-none max-sm:flex-col max-sm:overflow-hidden max-sm:rounded-none",
           workspace && placement === "fullscreen" && "sm:flex sm:flex-col sm:overflow-hidden",
           fill && "flex h-dvh flex-col overflow-hidden",
           "motion-safe:transition-[transform,opacity] data-ending-style:opacity-0 data-starting-style:opacity-0",

@@ -14,6 +14,7 @@ import { notifyStaffReply } from "./staff_inbox";
 import { validateFiles } from "../../shared/media-policy";
 import type { PageTitle } from "../../shared/ticket-pages";
 import { messageEvidenceKey, normalizeMessageEvidence } from "../../shared/ticket-evidence";
+import { MAX_REPLY_LENGTH, MAX_REPLY_PARTS } from "../../shared/reply-text";
 import { normalizeTicketReplyUrl } from "../../shared/ticket-reply-link";
 import { normalizeRequestId } from "../ticket_requests";
 import { acceptMedia, attachIntentAssets, requireAttachedMedia, requireOwnedUploadIntent } from "./media";
@@ -26,7 +27,6 @@ import { applyTicketChange } from "./tickets";
 import { latestStaffRequest } from "./turn";
 import { mutationOperation, queryOperation } from "./operation";
 
-export const MAX_BODY = 2000;
 const QUOTE_EXCERPT = 200;
 
 type Message = Doc<"ticketMessages">;
@@ -190,14 +190,16 @@ export const openReplyRequest = queryOperation({
 });
 
 /** The message this request id already sent on the Ticket: a repeated call is a retry. */
-export async function messageSentBy(ctx: QueryCtx, ticketId: Id<"tickets">, requestId: string) {
-  return await ctx.db.query("ticketMessages").withIndex("by_ticket_request", q =>
-    q.eq("ticketId", ticketId).eq("requestId", normalizeRequestId(requestId))).unique();
-}
+export const messageSentBy = (ctx: QueryCtx, ticketId: Id<"tickets">, requestId: string) => sentAs(ctx, ticketId, normalizeRequestId(requestId));
+
+const sentAs = async (ctx: QueryCtx, ticketId: Id<"tickets">, requestId: string) => await ctx.db.query("ticketMessages")
+  .withIndex("by_ticket_request", q => q.eq("ticketId", ticketId).eq("requestId", requestId)).unique();
 
 export const sendMessage = mutationOperation({
   args: {
     id: v.id("tickets"), body: v.string(), requestId: v.string(),
+    /** The rest of a text too long for one message, in order. The first message keeps the quote, link, files and answer. */
+    more: v.optional(v.array(v.string())),
     expectedVersion: v.optional(v.number()), inReplyTo: v.optional(v.id("ticketMessages")),
     requestReply: v.optional(v.boolean()),
     answeringRequest: v.optional(v.boolean()),
@@ -225,7 +227,9 @@ export const sendMessage = mutationOperation({
     const requestReply = actor.role === "staff" ? args.requestReply ?? true : undefined;
     const link = normalizeLink(args.link);
     const evidence = normalizeMessageEvidence(args.evidence);
-    if (body.length > MAX_BODY || (!body && !link && !hasMedia)) throw new Error("INVALID_INPUT");
+    if (body.length > MAX_REPLY_LENGTH || (!body && !link && !hasMedia)) throw new Error("INVALID_INPUT");
+    const more = (args.more ?? []).map(text => text.trim());
+    if (more.length >= MAX_REPLY_PARTS || (more.length && !body) || more.some(text => !text || text.length > MAX_REPLY_LENGTH)) throw new Error("INVALID_INPUT");
     if (evidence) {
       requireLegacyMedia();
       if (!await hasLegacyAccess(ctx)) throw new Error("PILOT_MEDIA_DISABLED");
@@ -237,6 +241,7 @@ export const sendMessage = mutationOperation({
     }
     const mediaKeys = media.map(item => item.key);
     const requestId = normalizeRequestId(args.requestId);
+    const partId = (index: number) => `${requestId}:${index + 2}`;
 
     const previous = await messageSentBy(ctx, args.id, requestId);
     if (previous) {
@@ -245,6 +250,9 @@ export const sendMessage = mutationOperation({
         || linkKey(previous.link) !== linkKey(link) || messageEvidenceKey(previous.evidence) !== messageEvidenceKey(evidence)
         || !sameKeys(previous.mediaKeys, mediaKeys)
         || previous.answerVersion !== answerVersion || previous.answerRequest !== args.answerRequest || previous.uploadIntentId !== args.uploadIntentId) throw new Error("REQUEST_ID_CONFLICT");
+      // All parts were saved together, so a retry has the same ones and no other.
+      const parts = await Promise.all(Array.from({ length: MAX_REPLY_PARTS - 1 }, (_, index) => sentAs(ctx, args.id, partId(index))));
+      if (parts.some((part, index) => part?.body !== more[index])) throw new Error("REQUEST_ID_CONFLICT");
       if (hasMedia) {
         requireOwnedUploadIntent(await ctx.db.get(args.uploadIntentId!), actor, args.uploadIntentSecret!);
         await requireAttachedMedia(ctx, args.uploadIntentId!, media, ticket._id);
@@ -305,8 +313,8 @@ export const sendMessage = mutationOperation({
     const latestReply = {
       role: actor.role,
       at: Date.now(),
-      excerpt: ticketExcerpt(body),
-      ...(link ? { hasLink: true } : {}),
+      excerpt: ticketExcerpt(more.at(-1) ?? body),
+      ...(link && !more.length ? { hasLink: true } : {}),
       ...(answeredCustomerRequest ? { answeredCustomerRequest: true } : {}),
       awaitingCustomer: actor.role === "staff" && (requestReply === true || (ticket.status === "waiting" && ticket.latestReply?.awaitingCustomer === true)),
     };
@@ -325,7 +333,13 @@ export const sendMessage = mutationOperation({
       ...(evidence ? { evidence } : {}),
       ...(intent ? { mediaKeys, uploadIntentId: intent._id } : {}),
     });
-    if (actor.role === "staff") await recordCustomerAlert(ctx, doc, { kind: "reply", messageId });
+    const ids = [messageId];
+    for (const [index, text] of more.entries()) ids.push(await ctx.db.insert("ticketMessages", {
+      ticketId: args.id, role: actor.role, authorSessionId: ctx.session._id, customerId: actor.customerId, staffId: actor.staffId,
+      body: text, requestId: partId(index), ...(actor.role === "staff" ? { requestReply: false } : {}),
+    }));
+    // Each alert takes the place of the one before, so one stays. LINE needs every part.
+    if (actor.role === "staff") for (const id of ids) await recordCustomerAlert(ctx, doc, { kind: "reply", messageId: id });
     else await notifyStaffReply(ctx, doc, "reply");
     return messageId;
   },

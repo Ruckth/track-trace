@@ -26,6 +26,7 @@ import { useWorkspaceNavigation } from "./use-workspace-navigation";
 
 const CustomerAccount = lazy(() => import("@/components/account-dialogs").then(module => ({ default: module.CustomerAccount })));
 
+const FileDrop = lazy(() => import("./file-drop").then(module => ({ default: module.FileDrop })));
 const PageViewer = lazy(() => import("@/features/pages/page-viewer").then(module => ({ default: module.PageViewer })));
 
 export function CustomerPortal({ viewer, onLogout }: {
@@ -114,6 +115,7 @@ export function CustomerPortal({ viewer, onLogout }: {
   };
 
   return <main className="min-h-screen px-3 sm:px-5">
+    <Suspense><FileDrop /></Suspense>
     <a href={ticket ? "#customer-ticket-detail" : "#customer-results-heading"} onClick={event => {
       const heading = document.querySelector<HTMLElement>(event.currentTarget.hash) ?? document.getElementById("customer-tickets-heading");
       if (!heading) return;

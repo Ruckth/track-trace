@@ -48,6 +48,36 @@ test("asking is atomic and replayable; the thread stays open to both sides witho
   expect((await t.query(api.tickets.getTicket, { token: staff, id }))?.status).toBe("waiting");
 });
 
+test("a long text goes in one call as up to five messages: all or none, in order, with one alert, once", async () => {
+  const { t, staff, alice, id, question, page } = await fixture();
+  const inbox = async () => (await t.run(ctx => ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", id)).collect())).filter(item => item.kind === "reply");
+  const asked = await t.mutation(api.conversations.send, question);
+  // Only the first message answers the question and carries the quote.
+  const long = { token: alice, id, expectedVersion: 1, body: "One", more: ["Two", " Three ", "Four", "Five"], requestId: "long", inReplyTo: asked, answeringRequest: true, answerRequest: asked };
+  const first = await t.mutation(api.conversations.send, long);
+  expect(await t.mutation(api.conversations.send, long)).toBe(first);
+  const rows = (await page(alice)).page;
+  expect(rows.map(row => row.body)).toEqual(["Five", "Four", "Three", "Two", "One", question.body]);
+  expect(rows.map(row => row.inReplyTo)).toEqual([undefined, undefined, undefined, undefined, asked, undefined]);
+  expect((await t.run(ctx => ctx.db.query("ticketMessages").withIndex("by_ticket", q => q.eq("ticketId", id)).collect())).map(row => row.answerRequest)).toEqual([undefined, asked, undefined, undefined, undefined, undefined]);
+  // The list reads the newest words, as it does after a take-back.
+  expect((await t.query(api.tickets.getTicket, { token: alice, id }))?.latestReply).toMatchObject({ role: "customer", excerpt: "Five", awaitingCustomer: false, answeredCustomerRequest: true });
+  for (const changed of [{ ...long, more: ["Two", "Three", "Four", "Other"] }, { ...long, more: ["Two", "Three", "Four"] }, { ...long, more: undefined }]) {
+    await expect(t.mutation(api.conversations.send, changed)).rejects.toThrow("REQUEST_ID_CONFLICT");
+  }
+  const plain = { token: alice, id, requestId: "refused" };
+  for (const more of [["2", "3", "4", "5", "6"], ["2", " "], ["x".repeat(2001)]]) {
+    await expect(t.mutation(api.conversations.send, { ...plain, body: "1", more })).rejects.toThrow("INVALID_INPUT");
+  }
+  await expect(t.mutation(api.conversations.send, { ...plain, body: " ", more: ["2"] })).rejects.toThrow("INVALID_INPUT");
+  expect((await page(alice)).page).toHaveLength(6);
+  // The customer gets one alert for the whole text, and one long request id is not too long for its parts.
+  await t.mutation(api.conversations.send, { token: staff, id, body: "First", more: ["Second"], requestReply: false, requestId: "r".repeat(200) });
+  await t.mutation(api.conversations.send, { token: staff, id, body: "First", more: ["Second"], requestReply: false, requestId: "r".repeat(200) });
+  expect(await inbox()).toHaveLength(1);
+  expect((await page(staff)).page.slice(0, 2)).toMatchObject([{ body: "Second", requestReply: false }, { body: "First", requestReply: false }]);
+});
+
 test("requestReply moves to Waiting atomically for staff only and resolved Tickets close the thread", async () => {
   const { t, staff, alice, id, question } = await fixture();
   const status = async () => (await t.query(api.tickets.getTicket, { token: staff, id }))!;

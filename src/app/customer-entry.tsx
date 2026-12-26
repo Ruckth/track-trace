@@ -29,7 +29,7 @@ export function CustomerEntry() {
   const onLogout = () => leave(loginPathForRole("customer"));
   return (
     <SessionBoundary key={viewer.customerId} onExpired={onExpired}>
-      <TicketReplyDraftProvider>
+      <TicketReplyDraftProvider person={viewer.customerId}>
         {report ? <Suspense><CustomerReport id={report} /></Suspense> : <CustomerPortal viewer={viewer} onLogout={onLogout} />}
       </TicketReplyDraftProvider>
     </SessionBoundary>

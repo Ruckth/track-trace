@@ -8,8 +8,8 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { ANSWER_LIMITS, languageOf, wordingIn, type AnswerWords } from "../../shared/line-answers";
 import type { LineChoice } from "../../shared/line-choice";
 import { lineTexts, namesMoney, readyMessage, textMessage, type LineTap } from "../../shared/line-messages";
+import { MAX_REPLY_LENGTH } from "../../shared/reply-text";
 import { sha256Hex } from "../../shared/ticket-pages";
-import { MAX_BODY } from "./conversation";
 import { currentAssistantOptIn } from "./line";
 import { maskTags } from "./line_ai_intake";
 import { issueOf, queueDelivery, talkingChat } from "./line_compose";
@@ -218,7 +218,7 @@ export async function readyTap(
   // The words were erased after a week, so only the person can say them again.
   if (question.text === undefined) return say(texts.writeItAgain);
   await ctx.db.patch(question._id, { stuck: true });
-  const owner = await chatOwner(ctx, chat), body = startOf(texts.stuckAfter(question.text), MAX_BODY);
+  const owner = await chatOwner(ctx, chat), body = startOf(texts.stuckAfter(question.text), MAX_REPLY_LENGTH);
   const theirs = owner && owner._id === question.ownerCustomerId ? owner : undefined;
   // They are the words of whoever asked, whoever taps; asked by our own team, they are the tapping customer's.
   // A name is looked up only for the one who did both.

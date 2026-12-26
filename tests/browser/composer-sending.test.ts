@@ -1,10 +1,15 @@
 // The new issue form in the browser history, and sending when the connection or an upload fails.
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { after } from "node:test";
 import type { Locator, Page } from "playwright";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { answer, baseURL, chooseProject, convex, copy, files, holdAnswer, open as openWith, seed, suiteBrowser, workflowTest as test } from "./harness";
+import { answer, baseURL, chooseProject, convex, copy, files, holdAnswer, open as openWith, picture, seed, suiteBrowser, workflowTest as test } from "./harness";
+import { chatCopy } from "../../src/features/tickets/chat/chat-copy";
+import { mediaUxCopy } from "../../src/lib/media-ux-copy";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -219,6 +224,88 @@ test("customer: a reply the server refuses leaves the thread and its words retur
     await page.waitForFunction(element => (element as HTMLTextAreaElement).value === "It still prints twice", await box.elementHandle());
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
+});
+
+/** An issue of the customer, open in the page. */
+async function openIssue(page: Page, name: string) {
+  const ticket = await convex.mutation(api.tickets.createTicket, { token: seed.sessions[1], projectId: posProject, requestId: crypto.randomUUID(), title: `${name} ${crypto.randomUUID()}`, description: "", media: [], annotations: [] }) as Id<"tickets">;
+  await page.goto(`${baseURL}/customer?project=POS&ticket=${ticket}`);
+  const box = page.getByLabel(copy("en", "replyLabel"), { exact: true });
+  await box.waitFor();
+  return { ticket, box, detail: page.locator("#customer-ticket-detail"), send: page.locator("#customer-ticket-detail").getByRole("button", { name: copy("en", "sendReply"), exact: true }) };
+}
+const savedReplies = (page: Page) => page.evaluate(() => Object.keys(sessionStorage).filter(name => name.startsWith("track-ease.replies.")).length);
+
+test("customer: a long text says how it goes, and arrives whole as two messages", async () => {
+  const { context, page, errors } = await openWith(await browsers.get(), "customer");
+  try {
+    const { ticket, box, detail, send } = await openIssue(page, "Long");
+    const line = detail.locator('[data-slot="reply-count"]');
+    const typed = Array.from({ length: 200 }, (_, index) => `Line ${index + 1} of it`).join("\n").slice(0, 3678);
+    await box.fill("a".repeat(1880));
+    assert.equal(await line.textContent(), chatCopy.en.charactersLeft(120));
+    await box.fill("word ".repeat(2200));
+    assert.match((await line.textContent())!, /too many$/);
+    assert.equal(await send.isDisabled(), true);
+    await box.fill(typed);
+    assert.equal(await line.textContent(), chatCopy.en.goesAs(2));
+    await send.click();
+    await page.getByRole("status").getByText(copy("en", "replySent"), { exact: true }).waitFor();
+    const { page: messages } = await convex.query(api.conversations.page, { token: seed.sessions[1], id: ticket, paginationOpts: { numItems: 10, cursor: null } });
+    assert.equal(messages.length, 2);
+    assert.equal(messages.reverse().map(message => message.body).join("").replace(/\s/g, ""), typed.replace(/\s/g, ""));
+    assert.deepEqual([await box.inputValue(), await line.count(), errors], ["", 0, []]);
+  } finally { await context.close(); }
+});
+
+test("customer: unsent words are there after a reload, and gone after Send", async () => {
+  const { context, page, errors } = await openWith(await browsers.get(), "customer");
+  try {
+    const { ticket, box, send } = await openIssue(page, "Kept");
+    await box.fill("Half a sentence");
+    await page.reload();
+    await box.waitFor();
+    assert.equal(await box.inputValue(), "Half a sentence");
+    await send.click();
+    await page.getByRole("status").getByText(copy("en", "replySent"), { exact: true }).waitFor();
+    assert.equal(await savedReplies(page), 0);
+    await page.reload();
+    await box.waitFor();
+    assert.equal(await box.inputValue(), "");
+    const { page: messages } = await convex.query(api.conversations.page, { token: seed.sessions[1], id: ticket, paginationOpts: { numItems: 10, cursor: null } });
+    assert.equal(messages.length, 1);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: a dropped photo is in the reply, a PDF is refused by name, and nothing opens beside the chat", async () => {
+  const { context, page, errors } = await openWith(await browsers.get(), "customer");
+  const folder = mkdtempSync(path.join(tmpdir(), "ticket-drop-"));
+  try {
+    const { box, detail } = await openIssue(page, "Dropped");
+    const photo = path.join(folder, "receipt.png"), pdf = path.join(folder, "bill.pdf");
+    writeFileSync(photo, Buffer.from(await picture.arrayBuffer()));
+    writeFileSync(pdf, "%PDF-1.4");
+    await page.locator('[data-slot="file-drop"]').waitFor({ state: "attached" });
+    const session = await context.newCDPSession(page);
+    const drop = async (x: number, y: number, ...dropped: string[]) => {
+      const data = { items: [], files: dropped, dragOperationsMask: 1 };
+      for (const type of ["dragEnter", "dragOver", "drop"] as const) await session.send("Input.dispatchDragEvent", { type, x, y, data });
+    };
+    const url = page.url();
+    const at = (await box.boundingBox())!;
+    await drop(at.x + 20, at.y + 10, photo, pdf);
+    await detail.getByRole("button", { name: copy("en", "removeFile", { name: "receipt.png" }), exact: true }).waitFor();
+    const note = detail.locator('[data-slot="files-note"]');
+    await note.getByText(mediaUxCopy("en").selectionSummary(1, 1), { exact: true }).waitFor();
+    await note.getByText(`bill.pdf: ${copy("en", "imageVideoOnly")}`, { exact: true }).waitFor();
+    // The header takes nothing, and the browser does not open the file either.
+    await drop(600, 10, photo);
+    await page.waitForTimeout(300);
+    assert.deepEqual([context.pages().length, page.url()], [1, url]);
+    assert.equal(await detail.getByRole("button", { name: copy("en", "removeFile", { name: "receipt.png" }), exact: true }).count(), 1);
+    assert.deepEqual(errors, []);
+  } finally { rmSync(folder, { recursive: true, force: true }); await context.close(); }
 });
 
 test("customer: a photo that does not upload can be removed, and the issue goes without it", async () => {

@@ -72,6 +72,17 @@ test("UX-099: partitionMediaFiles summarizes exact accepted and rejected counts 
   assert.equal(mediaUxCopy("th").selectionSummary(3, 2), "เพิ่มแล้ว 3 ไฟล์ ข้าม 2 ไฟล์");
 });
 
+test("A reply counts the photos already in the issue and names each one that does not fit", () => {
+  const inIssue = Array.from({ length: 8 }, () => ({ isVideo: false }));
+  const names = ["1.jpg", "2.jpg", "3.jpg", "4.jpg"];
+  const { accepted, rejected } = partitionMediaFiles(names.map(name => fakeFile(name, "image/jpeg")), inIssue);
+  assert.deepEqual(accepted.map(file => file.name), ["1.jpg", "2.jpg"]);
+  assert.deepEqual(rejected.map(({ file, code }) => [file.name, code]), [["3.jpg", "imageLimit"], ["4.jpg", "imageLimit"]]);
+  // An iPhone photo whose type the system does not know is still a photo.
+  assert.equal(partitionMediaFiles([fakeFile("IMG_1.HEIC", "")], []).accepted.length, 1);
+  assert.equal(partitionMediaFiles([fakeFile("notes", "")], []).rejected.length, 1);
+});
+
 test("UX-105: validateCapturedPhoto checks photo slot and source size before approval", () => {
   const fullPhotos = Array.from({ length: MEDIA_IMAGE_LIMIT }, () => ({ isVideo: false }));
   assert.equal(validateCapturedPhoto({ type: "image/jpeg", size: 1024 }, fullPhotos), "imageLimit");

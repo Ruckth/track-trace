@@ -35,7 +35,7 @@ import { customerStateKeys, customerStateMark } from "./customer-ticket-row";
 import { ClosingLines } from "./closing-lines";
 import { LastChange } from "./last-change-line";
 import { DetailEdit } from "./ticket-detail-edit";
-import { useTicketReplyDraft } from "./reply-drafts";
+import { useTicketReplyDraft } from "./reply-draft";
 import { TicketAgreement } from "./ticket-agreement";
 import { TicketHistory } from "./ticket-history";
 import { filesMissedCopy } from "./files-missed-copy";

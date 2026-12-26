@@ -16,7 +16,7 @@ import { TicketReplyForm } from "./ticket-reply-form";
 import { AskMessage, AskState } from "@/features/questions/ask-message";
 import { useQuestionCopy } from "@/features/questions/question-copy";
 import { isSending, useConversation, useOpenReplyRequest, type TicketMessage as Message } from "./adapters/conversation";
-import { useTicketReplyDraft, type QuotedTicketMessage } from "./reply-drafts";
+import { useTicketReplyDraft, type QuotedTicketMessage } from "./reply-draft";
 import { pageIcon } from "@/features/pages/page-icon";
 import { pageName } from "../../../shared/ticket-pages";
 import { expectsPlainAnswer } from "../../../shared/ticket-state";
@@ -104,7 +104,7 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenPage, o
     target?.focus();
   }
 
-  return <section aria-labelledby={id} className={cn("min-w-0", role === "staff" && "border-t pt-1")}>
+  return <section aria-labelledby={id} data-chat className={cn("min-w-0", role === "staff" && "border-t pt-1")}>
     <h3 id={id} className="sr-only">{t("ticketConversation")}</h3>
     {role === "customer" && <div className="pb-2"><Post label={t(ticket.origin === "staff" ? "threadTeam" : "threadYou")} role={ticket.origin} at={ticket.createdAt}>
       {children}

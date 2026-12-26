@@ -24,8 +24,13 @@ export function showSending(store: Pick<OptimisticLocalStore, "getAllQueries" | 
   const quoted = sent.inReplyTo ? pages.flatMap(({ value }) => value!.page).find(message => message._id === sent.inReplyTo) : undefined;
   for (const { args, value } of pages) {
     if (args.paginationOpts.cursor !== null || !value) continue;
-    store.setQuery(api.conversations.page, args, { ...value, page: [{
-      _id: (SENDING + sent.requestId) as Id<"ticketMessages">, _creationTime: Date.now(), role: "customer", body: sent.body.trim(), media: [],
+    const at = Date.now();
+    // Newest first, as the server gives them.
+    const rest = (sent.more ?? []).map((body, index) => ({
+      _id: `${SENDING}${sent.requestId}:${index + 2}` as Id<"ticketMessages">, _creationTime: at, role: "customer" as const, body: body.trim(), media: [],
+    })).reverse();
+    store.setQuery(api.conversations.page, args, { ...value, page: [...rest, {
+      _id: (SENDING + sent.requestId) as Id<"ticketMessages">, _creationTime: at, role: "customer", body: sent.body.trim(), media: [],
       ...(quoted ? { inReplyTo: quoted._id, quote: { id: quoted._id, role: quoted.role, body: quoted.body, ...(quoted.link ? { link: quoted.link } : {}), ...(quoted.media.length ? { hasMedia: true } : {}) } } : {}),
       ...(sent.link?.kind === "external" ? { link: sent.link } : {}),
     }, ...value.page] });

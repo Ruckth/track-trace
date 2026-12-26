@@ -27,6 +27,7 @@ import { isCustomerPath } from "./workspace-plan";
 import { loadCustomerEntry, loadStaffEntry, preloadAfterSignInForm } from "./workspace-preload";
 import { customerWorkspaceSearch, parseWorkspaceSearch, staffWorkspaceSearch, stringifyWorkspaceSearch } from "./workspace-search";
 import { clearAnswerDrafts } from "@/features/questions/answer-drafts";
+import { forgetReplies } from "@/lib/kept-words";
 
 export type RouterContext = { auth: AuthState };
 
@@ -141,7 +142,7 @@ function CustomerJoin() {
   const { auth } = customerJoinRoute.useRouteContext();
   const { signOut } = useSessionActions();
   return <CustomerJoinPage initialUsername={username} invitation={currentInvitation()} signedInAs={auth.status === "signed-in" ? auth.viewer.kind : null}
-    onSignOut={() => { clearAnswerDrafts(); return signOut(); }}
+    onSignOut={() => { clearAnswerDrafts(); forgetReplies(); return signOut(); }}
     onExistingAccount={value => void navigate({ to: APP_PATHS.customerLogin, state: { customerUsername: value } })}
     onDone={projectKey => navigate({ to: APP_PATHS.customerHome, search: { project: projectKey } })} />;
 }

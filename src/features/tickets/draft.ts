@@ -87,6 +87,13 @@ export class DisposableTicketDraft {
   private canEdit() { return !this.disposed && !this.controller && !this.retry && this.state.stage !== "confirmed"; }
   setTitle = (title: string) => { if (this.canEdit()) this.change({ title }); };
   setDescription = (description: string) => { if (this.canEdit()) this.change({ description }); };
+  /** Words kept from before a reload. With the id of a try that had no answer yet, sending again is that same request. */
+  restore = (description: string, requestId?: string) => {
+    if (!this.canEdit()) return;
+    if (!requestId) { this.change({ description }); return; }
+    this.retry = { draft: { title: "", description, idempotencyKey: requestId, items: [], annotations: [] }, mediaEnabled: false };
+    this.change({ description, idempotencyKey: requestId, retryLocked: true });
+  };
   setRoutingClassification = (routingClassification: TicketDraft["routingClassification"]) => {
     if (this.canEdit()) this.change({ routingClassification });
   };

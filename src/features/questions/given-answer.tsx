@@ -8,6 +8,7 @@ import { localizeError, useI18n } from "@/lib/i18n";
 import { useSendMessage } from "@/features/tickets/adapters/conversation";
 import { changeAnswer, type AnswerGiven } from "./answers-given";
 import { fill, useQuestionCopy } from "./question-copy";
+import { MAX_REPLY_LENGTH } from "../../../shared/reply-text";
 import { YesNoButtons } from "./turn-row";
 
 /** The answer in place of the buttons. Change brings them back and sends nothing until the other one is chosen. */
@@ -58,7 +59,7 @@ export function NotFixedNote({ answer }: { answer: AnswerGiven }) {
 
   if (answer.note) return <p role="status" className="px-1 pb-2 text-xs text-muted-foreground [overflow-wrap:anywhere] sm:px-3">{fill(copy.noteSent, { x: answer.note })}</p>;
   return <form className="flex items-center gap-1.5 px-1 pb-2 sm:px-3" onSubmit={event => { void submit(event); }}>
-    <Input aria-label={copy.howIsItNow} placeholder={copy.howIsItNow} maxLength={2000} value={text} readOnly={busy} onChange={event => setText(event.target.value)} />
+    <Input aria-label={copy.howIsItNow} placeholder={copy.howIsItNow} maxLength={MAX_REPLY_LENGTH} value={text} readOnly={busy} onChange={event => setText(event.target.value)} />
     <Button type="submit" variant="outline" busy={busy} aria-disabled={!text.trim() || undefined}>{copy.send}</Button>
   </form>;
 }
