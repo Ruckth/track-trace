@@ -55,6 +55,9 @@ export async function signRequest(secret: string, { method, path, sha256 = EMPTY
   };
 }
 
+/** R2 compares what arrives with the signed hash. Only this problem is final; any other may be tried again. */
+export const isOtherContent = (error: unknown) => error instanceof Error && /checksum/i.test(error.message);
+
 /** Checks who sent a request and when. The caller still compares the body with the returned hash. */
 export async function checkRequest(secret: string, request: Request, now = Date.now()): Promise<{ sha256: string } | null> {
   const at = request.headers.get(SIGNED_HEADERS.at) ?? "", sha256 = request.headers.get(SIGNED_HEADERS.sha256) ?? "";

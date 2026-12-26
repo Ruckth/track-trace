@@ -14,6 +14,7 @@
     "dev:convex": "node scripts/convex-local.mjs dev",
     "build": "tsc -b && vite build",
     "build:live": "TICKET_LIVE_BUILD=true vite build && tsc -b",
+    "deploy:app": "pnpm build:live && wrangler deploy --config workers/app/wrangler.jsonc",
     "preview": "vite preview",
     "preview:local": "node scripts/preview/control.mjs",
     "identity:restore": "tsx scripts/identity-restore.ts",

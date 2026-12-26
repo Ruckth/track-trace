@@ -22,7 +22,8 @@ signatures and asks Convex.
 2. The sender makes the photo smaller (at most 1920 × 1080) and a small picture of it
    (short side 160 px, a few KB).
 3. Both go straight to the Worker. It looks at the bytes: a file that is not what its grant
-   says is refused. A name is written once and never changed.
+   says is refused. It checks the structure of a picture and the start of a video, and does
+   not decode them. A name is written once and never changed.
 4. The answer is a **receipt**, which only the Worker can make. Creating the Ticket or the
    reply with it attaches the file.
 
@@ -33,11 +34,13 @@ signatures and asks Convex.
 | `POST /u/{key}/pieces`, `PUT …/pieces/{n}`, `POST …/finish` | A longer video, 8 MiB at a time |
 | `GET /u/{key}` | The receipt again, after a lost answer |
 
-An upload lives 60 minutes. One person can have 40 unused uploads an hour.
+A long video has one upload, written down beside it as `upload`, so a second one can never
+replace what people have seen. An upload lives 60 minutes. One person can have 40 unused
+uploads and 1 GiB an hour.
 
 ## Looking
 
-`/m/{session}/{ticket}/{key}/{file or small}/{signature}` is made by Convex for one signed-in
+`/m/{session}.{ticket}.{signature}/{key}/{file or small}` is made by Convex for one signed-in
 person and one Ticket. It has no end time, so the browser can keep the photo for 7 days.
 
 | Moment | What happens |
@@ -61,7 +64,7 @@ never leaves a file nobody knows about.
 
 A mutation cannot reach R2, so files are removed by jobs, in lists of names (`DELETE /files`,
 signed). They wait for `MEDIA_CLEANUP_ENABLED=true`. Until then everything stays. Pieces of an
-unfinished video are removed by R2 after 7 days.
+unfinished video are removed by a rule of the bucket after a day.
 
 ## Settings and code
 
@@ -98,11 +101,12 @@ The account also holds buckets of other live projects. Touch only names that sta
 nothing.
 
 ```bash
-VITE_CONVEX_URL=https://<deployment>.convex.cloud pnpm build:live
-pnpm exec wrangler deploy --config workers/app/wrangler.jsonc --var CONVEX_SITE_URL:https://<deployment>.convex.site
+VITE_CONVEX_URL=https://<deployment>.convex.cloud pnpm deploy:app --var CONVEX_SITE_URL:https://<deployment>.convex.site
 pnpm exec wrangler secret put MEDIA_FILES_SECRET --config workers/app/wrangler.jsonc
+pnpm exec wrangler r2 bucket lifecycle add track-trace-media-dev unfinished-pieces --abort-multipart-days 1
 ```
 
-For the live app add `--env production` to both `wrangler` commands. `pnpm build:live` stops
-when the backend does not answer or a privacy notice address is missing. Deploy Convex first:
+For the live app add `--env production` to the first two and use its own bucket. `pnpm deploy:app`
+makes a new build first and stops when the backend does not answer or a privacy notice address
+is missing. Never deploy a `dist` that something else made: checks and tests write there too. Deploy Convex first:
 an older Convex does not know the questions the Worker asks.

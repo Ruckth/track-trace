@@ -1,11 +1,12 @@
 // The app Worker is the only door to the photos and videos of Tickets. These
 // checks run it in Cloudflare's own engine.
 import assert from "node:assert/strict";
+import { request as httpRequest } from "node:http";
 import test, { after, before } from "node:test";
 import sharp from "sharp";
 import { deleteMedia, newLineFile, storeLineFile } from "../convex/domain/media_files";
 import { GRANT_HEADER, makeGrant, mediaAddress, PIECE_BYTES, readGrant, readMediaAddress, receiptMatches, smallAddress, SMALL_PIXELS } from "../shared/media-pass";
-import { signRequest } from "../shared/signing";
+import { isOtherContent, signRequest } from "../shared/signing";
 import { sha256Hex } from "../shared/ticket-pages";
 import { MEDIA_SECRET, newMediaKey, startAppWorker } from "./app-worker-host";
 
@@ -67,8 +68,10 @@ test("the small picture stands in lists; without one the photo stands for itself
   assert.deepEqual(await bytesOf(await fetch(smallAddress(await open(key)))), small);
   const alone = await store(photo);
   assert.deepEqual(await bytesOf(await fetch(smallAddress(await open(alone.key)))), photo);
+  const head = await fetch(smallAddress(await open(alone.key)), { method: "HEAD" });
+  assert.deepEqual([head.status, head.headers.get("content-length")], [200, String(photo.length)]);
   const clip = await store(video(1_000), "video/mp4");
-  assert.equal((await fetch(smallAddress(await open(clip.key)))).status, 404, "a video is not a picture");
+  for (const method of ["GET", "HEAD"]) assert.equal((await fetch(smallAddress(await open(clip.key)), { method })).status, 404, "a video is not a picture");
 });
 
 test("a changed address, another person and another Ticket get nothing", async () => {
@@ -188,6 +191,42 @@ test("a long video arrives in pieces, and one lost piece is sent again", async (
   assert.deepEqual(await sha256Hex(await bytesOf(await fetch(await open(key)))), await sha256Hex(clip));
   assert.equal((await post(`finish${query}`, JSON.stringify(etags))).status, 200, "a lost answer can be asked for again");
   assert.equal((await post("pieces")).status, 200, "nothing starts over a stored file");
+});
+
+test("a video has one upload, so another one can never take its place", async () => {
+  const { key, headers } = await granted(PIECE_BYTES + 10, "video/mp4");
+  const start = async () => (await (await fetch(`${host.url}/u/${key}/pieces`, { method: "POST", headers })).json() as { upload: string }).upload;
+  const uploads = [...await Promise.all([start(), start(), start()]), await start()];
+  assert.equal(new Set(uploads).size, 1);
+  assert.ok(uploads[0]);
+  // A short video goes in one piece only.
+  const short = await granted(PIECE_BYTES, "video/mp4");
+  assert.equal((await fetch(`${host.url}/u/${short.key}/pieces`, { method: "POST", headers: short.headers })).status, 400);
+  // The note about the upload is nobody's to open.
+  assert.equal((await fetch((await open(key)).replace(/file$/, "upload"))).status, 404);
+});
+
+test("a file whose last bytes are held back until its grant ended is not stored", async () => {
+  const bytes = video(5_000), { key, headers } = await granted(bytes.length, "video/mp4", newMediaKey(), Math.floor(Date.now() / 1000) + 2);
+  const status = await new Promise<number>((resolve, reject) => {
+    const request = httpRequest(`${host.url}/u/${key}`, { method: "PUT", headers: { ...headers, "content-length": bytes.length } }, response => { response.resume(); resolve(response.statusCode!); });
+    request.on("error", reject);
+    request.write(bytes.subarray(0, 100));
+    setTimeout(() => request.end(bytes.subarray(100)), 2_500);
+  });
+  assert.equal(status, 400);
+  assert.ok(!(await host.names()).some(name => name.includes(key)));
+});
+
+test("no receipt for a stored file that is not the video it should be", async () => {
+  const { key, headers } = await granted(64, "video/mp4");
+  await host.bucket.put(`media/${key}/file`, new Uint8Array(64).fill(65) as never);
+  assert.equal((await fetch(`${host.url}/u/${key}`, { headers })).status, 422);
+});
+
+test("only other content than what was signed is a final no", () => {
+  assert.equal(isOtherContent(new Error("put: The SHA-256 checksum you specified did not match what we received. (10037)")), true);
+  assert.equal(isOtherContent(new Error("put: We encountered an internal error. Please try again. (10001)")), false);
 });
 
 test("pieces that are not a video leave nothing behind", async () => {

@@ -5,7 +5,7 @@
  * pages and knows nothing about Tickets. See docs/page-files.md.
  */
 import { PAGE_FOLDER, pageViewPath, readPass, WORK_FOLDER, type PageView } from "../../shared/page-pass";
-import { checkRequest, signRequest } from "../../shared/signing";
+import { checkRequest, isOtherContent, signRequest } from "../../shared/signing";
 import { encodePagePath, isPageHtml, normalizePagePath, PAGE_SOURCE, pageSecurityHeaders, sha256Hex, SPOT_STYLE, TEMPLATE_SANDBOX } from "../../shared/ticket-pages";
 
 /** The few things we use of Cloudflare's R2 binding. */
@@ -123,7 +123,7 @@ async function keep(request: Request, url: URL, env: PageWorkerEnv) {
   // R2 compares the content with the signed hash and stores nothing when they differ.
   try { await env.PAGES.put(name, request.body, { sha256: signed.sha256, httpMetadata: { contentType } }); } catch (error) {
     console.error("page file not stored", error instanceof Error ? error.message : error);
-    return refuse(422);
+    return refuse(isOtherContent(error) ? 422 : 503);
   }
   return refuse(201);
 }

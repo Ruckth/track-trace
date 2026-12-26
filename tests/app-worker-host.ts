@@ -37,7 +37,7 @@ export async function startAppWorker({ rememberSeconds = 60 } = {}) {
   const url = (await worker.ready).origin;
   const bucket = await worker.getR2Bucket("MEDIA");
   return {
-    url, convex, size: bundle.outputFiles[0].contents.length,
+    url, convex, bucket, size: bundle.outputFiles[0].contents.length,
     names: async () => (await bucket.list()).objects.map(object => object.key).sort(),
     stop: async () => { await worker.dispose(); server.closeAllConnections(); server.close(); },
   };

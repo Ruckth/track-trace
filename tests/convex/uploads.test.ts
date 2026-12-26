@@ -221,6 +221,16 @@ test("retrying an upload near its deadline gives it the full time again", async 
   expect(await create(retried)).toBeTruthy();
 });
 
+test("unused uploads of one person may take 1 GiB an hour together", async () => {
+  const { intent } = await fixture();
+  const videos = [0, 1, 2].map(index => ({ name: `clip-${index}.mp4`, size: 64 * 1024 * 1024, type: "video/mp4" }));
+  const start = (index: number) => intent(`large-media-request-${index}`, undefined, videos);
+  for (let index = 0; index < 5; index++) await start(index);
+  await expect(start(5)).rejects.toThrow("TOO_MANY_UPLOADS");
+  // Trying one of them again is not a new one.
+  expect((await start(4)).resumed).toBe(true);
+});
+
 test("one person may start 40 uploads an hour without using them; attached ones do not count", async () => {
   const { intent, create, cancel, bob, staff } = await fixture();
   const name = (index: number) => `capped-media-request-${index}`;

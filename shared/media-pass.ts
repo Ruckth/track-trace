@@ -15,7 +15,9 @@ import { fromBase64Url, SIGNATURE, sign, signatureMatches, toBase64Url } from ".
 export const MEDIA_KEY = /^[0-9a-f]{32}$/;
 /** The photo or video itself, and the small picture that stands for it in lists. */
 export type MediaSize = "file" | "small";
-export const mediaObject = (key: string, size: MediaSize) => `media/${key}/${size}`;
+/** What is kept under one name. `upload` is a note about a video that arrives in pieces; nobody can open it. */
+export const MEDIA_PARTS = ["file", "small", "upload"] as const;
+export const mediaObject = (key: string, size: typeof MEDIA_PARTS[number]) => `media/${key}/${size}`;
 
 /** A screenshot from LINE. Convex sends it, and nobody else is ever told its name. */
 export const LINE_FILE = /^line\/[0-9a-f]{32}$/;

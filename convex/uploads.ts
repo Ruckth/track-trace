@@ -11,7 +11,7 @@ import { fullAddress, grantFor, newMediaKey, receiptFor } from "./domain/media_f
 /** Time to send everything. A phone on a slow line needs most of it for a long video. */
 const INTENT_TTL_MS = 60 * 60 * 1000;
 /** Uploads one person may start in an hour without using them. Files cost space until they are cleaned up. */
-const MAX_UNUSED_PER_HOUR = 40;
+const MAX_UNUSED_PER_HOUR = 40, MAX_UNUSED_BYTES_PER_HOUR = 1024 ** 3;
 
 function makeSecret() {
   const bytes = new Uint8Array(24);
@@ -66,7 +66,9 @@ export const createUploadIntent = actorMutation({
 
     const recent = await ctx.db.query("uploadIntents").withIndex("by_actor", q => q.eq("actorRole", actor.role).eq("actorCustomerId", actor.customerId)
       .eq("actorStaffId", actor.staffId).gt("createdAt", now - 60 * 60 * 1000)).order("desc").take(200);
-    if (recent.filter(intent => intent.status !== "attached").length >= MAX_UNUSED_PER_HOUR) throw new Error("TOO_MANY_UPLOADS");
+    const unused = recent.filter(intent => intent.status !== "attached");
+    const bytes = [args, ...unused].flatMap(({ files }) => files).reduce((sum, file) => sum + file.size, 0);
+    if (unused.length >= MAX_UNUSED_PER_HOUR || bytes > MAX_UNUSED_BYTES_PER_HOUR) throw new Error("TOO_MANY_UPLOADS");
 
     const files = args.files.map(({ name, size, type }) => ({ key: newMediaKey(), name, size, type }));
     const intentId = await ctx.db.insert("uploadIntents", {

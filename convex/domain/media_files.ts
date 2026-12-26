@@ -29,7 +29,7 @@ export const receiptIsGood = (key: string, receipt: string) => receiptMatches(ho
 /**
  * The files of a Ticket with their addresses for one signed-in person. The
  * address is a path on the app's own host and does not change while they are
- * signed in. The Worker asks `media:mayRead` whether it still opens.
+ * signed in. The Worker asks `media_views:mayRead` whether it still opens.
  */
 export async function withAddresses<File extends MediaFile>(files: readonly File[], session: Id<"sessionAdmissions">, ticket: Id<"tickets">) {
   const found = mediaFilesHost();
