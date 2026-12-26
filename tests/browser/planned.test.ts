@@ -8,6 +8,7 @@ import { after } from "node:test";
 import type { BrowserContextOptions, Page } from "playwright";
 import { api, internal } from "../../convex/_generated/api";
 import { staffCopy } from "../../src/lib/staff-copy";
+import { inboxCopy } from "../../src/features/tickets/inbox-copy";
 import { ticketHistoryCopy } from "../../src/lib/ticket-history-copy";
 import type { Language } from "../../src/lib/language";
 import { addDays, bangkokDay, dayName, shortDay } from "../../shared/planned-day";
@@ -120,7 +121,7 @@ async function flow(size: "computer" | "phone" | "small-th", language: Language,
 
 async function reminders(size: "computer" | "phone" | "small-th", language: Language, device?: Device) {
   const staff = await open(await browsers.get(), "staff", language, undefined, device);
-  const words = staffCopy[language], { page } = staff;
+  const words = inboxCopy[language], { page } = staff;
   const admin = localIdentityAdmin();
   const today = bangkokDay(Date.now());
   const tickets = [];
@@ -132,7 +133,7 @@ async function reminders(size: "computer" | "phone" | "small-th", language: Lang
       if (kind === "due_today") await convex.mutation(api.tickets.updatePlannedFor, { token: staff.token, id: ticket.id, plannedFor: today, expectedVersion: (await ticket.read()).version });
       assert.equal(await admin(internal.line_local.nudge, { ticketId: ticket.id, kind, ...(kind === "due_today" ? { day: today } : {}) }), true);
     }
-    const why = { asked_when: words.nudgeAskedWhen, quiet: words.nudgeQuiet, due_today: words.nudgeDueToday };
+    const why = { asked_when: words.askedWhen, quiet: words.quiet, due_today: words.dueToday };
     await page.goto(`${baseURL}/staff?project=POS&view=queue`);
     const inbox = page.getByRole("button", { name: new RegExp(`^${copy(language, "ticketInbox")}`) });
     await inbox.click();

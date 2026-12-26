@@ -178,12 +178,14 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const busy = useMemo(() => new Set([...moves.busy, ...restoring]), [moves.busy, restoring]);
   // The signed-in staff viewer and active Project list already gate routing navigation.
   // The routing panel and assignment editor subscribe to the full settings when used.
+  // The notice that a reminder in the inbox opened the LINE page for.
+  const [lateNotice, setLateNotice] = useState<string>();
   const routing = useRoutingSettings(tool === "routing" ? project?._id : undefined);
   const mayCloseRouting = useRef<() => Promise<boolean>>(null);
   // The T3 tool is a route, so the signed kit's settingsUrl opens it directly.
   const openTool = (next: ProjectTool) => {
     if (next === "t3") onT3Settings?.(true);
-    else if (next === "line") onLineSettings?.(true);
+    else if (next === "line") { setLateNotice(undefined); onLineSettings?.(true); }
     else if (next === "health") nav.setHealth(true);
     else setTool(next);
   };
@@ -384,7 +386,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     }}>{t("queueSkip")}</a>
     <div className={single ? "mx-auto max-w-4xl max-sm:px-3" : "mx-auto max-w-[100rem] px-3 sm:px-5 xl:px-7"}>
       <div className={single ? "hidden" : "contents"}>
-      <StaffWorkspaceNavigation shop={<ShopChip onOpen={() => onShop?.(true)} />} inbox={project && <TicketInbox key={project._id} projectId={project._id} projectKey={project.key} openTicket={onSelect} />} projects={projects} current={project} archived={showArchived} hideOnPhone={split}
+      <StaffWorkspaceNavigation shop={<ShopChip onOpen={() => onShop?.(true)} />} inbox={project && <TicketInbox key={project._id} projectId={project._id} projectKey={project.key} openTicket={onSelect} openNotice={id => { setLateNotice(id); onLineSettings?.(true); }} />} projects={projects} current={project} archived={showArchived} hideOnPhone={split}
         search={exactProject && <div className="flex min-w-0 items-center gap-1">
           <TicketSearchInput className="min-w-0 flex-1" label={staffCopy.searchLabel(project.key)} value={searchInput} onChange={typeSearch} onClear={clearSearch} />
           <SavedSearchMenu key={project._id} staffId={viewer.staffId} projectId={project._id} projectKey={project.key} query={searchInput} archived={showArchived} onRestore={saved => {
@@ -493,7 +495,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     </Dialog>}
     {lineEnabled && lineSettings && project && <Dialog open onOpenChange={() => onLineSettings?.(false)} title="LINE" mobileFullScreen>
       <Suspense fallback={toolLoading}>
-        <LineSettings key={project._id} project={project} selected={lineSettings.bot} owner={viewer.role === "owner"}
+        <LineSettings key={project._id} project={project} selected={lineSettings.bot} notice={lateNotice} owner={viewer.role === "owner"}
           onSelect={bot => onLineSettings?.(true, bot)} />
       </Suspense>
     </Dialog>}

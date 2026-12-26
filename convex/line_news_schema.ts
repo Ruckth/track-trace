@@ -23,6 +23,8 @@ export const lineNewsTables = {
   // One request to LINE. A retry sends exactly these messages again under the same key.
   lineDeliveries: defineTable({
     ...enrollment, botId: v.id("lineBots"), projectId: v.id("projects"), ticketIds: v.array(v.id("tickets")),
+    // News for many groups: which group's line of which notice this is.
+    noticeChatId: v.optional(v.id("lineNoticeChats")),
     // JSON, erased once the request is settled.
     messages: v.optional(v.string()),
     // It answers something said or tapped in the chat, so it is no news from the team.

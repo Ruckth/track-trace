@@ -1,0 +1,89 @@
+import { useEffect, useState } from "react";
+import { BellOff, Settings2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Choice } from "@/components/ui/choice";
+import { Disclosure } from "@/components/ui/disclosure";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Loading } from "@/components/ui/loading";
+import { TicketList, TicketRow } from "@/components/ticket-row";
+import { localizeError, useI18n } from "@/lib/i18n";
+import { formatRelativeTime } from "@/lib/relative-time";
+import { useMinute } from "@/lib/use-minute";
+import { formatTicketNumber } from "../../../shared/ticket-numbers";
+import { useStaffQuestionCopy } from "@/features/questions/staff-question-copy";
+import { bangkokClockTime, dayName } from "../../../shared/planned-day";
+import { useInboxCopy } from "./inbox-copy";
+import { inboxTickets, type InboxTicket } from "./inbox-tickets";
+import type { InboxProps } from "./ticket-inbox";
+import { useStaffInbox } from "./adapters/inbox";
+
+type Item = ReturnType<typeof useStaffInbox>["items"]["results"][number];
+
+/** What the inbox shows once it is open. It loads then, so the first screen does not wait for it. */
+export function InboxItems({ projectId, projectKey, openTicket, openNotice, onClose }: InboxProps & { onClose: () => void }) {
+  const { items, settings, setPreference, markRead } = useStaffInbox(projectId);
+  const { t, language } = useI18n();
+  const copy = useStaffQuestionCopy();
+  const nudgeCopy = useInboxCopy();
+  const now = useMinute();
+  const [saving, setSaving] = useState(false);
+  const tickets = inboxTickets(items.results);
+  const { status, loadMore } = items;
+  const canLoadMore = status === "CanLoadMore";
+  const loadingMore = status === "LoadingMore";
+  // A page can hold only items this person may no longer see; what they can see comes after it.
+  const searching = !tickets.length && status !== "Exhausted";
+  useEffect(() => { if (searching && canLoadMore) loadMore(50); }, [searching, canLoadMore, loadMore]);
+  const nudge = (item: Item) => item.kind === "news_late" ? nudgeCopy.newsLate(bangkokClockTime(item.nextAt!)) : item.kind === "quiet" ? nudgeCopy.quiet : item.kind === "asked_when" ? nudgeCopy.askedWhen
+    : item.kind === "due_today" ? nudgeCopy.dueToday : nudgeCopy.dueTomorrow(dayName(item.day!, language));
+  const reason = (item: Item) => item.category === "nudge" ? nudge(item) : t(item.category === "intake" ? "inboxNew" : item.category === "assignment" ? "inboxAssigned"
+    : item.event === "answers" ? "inboxAnswered" : item.event === "fixed" ? "inboxConfirmedFixed"
+    : item.event === "not_fixed" ? "inboxNotFixed" : "inboxNewReply");
+
+  function open({ newest, reasons }: InboxTicket<Item>) {
+    onClose();
+    if (newest.noticeId) openNotice(newest.noticeId);
+    // A quiet Ticket is opened to write in it.
+    else openTicket(newest.ticketId!, reasons.some(item => item.kind === "quiet") ? "reply" : undefined);
+    // Reading the items is not worth waiting for: one that fails simply stays unread.
+    Promise.all(reasons.map(item => markRead({ id: item.id }))).then(opened => {
+      if (!opened.includes(true)) toast.info(t("inboxUnavailable"));
+    }, () => undefined);
+  }
+
+  return <div className="grid gap-4">
+    <section aria-label={t("inboxUpdates")} tabIndex={0} className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-h-[min(28rem,50dvh)] sm:overflow-auto sm:overscroll-contain">
+      {searching ? <Loading rows={3} />
+        : tickets.length ? <TicketList>{tickets.map(ticket => {
+          const { newest, unread, reasons } = ticket;
+          const about = newest.ticketId ?? newest.noticeId!;
+          const reference = newest.number === undefined ? "LINE" : formatTicketNumber(newest.number, projectKey);
+          const why = [...new Set(reasons.map(reason))].join(" · ");
+          return <li key={about}>
+            <TicketRow<string> id={about} statusLabel={why} title={newest.title} emphasis={unread.length > 0} reference={reference}
+              label={[reference, newest.title, why, unread.length > 0 && t("inboxUnread")].filter(Boolean).join(" · ")}
+              trailing={<span className="flex h-5 items-center gap-1.5 text-xs text-muted-foreground">
+                <time dateTime={new Date(newest.date).toISOString()} title={new Date(newest.date).toLocaleString(language)}>{formatRelativeTime(newest.date, now, language)}</time>
+                {unread.length > 0 && <span className="size-2 rounded-full bg-primary" aria-hidden />}
+              </span>}
+              onSelect={() => open(ticket)} />
+          </li>;
+        })}</TicketList> : <EmptyState icon={BellOff} title={t("emptyInbox")} />}
+      {!searching && (canLoadMore || loadingMore) && <div className="pt-2">
+        <Button busy={loadingMore} variant="outline" onClick={() => {
+          if (canLoadMore) loadMore(20);
+        }}>{loadingMore ? t("syncing") : t("inboxMore")}</Button>
+      </div>}
+    </section>
+    <Disclosure className="border-t" icon={<Settings2 aria-hidden />} title={t("inboxSettings")}>
+      {(["intake", "assignment", "reply", "nudge"] as const).map(category => <Choice key={category} disabled={!settings || saving} checked={settings?.[category] ?? false}
+        onChange={async event => {
+          setSaving(true);
+          try { await setPreference({ projectId, category, enabled: event.target.checked }); }
+          catch (error) { toast.error(localizeError(error, t)); }
+          setSaving(false);
+        }}>{category === "nudge" ? nudgeCopy.setting : category === "reply" ? copy.replySetting : t(category === "intake" ? "inboxIntake" : "inboxAssignments")}</Choice>)}
+    </Disclosure>
+  </div>;
+}

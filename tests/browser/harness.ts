@@ -28,10 +28,40 @@ function client(token?: string) {
   return result;
 }
 export const convex = {
-  query: <F extends FunctionReference<"query">>(ref: F, { token, ...args }: WithToken<F>) => client(token).query(ref, args as FunctionArgs<F>),
-  mutation: <F extends FunctionReference<"mutation">>(ref: F, { token, ...args }: WithToken<F>) => client(token).mutation(ref, args as FunctionArgs<F>),
-  action: <F extends FunctionReference<"action">>(ref: F, { token, ...args }: WithToken<F>) => client(token).action(ref, args as FunctionArgs<F>),
+  query: async <F extends FunctionReference<"query">>(ref: F, { token, ...args }: WithToken<F>) => await client(await fresh(token)).query(ref, args as FunctionArgs<F>),
+  mutation: async <F extends FunctionReference<"mutation">>(ref: F, { token, ...args }: WithToken<F>) => await client(await fresh(token)).mutation(ref, args as FunctionArgs<F>),
+  action: async <F extends FunctionReference<"action">>(ref: F, { token, ...args }: WithToken<F>) => await client(await fresh(token)).action(ref, args as FunctionArgs<F>),
 };
+const people = [{ email: "owner@local.test" }, { username: "alice" }, { username: "bob" }] as const;
+/** Whose sign-in a token of `seed` is, also after it was replaced. */
+const owners = new Map<string, number>();
+const renewing = new Map<number, Promise<void>>();
+/**
+ * The library keeps the 100 newest sessions of a person, and a full suite opens more pages than that.
+ * So each test file signs in for itself. Such a token lives for a minute, so one that is nearly over is replaced.
+ */
+async function renew(at: number) {
+  const result = await client().mutation(api.auth.signInLocalFixture, people[at]);
+  if (result.status !== "complete") throw new Error(`fixture sign-in failed: ${JSON.stringify(result)}`);
+  const token = result.tokens.accessToken;
+  redact(token);
+  owners.set(token, at);
+  seed.sessions[at] = token;
+}
+const expiresAt = (token: string) => (JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()) as { exp: number }).exp * 1000;
+/** A token of `seed` that still works for a while, for whoever the given one belongs to. Any other token comes back as it is. */
+export async function fresh<T extends string | undefined>(token: T) {
+  const at = token === undefined ? undefined : owners.get(token);
+  if (at === undefined) return token;
+  if (expiresAt(seed.sessions[at]) < Date.now() + 30_000) {
+    if (!renewing.has(at)) renewing.set(at, renew(at).finally(() => renewing.delete(at)));
+    await renewing.get(at);
+  }
+  return seed.sessions[at];
+}
+for (const at of people.keys()) await renew(at);
+/** A new fixture session for one page. */
+const signIn = (who: { email: string } | { username: string }) => client().mutation(api.auth.signInLocalFixture, who);
 /**
  * `page check` and `pnpm speed:customer` keep a sample Project on a backend where they ran.
  * These tests count Projects, so its customer leaves it; the next run invites them again.
@@ -121,10 +151,10 @@ export async function open(browser: Browser, role: "staff" | "customer", languag
   let uploads = 0;
   await context.route(isUpload, async route => { uploads++; await route.abort(); });
   const signedIn = role === "staff"
-    ? await convex.mutation(api.auth.signInLocalFixture, { email: staffEmail })
+    ? await signIn({ email: staffEmail })
     // Password-free fixture session: the pinned component allows five password
     // verifications per minute per account, which a whole suite would exceed.
-    : await convex.mutation(api.auth.signInLocalFixture, { username: "alice" });
+    : await signIn({ username: "alice" });
   if (signedIn.status !== "complete") throw new Error(`fixture sign-in failed: ${JSON.stringify(signedIn)}`);
   const credentials = { token: signedIn.tokens.accessToken, refreshToken: signedIn.tokens.refreshToken };
   redact(credentials.token);
