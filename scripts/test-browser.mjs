@@ -96,7 +96,7 @@ try {
   if (flag !== "false") throw new StageError(`MEDIA_CLEANUP_ENABLED must be "false" on the local backend, found "${flag}"`);
   // Local-only identity: the test provider stands in for Google, and the local
   // identity sender records codes instead of sending them.
-  for (const [key, value] of Object.entries({ ...FIXTURE_ENV, TICKET_APP_ORIGINS: localAppOrigins(), LINE_AI_ENABLED: "true", ...localPageFiles() })) {
+  for (const [key, value] of Object.entries({ ...FIXTURE_ENV, TICKET_APP_ORIGINS: localAppOrigins(), LINE_AI_ENABLED: "true", LINE_TALK_ENABLED: "true", ...localPageFiles() })) {
     await stage(`fixture-env-${key.toLowerCase().replaceAll("_", "-")}`, ["env", "set", key, value]);
   }
   // The LINE fixture bot is sealed with this key, so one that is already set stays.

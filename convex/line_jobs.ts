@@ -2,9 +2,11 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { admittedLineProject } from "./domain/line";
+import { lineTalkOn } from "./domain/line_news";
 import { createLine } from "./adapters/line";
 import { internalJobAction, internalJobMutation } from "./functions";
 import { openLineSecret } from "./line_crypto";
+import { lineTexts } from "../shared/line-messages";
 
 const id = { eventId: v.id("lineInboundEvents") };
 const lease = { ...id, leaseId: v.string() };
@@ -154,7 +156,8 @@ export const process = internalJobAction({
         pictureUrl: group?.pictureUrl ?? user?.pictureUrl, memberCount: count?.count,
       });
       if (reply && payload.replyToken && Date.now() - event.createdAt < 60_000) {
-        const text = bot.locale === "th" ? "ขอบคุณที่เพิ่มบอท ทีมงานจะอนุมัติกลุ่มนี้เร็ว ๆ นี้"
+        const text = lineTalkOn() ? lineTexts[bot.locale].hello
+          : bot.locale === "th" ? "ขอบคุณที่เพิ่มบอท ทีมงานจะอนุมัติกลุ่มนี้เร็ว ๆ นี้"
           : "Thanks for adding this bot. Staff will approve this group soon.";
         await line.reply(payload.replyToken, text).catch(() => {});
       }

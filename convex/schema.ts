@@ -3,6 +3,7 @@ import { lineAiTables } from "./line_ai_provider_schema";
 import { lineAiReviewTables } from "./line_ai_review_schema";
 import { lineCaptureMediaTables } from "./line_capture_media_schema";
 import { lineCaptureTables } from "./line_capture_schema";
+import { lineNewsTables } from "./line_news_schema";
 
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
@@ -162,6 +163,7 @@ export default defineSchema({
   ...lineAiReviewTables,
   ...lineCaptureTables,
   ...lineCaptureMediaTables,
+  ...lineNewsTables,
   ...askTables,
 
   imageChunks: defineTable({ bytes: v.bytes() }),
@@ -369,8 +371,8 @@ export default defineSchema({
     staffId: v.optional(v.id("staff")),
     customerId: v.optional(v.id("customers")),
     generation: v.number(),
-    // "key" rows belong to a Ticket key: `authSessionId` is not a session, so no browser can use one.
-    method: v.union(v.literal("google"), v.literal("password"), v.literal("clerk"), v.literal("key")),
+    // "key" rows belong to a Ticket key and "line" rows to somebody in a LINE chat: `authSessionId` is not a session, so no browser can use one.
+    method: v.union(v.literal("google"), v.literal("password"), v.literal("clerk"), v.literal("key"), v.literal("line")),
     // Named pilot epoch the session was admitted under; absent outside a pilot.
     pilotEpoch: v.optional(v.string()),
     createdAt: v.number(),

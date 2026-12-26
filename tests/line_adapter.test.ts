@@ -53,3 +53,26 @@ test("LINE content uses its dedicated host and rejects an oversized stream", asy
   const expired = createLine("test-token", async () => new Response(null, { status: 410 }));
   await assert.rejects(() => expired.getContent("expired"), /LINE_CONTENT_EXPIRED/);
 });
+
+test("an answer uses the reply token, and names and the monthly count come from LINE", async () => {
+  const calls: [string, unknown][] = [];
+  const line = createLine("test-token", async (url, options) => {
+    const path = new URL(String(url)).pathname.replace("/v2/bot/", "");
+    calls.push([path, options?.body && JSON.parse(String(options.body))]);
+    assert.equal(new Headers(options?.headers).has("X-Line-Retry-Key"), false);
+    if (path === "message/reply") return Response.json({ message: "Invalid reply token" }, { status: 400 });
+    if (path === "message/quota") return Response.json({ type: "limited", value: 300 });
+    if (path === "message/quota/consumption") return Response.json({ totalUsage: 41 });
+    return Response.json({ displayName: "Som" });
+  });
+  const messages = [{ type: "text" as const, text: "Saved" }];
+  assert.equal(await line.replyMessages("used-token", messages), "rejected");
+  assert.deepEqual(await line.quota(), { limit: 300, used: 41 });
+  for (const kind of ["group", "room", "user"] as const) assert.equal((await line.member(kind, "chat/id", "user/id")).displayName, "Som");
+  assert.deepEqual(calls, [
+    ["message/reply", { replyToken: "used-token", messages }], ["message/quota", undefined], ["message/quota/consumption", undefined],
+    ["group/chat%2Fid/member/user%2Fid", undefined], ["room/chat%2Fid/member/user%2Fid", undefined], ["profile/user%2Fid", undefined],
+  ]);
+  const unlimited = createLine("test-token", async url => Response.json(String(url).endsWith("/quota") ? { type: "none" } : { totalUsage: 5 }));
+  assert.deepEqual(await unlimited.quota(), { used: 5 });
+});

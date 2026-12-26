@@ -152,6 +152,7 @@ export const advance = internalJobMutation({
       const customerInbox = await ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const staffInbox = await ctx.db.query("staffInbox").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const lineReplies = await ctx.db.query("lineAiReplies").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
+      const lineNews = await ctx.db.query("lineNews").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const stepPlans = await ctx.db.query("ticketStepPlans").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const stepParts = await ctx.db.query("ticketParts").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const stepEvents = await ctx.db.query("ticketStepEvents").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
@@ -162,7 +163,7 @@ export const advance = internalJobMutation({
       // Question sets can each be large, so they and their answers go in smaller batches.
       const questionSets = await ctx.db.query("questionSets").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(ASK_CONTENT_BATCH);
       const questionAnswers = await ctx.db.query("questionAnswers").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(ASK_CONTENT_BATCH);
-      const batches = [events, annotations, messages, assignments, suggestions, customerInbox, staffInbox, lineReplies, stepPlans, stepParts, stepLinks, stepEvents, pageViews, asks];
+      const batches = [events, annotations, messages, assignments, suggestions, customerInbox, staffInbox, lineReplies, lineNews, stepPlans, stepParts, stepLinks, stepEvents, pageViews, asks];
       for (const row of [...questionSets, ...questionAnswers]) await ctx.db.delete(row._id);
       for (const row of batches.flat()) await ctx.db.delete(row._id);
       // Keep caller-scoped request IDs reserved while clearing every result and Ticket reference.

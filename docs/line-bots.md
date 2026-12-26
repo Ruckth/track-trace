@@ -8,6 +8,31 @@ In LINE Developers Console, enable **Use webhook**, **Webhook redelivery** and *
 
 A Project can connect multiple bots, each of which can join multiple chats. LINE allows one Official Account in each group or room at a time. [LINE group chats](https://developers.line.biz/en/docs/messaging-api/group-chats/#add-bot-group-chat)
 
+## News in the chat
+
+With `LINE_TALK_ENABLED=true` the bot tells an approved chat what happens to the Tickets that came from it, and people there can answer. It uses no AI. The flag is off by default: until then nothing is queued, sent or answered. The code is in `convex/domain/line_news.ts` (what is queued), `line_compose.ts` (what is said), `line_talk.ts` (taps and requests) and `convex/line_news.ts` (sending); every word and button is in `shared/line-messages.ts`.
+
+| What happens | What the chat gets |
+| --- | --- |
+| Work starts, or goes on after waiting | “We’re on it” |
+| A staff reply | The words. Files and pages are links into the app, which asks for a sign-in |
+| A question with one choice | The question with a button for each answer and “Not sure” |
+| Any other question set | Its title and a link into the app |
+| The Ticket is resolved | “We fixed this. Does it work now?” with two buttons, or “Fixed” when nobody is asked |
+| Somebody tags the bot and writes “status” or “สถานะ”, or nothing | What is open, and up to four questions that wait |
+
+- A Ticket has at most one chat: the one it was created from. Linking a LINE message to an existing Ticket connects them only when the Ticket and the chat have the same owner. A restricted or archived Ticket, and one that belongs to somebody else, is never mentioned.
+- **Send news to this group** is a switch on each chat, under **Approve chat** and **Edit**. Without a Ticket owner the chat gets only the status. Switched off, the bot still answers taps and requests.
+- A status waits two minutes, so changes that follow each other are one message and an Undo sends nothing. From 21:00 to 8:00 in Bangkok it waits for the morning. Replies and questions go after 20 seconds, also at night.
+- A tap runs the same operation as in the app, for the chat’s Ticket owner. The person has a `sessionAdmissions` row of their own (`method: "line"`), which cannot sign in, so staff see **LINE · name** on the answer and in **History**. The chat can change its own answer. An answer given in the app stands. The LINE user ID is kept sealed only until the name is known.
+- An answer to a tap or a request uses LINE’s free reply token. If LINE refuses the token, the same words go as a push. A push that got no answer is tried again after 30 seconds and 5 minutes under the same retry key; an answer is never sent twice.
+- LINE counts one push once for every person in the chat. **LINE messages this month** on the bot shows the count, and warns from 80 percent. The Ticket shows **Also goes to LINE** under the reply box, and says so when the last message may not have arrived.
+- Queued news and deliveries go after 30 days, taps after 7. The words of a delivery are erased as soon as LINE has answered.
+
+From 1 February 2027, reply tokens in Thailand need a registration through a LINE agency partner. Without it LINE refuses them, and answers then count as pushes.
+
+To try it locally, set `LINE_TALK_ENABLED` to `true` with `pnpm convex:local env set`, approve the fixture chat, and connect a Ticket with `pnpm convex:local run line_local:link '{"ticketId":"..."}'`. The fixture bot takes every message without sending it. `tests/convex/line_talk.test.ts` plays whole conversations.
+
 ## LINE Ticket assistant
 
 The assistant is off by default. It requires a legacy or disposable deployment, `LINE_AI_ENABLED=true`, and the existing `LINE_SECRETS_KEY`. The named-account pilot keeps it unavailable. Use a test LINE channel and synthetic messages for verification.
