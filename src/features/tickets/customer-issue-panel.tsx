@@ -1,5 +1,6 @@
 import { ArrowLeft } from "lucide-react";
-import { useEffect, useEffectEvent, useId, useRef, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import type { Id } from "@convex/_generated/dataModel";
 import type { MediaViewerHandle } from "@/components/media-viewer";
 import { Button, IconButton } from "@/components/ui/button";
@@ -52,28 +53,43 @@ export function CustomerIssuePanel(props: CustomerIssueProps & { onArchiveReques
   const arrive = useEffectEvent(() => { if (!section && !focusReply) panel.current?.focus({ preventScroll: true }); });
   useEffect(() => { if (ticketId) arrive(); }, [ticketId]);
 
+  /** The issue somebody looks for a word in, and the place of its field. */
+  const [findIn, setFindIn] = useState<string>();
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+
   /** A note that is not saved yet is asked about first. */
   const leave = (action: () => void) => viewer.current ? viewer.current.requestClose(action) : action();
   const close = () => leave(props.onClose);
   if (!ticketId) return null;
   const asked = ticket === null ? parseTicketReference(ticketId) : null;
   const covered = Boolean(ticket && section);
-  return <section id="customer-ticket-detail" data-chat tabIndex={-1} ref={panel} aria-label={ticket ? undefined : t("ticket")} aria-labelledby={ticket ? heading : undefined}
+  const finding = findIn === ticketId;
+  // At once, so the keyboard of a phone opens with the tap.
+  const find = ticket && ticket.lifecycle === "active" && ticket.hasCustomerOwner ? () => flushSync(() => setFindIn(ticketId)) : undefined;
+  function endFind() {
+    flushSync(() => setFindIn(undefined));
+    const buttons = panel.current?.querySelectorAll<HTMLElement>("[data-issue-find], [data-issue-details]");
+    [...buttons ?? []].find(button => button.getClientRects().length)?.focus({ preventScroll: true });
+  }
+  return <section id="customer-ticket-detail" data-chat tabIndex={-1} ref={panel} aria-label={ticket ? finding ? ticket.title : undefined : t("ticket")} aria-labelledby={ticket && !finding ? heading : undefined}
     onKeyDown={event => {
       if (event.key !== "Escape" || event.defaultPrevented || (event.target as Element).closest("[role=dialog], [role=alertdialog]")) return;
       event.stopPropagation();
-      close();
+      if (finding) endFind();
+      else close();
     }}
     className="z-20 flex min-w-0 flex-col bg-background outline-none [overflow-wrap:anywhere] max-lg:fixed max-lg:inset-x-0 max-lg:top-[var(--visible-top,0px)] max-lg:h-[var(--visible-height,100dvh)] lg:sticky lg:top-[calc(var(--button)+.8125rem)] lg:h-[calc(100dvh-var(--button)-.8125rem)] lg:border-s">
-    <nav aria-label={t("ticket")} inert={covered} className="flex min-h-[calc(var(--control)+.5rem)] shrink-0 items-center gap-1 border-b px-1 pt-[env(safe-area-inset-top)] sm:px-2 lg:ps-4">
+    <nav aria-label={t("ticket")} inert={covered && !finding} className="flex min-h-[calc(var(--control)+.5rem)] shrink-0 items-center gap-1 border-b px-1 pt-[env(safe-area-inset-top)] sm:px-2 lg:ps-4">
+      {finding ? <div ref={setSlot} className="flex min-w-0 flex-1 items-center gap-1" /> : <>
       {/* On a computer the list stands beside it, so this shows only for the keyboard. */}
       <IconButton className="lg:sr-only lg:focus-visible:not-sr-only" onClick={close} label={t("detailBack")}><ArrowLeft /></IconButton>
-      {ticket && <IssueBar ticket={ticket} heading={heading} onOpenSection={props.onOpenSection}
+      {ticket && <IssueBar ticket={ticket} heading={heading} onFind={find} onOpenSection={props.onOpenSection}
         fallback={<h2 id={heading} className="min-w-0 flex-1 truncate text-sm font-semibold">{ticket.title}</h2>} />}
+      </>}
     </nav>
     {ticket ? <>
       <TicketListNotice key={`notice-${ticketId}`} className="shrink-0 border-b px-3 py-1 sm:px-4" inResults={props.inResults} archived={ticket.lifecycle === "archived"} />
-      <CustomerIssue key={ticket._id} {...props} ticket={ticket} covered={covered} heading={heading} onCloseSection={() => leave(props.onCloseSection)}
+      <CustomerIssue key={ticket._id} {...props} ticket={ticket} covered={covered} heading={heading} finding={finding && slot ? { slot, onClose: endFind } : undefined} onFind={find} onCloseSection={() => leave(props.onCloseSection)}
         onViewerChange={handle => { viewer.current = handle; }} onArchive={() => new Promise<void>(done => leave(() => { void props.onArchiveRequest(ticket).finally(done); }))}
         fallback={<div className="flex-1 px-3 pt-3"><Loading rows={3} /></div>} />
       {props.overlay}

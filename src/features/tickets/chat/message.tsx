@@ -29,12 +29,14 @@ export type MessageActions = {
 };
 
 /** One bubble with who, when and what can be done with it. Customers and staff use the same one. */
-export function Message({ item, mine, actions, chosen, onChoose, justSent, opening }: {
+export function Message({ item, mine, actions, chosen, onChoose, justSent, found, opening }: {
   item: Extract<ChatItem, { kind: "message" }>; mine: Side; actions: MessageActions;
   /** On a phone a tap shows the actions. */
   chosen: boolean; onChoose: () => void;
   /** The reader's newest message, sent while this page was open. */
   justSent: boolean;
+  /** Where the word stands that somebody looks for. */
+  found: boolean;
   /** What stands in the first bubble, instead of a message. */
   opening?: ReactNode;
 }) {
@@ -57,7 +59,7 @@ export function Message({ item, mine, actions, chosen, onChoose, justSent, openi
       <div data-slot="bubble" {...slide} onClick={event => {
         if (!(event.target as Element).closest("a, button") && window.getSelection()?.isCollapsed !== false) onChoose();
       }} className={cn("min-w-0 max-w-[min(100%_-_5.5rem,28.75rem)] touch-pan-y touch-pinch-zoom space-y-1.5 rounded-2xl border px-3 py-1.5 text-sm leading-relaxed computer:max-w-[min(100%_-_16rem,28.75rem)]",
-        own ? "rounded-ee-md border-primary/60" : "rounded-ss-md")}>
+        own ? "rounded-ee-md border-primary/60" : "rounded-ss-md", found && "outline outline-2 outline-primary")}>
         {message ? <Content message={message} mine={mine} actions={actions} onReply={reply} /> : opening}
       </div>
       {last && !entry.open && <span className="flex h-5 shrink-0 items-center gap-0.5 text-xs text-muted-foreground">
@@ -81,16 +83,20 @@ export function Message({ item, mine, actions, chosen, onChoose, justSent, openi
   </li>;
 }
 
+/** The words of a message that can be found and copied. */
+export const wordsOf = ({ ask, link, body }: TicketMessage) => !ask ? body
+  // A plan and its questions are one thing in one message.
+  : link?.kind === "page" && link.template !== undefined && ask.state !== "withdrawn" && body !== ask.title ? body : "";
+
 function Content({ message, mine, actions, onReply }: { message: TicketMessage; mine: Side; actions: MessageActions; onReply?: () => void }) {
   const { t, language } = useI18n();
-  const { quote, evidence, ask, link, body, media, inReplyTo } = message;
+  const { quote, evidence, ask, link, media, inReplyTo } = message;
   const quoteText = quote && [
     t(quote.role === mine && mine === "customer" ? "threadYou" : quote.role === "staff" ? "threadTeam" : "threadCustomer"),
     quote.link?.kind === "page" ? pageName(quote.link.title, language) : quote.body || quote.link?.url || (quote.hasMedia && t("feedAttachmentReply")),
   ].filter(Boolean).join(" · ");
-  // A plan and its questions are one thing in one message.
   const planShown = ask !== undefined && link?.kind === "page" && link.template !== undefined;
-  const words = planShown ? ask.state !== "withdrawn" && body !== ask.title && body : !ask && body;
+  const words = wordsOf(message);
   return <>
     {quoteText && (actions.onJump && inReplyTo && actions.canJump?.(inReplyTo) !== false
       ? <button type="button" onClick={() => actions.onJump!(inReplyTo)} className={cn(quoteStyle, quoteButton)}><span className="line-clamp-2">{quoteText}</span></button>

@@ -13,7 +13,6 @@ import type { Id } from "@convex/_generated/dataModel";
 import { ChevronDown, ChevronRight, KeyRound, LogOut, PenLine, Plus, UserRound } from "lucide-react";
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useWorkspaceTicket } from "./adapter";
-import { useMarkRead } from "@/features/questions/adapters/customer-asks";
 import { StatusPreference } from "@/features/questions/status-preference";
 import { CustomerHome } from "./customer-home";
 import { CustomerTicketDialog, preloadCustomerTicket } from "./customer-ticket-dialog";
@@ -49,8 +48,6 @@ export function CustomerPortal({ viewer, onLogout }: {
   const workspaceTicket = useWorkspaceTicket(matchesProject ? ticket : null, projectId);
   const selected = projects === undefined || matchesProject ? workspaceTicket : null;
   const selectedId = selected?._id ?? null;
-  // Answering a question shows none of the replies, so those stay unread.
-  useMarkRead(projectId, navigation.ask ? null : selectedId);
   const [replyTo, setReplyTo] = useState<Id<"tickets">>();
   const [visible, setVisible] = useState<{ projectId?: Id<"projects">; ids?: Id<"tickets">[] }>({});
   const setVisibleIds = useCallback((ids: Id<"tickets">[] | undefined) => setVisible({ projectId, ids }), [projectId]);

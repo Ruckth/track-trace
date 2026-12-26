@@ -39,8 +39,9 @@ type CustomerAlert = { kind: "ask" | "reminder"; askId: Id<"customerAsks"> } /**
 
 /**
  * A new question, staff message or reminder. The status preference does not
- * apply. Unread `reply` items for one Ticket collapse into the newest. The LINE
- * chat the Ticket came from hears of it as well.
+ * apply. Unread `reply` items for one Ticket collapse into the newest, which
+ * keeps when the first of them was written. The LINE chat the Ticket came from
+ * hears of it as well.
  */
 export async function recordCustomerAlert(ctx: MutationCtx, ticket: Doc<"tickets">, alert: CustomerAlert) {
   if (!ticket.ownerCustomerId) return;
@@ -51,16 +52,20 @@ export async function recordCustomerAlert(ctx: MutationCtx, ticket: Doc<"tickets
   ]);
   if (owner?.status !== "active" || !member) return;
   const project = await activeDeploymentProject(ctx, member.projectId);
+  let newFrom: number | undefined;
   if (alert.kind === "reply") {
+    newFrom = (await ctx.db.get(alert.messageId))!._creationTime;
     const recent = await ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").take(100);
     for (const item of recent) {
-      if (item.kind === "reply" && item.memberId === member._id && item.readAt === undefined) await ctx.db.delete(item._id);
+      if (item.kind !== "reply" || item.memberId !== member._id || item.readAt !== undefined) continue;
+      newFrom = Math.min(newFrom, item.newFrom ?? item._creationTime);
+      await ctx.db.delete(item._id);
     }
   }
   await ctx.db.insert("customerInbox", {
     memberId: member._id, customerId: member.customerId, projectId: member.projectId, ticketId: ticket._id,
     projectVisibilityVersion: project?.inboxVisibilityVersion ?? 0, visibilityVersion: ticket.inboxVisibilityVersion ?? 0,
-    restored: false, kind: alert.kind, ...("askId" in alert ? { askId: alert.askId } : {}), ...epochStamp(await inboxEpoch(ctx)),
+    restored: false, kind: alert.kind, ...("askId" in alert ? { askId: alert.askId } : {}), ...(newFrom === undefined ? {} : { newFrom }), ...epochStamp(await inboxEpoch(ctx)),
   });
 }
 

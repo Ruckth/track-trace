@@ -6,7 +6,9 @@ import { cn } from "@/lib/utils";
  * The reply area at the bottom of the chat: the open question, and the box. It is a normal last part of the column,
  * so it never lies over a message and stands right above the keyboard. Short notices keep clear of it.
  */
-export function ReplyDock({ bigger, onSmaller, children }: {
+export function ReplyDock({ away, bigger, onSmaller, children }: {
+  /** Gone for a moment, to leave its room to the messages. */
+  away: boolean;
   /** It takes the place of the messages. */
   bigger: boolean; onSmaller: () => void;
   children: (typing: boolean) => ReactNode;
@@ -20,7 +22,7 @@ export function ReplyDock({ bigger, onSmaller, children }: {
     observer.observe(element);
     return () => { observer.disconnect(); page.style.removeProperty("--dock-height"); };
   }, []);
-  return <div ref={dock} data-slot="reply-dock" className={cn("shrink-0 border-t px-2 sm:px-4", bigger && "flex min-h-0 flex-1 flex-col",
+  return <div ref={dock} hidden={away} data-slot="reply-dock" className={cn(!away && "shrink-0 border-t px-2 sm:px-4", bigger && "flex min-h-0 flex-1 flex-col",
     // Room for the home bar of an iPhone, which the keyboard covers.
     writing && !computer ? "pb-1.5" : "pb-[max(.5rem,env(safe-area-inset-bottom))]")}
     onFocus={event => setWriting(event.target instanceof HTMLTextAreaElement)} onBlur={() => setWriting(false)}

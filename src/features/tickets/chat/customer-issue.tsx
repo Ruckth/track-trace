@@ -1,4 +1,4 @@
-import { Archive, Images, Info, MessageCircleQuestion } from "lucide-react";
+import { Archive, Images, Info, MessageCircleQuestion, Search } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { DescriptionWithTags } from "@/components/annotation-notes";
 import { TicketStatusMark } from "@/components/ticket-status-mark";
@@ -7,6 +7,7 @@ import { Loading } from "@/components/ui/loading";
 import type { MediaViewerHandle } from "@/components/media-viewer";
 import { useNewestPage } from "@/features/pages/adapters/pages";
 import { PageAhead } from "@/features/pages/page-ahead";
+import { useReading } from "@/features/questions/adapters/customer-asks";
 import { useI18n } from "@/lib/i18n";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { fetchPhoto } from "@/lib/small-picture";
@@ -23,7 +24,7 @@ import { useTicketReplyDraft } from "../reply-draft";
 import { TicketAgreement } from "../ticket-agreement";
 import type { DetailSection } from "../use-workspace-navigation";
 import { useChatCopy } from "./chat-copy";
-import { CustomerChat } from "./customer-chat";
+import { CustomerChat, preloadFind } from "./customer-chat";
 import type { PhotoTarget } from "./issue-details";
 import type { AvailableMessageEvidence } from "./message-evidence";
 import { LinkedText, MessageText } from "./message-text";
@@ -32,13 +33,15 @@ const loadDetails = () => import("./issue-details");
 const IssueDetails = lazyWithPreload(() => loadDetails().then(module => module.IssueDetails));
 
 /** What the bar of an open issue says beside Back: the topic, how far it is, and the two ways to more. */
-export function IssueBar({ ticket, heading, onOpenSection }: { ticket: Ticket; heading: string; onOpenSection: (section: DetailSection) => void }) {
+export function IssueBar({ ticket, heading, onFind, onOpenSection }: { ticket: Ticket; heading: string; onFind?: () => void; onOpenSection: (section: DetailSection) => void }) {
   const copy = useChatCopy();
   return <>
     <div className="min-w-0 flex-1 py-1">
       <h2 id={heading} tabIndex={-1} className="truncate text-sm font-semibold leading-5 outline-none">{ticket.title}</h2>
       <IssueState ticket={ticket} />
     </div>
+    {/* A phone has room for two, so there it is in the details. */}
+    {onFind && <IconButton label={copy.find} className="finger:hidden" data-issue-find onClick={onFind}><Search aria-hidden /></IconButton>}
     {ticket.media.length > 0 && <IconButton label={copy.photos} onClick={() => onOpenSection("media")}><Images aria-hidden /></IconButton>}
     <IconButton label={copy.details} data-issue-details onClick={() => onOpenSection("details")}><Info aria-hidden /></IconButton>
   </>;
@@ -63,13 +66,17 @@ function IssueState({ ticket }: { ticket: Ticket }) {
 }
 
 /** An issue as its customer reads it: the chat, and over it the details. */
-export function CustomerIssue({ ticket, covered, heading, section, onOpenSection, onCloseSection, onOpenAsk, onOpenPage, focusReply, onReplyFocused, onViewerChange, onArchive }: Omit<CustomerIssueProps, "ticket" | "ticketId" | "onClose" | "inResults" | "overlay"> & {
+export function CustomerIssue({ ticket, covered, heading, section, finding, onFind, onOpenSection, onCloseSection, onOpenAsk, onOpenPage, focusReply, onReplyFocused, onViewerChange, onArchive }: Omit<CustomerIssueProps, "ticket" | "ticketId" | "onClose" | "inResults" | "overlay"> & {
   ticket: Ticket; covered: boolean; heading: string;
+  finding?: { slot: Element; onClose: () => void }; onFind?: () => void;
   onViewerChange: (handle: MediaViewerHandle | null) => void;
   onArchive: () => Promise<void>;
 }) {
   const { t, formatDate } = useI18n();
   const archived = ticket.lifecycle === "archived";
+  const chat = !archived && ticket.hasCustomerOwner;
+  const [atEnd, setAtEnd] = useState(false);
+  const reading = useReading(ticket, !covered && (atEnd || !chat));
   const annotations = (ticket.annotations ?? []).filter(isActiveAnnotation);
   // An archived issue opens no pages.
   const openPage = archived ? undefined : onOpenPage;
@@ -85,6 +92,7 @@ export function CustomerIssue({ ticket, covered, heading, section, onOpenSection
   useEffect(() => {
     let open = true;
     const details = IssueDetails.preload();
+    void preloadFind();
     if (firstType === undefined || firstUrl === undefined) return;
     void details.then(loadDetails).then(module => module.preloadPhotos()).then(() => { if (open) fetchPhoto({ type: firstType, url: firstUrl }); }, () => undefined);
     return () => { open = false; };
@@ -116,10 +124,9 @@ export function CustomerIssue({ ticket, covered, heading, section, onOpenSection
     {ticket.agreed && <TicketAgreement key={ticket._id} ticketId={ticket._id} reference={formatTicketNumber(ticket.ticketNumber, ticket.projectKey)} staff={false} canChange={!archived}
       returnFocus={() => document.getElementById(heading)} />}
   </>;
-  const chat = !archived && ticket.hasCustomerOwner;
   return <>
     <div ref={frame} inert={covered} className="relative flex min-h-0 flex-1 flex-col">
-      {chat ? <CustomerChat ticket={ticket} covered={covered} opening={opening} onOpenMedia={openMedia} onOpenPage={openPage} onOpenEvidence={openEvidence} onOpenAsk={onOpenAsk}
+      {chat ? <CustomerChat ticket={ticket} covered={covered} reading={reading} onSeen={setAtEnd} finding={finding} opening={opening} onOpenMedia={openMedia} onOpenPage={openPage} onOpenEvidence={openEvidence} onOpenAsk={onOpenAsk}
         onSeeChange={newest?.template === "result" ? () => openPage?.(newest.pageId) : undefined}
         focusReply={focusReply || quoted} onReplyFocused={() => { setQuoted(false); onReplyFocused?.(); }} />
         : <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3 sm:px-4">
@@ -129,7 +136,7 @@ export function CustomerIssue({ ticket, covered, heading, section, onOpenSection
           <Button type="button" variant="outline" onClick={() => onOpenSection(ticket.media.length ? "media" : "details")}>{t(ticket.media.length ? "detailMedia" : "detailHistory", { count: ticket.media.length })}</Button>
         </div>}
     </div>
-    {covered && <IssueDetails ticket={ticket} target={section === "media" ? target ?? { index: 0, nonce: 0 } : undefined} onClose={onCloseSection} onOpenPage={onOpenPage}
+    {covered && <IssueDetails ticket={ticket} target={section === "media" ? target ?? { index: 0, nonce: 0 } : undefined} onClose={onCloseSection} onOpenPage={onOpenPage} onFind={onFind && (() => { onFind(); onCloseSection(); })}
       onQuote={chat && ticket.status !== "done" && quoteUnlocked ? quote : undefined} onViewerChange={onViewerChange} onArchive={archived ? undefined : onArchive}
       returnFocus={() => frame.current?.parentElement?.querySelector<HTMLElement>("[data-issue-details]") ?? null}
       fallback={<div className="absolute inset-0 z-20 bg-background p-3"><Loading rows={2} /></div>} />}

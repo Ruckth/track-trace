@@ -1,4 +1,4 @@
-import { Archive, FileCode2, History, Images, Pencil, StickyNote } from "lucide-react";
+import { Archive, FileCode2, History, Images, Pencil, Search, StickyNote } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AnnotationList } from "@/components/annotation-notes";
 import { MediaThumbs } from "@/components/media-thumbs";
@@ -29,11 +29,11 @@ export const preloadPhotos = MediaViewer.preload;
 export type PhotoTarget = { index: number; note?: Annotation; nonce: number };
 
 /** Everything about an issue that is not said in its chat: the number, the topic, photos with their notes, pages and history. */
-export function IssueDetails({ ticket, target, onClose, onOpenPage, onQuote, onViewerChange, onArchive, returnFocus }: {
+export function IssueDetails({ ticket, target, onClose, onFind, onOpenPage, onQuote, onViewerChange, onArchive, returnFocus }: {
   ticket: Ticket;
   /** Opened for the photos. */
   target?: PhotoTarget;
-  onClose: () => void; onOpenPage?: (pageId: Id<"ticketPages">) => void;
+  onClose: () => void; onFind?: () => void; onOpenPage?: (pageId: Id<"ticketPages">) => void;
   onQuote?: (evidence: MessageEvidenceInput) => void;
   onViewerChange: (handle: MediaViewerHandle | null) => void;
   onArchive?: () => Promise<void>;
@@ -67,6 +67,7 @@ export function IssueDetails({ ticket, target, onClose, onOpenPage, onQuote, onV
     <div className="mx-auto max-w-2xl space-y-2.5">
       <div className="flex flex-wrap items-center gap-x-2">
         <TicketReferenceCopy reference={formatTicketNumber(ticket.ticketNumber, ticket.projectKey)} />
+        {onFind && <Button type="button" variant="ghost" className="px-2" onClick={onFind}><Search aria-hidden />{copy.find}</Button>}
         {archived && <span className="text-sm font-medium">{t("archivedOn", { date: formatDate(ticket.archivedAt ?? ticket.updatedAt) })}</span>}
       </div>
       {editing ? <DetailEdit item={ticket} staff={false} operations={operations} onClose={() => {

@@ -13,6 +13,8 @@ const en = {
   charactersLeft: (n: number) => n === 1 ? "1 character left" : `${n} characters left`,
   goesAs: (n: number) => `Goes as ${n} messages`,
   tooMany: (n: number) => n === 1 ? "1 character too many" : `${n.toLocaleString("en-US")} characters too many`,
+  find: "Find in this chat", findHint: "Word or number", older: "Older", newer: "Newer",
+  foundOf: (place: number, all: string) => `${place} of ${all}`, findNone: "None", stillLooking: "Still looking", lookFurther: "Look further back",
   folder: "This is a folder. Open it and drag the photos.",
   photosLost: (n: number) => n === 1 ? "1 file was not kept. Add it again." : `${n} files were not kept. Add them again.`,
 };
@@ -31,6 +33,8 @@ const th: ChatCopy = {
   charactersLeft: n => `เหลือ ${n} ตัวอักษร`,
   goesAs: n => `จะส่งเป็น ${n} ข้อความ`,
   tooMany: n => `เกิน ${n.toLocaleString("en-US")} ตัวอักษร`,
+  find: "ค้นหาในแชตนี้", findHint: "คำหรือตัวเลข", older: "เก่ากว่า", newer: "ใหม่กว่า",
+  foundOf: (place, all) => `${place} จาก ${all}`, findNone: "ไม่พบ", stillLooking: "กำลังค้นหา", lookFurther: "ค้นย้อนไปอีก",
   folder: "นี่คือโฟลเดอร์ กรุณาเปิดแล้วลากรูปมาวาง",
   photosLost: n => `ไฟล์ ${n} ไฟล์ไม่ได้เก็บไว้ กรุณาเพิ่มอีกครั้ง`,
 };

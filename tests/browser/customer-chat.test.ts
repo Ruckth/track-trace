@@ -419,3 +419,127 @@ test("customer: details lie over the chat, Back closes them first, and the chat 
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
+
+const unreadOf = async (id: Id<"tickets">) => (await convex.query(api.inbox.unread, { token: alice(), projectId: posProject })).find(item => item.ticketId === id);
+const newLine = (page: Page) => page.locator('[data-slot="chat-new"]');
+/** Where something stands in the chat, from 0 at its upper edge to 1 at its lower one. */
+const height = (page: Page, on: Locator) => on.evaluate(element => {
+  const edge = element.closest('[data-slot="chat-scroll"]')!.getBoundingClientRect();
+  return (element.getBoundingClientRect().top - edge.top) / edge.height;
+});
+
+test("customer: an issue opens at the first of its new messages, and they count as read once the last one was on the screen", async () => {
+  const id = await makeIssue("News");
+  await talk(id, 1, 26);
+  // What the customer says makes everything before it old.
+  await convex.mutation(api.inbox.markTicketRead, { token: alice(), ticketId: id });
+  await say(alice(), id, "What about today?");
+  const long = (name: string) => `${name}. ${"A few more words about the printer, so that this one is long. ".repeat(6)}`;
+  for (const name of ["News one", "News two", "News three", "News four"]) await say(staff(), id, long(name));
+  const first = await open(await browsers.get(), "customer", "en", undefined, phone);
+  try {
+    // From the list.
+    const { page } = first;
+    await page.goto(`${baseURL}/customer?project=POS`);
+    await page.locator(`[data-ticket-row="${id}"] button[data-ticket-id]`).first().tap();
+    await newLine(page).waitFor();
+    await settled(page);
+    const at = await height(page, newLine(page));
+    assert.ok(at > .25 && at < .35, `the "New" line stands at ${at}`);
+    await bubble(page, "What about today?").waitFor();
+    assert.equal(await newLine(page).evaluate(line => (line.nextElementSibling as HTMLElement).innerText.includes("News one")), true);
+    await page.waitForTimeout(500);
+    assert.equal((await unreadOf(id))?.kind, "reply", "the last one was not on the screen yet");
+    await press(page, names.newest).tap();
+    await page.waitForFunction(() => document.querySelector('[data-slot="chat-scroll"]')!.scrollTop === 0);
+    for (let tries = 0; await unreadOf(id); tries++) { assert.ok(tries < 50, "read"); await page.waitForTimeout(100); }
+    assert.equal(await newLine(page).count(), 1, "the line stays while the chat is open");
+    await page.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).tap();
+    await page.locator(`[data-ticket-row="${id}"] button[data-ticket-id]`).first().tap();
+    await page.locator("[data-message-id]").first().waitFor();
+    assert.equal(await newLine(page).count(), 0, "a second opening has nothing new");
+    // Something that comes while another tab is in front stays unread.
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await say(staff(), id, "Said behind another tab");
+    await bubble(page, "Said behind another tab").waitFor();
+    await page.waitForTimeout(500);
+    assert.ok(await unreadOf(id));
+    assert.deepEqual(first.errors, []);
+  } finally { await first.context.close(); }
+  // From a link, further back than the first page.
+  await convex.mutation(api.inbox.markTicketRead, { token: alice(), ticketId: id });
+  for (let index = 1; index <= 14; index++) await say(staff(), id, `Later ${index}. It has a few more words, so it takes two lines on a phone.`);
+  const { context, page, errors } = await openChat("customer", id, phone);
+  try {
+    await newLine(page).waitFor();
+    await settled(page);
+    const at = await height(page, newLine(page));
+    assert.ok(at > .25 && at < .35, `the "New" line stands at ${at}`);
+    assert.equal(await newLine(page).evaluate(line => (line.nextElementSibling as HTMLElement).innerText.includes("Later 1.")), true);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: a word is found in the first of 60 messages, also inside a Thai sentence, and the focus goes back to the button", async () => {
+  const id = await makeIssue("Find");
+  await say(alice(), id, `เครื่องพิมพ์ใบเสร็จที่เคาน์เตอร์หน้าร้านไม่ทำงาน ${"รายละเอียดเพิ่มเติม ".repeat(50)}ตรงมุมซ้ายล่าง`);
+  await talk(id, 2, 59);
+  await say(staff(), id, "Set it to 5 * (2 + 1) and see https://example.com/printer?a=1");
+  for (const device of [phone, {}]) {
+    const { context, page, errors } = await openChat("customer", id, device);
+    const field = page.getByRole("textbox", { name: chatCopy.en.find }), status = page.locator("#customer-ticket-detail > nav").getByRole("status");
+    const marks = page.locator("#customer-ticket-detail mark");
+    try {
+      if (device === phone) {
+        await press(page, names.details).tap();
+        await press(page, chatCopy.en.find).tap();
+        await page.locator('[data-slot="chat-layer"]').waitFor({ state: "detached" });
+      } else await press(page, chatCopy.en.find).click();
+      assert.equal(await focused(page), chatCopy.en.find, "the cursor is in the field");
+      assert.equal(await box(page).isVisible(), device !== phone, "on a phone the messages get the room");
+      await field.fill("เคาน์เตอร์");
+      await status.getByText(chatCopy.en.foundOf(1, "1"), { exact: true }).waitFor();
+      assert.deepEqual(await marks.allInnerTexts(), ["เคาน์เตอร์"]);
+      const at = await height(page, marks.first());
+      assert.ok(at > 0 && at < .9, `the word stands at ${at}`);
+      assert.equal(await page.evaluate(() => { const { backgroundColor, textDecorationLine } = getComputedStyle(document.querySelector("mark")!); return `${backgroundColor} ${textDecorationLine}`; }), "rgba(0, 0, 0, 0) underline");
+      // In the part of a long text that was folded.
+      await field.fill("ตรงมุมซ้าย");
+      await marks.filter({ hasText: "ตรงมุมซ้าย" }).waitFor();
+      await settled(page);
+      const deep = await height(page, marks.first());
+      assert.ok(deep > 0 && deep < .9, `the folded word stands at ${deep}`);
+      await expectAccessible(page, "find");
+      // Typed as it is, not as a pattern.
+      for (const text of ["5 * (2", "(", "*", "a=1"]) {
+        await field.fill(text);
+        await status.getByText(chatCopy.en.foundOf(1, "1"), { exact: true }).waitFor();
+        assert.deepEqual(await marks.allInnerTexts(), [text]);
+      }
+      await field.fill("not in here");
+      await status.getByText(chatCopy.en.findNone, { exact: true }).waitFor();
+      // The newest comes first, Enter goes back in time.
+      await field.fill("message 1");
+      await status.getByText(chatCopy.en.foundOf(1, "10"), { exact: true }).waitFor();
+      const row = page.locator("[data-message-id]").filter({ has: page.locator("mark") });
+      assert.equal(await row.count(), 10);
+      await field.press("Enter");
+      await status.getByText(chatCopy.en.foundOf(2, "10"), { exact: true }).waitFor();
+      await field.press("Shift+Enter");
+      await field.press("Shift+Enter");
+      await status.getByText(chatCopy.en.foundOf(10, "10"), { exact: true }).waitFor();
+      const oldest = await height(page, bubble(page, "Message 10."));
+      assert.ok(oldest > 0 && oldest < .9, `the oldest one stands at ${oldest}`);
+      assert.equal(await focused(page), chatCopy.en.find);
+      await field.press("Escape");
+      await field.waitFor({ state: "detached" });
+      assert.equal(await focused(page), device === phone ? names.details : chatCopy.en.find);
+      assert.equal(await marks.count(), 0);
+      assert.equal(await box(page).isVisible(), true);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
+});

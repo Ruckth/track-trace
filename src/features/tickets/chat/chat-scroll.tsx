@@ -1,10 +1,12 @@
 import { ArrowDown, CornerLeftDown } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Button } from "@/components/ui/button";
+import { Loading } from "@/components/ui/loading";
 import { useI18n } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 import type { useConversation } from "../adapters/conversation";
 import { useChatCopy } from "./chat-copy";
-import { isAway, keepPlace, markStuckDays, placeRow, readPlace, rememberedPlace, rememberPlace, type Place } from "./chat-place";
+import { isAway, keepPlace, markStuckDays, placeRow, readPlace, rememberedPlace, rememberPlace, showAt, type Place } from "./chat-place";
 import type { Entry, Side } from "./items";
 import type { useChatPages } from "./use-chat-pages";
 
@@ -13,20 +15,30 @@ const SHORT_JUMP = 60;
 /** How long a day name stays after scrolling. Older Safari does not say when scrolling ends. */
 const SCROLLED_MS = 900;
 const GLIDE_MS = 700;
+/** News further back than this opens at the oldest message that is loaded by then. */
+const MOST_FOR_NEWS = 90;
 
 export type ChatScrollHandle = {
   /** To the newest message, as after sending. */
   toEnd: () => void;
   /** To a message that may not be loaded yet. */
   jumpTo: (messageId: string) => Promise<void>;
+  /** To the word that was found in a message, and the focus stays where it is. */
+  showFound: (messageId: string) => void;
 };
 
 /**
- * The conversation in a box of its own that counts from its lower edge. It opens at the newest message, and
- * neither the keyboard nor a new, older or unfolded message moves what the reader looks at.
+ * The conversation in a box of its own that counts from its lower edge. It opens at the first new message, or at the
+ * newest, and neither the keyboard nor a new, older or unfolded message moves what the reader looks at.
  */
-export function ChatScroll({ ticketId, mine, entries, messages, pages, ref, children }: {
+export function ChatScroll({ ticketId, mine, newFrom, shown = true, onEnd, entries, messages, pages, ref, children }: {
   ticketId: string; mine: Side; entries: Entry[];
+  /** When the first message was written that the reader has not seen. */
+  newFrom?: number;
+  /** False while the bigger reply box stands in its place. */
+  shown?: boolean;
+  /** Whether the newest message is on the screen. */
+  onEnd?: (there: boolean) => void;
   messages: ReturnType<typeof useConversation>["messages"]; pages: ReturnType<typeof useChatPages>;
   ref?: Ref<ChatScrollHandle>; children: ReactNode;
 }) {
@@ -37,6 +49,8 @@ export function ChatScroll({ ticketId, mine, entries, messages, pages, ref, chil
   const gliding = useRef(0);
   const [away, setAway] = useState(false);
   const [back, setBack] = useState<{ place: Place }>();
+  // Out of sight until the first new message is loaded and in its place.
+  const [placed, setPlaced] = useState(newFrom === undefined);
   const { older, until } = pages;
 
   const sent = entries.filter(entry => !entry.open);
@@ -124,7 +138,7 @@ export function ChatScroll({ ticketId, mine, entries, messages, pages, ref, chil
     if (!element || !row) return;
     const from = element.scrollTop, before = place.current, edge = element.getBoundingClientRect(), at = row.getBoundingClientRect();
     if (at.top < edge.top || at.bottom > edge.bottom) {
-      element.scrollTop += at.top - edge.top - element.clientHeight * .3;
+      showAt(element, row);
       place.current = readPlace(element);
       setAway(isAway(element));
       if (Math.abs(element.scrollTop - from) > SHORT_JUMP) setBack({ place: before });
@@ -132,14 +146,39 @@ export function ChatScroll({ ticketId, mine, entries, messages, pages, ref, chil
     row.focus({ preventScroll: true });
     row.querySelector("[data-slot=bubble]")?.animate([{ outline: "2px solid hsl(var(--primary))" }, { outline: "2px solid transparent" }], { duration: 1500, easing: "ease-in" });
   }
-  useImperativeHandle(ref, () => ({ toEnd: () => toEnd(), jumpTo }));
+  function showFound(messageId: string) {
+    const element = box.current, row = element && placeRow(element, messageId);
+    if (!element || !row) return;
+    showAt(element, row.querySelector("mark") ?? row);
+    place.current = readPlace(element);
+    setAway(isAway(element));
+  }
+  useImperativeHandle(ref, () => ({ toEnd: () => toEnd(), jumpTo, showFound }));
 
-  // Opened again: at the same place, unless something was said since.
-  const open = useEffectEvent(() => {
-    const saved = rememberedPlace(ticketId, newest);
-    if (saved) void goTo(saved);
+  const open = useEffectEvent(async () => {
+    if (newFrom === undefined) {
+      // Opened again: at the same place, unless something was said since.
+      const saved = rememberedPlace(ticketId, newest);
+      if (saved) await goTo(saved);
+      return;
+    }
+    await until(results => results.length >= MOST_FOR_NEWS || results.some(message => message._creationTime < newFrom));
+    const element = box.current, line = element?.querySelector("[data-slot=chat-new]");
+    if (element && line) {
+      showAt(element, line);
+      place.current = element.scrollTop > -1 ? null : readPlace(element);
+      markStuckDays(element);
+      setAway(isAway(element));
+    }
+    setPlaced(true);
   });
-  useEffect(() => { open(); }, []);
+  useLayoutEffect(() => { void open(); }, []);
+
+  const there = placed && shown && !away;
+  useEffect(() => {
+    onEnd?.(there);
+    return () => onEnd?.(false);
+  }, [there, onEnd]);
 
   const says = news && news.at > openedAt && news.message ? `${t(news.role === "staff" ? "threadTeam" : "threadCustomer")}: ${news.message.ask?.title || news.message.body || t("feedAttachmentReply")}` : "";
 
@@ -147,7 +186,7 @@ export function ChatScroll({ ticketId, mine, entries, messages, pages, ref, chil
     <div ref={box} data-slot="chat-scroll" role="region" aria-label={t("ticketConversation")} tabIndex={0} onScroll={onScroll}
       // A folded text opens downwards, also at the very end.
       onClickCapture={event => { if ((event.target as Element).closest("[data-fold]")) place.current = readPlace(box.current!); }}
-      className="group/scroll flex min-h-0 flex-1 flex-col-reverse overflow-y-auto overflow-x-hidden overscroll-contain px-3 outline-none [overflow-anchor:none] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-4">
+      className={cn("group/scroll flex min-h-0 flex-1 flex-col-reverse overflow-y-auto overflow-x-hidden overscroll-contain px-3 outline-none [overflow-anchor:none] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-4", !placed && "invisible")}>
       <div ref={inner} className="min-w-0 shrink-0 pb-3">
         {(status === "CanLoadMore" || status === "LoadingMore") && <div className="flex justify-center pt-1">
           <Button type="button" size="sm" variant="ghost" className="text-muted-foreground" busy={status === "LoadingMore"} onClick={older}>{t("loadOlderMessages")}</Button>
@@ -155,7 +194,8 @@ export function ChatScroll({ ticketId, mine, entries, messages, pages, ref, chil
         {children}
       </div>
     </div>
-    {(away || back) && <div className="pointer-events-none absolute inset-x-0 bottom-2 z-10 flex justify-center px-3">
+    {!placed && <div className="absolute inset-0 px-3 pt-3"><Loading rows={3} /></div>}
+    {placed && (away || back) && <div className="pointer-events-none absolute inset-x-0 bottom-2 z-10 flex justify-center px-3">
       <Button type="button" size="sm" variant="outline" className="pointer-events-auto bg-background" onClick={() => {
         if (!back) { toEnd(true); return; }
         setBack(undefined);

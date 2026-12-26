@@ -17,6 +17,11 @@ export function readPlace(box: HTMLElement): Place {
   return null;
 }
 
+/** Puts something at 30% of the height, where the eye looks first, with what came before it still above. */
+export function showAt(box: HTMLElement, element: Element) {
+  box.scrollTop += element.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight * .3;
+}
+
 export const placeRow = (box: HTMLElement, id: string) => box.querySelector<HTMLElement>(`[data-place="${CSS.escape(id)}"]`);
 
 /** Puts the reader back after messages came, went or changed their height. False when that message is not on the page. */

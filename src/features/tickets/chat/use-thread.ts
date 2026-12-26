@@ -9,8 +9,10 @@ import { chatDays, type Entry, type Side } from "./items";
 import { progressLines } from "./progress";
 
 /** Everything a conversation shows and needs to answer in it. Staff and customers lay it out in their own way. */
-export function useThread({ ticket, role, textarea, replyWanted, onReplyFocused }: {
+export function useThread({ ticket, role, textarea, newFrom, replyWanted, onReplyFocused }: {
   ticket: Ticket; role: Side; textarea: RefObject<HTMLTextAreaElement | null>;
+  /** The "New" line stands above the first message of the other side from here on. */
+  newFrom?: number;
   /** Opened to answer: the cursor goes to the reply box once it is ready. */
   replyWanted?: boolean; onReplyFocused?: () => void;
 }) {
@@ -50,7 +52,7 @@ export function useThread({ ticket, role, textarea, replyWanted, onReplyFocused 
   const lines = progress && progressLines(progress, {
     since: complete ? 0 : messages.results.at(-1)?._creationTime, confirmed: ticket.status === "done" && ticket.customerCheck === "confirmed",
   });
-  const days = chatDays(entries, lines ?? [], { mine: role });
+  const days = chatDays(entries, lines ?? [], { mine: role, newFrom });
 
   const replyReady = Boolean(replyWanted) && !loading && (!hasQuestion || Boolean(question));
   const answerable = Boolean(currentAnswer);

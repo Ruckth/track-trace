@@ -1,9 +1,10 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, use, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { cutAt, WEB_ADDRESS } from "@/lib/cut-text";
 import { cn } from "@/lib/utils";
 import { normalizeTicketReplyUrl } from "../../../../shared/ticket-reply-link";
 import { useChatCopy } from "./chat-copy";
+import { FindWord, hasWord, splitAtWord } from "./find-word";
 
 /** Longer text is folded, unless little would be hidden. */
 const FOLD_FROM = 900;
@@ -40,17 +41,27 @@ export function textParts(text: string) {
 /** What a folded text shows. Undefined: all of it. */
 export const foldedText = (text: string) => text.length > FOLD_FROM ? `${text.slice(0, cutAt(text, FOLD_AT)).replace(/[\s.]+$/, "")}…` : undefined;
 
+/** The word that is looked for, underlined where it stands. */
+function Marked({ text }: { text: string }) {
+  const word = use(FindWord);
+  if (!word) return text;
+  return splitAtWord(text, word).map((part, index) => index % 2
+    ? <mark key={index} className="bg-transparent font-bold text-primary underline decoration-2 underline-offset-2">{part}</mark> : <Fragment key={index}>{part}</Fragment>);
+}
+
 export function LinkedText({ text }: { text: string }) {
   return textParts(text).map((part, index) => part.href
-    ? <a key={index} href={part.href} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2 [overflow-wrap:anywhere]">{part.text}</a>
-    : <Fragment key={index}>{part.text}</Fragment>);
+    ? <a key={index} href={part.href} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2 [overflow-wrap:anywhere]"><Marked text={part.text} /></a>
+    : <Marked key={index} text={part.text} />);
 }
 
 /** Text as it was typed, with its links. `render` draws the shown part another way, such as with numbered notes. */
 export function MessageText({ text, className, render }: { text: string; className?: string; render?: (text: string) => ReactNode }) {
   const copy = useChatCopy();
   const [open, setOpen] = useState(false);
-  const folded = open ? undefined : foldedText(text);
+  const word = use(FindWord);
+  // A word further down is not hidden from whoever looks for it.
+  const folded = open || (word && hasWord(text, word)) ? undefined : foldedText(text);
   const shown = folded ?? text;
   return <>
     {render ? render(shown) : <p className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", className)}><LinkedText text={shown} /></p>}

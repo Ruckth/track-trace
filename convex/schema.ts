@@ -231,6 +231,8 @@ export default defineSchema({
     askId: v.optional(v.id("customerAsks")), eventId: v.optional(v.id("ticketEvents")),
     projectVisibilityVersion: v.number(), visibilityVersion: v.number(), status: v.optional(ticketStatus),
     restored: v.boolean(), readAt: v.optional(v.number()),
+    /** When the first unread message this `reply` item stands for was written. Items from before 27 December 2026 have none. */
+    newFrom: v.optional(v.number()),
     pilotEpoch: v.optional(v.string()), preferenceGeneration: v.optional(v.number()),
   }).index("by_member", ["memberId"]).index("by_ticket", ["ticketId"])
     .index("by_member_read", ["memberId", "readAt"]),
