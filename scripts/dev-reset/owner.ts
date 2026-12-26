@@ -1,13 +1,16 @@
 import type { Snapshot } from "./snapshot";
 
-/** Only the rows written by the local bootstrap or the first Google sign-in and bootstrap. */
+/**
+ * Only the rows written by the local bootstrap or the first Clerk sign-in and bootstrap.
+ * Later sign-ins that nobody finished may be there too: they give no access and expire.
+ */
 export function hasBootstrappedOwner(snapshot: Snapshot, subject: string | undefined, local: boolean) {
   const tables = ["staff", "users", "identityAudit"];
-  const accountTable = "_components/authGoogle/accounts";
+  const accountTable = "_components/authClerk/accounts";
   const createdUserTable = "_components/auth/createdUserIds";
   const refreshTokenTable = "_components/auth/refreshTokens";
-  if (!local) tables.push(accountTable, createdUserTable, "googleFlows", "sessionAdmissions");
-  const allowed = local ? tables : [...tables, refreshTokenTable];
+  if (!local) tables.push(accountTable, createdUserTable, "sessionAdmissions");
+  const allowed = local ? tables : [...tables, "googleFlows", refreshTokenTable, "_components/authClerk/authorizationRequests", "_components/authClerk/tickets"];
   if (!subject || tables.some(table => snapshot[table]?.length !== 1)
     || Object.entries(snapshot).some(([table, rows]) => rows.length && !allowed.includes(table))) return false;
 
@@ -23,15 +26,16 @@ export function hasBootstrappedOwner(snapshot: Snapshot, subject: string | undef
 
   const [account] = snapshot[accountTable];
   const [createdUser] = snapshot[createdUserTable];
-  const [flow] = snapshot.googleFlows;
+  const flows = snapshot.googleFlows ?? [];
   const [admission] = snapshot.sessionAdmissions;
-  // Sign-out deletes the session immediately and schedules removal of its single, unused token.
+  // Sign-out deletes the session at once (a session row is refused above), keeps its
+  // admission as it was, and schedules removal of its single, unused token.
   const tokens = snapshot[refreshTokenTable] ?? [];
   return account.providerAccountId === subject && account.userId === user._id && createdUser.userId === user._id
-    && typeof flow.consumedAt === "number" && flow.pilotEpoch === undefined
-    && admission.userId === user._id && admission.principal === "pending" && admission.method === "google"
+    && flows.filter(flow => typeof flow.consumedAt === "number").length === 1 && flows.every(flow => flow.pilotEpoch === undefined)
+    && admission.userId === user._id && admission.principal === "pending" && admission.method === "clerk"
     && admission.generation === 0 && admission.staffId === undefined && admission.customerId === undefined
-    && typeof admission.revokedAt === "number" && admission.pilotEpoch === undefined
+    && admission.pilotEpoch === undefined
     && typeof admission.authSessionId === "string" && admission.authSessionId.length > 0
     && tokens.length <= 1 && tokens.every(token => token.sessionId === admission.authSessionId && token.state === "issued");
 }

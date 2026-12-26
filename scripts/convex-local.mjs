@@ -26,7 +26,7 @@ if (args.some(arg => /^--(reset-development|prod|deployment|deployment-name|env-
 if (!existsSync(ENV_FILE)) writeFileSync(ENV_FILE, `CONVEX_DEPLOYMENT=${LOCAL_DEPLOYMENT}\n`);
 const settings = existsSync(ENV_FILE) ? parse(readFileSync(ENV_FILE)) : {};
 const target = settings.CONVEX_DEPLOYMENT;
-if (![LOCAL_DEPLOYMENT, "anonymous:anonymous-track-ease-pos"].includes(target) || Object.keys(settings).some(key => key !== "CONVEX_DEPLOYMENT" && key.startsWith("CONVEX_"))) {
+if (target !== LOCAL_DEPLOYMENT || Object.keys(settings).some(key => key !== "CONVEX_DEPLOYMENT" && key.startsWith("CONVEX_"))) {
   console.error(`Refusing to run: ${ENV_FILE} must target ${LOCAL_DEPLOYMENT}, found ${target ?? "nothing"}.`);
   process.exit(4);
 }
@@ -34,10 +34,6 @@ if (existsSync(SAVED)) {
   console.error(`Refusing to run: ${SAVED} exists from an interrupted run. Restore it to .env.local first.`);
   process.exit(4);
 }
-
-// Migrate the previous wrapper's fixed identity only after validating the
-// entire local settings file and refusing another active wrapper.
-if (target !== LOCAL_DEPLOYMENT) writeFileSync(ENV_FILE, `CONVEX_DEPLOYMENT=${LOCAL_DEPLOYMENT}\n`);
 
 if (args.length === 0) args.push("dev", "--once", "--typecheck", "disable");
 // Pin the backend to this checkout's ports: if they are taken the CLI fails

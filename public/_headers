@@ -1,0 +1,6 @@
+# Read by Cloudflare when it serves the built app (workers/app). Every file under
+# /assets has its content in its name, so a browser may keep it for good.
+/*
+  X-Content-Type-Options: nosniff
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

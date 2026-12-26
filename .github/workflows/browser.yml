@@ -32,7 +32,6 @@ jobs:
       BROWSER_EVIDENCE_DIR: ${{ github.workspace }}/test-results/browser
       BROWSER_TRACE: "off"
       MEDIA_CLEANUP_ENABLED: "false"
-      UPLOADTHING_TOKEN: ""
     steps:
       - uses: actions/checkout@v4
         with:

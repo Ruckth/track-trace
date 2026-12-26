@@ -164,7 +164,7 @@ export const approve = staffMutation({
     const replyId = await ctx.db.insert("lineAiReplies", {
       draftId, projectId: project._id, botId: bot._id, chatId: chat._id,
       joinedAt: chat.joinedAt, chatRevision: chat.assistantRevision ?? 0, botRevision: bot.assistantRevision ?? 0,
-      connectionRevision: connection.revision, authorizationRevision: connection.authorizationRevision ?? 0,
+      connectionRevision: connection.revision, authorizationRevision: connection.authorizationRevision,
       projectVisibilityVersion: project.inboxVisibilityVersion ?? 0,
       ...(ticket && { ticketId: ticket._id, ticketNumber: number, ticketVisibilityVersion: ticket.inboxVisibilityVersion ?? 0 }),
       authorStaffId: staffId, text, retryKey: crypto.randomUUID(), decisionDigest,

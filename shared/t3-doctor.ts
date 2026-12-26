@@ -18,27 +18,6 @@ export const t3ProviderNames = { codex: "Codex", claude: "Claude" } as const;
 
 export type T3Provider = keyof typeof t3ProviderNames;
 
-export type T3Compatibility = {
-  id: string;
-  provider: T3Provider;
-  macOS: string;
-  architecture: "arm64" | "x86_64";
-  t3: string;
-  cli: string;
-  skill: string;
-  bootstrapSha256: string;
-  downloadUrl: string;
-};
-
-export type T3Release = {
-  id: string;
-  publicationUrl: string;
-  releaseOrigin: string;
-  gatewayOrigin: string;
-  deployment: string;
-  combinations: T3Compatibility[];
-};
-
 /** `change` also creates Tickets and replies to customers. */
 export type TicketKeyPermission = "read" | "change";
 

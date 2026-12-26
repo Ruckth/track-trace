@@ -1,5 +1,5 @@
 // Records and checks the 10 audited user flows (docs/ux/flow-audit.md). Run: pnpm ux:audit
-// Start pnpm dev with an empty UPLOADTHING_TOKEN; seed this checkout first.
+// Start pnpm dev; seed this checkout first.
 // AUDIT_CASES=F1,F3 or F1-phone-th,F3-desktop-en selects cases. AUDIT_OUTPUT
 // can point at a new round directory. AUDIT_TIMEOUT_MS is how long a step may take.
 // This runner writes only loopback fixtures.

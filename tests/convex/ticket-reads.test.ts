@@ -51,7 +51,7 @@ test("page size is bounded and the summary projection excludes heavy and private
   const { t, page, seed } = await fixture();
   await t.run(ctx => ctx.db.patch(seed.tickets[0], {
     description: "x".repeat(10_000), searchText: "x".repeat(10_000),
-    media: [{ key: "fake-private-key", name: "fixture.png", url: "https://fixture.invalid/image.png", size: 1, type: "image/png" }],
+    media: [{ key: "fake-private-key", name: "fixture.png", size: 1, type: "image/png" }],
     annotations: Array.from({ length: 25 }, (_, index) => ({ id: `${index}`, label: index, kind: "point" as const, mediaIndex: 0, x: 0, y: 0, text: "y".repeat(2000), createdAt: 1 })),
   }));
   for (const numItems of [0, -1, 51, 1.5]) await expect(page({ paginationOpts: { numItems, cursor: null } })).rejects.toThrow("INVALID_INPUT");
@@ -60,7 +60,7 @@ test("page size is bounded and the summary projection excludes heavy and private
   expect(row).toMatchObject({ excerpt: "x".repeat(120), mediaCount: 1, annotationCount: 25, openedByStaff: true });
   expect(Object.keys(row).sort()).toEqual(["_id", "annotationCount", "createdAt", "excerpt", "lifecycle", "mediaCount", "openedByStaff", "projectId", "projectKey", "status", "tagIds", "tags", "ticketNumber", "title", "updatedAt", "version"].sort());
   expect(JSON.stringify(row).length).toBeLessThan(800);
-  expect(JSON.stringify(result)).not.toMatch(/ownerCustomerId|actorCustomerId|sessionId|fake-private-key|fixture.invalid|annotations|searchText/);
+  expect(JSON.stringify(result)).not.toMatch(/ownerCustomerId|actorCustomerId|sessionId|fake-private-key|\/m\/|annotations|searchText/);
 });
 
 test("all five lanes paginate in descending Ticket order without duplicates and use independent totals", async () => {
@@ -200,7 +200,7 @@ test("URL Ticket read endpoints normalize untrusted string ids safely without cr
   // Populate real Ticket and annotation activity so non-empty reads and denial silence are both exercised.
   await t.run(async ctx => {
     await ctx.db.patch(ticketId, {
-      media: [{ key: "fake-read-hardening", name: "fixture.png", type: "image/png", size: 1, url: "https://fixture.invalid/image.png" }],
+      media: [{ key: "fake-read-hardening", name: "fixture.png", type: "image/png", size: 1 }],
     });
   });
   await t.mutation(api.annotations.addAnnotation, {
@@ -371,7 +371,7 @@ test("Ticket activity pages reach the 31st visible event and keep role provenanc
 test("note and Ticket cursors are independent and paired writes preserve a durable correlation", async () => {
   const { t, seed, staff, alice } = await fixture();
   const id = seed.tickets[1];
-  await t.run(ctx => ctx.db.patch(id, { media: [{ key: "fake", name: "receipt.png", type: "image/png", size: 1, url: "https://fixture.invalid/receipt.png" }] }));
+  await t.run(ctx => ctx.db.patch(id, { media: [{ key: "fake", name: "receipt.png", type: "image/png", size: 1 }] }));
   const note = await t.mutation(api.annotations.addAnnotation, {
     token: alice, id, expectedVersion: 0, mediaIndex: 0, kind: "point", x: .2, y: .4, text: "First note",
   });

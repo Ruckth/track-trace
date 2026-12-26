@@ -38,20 +38,6 @@ export const intakeMediaContentType = v.union(
   v.literal("image/png"),
 );
 
-export const intakeMediaSource = v.union(
-  v.literal("fixture"),
-  v.literal("line"),
-);
-
-export const intakeMediaWrite = v.object({
-  marker: v.string(),
-  sha256: v.string(),
-  size: v.number(),
-  contentType: intakeMediaContentType,
-  claimedAt: v.number(),
-  scannedTo: v.number(),
-});
-
 export const intakeMediaFields = {
   projectId: v.id("projects"),
   intakeId: v.optional(v.id("lineCaptureIntakes")),
@@ -66,24 +52,21 @@ export const intakeMediaFields = {
   intakeRevision: v.optional(v.number()),
   fileType: intakeMediaFileType,
   contentProvider: v.optional(v.union(v.literal("line"), v.literal("external"))),
-  source: intakeMediaSource,
   imageSetId: v.optional(v.string()),
   imageSetIndex: v.optional(v.number()),
   imageSetTotal: v.optional(v.number()),
   imageSetInvalid: v.optional(v.boolean()),
   state: intakeMediaState,
   warningCode: v.optional(intakeMediaWarningCode),
-  storageId: v.optional(v.id("_storage")),
+  // The file staff see, only while the state is `ready`: its name at Cloudflare.
+  key: v.optional(v.string()),
   contentType: v.optional(intakeMediaContentType),
   sha256: v.optional(v.string()),
   size: v.optional(v.number()),
   width: v.optional(v.number()),
   height: v.optional(v.number()),
-  // Blobs from late settlement, concurrent overflow or reconciliation awaiting gated/fixture reclaim.
-  discarded: v.array(v.id("_storage")),
-  // Ownership proof issued before each blob is stored; cleared once recorded or reconciled.
-  writes: v.optional(v.array(intakeMediaWrite)),
-  writeCheckAt: v.optional(v.number()),
+  // Every other name that was made for this row, so what may be stored is removed.
+  dropped: v.array(v.string()),
   matchAttempt: v.optional(v.number()),
   matchUntil: v.optional(v.number()),
   attempt: v.number(),
@@ -93,14 +76,15 @@ export const intakeMediaFields = {
   stagedAt: v.optional(v.number()),
   withdrawnAt: v.optional(v.number()),
   expiresAt: v.number(),
+  // Set while `dropped` files await the gated cleanup.
   reclaimAfter: v.optional(v.number()),
   createdAt: v.number(),
   updatedAt: v.number(),
 };
 
 /**
- * Private staged media for LINE capture intakes. Bytes live in Convex File Storage
- * and are served only through the authenticated staff bytes route.
+ * Private staged media for LINE capture intakes. The files live in Cloudflare R2 and
+ * the app Worker shows them only to staff that Convex just checked (docs/media-files.md).
  */
 export const lineCaptureMediaTables = {
   intakeMedia: defineTable(intakeMediaFields)
@@ -111,7 +95,6 @@ export const lineCaptureMediaTables = {
     .index("by_state_available", ["state", "availableAt"])
     .index("by_state_lease", ["state", "leaseExpiresAt"])
     .index("by_state_expires", ["state", "expiresAt"])
-    .index("by_write_check", ["writeCheckAt"])
     .index("by_reclaim", ["reclaimAfter"]),
 };
 
@@ -119,7 +102,6 @@ export type IntakeMediaState = Infer<typeof intakeMediaState>;
 export type IntakeMediaWarningCode = Infer<typeof intakeMediaWarningCode>;
 export type IntakeMediaFileType = Infer<typeof intakeMediaFileType>;
 export type IntakeMediaContentType = Infer<typeof intakeMediaContentType>;
-export type IntakeMediaWrite = Infer<typeof intakeMediaWrite>;
 
 export type StaffIntakeMediaItem = {
   mediaId: string;

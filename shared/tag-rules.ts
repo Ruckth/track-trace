@@ -1,5 +1,4 @@
 export const TAG_COLORS = ["slate", "red", "orange", "green", "blue", "violet"] as const;
-export type TagColor = typeof TAG_COLORS[number];
 export const MAX_TAG_NAME_LENGTH = 32;
 export const MAX_TICKET_TAGS = 20;
 

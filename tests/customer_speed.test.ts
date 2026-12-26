@@ -1,70 +1,22 @@
-// What makes the customer's side quick: small copies of photos, questions asked ahead, and what the tab saw last.
+// What makes the customer's side quick: small addresses of photos, questions asked ahead, and what the tab saw last.
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { runInNewContext } from "node:vm";
-import sharp from "sharp";
 import type { OptimisticLocalStore } from "convex/browser";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { withFirstPaint } from "../scripts/first-paint";
-import { smallPicture } from "../server/small-picture";
+import { mediaAddress } from "../shared/media-pass";
 import { isSending, showSending } from "../src/features/tickets/adapters/conversation";
 import { opening } from "../src/features/tickets/adapters/open-early";
 import { startCopy } from "../src/app/start-copy";
 import { forgetLastSeen, lastSeen } from "../src/lib/last-seen";
 import { smallPictureUrl } from "../src/lib/small-picture";
 
-const token = (appId: string) => ({ UPLOADTHING_TOKEN: Buffer.from(JSON.stringify({ apiKey: "secret", appId, regions: ["sin1"] })).toString("base64") });
-const photo = await sharp({ create: { width: 1600, height: 1200, channels: 3, background: "#4080c0" } }).jpeg().toBuffer();
-const ask = (query: string, env: Record<string, string> = token("shopapp"), answer = () => new Response(new Uint8Array(photo))) => {
-  const read: string[] = [];
-  return smallPicture(new Request(`https://app.invalid/api/small-picture${query}`), env, async input => { read.push(String(input)); return answer(); }).then(response => ({ response, read }));
-};
-
-test("a small picture is a few kilobytes of the app's own photo and stays in caches for a week", async () => {
-  const { response, read } = await ask("?key=abc_DEF-123");
-  assert.deepEqual(read, ["https://shopapp.ufs.sh/f/abc_DEF-123"]);
-  assert.equal(response.status, 200);
-  assert.equal(response.headers.get("content-type"), "image/webp");
-  assert.match(response.headers.get("cache-control")!, /max-age=604800/);
-  const body = Buffer.from(await response.arrayBuffer());
-  const { width, height } = await sharp(body).metadata();
-  assert.deepEqual([width, height], [213, 160]);
-  assert.ok(body.length < photo.length / 5);
-});
-
-test("the small picture address never reads anything but one stored file", async () => {
-  for (const query of ["", "?key=", "?key=../secret", "?key=a/b", "?key=https://evil.invalid/x", "?key=a%2Fb", "?key=a.b", `?key=${"a".repeat(201)}`]) {
-    const { response, read } = await ask(query);
-    assert.deepEqual([response.status, read, response.headers.get("cache-control")], [404, [], "no-store"], query);
-  }
-  for (const env of [{}, { UPLOADTHING_TOKEN: "not a token" }, token("evil.invalid/")]) {
-    const { response, read } = await ask("?key=abc", env as Record<string, string>);
-    assert.deepEqual([response.status, read], [404, []]);
-  }
-});
-
-test("a file that is missing, too large or no photo answers 404, so the page shows the original", async () => {
-  const large = () => new Response(new ReadableStream({ pull(controller) { controller.enqueue(new Uint8Array(1024 * 1024)); } }));
-  let videoRead = false, videoCancelled = false;
-  const video = () => new Response(new ReadableStream({ pull() { videoRead = true; }, cancel() { videoCancelled = true; } }, { highWaterMark: 0 }), { headers: { "content-type": "video/mp4" } });
-  for (const answer of [() => new Response("gone", { status: 404 }), () => new Response("a video"), large, video, () => new Response("x", { headers: { "content-length": "99999999" } }), () => { throw new Error("offline"); }]) {
-    assert.equal((await ask("?key=abc", token("shopapp"), answer)).response.status, 404);
-  }
-  assert.deepEqual([videoRead, videoCancelled], [false, true]);
-});
-
-test("a small picture keeps an EXIF-rotated phone photo upright", async () => {
-  const sideways = await sharp({ create: { width: 1600, height: 1200, channels: 3, background: "#4080c0" } }).withMetadata({ orientation: 6 }).jpeg().toBuffer();
-  const { response } = await ask("?key=portrait", token("shopapp"), () => new Response(new Uint8Array(sideways), { headers: { "content-type": "image/jpeg" } }));
-  assert.equal(response.status, 200);
-  const { width, height } = await sharp(Buffer.from(await response.arrayBuffer())).metadata();
-  assert.deepEqual([width, height], [160, 213]);
-});
-
-test("only stored photos have a small address", () => {
-  assert.equal(smallPictureUrl("https://shopapp.ufs.sh/f/abc_DEF-123"), "/api/small-picture?key=abc_DEF-123");
-  for (const url of ["blob:https://app.invalid/1", "https://fixture.invalid/image.png", "https://shopapp.ufs.sh/f/a/b", "https://shopapp.ufs.sh.evil.invalid/f/abc", "data:image/png;base64,AA"]) assert.equal(smallPictureUrl(url), url);
+test("only stored photos have a small address", async () => {
+  const address = await mediaAddress("fixture-secret-of-enough-length-0123456789", { session: "s1", ticket: "t1" }, "0".repeat(32));
+  assert.equal(smallPictureUrl(address), address.replace(/\/file$/, "/small"));
+  for (const url of ["blob:https://app.invalid/1", "https://fixture.invalid/image.png", `${address}/more`, "data:image/png;base64,AA"]) assert.equal(smallPictureUrl(url), url);
 });
 
 const row = (extra: Partial<Parameters<typeof opening>[0]> = {}) => ({ _id: "t1" as Id<"tickets">, projectId: "p1" as Id<"projects">, status: "in_progress" as const, ...extra });
@@ -115,7 +67,7 @@ test("a sent reply quoting an older-page or attachment-only message keeps its qu
 
 test("a reply with files waits for its upload and is not shown before", () => {
   const { pages, store } = thread();
-  showSending(store, { ...sent, media: [{ key: "k", name: "a.png", size: 1, type: "image/png", url: "https://fixture.invalid/a.png" }] });
+  showSending(store, { ...sent, media: [{ key: "k", receipt: "r" }] });
   assert.equal(pages[0].value.page.length, 2);
 });
 

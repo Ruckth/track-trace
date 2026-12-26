@@ -191,6 +191,18 @@ test("review paging reaches an actionable suggestion behind an unavailable one",
   expect(next.page).toMatchObject([{ _id: valid._id, state: "review" }]);
 });
 
+test("a connection saved with an earlier model scans with the current one", async () => {
+  const f = await fixture();
+  await f.t.run(async ({ db }) => {
+    const row = await db.query("lineAiConnections").withIndex("by_project", q => q.eq("projectId", f.projectId)).unique();
+    await db.patch(row!._id, { model: "gemini-4-neon" });
+  });
+  await f.send([f.message("msg-moved", "@POS Help Printer offline")]);
+  await f.runJobs(LINE_AI_FILE_WINDOW_MS + 1);
+  expect(fake.scan).toHaveBeenCalledOnce();
+  expect(fake.scan.mock.calls[0][0]).toEqual({ provider: "gemini", model: "gemini-helium", apiKey: "synthetic-model-key" });
+});
+
 test("rotating the model key preserves an approved reply and its retry after a LINE rate limit", async () => {
   const f = await fixture();
   await f.send([f.message("rotate", "@POS Help Printer offline")]);

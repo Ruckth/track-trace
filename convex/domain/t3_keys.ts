@@ -4,7 +4,7 @@ import { activeProjects, publicProject } from "./projects";
 import { t3Identity, type T3Admission, type T3Staff } from "../t3_identity";
 import { t3Digest, t3EpochTag, t3Hex, t3Runtime, ticketKeyRuntime } from "../t3_config";
 import { constantTimeEquals } from "../identity_rules";
-import { keyAuditSession } from "./key_audit";
+import { keyAuditSession, keySelector } from "./key_audit";
 import { namedIdentityEpoch, requireNamedEpoch } from "../pilot_access";
 import {
   T3_DAY_MS, T3_DOCTOR_AUDIENCE, T3_DOCTOR_SCOPE, T3_KEY_LIMIT, T3_MAX_KEY_DAYS, T3_TICKET_AUDIENCE, t3HostPattern, type TicketKeyPermission,
@@ -170,6 +170,15 @@ export async function revokeKey(ctx: MutationCtx, row: Key, staff: T3Staff, repl
 async function presentedKey(ctx: QueryCtx, selector: string, digest: string) {
   const row = await ctx.db.query("t3DoctorKeys").withIndex("by_selector", q => q.eq("selector", selector)).unique();
   return row && constantTimeEquals(row.digest, digest) ? row : null;
+}
+
+/** The staff member and the one Project behind the session of a Ticket key that still works. */
+export async function ticketKeyReader(ctx: QueryCtx, session: Doc<"sessionAdmissions">) {
+  // A key's session is named after its selector (key_audit.ts).
+  const selector = keySelector(session);
+  const row = selector ? await ctx.db.query("t3DoctorKeys").withIndex("by_selector", q => q.eq("selector", selector)).unique() : null;
+  if (!row || !isTicketKey(row) || row.sessionId !== session._id || !session.staffId || !await liveKey(ctx, row)) return null;
+  return { actor: { role: "staff" as const, staffId: session.staffId, staffRole: "staff" as const }, onlyProjectId: row.projectId };
 }
 
 /**

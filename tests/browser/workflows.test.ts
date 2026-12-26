@@ -12,7 +12,7 @@ import { DOUBLE_CLICK_MS } from "../../src/lib/held-action";
 import { staffCopy } from "../../src/lib/staff-copy";
 import type { Id } from "../../convex/_generated/dataModel";
 import { newContext, redact } from "../../scripts/browser-evidence";
-import { answer, authStorageKeys, baseURL, hostedPageErrors, chooseProject, convex, copy, disclosure, files, localIdentityAdmin, openHeaderMenu, openPart, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language, LOCAL_CUSTOMER_PASSWORD } from "./harness";
+import { answer, authStorageKeys, baseURL, hostedPageErrors, chooseProject, convex, copy, disclosure, files, localIdentityAdmin, openHeaderMenu, openPart, picture, projectSwitcher, stored, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language, LOCAL_CUSTOMER_PASSWORD } from "./harness";
 import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
@@ -40,7 +40,7 @@ for (const language of ["en", "th"] as const) {
       await f.page.getByRole("menuitem", { name: copy(language, "healthTitle"), exact: true }).click();
       const dialog = f.page.getByRole("dialog", { name: copy(language, "healthTitle"), exact: true });
       const configuration = dialog.locator("summary").filter({ hasText: copy(language, "healthConfiguration") });
-      const storage = dialog.getByText(language === "en" ? "Storage credential" : "ข้อมูลรับรองพื้นที่จัดเก็บ", { exact: true });
+      const storage = dialog.getByText(staffCopy[language].storageLabel, { exact: true });
       assert.equal(await storage.isVisible(), false);
       await configuration.click();
       await storage.waitFor();
@@ -60,7 +60,7 @@ for (const language of ["en", "th"] as const) {
         await dialog.getByRole("heading", { name }).waitFor();
         await dialog.getByText(copy(language, "healthPageHint"), { exact: true }).waitFor();
       }
-      assert.doesNotMatch(await dialog.innerText(), /local-only-callback-fixture|https?:|UPLOADTHING_TOKEN|UPLOAD_CALLBACK_SECRET/);
+      assert.doesNotMatch(await dialog.innerText(), /local-only-|https?:|MEDIA_FILES_URL|MEDIA_FILES_SECRET/);
       assert.deepEqual(f.errors, []);
       assert.equal(f.uploads(), 0);
     } finally { await f.context.close(); }
@@ -373,18 +373,12 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     await staff.page.getByText("I can test another version.", { exact: true }).waitFor();
 
     if (language === "en") {
-      const receipt = { name: "reply-photo.png", size: 128, type: "image/png", key: `fixture-${crypto.randomUUID()}`, url: "https://fixture.invalid/reply-photo.png" };
-      const intent = await convex.mutation(api.uploads.createUploadIntent, {
-        token: customer.token, idempotencyKey: crypto.randomUUID(), files: [{ name: receipt.name, size: receipt.size, type: receipt.type }],
-      });
-      await convex.mutation(api.uploads.recordUploadedFile, {
-        callbackToken: "local-only-callback-fixture", intentId: intent.intentId, secret: intent.secret, file: receipt,
-      });
+      const receipt = new File([picture], "reply-photo.png", { type: "image/png" });
+      const sent = await stored(customer.token, [receipt]);
       const writable = await convex.query(api.tickets.getTicket, { token: customer.token, id });
       assert.ok(writable);
       await convex.mutation(api.conversations.send, {
-        token: customer.token, id, body: "", media: [receipt], requestId: crypto.randomUUID(),
-        uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret, expectedVersion: writable.version,
+        token: customer.token, id, body: "", ...sent, requestId: crypto.randomUUID(), expectedVersion: writable.version,
       });
       const media = customer.page.getByRole("button", { name: copy(language, "threadOpenAttachment", { name: receipt.name }), exact: true });
       await media.waitFor();
@@ -415,59 +409,25 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
 
 test("customer thread quotes exact files, notes and saved video moments via keyboard and viewer, and hides internal urgency", async () => {
   const { readFileSync } = await import("node:fs");
-  const pngBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=", "base64");
-  const webmBytes = readFileSync(path.resolve(import.meta.dirname, "pin-video.webm"));
-  const customer = await open("customer", "en", async context => {
-    await context.route("https://fixture.invalid/**", route => {
-      const url = route.request().url();
-      if (url.endsWith(".webm")) return route.fulfill({ status: 200, contentType: "video/webm", body: webmBytes });
-      return route.fulfill({ status: 200, contentType: "image/png", body: pngBytes });
-    });
-  });
+  const customer = await open("customer", "en");
   const staffToken = seed.sessions[0];
   const projectId = seed.projects.find(p => p.key === "POS")!.id;
   const title = `Evidence quotes ${crypto.randomUUID()}`;
-  const photo = {
-    key: `fixture-ev-img-${crypto.randomUUID()}`,
-    name: "checkout-receipt.png",
-    size: pngBytes.length,
-    type: "image/png",
-    url: "https://fixture.invalid/checkout-receipt.png",
-  };
-  const video = {
-    key: `fixture-ev-vid-${crypto.randomUUID()}`,
-    name: "till-print.webm",
-    size: webmBytes.length,
-    type: "video/webm",
-    url: "https://fixture.invalid/till-print.webm",
-  };
+  const photo = new File([picture], "checkout-receipt.png", { type: "image/png" });
+  const video = new File([readFileSync(path.resolve(import.meta.dirname, "pin-video.webm"))], "till-print.webm", { type: "video/webm" });
   try {
-    const intent = await convex.mutation(api.uploads.createUploadIntent, {
-      token: customer.token,
-      idempotencyKey: crypto.randomUUID(),
-      files: [photo, video].map(({ name, size, type }) => ({ name, size, type })),
-    });
-    for (const file of [photo, video]) {
-      await convex.mutation(api.uploads.recordUploadedFile, {
-        callbackToken: "local-only-callback-fixture",
-        intentId: intent.intentId,
-        secret: intent.secret,
-        file,
-      });
-    }
+    const sent = await stored(customer.token, [photo, video]);
     const id = await convex.mutation(api.tickets.createTicket, {
       token: customer.token,
       projectId,
       title,
       description: "Receipt total is short by 100.",
       requestId: crypto.randomUUID(),
-      media: [photo, video],
       annotations: [
         { mediaIndex: 0, kind: "point", x: 0.7, y: 0.4, text: "MEMBER -100 printed twice" },
         { mediaIndex: 1, kind: "time", x: 0.5, y: 0.5, time: 4, text: "Printer pauses before second line" },
       ],
-      uploadIntentId: intent.intentId,
-      uploadIntentSecret: intent.secret,
+      ...sent,
     });
     const detail = await convex.query(api.tickets.getTicket, { token: customer.token, id });
     assert.ok(detail);
@@ -829,19 +789,8 @@ test("older note history reaches event 31 without advancing the Ticket history c
   try {
     const name = `Note history ${crypto.randomUUID()}`;
     const projectId = seed.projects.find(project => project.key === "POS")!.id;
-    const file = {
-      key: `fake-note-history-${crypto.randomUUID()}`, name: "note-history.png", size: 1, type: "image/png",
-      url: "https://fixture.invalid/note-history.png",
-    };
-    const intent = await convex.mutation(api.uploads.createUploadIntent, {
-      token: staff.token, idempotencyKey: crypto.randomUUID(), files: [{ name: file.name, size: file.size, type: file.type }],
-    });
-    await convex.mutation(api.uploads.recordUploadedFile, {
-      callbackToken: "local-only-callback-fixture", intentId: intent.intentId, secret: intent.secret, file,
-    });
     const id = await convex.mutation(api.tickets.createTicket, {
-      token: staff.token, projectId, title: name, description: "", requestId: crypto.randomUUID(), media: [file],
-      uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret,
+      token: staff.token, projectId, title: name, description: "", requestId: crypto.randomUUID(), ...await stored(staff.token, [picture]),
     });
     const ticket = (await convex.query(api.tickets.getTicket, { token: staff.token, id }))!;
     const note = await convex.mutation(api.annotations.addAnnotation, {
@@ -909,7 +858,7 @@ for (const language of ["en", "th"] as const) {
         contentType: "application/javascript",
         body: `window.healthRequeues = [];
           export const useHealth = () => ({ counts: {}, oldestPendingAt: null,
-            configuration: { uploadThingToken: false, callbackSecret: true, mediaCleanupEnabled: false } });
+            configuration: { storage: false, mediaCleanupEnabled: false } });
           export const useJobDiagnostics = () => ({ status: "Exhausted", loadMore() {},
             results: [{ jobId: "fake-purge", kind: "ticket_purge", state: "failed", attempt: 0, maxAttempts: 8,
               availableAt: 1794614400000, lastOutcome: "ownership_conflict", purgeBlocked: true }],
@@ -947,7 +896,6 @@ for (const language of ["en", "th"] as const) {
           const counts = {
             "cancellation:pending": 4, "cancellation:running": 2, "cancellation:completed": 12, "cancellation:failed": 1, "cancellation:superseded": 0,
             "intent_expiry:pending": 3, "intent_expiry:running": 1, "intent_expiry:completed": 8, "intent_expiry:failed": 0, "intent_expiry:superseded": 0,
-            "rejected_upload:pending": 2, "rejected_upload:running": 0, "rejected_upload:completed": 5, "rejected_upload:failed": 1, "rejected_upload:superseded": 0,
             "ticket_purge:pending": 1, "ticket_purge:running": 1, "ticket_purge:completed": 3, "ticket_purge:failed": 1, "ticket_purge:superseded": 2,
           };
           const byView = {
@@ -963,7 +911,7 @@ for (const language of ["en", "th"] as const) {
             ],
           };
           export const useHealth = () => ({ counts, oldestPendingAt: 1795698180000,
-            configuration: { uploadThingToken: false, callbackSecret: true, mediaCleanupEnabled: false } });
+            configuration: { storage: false, mediaCleanupEnabled: false } });
           export const useJobDiagnostics = view => ({ status: "CanLoadMore",
             loadMore(count) { window.healthLoadMore.push({ view, count }); },
             results: byView[view] ?? [],
@@ -978,7 +926,7 @@ for (const language of ["en", "th"] as const) {
       const table = dialog.getByRole("table", { name: copy(language, "healthCounts") });
       // What needs somebody comes first and is named.
       const s = staffCopy[language];
-      await dialog.getByRole("heading", { name: `${s.healthSetup(1)} · ${s.healthFailedJobs(3)} · ${s.healthStuckJobs(1, true)}`, exact: true }).waitFor();
+      await dialog.getByRole("heading", { name: `${s.healthSetup(1)} · ${s.healthFailedJobs(2)} · ${s.healthStuckJobs(1, true)}`, exact: true }).waitFor();
       await dialog.getByText(`${s.healthMissing(s.storageLabel)} ${s.storageEffect(false)}`, { exact: true }).waitFor();
       await dialog.locator("summary").filter({ hasText: copy(language, "healthCounts") }).click();
       await table.waitFor();
@@ -1015,8 +963,8 @@ for (const language of ["en", "th"] as const) {
         assert.ok(layout.tableOverflow <= 0, `${language} ${viewport.width}px: table wrapper overflow ${layout.tableOverflow}`);
         assert.ok(layout.cellsBeyondDialog <= 1, `${language} ${viewport.width}px: cell extends past dialog by ${layout.cellsBeyondDialog}`);
         assert.equal(layout.columnHeaders, 6);
-        assert.equal(layout.rowHeaders, 5, "four job kinds and their total");
-        assert.equal(layout.cells, 25);
+        assert.equal(layout.rowHeaders, 4, "three job kinds and their total");
+        assert.equal(layout.cells, 20);
       }
 
       // All diagnostic views fit above the fold with full phone targets.
@@ -2170,7 +2118,7 @@ test("active text draft confirms before sign-out without upload traffic", async 
 });
 
 test("sign-out waits for the active draft to cancel with a live session", { timeout: 70_000 }, async () => {
-  let intentRequest: number | undefined;
+  let intentRequest: number | undefined, cancelRequest: number | undefined;
   let releaseIntent: (() => void) | undefined;
   let received!: (release: () => void) => void;
   const intentResponse = new Promise<() => void>(resolve => { received = resolve; });
@@ -2181,6 +2129,7 @@ test("sign-out waits for the active draft to cancel with a live session", { time
       socket.onMessage(raw => {
         const msg = JSON.parse(String(raw));
         if (msg.udfPath === "uploads:createUploadIntent") intentRequest = msg.requestId;
+        if (msg.udfPath === "uploads:cancelUploadIntent") cancelRequest = msg.requestId;
         if (msg.udfPath === "auth:signOut") events.push("logout");
         server.send(raw);
       });
@@ -2188,6 +2137,10 @@ test("sign-out waits for the active draft to cancel with a live session", { time
       server.onMessage(raw => {
         if (queued) { queued.push(raw); return; }
         const msg = JSON.parse(String(raw));
+        if (msg.type === "MutationResponse" && cancelRequest !== undefined && msg.requestId === cancelRequest) {
+          assert.equal(msg.success, true);
+          events.push("canceled");
+        }
         if (msg.type === "MutationResponse" && intentRequest !== undefined && msg.requestId === intentRequest) {
           // Convex resolves this write when the following Transition arrives.
           // Preserve server message order while holding its acknowledgement.
@@ -2203,13 +2156,6 @@ test("sign-out waits for the active draft to cancel with a live session", { time
     await context.route("**/api/mutation", async route => {
       if (route.request().postDataJSON()?.path === "auth:signOut") events.push("logout");
       await route.continue();
-    });
-    await context.route("**/api/uploads/cancel", async route => {
-      const response = await route.fetch();
-      assert.equal(response.status(), 200);
-      assert.equal((await response.json()).ok, true);
-      events.push("canceled");
-      await route.fulfill({ response });
     });
   });
   try {

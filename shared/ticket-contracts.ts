@@ -26,7 +26,6 @@ export const MEDIA_POLICY = {
   image: { maxCount: 10, maxBytes: 8 * 1024 * 1024 },
   video: { maxCount: 3, maxBytes: 64 * 1024 * 1024 },
   maxFileNameLength: 255,
-  maxMimeTypeLength: 100,
   maxAnnotationTextLength: 2_000,
   maxAnnotationCount: 100,
   maxAnnotationTotalTextLength: 50_000,

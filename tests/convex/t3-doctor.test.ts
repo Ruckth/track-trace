@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
-import type { Id } from "../../convex/_generated/dataModel";
 import { verify } from "../../convex/t3_doctor";
 import { T3_DOCTOR_PATH, t3BearerPattern, t3ProofIntent } from "../../shared/t3-doctor";
 import type { T3Change } from "../../shared/t3-doctor";
-import { fixtures, identityTest, whoami } from "./identity-harness";
+import type { Id } from "../../convex/_generated/dataModel";
+import { fixtures, identityTest } from "./identity-harness";
 import { modules } from "./modules";
 
 // The real named identity adapter (convex/t3_identity.ts): admitted Convex Auth
@@ -25,7 +25,6 @@ beforeEach(() => {
   vi.stubEnv("T3_DOCTOR_ISSUANCE_ENABLED", "true");
   vi.stubEnv("T3_DOCTOR_EPOCH", "a".repeat(64));
   vi.stubEnv("T3_DOCTOR_RELEASE", JSON.stringify(release));
-  vi.stubEnv("UPLOAD_CALLBACK_SECRET", "fixture-callback");
   vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3212");
   vi.stubEnv("LOCAL_FIXTURES_ENABLED", "true");
   vi.stubEnv("IDENTITY_SENDER", "local");
@@ -108,7 +107,7 @@ test("named staff issue a Project-specific doctor credential with no Ticket or u
   }))).toEqual(before);
 });
 
-test("the doctor bearer is rejected by RPC, callback and all other HTTP operations", async () => {
+test("the doctor bearer is rejected by RPC, uploads and all other HTTP operations", async () => {
   const f = await fixture();
   const { bearer } = await f.issue();
   await expect(f.t.query(api.projects.listProjects, { token: bearer })).rejects.toThrow("SESSION_EXPIRED");
@@ -118,14 +117,10 @@ test("the doctor bearer is rejected by RPC, callback and all other HTTP operatio
   expect(verify).toHaveProperty("isInternal", true);
   expect(verify).toHaveProperty("isQuery", true);
   expect(verify).not.toHaveProperty("isPublic", true);
-  const { admissionId } = await whoami(f.t, f.staff.session);
-  const intentId = await f.t.run(ctx => ctx.db.insert("uploadIntents", {
-    sessionId: admissionId, secret: "fixture", idempotencyKey: "fixture", expectedFiles: [], uploadedFiles: [],
-    status: "pending", actorRole: "staff", actorStaffId: f.staff.staffId as Id<"staff">, expiresAt: 0, createdAt: 0, updatedAt: 0,
-  }));
-  await expect(f.t.mutation(api.uploads.recordUploadedFile, {
-    callbackToken: bearer, secret: "fixture", intentId, file: { key: "k", name: "f", size: 1, type: "image/png", url: "https://example.test/f" },
-  })).rejects.toThrow("TRUSTED_CALLBACK_REQUIRED");
+  await expect(f.t.mutation(api.uploads.createUploadIntent, {
+    token: bearer, idempotencyKey: "doctor-bearer-upload", files: [{ name: "f.png", size: 1, type: "image/png" }],
+  })).rejects.toThrow("SESSION_EXPIRED");
+  expect(await f.t.run(ctx => ctx.db.query("uploadIntents").collect())).toEqual([]);
   expect((await f.doctor(bearer, { method: "GET" })).status).toBe(404);
   expect((await f.doctor(bearer, {}, "/integrations/t3/tickets")).status).toBe(404);
   const invalidRequests: RequestInit[] = [

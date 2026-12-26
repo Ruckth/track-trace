@@ -9,6 +9,7 @@ export const PORTS_FILE = ".env.worktree";
 export const DEFAULT_PORTS = {
   CONVEX_CLOUD_PORT: 3212,
   CONVEX_SITE_PORT: 3213,
+  // The app Worker. It took the port of the old upload server, so older worktrees keep theirs.
   UPLOAD_API_PORT: 8787,
   VITE_PORT: 5173,
   PAGE_FILES_PORT: 8788,
@@ -52,10 +53,19 @@ export function localAppOrigins(ports = loadPorts()) {
   return `http://localhost:${ports.VITE_PORT},http://127.0.0.1:${ports.VITE_PORT}`;
 }
 
-/**
- * What the local Convex backend needs to use this checkout's page Worker. The
- * secret protects nothing: both sides run on this computer with sample data.
- */
-export function localPageFiles(ports = loadPorts()) {
-  return { PAGE_FILES_URL: `http://127.0.0.1:${ports.PAGE_FILES_PORT}`, PAGE_FILES_SECRET: "local-only-page-files-secret-0123456789" };
+/** Our Workers on this computer. The secrets protect nothing: both sides run here with sample data. */
+export function localWorkers(ports = loadPorts()) {
+  return {
+    app: { port: ports.UPLOAD_API_PORT, secretName: "MEDIA_FILES_SECRET", secret: "local-only-media-files-secret-0123456789" },
+    pages: { port: ports.PAGE_FILES_PORT, secretName: "PAGE_FILES_SECRET", secret: "local-only-page-files-secret-0123456789" },
+  };
+}
+
+/** What the local Convex backend needs to use them. */
+export function localWorkerSettings(ports = loadPorts()) {
+  const { app, pages } = localWorkers(ports);
+  return {
+    MEDIA_FILES_URL: `http://127.0.0.1:${app.port}`, MEDIA_FILES_SECRET: app.secret,
+    PAGE_FILES_URL: `http://127.0.0.1:${pages.port}`, PAGE_FILES_SECRET: pages.secret,
+  };
 }

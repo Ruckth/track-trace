@@ -19,8 +19,8 @@ test("active search finds and ranks eligible Tickets before applying the result 
     origin: "staff" as const, createdAt: 1, updatedAt: 1,
   };
   await t.run(async ctx => {
-    for (let n = 100; n < 151; n++) await ctx.db.insert("tickets", { ...row, ticketNumber: n, status: "done" });
-    await ctx.db.insert("tickets", { ...row, ticketNumber: 151, status: "waiting" });
+    for (let n = 100; n < 151; n++) await ctx.db.insert("tickets", { ...row, ticketNumber: n, status: "done", customerQueueGroup: "done" });
+    await ctx.db.insert("tickets", { ...row, ticketNumber: 151, status: "waiting", customerQueueGroup: "waiting" });
   });
 
   const all = await t.query(api.tickets.searchTickets, { ...scope, search });
@@ -40,14 +40,14 @@ test("active search finds and ranks eligible Tickets before applying the result 
   // when no single lane has fifty-one rows.
   await t.run(async ctx => {
     for (let n = 152; n <= 200; n++) {
-      await ctx.db.insert("tickets", { ...row, ticketNumber: n, status: n % 2 === 0 ? "new" : "in_progress" });
+      await ctx.db.insert("tickets", { ...row, ticketNumber: n, status: n % 2 === 0 ? "new" : "in_progress", customerQueueGroup: "active" });
     }
   });
   const exact = await active();
   expect(exact.matches).toHaveLength(50);
   expect(exact.hasMore).toBe(false);
   expect(exact.matches.slice(0, 3).map(ticket => ticket.status)).toEqual(["new", "in_progress", "waiting"]);
-  await t.run(ctx => ctx.db.insert("tickets", { ...row, ticketNumber: 201, status: "acknowledged" }));
+  await t.run(ctx => ctx.db.insert("tickets", { ...row, ticketNumber: 201, status: "acknowledged", customerQueueGroup: "active" }));
   const overflow = await active();
   expect(overflow.matches).toHaveLength(50);
   expect(overflow.hasMore).toBe(true);

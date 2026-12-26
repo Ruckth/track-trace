@@ -1,9 +1,9 @@
-# Files of template pages
+# Files of pages
 
-The files of a template page (its HTML and pictures) are in a private Cloudflare R2
+The files of every page, HTML pages and template pages, are in a private Cloudflare R2
 bucket. A small program at Cloudflare, the **page Worker** (`workers/pages/`), is the
-only door to it. Nothing in the bucket has a public address. HTML pages from
-`page publish` stay in Convex, as described in [ticket-cli.md](ticket-cli.md#hosted-pages).
+only door to it. Nothing in the bucket has a public address. Photos and videos of Tickets
+have a Worker of their own: [media-files.md](media-files.md).
 
 ```
 Reader -> page Worker -> R2
@@ -17,18 +17,29 @@ about Tickets.
 
 | Moment | What happens |
 | --- | --- |
-| Convex gives an address | `/p/{key}.{pass}.{signature}/index.html`. The pass names the folder, who may frame the page, and ends after 60 s |
+| Convex gives an address | `/p/{key}.{pass}.{signature}/index.html`. The pass names the folder, who may frame the page and whether the page is drawn by us, and ends after 60 s |
 | First minute | The Worker checks the signature by itself |
-| Later, or a link page `/p/{key}/index.html` | The Worker asks `GET /v1/page-views/{key}` and remembers the answer for 60 s |
-| A page is taken back | It stops within about a minute |
+| Later, or a link page `/p/{key}` | The Worker asks `GET /v1/page-views/{key}`: for the page itself every time, for its pictures, styles and scripts once in 60 s |
+| A page is taken back | A shared link stops at once, an address already open in the app within a minute. A single picture somebody kept the address of stops within a minute too |
 | Convex does not answer | The page stays closed (503) |
-| Publish, delete | Convex sends `PUT /files/{folder}/{path}` or `DELETE /files/{folder}`, signed. R2 checks the SHA-256 of every file |
+| `/p/{key}` or `/p/{key}/` | Goes on to the first file of the page |
+| Publish, read, delete | Convex sends `PUT` or `GET /files/{folder}/{path}`, or `DELETE /files/{folder}` with the names, signed. R2 checks the SHA-256 of every file |
+
+**A page from an agent can run code, a drawn page cannot.** An HTML page is shown in a
+sandbox: its scripts run, but it has no sign-in, no storage and no way to the internet, only
+its own files. That is also why pages are on a domain of their own, never the app's. HTML is
+never kept by the browser. Its pictures, styles and scripts are kept for an hour.
 
 ## What Convex keeps
 
 | In R2, folder `pages/{id}/{16 hex}` | In Convex |
 | --- | --- |
-| `index.html` and its pictures | `.source/page.json`, the content file. It is never served |
+| The files of the page | Their paths, sizes and hashes, and who may open the page |
+| `.source/page.json`, the content file of a template page. Only Convex can read it | |
+
+Names are written in Convex before the files are sent, so a stopped publish leaves nothing
+unknown. A picture above 3 MiB that Convex has to convert travels as `work/{32 hex}` and is
+removed right after. A rule of the bucket removes what a crash left there after a day.
 
 - **Staff and the Ticket's customer open a page in the app.** `pages:openPage` checks the
   person and gives an address for one hour. The app asks again every 20 minutes while the
@@ -44,8 +55,8 @@ about Tickets.
   places in one step: the page keeps its id, its key and its readers, and the old folder is
   removed like that of a removed page. An address in use follows within a minute.
 - **Removing files** is part of `pages:reclaim` and waits for `MEDIA_CLEANUP_ENABLED=true`.
-  `page_files:clear` deletes the folder at Cloudflare first and then what Convex keeps, and
-  is started again if it fails. A template page on a live Ticket is never removed by itself.
+  `page_files:clear` deletes the folder at Cloudflare and is started again if it fails. A
+  template page on a live Ticket is never removed by itself.
 
 ## Settings and code
 
@@ -76,7 +87,7 @@ pnpm test:one tests/page_worker.test.ts     # Cloudflare's own engine, no accoun
 
 | | Development | Live |
 | --- | --- | --- |
-| Worker and bucket | `track-trace-pages-dev` | Made when template pages go live |
+| Worker and bucket | `track-trace-pages-dev` | `track-trace-pages` (`--env production`), on its own domain |
 | Settings of the Worker | `PAGE_FILES_SECRET` (secret), `CONVEX_SITE_URL` | Its own secret |
 | Settings in Convex | `PAGE_FILES_URL`, `PAGE_FILES_SECRET` | Its own secret |
 
@@ -86,7 +97,11 @@ The account also holds buckets of other live projects. Touch only names that sta
 ```bash
 pnpm exec wrangler deploy --config workers/pages/wrangler.jsonc --var CONVEX_SITE_URL:https://<deployment>.convex.site
 pnpm exec wrangler secret put PAGE_FILES_SECRET --config workers/pages/wrangler.jsonc
+pnpm exec wrangler r2 bucket lifecycle add track-trace-pages-dev work-files work/ --expire-days 1
 ```
+
+The Worker and Convex change together: an older Worker does not know how to show HTML pages,
+and a newer one cannot read an older pass.
 
 A new secret needs a minute or two to reach every Cloudflare machine; until then some
 requests answer 500. Then run `page_files:check`.

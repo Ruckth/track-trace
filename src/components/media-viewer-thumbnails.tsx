@@ -1,9 +1,8 @@
-import { SmallPicture } from "@/components/small-picture";
+import { SmallPicture, VideoStill } from "@/components/small-picture";
 import { Carousel, CarouselContent, CarouselItem, type CarouselApi } from "@/components/ui/carousel";
 import { useI18n } from "@/lib/i18n";
 import { isVideoMedia, type MediaItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { PlayCircle } from "lucide-react";
 
 const OPTIONS = { containScroll: "keepSnaps", dragFree: true, inViewThreshold: 0.5 } as const;
 
@@ -52,10 +51,7 @@ export function MediaViewerThumbnails({
               {isVideoMedia(item) ? (
                 <>
                   <span className="sr-only">{item.name}</span>
-                  <PlayCircle
-                    aria-hidden="true"
-                    className="absolute left-1/2 top-1/2 size-5 -translate-x-1/2 -translate-y-1/2 text-white"
-                  />
+                  <VideoStill url={item.url} className="size-full" />
                 </>
               ) : (
                 <SmallPicture className="h-full w-full object-cover" url={item.url} loading="lazy" />

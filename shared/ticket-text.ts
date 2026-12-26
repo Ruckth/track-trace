@@ -16,8 +16,8 @@ function age(at: number, now: number) {
   return `${Math.floor(past / DAY)}d`;
 }
 const stamp = (at: number) => `${new Date(at).toISOString().slice(0, 16)}Z`;
-const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
-const indented = (value: string) => value.split(/\r?\n/).map(line => `  ${line}`).join("\n");
+export const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
+export const indented = (value: string) => value.split(/\r?\n/).map(line => `  ${line}`).join("\n");
 const size = (bytes: number) => bytes < 1_048_576 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1_048_576).toFixed(1)} MB`;
 
 const COLUMNS = "ref,status,version,urgency,assignee,tags,updated,title";
@@ -50,7 +50,7 @@ export function foundText({ tickets, hasMore, after, search }: FoundTickets, now
 
 function detail(ticket: Ticket, descriptionChars: number) {
   const facts = [
-    ticket.ref, ticket.status, `version ${ticket.version}`, ...(ticket.archived ? ["ARCHIVED"] : []),
+    ticket.ref, ticket.status, `version ${ticket.version}`, ...(ticket.archived ? ["ARCHIVED"] : []), ...(ticket.restricted ? ["RESTRICTED"] : []),
     ...(ticket.urgency === undefined ? [] : [`urgency ${ticket.urgency}`]), `assignee ${ticket.assignee ?? "none"}`,
     ...(ticket.tags ? [`tags ${ticket.tags.join(";")}`] : []), `from ${ticket.origin}`, `created ${stamp(ticket.createdAt)}`, `updated ${stamp(ticket.updatedAt)}`,
   ];

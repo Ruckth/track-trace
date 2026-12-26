@@ -3,13 +3,14 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import schema from "../../convex/schema";
 import { modules } from "./modules";
+import { MEDIA_ENV } from "./media-fixture";
 
 beforeEach(() => {
   vi.stubEnv("LOCAL_FIXTURES_ENABLED", "true");
   vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3212");
   vi.stubEnv("APP_PASSWORD", "LocalStaff123!");
   vi.stubEnv("CUSTOMER_PASSWORD_PEPPER", "local-only-fixture-pepper");
-  vi.stubEnv("UPLOAD_CALLBACK_SECRET", "local-only-callback-fixture");
+  for (const [name, value] of Object.entries(MEDIA_ENV)) vi.stubEnv(name, value);
   vi.stubEnv("MEDIA_CLEANUP_ENABLED", "false");
 });
 afterEach(() => vi.unstubAllEnvs());

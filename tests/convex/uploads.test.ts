@@ -1,17 +1,21 @@
 import { fixtures, identityTest, whoami } from "./identity-harness";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
-import schema from "../../convex/schema";
+import type { Id } from "../../convex/_generated/dataModel";
+import { MEDIA_KEY, mediaAddress, readGrant } from "../../shared/media-pass";
+import { signRequest } from "../../shared/signing";
+import { definitiveUploadRejection, reconcileUploadWrite } from "../../shared/upload-receipt";
+import { MEDIA_ENV, sentMedia } from "./media-fixture";
 import { modules } from "./modules";
-import { recordUploadHandler } from "../../server/handlers/record-upload";
-import { reconcileUploadWrite } from "../../shared/upload-receipt";
+
+const HOUR = 60 * 60_000;
 
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubEnv("LOCAL_FIXTURES_ENABLED", "true");
   vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3212");
-  vi.stubEnv("UPLOAD_CALLBACK_SECRET", "fake-callback-secret");
   vi.stubEnv("MEDIA_CLEANUP_ENABLED", "true");
+  for (const [name, value] of Object.entries(MEDIA_ENV)) vi.stubEnv(name, value);
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
 
@@ -19,10 +23,10 @@ async function fixture() {
   const t = identityTest(modules);
   const seed = await t.mutation(internal.seed.install, {});
   const [staff, alice, bob] = seed.sessions;
-  const file = { key: "fake-key", name: "fixture.png", size: 1, type: "image/png", url: "https://fixture.invalid/image.png" };
-  async function intent(requestId = "original-media-request", token = alice, files = [file]) {
-    return await t.mutation(api.uploads.createUploadIntent, { token, idempotencyKey: requestId, files: files.map(({ name, size, type }) => ({ name, size, type })) });
-  }
+  const file = { name: "fixture.png", size: 1, type: "image/png" };
+  const intent = (requestId = "original-media-request", token = alice, files = [file]) =>
+    t.mutation(api.uploads.createUploadIntent, { token, idempotencyKey: requestId, files });
+  type Handle = Awaited<ReturnType<typeof intent>>;
   async function snapshot() {
     return await t.run(async ctx => ({
       assets: await ctx.db.query("mediaAssets").collect(), jobs: await ctx.db.query("mediaJobs").collect(),
@@ -31,284 +35,251 @@ async function fixture() {
       totals: await ctx.db.query("ticketTotals").collect(),
     }));
   }
-  const record = (handle: Awaited<ReturnType<typeof intent>>, uploaded = file) => t.mutation(api.uploads.recordUploadedFile, {
-    intentId: handle.intentId, secret: handle.secret, file: uploaded, callbackToken: "fake-callback-secret",
-  });
-  const create = (handle: Awaited<ReturnType<typeof intent>>, token = alice, media = [file], requestId = "original-media-request") => t.mutation(api.tickets.createTicket, {
-    token, projectId: seed.projects[0].id, requestId, title: "Media Ticket", description: "", media,
+  const create = async (handle: Handle, { token = alice, media, requestId = "original-media-request" }:
+    { token?: string; media?: { key: string; receipt: string }[]; requestId?: string } = {}) => t.mutation(api.tickets.createTicket, {
+    token, projectId: seed.projects[0].id, requestId, title: "Media Ticket", description: "", media: media ?? await sentMedia(handle),
     uploadIntentId: handle.intentId, uploadIntentSecret: handle.secret,
   });
-  return { t, seed, staff, alice, bob, file, intent, snapshot, record, create };
+  const cancel = (handle: Handle, token = alice) => t.mutation(api.uploads.cancelUploadIntent, { token, intentId: handle.intentId, secret: handle.secret });
+  return { t, seed, staff, alice, bob, file, intent, snapshot, create, cancel };
 }
 
-test("first recording rejects forged calls, customer credentials and staff credentials for the wrong intent", async () => {
-  const { t, staff, alice, file, intent, snapshot } = await fixture();
-  const handle = await intent();
-  const input = { intentId: handle.intentId, secret: handle.secret, file };
-  const before = await snapshot();
-  for (const credentials of [{}, { callbackToken: "forged" }, { token: "missing" }, { token: alice }, { token: staff }]) {
-    await expect(t.mutation(api.uploads.recordUploadedFile, { ...input, ...credentials })).rejects.toThrow();
+test("an upload names each file before it is sent, with the right to send exactly that file", async () => {
+  const { intent, snapshot, file } = await fixture();
+  const files = [file, { name: "clip.mp4", size: 5_000_000, type: "video/mp4" }];
+  const handle = await intent("original-media-request", undefined, files);
+  expect(handle).toMatchObject({ resumed: false, host: MEDIA_ENV.MEDIA_FILES_URL, files });
+  const state = await snapshot();
+  expect(state.assets).toMatchObject(handle.files.map(({ key }) => ({ key, intentId: handle.intentId, lifecycle: "pending" })));
+  expect(new Set(handle.files.map(({ key }) => key)).size).toBe(2);
+  const [{ expiresAt }] = state.intents;
+  expect(expiresAt - state.intents[0].createdAt).toBeLessThanOrEqual(HOUR);
+  for (const sent of handle.files) {
+    expect(sent.key).toMatch(MEDIA_KEY);
+    expect(sent).not.toHaveProperty("receipt");
+    const grant = await readGrant(MEDIA_ENV.MEDIA_FILES_SECRET, "grant" in sent ? sent.grant as string : null);
+    expect(grant).toEqual({ key: sent.key, size: sent.size, type: sent.type, until: Math.floor(expiresAt / 1000) });
   }
-  const staffIntent = await intent("staff-media-request", staff);
-  const otherStaff = (await t.mutation(fixtures.staff, { email: "other@fixture.test", role: "staff" })).session;
-  await expect(t.mutation(api.uploads.recordUploadedFile, { ...input, intentId: staffIntent.intentId, secret: staffIntent.secret, token: otherStaff })).rejects.toThrow("UPLOAD_INTENT_NOT_FOUND");
-  expect((await snapshot()).assets).toEqual(before.assets);
-  expect((await snapshot()).jobs).toEqual([]);
-  expect(await t.mutation(api.uploads.recordUploadedFile, { ...input, intentId: staffIntent.intentId, secret: staffIntent.secret, token: staff })).toEqual({ state: "recorded" });
 });
 
-test("exclusive indexed claims reject another intent before and after Ticket attachment", async () => {
-  const { intent, file, record, create, snapshot } = await fixture();
-  const own = await intent();
+test("an empty or malformed request and missing storage settings leave nothing behind", async () => {
+  const { intent, snapshot, file } = await fixture();
+  await expect(intent("empty-media-request", undefined, [])).rejects.toThrow("INVALID_UPLOAD_REQUEST");
+  await expect(intent("short")).rejects.toThrow("INVALID_UPLOAD_REQUEST");
+  await expect(intent("too-many-pictures", undefined, Array.from({ length: 11 }, () => file))).rejects.toThrow("MEDIA_LIMIT_EXCEEDED");
+  vi.stubEnv("MEDIA_FILES_SECRET", "");
+  await expect(intent()).rejects.toThrow("MEDIA_STORAGE_NOT_CONFIGURED");
+  expect(await snapshot()).toMatchObject({ intents: [], assets: [] });
+});
+
+test("a Ticket takes files only with the Worker's receipt for every one of this upload's keys", async () => {
+  const { intent, snapshot, create, file } = await fixture();
+  const handle = await intent("original-media-request", undefined, [file, { ...file, name: "second.png" }]);
   const other = await intent("other-media-request");
-  const claims = await Promise.allSettled([record(own), record(other)]);
-  expect(claims.filter(result => result.status === "fulfilled")).toHaveLength(1);
-  expect(claims.find(result => result.status === "rejected")).toMatchObject({ reason: { data: { code: "MEDIA_OWNERSHIP_CONFLICT" } } });
-  // convex-test serializes calls; use the winning intent, without assuming order.
-  const winner = claims[0].status === "fulfilled" ? own : other;
-  const loser = winner === own ? other : own;
-  const id = await create(winner);
+  const [first, second] = await sentMedia(handle);
+  const [foreign] = await sentMedia(other);
   const before = await snapshot();
-  await expect(record(loser)).rejects.toThrow("MEDIA_OWNERSHIP_CONFLICT");
-  await expect(create(loser, undefined, [file], "different-ticket-request")).rejects.toThrow("UPLOAD_INCOMPLETE");
+  for (const [media, code] of [
+    [[first, { ...second, receipt: "A".repeat(43) }], "UPLOAD_VERIFICATION_FAILED"],
+    [[first, { ...second, receipt: "" }], "UPLOAD_VERIFICATION_FAILED"],
+    [[{ ...first, receipt: second.receipt }, { ...second, receipt: first.receipt }], "UPLOAD_VERIFICATION_FAILED"],
+    [[first, { ...second, receipt: foreign.receipt }], "UPLOAD_VERIFICATION_FAILED"],
+    [[first, first], "UPLOAD_VERIFICATION_FAILED"],
+    [[first, foreign], "MEDIA_OWNERSHIP_CONFLICT"],
+    [[first], "UPLOAD_INCOMPLETE"],
+    [[first, second, foreign], "UPLOAD_INCOMPLETE"],
+    [[], "UPLOAD_INCOMPLETE"],
+  ] as const) {
+    await expect(create(handle, { media: [...media] })).rejects.toThrow(code);
+    expect(await snapshot()).toEqual(before);
+  }
+  // What a file is was fixed before it was sent: a client cannot say otherwise.
+  await expect(create(handle, { media: [{ ...first, name: "changed.png" } as typeof first, second] })).rejects.toThrow();
   expect(await snapshot()).toEqual(before);
-  expect(before.assets).toMatchObject([{ key: file.key, intentId: winner.intentId, ticketId: id, lifecycle: "attached" }]);
+  const id = await create(handle, { media: [first, second] });
+  expect((await snapshot()).tickets.find(row => row._id === id)?.media).toEqual(handle.files.map(({ key, name, size, type }) => ({ key, name, size, type })));
 });
 
-test("trusted receipt replays before and after attachment neither duplicate nor reserve deletion", async () => {
-  const { intent, file, record, create, snapshot } = await fixture();
+test("another person cannot use or cancel an upload, even with its secret and receipts", async () => {
+  const { t, staff, alice, bob, intent, snapshot, create, cancel, seed } = await fixture();
   const handle = await intent();
-  await Promise.all([record(handle), record(handle), record(handle)]);
+  const staffHandle = await intent("staff-media-request", staff);
+  const otherStaff = (await t.mutation(fixtures.staff, { email: "other@fixture.test", role: "staff" })).session;
+  const sameProject = (await t.mutation(fixtures.customer, { username: "carolfixture", projectIds: [seed.projects[0].id] })).session;
+  const before = await snapshot();
+  for (const [upload, token] of [[handle, bob], [handle, sameProject], [handle, staff], [staffHandle, alice], [staffHandle, otherStaff]] as const) {
+    await expect(cancel(upload, token)).rejects.toThrow("UPLOAD_INTENT_NOT_FOUND");
+    await expect(create(upload, { token, requestId: "foreign-upload-request" })).rejects.toThrow();
+  }
+  await expect(create(handle, { token: sameProject })).rejects.toThrow("UPLOAD_INTENT_NOT_FOUND");
+  await expect(create({ ...handle, secret: "wrong" })).rejects.toThrow("UPLOAD_INTENT_NOT_FOUND");
+  await expect(create(handle, { token: "missing" })).rejects.toThrow("SESSION_EXPIRED");
+  expect(await snapshot()).toEqual(before);
+});
+
+test("replays before and after attachment neither duplicate nor reserve deletion, and answer with receipts", async () => {
+  const { intent, create, cancel, snapshot } = await fixture();
+  const handle = await intent();
+  const again = await intent();
+  expect(again).toMatchObject({ intentId: handle.intentId, secret: handle.secret, resumed: true, files: [{ key: handle.files[0].key }] });
   expect((await snapshot()).assets).toHaveLength(1);
-  expect((await snapshot()).assets[0].source).toBe("callback");
   const id = await create(handle);
   const before = await snapshot();
-  expect(await record(handle)).toEqual({ state: "recorded" });
-  expect(await create(handle)).toBe(id);
-  await expect(record(handle, { ...file, url: "https://forged.invalid/file" })).rejects.toThrow("UPLOAD_VERIFICATION_FAILED");
-  await expect(create(handle, undefined, [{ ...file, url: "https://forged.invalid/file" }])).rejects.toThrow("UPLOAD_VERIFICATION_FAILED");
+  const used = await intent();
+  expect(used).toMatchObject({ intentId: handle.intentId, ticketId: id, resumed: true,
+    files: [{ key: handle.files[0].key, receipt: (await sentMedia(handle))[0].receipt }] });
+  expect(used.files[0]).not.toHaveProperty("grant");
+  expect(await create(used)).toBe(id);
+  expect(await cancel(handle)).toEqual({ state: "completed", jobIds: [] });
   expect(await snapshot()).toEqual(before);
+  expect(before.assets).toMatchObject([{ key: handle.files[0].key, ticketId: id, lifecycle: "attached" }]);
   expect(before.jobs).toEqual([]);
 });
 
-test("attachment verifies trusted URL and metadata and atomically rejects deleting assets", async () => {
-  const { t, intent, file, record, create, snapshot } = await fixture();
-  const handle = await intent();
-  await record(handle);
+test("a used upload cannot fill another Ticket, and a reserved file cannot be attached", async () => {
+  const { t, staff, intent, create, snapshot, seed } = await fixture();
+  const handle = await intent("staff-media-request", staff);
+  await create(handle, { token: staff });
   const before = await snapshot();
-  for (const changed of [{ url: "https://forged.invalid/file" }, { name: "changed.png" }, { size: 2 }, { type: "image/jpeg" }]) {
-    await expect(create(handle, undefined, [{ ...file, ...changed }])).rejects.toThrow("UPLOAD_VERIFICATION_FAILED");
-    expect(await snapshot()).toEqual(before);
-  }
-  await t.run(ctx => ctx.db.patch(before.assets[0]._id, { lifecycle: "deleting" }));
+  await expect(t.mutation(api.tickets.attachTicketMedia, {
+    token: staff, id: seed.tickets[0], requestId: "different-ticket-attachment", expectedVersion: 0,
+    media: await sentMedia(handle), uploadIntentId: handle.intentId, uploadIntentSecret: handle.secret,
+  })).rejects.toThrow("UPLOAD_INTENT_INVALID");
+  expect(await snapshot()).toEqual(before);
+
+  const reserved = await intent("reserved-media-request");
+  const asset = (await snapshot()).assets.find(row => row.intentId === reserved.intentId)!;
+  await t.run(ctx => ctx.db.patch(asset._id, { lifecycle: "deleting" }));
   const deleting = await snapshot();
-  await expect(create(handle)).rejects.toThrow("MEDIA_NOT_ATTACHABLE");
+  await expect(create(reserved, { requestId: "reserved-ticket-request" })).rejects.toThrow("MEDIA_NOT_ATTACHABLE");
   expect(await snapshot()).toEqual(deleting);
 });
 
-test("cancel reserves only unattached owned assets; duplicate and late callbacks retain immutable reservations", async () => {
-  const { t, alice, intent, file, record, snapshot } = await fixture();
-  const handle = await intent();
-  const credentials = { token: alice, intentId: handle.intentId, secret: handle.secret };
-  await t.mutation(api.uploads.cancelUploadIntent, credentials);
-  const queued = await record(handle);
-  expect(queued.state).toBe("queued");
-  const reserved = await snapshot();
-  expect(reserved.assets).toMatchObject([{ key: file.key, lifecycle: "deleting", intentId: handle.intentId, jobId: reserved.jobs[0]._id }]);
-  expect(reserved.jobs).toMatchObject([{ kind: "rejected_upload", keys: [file.key], state: "pending" }]);
-  expect(await record(handle)).toEqual(queued);
-  await t.mutation(api.uploads.cancelUploadIntent, credentials);
-  expect(await snapshot()).toEqual(reserved);
-  await expect(t.mutation(api.uploads.recordUploadedFile, { ...credentials, token: undefined, callbackToken: "fake-callback-secret", file: { ...file, url: "https://forged.invalid/file" } })).rejects.toThrow("UPLOAD_VERIFICATION_FAILED");
+test("attaching past what a Ticket holds changes nothing", async () => {
+  const { t, staff, intent, create, snapshot, file } = await fixture();
+  const full = await intent("full-ticket-request", staff, Array.from({ length: 10 }, () => file));
+  const id = await create(full, { token: staff, requestId: "full-ticket-request" });
+  const extra = await intent("extra-file-request", staff);
+  const before = await snapshot();
+  await expect(t.mutation(api.tickets.attachTicketMedia, {
+    token: staff, id, requestId: "extra-file-request", expectedVersion: 0,
+    media: await sentMedia(extra), uploadIntentId: extra.intentId, uploadIntentSecret: extra.secret,
+  })).rejects.toThrow("MEDIA_LIMIT_EXCEEDED");
+  expect(await snapshot()).toEqual(before);
 });
 
-test("expired intents reserve late new files but replay an already attached receipt safely", async () => {
-  const { t, intent, record, create, snapshot } = await fixture();
+test("cancel reserves every file of an unused upload once, and a retry then starts a new one", async () => {
+  const { intent, cancel, create, snapshot, file } = await fixture();
+  const handle = await intent("original-media-request", undefined, [file, file]);
+  const queued = await cancel(handle);
+  expect(queued).toMatchObject({ state: "queued", jobIds: [expect.any(String), expect.any(String)] });
+  const reserved = await snapshot();
+  expect(reserved.assets).toMatchObject(handle.files.map(({ key }, index) => ({ key, lifecycle: "deleting", jobId: queued.jobIds[index] })));
+  expect(reserved.jobs).toMatchObject(handle.files.map(({ key }) => ({ kind: "cancellation", keys: [key], state: "pending" })));
+  expect(await cancel(handle)).toEqual(queued);
+  expect(await snapshot()).toEqual(reserved);
+  await expect(create(handle)).rejects.toThrow("UPLOAD_INTENT_INVALID");
+  // Nothing was put on a Ticket, so the same request may now name other files.
+  const corrected = await intent("original-media-request", undefined, [{ ...file, name: "corrected.png" }]);
+  expect(corrected.intentId).not.toBe(handle.intentId);
+  expect(handle.files.map(({ key }) => key)).not.toContain(corrected.files[0].key);
+});
+
+test("the same request with other files is refused, before and after attachment", async () => {
+  const { intent, create, file } = await fixture();
+  const handle = await intent();
+  const changed = () => intent("original-media-request", undefined, [{ ...file, size: 2 }]);
+  await expect(changed()).rejects.toThrow("UPLOAD_REQUEST_CONFLICT");
+  await create(handle);
+  await expect(changed()).rejects.toThrow("UPLOAD_REQUEST_CONFLICT");
+});
+
+test("an expired upload cannot be attached; an attached one is still replayed", async () => {
+  const { t, intent, create, snapshot } = await fixture();
   const expired = await intent();
-  await t.run(ctx => ctx.db.patch(expired.intentId, { expiresAt: Date.now() - 1 }));
-  expect((await record(expired)).state).toBe("queued");
+  await t.run(ctx => ctx.db.patch(expired.intentId, { expiresAt: Date.now() }));
   await expect(create(expired)).rejects.toThrow("UPLOAD_INTENT_INVALID");
-  expect((await snapshot()).jobs).toHaveLength(1);
-  const attached = await intent("attached-media-request");
-  const file = { key: "second-key", name: "fixture.png", size: 1, type: "image/png", url: "https://fixture.invalid/second.png" };
-  await record(attached, file);
-  await create(attached, undefined, [file]);
-  await t.run(ctx => ctx.db.patch(attached.intentId, { expiresAt: Date.now() - 1 }));
+  const fresh = await intent();
+  expect(fresh).toMatchObject({ resumed: false });
+  expect(fresh.intentId).not.toBe(expired.intentId);
+  const id = await create(fresh);
+  await t.run(ctx => ctx.db.patch(fresh.intentId, { expiresAt: Date.now() - 1 }));
   const before = await snapshot();
-  expect(await record(attached, file)).toEqual({ state: "recorded" });
+  expect(await intent()).toMatchObject({ intentId: fresh.intentId, ticketId: id });
+  expect(await create(fresh)).toBe(id);
   expect(await snapshot()).toEqual(before);
 });
 
 test("retrying an upload near its deadline gives it the full time again", async () => {
-  const { t, intent, record, create } = await fixture();
+  const { t, intent, create } = await fixture();
   const handle = await intent();
-  await t.run(ctx => ctx.db.patch(handle.intentId, { expiresAt: Date.now() + 1_000 }));
+  vi.setSystemTime(Date.now() + HOUR - 1_000);
   const retried = await intent();
   expect(retried.intentId).toBe(handle.intentId);
-  vi.setSystemTime(Date.now() + 29 * 60_000);
-  expect(await record(retried)).toEqual({ state: "recorded" });
+  expect((await t.run(ctx => ctx.db.get(handle.intentId)))!.expiresAt).toBeGreaterThanOrEqual(Date.now() + HOUR);
+  vi.setSystemTime(Date.now() + HOUR - 1_000);
   expect(await create(retried)).toBeTruthy();
 });
 
-test("callback response loss reconciles the committed registered mutation; unresolved writes never reserve deletion", async () => {
-  const { t, intent, file, snapshot } = await fixture();
-  const handle = await intent();
-  let attempts = 0;
-  const callback = recordUploadHandler(async input => {
-    const result = await t.mutation(api.uploads.recordUploadedFile, input);
-    if (++attempts === 1) throw new Error("lost response with secret/token/url");
-    return result;
-  }, "fake-callback-secret");
-  await callback({ intentId: handle.intentId, secret: handle.secret, file });
-  expect(attempts).toBe(2);
-  expect((await snapshot()).assets).toHaveLength(1);
-  const before = await snapshot();
-  const unknown = recordUploadHandler(async input => {
-    await t.mutation(api.uploads.recordUploadedFile, input);
-    throw new Error("lost again");
-  }, "fake-callback-secret");
-  await expect(unknown({ intentId: handle.intentId, secret: handle.secret, file })).rejects.toThrow("UPLOAD_RECORDING_UNKNOWN");
-  expect(await snapshot()).toEqual(before);
-  expect(before.jobs).toEqual([]);
+test("unused uploads of one person may take 1 GiB an hour together", async () => {
+  const { intent } = await fixture();
+  const videos = [0, 1, 2].map(index => ({ name: `clip-${index}.mp4`, size: 64 * 1024 * 1024, type: "video/mp4" }));
+  const start = (index: number) => intent(`large-media-request-${index}`, undefined, videos);
+  for (let index = 0; index < 5; index++) await start(index);
+  await expect(start(5)).rejects.toThrow("TOO_MANY_UPLOADS");
+  // Trying one of them again is not a new one.
+  expect((await start(4)).resumed).toBe(true);
 });
 
-test("durable actor intents resume after re-login and a cancelled rejected request accepts changed files", async () => {
-  const { t, alice, intent, file, record, create, snapshot } = await fixture();
-  const handle = await intent();
-  await record(handle);
-  const session = (await whoami(t, alice));
-  const freshSession = await t.mutation(fixtures.session, { customerId: session.customerId! });
-  const resumed = await intent("original-media-request", freshSession);
-  expect(resumed.intentId).toBe(handle.intentId);
-  expect(resumed.uploadedFiles).toEqual([file]);
-  expect(await t.query(api.uploads.validateUploadIntent, { callbackToken: "fake-callback-secret", token: freshSession, intentId: handle.intentId, secret: handle.secret, files: [file].map(({ name, size, type }) => ({ name, size, type })) })).toBe(false);
-  const id = await create(handle, freshSession);
-  expect((await intent("original-media-request", freshSession)).ticketId).toBe(id);
-  const rejected = await intent("rejected-media-request");
-  await t.mutation(api.uploads.cancelUploadIntent, { token: alice, intentId: rejected.intentId, secret: rejected.secret });
-  const corrected = await intent("rejected-media-request", alice, [{ ...file, name: "corrected.png" }]);
-  expect(corrected.intentId).not.toBe(rejected.intentId);
-  expect((await snapshot()).assets).toHaveLength(1);
+test("one person may start 40 uploads an hour without using them; attached ones do not count", async () => {
+  const { intent, create, cancel, bob, staff } = await fixture();
+  const name = (index: number) => `capped-media-request-${index}`;
+  const attached = await intent(name(0));
+  await create(attached, { requestId: name(0) });
+  for (let index = 1; index <= 39; index++) await intent(name(index));
+  // Cancelled uploads still count: their files may have been sent.
+  await cancel(await intent(name(40)));
+  await expect(intent(name(41))).rejects.toThrow("TOO_MANY_UPLOADS");
+  expect((await intent(name(1))).resumed).toBe(true);
+  expect((await intent(name(0))).ticketId).toBeTruthy();
+  await intent(name(41), bob);
+  await intent(name(41), staff);
+  await create(await intent(name(1)), { requestId: name(1) });
+  await intent(name(42));
+  await expect(intent(name(43))).rejects.toThrow("TOO_MANY_UPLOADS");
+  vi.setSystemTime(Date.now() + HOUR + 1);
+  await intent(name(43));
 });
 
-test("another Ticket cannot attach an already owned key and a late extra receipt reserves only its new key", async () => {
-  const { t, staff, intent, file, record, create, snapshot, seed } = await fixture();
-  const handle = await intent("staff-media-request", staff);
-  await record(handle);
-  const id = await create(handle, staff);
-  const before = await snapshot();
-  await expect(t.mutation(api.tickets.attachTicketMedia, {
-    token: staff, id: seed.tickets[0], requestId: "different-ticket-attachment", expectedVersion: 0,
-    media: [file], uploadIntentId: handle.intentId, uploadIntentSecret: handle.secret,
-  })).rejects.toThrow("UPLOAD_INTENT_INVALID");
-  expect(await snapshot()).toEqual(before);
-  const extra = { ...file, key: "late-extra-key" };
-  const queued = await record(handle, extra);
-  expect(queued.state).toBe("queued");
-  const after = await snapshot();
-  expect(after.assets).toMatchObject([
-    { key: file.key, lifecycle: "attached", ticketId: id },
-    { key: extra.key, lifecycle: "deleting" },
-  ]);
-  expect(after.jobs).toMatchObject([{ keys: [extra.key], state: "pending" }]);
-  expect(after.tickets).toEqual(before.tickets);
-  expect(await record(handle, extra)).toEqual(queued);
-  expect(await snapshot()).toEqual(after);
-});
-
-test("staff re-login resumes the durable intent and binds recording to the acquiring session", async () => {
-  const { t, staff, intent, file } = await fixture();
-  const original = await intent("staff-media-request", staff);
-  const freshStaff = await t.mutation(fixtures.session, { staffId: (await whoami(t, staff)).staffId });
-  const resumed = await intent("staff-media-request", freshStaff);
-  expect(resumed.intentId).toBe(original.intentId);
-  const receipt = { intentId: resumed.intentId, secret: resumed.secret, file };
-  await expect(t.mutation(api.uploads.recordUploadedFile, { ...receipt, token: staff })).rejects.toThrow("UPLOAD_INTENT_NOT_FOUND");
-  expect(await t.mutation(api.uploads.recordUploadedFile, { ...receipt, token: freshStaff })).toEqual({ state: "recorded" });
-});
-
-test("staff-recorded assets retain staff source on callback replay", async () => {
-  const { t, staff, intent, file, record, snapshot } = await fixture();
-  const handle = await intent("staff-source-request", staff);
-  await t.mutation(api.uploads.recordUploadedFile, { token: staff, intentId: handle.intentId, secret: handle.secret, file });
-  expect((await snapshot()).assets).toMatchObject([{ source: "staff" }]);
-  await record(handle);
-  expect((await snapshot()).assets).toMatchObject([{ source: "staff" }]);
-});
-
-test("upload preflight returns false when recorded and incoming files exceed the limit", async () => {
-  const { t, alice, intent, file, record } = await fixture();
-  const files = Array.from({ length: 10 }, (_, index) => ({ ...file, key: `limit-key-${index}`, name: `limit-${index}.png` }));
-  const handle = await intent("preflight-limit-request", alice, files);
-  for (const uploaded of files) await record(handle, uploaded);
-  expect(await t.query(api.uploads.validateUploadIntent, {
-    token: alice, callbackToken: "fake-callback-secret", intentId: handle.intentId, secret: handle.secret,
-    files: [{ name: file.name, size: file.size, type: file.type }],
-  })).toBe(false);
-});
-
-test("definitively rejected new trusted uploads reserve their keys without changing accepted receipts", async () => {
-  const { intent, record, file, snapshot } = await fixture();
-  const handle = await intent();
-  for (const rejected of [{ ...file, name: "undeclared.png", key: "undeclared-key" }, { ...file, url: "invalid-provider-url", key: "invalid-metadata-key" }]) {
-    const result = await record(handle, rejected);
-    expect(result.state).toBe("queued");
-    const reserved = await snapshot();
-    expect(await record(handle, rejected)).toEqual(result);
-    expect(await snapshot()).toEqual(reserved);
+test("an upload resumes after signing in again, and its Ticket replays", async () => {
+  const { t, alice, staff, intent, create } = await fixture();
+  for (const [token, requestId] of [[alice, "original-media-request"], [staff, "staff-media-request"]] as const) {
+    const handle = await intent(requestId, token);
+    const { customerId, staffId } = await whoami(t, token);
+    const fresh = await t.mutation(fixtures.session, customerId ? { customerId } : { staffId });
+    const resumed = await intent(requestId, fresh);
+    expect(resumed).toMatchObject({ intentId: handle.intentId, secret: handle.secret });
+    const id = await create(resumed, { token: fresh, requestId });
+    expect((await intent(requestId, fresh)).ticketId).toBe(id);
   }
-  const state = await snapshot();
-  expect(state.assets.every(asset => asset.lifecycle === "deleting" && asset.jobId)).toBe(true);
-  expect(state.jobs).toHaveLength(2);
-  expect(state.intents.find(row => row._id === handle.intentId)?.uploadedFiles).toEqual([]);
-  expect(await record(handle)).toEqual({ state: "recorded" });
 });
 
-test("a callback receipt for rejected image bytes is reserved for cleanup and can never complete the submission", async () => {
-  const { t, staff, alice, intent, file, create, snapshot } = await fixture();
-  const handle = await intent();
-  const receipt = { intentId: handle.intentId, secret: handle.secret, file, callbackToken: "fake-callback-secret" };
-  // The flag is the trusted callback's verdict; a staff session cannot claim it.
-  const staffIntent = await intent("staff-rejected-request", staff);
-  await expect(t.mutation(api.uploads.recordUploadedFile, { intentId: staffIntent.intentId, secret: staffIntent.secret, file, token: staff, rejectedImage: true }))
-    .rejects.toThrow("TRUSTED_CALLBACK_REQUIRED");
-
-  const rejected = await t.mutation(api.uploads.recordUploadedFile, { ...receipt, rejectedImage: true });
-  expect(rejected.state).toBe("queued");
-  const reserved = await snapshot();
-  expect(reserved.assets).toMatchObject([{ key: file.key, lifecycle: "deleting", intentId: handle.intentId }]);
-  expect(reserved.jobs).toMatchObject([{ kind: "rejected_upload", keys: [file.key] }]);
-  expect(reserved.intents.find(row => row._id === handle.intentId)?.uploadedFiles).toEqual([]);
-  // A replay without the flag cannot resurrect the key, and the submission stays incomplete.
-  expect(await t.mutation(api.uploads.recordUploadedFile, receipt)).toEqual(rejected);
-  await expect(create(handle, alice)).rejects.toThrow("UPLOAD_INCOMPLETE");
-  expect(await snapshot()).toMatchObject({ assets: reserved.assets, jobs: reserved.jobs, tickets: reserved.tickets });
-});
-
-test("staff CLI response loss reconciles registered recording and attachment without duplicate media or deletion", async () => {
-  const { t, staff, intent, file, snapshot, seed } = await fixture();
+test("a lost response reconciles by repeating the same write, without duplicate files", async () => {
+  const { t, staff, intent, snapshot, seed } = await fixture();
   const handle = await intent("cli-media-request", staff);
-  const receipt = { token: staff, intentId: handle.intentId, secret: handle.secret, file };
-  let recordings = 0;
-  await reconcileUploadWrite(async () => {
-    const result = await t.mutation(api.uploads.recordUploadedFile, receipt);
-    if (++recordings === 1) throw new Error("Lost CLI recording response");
-    return result;
-  });
   const input = { token: staff, id: seed.tickets[0], requestId: "cli-attachment-request", expectedVersion: 0,
-    media: [file], uploadIntentId: handle.intentId, uploadIntentSecret: handle.secret };
+    media: await sentMedia(handle), uploadIntentId: handle.intentId, uploadIntentSecret: handle.secret };
   let attachments = 0;
   const result = await reconcileUploadWrite(async () => {
     const committed = await t.mutation(api.tickets.attachTicketMedia, input);
     if (++attachments === 1) throw new Error("Lost CLI attachment response");
     return committed;
   });
-  expect(recordings).toBe(2);
   expect(attachments).toBe(2);
   expect(result.version).toBe(1);
   const before = await snapshot();
   expect(before.assets).toHaveLength(1);
-  expect(before.tickets.find(row => row._id === input.id)?.media).toEqual([file]);
+  expect(before.tickets.find(row => row._id === input.id)?.media).toEqual([{ key: handle.files[0].key, name: "fixture.png", size: 1, type: "image/png" }]);
   expect(before.events.filter(event => event.ticketId === input.id && event.action === "media_attached")).toHaveLength(1);
   expect(before.jobs).toEqual([]);
   await expect(reconcileUploadWrite(async () => {
@@ -316,41 +287,94 @@ test("staff CLI response loss reconciles registered recording and attachment wit
     throw new Error("Unresolved CLI attachment response");
   })).rejects.toThrow("UPLOAD_WRITE_UNKNOWN");
   expect(await snapshot()).toEqual(before);
+  const refused = await t.mutation(api.tickets.attachTicketMedia, { ...input, requestId: "second-attachment-request" }).catch(error => error);
+  expect(definitiveUploadRejection(refused)).toBe(true);
 });
 
+/**
+ * The session and Ticket a file address names. Not `readMediaAddress`: the ids
+ * of convex-test have capital letters, which real Convex ids never have.
+ */
+function viewerOf(url: string) {
+  const [session, ticket] = url.split("/")[2].split(".");
+  return { session, ticket };
+}
 
-test("staff cannot reserve arbitrary new keys on cancelled or expired intents", async () => {
-  const { t, staff, intent, file, snapshot } = await fixture();
-  for (const status of ["cancelled", "expired"] as const) {
-    const handle = await intent(`staff-${status}-request`, staff);
-    if (status === "cancelled") await t.mutation(api.uploads.cancelUploadIntent, { token: staff, intentId: handle.intentId, secret: handle.secret });
-    else await t.run(ctx => ctx.db.patch(handle.intentId, { expiresAt: Date.now() - 1 }));
-    const before = await snapshot();
-    await expect(t.mutation(api.uploads.recordUploadedFile, {
-      token: staff, intentId: handle.intentId, secret: handle.secret, file: { ...file, key: `unregistered-legacy-${status}` },
-    })).rejects.toThrow("UPLOAD_INTENT_INVALID");
-    expect(await snapshot()).toEqual(before);
+test("a file's address belongs to one person and one Ticket, and stays the same while they are signed in", async () => {
+  const { t, staff, alice, intent, create, seed } = await fixture();
+  const handle = await intent();
+  const id = await create(handle);
+  const address = async (token: string) => (await t.query(api.tickets.getTicket, { token, id }))!.media[0].url;
+  const own = await address(alice), theirs = await address(staff);
+  expect(own).not.toBe(theirs);
+  expect(await address(alice)).toBe(own);
+  expect((await t.query(api.tickets.getWorkspaceTicket, { token: alice, projectId: seed.projects[0].id, ticket: id }))!.media[0].url).toBe(own);
+  // The CLI reads by number, is not on the app's host and prints the address.
+  const { projectKey, ticketNumber } = (await t.run(ctx => ctx.db.get(id as Id<"tickets">)))!;
+  expect((await t.query(api.tickets.getTicketByTicketNumber, { token: staff, projectKey, ticketNumber }))!.media[0].url).toMatch(new RegExp(`^${MEDIA_ENV.MEDIA_FILES_URL}/m/`));
+  for (const [token, url] of [[alice, own], [staff, theirs]]) {
+    const viewer = { session: (await whoami(t, token)).admissionId, ticket: id };
+    expect(url).toBe(await mediaAddress(MEDIA_ENV.MEDIA_FILES_SECRET, viewer, handle.files[0].key));
   }
+  // Nothing about the address is stored.
+  expect((await t.run(ctx => ctx.db.get(id)))!.media[0]).not.toHaveProperty("url");
 });
 
-test("upload preflight verifies callback configuration and counts recorded files across the intent", async () => {
-  const { t, alice, intent, file, record } = await fixture();
-  const handle = await intent();
-  const args = { token: alice, intentId: handle.intentId, secret: handle.secret,
-    callbackToken: "fake-callback-secret", files: [{ name: file.name, type: file.type, size: file.size }] };
-  expect(await t.query(api.uploads.validateUploadIntent, args)).toBe(true);
-  await expect(t.query(api.uploads.validateUploadIntent, { ...args, callbackToken: "wrong" })).rejects.toThrow("TRUSTED_CALLBACK_REQUIRED");
-  vi.stubEnv("UPLOAD_CALLBACK_SECRET", "");
-  await expect(t.query(api.uploads.validateUploadIntent, args)).rejects.toThrow("UPLOAD_CALLBACK_NOT_CONFIGURED");
-  vi.stubEnv("UPLOAD_CALLBACK_SECRET", "fake-callback-secret");
-  await record(handle);
-  expect(await t.query(api.uploads.validateUploadIntent, args)).toBe(false);
+test("an address opens for its Ticket's customer and for staff, and stops with their right to read", async () => {
+  const { t, staff, bob, intent, create, seed } = await fixture();
+  const projectId = seed.projects[0].id;
+  const carol = await t.mutation(fixtures.customer, { username: "carolfixture", projectIds: [projectId] });
+  const handle = await intent("original-media-request", carol.session);
+  const id = await create(handle, { token: carol.session });
+  const viewer = async (token: string) => viewerOf((await t.query(api.tickets.getTicket, { token, id }))!.media[0].url);
+  const own = await viewer(carol.session), staffViewer = await viewer(staff);
+  const mayRead = (args: { session: string; ticket: string }) => t.query(internal.media_views.mayRead, args);
+  expect(await mayRead(own)).toBe(true);
+  expect(await mayRead(staffViewer)).toBe(true);
+  // Another customer's session does not open it, and Carol's does not open theirs.
+  expect(await mayRead({ session: (await whoami(t, bob)).admissionId, ticket: id })).toBe(false);
+  expect(await mayRead({ ...own, ticket: seed.tickets[2] })).toBe(false);
+  for (const made of ["", "made-up", String(projectId), "x".repeat(64)]) {
+    expect(await mayRead({ ...own, session: made })).toBe(false);
+    expect(await mayRead({ ...own, ticket: made })).toBe(false);
+  }
+  expect(await mayRead({ session: id, ticket: own.session })).toBe(false);
+
+  await t.mutation(api.tickets.archiveTicket, { token: carol.session, id, expectedVersion: 0 });
+  expect(await mayRead(own)).toBe(false);
+  expect(await mayRead(staffViewer)).toBe(true);
+  await t.mutation(api.tickets.restoreTicket, { token: staff, id, expectedVersion: 1 });
+  expect(await mayRead(own)).toBe(true);
+
+  await t.mutation(api.projects.removeProjectMember, { token: staff, projectId, customerId: carol.customerId });
+  expect(await mayRead(own)).toBe(false);
+  expect(await mayRead(staffViewer)).toBe(true);
+  await t.run(ctx => ctx.db.insert("projectMembers", { projectId, customerId: carol.customerId, createdAt: Date.now() }));
+  expect(await mayRead(own)).toBe(true);
+
+  await t.mutation(api.auth.signOut, { refreshToken: carol.refreshToken });
+  expect(await mayRead(own)).toBe(false);
+  const { staffId } = await whoami(t, staff);
+  await t.run(ctx => ctx.db.patch(staffId!, { status: "disabled" }));
+  expect(await mayRead(staffViewer)).toBe(false);
 });
 
-test("cancellation with no reserved jobs acknowledges completed", async () => {
-  const { t, alice, intent } = await fixture();
+test("the app Worker alone may ask whether an address still opens", async () => {
+  const { t, alice, intent, create, seed } = await fixture();
   const handle = await intent();
-  const args = { token: alice, intentId: handle.intentId, secret: handle.secret };
-  expect(await t.mutation(api.uploads.cancelUploadIntent, args)).toEqual({ state: "completed", jobIds: [] });
-  expect(await t.mutation(api.uploads.cancelUploadIntent, args)).toEqual({ state: "completed", jobIds: [] });
+  const id = await create(handle);
+  const { session, ticket } = viewerOf((await t.query(api.tickets.getTicket, { token: alice, id }))!.media[0].url);
+  const ask = async (ticketId: Id<"tickets"> | string, { secret = MEDIA_ENV.MEDIA_FILES_SECRET, at = Date.now() } = {}) => {
+    const path = `/v1/media-views/${session}/${ticketId}`;
+    const response = await t.fetch(path, { method: "GET", headers: await signRequest(secret, { method: "GET", path }, at) });
+    return response.status;
+  };
+  expect(await ask(ticket)).toBe(200);
+  expect(await ask(seed.tickets[2])).toBe(404);
+  expect(await ask(`${ticket}/extra`)).toBe(404);
+  expect(await ask(ticket, { secret: "another-secret-that-is-long-enough-0000" })).toBe(403);
+  expect(await ask(ticket, { at: Date.now() - 5 * 60_000 })).toBe(403);
+  expect((await t.fetch(`/v1/media-views/${session}/${ticket}`, { method: "GET" })).status).toBe(403);
+  vi.stubEnv("MEDIA_FILES_SECRET", "");
+  expect(await ask(ticket)).toBe(403);
 });

@@ -1,8 +1,20 @@
+import { PlayCircle } from "lucide-react";
 import { useState, type ComponentProps } from "react";
 import { smallPictureUrl } from "@/lib/small-picture";
+import { cn } from "@/lib/utils";
 
-/** A decorative small copy of a photo. The photo itself stands in when there is no small copy. */
-export function SmallPicture({ url, ...props }: Omit<ComponentProps<"img">, "src" | "alt" | "onError"> & { url: string }) {
+/** A decorative small copy of a photo or a still from a video. Without one, the photo itself stands in, and a video shows nothing. */
+export function SmallPicture({ url, video, ...props }: Omit<ComponentProps<"img">, "src" | "alt" | "onError"> & { url: string; video?: boolean }) {
   const [without, setWithout] = useState<string>();
-  return <img {...props} alt="" src={without === url ? url : smallPictureUrl(url)} onError={() => setWithout(url)} />;
+  const small = smallPictureUrl(url);
+  if (video && (without === url || small === url)) return null;
+  return <img {...props} alt="" src={without === url ? url : small} onError={() => setWithout(url)} />;
+}
+
+/** A video in a list: a still from it under a play sign. */
+export function VideoStill({ url, className }: { url: string; className?: string }) {
+  return <span aria-hidden className={cn("relative grid shrink-0 place-items-center overflow-hidden bg-black text-white", className)}>
+    <SmallPicture video url={url} loading="lazy" className="absolute inset-0 size-full object-cover opacity-70" />
+    <PlayCircle className="relative size-4" />
+  </span>;
 }

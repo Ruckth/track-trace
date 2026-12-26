@@ -14,6 +14,7 @@ import { MacOsKeychainCredentialStore, type CredentialStore, type StoredCredenti
 import type { TicketImages } from "./images";
 import { ConvexTicketRemote } from "./remote";
 import type { TicketCliDeps } from "./run";
+import { studyFolder } from "./study-folder";
 
 /** Seeded by `seed:install`; exists only on a loopback backend with LOCAL_FIXTURES_ENABLED. */
 const LOCAL_OWNER = "owner@local.test";
@@ -40,14 +41,14 @@ class LocalCredentialStore implements CredentialStore {
   async exclusive<T>(fn: () => Promise<T>) { return await fn(); }
 }
 
-/** Decoding and upload libraries take longer to load than a whole text command. */
+/** Image libraries take longer to load than a whole text command. */
 class LazyImages implements TicketImages {
   private loaded?: Promise<TicketImages>;
   private load() {
-    return this.loaded ??= import("./images").then(({ UploadThingTicketImages }) => new UploadThingTicketImages(process.env.UPLOADTHING_TOKEN));
+    return this.loaded ??= import("./images").then(({ ticketImages }) => ticketImages);
   }
   async prepare(sources: string[]) { return await (await this.load()).prepare(sources); }
-  async upload(files: File[]) { return await (await this.load()).upload(files); }
+  async send(...input: Parameters<TicketImages["send"]>) { return await (await this.load()).send(...input); }
 }
 
 /** The shared development deployment, so a new machine needs no URL. Its name is an identifier, not a secret. */
@@ -79,5 +80,7 @@ export function defaultDeps(target: Deployment): TicketCliDeps {
       TICKET_LOCAL_CONVEX_SITE_URL: `http://127.0.0.1:${ports.CONVEX_SITE_PORT}`,
     },
     images: new LazyImages(),
+    studies: studyFolder(root),
+    pictures: { small: async url => await (await import("./study-pictures")).linkedPictures.small(url) },
   };
 }

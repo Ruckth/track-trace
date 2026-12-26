@@ -1,4 +1,4 @@
-/** What admitted staff may see of a message's files: a summary, and one file's bytes. */
+/** What admitted staff may see of a message's files: a summary, and one file. */
 import type { Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import type {
@@ -18,11 +18,8 @@ import {
   type MediaDoc,
 } from "./line_media";
 
-function previewUrl(mediaId: string, intakeRevision: number, baseUrl?: string): string {
-  const raw = (baseUrl ?? process.env.CONVEX_SITE_URL ?? "").replace(/\/+$/, "");
-  const path = `/v1/line-capture/media/${encodeURIComponent(mediaId)}?revision=${intakeRevision}`;
-  return raw ? `${raw}${path}` : path;
-}
+/** On the app's own host. The app Worker sends the reader's sign-in along when it asks for the file. */
+const previewUrl = (mediaId: string, intakeRevision: number) => `/l/${mediaId}?revision=${intakeRevision}`;
 
 function isActiveMediaState(state: MediaDoc["state"]): boolean {
   return state === "pending" || state === "staging" || state === "ready";
@@ -37,7 +34,8 @@ async function stillMatches(ctx: DbCtx, row: MediaDoc, now: number) {
 export type ResolvedStaffMedia =
   | {
     ok: true;
-    storageId: Id<"_storage">;
+    /** The name at Cloudflare. Only the app Worker hears it. */
+    key: string;
     contentType: IntakeMediaContentType;
     sha256: string;
     size: number;
@@ -53,7 +51,7 @@ export type ResolvedStaffMedia =
 const UNAVAILABLE: ResolvedStaffMedia = { ok: false, status: 404, code: "MEDIA_UNAVAILABLE" };
 
 /**
- * Authorizes a private staff bytes fetch: rechecks active project, capture enabled,
+ * Authorizes one look by one staff member: rechecks active project, capture enabled,
  * live intake enrollment, unsend fence, 24h media expiry, and exact source revision.
  */
 export async function resolveCapturedMediaForStaff(
@@ -74,7 +72,7 @@ export async function resolveCapturedMediaForStaff(
   const intake = await ctx.db.get(row.intakeId);
   if (!intake || !belongsToIntake(row, intake)) return UNAVAILABLE;
 
-  // Unsend or withdrawal immediately hides bytes even before cleanup runs.
+  // Unsend or withdrawal immediately hides the file even before cleanup runs.
   if (row.state === "withdrawn" || row.withdrawnAt !== undefined
     || intake.state === "withdrawn" || intake.state === "dismissed"
     || intake.unsentAt !== undefined || intake.redactedAt !== undefined
@@ -94,13 +92,13 @@ export async function resolveCapturedMediaForStaff(
     return { ok: false, status: 409, code: "MEDIA_REVISION_MISMATCH" };
   }
 
-  if (row.state !== "ready" || !row.storageId || !row.contentType || !row.sha256 || !row.size) {
+  if (row.state !== "ready" || !row.key || !row.contentType || !row.sha256 || !row.size) {
     return UNAVAILABLE;
   }
 
   return {
     ok: true,
-    storageId: row.storageId,
+    key: row.key,
     contentType: row.contentType,
     sha256: row.sha256,
     size: row.size,
@@ -111,11 +109,11 @@ export async function resolveCapturedMediaForStaff(
 
 /**
  * Staff UI summary for one intake (including linked intakes within the 24h staging expiry).
- * Never exposes Convex public storage URLs; returns authenticated preview route URLs only.
+ * Returns addresses that open only for signed-in staff.
  */
 export async function listIntakeMediaForStaff(
   ctx: QueryCtx,
-  input: { intakeId: Id<"lineCaptureIntakes">; now?: number; siteUrl?: string },
+  input: { intakeId: Id<"lineCaptureIntakes">; now?: number },
 ): Promise<StaffIntakeMediaSummary | null> {
   const now = input.now ?? Date.now();
   const intake = await ctx.db.get(input.intakeId);
@@ -163,8 +161,8 @@ export async function listIntakeMediaForStaff(
     messageId: row.messageId,
     state: row.state as StaffIntakeMediaItem["state"],
     index: row.imageSetIndex ?? idx + 1,
-    ...(row.state === "ready" && row.storageId ? {
-      url: previewUrl(row._id, live.revision, input.siteUrl),
+    ...(row.state === "ready" && row.key ? {
+      url: previewUrl(row._id, live.revision),
       contentType: row.contentType,
       size: row.size,
       width: row.width,

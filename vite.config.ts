@@ -9,7 +9,7 @@ import { loadPorts } from "./scripts/worktree-ports.mjs";
 
 // This checkout's ports (.env.worktree in parallel worktrees, see AGENTS.md).
 const ports = loadPorts();
-const uploadApi = `http://localhost:${ports.UPLOAD_API_PORT}`;
+const appWorker = `http://127.0.0.1:${ports.UPLOAD_API_PORT}`;
 
 export default defineConfig({
   plugins: [
@@ -25,8 +25,10 @@ export default defineConfig({
       name: "pilot-privacy-notices",
       apply: "build",
       async configResolved({ env, mode }) {
-        if (mode !== "named-pilot" && process.env.TICKET_DEPLOYMENT_MODE !== "named-pilot" && process.env.VERCEL_ENV !== "production") return;
-        if (process.env.VERCEL_ENV === "production") {
+        // `pnpm build:live` makes the app that everybody uses.
+        const live = process.env.TICKET_LIVE_BUILD === "true";
+        if (mode !== "named-pilot" && process.env.TICKET_DEPLOYMENT_MODE !== "named-pilot" && !live) return;
+        if (live) {
           if (!env.VITE_CONVEX_URL) throw new Error("Production requires VITE_CONVEX_URL");
           // Exercise the same signed-out query used on entry, without a session or any write.
           const response = await fetch(new URL("/api/query", env.VITE_CONVEX_URL), {
@@ -57,11 +59,8 @@ export default defineConfig({
     port: ports.VITE_PORT,
     strictPort: true,
     proxy: {
-      "/api/uploadthing": uploadApi,
-      // Upload cancellation runs on the same local API; without this the dev
-      // server answers with index.html and cleanup silently fails.
-      "/api/uploads": uploadApi,
-      "/api/small-picture": uploadApi,
+      // Photos and videos: the app Worker serves these on the app's own host (workers/app).
+      "^/(m|u|l)/": appWorker,
     },
   },
   build: {

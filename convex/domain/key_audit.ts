@@ -22,13 +22,17 @@ export async function keyAuditSession(ctx: MutationCtx, staff: T3Admission, sele
   });
 }
 
+/** The key a session belongs to, or undefined for a person who signed in. */
+export const keySelector = (session: Pick<Doc<"sessionAdmissions">, "method" | "authSessionId">) =>
+  session.method === "key" ? session.authSessionId.slice(PREFIX.length) : undefined;
+
 /** Reads the key name behind an audit row, or undefined for a person who signed in. */
 export function keyNameReader(ctx: Pick<QueryCtx, "db">) {
   return readOnce(async (sessionId: Doc<"ticketEvents">["sessionId"]) => {
     const id = ctx.db.normalizeId("sessionAdmissions", sessionId);
     const session = id && await ctx.db.get(id);
-    if (session?.method !== "key") return undefined;
-    const selector = session.authSessionId.slice(PREFIX.length);
+    const selector = session ? keySelector(session) : undefined;
+    if (!selector) return undefined;
     return (await ctx.db.query("t3DoctorKeys").withIndex("by_selector", q => q.eq("selector", selector)).unique())?.machineLabel;
   });
 }

@@ -115,18 +115,3 @@ one. It follows every rule above. The customer gets the question alone, with not
   "Customer replies" off. Unread items for one Ticket and person collapse into the
   newest, which remembers what it replaced: undoing an answer or a check brings an
   earlier unread message back.
-
-## After deployment
-
-Run the queue backfill once, because the meaning of the stored groups changed.
-It works in batches: repeat with the returned `continueCursor` until `isDone`,
-then require `missing` and `mismatched` to be 0 across all pages of the audit.
-
-```bash
-pnpm convex:local run customer_queue_migration:backfill
-pnpm convex:local run customer_queue_migration:backfill '{"cursor":"<continueCursor>"}'
-pnpm convex:local run customer_queue_migration:audit
-```
-
-These commands rehearse on the local backend. Running them on a shared deployment
-is part of that deployment's authorized release.

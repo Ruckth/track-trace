@@ -50,12 +50,15 @@ import {
 import { commandDiscoveryOutput, humanHelp } from "./registry";
 import type { SessionTokens, StepLink, TicketRemote } from "./remote";
 import type { TicketImages } from "./images";
+import { mediaTargets } from "../../shared/send-media";
 import { callWithKey, keyUnsupported, ticketKey } from "./key";
 import { LOCAL_SETUP_HINT, TicketSessions, credentialError, type StaffAccess } from "./session";
 import { readAskFile } from "./asks";
 import { readStepCode } from "./step-code";
 import { readStepPages, stepPageRequestId } from "./step-pages";
 import { checkStepTarget, readPlanFile, stepsOutput } from "./steps";
+import { requireNoOpenStudy } from "./study-folder";
+import type { StudyPictures } from "./study-pictures";
 
 export type TicketCliDeps = {
   remote: TicketRemote;
@@ -67,6 +70,10 @@ export type TicketCliDeps = {
   now: () => number;
   env: NodeJS.ProcessEnv;
   images: TicketImages;
+  /** Folder of this checkout's studies. While one is open, nothing changes a Ticket. */
+  studies?: string;
+  /** Opens the pictures of Tickets for `study --pictures`. */
+  pictures?: StudyPictures;
 };
 
 type TicketCliOutcome = { exitCode: number; stdout: string; stderr: string };
@@ -82,10 +89,6 @@ function uploadRequestId(requestId: string) {
   return createHash("sha256").update(`ticket-images\0${requestId}`).digest("hex");
 }
 
-function sameFileMetadata(file: File, media: { name: string; size: number; type: string }) {
-  return file.name === media.name && file.size === media.size && file.type === media.type;
-}
-
 async function attachTicketImages(
   input: { ref: TicketRef; expectedVersion: number; images: string[]; requestId: string },
   access: StaffAccess,
@@ -99,23 +102,9 @@ async function attachTicketImages(
     requestId: uploadRequestId(input.requestId),
     files: files.map((file) => ({ name: file.name, size: file.size, type: file.type })),
   }));
-  const reusable = [...intent.uploadedFiles];
-  const resolved = files.map((file) => {
-    const index = reusable.findIndex((media) => sameFileMetadata(file, media));
-    if (index < 0) return undefined;
-    return reusable.splice(index, 1)[0];
-  });
   try {
-    // Record each provider result before starting another upload, so a partial
-    // failure cannot discard receipts for other successfully uploaded files.
-    for (let index = 0; index < files.length; index++) {
-      if (resolved[index]) continue;
-      const [file] = await deps.images.upload([files[index]]);
-      if (!file) throw internalError("The image upload result did not match the requested files.");
-      await reconcileUploadWrite(() => deps.remote.recordUploadedFile(access.url, { token: access.token, intentId: intent.intentId, secret: intent.secret, file }));
-      resolved[index] = file;
-    }
-    const media = resolved.filter((item): item is NonNullable<typeof item> => item !== undefined);
+    const targets = mediaTargets(files, intent.files);
+    const media = await deps.images.send(files.map((file, index) => ({ file, target: targets[index] })), { host: intent.host, resumed: intent.resumed });
     await reconcileUploadWrite(() => deps.remote.attachImages(access.url, access.token, {
       id: current._id,
       expectedVersion: input.expectedVersion,
@@ -374,9 +363,19 @@ async function runPageTemplate(command: Extract<TicketCommand, { kind: "pageNew"
 /** What a failed run must still report so the caller can retry it safely. */
 export type RunTrace = { requestId?: string; cleanupUnknown?: boolean };
 
+function changesTickets(command: LiveTicketCommand) {
+  switch (command.kind) {
+    case "login": case "logout": case "whoami": case "list": case "get": case "answers": case "pageList": case "pageGet": return false;
+    case "create": return !command.dryRun;
+    case "steps": return command.plan !== undefined || command.change !== undefined;
+    default: return true;
+  }
+}
+
 /** Runs one parsed command and returns its JSON contract object. Failures are thrown unclassified. */
 export async function executeTicketCommand(command: LiveTicketCommand, deps: TicketCliDeps, trace: RunTrace = {}, sessions = new TicketSessions(deps)): Promise<object> {
   const target = command.deployment;
+  if (changesTickets(command)) requireNoOpenStudy(deps.studies, deps.now());
   const onCleanupUnknown = () => { trace.cleanupUnknown = true; };
   // Signing in and out still manages the saved session while a key is set.
   const key = command.kind === "login" || command.kind === "logout" ? undefined : ticketKey(deps.env);

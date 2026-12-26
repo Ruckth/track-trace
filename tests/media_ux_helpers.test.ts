@@ -55,6 +55,8 @@ test("UX-099: partitionMediaFiles summarizes exact accepted and rejected counts 
     fakeFile("over-limit.jpg", "image/jpeg", 500),
     fakeFile("clip.mp4", "video/mp4", 10_000),
     fakeFile("notes.pdf", "application/pdf", 500),
+    // A photo of any type is made into one we keep; a video goes as it is.
+    fakeFile("film.mkv", "video/x-matroska", 10_000),
   ];
   const result = partitionMediaFiles(batch, existing);
   assert.equal(result.accepted.length, 3);
@@ -63,6 +65,7 @@ test("UX-099: partitionMediaFiles summarizes exact accepted and rejected counts 
     [
       ["over-limit.jpg", "imageLimit"],
       ["notes.pdf", "imageVideoOnly"],
+      ["film.mkv", "imageVideoOnly"],
     ],
   );
   assert.equal(mediaUxCopy("en").selectionSummary(3, 2), "3 added, 2 skipped");

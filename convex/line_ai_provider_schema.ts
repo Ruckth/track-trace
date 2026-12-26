@@ -9,7 +9,7 @@ export const lineAiTables = {
     projectId: v.id("projects"), provider: lineAiProvider, model: v.string(),
     // Absent once disabled; a new key must pass the synthetic test again.
     keyCipher: v.optional(v.string()), keyHint: v.optional(v.string()),
-    enabled: v.boolean(), revision: v.number(), authorizationRevision: v.optional(v.number()),
+    enabled: v.boolean(), revision: v.number(), authorizationRevision: v.number(),
     testedAt: v.optional(v.number()), updatedAt: v.number(), updatedBy: v.optional(v.id("staff")),
   }).index("by_project", ["projectId"]),
   lineAiConnectionEvents: defineTable({

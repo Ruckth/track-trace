@@ -1,6 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import type { LineAiProvider } from "../adapters/line_ai_provider";
+import { lineAiModels, type LineAiProvider } from "../adapters/line_ai_provider";
 import { assertOwnerActor, type Actor } from "../authz";
 import { openLineSecret, sealLineSecret } from "../line_crypto";
 import { hasLegacyAccess } from "../pilot_access";
@@ -21,14 +21,12 @@ export async function readLineAiConnection(ctx: DbContext, projectId: Id<"projec
   return await ctx.db.query("lineAiConnections").withIndex("by_project", q => q.eq("projectId", projectId)).unique();
 }
 
-/** Older rows without a separate authority revision retain the original strict fence. */
+/** Pausing or disconnecting revokes what was approved before; saving a key again does not. */
 export function matchesLineAiAuthorization(
-  connection: Pick<Doc<"lineAiConnections">, "revision" | "authorizationRevision">,
-  scope: { connectionRevision: number; authorizationRevision?: number },
+  connection: Pick<Doc<"lineAiConnections">, "authorizationRevision">,
+  scope: { authorizationRevision: number },
 ) {
-  return scope.authorizationRevision === undefined
-    ? connection.revision === scope.connectionRevision
-    : (connection.authorizationRevision ?? 0) === scope.authorizationRevision;
+  return connection.authorizationRevision === scope.authorizationRevision;
 }
 
 /** Owner of a current Project on a deployment where LINE is available. */
@@ -39,8 +37,8 @@ export async function lineAiOwnerProject(ctx: DbContext & { actor: Actor }, proj
 
 export function publicLineAiConnection(row: Doc<"lineAiConnections"> | null) {
   if (!row) return null;
-  const { provider, model, enabled, keyHint, revision, testedAt, updatedAt } = row;
-  return { provider, model, enabled: enabled && row.keyCipher !== undefined, keyHint: keyHint ?? null,
+  const { provider, enabled, keyHint, revision, testedAt, updatedAt } = row;
+  return { provider, model: lineAiModels[provider], enabled: enabled && row.keyCipher !== undefined, keyHint: keyHint ?? null,
     revision, testedAt: testedAt ?? null, updatedAt };
 }
 

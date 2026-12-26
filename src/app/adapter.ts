@@ -39,7 +39,7 @@ export function useSessionActions() {
   return { signOut };
 }
 
-/** The access token for the upload server's per-request Convex client. */
+/** The access token of this session, for a request that goes to a Worker. */
 export function useAccessToken() { return useAuthToken(); }
 
 /** Sign-in results are stored only after the server committed admission. */

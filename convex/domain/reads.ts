@@ -11,6 +11,7 @@ import { requireRoutingStaff } from "./routing_identity";
 import { legacyMediaEnabled } from "../pilot_access";
 import { requireUsableProject } from "./projects";
 import { stepSummary, type StepSummary } from "./step_summary";
+import { withAddresses } from "./media_files";
 
 type PublicTag = Pick<Doc<"ticketTags">, "_id" | "name" | "color">;
 
@@ -70,9 +71,10 @@ export function ticketSummary(row: Doc<"tickets">, tags: PublicTag[], role: Read
   };
 }
 
-export function ticketDetail(row: Doc<"tickets">, tags: PublicTag[], role: ReadRole, steps?: StepSummary) {
+/** Everything about one Ticket for the person who asks. Its files open only for them. */
+export async function ticketDetail(ctx: { actor: { role: ReadRole }; session: { _id: Id<"sessionAdmissions"> } }, row: Doc<"tickets">, tags: PublicTag[], steps?: StepSummary) {
   if (row.lifecycle === "purging") throw new Error("TICKET_UNAVAILABLE");
-  const mediaEnabled = legacyMediaEnabled();
+  const { role } = ctx.actor, mediaEnabled = legacyMediaEnabled();
   return {
     _id: row._id, _creationTime: row._creationTime, projectId: row.projectId, projectKey: row.projectKey,
     ticketNumber: row.ticketNumber, version: row.version, title: row.title, description: row.description,
@@ -87,19 +89,9 @@ export function ticketDetail(row: Doc<"tickets">, tags: PublicTag[], role: ReadR
     ...(row.archivedAt === undefined ? {} : { archivedAt: row.archivedAt }),
     createdAt: row.createdAt, updatedAt: row.updatedAt,
     ...(mediaEnabled && row.replyMediaKeys?.length ? { replyMediaKeys: row.replyMediaKeys } : {}),
-    media: mediaEnabled ? row.media : [],
+    media: mediaEnabled ? await withAddresses(row.media, ctx.session._id, row._id) : [],
     annotations: mediaEnabled ? row.annotations : [],
   };
-}
-
-async function hasUnbackfilledCustomerQueueRow(
-  ctx: QueryCtx,
-  customerId: Id<"customers">,
-  projectId: Id<"projects">,
-  lifecycle: "active" | "archived",
-) {
-  return Boolean(await ctx.db.query("tickets").withIndex("by_owner_project_group", q => q.eq("ownerCustomerId", customerId)
-    .eq("projectId", projectId).eq("lifecycle", lifecycle).eq("customerQueueGroup", undefined)).first());
 }
 
 /** One bounded row query for lanes, customer lists and staff CLI pages.
@@ -111,7 +103,6 @@ const pageTicketRows = queryOperation({
     lifecycle: v.union(v.literal("active"), v.literal("archived")),
     status: v.optional(ticketStatus),
     customerGroup: v.optional(customerQueueGroup),
-    legacyCustomerGroup: v.optional(v.boolean()),
     assignmentFilter: v.optional(v.union(v.literal("mine"), v.literal("unassigned"))),
     paginationOpts: paginationOptsValidator,
   },
@@ -130,33 +121,15 @@ const pageTicketRows = queryOperation({
       if (args.status !== undefined) throw new Error("INVALID_INPUT");
       const { customerId } = ctx.actor;
       const { customerGroup: group } = args;
-      const owned = ctx.db.query("tickets").withIndex("by_owner_project", q => q.eq("ownerCustomerId", customerId)
-        .eq("projectId", project._id).eq("lifecycle", args.lifecycle));
-      if (!group) return await owned.order("desc").paginate(opts);
-      // Rollout compatibility: if old clients pass legacyCustomerGroup or an
-      // unbackfilled retained Ticket still lacks customerQueueGroup, fall back
-      // to status filtering so no Ticket is silently hidden. Once backfilled,
-      // the undefined index range probe reads zero documents.
-      if (args.legacyCustomerGroup || await hasUnbackfilledCustomerQueueRow(ctx, customerId, project._id, args.lifecycle)) {
-        // The same meaning as `ticketCustomerQueueGroup`, written as a filter.
-        const filtered = owned.filter(q => {
-          const done = q.eq(q.field("status"), "done");
-          const yourTurn = q.or(
-            q.neq(q.field("openAsks"), undefined),
-            q.and(done, q.eq(q.field("customerCheck"), "asked")),
-            q.and(q.eq(q.field("status"), "waiting"), q.or(
-              q.eq(q.field("latestReply.awaitingCustomer"), true),
-              q.neq(q.field("latestReply.answeredCustomerRequest"), true))),
-          );
-          return group === "waiting" ? yourTurn : q.and(q.not(yourTurn), group === "done" ? done : q.not(done));
-        });
-        return await filtered.order("desc").paginate(opts);
+      if (!group) {
+        return await ctx.db.query("tickets").withIndex("by_owner_project", q => q.eq("ownerCustomerId", customerId)
+          .eq("projectId", project._id).eq("lifecycle", args.lifecycle)).order("desc").paginate(opts);
       }
       return await ctx.db.query("tickets").withIndex("by_owner_project_group", q => q.eq("ownerCustomerId", customerId)
         .eq("projectId", project._id).eq("lifecycle", args.lifecycle).eq("customerQueueGroup", group))
         .order("desc").paginate(opts);
     }
-    if (args.customerGroup !== undefined || args.legacyCustomerGroup !== undefined) throw new Error("INVALID_INPUT");
+    if (args.customerGroup !== undefined) throw new Error("INVALID_INPUT");
     const query = args.assignmentFilter
         ? args.status === undefined
           ? ctx.db.query("tickets").withIndex("by_project_assignee", q => q.eq("projectId", project._id)
@@ -185,7 +158,7 @@ export const pageTicketDetails = {
   handler: async (ctx: Parameters<typeof pageTicketRows.handler>[0], args: Parameters<typeof pageTicketRows.handler>[1]) => {
     const result = await pageTicketRows.handler(ctx, args);
     const resolveTags = ticketTagResolver(ctx);
-    return { ...result, page: await Promise.all(result.page.map(async row => ticketDetail(row, await resolveTags(row), ctx.actor.role))) };
+    return { ...result, page: await Promise.all(result.page.map(async row => await ticketDetail(ctx, row, await resolveTags(row)))) };
   },
 };
 
@@ -206,16 +179,6 @@ export const laneTotals = queryOperation({
   handler: async (ctx, args) => {
     await requireUsableProject(ctx, ctx.actor, args.projectId);
     return await projectTotals(ctx, args.projectId);
-  },
-});
-
-/** Deprecated rollout compatibility shim for pre-cutover clients. */
-export const customerQueueIndexReady = queryOperation({
-  args: { projectId: v.id("projects") },
-  handler: async (ctx, args) => {
-    const project = await requireUsableProject(ctx, ctx.actor, args.projectId);
-    if (ctx.actor.role !== "customer") throw new Error("INVALID_INPUT");
-    return !(await hasUnbackfilledCustomerQueueRow(ctx, ctx.actor.customerId, project._id, "active"));
   },
 });
 

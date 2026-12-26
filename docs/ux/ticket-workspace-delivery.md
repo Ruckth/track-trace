@@ -2,7 +2,7 @@
 
 This ledger maps the 151 recommendations from the audit of `f745763` onto the application at `2e0f6c7` and the changes in this branch. The [interactive audit](../../ui-ux-results/ticket-workspace-audit.html) contains the original comparisons and filters. The original audit predates named accounts, invitation links and Ticket conversations. The direct creation form remains the default. Customers can opt into the guide.
 
-The customer queue index is additive. Existing rows keep the compatibility read until their group is present. An operator can later call the internal `customer_queue_migration:backfill` with its returned cursor until `isDone`. Each call handles at most 25 Tickets. Browser validation uses disposable fixtures. For a staggered deployment, publish the compatible Convex functions and schema before serving the client that sends explicit answer intent.
+Every Ticket stores its customer group, and a customer's answer names the question it is for. Publish the Convex functions and schema before the client that uses them. Browser validation uses disposable fixtures.
 
 ## Measured workflows
 

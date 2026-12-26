@@ -1,9 +1,9 @@
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 
-const [directory, port, release] = process.argv.slice(2);
+const [directory, port, release, files] = process.argv.slice(2);
 const root = resolve(directory);
 const types = new Map(Object.entries({
   ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript",
@@ -14,7 +14,16 @@ async function serve(req, res) {
   if (!["GET", "HEAD"].includes(req.method)) { res.writeHead(405).end(); return; }
   const path = decodeURIComponent(new URL(req.url, "http://127.0.0.1").pathname);
   if (path === "/__slot_health") { res.writeHead(200).end(release); return; }
-  if (path.startsWith("/api/")) { res.writeHead(503).end(); return; }
+  // Photos, videos and screenshots from LINE come from the app Worker of this slot.
+  if (/^\/[ml]\//.test(path)) {
+    const upstream = request({ hostname: "127.0.0.1", port: Number(files), path: req.url, method: req.method, headers: req.headers }, answer => {
+      res.writeHead(answer.statusCode, answer.headers);
+      answer.pipe(res);
+    });
+    upstream.on("error", () => { if (res.headersSent) res.destroy(); else res.writeHead(503).end(); });
+    upstream.end();
+    return;
+  }
   const file = resolve(root, "." + path);
   if (file !== root && !file.startsWith(root + sep)) { res.writeHead(403).end(); return; }
   const entry = await stat(file).catch(() => null);

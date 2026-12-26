@@ -28,7 +28,7 @@ const deps: TicketCliDeps = {
   },
   images: {
     prepare: async () => { throw new Error("Text-only smoke cannot prepare uploads"); },
-    upload: async () => { throw new Error("Text-only smoke cannot call a provider"); },
+    send: async () => { throw new Error("Text-only smoke cannot call a provider"); },
   },
   env: {}, now: Date.now, newRequestId: randomUUID,
   // The local test provider stands in for Google on the disposable backend.
@@ -84,8 +84,11 @@ assert.match(single.url, /\/details\.html$/);
 const listed = await command(["page", "list", created.ticket]);
 assert.equal(listed.count, 2);
 assert.equal((await command(["page", "revoke", created.ticket, "--page", published.pageId])).revoked, true);
-assert.equal((await fetch(published.url)).status, 404);
-assert.equal((await fetch(new URL("../assets/img/dot.png", published.url))).status, 404);
+// The page Worker believes the answer it has for up to a minute.
+for (const address of [published.url, new URL("../assets/img/dot.png", published.url)]) {
+  const until = Date.now() + 65_000;
+  while ((await fetch(address)).status !== 404) { assert(Date.now() < until, "a revoked page closes within a minute"); await new Promise(resolve => setTimeout(resolve, 2_000)); }
+}
 assert.equal((await command(["page", "list", created.ticket])).count, 1);
 // Exercise both sides of the Node action transport limit on the real backend.
 const padding = " ".repeat(9.5 * 1024 * 1024);
@@ -94,7 +97,7 @@ const html = new Blob(['<!--', padding, '--><img src="data:image/png;base64,', p
 // A separate fixture session supplies the Convex Auth JWT the HTTP route verifies.
 const session = await remote.signInLocalFixture(url, "owner@local.test");
 assert(session);
-const large = await fetch(new URL("/v1/tickets/" + created.ticket + "/pages", published.url), {
+const large = await fetch(`http://127.0.0.1:${loadPorts().CONVEX_SITE_PORT}/v1/tickets/${created.ticket}/pages`, {
   method: "POST",
   headers: { Authorization: "Bearer " + session.accessToken, "Idempotency-Key": randomUUID() },
   body: pageFormData("large.html", [{ path: "large.html", blob: html }]),

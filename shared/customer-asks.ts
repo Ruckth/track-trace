@@ -9,8 +9,6 @@ export const ASK_LIMITS = {
   draftsPerTicket: 5, asksPerTicket: 50, neededByDays: 366, reminderMs: 86_400_000,
 } as const;
 
-export type AskKind = "questions" | "yesno";
-export type AskState = "draft" | "open" | "answered" | "withdrawn";
 export type AskExample = { kind: "text"; text: string } | { kind: "code"; body: string; text?: string };
 export type AskOption = { id: string; label: string; hint?: string; recommended?: true; example?: AskExample };
 export type AskAnswerType = "one" | "many" | "text";

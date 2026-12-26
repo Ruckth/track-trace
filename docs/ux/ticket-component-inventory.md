@@ -101,7 +101,7 @@ dark, English and Thai), **C** `tests/browser/components.test.ts` (mounted harne
 | Conversation & reply | `ticket-conversation` | Live | W customer reply / staff question |
 | Status history & activity | `ticket-history`, `ticket-activity` | Live | W history |
 | Inbox & unread item | `ticket-inbox` | Live | W inbox |
-| Archived Ticket & restore | `archived-ticket-dialog` | Live | A archived details, X archives |
+| Archived Ticket & restore | `ticket-row-action`, `ticket-detail-content` | Live | A archived details, X archives |
 
 ## Media & annotations
 

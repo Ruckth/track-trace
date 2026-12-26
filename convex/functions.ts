@@ -10,10 +10,9 @@ import type { Doc } from "./_generated/dataModel";
 import type { RegisteredMutation } from "convex/server";
 import { components } from "./_generated/api";
 import { requireActor, requirePendingIdentity } from "./session_auth";
-import { accessTokenSessionId, constantTimeEquals } from "./identity_rules";
+import { accessTokenSessionId } from "./identity_rules";
 import { assertStaffActor, assertCustomerActor, assertOwnerActor } from "./authz";
 import { localFixturesEnabled } from "./local_fixtures";
-import { hasLegacyAccess, requireLegacyAccess } from "./pilot_access";
 
 const policies = new WeakMap<object, string>();
 
@@ -260,42 +259,6 @@ export function wrapPackageMutation<A extends PropertyValidators, R>(purpose: "g
   }), `authPackage:${purpose}`);
 }
 
-export function requireCallbackCredential(callbackToken: string | undefined) {
-  const expected = process.env.UPLOAD_CALLBACK_SECRET;
-  if (!expected) throw new Error("UPLOAD_CALLBACK_NOT_CONFIGURED");
-  if (!callbackToken || !constantTimeEquals(callbackToken, expected)) throw new Error("TRUSTED_CALLBACK_REQUIRED");
-}
-
-/**
- * Trusted provider callback OR the live staff session bound to the originating
- * intent. Mixed credentials are refused.
- */
-export function trustedCallbackMutation<A extends PropertyValidators & {
-  callbackToken: ReturnType<typeof v.optional<ReturnType<typeof v.string>>>;
-}, R>(definition: Definition<MutationCtx & { staffSessionId?: Doc<"sessionAdmissions">["_id"] }, A, R>) {
-  refuseRawToken(definition.name, definition.args);
-  return tagged(mutation({
-    args: v.object(definition.args),
-    handler: (ctx, args) => guarded(definition.name, async () => {
-      await requireLegacyAccess(ctx);
-      const identity = await ctx.auth.getUserIdentity();
-      if (identity && args.callbackToken) throw new Error("MIXED_CREDENTIALS");
-      if (identity) {
-        const access = await requireActor(ctx);
-        assertStaffActor(access.actor);
-        return await definition.handler(Object.assign(ctx, { staffSessionId: access.session._id }), args);
-      }
-      requireCallbackCredential(args.callbackToken);
-      return await definition.handler(ctx, args);
-    }),
-  }), "trustedCallbackMutation");
-}
-
-/** Public boolean for the separate upload transport; returns no release or account data. */
-export function legacyUploadTransportQuery() {
-  return tagged(query({ args: {}, handler: hasLegacyAccess }), "legacyUploadTransportQuery");
-}
-
 export function internalJobQuery<A extends PropertyValidators, R>(definition: Definition<QueryCtx, A, R>) {
   return tagged(internalQuery({
     args: v.object(definition.args),
@@ -439,20 +402,28 @@ export function ticketKeyMutation<A extends PropertyValidators, R>(definition: D
 export const pageRoutes = {
   publish: { pathPrefix: "/v1/tickets/", method: "POST" satisfies RoutableMethod, credentialClass: "convex-auth", operation: "pages:publish" },
   preflight: { pathPrefix: "/v1/tickets/", method: "OPTIONS" satisfies RoutableMethod, credentialClass: "cors", operation: "pages:preflight" },
-  serve: { pathPrefix: "/p/", method: "GET" satisfies RoutableMethod, credentialClass: "share-key", operation: "pages:serve" },
   source: { pathPrefix: "/v1/tickets/", method: "GET" satisfies RoutableMethod, credentialClass: "convex-auth", operation: "pages:source" },
   view: { pathPrefix: "/v1/page-views/", method: "GET" satisfies RoutableMethod, credentialClass: "page-worker", operation: "pages:view" },
 } as const;
+
+/** Only the app Worker asks whether a person may read a Ticket's files, with the secret both sides hold. */
+export const mediaViewRoute = {
+  pathPrefix: "/v1/media-views/", method: "GET" satisfies RoutableMethod, credentialClass: "app-worker", operation: "media_views:mayRead",
+} as const;
+
+export function mediaViewHttp(handler: (ctx: ActionCtx, request: Request) => Promise<Response>) {
+  const { pathPrefix, method, credentialClass, operation } = mediaViewRoute;
+  return { pathPrefix, method, handler: tagged(httpAction(handler), `http:${credentialClass}:${operation}`) };
+}
 
 export const lineWebhookRoute = {
   pathPrefix: "/line/webhook/", method: "POST" satisfies RoutableMethod,
   credentialClass: "line-signature", operation: "line_webhook:receive",
 } as const;
 
-/** Private staged LINE capture screenshots: live staff Convex Auth JWT, streamed bytes only. */
-export const lineCaptureMediaRoutes = {
-  serve: { pathPrefix: "/v1/line-capture/media/", method: "GET" satisfies RoutableMethod, credentialClass: "convex-auth", operation: "line_capture_media:serve" },
-  preflight: { pathPrefix: "/v1/line-capture/media/", method: "OPTIONS" satisfies RoutableMethod, credentialClass: "cors", operation: "line_capture_media:preflight" },
+/** Private staged LINE capture screenshots: the app Worker's signature and a live staff Convex Auth JWT. */
+export const lineCaptureMediaRoute = {
+  pathPrefix: "/v1/line-capture/media/", method: "GET" satisfies RoutableMethod, credentialClass: "app-worker+convex-auth", operation: "line_capture_media:view",
 } as const;
 
 export function lineWebhookHttp(handler: (ctx: ActionCtx, request: Request) => Promise<Response>) {
@@ -460,11 +431,8 @@ export function lineWebhookHttp(handler: (ctx: ActionCtx, request: Request) => P
   return { pathPrefix, method, handler: tagged(httpAction(handler), `http:${credentialClass}:${operation}`) };
 }
 
-export function lineCaptureMediaHttp(
-  route: keyof typeof lineCaptureMediaRoutes,
-  handler: (ctx: ActionCtx, request: Request) => Promise<Response>,
-) {
-  const { pathPrefix, method, credentialClass, operation } = lineCaptureMediaRoutes[route];
+export function lineCaptureMediaHttp(handler: (ctx: ActionCtx, request: Request) => Promise<Response>) {
+  const { pathPrefix, method, credentialClass, operation } = lineCaptureMediaRoute;
   return { pathPrefix, method, handler: tagged(httpAction(handler), `http:${credentialClass}:${operation}`) };
 }
 
@@ -480,8 +448,9 @@ export const httpRouteManifest = [
   t3DoctorRoute,
   ...Object.values(ticketKeyRoutes),
   lineWebhookRoute,
-  ...Object.values(lineCaptureMediaRoutes),
+  lineCaptureMediaRoute,
   ...Object.values(pageRoutes),
+  mediaViewRoute,
 ] as const;
 
 export function pageHttp(route: keyof typeof pageRoutes, handler: (ctx: ActionCtx, request: Request) => Promise<Response>) {

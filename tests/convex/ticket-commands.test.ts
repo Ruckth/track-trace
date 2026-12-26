@@ -6,13 +6,17 @@ import type { Id } from "../../convex/_generated/dataModel";
 import schema from "../../convex/schema";
 import { MEDIA_POLICY, ticketRequestFingerprintInput } from "../../shared/ticket-contracts";
 import { modules } from "./modules";
+import { MEDIA_ENV, sentMedia } from "./media-fixture";
 
 beforeEach(() => {
   vi.stubEnv("LOCAL_FIXTURES_ENABLED", "true");
   vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3212");
-  vi.stubEnv("UPLOAD_CALLBACK_SECRET", "fake-callback-secret");
+  for (const [name, value] of Object.entries(MEDIA_ENV)) vi.stubEnv(name, value);
 });
 afterEach(() => vi.unstubAllEnvs());
+
+/** What a Ticket keeps of the files a client handed in: no receipt and no address. */
+const stored = (media: { key: string }[]) => media.map(({ key }) => ({ key, name: "fixture.png", size: 1, type: "image/png" }));
 
 async function fixture() {
   const t = identityTest({ ...modules, "../../convex/receiptFixture.ts": () => import("./fixtures/receipts") });
@@ -27,11 +31,8 @@ async function fixture() {
     }));
   }
   async function mediaInput(requestId = "media-create-request", token = alice) {
-    const media = [{ key: `fake-${requestId}`, name: "fixture.png", size: 1, type: "image/png", url: "https://fixture.invalid/image.png" }];
-    const intent = await t.mutation(api.uploads.createUploadIntent, { token, idempotencyKey: requestId, files: media.map(({ name, size, type }) => ({ name, size, type })) });
-    await t.mutation(api.uploads.recordUploadedFile, {
-      intentId: intent.intentId, secret: intent.secret, file: media[0], callbackToken: "fake-callback-secret",
-    });
+    const intent = await t.mutation(api.uploads.createUploadIntent, { token, idempotencyKey: requestId, files: [{ name: "fixture.png", size: 1, type: "image/png" }] });
+    const media = await sentMedia(intent);
     return { token, projectId: seed.projects[0].id, requestId, title: "Media Ticket", description: "", media, uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret };
   }
   return { t, seed, staff, alice, bob, create, snapshot, mediaInput };
@@ -72,22 +73,6 @@ test("successful commands keep versioned audit, workflow totals and archive remo
   expect(event?.before?.archivedAt).toBeTypeOf("number");
   expect(event?.after).not.toHaveProperty("archivedAt");
   expect(sumTotals(await t.run(ctx => ctx.db.query("ticketTotals").collect()))).toEqual({ new: 2, done: 1 });
-});
-
-test("totals written before sharding stay counted and untouched while new changes go to shards", async () => {
-  const { t, seed, staff, alice } = await fixture();
-  const id = seed.tickets[1];
-  const projectId = (await t.run(ctx => ctx.db.get(id)))!.projectId;
-  const lanes = () => t.query(api.tickets.laneTotals, { token: staff, projectId });
-  const before = await lanes();
-  // A row from before sharding has no shard field.
-  const legacy = await t.run(ctx => ctx.db.insert("ticketTotals", { projectId, status: "done", count: 4 }));
-  await t.mutation(api.tickets.updateTicketStatus, { token: staff, id, expectedVersion: 0, status: "done" });
-  expect(await lanes()).toEqual({ ...before, new: before.new - 1, done: (before.done ?? 0) + 5 });
-  await t.mutation(api.tickets.archiveTicket, { token: alice, id, expectedVersion: 1 });
-  expect(await lanes()).toEqual({ ...before, new: before.new - 1, done: (before.done ?? 0) + 4 });
-  expect(await t.run(ctx => ctx.db.get(legacy))).toMatchObject({ count: 4 });
-  expect((await t.run(ctx => ctx.db.get(legacy)))).not.toHaveProperty("shard");
 });
 
 test("create → edit → original retry uses an immutable SHA-256 receipt across sessions", async () => {
@@ -265,19 +250,22 @@ test("customer create replays cannot distinguish non-member, missing or archived
   expect(await snapshot()).toEqual(before);
 });
 
-test("attached intents preserve original display order when upload callbacks arrive out of order", async () => {
+test("attached files keep the order they were handed in, and a retry answers with receipts for the same keys", async () => {
   const { t, alice, seed } = await fixture();
-  const media = ["first", "second"].map(name => ({ key: `fake-${name}`, name: `${name}.png`, size: 1, type: "image/png", url: `https://fixture.invalid/${name}.png` }));
-  const intent = await t.mutation(api.uploads.createUploadIntent, { token: alice, idempotencyKey: "ordered-media-request", files: media.map(({ name, size, type }) => ({ name, size, type })) });
-  for (const file of [...media].reverse()) await t.mutation(api.uploads.recordUploadedFile, {
-    intentId: intent.intentId, secret: intent.secret, file, callbackToken: "fake-callback-secret",
-  });
+  const files = ["first", "second"].map(name => ({ name: `${name}.png`, size: 1, type: "image/png" }));
+  const request = { token: alice, idempotencyKey: "ordered-media-request", files };
+  const intent = await t.mutation(api.uploads.createUploadIntent, request);
+  const media = (await sentMedia(intent)).reverse();
   const input = { token: alice, projectId: seed.projects[0].id, requestId: "ordered-media-request", title: "Ordered media", description: "", media, uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret };
   const id = await t.mutation(api.tickets.createTicket, input);
-  const attached = await t.mutation(api.uploads.createUploadIntent, { token: alice, idempotencyKey: input.requestId, files: media.map(({ name, size, type }) => ({ name, size, type })) });
-  expect(attached.uploadedFiles).toEqual(media);
-  expect(await t.mutation(api.tickets.createTicket, { ...input, media: attached.uploadedFiles })).toBe(id);
-  await expect(t.mutation(api.tickets.createTicket, { ...input, media: [...media].reverse() })).rejects.toThrow("REQUEST_ID_CONFLICT");
+  expect((await t.run(ctx => ctx.db.get(id)))!.media).toEqual([...intent.files].reverse().map(({ key, name, size, type }) => ({ key, name, size, type })));
+  const attached = await t.mutation(api.uploads.createUploadIntent, request);
+  expect(attached).toMatchObject({ intentId: intent.intentId, ticketId: id, resumed: true });
+  expect(attached.files.map(file => file.key)).toEqual(intent.files.map(file => file.key));
+  for (const file of attached.files) expect(file).not.toHaveProperty("grant");
+  const receipts = attached.files.map(file => ({ key: file.key, receipt: ("receipt" in file ? file.receipt : "") as string }));
+  expect(await t.mutation(api.tickets.createTicket, { ...input, media: [...receipts].reverse() })).toBe(id);
+  await expect(t.mutation(api.tickets.createTicket, { ...input, media: receipts })).rejects.toThrow("REQUEST_ID_CONFLICT");
 });
 
 test("media attachment receipts replay the committed version and event after edits and reject altered targets", async () => {
@@ -297,7 +285,7 @@ test("media attachment receipts replay the committed version and event after edi
   }
   expect(await snapshot()).toEqual(before);
   expect(before.receipts.filter(r => r.requestId === input.requestId).map(r => r.operation).sort()).toEqual(["ticket.attach_media", "ticket.create"]);
-  expect(before.tickets.find(row => row._id === input.id)).toMatchObject({ version: 2, media: media.media });
+  expect(before.tickets.find(row => row._id === input.id)).toMatchObject({ version: 2, media: stored(media.media) });
 });
 
 test("a rejected stale attachment leaves no receipt and can commit with its corrected version", async () => {

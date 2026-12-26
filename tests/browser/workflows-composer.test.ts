@@ -11,7 +11,7 @@ import type { BrowserContext, Locator, Page } from "playwright";
 import { api } from "../../convex/_generated/api";
 import { EVIDENCE_DIR } from "../../scripts/browser-evidence";
 import type { Id } from "../../convex/_generated/dataModel";
-import { answer, chooseProject, convex, copy, files, openPart, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language } from "./harness";
+import { answer, chooseProject, convex, copy, files, isUpload, openPart, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language } from "./harness";
 import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
@@ -1139,9 +1139,10 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
     let loseResponses = true;
     const requests: Array<{ requestId: string; title: string; description: string; annotations: unknown[] }> = [];
     const { context, page, title, token, errors, uploads } = await open(role, language, async context => {
+      await context.route(isUpload, route => route.continue());
       await context.routeWebSocket(url => url.hostname === "127.0.0.1" && url.pathname.endsWith("/sync"), socket => {
         const server = socket.connectToServer();
-        const mutations = new Map<number, { udfPath: string; args: Array<{ files?: Array<{ name: string; size: number; type: string }> }> }>();
+        const mutations = new Map<number, { udfPath: string }>();
         socket.onMessage(raw => {
           const message = JSON.parse(String(raw));
           if (message.type === "Mutation") {
@@ -1154,17 +1155,6 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
         server.onMessage(raw => { incoming = incoming.then(async () => {
           const message = JSON.parse(String(raw));
           const mutation = mutations.get(message.requestId);
-          if (message.type === "MutationResponse" && message.success && mutation?.udfPath === "uploads:createUploadIntent" && !message.result.ticketId) {
-            // Fake provider receipts stay on the disposable backend; no upload API.
-            const uploadedFiles = [];
-            for (const file of mutation.args[0].files ?? []) {
-              const recorded = { ...file, key: `browser-${crypto.randomUUID()}`, url: "https://fixture.invalid/draft.png" };
-              await convex.mutation(api.uploads.recordUploadedFile, { callbackToken: "local-only-callback-fixture", intentId: message.result.intentId, secret: message.result.secret, file: recorded });
-              uploadedFiles.push(recorded);
-            }
-            socket.send(JSON.stringify({ ...message, result: { ...message.result, uploadedFiles } }));
-            return;
-          }
           if (message.type === "MutationResponse" && mutation?.udfPath === "tickets:createTicket" && loseResponses) {
             const fail = () => socket.send(JSON.stringify({ type: "MutationResponse", requestId: message.requestId, success: false, result: "Fixture response lost", logLines: [] }));
             if (requests.length === 1) { release = fail; arrived(); }

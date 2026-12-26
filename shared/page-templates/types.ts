@@ -38,7 +38,6 @@ export type Move = View & { say?: Words; /** The same moment in the English app,
  */
 export const PAGE_DEVICES = ["phone", "computer"] as const;
 export type PageDevice = (typeof PAGE_DEVICES)[number];
-export type PageScreen = { as?: string; device: PageDevice; lang?: PageLanguage };
 /** What a thing on the screen is, before its name: `button:Save`. */
 export const TARGET_KINDS = ["button", "field", "switch", "check", "radio", "tab", "link", "menu", "image", "text"] as const;
 export type TargetKind = (typeof TARGET_KINDS)[number];

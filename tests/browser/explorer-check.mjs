@@ -81,10 +81,7 @@ try { await capture("explorer", "Ticket Explorer harness", async () => {
   await dismissFilters(); await expectFilterCount(0);
   await button("Archives").click(); await summary("Page 1 of 3 · 55 Tickets");
   await page.getByRole("textbox",{name:"Search",exact:true}).fill("POS-0055"); await countRows(1); assert.match(await page.locator("tbody").innerText(),/Archived/);
-  await page.getByRole("button",{name:/Open Ticket POS-0055:/}).click();
-  const archivedDialog=page.getByRole("dialog"); await archivedDialog.waitFor();
-  assert.equal(await archivedDialog.getByRole("button",{name:"Edit",exact:true}).count(),0);
-  await archivedDialog.getByRole("button",{name:"Restore",exact:true}).click(); await archivedDialog.waitFor({state:"hidden"});
+  const restore=page.locator("tbody").getByRole("button",{name:/Restore/}); await restore.click(); await restore.waitFor({state:"hidden"});
   assert.doesNotMatch(await page.locator("tbody").innerText(),/Archived/);
   await page.getByRole("textbox", { name: "Search", exact: true }).fill(""); await button("Last page").click(); await button("Shrink").click(); await summary("Page 1 of 1 · 5 Tickets");
   assert.equal(await button("Next page").isDisabled(),true);

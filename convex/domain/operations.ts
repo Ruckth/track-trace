@@ -1,11 +1,12 @@
 import { ARCHIVE_RETENTION_MS, patchMediaJob } from "./media_jobs";
+import { fullAddress } from "./media_files";
 import { keyNameReader } from "./key_audit";
 import { lineNameReader } from "./line_people";
 import { queryOperation, mutationOperation } from "./operation";
 import { ticketDetail, resolveTicketTags } from "./reads";
 import { v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
-import { annotationCreateInputValidator, ticketStatus, mediaItemValidator } from "../schema";
+import { annotationCreateInputValidator, ticketStatus, storedMediaValidator } from "../schema";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import {
@@ -32,8 +33,8 @@ import { normalizeProjectKey } from "../../shared/ticket-numbers";
 import { findUsableProject, isMember, requireUsableProject, resolveStaffProject } from "./projects";
 import { stepSummary } from "./step_summary";
 import { legacyMediaEnabled, projectInDeployment, requireLegacyMedia } from "../pilot_access";
-import { validateMediaItems } from "../../shared/media-policy";
-import { requireOwnedUploadIntent, verifyPendingUploadIntent, verifyAssetReceipts, attachIntentAssets } from "./media";
+import { validateFiles } from "../../shared/media-policy";
+import { acceptMedia, attachIntentAssets, requireAttachedMedia, requireOwnedUploadIntent } from "./media";
 import {
   applyTicketChange,
   createTicketRecord,
@@ -147,7 +148,7 @@ export const getTicket = queryOperation({
   handler: async (ctx, args) => {
     const { actor } = ctx;
     const row = await readableTicketInput(ctx, actor, args.id);
-    return row ? ticketDetail(row, await resolveTicketTags(ctx, row), actor.role, await stepSummary(ctx, row, actor.role)) : null;
+    return row ? await ticketDetail(ctx, row, await resolveTicketTags(ctx, row), await stepSummary(ctx, row, actor.role)) : null;
   },
 });
 
@@ -159,7 +160,7 @@ export const getWorkspaceTicket = queryOperation({
     if (!row || row.projectId !== args.projectId) return null;
     const project = await ctx.db.get(row.projectId);
     if (!project || project.archivedAt !== undefined) return null;
-    return ticketDetail(row, await resolveTicketTags(ctx, row), ctx.actor.role, await stepSummary(ctx, row, ctx.actor.role));
+    return await ticketDetail(ctx, row, await resolveTicketTags(ctx, row), await stepSummary(ctx, row, ctx.actor.role));
   },
 });
 
@@ -178,7 +179,9 @@ export const getTicketByTicketNumber = queryOperation({
       .unique();
     if (!doc || doc.lifecycle === "purging" || (!args.includeDeleted && doc.lifecycle !== "active")
       || !await projectInDeployment(ctx, doc.projectId)) return null;
-    return ticketDetail(doc, await resolveTicketTags(ctx, doc), "staff");
+    const detail = await ticketDetail(ctx, doc, await resolveTicketTags(ctx, doc));
+    // The CLI is not on the app's own host.
+    return { ...detail, media: detail.media.map(file => ({ ...file, url: fullAddress(file.url) })) };
   },
 });
 
@@ -263,7 +266,7 @@ export const createTicket = mutationOperation({
     projectId: v.id("projects"),
     title: v.string(),
     description: v.string(),
-    media: v.array(mediaItemValidator),
+    media: v.array(storedMediaValidator),
     annotations: v.optional(v.array(annotationCreateInputValidator)),
     routingClassification: v.optional(classificationInput),
     requestId: v.string(),
@@ -287,24 +290,24 @@ export const createTicket = mutationOperation({
       ? requireOwnedUploadIntent(await ctx.db.get(args.uploadIntentId), actor, args.uploadIntentSecret)
       : null;
     if (replay) {
-      if (intent) await verifyAssetReceipts(ctx, intent._id, args.media, replay.ticket._id);
+      if (intent) await requireAttachedMedia(ctx, intent._id, args.media, replay.ticket._id);
       return replay.ticket._id;
     }
     const routingClassification = args.routingClassification && {
       ...await validateTicketClassification(ctx, project._id, args.routingClassification),
       reviewed: false,
     };
-    if (intent) await verifyPendingUploadIntent(ctx, intent, args.media);
+    const media = intent ? await acceptMedia(ctx, intent, args.media) : [];
 
     const now = Date.now();
     const annotations = (args.annotations ?? []).map((annotation, index) =>
-      createAnnotationRecord(args.media, annotation, index + 1, crypto.randomUUID(), now)
+      createAnnotationRecord(media, annotation, index + 1, crypto.randomUUID(), now)
     );
     const created = await createTicketRecord(ctx, {
       project,
       title,
       description,
-      media: args.media,
+      media,
       annotations,
       routingClassification,
       // Ownership is derived from the session; clients cannot pass it in.
@@ -312,7 +315,7 @@ export const createTicket = mutationOperation({
       author: { sessionId: session._id, ...actorFields(actor) },
       now,
     });
-    if (intent) await attachIntentAssets(ctx, intent, created._id, args.media);
+    if (intent) await attachIntentAssets(ctx, intent, created._id);
     await commitTicketRequest(ctx, request, { ticketId: created._id, version: created.version });
     return created._id;
   },
@@ -342,7 +345,7 @@ export const createTextTicket = mutationOperation({
       ...await hashTicketRequest(ticketRequestFingerprintInput({ ...args, actor, projectId: selected._id })),
     };
     const replay = await replayTicketRequest(ctx, request);
-    if (replay) return { ticket: ticketDetail(replay.ticket, await resolveTicketTags(ctx, replay.ticket), actor.role), created: false, requestId };
+    if (replay) return { ticket: await ticketDetail(ctx, replay.ticket, await resolveTicketTags(ctx, replay.ticket)), created: false, requestId };
 
     const created = await createTicketRecord(ctx, {
       project,
@@ -354,14 +357,14 @@ export const createTextTicket = mutationOperation({
       now: Date.now(),
     });
     await commitTicketRequest(ctx, request, { ticketId: created._id, version: created.version });
-    return { ticket: ticketDetail(created, [], actor.role), created: true, requestId };
+    return { ticket: await ticketDetail(ctx, created, []), created: true, requestId };
   },
 });
 
 export const attachTicketMedia = mutationOperation({
   args: {
     id: v.id("tickets"),
-    media: v.array(mediaItemValidator),
+    media: v.array(storedMediaValidator),
     uploadIntentId: v.id("uploadIntents"),
     uploadIntentSecret: v.string(),
     expectedVersion: v.number(),
@@ -379,7 +382,7 @@ export const attachTicketMedia = mutationOperation({
     const replay = await replayTicketRequest(ctx, request);
     if (replay) {
       requireOwnedUploadIntent(await ctx.db.get(args.uploadIntentId), actor, args.uploadIntentSecret);
-      await verifyAssetReceipts(ctx, args.uploadIntentId, args.media, replay.ticket._id);
+      await requireAttachedMedia(ctx, args.uploadIntentId, args.media, replay.ticket._id);
       return { eventId: replay.receipt.eventId ?? null, version: replay.receipt.version };
     }
     const doc = await requireWritableTicket(ctx, actor, args.id);
@@ -388,20 +391,19 @@ export const attachTicketMedia = mutationOperation({
       actor,
       args.uploadIntentSecret,
     );
-    if (args.media.length === 0) throw new Error("UPLOAD_INCOMPLETE");
-    validateMediaItems([...doc.media, ...args.media]);
-    await verifyPendingUploadIntent(ctx, intent, args.media);
+    const media = [...doc.media, ...await acceptMedia(ctx, intent, args.media)];
+    validateFiles(media);
 
     const now = Date.now();
     const changed = await applyTicketChange(ctx, {
       doc,
       expectedVersion: args.expectedVersion,
-      changes: { media: [...doc.media, ...args.media] },
+      changes: { media },
       action: "media_attached",
       author: { sessionId: session._id, ...actorFields(actor), createdVia: "codex" },
       now,
     });
-    await attachIntentAssets(ctx, intent, doc._id, args.media);
+    await attachIntentAssets(ctx, intent, doc._id);
     await commitTicketRequest(ctx, request, { ticketId: doc._id, ...changed });
     return changed;
   },

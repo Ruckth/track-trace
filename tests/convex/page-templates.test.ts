@@ -6,36 +6,22 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { PAGE_WRITE_WINDOW_MS, STAGING_TTL_MS, VIEW_TTL_MS } from "../../convex/domain/pages";
-import { checkRequest, pageViewPath, readPass, signRequest } from "../../shared/page-pass";
+import { pageViewPath, readPass } from "../../shared/page-pass";
+import { signRequest } from "../../shared/signing";
 import { pageChoices } from "../../shared/page-questions";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
-import { PAGE_LIMITS, PAGE_SOURCE, pageFormData, sha256Hex, templateFormData } from "../../shared/ticket-pages";
+import { PAGE_LIMITS, PAGE_SOURCE, pageFormData, templateFormData } from "../../shared/ticket-pages";
 import { identityTest } from "./identity-harness";
 import { modules } from "./modules";
+import { askPageView, installPageWorker, pageWorker, SECRET, WORKER } from "./page-worker-fixture";
 
-const APP = "http://127.0.0.1:5173", WORKER = "http://127.0.0.1:8788", SECRET = "test-only-page-files-secret-0123456789";
-/** What the page Worker holds. `refuse` answers the next requests with a status, as a broken Worker would. */
-const bucket = new Map<string, { bytes: Uint8Array; type: string }>();
-let refuse: (path: string) => number | undefined = () => undefined;
-let puts: string[] = [];
+const APP = "http://127.0.0.1:5173";
+const { bucket, puts } = pageWorker;
 
 beforeEach(() => {
-  bucket.clear(); puts = []; refuse = () => undefined;
   for (const [name, value] of Object.entries({ LOCAL_FIXTURES_ENABLED: "true", CONVEX_CLOUD_URL: "http://127.0.0.1:3212", CONVEX_SITE_URL: "http://127.0.0.1:3213",
-    TICKET_APP_ORIGINS: APP, MEDIA_CLEANUP_ENABLED: "false", PAGE_FILES_URL: WORKER, PAGE_FILES_SECRET: SECRET })) vi.stubEnv(name, value);
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-    const request = new Request(url, init), { pathname } = new URL(url);
-    if (!url.startsWith(`${WORKER}/files/pages/`)) throw new Error(`unexpected request: ${url}`);
-    const signed = await checkRequest(SECRET, request);
-    const body = new Uint8Array(await request.arrayBuffer());
-    if (!signed || await sha256Hex(body) !== signed.sha256) return new Response(null, { status: 403 });
-    const status = refuse(pathname);
-    if (status) return new Response(null, { status });
-    const name = pathname.slice("/files/".length);
-    if (request.method === "PUT") { puts.push(name); bucket.set(name, { bytes: body, type: request.headers.get("content-type")! }); return new Response(null, { status: 201 }); }
-    for (const path of JSON.parse(new TextDecoder().decode(body)) as string[]) bucket.delete(`${name}/${path}`);
-    return new Response(null, { status: 204 });
-  });
+    TICKET_APP_ORIGINS: APP, MEDIA_CLEANUP_ENABLED: "false" })) vi.stubEnv(name, value);
+  installPageWorker();
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -58,10 +44,7 @@ async function fixture() {
   const publish = (source = content(), key = "page", files = pictures) => send(templateFormData(source, files), key);
   const open = (pageId: Id<"ticketPages">, token = staff) => t.mutation(api.pages.openPage, { token, id, pageId });
   /** The Worker's own question about an address. */
-  const ask = async (url: string, secret = SECRET) => {
-    const { key } = (await readPass(SECRET, new URL(url).pathname.split("/")[2]))!, path = pageViewPath(key);
-    return await t.raw.fetch(path, { headers: await signRequest(secret, { method: "GET", path }) });
-  };
+  const ask = (url: string, secret = SECRET) => askPageView(t, url, secret);
   const page = (pageId: Id<"ticketPages">) => t.run(ctx => ctx.db.get(pageId));
   const list = (token: string) => t.query(api.pages.listTicketPages, { token, id });
   return { t, staff, alice, bob, id, other: seed.tickets[0], ticket, send, publish, open, ask, page, list };
@@ -77,33 +60,31 @@ test("a Result is drawn, stored behind the Worker, and only staff see and open i
   const row = (await f.page(page.pageId))!;
   expect(row).toMatchObject({ state: "published", audience: "staff", template: "result", folder: expect.stringMatching(new RegExp(`^pages/${page.pageId}/[0-9a-f]{16}$`)) });
   expect(row.shareKey).toBeUndefined();
-  const names = [...bucket.keys()].map(name => name.slice(row.folder!.length + 1)).sort();
+  const names = pageWorker.names(row.folder).filter(name => name !== PAGE_SOURCE);
   expect(names.filter(name => name !== "index.html")).toEqual(names.filter(name => /^[0-9a-f]{16}\.avif$/.test(name)));
   expect(names).toHaveLength(5);
+  expect([...bucket.keys()].every(name => name.startsWith(`${row.folder}/`))).toBe(true);
   const html = new TextDecoder().decode(bucket.get(`${row.folder}/index.html`)!.bytes);
   expect(bucket.get(`${row.folder}/index.html`)!.type).toBe("text/html; charset=utf-8");
   expect(html).toContain("<h1>Deposits when booking</h1>");
   for (const name of names) if (name !== "index.html" && !html.includes(name)) expect(html).toContain("data:image/avif;base64,");
 
-  // What it was made from stays in Convex and never goes to Cloudflare or to a reader.
-  const source = row.files.filter(file => file.storageId);
-  expect(source.map(file => file.path)).toEqual([PAGE_SOURCE]);
-  expect([...bucket.keys()].some(name => name.includes(".source"))).toBe(false);
-  const kept = await f.t.run(async ctx => await (await ctx.storage.get(source[0].storageId!))!.text());
-  expect(JSON.parse(kept)).toMatchObject({ content: content(), pictures: Object.fromEntries(NAMES.map(name => [name, expect.stringMatching(/^[0-9a-f]{16}\.avif$/)])) });
+  // What it was made from is at the Worker too, under a name no address opens. Nothing stays in Convex.
+  expect(bucket.get(`${row.folder}/${PAGE_SOURCE}`)!.type).toBe("application/json; charset=utf-8");
+  expect(JSON.parse(pageWorker.text(`${row.folder}/${PAGE_SOURCE}`))).toMatchObject({ content: content(), pictures: Object.fromEntries(NAMES.map(name => [name, expect.stringMatching(/^[0-9a-f]{16}\.avif$/)])) });
+  expect(await f.t.run(ctx => ctx.db.system.query("_storage").collect())).toEqual([]);
 
   expect(await f.list(f.staff)).toMatchObject([{ _id: page.pageId, template: "result", title: "Deposits when booking", audience: "staff" }]);
   expect(await f.list(f.alice)).toEqual([]);
-  expect((await f.t.query(internal.pages.resolve, { shareKey: "x".repeat(43), path: PAGE_SOURCE }))).toBeNull();
 
   const opened = (await f.open(page.pageId))!;
   expect(opened).toMatchObject({ title: "Deposits when booking", template: "result" });
   const pass = await readPass(SECRET, new URL(opened.url).pathname.split("/")[2]);
-  expect(pass).toMatchObject({ pass: { folder: row.folder, frames: [APP] } });
+  expect(pass).toMatchObject({ pass: { folder: row.folder, frames: [APP], drawn: true } });
   expect(opened.url).toMatch(/\/index\.html$/);
   const view = await f.ask(opened.url);
-  expect([view.status, await view.json()]).toEqual([200, { folder: row.folder, frames: [APP] }]);
-  // The same key at Convex's own address gives nothing: neither the page nor its source.
+  expect([view.status, await view.json()]).toEqual([200, { folder: row.folder, entry: "index.html", drawn: true, frames: [APP] }]);
+  // Convex itself serves no page: neither this one nor its source.
   for (const path of ["index.html", "", ".source/page.json", "%2Esource/page.json"]) expect((await f.t.raw.fetch(`/p/${pass!.key}/${path}`)).status, path).toBe(404);
 
   for (const token of [f.alice, f.bob]) expect(await f.open(page.pageId, token)).toBeNull();
@@ -168,7 +149,7 @@ test("a publish that stops halfway sends only what is missing the next time", as
   const f = await fixture();
   // One picture never arrives: the Worker answers 503 to every try.
   let failing = "";
-  refuse = path => { if (!failing && path.endsWith(".avif")) failing = path; return path === failing ? 503 : undefined; };
+  pageWorker.refuse = path => { if (!failing && path.endsWith(".avif")) failing = path; return path === failing ? 503 : undefined; };
   expect(await f.publish()).toMatchObject({ status: 503, code: "PAGE_PUBLISH_UNKNOWN", retryable: true });
   const row = (await f.t.run(ctx => ctx.db.query("ticketPages").first()))!;
   expect(row.state).toBe("staging");
@@ -176,8 +157,8 @@ test("a publish that stops halfway sends only what is missing the next time", as
   expect(await f.list(f.staff)).toEqual([]);
   expect(await f.open(row._id)).toBeNull();
 
-  refuse = () => undefined;
-  const before = new Set(puts); puts = [];
+  pageWorker.refuse = () => undefined;
+  const before = new Set(puts); puts.length = 0;
   expect(await f.publish()).toMatchObject({ status: 201, pageId: row._id });
   expect(puts.length).toBeGreaterThan(0);
   expect(puts.some(name => before.has(name) && row.files.some(file => name.endsWith(file.path)))).toBe(false);
@@ -185,7 +166,7 @@ test("a publish that stops halfway sends only what is missing the next time", as
 
   // A short hiccup needs no second command.
   let hiccups = 2;
-  refuse = path => path.endsWith("index.html") && hiccups-- > 0 ? 500 : undefined;
+  pageWorker.refuse = path => path.endsWith("index.html") && hiccups-- > 0 ? 500 : undefined;
   expect((await f.publish(content(), "hiccup")).status).toBe(201);
 }, 20_000);
 
@@ -204,8 +185,11 @@ test("mistakes come back together with their places, and nothing is reserved or 
   const outside = templateFormData(content(), [{ path: "../x.avif", blob: new Blob(["x"]) }]);
   expect(await Promise.all([both, html, outside].map(async (form, index) => (await f.send(form, `form-${index}`)).code))).toEqual(["PAGE_FORM_INVALID", "PAGE_FILE_TYPE_UNSUPPORTED", "PAGE_PATH_INVALID"]);
   expect((await f.send(templateFormData(content(), pictures), "alice", {}, f.alice)).code).toBe("TICKET_UNAVAILABLE");
-  vi.stubEnv("PAGE_FILES_URL", "");
-  expect(await f.publish(content(), "no-host")).toMatchObject({ status: 500, code: "PAGE_HOST_NOT_CONFIGURED" });
+  for (const [name, value, was] of [["PAGE_FILES_URL", "", WORKER], ["PAGE_FILES_SECRET", "too-short", SECRET]]) {
+    vi.stubEnv(name, value);
+    expect(await f.publish(content(), `no-${name}`), name).toMatchObject({ status: 500, code: "PAGE_HOST_NOT_CONFIGURED" });
+    vi.stubEnv(name, was);
+  }
   expect(await f.t.run(ctx => ctx.db.query("ticketPages").collect())).toEqual([]);
   expect(bucket.size).toBe(0);
 });
@@ -223,8 +207,7 @@ test("a Plan keeps its one design file with it, and tells only staff that it sho
   const html = new TextDecoder().decode(bucket.get(`${row.folder}/index.html`)!.bytes);
   expect(html).toContain("setAttribute(\"sandbox\",\"allow-scripts\")");
   expect(html).not.toContain("data:image/avif");
-  const kept = await f.t.run(async ctx => await (await ctx.storage.get(row.files.find(file => file.path === PAGE_SOURCE)!.storageId!))!.text());
-  expect(JSON.parse(kept)).toMatchObject({ content: source, designs: { "booking.html": code } });
+  expect(JSON.parse(pageWorker.text(`${row.folder}/${PAGE_SOURCE}`))).toMatchObject({ content: source, designs: { "booking.html": code } });
 
   await f.t.mutation(api.pages.sharePage, { token: f.staff, id: f.id, pageId: page.pageId, audience: "customer", requestId: "share" });
   expect(await f.list(f.staff)).toMatchObject([{ template: "plan", priced: true }]);
@@ -269,13 +252,15 @@ test("template pages, pages of steps and HTML pages are counted apart, and no sw
   vi.setSystemTime(Date.now() + STAGING_TTL_MS + 1);
   expect((await html("step later", "staff")).status).toBe(201);
   expect((await f.page(page.pageId))!.state).toBe("published");
-  // An HTML page still opens from Convex, as before.
-  expect(await (await f.t.raw.fetch(new URL(link.url!).pathname)).text()).toBe("<p>link</p>");
+  // An HTML page is served by the Worker too, as a page we did not draw and nobody may frame.
+  expect(link.url).toMatch(new RegExp(`^${WORKER}/p/[\\w-]{43}/a\\.html$`));
+  expect(await (await f.ask(link.url!)).json()).toEqual({ folder: (await f.page(link.pageId))!.folder, entry: "a.html", drawn: false, frames: [] });
+  expect(pageWorker.text(`${(await f.page(link.pageId))!.folder}/a.html`)).toBe("<p>link</p>");
   await expect(f.t.mutation(api.pages.openStaffPage, { token: f.staff, id: f.id, pageId: page.pageId, path: "index.html" })).resolves.toBeNull();
   expect(await f.open(step.pageId)).toBeNull();
 }, 20_000);
 
-test("files are removed at Cloudflare and in Convex, only behind the cleanup switch and never under a running publish", async () => {
+test("files are removed at Cloudflare, only behind the cleanup switch and never under a running publish", async () => {
   vi.useFakeTimers();
   const f = await fixture();
   const page = await f.publish(), other = await f.publish(content(), "other");
@@ -284,38 +269,38 @@ test("files are removed at Cloudflare and in Convex, only behind the cleanup swi
   const sweep = async () => { await f.t.mutation(internal.pages.reclaim, {}); await f.t.raw.finishAllScheduledFunctions(vi.runAllTimers); };
   vi.setSystemTime(Date.now() + 2 * PAGE_WRITE_WINDOW_MS);
   await sweep();
-  expect(mine()).toBe(5);
+  expect(mine()).toBe(6);
 
   vi.stubEnv("MEDIA_CLEANUP_ENABLED", "true");
-  // The Worker is down: the page keeps its record, and the next sweep tries again.
-  refuse = () => 422;
+  // The Worker is down: no file counts as sent any more, and the next sweep tries again.
+  pageWorker.refuse = () => 422;
   await sweep();
-  expect([mine(), (await f.page(page.pageId))!.files.length]).toEqual([5, 6]);
-  refuse = () => undefined;
+  expect([mine(), (await f.page(page.pageId))!.files.length]).toEqual([6, 0]);
+  pageWorker.refuse = () => undefined;
   await sweep();
-  expect(mine()).toBe(5);
+  expect(mine()).toBe(6);
   vi.setSystemTime(Date.now() + PAGE_WRITE_WINDOW_MS + 1);
   await sweep();
   expect(mine()).toBe(0);
   expect(await f.page(page.pageId)).toMatchObject({ state: "revoked", files: [] });
   expect((await f.page(page.pageId))!.reclaimAfter).toBeUndefined();
   // The page beside it keeps everything.
-  expect([...bucket.keys()].filter(name => name.startsWith(`pages/${other.pageId}/`))).toHaveLength(5);
+  expect([...bucket.keys()].filter(name => name.startsWith(`pages/${other.pageId}/`))).toHaveLength(6);
   expect((await f.page(other.pageId))!.files).toHaveLength(6);
 
   // An upload that was given up waits until it cannot be running any more, and may be sent again before that.
-  refuse = path => path.endsWith("index.html") ? 422 : undefined;
+  pageWorker.refuse = path => path.endsWith("index.html") ? 422 : undefined;
   expect((await f.publish(content(), "stopped")).code).toBe("PAGE_PUBLISH_UNKNOWN");
   const stopped = (await f.t.run(ctx => ctx.db.query("ticketPages").order("desc").first()))!;
   vi.setSystemTime(Date.now() + STAGING_TTL_MS + 1);
   await f.t.mutation(internal.pages.expireStaging, {});
   await sweep();
   expect([...bucket.keys()].filter(name => name.startsWith(stopped.folder!)).length).toBeGreaterThan(0);
-  refuse = () => undefined;
+  pageWorker.refuse = () => undefined;
   expect(await f.publish(content(), "stopped")).toMatchObject({ status: 201, pageId: stopped._id });
   vi.setSystemTime(Date.now() + 3 * PAGE_WRITE_WINDOW_MS);
   await sweep();
-  expect([...bucket.keys()].filter(name => name.startsWith(stopped.folder!))).toHaveLength(5);
+  expect(pageWorker.names(stopped.folder)).toHaveLength(6);
 }, 30_000);
 
 test("sharing tells the customer once, opens the page for them alone, and taking back closes it", async () => {
@@ -418,8 +403,7 @@ test("a link opens for anyone until it is changed, and a Ticket that is done can
   expect(first).toMatchObject({ told: true, page: { url: expect.stringMatching(new RegExp(`^${WORKER}/p/[\\w-]{43}/index\\.html$`)) as string } });
   expect((await f.t.run(ctx => ctx.db.get(f.id)))!.status).toBe("done");
   const askKey = async (url: string) => {
-    const path = pageViewPath(new URL(url).pathname.split("/")[2]);
-    const response = await f.t.raw.fetch(path, { headers: await signRequest(SECRET, { method: "GET", path }) });
+    const response = await f.ask(url);
     return [response.status, response.status === 200 ? (await response.json() as { frames: string[] }).frames : undefined];
   };
   // Nobody may frame it, and inside the app it opens with a private address like any other page.
@@ -569,12 +553,11 @@ test("a new version keeps the page: same id, same readers, same link, and nobody
   expect(after).toMatchObject({ state: "published", title: "Second", shareKey: before.shareKey, createdAt: before.createdAt });
   expect(after.folder).not.toBe(before.folder);
   expect(await f.open(pageId)).toMatchObject({ version: after.publishedAt, title: "Second" });
-  expect(after.files.map(file => file.path).filter(path => path !== PAGE_SOURCE).every(path => bucket.has(`${after.folder}/${path}`))).toBe(true);
+  expect(after.files.every(file => bucket.has(`${after.folder}/${file.path}`))).toBe(true);
   expect(await f.list(f.staff)).toHaveLength(1);
   expect(await messages()).toBe(said);
   // The link asks for the new files now.
-  const key = new URL(link).pathname.split("/")[2], path = pageViewPath(key);
-  expect(await (await f.t.raw.fetch(path, { headers: await signRequest(SECRET, { method: "GET", path }) })).json()).toMatchObject({ folder: after.folder });
+  expect(await (await f.ask(link)).json()).toMatchObject({ folder: after.folder });
 
   // The same command again changes nothing; the first publish still finds its page; other content or another page needs a new key.
   expect(await update()).toMatchObject({ status: 200, created: false, pageId, title: "Second" });
@@ -589,23 +572,24 @@ test("only the old files of a replaced page are removed", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
   const f = await fixture(), { pageId } = await f.publish(), old = (await f.page(pageId))!;
   await f.send(templateFormData(retitled("Second"), pictures), "two", replacing(pageId));
-  const now = (await f.page(pageId))!, source = (row: typeof now) => row.files.find(file => file.path === PAGE_SOURCE)!.storageId!;
+  const now = (await f.page(pageId))!;
   vi.stubEnv("MEDIA_CLEANUP_ENABLED", "true");
   vi.advanceTimersByTime(PAGE_WRITE_WINDOW_MS + 1_000);
   await f.t.mutation(internal.pages.reclaim, {});
   await f.t.finishAllScheduledFunctions(vi.runAllTimers);
   await f.t.mutation(internal.pages.reclaim, {});
   await f.t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect([...bucket.keys()].filter(name => name.startsWith(old.folder!))).toEqual([]);
-  expect([...bucket.keys()].filter(name => name.startsWith(now.folder!))).toHaveLength(now.files.length - 1);
-  expect(await f.t.run(async ctx => [await ctx.db.system.get(source(old)), (await ctx.db.system.get(source(now)))?._id])).toEqual([null, source(now)]);
+  expect(pageWorker.names(old.folder)).toEqual([]);
+  expect(pageWorker.names(now.folder)).toEqual(now.files.map(file => file.path).sort());
+  expect(pageWorker.names(now.folder)).toContain(PAGE_SOURCE);
 }, 30_000);
 
 test("a new version is refused before anything is stored when it is not for this page", async () => {
-  const f = await fixture(), { pageId } = await f.publish(), stored = puts.length;
+  const f = await fixture(), { pageId } = await f.publish();
   const update = (id: string, token = f.staff, body = templateFormData(retitled("Second"), pictures)) => f.send(body, crypto.randomUUID(), replacing(id), token);
   const html = pageFormData("index.html", [{ path: "index.html", blob: new Blob(["<h1>Mine</h1>"]) }]);
   const own = await f.send(pageFormData("index.html", [{ path: "index.html", blob: new Blob(["<h1>Mine</h1>"]) }]), "html");
+  const stored = puts.length;
   for (const [answer, code] of [
     [await update("nothing"), "PAGE_UNAVAILABLE"], [await update(own.pageId), "PAGE_UNAVAILABLE"], [await update(pageId, f.staff, html), "INVALID_INPUT"], [await update(pageId, f.alice), "TICKET_UNAVAILABLE"],
   ] as const) expect(answer.code).toBe(code);
@@ -660,6 +644,15 @@ test("staff get back what was sent, and nobody else does", async () => {
   await f.t.mutation(api.pages.sharePage, { token: f.staff, id: f.id, pageId, audience: "customer", requestId: "go" });
   for (const token of [f.alice, f.bob]) expect(await source(token)).toMatchObject({ status: 404, code: "TICKET_UNAVAILABLE" });
   expect(await source(f.staff, "nothing")).toMatchObject({ status: 404, code: "PAGE_UNAVAILABLE" });
+  // It is read from the Worker each time: what is kept there is the answer.
+  const kept = `${row.folder}/${PAGE_SOURCE}`, stored = bucket.get(kept)!;
+  bucket.set(kept, { ...stored, bytes: new TextEncoder().encode(JSON.stringify({ content: "from the Worker", pictures: {} })) });
+  expect(await source(f.staff)).toMatchObject({ status: 200, content: "from the Worker" });
+  bucket.delete(kept);
+  expect(await source(f.staff)).toMatchObject({ status: 404, code: "PAGE_UNAVAILABLE" });
+  bucket.set(kept, stored);
+  pageWorker.refuse = (_path, method) => method === "GET" ? 403 : undefined;
+  expect((await source(f.staff)).status).toBe(500);
 }, 30_000);
 
 const PARTS = [

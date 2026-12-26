@@ -11,20 +11,20 @@ import type { TicketRoutingClassification } from "../../shared/ticket-routing";
 import type { Id } from "@convex/_generated/dataModel";
 import type { PendingMedia } from "@/lib/types";
 import { pendingAnnotationsForCreate, type CreateAnnotationInput, type PendingAnnotation } from "@/lib/pending-annotations";
-import type { MediaItem } from "@/lib/types";
-import { readUploadCancelResponse } from "@/lib/upload-cancel";
-import type { uploadFiles } from "@/uploadthing";
+import type { sendMedia } from "@/lib/send-media";
 import { definitiveUploadRejection, reconcileUploadWrite } from "../../shared/upload-receipt";
 import { splitAttachmentName } from "@/lib/attachment-names";
 import { MEDIA_POLICY } from "../../shared/ticket-contracts";
 import { fileSignature } from "../../shared/media-policy";
 import { errorCode } from "../../shared/errors";
+import type { MediaTarget, StoredMedia } from "../../shared/send-media";
 
 type UploadIntentHandle = {
   intentId: Id<"uploadIntents">;
   secret: string;
   ticketId?: Id<"tickets"> | undefined;
-  uploadedFiles: MediaItem[];
+  resumed: boolean;
+  files: MediaTarget[];
 };
 
 export type TicketDraft = {
@@ -38,25 +38,25 @@ export type TicketDraft = {
 };
 
 export type SubmitTicketDeps = {
-  /** The Convex Auth access token, sent only to the upload server as a bearer. */
-  token: string;
   mediaEnabled?: boolean;
   createUploadIntent: (args: {
     idempotencyKey: string;
     files: Array<{ name: string; size: number; type: string }>;
   }) => Promise<UploadIntentHandle>;
+  /** Queues guarded cleanup; its answer does not claim the files are gone. */
+  cancelUploadIntent: (args: { intentId: Id<"uploadIntents">; secret: string }) => Promise<{ state: "queued" | "completed" | "failed" }>;
   createTicket: (args: {
     requestId: string;
     title: string;
     description: string;
     routingClassification?: TicketRoutingClassification;
-    media: MediaItem[];
+    media: StoredMedia[];
     annotations: CreateAnnotationInput[];
     uploadIntentId?: Id<"uploadIntents">;
     uploadIntentSecret?: string;
   }) => Promise<Id<"tickets"> | void>;
   /** Injectable at the upload boundary so the zero-media path is regression tested. */
-  uploadMedia?: typeof uploadFiles;
+  uploadMedia?: typeof sendMedia;
   onProgress?: (percent: number) => void;
   onSaving?: () => void;
   signal?: AbortSignal;
@@ -67,20 +67,22 @@ export type SubmitTicketDeps = {
   /** Reports a cleanup failure without masking the original error. */
   onCleanupError?: (error: unknown) => void;
   onRequestConflict?: () => void;
+  /** The line was gone before anything was created. What arrived stays, so sending the same files under the same key goes on from there. */
+  onUploadLost?: () => void;
 };
 
-/** Queues guarded cleanup; this acknowledgement does not claim provider deletion. */
-async function requestUploadIntentCancel(
-  token: string,
-  intentId: Id<"uploadIntents">,
-  secret: string,
-) {
-  const response = await fetch("/api/uploads/cancel", {
-    method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ intentId, secret }),
+/** A cancel waits in line while the phone has no connection. It still arrives later, so nobody waits for it. */
+const CANCEL_MS = 3_000;
+
+/** The person stops waiting at once; the work itself may still finish. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return work;
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    if (signal.aborted) stop();
+    signal.addEventListener("abort", stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
   });
-  return await readUploadCancelResponse(response);
 }
 
 /** Give every ambiguous slot its own upload signature before declaring an intent. */
@@ -123,6 +125,7 @@ const createErrorsWithoutReceipt = new Set([
 
 export async function submitTicketDraft(deps: SubmitTicketDeps, draft: TicketDraft) {
   let activeIntent: { intentId: Id<"uploadIntents">; secret: string } | null = null;
+  let asked: Promise<UploadIntentHandle> | undefined;
   let creating = false;
   // Until a create is sent under this request key, no Ticket can exist for it.
   let maybeWritten = Boolean(deps.reconciling);
@@ -145,7 +148,10 @@ export async function submitTicketDraft(deps: SubmitTicketDeps, draft: TicketDra
       }));
     }
     const items = distinguishUploadFiles(draft.items);
-    const intent = await reconcileUploadWrite(() => deps.createUploadIntent({
+    // Only somebody who sends files loads the code for it, and it does not wait for the server.
+    const sender = import("@/lib/send-media");
+    sender.catch(() => undefined);
+    asked = reconcileUploadWrite(() => deps.createUploadIntent({
       idempotencyKey: draft.idempotencyKey,
       files: items.map((item) => ({
         name: item.file.name,
@@ -153,46 +159,24 @@ export async function submitTicketDraft(deps: SubmitTicketDeps, draft: TicketDra
         type: item.file.type,
       })),
     }));
+    const intent = await untilAborted(asked, deps.signal);
     // An attached intent supplies the original media for receipt validation;
     // it cannot bypass comparison of the original create input.
     if (intent.ticketId) maybeWritten = true;
     else activeIntent = { intentId: intent.intentId, secret: intent.secret };
     deps.signal?.throwIfAborted();
-    const reusable = [...intent.uploadedFiles];
-    const media = items.map(item => {
-      const index = reusable.findIndex(uploaded => fileSignature(uploaded) === fileSignature(item.file));
-      return index < 0 ? undefined : reusable.splice(index, 1)[0];
+    const { mediaTargets, sendMedia: send } = await sender;
+    const targets = mediaTargets(items.map(item => item.file), intent.files);
+    const media = await (deps.uploadMedia ?? send)(items.map(({ file }, index) => ({ file, target: targets[index] })), {
+      resumed: intent.resumed, signal: deps.signal, onProgress: deps.onProgress,
     });
-    const missing = items.flatMap((item, index) => media[index] ? [] : [{ file: item.file, index }]);
-    const uploads = intent.ticketId || missing.length === 0 ? []
-      : await (deps.uploadMedia ?? (await import("@/uploadthing")).uploadFiles)("ticketMedia", {
-          files: missing.map(item => item.file),
-          input: { intentId: intent.intentId, secret: intent.secret },
-          headers: { authorization: `Bearer ${deps.token}` },
-          signal: deps.signal,
-          onUploadProgress: ({ totalProgress }) => deps.onProgress?.(Math.round(totalProgress)),
-        });
-
-    uploads.forEach((uploaded, index) => {
-      const raw = uploaded as typeof uploaded & { ufsUrl?: string; url?: string; type?: string };
-      media[missing[index].index] = {
-        key: uploaded.key,
-        name: uploaded.name,
-        size: uploaded.size,
-        type: raw.type ?? missing[index].file.type,
-        url: raw.ufsUrl ?? raw.url ?? "",
-      };
-    });
-
-    const resolved = media.filter((item): item is MediaItem => item !== undefined);
-    if (resolved.length !== draft.items.length) throw new Error("UPLOAD_INCOMPLETE");
     startSaving();
     const created = await reconcileUploadWrite(() => deps.createTicket({
       requestId: draft.idempotencyKey,
       title: draft.title,
       description: draft.description,
       ...(draft.routingClassification ? { routingClassification: draft.routingClassification } : {}),
-      media: resolved,
+      media,
       annotations: pendingAnnotationsForCreate(draft.items, draft.annotations),
       uploadIntentId: intent.intentId,
       uploadIntentSecret: intent.secret,
@@ -205,14 +189,25 @@ export async function submitTicketDraft(deps: SubmitTicketDeps, draft: TicketDra
     const resolvedRetry = creating && code !== undefined
       && (code === "REQUEST_ID_CONFLICT" || (deps.noReceiptErrors ?? createErrorsWithoutReceipt).has(code));
     const rejected = definitiveUploadRejection(error) && (!deps.reconciling || resolvedRetry);
+    const failedBeforeCreate = !maybeWritten && !rejected && !deps.signal?.aborted;
+    // Nobody said no; only the line was gone, or the right to send ended.
+    const lost = failedBeforeCreate && (!code || /_UNKNOWN$|^UPLOAD_NOT_ALLOWED$/.test(code));
     // Nothing was created, so the draft may change and gets a new key. A cancel that does not
     // arrive leaves an intent no Ticket can use; the server reserves its files when it expires.
-    if (rejected || !maybeWritten) deps.onRequestConflict?.();
-    const failedBeforeCreate = !maybeWritten && !rejected && !deps.signal?.aborted;
-    if (activeIntent && (rejected || !maybeWritten)) {
-      try { await requestUploadIntentCancel(deps.token, activeIntent.intentId, activeIntent.secret); }
+    if (lost) deps.onUploadLost?.();
+    else if (rejected || !maybeWritten) deps.onRequestConflict?.();
+    // Cancelled while the server was still asked: its answer is on its way, and nobody uses it then.
+    const unused = activeIntent ? Promise.resolve(activeIntent) : deps.signal?.aborted ? asked?.then(late => late.ticketId ? null : late, () => null) : undefined;
+    if (unused && !lost && (rejected || !maybeWritten)) {
+      let late: ReturnType<typeof setTimeout> | undefined;
+      const cleanup = unused.then(intent => intent && deps.cancelUploadIntent({ intentId: intent.intentId, secret: intent.secret }));
+      try {
+        const cancelled = await Promise.race([cleanup, new Promise<null>(resolve => { late = setTimeout(resolve, CANCEL_MS, null); })]);
+        if (cancelled?.state === "failed") throw new Error("UPLOAD_CLEANUP_FAILED");
+      }
       // After a failed upload the draft already says what to do, and the same lost connection fails this too.
       catch (cleanupError) { if (!failedBeforeCreate) deps.onCleanupError?.(cleanupError); }
+      finally { clearTimeout(late); }
     }
     throw failedBeforeCreate ? beforeCreateError(error, code, draft.items) : error;
   }
@@ -220,7 +215,7 @@ export async function submitTicketDraft(deps: SubmitTicketDeps, draft: TicketDra
 
 /** Names what did not go. An unknown outcome of the upload is certain for the Ticket: it was not sent. */
 function beforeCreateError(error: unknown, code: string | undefined, items: PendingMedia[]) {
-  if (code && !/_UNKNOWN$|^UPLOAD_(?:INCOMPLETE|AUTHORIZATION_FAILED)$/.test(code)) return error;
+  if (code && !/_UNKNOWN$|^UPLOAD_(?:INCOMPLETE|NOT_ALLOWED)$|^VIDEO_INVALID$/.test(code)) return error;
   const name = !items.length ? "CREATE_TICKET_FAILED" : items.some(item => item.isVideo) ? "MEDIA_UPLOAD_FAILED" : "PHOTO_UPLOAD_FAILED";
   return Object.assign(new Error(name), { cause: error });
 }

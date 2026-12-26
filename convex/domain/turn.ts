@@ -18,11 +18,8 @@ type LatestReply = NonNullable<Doc<"tickets">["latestReply"]>;
 const EVENT_SCAN = 200;
 
 export async function latestStaffRequest(ctx: Ctx, id: Id<"tickets">) {
-  // Older staff requests omit requestReply. Both index lookups read at most one message.
-  const [explicit, legacy] = await Promise.all([true, undefined].map(value =>
-    ctx.db.query("ticketMessages").withIndex("by_ticket_role_request_reply", q =>
-      q.eq("ticketId", id).eq("role", "staff").eq("requestReply", value)).order("desc").first()));
-  return legacy && (!explicit || legacy._creationTime > explicit._creationTime) ? legacy : explicit;
+  return await ctx.db.query("ticketMessages").withIndex("by_ticket_role_request_reply", q =>
+    q.eq("ticketId", id).eq("role", "staff").eq("requestReply", true)).order("desc").first();
 }
 
 /** The change that put the Ticket in Waiting, passing over changes since undone. `undoing` is about to be. */
