@@ -4,7 +4,7 @@ import { chromium } from "playwright";
 import { origin } from "./router.mjs";
 
 const labels = {
-  en: { signIn: "Sign in", newTicket: "New Ticket", submit: "Submit Ticket" },
+  en: { signIn: "Sign in", newTicket: "New issue", submit: "Send" },
   th: { signIn: "เข้าสู่ระบบ", newTicket: "แจ้งปัญหา", submit: "ส่งเรื่อง" },
 };
 
