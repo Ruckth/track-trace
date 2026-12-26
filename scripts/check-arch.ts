@@ -183,6 +183,7 @@ export const PUBLIC_REGISTRATIONS: Record<string, string> = {
   "customer_reports.ts:list": "staffQuery",
   "customer_reports.ts:edit": "staffMutation",
   "customer_reports.ts:send": "staffMutation",
+  "customer_reports.ts:sendAll": "staffMutation",
   "customer_reports.ts:undo": "staffMutation",
   "customer_reports.ts:skip": "staffMutation",
   "customer_reports.ts:restore": "staffMutation",

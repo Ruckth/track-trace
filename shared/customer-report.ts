@@ -59,11 +59,11 @@ export function defaultLines(month: number, { fixed, open, usualFixMs }: ReportN
   return {
     th: [
       `เดือน${monthName(month, "th")} ทีมแก้ไขเสร็จ ${fixed} เรื่อง`,
-      `โดยทั่วไปใช้เวลา ${usualTime(usual, "th")} ${open ? `สิ้นเดือนยังเหลือ ${open} เรื่อง` : "สิ้นเดือนไม่มีเรื่องค้าง"}`,
+      `โดยทั่วไปใช้เวลา ${usualTime(usual, "th")} ${open ? `ค้างเมื่อสิ้นเดือน ${open} เรื่อง` : "ไม่มีเรื่องค้างเมื่อสิ้นเดือน"}`,
     ],
     en: [
       `We fixed ${fixed} ${fixed === 1 ? "issue" : "issues"} in ${monthName(month, "en")}.`,
-      `The usual fix took ${usualTime(usual, "en")}. ${open ? `${open} still open at the end of the month.` : "Nothing was open at the end of the month."}`,
+      `The usual fix took ${usualTime(usual, "en")}. ${open ? `${open} open at month end.` : "Nothing was open at month end."}`,
     ],
   };
 }

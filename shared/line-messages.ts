@@ -42,7 +42,7 @@ const enStory = {
 /** The monthly report is ready. */
 const enReport = {
   reportReady: (month: string) => `Your ${month} report is ready`,
-  reportNumbers: (fixed: number, open: number, usual: string) => `Fixed: ${fixed}\nStill open: ${open}\nUsual fix time: ${usual}`,
+  reportNumbers: (fixed: number, open: number, usual: string) => `Fixed: ${fixed}\nOpen at month end: ${open}\nUsual fix time: ${usual}`,
 };
 const en = {
   ...enPlanned,
@@ -79,7 +79,7 @@ const thStory: typeof enStory = {
 };
 const thReport: typeof enReport = {
   reportReady: month => `สรุปประจำเดือน${month}พร้อมแล้ว`,
-  reportNumbers: (fixed, open, usual) => `แก้ไขแล้ว: ${fixed} เรื่อง\nยังไม่เสร็จ: ${open} เรื่อง\nเวลาแก้โดยทั่วไป: ${usual}`,
+  reportNumbers: (fixed, open, usual) => `แก้ไขแล้ว: ${fixed} เรื่อง\nค้างเมื่อสิ้นเดือน: ${open} เรื่อง\nเวลาแก้โดยทั่วไป: ${usual}`,
 };
 const th: typeof en = {
   ...thPlanned,

@@ -29,10 +29,13 @@ export async function removeClosing(ctx: MutationCtx, ticketId: Id<"tickets">, e
 export async function lastClose(ctx: Reader, ticketId: Id<"tickets">) {
   const events = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(50);
   const close = events.find(event => event.action === "status_changed" && event.before?.status !== "done" && event.after?.status === "done");
-  if (!close) return undefined;
-  const row = await rowFor(ctx, ticketId, close._id);
-  const lines: Closing | null = row ? { problem: row.problem, changed: row.changed, ...(row.todo ? { todo: row.todo } : {}) } : null;
-  return { at: close.createdAt, lines };
+  return close && { at: close.createdAt, lines: await closingLines(ctx, ticketId, close._id) };
+}
+
+/** The lines that went with this close, when it has some. */
+export async function closingLines(ctx: Reader, ticketId: Id<"tickets">, eventId: Id<"ticketEvents">): Promise<Closing | null> {
+  const row = await rowFor(ctx, ticketId, eventId);
+  return row ? { problem: row.problem, changed: row.changed, ...(row.todo ? { todo: row.todo } : {}) } : null;
 }
 
 /** The lines of the close that holds now. Taking back a reopening brings back the close before it, and its lines. */

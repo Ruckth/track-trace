@@ -17,6 +17,7 @@ export function useStaffReportActions() {
   return {
     edit: useMutation(api.customer_reports.edit),
     send: useMutation(api.customer_reports.send),
+    sendAll: useMutation(api.customer_reports.sendAll),
     undo: useMutation(api.customer_reports.undo),
     skip: useMutation(api.customer_reports.skip),
     restore: useMutation(api.customer_reports.restore),

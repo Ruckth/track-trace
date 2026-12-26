@@ -22,8 +22,16 @@ export const customerReportTables = {
     // Ready: somebody pressed Send and can still take it back. The customer reads only what is sent.
     state: v.union(v.literal("draft"), v.literal("ready"), v.literal("sent"), v.literal("skipped")),
     sendAt: v.optional(v.number()), sentBy: v.optional(v.id("staff")), sentAt: v.optional(v.number()),
+    // What one press on Send holds, so that Undo takes back that and no more.
+    press: v.optional(v.string()),
     // When the customer's LINE chats are told. Night waits for the morning.
     tellAt: v.optional(v.number()),
+    // It lists a Ticket that may no longer be shown, so it was not sent.
+    blocked: v.optional(v.boolean()),
+    // LINE refused the line about it for good.
+    refused: v.optional(v.boolean()),
   }).index("by_customer_month", ["customerId", "projectId", "month"])
-    .index("by_project_month", ["projectId", "month", "state"]),
+    .index("by_project_month", ["projectId", "month", "state"])
+    .index("by_project_state", ["projectId", "state", "month"])
+    .index("by_press", ["press"]),
 };

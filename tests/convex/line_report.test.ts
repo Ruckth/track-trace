@@ -33,9 +33,19 @@ async function reports() {
   };
   const rows = () => t.run(({ db }) => db.query("customerReports").collect());
   const list = async () => await t.query(api.customer_reports.list, { token: TOKEN.owner, projectId });
-  const send = async (ids?: Id<"customerReports">[]) => await t.mutation(api.customer_reports.send, {
-    token: TOKEN.owner, projectId, ids: ids ?? (await list()).filter(row => row.state === "draft").map(row => row.id),
-  });
+  /** Send on one row, or Send all for every month that has drafts. */
+  const send = async (id?: Id<"customerReports">) => {
+    if (id) return await t.mutation(api.customer_reports.send, { token: TOKEN.owner, projectId, id });
+    for (const month of new Set((await list()).filter(row => row.state === "draft").map(row => row.month))) {
+      await t.mutation(api.customer_reports.sendAll, { token: TOKEN.owner, projectId, month });
+    }
+  };
+  /** Takes back the press that holds, or held, this report. */
+  const undo = async (id: Id<"customerReports">) => await t.mutation(api.customer_reports.undo,
+    { token: TOKEN.owner, press: (await t.run(({ db }) => db.get(id)))!.press ?? "none" });
+  const remake = (id: Id<"customerReports">) => t.mutation(api.customer_reports.remake, { token: TOKEN.owner, id });
+  const restrict = (id: Id<"tickets">) => t.run(({ db }) => db.patch(id, { routingClassification: { restricted: true, reviewed: true } }));
+  const archive = async (id: Id<"tickets">) => await t.mutation(api.tickets.archiveTicket, { token: TOKEN.owner, id, expectedVersion: (await f.ticket(id)).version });
   /** The ten seconds in which it can be taken back, and what follows. */
   const goes = async () => {
     await f.wait(10_010);
@@ -66,7 +76,7 @@ async function reports() {
     return await f.create(title, TOKEN.customer, classification);
   };
   const another = () => t.mutation(fixtures.customer, { username: "othercustomer", projectIds: [projectId] });
-  return { ...f, job, rows, list, send, goes, mine, read, inbox, told, fix, fixed, opened, another, settle, customerId };
+  return { ...f, job, rows, list, send, undo, remake, restrict, archive, goes, mine, read, inbox, told, fix, fixed, opened, another, settle, customerId };
 }
 
 test("the numbers and the list match the Tickets of each of three months", async () => {
@@ -137,18 +147,64 @@ test("the numbers and the list match the Tickets of each of three months", async
   expect((await f.rows()).find(row => row.month === JANUARY)!.fixed).toBe(3);
 });
 
-test("a fix that was opened again after the month is not called fixed", async () => {
+test("fixed is how it stood at the end of the month, whatever happens later", async () => {
   const f = await reports();
-  const id = await f.fixed("Printer offline", at(2026, 12, 3), at(2026, 12, 4));
+  const id = await f.fixed("Printer offline", at(2026, 12, 3), at(2026, 12, 4), "New cable.");
   await f.fixed("Till is slow", at(2026, 12, 4), at(2026, 12, 5));
   vi.setSystemTime(at(2027, 1, 1, 8));
   await f.status(id, "in_progress");
   await f.job(at(2027, 1, 1, 9));
   const [report] = await f.rows();
-  // It was closed on the last day, so it was not open then either.
-  expect([report.fixed, report.open, report.fixedList.map(issue => issue.title)]).toEqual([1, 0, ["Till is slow"]]);
-  expect(report.lines.en).toEqual(["We fixed 1 issue in December.", "The usual fix took 1 day. Nothing was open at the end of the month."]);
-  expect(report.lines.th).toEqual(["เดือนธันวาคม ทีมแก้ไขเสร็จ 1 เรื่อง", "โดยทั่วไปใช้เวลา 1 วัน สิ้นเดือนไม่มีเรื่องค้าง"]);
+  expect([report.fixed, report.open, report.fixedList.map(issue => [issue.title, issue.line])])
+    .toEqual([2, 0, [["Printer offline", "New cable."], ["Till is slow", undefined]]]);
+  expect(report.lines.en).toEqual(["We fixed 2 issues in December.", "The usual fix took 1 day. Nothing was open at month end."]);
+  expect(report.lines.th).toEqual(["เดือนธันวาคม ทีมแก้ไขเสร็จ 2 เรื่อง", "โดยทั่วไปใช้เวลา 1 วัน ไม่มีเรื่องค้างเมื่อสิ้นเดือน"]);
+
+  // Fixed again in January, with other words: days later December reads as before, and January counts it too.
+  vi.setSystemTime(at(2027, 1, 5));
+  await f.fix(id, "New printer.");
+  expect(await f.remake(report._id)).toBe(true);
+  const [again] = await f.rows();
+  expect([again.fixed, again.open, again.fixedList, again.usualFixMs]).toEqual([2, 0, report.fixedList, report.usualFixMs]);
+  await f.job(at(2027, 2, 1, 9));
+  const january = (await f.rows()).find(row => row.month === JANUARY)!;
+  expect(january.fixedList.map(issue => [issue.title, issue.line])).toEqual([["Printer offline", "New printer."]]);
+});
+
+test("a close taken back just after midnight is no fix, and a Ticket opened after the month is not open", async () => {
+  const f = await reports();
+  await f.fixed("Till is slow", at(2026, 12, 4), at(2026, 12, 5));
+  const id = await f.opened("Printer offline", at(2026, 12, 31, 9));
+  vi.setSystemTime(at(2026, 12, 31, 23, 59));
+  const closed = await f.fix(id);
+  vi.setSystemTime(at(2027, 1, 1, 0, 0) + 20_000);
+  await f.t.mutation(api.tickets.undoTicketStatus, { token: TOKEN.owner, eventId: closed.eventId!, expectedVersion: closed.version });
+  await f.opened("New year, new trouble", at(2027, 1, 1, 0, 30));
+  await f.job(at(2027, 1, 1, 9));
+  const [report] = await f.rows();
+  expect([report.fixed, report.open, report.openList.map(issue => issue.title)]).toEqual([1, 1, ["Printer offline"]]);
+});
+
+test("the usual fix time is the middle of two or four fixes, in hours under one day", async () => {
+  const f = await reports();
+  const took = (year: number, month: number, day: number, hours: number) =>
+    f.fixed(`Took ${hours}`, at(year, month, day, 9), at(year, month, day, 9) + hours * HOUR);
+  await took(2026, 12, 3, 2);
+  await took(2026, 12, 4, 4);
+  await f.job(at(2027, 1, 1, 9));
+  for (const [day, hours] of [[5, 10], [6, 2], [7, 6], [8, 4]]) await took(2027, 1, day, hours);
+  await f.job(at(2027, 2, 1, 9));
+  expect((await f.rows()).map(row => usualTime(row.usualFixMs!, "en"))).toEqual(["3 hours", "5 hours"]);
+});
+
+test("a fix is found however many changes came after it", async () => {
+  const f = await reports();
+  const id = await f.fixed("Printer offline", at(2026, 12, 3), at(2026, 12, 4), "New cable.");
+  for (let score = 1; score <= 60; score++) {
+    await f.t.mutation(api.tickets.updateUrgencyScore, { token: TOKEN.owner, id, urgencyScore: score, expectedVersion: (await f.ticket(id)).version });
+  }
+  await f.job(at(2027, 1, 1, 9));
+  expect((await f.rows())[0].fixedList.map(issue => issue.line)).toEqual(["New cable."]);
 });
 
 test("drafts are written from 9:00 on the first workday, once", async () => {
@@ -163,6 +219,18 @@ test("drafts are written from 9:00 on the first workday, once", async () => {
   expect(await f.t.query(api.staff_inbox.unreadCount, { token: TOKEN.primary, projectId: f.projectId })).toBeGreaterThan(0);
 });
 
+test("a run that was missed is made up until the 7th, and not after", async () => {
+  const f = await reports();
+  await f.fixed("Printer offline", at(2027, 4, 2), at(2027, 4, 3));
+  await f.job(at(2027, 5, 7, 8, 59));
+  expect(await f.rows()).toEqual([]);
+  await f.job(at(2027, 5, 7, 9));
+  expect(await f.rows()).toHaveLength(1);
+  await f.fixed("Till is slow", at(2027, 5, 10), at(2027, 5, 11));
+  await f.job(at(2027, 6, 8, 9));
+  expect(await f.rows()).toHaveLength(1);
+});
+
 test("one line in the inbox counts the customers, and goes once each is sent or skipped", async () => {
   const f = await reports();
   const other = await f.another();
@@ -174,7 +242,7 @@ test("one line in the inbox counts the customers, and goes once each is sent or 
   const [first, second] = await f.list();
   await f.t.mutation(api.customer_reports.skip, { token: TOKEN.owner, id: first.id });
   expect(await f.inbox()).toEqual([{ month: DECEMBER, drafts: 1 }]);
-  await f.send([second.id]);
+  await f.send(second.id);
   expect(await f.inbox()).toEqual([]);
   await f.goes();
   // The job writes no new draft where one was skipped or sent.
@@ -192,27 +260,27 @@ test("sending twice sends once, and Undo sends nothing", async () => {
   expect(draft.chats).toEqual(["Shop group"]);
   await f.send();
   await f.wait(5_000);
-  await f.t.mutation(api.customer_reports.undo, { token: TOKEN.owner, ids: [draft.id] });
+  await f.undo(draft.id);
   await f.goes();
   await f.wait(HOUR);
   expect(await f.mine()).toEqual([]);
   expect(await f.read(draft.id)).toBeNull();
   expect(f.told()).toEqual([]);
 
-  await f.send([draft.id]);
-  await f.send([draft.id]);
+  await f.send(draft.id);
+  await f.send(draft.id);
   await f.goes();
-  await f.send([draft.id]);
+  await f.send(draft.id);
   await f.goes();
   expect(f.told()).toHaveLength(1);
   const [{ to, words }] = f.told();
   expect(to).toBe("Cgroup");
   expect(words).toContain("Your December report is ready");
-  expect(words).toContain("Fixed: 1\\nStill open: 0\\nUsual fix time: 1 day");
+  expect(words).toContain("Fixed: 1\\nOpen at month end: 0\\nUsual fix time: 1 day");
   expect(words).toContain(`https://app.example/customer?project=POS&page=${draft.id}`);
   expect(words).not.toContain("Printer");
   expect((await f.mine()).map(row => row.month)).toEqual([DECEMBER]);
-  await expect(f.t.mutation(api.customer_reports.undo, { token: TOKEN.owner, ids: [draft.id] })).rejects.toThrow("REPORT_SENT");
+  await expect(f.undo(draft.id)).rejects.toThrow("REPORT_SENT");
   await expect(f.t.mutation(api.customer_reports.skip, { token: TOKEN.owner, id: draft.id })).rejects.toThrow("REPORT_SENT");
 });
 
@@ -284,7 +352,7 @@ test("only its own signed-in customer opens a report", async () => {
   await expect(f.t.query(api.customer_reports.mine, { projectId: f.projectId })).rejects.toThrow("SESSION_EXPIRED");
   // A customer reads no drafts, and sends nothing.
   await expect(f.t.query(api.customer_reports.list, { token: TOKEN.customer, projectId: f.projectId })).rejects.toThrow("STAFF_ONLY");
-  await expect(f.t.mutation(api.customer_reports.send, { token: TOKEN.customer, projectId: f.projectId, ids: [draft.id] })).rejects.toThrow("STAFF_ONLY");
+  await expect(f.t.mutation(api.customer_reports.send, { token: TOKEN.customer, projectId: f.projectId, id: draft.id })).rejects.toThrow("STAFF_ONLY");
   // Somebody taken out of the Project loses it.
   const { customerId } = await whoami(f.t, TOKEN.customer);
   await f.t.mutation(api.projects.removeProjectMember, { token: TOKEN.owner, projectId: f.projectId, customerId: customerId! });
@@ -303,19 +371,18 @@ test("staff change the lines, and can make a draft again", async () => {
   await expect(f.t.mutation(api.customer_reports.edit, { token: TOKEN.owner, id: draft.id, lines: { th: ["x".repeat(201), ""], en: ["", ""] } }))
     .rejects.toThrow("REPORT_LINE_TOO_LONG");
 
-  await f.status(id, "in_progress");
+  await f.restrict(id);
   expect((await f.list())[0].fixed).toBe(2);
-  expect(await f.t.mutation(api.customer_reports.remake, { token: TOKEN.owner, id: draft.id })).toBe(true);
+  expect(await f.remake(draft.id)).toBe(true);
   expect((await f.list())[0]).toMatchObject({ fixed: 1, lines: { en: ["We fixed 1 issue in December.", expect.any(String)] } });
   await f.send();
   await expect(f.t.mutation(api.customer_reports.edit, { token: TOKEN.owner, id: draft.id, lines })).rejects.toThrow("REPORT_SENT");
-  await expect(f.t.mutation(api.customer_reports.remake, { token: TOKEN.owner, id: draft.id })).rejects.toThrow("REPORT_SENT");
+  await expect(f.remake(draft.id)).rejects.toThrow("REPORT_SENT");
 
   // With nothing fixed any more there is no draft to keep.
-  await f.t.mutation(api.customer_reports.undo, { token: TOKEN.owner, ids: [draft.id] });
-  const [left] = (await f.rows())[0].fixedList;
-  await f.status(left.ticketId, "in_progress");
-  expect(await f.t.mutation(api.customer_reports.remake, { token: TOKEN.owner, id: draft.id })).toBe(false);
+  await f.undo(draft.id);
+  await f.restrict((await f.rows())[0].fixedList[0].ticketId);
+  expect(await f.remake(draft.id)).toBe(false);
   expect(await f.rows()).toEqual([]);
 });
 
@@ -332,4 +399,250 @@ test("a deleted Ticket takes its line out of the list, and leaves the numbers", 
   expect(await f.t.run(({ db }) => db.get(id))).toBeNull();
   const [report] = await f.rows();
   expect([report.fixed, report.fixedList.map(issue => issue.title)]).toEqual([2, ["Till is slow"]]);
+});
+
+test("a deleted open Ticket leaves the list too", async () => {
+  const f = await reports();
+  await f.fixed("Till is slow", at(2026, 12, 4), at(2026, 12, 5));
+  const id = await f.opened("Printer offline", at(2026, 12, 6));
+  await f.job(at(2027, 1, 1, 9));
+  await f.archive(id);
+  await f.t.run(({ db }) => db.patch(id, { archivedAt: Date.now() - ARCHIVE_RETENTION_MS }));
+  vi.stubEnv("MEDIA_CLEANUP_ENABLED", "true");
+  await f.t.mutation(internal.retention.claimPurges, {});
+  await f.t.finishAllScheduledFunctions(() => vi.runAllTimers(), 100);
+  const [report] = await f.rows();
+  expect([report.open, report.openList]).toEqual([1, []]);
+});
+
+test("nothing is shown in the ten seconds, and a second Send has the full ten again", async () => {
+  const f = await reports();
+  await f.fixed("Printer offline", at(2026, 12, 3), at(2026, 12, 4));
+  await f.job(at(2027, 1, 1, 9));
+  const [draft] = await f.list();
+  await f.send(draft.id);
+  await f.wait(5_000);
+  expect([await f.mine(), await f.read(draft.id)]).toEqual([[], null]);
+  await f.undo(draft.id);
+  await f.send(draft.id);
+  // The first press would have gone by now.
+  await f.wait(6_000);
+  expect([await f.mine(), await f.read(draft.id), (await f.list())[0].state]).toEqual([[], null, "ready"]);
+  await f.wait(4_010);
+  expect(await f.mine()).toHaveLength(1);
+});
+
+test("Undo takes back what that press sent and no more", async () => {
+  const f = await reports();
+  const other = await f.another();
+  await f.fixed("Printer offline", at(2026, 12, 3), at(2026, 12, 4));
+  vi.setSystemTime(at(2026, 12, 14));
+  await f.fix(await f.create("Theirs", other.session));
+  await f.job(at(2027, 1, 1, 9));
+  const [first, second] = await f.list();
+  await f.send(first.id);
+  await f.send();
+  await f.undo(second.id);
+  await f.goes();
+  expect(new Map((await f.list()).map(row => [row.id, row.state]))).toEqual(new Map([[first.id, "sent"], [second.id, "draft"]]));
+});
+
+test("Send all reaches every draft, more than a hundred of them, and history hides none", async () => {
+  const f = await reports();
+  await f.fixed("Printer offline", at(2026, 12, 3), at(2026, 12, 4));
+  await f.job(at(2027, 1, 1, 9));
+  await f.t.run(async ({ db }) => {
+    await db.patch(f.chatId, { notify: "off" });
+    const { _id, _creationTime, ...draft } = (await db.query("customerReports").first())!;
+    // Drafts after the real one, then a long history in a later month.
+    for (let count = 0; count < 129; count++) await db.insert("customerReports", draft);
+    for (let count = 0; count < 120; count++) await db.insert("customerReports", { ...draft, month: JANUARY, state: "sent" });
+  });
+  const states = async () => (await f.rows()).filter(row => row.month === DECEMBER).map(row => row.state);
+  const listed = async (state: string) => (await f.list()).filter(row => row.state === state).length;
+  expect([await listed("draft"), await listed("sent")]).toEqual([130, 100]);
+  expect(await f.inbox()).toEqual([{ month: DECEMBER, drafts: 130 }]);
+  const press = async () => (await f.rows()).find(row => row.press)!.press!;
+  const sendAll = () => f.t.mutation(api.customer_reports.sendAll, { token: TOKEN.owner, projectId: f.projectId, month: DECEMBER });
+
+  // Taken back before the second batch is held: none of it goes.
+  await sendAll();
+  expect(await listed("ready")).toBe(100);
+  await f.t.mutation(api.customer_reports.undo, { token: TOKEN.owner, press: await press() });
+  await f.settle();
+  await f.goes();
+  expect(await states()).toEqual(Array(130).fill("draft"));
+
+  await sendAll();
+  await f.settle();
+  expect(await listed("ready")).toBe(130);
+  await f.t.mutation(api.customer_reports.undo, { token: TOKEN.owner, press: await press() });
+  expect(await states()).toEqual(Array(130).fill("draft"));
+  await sendAll();
+  await f.settle();
+  await f.goes();
+  expect(await states()).toEqual(Array(130).fill("sent"));
+  expect(await f.inbox()).toEqual([]);
+});
+
+test("Send with a report of another Project is refused", async () => {
+  const f = await reports();
+  await f.fixed("Printer offline", at(2026, 12, 3), at(2026, 12, 4));
+  await f.job(at(2027, 1, 1, 9));
+  const elsewhere = await f.t.run(async ({ db }) => {
+    const { _id, _creationTime, ...draft } = (await db.query("customerReports").first())!;
+    const projectId = await db.insert("projects", { key: "SHOP", name: "Shop", createdAt: Date.now(), updatedAt: Date.now() });
+    return await db.insert("customerReports", { ...draft, projectId });
+  });
+  await expect(f.send(elsewhere)).rejects.toThrow("REPORT_GONE");
+  expect((await f.rows()).map(row => row.state)).toEqual(["draft", "draft"]);
+});
+
+test.each(["restricted", "archived"] as const)("a draft that lists a Ticket since %s is not sent, and Send all sends the others", async how => {
+  const f = await reports();
+  const other = await f.another();
+  const id = await f.fixed("Printer offline", at(2026, 12, 3), at(2026, 12, 4));
+  await f.fixed("Till is slow", at(2026, 12, 4), at(2026, 12, 5));
+  vi.setSystemTime(at(2026, 12, 14));
+  await f.fix(await f.create("Theirs", other.session));
+  await f.job(at(2027, 1, 1, 9));
+  await (how === "restricted" ? f.restrict(id) : f.archive(id));
+  await f.send();
+  // Held back at the press, not after the ten seconds.
+  expect((await f.rows()).map(row => row.state).sort()).toEqual(["draft", "ready"]);
+  await f.goes();
+  const mine = async () => (await f.list()).find(row => row.fixedList.some(issue => issue.title === "Till is slow"))!;
+  expect(await mine()).toMatchObject({ state: "draft", blocked: true });
+  expect((await f.list()).map(row => row.state).sort()).toEqual(["draft", "sent"]);
+  const draft = (await mine()).id;
+  await f.send(draft);
+  await f.goes();
+  expect((await mine()).state).toBe("draft");
+
+  await f.remake(draft);
+  expect(await mine()).toMatchObject({ fixed: 1 });
+  expect((await mine()).blocked).toBeUndefined();
+  await f.send(draft);
+  await f.goes();
+  expect((await mine()).state).toBe("sent");
+});
+
+test("a Ticket restricted in the ten seconds keeps the report back", async () => {
+  const f = await reports();
+  const id = await f.fixed("Printer offline", at(2026, 12, 3), at(2026, 12, 4));
+  await f.job(at(2027, 1, 1, 9));
+  await f.send();
+  await f.wait(5_000);
+  await f.restrict(id);
+  await f.goes();
+  expect((await f.list())[0]).toMatchObject({ state: "draft", blocked: true });
+  expect(await f.mine()).toEqual([]);
+});
+
+test("a report that is sent loses the lines of Tickets restricted since, and keeps its numbers and archived lines", async () => {
+  const f = await reports();
+  const secret = await f.fixed("Printer offline", at(2026, 12, 3), at(2026, 12, 4), "New cable.");
+  const old = await f.fixed("Till is slow", at(2026, 12, 4), at(2026, 12, 5));
+  const open = await f.opened("Screen dim", at(2026, 12, 6));
+  await f.job(at(2027, 1, 1, 9));
+  const [draft] = await f.list();
+  await f.send();
+  await f.goes();
+  await f.restrict(secret);
+  await f.restrict(open);
+  await f.archive(old);
+  const report = (await f.read(draft.id))!;
+  expect([report.fixed, report.open, report.fixedList.map(issue => issue.title), report.openList]).toEqual([2, 1, ["Till is slow"], []]);
+  expect(JSON.stringify(report)).not.toMatch(/Printer|cable|Screen/);
+});
+
+test("the LINE line that waits for the morning counts only what may still be shown", async () => {
+  const f = await reports();
+  const secret = await f.fixed("Printer offline", at(2026, 12, 3), at(2026, 12, 4));
+  const old = await f.fixed("Till is slow", at(2026, 12, 4), at(2026, 12, 5));
+  await f.fixed("Drawer sticks", at(2026, 12, 5), at(2026, 12, 6));
+  const open = await f.opened("Screen dim", at(2026, 12, 7));
+  await f.job(at(2027, 1, 1, 9));
+  vi.setSystemTime(at(2027, 1, 1, 22));
+  await f.send();
+  await f.goes();
+  await f.restrict(secret);
+  await f.archive(old);
+  await f.restrict(open);
+  await f.wait(10 * HOUR);
+  await f.settle();
+  expect(f.told()).toHaveLength(1);
+  expect(f.told()[0].words).toContain("Fixed: 1\\nOpen at month end: 0");
+});
+
+test("no LINE line when nothing fixed may be shown any more", async () => {
+  const f = await reports();
+  const id = await f.fixed("Printer offline", at(2026, 12, 3), at(2026, 12, 4));
+  await f.job(at(2027, 1, 1, 9));
+  vi.setSystemTime(at(2027, 1, 1, 22));
+  await f.send();
+  await f.goes();
+  await f.restrict(id);
+  await f.wait(10 * HOUR);
+  await f.settle();
+  expect(f.told()).toEqual([]);
+});
+
+/** Takes the customer out of the Project, or switches their account off. */
+async function lose(f: Awaited<ReturnType<typeof reports>>, how: "removed" | "disabled") {
+  if (how === "removed") await f.t.mutation(api.projects.removeProjectMember, { token: TOKEN.owner, projectId: f.projectId, customerId: f.customerId });
+  else await f.t.run(({ db }) => db.patch(f.customerId, { status: "disabled" as const }));
+}
+
+test.each(["removed", "disabled"] as const)("a %s customer gets no draft", async how => {
+  const f = await reports();
+  await f.fixed("Printer offline", at(2026, 12, 3), at(2026, 12, 4));
+  await lose(f, how);
+  await f.job(at(2027, 1, 1, 9));
+  // Also when they were lost after the job had listed them.
+  await f.t.mutation(internal.customer_reports.draft, { projectId: f.projectId, customerId: f.customerId, month: DECEMBER });
+  expect(await f.rows()).toEqual([]);
+});
+
+test.each(["removed", "disabled"] as const)("a %s customer gets no LINE line that waited for the morning", async how => {
+  const f = await reports();
+  await f.fixed("Printer offline", at(2026, 12, 3), at(2026, 12, 4));
+  await f.job(at(2027, 1, 1, 9));
+  vi.setSystemTime(at(2027, 1, 1, 22));
+  await f.send();
+  await f.goes();
+  await lose(f, how);
+  await f.wait(10 * HOUR);
+  await f.settle();
+  expect(f.told()).toEqual([]);
+});
+
+test.each(["news is switched off", "the chat is somebody else's"])("a line that waits to be tried again is dropped when %s", async change => {
+  const f = await reports();
+  const other = await f.another();
+  await f.fixed("Printer offline", at(2026, 12, 3), at(2026, 12, 4));
+  await f.job(at(2027, 1, 1, 9));
+  await f.wait(HOUR);
+  await f.settle();
+  line.pushMessages.mockResolvedValueOnce("unknown");
+  await f.send();
+  await f.goes();
+  expect(f.told()).toHaveLength(1);
+  const { customerId } = await whoami(f.t, other.session);
+  await f.t.run(({ db }) => db.patch(f.chatId, change === "news is switched off" ? { notify: "off" as const } : { ownerCustomerId: customerId! }));
+  await f.wait(31_000);
+  await f.settle();
+  expect(f.told()).toHaveLength(1);
+});
+
+test("staff see on the row that LINE refused the line", async () => {
+  const f = await reports();
+  await f.fixed("Printer offline", at(2026, 12, 3), at(2026, 12, 4));
+  await f.job(at(2027, 1, 1, 9));
+  await f.wait(HOUR);
+  await f.settle();
+  line.pushMessages.mockResolvedValueOnce("rejected");
+  await f.send();
+  await f.goes();
+  expect((await f.list())[0]).toMatchObject({ state: "sent", refused: true });
 });

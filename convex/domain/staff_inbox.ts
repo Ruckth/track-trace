@@ -181,7 +181,7 @@ async function staleNudge(ctx: Reader, item: Doc<"staffInbox">, ticket: Doc<"tic
 /** The reports of one month that still wait for staff. Once each is sent or skipped, the reminder goes. */
 async function waitingReports(ctx: Reader, projectId: Id<"projects">, month: number) {
   const drafts = (await ctx.db.query("customerReports").withIndex("by_project_month",
-    q => q.eq("projectId", projectId).eq("month", month).eq("state", "draft")).take(100)).length;
+    q => q.eq("projectId", projectId).eq("month", month).eq("state", "draft")).take(500)).length;
   return drafts ? { reportMonth: month, drafts } : null;
 }
 

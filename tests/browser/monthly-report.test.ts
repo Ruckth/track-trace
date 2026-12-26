@@ -78,8 +78,10 @@ async function fixedMonth() {
   const { version } = (await convex.query(api.tickets.getTicket, { token: staff, id: waiting }))!;
   await convex.mutation(api.tickets.updatePlannedFor, { token: staff, id: waiting, plannedFor: addDays(bangkokDay(Date.now()), 9), expectedVersion: version });
   await issue(bob, "Drawer sticks", "Oiled the rail.");
+  // Archived after the drafts are made, so that one of them is held back.
+  const dropped = await issue(alice, "Label printer is offline");
   for (const customerId of customers) await admin(internal.customer_reports.draft, { projectId, month, customerId });
-  return { key, projectId };
+  return { key, projectId, dropped };
 }
 
 async function shot(page: Page, name: string, fullPage = false) {
@@ -96,7 +98,7 @@ const views = [
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 test("monthly report: a line changed, all sent, taken back, sent, and read and printed by the customer", { timeout: 240_000 }, async () => {
-  const { key, projectId } = await fixedMonth();
+  const { key, projectId, dropped } = await fixedMonth();
   const copy = staffReportCopy.en;
   const reports = () => convex.query(api.customer_reports.list, { token: staff, projectId });
   const inboxName = (language: "en" | "th") => inboxCopy[language].reports(monthName(month, language), 2);
@@ -122,6 +124,17 @@ test("monthly report: a line changed, all sent, taken back, sent, and read and p
     const button = (name: string) => dialog.getByRole("button", { name, exact: true });
     const mine = dialog.getByRole("listitem").filter({ hasText: "Alice" });
     await mine.getByText("Also to LINE: Baan Coffee", { exact: true }).waitFor();
+    const { version } = (await convex.query(api.tickets.getTicket, { token: staff, id: dropped }))!;
+    await convex.mutation(api.tickets.archiveTicket, { token: staff, id: dropped, expectedVersion: version });
+    // Pressed, it stays a draft and says why; made again, it can go.
+    await mine.getByRole("button", { name: /^Send to / }).click();
+    await mine.getByText(copy.blocked, { exact: true }).waitFor();
+    await button(copy.sendAll(1)).waitFor();
+    assert.equal(await mine.getByRole("button", { name: /^Send to / }).count(), 0);
+    await shot(page, "staff-blocked-computer");
+    await expectAccessible(page, "a monthly report that is held back");
+    await mine.getByRole("button", { name: copy.remake, exact: true }).click();
+    await button(copy.sendAll(2)).waitFor();
     await mine.getByRole("button", { name: copy.edit, exact: true }).click();
     // A change still open would not be in what goes.
     assert.equal(await button(copy.sendAll(2)).isDisabled(), true);

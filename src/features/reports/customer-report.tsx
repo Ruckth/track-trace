@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Loading } from "@/components/ui/loading";
 import { APP_PATHS } from "@/lib/app-routes";
 import { useI18n } from "@/lib/i18n";
-import { monthName, monthYear, usualTime } from "../../../shared/customer-report";
+import { monthYear, REPORT_FIXED_LIST, REPORT_OPEN_LIST, usualTime } from "../../../shared/customer-report";
 import { bangkokDay, shortDay } from "../../../shared/planned-day";
 import { useMyReport, type MyReport } from "./adapters/convex";
 import { useReportCopy } from "./report-copy";
@@ -44,7 +44,6 @@ function Issue({ title, meta, line }: { title: string; meta: string; line?: stri
 function Page({ report }: { report: MyReport }) {
   const copy = useReportCopy();
   const { language } = useI18n();
-  const month = monthName(report.month, language);
   const title = copy.title(monthYear(report.month, language));
   // A saved PDF takes its file name from the page's title.
   useEffect(() => {
@@ -68,12 +67,12 @@ function Page({ report }: { report: MyReport }) {
     <Issues title={copy.fixedIssues} count={report.fixed}>
       <ul className="divide-y">{report.fixedList.map(issue => <Issue key={issue.reference} title={issue.title} line={issue.line}
         meta={`${issue.reference} · ${shortDay(bangkokDay(issue.at), language)}`} />)}</ul>
-      {report.fixed > report.fixedList.length && <p className="text-sm">{copy.more(report.fixed - report.fixedList.length)}</p>}
+      {report.fixed > REPORT_FIXED_LIST && <p className="text-sm">{copy.more(report.fixed - REPORT_FIXED_LIST)}</p>}
     </Issues>
-    <Issues title={copy.openIssues(month)} count={report.open}>
+    <Issues title={copy.open} count={report.open}>
       <ul className="divide-y">{report.openList.map(issue => <Issue key={issue.reference} title={issue.title}
         meta={[issue.reference, issue.plannedFor !== undefined && copy.planned(shortDay(issue.plannedFor, language))].filter(Boolean).join(" · ")} />)}</ul>
-      {report.open > report.openList.length && <p className="text-sm">{copy.more(report.open - report.openList.length)}</p>}
+      {report.open > REPORT_OPEN_LIST && <p className="text-sm">{copy.more(report.open - REPORT_OPEN_LIST)}</p>}
     </Issues>
   </article>;
 }

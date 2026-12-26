@@ -27,7 +27,7 @@ crons.interval("recover LINE news", { minutes: 1 }, internal.line_news.recover);
 crons.interval("expire LINE news", { hours: 1 }, internal.line_news.expire);
 // Sends from 9:00 in Bangkok, and writes down what it sent.
 crons.hourly("remind about planned days", { minuteUTC: 0 }, internal.planned.remind, {});
-// Writes drafts from 9:00 in Bangkok on the first workday of a month.
-crons.hourly("write monthly reports", { minuteUTC: 0 }, internal.customer_reports.monthly, {});
+// 9:00 in Bangkok. Writes drafts from the first workday of a month through the 7th.
+crons.daily("write monthly reports", { hourUTC: 2, minuteUTC: 0 }, internal.customer_reports.monthly, {});
 
 export default crons;
