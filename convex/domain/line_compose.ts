@@ -2,16 +2,20 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
-import { LINE_MESSAGES, LINE_TEXT, askMessage, fixedMessage, heading, lineStatus, lineTexts, plannedNews, textMessage, type LineLocale, type LineMessage, type LineTexts } from "../../shared/line-messages";
+import { LINE_MESSAGES, LINE_TEXT, askMessage, fixedMessage, heading, lineStatus, lineTexts, pageMessage, plannedNews, priceMessage, textMessage, type LineLocale, type LineMessage, type LineTexts } from "../../shared/line-messages";
+import { priceAccepted } from "../../shared/page-questions";
 import { bangkokDay, dayName, shortDay } from "../../shared/planned-day";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
+import { outsideLine } from "../../shared/ticket-pages";
 import { agreementsOf } from "./agreements";
 import { askQuestions } from "./ask_hooks";
+import { pageImages, photoImages } from "./chat_pictures";
 import { currentClosing } from "./closings";
 import { admittedLineProject } from "./line";
 import { currentLineLifecycle } from "./line_ai_review";
 import { chatLink, chatMaySee, lineTalkEnabled, STATUS_WAIT_MS } from "./line_news";
 import { pageFrames } from "./page_files";
+import { pageLink } from "./pages";
 
 type Reader = Pick<QueryCtx, "db">;
 type Ticket = Doc<"tickets">;
@@ -39,9 +43,25 @@ export function customerLink(ticket: Ticket, extra: { ask?: string; page?: strin
 /** It belongs to a page with a price, which only the Ticket's customer may see. */
 export const asksAboutPrice = async (ctx: Reader, ask: Doc<"customerAsks">) => !!ask.pageId && (await ctx.db.get(ask.pageId))?.priced === true;
 
+/** A link that leaves LINE's own browser, where its owner is already signed in. */
+const signedInLink = (ticket: Ticket, extra: { ask?: string; page?: string }) => {
+  const link = customerLink(ticket, extra);
+  return link && outsideLine(link);
+};
+
+/** All a chat hears about a page with a price: that there is one, and where its owner sees it. */
+const priceNews = (ticket: Ticket, texts: LineTexts, extra: { ask?: string; page?: string }) => priceMessage(texts, issueOf(ticket), signedInLink(ticket, extra));
+
 export async function askNews(ctx: Reader, ticket: Ticket, ask: Doc<"customerAsks">, texts: LineTexts) {
-  const [questions, priced] = await Promise.all([askQuestions(ctx, ask._id), asksAboutPrice(ctx, ask)]);
-  return askMessage(texts, issueOf(ticket), { id: ask._id, sentAt: ask.sentAt!, title: ask.title, questions, priced }, customerLink(ticket, { ask: ask._id }));
+  if (await asksAboutPrice(ctx, ask)) return priceNews(ticket, texts, { ask: ask._id });
+  return askMessage(texts, issueOf(ticket), { id: ask._id, sentAt: ask.sentAt!, title: ask.title, questions: await askQuestions(ctx, ask._id) }, customerLink(ticket, { ask: ask._id }));
+}
+
+/** What a shared page looks like in the chat. Its owner signs in, unless anyone with the link may open it. */
+async function pageNews(ctx: Reader, ticket: Ticket, page: Doc<"ticketPages">, locale: LineLocale) {
+  const open = pageLink(page), link = page.audience === undefined ? open && outsideLine(open) : signedInLink(ticket, { page: page._id });
+  const title = typeof page.title === "string" ? page.title : page.title?.[locale];
+  return link && title ? pageMessage(lineTexts[locale], issueOf(ticket), title, await pageImages(ctx, page._id), link) : undefined;
 }
 
 /** The change that gave the Ticket its status. */
@@ -56,7 +76,8 @@ async function movedBecause(ctx: Reader, ticket: Ticket) {
   return events.find(event => event.action === "planned_changed" && event.after?.plannedFor === ticket.plannedFor)?.reason;
 }
 
-type Piece = { line: string } | { message: LineMessage };
+/** Words for the issue's own message, a message that stands alone, or both. */
+type Piece = { line?: string; message?: LineMessage };
 
 /** What one row still has to say, or nothing. */
 async function pieceOf(ctx: Reader, row: Doc<"lineNews">, ticket: Ticket, link: Doc<"lineAiTicketLinks">, locale: LineLocale): Promise<Piece | undefined> {
@@ -76,20 +97,28 @@ async function pieceOf(ctx: Reader, row: Doc<"lineNews">, ticket: Ticket, link: 
     if (status !== "done") return undefined;
     const fixed = ticket.customerCheck === "asked" ? await statusEvent(ctx, ticket._id) : undefined;
     const closing = await currentClosing(ctx, ticket);
-    return fixed || closing ? { message: fixedMessage(texts, issueOf(ticket), fixed?._id, closing ?? undefined) } : { line: texts.done };
+    if (!fixed && !closing) return { line: texts.done };
+    return { message: fixedMessage(texts, issueOf(ticket), fixed?._id, closing ?? undefined, await photoImages(ctx, ticket._id, closing?.pictures ?? [])) };
   }
   if (row.kind === "reply") {
     const message = await ctx.db.get(row.messageId!);
     if (!message || message.ticketId !== ticket._id) return undefined;
     const { link: shared, body, mediaKeys } = message;
+    const page = shared?.kind === "page" ? await ctx.db.get(shared.pageId) : null;
+    // The words that went with a price stay in the app. A price taken back says nothing.
+    if (page?.priced) return page.state === "published" && page.audience !== "staff" ? { message: priceNews(ticket, texts, { page: page._id }) } : undefined;
+    // A page taken back before the message went out is not named.
+    const template = page?.template ? page : undefined, taken = !!template && (template.state !== "published" || template.audience === "staff");
+    const card = template && !taken ? await pageNews(ctx, ticket, template, locale) : undefined;
     const at = (name: string, address: string | undefined) => address ? `${name}: ${address}` : name;
     // A page or a file opens in the app, where its owner is signed in. The chat gets no open address to it.
     const extras = [
-      ...(shared ? [shared.kind === "external" ? shared.url : at(texts.page, customerLink(ticket, { page: shared.pageId }))] : []),
+      ...(shared && !card && !taken ? [shared.kind === "external" ? shared.url : at(texts.page, customerLink(ticket, { page: shared.pageId }))] : []),
       ...(mediaKeys?.length ? [at(texts.files(mediaKeys.length), customerLink(ticket))] : []),
     ];
-    const asks = message.requestReply !== false && ticket.status === "waiting" && !extras.length && customerLink(ticket);
-    return { line: [body, ...extras, ...(asks ? [at(texts.answer, asks)] : [])].filter(Boolean).join("\n") };
+    const asks = message.requestReply !== false && ticket.status === "waiting" && !extras.length && !card && customerLink(ticket);
+    const line = [body, ...extras, ...(asks ? [at(texts.answer, asks)] : [])].filter(Boolean).join("\n");
+    return card ? { ...(line ? { line } : {}), message: card } : line ? { line } : undefined;
   }
   if (row.kind === "unagreed") {
     // Put back, or written anew since: there is nothing to say.
@@ -98,6 +127,11 @@ async function pieceOf(ctx: Reader, row: Doc<"lineNews">, ticket: Ticket, link: 
       ? { line: texts.takenBack(shortDay(bangkokDay(newest.createdAt), locale)) } : undefined;
   }
   const ask = await ctx.db.get(row.askId!);
+  if (row.kind === "accepted") {
+    if (ask?.state !== "answered" || !await asksAboutPrice(ctx, ask)) return undefined;
+    const given = await ctx.db.query("questionAnswers").withIndex("by_ask", q => q.eq("askId", ask._id)).unique();
+    return given && priceAccepted(given.answers) ? { line: texts.priceAccepted } : undefined;
+  }
   return ask?.state === "open" ? { message: await askNews(ctx, ticket, ask, texts) } : undefined;
 }
 
@@ -109,11 +143,11 @@ const words = ({ ticket, lines }: Block) => [heading(issueOf(ticket)), lines.joi
 /** Adds it, unless the request or the message is full. */
 function place(blocks: Block[], ticket: Ticket, piece: Piece) {
   const found = blocks.find(block => block.ticket._id === ticket._id), block = found ?? { ticket, lines: [], messages: [] };
-  if ("line" in piece && block.lines.length) {
-    if (words(block).length + piece.line.length + 2 > LINE_TEXT) return false;
-  } else if (size(blocks) >= LINE_MESSAGES) return false;
-  if ("line" in piece) block.lines.push(piece.line);
-  else block.messages.push(piece.message);
+  const { line, message } = piece, added = Number(!!line && !block.lines.length) + Number(!!message);
+  if (size(blocks) + added > LINE_MESSAGES) return false;
+  if (line && block.lines.length && words(block).length + line.length + 2 > LINE_TEXT) return false;
+  if (line) block.lines.push(line);
+  if (message) block.messages.push(message);
   if (!found) blocks.push(block);
   return true;
 }
@@ -135,7 +169,7 @@ export async function flushNews(ctx: MutationCtx, chatId: Id<"lineChats">) {
     const piece = chat && talking && link && row.joinedAt === chat.joinedAt && chatMaySee(chat, link, ticket)
       ? await pieceOf(ctx, row, ticket, link, talking.bot.locale) : undefined;
     // A question and its reminder are one message.
-    const key = piece && "message" in piece ? JSON.stringify(piece.message) : undefined;
+    const key = piece?.message && !piece.line ? JSON.stringify(piece.message) : undefined;
     if (!piece || (key && shown.has(key))) await ctx.db.patch(row._id, { state: "dropped", updatedAt: now });
     else if (place(blocks, ticket!, piece)) { sent.push(row._id); if (key) shown.add(key); }
     else { left = true; continue; }
@@ -155,7 +189,7 @@ export async function flushNews(ctx: MutationCtx, chatId: Id<"lineChats">) {
 type Talking = NonNullable<Awaited<ReturnType<typeof talkingChat>>>;
 /** `answers`: the reply token of what somebody just said or tapped. `spoken`: it was said, so it counts towards the limit. */
 export async function queueDelivery(ctx: MutationCtx, { chat, bot, project }: Talking, input: {
-  messages: LineMessage[]; ticketIds: Id<"tickets">[]; about?: Id<"tickets">[][]; noticeChatId?: Id<"lineNoticeChats">; spoken?: boolean; answers?: { replyToken?: string; receivedAt: number };
+  messages: LineMessage[]; ticketIds: Id<"tickets">[]; about?: Id<"tickets">[][]; noticeChatId?: Id<"lineNoticeChats">; reportId?: Id<"customerReports">; spoken?: boolean; answers?: { replyToken?: string; receivedAt: number };
   /** It says that people can now write in their own words. */
   ownWords?: boolean;
 }) {
@@ -163,6 +197,7 @@ export async function queueDelivery(ctx: MutationCtx, { chat, bot, project }: Ta
   const deliveryId = await ctx.db.insert("lineDeliveries", {
     chatId: chat._id, joinedAt: chat.joinedAt, botId: bot._id, projectId: project._id, ticketIds: input.ticketIds, messages: JSON.stringify(input.messages),
     ...(input.noticeChatId ? { noticeChatId: input.noticeChatId } : {}),
+    ...(input.reportId ? { reportId: input.reportId } : {}),
     ...(input.answers ? { answer: true } : {}),
     ...(input.about ? { about: input.about } : {}),
     ...(input.spoken ? { spokenAt: now } : {}),

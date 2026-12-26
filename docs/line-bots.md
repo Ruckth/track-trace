@@ -18,7 +18,7 @@ With `LINE_TALK_ENABLED=true` the bot tells an approved chat what happens to the
 | A staff reply | The words. Files and pages are links into the app, which asks for a sign-in |
 | A question with one choice | The question with a button for each answer and “Not sure” |
 | Any other question set | Its title and a link into the app |
-| A question that belongs to a page with a price | That there is a question, and a link into the app. Its words can name the price, and everyone in the group reads along |
+| A page with a price is shared, or asks its questions | [Only that there is a price](#pictures-guides-and-prices), and **Open** |
 | The Ticket is resolved | “We fixed this. Does it work now?” with two buttons, or “Fixed” when nobody is asked. With the [lines about the fix](#what-we-fixed), these stand above the question |
 | Staff take back [what was agreed](#what-was-agreed) | One line: what was agreed on that day was taken back. It waits like a status, so Undo sends nothing |
 | Staff set the day it will be ready | “Planned for Thu 14 Jan. If that changes, I’ll write here.” |
@@ -80,6 +80,31 @@ An hourly job (`convex/planned.ts`, rules in `convex/domain/planned.ts`) puts re
 
 Tickets that wait for the customer, are resolved or are archived get no day or quiet reminder, and an unread one is hidden. A reminder that nobody can receive is tried again each hour while it is still due. Each person can turn reminders off under **Ticket inbox** settings. A Ticket linked to a chat before this existed gets no quiet reminder until the chat next hears of it.
 
+## Pictures, guides and prices
+
+| What happens | What the chat gets |
+| --- | --- |
+| Staff share a template page | Its title, up to three of its pictures and **Open**. A page for anyone with the link opens without sign-in; a customer page asks for it |
+| Staff share a page that asks questions | The questions, as above. No picture |
+| Staff share a `priced` page | “We have a price for you”, the issue heading and **Open**. No title, picture, amount or question words |
+| The owner says yes to the price in the app | “Price accepted. We’ll start.”, without the amount. After a no: nothing |
+| A Ticket is resolved with chosen photos | The closing message with up to three of them. Tapping one opens it |
+
+- “Price accepted” needs to know which answer is a yes: the page’s decision with the id `start` and the option `yes`. Without it nothing is said.
+- The share dialog shows what the chat will read, with the pictures. **With these pictures** unticked leaves them out. `./ticket page publish` prints the same in `lineChat`.
+- In the closing sheet the Ticket’s own photos are small buttons that stay pressed. The browser makes the copy at the press, so closing waits for nothing. A photo that could not be stored is left out.
+- A message never waits for a picture and is never held back by one.
+- An issue opened again keeps its closing photos open: the message with them still stands in the group. Undo of the close, taking back, deleting, restricting and archiving close them.
+- The bot does not check a picture’s address before it sends: LINE’s documentation does not say that it fetches a picture before it accepts a message.
+
+### The open pictures
+
+LINE shows a picture only from an open `https` address. So a chosen picture gets a copy of its own: a new JPEG, at most 1024 px on the long side and 1 MB, without EXIF, at `/v1/chat-picture/{32 random hex digits}.jpg` on the app. Nothing about the Ticket is in the address, nothing lists the addresses, and the original stays private. Only template pages that are not `priced` and photos somebody chose are ever copied. A Restricted Ticket gets none, and neither does a Ticket without a customer or without a chat that hears about it.
+
+Each row of `chatPictures` says which choice it belongs to, and the app Worker asks Convex at every look whether that choice still stands. So the address stops at once (10 minutes for a browser or LINE that kept it) when a page is taken back, gets a new version or becomes `priced`, when a close is undone, when the Ticket is deleted, archived or restricted, and when LINE talk is off. The file itself is removed by a [media job](media-files.md#removing), so it waits for `MEDIA_CLEANUP_ENABLED=true`. A copy that no close came to use goes after a day, and stays while the pilot’s retention hold is on. LINE may keep showing a picture that a phone has already loaded.
+
+Messages carry pictures only when `MEDIA_FILES_URL` starts with `https://`. On this computer it does not, so local messages have none; the dialogs still show them. The code is in `convex/domain/chat_pictures.ts`, `convex/chat_pictures.ts` and `convex/chat_picture_actions.ts`.
+
 ## News for many groups
 
 One piece of news for many chats of a Project, such as “Card payments are slow in all shops” or planned work. It needs `LINE_TALK_ENABLED=true` and uses no AI. The rules are in `convex/domain/line_notices.ts`, the staff functions in `convex/line_notices.ts`.
@@ -91,6 +116,18 @@ One piece of news for many chats of a Project, such as “Card payments are slow
 - **It works again** sends the ending, in words staff can change, to the chats that had the notice. News that has not arrived when the ending goes is cancelled, so it does not come after its end. An ending that does not go cancels nothing. News that waits for another try while its ending waits for 8:00 may still arrive before 8:00.
 - One push per chat through `lineDeliveries`, each with its own retry key. A chat that failed does not stop the others. **Try again** is offered for 24 hours, and only where LINE surely posted nothing. A push that got no answer shows as **May not have arrived**.
 - The words are erased 30 days after they were last sent. The row with each chat’s outcome is deleted after a year.
+
+## Monthly report
+
+One page per customer and Project for the month before: what was fixed and what is still open, made to be printed or saved as PDF. It uses no AI. The rules are in `convex/domain/customer_reports.ts`, the functions in `convex/customer_reports.ts`.
+
+- A daily job at 9:00 Bangkok writes the drafts, from the first workday of a month (Monday to Friday; the app knows no holidays) through the 7th, so a missed run is made up. It writes one for each customer of a Project with at least one issue fixed in the month before. A draft that exists is not written again. A month with no run by the 7th gets no drafts.
+- Months are calendar months in Bangkok, and a Ticket counts as it stood at the end of the month’s last day, so **Make again** reads the same days later. **Fixed:** resolved then, by a close within the month; opening it again afterwards changes nothing, and if it is fixed again the next month counts it too. **Open at month end:** not resolved then. **Usual fix time:** the middle time from opened to fixed, in days, or hours under one day. Restricted and archived Tickets are in no number and no list. A customer’s newest 1,000 Tickets in a Project are read, up to 1,000 changes back on each, and the lists keep 200 fixed and 100 open.
+- The numbers, the list and two plain lines in Thai and English are saved with the draft and do not change with the Tickets. Staff can change the lines, **Make again** (which also resets the lines) or **Skip**.
+- The intake team gets one inbox line with the number of customers that wait. It opens the drafts, which are also under **Manage Project**, **Monthly reports**. With nobody on intake, nobody is told.
+- **Send all** and **Send** wait 10 seconds with **Undo**, which takes back only what that press sent. Send all holds the drafts 10 at a time until none is left. A draft that lists a Ticket restricted or archived since it was made is not sent; its row says so and **Make again** mends it. Then the customer has the page in the app, under their list. It needs sign-in and only its own customer opens it. A Ticket restricted after that has no line on the page; the numbers stay as they were, and an archived Ticket keeps its line.
+- Each approved chat of that customer with news on gets one message: “Your January report is ready”, the three numbers and **Open**. From 21:00 it waits until 8:00. The numbers in it leave out listed Tickets that are restricted or archived by then, and with nothing fixed left nothing is sent. Nothing goes to a removed or disabled customer, to a chat that has been given to somebody else, or while `LINE_TALK_ENABLED` is off. It goes through `lineDeliveries` with its own retry key; when LINE refuses it for good, the staff row says so.
+- A Ticket that is deleted leaves the saved lists; the numbers stay. The app has no way to delete a customer, so no report is deleted that way.
 
 ## LINE Ticket assistant
 

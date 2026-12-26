@@ -61,7 +61,9 @@ type News =
   | { kind: "planned" }
   | { kind: "reply"; messageId: Id<"ticketMessages"> }
   | { kind: "unagreed"; agreementId: Id<"ticketAgreements"> }
-  | { kind: "ask" | "reminder"; ask: Pick<Doc<"customerAsks">, "_id" | "sentAt" | "remindedAt"> };
+  | { kind: "ask" | "reminder"; ask: Pick<Doc<"customerAsks">, "_id" | "sentAt" | "remindedAt"> }
+  // The owner said OK to a price in the app.
+  | { kind: "accepted"; ask: Pick<Doc<"customerAsks">, "_id" | "sentAt"> };
 
 export async function queueLineNews(ctx: MutationCtx, ticket: Doc<"tickets">, news: News) {
   const chat = (await newsChat(ctx, ticket))?.chat;
@@ -71,13 +73,14 @@ export async function queueLineNews(ctx: MutationCtx, ticket: Doc<"tickets">, ne
   const current = kind === "status" || kind === "planned";
   const key = news.kind === "status" || news.kind === "planned" ? `${kind}:${ticket._id}` : news.kind === "reply" ? `reply:${news.messageId}`
     : news.kind === "unagreed" ? `unagreed:${news.agreementId}`
-    : news.kind === "ask" ? `ask:${news.ask._id}:${news.ask.sentAt}` : `reminder:${news.ask._id}:${news.ask.remindedAt}`;
+    : news.kind === "reminder" ? `reminder:${news.ask._id}:${news.ask.remindedAt}` : `${kind}:${news.ask._id}:${news.ask.sentAt}`;
   const row = await ctx.db.query("lineNews").withIndex("by_chat_key", q => q.eq("chatId", chat._id).eq("joinedAt", chat.joinedAt).eq("key", key)).unique();
   // A question that is open again after an Undo is no news to a chat that has it. Taken back once more while
   // it still waits, an agreement gets the whole time for Undo again.
   if (row && ((row.state === "waiting" && kind !== "unagreed") || (row.state === "sent" && !current))) return;
-  // Taking an agreement back waits as a status does, so that Undo sends nothing.
-  const dueAt = current || kind === "unagreed" ? awakeAt(now + STATUS_WAIT_MS) : now + WORDS_WAIT_MS;
+  // Nobody on the team wrote an OK to a price, so it waits like a status, also for the morning. Taking an
+  // agreement back waits the same way, so that Undo sends nothing.
+  const dueAt = current || kind === "unagreed" || kind === "accepted" ? awakeAt(now + STATUS_WAIT_MS) : now + WORDS_WAIT_MS;
   const fresh = { state: "waiting" as const, dueAt, updatedAt: now };
   if (row) await ctx.db.patch(row._id, { ...fresh, deliveryId: undefined });
   else await ctx.db.insert("lineNews", {

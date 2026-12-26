@@ -1,5 +1,6 @@
 import { httpRouter } from "convex/server";
-import { lineCaptureMediaHttp, lineWebhookHttp, mediaViewHttp, pageHttp } from "./functions";
+import { chatPictureHttp, lineCaptureMediaHttp, lineWebhookHttp, mediaViewHttp, pageHttp } from "./functions";
+import { answerChatPictureView } from "./chat_pictures";
 import { answerLineView } from "./line_capture_media_http";
 import { answerPageView, pageSource, publishPage, publishPreflight } from "./page_http";
 import { doctorRoute } from "./t3_doctor";
@@ -17,4 +18,5 @@ http.route(pageHttp("preflight", publishPreflight));
 http.route(pageHttp("view", answerPageView));
 http.route(pageHttp("source", pageSource));
 http.route(mediaViewHttp(answerMediaView));
+http.route(chatPictureHttp(answerChatPictureView));
 export default http;

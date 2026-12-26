@@ -81,7 +81,7 @@ async function main() {
           "tests/browser/page-worker.test.ts",
           "tests/browser/page-tools.test.ts",
         ] : []),
-        ...(suite !== "composer" ? ["tests/browser/workflows.test.ts", "tests/browser/staff-questions.test.ts", "tests/browser/closing.test.ts", "tests/browser/again.test.ts", "tests/browser/steps.test.ts", "tests/browser/ticket-key.test.ts", "tests/browser/line.test.ts", "tests/browser/line-notices.test.ts", "tests/browser/ticket-pages.test.ts", customerQueue, customerQuestions, "tests/browser/app-look.test.ts", "tests/browser/staff-queue.test.ts", "tests/browser/planned.test.ts", ownerSetup] : []),
+        ...(suite !== "composer" ? ["tests/browser/workflows.test.ts", "tests/browser/staff-questions.test.ts", "tests/browser/closing.test.ts", "tests/browser/again.test.ts", "tests/browser/chat-pictures.test.ts", "tests/browser/steps.test.ts", "tests/browser/ticket-key.test.ts", "tests/browser/line.test.ts", "tests/browser/line-notices.test.ts", "tests/browser/monthly-report.test.ts", "tests/browser/ticket-pages.test.ts", customerQueue, customerQuestions, "tests/browser/app-look.test.ts", "tests/browser/staff-queue.test.ts", "tests/browser/planned.test.ts", ownerSetup] : []),
         // Before/after screenshots of real routes run only when a label is given.
         ...(suite !== "workspace" && process.env.EVIDENCE_LABEL ? ["tests/browser/evidence.test.ts"] : []),
       ];

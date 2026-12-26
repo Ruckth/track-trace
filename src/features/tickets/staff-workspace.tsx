@@ -56,6 +56,7 @@ import { SavedSearchMenu } from "./saved-search-menu";
 import { clearSavedSearches } from "./saved-searches";
 import { cn } from "@/lib/utils";
 
+const StaffReports = lazy(() => import("@/features/reports/staff-reports").then(module => ({ default: module.StaffReports })));
 const LineSettings = lazy(() => import("@/features/line/line-settings").then(module => ({ default: module.LineSettings })));
 const ConnectT3Code = lazy(() => import("@/features/t3/connect-t3-code").then(module => ({ default: module.ConnectT3Code })));
 const RoutingWorkspace = lazy(() => import("@/features/routing/routing-workspace").then(module => ({ default: module.RoutingWorkspace })));
@@ -386,7 +387,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     }}>{t("queueSkip")}</a>
     <div className={single ? "mx-auto max-w-4xl max-sm:px-3" : "mx-auto max-w-[100rem] px-3 sm:px-5 xl:px-7"}>
       <div className={single ? "hidden" : "contents"}>
-      <StaffWorkspaceNavigation shop={<ShopChip onOpen={() => onShop?.(true)} />} inbox={project && <TicketInbox key={project._id} projectId={project._id} projectKey={project.key} openTicket={onSelect} openNotice={id => { setLateNotice(id); onLineSettings?.(true); }} />} projects={projects} current={project} archived={showArchived} hideOnPhone={split}
+      <StaffWorkspaceNavigation shop={<ShopChip onOpen={() => onShop?.(true)} />} inbox={project && <TicketInbox key={project._id} projectId={project._id} projectKey={project.key} openTicket={onSelect} openNotice={id => { setLateNotice(id); onLineSettings?.(true); }} openReports={() => setTool("reports")} />} projects={projects} current={project} archived={showArchived} hideOnPhone={split}
         search={exactProject && <div className="flex min-w-0 items-center gap-1">
           <TicketSearchInput className="min-w-0 flex-1" label={staffCopy.searchLabel(project.key)} value={searchInput} onChange={typeSearch} onClear={clearSearch} />
           <SavedSearchMenu key={project._id} staffId={viewer.staffId} projectId={project._id} projectKey={project.key} query={searchInput} archived={showArchived} onRestore={saved => {
@@ -508,6 +509,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
       </Suspense>}
     </Dialog>}
     {owner && legacyToolsEnabled && <NewProjectDialog open={tool === "project"} onOpenChange={() => setTool(null)} onCreated={chooseProject} />}
+    {tool === "reports" && project && <Suspense><StaffReports project={project} close={() => setTool(null)} /></Suspense>}
     {tool === "members" && project && <ProjectMembersDialog project={project} owner={owner} open onOpenChange={() => setTool(null)} />}
     {owner && tool === "team" && <Dialog open onOpenChange={() => setTool(null)} title={t("teamTitle")} description={t("teamDescription")}>
       <Suspense fallback={toolLoading}><TeamAdministration ownerStaffId={viewer.staffId} /></Suspense>

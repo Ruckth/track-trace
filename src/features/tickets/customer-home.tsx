@@ -29,7 +29,7 @@ import { CustomerTicketRow } from "./customer-ticket-row";
 import { TicketSearchInput } from "./ticket-search-input";
 
 // Under the list, or only while it is empty, so neither holds up the first screen.
-const CustomerArchiveList = lazy(() => import("./customer-archive").then(module => ({ default: module.CustomerArchiveList })));
+const UnderList = lazy(() => import("@/features/reports/under-list").then(module => ({ default: module.UnderList })));
 const HowItWorks = lazy(() => import("./how-it-works").then(module => ({ default: module.HowItWorks })));
 
 export type HomeActions = {
@@ -151,7 +151,7 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOp
       </div>}
       {sections.yourTurn.length > 0 && reminder}
     </>}
-    {!searching && loaded && <Suspense fallback={null}><CustomerArchiveList projectId={project?._id} /></Suspense>}
+    {!searching && loaded && <Suspense fallback={null}><UnderList projectId={project?._id} /></Suspense>}
   </section>;
 }
 

@@ -416,6 +416,16 @@ export function mediaViewHttp(handler: (ctx: ActionCtx, request: Request) => Pro
   return { pathPrefix, method, handler: tagged(httpAction(handler), `http:${credentialClass}:${operation}`) };
 }
 
+/** The app Worker asks whether an open picture for a LINE group still stands. */
+export const chatPictureRoute = {
+  pathPrefix: "/v1/chat-pictures/", method: "GET" satisfies RoutableMethod, credentialClass: "app-worker", operation: "chat_pictures:mayOpen",
+} as const;
+
+export function chatPictureHttp(handler: (ctx: ActionCtx, request: Request) => Promise<Response>) {
+  const { pathPrefix, method, credentialClass, operation } = chatPictureRoute;
+  return { pathPrefix, method, handler: tagged(httpAction(handler), `http:${credentialClass}:${operation}`) };
+}
+
 export const lineWebhookRoute = {
   pathPrefix: "/line/webhook/", method: "POST" satisfies RoutableMethod,
   credentialClass: "line-signature", operation: "line_webhook:receive",
@@ -451,6 +461,7 @@ export const httpRouteManifest = [
   lineCaptureMediaRoute,
   ...Object.values(pageRoutes),
   mediaViewRoute,
+  chatPictureRoute,
 ] as const;
 
 export function pageHttp(route: keyof typeof pageRoutes, handler: (ctx: ActionCtx, request: Request) => Promise<Response>) {

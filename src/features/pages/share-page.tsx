@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore } from "react";
+import { Component, lazy, Suspense, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link2, ListChecks, Lock, Share2, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
@@ -17,6 +17,15 @@ import { useSharePage } from "./adapters/pages";
 import { usePageCopy } from "./page-copy";
 import { ShareApps } from "./share-apps";
 import { outsideLine } from "../../../shared/ticket-pages";
+
+const GroupPreview = lazy(() => import("./group-preview").then(module => ({ default: module.GroupPreview })));
+
+/** A backend one release behind has nothing to show, and sharing still works. */
+class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? null : this.props.children; }
+}
 
 type Audience = "customer" | "link" | "staff";
 export type SharedPage = { _id: Id<"ticketPages">; template?: string; audience?: "staff" | "customer"; priced?: true; url?: string; customerUrl?: string };
@@ -45,6 +54,7 @@ export function SharePage({ ticketId, page, name, hasCustomer }: { ticketId: Id<
   const [open, setOpen] = useState(false);
   const [audience, setAudience] = useState<Audience>(now);
   const [message, setMessage] = useState("");
+  const [pictures, setPictures] = useState(true);
   const [held] = useState(() => shareOf(page._id));
   const until = useSyncExternalStore(held.subscribe, held.getUntil);
   const running = useSyncExternalStore(held.subscribe, held.isActive);
@@ -60,11 +70,12 @@ export function SharePage({ ticketId, page, name, hasCustomer }: { ticketId: Id<
   function begin() {
     setAudience(now === "staff" ? choices[0] : now);
     setMessage("");
+    setPictures(true);
     setOpen(true);
   }
 
   /** True when it worked. A failure says so wherever the person is by then. */
-  const change = (to: Audience, options: { message?: string; silent?: boolean; withdrawnAt?: number }, done: (withdrawnAt?: number) => void) => {
+  const change = (to: Audience, options: { message?: string; silent?: boolean; withdrawnAt?: number; pictures?: false }, done: (withdrawnAt?: number) => void) => {
     const live = currentNotices();
     return share({ id: ticketId, pageId: page._id, audience: to, requestId: crypto.randomUUID(), ...options })
       .then(result => { if (live()) done(result.withdrawnAt); return true; }, (error: unknown) => { if (live()) toast.error(localizeError(error, t)); return false; });
@@ -81,7 +92,7 @@ export function SharePage({ ticketId, page, name, hasCustomer }: { ticketId: Id<
     setOpen(false);
     if (audience === now) return;
     const words = message.trim();
-    if (tells) held.start(() => change(audience, words ? { message: words } : {}, said(audience)));
+    if (tells) held.start(() => change(audience, { ...(words ? { message: words } : {}), ...(pictures ? {} : { pictures: false as const }) }, said(audience)));
     else void change(audience, {}, audience === "staff" ? takenBack : said(audience));
   }
 
@@ -105,6 +116,7 @@ export function SharePage({ ticketId, page, name, hasCustomer }: { ticketId: Id<
         {tells && <Field label={copy.message}>
           <Textarea rows={2} maxLength={2000} value={message} onChange={event => setMessage(event.target.value)} />
         </Field>}
+        {tells && <Quiet><Suspense fallback={null}><GroupPreview ticketId={ticketId} pageId={page._id} name={name} pictures={pictures} onPictures={setPictures} /></Suspense></Quiet>}
         {audience === now && url && <ShareApps url={url} name={name} />}
         <DialogFooter onCancel={() => setOpen(false)}>
           <Button type="submit" disabled={audience === now}>{audience === "staff" ? copy.takeBack : copy.share}</Button>

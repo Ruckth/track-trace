@@ -9,7 +9,7 @@ export const lineNewsTables = {
   // What a chat has to hear about one of its Tickets. Written with the change itself, so neither exists without the other.
   lineNews: defineTable({
     ...enrollment, projectId: v.id("projects"), ticketId: v.id("tickets"),
-    kind: v.union(v.literal("status"), v.literal("planned"), v.literal("reply"), v.literal("ask"), v.literal("reminder"), v.literal("unagreed")),
+    kind: v.union(v.literal("status"), v.literal("planned"), v.literal("reply"), v.literal("ask"), v.literal("reminder"), v.literal("unagreed"), v.literal("accepted")),
     askId: v.optional(v.id("customerAsks")), messageId: v.optional(v.id("ticketMessages")), agreementId: v.optional(v.id("ticketAgreements")),
     // The same news is written once: `key` names it within the enrollment.
     key: v.string(),
@@ -26,6 +26,8 @@ export const lineNewsTables = {
     ...enrollment, botId: v.id("lineBots"), projectId: v.id("projects"), ticketIds: v.array(v.id("tickets")),
     // News for many groups: which group's line of which notice this is.
     noticeChatId: v.optional(v.id("lineNoticeChats")),
+    // The line that says a monthly report is ready.
+    reportId: v.optional(v.id("customerReports")),
     // JSON, erased once the request is settled.
     messages: v.optional(v.string()),
     // It answers something said or tapped in the chat, so it is no news from the team.

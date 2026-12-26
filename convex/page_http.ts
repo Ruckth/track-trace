@@ -241,6 +241,19 @@ function published({ _id, entryPath, ...page }: PublishedPage, created: boolean,
   return { ok: true, ...page, pageId: _id, entry: entryPath, created, requestId: requestId.trim() };
 }
 
+/** Copies the pictures a LINE group would see and says what it would get. A problem here never fails a publish. */
+async function forGroup(ctx: ActionCtx, page: PublishedPage) {
+  if (!page.template) return {};
+  try {
+    await ctx.runAction(internal.chat_picture_actions.copyPage, { pageId: page._id });
+    const group = await ctx.runQuery(internal.chat_pictures.publishedNews, { pageId: page._id });
+    return group ? { group } : {};
+  } catch (error) {
+    console.error({ route: "pages:publish", step: "chat pictures", errorClass: error instanceof Error ? error.constructor.name : typeof error });
+    return {};
+  }
+}
+
 /**
  * Convex verifies the `Authorization: Bearer` Convex Auth JWT and forwards the
  * identity to every internal mutation below, which rechecks the live session.
@@ -320,7 +333,7 @@ export async function publishPage(ctx: ActionCtx, request: Request) {
     }
     await storeFiles(ctx, pageId, reservation.folder, files.filter(file => !staged.has(file.path)));
     const page = await ctx.runMutation(internal.pages.commit, { pageId, ...(drawn?.ask ? { ask: drawn.ask } : {}) });
-    return json(request, 201, published(page, true, requestId));
+    return json(request, 201, { ...published(page, true, requestId), ...await forGroup(ctx, page) });
   } catch (error) {
     const code = error instanceof PublishError ? error.message : errorCode(error);
     // An answer while files are still arriving can close the connection before it is read.

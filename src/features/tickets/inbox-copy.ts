@@ -11,7 +11,9 @@ const en = {
   lineWaiting: "Waiting for review · open LINE",
   lineEndedTitle: (count: number) => count === 1 ? "1 LINE suggestion ended unread" : `${count} LINE suggestions ended unread`,
   lineEnded: "Not reviewed in time · check the chats",
-  setting: "Receive reminders about ready days, quiet Tickets, late news and LINE messages",
+  reports: (month: string, customers: number) => `${month} reports, ${customers} ${customers === 1 ? "customer" : "customers"}`,
+  sendReports: "Read them and send",
+  setting: "Receive reminders about ready days, quiet Tickets, late news, LINE messages and monthly reports",
 };
 
 const th: typeof en = {
@@ -24,7 +26,9 @@ const th: typeof en = {
   lineWaiting: "รอตรวจ · เปิดหน้า LINE",
   lineEndedTitle: count => `คำแนะนำจาก LINE หมดอายุโดยไม่มีคนอ่าน ${count} รายการ`,
   lineEnded: "ไม่ได้ตรวจทันเวลา · เปิดดูในแชต",
-  setting: "รับการเตือนเรื่องวันกำหนดเสร็จ Ticket ที่เงียบ ข่าวที่เลยเวลา และข้อความ LINE",
+  reports: (month, customers) => `สรุปประจำเดือน${month} ${customers} ลูกค้า`,
+  sendReports: "อ่านแล้วกดส่ง",
+  setting: "รับการเตือนเรื่องวันกำหนดเสร็จ Ticket ที่เงียบ ข่าวที่เลยเวลา ข้อความ LINE และสรุปประจำเดือน",
 };
 
 export const inboxCopy = { en, th };
