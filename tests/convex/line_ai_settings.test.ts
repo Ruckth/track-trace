@@ -44,9 +44,9 @@ test("an Owner's tested key is sealed, bound to its Project and summarized witho
   const saved = await f.save();
   expect(scan).toHaveBeenCalledOnce();
   const [connection, input] = scan.mock.calls[0];
-  expect(connection).toEqual({ provider: "gemini", model: "gemini-4-neon", apiKey: "gemini-key-1234" });
+  expect(connection).toEqual({ provider: "gemini", model: "gemini-helium", apiKey: "gemini-key-1234" });
   expect(input.files.map((file: { mimeType: string }) => file.mimeType)).toEqual(["image/png", "application/pdf"]);
-  expect(saved).toEqual({ provider: "gemini", model: "gemini-4-neon", enabled: true, keyHint: "1234", revision: 1, testedAt: expect.any(Number), updatedAt: expect.any(Number) });
+  expect(saved).toEqual({ provider: "gemini", model: "gemini-helium", enabled: true, keyHint: "1234", revision: 1, testedAt: expect.any(Number), updatedAt: expect.any(Number) });
   const row = (await f.row())!;
   expect(row.keyCipher).not.toContain("gemini-key");
   expect(row.updatedBy).toBe(f.owner.staffId);
@@ -57,13 +57,25 @@ test("an Owner's tested key is sealed, bound to its Project and summarized witho
 
   const summary = await f.t.query(api.line_ai_settings.get, { token: f.staff.session, projectId: f.projectId });
   expect(summary).toMatchObject({ releaseEnabled: true, canManage: false, connection: saved });
-  expect(summary.models).toEqual({ gemini: "gemini-4-neon", openrouter: "google/gemini-4-neon", claude: "claude-sonnet-5-5", openai: "gpt-6.2-sol" });
+  expect(summary.models).toEqual({ gemini: "gemini-helium", openrouter: "google/gemini-helium", claude: "claude-sonnet-5-5", openai: "gpt-6.2-sol" });
   expect(JSON.stringify(summary)).not.toMatch(/keyCipher|gemini-key/);
   expect((await f.t.query(api.line_ai_settings.get, { token: f.owner.session, projectId: f.projectId })).canManage).toBe(true);
 
   await f.save("sk-openrouter-5678", "openrouter");
-  expect(await f.row()).toMatchObject({ provider: "openrouter", model: "google/gemini-4-neon", keyHint: "5678", revision: 2 });
+  expect(await f.row()).toMatchObject({ provider: "openrouter", model: "google/gemini-helium", keyHint: "5678", revision: 2 });
   expect(await openLineAiKey((await f.row())!)).toBe("sk-openrouter-5678");
+});
+
+test("a connection saved with an earlier model shows and records the current one", async () => {
+  const f = await fixture();
+  await f.save();
+  const { _id } = (await f.row())!;
+  await f.t.run(({ db }) => db.patch(_id, { model: "gemini-4-neon" }));
+  const { connection } = await f.t.query(api.line_ai_settings.get, { token: f.staff.session, projectId: f.projectId });
+  expect(connection).toMatchObject({ model: "gemini-helium", enabled: true, revision: 1 });
+  await f.t.mutation(api.line_ai_settings.setPaused, { token: f.owner.session, projectId: f.projectId, paused: true, expectedRevision: 1 });
+  const events = await f.t.run(({ db }) => db.query("lineAiConnectionEvents").collect());
+  expect(events.at(-1)).toMatchObject({ action: "paused", model: "gemini-helium" });
 });
 
 test("a failed test keeps the live key and surfaces only the stable code", async () => {

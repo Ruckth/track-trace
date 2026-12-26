@@ -35,9 +35,9 @@ async function recordConnectionChange(ctx: Pick<MutationCtx, "db">, connectionId
   action: Doc<"lineAiConnectionEvents">["action"]) {
   const row = await ctx.db.get(connectionId);
   if (!row) throw new Error("LINE_AI_NOT_CONFIGURED");
-  const { projectId, provider, model, revision, enabled, updatedAt, updatedBy } = row;
+  const { projectId, provider, revision, enabled, updatedAt, updatedBy } = row;
   await ctx.db.insert("lineAiConnectionEvents", {
-    projectId, provider, model, revision, enabled, action, createdAt: updatedAt, staffId: updatedBy,
+    projectId, provider, model: lineAiModels[provider], revision, enabled, action, createdAt: updatedAt, staffId: updatedBy,
   });
   return publicLineAiConnection(row);
 }

@@ -35,7 +35,7 @@ const connection = (provider: LineAiProvider) => ({ provider, model: lineAiModel
 
 test("each provider gets one fixed endpoint, audited model, text+image+PDF and no tools", withFlag("true", async () => {
   const expected: Record<LineAiProvider, [string, string, string]> = {
-    gemini: ["https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent", "x-goog-api-key", "gemini-secret-key"],
+    gemini: ["https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:generateContent", "x-goog-api-key", "gemini-secret-key"],
     openrouter: ["https://openrouter.ai/api/v1/chat/completions", "Authorization", "Bearer openrouter-secret-key"],
     claude: ["https://api.anthropic.com/v1/messages", "x-api-key", "claude-secret-key"],
     openai: ["https://api.openai.com/v1/responses", "Authorization", "Bearer openai-secret-key"],
@@ -57,6 +57,11 @@ test("each provider gets one fixed endpoint, audited model, text+image+PDF and n
     assert.match(serialized, /error E-42/);
     if (provider !== "gemini") assert.equal(body.model, lineAiModels[provider]);
   }
+  // Thinking counts toward the answer limit, so it stays low and the limit leaves room for it.
+  const gemini = capture(() => Response.json(replies.gemini));
+  await scanLineRequest(connection("gemini"), { text: "hi" }, gemini.transport);
+  const { thinkingConfig, maxOutputTokens } = gemini.calls[0].body.generationConfig as Record<string, unknown>;
+  assert.deepEqual({ thinkingConfig, maxOutputTokens }, { thinkingConfig: { thinkingLevel: "LOW" }, maxOutputTokens: 16_384 });
   const openrouter = capture(() => Response.json(replies.openrouter));
   await scanLineRequest(connection("openrouter"), syntheticLineAiInput(), openrouter.transport);
   assert.deepEqual(openrouter.calls[0].body.provider, {
@@ -64,6 +69,7 @@ test("each provider gets one fixed endpoint, audited model, text+image+PDF and n
   });
   assert.deepEqual(openrouter.calls[0].body.plugins, [{ id: "file-parser", pdf: { engine: "native" } }]);
   assert.equal(openrouter.calls[0].body.models, undefined);
+  assert.deepEqual(openrouter.calls[0].body.reasoning, { effort: "low" });
   const openai = capture(() => Response.json(replies.openai));
   await scanLineRequest(connection("openai"), { text: "hi" }, openai.transport);
   assert.equal(openai.calls[0].body.store, false);
@@ -80,7 +86,7 @@ test("the flag must be exactly true and the model must match the provider before
   await withFlag("true", async () => {
     const { calls, transport } = capture(() => Response.json(replies.gemini));
     await assert.rejects(scanLineRequest({ ...connection("gemini"), model: "gemini-other" }, { text: "hi" }, transport), /LINE_AI_PROVIDER_INVALID/);
-    await assert.rejects(scanLineRequest({ ...connection("openrouter"), model: "google/gemini-4-neon:free" }, { text: "hi" }, transport), /LINE_AI_PROVIDER_INVALID/);
+    await assert.rejects(scanLineRequest({ ...connection("openrouter"), model: "google/gemini-helium:batch" }, { text: "hi" }, transport), /LINE_AI_PROVIDER_INVALID/);
     await assert.rejects(scanLineRequest({ provider: "other" as LineAiProvider, model: "x", apiKey: "k" }, { text: "hi" }, transport), /LINE_AI_PROVIDER_INVALID/);
     const big = new Uint8Array(lineAiLimits.fileBytes + 1); big.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     for (const input of [
