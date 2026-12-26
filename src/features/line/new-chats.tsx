@@ -1,8 +1,9 @@
 import { Check, CircleCheck, Undo2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useProjectMembers } from "@/app/adapter";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Choice } from "@/components/ui/choice";
 import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { Section } from "@/components/ui/section";
@@ -77,6 +78,7 @@ function NewChat({ chat, bot, assistant, decide, nextFocus }: {
   const { members } = useProjectMembers(bot.projectId, true, false);
   const { busy, run } = useTask();
   const [owner, setOwner] = useState<string>(chat.ownerCustomerId ?? "");
+  const [news, setNews] = useState(chat.notify !== "off");
   const [removing, setRemoving] = useState(false);
   const answer = useRef<HTMLParagraphElement>(null);
   const target = chatTarget(chat);
@@ -87,7 +89,7 @@ function NewChat({ chat, bot, assistant, decide, nextFocus }: {
     if (focusIsFree(from)) answer.current?.focus();
   });
   const approve = () => change(() => decide(chat, "active", () => updateChat({
-    ...target, ...chatSettings(chat), approve: true, rejected: chat.state === "rejected",
+    ...target, ...chatSettings(chat), approve: true, rejected: chat.state === "rejected", notify: news ? "own" : "off",
     ownerCustomerId: members ? members.find(member => member.customerId === owner)?.customerId : chat.ownerCustomerId,
   })));
   const intake = capture?.projectEnabled && chat.kind === "group";
@@ -130,16 +132,29 @@ function NewChat({ chat, bot, assistant, decide, nextFocus }: {
               onClick={() => change(() => decide(chat, "rejected", () => setChatState({ ...target, state: "rejected" })))}>{copy.reject}</Button>
           : <Button type="button" variant="ghost" className="text-muted-foreground" disabled={busy} onClick={() => setRemoving(true)}>{copy.remove}</Button>}
       </div>
-      <p className="text-xs text-muted-foreground">{copy.nothingSent(chat.kind)}</p>
+      <p className="text-xs text-muted-foreground">{bot.talks && news ? copy.nothingSentNow : copy.nothingSent(chat.kind)}</p>
       <Field label={copy.ticketOwnerOptional}>
         <Select value={owner} disabled={busy || !members} onChange={event => setOwner(event.target.value)}>
           <option value="">{copy.staffOnly}</option>
           {members?.map(member => <option key={member.customerId} value={member.customerId}>{member.displayName ?? member.username}</option>)}
         </Select>
       </Field>
+      {bot.talks && <NewsChoice kind={chat.kind} owned={!!owner} checked={news} disabled={busy} onChange={setNews} />}
     </>}
     {removing && <RemoveChat chat={chat} close={() => setRemoving(false)} finalFocus={nextFocus} />}
   </Section>;
+}
+
+/** Whether the bot tells the chat what happens to its Tickets. */
+export function NewsChoice({ kind, owned, checked, disabled, onChange }: {
+  kind: LineChat["kind"]; owned: boolean; checked: boolean; disabled?: boolean; onChange: (checked: boolean) => void;
+}) {
+  const copy = useLineCopy();
+  const hint = useId();
+  return <div>
+    <Choice role="switch" checked={checked} disabled={disabled} aria-describedby={hint} onChange={event => onChange(event.target.checked)}>{copy.news(kind)}</Choice>
+    <p id={hint} className="text-xs text-muted-foreground">{checked && !owned ? copy.newsNoOwner : copy.newsWhat}</p>
+  </div>;
 }
 
 export function RemoveChat({ chat, close, finalFocus }: { chat: LineChat; close: () => void; finalFocus?: () => HTMLElement | null }) {

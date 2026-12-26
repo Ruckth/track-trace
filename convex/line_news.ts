@@ -1,0 +1,145 @@
+/** Sends news and answers to LINE chats. What they say is composed in domain/line_compose.ts. */
+import { v, type Infer } from "convex/values";
+import { internal } from "./_generated/api";
+import { createLine } from "./adapters/line";
+import { flushNews, talkingChat } from "./domain/line_compose";
+import { chatLink, chatMaySee, lineTalkEnabled } from "./domain/line_news";
+import { readableTicket } from "./domain/operations";
+import { internalJobAction, internalJobMutation, staffQuery } from "./functions";
+import { lineAiReplyResult } from "./line_ai_review_schema";
+import { openLineSecret } from "./line_crypto";
+import type { LineMessage } from "../shared/line-messages";
+import { retentionHeld } from "../shared/pilot-settings";
+
+const delivery = { deliveryId: v.id("lineDeliveries") };
+const leaseMs = 45_000;
+/** Waits before the second and the third try. */
+const againMs = [30_000, 5 * 60_000];
+const quotaMs = 60 * 60_000;
+const day = 24 * 60 * 60_000;
+
+export const flush = internalJobMutation({
+  name: "line_news:flush", args: { chatId: v.id("lineChats") },
+  handler: async (ctx, { chatId }) => await flushNews(ctx, chatId),
+});
+
+const settled = { messages: undefined, replyToken: undefined, replyUntil: undefined, leaseId: undefined, leaseExpiresAt: undefined };
+
+export const claim = internalJobMutation({
+  name: "line_news:claim", args: delivery,
+  handler: async (ctx, { deliveryId }) => {
+    const row = await ctx.db.get(deliveryId), now = Date.now();
+    if (!row || row.state !== "pending" || !row.messages || row.nextAt > now || (row.leaseExpiresAt ?? 0) > now) return null;
+    // An earlier attempt that never reported back may have reached LINE.
+    const uncertain = row.uncertain || row.leaseId !== undefined;
+    const talking = await talkingChat(ctx, await ctx.db.get(row.chatId));
+    const visible = talking?.chat.joinedAt === row.joinedAt && (await Promise.all(row.ticketIds.map(async id =>
+      chatMaySee(talking.chat, await chatLink(ctx, id), await ctx.db.get(id))))).every(Boolean);
+    // Only a push has a key that keeps LINE from posting it twice, so an answer is tried once.
+    if (!talking || !visible || row.expiresAt <= now || row.attempt > againMs.length || (row.replyToken && uncertain)) {
+      await ctx.db.patch(deliveryId, { ...settled, state: uncertain ? "unknown" : "suppressed", updatedAt: now });
+      return null;
+    }
+    const leaseId = crypto.randomUUID(), { quota } = talking.bot;
+    await ctx.db.patch(deliveryId, { leaseId, leaseExpiresAt: now + leaseMs, attempt: row.attempt + 1, uncertain, updatedAt: now });
+    return {
+      leaseId, messages: row.messages, retryKey: row.retryKey, to: talking.chat.lineChatId, tokenCipher: talking.bot.tokenCipher, botId: talking.bot._id,
+      replyToken: row.replyUntil && row.replyUntil > now ? row.replyToken : undefined,
+      countQuota: !quota || quota.checkedAt < now - quotaMs,
+    };
+  },
+});
+
+export const finish = internalJobMutation({
+  name: "line_news:finish", args: { ...delivery, leaseId: v.string(), result: lineAiReplyResult, pushed: v.boolean() },
+  handler: async (ctx, { deliveryId, leaseId, result, pushed }) => {
+    const row = await ctx.db.get(deliveryId), now = Date.now();
+    if (!row || row.state !== "pending" || row.leaseId !== leaseId) return;
+    const uncertain = row.uncertain || result === "unknown", wait = againMs[row.attempt - 1];
+    if (pushed && (result === "unknown" || result === "limited") && wait !== undefined && now + wait < row.expiresAt) {
+      await ctx.db.patch(deliveryId, { leaseId: undefined, leaseExpiresAt: undefined, replyToken: undefined, replyUntil: undefined, uncertain, nextAt: now + wait, updatedAt: now });
+      await ctx.scheduler.runAfter(wait, internal.line_news.send, { deliveryId });
+      return;
+    }
+    // A later refusal cannot tell what became of an attempt that got no answer.
+    await ctx.db.patch(deliveryId, { ...settled, uncertain, state: result === "accepted" ? result : uncertain ? "unknown" : result, updatedAt: now });
+  },
+});
+
+export const noteQuota = internalJobMutation({
+  name: "line_news:noteQuota", args: { botId: v.id("lineBots"), limit: v.optional(v.number()), used: v.number() },
+  handler: async (ctx, { botId, limit, used }) => {
+    if (await ctx.db.get(botId)) await ctx.db.patch(botId, { quota: { ...(limit === undefined ? {} : { limit }), used, checkedAt: Date.now() } });
+  },
+});
+
+export const send = internalJobAction({
+  name: "line_news:send", args: delivery,
+  handler: async (ctx, { deliveryId }): Promise<void> => {
+    const job = await ctx.runMutation(internal.line_news.claim, { deliveryId });
+    if (!job) return;
+    const messages = JSON.parse(job.messages) as LineMessage[];
+    let result: Infer<typeof lineAiReplyResult> = "unknown", pushed = false;
+    let line: ReturnType<typeof createLine> | undefined;
+    try {
+      line = createLine(await openLineSecret(job.tokenCipher));
+      if (job.replyToken) result = await line.replyMessages(job.replyToken, messages);
+      // A push costs a message per person, so it follows only a clear refusal. After silence it could post twice.
+      if (!job.replyToken || result === "rejected" || result === "limited") {
+        pushed = true;
+        result = await line.pushMessages(job.to, messages, job.retryKey);
+      }
+    } catch { result = "unknown"; }
+    await ctx.runMutation(internal.line_news.finish, { deliveryId, leaseId: job.leaseId, result, pushed });
+    if (!line || !pushed || (!job.countQuota && result !== "limited")) return;
+    const quota = await line.quota().catch(() => undefined);
+    if (quota) await ctx.runMutation(internal.line_news.noteQuota, { botId: job.botId, ...quota });
+  },
+});
+
+/** Picks up what a restart interrupted. */
+export const recover = internalJobMutation({
+  name: "line_news:recover", args: {},
+  handler: async ctx => {
+    if (!await lineTalkEnabled(ctx)) return;
+    const now = Date.now();
+    const deliveries = await ctx.db.query("lineDeliveries").withIndex("by_state_next", q => q.eq("state", "pending").lte("nextAt", now - 30_000)).take(50);
+    for (const row of deliveries) if ((row.leaseExpiresAt ?? 0) <= now) await ctx.scheduler.runAfter(0, internal.line_news.send, { deliveryId: row._id });
+    const news = await ctx.db.query("lineNews").withIndex("by_state_due", q => q.eq("state", "waiting").lte("dueAt", now - 60_000)).take(100);
+    for (const chatId of new Set(news.map(row => row.chatId))) await ctx.scheduler.runAfter(0, internal.line_news.flush, { chatId });
+  },
+});
+
+export const expire = internalJobMutation({
+  name: "line_news:expire", args: {},
+  handler: async ctx => {
+    if (retentionHeld(process.env)) return;
+    const now = Date.now();
+    const old = await Promise.all([
+      ctx.db.query("lineNews").withIndex("by_updated", q => q.lte("updatedAt", now - 30 * day)).take(100),
+      ctx.db.query("lineDeliveries").withIndex("by_created", q => q.lte("createdAt", now - 30 * day)).take(100),
+      ctx.db.query("lineTalkEvents").withIndex("by_received", q => q.lte("receivedAt", now - 7 * day)).take(100),
+    ]);
+    for (const row of old.flat()) await ctx.db.delete(row._id);
+  },
+});
+
+/** Whoever writes on a Ticket sees which LINE chat reads along, and whether the last message got there. */
+export const forTicket = staffQuery({
+  name: "line_news:forTicket", args: { ticketId: v.id("tickets") },
+  handler: async (ctx, { ticketId }) => {
+    if (!await lineTalkEnabled(ctx)) return null;
+    const ticket = await readableTicket(ctx, ctx.actor, ticketId), link = ticket && await chatLink(ctx, ticketId);
+    const talking = link && await talkingChat(ctx, await ctx.db.get(link.chatId));
+    if (!talking || !chatMaySee(talking.chat, link, ticket) || talking.chat.notify === "off") return null;
+    const news = await ctx.db.query("lineNews").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(50);
+    const last = news.filter(row => row.deliveryId).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    const state = last?.deliveryId && (await ctx.db.get(last.deliveryId))?.state;
+    return {
+      chat: talking.chat.displayNameOverride ?? talking.chat.name,
+      // Replies and questions are for a customer. Without one only the status goes there.
+      statusOnly: ticket.ownerCustomerId === undefined,
+      missed: state === "limited" ? "limit" as const : state === "rejected" || state === "unknown" ? "failed" as const : null,
+    };
+  },
+});

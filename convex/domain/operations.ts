@@ -1,5 +1,6 @@
 import { ARCHIVE_RETENTION_MS, patchMediaJob } from "./media_jobs";
 import { keyNameReader } from "./key_audit";
+import { lineNameReader } from "./line_people";
 import { queryOperation, mutationOperation } from "./operation";
 import { ticketDetail, resolveTicketTags } from "./reads";
 import { v } from "convex/values";
@@ -120,9 +121,10 @@ function publicTicketEvent(event: Doc<"ticketEvents">, mediaEnabled: boolean, ro
 
 /** Staff also see which Ticket key a change came through. */
 async function publicTicketEvents(ctx: QueryCtx, events: Doc<"ticketEvents">[], mediaEnabled: boolean, role: Actor<Id<"customers">>["role"]) {
-  const keyName = keyNameReader(ctx);
+  const keyName = keyNameReader(ctx), lineName = lineNameReader(ctx);
   return await Promise.all(events.map(async event => ({
-    ...publicTicketEvent(event, mediaEnabled, role), keyName: role === "staff" ? await keyName(event.sessionId) : undefined,
+    ...publicTicketEvent(event, mediaEnabled, role),
+    ...(role === "staff" ? { keyName: await keyName(event.sessionId), lineName: await lineName(event.sessionId) } : {}),
   })));
 }
 

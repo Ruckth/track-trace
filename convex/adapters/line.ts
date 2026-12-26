@@ -1,4 +1,5 @@
 import { requireLocalFixtures } from "../local_fixtures";
+import type { LineMessage } from "../../shared/line-messages";
 
 type Profile = { displayName: string; pictureUrl?: string };
 type BotInfo = Profile & { userId: string; basicId: string };
@@ -12,7 +13,9 @@ const fixtureTransport: typeof fetch = async (input) => {
   const path = new URL(String(input)).pathname;
   if (path.endsWith("/summary")) return Response.json({ groupName: "Fixture group" });
   if (path.endsWith("/count")) return Response.json({ count: 3 });
-  if (path.includes("/profile/")) return Response.json({ displayName: "Fixture user" });
+  if (path.endsWith("/quota/consumption")) return Response.json({ totalUsage: 12 });
+  if (path.endsWith("/quota")) return Response.json({ type: "limited", value: 300 });
+  if (path.includes("/profile/") || path.includes("/member/")) return Response.json({ displayName: "Fixture user" });
   if (path.endsWith("/leave") || path.endsWith("/reply") || path.endsWith("/push")) return Response.json({});
   return new Response(null, { status: 404 });
 };
@@ -49,6 +52,19 @@ export function createLine(token: string, transport: typeof fetch = fetch) {
       throw new Error("LINE_API_REQUEST_FAILED");
     }
   }
+
+  /** Whether LINE took the messages. Unknown: it may have, so only a call with a retry key may be made again. */
+  async function deliver(path: "message/reply" | "message/push", body: object, retryKey?: string): Promise<PushResult> {
+    try {
+      const response = await send("api.line.me", path, "POST", body, retryKey);
+      if (response.ok || (response.status === 409 && response.headers.has("x-line-accepted-request-id"))) return "accepted";
+      if (response.status === 429) return "limited";
+      return response.status >= 500 ? "unknown" : "rejected";
+    } catch {
+      return "unknown";
+    }
+  }
+  const pushMessages = (to: string, messages: LineMessage[], retryKey: string) => deliver("message/push", { to, messages }, retryKey);
 
   const chatPath = (kind: "group" | "room", id: string) => `${kind}/${encodeURIComponent(id)}`;
   return {
@@ -106,19 +122,17 @@ export function createLine(token: string, transport: typeof fetch = fetch) {
       }
       return { bytes, mimeType: response.headers.get("content-type") ?? undefined };
     },
-    async push(to: string, text: string, retryKey: string): Promise<PushResult> {
-      try {
-        const response = await send("api.line.me", "message/push", "POST", {
-          to, messages: [{ type: "text", text }],
-        }, retryKey);
-        if (response.ok || (response.status === 409 && response.headers.has("x-line-accepted-request-id"))) {
-          return "accepted";
-        }
-        if (response.status === 429) return "limited";
-        return response.status >= 500 ? "unknown" : "rejected";
-      } catch {
-        return "unknown";
-      }
+    push: (to: string, text: string, retryKey: string) => pushMessages(to, [{ type: "text", text }], retryKey),
+    pushMessages,
+    replyMessages: (replyToken: string, messages: LineMessage[]) => deliver("message/reply", { replyToken, messages }),
+    /** Somebody in this chat, as they call themselves there. */
+    member: (kind: "group" | "room" | "user", chatId: string, userId: string) =>
+      request<Profile>(kind === "user" ? `profile/${encodeURIComponent(userId)}` : `${chatPath(kind, chatId)}/member/${encodeURIComponent(userId)}`),
+    async quota() {
+      const [plan, sent] = await Promise.all([
+        request<{ type: "none" | "limited"; value?: number }>("message/quota"), request<{ totalUsage: number }>("message/quota/consumption"),
+      ]);
+      return { ...(plan.type === "limited" && plan.value !== undefined ? { limit: plan.value } : {}), used: sent.totalUsage };
     },
   };
 }

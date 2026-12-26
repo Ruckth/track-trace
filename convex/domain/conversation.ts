@@ -319,9 +319,7 @@ export const sendMessage = mutationOperation({
       latestReply,
       customerQueueGroup: ticketCustomerQueueGroup({ ...doc, latestReply }),
     });
-    if (actor.role === "staff") await recordCustomerAlert(ctx, doc, { kind: "reply" });
-    else await notifyStaffReply(ctx, doc, "reply");
-    return await ctx.db.insert("ticketMessages", {
+    const messageId = await ctx.db.insert("ticketMessages", {
       ticketId: args.id, role: actor.role, authorSessionId: ctx.session._id, customerId: actor.customerId, staffId: actor.staffId,
       body, requestId, inReplyTo: args.inReplyTo,
       ...(requestReply === undefined ? {} : { requestReply }),
@@ -331,6 +329,9 @@ export const sendMessage = mutationOperation({
       ...(evidence ? { evidence } : {}),
       ...(intent ? { mediaKeys, uploadIntentId: intent._id } : {}),
     });
+    if (actor.role === "staff") await recordCustomerAlert(ctx, doc, { kind: "reply", messageId });
+    else await notifyStaffReply(ctx, doc, "reply");
+    return messageId;
   },
 });
 
@@ -348,8 +349,9 @@ export async function postTeamMessage(ctx: MutationCtx & { actor: Actor<Id<"cust
     awaitingCustomer: waiting?.awaitingCustomer === true,
   };
   await ctx.db.patch(ticket._id, { latestReply, customerQueueGroup: ticketCustomerQueueGroup({ ...ticket, latestReply }) });
-  await recordCustomerAlert(ctx, ticket, { kind: "reply" });
-  return await ctx.db.insert("ticketMessages", {
+  const messageId = await ctx.db.insert("ticketMessages", {
     ticketId: ticket._id, role: "staff", authorSessionId: ctx.session._id, staffId: ctx.actor.staffId, body, requestId, link, requestReply: false,
   });
+  await recordCustomerAlert(ctx, ticket, { kind: "reply", messageId });
+  return messageId;
 }

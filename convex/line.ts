@@ -10,6 +10,7 @@ import { captureChatOptIn } from "./domain/line_capture";
 import { lineAiReleaseEnabled, readLineAiConnection } from "./domain/line_ai_settings";
 import { staffQuery, staffMutation, internalActorMutation, lineStaffAction } from "./functions";
 import { openLineSecret, sealLineSecret } from "./line_crypto";
+import { lineTalkEnabled } from "./domain/line_news";
 import { botInfo, locale, notify } from "./line_schema";
 
 const project = { projectId: v.id("projects") };
@@ -20,7 +21,11 @@ export const listBots = staffQuery({
   name: "line:listBots", args: project,
   handler: async (ctx, { projectId }) => {
     await lineProject(ctx, projectId);
-    return (await ctx.db.query("lineBots").withIndex("by_project", q => q.eq("projectId", projectId)).collect()).map(publicBot);
+    const [bots, talks] = await Promise.all([
+      ctx.db.query("lineBots").withIndex("by_project", q => q.eq("projectId", projectId)).collect(), lineTalkEnabled(ctx),
+    ]);
+    // `talks`: news can go to this bot's chats on this deployment.
+    return bots.map(bot => ({ ...publicBot(bot), talks }));
   },
 });
 

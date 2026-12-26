@@ -26,5 +26,7 @@ crons.interval("reclaim fixture LINE capture media", { minutes: 5 }, internal.li
 crons.interval("expire LINE intake", { minutes: 5 }, internal.line_webhook.cleanupExpiredAiIntake, {});
 crons.interval("recover LINE analysis", { minutes: 1 }, internal.line_ai_processing.recover);
 crons.interval("recover LINE replies", { minutes: 1 }, internal.line_ai_delivery.recover);
+crons.interval("recover LINE news", { minutes: 1 }, internal.line_news.recover);
+crons.interval("expire LINE news", { hours: 1 }, internal.line_news.expire);
 
 export default crons;

@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { localLineFixtureToken } from "./adapters/line";
+import { linkToChat } from "./domain/line_news";
 import { internalJobAction, internalJobMutation } from "./functions";
 import { openLineSecret, sealLineSecret } from "./line_crypto";
 import { requireLocalFixtures } from "./local_fixtures";
@@ -69,5 +70,19 @@ export const replay = internalJobAction({
     });
     if (!response.ok) throw new Error("LINE_REPLAY_WEBHOOK_REJECTED");
     return { status: response.status };
+  },
+});
+
+/** As if the Ticket had come from the fixture bot's group. */
+export const link = internalJobMutation({
+  name: "line_local:link", args: { ticketId: v.id("tickets") },
+  handler: async (ctx, { ticketId }) => {
+    requireLocalFixtures();
+    const ticket = await ctx.db.get(ticketId);
+    const bot = ticket && await ctx.db.query("lineBots").withIndex("by_line_user", q => q.eq("lineUserId", `Ufixture-${ticket.projectKey}`)).unique();
+    const chat = bot && await ctx.db.query("lineChats").withIndex("by_bot_chat", q => q.eq("botId", bot._id)).first();
+    if (!ticket || !chat) throw new Error("LINE_FIXTURE_CHAT_UNAVAILABLE");
+    await linkToChat(ctx, ticket, chat);
+    return chat.name;
   },
 });

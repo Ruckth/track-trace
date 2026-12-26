@@ -45,6 +45,8 @@ export const lineTables = {
     endpointLease: v.optional(v.number()),
     pendingSecretCipher: v.optional(v.string()),
     assistantRevision: v.optional(v.number()), webhookActive: v.optional(v.boolean()),
+    // Messages LINE counted this month, as it last told us. No limit: the plan has none.
+    quota: v.optional(v.object({ limit: v.optional(v.number()), used: v.number(), checkedAt: v.number() })),
   }).index("by_slug", ["webhookSlug"])
     .index("by_project", ["projectId"]).index("by_line_user", ["lineUserId"]),
   lineChats: defineTable({

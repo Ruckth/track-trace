@@ -56,7 +56,8 @@ export function TicketHistory({ id, staff, origin, createdAt }: { id: Id<"ticket
             <span aria-hidden="true">{time.format(timestamp)}</span>
           </time>
           {staff && <span className="mr-2 text-xs text-muted-foreground">{copy[entry.event.actorRole ?? "unknown"]}
-            {entry.kind === "ticket" && entry.event.keyName ? ` · ${copy.key} ${entry.event.keyName}` : ""}</span>}
+            {entry.kind === "ticket" && entry.event.keyName ? ` · ${copy.key} ${entry.event.keyName}` : ""}
+            {entry.kind === "ticket" && entry.event.lineName !== undefined ? [" · LINE", entry.event.lineName].filter(Boolean).join(" · ") : ""}</span>}
           {entry.kind === "ticket"
             ? <TicketActivityEntry event={entry.event} label={customerWords[entry.event.action]} tags={tags} tagsLoading={includeTags && tags === undefined} />
             : <AnnotationActivityEntry event={entry.event} />}

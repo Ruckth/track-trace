@@ -1,0 +1,139 @@
+/**
+ * What the LINE bot says in a customer's chat, and how it looks there. Customers
+ * read "issue" (Thai "เรื่อง"), never "Ticket". Pure: no network, no database.
+ */
+import { ASK_UNSURE, optionLabel, type AskQuestion } from "./customer-asks";
+
+export type LineLocale = "th" | "en";
+type Action = { type: "postback"; label: string; data: string; displayText: string } | { type: "uri"; label: string; uri: string };
+type Part =
+  | { type: "text"; text: string; wrap?: true; size?: "xs" | "sm" | "md"; weight?: "bold"; color?: string; align?: "center"; margin?: "sm" | "md"; action?: Action }
+  | { type: "box"; layout: "vertical" | "horizontal"; contents: Part[]; spacing?: "sm"; margin?: "md"; flex?: number;
+    borderWidth?: "1px"; borderColor?: string; cornerRadius?: "8px"; paddingAll?: "10px"; justifyContent?: "center"; action?: Action };
+export type LineMessage =
+  | { type: "text"; text: string }
+  | { type: "flex"; altText: string; contents: { type: "bubble"; body: Part } };
+
+/** LINE takes at most this many messages in one request, and counts the request once for each person in the chat. */
+export const LINE_MESSAGES = 5;
+export const LINE_TEXT = 5_000;
+const ALT_TEXT = 400;
+const LABEL = 40;
+const DISPLAY = 300;
+
+const en = {
+  working: "We’re on it", waiting: "Your turn", sent: "Sent", done: "Fixed",
+  isItFixed: "We fixed this. Does it work now?", fixedYes: "Yes, it works", fixedNo: "Not yet",
+  yes: "Yes", no: "No", unsure: "Not sure",
+  answer: "Answer", open: "Open", questions: (count: number) => count === 1 ? "1 question" : `${count} questions`,
+  files: (count: number) => count === 1 ? "1 file" : `${count} files`, page: "Page",
+  saved: (label: string) => `Saved: ${label}`, thanks: "Thanks! This issue is closed.", keepGoing: "OK, we’ll keep working on it.",
+  closed: "This question is closed.", answeredElsewhere: "This was already answered in the app.",
+  openIssues: (count: number) => count === 1 ? "1 open issue" : `${count} open issues`, more: (count: number) => `${count} more`, none: "No open issues.",
+  hello: "Hi! Our team will approve this chat soon. Then news about your issues comes here.\n\nTo see what is open, tag me and write “status”.\n\nI read only messages that tag me, and files sent with them.",
+};
+const th: typeof en = {
+  working: "ทีมกำลังดูแล", waiting: "รอคุณตอบ", sent: "ส่งแล้ว", done: "แก้ไขแล้ว",
+  isItFixed: "ทีมแก้ไขแล้ว ใช้ได้แล้วไหม", fixedYes: "ได้แล้ว", fixedNo: "ยังไม่ได้",
+  yes: "ใช่", no: "ไม่ใช่", unsure: "ไม่แน่ใจ",
+  answer: "ตอบ", open: "เปิดดู", questions: count => `${count} คำถาม`,
+  files: count => `${count} ไฟล์`, page: "หน้าเอกสาร",
+  saved: label => `บันทึกคำตอบแล้ว: ${label}`, thanks: "ขอบคุณ ปิดเรื่องนี้แล้ว", keepGoing: "รับทราบ ทีมจะดูต่อให้",
+  closed: "คำถามนี้ปิดแล้ว", answeredElsewhere: "คำถามนี้มีคนตอบในแอปแล้ว",
+  openIssues: count => `ยังไม่เสร็จ ${count} เรื่อง`, more: count => `อีก ${count} เรื่อง`, none: "ไม่มีเรื่องค้าง",
+  hello: "สวัสดี ทีมงานจะอนุมัติแชตนี้เร็ว ๆ นี้ จากนั้นข่าวของเรื่องที่แจ้งจะมาที่นี่\n\nถ้าอยากดูเรื่องที่ยังไม่เสร็จ ให้แท็กบอตแล้วพิมพ์ “สถานะ”\n\nบอตอ่านเฉพาะข้อความที่แท็กถึงบอต และไฟล์ที่ส่งมาด้วยกัน",
+};
+export const lineTexts = { en, th };
+export type LineTexts = typeof en;
+
+/** What a status means to the customer. Two of ours are the same news to them. */
+export type LineStatus = "sent" | "working" | "waiting" | "done";
+export const lineStatus = (status: "new" | "acknowledged" | "in_progress" | "waiting" | "done"): LineStatus =>
+  status === "new" ? "sent" : status === "acknowledged" || status === "in_progress" ? "working" : status;
+
+const cut = (text: string, length: number) => {
+  const characters = Array.from(text);
+  return characters.length <= length ? text : `${characters.slice(0, length - 1).join("")}…`;
+};
+
+export const textMessage = (text: string): LineMessage => ({ type: "text",
+  text: text.length <= LINE_TEXT ? text : `${text.slice(0, LINE_TEXT - 1).replace(/[\uD800-\uDBFF]$/, "")}…` });
+/** The first line of anything about one issue. */
+export const heading = (issue: { reference: string; title: string }) => `${issue.reference} ${cut(issue.title, 80)}`;
+
+const GREY = "#6B7280", INK = "#111111", GREEN = "#047857", LINE = "#D1D5DB";
+const small = (text: string): Part => ({ type: "text", text, size: "xs", color: GREY, wrap: true });
+const strong = (text: string, color = INK): Part => ({ type: "text", text, size: "md", weight: "bold", color, wrap: true, margin: "sm" });
+/** LINE's own buttons cut long words off, so a button here is a box whose words can wrap. */
+const button = (text: string, action: Action, hint?: string, centered = false): Part => ({
+  type: "box", layout: "vertical", borderWidth: "1px", borderColor: LINE, cornerRadius: "8px", paddingAll: "10px", action,
+  ...(centered ? { flex: 1, justifyContent: "center" as const } : {}),
+  contents: [{ type: "text", text, size: "sm", color: INK, wrap: true, ...(centered ? { align: "center" as const } : {}) }, ...(hint ? [small(hint)] : [])],
+});
+const bubble = (altText: string, contents: Part[]): LineMessage =>
+  ({ type: "flex", altText: cut(altText, ALT_TEXT), contents: { type: "bubble", body: { type: "box", layout: "vertical", contents } } });
+
+/** What a button sends back. The server checks that the chat may use it. */
+export type LineTap = { kind: "ask"; id: string; version: number; choice: string } | { kind: "fixed"; id: string; fixed: boolean };
+const tapData = (tap: LineTap) => tap.kind === "ask" ? `1|ask|${tap.id}|${tap.version}|${tap.choice}` : `1|fixed|${tap.id}|${tap.fixed ? "yes" : "no"}`;
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+export function readTap(data: string): LineTap | undefined {
+  const [version, kind, id, ...rest] = data.split("|");
+  if (version !== "1" || !ID.test(id ?? "")) return undefined;
+  if (kind === "ask" && rest.length === 2 && /^\d{1,15}$/.test(rest[0]) && ID.test(rest[1])) return { kind, id, version: Number(rest[0]), choice: rest[1] };
+  if (kind === "fixed" && rest.length === 1 && (rest[0] === "yes" || rest[0] === "no")) return { kind, id, fixed: rest[0] === "yes" };
+  return undefined;
+}
+
+type Issue = { reference: string; title: string };
+/** The tap shows in the chat as a message, so everyone sees who answered what. */
+const tapAction = (issue: Issue, label: string, tap: LineTap): Action =>
+  ({ type: "postback", label: cut(label, LABEL), data: tapData(tap), displayText: cut(`${issue.reference} · ${label}`, DISPLAY) });
+
+/** One question whose answer is one of the choices: the only kind a tap can answer. */
+export const tappable = (questions: AskQuestion[]) => questions.length === 1 && questions[0].answer === "one" ? questions[0] : undefined;
+export const choiceName = (question: AskQuestion, choice: string, texts: LineTexts) => {
+  const option = question.options.find(item => item.id === choice);
+  return option ? optionLabel(option, texts) : choice === ASK_UNSURE ? texts.unsure : undefined;
+};
+
+export function askMessage(texts: LineTexts, issue: Issue, ask: { id: string; sentAt: number; title: string; questions: AskQuestion[] }, link?: string): LineMessage {
+  const question = tappable(ask.questions), head = small(heading(issue));
+  if (!question) return bubble(`${issue.reference} · ${ask.title}`, [head, strong(ask.title), small(texts.questions(ask.questions.length)),
+    ...(link ? [{ type: "box" as const, layout: "vertical" as const, margin: "md" as const, contents: [button(texts.answer, { type: "uri", label: texts.answer, uri: link }, undefined, true)] }] : [])]);
+  const tap = (choice: string) => tapAction(issue, choiceName(question, choice, texts)!, { kind: "ask", id: ask.id, version: ask.sentAt, choice });
+  // Two short answers stand side by side.
+  const pair = question.options.length === 2 && question.options.every(option => !option.hint && optionLabel(option, texts).length <= 12);
+  const options = question.options.map(option => button(optionLabel(option, texts), tap(option.id), option.hint, pair));
+  const pictured = question.case !== undefined || question.options.some(option => option.example);
+  return bubble(`${issue.reference} · ${question.prompt}`, [
+    head, strong(question.prompt), ...(question.case?.kind === "text" ? [small(question.case.text)] : []),
+    { type: "box", layout: pair ? "horizontal" : "vertical", spacing: "sm", margin: "md", contents: options },
+    { type: "text", text: texts.unsure, size: "sm", color: GREY, align: "center", margin: "md", action: tap(ASK_UNSURE) },
+    ...(pictured && link ? [{ type: "text" as const, text: texts.open, size: "sm" as const, color: GREY, align: "center" as const, margin: "md" as const, action: { type: "uri" as const, label: texts.open, uri: link } }] : []),
+  ]);
+}
+
+/** Sent once an issue is fixed. The event names this fix, so an old button cannot speak for a later one. */
+export function fixedMessage(texts: LineTexts, issue: Issue, eventId: string): LineMessage {
+  const tap = (fixed: boolean) => { const label = fixed ? texts.fixedYes : texts.fixedNo; return button(label, tapAction(issue, label, { kind: "fixed", id: eventId, fixed }), undefined, true); };
+  return bubble(`${issue.reference} · ${texts.isItFixed}`, [small(heading(issue)), strong(texts.isItFixed, GREEN),
+    { type: "box", layout: "horizontal", spacing: "sm", margin: "md", contents: [tap(true), tap(false)] }]);
+}
+
+export function openIssues(texts: LineTexts, issues: (Issue & { status: LineStatus })[], total: number): LineMessage {
+  if (!total) return textMessage(texts.none);
+  return textMessage([texts.openIssues(total), ...issues.map(issue => `${heading(issue)}\n${texts[issue.status]}`), ...(total > issues.length ? [texts.more(total - issues.length)] : [])].join("\n\n"));
+}
+
+const commands = new Set(["", "status", "open", "list", "help", "whats open", "what is open", "สถานะ", "เช็คสถานะ", "เช็กสถานะ", "มีอะไรค้าง", "มีอะไรค้างบ้าง", "ค้างอะไรบ้าง", "เรื่องค้าง"]);
+/** Somebody asks the bot what is open. Tagging it without words asks the same. */
+export const asksWhatIsOpen = (text: string) => commands.has(text.toLowerCase().replace(/[?!.,’'"“”]/g, "").replace(/\s+/g, " ").trim());
+
+const HOUR = 3_600_000, BANGKOK = 7 * HOUR;
+/** Nobody hears a status at night: from 21:00 to 8:00 in Bangkok it waits for the morning. */
+export function awakeAt(time: number) {
+  const local = time + BANGKOK, day = Math.floor(local / (24 * HOUR)) * 24 * HOUR, hour = (local - day) / HOUR;
+  return hour < 8 ? day + 8 * HOUR - BANGKOK : hour >= 21 ? day + 32 * HOUR - BANGKOK : time;
+}

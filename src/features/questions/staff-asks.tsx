@@ -158,7 +158,7 @@ function OpenAsk({ ask, ticket, now, onWithdrawn }: { ask: StaffAsk; ticket: Tic
   </article>;
 }
 
-type AskContent = { questions: AskQuestion[]; answers?: AskAnswer[] };
+type AskContent = { questions: AskQuestion[]; answers?: AskAnswer[]; lineName?: string };
 
 function AnsweredAsk({ ask, collapsed }: { ask: StaffAsk; collapsed: boolean }) {
   const { t } = useI18n();
@@ -167,7 +167,7 @@ function AnsweredAsk({ ask, collapsed }: { ask: StaffAsk; collapsed: boolean }) 
   const [loaded, setLoaded] = useState<AskContent & { changedAt?: number }>();
   const [busy, setBusy] = useState(false);
   // Only the newest answered sets arrive with the list; an older one is read when asked for.
-  const content: AskContent | undefined = ask.questions ? { questions: ask.questions, answers: ask.answers }
+  const content: AskContent | undefined = ask.questions ? { questions: ask.questions, answers: ask.answers, lineName: ask.lineName }
     : loaded && loaded.changedAt === ask.changedAt ? loaded : undefined;
   const unsure = content?.answers?.filter(answer => answer.choices?.includes(ASK_UNSURE)).length ?? 0;
 
@@ -179,7 +179,7 @@ function AnsweredAsk({ ask, collapsed }: { ask: StaffAsk; collapsed: boolean }) 
     setBusy(false);
   }
   function keep(full: Awaited<ReturnType<typeof actions.get>>) {
-    setLoaded({ questions: full.questions ?? [], answers: full.answers, changedAt: full.changedAt });
+    setLoaded({ questions: full.questions ?? [], answers: full.answers, lineName: full.lineName, changedAt: full.changedAt });
   }
   async function copyJson() {
     if (!content) return;
@@ -190,7 +190,9 @@ function AnsweredAsk({ ask, collapsed }: { ask: StaffAsk; collapsed: boolean }) 
   }
 
   const name = <><span className="sr-only">{copy.answered}</span> {ask.title}</>;
-  const chips = (ask.changedAt !== undefined || unsure > 0 || ask.locked) && <span className="flex flex-wrap items-center gap-1">
+  const line = content?.lineName;
+  const chips = (ask.changedAt !== undefined || unsure > 0 || ask.locked || line !== undefined) && <span className="flex flex-wrap items-center gap-1">
+    {line !== undefined && <span className="text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">{["LINE", line].filter(Boolean).join(" · ")}</span>}
     {ask.changedAt !== undefined && <Chip tone="amber" icon={PenLine}>{copy.changed}</Chip>}
     {unsure > 0 && <Chip tone="amber">{copy.notSure}{unsure > 1 ? ` · ${unsure}` : ""}</Chip>}
     {ask.locked && <Chip icon={Lock}>{copy.locked}</Chip>}
