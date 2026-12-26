@@ -4,6 +4,7 @@ import { lineAiReviewTables } from "./line_ai_review_schema";
 import { lineCaptureMediaTables } from "./line_capture_media_schema";
 import { lineCaptureTables } from "./line_capture_schema";
 import { lineNewsTables } from "./line_news_schema";
+import { closingTables } from "./closing_schema";
 
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
@@ -167,6 +168,7 @@ export default defineSchema({
   ...lineCaptureTables,
   ...lineCaptureMediaTables,
   ...lineNewsTables,
+  ...closingTables,
   ...askTables,
 
   projectIntakeStaff: defineTable({

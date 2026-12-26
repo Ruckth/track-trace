@@ -3,7 +3,8 @@
  * JSON-Schema tool definitions and the remote MCP tools are all derived from
  * this list, so they cannot drift apart.
  */
-import type { AgentTickets, CreateInput, FindInput, UpdateInput } from "./ticket-agent";
+import type { AgentTickets, Closing, CreateInput, FindInput, UpdateInput } from "./ticket-agent";
+import { CLOSING_RULE, cleanClosing } from "./ticket-closing";
 import { inputError } from "./ticket-errors";
 import { MAX_URGENCY_SCORE, MIN_URGENCY_SCORE } from "./ticket-state";
 import { changedText, commandText, foundText, overviewText, table, ticketsText } from "./ticket-text";
@@ -43,6 +44,20 @@ function urgencyScore(value: string) {
   const score = Number(value);
   if (Number.isInteger(score) && score >= MIN_URGENCY_SCORE && score <= MAX_URGENCY_SCORE) return score;
   throw inputError("INVALID_URGENCY", `urgency is a whole number from ${MIN_URGENCY_SCORE} to ${MAX_URGENCY_SCORE}, or none.`);
+}
+
+/** The three lines the customer reads about a fix. \`get\` says which language their LINE group reads. */
+const CLOSING_FIELDS = {
+  problem: { type: "string", description: "With status resolved, one Ticket: what was wrong, in one short line the customer reads." },
+  changed: { type: "string", description: "With problem: what was changed, in one short line." },
+  todo: { type: "string", description: "Optional: what the customer has to do now." },
+} as const;
+
+function closingLines({ problem, changed, todo }: Input, status: Input[string]): Closing | undefined {
+  if (problem === undefined && changed === undefined && todo === undefined) return undefined;
+  if (status !== "resolved" || problem === undefined || changed === undefined) throw inputError("INVALID_INPUT", "--problem and --changed go together with --status resolved.");
+  try { return cleanClosing({ problem, changed, ...(todo === undefined ? {} : { todo }) } as Closing); }
+  catch { throw inputError("CLOSING_INVALID", CLOSING_RULE); }
 }
 
 function operation<const F extends Record<string, Field>>(definition: Omit<Operation, "fields" | "run"> & { fields: F; run(tickets: AgentTickets, input: Input): Promise<string> }): Operation {
@@ -112,11 +127,14 @@ export const OPERATIONS: readonly Operation[] = [
       title: { type: "string", description: "Replace the title; needs expected-version." },
       description: { type: "string", description: "Replace the description; needs expected-version." },
       "expected-version": { type: "integer", description: "Refuse if the Ticket is no longer at this version." },
+      ...CLOSING_FIELDS,
     },
-    run: async (tickets, { tickets: refs, archive, restore, urgency, ready, "expected-version": expectedVersion, ...input }) => {
+    run: async (tickets, { tickets: refs, archive, restore, urgency, ready, "expected-version": expectedVersion, problem, changed, todo, ...input }) => {
       if (archive && restore) throw inputError("INVALID_INPUT", "Use archive or restore, not both.");
+      const closing = closingLines({ problem, changed, todo }, input.status);
+      if (closing && (refs as string[]).length > 1) throw inputError("INVALID_INPUT", "Problem, changed and todo belong to one Ticket. Resolve Tickets that need them one at a time.");
       const score = urgency === undefined ? undefined : urgencyScore(urgency as string);
-      return changedText(await tickets.update(refs as string[], { ...input, urgency: score, ready: ready === "none" ? null : ready, expectedVersion, archived: archive ? true : restore ? false : undefined } as UpdateInput));
+      return changedText(await tickets.update(refs as string[], { ...input, closing, urgency: score, ready: ready === "none" ? null : ready, expectedVersion, archived: archive ? true : restore ? false : undefined } as UpdateInput));
     },
   }),
   operation({
@@ -127,10 +145,12 @@ export const OPERATIONS: readonly Operation[] = [
       ask: { type: "boolean", description: "Wait for their answer: sets waiting_for_customer." },
       status: { type: "string", values: STATUSES, description: "Also set this status, for example resolved." },
       link: { type: "string", description: "HTTPS link to include." },
+      ...CLOSING_FIELDS,
       "request-id": REQUEST_ID,
     },
-    run: async (tickets, { ticket, body, ask, link, status, "request-id": requestId }) => {
-      const row = await tickets.reply(ticket as string, { body, ask, link, requestId } as { body: string }, { status } as Pick<UpdateInput, "status">);
+    run: async (tickets, { ticket, body, ask, link, status, problem, changed, todo, "request-id": requestId }) => {
+      const closing = closingLines({ problem, changed, todo }, status);
+      const row = await tickets.reply(ticket as string, { body, ask, link, requestId } as { body: string }, { status, closing } as Pick<UpdateInput, "status" | "closing">);
       return row.changed ? changedText([row]).replace(/^1 changed/, "sent") : `already sent; nothing was changed\n${table([row])}`;
     },
   }),

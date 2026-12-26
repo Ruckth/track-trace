@@ -3,6 +3,7 @@
  * read "issue" (Thai "เรื่อง"), never "Ticket". Pure: no network, no database.
  */
 import { ASK_UNSURE, optionLabel, type AskQuestion } from "./customer-asks";
+import type { Closing } from "./ticket-closing";
 
 export type LineLocale = "th" | "en";
 type Action = { type: "postback"; label: string; data: string; displayText: string } | { type: "uri"; label: string; uri: string };
@@ -39,6 +40,8 @@ const en = {
   closed: "This question is closed.", answeredElsewhere: "This was already answered in the app.",
   openIssues: (count: number) => count === 1 ? "1 open issue" : `${count} open issues`, more: (count: number) => `${count} more`, none: "No open issues.",
   hello: "Hi! Our team will approve this chat soon. Then news about your issues comes here.\n\nTo see what is open, tag me and write “status”.\n\nI read only messages that tag me, and files sent with them.",
+  // What we fixed
+  problem: "Problem", changed: "Changed", todo: "For you to do", worksNow: "Does it work now?",
 };
 const thPlanned: typeof enPlanned = {
   plannedFor: day => `กำหนดเสร็จ ${day}`, plannedHint: "ถ้าเลื่อนจะแจ้งที่นี่",
@@ -57,6 +60,8 @@ const th: typeof en = {
   closed: "คำถามนี้ปิดแล้ว", answeredElsewhere: "คำถามนี้มีคนตอบในแอปแล้ว",
   openIssues: count => `ยังไม่เสร็จ ${count} เรื่อง`, more: count => `อีก ${count} เรื่อง`, none: "ไม่มีเรื่องค้าง",
   hello: "สวัสดี ทีมงานจะอนุมัติแชตนี้เร็ว ๆ นี้ จากนั้นข่าวของเรื่องที่แจ้งจะมาที่นี่\n\nถ้าอยากดูเรื่องที่ยังไม่เสร็จ ให้แท็กบอตแล้วพิมพ์ “สถานะ”\n\nบอตอ่านเฉพาะข้อความที่แท็กถึงบอต และไฟล์ที่ส่งมาด้วยกัน",
+  // What we fixed
+  problem: "ปัญหา", changed: "สิ่งที่แก้", todo: "สิ่งที่คุณต้องทำ", worksNow: "ใช้ได้แล้วไหม",
 };
 export const lineTexts = { en, th };
 export type LineTexts = typeof en;
@@ -131,11 +136,18 @@ export function askMessage(texts: LineTexts, issue: Issue, ask: { id: string; se
   ]);
 }
 
-/** Sent once an issue is fixed. The event names this fix, so an old button cannot speak for a later one. */
-export function fixedMessage(texts: LineTexts, issue: Issue, eventId: string): LineMessage {
-  const tap = (fixed: boolean) => { const label = fixed ? texts.fixedYes : texts.fixedNo; return button(label, tapAction(issue, label, { kind: "fixed", id: eventId, fixed }), undefined, true); };
-  return bubble(`${issue.reference} · ${texts.isItFixed}`, [small(heading(issue)), strong(texts.isItFixed, GREEN),
-    { type: "box", layout: "horizontal", spacing: "sm", margin: "md", contents: [tap(true), tap(false)] }]);
+/**
+ * Sent once an issue is fixed, with what was fixed when somebody wrote it down.
+ * `eventId` names this fix, so an old button cannot speak for a later one.
+ * Without it nobody is asked whether it works.
+ */
+export function fixedMessage(texts: LineTexts, issue: Issue, eventId?: string, closing?: Closing): LineMessage {
+  const tap = (fixed: boolean) => { const label = fixed ? texts.fixedYes : texts.fixedNo; return button(label, tapAction(issue, label, { kind: "fixed", id: eventId!, fixed }), undefined, true); };
+  const lines: Part[] = closing ? [strong(texts.done, GREEN), ...(["problem", "changed", "todo"] as const).flatMap((key): Part[] => closing[key]
+    ? [{ type: "box", layout: "vertical", margin: "md", contents: [small(texts[key]), { type: "text", text: closing[key], size: "sm", color: INK, wrap: true }] }] : [])] : [];
+  const question: Part[] = eventId ? [closing ? { ...strong(texts.worksNow), margin: "md" } : strong(texts.isItFixed, GREEN),
+    { type: "box", layout: "horizontal", spacing: "sm", margin: "md", contents: [tap(true), tap(false)] }] : [];
+  return bubble(`${issue.reference} · ${closing ? `${texts.done}: ${closing.changed}` : texts.isItFixed}`, [small(heading(issue)), ...lines, ...question]);
 }
 
 /** `day`: already in words. Left out when none is set, or it has passed. */

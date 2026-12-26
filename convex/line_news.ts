@@ -148,6 +148,8 @@ export const forTicket = staffQuery({
     const state = last?.deliveryId && (await ctx.db.get(last.deliveryId))?.state;
     return {
       chat: talking.chat.displayNameOverride ?? talking.chat.name,
+      // One person reads there, not a group.
+      ...(talking.chat.kind === "user" ? { person: true as const } : {}),
       // Replies and questions are for a customer. Without one only the status goes there.
       statusOnly: ticket.ownerCustomerId === undefined,
       missed: state === "limited" ? "limit" as const : state === "rejected" || state === "unknown" ? "failed" as const : null,

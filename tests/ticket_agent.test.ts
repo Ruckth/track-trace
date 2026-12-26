@@ -105,6 +105,39 @@ test("update sends one change set, pads references and takes text from standard 
   assert.equal(calls.at(-1)?.args.description, "Line `one`\nLine $two");
 });
 
+test("the lines about a fix travel with the change that resolves one Ticket, and get shows them", async () => {
+  const closing = { problem: "It stopped.", changed: "New cable." };
+  const { run, calls } = deployment({
+    "agent:change": args => (args.refs as string[]).map(ref => row(ref, { status: "done", previousStatus: "waiting", changed: true })),
+    "agent:read": () => [{ ...row("POS-0001", { status: "done" }), missing: false, description: "", origin: "customer", canReply: false, closing, groupLanguage: "th",
+      messages: [], moreMessages: false, files: [], notes: [], pages: [], history: [] }],
+  });
+  await run(["update", "POS-0001", "--status", "resolved", "--problem", closing.problem, "--changed", closing.changed]);
+  assert.deepEqual(calls.at(-1)?.args, { refs: ["POS-0001"], status: "done", closing });
+  await run(["reply", "POS-0001", "Done", "--status", "resolved", "--problem", closing.problem, "--changed", closing.changed, "--todo", "Restart it."]);
+  assert.deepEqual(calls.at(-1)?.args.closing, { ...closing, todo: "Restart it." });
+  const sent = calls.length;
+  for (const argv of [["--problem", "It stopped."], ["--status", "resolved", "--problem", "It stopped."], ["--status", "new", "--problem", "a", "--changed", "b"]]) {
+    const outcome = await run(["update", "POS-0001", ...argv]);
+    assert.equal(outcome.exitCode, EXIT.invalidInput);
+    assert.match(outcome.stderr, /^error INVALID_INPUT: --problem and --changed go together/);
+  }
+  // Lines the server would refuse are refused before any call, naming the rule.
+  const update = ["update", "POS-0001", "--status", "resolved"];
+  for (const argv of [[...update, "--problem", "   ", "--changed", "b"], [...update, "--problem", "a", "--changed", "b\nc"],
+    [...update, "--problem", "a", "--changed", "b", "--todo", "x".repeat(301)]]) {
+    const outcome = await run(argv);
+    assert.equal(outcome.exitCode, EXIT.invalidInput);
+    assert.match(outcome.stderr, /^error CLOSING_INVALID: Problem and changed are needed; each line has at most 300 characters/);
+  }
+  const two = await run(["update", "POS-0001", "POS-0002", "--status", "resolved", "--problem", "a", "--changed", "b"]);
+  assert.equal(two.exitCode, EXIT.invalidInput);
+  assert.match(two.stderr, /^error INVALID_INPUT: Problem, changed and todo belong to one Ticket/);
+  assert.equal(calls.length, sent);
+  const { stdout } = await run(["get", "POS-0001"]);
+  assert.match(stdout, /Resolved with \(the customer reads this\):\n  Problem: It stopped\.\n  Changed: New cable\.\nTheir LINE group reads Thai \(th\)/);
+});
+
 test("a failed reply prints the request id that makes the retry safe", async () => {
   const { run, calls } = deployment({ "agent:change": () => new Refusal(undefined, "boom") });
   const { stderr, exitCode } = await run(["reply", "POS-0001", "Fixed,", "thanks", "--status", "resolved"]);
@@ -183,7 +216,7 @@ test("tool definitions, command flags and help come from the same operations", a
   for (const tool of tools) assert.equal(tool.input_schema.additionalProperties, false);
   assert.ok(JSON.stringify(tools).length < 6_000, "definitions stay cheap to keep in context");
   const { stdout: help } = await run(["help"]);
-  assert.ok(help.length < 3_500, `help is ${help.length} characters`);
+  assert.ok(help.length < 3_700, `help is ${help.length} characters`);
   for (const item of OPERATIONS) for (const [key, field] of Object.entries(item.fields)) {
     assert.ok(help.includes(field.positional ? key : `--${key}`), `${item.name} ${key}`);
   }

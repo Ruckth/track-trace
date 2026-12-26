@@ -24,6 +24,7 @@ test("every message stays inside LINE's limits, however long the words are", () 
       askMessage(texts, { ...issue, title: long }, { id, sentAt: 1_795_656_000_000, title: long, questions: [question] }, "https://app.example/customer"),
       askMessage(texts, issue, { id, sentAt: 1, title: long, questions: [question, question] }, "https://app.example/customer"),
       fixedMessage(texts, { ...issue, title: long }, id),
+      fixedMessage(texts, { ...issue, title: long }, id, { problem: long.slice(0, 300), changed: long.slice(0, 300), todo: long.slice(0, 300) }),
       openIssues(texts, Array.from({ length: 10 }, () => ({ ...issue, title: long, status: "working" as const })), 40),
       textMessage(long.repeat(20)),
     ];
@@ -40,6 +41,22 @@ test("every message stays inside LINE's limits, however long the words are", () 
       }
     }
   }
+});
+
+test("what was fixed stands above the question, and without an owner there is nothing to tap", () => {
+  const closing = { problem: "The printer stopped.", changed: "New cable." };
+  const words = (message: LineMessage) => {
+    const found: string[] = [];
+    JSON.stringify(message, (key, value) => { if (key === "text" && typeof value === "string") found.push(value); return value; });
+    return found;
+  };
+  const asked = fixedMessage(lineTexts.en, issue, id, closing);
+  assert.deepEqual(words(asked), [heading(issue), lineTexts.en.done, "Problem", closing.problem, "Changed", closing.changed, lineTexts.en.worksNow, lineTexts.en.fixedYes, lineTexts.en.fixedNo]);
+  assert.equal(actions(asked).length, 2);
+  assert.ok(asked.type === "flex" && asked.altText.includes(closing.changed));
+  const told = fixedMessage(lineTexts.en, issue, undefined, { ...closing, todo: "Restart the till." });
+  assert.deepEqual(words(told).slice(-2), ["For you to do", "Restart the till."]);
+  assert.deepEqual(actions(told), []);
 });
 
 test("a yes/no question becomes two buttons side by side, in the bot's language", () => {

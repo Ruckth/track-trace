@@ -7,6 +7,8 @@ type Access = Awaited<ReturnType<typeof requireActor>> & {
   /** Set only for a Ticket key: agent operations must not reach any other Project. */
   onlyProjectId?: Id<"projects">;
 };
+/** What a mutation operation gets, for code that several of them share. */
+export type MutationAccess = MutationCtx & Access;
 type Operation<C, A extends PropertyValidators, R> = {
   args: A;
   handler: (ctx: C & Access, args: ObjectType<A>) => R;

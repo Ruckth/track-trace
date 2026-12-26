@@ -31,6 +31,7 @@ import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";
 import { TicketAssignment, TicketAssignmentButton } from "@/features/routing/ticket-assignment";
 import { TicketConversation, type AvailableMessageEvidence } from "./ticket-conversation";
 import { customerStateKeys, customerStateMark } from "./customer-ticket-row";
+import { ClosingLines } from "./closing-lines";
 import { LastChange } from "./last-change-line";
 import { DetailEdit } from "./ticket-detail-edit";
 import { useTicketReplyDraft } from "./reply-drafts";
@@ -258,6 +259,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
         {!archived && !done && edit === "day" && <TicketDayEdit ref={dayForm} item={ticket} operations={operations} onClose={finishEdit} />}
         <TicketAssignment ticket={ticket} open={assigning} />
         <div className="space-y-1.5">{description}</div>
+        {ticket.status === "done" && !archived && <ClosingLines ticketId={ticket._id} labels={staffCopy} />}
       </StaffAsks>
       {(ticket.steps || planning) && <Suspense fallback={<Loading rows={1} />}><TicketSteps ticket={ticket} /></Suspense>}
       {archived ? <div className="space-y-1">

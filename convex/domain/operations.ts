@@ -2,9 +2,12 @@ import { ARCHIVE_RETENTION_MS, patchMediaJob } from "./media_jobs";
 import { fullAddress } from "./media_files";
 import { keyNameReader } from "./key_audit";
 import { lineNameReader } from "./line_people";
-import { queryOperation, mutationOperation } from "./operation";
+import { queryOperation, mutationOperation, type MutationAccess } from "./operation";
+import { closingValidator } from "../closing_schema";
+import { currentClosing } from "./closings";
+import { cleanClosing, sameClosing, type ClosingAuthor } from "../../shared/ticket-closing";
 import { ticketDetail, resolveTicketTags } from "./reads";
-import { v } from "convex/values";
+import { v, type ObjectType } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import { annotationCreateInputValidator, ticketStatus, storedMediaValidator } from "../schema";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -410,32 +413,46 @@ export const attachTicketMedia = mutationOperation({
   },
 });
 
-export const updateTicketStatus = mutationOperation({
-  args: {
-    id: v.id("tickets"),
-    status: ticketStatus,
-    expectedVersion: v.number(),
-    /** The open questions that whoever resolves it saw. A second question leaves the version as it was. */
-    seenAsks: v.optional(v.array(v.id("customerAsks"))),
-  },
-  handler: async (ctx, args) => {
-    const { session, actor } = ctx;
-    const doc = await ctx.db.get(args.id);
-    if (!doc || doc.lifecycle !== "active" || !await projectInDeployment(ctx, doc.projectId)) throw new Error("TICKET_UNAVAILABLE");
-    const currentVersion = requireCurrentVersion(doc, args.expectedVersion);
-    if (doc.status === args.status) return { eventId: null, version: currentVersion };
-    if (args.status === "done" && args.seenAsks && doc.openAsks?.some(ask => !args.seenAsks!.includes(ask.id))) throw new Error("VERSION_CONFLICT");
+const statusArgs = {
+  id: v.id("tickets"),
+  status: ticketStatus,
+  expectedVersion: v.number(),
+  /** The open questions that whoever resolves it saw. A second question leaves the version as it was. */
+  seenAsks: v.optional(v.array(v.id("customerAsks"))),
+  /** The lines the customer reads; only with status done. */
+  closing: v.optional(closingValidator),
+};
 
-    const { eventId, version } = await applyTicketChange(ctx, {
-      doc,
-      expectedVersion: args.expectedVersion,
-      changes: { status: args.status },
-      action: "status_changed",
-      author: { sessionId: session._id, ...actorFields(actor) },
-      now: Date.now(),
-    });
-    return { eventId, version };
-  },
+/** `by` is who wrote the closing lines, which no client says for itself. */
+export async function changeStatus(ctx: MutationAccess, args: ObjectType<typeof statusArgs>, by: ClosingAuthor) {
+  const { session, actor } = ctx;
+  const doc = await ctx.db.get(args.id);
+  if (!doc || doc.lifecycle !== "active" || !await projectInDeployment(ctx, doc.projectId)) throw new Error("TICKET_UNAVAILABLE");
+  const currentVersion = requireCurrentVersion(doc, args.expectedVersion);
+  if (args.closing && args.status !== "done") throw new Error("INVALID_INPUT");
+  if (doc.status === args.status) {
+    // The lines go with the change that resolves. Dropping them here would look like they were sent.
+    const saved = args.closing && await currentClosing(ctx, doc);
+    if (args.closing && !(saved && sameClosing(saved, cleanClosing(args.closing)))) throw new Error("TICKET_RESOLVED");
+    return { eventId: null, version: currentVersion };
+  }
+  if (args.status === "done" && args.seenAsks && doc.openAsks?.some(ask => !args.seenAsks!.includes(ask.id))) throw new Error("VERSION_CONFLICT");
+
+  const { eventId, version } = await applyTicketChange(ctx, {
+    doc,
+    expectedVersion: args.expectedVersion,
+    changes: { status: args.status },
+    action: "status_changed",
+    author: { sessionId: session._id, ...actorFields(actor) },
+    now: Date.now(),
+    ...(args.closing ? { closing: { lines: args.closing, by } } : {}),
+  });
+  return { eventId, version };
+}
+
+export const updateTicketStatus = mutationOperation({
+  args: statusArgs,
+  handler: async (ctx, args) => await changeStatus(ctx, args, "staff"),
 });
 
 /** Staff triage control for the optional 1-100 urgency score. */

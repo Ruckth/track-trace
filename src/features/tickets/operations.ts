@@ -6,6 +6,7 @@ import type { TicketStatus } from "@/lib/types";
 import type { TicketSummary } from "../../../shared/ticket-contracts";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { errorCode } from "../../../shared/errors";
+import type { Closing } from "../../../shared/ticket-closing";
 
 type Functions = {
   edit: typeof api.tickets.editTicket; undoEdit: typeof api.tickets.undoTicketEdit;
@@ -59,8 +60,8 @@ export function ticketOperations(adapter: TicketAdapter, notices: OperationNotic
     }, live);
   return {
     edit: (item: TicketTarget, title: string, description: string) => announce(item, () => adapter.edit({ ...target(item), title, description }), "ticketUpdated", result => adapter.undoEdit({ eventId: result.eventId!, expectedVersion: result.version })),
-    status: (item: TicketTarget & Partial<Pick<TicketSummary, "openAsks">>, status: TicketStatus, live?: () => boolean) => announce(item, () => adapter.status({
-      ...target(item), status, ...(status === "done" && { seenAsks: item.openAsks?.map(ask => ask.id) ?? [] }),
+    status: (item: TicketTarget & Partial<Pick<TicketSummary, "openAsks">>, status: TicketStatus, live?: () => boolean, closing?: Closing) => announce(item, () => adapter.status({
+      ...target(item), status, ...(status === "done" && { seenAsks: item.openAsks?.map(ask => ask.id) ?? [] }), ...(closing && { closing }),
     }), "statusUpdated", result => adapter.undoStatus({ eventId: result.eventId!, expectedVersion: result.version }), status, live),
     urgency: (item: TicketTarget, urgencyScore: number | undefined) => announce(item, () => adapter.urgency({ ...target(item), urgencyScore }), "urgencySaved", result => adapter.undoUrgency({ eventId: result.eventId!, expectedVersion: result.version })),
     /** `reason` says why a day moved, and the customer reads it. */

@@ -7,6 +7,8 @@ import { inboxEpoch } from "./inbox";
 import { openForStaff, recordStatusEdge } from "./shop_rewards";
 import { recordCustomerUpdate } from "./inbox";
 import { linePlannedChanged, lineStatusChanged, restQuiet } from "./line_news";
+import { recordClosing, removeClosing } from "./closings";
+import type { Closing, ClosingAuthor } from "../../shared/ticket-closing";
 import { askStatusHooks } from "./ask_hooks";
 import { validateAnnotationBudget, type AnnotationRecord } from "../annotation_state";
 import { requireLegacyMedia } from "../pilot_access";
@@ -177,11 +179,14 @@ export async function applyTicketChange(
     silentForCustomer?: boolean;
     /** Who the shop counts as resolving, when the author only undoes their own reopen. */
     rewardAuthor?: { actorStaffId?: Id<"staff"> };
+    /** What the customer reads about this close. Only a change to done takes it. */
+    closing?: { lines: Closing; by: ClosingAuthor };
   },
 ) {
   if (input.changes.media !== undefined || input.changes.annotations !== undefined) requireLegacyMedia();
   if (input.changes.annotations) validateAnnotationBudget(input.changes.annotations);
   const plan = planTicketChange(input);
+  if (input.closing && (plan.before.status === "done" || plan.after.status !== "done")) throw new Error("INVALID_INPUT");
   if (changesText(input.changes)) {
     const { title, description } = { ...input.doc, ...input.changes };
     Object.assign(plan.patch, { searchText: `${title} ${description}` });
@@ -223,11 +228,16 @@ export async function applyTicketChange(
     ...(input.reason === undefined ? {} : { reason: input.reason }),
     createdAt: plan.updatedAt,
   });
+  if (input.closing) await recordClosing(ctx, {
+    ticketId: input.doc._id, eventId, ...input.closing, sessionId: input.author.sessionId, staffId: input.author.actorStaffId, createdAt: plan.updatedAt,
+  });
+  // Undoing a close leaves its event behind, so the lines go by hand.
+  if (input.action === "status_undone" && plan.before.status === "done") await removeClosing(ctx, input.doc._id, input.sourceEventId!);
   await recordStatusEdge(ctx, { doc: input.doc, before: plan.before, after: plan.after, author: input.rewardAuthor ?? input.author, now: plan.updatedAt });
   if (!input.silentForCustomer && plan.after.lifecycle === "active" && (plan.before.status !== plan.after.status || input.action === "restored")) {
     await recordCustomerUpdate(ctx, input.doc, eventId, plan.after.status, visibilityVersion, input.action === "restored");
   }
-  if (plan.after.lifecycle === "active" && plan.before.status !== plan.after.status) await lineStatusChanged(ctx, input.doc._id, input.silentForCustomer === true);
+  if (plan.after.lifecycle === "active" && plan.before.status !== plan.after.status) await lineStatusChanged(ctx, input.doc._id, { silent: input.silentForCustomer === true, closed: input.closing !== undefined });
   if (plan.before.status !== plan.after.status || plan.before.lifecycle !== plan.after.lifecycle) await restQuiet(ctx, input.doc._id);
   if (plan.before.plannedFor !== plan.after.plannedFor) await linePlannedChanged(ctx, input.doc._id);
   return { eventId, version: plan.version };

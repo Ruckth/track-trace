@@ -48,6 +48,9 @@ import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { useWorkspaceNavigation, type ListView } from "./use-workspace-navigation";
 import { StaffViewSwitcher, StaffWorkspaceNavigation, type ProjectTool } from "./staff-workspace-navigation";
 import { useTicketStatusMoves } from "./use-ticket-status-moves";
+import { clearClosingDrafts, preloadCloseSheet, useCloseSheet } from "./use-close-sheet";
+import { useReadLineChat } from "./adapters/closing";
+import type { Closing } from "../../../shared/ticket-closing";
 import { DraftStrip } from "./draft-strip";
 import { SavedSearchMenu } from "./saved-search-menu";
 import { clearSavedSearches } from "./saved-searches";
@@ -92,7 +95,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const { projects, current: project, select: selectProject } = useCurrentProject(nav.project, nav.selectProject);
   const heldReplies = useHeldReplies();
   // Saved searches never outlive the signed-in session that made them.
-  const composer = useComposer(project, async () => { clearSavedSearches(); await onLogout(); });
+  const composer = useComposer(project, async () => { clearSavedSearches(); clearClosingDrafts(); await onLogout(); });
   async function signOut() {
     // What did not go keeps the session, so it can be sent again. Its form or a toast says why.
     if (!await finishHeldActions()) return;
@@ -119,6 +122,8 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const moves = useTicketStatusMoves(project?._id, operations.status);
   const stepCopy = useStepCopy();
   const { ask, prompt: resolvePrompt } = useConfirm();
+  const closeSheet = useCloseSheet();
+  const readLineChat = useReadLineChat();
   /** Sends a reply that has to go first, then returns the Ticket as that left it. Throws when either did not work. */
   async function afterHeldReply<Shown extends Pick<TicketSummary, "_id" | "projectId" | "version">>(shown: Shown, closing: boolean) {
     const version = await heldReplies.sendBefore(shown._id, shown.version, closing);
@@ -129,7 +134,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     return { ...shown, ...fresh, version };
   }
   /** Every way to resolve a Ticket passes here, so work that is left is never closed by accident. */
-  async function moveItem(shown: Parameters<typeof moves.moveItem>[0] & Pick<TicketSummary, "status" | "steps">, status: TicketStatus) {
+  async function moveItem(shown: Parameters<typeof moves.moveItem>[0] & Pick<TicketSummary, "status" | "steps"> & { hasCustomerOwner?: boolean; lineLinked?: boolean }, status: TicketStatus) {
     let item: typeof shown;
     const live = currentNotices();
     // The reply may ask something, and a resolved Ticket takes none.
@@ -143,12 +148,23 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     const left = item.steps ? item.steps.total - item.steps.done : 0;
     const unanswered = item.openAsks?.reduce((total, asked) => total + asked.questionCount, 0) ?? 0;
     const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
-    // Another Project is open by now, and this question is not about it.
-    if (status === "done" && (left > 0 || unanswered > 0) && (!live() || !await ask({
+    // Somebody outside sees it: a customer in the app, or a LINE group. Only a Ticket that came from a chat
+    // has to be asked about, so no other resolve waits. When the question fails, ask the person.
+    const seenOutside = status === "done" && (item.hasCustomerOwner === true
+      || item.lineLinked === true && lineEnabled && Boolean(await readLineChat(item._id).catch(() => true)));
+    let closing: Closing | undefined;
+    // Another Project is open by now, and these questions are not about it.
+    if (seenOutside) {
+      const answer = live() ? await closeSheet.ask({ ticketId: item._id, reference, unanswered, left, hasCustomer: item.hasCustomerOwner === true }) : null;
+      if (!answer || !live()) return null;
+      closing = answer.closing;
+    } else if (status === "done" && (left > 0 || unanswered > 0) && (!live() || !await ask({
       title: unanswered ? staffCopy.unansweredTitle(unanswered) : stepCopy.leftTitle(left),
       description: unanswered ? [staffCopy.unansweredBody(reference), left > 0 && stepCopy.leftTitle(left)].filter(Boolean).join(" ") : stepCopy.leftHint(reference),
       confirmLabel: stepCopy.leftConfirm, confirmVariant: "default" }))) return null;
-    return moves.moveItem(item, status, live);
+    const version = await moves.moveItem(item, status, live, closing);
+    if (version !== null && status === "done") closeSheet.resolved(item._id);
+    return version;
   }
   /** A change made in the list keeps the keyboard's place there when it takes the row away. */
   const watched = useRef<ReturnType<typeof watchRow> | null>(null);
@@ -229,7 +245,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   useEffect(() => {
     // What is on screen comes first: on a slow line a Ticket's code must not compete with
     // the board's, or with the file section of a New Ticket window that is already open.
-    if (listed) void Promise.all([listView === "board" && preloadStaffBoard(), composer.open && preloadDraftFiles()]).then(preloadTicketDetail);
+    if (listed) void Promise.all([listView === "board" && preloadStaffBoard(), composer.open && preloadDraftFiles()]).then(preloadTicketDetail).then(preloadCloseSheet);
   }, [listed, listView, composer.open]);
   const [laneSort, setLaneSort] = useState<LaneSort>("newest");
   const laneSortSelect = <Select value={laneSort} onChange={event => setLaneSort(event.target.value === "urgency" ? "urgency" : "newest")}>
@@ -497,6 +513,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     {!inlineDetail && detail}
     {composer.prompt}
     {resolvePrompt}
+    {closeSheet.sheet}
 
   </main>;
 }

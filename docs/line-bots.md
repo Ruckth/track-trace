@@ -19,7 +19,7 @@ With `LINE_TALK_ENABLED=true` the bot tells an approved chat what happens to the
 | A question with one choice | The question with a button for each answer and “Not sure” |
 | Any other question set | Its title and a link into the app |
 | A question that belongs to a page with a price | That there is a question, and a link into the app. Its words can name the price, and everyone in the group reads along |
-| The Ticket is resolved | “We fixed this. Does it work now?” with two buttons, or “Fixed” when nobody is asked |
+| The Ticket is resolved | “We fixed this. Does it work now?” with two buttons, or “Fixed” when nobody is asked. With the [lines about the fix](#what-we-fixed), these stand above the question |
 | Staff set the day it will be ready | “Planned for Thu 14 Jan. If that changes, I’ll write here.” |
 | The day moves or is removed | “New day: Fri 15 Jan.”, with “Why: …” when staff gave a reason, or “No day is set right now.” |
 | Somebody tags the bot and writes “status” or “สถานะ”, or nothing | What is open, each with its day, and up to four questions that wait |
@@ -34,6 +34,12 @@ With `LINE_TALK_ENABLED=true` the bot tells an approved chat what happens to the
 - An answer to a tap or a request uses LINE’s free reply token. If LINE refuses the token, the same words go as a push. A push that got no answer is tried again after 30 seconds and 5 minutes under the same retry key; an answer is never sent twice.
 - LINE counts one push once for every person in the chat. **LINE messages this month** on the bot shows the count, and warns from 80 percent. The Ticket shows **Also goes to LINE** under the reply box, and says so when the last message may not have arrived.
 - Queued news and deliveries go after 30 days, taps after 7. The words of a delivery are erased as soon as LINE has answered.
+
+### What we fixed
+
+Whoever resolves a Ticket can send three short lines with it: the problem, what was changed, and (optional) what the customer has to do, each at most 300 characters on one line. Staff type them in the sheet that opens on **Resolve** for a Ticket with a customer or a LINE group (**Close only** skips them, **Close and send** takes them); agents pass `--problem`, `--changed` and `--todo` ([Ticket CLI](ticket-cli.md#lines-about-the-fix)). No AI writes or reads them.
+
+The group gets them under **Fixed**, then the question and its buttons; without a Ticket owner it gets the lines alone. The customer reads the same lines where the app asks whether the issue is fixed. They are saved in `ticketClosings` with the change that resolved the Ticket, so an Undo removes them and sends nothing, a retry writes nothing twice, and resolving again within the two minutes still sends the new lines. Reopening keeps them; only the lines of the change that resolved it last are shown.
 
 From 1 February 2027, reply tokens in Thailand need a registration through a LINE agency partner. Without it LINE refuses them, and answers then count as pushes.
 
