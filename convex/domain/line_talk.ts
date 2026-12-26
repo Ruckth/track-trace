@@ -42,7 +42,7 @@ import { isMember } from "./projects";
 import { createTicketRecord } from "./tickets";
 import { latestStaffRequest } from "./turn";
 import { openedMessage, workTapped } from "./line_work";
-import { planFiles, type SentWith } from "./line_files";
+import { planFiles, sentWith, type SentWith } from "./line_files";
 
 const LIST = 10;
 /** Spoken requests answered in one chat within ten minutes. Past it the bot says nothing. */
@@ -161,7 +161,7 @@ async function withdraw(ctx: MutationCtx, botId: Id<"lineBots">, event: TalkEven
   const now = Date.now();
   await ctx.db.insert("lineTalkEvents", { ...event, botId, receivedAt: now, doneAt: now });
   for (const row of await ctx.db.query("lineReopens").withIndex("by_message", q => q.eq("chatId", chat._id).eq("messageId", event.unsent!)).take(5)) {
-    await ctx.db.patch(row._id, { words: undefined, title: undefined, points: undefined, files: undefined });
+    await ctx.db.patch(row._id, { words: undefined, title: undefined, points: undefined, files: undefined, turnedAway: undefined });
   }
   await withdrawQuestion(ctx, chat._id, event.unsent!);
 }
@@ -281,9 +281,9 @@ export const readAs = (intent: "report" | "again", ref: string | null, title: st
 async function somethingNew(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEvents">, held: Held): Promise<Said> {
   const texts = lineTexts[talking.bot.locale], words = held.words;
   if (words === undefined || Date.now() >= held.createdAt + REOPEN_MS) return plainly(texts.closed);
-  await ctx.db.patch(held._id, { words: undefined, title: undefined, files: undefined });
+  await ctx.db.patch(held._id, { words: undefined, title: undefined, files: undefined, turnedAway: undefined });
   const title = firstWords(held.title ?? words);
-  const made = await openChatIssue(ctx, talking, { title, words, digest: held.digest, sent: { textMessageId: held.messageId, files: held.files ?? [] } });
+  const made = await openChatIssue(ctx, talking, { title, words, digest: held.digest, sent: sentWith(held) });
   if (typeof made !== "string") {
     return {
       messages: [await openedMessage(ctx, talking, made.ticket, made.left)], ticketIds: [made.ticket._id],
@@ -331,7 +331,7 @@ async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEv
   if (tap.kind === "reopen") {
     const words = held!.words;
     if (words === undefined || Date.now() >= held!.createdAt + REOPEN_MS) return say(texts.closed);
-    await ctx.db.patch(held!._id, { words: undefined, title: undefined, files: undefined });
+    await ctx.db.patch(held!._id, { words: undefined, title: undefined, files: undefined, turnedAway: undefined });
     const done = ticket.status === "done", now = texts[lineStatus(ticket.status)];
     if (!tap.open) return say(done ? texts.staysClosed : now);
     // An old button cannot speak for a later fix.
@@ -348,7 +348,7 @@ async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEv
     // Under the name of who wrote the words, which need not be who tapped.
     const { session } = await lineSession(ctx, chat, owner, held!.digest);
     await addWords({ ...ctx, actor: { role: "customer", customerId: owner._id }, session }, ticket._id, words, `line:${event._id}`);
-    const sent = { textMessageId: held!.messageId, files: held!.files ?? [] };
+    const sent = sentWith(held!);
     const left = await planFiles(ctx, talking, ticket._id, sent, { sessionId: session._id, customerId: owner._id }) ? ` ${texts.fileLeftOut}` : "";
     if (!tapper) return say(texts.added + left);
     const lines = held!.again && (await lastClose(ctx, ticket._id))?.lines;
@@ -508,6 +508,7 @@ type Reply = {
   words: string; messageId: string; senderDigest?: string; requestId: string;
   /** Photos sent with the words. They go where the words go. */
   files?: SentWith["files"];
+  turnedAway?: string[];
   answers: { replyToken?: string; receivedAt: number };
 };
 
@@ -532,13 +533,13 @@ export async function keepReply(ctx: MutationCtx, talking: Talking, ticket: Doc<
   if (ticket.status !== "done") {
     await addWords({ ...ctx, actor: { role: "customer", customerId: owner._id }, session }, ticket._id, reply.words, reply.requestId);
     saved = "added";
-    const sent = { textMessageId: reply.messageId, files: reply.files ?? [] };
+    const sent = sentWith(reply);
     const left = await planFiles(ctx, talking, ticket._id, sent, { sessionId: session._id, customerId: owner._id });
     if (!limited) await answers(note(ticket, left ? `${texts.added} ${texts.fileLeftOut}` : texts.added));
   } else if (!limited) {
     const heldId = await hold(ctx, chat, {
       ticketId: ticket._id, closeEventId: (await statusEvent(ctx, ticket._id))?._id, messageId: reply.messageId, words: reply.words, digest,
-      ...(reply.files?.length ? { files: reply.files } : {}),
+      ...(reply.files?.length ? { files: reply.files } : {}), ...(reply.turnedAway ? { turnedAway: reply.turnedAway } : {}),
     });
     saved = "asked";
     await answers({ messages: [reopenMessage(texts, issueOf(ticket), heldId)], ticketIds: [ticket._id] });

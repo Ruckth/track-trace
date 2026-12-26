@@ -57,6 +57,6 @@ export const learnName = internalJobAction({
 export const forget = internalJobMutation({
   name: "line_talk:forget", args: { heldId: v.id("lineReopens") },
   handler: async (ctx, { heldId }) => {
-    if (await ctx.db.get(heldId)) await ctx.db.patch(heldId, { words: undefined, title: undefined, points: undefined, files: undefined });
+    if (await ctx.db.get(heldId)) await ctx.db.patch(heldId, { words: undefined, title: undefined, points: undefined, files: undefined, turnedAway: undefined });
   },
 });

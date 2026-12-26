@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { draftSchema, lineAiModels } from "../../convex/adapters/line_ai_provider";
-import { sealLineAiKey } from "../../convex/domain/line_ai_settings";
+import { reserveReading, sealLineAiKey } from "../../convex/domain/line_ai_settings";
 import { PAGE_SOURCE } from "../../shared/ticket-pages";
 import { HOUR, lineTalkSetup, MORNING } from "./line-talk-fixture";
 import { TOKEN } from "./ticket-routing-fixture";
@@ -162,11 +162,13 @@ test("without a connection, past the day's limit and when the AI fails, the dial
   const none = await setup({ connected: false });
   expect(await none.draft()).toEqual({ state: "none" });
   const f = await setup();
-  await f.t.run(({ db }) => db.insert("lineAiUsage", { projectId: f.projectId, day: Math.floor(Date.now() / (24 * HOUR)), scans: 59 }));
+  await f.t.run(({ db }) => db.insert("lineAiUsage", { projectId: f.projectId, day: Math.floor(Date.now() / (24 * HOUR)), scans: 29 }));
   answers = () => new Response(null, { status: 500 });
   expect(await f.draft()).toEqual({ state: "failed" });
+  // Half of the day's readings stay for the bot.
   expect(await f.draft()).toEqual({ state: "limit" });
   expect(ai).toHaveBeenCalledOnce();
+  expect(await f.t.run(ctx => reserveReading(ctx, f.projectId))).toBe(true);
 });
 
 test("only staff may ask", async () => {
@@ -204,4 +206,90 @@ test("the owner picks which approved model answers, once it has answered with th
   answers = answer(LINES);
   await f.draft();
   expect(asked().body.model).toBe("anthropic/claude-haiku-5.5");
+});
+
+test("an amount said without a currency reaches neither the AI nor a line", async () => {
+  const f = await setup();
+  const prices = ["setup 12,000 and 900 a month", "4,500 in total", "ราคา 4500", "ค่าบริการ ๔๕๐๐", "ยอดรวมห้าพันถ้วน", "The quote is five thousand.", "Total:\n4,500"];
+  for (const words of prices) await f.reply(f.ticketId, words);
+  await f.reply(f.ticketId, "ตั้งค่าเครื่องพิมพ์ 2 เครื่องเรียบร้อย");
+  await f.t.run(({ db }) => db.patch(f.ticketId, { description: "Printer stopped.\nThe fee was 300" }));
+  answers = answer({ problem: "4,500 in total", changed: "ราคา 4500", todo: "Restart it 2 times." });
+  expect(await f.draft()).toEqual({ state: "drafted", lines: { problem: "", changed: "", todo: "Restart it 2 times." } });
+  const { facts } = asked();
+  expect(facts.messages.map((message: { text: string }) => message.text)).toEqual(["Total:", "ตั้งค่าเครื่องพิมพ์ 2 เครื่องเรียบร้อย"]);
+  expect(facts.description).toBe("Printer stopped.");
+  expect(JSON.stringify(facts)).not.toMatch(/12,000|4,500|4500|๔๕๐๐|ห้าพัน|five thousand|300/);
+});
+
+test("a question about a price, a priced page's sharing and the answers to them stay out", async () => {
+  const f = await setup();
+  await page(f, "priced", { audience: "customer", priced: true });
+  await f.reply(f.ticketId, "Have a look at the offer");
+  await f.reply(f.ticketId, "Choose the one you like");
+  await f.reply(f.ticketId, "The cheaper one please");
+  await f.reply(f.ticketId, "We changed the cable.");
+  await f.t.run(async ({ db }) => {
+    const pageId = (await db.query("ticketPages").first())!._id;
+    const [offer, choose, cheaper] = await db.query("ticketMessages").collect();
+    const askId = await db.insert("customerAsks", {
+      ticketId: f.ticketId, projectId: f.projectId, pageId, kind: "questions", state: "open", title: "Which one?", questionCount: 1, revision: 1,
+      requestId: "ask", inputDigest: "ask", createdAt: MORNING, updatedAt: MORNING,
+    });
+    await db.patch(offer._id, { link: { kind: "page", pageId } });
+    await db.patch(choose._id, { askId });
+    await db.patch(cheaper._id, { inReplyTo: offer._id });
+  });
+  await f.draft();
+  expect(asked().facts.messages).toEqual([{ from: "team", text: "We changed the cable." }]);
+});
+
+test("a result page only staff see is not read", async () => {
+  const f = await setup();
+  await page(f, "internal", { audience: "staff" });
+  await f.draft();
+  expect(pages.read).not.toHaveBeenCalled();
+});
+
+test("a Ticket restricted while the AI reads gets no draft", async () => {
+  const f = await setup();
+  ai.mockImplementationOnce(async () => {
+    await f.t.run(({ db }) => db.patch(f.ticketId, { routingClassification: { restricted: true, reviewed: true } }));
+    return answers();
+  });
+  expect(await f.draft()).toEqual({ state: "failed" });
+  expect(await f.t.run(({ db }) => db.query("lineClosingDrafts").collect())).toEqual([]);
+});
+
+test.each([["paused", { enabled: false }], ["one whose model did not answer", { answersError: "LINE_AI_REQUEST_REJECTED" }]])("a connection that is %s drafts nothing", async (_how, patch) => {
+  const f = await setup();
+  await f.t.run(async ({ db }) => db.patch((await db.query("lineAiConnections").first())!._id, patch));
+  expect(await f.draft()).toEqual({ state: "none" });
+  expect(ai).not.toHaveBeenCalled();
+});
+
+test("the request lets nobody keep the words or pass them to another provider", async () => {
+  const f = await setup();
+  await f.draft();
+  expect((asked().body as unknown as { provider: unknown }).provider).toEqual({ only: ["openai"], allow_fallbacks: false, require_parameters: true, data_collection: "deny" });
+});
+
+test("lines an agent sends stay the agent's, also when they are the draft", async () => {
+  const f = await setup();
+  await f.draft();
+  await f.t.mutation(api.agent.change, { token: TOKEN.owner, refs: ["POS-0001"], status: "done", closing: { problem: LINES.problem, changed: LINES.changed } });
+  expect(await f.t.run(({ db }) => db.query("ticketClosings").collect())).toMatchObject([{ by: "agent" }]);
+});
+
+test("a new key is tried with the picked model", async () => {
+  const f = await setup();
+  await f.t.run(async ({ db }) => db.patch((await db.query("lineAiConnections").first())!._id, { choiceModel: "haiku" }));
+  // The key is tried twice: the reader of suggestions, then the model that answers chats.
+  ai.mockImplementation(async (_url: string, init: RequestInit) => answer(JSON.parse(String(init.body)).response_format.json_schema.name === "line_choice"
+    ? { intent: "skip", ref: null, answerId: null, period: null, title: null, summary: null, points: [], sure: true }
+    : { intent: "create", title: "Printer", description: null, ticketNumber: null, reply: null, evidence: ["E-42"] })());
+  await f.t.action(api.line_ai_settings.testAndSave, { token: TOKEN.owner, projectId: f.projectId, provider: "openrouter", apiKey: "another-synthetic-key" });
+  const models = ai.mock.calls.map(([, init]) => JSON.parse(String((init as RequestInit).body)).model);
+  expect(models).toContain("anthropic/claude-haiku-5.5");
+  expect(models).not.toContain("openai/gpt-6-luna");
 });

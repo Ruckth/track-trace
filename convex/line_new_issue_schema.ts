@@ -17,7 +17,9 @@ export const lineNewIssueTables = {
   }).index("by_ticket", ["ticketId"]),
   // "Can you still work?" One for each issue it was asked about.
   lineWorkAsks: defineTable({
-    ...enrollment, ticketId: v.id("tickets"), askedAt: v.number(), answeredAt: v.optional(v.number()),
+    ...enrollment, ticketId: v.id("tickets"), askedAt: v.number(),
+    // A "Yes" leaves the question open, so that somebody can still say "No". A "No" ends it.
+    yesAt: v.optional(v.number()), answeredAt: v.optional(v.number()),
   }).index("by_ticket", ["ticketId"]),
   lineWorkQuestions: defineTable({
     projectId: v.id("projects"), off: v.boolean(), en: v.optional(v.string()), th: v.optional(v.string()),

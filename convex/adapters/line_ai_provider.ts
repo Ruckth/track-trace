@@ -3,7 +3,7 @@ import { agreedChoice, checkLineChoice, lineChoiceSchema, needsSecondLook, type 
 import { parseTicketReference } from "../../shared/ticket-numbers";
 import { MAX_TITLE_LENGTH } from "../../shared/ticket-state";
 import { CLOSING_LIMIT } from "../../shared/ticket-closing";
-import { namesMoney } from "../../shared/line-messages";
+import { withoutPrices } from "../../shared/price-words";
 
 /**
  * Provider adapters for the LINE Ticket assistant. Each provider has one fixed
@@ -470,8 +470,8 @@ function checkDraft(raw: string): DraftLines {
     if (typeof text !== "string") return fail("LINE_AI_RESPONSE_INVALID");
     const trimmed = text.trim();
     if (/[\r\n\u2028\u2029]/.test(trimmed) || Array.from(trimmed).length > CLOSING_LIMIT) return fail("LINE_AI_RESPONSE_INVALID");
-    // No price goes to a chat, so a line that names one stays empty.
-    return namesMoney(trimmed) ? "" : trimmed;
+    // No price goes to a chat, so a line that may hold one stays empty.
+    return withoutPrices(trimmed);
   };
   return { problem: line(value.problem), changed: line(value.changed), todo: line(value.todo) };
 }

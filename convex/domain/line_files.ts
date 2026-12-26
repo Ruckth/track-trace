@@ -14,7 +14,10 @@ import { queueDelivery, talkingChat } from "./line_compose";
 import { chatLink, chatMaySee } from "./line_news";
 import { note, saidEnough } from "./line_talk";
 
-export type SentWith = { textMessageId: string; files: Infer<typeof lineAiFileRef>[] };
+export type SentWith = { textMessageId: string; files: Infer<typeof lineAiFileRef>[]; turnedAway?: string[] };
+/** The files of a message as it is kept: read by the AI, or waiting for a tap. */
+export const sentWith = ({ messageId, files, turnedAway }: { messageId: string; files?: SentWith["files"]; turnedAway?: string[] }): SentWith =>
+  ({ textMessageId: messageId, files: files ?? [], ...(turnedAway ? { turnedAway } : {}) });
 /** A copy that has not finished by now never will. */
 export const GIVE_UP_MS = 10 * 60_000;
 
@@ -25,28 +28,30 @@ export async function leaveOut(ctx: MutationCtx, ticketId: Id<"tickets">, count:
 }
 
 /**
- * Run in the mutation that saves the words. Only photos can come along: the app takes no other file that
- * LINE sends as one, and a video is not copied. Returns whether any was left out right away.
+ * Run in the mutation that saves the words. Everything but a video is tried: a picture can also come as a
+ * file, and its bytes say whether it is one. Returns whether any was left out right away.
  */
 export async function planFiles(
   ctx: MutationCtx, { chat, bot, project }: { chat: Doc<"lineChats">; bot: Doc<"lineBots">; project: Doc<"projects"> },
-  ticketId: Id<"tickets">, { textMessageId, files: sent }: SentWith, by: { sessionId: Id<"sessionAdmissions">; customerId: Id<"customers"> },
+  ticketId: Id<"tickets">, { textMessageId, files: sent, turnedAway }: SentWith, by: { sessionId: Id<"sessionAdmissions">; customerId: Id<"customers"> },
 ): Promise<boolean> {
   // Words can wait a day for a tap. What was taken back meanwhile is neither copied nor counted.
   const files = [];
   for (const file of sent) if (!await unsent(ctx, bot._id, chat.lineChatId, file.messageId)) files.push(file);
-  if (!files.length) return false;
-  const photos = legacyMediaEnabled() ? files.filter(file => file.type === "image") : [];
-  await leaveOut(ctx, ticketId, files.length - photos.length);
+  let missed = 0;
+  for (const messageId of turnedAway ?? []) if (!await unsent(ctx, bot._id, chat.lineChatId, messageId)) missed++;
+  const photos = legacyMediaEnabled() ? files.filter(file => file.type !== "video") : [];
+  missed += files.length - photos.length;
+  await leaveOut(ctx, ticketId, missed);
   if (photos.length) {
     const copyId = await ctx.db.insert("lineFileCopies", {
       chatId: chat._id, joinedAt: chat.joinedAt, botId: bot._id, projectId: project._id, ticketId, textMessageId, files: photos,
-      ...by, told: photos.length < files.length, createdAt: Date.now(),
+      ...by, told: missed > 0, createdAt: Date.now(),
     });
     await ctx.scheduler.runAfter(0, internal.line_file_actions.copy, { copyId });
     await ctx.scheduler.runAfter(GIVE_UP_MS, internal.line_files.giveUp, { copyId });
   }
-  return photos.length < files.length;
+  return missed > 0;
 }
 
 /** Either webhook reader may be the one that saw a message withdrawn. */
@@ -61,10 +66,11 @@ export async function withdrawn(ctx: MutationCtx, copy: Doc<"lineFileCopies">, m
   return !chat || await unsent(ctx, copy.botId, chat.lineChatId, copy.textMessageId) || await unsent(ctx, copy.botId, chat.lineChatId, messageId);
 }
 
-/** The Ticket a file may still go on: the same chat, still joined the same way, which may still hear of it. */
+/** The Ticket a file may still go on: the same chat, joined the same way, still talked in with the assistant on, which may still hear of it. */
 export async function copyTarget(ctx: MutationCtx, copy: Doc<"lineFileCopies">) {
   const chat = await ctx.db.get(copy.chatId), ticket = await ctx.db.get(copy.ticketId);
-  return legacyMediaEnabled() && chat && chat.joinedAt === copy.joinedAt && ticket && chatMaySee(chat, await chatLink(ctx, ticket._id), ticket)
+  return legacyMediaEnabled() && chat && chat.joinedAt === copy.joinedAt && chat.assistantEnabled && await talkingChat(ctx, chat)
+    && ticket && chatMaySee(chat, await chatLink(ctx, ticket._id), ticket)
     && ticket.ownerCustomerId === copy.customerId ? ticket : undefined;
 }
 

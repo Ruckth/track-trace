@@ -13,6 +13,9 @@ import { makeReceipt } from "../../shared/media-pass";
 import { HOUR, lineTalkSetup, MINUTE, MORNING } from "./line-talk-fixture";
 import { MEDIA_ENV } from "./media-fixture";
 import { TOKEN } from "./ticket-routing-fixture";
+import { fixtures } from "./identity-harness";
+import { talkingChat } from "../../convex/domain/line_compose";
+import { planFiles } from "../../convex/domain/line_files";
 
 const line = vi.hoisted(() => ({ pushMessages: vi.fn(), replyMessages: vi.fn(), member: vi.fn(), quota: vi.fn(), getContent: vi.fn() }));
 vi.mock("../../convex/adapters/line", async original => ({
@@ -118,7 +121,7 @@ test("photos sent with a new issue go on it, cut to size and with nothing about 
 
   const ticket = await f.opened();
   expect(ticket.media.map(file => file.type.startsWith("image/"))).toEqual([true]);
-  // Two files a message is the limit of today: the photo before and the one after. The third is not read.
+  // Two files a message are taken: the photo after and the film. The one before the words is not this message's.
   expect(line.getContent.mock.calls.map(([id]) => id)).not.toContain("other-person");
   const bytes = stored.get(ticket.media[0].key)!;
   const meta = await sharp(Buffer.from(bytes)).metadata();
@@ -295,7 +298,6 @@ test("No makes the issue urgent and reminds the team once, however often and by 
 test("Yes is written in the history and changes nothing else", async () => {
   const f = await asked();
   await f.tap(f.yes);
-  await f.tap(f.no);
   expect((await f.ticket(f.ticketId)).urgencyScore).toBeUndefined();
   expect(await f.nudges()).toEqual([]);
   expect((await f.events(f.ticketId)).filter(action => action.endsWith("_work"))).toEqual(["can_work"]);
@@ -477,4 +479,278 @@ test("words that go to staff keep their files: nothing is copied or erased", asy
   expect(await f.tickets()).toEqual([]);
   expect(await f.t.run(({ db }) => db.query("lineFileCopies").collect())).toEqual([]);
   expect(stored.size).toBe(0);
+});
+
+/** LINE hands out the photo for every number, except where `other` says so. */
+const contents = (other: Record<string, { bytes: Uint8Array; mimeType: string }>) =>
+  line.getContent.mockImplementation(async (id: string) => other[id] ?? photo);
+const passedOn = async (f: Awaited<ReturnType<typeof setup>>) => ({
+  intake: (await f.t.run(({ db }) => db.query("lineAiIntakes").collect())).at(-1)!,
+  drafts: await f.t.run(({ db }) => db.query("lineAiDrafts").collect()),
+});
+const paper = { bytes: new TextEncoder().encode("%PDF-1.4 not a picture"), mimeType: "application/pdf" };
+
+test("a message with a photo nobody could read is not thrown away as chatter", async () => {
+  const f = await setup();
+  says = { intent: "skip" };
+  line.getContent.mockRejectedValue(new Error("LINE_CONTENT_UNAVAILABLE"));
+  await f.words("here, have a look");
+  await f.file("photo-1");
+  await f.read();
+  const { intake, drafts } = await passedOn(f);
+  expect(intake).toMatchObject({ state: "draft", text: "here, have a look", files: [{ messageId: "photo-1" }] });
+  expect(drafts).toMatchObject([{ state: "review", warning: "LINE_AI_ATTACHMENT_UNAVAILABLE" }]);
+  expect(f.everything().at(-1)).toBe(texts.passed);
+});
+
+test("chatter with a photo that was read is still chatter", async () => {
+  const f = await setup();
+  says = { intent: "skip" };
+  await f.words("here, have a look");
+  await f.file("photo-1");
+  await f.read();
+  expect((await passedOn(f)).intake).toMatchObject({ state: "ignored", text: "", files: [] });
+});
+
+test("a picture sent as a file goes on the issue, and a file that is no picture is left out", async () => {
+  const f = await setup();
+  contents({ "file-2": paper });
+  await f.words("the printer stopped");
+  await f.file("file-1", "file");
+  await f.file("file-2", "file");
+  await f.read();
+  const ticket = await f.opened();
+  expect(ticket.media).toMatchObject([{ name: expect.stringMatching(/^LINE photo 1\.(jpg|webp)$/) }]);
+  expect(ticket.filesMissed).toBe(1);
+  expect(f.everything().filter(text => text.includes(texts.fileLeftOut))).toHaveLength(1);
+});
+
+test("photos past the second are counted on the issue and said once, and a redelivery counts nothing", async () => {
+  const f = await setup();
+  await f.words("the printer stopped");
+  for (const id of ["photo-1", "photo-2", "photo-3", "photo-4", "photo-3"]) await f.file(id);
+  await f.read();
+  const ticket = await f.opened();
+  expect(ticket.media).toHaveLength(2);
+  expect(ticket.filesMissed).toBe(2);
+  expect(f.everything().filter(text => text.includes(texts.fileLeftOut))).toHaveLength(1);
+});
+
+test("photos that arrive before their words are counted the same", async () => {
+  const f = await setup();
+  const later = Date.now() + 1_000;
+  for (const id of ["photo-1", "photo-2", "photo-3"]) {
+    await f.post({ type: "message", timestamp: later, message: { id, type: "image", contentProvider: { type: "line" } } }, `event-${id}`);
+  }
+  await f.words("the printer stopped");
+  await f.read();
+  expect(await f.opened()).toMatchObject({ filesMissed: 1 });
+  expect((await f.opened()).media).toHaveLength(2);
+});
+
+test("a third photo that was unsent is not counted, and words added to an issue count theirs", async () => {
+  const f = await setup();
+  const ticketId = await f.create("Printer stopped");
+  says = { intent: "add", ref: "POS-0001" };
+  await f.words("here is how it looks POS-1");
+  for (const id of ["photo-1", "photo-2", "photo-3", "photo-4"]) await f.file(id);
+  await f.unsend("photo-4");
+  await f.read();
+  expect(await f.ticket(ticketId)).toMatchObject({ filesMissed: 1 });
+});
+
+test.each(["yes", "no"] as const)("a third photo of words that wait is counted when %s is tapped", async which => {
+  const f = await back(["photo-2", "photo-3"]);
+  await f.tapped(f[which]);
+  const ticket = which === "yes" ? await f.ticket(f.ticketId) : await f.opened();
+  expect(ticket.media).toHaveLength(1);
+  // `back` sends what it is given as videos: two are taken with the message, and the third is turned away.
+  expect(ticket.filesMissed).toBe(2);
+});
+
+test.each([
+  ["the assistant is switched off", async (f: Awaited<ReturnType<typeof setup>>) => {
+    await f.t.mutation(api.line.setAssistantEnabled, { chatId: f.chatId, token: TOKEN.owner, joinedAt: f.joinedAt, enabled: false });
+  }],
+  ["the bot has been taken out of the chat", async (f: Awaited<ReturnType<typeof setup>>) => { await f.post({ type: "leave" }, "left"); }],
+])("no photo is copied after %s", async (_what, stop) => {
+  const f = await setup();
+  onUpload = () => stop(f);
+  await f.words("the printer stopped");
+  await f.file("photo-1");
+  await f.read();
+  const ticket = await f.opened();
+  expect(ticket.media).toEqual([]);
+  expect(ticket.filesMissed).toBe(1);
+  expect(f.everything().filter(text => text.includes(texts.fileLeftOut))).toEqual([]);
+});
+
+test("an issue holds no more files than the app lets it", async () => {
+  const f = await setup();
+  const ticketId = await f.create("Printer stopped");
+  const media = Array.from({ length: 10 }, (_, n) => ({ key: `full-${n}`, name: `${n}.jpg`, size: 1, type: "image/jpeg" }));
+  await f.t.run(({ db }) => db.patch(ticketId, { media }));
+  says = { intent: "add", ref: "POS-0001" };
+  await f.words("one more POS-1");
+  await f.file("photo-1");
+  await f.read();
+  expect((await f.ticket(ticketId)).media).toHaveLength(10);
+  expect((await f.ticket(ticketId)).filesMissed).toBe(1);
+  expect(stored.size).toBe(0);
+});
+
+test("a copy has its end planned from the start", async () => {
+  const f = await setup();
+  await f.words("the printer stopped");
+  await f.file("photo-1");
+  await f.read();
+  const planned = await f.t.run(({ db }) => db.system.query("_scheduled_functions").collect());
+  expect(planned.filter(job => /line_files.*giveUp/.test(job.name) && job.state.kind === "pending")).toHaveLength(1);
+});
+
+test("with the files switched off, nothing is planned to be copied", async () => {
+  const f = await setup();
+  const ticketId = await f.create("Printer stopped");
+  const talking = await f.t.run(async ctx => (await talkingChat(ctx, await ctx.db.get(f.chatId)))!);
+  vi.stubEnv("TICKET_DEPLOYMENT_MODE", "pilot");
+  await f.t.run(async ctx => {
+    const { _id: sessionId } = (await ctx.db.query("sessionAdmissions").first())!;
+    await planFiles(ctx, talking, ticketId, { textMessageId: "words-1", files: [{ messageId: "photo-1", type: "image" }] }, { sessionId, customerId: f.customerId });
+  });
+  expect(await f.t.run(({ db }) => db.query("lineFileCopies").collect())).toEqual([]);
+  expect(await f.ticket(ticketId)).toMatchObject({ filesMissed: 1 });
+});
+
+test("past ten answers in ten minutes, a file left out is on the issue and not said", async () => {
+  const f = await setup();
+  const ticketId = await f.create("Printer stopped");
+  says = { intent: "status" };
+  for (let count = 0; count < 10; count++) { await f.words(`question ${count}`); await f.read(); }
+  const copyId = await f.t.run(async ({ db }) => {
+    const { _id: sessionId } = (await db.query("sessionAdmissions").first())!;
+    return db.insert("lineFileCopies", {
+      chatId: f.chatId, joinedAt: f.joinedAt, botId: f.botId, projectId: f.projectId, ticketId, textMessageId: "words-x",
+      files: [{ messageId: "photo-x", type: "image" }], sessionId, customerId: f.customerId, told: false, createdAt: Date.now(),
+    });
+  });
+  await f.t.mutation(internal.line_files.giveUp, { copyId });
+  await f.wait();
+  expect((await f.ticket(ticketId)).filesMissed).toBe(1);
+  expect(f.everything().filter(text => text.includes(texts.fileLeftOut))).toEqual([]);
+});
+
+test.each(["restricted", "archived"])("No on an issue %s meanwhile does nothing and says nothing", async how => {
+  const f = await asked();
+  if (how === "restricted") await f.t.run(({ db }) => db.patch(f.ticketId, { routingClassification: { restricted: true, reviewed: true } }));
+  else await f.t.mutation(api.tickets.archiveTicket, { token: TOKEN.owner, id: f.ticketId, expectedVersion: (await f.ticket(f.ticketId)).version });
+  const before = f.everything().length;
+  await f.tap(f.no);
+  expect((await f.ticket(f.ticketId)).urgencyScore).toBeUndefined();
+  expect(f.everything()).toHaveLength(before);
+  expect(await f.nudges()).toEqual([]);
+});
+
+test("No after the chat got another Ticket owner changes nothing", async () => {
+  const f = await asked();
+  const other = await f.t.mutation(fixtures.customer, { username: "newowner", projectIds: [f.projectId] });
+  await f.t.run(({ db }) => db.patch(f.chatId, { ownerCustomerId: other.customerId }));
+  const before = f.everything().length;
+  await f.tap(f.no);
+  expect((await f.ticket(f.ticketId)).urgencyScore).toBeUndefined();
+  // The issue is no longer this chat's to hear of, so nothing is said about it.
+  expect(f.everything()).toHaveLength(before);
+  expect(await f.nudges()).toEqual([]);
+});
+
+test("Yes leaves room for a No from anybody, once, and a second Yes says nothing", async () => {
+  const f = await asked();
+  await f.tap(f.yes);
+  const before = f.everything().length;
+  await f.tap(f.yes, "Uother");
+  expect(f.everything()).toHaveLength(before);
+  await f.tap(f.no, "Uother");
+  await f.tap(f.no);
+  await f.tap(f.yes);
+  expect((await f.ticket(f.ticketId)).urgencyScore).toBe(90);
+  expect(f.everything().filter(text => text.includes(texts.workTold))).toHaveLength(1);
+  const reminded = await f.nudges();
+  expect(new Set(reminded).size).toBe(reminded.length);
+  expect((await f.events(f.ticketId)).filter(action => action.endsWith("_work"))).toEqual(["can_work", "cannot_work"]);
+});
+
+test("the reminder stays while the issue waits for the customer", async () => {
+  const f = await asked();
+  await f.tap(f.no);
+  await f.status(f.ticketId, "waiting");
+  const inbox = await f.t.query(api.staff_inbox.page, { token: TOKEN.primary, projectId: f.projectId, paginationOpts: { numItems: 50, cursor: null } });
+  expect(inbox.page.map(item => item.kind)).toContain("cannot_work");
+});
+
+test("when no reminder reaches anybody, the chat is not told that the team was", async () => {
+  const f = await asked();
+  for (const token of [TOKEN.owner, TOKEN.primary, TOKEN.backup]) {
+    await f.t.mutation(api.staff_inbox.setPreference, { token, projectId: f.projectId, category: "nudge", enabled: false });
+  }
+  await f.tap(f.no);
+  expect(await f.nudges()).toEqual([]);
+  expect((await f.ticket(f.ticketId)).urgencyScore).toBe(90);
+  expect(f.everything().at(-1)).toContain(texts.workNoted);
+  expect(f.everything().filter(text => text.includes(texts.workTold))).toEqual([]);
+});
+
+test("the question's words are counted as people see them", async () => {
+  const f = await setup();
+  const save = (th: string) => f.t.mutation(api.line_work.save, { token: TOKEN.owner, projectId: f.projectId, off: false, th });
+  const marked = "กี่".repeat(80);
+  await save(marked);
+  for (const bad of [`${marked}ก`, "?!", "ร้าน\u200bเปิด", "a\u0007b", "shop\n"]) await expect(save(bad)).rejects.toThrow("INVALID_INPUT");
+  expect(await f.t.query(api.line_work.get, { token: TOKEN.owner, projectId: f.projectId })).toMatchObject({ th: marked });
+});
+
+test("the question's words are saved only for a Project in use", async () => {
+  const f = await setup();
+  await f.t.run(({ db }) => db.patch(f.projectId, { archivedAt: Date.now() }));
+  await expect(f.t.mutation(api.line_work.save, { token: TOKEN.owner, projectId: f.projectId, off: true })).rejects.toThrow("PROJECT_NOT_FOUND");
+});
+
+test("a purged issue takes its copy, its question and its drafts with it", async () => {
+  const f = await asked();
+  await f.t.run(async ({ db }) => {
+    const { _id: sessionId } = (await db.query("sessionAdmissions").first())!;
+    await db.insert("lineFileCopies", {
+      chatId: f.chatId, joinedAt: f.joinedAt, botId: f.botId, projectId: f.projectId, ticketId: f.ticketId, textMessageId: "words-x",
+      files: [], sessionId, customerId: f.customerId, told: true, createdAt: Date.now(),
+    });
+    await db.insert("lineClosingDrafts", { ticketId: f.ticketId, problem: "a", changed: "b", todo: "", createdAt: Date.now() });
+  });
+  const left = () => f.t.run(async ({ db }) => [
+    (await db.query("lineFileCopies").collect()).length, (await db.query("lineWorkAsks").collect()).length, (await db.query("lineClosingDrafts").collect()).length,
+  ]);
+  expect(await left()).toEqual([1, 1, 1]);
+  await f.t.mutation(api.tickets.archiveTicket, { token: TOKEN.owner, id: f.ticketId, expectedVersion: (await f.ticket(f.ticketId)).version });
+  vi.stubEnv("MEDIA_CLEANUP_ENABLED", "true");
+  await f.wait(31 * 24 * HOUR);
+  await f.t.mutation(internal.retention.claimPurges, {});
+  for (let step = 0; step < 6; step++) await f.wait(MINUTE);
+  expect(await f.t.run(({ db }) => db.get(f.ticketId))).toBeNull();
+  expect(await left()).toEqual([0, 0, 0]);
+});
+
+test("the bot asks the model the owner picked", async () => {
+  const f = await setup();
+  await f.t.run(async ({ db }) => { const row = (await db.query("lineAiConnections").first())!; await db.patch(row._id, { choiceModel: "haiku" }); });
+  worker.mockClear();
+  await f.words("the printer stopped");
+  await f.read();
+  const sent = worker.mock.calls.filter(([url]) => !String(url).includes("/u/")).map(([, init]) => JSON.parse(String((init as RequestInit).body)).model);
+  expect(new Set(sent)).toEqual(new Set(["anthropic/claude-haiku-5.5"]));
+});
+
+test("No after the chat's Ticket owner was suspended changes nothing", async () => {
+  const f = await asked();
+  await f.t.run(({ db }) => db.patch(f.customerId, { status: "disabled" }));
+  await f.tap(f.no);
+  expect((await f.ticket(f.ticketId)).urgencyScore).toBeUndefined();
+  expect(f.everything().at(-1)).toContain(texts.closed);
+  expect(await f.nudges()).toEqual([]);
 });

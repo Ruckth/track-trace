@@ -11,11 +11,11 @@ type DbContext = Pick<QueryCtx, "db">;
 const readingsPerProjectPerDay = 60;
 
 /** One AI reading of the Project's day. False once the day's are used up. */
-export async function reserveReading(ctx: MutationCtx, projectId: Id<"projects">) {
+export async function reserveReading(ctx: MutationCtx, projectId: Id<"projects">, until = readingsPerProjectPerDay) {
   const day = Math.floor(Date.now() / (24 * 60 * 60_000));
   const usage = await ctx.db.query("lineAiUsage").withIndex("by_project_day",
     q => q.eq("projectId", projectId).eq("day", day)).unique();
-  if (usage && usage.scans >= readingsPerProjectPerDay) return false;
+  if (usage && usage.scans >= until) return false;
   if (usage) await ctx.db.patch(usage._id, { scans: usage.scans + 1 });
   else await ctx.db.insert("lineAiUsage", { projectId, day, scans: 1 });
   return true;

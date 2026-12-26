@@ -91,6 +91,8 @@ export const lineTables = {
     senderDigest: v.string(),
     text: v.string(),
     files: v.array(lineAiFileRef),
+    // Files sent with the message past the two that are taken, by LINE's number, so the Ticket can say how many.
+    turnedAway: v.optional(v.array(v.string())),
     state: lineAiIntakeState,
     messageTimestamp: v.number(),
     windowEndsAt: v.number(),
