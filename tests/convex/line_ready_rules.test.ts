@@ -253,7 +253,8 @@ describe("the two buttons", () => {
     const [body] = await f.messages();
     expect(body.length).toBeLessThanOrEqual(2000);
     expect(body.length).toBeGreaterThan(1990);
-    expect(body.isWellFormed()).toBe(true);
+    // Half of a pair would be a lone surrogate.
+    expect(body).not.toMatch(/\p{Surrogate}/u);
   });
 });
 
