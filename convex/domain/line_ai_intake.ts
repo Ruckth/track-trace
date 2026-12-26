@@ -19,6 +19,10 @@ export const LINE_AI_FILE_WINDOW_MS = 2 * 60 * 1000;
  */
 export const LINE_AI_ANSWER_WAIT_MS = 15_000;
 const MAX_RECENT_FILES = 8;
+/** How many files past the limit are counted for one message. */
+const MAX_TURNED_AWAY = 20;
+const turnedAway = (intake: { turnedAway?: string[] }, messageIds: string[]) =>
+  [...new Set([...intake.turnedAway ?? [], ...messageIds])].slice(0, MAX_TURNED_AWAY);
 export const LINE_AI_INTAKE_TTL_MS = 24 * 60 * 60 * 1000;
 export const LINE_AI_DEDUP_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const LINE_AI_CLEANUP_BATCH = 100;
@@ -547,7 +551,7 @@ async function reconcileRecentFiles(
   now: number,
 ) {
   const recent = await recentFiles(ctx, intake, now);
-  const files: Doc<"lineAiIntakes">["files"] = [];
+  const files: Doc<"lineAiIntakes">["files"] = [], over: string[] = [];
   for (const file of recent.sort((a, b) => a.messageTimestamp - b.messageTimestamp)) {
     if (file.messageTimestamp < intake.messageTimestamp || file.messageTimestamp > intake.windowEndsAt) continue;
     // An unsent, paused or processed newer trigger still blocks fallback to an older one.
@@ -563,12 +567,16 @@ async function reconcileRecentFiles(
         updatedAt: now,
       });
       if (files.length >= LINE_AI_MAX_FILES) {
+        over.push(file.messageId);
         await ctx.db.delete(link._id);
         continue;
       }
       await ctx.db.patch(link._id, { intakeId: intake._id, expiresAt: intake.expiresAt });
     } else {
-      if (files.length >= LINE_AI_MAX_FILES) continue;
+      if (files.length >= LINE_AI_MAX_FILES) {
+        over.push(file.messageId);
+        continue;
+      }
       await ctx.db.insert("lineAiIntakeFiles", {
         botId: intake.botId, chatId: intake.chatId, joinedAt: intake.joinedAt,
         messageId: file.messageId, intakeId: intake._id, expiresAt: intake.expiresAt,
@@ -579,7 +587,7 @@ async function reconcileRecentFiles(
     }
     files.push({ messageId: file.messageId, type: file.type });
   }
-  if (files.length) await ctx.db.patch(intake._id, { files });
+  if (files.length) await ctx.db.patch(intake._id, { files, ...(over.length ? { turnedAway: turnedAway(intake, over) } : {}) });
 }
 
 async function handleFileEvent(
@@ -616,8 +624,11 @@ async function handleFileEvent(
   const candidate = await newestTrigger(ctx, scope, event.timestamp);
   if (!candidate || candidate.projectId !== bot.projectId || !matchesFileScope(candidate, scope)
     || candidate.state !== "pending" || event.timestamp > candidate.windowEndsAt || now >= candidate.expiresAt
-    || candidate.files.length >= LINE_AI_MAX_FILES
     || candidate.files.some(file => file.messageId === event.messageId)) return;
+  if (candidate.files.length >= LINE_AI_MAX_FILES) {
+    await ctx.db.patch(candidate._id, { turnedAway: turnedAway(candidate, [event.messageId]), updatedAt: now });
+    return;
+  }
 
   const files = [...candidate.files, { messageId: event.messageId, type: event.fileType }];
   await ctx.db.patch(candidate._id, { files, updatedAt: now });

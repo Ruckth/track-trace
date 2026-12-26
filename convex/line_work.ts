@@ -2,7 +2,7 @@
 import { v } from "convex/values";
 import { staffMutation, staffQuery } from "./functions";
 import { namesMoney } from "../shared/line-messages";
-import { WORK_QUESTION_LIMIT } from "../shared/work-question";
+import { validQuestion } from "../shared/work-question";
 import { lineProject } from "./domain/line";
 import { workSettings } from "./domain/line_work";
 
@@ -17,10 +17,9 @@ export const get = staffQuery({
 
 /** Words left empty mean the usual ones. */
 function words(value = "") {
-  const text = value.trim();
   // No price goes into a LINE message.
-  if (text.length > WORK_QUESTION_LIMIT || /[\r\n\u2028\u2029]/.test(text) || namesMoney(text)) throw new Error("INVALID_INPUT");
-  return text || undefined;
+  if (!validQuestion(value) || namesMoney(value)) throw new Error("INVALID_INPUT");
+  return value.trim() || undefined;
 }
 
 export const save = staffMutation({

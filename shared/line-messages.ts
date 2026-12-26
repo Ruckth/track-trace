@@ -38,7 +38,7 @@ const enPictures = { priceReady: "We have a price for you", priceAccepted: "Pric
 const enNewIssue = {
   canWork: "Can you still work?", workYes: "Yes", workNo: "No",
   workNoted: "Noted, thank you.", workTold: "Thank you. We’ve told the team.",
-  fileLeftOut: "We couldn’t add one of your files to it.",
+  fileLeftOut: "We couldn’t add all of your files to it.",
 };
 /** Catch me up, and replies to the bot. */
 const enStory = {

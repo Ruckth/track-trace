@@ -20,6 +20,7 @@ export const lineStoryTables = {
     ...enrollment, ticketId: v.id("tickets"), closeEventId: v.optional(v.id("ticketEvents")),
     // The message they came in, so unsending it takes them back.
     messageId: v.string(),
+    turnedAway: v.optional(v.array(v.string())),
     // Words and points are erased once answered, unsent or a day old.
     words: v.optional(v.string()), points: v.optional(v.array(v.string())),
     // "Is it the same?": "No" files the words as a new issue, under `title` when the AI gave one.

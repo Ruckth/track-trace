@@ -17,6 +17,8 @@ import { PAGE_SOURCE } from "../shared/ticket-pages";
 import { pageWords } from "../shared/page-words";
 
 const ticket = { ticketId: v.id("tickets") };
+/** Drafting stops here, so that one person's presses cannot leave the bot without its readings for the day. */
+const DRAFT_UNTIL = 30;
 
 /** Whether the dialog shows the button: not for a Restricted Ticket, and not where no AI may be called. */
 export const offered = staffQuery({
@@ -42,7 +44,7 @@ export const begin = internalActorMutation({
     const connection = await readLineAiConnection(ctx, found.projectId);
     if (!connection?.enabled || !connection.keyCipher || connection.answersError
       || !lineChoiceModel(connection.provider, connection.choiceModel)) return { no: "none" };
-    if (!await reserveReading(ctx, found.projectId)) return { no: "limit" };
+    if (!await reserveReading(ctx, found.projectId, DRAFT_UNTIL)) return { no: "limit" };
     const { projectId, provider, keyCipher, enabled, choiceModel } = connection;
     const folder = await resultPage(ctx, found);
     return { connection: { projectId, provider, keyCipher, enabled, choiceModel }, facts: await draftFacts(ctx, found), ...(folder ? { folder } : {}) };

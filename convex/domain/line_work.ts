@@ -48,20 +48,22 @@ export async function workTapped(
   if (!asked || asked.chatId !== chat._id || asked.joinedAt !== chat.joinedAt) return undefined;
   const ticket = await ctx.db.get(asked.ticketId);
   if (!ticket || !chatMaySee(chat, await chatLink(ctx, ticket._id), ticket)) return undefined;
-  // Once for an issue. A second tap, by the same person or another, says nothing.
-  if (asked.answeredAt !== undefined) return undefined;
+  // "No" ends it, and a second "Yes" says nothing. "Yes" leaves room for somebody who cannot work after all.
+  if (asked.answeredAt !== undefined || (tap.works && asked.yesAt !== undefined)) return undefined;
   const texts = lineTexts[bot.locale], owner = await chatOwner(ctx, chat), now = Date.now();
   if (!owner || ticket.ownerCustomerId !== owner._id || now >= asked.askedAt + WORK_MS) return note(ticket, texts.closed);
   if (ticket.status === "done") return note(ticket, texts[lineStatus(ticket.status)]);
-  await ctx.db.patch(asked._id, { answeredAt: now });
+  await ctx.db.patch(asked._id, tap.works ? { yesAt: now } : { answeredAt: now });
   const { person, session } = await lineSession(ctx, chat, owner, senderDigest ?? "unknown");
   const author = { sessionId: session._id, actorRole: "customer" as const, actorCustomerId: owner._id, createdVia: "line" as const };
   await recordTicketEvent(ctx, { ticketId: ticket._id, action: tap.works ? "can_work" : "cannot_work", ...author, createdAt: now });
+  let told = false;
   if (!tap.works) {
     if (!await urgencyIsStaffs(ctx, ticket)) await applyTicketChange(ctx, {
       doc: ticket, expectedVersion: ticket.version, changes: { urgencyScore: CANNOT_WORK_URGENCY }, action: "urgency_changed", author, now,
     });
-    await notifyStaffNudge(ctx, (await ctx.db.get(ticket._id))!, "cannot_work");
+    told = await notifyStaffNudge(ctx, (await ctx.db.get(ticket._id))!, "cannot_work");
   }
-  return note(ticket, tap.works ? texts.workNoted : texts.workTold, person._id);
+  // "We've told the team" only when a reminder reached somebody.
+  return note(ticket, told ? texts.workTold : texts.workNoted, person._id);
 }

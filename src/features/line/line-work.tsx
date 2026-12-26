@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
 import { Section } from "@/components/ui/section";
 import { lineTexts, namesMoney } from "../../../shared/line-messages";
-import { WORK_QUESTION_LIMIT } from "../../../shared/work-question";
+import { typedQuestion, validQuestion } from "../../../shared/work-question";
 import { useWorkQuestion, useSaveWorkQuestion } from "./adapters/convex";
 import { useLineCopy } from "./line-copy";
 import { useTask } from "./line-task";
@@ -27,8 +27,8 @@ export function LineWorkQuestion({ projectId }: { projectId: Id<"projects"> }) {
   const words = typed ?? { th: saved.th ?? "", en: saved.en ?? "" };
   const price = namesMoney(words.th) || namesMoney(words.en);
   const field = (language: keyof Words, label: string) => <Field label={label}>
-    <Input value={words[language]} lang={language} maxLength={WORK_QUESTION_LIMIT} placeholder={lineTexts[language].canWork}
-      onChange={event => setTyped({ ...words, [language]: event.target.value })} />
+    <Input value={words[language]} lang={language} placeholder={lineTexts[language].canWork}
+      onChange={event => setTyped({ ...words, [language]: typedQuestion(event.target.value) })} />
   </Field>;
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -49,7 +49,7 @@ export function LineWorkQuestion({ projectId }: { projectId: Id<"projects"> }) {
           {field("th", copy.workThai)}
           {field("en", copy.workEnglish)}
           {price && <Notice tone="warning">{copy.workPrice}</Notice>}
-          <Button type="submit" size="sm" className="justify-self-start" busy={busy} disabled={!typed || price}>{copy.save}</Button>
+          <Button type="submit" size="sm" className="justify-self-start" busy={busy} disabled={!typed || price || !validQuestion(words.th) || !validQuestion(words.en)}>{copy.save}</Button>
         </form>
       </Disclosure>
     </>}

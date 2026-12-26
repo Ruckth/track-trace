@@ -5,7 +5,7 @@
  */
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { namesMoney } from "../../shared/line-messages";
+import { withoutPrices } from "../../shared/price-words";
 import type { Closing } from "../../shared/ticket-closing";
 import { asksAboutPrice } from "./line_compose";
 import { groupLanguage } from "./line_news";
@@ -16,15 +16,23 @@ const KEPT = 5;
 
 export const draftable = (ticket: Doc<"tickets">) => ticket.lifecycle === "active" && ticket.routingClassification?.restricted !== true;
 
-/** Lines that name a price stay out. */
-export const plain = (text: string, limit = TEXT_CHARS) => Array.from(text.split(/\n+/).filter(line => !namesMoney(line)).join("\n").trim()).slice(0, limit).join("");
+/** Lines that may hold a price stay out. */
+export const plain = (text: string, limit = TEXT_CHARS) => Array.from(withoutPrices(text).trim()).slice(0, limit).join("");
+
+/** It asks about a price, or shares a page that has one. */
+async function aboutPrice(ctx: MutationCtx, message: Doc<"ticketMessages"> | null) {
+  const ask = message?.askId && await ctx.db.get(message.askId);
+  if (ask && await asksAboutPrice(ctx, ask)) return true;
+  const page = message?.link?.kind === "page" && await ctx.db.get(message.link.pageId);
+  return !!page && page.priced === true;
+}
 
 export async function draftFacts(ctx: MutationCtx, ticket: Doc<"tickets">) {
   const messages: { from: "customer" | "team"; text: string }[] = [];
   const latest = await ctx.db.query("ticketMessages").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").take(MESSAGES);
   for (const message of latest.reverse()) {
-    const ask = message.askId && await ctx.db.get(message.askId);
-    if (ask && await asksAboutPrice(ctx, ask)) continue;
+    // Neither that message nor an answer to it.
+    if (await aboutPrice(ctx, message) || message.inReplyTo && await aboutPrice(ctx, await ctx.db.get(message.inReplyTo))) continue;
     const text = plain(message.body, MESSAGE_CHARS);
     if (text) messages.push({ from: message.role === "customer" ? "customer" : "team", text });
   }

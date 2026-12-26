@@ -27,7 +27,9 @@ export const copy = internalJobAction({
     for (const [index, { messageId }] of plan.files.entries()) {
       try {
         const { bytes, mimeType } = await line.getContent(messageId);
-        const picture = await optimizeImage(new File([new Uint8Array(bytes)], `LINE photo ${index + 1}.${mimeType === "image/png" ? "png" : "jpg"}`, { type: mimeType }));
+        // The app's own preparing reads the bytes: what is no picture is refused there, however it was sent.
+        const ready = await optimizeImage(new File([new Uint8Array(bytes)], "LINE photo", { type: mimeType }));
+        const picture = new File([ready], `LINE photo ${index + 1}.${ready.type === "image/jpeg" ? "jpg" : ready.type.split("/")[1]}`, { type: ready.type });
         const sending = await ctx.runMutation(internal.line_files.reserve, {
           copyId, messageId, file: { name: picture.name, size: picture.size, type: picture.type },
         });
