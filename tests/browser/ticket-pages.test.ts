@@ -163,6 +163,8 @@ test("a page that is open changes to its new version, for the customer too, and 
 
 test("a customer sees no trace of a Result that only staff can open", async () => {
   const staff = seed.sessions[0], id = seed.tickets[1];
+  // A page an earlier test shared is loaded ahead for this customer, in a frame of its own.
+  for (const old of await convex.query(api.pages.listTicketPages, { token: staff, id })) if (old.template) await convex.mutation(api.pages.revokeTicketPage, { token: staff, pageId: old._id });
   const published = await publish(staff, id), { title } = published;
   const { page, context, token, errors } = await open(await browsers.get(), "customer");
   try {
