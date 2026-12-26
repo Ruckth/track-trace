@@ -7,6 +7,8 @@ import { getFunctionName, type FunctionArgs, type FunctionReference, type Pagina
 
 /** How many messages an issue opens with. */
 export const FIRST_MESSAGES = 10;
+/** The server gives no more of them at once. */
+export const MOST_MESSAGES = 30;
 
 const firstPage = <Query extends PaginatedQueryReference>(args: PaginatedQueryArgs<Query>, numItems: number) =>
   ({ ...args, paginationOpts: { numItems, cursor: null } }) as FunctionArgs<Query>;
@@ -33,7 +35,7 @@ export function askFirstPage<Query extends PaginatedQueryReference>(client: Conv
  * as the only subscription, and Convex's hook takes over once more rows are needed.
  */
 export function usePaginatedQuery<Query extends PaginatedQueryReference>(
-  query: Query, args: PaginatedQueryArgs<Query> | "skip", { initialNumItems }: { initialNumItems: number },
+  query: Query, args: PaginatedQueryArgs<Query> | "skip", { initialNumItems, mostItems = 50 }: { initialNumItems: number; /** What the server gives at once. */ mostItems?: number },
 ): UsePaginatedQueryReturnType<Query> {
   const key = args === "skip" ? "" : listKey(query, args);
   const size = startedEarly.get(key) ?? 0;
@@ -47,7 +49,8 @@ export function usePaginatedQuery<Query extends PaginatedQueryReference>(
   useEffect(() => { if (overgrown) setGrown({ key, rows: size }); }, [overgrown, key, size]);
 
   if (!first) return pages;
-  const loadMore = (rows: number) => { if (!first.isDone && !more) setGrown({ key, rows }); };
+  // The early page grows into one larger page, which has a limit too.
+  const loadMore = (rows: number) => { if (!first.isDone && !more) setGrown({ key, rows: Math.min(rows, mostItems - size) }); };
   if (first.isDone) return { results: first.page, status: "Exhausted", isLoading: false, loadMore };
   return more ? { results: first.page, status: "LoadingMore", isLoading: true, loadMore }
     : { results: first.page, status: "CanLoadMore", isLoading: false, loadMore };

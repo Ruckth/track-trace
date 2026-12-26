@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { toast } from "sonner";
 import { MediaThumbs } from "@/components/media-thumbs";
 import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
@@ -9,6 +10,9 @@ import type { Ticket } from "@/lib/types";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { COMPUTER, useMediaQuery } from "@/lib/use-media-query";
 import type { Id } from "@convex/_generated/dataModel";
+import { formatTicketNumber } from "../../../../shared/ticket-numbers";
+import { customerTicketState } from "../../../../shared/ticket-state";
+import { quoteOf, type SendArgs, type TicketMessage } from "../adapters/conversation";
 import { TicketReplyForm } from "../ticket-reply-form";
 import { useChatCopy } from "./chat-copy";
 import { ChatList } from "./chat-list";
@@ -18,15 +22,18 @@ import type { Found } from "./find-bar";
 import { FindWord } from "./find-word";
 import { wordsOf } from "./message";
 import type { AvailableMessageEvidence } from "./message-evidence";
+import { ConnectionLine } from "./message-way";
+import { NextIssue } from "./next-issue";
 import { ReplyDock } from "./reply-dock";
 import { useChatPages } from "./use-chat-pages";
+import { useMissedFailure, useOutbox, useOutgoing, useTaken } from "./use-outbox";
 import { useThread } from "./use-thread";
 
 const FindBar = lazyWithPreload(() => import("./find-bar").then(module => module.FindBar));
 export const preloadFind = FindBar.preload;
 
 /** The messages of an issue, and the box to answer in below them. */
-export function CustomerChat({ ticket, covered, reading, onSeen, finding, opening, onOpenMedia, onOpenPage, onOpenEvidence, onOpenAsk, onSeeChange, focusReply, onReplyFocused }: {
+export function CustomerChat({ ticket, covered, reading, onSeen, finding, opening, onOpenMedia, onOpenPage, onOpenEvidence, onOpenAsk, onOpenNext, onSeeChange, focusReply, onReplyFocused }: {
   ticket: Ticket;
   /** Something lies over the chat. */
   covered: boolean;
@@ -40,6 +47,8 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
   opening: ReactNode;
   onOpenMedia: (key: string) => void; onOpenPage?: (pageId: Id<"ticketPages">) => void; onOpenEvidence: (evidence: AvailableMessageEvidence) => void;
   onOpenAsk?: (askId: string) => void; onSeeChange?: () => void;
+  /** Goes on to another issue, at its question when it has one. */
+  onOpenNext?: (ticketId: Id<"tickets">, askId?: string) => void;
   focusReply?: boolean; onReplyFocused?: () => void;
 }) {
   const { t } = useI18n();
@@ -48,12 +57,18 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
   const textarea = useRef<HTMLTextAreaElement>(null);
   const scroll = useRef<ChatScrollHandle>(null);
   const [bigger, setBigger] = useState(false);
-  const thread = useThread({ ticket, role: "customer", textarea, newFrom: reading?.newFrom, replyWanted: focusReply && !covered, onReplyFocused });
+  const outbox = useOutbox(), outgoing = useOutgoing(outbox, ticket._id);
+  const missed = useMissedFailure(outbox);
+  const thread = useThread({ ticket, role: "customer", textarea, outgoing, newFrom: reading?.newFrom, replyWanted: focusReply && !covered, onReplyFocused });
   const { messages, draft, state, complete, canQuote, writable, question } = thread;
+  useTaken(outbox, messages.results);
   const loading = thread.loading || !reading;
   const pages = useChatPages(messages);
   const { replyTo, answer } = useSyncExternalStore(draft.subscribe, draft.getSelection);
-  const notFixed = useAnswersGiven().some(given => given.ticketId === ticket._id && !given.ask && !given.yes && given.status === ticket.status);
+  const given = useAnswersGiven().filter(answer => answer.ticketId === ticket._id);
+  const notFixed = given.some(answer => !answer.ask && !answer.yes && answer.status === ticket.status);
+  /** They answered in words while this chat was open. */
+  const [answered, setAnswered] = useState(false);
   // A closed issue takes no words, and the box may have gone while it was large.
   const large = bigger && writable;
 
@@ -73,11 +88,39 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
   const openingMedia = ticket.media.filter(file => !fromReplies.has(file.key));
   const quiet = complete && !messages.results.length;
 
-  // An arrow function: the React compiler loses a named one here.
-  const send = async (args: Parameters<typeof thread.send>[0]) => {
+  // Arrow functions: the React compiler loses a named one here.
+  const send = async (args: SendArgs) => {
     setBigger(false);
     scroll.current?.toEnd();
     await thread.send(args);
+  };
+  /** After Send, or Try again: `arrival` tells whether the message arrived. */
+  const follow = async (args: SendArgs, number: string, arrival: Promise<boolean>) => {
+    const sent = await arrival;
+    if (!sent) missed({ args, number });
+    else {
+      thread.arrived();
+      if (args.answeringRequest) setAnswered(true);
+    }
+    return sent;
+  };
+  /** Words need no waiting: they stand in the chat at once, and go when they can. */
+  const post = (args: SendArgs) => {
+    setBigger(false);
+    scroll.current?.toEnd();
+    const quoted: Pick<TicketMessage, "_id" | "role" | "body" | "link" | "media"> | undefined = args.inReplyTo && messages.results.find(message => message._id === args.inReplyTo);
+    const number = formatTicketNumber(ticket.ticketNumber, ticket.projectKey);
+    return follow(args, number, outbox.add({ args, at: Date.now(), number, quote: quoted && quoteOf(quoted) }));
+  };
+  const waitsForQuestion = thread.needsAnswer && !thread.currentAnswer;
+  const retry = (requestId: string) => {
+    const entry = outgoing.find(item => item.args.requestId === requestId);
+    if (entry) void follow(entry.args, entry.number, outbox.retry(requestId, thread.currentAnswer));
+  };
+  const discard = (requestId: string) => {
+    const restore = outbox.discard(requestId);
+    textarea.current?.focus({ preventScroll: true });
+    if (restore) toast(copy.deleted, { action: { label: t("undo"), onClick: restore } });
   };
 
   return <>
@@ -91,6 +134,7 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
               <MediaThumbs media={openingMedia} />{openingMedia.length > 1 && openingMedia.length}
             </Button>}
           </>}
+          onRetry={waitsForQuestion ? undefined : retry} onDiscard={discard}
           onReply={canQuote ? thread.quote : undefined} onJump={messageId => void scroll.current?.jumpTo(messageId)}
           onOpenAsk={onOpenAsk} onOpenMedia={onOpenMedia} onOpenPage={onOpenPage} onOpenEvidence={onOpenEvidence} /></FindWord>
         {quiet && ticket.status === "new" && ticket.origin === "customer" && <p className="pt-3 text-center text-xs text-muted-foreground">{copy.sentHere}</p>}
@@ -102,7 +146,10 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
     <ReplyDock away={Boolean(finding) && !computer} bigger={large} onSmaller={() => setBigger(false)}>{typing => <>
       <DockQuestion ticket={ticket} typing={typing} hasWords={Boolean(state.description.trim())} onOpenAsk={onOpenAsk} onSeeChange={onSeeChange}
         written={question && answer !== null && replyTo?._id !== question._id && thread.shown.at(0)?._id !== question._id ? question.body || t("threadTeamWaits") : undefined} onWrite={thread.answer} />
-      <TicketReplyForm draft={draft} state={state} ticket={ticket} role="customer" writable={writable} divided={false} textarea={textarea} send={send}
+      {onOpenNext && !typing && !state.description && (answered || given.length > 0) && customerTicketState(ticket) !== "your_turn"
+        && <NextIssue projectId={ticket.projectId} ticketId={ticket._id} onOpen={onOpenNext} />}
+      <ConnectionLine />
+      <TicketReplyForm draft={draft} state={state} ticket={ticket} role="customer" writable={writable} divided={false} textarea={textarea} send={send} post={post}
         needsAnswer={thread.needsAnswer} currentAnswer={thread.currentAnswer} question={question} onAnswer={thread.answer}
         bigger={large} onBigger={setBigger} notFixed={notFixed && !thread.needsAnswer} />
     </>}</ReplyDock>

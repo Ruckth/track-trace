@@ -11,7 +11,8 @@ import type { BrowserContext, Locator, Page } from "playwright";
 import { api } from "../../convex/_generated/api";
 import { EVIDENCE_DIR } from "../../scripts/browser-evidence";
 import type { Id } from "../../convex/_generated/dataModel";
-import { answer, chooseProject, convex, copy, files, isUpload, openPart, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language } from "./harness";
+import { chatCopy } from "../../src/features/tickets/chat/chat-copy";
+import { answer, chooseProject, convex, copy, files, isUpload, openDetails, openPart, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language } from "./harness";
 import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
@@ -1102,6 +1103,7 @@ for (const role of ["staff", "customer"] as const) test(`${role}: Project switch
     await page.goForward();
     await page.waitForURL(url => url.searchParams.get("ticket") === created._id);
     await detail.waitFor();
+    if (role === "customer") await openDetails(page);
     await page.getByRole("button", { name: copy("en", role === "staff" ? "edit" : "editTicket", {}, role), exact: true }).click();
     await page.locator(role === "staff" ? "#edit-ticket-title" : "#customer-edit-title").fill(`${name} edited`);
     await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -1109,6 +1111,7 @@ for (const role of ["staff", "customer"] as const) test(`${role}: Project switch
     await page.getByRole("heading", { name, exact: true }).waitFor();
     assert.equal((await convex.query(api.tickets.getTicket, { token: seed.sessions[role === "staff" ? 0 : 1], id: created._id }))?.title, name);
     // A subscription received while editing must not silently rebase the intent.
+    if (role === "customer") await openDetails(page);
     await page.getByRole("button", { name: copy("en", role === "staff" ? "edit" : "editTicket", {}, role), exact: true }).click();
     await page.locator(role === "staff" ? "#edit-ticket-title" : "#customer-edit-title").fill("Unsaved stale edit");
     const current = (await convex.query(api.tickets.getTicket, { token: seed.sessions[0], id: created._id }))!;
@@ -1119,8 +1122,10 @@ for (const role of ["staff", "customer"] as const) test(`${role}: Project switch
     assert.equal((await convex.query(api.tickets.getTicket, { token: seed.sessions[0], id: created._id }))?.title, `${name} externally`);
     await Promise.all([
       answer(page, copy("en", "discardTicketEdits", {}, role), "confirm"),
-      page.getByRole("button", { name: copy("en", "detailBack", {}, role), exact: true }).press("Enter"),
+      page.getByRole("button", { name: role === "customer" ? chatCopy.en.close : copy("en", "detailBack", {}, role), exact: true }).press("Enter"),
     ]);
+    // A customer edits in the details, which lie over the chat.
+    if (role === "customer") await page.getByRole("button", { name: copy("en", "detailBack", {}, role), exact: true }).press("Enter");
     await page.getByRole("heading", { name: `${name} externally`, exact: true }).waitFor({ state: "hidden" });
     await page.locator(`button[data-ticket-id="${created._id}"]`).click();
     await page.getByRole("heading", { name: `${name} externally`, exact: true }).waitFor();

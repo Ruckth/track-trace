@@ -1,4 +1,5 @@
 import type { TicketMessage } from "../adapters/conversation";
+import type { Outgoing } from "./outbox";
 import type { ProgressLine } from "./progress";
 
 export type Side = TicketMessage["role"];
@@ -9,8 +10,12 @@ export type Entry = {
   message?: TicketMessage;
   /** Another key or LINE name on the same side has its own group. */
   name?: string;
-  /** On its way or not sent. It stands last, and nothing joins it. */
+  /** On its way or not sent. It stands last, and only the rest of the same text joins it. */
   open?: boolean;
+  /** The Send it came from, until it has arrived. */
+  request?: string;
+  /** It did not go, and somebody has to decide. */
+  failed?: Outgoing;
 };
 export type ChatItem =
   /** `first` shows who, `last` shows when. */
@@ -51,7 +56,7 @@ export function chatDays(entries: Entry[], progress: ProgressLine[], { mine, new
       add(entry.at, { kind: "new", id: "new" });
     }
     const before = group?.entry;
-    const joins = before && !before.open && before.role === entry.role && before.name === entry.name && entry.at - before.at <= JOIN_MS
+    const joins = before && (!before.open || (before.request !== undefined && before.request === entry.request)) && before.role === entry.role && before.name === entry.name && entry.at - before.at <= JOIN_MS
       && startOfDay(entry.at) <= startOfDay(before.at);
     const item: ChatItem = { kind: "message", id: entry.id, entry, first: !joins, last: true };
     if (joins) group!.last = false;

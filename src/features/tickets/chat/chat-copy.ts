@@ -17,6 +17,9 @@ const en = {
   foundOf: (place: number, all: string) => `${place} of ${all}`, findNone: "None", stillLooking: "Still looking", lookFurther: "Look further back",
   folder: "This is a folder. Open it and drag the photos.",
   photosLost: (n: number) => n === 1 ? "1 file was not kept. Add it again." : `${n} files were not kept. Add them again.`,
+  sending: "Sending…", waitingForConnection: "Waiting for connection", notSent: "Not sent", tryAgain: "Try again", remove: "Delete", deleted: "Message deleted",
+  somethingNew: "Something new came in. Check it, then try again.", notSure: "We're not sure it was sent. Try again; it won't be sent twice.",
+  noConnection: "No connection. Your message goes out when it is back.", next: (x: string) => `Next: ${x}`,
 };
 
 export type ChatCopy = typeof en;
@@ -37,6 +40,9 @@ const th: ChatCopy = {
   foundOf: (place, all) => `${place} จาก ${all}`, findNone: "ไม่พบ", stillLooking: "กำลังค้นหา", lookFurther: "ค้นย้อนไปอีก",
   folder: "นี่คือโฟลเดอร์ กรุณาเปิดแล้วลากรูปมาวาง",
   photosLost: n => `ไฟล์ ${n} ไฟล์ไม่ได้เก็บไว้ กรุณาเพิ่มอีกครั้ง`,
+  sending: "กำลังส่ง…", waitingForConnection: "รอสัญญาณ", notSent: "ส่งไม่สำเร็จ", tryAgain: "ลองอีกครั้ง", remove: "ลบ", deleted: "ลบข้อความแล้ว",
+  somethingNew: "มีข้อมูลใหม่เข้ามา ตรวจดูแล้วลองอีกครั้ง", notSure: "ไม่แน่ใจว่าส่งสำเร็จไหม ลองอีกครั้งได้เลย จะไม่ส่งซ้ำ",
+  noConnection: "ไม่มีสัญญาณ ข้อความจะส่งเมื่อสัญญาณกลับมา", next: x => `ถัดไป: ${x}`,
 };
 
 export const chatCopy = { en, th };

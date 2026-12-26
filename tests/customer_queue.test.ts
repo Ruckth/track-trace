@@ -7,6 +7,7 @@ import type { TicketSummary } from "../shared/ticket-contracts";
 import {
   addMatches, customerQueuePageArgs, homeSections, loadedMatches, nextAsk, openAsksInOrder, reasonFor, showSearch, unreadReasons, withAnswers,
 } from "../src/features/tickets/customer-queue";
+import { nextTurn } from "../src/features/tickets/next-turn";
 import { type AnswerGiven, answerState, answersGiven, forgetAnswers, forgetAnswersOf, forgetConfirmed, rememberAnswer } from "../src/features/questions/answers-given";
 
 function row(id: string, status: TicketSummary["status"], createdAt: number, extra: Partial<TicketSummary> = {}): TicketSummary {
@@ -51,6 +52,19 @@ test("an issue opens its most pressing ask and Next moves on to another one", ()
   assert.deepEqual(nextAsk(rows, "current"), { ticketId: "two", askId: "other" });
   assert.deepEqual(nextAsk(rows, "other"), { ticketId: "one", askId: "current" });
   assert.equal(nextAsk(rows.slice(0, 1), "current"), undefined);
+});
+
+test("After an answer the next issue is another one, the earliest day first, at its questions when it has a set", () => {
+  const yesNo = { ...ask("Is tax inside the price?", 1, 20), kind: "yesno" as const };
+  const rows = [
+    row("answered", "waiting", 9), row("set", "waiting", 1, { openAsks: [ask("questions", 1, 10)] }),
+    row("yes-no", "waiting", 2, { openAsks: [yesNo] }), row("fixed?", "done", 3, { customerCheck: "asked" }), row("working", "in_progress", 8),
+  ];
+  assert.deepEqual(nextTurn(rows, "answered" as Id<"tickets">), { ticketId: "set", askId: "questions", title: "set" });
+  assert.deepEqual(nextTurn(rows, "set" as Id<"tickets">), { ticketId: "yes-no", askId: undefined, title: "Is tax inside the price?" });
+  assert.deepEqual(nextTurn(rows.slice(3), "answered" as Id<"tickets">), { ticketId: "fixed?", askId: undefined, title: "fixed?" });
+  assert.equal(nextTurn(rows.slice(3), "fixed?" as Id<"tickets">), undefined);
+  assert.equal(nextTurn(rows.slice(4), "answered" as Id<"tickets">), undefined);
 });
 
 test("a search first shows the loaded issues that hold every word, in any case and language", () => {

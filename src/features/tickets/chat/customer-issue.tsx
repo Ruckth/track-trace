@@ -66,7 +66,7 @@ function IssueState({ ticket }: { ticket: Ticket }) {
 }
 
 /** An issue as its customer reads it: the chat, and over it the details. */
-export function CustomerIssue({ ticket, covered, heading, section, finding, onFind, onOpenSection, onCloseSection, onOpenAsk, onOpenPage, focusReply, onReplyFocused, onViewerChange, onArchive }: Omit<CustomerIssueProps, "ticket" | "ticketId" | "onClose" | "inResults" | "overlay"> & {
+export function CustomerIssue({ ticket, covered, heading, section, finding, onFind, onOpenSection, onCloseSection, onOpenAsk, onOpenNext, onOpenPage, focusReply, onReplyFocused, onViewerChange, onArchive }: Omit<CustomerIssueProps, "ticket" | "ticketId" | "onClose" | "inResults" | "overlay"> & {
   ticket: Ticket; covered: boolean; heading: string;
   finding?: { slot: Element; onClose: () => void }; onFind?: () => void;
   onViewerChange: (handle: MediaViewerHandle | null) => void;
@@ -126,7 +126,7 @@ export function CustomerIssue({ ticket, covered, heading, section, finding, onFi
   </>;
   return <>
     <div ref={frame} inert={covered} className="relative flex min-h-0 flex-1 flex-col">
-      {chat ? <CustomerChat ticket={ticket} covered={covered} reading={reading} onSeen={setAtEnd} finding={finding} opening={opening} onOpenMedia={openMedia} onOpenPage={openPage} onOpenEvidence={openEvidence} onOpenAsk={onOpenAsk}
+      {chat ? <CustomerChat ticket={ticket} covered={covered} reading={reading} onSeen={setAtEnd} finding={finding} opening={opening} onOpenMedia={openMedia} onOpenPage={openPage} onOpenEvidence={openEvidence} onOpenAsk={onOpenAsk} onOpenNext={onOpenNext}
         onSeeChange={newest?.template === "result" ? () => openPage?.(newest.pageId) : undefined}
         focusReply={focusReply || quoted} onReplyFocused={() => { setQuoted(false); onReplyFocused?.(); }} />
         : <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3 sm:px-4">

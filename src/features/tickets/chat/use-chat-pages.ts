@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
-import { FIRST_MESSAGES } from "../adapters/early-pages";
+import { FIRST_MESSAGES, MOST_MESSAGES } from "../adapters/early-pages";
 import type { TicketMessage, useConversation } from "../adapters/conversation";
 
 type Messages = ReturnType<typeof useConversation>["messages"];
 /** Something that waits for older messages: a quote, a remembered place, a search. */
 type Goal = { reached: (messages: TicketMessage[]) => boolean; finish: (found: boolean) => void };
 
-/** One page holds at most 30, and the first ten can still grow into it. */
-export const olderCount = (loaded: number) => loaded > FIRST_MESSAGES ? 30 : 20;
+/** A whole page. The first ten can still grow into one. */
+export const olderCount = (loaded: number) => loaded > FIRST_MESSAGES ? MOST_MESSAGES : MOST_MESSAGES - FIRST_MESSAGES;
 
 /** Loads older messages: some more, or on until a message is there. */
 export function useChatPages(messages: Messages) {

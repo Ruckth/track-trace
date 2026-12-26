@@ -18,6 +18,8 @@ test("midnight, another name, a message on its way and a progress line end a gro
   assert.deepEqual(shape([said("a", "staff", at("23:59:00")), said("b", "staff", at("00:01:00", 5))], [], { mine: "customer" }), [["<a>"], ["<b>"]]);
   assert.deepEqual(shape([said("a", "staff", at("10:00:00"), { name: "key" }), said("b", "staff", at("10:01:00"))], [], { mine: "staff" }), [["<a>", "<b>"]]);
   assert.deepEqual(shape([said("a", "customer", at("10:00:00"), { open: true }), said("b", "customer", at("10:01:00"), { open: true })], [], { mine: "customer" }), [["<a>", "<b>"]]);
+  // A long text goes as several messages of one Send.
+  assert.deepEqual(shape([said("a", "customer", at("10:00:00"), { open: true, request: "r" }), said("b", "customer", at("10:00:00"), { open: true, request: "r" }), said("c", "customer", at("10:00:00"), { open: true, request: "s" })], [], { mine: "customer" }), [["<a", "b>", "<c>"]]);
   assert.deepEqual(shape([said("a", "customer", at("10:00:00")), said("b", "customer", at("10:01:00"), { open: true })], [], { mine: "customer" }), [["<a", "b>"]]);
   assert.deepEqual(shape([said("a", "staff", at("10:00:00")), said("b", "staff", at("10:02:00"))], [{ id: "p", word: "started", at: at("10:01:00") }], { mine: "customer" }), [["<a>", "started", "<b>"]]);
 });

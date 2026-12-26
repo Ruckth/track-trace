@@ -14,6 +14,7 @@ import { MessageEvidence, quoteButton, quoteStyle, type AvailableMessageEvidence
 import { MessageFiles } from "./message-files";
 import { MessageLink, SharedPageLink } from "./message-link";
 import { MessageText } from "./message-text";
+import { MessageWay } from "./message-way";
 import { useSlide } from "./use-slide";
 
 export type MessageActions = {
@@ -26,6 +27,8 @@ export type MessageActions = {
   /** Opens a template page over the Ticket. */
   onOpenPage?: (pageId: Id<"ticketPages">) => void;
   onOpenEvidence: (evidence: AvailableMessageEvidence) => void;
+  /** For what did not go: sends it again, or takes it away. */
+  onRetry?: (requestId: string) => void; onDiscard?: (requestId: string) => void;
 };
 
 /** One bubble with who, when and what can be done with it. Customers and staff use the same one. */
@@ -80,6 +83,7 @@ export function Message({ item, mine, actions, chosen, onChoose, justSent, found
         {text && <span role="status" className="sr-only">{copied && copy.copied}</span>}
       </div>}
     </div>
+    {last && entry.open && <MessageWay failed={entry.failed} onRetry={actions.onRetry} onDiscard={actions.onDiscard} />}
   </li>;
 }
 

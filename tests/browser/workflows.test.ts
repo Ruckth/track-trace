@@ -441,7 +441,7 @@ test("customer thread quotes exact files, notes and saved video moments via keyb
     // 1. A note is quoted from the note itself: the photos close, and the words can follow at once.
     assert.equal(await customer.page.getByRole("button", { name: copy("en", "threadCiteEvidence"), exact: true }).count(), 0);
     await customer.page.getByRole("button", { name: chatCopy.en.photos, exact: true }).press("Enter");
-    await customer.page.getByRole("button", { name: copy("en", "threadQuoteNote"), exact: true }).first().press("Enter");
+    await customer.page.getByRole("button", { name: copy("en", "threadQuoteNoteNamed", { label: pointNote.label }), exact: true }).first().press("Enter");
     await customer.page.getByText(copy("en", "threadAboutNote", { file: photo.name, label: pointNote.label }), { exact: true }).waitFor();
     await replyBox.and(customer.page.locator(":focus")).waitFor();
     await replyBox.fill("Look at the duplicate discount line here.");
@@ -2216,7 +2216,8 @@ async function openNewTicket(f: Awaited<ReturnType<typeof open>>, role: "staff" 
   });
   await f.page.goto(`${baseURL}/${role}?project=POS${role === "staff" ? "&view=table" : ""}&ticket=${created.ticket._id}`);
   await f.page.getByRole("heading", { name, exact: true }).waitFor();
-  await openPart(f.page, copy(language, "pagesTitle"));
+  if (role === "staff") await openPart(f.page, copy(language, "pagesTitle"));
+  else await openDetailsPart(f.page, copy(language, "pagesTitle", undefined, "customer"));
   const dialog = f.page.locator("body");
   await dialog.getByText(copy(language, role === "staff" ? "pagesHint" : "customerPagesHint"), { exact: true }).waitFor();
   return { dialog, ref: created.ticket.ticketNumber };

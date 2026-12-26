@@ -3,26 +3,30 @@ import { useI18n } from "@/lib/i18n";
 import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
 import type { Ticket } from "@/lib/types";
 import { expectsPlainAnswer } from "../../../../shared/ticket-state";
-import { isSending, useConversation, useOpenReplyRequest, useTicketProgress, type TicketMessage } from "../adapters/conversation";
+import { isSending, messagesOf, requestOf, useConversation, useOpenReplyRequest, useTicketProgress, type TicketMessage } from "../adapters/conversation";
 import { useTicketReplyDraft, type QuotedTicketMessage } from "../reply-draft";
 import { chatDays, type Entry, type Side } from "./items";
+import type { Outgoing } from "./outbox";
 import { progressLines } from "./progress";
 
 /** Everything a conversation shows and needs to answer in it. Staff and customers lay it out in their own way. */
-export function useThread({ ticket, role, textarea, newFrom, replyWanted, onReplyFocused }: {
+export function useThread({ ticket, role, textarea, outgoing = [], newFrom, replyWanted, onReplyFocused }: {
   ticket: Ticket; role: Side; textarea: RefObject<HTMLTextAreaElement | null>;
+  /** Written here and not arrived yet. */
+  outgoing?: Outgoing[];
   /** The "New" line stands above the first message of the other side from here on. */
   newFrom?: number;
   /** Opened to answer: the cursor goes to the reply box once it is ready. */
   replyWanted?: boolean; onReplyFocused?: () => void;
 }) {
   const { language } = useI18n();
-  const { messages, send: sendMessage } = useConversation(ticket._id, role);
+  const { messages, send: sendMessage } = useConversation(ticket._id);
   const progress = useTicketProgress(ticket._id);
   const [justSent, setJustSent] = useState(false);
+  const arrived = () => setJustSent(true);
   const send = async (args: Parameters<typeof sendMessage>[0]) => {
     await sendMessage(args);
-    setJustSent(true);
+    arrived();
   };
   const draft = useTicketReplyDraft(ticket._id, ticket.projectId);
   const { owner } = draft;
@@ -36,7 +40,9 @@ export function useThread({ ticket, role, textarea, newFrom, replyWanted, onRepl
   const waitingAsks = new Set(ticket.openAsks?.map(ask => ask.id));
   const shown = messages.results.filter(message => !message.ask || message.link || !waitingAsks.has(message.ask.id));
   const complete = messages.status === "Exhausted";
-  const needsAnswer = role === "customer" && expectsPlainAnswer(ticket);
+  // What is on its way answers the question already, so the next words are an ordinary message.
+  const answering = outgoing.some(entry => entry.state !== "failed" && entry.args.answeringRequest);
+  const needsAnswer = role === "customer" && !answering && expectsPlainAnswer(ticket);
   const hasQuestion = needsAnswer && ticket.latestReply?.awaitingCustomer === true;
   const question = useOpenReplyRequest(ticket._id, hasQuestion);
   const currentAnswer = needsAnswer && (question || !hasQuestion)
@@ -46,7 +52,14 @@ export function useThread({ ticket, role, textarea, newFrom, replyWanted, onRepl
   const keyWord = ticketHistoryCopy[language].key;
   const nameOf = (message: TicketMessage) => message.keyName ? `${keyWord} ${message.keyName}`
     : message.lineName !== undefined ? ["LINE", message.lineName].filter(Boolean).join(" · ") : undefined;
-  const entries: Entry[] = [...shown].reverse().map(message => ({ id: message._id, role: message.role, at: message._creationTime, message, name: nameOf(message), open: isSending(message) }));
+  const entryOf = (message: TicketMessage): Entry => ({
+    id: message._id, role: message.role, at: message._creationTime, message, name: nameOf(message), ...(isSending(message) ? { open: true, request: requestOf(message) } : {}),
+  });
+  const entries = [...shown].reverse().map(entryOf);
+  const known = new Set(entries.map(entry => entry.id));
+  for (const entry of outgoing) if (entry.state !== "sending") for (const message of messagesOf(entry.args, entry.at, entry.quote)) {
+    if (!known.has(message._id)) entries.push({ ...entryOf(message), ...(entry.state === "failed" ? { failed: entry } : {}) });
+  }
   // The text the issue began with is its first message. Staff read it above the chat.
   if (role === "customer" && complete) entries.unshift({ id: "opening", role: ticket.origin, at: ticket.createdAt });
   const lines = progress && progressLines(progress, {
@@ -70,7 +83,7 @@ export function useThread({ ticket, role, textarea, newFrom, replyWanted, onRepl
   }
 
   return {
-    messages, send, draft, state, loading, complete, writable, canQuote, shown, entries, days, justSent, needsAnswer, currentAnswer, question, quote,
+    messages, send, draft, state, loading, complete, writable, canQuote, shown, entries, days, justSent, arrived, needsAnswer, currentAnswer, question, quote,
     /** Binds what is written to the question that is open now. */
     answer: () => {
       draft.update({ answer: currentAnswer });

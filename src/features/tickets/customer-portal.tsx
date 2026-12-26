@@ -3,6 +3,7 @@ import { DraftStrip } from "./draft-strip";
 import { LanguageMenuGroup } from "@/components/language-menu";
 import { ProjectSwitcher, useCurrentProject } from "@/components/project-controls";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Dialog } from "@/components/ui/dialog";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
@@ -13,6 +14,7 @@ import type { Id } from "@convex/_generated/dataModel";
 import { ChevronDown, ChevronRight, KeyRound, LogOut, PenLine, Plus, UserRound } from "lucide-react";
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useWorkspaceTicket } from "./adapter";
+import { useQuestionCopy } from "@/features/questions/question-copy";
 import { StatusPreference } from "@/features/questions/status-preference";
 import { CustomerHome } from "./customer-home";
 import { CustomerTicketDialog, preloadCustomerTicket } from "./customer-ticket-dialog";
@@ -42,6 +44,8 @@ export function CustomerPortal({ viewer, onLogout }: {
   }, [requestedProject, selectWorkspaceProject, ticket]);
   const { projects, current: project, select: selectProject } = useCurrentProject(navigation.project, canonicalizeProject);
   const composer = useComposer(project, onLogout);
+  const { ask, prompt } = useConfirm();
+  const words = useQuestionCopy();
   const { root: toolsMenuRoot, setTrigger: setToolsMenuTrigger, run: runToolsMenu } = useMenuAction();
   const projectId = project?._id;
   const matchesProject = Boolean(project && (!navigation.project || navigation.project === project.key));
@@ -92,6 +96,11 @@ export function CustomerPortal({ viewer, onLogout }: {
     openTicket(id);
     setReplyTo(id);
   }
+  const signOut = async () => {
+    const { unsentReplies } = await import("./saved-replies");
+    if (unsentReplies(viewer.customerId).size && !await ask({ title: words.unsentTitle, description: words.unsentHint, confirmLabel: t("signOut") })) return;
+    await composer.signOut();
+  };
   const foreignDraft = composer.foreignDraft;
   const composerLabel = foreignDraft
     ? (language === "th" ? "ทำฉบับร่างต่อ" : "Continue draft")
@@ -141,7 +150,7 @@ export function CustomerPortal({ viewer, onLogout }: {
             <DropdownMenuSeparator />
             <LanguageMenuGroup />
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => runToolsMenu(() => { void composer.signOut(); })}><LogOut aria-hidden="true" />{t("signOut")}</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => runToolsMenu(() => { void signOut(); })}><LogOut aria-hidden="true" />{t("signOut")}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -177,6 +186,7 @@ export function CustomerPortal({ viewer, onLogout }: {
             <PageViewer key={navigation.page} ticket={selected} staff={false} pageId={navigation.page as Id<"ticketPages">} step={navigation.step} onNewIssue={composer.show} onOpenAsk={askId => navigation.openAsk(selected._id, askId)} onClose={navigation.closePage} />
           </Suspense>}
           onOpenAsk={askId => { if (selectedId) navigation.openAsk(selectedId, askId); }}
+          onOpenNext={(id, askId) => askId ? navigation.openAsk(id, askId, { replace: true }) : navigation.openTicket(id)}
           focusReply={Boolean(selectedId) && replyTo === selectedId} onReplyFocused={() => setReplyTo(undefined)} />
     </div>
     <Dialog open={composer.open} mobileFullScreen dismissible={composer.closable} initialFocus={() => document.querySelector<HTMLElement>("[data-composer-step-heading]") ?? document.getElementById("customer-ticket-title")} onOpenChange={composer.setOpen}
@@ -185,7 +195,7 @@ export function CustomerPortal({ viewer, onLogout }: {
       {composer.project ? <CustomerTicketWizard key={composer.project._id} draftOwner={composer.owner!}
         active={composer.open} onDiscard={composer.discard} onSubmitted={id => submitted.current(id, composer.project)} /> : null}
     </Dialog>
-    {composer.prompt}
+    {composer.prompt}{prompt}
   </main>;
 }
 

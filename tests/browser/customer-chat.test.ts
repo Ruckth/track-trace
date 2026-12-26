@@ -5,8 +5,9 @@ import type { Locator, Page } from "playwright";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { chatCopy } from "../../src/features/tickets/chat/chat-copy";
+import { questionCopy } from "../../src/features/questions/question-copy";
 import { expectAccessible } from "./a11y";
-import { baseURL, convex, copy, open, seed, suiteBrowser, workflowTest as test } from "./harness";
+import { answer, baseURL, convex, copy, open, seed, suiteBrowser, workflowTest as test } from "./harness";
 import { formatBoxes, filledBoxes } from "./plain-app";
 import { touchBoxes } from "./touch";
 
@@ -267,6 +268,71 @@ test("customer: what is read stays where it is while the keyboard opens, message
     await press(page, chatCopy.en.newMessages(2)).tap();
     await page.waitForFunction(() => document.querySelector('[data-slot="chat-scroll"]')!.scrollTop === 0);
     await press(page, names.newest).waitFor({ state: "hidden" });
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: older messages still load after new ones came in while the chat was open", async () => {
+  const id = await makeIssue("Growing");
+  for (let n = 1; n <= 12; n++) await say(staff(), id, `Message ${n}.`);
+  const { context, page, errors } = await openChat("customer", id, phone);
+  try {
+    for (let n = 13; n <= 15; n++) await say(staff(), id, `Message ${n}.`);
+    await page.getByText("Message 15.", { exact: true }).waitFor();
+    await chat(page).evaluate(element => { element.scrollTop = -element.scrollHeight; });
+    await page.getByText("Message 1.", { exact: true }).waitFor();
+    assert.equal(await page.locator("[data-message-id]").count(), 15);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: after an answer one button goes to the next issue that waits, and Back to the list", async () => {
+  const ask = async (name: string) => {
+    const id = await makeIssue(name);
+    await convex.mutation(api.conversations.send, { token: staff(), id, body: `${name}: which printer is it?`, requestId: crypto.randomUUID(), requestReply: true, expectedVersion: (await convex.query(api.tickets.getTicket, { token: staff(), id }))!.version });
+    return id;
+  };
+  await ask("Later");
+  const id = await ask("Answered");
+  const { context, page, errors } = await open(await browsers.get(), "customer", "en", undefined, phone);
+  try {
+    await page.goto(`${baseURL}/customer?project=POS`);
+    await page.locator(`button[data-ticket-id="${id}"]`).click();
+    const box = page.getByLabel(copy("en", "replyLabel"), { exact: true }), next = page.locator('[data-slot="next-issue"] button');
+    await box.fill("The one at the counter");
+    assert.equal(await next.count(), 0);
+    await page.getByRole("button", { name: copy("en", "sendReply"), exact: true }).tap();
+    // It needs room, so it waits until the keyboard is closed.
+    await box.blur();
+    await next.waitFor();
+    assert.match(await next.innerText(), /^Next: /);
+    await next.tap();
+    await page.waitForURL(url => url.searchParams.has("ticket") && url.searchParams.get("ticket") !== id);
+    await page.goBack();
+    await page.waitForURL(url => !url.searchParams.has("ticket"));
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: signing out asks first while words are not sent, and staying keeps them", async () => {
+  const id = await makeIssue("Leaving");
+  await say(staff(), id, "Hello");
+  const { context, page, errors } = await openChat("customer", id);
+  try {
+    const box = page.getByLabel(copy("en", "replyLabel"), { exact: true });
+    const kept = () => page.evaluate(() => Object.keys(sessionStorage).filter(name => name.startsWith("track-ease.replies.")).length);
+    const signOut = async () => {
+      await page.getByRole("button", { name: copy("en", "customerQueueMore"), exact: true }).click();
+      await page.getByRole("menuitem", { name: copy("en", "signOut"), exact: true }).click();
+    };
+    await box.fill("Half a sentence");
+    await signOut();
+    await answer(page, questionCopy.en.unsentTitle, "cancel");
+    assert.deepEqual([await box.inputValue(), await kept()], ["Half a sentence", 1]);
+    await signOut();
+    await answer(page, questionCopy.en.unsentTitle, "confirm");
+    await page.waitForURL(url => url.pathname.includes("login"));
+    assert.equal(await kept(), 0);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

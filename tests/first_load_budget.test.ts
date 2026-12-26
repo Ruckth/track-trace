@@ -16,7 +16,8 @@ const FIRST_SCRIPT_BYTES = 114_300;
 const SIGN_IN_BYTES = 243_300;
 // Its rows ask for what they open before the tap (adapters/open-early.ts) and fold fixed issues with Disclosure.
 // It also chooses between the list and a monthly report, which loads on its own.
-const CUSTOMER_WORKSPACE_BYTES = 77_200;
+// Messages that were on their way before a reload go on from here, and signing out asks about unsent words (+0.3 KB).
+const CUSTOMER_WORKSPACE_BYTES = 77_600;
 const STAFF_WORKSPACE_BYTES = 110_500;
 // What a customer's first issue adds to the list: the chat and everything around it.
 // The two sides, days, folding, links, progress lines and sliding are part of the first thing it shows (+2.7 KB).

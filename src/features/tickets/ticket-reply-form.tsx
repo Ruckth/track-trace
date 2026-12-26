@@ -33,7 +33,7 @@ import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { MAX_TICKET_REPLY_LINK_LENGTH, normalizeTicketReplyUrl } from "../../../shared/ticket-reply-link";
 import { useDraftAdapter, useTicketCapabilities } from "./adapter";
-import type { useConversation, TicketMessage as Message } from "./adapters/conversation";
+import type { SendArgs, TicketMessage as Message } from "./adapters/conversation";
 import { useConversationPages } from "./adapters/pages";
 import { useChatCopy } from "./chat/chat-copy";
 import { FilesNote, type FilesTaken } from "./chat/files-note";
@@ -62,7 +62,7 @@ const MANY_LINES = 3;
 /** A press on a button beside the words leaves the focus in them, so the keyboard of a phone stays open. */
 const keepKeyboard = { onMouseDown: (event: MouseEvent) => event.preventDefault() };
 
-export function TicketReplyForm({ draft, state, ticket, role, writable, divided, textarea, send, needsAnswer, currentAnswer, question, bigger = false, onBigger, notFixed = false, onAnswer }: {
+export function TicketReplyForm({ draft, state, ticket, role, writable, divided, textarea, send, post, needsAnswer, currentAnswer, question, bigger = false, onBigger, notFixed = false, onAnswer }: {
   /** A line above, when something stands over the form. */
   divided: boolean;
   /** Customers only: the box takes the place of the messages. */
@@ -70,7 +70,9 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   /** They just said it is not fixed yet, so the next words are about how it is now. */
   notFixed?: boolean;
   needsAnswer: boolean; currentAnswer?: TicketAnswer; question?: QuotedTicketMessage | null; onAnswer: () => void; draft: TicketReplyDraft; state: DraftSnapshot; ticket: Ticket; role: Message["role"]; writable: boolean;
-  textarea: RefObject<HTMLTextAreaElement | null>; send: (args: Parameters<ReturnType<typeof useConversation>["send"]>[0]) => Promise<void>;
+  textarea: RefObject<HTMLTextAreaElement | null>; send: (args: SendArgs) => Promise<void>;
+  /** Customers only: words without files go into the chat at once, and the box is free for the next ones. Resolves with whether they arrived. */
+  post?: (args: SendArgs) => Promise<boolean>;
 }) {
   const { t, language, formatDate } = useI18n();
   const { createUploadIntent, cancelUploadIntent } = useDraftAdapter();
@@ -102,8 +104,6 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   const busy = isDraftSubmitting(state);
   const sendAt = useSyncExternalStore(draft.subscribe, draft.getSendAt);
   const locked = busy || state.retryLocked || sendAt !== undefined;
-  // Words without files already stand in the thread. They come back here when sending fails.
-  const shownAbove = role === "customer" && state.stage === "saving" && !state.items.length;
   // A held reply goes with the Ticket as it is then, and may go after this form has closed.
   const latest = useRef(ticket);
   const open = useRef(false);
@@ -164,10 +164,29 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     if (!canSubmit || busy || !hasReply || tooLong || linkField !== undefined || pickingPage || pickingEvidence) return;
     setSent(undefined);
     const selectedAnswer = answer === undefined ? currentAnswer : answer ?? undefined;
+    if (post && !state.items.length && !state.retryLocked) {
+      const words = post(argsFor(state.description, owner.getSnapshot().idempotencyKey, selectedAnswer));
+      owner.discard();
+      draft.clear();
+      setTaken(undefined);
+      void words.then(arrived => { if (arrived && open.current) setSent("replySent"); });
+      return;
+    }
     const boundAnswer = state.retryLocked ? submittedAnswer : selectedAnswer;
     if (!state.retryLocked) draft.update({ submittedAnswer: boundAnswer });
     // A customer reads a staff reply at once, so it waits a moment first. A retry has waited already.
     draft.send(() => deliver(boundAnswer), role === "staff" && !state.retryLocked);
+  }
+
+  function argsFor(text: string, requestId: string, boundAnswer?: TicketAnswer): SendArgs {
+    const [first, ...rest] = splitReply(text);
+    return {
+      id: ticket._id, expectedVersion: boundAnswer?.version ?? latest.current.version, body: first?.body ?? "", more: rest.length ? rest.map(part => part.body) : undefined, requestId,
+      inReplyTo: replyTo?._id, requestReply: role === "staff" ? requestReply : undefined, link,
+      answeringRequest: role === "customer" ? Boolean(boundAnswer) : undefined,
+      answerRequest: boundAnswer?.request,
+      ...(evidence ? { evidence } : {}),
+    };
   }
 
   async function deliver(boundAnswer?: TicketAnswer): Promise<Delivery> {
@@ -182,15 +201,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
         // A retry keeps the draft's requestId, so the question is asked once.
         if (yesNo) { moved = (await sendYesNo({ ticketId: ticket._id, prompt: description, requestId })).moved; return; }
         const { version, status } = latest.current;
-        const [first, ...rest] = splitReply(description);
-        await send({
-          id: ticket._id, expectedVersion: boundAnswer?.version ?? version, body: first?.body ?? "", more: rest.length ? rest.map(part => part.body) : undefined, requestId,
-          inReplyTo: replyTo?._id, requestReply: role === "staff" ? requestReply : undefined, link,
-          answeringRequest: role === "customer" ? Boolean(boundAnswer) : undefined,
-          answerRequest: boundAnswer?.request,
-          ...(evidence ? { evidence } : {}),
-          ...(media.length ? { media, uploadIntentId, uploadIntentSecret } : {}),
-        });
+        await send({ ...argsFor(description, requestId, boundAnswer), ...(media.length ? { media, uploadIntentId, uploadIntentSecret } : {}) });
         // Only a question or files check the version, and each moves it on by one.
         if (!retry && (requestReply || media.length)) moved = { from: version, to: version + Number(requestReply && status !== "waiting") + Number(media.length > 0) };
       },
@@ -243,7 +254,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   }
   const placeholder = yesNo ? staffCopy.yesNoPlaceholder : notFixed ? copy.howIsItNow : needsAnswer && question ? copy.writeAnswer : t(needsAnswer ? "threadWriteUpdate" : "threadWriteReply");
   const message = <Textarea grow={!bigger} id={messageId} ref={textarea} className={cn("min-w-0", !customer && "sm:col-span-2", customer && "rounded-[1.375rem] px-3.5", manyLines && onBigger && "pe-11", bigger && "h-full resize-none rounded-xl")} placeholder={placeholder} readOnly={!canEdit} onKeyDown={onKeyDown}
-    value={shownAbove ? "" : state.description} onChange={event => {
+    value={state.description} onChange={event => {
       owner.setDescription(event.target.value);
       // An emptied box is a new start.
       if (!event.target.value && lostFiles) draft.update({ lostFiles: undefined });
@@ -387,7 +398,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     </Dialog>}
     {taken && <FilesNote key={taken.nonce} taken={taken} />}
     {lostFiles && !state.items.length && <p className="px-1 text-xs text-muted-foreground">{copy.photosLost(lostFiles)}</p>}
-    <ReplyCountLine count={shownAbove ? undefined : count} />
+    <ReplyCountLine count={count} />
     {/* Without a question to read, say what the team wants. */}
     {customer && needsAnswer && !question && (question === null || !ticket.latestReply?.awaitingCustomer) && <p className="px-1 text-sm">{t("threadTeamWaits")}</p>}
     {/* In the bigger box the words have the whole width, and the buttons stand below them. */}

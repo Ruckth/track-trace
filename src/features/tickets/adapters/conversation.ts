@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { OptimisticLocalStore } from "convex/browser";
-import type { FunctionArgs } from "convex/server";
-import { FIRST_MESSAGES, usePaginatedQuery } from "./early-pages";
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
+import { FIRST_MESSAGES, MOST_MESSAGES, usePaginatedQuery } from "./early-pages";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 
@@ -11,37 +11,49 @@ export const useSendMessage = () => useMutation(api.conversations.send);
 const SENDING = "sending:";
 /** A customer's own message that the server has not confirmed yet. */
 export const isSending = (message: { _id: string }) => message._id.startsWith(SENDING);
+/** The Send it came from. A long text makes several messages. */
+export const requestOf = (message: { _id: string }) => message._id.split(":")[1];
+
+export type SendArgs = FunctionArgs<typeof api.conversations.send>;
+type ServerMessage = FunctionReturnType<typeof api.conversations.page>["page"][number];
+export type MessageQuote = NonNullable<ServerMessage["quote"]>;
+export const quoteOf = ({ _id, role, body, link, media }: Pick<ServerMessage, "_id" | "role" | "body" | "link" | "media">): MessageQuote =>
+  ({ id: _id, role, body, ...(link ? { link } : {}), ...(media.length ? { hasMedia: true } : {}) });
+
+/** The messages one Send makes, oldest first, before the server has them. */
+export function messagesOf(sent: SendArgs, at: number, quote?: MessageQuote): ServerMessage[] {
+  return [sent.body, ...sent.more ?? []].map((body, index) => ({
+    _id: `${SENDING}${sent.requestId}${index ? `:${index + 1}` : ""}` as Id<"ticketMessages">, _creationTime: at, role: "customer", body: body.trim(), media: [],
+    ...(!index && quote ? { inReplyTo: quote.id, quote } : {}),
+    ...(!index && sent.link?.kind === "external" ? { link: sent.link } : {}),
+  }));
+}
 
 /**
  * Shows a customer's message in the thread while it is still on its way. Convex
  * swaps it for the saved one in the same moment, and takes it back when sending
- * fails: the words are still in the reply box then. Files are uploaded first and
- * have a progress bar of their own.
+ * fails. Files are uploaded first and have a progress bar of their own.
  */
-export function showSending(store: Pick<OptimisticLocalStore, "getAllQueries" | "setQuery">, sent: FunctionArgs<typeof api.conversations.send>) {
+export function showSending(store: Pick<OptimisticLocalStore, "getAllQueries" | "setQuery">, sent: SendArgs) {
   if (sent.media?.length) return;
   const pages = store.getAllQueries(api.conversations.page).filter(({ args, value }) => args.id === sent.id && value);
   const quoted = sent.inReplyTo ? pages.flatMap(({ value }) => value!.page).find(message => message._id === sent.inReplyTo) : undefined;
   for (const { args, value } of pages) {
     if (args.paginationOpts.cursor !== null || !value) continue;
-    const at = Date.now();
     // Newest first, as the server gives them.
-    const rest = (sent.more ?? []).map((body, index) => ({
-      _id: `${SENDING}${sent.requestId}:${index + 2}` as Id<"ticketMessages">, _creationTime: at, role: "customer" as const, body: body.trim(), media: [],
-    })).reverse();
-    store.setQuery(api.conversations.page, args, { ...value, page: [...rest, {
-      _id: (SENDING + sent.requestId) as Id<"ticketMessages">, _creationTime: at, role: "customer", body: sent.body.trim(), media: [],
-      ...(quoted ? { inReplyTo: quoted._id, quote: { id: quoted._id, role: quoted.role, body: quoted.body, ...(quoted.link ? { link: quoted.link } : {}), ...(quoted.media.length ? { hasMedia: true } : {}) } } : {}),
-      ...(sent.link?.kind === "external" ? { link: sent.link } : {}),
-    }, ...value.page] });
+    store.setQuery(api.conversations.page, args, { ...value, page: [...messagesOf(sent, Date.now(), quoted && quoteOf(quoted)).reverse(), ...value.page] });
   }
 }
 
-export function useConversation(id: Id<"tickets">, role: "staff" | "customer") {
-  const messages = usePaginatedQuery(api.conversations.page, { id }, { initialNumItems: FIRST_MESSAGES });
-  const plain = useSendMessage();
-  const send = useMemo(() => role === "customer" ? plain.withOptimisticUpdate(showSending) : plain, [plain, role]);
-  return { messages, send };
+/** Sends a customer's words, and shows them meanwhile. */
+export function useSendWords() {
+  const send = useSendMessage();
+  return useMemo(() => send.withOptimisticUpdate(showSending), [send]);
+}
+
+export function useConversation(id: Id<"tickets">) {
+  const messages = usePaginatedQuery(api.conversations.page, { id }, { initialNumItems: FIRST_MESSAGES, mostItems: MOST_MESSAGES });
+  return { messages, send: useSendMessage() };
 }
 
 /** Status changes to show between the messages. Asked for together with the first of them. */

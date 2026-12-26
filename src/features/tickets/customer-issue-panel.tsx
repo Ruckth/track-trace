@@ -28,6 +28,8 @@ export type CustomerIssueProps = {
   onOpenSection: (section: DetailSection) => void; onCloseSection: () => void;
   /** Opens a question set over this issue. */
   onOpenAsk?: (askId: string) => void;
+  /** After an answer: the next issue that waits, at its question when it has one. */
+  onOpenNext?: (ticketId: Id<"tickets">, askId?: string) => void;
   /** Opened to write the reply the team asked for. */
   focusReply?: boolean; onReplyFocused?: () => void;
   /** Opens a template page over this issue. */
