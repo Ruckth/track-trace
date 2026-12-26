@@ -5,7 +5,7 @@ import { admittedLineProject, currentAssistantOptIn } from "./line";
 import { answersByItself } from "./line_mode";
 import { currentLineLifecycle } from "./line_ai_review";
 import { readLineAiConnection } from "./line_ai_settings";
-import { kind, lineAiFileType } from "../line_schema";
+import { kind, lineAiFileType, tagSpans } from "../line_schema";
 import { retentionHeld } from "../../shared/pilot-settings";
 import { sealLineSecret } from "../line_crypto";
 
@@ -37,6 +37,8 @@ export const lineAiInboundEvent = v.union(
     eventType: v.literal("text"),
     senderDigest: v.string(),
     text: v.string(),
+    // Where `text` tags somebody else.
+    tags: v.optional(tagSpans),
     // Kept only where the bot answers by itself. `quoted`: the message of the bot it replies to.
     replyToken: v.optional(v.string()), senderCipher: v.optional(v.string()), quoted: v.optional(v.string()),
   }),
@@ -65,6 +67,7 @@ export type ExtractedLineAiEvent =
     messageId: string;
     senderUserId: string;
     text: string;
+    tags?: MentionSpan[];
   }
   | {
     eventType: "file";
@@ -146,18 +149,18 @@ export async function opaqueLineSenderDigest(
 
 type MentionSpan = { start: number; end: number };
 
-export function parseSelfMentions(mention: unknown, textLength: number): { hasSelf: boolean; spans: MentionSpan[] } {
-  if (!mention || typeof mention !== "object") return { hasSelf: false, spans: [] };
+function mentionSpans(mention: unknown, textLength: number, self: boolean): { found: boolean; spans: MentionSpan[] } {
+  if (!mention || typeof mention !== "object") return { found: false, spans: [] };
   const mentionees = (mention as Record<string, unknown>).mentionees;
-  if (!Array.isArray(mentionees)) return { hasSelf: false, spans: [] };
-  let hasSelf = false;
+  if (!Array.isArray(mentionees)) return { found: false, spans: [] };
+  let found = false;
   const spans: MentionSpan[] = [];
   for (const item of mentionees) {
     if (!item || typeof item !== "object") continue;
     const fields = item as Record<string, unknown>;
-    if (fields.isSelf !== true) continue;
+    if ((fields.isSelf === true) !== self) continue;
     if (fields.type !== undefined && fields.type !== "user") continue;
-    hasSelf = true;
+    found = true;
     const index = fields.index;
     const length = fields.length;
     if (typeof index === "number" && Number.isSafeInteger(index) && index >= 0
@@ -166,34 +169,63 @@ export function parseSelfMentions(mention: unknown, textLength: number): { hasSe
       spans.push({ start: index, end: index + length });
     }
   }
-  return { hasSelf, spans };
+  return { found, spans };
 }
 
-export function normalizeTriggerText(rawText: string, spans: MentionSpan[]): string {
-  const bounded = rawText.length > LINE_AI_MAX_RAW_TEXT_LENGTH
-    ? rawText.slice(0, LINE_AI_MAX_RAW_TEXT_LENGTH) : rawText;
-  let stripped = bounded;
-  if (spans.length > 0) {
-    const sorted = spans
-      .filter(span => span.end <= bounded.length)
-      .sort((a, b) => a.start - b.start);
-    let cursor = 0;
-    let out = "";
-    for (const span of sorted) {
-      if (span.start > cursor) out += bounded.slice(cursor, span.start);
-      if (span.end > cursor) cursor = span.end;
-    }
-    out += bounded.slice(cursor);
-    stripped = out;
+export function parseSelfMentions(mention: unknown, textLength: number): { hasSelf: boolean; spans: MentionSpan[] } {
+  const { found, spans } = mentionSpans(mention, textLength, true);
+  return { hasSelf: found, spans };
+}
+
+/** Marks around another person's tag while the text around it is tidied. */
+// eslint-disable-next-line no-control-regex
+const MARKS = /[\u0001\u0002]/g;
+
+/** `others` are kept in the words, and `tags` says where they ended up. */
+function tidyText(rawText: string, spans: MentionSpan[], others: MentionSpan[] = []) {
+  const bounded = (rawText.length > LINE_AI_MAX_RAW_TEXT_LENGTH
+    ? rawText.slice(0, LINE_AI_MAX_RAW_TEXT_LENGTH) : rawText).replace(MARKS, " ");
+  const sorted = [...spans.map(span => ({ ...span, keep: false })), ...others.map(span => ({ ...span, keep: true }))]
+    .filter(span => span.end <= bounded.length)
+    .sort((a, b) => a.start - b.start);
+  let cursor = 0;
+  let out = "";
+  for (const span of sorted) {
+    if (span.start > cursor) out += bounded.slice(cursor, span.start);
+    if (span.keep && span.start >= cursor) out += `\u0001${bounded.slice(span.start, span.end)}\u0002`;
+    if (span.end > cursor) cursor = span.end;
   }
-  const normalized = stripped
+  out += bounded.slice(cursor);
+  const normalized = out
     .replace(/\r\n?/g, "\n")
     .replace(/[ \t]{2,}/g, " ")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n[ \t]+/g, "\n")
     .trim();
-  return normalized.slice(0, LINE_AI_MAX_TEXT_LENGTH);
+  let text = "", from = 0;
+  const tags: MentionSpan[] = [];
+  // eslint-disable-next-line no-control-regex
+  for (const part of normalized.split(/([\u0001\u0002])/)) {
+    if (part === "\u0001") from = text.length;
+    else if (part === "\u0002") tags.push({ start: from, end: text.length });
+    else text += part;
+  }
+  text = text.slice(0, LINE_AI_MAX_TEXT_LENGTH);
+  const kept = tags.filter(tag => tag.start < text.length).map(({ start, end }) => ({ start, end: Math.min(end, text.length) }));
+  return { text, ...(kept.length ? { tags: kept } : {}) };
 }
+
+export const normalizeTriggerText = (rawText: string, spans: MentionSpan[]) => tidyText(rawText, spans).text;
+
+/** The words of a message as they are kept: without the bot's own tag, and noting where others are tagged. */
+export function triggerWords(rawText: string, mention: unknown) {
+  const { hasSelf, spans } = parseSelfMentions(mention, rawText.length);
+  return { hasSelf, ...tidyText(rawText, spans, mentionSpans(mention, rawText.length, false).spans) };
+}
+
+/** The words as an AI gets them: a tag of somebody else is their name, which it has no use for. */
+export const maskTags = (text: string, tags: MentionSpan[] = []) =>
+  [...tags].sort((a, b) => b.start - a.start).reduce((words, { start, end }) => `${words.slice(0, start)}@…${words.slice(end)}`, text);
 
 /**
  * Pure parser for LINE assistant events (`message` text/file and `unsend`).
@@ -240,9 +272,8 @@ export function extractLineAiEvent(value: unknown): ExtractedLineAiEvent | undef
 
   if (msg.type === "text") {
     if (typeof msg.text !== "string") return;
-    const { hasSelf, spans } = parseSelfMentions(msg.mention, msg.text.length);
+    const { hasSelf, text, tags } = triggerWords(msg.text, msg.mention);
     if (chatKind !== "user" && !hasSelf) return;
-    const text = normalizeTriggerText(msg.text, spans);
     if (!text) return;
     return {
       eventType: "text",
@@ -253,6 +284,7 @@ export function extractLineAiEvent(value: unknown): ExtractedLineAiEvent | undef
       messageId: msg.id,
       senderUserId,
       text,
+      ...(tags ? { tags } : {}),
     };
   }
 
@@ -307,6 +339,7 @@ export async function trimLineAiEvents(botId: string, rawEvents: unknown[]): Pro
         messageId: extracted.messageId,
         senderDigest,
         text: extracted.text,
+        ...(extracted.tags ? { tags: extracted.tags } : {}),
         senderCipher: await sealLineSecret(extracted.senderUserId),
         ...(shortId(replyToken) ? { replyToken } : {}),
       });
@@ -490,6 +523,7 @@ async function handleTextEvent(
     webhookEventId: event.webhookEventId,
     messageId: event.messageId,
     text,
+    ...(event.tags ? { tags: event.tags } : {}),
     files: [],
     ...(itself || event.quoted ? { replyToken: event.replyToken, senderCipher: event.senderCipher, quoted: event.quoted } : {}),
     state: "pending" as const,

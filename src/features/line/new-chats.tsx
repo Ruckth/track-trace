@@ -20,6 +20,10 @@ export type AssistantState = {
   /** Its provider is connected and not paused. */
   ready: boolean;
   provider: string;
+  /** Why no message is read now, though a connection was made. */
+  stopped?: "paused" | "disconnected";
+  /** Why the answering model failed the connection test. */
+  answersError?: string;
   /** The connection is to a model that may answer chats by itself. */
   answers: boolean;
 };

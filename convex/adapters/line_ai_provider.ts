@@ -50,7 +50,7 @@ export const localLineAiFixtureKey = "local-line-ai-fixture-key";
 export const lineAiLimits = {
   textChars: 8_000, files: 2, fileBytes: 8 * 1024 * 1024, totalBytes: 8 * 1024 * 1024,
   // Thinking counts toward outputTokens, and an answer cut off there is refused.
-  responseBytes: 256 * 1024, timeoutMs: 45_000, choiceTimeoutMs: 20_000, outputTokens: 16_384,
+  responseBytes: 256 * 1024, timeoutMs: 45_000, choiceTimeoutMs: 15_000, outputTokens: 16_384,
   titleChars: MAX_TITLE_LENGTH, descriptionChars: 2_000, replyChars: 500, evidenceItems: 5, evidenceChars: 200,
 } as const;
 
@@ -405,7 +405,8 @@ export async function askLineChoice(connection: { model: LineChoiceModel; apiKey
     requireLocalFixtures();
     return checkLineChoice(JSON.stringify({
       intent: "report", ref: null, answerId: null, period: null, title: Array.from(input.text.replace(/\s+/g, " ")).slice(0, 60).join(""),
-      summary: null, points: [], sure: true,
+      // A message that ends with "?" is one the fixture is not sure of, to try what goes to staff.
+      summary: null, points: [], sure: !input.text.trim().endsWith("?"),
     }), input);
   }
   if (process.env.TICKET_LOCAL_PREVIEW === "true") fail("LINE_AI_PREVIEW_REQUIRES_FIXTURE");
@@ -425,8 +426,8 @@ export async function askLineChoice(connection: { model: LineChoiceModel; apiKey
 }
 
 /**
- * What the bot may do about one message. A choice that would write on a Ticket or erase the message is
- * asked for twice; when the answers differ, a person looks. Both fit in one lease and one reply token.
+ * What the bot may do about one message. A sure choice is asked for twice; when the answers differ, a
+ * person looks. Both fit in one lease and one reply token.
  */
 export async function chooseForLine(...asked: Parameters<typeof askLineChoice>): Promise<LineChoice> {
   const first = await askLineChoice(...asked);

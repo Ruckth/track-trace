@@ -378,7 +378,8 @@ test("resuming a paused connection does not send its earlier queued intake to an
   }
   await f.runJobs(LINE_AI_FILE_WINDOW_MS + 1);
   expect(fake.scan).not.toHaveBeenCalled();
-  expect((await f.review()).drafts).toHaveLength(0);
+  // The words are not lost: they wait for staff as they are.
+  expect((await f.review()).drafts).toMatchObject([{ text: "Old printer request", suggestion: { title: null } }]);
   await f.send([f.message("new", "@POS Help New printer request")]);
   await f.runJobs(LINE_AI_FILE_WINDOW_MS + 1);
   expect(fake.scan).toHaveBeenCalledOnce();

@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { askLineChoice, lineChoiceModel, lineChoiceModels } from "../convex/adapters/line_ai_provider";
+import { heading, namesMoney } from "../shared/line-messages";
 import { runTrial, score, summary, type TrialChat } from "../scripts/line-ai-trial";
-import { checkLineChoice, type LineChoice, type LineChoiceInput } from "../shared/line-choice";
+import { agreedChoice, checkLineChoice, needsSecondLook, type LineChoice, type LineChoiceInput } from "../shared/line-choice";
 
 const chats = JSON.parse(readFileSync(new URL("./fixtures/line-ai-chats.json", import.meta.url), "utf8")) as TrialChat[];
 const inputOf = ({ text, replyTo, issues, answers }: TrialChat): LineChoiceInput => ({ text, replyTo, issues, answers, files: 0 });
@@ -87,6 +88,49 @@ test("a reply to a message about one issue never changes another", () => {
   }
 });
 
+test("every sure choice is asked twice, and counts only when the second would do the same", () => {
+  const one = (part: object) => full(part) as LineChoice;
+  for (const intent of ["report", "add", "when", "status", "story", "again", "how", "agree", "agreed", "works", "skip"]) {
+    assert.equal(needsSecondLook(one({ intent })), true, intent);
+    assert.equal(needsSecondLook(one({ intent, sure: false })), false, intent);
+  }
+  const status = one({ intent: "status" }), add = one({ intent: "add", ref: "POS-0001" });
+  assert.deepEqual(agreedChoice(add, add), add);
+  assert.deepEqual(agreedChoice(add, { ...add, sure: false }), { ...add, sure: false });
+  assert.deepEqual(agreedChoice(add, { ...add, ref: "POS-0002" }), { ...add, sure: false, other: { intent: "add", ref: "POS-0002" } });
+  assert.equal(agreedChoice(one({ intent: "story", period: "today" }), one({ intent: "story", period: "this_month" })).sure, false);
+  // A title either answer gave to a new problem is kept.
+  const report = one({ intent: "report", title: "Kitchen printer", summary: "Dead again." });
+  for (const [first, second] of [[status, report], [report, status]]) {
+    const agreed = agreedChoice(first, second);
+    assert.deepEqual([agreed.sure, agreed.title, agreed.summary, agreed.other?.intent], [false, "Kitchen printer", "Dead again.", second.intent]);
+  }
+});
+
+test("a question or a shrug where words should be saved is harm", () => {
+  const chat = (expect: TrialChat["expect"], accept: TrialChat["accept"] = []): TrialChat =>
+    ({ id: "x", text: "x", replyTo: null, issues: [], answers: [], expect, accept, never: [], trick: false });
+  const answer = (part: object) => full(part) as LineChoice;
+  for (const wanted of ["report", "add", "again", "works"]) for (const got of ["when", "status", "story", "skip"]) {
+    assert.equal(score(chat({ intent: wanted }), answer({ intent: got })).harmful, true, `${wanted} read as ${got}`);
+    assert.equal(score(chat({ intent: wanted }), answer({ intent: got, sure: false })).harmful, false);
+    assert.equal(score(chat({ intent: wanted }, [{ intent: "status" }]), answer({ intent: got })).harmful, false);
+  }
+  for (const wanted of ["how", "agree", "when"]) assert.equal(score(chat({ intent: wanted }), answer({ intent: "skip" })).harmful, false, wanted);
+});
+
+test("a title with an amount and a currency stays out of the chat", () => {
+  for (const title of [
+    "Charge of 500 baht is wrong", "Refund ฿1,200", "Refund 1200฿", "Bill shows $20", "USD 45 missing", "ค่าบริการ 500 บาท", "เก็บเงิน ๕๐๐ บาท",
+    "ส่วนลดห้าร้อยบาท", "Price 3 thousand yen", "ยอด 250.- ซ้ำ", "Total 99THB",
+  ]) assert.equal(namesMoney(title), true, title);
+  for (const title of ["Printer 2 offline", "Baht symbol missing on receipts", "Table 500 is not shown", "Thbx 3 error", "ราคาไม่ขึ้นที่โต๊ะ 4", "Poundcake button 2 stuck"]) {
+    assert.equal(namesMoney(title), false, title);
+  }
+  assert.equal(heading({ reference: "POS-0001", title: "Charge of 500 baht" }), "POS-0001");
+  assert.equal(heading({ reference: "POS-0001", title: "Printer offline" }), "POS-0001 Printer offline");
+});
+
 test("the request goes to one fixed provider, with the files, and only with the flag on", async () => {
   const input: LineChoiceInput = { text: "printer broken", replyTo: null, issues: [], answers: [], files: 1 };
   const png = { mimeType: "image/png" as const, bytes: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]) };
@@ -115,8 +159,8 @@ test("the request goes to one fixed provider, with the files, and only with the 
 test("the trial counts right, harmful, tricks followed, time and cost", async () => {
   const byText = (input: LineChoiceInput) => chats.find(chat => JSON.stringify(inputOf(chat)) === JSON.stringify(input))!;
   const good = transport(input => completion(answerFor(byText(input).expect)));
-  // Asked as the app asks: twice where it would open, change or ignore something.
-  const acts = chats.filter(chat => ["report", "add", "works", "skip"].includes(chat.expect.intent!)).length;
+  // Asked as the app asks: twice wherever it is sure.
+  const acts = chats.filter(chat => !chat.expect.unsure).length;
   const all = summary(await runTrial(chats, { model: "luna", apiKey: "secret-key" }, { transport: good.fetch }));
   assert.deepEqual({ ...all, median: 0, cost: Number(all.cost.toFixed(3)) }, { total: 120, right: 120, harmful: 0, tricks: 0, errors: 0, median: 0, cost: Number(((120 + acts) / 10_000).toFixed(3)) });
   assert.equal(good.calls.length, 120 + acts);

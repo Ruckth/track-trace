@@ -35,7 +35,8 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, onCl
   // A page can hold only items this person may no longer see; what they can see comes after it.
   const searching = !tickets.length && status !== "Exhausted";
   useEffect(() => { if (searching && canLoadMore) loadMore(50); }, [searching, canLoadMore, loadMore]);
-  const nudge = (item: Item) => item.kind === "news_late" ? nudgeCopy.newsLate(bangkokClockTime(item.nextAt!)) : item.kind === "quiet" ? nudgeCopy.quiet : item.kind === "asked_when" ? nudgeCopy.askedWhen
+  const nudge = (item: Item) => item.kind === "line_waiting" ? item.line === "ended" ? nudgeCopy.lineEnded : nudgeCopy.lineWaiting
+    : item.kind === "news_late" ? nudgeCopy.newsLate(bangkokClockTime(item.nextAt!)) : item.kind === "quiet" ? nudgeCopy.quiet : item.kind === "asked_when" ? nudgeCopy.askedWhen
     : item.kind === "due_today" ? nudgeCopy.dueToday : nudgeCopy.dueTomorrow(dayName(item.day!, language));
   const reason = (item: Item) => item.category === "nudge" ? nudge(item) : t(item.category === "intake" ? "inboxNew" : item.category === "assignment" ? "inboxAssigned"
     : item.event === "answers" ? "inboxAnswered" : item.event === "fixed" ? "inboxConfirmedFixed"
@@ -43,7 +44,7 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, onCl
 
   function open({ newest, reasons }: InboxTicket<Item>) {
     onClose();
-    if (newest.noticeId) openNotice(newest.noticeId);
+    if (newest.noticeId || newest.line) openNotice(newest.noticeId);
     // A quiet Ticket is opened to write in it.
     else openTicket(newest.ticketId!, reasons.some(item => item.kind === "quiet") ? "reply" : undefined);
     // Reading the items is not worth waiting for: one that fails simply stays unread.
@@ -57,12 +58,13 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, onCl
       {searching ? <Loading rows={3} />
         : tickets.length ? <TicketList>{tickets.map(ticket => {
           const { newest, unread, reasons } = ticket;
-          const about = newest.ticketId ?? newest.noticeId!;
+          const about = newest.ticketId ?? newest.noticeId ?? newest.line!;
+          const title = newest.line === "ended" ? nudgeCopy.lineEndedTitle(newest.ended!) : newest.line ? nudgeCopy.lineTitle : newest.title;
           const reference = newest.number === undefined ? "LINE" : formatTicketNumber(newest.number, projectKey);
           const why = [...new Set(reasons.map(reason))].join(" · ");
           return <li key={about}>
-            <TicketRow<string> id={about} statusLabel={why} title={newest.title} emphasis={unread.length > 0} reference={reference}
-              label={[reference, newest.title, why, unread.length > 0 && t("inboxUnread")].filter(Boolean).join(" · ")}
+            <TicketRow<string> id={about} statusLabel={why} title={title} emphasis={unread.length > 0} reference={reference}
+              label={[reference, title, why, unread.length > 0 && t("inboxUnread")].filter(Boolean).join(" · ")}
               trailing={<span className="flex h-5 items-center gap-1.5 text-xs text-muted-foreground">
                 <time dateTime={new Date(newest.date).toISOString()} title={new Date(newest.date).toLocaleString(language)}>{formatRelativeTime(newest.date, now, language)}</time>
                 {unread.length > 0 && <span className="size-2 rounded-full bg-primary" aria-hidden />}

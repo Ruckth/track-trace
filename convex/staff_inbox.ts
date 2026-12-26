@@ -15,8 +15,8 @@ async function recipient(ctx: RoutingDb, session: Doc<"sessionAdmissions">) {
 
 const projectArgs = { projectId: v.id("projects") };
 
-/** What an inbox row is about: a Ticket, or a notice whose next news is late. */
-type About = { title: string; ticketId?: Id<"tickets">; number?: number; noticeId?: Id<"lineNotices">; nextAt?: number };
+/** What an inbox row is about: a Ticket, a notice whose next news is late, or the LINE suggestions. */
+type About = { title: string; ticketId?: Id<"tickets">; number?: number; noticeId?: Id<"lineNotices">; nextAt?: number; line?: "waiting" | "ended"; ended?: number };
 
 export const page = staffQuery({
   name: "staff_inbox:page", args: { ...projectArgs, paginationOpts: paginationOptsValidator },
@@ -34,6 +34,7 @@ export const page = staffQuery({
       const found = await visible(item);
       if (!found) return null;
       const about: About = "ticketNumber" in found ? { ticketId: found._id, number: found.ticketNumber, title: found.title }
+        : "lineSuggestions" in found ? { title: "", line: found.lineSuggestions, ...(item.ended === undefined ? {} : { ended: item.ended }) }
         // The first words of the notice. They are erased long before the row.
         : { noticeId: found._id, title: (found.textTh ?? found.textEn)?.slice(0, 80) ?? "LINE", nextAt: found.nextAt };
       return { id: item._id, ...about,
@@ -82,7 +83,7 @@ const UNREAD_CAP = 10;
 /** Items hidden by a later reassignment stay unread, so older visible ones can sit behind many of them. */
 const UNREAD_SCAN = 200;
 
-/** Rows of the inbox with an unread item the reader can still see, one for each Ticket or notice, counted up to 10. */
+/** Rows of the inbox with an unread item the reader can still see, one for each thing it is about, counted up to 10. */
 export const unreadCount = staffQuery({
   name: "staff_inbox:unreadCount", args: projectArgs,
   handler: async (ctx, args) => {
@@ -93,7 +94,7 @@ export const unreadCount = staffQuery({
     let scanned = 0;
     for await (const item of ctx.db.query("staffInbox").withIndex("by_recipient_read", q =>
       q.eq("projectId", args.projectId).eq("staffId", staffId).eq("readAt", undefined)).order("desc")) {
-      const about = item.ticketId ?? item.noticeId ?? item._id;
+      const about = item.ticketId ?? item.noticeId ?? (item.kind !== "line_waiting" ? item._id : item.ended === undefined ? "waiting" : "ended");
       if (!rows.has(about) && await visible(item)) rows.add(about);
       if (rows.size === UNREAD_CAP || ++scanned === UNREAD_SCAN) break;
     }

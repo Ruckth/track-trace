@@ -1,5 +1,6 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
+import { tagSpans } from "./line_schema";
 
 const enrollment = { chatId: v.id("lineChats"), joinedAt: v.number() };
 
@@ -54,6 +55,8 @@ export const lineNewsTables = {
     story: v.optional(v.string()),
     // The message replied to. `words` are erased once they are acted on; `messageId` is theirs.
     quoted: v.optional(v.string()), words: v.optional(v.string()), messageId: v.optional(v.string()),
+    // Where `words` tag somebody else.
+    tags: v.optional(tagSpans),
     // This message was withdrawn.
     unsent: v.optional(v.string()),
     // Somebody asked when it is ready: a Ticket reference, or "" for every open one.

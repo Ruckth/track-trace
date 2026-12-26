@@ -15,10 +15,11 @@ import { agreementView, currentAgreement } from "./agreements";
 import { confirmFixed } from "./asks";
 import { lastClose } from "./closings";
 import { issueOf, queueDelivery, statusEvent } from "./line_compose";
-import { draftForStaff, understood } from "./line_pass";
 import { lineSession } from "./line_people";
 import { sentAbout } from "./line_sent";
 import { chatTickets } from "./line_story";
+import { passToStaff, understood, type Passed } from "./line_suggestions";
+import { maskTags } from "./line_ai_intake";
 import {
   addWords, catchUp, chatOwner, hold, issueNamed, keepReply, note, openChatIssue, openInChat, repliedIssue, saidEnough, whatHappened,
   whatIsOpen, whenIsItReady, type CannotOpen, type Said, type Talking,
@@ -66,16 +67,16 @@ export async function choiceInput(ctx: MutationCtx, row: Intake, chat: Doc<"line
   const about = row.quoted === undefined ? undefined : await sentAbout(ctx, chat, row.quoted);
   if (about?.rows.length === 1 && about.seen.length === 1) {
     const ticket = about.seen[0], { reference } = issueOf(ticket);
-    let issue = issues.find(item => item.ref === reference);
-    if (!issue) {
+    if (!issues.some(item => item.ref === reference)) {
       // Past the twenty. The one replied to matters more than the last of them.
-      issue = ticket.status !== "done" ? listed(ticket, { status: customerTicketState(ticket) === "your_turn" ? "your_turn" : "open" })
+      const issue = ticket.status !== "done" ? listed(ticket, { status: customerTicketState(ticket) === "your_turn" ? "your_turn" : "open" })
         : (await fixedOne(ticket))?.issue;
       if (issue) issues.splice(lineChoiceLimits.issues - 1, 1, issue);
     }
-    replyTo = issue?.ref ?? null;
+    // Named also when it is not listed, fixed too long ago: writing on another one is then unsure.
+    replyTo = reference;
   }
-  return { text: row.text, replyTo, issues, answers: [], files: row.files.length };
+  return { text: maskTags(row.text, row.tags), replyTo, issues, answers: [], files: row.files.length };
 }
 
 async function say(ctx: MutationCtx, talking: Talking, row: Intake, said: Said) {
@@ -111,6 +112,8 @@ async function onIssue(
   const owner = await chatOwner(ctx, chat);
   if (!owner) return "LINE_AI_ACT_NO_OWNER";
   if (ticket.ownerCustomerId !== owner._id) return "LINE_AI_ACT_PERSON";
+  // "It works" was said of the Ticket as it was when the AI was asked, as with a tap on an old button.
+  if (intent === "works" && ((await statusEvent(ctx, ticket._id))?._creationTime ?? 0) >= row.askedAt!) return "LINE_AI_ACT_PERSON";
   // Closed without asking: there is no fix to confirm.
   if (ticket.status === "done" && ticket.customerCheck === undefined) return "LINE_AI_ACT_PERSON";
   const limited = await saidEnough(ctx, chat);
@@ -178,8 +181,9 @@ async function askAgreed(ctx: MutationCtx, talking: Talking, row: Intake, ticket
 }
 
 /** "What did we agree?", answered from what was confirmed and nothing else. */
-async function sayAgreed(ctx: MutationCtx, talking: Talking, row: Intake, ticket: Doc<"tickets">): Promise<Result> {
-  if (await saidEnough(ctx, talking.chat)) return { did: "quiet" };
+async function sayAgreed(ctx: MutationCtx, talking: Talking, row: Intake, ticket: Doc<"tickets">): Promise<Result | undefined> {
+  // Past the answer limit it goes to a person, as any question does.
+  if (await saidEnough(ctx, talking.chat)) return undefined;
   const { locale } = talking.bot, found = await currentAgreement(ctx, ticket._id), view = found && await agreementView(ctx, found);
   const agreed = view ? { day: shortDay(bangkokDay(view.at), locale), name: view.by, points: view.points } : undefined;
   await say(ctx, talking, row, { messages: [agreedMessage(lineTexts[locale], issueOf(ticket), agreed)], ticketIds: [ticket._id] });
@@ -199,8 +203,8 @@ async function carryOut(ctx: MutationCtx, talking: Talking, row: Intake, choice:
       : await askAgreed(ctx, talking, row, ticket, choice.points);
   }
   if (intent !== "when" && intent !== "status" && intent !== "story") return undefined;
-  // Checked first: a question that gets no answer changes nothing.
-  if (await saidEnough(ctx, chat)) return { did: "quiet" };
+  // Past the answer limit a question goes to a person, so its words are not lost.
+  if (await saidEnough(ctx, chat)) return undefined;
   const said = intent === "when" ? await whenIsItReady(ctx, talking, ref ?? "")
     : intent === "status" ? await whatIsOpen(ctx, talking)
     : ref ? await whatHappened(ctx, talking, ref)
@@ -236,17 +240,17 @@ export async function settle(ctx: MutationCtx, row: Intake, result: Result, choi
   });
 }
 
-type Draft = Parameters<typeof draftForStaff>[2] & {
+type Draft = Passed & {
   /** Where the chat is told that it was passed on. */
   tell?: Talking;
 };
 
-export async function passOn(ctx: MutationCtx, row: Intake, { tell, ...draft }: Draft) {
-  await draftForStaff(ctx, row, draft);
+/** A suggestion for staff, and the chat hears so where the bot may speak. */
+export async function passOn(ctx: MutationCtx, row: Intake, { tell, ...passed }: Draft) {
+  const says = !!tell && !await saidEnough(ctx, tell.chat);
+  await passToStaff(ctx, row, { ...passed, says });
   // Said only now that the suggestion is saved.
-  if (tell && !await saidEnough(ctx, tell.chat)) {
-    await say(ctx, tell, row, { messages: [textMessage(lineTexts[tell.bot.locale].passed)], ticketIds: [] });
-  }
+  if (says) await say(ctx, tell!, row, { messages: [textMessage(lineTexts[tell!.bot.locale].passed)], ticketIds: [] });
 }
 
 /**
@@ -259,8 +263,11 @@ export async function actOnChoice(ctx: MutationCtx, row: Intake, input: {
   failed?: boolean;
 }): Promise<Id<"linePeople"> | undefined> {
   const { talking, itself, connection, choice, warning, failed } = input;
+  const about = row.quoted !== undefined && talking ? await sentAbout(ctx, talking.chat, row.quoted) : undefined;
+  // A reply about an issue the chat may no longer hear of: nothing is done with it, and it gets no answer.
+  const hidden = !!about && !about.seen.length;
   let blocked: Blocked | undefined;
-  if (talking && itself && !warning && choice?.sure) {
+  if (talking && itself && !hidden && !warning && choice?.sure) {
     const done = await carryOut(ctx, talking, row, choice);
     if (typeof done === "string") blocked = done;
     else if (done) {
@@ -270,21 +277,16 @@ export async function actOnChoice(ctx: MutationCtx, row: Intake, input: {
   }
   // Already a suggestion once, and read again because a file was withdrawn: it stays with a person.
   const again = row.outcome !== undefined;
-  if (row.quoted !== undefined && talking && !again && !blocked && !failed) {
-    const done = await asReply(ctx, talking, row);
+  if (about && !hidden && !again && !blocked && !failed) {
+    const done = await asReply(ctx, talking!, row);
     if (done) {
       await settle(ctx, row, done, choice);
       return done.personId;
     }
-    // About an issue the chat may no longer hear of, it gets no answer either.
-    if (!(await sentAbout(ctx, talking.chat, row.quoted)).seen.length) {
-      await passOn(ctx, row, { connection, choice, warning });
-      return undefined;
-    }
   }
   await passOn(ctx, row, {
     connection, choice, warning: warning ?? (blocked === "LINE_AI_ACT_PERSON" ? undefined : blocked),
-    tell: talking && itself && !again ? talking : undefined,
+    tell: talking && itself && !hidden && !again ? talking : undefined,
   });
   return undefined;
 }

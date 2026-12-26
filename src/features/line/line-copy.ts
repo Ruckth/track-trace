@@ -5,6 +5,16 @@ type ReplyMode = "create" | "close" | "clarify";
 const many = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
 
 /** The LINE settings page. Staff only. Names of things in LINE's own console stay as LINE writes them. */
+/** Why the answering model failed its test, in a few words. */
+const failures: Record<string, string> = {
+  LINE_AI_KEY_REJECTED: "the key was rejected", LINE_AI_REQUEST_REJECTED: "the key has no access to it",
+  LINE_AI_QUOTA_EXCEEDED: "billing or quota limit", LINE_AI_RATE_LIMITED: "too many requests", LINE_AI_PROVIDER_UNAVAILABLE: "it did not respond",
+};
+const thFailures: Record<string, string> = {
+  LINE_AI_KEY_REJECTED: "คีย์ถูกปฏิเสธ", LINE_AI_REQUEST_REJECTED: "คีย์นี้ใช้โมเดลนั้นไม่ได้",
+  LINE_AI_QUOTA_EXCEEDED: "ติดวงเงินหรือโควตา", LINE_AI_RATE_LIMITED: "เรียกถี่เกินไป", LINE_AI_PROVIDER_UNAVAILABLE: "ไม่ตอบกลับ",
+};
+
 const en = {
   // Bots
   bots: "LINE bots", projectBots: (project: string) => `${project} · LINE bots`,
@@ -62,6 +72,9 @@ const en = {
   answerNeedsTalk: "Answering is off on this server.",
   answerNeedsProvider: "Answering needs an OpenRouter connection.",
   answerNeedsOwner: "Answering needs a Ticket owner for this chat.",
+  answerFailed: (code: string) => `Answers is not available: the answering model failed the connection test (${failures[code] ?? "it gave no usable answer"}).`,
+  answerStopped: (why: "paused" | "disconnected") => `Assistant ${why}. Messages to the bot are not read meanwhile.`,
+  notSure: (two?: string[]) => two ? `AI was not sure: ${two[0]}, or ${two[1]}.` : "AI was not sure.",
   answerTitle: (chat: string) => `Let the bot answer in ${chat}?`,
   answerSends: (count: number | undefined) => count === undefined ? "This goes to the chat now. LINE counts it once for each person there."
     : `This goes to the chat now. It uses ${many(count, "LINE message", "LINE messages")}.`,
@@ -245,6 +258,9 @@ const th: typeof en = {
   answerNeedsTalk: "เซิร์ฟเวอร์นี้ยังไม่เปิดให้บอตตอบ",
   answerNeedsProvider: "จะให้ตอบเอง ต้องเชื่อม AI ผ่าน OpenRouter",
   answerNeedsOwner: "จะให้ตอบเอง ต้องตั้งเจ้าของ Ticket ของแชตนี้ก่อน",
+  answerFailed: code => `ยังให้ตอบเองไม่ได้ โมเดลที่ใช้ตอบไม่ผ่านการทดสอบ (${thFailures[code] ?? "ไม่ได้คำตอบที่ใช้ได้"})`,
+  answerStopped: why => `${why === "paused" ? "ผู้ช่วยหยุดชั่วคราว" : "ผู้ช่วยไม่ได้เชื่อมต่อ"} ระหว่างนี้บอตจะไม่อ่านข้อความที่ส่งถึง`,
+  notSure: two => two ? `AI ไม่แน่ใจ: ${two[0]} หรือ${two[1]}` : "AI ไม่แน่ใจ",
   answerTitle: chat => `ให้บอตตอบเองใน ${chat} ไหม`,
   answerSends: count => count === undefined ? "ข้อความนี้จะส่งเข้าแชตทันที LINE นับหนึ่งข้อความต่อหนึ่งคนในแชต"
     : `ข้อความนี้จะส่งเข้าแชตทันที ใช้ข้อความ LINE ${count} ข้อความ`,

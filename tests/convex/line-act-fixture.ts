@@ -56,6 +56,14 @@ async function setup(line: Line, base: () => Promise<Base>, ai: Mock, { itself =
     return await answer(input);
   });
   const says = (part: Says) => { answer = input => completion(choice(typeof part === "function" ? part(input) : part)); };
+  /** The AI says this, and something changes while it reads: on the second look, or on the only one. */
+  const during = (part: Partial<LineChoice>, change: () => unknown) => {
+    let calls = 0;
+    answer = async () => {
+      if (++calls === (part.sure === false ? 1 : 2)) await change();
+      return completion(choice(part));
+    };
+  };
 
   const turn = (enabled: boolean, own?: boolean) =>
     t.mutation(api.line.setAssistantEnabled, { chatId, token: TOKEN.owner, joinedAt, enabled, itself: own });
@@ -93,7 +101,13 @@ async function setup(line: Line, base: () => Promise<Base>, ai: Mock, { itself =
     token: TOKEN.owner, id, status: "done", expectedVersion: (await f.ticket(id)).version,
   });
   const restrict = (id: Id<"tickets">) => t.run(({ db }) => db.patch(id, { routingClassification: { restricted: true, reviewed: true } }));
-  return { ...f, locale, ids, asked, says, fails: (next: typeof answer) => { answer = next; }, turn, read, write, quote, answers, all, news, close, restrict };
+  const chat = async () => (await t.run(({ db }) => db.get(chatId)))!;
+  const patch = (id: Id<"tickets">, fields: object) => t.run(({ db }) => db.patch(id, fields));
+  /** The inbox line about LINE suggestions, as the intake person sees it. */
+  const inbox = async () => (await t.query(api.staff_inbox.page, { token: TOKEN.primary, projectId, paginationOpts: { numItems: 50, cursor: null } }))
+    .page.filter(item => item.kind === "line_waiting");
+  const review = async () => (await t.query(api.line_ai_reviews.list, { token: TOKEN.owner, projectId, paginationOpts: { numItems: 50, cursor: null } })).page;
+  return { ...f, locale, ai, ids, asked, says, during, fails: (next: typeof answer) => { answer = next; }, turn, read, write, quote, answers, all, news, close, restrict, chat, patch, inbox, review };
 }
 export type Fixture = Awaited<ReturnType<typeof setup>>;
 

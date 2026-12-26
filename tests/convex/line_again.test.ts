@@ -31,12 +31,12 @@ const change = async (f: Fixture, id: Id<"tickets">, status: "done" | "in_progre
 });
 
 /** An issue of the group, fixed with its three lines, and the bot asked whether it is the same. */
-async function asked(options: Parameters<typeof setup>[0] = {}, words = WORDS) {
+async function asked(options: Parameters<typeof setup>[0] = {}, words = WORDS, title: string | null = null) {
   const f = await setup(options), id = await f.create("Receipt printer stopped");
   await change(f, id, "done", LINES);
   await f.wait(3 * MINUTE);
   await f.wait();
-  f.says({ intent: "again", ref: "POS-0001" });
+  f.says({ intent: "again", ref: "POS-0001", title });
   await f.write(words);
   const { taps } = last(f), said = lineTexts[f.locale];
   return { ...f, id, yes: taps[said.sameYes], no: taps[said.sameNo] };
@@ -56,7 +56,7 @@ test.each(["en", "th"] as const)("a fixed issue that seems to be back is asked a
 });
 
 test("Yes opens it again as Not yet does, marked as come back, with last time's lines", async () => {
-  const f = await asked();
+  const f = await asked({}, WORDS, "Kitchen printer");
   await f.tap(f.yes);
   expect(said(f)).toBe(`POS-0001 ${texts.openWithLast}`);
   expect(await f.ticket(f.id)).toMatchObject({ status: "in_progress", cameBack: 1 });
@@ -66,7 +66,7 @@ test("Yes opens it again as Not yet does, marked as come back, with last time's 
   expect(await f.t.query(api.closings.lastTime, { token: TOKEN.owner, ticketId: f.id })).toEqual(LINES);
   const [read] = await f.t.query(api.agent.read, { token: TOKEN.owner, refs: ["POS-0001"] });
   expect(read).toMatchObject({ again: 1, lastTime: LINES });
-  expect((await held(f)).at(-1)).not.toHaveProperty("words");
+  await expectErased(f);
   // Fixed once more, it is not come back a second time until it is opened again.
   await change(f, f.id, "done");
   expect(await f.ticket(f.id)).toMatchObject({ cameBack: 1 });
@@ -91,6 +91,7 @@ test("taking back the opening takes back the mark, and a close that was taken ba
 test("No files the same words as a new issue, so nobody types twice", async () => {
   const f = await asked();
   await f.tap(f.no);
+  await expectErased(f);
   const tickets = (await f.all()).tickets;
   expect(tickets).toHaveLength(2);
   expect(tickets[1]).toMatchObject({ title: WORDS, description: WORDS, status: "new", createdVia: "line", origin: "customer" });
@@ -151,11 +152,18 @@ test("two people tapping gives one result", async () => {
   expect((await f.all()).tickets).toHaveLength(2);
 });
 
+/** Nothing of the message is left: not its words, and not the title the AI read from them. */
+const expectErased = async (f: Fixture) => {
+  const row = (await held(f)).at(-1)!;
+  for (const field of ["words", "title", "points"]) expect(row).not.toHaveProperty(field);
+};
+
 test("a tap after a day says the question is closed", async () => {
-  const f = await asked();
+  const f = await asked({}, WORDS, "Kitchen printer");
+  expect((await held(f))[0]).toMatchObject({ words: WORDS, title: "Kitchen printer" });
   await f.wait(DAY);
   await f.wait();
-  expect((await held(f))[0]).not.toHaveProperty("words");
+  await expectErased(f);
   await f.tap(f.yes);
   expect(said(f)).toBe(`POS-0001 ${texts.closed}`);
   await f.tap(f.no);
@@ -205,9 +213,10 @@ test.each<[string, (f: Fixture, id: Id<"tickets">) => Promise<unknown>]>([
 });
 
 test("an unsent message leaves no question that works", async () => {
-  const f = await asked();
+  const f = await asked({}, WORDS, "Kitchen printer");
   const [{ messageId }] = await held(f);
   await f.receive({ type: "unsend", unsend: { messageId } });
+  await expectErased(f);
   await f.tap(f.yes);
   expect(said(f)).toBe(`POS-0001 ${texts.closed}`);
   await f.tap(f.no);

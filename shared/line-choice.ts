@@ -16,17 +16,30 @@ export type LineChoiceInput = {
 export type LineChoice = {
   intent: LineIntent; ref: string | null; answerId: string | null; period: LinePeriod | null;
   title: string | null; summary: string | null; points: string[]; sure: boolean;
+  /** What the second answer was, where it differed from the first. */
+  other?: { intent: LineIntent; ref: string | null };
 };
 
 export const lineChoiceLimits = { issues: 20, title: 80, summary: 500, points: 5, point: 120 } as const;
 
-/** Choices that write on a Ticket, or erase the message, with nobody looking first. */
-const settles: readonly LineIntent[] = ["report", "add", "works", "skip"];
-/** Whether to ask the AI once more before doing this: the same question now and then gets two answers. */
-export const needsSecondLook = (choice: LineChoice) => choice.sure && settles.includes(choice.intent);
-/** The first choice, sure only when the second one would do the same. */
-export const agreedChoice = (first: LineChoice, second: LineChoice): LineChoice =>
-  ({ ...first, sure: first.sure && second.sure && first.intent === second.intent && first.ref === second.ref });
+/**
+ * Whether to ask the AI once more: the same question now and then gets two answers. Every sure choice
+ * may be acted on, and acting erases the words, a question's answer too.
+ */
+export const needsSecondLook = (choice: LineChoice) => choice.sure;
+/**
+ * The first choice, sure only when the second one would do the same. Where they differ, the second is kept
+ * beside it, and a title either gave to a new problem is kept, for the person who looks.
+ */
+export function agreedChoice(first: LineChoice, second: LineChoice): LineChoice {
+  const differ = first.intent !== second.intent || first.ref !== second.ref || first.period !== second.period;
+  const report = [first, second].find(choice => choice.intent === "report");
+  return {
+    ...first, sure: first.sure && second.sure && !differ,
+    ...(report ? { title: report.title, summary: report.summary } : {}),
+    ...(differ ? { other: { intent: second.intent, ref: second.ref } } : {}),
+  };
+}
 
 const nullable = { type: ["string", "null"] };
 export const lineChoiceSchema = {

@@ -12,7 +12,7 @@ import { loadPorts } from "../../scripts/worktree-ports.mjs";
 import { lineTexts } from "../../shared/line-messages";
 import { lineCopy } from "../../src/features/line/line-copy";
 import { expectAccessible } from "./a11y";
-import { baseURL, convex, localIdentityAdmin, open, seed, suiteBrowser, workflowTest as test } from "./harness";
+import { baseURL, convex, copy as words, localIdentityAdmin, open, seed, suiteBrowser, workflowTest as test } from "./harness";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -238,6 +238,69 @@ test("LINE: the bot answers by itself once staff have seen what the group is tol
     await modes.getByRole("button", { name: english.modeAnswers, exact: true }).and(page.locator("[aria-pressed=true]")).waitFor();
     assert.deepEqual(desktop.errors, []);
   } finally { await desktop.context.close(); }
+
+  // What the bot is not sure of waits for staff, with one line in the inbox of whoever takes in new work.
+  const settings = await convex.query(api.ticket_routing.getSettings, { token: token(), projectId });
+  const directory = await convex.query(api.identity.listStaffDirectory, { token: token() });
+  const staffId = (person: string) => directory.find(member => member.name === person)!.staffId;
+  await convex.mutation(api.ticket_routing.saveConfiguration, {
+    token: token(), projectId, expectedGeneration: settings!.policy.policyGeneration,
+    areas: [{ code: "hardware", en: "Hardware", th: "ฮาร์ดแวร์", primary: [staffId("Local Owner")], fallback: [staffId("Local Staff")], active: true }],
+    products: [{ code: "printer", en: "Printer", th: "เครื่องพิมพ์", meaning: "Receipt printer" }],
+    symptoms: [{ code: "blank", en: "Blank receipt", th: "ใบเสร็จว่าง", meaning: "Blank paper" }],
+    rules: [], intake: [staffId("Local Owner")], backup: staffId("Local Staff"),
+  });
+  await deliver({
+    type: "message", mode: "active", source: { type: "group", groupId: `C${key}`, userId: "Usom" },
+    message: { id: `${key}-unsure`, type: "text", text: "@Bot Is it like that with the drawer too?", mention: { mentionees: [{ index: 0, length: 4, type: "user", isSelf: true }] } },
+  });
+  const waits = async () => (await convex.query(api.line_ai_reviews.list, { token: token(), projectId, paginationOpts: { numItems: 5, cursor: null } })).page;
+  for (let tries = 0; !(await waits()).length; tries++) {
+    assert.ok(tries < 120, "a suggestion waits");
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+
+  const views = [
+    ["computer-en", "en", { width: 1280, height: 900 }], ["computer-th", "th", { width: 1280, height: 900 }], ["phone-th", "th", { width: 360, height: 780 }],
+  ] as const;
+  const each = async (show: (page: Page, name: string, language: "en" | "th", phone: boolean) => Promise<void>) => {
+    for (const [name, language, viewport] of views) {
+      const phone = viewport.width < 500;
+      const view = await open(await browsers.get(), "staff", language, undefined, { viewport, hasTouch: phone, isMobile: phone });
+      try {
+        await show(view.page, name, language, phone);
+        assert.equal(await view.page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, `nothing is wider than ${name}`);
+        assert.deepEqual(view.errors, []);
+      } finally { await view.context.close(); }
+    }
+  };
+  await each(async (page, where, language) => {
+    await page.goto(`${baseURL}/staff?project=${key}`);
+    await page.getByRole("button", { name: new RegExp(`^${words(language, "ticketInbox")}`) }).click();
+    const row = page.getByRole("dialog", { name: words(language, "ticketInbox") }).getByRole("button", { name: /^LINE · / });
+    await row.waitFor();
+    await shot(page, `line-${where}-inbox`);
+    await expectAccessible(page, `${where} inbox with a LINE suggestion`);
+    // A tap opens the LINE page, where it waits.
+    await row.click();
+    const reading = page.getByText(lineCopy[language].notSure(), { exact: true });
+    await reading.scrollIntoViewIfNeeded();
+    await shot(page, `line-${where}-unsure`);
+    await expectAccessible(page, `${where} suggestion the AI was not sure of`);
+  });
+
+  // Paused, a chat on Answers says that messages to the bot are not read.
+  const { connection } = await convex.query(api.line_ai_settings.get, { token: token(), projectId });
+  await convex.mutation(api.line_ai_settings.setPaused, { token: token(), projectId, paused: true, expectedRevision: connection!.revision });
+  await each(async (page, where, language, phone) => {
+    await page.goto(`${baseURL}/staff/settings/line?project=${key}`);
+    const chats = page.getByRole("button", { name: new RegExp(`^${name} `) });
+    await (phone ? chats.tap() : chats.click());
+    const line = page.getByText(lineCopy[language].answerStopped("paused"), { exact: true });
+    await line.scrollIntoViewIfNeeded();
+    await shot(page, `line-${where}-paused`);
+    await expectAccessible(page, `${where} chat whose assistant is paused`);
+  });
 });
 
 test("LINE: a suggestion waits before it is sent, and keeps its Undo while another screen is open", { skip: !process.env.LINE_SUGGESTIONS, timeout: 300_000 }, async () => {

@@ -143,7 +143,12 @@ const cut = (text: string, length: number) => {
 export const textMessage = (text: string): LineMessage => ({ type: "text",
   text: text.length <= LINE_TEXT ? text : `${text.slice(0, LINE_TEXT - 1).replace(/[\uD800-\uDBFF]$/, "")}…` });
 /** The first line of anything about one issue. */
-export const heading = (issue: { reference: string; title: string }) => `${issue.reference} ${cut(issue.title, 80)}`;
+const amount = /[0-9๐-๙]|ร้อย|พัน|หมื่น|แสน|ล้าน|\b(?:hundred|thousand|million)\b/i;
+const currency = /[฿$€£¥]|บาท|สตางค์|ดอลลาร์|ยูโร|เยน|หยวน|[0-9๐-๙]\s*(?:บ\.|\.-)|(?<![a-z])(?:baht|thb|usd|eur|gbp|jpy|cny|sgd|dollars?|euros?|pounds?|yen|yuan|satang)(?![a-z])/i;
+/** An amount with a currency. No price goes into a LINE message, so such a title stays in the app. */
+export const namesMoney = (words: string) => amount.test(words) && currency.test(words);
+export const heading = (issue: { reference: string; title: string }) =>
+  namesMoney(issue.title) ? issue.reference : `${issue.reference} ${cut(issue.title, 80)}`;
 
 const GREY = "#6B7280", INK = "#111111", GREEN = "#047857", LINE = "#D1D5DB";
 const small = (text: string): Part => ({ type: "text", text, size: "xs", color: GREY, wrap: true });

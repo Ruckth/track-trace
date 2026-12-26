@@ -140,7 +140,7 @@ export const setAssistantEnabled = staffMutation({
       }
       if (itself) {
         if (!await lineTalkEnabled(ctx)) throw new Error("LINE_TALK_DISABLED");
-        if (!connection.keyCipher || !lineChoiceModel(connection.provider)) throw new Error("LINE_AI_MODEL_NOT_APPROVED");
+        if (!connection.keyCipher || !lineChoiceModel(connection.provider) || connection.answersError) throw new Error("LINE_AI_MODEL_NOT_APPROVED");
         if (!await chatOwner(ctx, current)) throw new Error("LINE_CHAT_OWNER_REQUIRED");
       }
       const botRevision = bot.assistantRevision ?? 0;

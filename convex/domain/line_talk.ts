@@ -24,13 +24,14 @@ import { currentAgreement, recordAgreement } from "./agreements";
 import { askQuestions, ticketAsks } from "./ask_hooks";
 import { answer, confirmFixed } from "./asks";
 import { lastClose } from "./closings";
+import { tagSpans } from "../line_schema";
 import { sendMessage } from "./conversation";
-import { acceptLineAiEvents, LINE_AI_MAX_TEXT_LENGTH, normalizeTriggerText, opaqueLineSenderDigest, parseSelfMentions } from "./line_ai_intake";
+import { acceptLineAiEvents, LINE_AI_MAX_TEXT_LENGTH, opaqueLineSenderDigest, triggerWords } from "./line_ai_intake";
 import { readLineAiConnection } from "./line_ai_settings";
 import { answersByItself } from "./line_mode";
 import { askNews, asksAboutPrice, issueOf, queueDelivery, statusEvent, talkingChat } from "./line_compose";
 import { chatLink, chatMaySee, linkToChat, lineTalkOn } from "./line_news";
-import { draftForStaff } from "./line_pass";
+import { passToStaff } from "./line_suggestions";
 import { lineNameReader, lineSession } from "./line_people";
 import { sentAbout, sentIn, type SentAbout } from "./line_sent";
 import { chatTickets, dayOf, periodOfChat, storyOf } from "./line_story";
@@ -58,7 +59,7 @@ export const lineTalkEvent = v.object({
   /** Somebody asked what happened: an issue reference, or "" for the one they replied to. */
   story: v.optional(v.string()),
   /** The message replied to, and the words to add to its issue. */
-  quoted: v.optional(v.string()), words: v.optional(v.string()),
+  quoted: v.optional(v.string()), words: v.optional(v.string()), tags: v.optional(tagSpans),
   unsent: v.optional(v.string()),
   /** It is the bot's only if `quoted` is a message of the bot. */
   ifOurs: v.optional(v.boolean()),
@@ -103,7 +104,7 @@ export async function trimLineTalk(botId: string, rawEvents: unknown[]): Promise
     } else if (type === "message") {
       const { id, type: kind, text, mention, quotedMessageId } = (message ?? {}) as Record<string, unknown>;
       if (kind !== "text" || typeof text !== "string" || !short(id)) continue;
-      const { hasSelf, spans } = parseSelfMentions(mention, text.length), words = normalizeTriggerText(text, spans);
+      const { hasSelf, text: words, tags } = triggerWords(text, mention);
       const quoted = short(quotedMessageId) ? quotedMessageId : undefined;
       // Alone with the bot nobody has to tag it, so there only the words count.
       const addressed = hasSelf || (from.type === "user" && !!words);
@@ -117,6 +118,7 @@ export async function trimLineTalk(botId: string, rawEvents: unknown[]): Promise
       } else if (quoted && words) {
         const cut = words.length === LINE_AI_MAX_TEXT_LENGTH && text.length > words.length;
         found.push({ ...common, messageId: id, quoted, ifOurs: true, words: cut ? `${words.slice(0, -1).replace(/[\uD800-\uDBFF]$/, "")}…` : words,
+          ...(tags ? { tags } : {}),
           ...(short(from.userId) ? { senderDigest: await opaqueLineSenderDigest(botId, lineChatId, from.userId), senderCipher: await sealLineSecret(from.userId) } : {}) });
       }
     }
@@ -155,7 +157,7 @@ async function withdraw(ctx: MutationCtx, botId: Id<"lineBots">, event: TalkEven
   const now = Date.now();
   await ctx.db.insert("lineTalkEvents", { ...event, botId, receivedAt: now, doneAt: now });
   for (const row of await ctx.db.query("lineReopens").withIndex("by_message", q => q.eq("chatId", chat._id).eq("messageId", event.unsent!)).take(5)) {
-    await ctx.db.patch(row._id, { words: undefined, points: undefined });
+    await ctx.db.patch(row._id, { words: undefined, title: undefined, points: undefined });
   }
 }
 
@@ -238,7 +240,7 @@ const plainly = (text: string): Said => ({ messages: [textMessage(text)], ticket
 async function somethingNew(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEvents">, held: Held): Promise<Said> {
   const texts = lineTexts[talking.bot.locale], words = held.words;
   if (words === undefined || Date.now() >= held.createdAt + REOPEN_MS) return plainly(texts.closed);
-  await ctx.db.patch(held._id, { words: undefined });
+  await ctx.db.patch(held._id, { words: undefined, title: undefined });
   const title = held.title ?? firstWords(words);
   const made = await openChatIssue(ctx, talking, { title, words, digest: held.digest });
   if (typeof made !== "string") {
@@ -250,7 +252,10 @@ async function somethingNew(ctx: MutationCtx, talking: Talking, event: Doc<"line
   const intake = held.intakeId && await ctx.db.get(held.intakeId), connection = await readLineAiConnection(ctx, talking.project._id);
   if (!intake || intake.expiresAt <= Date.now() || !connection) return plainly(texts.closed);
   await ctx.db.patch(intake._id, { text: words });
-  await draftForStaff(ctx, { ...intake, text: words }, { connection, warning: made, choice: { intent: "report", ref: null, sure: true, title, summary: null } });
+  await passToStaff(ctx, { ...intake, text: words }, {
+    connection, warning: made, says: true,
+    choice: { intent: "report", ref: null, answerId: null, period: null, title, summary: null, points: [], sure: true },
+  });
   return plainly(texts.passed);
 }
 
@@ -289,7 +294,7 @@ async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEv
   if (tap.kind === "reopen") {
     const words = held!.words;
     if (words === undefined || Date.now() >= held!.createdAt + REOPEN_MS) return say(texts.closed);
-    await ctx.db.patch(held!._id, { words: undefined });
+    await ctx.db.patch(held!._id, { words: undefined, title: undefined });
     const done = ticket.status === "done", now = texts[lineStatus(ticket.status)];
     if (!tap.open) return say(done ? texts.staysClosed : now);
     // An old button cannot speak for a later fix.
@@ -500,7 +505,7 @@ async function handToAi(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalk
   if (!(await sentAbout(ctx, chat, event.quoted!)).seen.length) return false;
   await acceptLineAiEvents(ctx, { bot, now: Date.now(), events: [{
     eventType: "text", webhookEventId: event.webhookEventId, timestamp: event.timestamp, kind: chat.kind, lineChatId: chat.lineChatId,
-    messageId, senderDigest: event.senderDigest, text: event.words!, quoted: event.quoted,
+    messageId, senderDigest: event.senderDigest, text: event.words!, quoted: event.quoted, ...(event.tags ? { tags: event.tags } : {}),
     ...(event.replyToken ? { replyToken: event.replyToken } : {}), ...(event.senderCipher ? { senderCipher: event.senderCipher } : {}),
   }] }, {
     onSchedule: async (_ctx, { intakeId, availableAt }) => {
