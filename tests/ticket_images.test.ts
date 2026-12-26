@@ -49,13 +49,15 @@ test("image inputs reject unsafe links, unsupported files, and more than ten ima
 test("the staff CLI sends prepared images through the app Worker with a small picture each, and a retry asks first", async () => {
   const host = await startAppWorker();
   try {
-    const file = new File([await sharp({ create: { width: 640, height: 480, channels: 3, background: "#587" } }).webp().toBuffer() as Buffer<ArrayBuffer>], "fixture.webp", { type: "image/webp" });
+    const file = new File([await sharp({ create: { width: 1440, height: 1080, channels: 3, background: "#587" } }).webp().toBuffer() as Buffer<ArrayBuffer>], "fixture.webp", { type: "image/webp" });
     const key = newMediaKey();
     const target = { key, name: file.name, size: file.size, type: file.type, grant: await makeGrant(MEDIA_SECRET, { key, size: file.size, type: file.type, until: Math.floor(Date.now() / 1000) + 600 }) };
     const [stored] = await ticketImages.send([{ target, file }], { host: host.url, resumed: false });
     assert.equal(stored.key, key);
     assert.ok(await receiptMatches(MEDIA_SECRET, key, stored.receipt));
     assert.deepEqual(await host.names(), [`media/${key}/file`, `media/${key}/small`]);
+    const { width, height } = await sharp(Buffer.from(await (await host.bucket.get(`media/${key}/small`))!.arrayBuffer())).metadata();
+    assert.deepEqual([width, height], [213, 160]);
     assert.deepEqual(await ticketImages.send([{ target, file }], { host: host.url, resumed: true }), [stored]);
   } finally { await host.stop(); }
 });

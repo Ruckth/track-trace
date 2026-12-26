@@ -67,7 +67,23 @@ export type SubmitTicketDeps = {
   /** Reports a cleanup failure without masking the original error. */
   onCleanupError?: (error: unknown) => void;
   onRequestConflict?: () => void;
+  /** The line was gone before anything was created. What arrived stays, so sending the same files under the same key goes on from there. */
+  onUploadLost?: () => void;
 };
+
+/** A cancel waits in line while the phone has no connection. It still arrives later, so nobody waits for it. */
+const CANCEL_MS = 3_000;
+
+/** The person stops waiting at once; the work itself may still finish. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return work;
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    if (signal.aborted) stop();
+    signal.addEventListener("abort", stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
 
 /** Give every ambiguous slot its own upload signature before declaring an intent. */
 export function distinguishUploadFiles(items: PendingMedia[]): PendingMedia[] {
@@ -109,6 +125,7 @@ const createErrorsWithoutReceipt = new Set([
 
 export async function submitTicketDraft(deps: SubmitTicketDeps, draft: TicketDraft) {
   let activeIntent: { intentId: Id<"uploadIntents">; secret: string } | null = null;
+  let asked: Promise<UploadIntentHandle> | undefined;
   let creating = false;
   // Until a create is sent under this request key, no Ticket can exist for it.
   let maybeWritten = Boolean(deps.reconciling);
@@ -134,7 +151,7 @@ export async function submitTicketDraft(deps: SubmitTicketDeps, draft: TicketDra
     // Only somebody who sends files loads the code for it, and it does not wait for the server.
     const sender = import("@/lib/send-media");
     sender.catch(() => undefined);
-    const intent = await reconcileUploadWrite(() => deps.createUploadIntent({
+    asked = reconcileUploadWrite(() => deps.createUploadIntent({
       idempotencyKey: draft.idempotencyKey,
       files: items.map((item) => ({
         name: item.file.name,
@@ -142,6 +159,7 @@ export async function submitTicketDraft(deps: SubmitTicketDeps, draft: TicketDra
         type: item.file.type,
       })),
     }));
+    const intent = await untilAborted(asked, deps.signal);
     // An attached intent supplies the original media for receipt validation;
     // it cannot bypass comparison of the original create input.
     if (intent.ticketId) maybeWritten = true;
@@ -171,14 +189,25 @@ export async function submitTicketDraft(deps: SubmitTicketDeps, draft: TicketDra
     const resolvedRetry = creating && code !== undefined
       && (code === "REQUEST_ID_CONFLICT" || (deps.noReceiptErrors ?? createErrorsWithoutReceipt).has(code));
     const rejected = definitiveUploadRejection(error) && (!deps.reconciling || resolvedRetry);
+    const failedBeforeCreate = !maybeWritten && !rejected && !deps.signal?.aborted;
+    // Nobody said no; only the line was gone, or the right to send ended.
+    const lost = failedBeforeCreate && (!code || /_UNKNOWN$|^UPLOAD_NOT_ALLOWED$/.test(code));
     // Nothing was created, so the draft may change and gets a new key. A cancel that does not
     // arrive leaves an intent no Ticket can use; the server reserves its files when it expires.
-    if (rejected || !maybeWritten) deps.onRequestConflict?.();
-    const failedBeforeCreate = !maybeWritten && !rejected && !deps.signal?.aborted;
-    if (activeIntent && (rejected || !maybeWritten)) {
-      try { if ((await deps.cancelUploadIntent(activeIntent)).state === "failed") throw new Error("UPLOAD_CLEANUP_FAILED"); }
+    if (lost) deps.onUploadLost?.();
+    else if (rejected || !maybeWritten) deps.onRequestConflict?.();
+    // Cancelled while the server was still asked: its answer is on its way, and nobody uses it then.
+    const unused = activeIntent ? Promise.resolve(activeIntent) : deps.signal?.aborted ? asked?.then(late => late.ticketId ? null : late, () => null) : undefined;
+    if (unused && !lost && (rejected || !maybeWritten)) {
+      let late: ReturnType<typeof setTimeout> | undefined;
+      const cleanup = unused.then(intent => intent && deps.cancelUploadIntent({ intentId: intent.intentId, secret: intent.secret }));
+      try {
+        const cancelled = await Promise.race([cleanup, new Promise<null>(resolve => { late = setTimeout(resolve, CANCEL_MS, null); })]);
+        if (cancelled?.state === "failed") throw new Error("UPLOAD_CLEANUP_FAILED");
+      }
       // After a failed upload the draft already says what to do, and the same lost connection fails this too.
       catch (cleanupError) { if (!failedBeforeCreate) deps.onCleanupError?.(cleanupError); }
+      finally { clearTimeout(late); }
     }
     throw failedBeforeCreate ? beforeCreateError(error, code, draft.items) : error;
   }

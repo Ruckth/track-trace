@@ -107,9 +107,9 @@ test("definitive browser rejection queues guarded cleanup and a request conflict
   assert.deepEqual(cancellations, [{ intentId: "intent", secret: "secret" }]);
 });
 
-for (const cancelArrives of [true, false]) test(`a failed first upload renews the draft key and says what failed, ${cancelArrives ? "canceling its intent" : "even when the cancel is lost"}`, async () => {
+for (const cancelArrives of [true, false]) test(`a refused first upload renews the draft key and a lost one keeps it, ${cancelArrives ? "canceling only what was refused" : "even when the cancel is lost"}`, async () => {
   const cancellations: unknown[] = [];
-  let renewals = 0;
+  let renewals = 0, lost = 0;
   let error: Error = new Error("Upload connection lost");
   const submit = (type: "image/png" | "video/mp4") => submitTicketDraft({
     cancelUploadIntent: async args => {
@@ -118,6 +118,7 @@ for (const cancelArrives of [true, false]) test(`a failed first upload renews th
       return { state: "queued" };
     },
     onRequestConflict: () => { renewals++; },
+    onUploadLost: () => { lost++; },
     onCleanupError: () => assert.fail("The upload failure already says what to do"),
     createUploadIntent: async () => ({ intentId: "intent" as Id<"uploadIntents">, secret: "secret", resumed: false, files: [{ key: "unsent-key", name: "fixture", size: 4, type, grant: "grant" }] }),
     uploadMedia: async () => { throw error; },
@@ -125,8 +126,8 @@ for (const cancelArrives of [true, false]) test(`a failed first upload renews th
   }, { title: "Ticket", description: "", items: [{ id: "pending", file: new File(["file"], "fixture", { type }), previewUrl: "blob:fake", isVideo: type === "video/mp4" }], annotations: [], idempotencyKey: "original-request-id" });
   await assert.rejects(submit("image/png"), { message: "PHOTO_UPLOAD_FAILED", cause: error });
   await assert.rejects(submit("video/mp4"), { message: "MEDIA_UPLOAD_FAILED", cause: error });
-  assert.deepEqual(cancellations, Array(2).fill({ intentId: "intent", secret: "secret" }));
-  assert.equal(renewals, 2);
+  // What arrived stays, for the next try.
+  assert.deepEqual([cancellations.length, renewals, lost], [0, 0, 2]);
   // The Worker's refusals: what the person can act on stays, the rest names what did not go.
   error = new MediaRefusedError(403, true);
   await assert.rejects(submit("image/png"), { message: "PHOTO_UPLOAD_FAILED", cause: error });
@@ -134,6 +135,9 @@ for (const cancelArrives of [true, false]) test(`a failed first upload renews th
   await assert.rejects(submit("video/mp4"), { message: "MEDIA_UPLOAD_FAILED", cause: error });
   error = new MediaRefusedError(422, true);
   await assert.rejects(submit("image/png"), value => value === error && error.message === "IMAGE_INVALID");
+  // 403 means that the right to send ended, and a new try gets a new one.
+  assert.deepEqual(cancellations, Array(2).fill({ intentId: "intent", secret: "secret" }));
+  assert.deepEqual([renewals, lost], [2, 3]);
 });
 
 test("a cancel whose cleanup failed is reported after a rejection, without hiding the rejection", async () => {
@@ -186,6 +190,27 @@ test("aborting an upload cancels its guarded intent and renews the draft key", a
   }, { title: "Ticket", description: "", items: photos, annotations: [], idempotencyKey: "original-request-id" }), { name: "AbortError" });
   assert.deepEqual(cancellations, [{ intentId: "intent", secret: "secret" }]);
   assert.equal(renewals, 1);
+});
+
+test("cancelling without a connection does not wait for it", async context => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const attempt = (step: "asking" | "sending") => {
+    const controller = new AbortController();
+    let sending!: () => void;
+    const there = new Promise<void>(resolve => { sending = resolve; });
+    const never = () => new Promise<never>(() => {});
+    const done = submitTicketDraft({
+      signal: controller.signal,
+      // Convex keeps both until the phone is back online.
+      createUploadIntent: async () => { if (step === "asking") { sending(); return await never(); } return { intentId: "intent" as Id<"uploadIntents">, secret: "secret", resumed: false, files: [unsent] }; },
+      cancelUploadIntent: never,
+      uploadMedia: async (_files, options) => { sending(); return await new Promise((_resolve, reject) => options.signal!.addEventListener("abort", () => reject(options.signal!.reason))); },
+      createTicket: async () => assert.fail("Cancelled before create"),
+    }, { title: "Ticket", description: "", items: photos, annotations: [], idempotencyKey: "original-request-id" });
+    return there.then(() => { controller.abort(); setImmediate(() => context.mock.timers.tick(3_000)); return done; });
+  };
+  await assert.rejects(attempt("asking"), { name: "AbortError" });
+  await assert.rejects(attempt("sending"), { name: "AbortError" });
 });
 
 test("abort during an unknown create never cancels the intent or renews the receipt key", async () => {

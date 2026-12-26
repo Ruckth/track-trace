@@ -49,7 +49,7 @@ person and one Ticket. It has no end time, so the browser can keep the photo for
 | Within the next minute | The same person opens more photos of this Ticket without asking |
 | The person signs out or loses the Ticket | It stops within a minute. What this browser already keeps stays there |
 | Someone else has the address | It works only as long as the first person's session. Treat it as private |
-| Convex does not answer | The photo stays closed (503) and the app tries again |
+| Convex does not answer | The photo stays closed (503). The photo viewer offers to try again |
 
 Only the reader's own browser keeps a copy. Cloudflare's shared cache is not used.
 

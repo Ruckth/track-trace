@@ -113,10 +113,9 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     const pending = [...state.items.map(item => item.file), ...next];
     if (pending.some(file => file.type.startsWith("image/") && file.size > IMAGE_SOURCE_BYTES)) { owner.setError(new Error("IMAGE_SOURCE_TOO_LARGE")); return; }
     try {
-      // The draft optimizes source images before applying the stored-byte limit.
-      validateFiles([...ticket.media, ...pending.map(({ name, type, size }) => ({
-        name, type, size: type.startsWith("image/") ? Math.min(size, MEDIA_POLICY.image.maxBytes) : size,
-      }))]);
+      // The draft makes every photo smaller and of a type we keep, such as a HEIC from an iPhone, and checks again then.
+      validateFiles([...ticket.media, ...pending.map(({ name, type, size }) => type.startsWith("image/")
+        ? { name, type: "image/jpeg", size: Math.min(size, MEDIA_POLICY.image.maxBytes) } : { name, type, size })]);
       owner.addFiles(next);
       owner.setError(null);
       setSent(undefined);

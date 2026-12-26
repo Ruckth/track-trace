@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { parse } from "dotenv";
 import AdmZip from "adm-zip";
 import { POST_CLEAR_BLOCKED, POST_CLEAR_STAGES, reset, resume, STORAGE_SETTINGS, type Manifest, type ResetBackend, type ResetConfig } from "./dev-reset/core";
+import { workerHost } from "../convex/domain/worker_host";
 import { fakeResetProvider, workerResetProvider } from "./dev-reset/provider";
 import { seedAsOwner } from "./dev-reset/session";
 import { readSnapshot } from "./dev-reset/snapshot";
@@ -65,6 +66,8 @@ async function main() {
     console.log(JSON.stringify({ target, command: mode, variable: positionals[1] }));
     return;
   }
+  // Both write them: `execute` after clearing, `resume` when the run stopped before that.
+  if (!local && (mode === "execute" || mode === "resume") && !workerHost(process.env.DEV_RESET_MEDIA_FILES_URL, process.env.DEV_RESET_MEDIA_FILES_SECRET)) throw new Error("RESET_PROVIDER_NOT_CONFIGURED");
   const provider = local ? fakeResetProvider() : mode === "execute"
     ? workerResetProvider(process.env.DEV_RESET_MEDIA_FILES_URL, process.env.DEV_RESET_MEDIA_FILES_SECRET)
     // Inspection and resume never call the provider.

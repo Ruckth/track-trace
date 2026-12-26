@@ -165,9 +165,10 @@ const request: SendRequest = async (method, url, { headers, body, signal }) => {
 
 /** The copy lists show: the short side fills a small square on a sharp screen. */
 async function smallCopy(file: Blob) {
-  const bytes = await sharp(await file.arrayBuffer(), { limitInputPixels: IMAGE_SOURCE_PIXELS }).rotate()
-    .resize({ width: 160, height: 160, fit: "outside", withoutEnlargement: true })
-    .resize({ width: SMALL_PIXELS, height: SMALL_PIXELS, fit: "inside", withoutEnlargement: true })
+  const image = sharp(await file.arrayBuffer(), { limitInputPixels: IMAGE_SOURCE_PIXELS }).rotate();
+  const { autoOrient: { width, height } } = await image.metadata();
+  const scale = Math.min(1, 160 / Math.min(width, height), SMALL_PIXELS / Math.max(width, height));
+  const bytes = await image.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), fit: "fill" })
     .webp({ quality: 60 }).toBuffer();
   return new Blob([new Uint8Array(bytes)], { type: "image/webp" });
 }

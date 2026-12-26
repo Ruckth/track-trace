@@ -28,6 +28,9 @@ export class MediaRefusedError extends Error {
   constructor(readonly status: number, image: boolean) { super(status === 422 ? image ? "IMAGE_INVALID" : "VIDEO_INVALID" : "UPLOAD_NOT_ALLOWED"); }
 }
 
+/** The Worker answered every try, and never with a yes or a no. */
+class UploadFailedError extends Error {}
+
 const FILES_AT_ONCE = 3, PIECES_AT_ONCE = 2;
 /** Waits before each new try, for a line that comes and goes. */
 const AGAIN_MS = [500, 1_500, 4_000, 10_000];
@@ -73,7 +76,7 @@ export async function sendMedia(files: readonly { target: MediaTarget; file: Blo
       } catch (error) { lost = error; }
       if (answer && answer.status < 500 && answer.status !== 429) return answer;
       stop.signal.throwIfAborted();
-      if (tries === AGAIN_MS.length) throw lost ?? new Error(`Upload answered ${answer!.status}`);
+      if (tries === AGAIN_MS.length) throw lost ?? new UploadFailedError(`Upload answered ${answer!.status}`);
       await wait(AGAIN_MS[tries], stop.signal);
     }
   }
@@ -102,7 +105,10 @@ export async function sendMedia(files: readonly { target: MediaTarget; file: Blo
       }
       progress(part, body.size);
     });
-    const answer = await call(target, "POST", `/finish${query}`, JSON.stringify(etags)), receipt = receiptIn(answer);
+    const answer = await call(target, "POST", `/finish${query}`, JSON.stringify(etags))
+      // These pieces do not fit together, so the next try sends all of them again.
+      .catch(error => { if (error instanceof UploadFailedError) started.delete(target.key); throw error; });
+    const receipt = receiptIn(answer);
     started.delete(target.key);
     if (!receipt) throw refused(target, answer);
     return receipt;

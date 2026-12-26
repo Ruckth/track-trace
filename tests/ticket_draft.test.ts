@@ -337,7 +337,7 @@ test("a failed first upload leaves the draft open: the photo can go and the rest
     ...deps,
     cancelUploadIntent: async () => { throw new Error("Offline"); },
     createUploadIntent: async ({ idempotencyKey, files }) => ({ intentId: `intent-${idempotencyKey}` as Id<"uploadIntents">, secret: "secret", resumed: false, files: files.map((file, index) => ({ ...file, key: `key-${index}`, grant: "grant" })) }),
-    uploadMedia: async () => { throw new Error("Upload refused"); },
+    uploadMedia: async () => { throw new Error("Upload connection lost"); },
     createTicket: async args => { requests.push(args.requestId); return "sent" as Id<"tickets">; },
   };
   try {
@@ -345,15 +345,44 @@ test("a failed first upload leaves the draft open: the photo can go and the rest
     const failed = draft.getSnapshot();
     assert.equal(failed.retryLocked, false);
     assert.equal((failed.error as Error).message, "PHOTO_UPLOAD_FAILED");
-    assert.notEqual(failed.idempotencyKey, key);
+    // The upload can go on, as long as the files stay the same.
+    assert.equal(failed.idempotencyKey, key);
     assert.deepEqual([failed.title, failed.description, failed.items.length], ["Ticket", "Keep this", 1]);
     draft.remove(failed.items[0]);
     assert.deepEqual(revoked, ["blob:fixture.png"]);
     assert.equal(await draft.submit(online), true);
-    assert.deepEqual(requests, [failed.idempotencyKey]);
+    assert.equal(requests.length, 1);
+    assert.notEqual(requests[0], key);
   } finally {
     draft.dispose();
   }
+});
+
+test("sending again after a lost connection goes on with the same files, whatever happened to the words", async () => {
+  const { draft, deps } = fixture();
+  const key = draft.getSnapshot().idempotencyKey, asked: string[] = [], sent: File[] = [], created: { requestId: string; description: string }[] = [];
+  let online = false;
+  const send: Parameters<typeof draft.submit>[0] = {
+    ...deps,
+    cancelUploadIntent: async () => assert.fail("What arrived is still needed"),
+    createUploadIntent: async ({ idempotencyKey, files }) => { asked.push(idempotencyKey); return { intentId: "intent" as Id<"uploadIntents">, secret: "secret", resumed: asked.length > 1, files: files.map((file, index) => ({ ...file, key: `key-${index}`, grant: "grant" })) }; },
+    uploadMedia: async files => {
+      sent.push(...files.map(({ file }) => file as File));
+      if (!online) throw new Error("Upload connection lost");
+      return files.map(({ target }) => ({ key: target.key, receipt: "receipt" }));
+    },
+    createTicket: async ({ requestId, description }) => { created.push({ requestId, description }); return "sent" as Id<"tickets">; },
+  };
+  try {
+    assert.equal(await draft.submit(send), false);
+    draft.setDescription("More words");
+    assert.equal(await draft.submit(send), false);
+    online = true;
+    assert.equal(await draft.submit(send), true);
+    assert.deepEqual(asked, [key, key, key]);
+    assert.ok(sent.length === 3 && sent.every(file => file === sent[0]));
+    assert.deepEqual(created, [{ requestId: key, description: "More words" }]);
+  } finally { draft.dispose(); }
 });
 
 test("a send without news says so after a while, keeps its key and ends clean", async context => {

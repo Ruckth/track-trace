@@ -309,6 +309,9 @@ test("a file's address belongs to one person and one Ticket, and stays the same 
   expect(own).not.toBe(theirs);
   expect(await address(alice)).toBe(own);
   expect((await t.query(api.tickets.getWorkspaceTicket, { token: alice, projectId: seed.projects[0].id, ticket: id }))!.media[0].url).toBe(own);
+  // The CLI reads by number, is not on the app's host and prints the address.
+  const { projectKey, ticketNumber } = (await t.run(ctx => ctx.db.get(id as Id<"tickets">)))!;
+  expect((await t.query(api.tickets.getTicketByTicketNumber, { token: staff, projectKey, ticketNumber }))!.media[0].url).toMatch(new RegExp(`^${MEDIA_ENV.MEDIA_FILES_URL}/m/`));
   for (const [token, url] of [[alice, own], [staff, theirs]]) {
     const viewer = { session: (await whoami(t, token)).admissionId, ticket: id };
     expect(url).toBe(await mediaAddress(MEDIA_ENV.MEDIA_FILES_SECRET, viewer, handle.files[0].key));

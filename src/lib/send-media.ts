@@ -3,12 +3,20 @@ import { withoutMetadata } from "../../shared/raster-structure";
 import { sendMedia as send, type SendMediaOptions, type SendRequest } from "../../shared/send-media";
 export { mediaTargets } from "../../shared/send-media";
 
+/** A phone that changes from Wi-Fi to mobile can leave a request hanging without an error. */
+const QUIET_MS = 45_000;
+
 /** `fetch` does not say how much of a file is gone; this does. */
 const request: SendRequest = (method, url, { headers, body, signal, onBytes }) => new Promise((resolve, reject) => {
   const xhr = new XMLHttpRequest(), stop = () => xhr.abort();
+  let quiet: ReturnType<typeof setTimeout> | undefined;
+  const alive = () => {
+    clearTimeout(quiet);
+    quiet = setTimeout(() => { reject(new Error("Upload connection lost")); xhr.abort(); }, QUIET_MS);
+  };
   xhr.open(method, url);
   for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
-  if (onBytes) xhr.upload.onprogress = event => onBytes(event.loaded);
+  xhr.upload.onprogress = event => { alive(); onBytes?.(event.loaded); };
   xhr.onload = () => {
     let answer: unknown = null;
     try { answer = JSON.parse(xhr.responseText); } catch { /* Not every answer has a body. */ }
@@ -16,8 +24,9 @@ const request: SendRequest = (method, url, { headers, body, signal, onBytes }) =
   };
   xhr.onerror = xhr.ontimeout = () => reject(new Error("Upload connection lost"));
   xhr.onabort = () => reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
-  xhr.onloadend = () => signal?.removeEventListener("abort", stop);
+  xhr.onloadend = () => { clearTimeout(quiet); signal?.removeEventListener("abort", stop); };
   signal?.addEventListener("abort", stop, { once: true });
+  alive();
   xhr.send(body ?? null);
 });
 

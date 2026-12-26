@@ -1,4 +1,5 @@
 import { ARCHIVE_RETENTION_MS, patchMediaJob } from "./media_jobs";
+import { fullAddress } from "./media_files";
 import { keyNameReader } from "./key_audit";
 import { queryOperation, mutationOperation } from "./operation";
 import { ticketDetail, resolveTicketTags } from "./reads";
@@ -176,7 +177,9 @@ export const getTicketByTicketNumber = queryOperation({
       .unique();
     if (!doc || doc.lifecycle === "purging" || (!args.includeDeleted && doc.lifecycle !== "active")
       || !await projectInDeployment(ctx, doc.projectId)) return null;
-    return await ticketDetail(ctx, doc, await resolveTicketTags(ctx, doc));
+    const detail = await ticketDetail(ctx, doc, await resolveTicketTags(ctx, doc));
+    // The CLI is not on the app's own host.
+    return { ...detail, media: detail.media.map(file => ({ ...file, url: fullAddress(file.url) })) };
   },
 });
 

@@ -101,7 +101,9 @@ async function show(request: Request, url: URL, env: AppWorkerEnv) {
     // A photo without a small picture stands for itself.
     const file = await env.MEDIA.get(name, { onlyIf: request.headers })
       ?? (size === "small" ? await env.MEDIA.get(mediaObject(key, "file"), { onlyIf: request.headers }) : null);
-    return { file: size === "small" && !isImage(file?.httpMetadata?.contentType ?? "") ? null : file, range: null };
+    // The still of a video is missing: nothing stands for it.
+    if (file && size === "small" && !isImage(file.httpMetadata?.contentType ?? "")) { await file.body?.cancel(); return { file: null, range: null }; }
+    return { file, range: null };
   };
   let yes: boolean, found: Awaited<ReturnType<typeof read>>;
   try { [yes, found] = await Promise.all([mayRead(env, address), read()]); } catch (error) {

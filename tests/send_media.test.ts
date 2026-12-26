@@ -291,6 +291,23 @@ test("pressing send again sends only the piece that is missing", async () => {
   assert.equal(seen.at(-1), 100);
 });
 
+test("pieces the Worker cannot put together are all sent again the next time", async () => {
+  const item = await video(PIECE_BYTES + 10), steps: string[] = [];
+  let broken = true;
+  const request: SendRequest = async (method, url) => {
+    const step = url.split(`${item.key}/`)[1]?.split("?")[0] ?? "";
+    steps.push(step);
+    if (step === "pieces") return { status: 201, body: { upload: "u1" } };
+    if (step === "finish") return broken ? { status: 503, body: null } : { status: 200, body: { receipt: "receipt" } };
+    return step ? { status: 200, body: { etag: step } } : { status: 404, body: null };
+  };
+  await assert.rejects(real([item], { request }), /Upload answered 503/);
+  steps.length = 0;
+  broken = false;
+  await real([item], { request, resumed: true });
+  assert.deepEqual(steps.sort(), ["", "finish", "pieces", "pieces/1", "pieces/2"]);
+});
+
 test("a piece for a file that is already whole answers 409, and the receipt comes all the same", async () => {
   const item = await video(PIECE_BYTES * 2 + 1_234);
   await stopAtLastPiece(item);
