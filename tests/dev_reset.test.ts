@@ -23,7 +23,7 @@ const bootstrapped: Snapshot = {
   users: [{ _id: "user", kind: "staff", staffId: owner._id, googleSubject: owner.googleSubject, googleEmail: owner.email, googleEmailVerified: true }],
   identityAudit: [{ _id: "audit", action: "owner.bootstrapped", staffId: owner._id }],
   googleFlows: [{ _id: "flow", consumedAt: 1 }],
-  sessionAdmissions: [{ _id: "admission", userId: "user", authSessionId: "pending-session", principal: "pending", method: "clerk", generation: 0, revokedAt: 2 }],
+  sessionAdmissions: [{ _id: "admission", userId: "user", authSessionId: "pending-session", principal: "pending", method: "clerk", generation: 0 }],
   "_components/auth/createdUserIds": [{ _id: "created", userId: "user" }],
   "_components/authClerk/accounts": [{ _id: "account", providerAccountId: owner.googleSubject, userId: "user" }],
 };
@@ -371,7 +371,9 @@ test("cleared runs inspect before writes, then resume from their saved stage wit
 
 test("a committed Owner bootstrap is reusable at pushed even if the owner-ready stage was not saved", async () => {
   const { manifest } = await interrupted("bootstrapOwner");
-  for (const data of [bootstrapped, { ...bootstrapped, "_components/auth/refreshTokens": [{ _id: "token", sessionId: "pending-session", state: "issued" }] }]) {
+  for (const data of [bootstrapped, { ...bootstrapped, "_components/auth/refreshTokens": [{ _id: "token", sessionId: "pending-session", state: "issued" }] },
+    // The second sign-in timed out: its request stays until it expires.
+    { ...bootstrapped, googleFlows: [...bootstrapped.googleFlows, { _id: "waiting" }], "_components/authClerk/authorizationRequests": [{ _id: "request" }] }]) {
     const { deps, run } = resumed(manifest, { data });
     assert.equal((await run()).stage, "verified");
     assert.deepEqual(deps.calls, ["environment", "inventory", "seed-and-verify"]);
@@ -425,7 +427,10 @@ test("an Owner-shaped snapshot without bootstrap proof cannot bypass the resume 
     { ...bootstrapped, identityAudit: [{ ...bootstrapped.identityAudit[0], staffId: "other" }] },
     { ...bootstrapped, users: [{ ...bootstrapped.users[0], staffId: "other" }] },
     { ...bootstrapped, "_components/authClerk/accounts": [{ ...bootstrapped["_components/authClerk/accounts"][0], userId: "other" }] },
-    { ...bootstrapped, sessionAdmissions: [{ ...bootstrapped.sessionAdmissions[0], revokedAt: undefined }] },
+    { ...bootstrapped, googleFlows: [{ _id: "waiting" }] },
+    { ...bootstrapped, googleFlows: [...bootstrapped.googleFlows, { _id: "second", consumedAt: 2 }] },
+    { ...bootstrapped, "_components/auth/sessions": [{ _id: "pending-session" }] },
+    { ...bootstrapped, sessionAdmissions: [{ ...bootstrapped.sessionAdmissions[0], principal: "staff", staffId: owner._id }] },
     { ...bootstrapped, "_components/auth/refreshTokens": [{ _id: "token", sessionId: "other-session", state: "issued" }] },
   ];
   for (const data of cases) {
