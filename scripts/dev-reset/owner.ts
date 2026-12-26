@@ -1,9 +1,9 @@
 import type { Snapshot } from "./snapshot";
 
-/** Only the rows written by the local bootstrap or the first Google sign-in and bootstrap. */
+/** Only the rows written by the local bootstrap or the first Clerk sign-in and bootstrap. */
 export function hasBootstrappedOwner(snapshot: Snapshot, subject: string | undefined, local: boolean) {
   const tables = ["staff", "users", "identityAudit"];
-  const accountTable = "_components/authGoogle/accounts";
+  const accountTable = "_components/authClerk/accounts";
   const createdUserTable = "_components/auth/createdUserIds";
   const refreshTokenTable = "_components/auth/refreshTokens";
   if (!local) tables.push(accountTable, createdUserTable, "googleFlows", "sessionAdmissions");
@@ -29,7 +29,7 @@ export function hasBootstrappedOwner(snapshot: Snapshot, subject: string | undef
   const tokens = snapshot[refreshTokenTable] ?? [];
   return account.providerAccountId === subject && account.userId === user._id && createdUser.userId === user._id
     && typeof flow.consumedAt === "number" && flow.pilotEpoch === undefined
-    && admission.userId === user._id && admission.principal === "pending" && admission.method === "google"
+    && admission.userId === user._id && admission.principal === "pending" && admission.method === "clerk"
     && admission.generation === 0 && admission.staffId === undefined && admission.customerId === undefined
     && typeof admission.revokedAt === "number" && admission.pilotEpoch === undefined
     && typeof admission.authSessionId === "string" && admission.authSessionId.length > 0

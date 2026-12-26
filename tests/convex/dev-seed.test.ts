@@ -2,41 +2,41 @@ import { afterEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import { fixtures, identityTest, type IdentityTest } from "./identity-harness";
 import { modules } from "./modules";
-import { seedDevelopment, type SeedClients } from "../../scripts/dev-reset/seed";
+import { seedDevelopment } from "../../scripts/dev-reset/seed";
 import { accessTokenSessionId } from "../../convex/identity_rules";
 
 afterEach(() => vi.unstubAllEnvs());
-const customer = "Test only random length customer passphrase";
 
-function seedClients(t: IdentityTest, owner: string): SeedClients {
-  const client = (token?: string): SeedClients["owner"] => ({
-    query: ((ref: never, ...args: unknown[]) => t.query(ref, { ...(args[0] as object), ...(token ? { token } : {}) } as never)) as SeedClients["owner"]["query"],
-    mutation: ((ref: never, ...args: unknown[]) => t.mutation(ref, { ...(args[0] as object), ...(token ? { token } : {}) } as never)) as SeedClients["owner"]["mutation"],
-    action: ((ref: never, ...args: unknown[]) => t.action(ref, { ...(args[0] as object), ...(token ? { token } : {}) } as never)) as SeedClients["owner"]["action"],
-  });
-  return { owner: client(owner), anonymous: client(), signedIn: accessToken => client(accessTokenSessionId(accessToken)) };
+type Owner = Parameters<typeof seedDevelopment>[0];
+function ownerClient(t: IdentityTest, token: string): Owner {
+  return {
+    query: ((ref: never, ...args: unknown[]) => t.query(ref, { ...(args[0] as object), token } as never)) as Owner["query"],
+    mutation: ((ref: never, ...args: unknown[]) => t.mutation(ref, { ...(args[0] as object), token } as never)) as Owner["mutation"],
+    action: ((ref: never, ...args: unknown[]) => t.action(ref, { ...(args[0] as object), token } as never)) as Owner["action"],
+  };
 }
 
-test("cutover seed uses registered commands with exact numbering, totals, invitation memberships, roles and revoked sessions", async () => {
+test("cutover seed works with Clerk on: registered commands, exact numbering and totals, no password customers", async () => {
   vi.stubEnv("MEDIA_CLEANUP_ENABLED", "false");
+  vi.stubEnv("CLERK_ISSUER_URL", "https://clerk.example");
+  vi.stubEnv("LOCAL_FIXTURES_ENABLED", "false");
   const t = identityTest(modules);
   const { session: owner } = await t.mutation(fixtures.staff, { email: "owner@dev.example", role: "owner" });
-  const clients = seedClients(t, owner);
-  expect(await seedDevelopment(clients, { customer })).toMatchObject({ ok: true });
+  const client = ownerClient(t, owner);
+  expect(await seedDevelopment(client)).toMatchObject({ ok: true });
   await t.run(async ctx => {
     expect(await ctx.db.query("projects").collect()).toHaveLength(2);
-    expect(await ctx.db.query("customers").collect()).toHaveLength(2);
-    expect(await ctx.db.query("projectMembers").collect()).toHaveLength(4);
-    expect((await ctx.db.query("projectInvitations").collect()).every(invite => invite.status === "redeemed")).toBe(true);
+    expect(await ctx.db.query("customers").collect()).toEqual([]);
+    expect(await ctx.db.query("projectInvitations").collect()).toEqual([]);
     const tickets = await ctx.db.query("tickets").collect();
     expect(tickets).toHaveLength(6);
-    expect(tickets.filter(row => row.origin === "customer")).toHaveLength(4);
+    expect(tickets.map(row => row.status).sort()).toEqual(["acknowledged", "acknowledged", "in_progress", "in_progress", "new", "new"]);
     expect(tickets.every(row => row.lifecycle === "active")).toBe(true);
     expect((await ctx.db.query("ticketCounters").collect()).map(row => row.nextNumber)).toEqual([4, 4]);
     expect(await ctx.db.query("ticketRequests").collect()).toHaveLength(6);
     expect(await ctx.db.query("ticketEvents").collect()).toHaveLength(18);
   });
-  await expect(seedDevelopment(clients, { customer })).rejects.toThrow("seed requires empty Projects");
+  await expect(seedDevelopment(client)).rejects.toThrow("seed requires empty Projects");
 }, 60_000);
 
 test("rehearsal Owner after clearing: the loopback pending fixture is promoted by the real one-use bootstrap, then signs in fresh and seeds", async () => {
@@ -57,7 +57,7 @@ test("rehearsal Owner after clearing: the loopback pending fixture is promoted b
   if (signedIn.status !== "complete") throw new Error("expected a fresh Owner session");
   const owner = accessTokenSessionId(signedIn.tokens.accessToken);
   expect(await t.query(api.identity.viewer, { token: owner })).toMatchObject({ kind: "staff", role: "owner", staffId });
-  expect(await seedDevelopment(seedClients(t, owner), { customer })).toMatchObject({ ok: true });
+  expect(await seedDevelopment(ownerClient(t, owner))).toMatchObject({ ok: true });
   await t.run(async ctx => {
     expect((await ctx.db.query("staff").collect()).map(row => [row.email, row.role])).toEqual([["owner@local.test", "owner"]]);
     expect((await ctx.db.query("identityAudit").collect()).some(row => row.action === "owner.bootstrapped")).toBe(true);

@@ -14,7 +14,7 @@ import { makeGrant } from "../shared/media-pass";
 const config = { deployment: "dev:disposable-123" };
 /** A development target ready for the post-clear Owner bootstrap. */
 const ready = {
-  MEDIA_CLEANUP_ENABLED: "false", TICKET_DEPLOYMENT_MODE: "legacy", CLERK_OAUTH_CLIENT_ID: "client", CLERK_OAUTH_CLIENT_SECRET: "secret",
+  MEDIA_CLEANUP_ENABLED: "false", TICKET_DEPLOYMENT_MODE: "legacy", CLERK_ISSUER_URL: "https://clerk.example", CLERK_OAUTH_CLIENT_ID: "client", CLERK_OAUTH_CLIENT_SECRET: "secret",
   OWNER_BOOTSTRAP_GOOGLE_SUBJECT: "google-owner", AUTH_REDIRECT_ORIGINS: "https://app.example, http://127.0.0.1:4271",
 };
 const owner = { _id: "owner", userId: "user", googleSubject: ready.OWNER_BOOTSTRAP_GOOGLE_SUBJECT, email: "owner@example.invalid", role: "owner", status: "active", generation: 1 };
@@ -23,9 +23,9 @@ const bootstrapped: Snapshot = {
   users: [{ _id: "user", kind: "staff", staffId: owner._id, googleSubject: owner.googleSubject, googleEmail: owner.email, googleEmailVerified: true }],
   identityAudit: [{ _id: "audit", action: "owner.bootstrapped", staffId: owner._id }],
   googleFlows: [{ _id: "flow", consumedAt: 1 }],
-  sessionAdmissions: [{ _id: "admission", userId: "user", authSessionId: "pending-session", principal: "pending", method: "google", generation: 0, revokedAt: 2 }],
+  sessionAdmissions: [{ _id: "admission", userId: "user", authSessionId: "pending-session", principal: "pending", method: "clerk", generation: 0, revokedAt: 2 }],
   "_components/auth/createdUserIds": [{ _id: "created", userId: "user" }],
-  "_components/authGoogle/accounts": [{ _id: "account", providerAccountId: owner.googleSubject, userId: "user" }],
+  "_components/authClerk/accounts": [{ _id: "account", providerAccountId: owner.googleSubject, userId: "user" }],
 };
 const oldData: Snapshot = { sessions: [{ _id: "old-session" }], tickets: [{ _id: "old-ticket", media: [{ key: "owned", url: "https://example.invalid/f/owned" }] }] };
 /** The backend's rows: clearing erases them, including every session. */
@@ -306,6 +306,7 @@ test("execution requires explicit legacy mode and the Owner bootstrap settings b
     [{ AUTH_REDIRECT_ORIGINS: undefined }, /RESET_OWNER_BOOTSTRAP_NOT_READY/],
     [{ AUTH_REDIRECT_ORIGINS: "http://localhost:5173,http://127.0.0.1:42710" }, /RESET_OWNER_BOOTSTRAP_NOT_READY/],
     [{ CLERK_OAUTH_CLIENT_SECRET: undefined }, /RESET_IDENTITY_SETTINGS_REQUIRED/],
+    [{ CLERK_ISSUER_URL: undefined }, /RESET_IDENTITY_SETTINGS_REQUIRED/],
     [{ TICKET_DEPLOYMENT_MODE: undefined }, /RESET_LEGACY_MODE_REQUIRED/],
     [{ TICKET_DEPLOYMENT_MODE: "named-pilot" }, /RESET_LEGACY_MODE_REQUIRED/],
     [{ TICKET_PILOT_TRAFFIC: "closed" }, /RESET_LEGACY_MODE_REQUIRED/],
@@ -321,8 +322,8 @@ test("execution requires explicit legacy mode and the Owner bootstrap settings b
     assert.equal((await reset({ ...execute, mode: "inspect", confirm: undefined }, deps)).stage, "inventoried");
   }
   // The disposable backend defaults to legacy and configures its own fixture Owner subject.
-  assert.equal(resetReadiness({ CLERK_OAUTH_CLIENT_ID: "placeholder", CLERK_OAUTH_CLIENT_SECRET: "placeholder" }, true), undefined);
-  assert.equal(resetReadiness({ CLERK_OAUTH_CLIENT_ID: "placeholder", CLERK_OAUTH_CLIENT_SECRET: "placeholder", TICKET_DEPLOYMENT_MODE: "named-pilot" }, true), "RESET_LEGACY_MODE_REQUIRED");
+  assert.equal(resetReadiness({ CLERK_ISSUER_URL: "https://clerk.invalid", CLERK_OAUTH_CLIENT_ID: "placeholder", CLERK_OAUTH_CLIENT_SECRET: "placeholder" }, true), undefined);
+  assert.equal(resetReadiness({ CLERK_ISSUER_URL: "https://clerk.invalid", CLERK_OAUTH_CLIENT_ID: "placeholder", CLERK_OAUTH_CLIENT_SECRET: "placeholder", TICKET_DEPLOYMENT_MODE: "named-pilot" }, true), "RESET_LEGACY_MODE_REQUIRED");
   assert.equal(resetReadiness({}, true), "RESET_IDENTITY_SETTINGS_REQUIRED");
 });
 
@@ -423,7 +424,7 @@ test("an Owner-shaped snapshot without bootstrap proof cannot bypass the resume 
     { ...bootstrapped, staff: [{ ...owner, googleSubject: "other" }] },
     { ...bootstrapped, identityAudit: [{ ...bootstrapped.identityAudit[0], staffId: "other" }] },
     { ...bootstrapped, users: [{ ...bootstrapped.users[0], staffId: "other" }] },
-    { ...bootstrapped, "_components/authGoogle/accounts": [{ ...bootstrapped["_components/authGoogle/accounts"][0], userId: "other" }] },
+    { ...bootstrapped, "_components/authClerk/accounts": [{ ...bootstrapped["_components/authClerk/accounts"][0], userId: "other" }] },
     { ...bootstrapped, sessionAdmissions: [{ ...bootstrapped.sessionAdmissions[0], revokedAt: undefined }] },
     { ...bootstrapped, "_components/auth/refreshTokens": [{ _id: "token", sessionId: "other-session", state: "issued" }] },
   ];
