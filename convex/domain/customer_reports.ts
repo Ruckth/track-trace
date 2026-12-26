@@ -29,8 +29,8 @@ const TICKETS = 1_000;
 /** How far back a Ticket's changes are read, newest first, to tell how it stood. */
 const CHANGES = 1_000;
 const MEMBERS_PAGE = 100;
-/** Drafts that one transaction of Send all holds, and rows that one Undo takes back. */
-const HOLD = 100, PRESS = 1_000;
+/** Drafts that one transaction of Send all holds (each reads up to 300 Tickets), and rows that one Undo takes back. */
+const HOLD = 10, PRESS = 1_000;
 
 export const reportOf = (ctx: Reader, customerId: Id<"customers">, projectId: Id<"projects">, month: number) =>
   ctx.db.query("customerReports").withIndex("by_customer_month",
