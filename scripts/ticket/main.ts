@@ -22,7 +22,7 @@ type Parsed = Record<string, string | string[] | number | boolean | undefined>;
 /** Session, image and page commands keep their established flags. */
 const OTHER_COMMANDS = [
   ["attach <TICKET> --image <path|url> --expected-version <n>", "Add images to an existing Ticket."],
-  ["study \"<question>\" [--since 24h]  |  study show", "Cheap sub agents read 20 or more Tickets for you. See help study."],
+  ["study \"<question>\" [--since 24h]  |  study show", "A cheap sub agent reads 20 or more Tickets for you. See help study."],
   ["steps <TICKET> [target=state...] [--open] [--plan <steps.json>] [--say <text>] [--ask <question>]", "Read, plan or update the steps of a big Ticket. Prints JSON."],
   ["ask <TICKET> <questions.json> [--send] [--needed-by <date>]  |  answers <TICKET>", "Questions for the customer and their answers. Prints JSON. Send only when the user asked for it."],
   ["page new result <folder>  |  page check <file.json>", "Make a template page: an example to change, then pictures from the local app, every mistake at once, and one sheet to look at. See .agents/skills/ticket-page."],
@@ -41,14 +41,14 @@ const ALIASES: Record<string, { name: string; add?: string[] }> = {
 
 /** Prepares files for sub agents, so it is a command of this computer and no tool for remote apps. */
 const STUDY: Described = {
-  name: "study", summary: "Many Tickets read by cheap sub agents that you start: this makes one file for each. Then `study show` checks the answers and prints one short list. Best from about 20 Tickets.",
+  name: "study", summary: "Many Tickets read by a cheap sub agent that you start: this makes the file it reads. Then `study show` checks its answer and prints one short list. Best from about 20 Tickets.",
   fields: {
     question: { type: "string", positional: true, description: "In quotes. Without one, every Ticket is summed up: need, urgency, what is missing." },
     tickets: { type: "strings", positional: true, description: "Only these Tickets, instead of a filter." },
     status: operationNamed("find")!.fields.status, project: operationNamed("find")!.fields.project, assignee: operationNamed("find")!.fields.assignee,
     since: { type: "string", description: "Created in this period, for example 24h or 7d; then every status counts. Without it: open Tickets." },
     limit: { type: "integer", description: "Newest Tickets to read, 1-200; 100 by default." },
-    "per-file": { type: "integer", description: "Tickets for each sub agent, 1-100; 25 by default." },
+    "per-file": { type: "integer", description: "Most Tickets for each sub agent, 1-100; 100 by default." },
   },
 };
 const commandNamed = (name: string): Described | undefined => name === STUDY.name ? STUDY : operationNamed(name);

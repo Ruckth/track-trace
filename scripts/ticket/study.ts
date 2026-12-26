@@ -7,7 +7,7 @@ import { randomInt } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentTickets, Ticket } from "../../shared/ticket-agent";
-import { byUrgency, joinFileText, readFileAnswer, readJoinAnswer, STUDY_LIMITS, studied, studyFileText, studyPeriod, studyText,
+import { byUrgency, joinFileText, readFileAnswer, readJoinAnswer, STUDY_LIMITS, studied, studyFiles, studyFileText, studyPeriod, studyText,
   type FileAnswer, type SameProblem, type StudyFile, type StudyInput, type StudyResult } from "../../shared/ticket-study";
 import { EXIT, inputError, TicketCliError, usageError } from "./errors";
 import { openStudyFolder, requireNoOpenStudy, studies, STUDY_FACTS, STUDY_ID } from "./study-folder";
@@ -76,7 +76,7 @@ const save = (path: string, text: string) => writeFileSync(path, text, { mode: 0
 export async function startStudy(tickets: AgentTickets, question: string | undefined, input: StudyInput, { folder, now }: Place): Promise<StartedStudy> {
   const asked = question?.trim() || undefined;
   if (asked && asked.length > STUDY_LIMITS.questionChars) throw inputError("INVALID_QUESTION", `The question has at most ${STUDY_LIMITS.questionChars} characters.`);
-  const perFile = bounded("per-file", input.perFile, STUDY_LIMITS.perFile, STUDY_LIMITS.maxPerFile);
+  const perFile = bounded("per-file", input.perFile, STUDY_LIMITS.perFile, STUDY_LIMITS.perFile);
   requireNoOpenStudy(folder, now);
   const { refs, more } = await chosen(tickets, input, now);
   const read = refs.length ? await readAll(tickets, refs) : [];
@@ -86,7 +86,7 @@ export async function startStudy(tickets: AgentTickets, question: string | undef
   openStudyFolder(folder);
   const id = newId(), place = join(folder, id);
   mkdirSync(place, { mode: 0o700 });
-  const parts = chunks(allowed, perFile);
+  const parts = studyFiles(allowed, perFile);
   const files = parts.map((part, index) => {
     const path = join(place, `${index + 1}.txt`);
     save(path, studyFileText(part, join(place, `${index + 1}.json`), asked));

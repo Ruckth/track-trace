@@ -150,9 +150,19 @@ test("a period counts every status, stops at older Tickets and says when more ma
   assert.match((await run(["study", "--since", "24h"])).stdout, /^Study \w+: 25 Tickets in 1 file\.\n/);
   assert.deepEqual(calls.filter(call => call.path === "agent:find").map(call => call.args), [{ limit: 50 }, { limit: 50, after: ref(81) }]);
   await run(["study", "cancel"]);
-  assert.match((await run(["study", "--limit", "60"])).stdout, /^Study \w+: 60 Tickets in 3 files\. More match/);
+  assert.match((await run(["study", "--limit", "60"])).stdout, /^Study \w+: 60 Tickets in 1 file\. More match/);
+  await run(["study", "cancel"]);
+  assert.match((await run(["study", "--limit", "110"])).stdout, /^Study \w+: 110 Tickets in 2 files\. More match/);
   await run(["study", "cancel"]);
   assert.match((await run(["study", "--since", "yesterday"])).stderr, /^error INVALID_SINCE/);
+});
+
+test("long Tickets are spread over more files, so no sub agent gets more than it reads well", async t => {
+  const messages = Array.from({ length: 10 }, (_, index) => ({ role: "customer", body: "ก".repeat(1_500), at: NOW + index }));
+  const { run } = checkout(t, Array.from({ length: 12 }, (_, index) => full(ref(index + 1), { messages })));
+  const files = paths((await run(["study"])).stdout).map(path => readFileSync(path, "utf8"));
+  assert.deepEqual(files.map(text => [...text.matchAll(/^POS-/gm)].length), [6, 6]);
+  assert.ok(files.every(text => text.length < 105_000));
 });
 
 test("an unquoted question and an unknown flag are explained", async t => {

@@ -11,7 +11,9 @@ import { inputError } from "./ticket-errors";
 import { indented, oneLine } from "./ticket-text";
 
 export const STUDY_LIMITS = {
-  tickets: 200, defaultTickets: 100, perFile: 25, maxPerFile: 100, questionChars: 500,
+  tickets: 200, defaultTickets: 100, questionChars: 500,
+  /** One cheap model read 100 Tickets (85,000 characters) without a miss; more is not tried. */
+  perFile: 100, fileChars: 100_000,
   /** Newest messages; older ones rarely change what a customer needs now. */
   messages: 10, descriptionChars: 4_000, messageChars: 1_500,
   aboutChars: 160, answerChars: 300, missingChars: 160, quoteChars: 160, problemChars: 80,
@@ -94,6 +96,18 @@ export function studyFileText(tickets: Ticket[], answerPath: string, question?: 
     ...tickets.map(ticketText),
     "",
   ].join("\n");
+}
+
+/** Tickets for each sub agent: as many as one reads well, by number and by length. */
+export function studyFiles(tickets: Ticket[], perFile: number) {
+  const files: Ticket[][] = [];
+  let chars = 0;
+  for (const ticket of tickets) {
+    const length = ticketText(ticket).length, last = files.at(-1);
+    if (last && last.length < perFile && chars + length <= STUDY_LIMITS.fileChars) { last.push(ticket); chars += length; }
+    else { files.push([ticket]); chars = length; }
+  }
+  return files;
 }
 
 /** The short lines of every file, for one more sub agent that sees them all. */
@@ -215,7 +229,7 @@ export type StudyInput = Pick<FindInput, "status" | "project" | "assignee"> & {
   /** Created in the last hours or days, for example 24h or 7d. */
   since?: string;
   limit?: number;
-  /** Tickets for each sub agent. */
+  /** Most Tickets for each sub agent. */
   perFile?: number;
 };
 

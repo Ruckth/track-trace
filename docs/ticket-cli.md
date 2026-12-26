@@ -124,7 +124,7 @@ Removing either setting closes both addresses. Rules and storage are in
 | `attach`, `page publish`, `page get`, `page share`, `page list`, `page revoke` | Images and [hosted pages](#hosted-pages). |
 | `page new`, `page names`, `page grab`, `page check` | [Template pages](page-templates.md): one content file becomes a page, with pictures taken from the app on this computer. |
 | `steps`, `ask`, `answers` | [Steps](#steps-of-a-big-ticket) and [customer questions](#customer-questions). They print compact JSON. |
-| `study "<question>"`, `study show`, `study cancel` | [Many Tickets read by cheap sub agents](#study-many-tickets), one short answer back. |
+| `study "<question>"`, `study show`, `study cancel` | [Many Tickets read by a cheap sub agent](#study-many-tickets), one short answer back. |
 | `run <file.mjs\|->` | JavaScript with `tt`, the SDK client. If it fails, what it printed before is still shown. |
 | `login`, `whoami`, `logout` | The [staff session](#sign-in-and-session-storage). |
 
@@ -170,18 +170,18 @@ To give the operations to another agent framework, `ticketTools()` in
 ## Study many Tickets
 
 An agent that reads 60 Tickets fills its own context with them. `study` puts them
-into files for sub agents on a cheap model and gives back one short, checked list.
+into a file for a sub agent on a cheap model and gives back one short, checked list.
 Use it from about 20 Tickets; below that `get` is cheaper.
 
 ```bash
 ./ticket study --since 24h                                  # what came in: need, urgency, what to ask, same problem
 ./ticket study "Which printer do they use?" --project POS   # one question to every open Ticket
-./ticket study show                                         # the answer, once the sub agents are done
+./ticket study show                                         # the answer, once the sub agent is done
 ```
 
 1. `study` prints one line for each file, for example `Read /tmp/…/1.txt and do what
    its first part says.` Start one sub agent for each line, all at once, with exactly
-   that text. Do not open the files yourself.
+   that text. Do not open the files yourself. Up to 100 Tickets are normally one file.
 2. `study show` checks what they wrote. With several files it first asks for one more
    sub agent, which finds the same problem across the files; `--no-join` leaves that out.
 3. `study show` prints the groups and one line for each Ticket, most urgent first, and
@@ -190,8 +190,8 @@ Use it from about 20 Tickets; below that `get` is cheaper.
 - The command calls no model and needs no key. Any agent that can start sub agents can
   use it, with any model.
 - `--status`, `--project` and `--assignee` work as in `find`. With `--since`, every
-  status counts. `--limit` is 100 by default and at most 200. `--per-file` sets how many
-  Tickets one sub agent reads.
+  status counts. `--limit` is 100 by default and at most 200. A smaller `--per-file`
+  makes more files, which are read at the same time but then need the joining sub agent.
 - A sub agent sees the title, description, latest 10 messages and notes. It sees no
   staff names and no links. [Restricted](ticket-routing.md) Tickets are left out and named.
 - A quote that is not word for word in its Ticket marks the line `not proven`. Read that
