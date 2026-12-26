@@ -17,6 +17,8 @@ import { requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ti
 import { hashTicketRequest, normalizeRequestId } from "../ticket_requests";
 import { askQuestions, openAskSummaries, ticketAsks } from "./ask_hooks";
 import { dropUnreadAskAlerts, dropUnreadUpdate, recordCustomerAlert, unreadAskAlerts } from "./inbox";
+import { queueLineNews } from "./line_news";
+import { lineNameReader } from "./line_people";
 import { notifyStaffReply, undoStaffReply } from "./staff_inbox";
 import { readableTicket } from "./operations";
 import { findUsableProject } from "./projects";
@@ -310,6 +312,8 @@ async function reopen(ctx: StaffWrite, ticket: Ticket, ask: Ask, withdrawnAt: nu
   await syncTurn(ctx, ticket._id);
   const doc = (await ctx.db.get(ticket._id))!;
   for (const kind of ask.withdrawnAlerts ?? []) await recordCustomerAlert(ctx, doc, { kind, askId: ask._id });
+  // The LINE chat may have missed a question that was open for a few seconds only.
+  await queueLineNews(ctx, doc, { kind: "ask", ask });
   return { version: doc.version };
 }
 
@@ -585,9 +589,12 @@ function publicAsk(ask: Ask, role: Caller["role"]) {
   };
 }
 
-async function askContent(ctx: QueryCtx, ask: Ask) {
+type AskContent = { questions?: AskQuestion[]; answers?: AskAnswer[]; lineName?: string };
+/** Staff see who answered in the LINE chat. */
+async function askContent(ctx: QueryCtx, ask: Ask, role: Actor<Id<"customers">>["role"]): Promise<AskContent> {
   const row = ask.state === "answered" ? await answersRow(ctx, ask._id) : null;
-  return { questions: await askQuestions(ctx, ask._id), ...(row ? { answers: row.answers } : {}) };
+  const lineName = row && role === "staff" ? await lineNameReader(ctx)(row.sessionId) : undefined;
+  return { questions: await askQuestions(ctx, ask._id), ...(row ? { answers: row.answers } : {}), ...(lineName === undefined ? {} : { lineName }) };
 }
 
 export const forTicket = queryOperation({
@@ -604,7 +611,7 @@ export const forTicket = queryOperation({
       .sort((a, b) => b.answeredAt! - a.answeredAt!).slice(0, ANSWERED_WITH_SETS).map(ask => ask._id) : []);
     return await Promise.all(asks.map(async ask => ({
       ...publicAsk(ask, actor.role),
-      ...(withSets.has(ask._id) ? await askContent(ctx, ask) as { questions?: AskQuestion[]; answers?: AskAnswer[] } : {}),
+      ...(withSets.has(ask._id) ? await askContent(ctx, ask, actor.role) : {} as AskContent),
     })));
   },
 });
@@ -618,7 +625,7 @@ export const get = queryOperation({
     if (!id) throw unavailable();
     const { ask } = await requireAsk(ctx, actor, id);
     const hidden = actor.role === "customer" && ask.state === "withdrawn";
-    const content: { questions?: AskQuestion[]; answers?: AskAnswer[] } = hidden ? {} : await askContent(ctx, ask);
+    const content: AskContent = hidden ? {} : await askContent(ctx, ask, actor.role);
     return {
       ...publicAsk(ask, actor.role), ticketId: ask.ticketId,
       ...(ask.withdrawnReason ? { withdrawnReason: ask.withdrawnReason } : {}),

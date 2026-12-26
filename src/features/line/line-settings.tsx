@@ -22,7 +22,7 @@ import { ChatCaptureSwitch, LineCapture } from "./line-capture";
 import { LineAiReviews, LineAiSetup, providerNames } from "./line-assistant";
 import { useLineCopy } from "./line-copy";
 import { chatSettings, chatTarget, useTask } from "./line-task";
-import { NewChats, newChatId, RemoveChat, useNewChats, WaitingChats, type AssistantState } from "./new-chats";
+import { NewChats, newChatId, NewsChoice, RemoveChat, useNewChats, WaitingChats, type AssistantState } from "./new-chats";
 
 const consoleURL = "https://developers.line.biz/console/";
 const setupURL = "https://developers.line.biz/en/docs/messaging-api/getting-started/";
@@ -78,21 +78,22 @@ function AddBot({ project, close, openBot }: {
   </Dialog>;
 }
 
-function ChatSettings({ chat, projectId, close }: { chat: LineChat; projectId: ProjectSummary["_id"]; close: () => void }) {
+function ChatSettings({ chat, bot, close }: { chat: LineChat; bot: LineBot; close: () => void }) {
   const copy = useLineCopy();
-  const { members } = useProjectMembers(projectId, true, false);
+  const { members } = useProjectMembers(bot.projectId, true, false);
   const { updateChat } = useLineActions();
   const { busy, run } = useTask(code => {
     if (code === "LINE_CHAT_ENROLLMENT_CHANGED") close();
   });
   const [owner, setOwner] = useState(chat.ownerCustomerId ?? "");
+  const [news, setNews] = useState(chat.notify !== "off");
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     void run(async () => {
       await updateChat({
         ...chatTarget(chat), ...chatSettings(chat), approve: false, ownerCustomerId: members?.find(member => member.customerId === owner)?.customerId,
-        displayNameOverride: String(fields.get("name")),
+        displayNameOverride: String(fields.get("name")), notify: news ? "own" : "off",
       });
       close();
     });
@@ -104,9 +105,21 @@ function ChatSettings({ chat, projectId, close }: { chat: LineChat; projectId: P
         <option value="">{copy.staffOnly}</option>
         {members?.map(member => <option key={member.customerId} value={member.customerId}>{member.displayName ?? member.username}</option>)}
       </Select></Field>
+      {bot.talks && <NewsChoice kind={chat.kind} owned={!!owner} checked={news} onChange={setNews} />}
       <DialogFooter onCancel={close} busy={busy}><Button type="submit" busy={busy} disabled={!members}>{copy.save}</Button></DialogFooter>
     </form>
   </Dialog>;
+}
+
+const month = new Intl.DateTimeFormat("en", { timeZone: "Asia/Bangkok", year: "numeric", month: "numeric" });
+/** LINE counts each message once for every person in the chat, so a plan can run out early. */
+function MessagesUsed({ quota }: { quota: LineBot["quota"] }) {
+  const copy = useLineCopy();
+  // LINE starts again each month. The count from before says nothing then.
+  if (quota?.limit === undefined || month.format(quota.checkedAt) !== month.format(Date.now())) return null;
+  const words = copy.messages(quota.used, quota.limit);
+  return quota.used < quota.limit * 0.8 ? <p className="text-sm">{words}</p>
+    : <Notice tone="warning" role={undefined}>{words}{quota.used >= quota.limit && <> · {copy.messagesOut}</>}</Notice>;
 }
 
 function BotDetail({ bot, back, assistant }: { bot: LineBot; back: () => void; assistant: AssistantState }) {
@@ -132,6 +145,7 @@ function BotDetail({ bot, back, assistant }: { bot: LineBot; back: () => void; a
         <span>{copy.signatureFailures(bot.signatureFailures)}</span>
       </div>
       {bot.state === "setup" && <p className="text-sm">{copy.resumeSetup}</p>}
+      {bot.talks && <MessagesUsed quota={bot.quota} />}
       {bot.lastError && <Notice role={undefined}>{copy.errors[bot.lastError] ?? bot.lastError}</Notice>}
       <div className="flex items-center gap-2"><Input readOnly value={bot.webhookUrl} aria-label={copy.webhookUrl} />
         <Button variant="outline" onClick={() => run(async () => { await navigator.clipboard.writeText(bot.webhookUrl); toast.success(copy.webhookCopied); })}>{copy.copy}</Button>
@@ -204,7 +218,7 @@ function BotDetail({ bot, back, assistant }: { bot: LineBot; back: () => void; a
         <DialogFooter onCancel={() => setEditingCredentials(false)} busy={busy}><Button type="submit" busy={busy}>{copy.updateCredentials}</Button></DialogFooter>
       </form>
     </Dialog>}
-    {editing && <ChatSettings chat={editing} projectId={bot.projectId} close={() => setEditing(undefined)} />}
+    {editing && <ChatSettings chat={editing} bot={bot} close={() => setEditing(undefined)} />}
     {confirm && <RemoveChat chat={confirm} close={() => setConfirm(undefined)} finalFocus={() => chatsHeading.current} />}
   </div>;
 }

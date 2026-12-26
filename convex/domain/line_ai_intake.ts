@@ -137,7 +137,7 @@ export async function opaqueLineSenderDigest(
 
 type MentionSpan = { start: number; end: number };
 
-function parseSelfMentions(mention: unknown, textLength: number): { hasSelf: boolean; spans: MentionSpan[] } {
+export function parseSelfMentions(mention: unknown, textLength: number): { hasSelf: boolean; spans: MentionSpan[] } {
   if (!mention || typeof mention !== "object") return { hasSelf: false, spans: [] };
   const mentionees = (mention as Record<string, unknown>).mentionees;
   if (!Array.isArray(mentionees)) return { hasSelf: false, spans: [] };
@@ -160,7 +160,7 @@ function parseSelfMentions(mention: unknown, textLength: number): { hasSelf: boo
   return { hasSelf, spans };
 }
 
-function normalizeTriggerText(rawText: string, spans: MentionSpan[]): string {
+export function normalizeTriggerText(rawText: string, spans: MentionSpan[]): string {
   const bounded = rawText.length > LINE_AI_MAX_RAW_TEXT_LENGTH
     ? rawText.slice(0, LINE_AI_MAX_RAW_TEXT_LENGTH) : rawText;
   let stripped = bounded;

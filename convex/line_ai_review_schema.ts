@@ -29,6 +29,8 @@ export const lineAiReviewTables = {
   lineAiTicketLinks: defineTable({
     chatId: v.id("lineChats"), projectId: v.id("projects"), ticketId: v.id("tickets"),
     joinedAt: v.number(), ticketNumber: v.number(),
+    // The last status the chat heard, or knows because it made the change itself.
+    told: v.optional(v.union(v.literal("sent"), v.literal("working"), v.literal("waiting"), v.literal("done"))),
   }).index("by_chat_ticket", ["chatId", "joinedAt", "ticketNumber"])
     .index("by_ticket", ["ticketId"]),
   lineAiReplies: defineTable({

@@ -6,6 +6,7 @@ import { internal } from "../_generated/api";
 import { inboxEpoch } from "./inbox";
 import { openForStaff, recordStatusEdge } from "./shop_rewards";
 import { recordCustomerUpdate } from "./inbox";
+import { lineStatusChanged } from "./line_news";
 import { askStatusHooks } from "./ask_hooks";
 import { validateAnnotationBudget, type AnnotationRecord } from "../annotation_state";
 import { requireLegacyMedia } from "../pilot_access";
@@ -220,6 +221,7 @@ export async function applyTicketChange(
   if (!input.silentForCustomer && plan.after.lifecycle === "active" && (plan.before.status !== plan.after.status || input.action === "restored")) {
     await recordCustomerUpdate(ctx, input.doc, eventId, plan.after.status, visibilityVersion, input.action === "restored");
   }
+  if (plan.after.lifecycle === "active" && plan.before.status !== plan.after.status) await lineStatusChanged(ctx, input.doc._id, input.silentForCustomer === true);
   return { eventId, version: plan.version };
 }
 

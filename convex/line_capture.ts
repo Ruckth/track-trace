@@ -8,6 +8,7 @@ import { currentLineLifecycle, currentChatOwner } from "./domain/line_ai_review"
 import {
   captureBot, captureChatOptIn, captureProject, cleanupLineCapture, currentCaptureIntake, lineCaptureEnabled, openLegacyAiWork,
 } from "./domain/line_capture";
+import { linkToChat } from "./domain/line_news";
 import { createTicketRecord } from "./domain/tickets";
 import { internalJobMutation, ownerMutation, staffMutation, staffQuery } from "./functions";
 import { hashTicketRequest } from "./ticket_requests";
@@ -187,11 +188,14 @@ export const finish = staffMutation({
         ownership: { origin: "staff", ...(ownerCustomerId && { ownerCustomerId }) },
         author: { ...actorFields(ctx.actor), sessionId: ctx.session._id, createdVia: "line" as const }, now,
       });
+      await linkToChat(ctx, ticket, chat);
     } else if (input.type === "link") {
       ticket = await ctx.db.get(input.ticketId);
       // A Ticket from another Project is indistinguishable from a missing one.
       if (!ticket || ticket.projectId !== target._id || ticket.lifecycle !== "active") throw new Error("LINE_CAPTURE_TICKET_UNAVAILABLE");
       if (ticket.version !== input.expectedTicketVersion) throw new Error("LINE_CAPTURE_TICKET_CHANGED");
+      // Somebody else's Ticket, or one without a customer, must not start talking to this group.
+      if (ticket.ownerCustomerId && ticket.ownerCustomerId === chat.ownerCustomerId) await linkToChat(ctx, ticket, chat);
     }
     const receiptId = await ctx.db.insert("lineCaptureReceipts", {
       intakeId, projectId: target._id, candidateKey, operation: input.type, digest, intakeRevision: intake.revision,

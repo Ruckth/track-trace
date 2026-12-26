@@ -1,5 +1,5 @@
 import { ExternalLink, FileCode2, Link2, Paperclip, PlayCircle, Reply } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Button, IconButton, buttonVariants } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
 import { MediaThumbs } from "@/components/media-thumbs";
@@ -20,6 +20,9 @@ import { pageIcon } from "@/features/pages/page-icon";
 import { pageName } from "../../../shared/ticket-pages";
 import { expectsPlainAnswer } from "../../../shared/ticket-state";
 
+// Staff only, so a customer never loads it.
+const LineReads = lazy(() => import("./line-reads").then(module => ({ default: module.LineReads })));
+
 export type AvailableMessageEvidence = Extract<NonNullable<Message["evidence"]>, { available: true }>;
 
 type Props = {
@@ -35,7 +38,8 @@ type Props = {
 );
 
 export function TicketConversation(props: Props) {
-  if (!props.ticket.hasCustomerOwner || props.ticket.lifecycle !== "active") return props.children;
+  if (props.ticket.lifecycle !== "active") return props.children;
+  if (!props.ticket.hasCustomerOwner) return props.role === "staff" ? <Suspense><LineReads ticketId={props.ticket._id} /></Suspense> : props.children;
   return <ConversationThread key={props.ticket._id} {...props} />;
 }
 
@@ -122,6 +126,7 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenPage, o
           replyDraft.update({ answer: currentAnswer });
           if (question) focusReply(question);
         }} />
+      {role === "staff" && <Suspense><LineReads ticketId={ticket._id} /></Suspense>}
     </>}
   </section>;
 }

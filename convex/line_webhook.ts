@@ -14,6 +14,7 @@ import {
 import { inbound } from "./line_schema";
 import { acceptLineCaptureEvents, captureMediaEvent, captureProject, lineCaptureEvent, trimLineCaptureEvents } from "./domain/line_capture";
 import { ingestCaptureMediaEvents } from "./domain/line_media_match";
+import { acceptLineTalk, lineTalkEvent, trimLineTalk } from "./domain/line_talk";
 import { hasLegacyAccess } from "./pilot_access";
 
 const event = v.object(inbound);
@@ -58,15 +59,16 @@ export const accept = internalJobMutation({
     assistantEvents: v.optional(v.array(lineAiInboundEvent)),
     captureEvents: v.optional(v.array(lineCaptureEvent)),
     mediaEvents: v.optional(v.array(captureMediaEvent)),
+    talkEvents: v.optional(v.array(lineTalkEvent)),
   },
-  handler: async (ctx, { botId, slug, destination, verifiedSecretCipher, events, assistantEvents, captureEvents, mediaEvents }) => {
+  handler: async (ctx, { botId, slug, destination, verifiedSecretCipher, events, assistantEvents, captureEvents, mediaEvents, talkEvents }) => {
     const bot = await ctx.db.get(botId);
     if (!bot || bot.webhookSlug !== slug) return 404;
     if (bot.lineUserId !== destination) return 401;
     if (bot.state === "disabled" || !await admittedLineProject(ctx, bot.projectId)) return 200;
     if (bot.secretCipher !== verifiedSecretCipher) return 503;
     // LINE can deliver once the endpoint is saved, before setup settles. Ask it to retry rather than drop the events.
-    if (bot.state === "setup") return (events.length || (assistantEvents?.length ?? 0) || (captureEvents?.length ?? 0) || (mediaEvents?.length ?? 0)) ? 503 : 200;
+    if (bot.state === "setup") return (events.length || (assistantEvents?.length ?? 0) || (captureEvents?.length ?? 0) || (mediaEvents?.length ?? 0) || (talkEvents?.length ?? 0)) ? 503 : 200;
     const now = Date.now();
     if (now - (bot.lastWebhookAt ?? 0) >= WEBHOOK_SEEN_MS) await ctx.db.patch(botId, { lastWebhookAt: now });
     for (const fields of events) {
@@ -87,6 +89,7 @@ export const accept = internalJobMutation({
     }
     if (captureEvents?.length) await acceptLineCaptureEvents(ctx, { bot, events: captureEvents, now });
     if (mediaEvents?.length) await ingestCaptureMediaEvents(ctx, { botId, events: mediaEvents });
+    if (talkEvents?.length) await acceptLineTalk(ctx, botId, talkEvents);
     return 200;
   },
 });
@@ -160,9 +163,14 @@ export async function receiveLineWebhook(ctx: ActionCtx, request: Request) {
   });
   let assistantEvents;
   let capture;
+  let talkEvents;
   try {
-    assistantEvents = await trimLineAiEvents(bot._id, body.events);
-    capture = await trimLineCaptureEvents(bot._id, body.events);
+    talkEvents = await trimLineTalk(bot._id, body.events);
+    // The bot answers these itself, so nobody has to read them.
+    const answered = new Set(talkEvents.map(event => event.messageId));
+    const rest = body.events.filter(event => !(event?.type === "message" && answered.has(event.message?.id)));
+    assistantEvents = await trimLineAiEvents(bot._id, rest);
+    capture = await trimLineCaptureEvents(bot._id, rest);
   } catch {
     return new Response("LINE webhook credentials unavailable", { status: 503 });
   }
@@ -171,6 +179,7 @@ export async function receiveLineWebhook(ctx: ActionCtx, request: Request) {
     ...(assistantEvents.length ? { assistantEvents } : {}),
     ...(capture.capture.length ? { captureEvents: capture.capture } : {}),
     ...(capture.media.length ? { mediaEvents: capture.media } : {}),
+    ...(talkEvents.length ? { talkEvents } : {}),
   });
   return new Response(null, { status });
 }

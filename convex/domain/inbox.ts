@@ -1,4 +1,5 @@
 import { activeDeploymentProject, epochStamp, namedIdentityEpoch } from "../pilot_access";
+import { queueLineNews } from "./line_news";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 
@@ -33,15 +34,17 @@ export async function recordCustomerUpdate(ctx: MutationCtx, ticket: Doc<"ticket
   });
 }
 
-type CustomerAlertKind = "ask" | "reply" | "reminder";
+type CustomerAlert = { kind: "ask" | "reminder"; askId: Id<"customerAsks"> } | { kind: "reply"; messageId: Id<"ticketMessages"> };
 
 /**
  * A new question, staff message or reminder. The status preference does not
- * apply. Unread `reply` items for one Ticket collapse into the newest.
+ * apply. Unread `reply` items for one Ticket collapse into the newest. The LINE
+ * chat the Ticket came from hears of it as well.
  */
-export async function recordCustomerAlert(ctx: MutationCtx, ticket: Doc<"tickets">,
-  alert: { kind: CustomerAlertKind; askId?: Id<"customerAsks"> }) {
+export async function recordCustomerAlert(ctx: MutationCtx, ticket: Doc<"tickets">, alert: CustomerAlert) {
   if (!ticket.ownerCustomerId) return;
+  if (alert.kind === "reply") await queueLineNews(ctx, ticket, alert);
+  else await queueLineNews(ctx, ticket, { kind: alert.kind, ask: (await ctx.db.get(alert.askId))! });
   const [owner, member] = await Promise.all([
     ctx.db.get(ticket.ownerCustomerId), inboxMembership(ctx, ticket.projectId, ticket.ownerCustomerId),
   ]);
@@ -56,7 +59,7 @@ export async function recordCustomerAlert(ctx: MutationCtx, ticket: Doc<"tickets
   await ctx.db.insert("customerInbox", {
     memberId: member._id, customerId: member.customerId, projectId: member.projectId, ticketId: ticket._id,
     projectVisibilityVersion: project?.inboxVisibilityVersion ?? 0, visibilityVersion: ticket.inboxVisibilityVersion ?? 0,
-    restored: false, kind: alert.kind, ...(alert.askId ? { askId: alert.askId } : {}), ...epochStamp(await inboxEpoch(ctx)),
+    restored: false, kind: alert.kind, ...("askId" in alert ? { askId: alert.askId } : {}), ...epochStamp(await inboxEpoch(ctx)),
   });
 }
 

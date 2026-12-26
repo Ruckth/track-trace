@@ -5,6 +5,7 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { actorFields } from "./authz";
 import { lineProject } from "./domain/line";
+import { chatLink, linkToChat } from "./domain/line_news";
 import {
   assistantEnrollment, currentChatOwner, currentReplyDestination, linkedTicket, replyAttempts,
   replyFreshnessMs, replyHistoryMs, reviewReplyDefaults, validatedLineReply,
@@ -145,10 +146,7 @@ export const approve = staffMutation({
         ownership: { origin: "staff", ...(ownerCustomerId && { ownerCustomerId }) },
         author, now,
       });
-      await ctx.db.insert("lineAiTicketLinks", {
-        projectId: project._id, chatId: chat._id, joinedAt: chat.joinedAt,
-        ticketId: ticket._id, ticketNumber: ticket.ticketNumber,
-      });
+      await linkToChat(ctx, ticket, chat);
     } else if (decision.type === "close") {
       const target = draft.suggestion.intent === "close"
         ? await linkedTicket(ctx, chat, project, draft.suggestion.ticketNumber) : null;
@@ -158,6 +156,8 @@ export const approve = staffMutation({
         doc: target, expectedVersion: decision.ticketVersion, changes: { status: "done" },
         action: "status_changed", author, now,
       });
+      // The approved reply says so already.
+      await ctx.db.patch((await chatLink(ctx, target._id))!._id, { told: "done" });
       ticket = target;
     }
     const { text, number } = validatedLineReply(decision.reply, ticket);

@@ -81,6 +81,13 @@ authorization.
   so one staff member cannot adopt another's request ID.
 - **Viewer.** `identity:viewer` returns the browser principal or `null`.
 
+## People in LINE
+
+A tap in an approved LINE chat acts for the chat's Ticket owner. Each person there
+gets a `sessionAdmissions` row (`method: "line"`) for that chat and owner, so staff
+see who it was in the history. As with a Ticket key, Convex Auth has no such
+session, so it cannot sign in. See [LINE bots](line-bots.md#news-in-the-chat).
+
 ## Ticket keys
 
 A Ticket key lets an agent act for one staff member in one Project without a

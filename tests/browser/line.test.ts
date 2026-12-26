@@ -120,6 +120,45 @@ test("LINE: the Thai app is in Thai, and the AI connection waits for the first b
   } finally { await context.close(); }
 });
 
+test("LINE: staff see that the group reads along, and who answered there", async () => {
+  const { key, projectId, chat, deliver } = await joinedGroup();
+  const invite = await convex.mutation(api.identity.createCustomerInvitation, { token: token(), projectId, eligibilityConfirmed: true });
+  await convex.mutation(api.identity.joinWithInvitation, { token: seed.sessions[1], invitation: invite.secret });
+  const [member] = await convex.query(api.projects.listProjectMembers, { token: token(), projectId });
+  const { page, context, errors } = await open(await browsers.get(), "staff", "en", undefined, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const news = page.getByRole("switch", { name: "Send news to this group", exact: true });
+  try {
+    await page.goto(`${baseURL}/staff/settings/line?project=${key}`);
+    await news.and(page.locator(":checked")).waitFor();
+    await page.getByText("Without a Ticket owner, only the status goes there.", { exact: true }).waitFor();
+    await page.getByLabel("Ticket owner (optional)", { exact: true }).selectOption(member.customerId);
+    await page.getByText("Status, replies and questions about its Tickets.", { exact: true }).waitFor();
+    await news.scrollIntoViewIfNeeded();
+    await shot(page, "line-phone-news");
+    await expectAccessible(page, "LINE chat with news");
+    await button("Approve chat").tap();
+    await page.locator("[id^=line-chat-]").filter({ hasText: /^Approved\./ }).waitFor();
+    const approved = await chat();
+    assert.deepEqual([approved.state, approved.notify, approved.ownerCustomerId], ["active", "own", member.customerId]);
+
+    const ticketId = await convex.mutation(api.tickets.createTicket, { token: seed.sessions[1], projectId, title: "Printer offline", description: "It stopped at noon.", media: [], requestId: crypto.randomUUID() });
+    await localIdentityAdmin()(internal.line_local.link, { ticketId });
+    await page.goto(`${baseURL}/staff?project=${key}&ticket=${ticketId}`);
+    await page.getByText("Also goes to LINE · Fixture group", { exact: true }).waitFor();
+    const { id } = await convex.mutation(api.asks.sendYesNo, { token: token(), ticketId, prompt: "Does it print now?", requestId: crypto.randomUUID() });
+    const { sentAt } = await convex.query(api.asks.get, { token: token(), id });
+    await deliver({ type: "postback", source: { type: "group", groupId: `C${key}`, userId: "Usom" }, postback: { data: `1|ask|${id}|${sentAt}|yes` } });
+    const answered = page.getByRole("article", { name: "Does it print now?", exact: true });
+    await answered.getByText("LINE · Fixture user", { exact: true }).waitFor();
+    await answered.getByText("Yes", { exact: true }).waitFor();
+    await page.getByText("Also goes to LINE · Fixture group", { exact: true }).scrollIntoViewIfNeeded();
+    await shot(page, "line-phone-ticket");
+    await expectAccessible(page, "Ticket that came from LINE");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test("LINE: a suggestion waits before it is sent, and keeps its Undo while another screen is open", { skip: !process.env.LINE_SUGGESTIONS, timeout: 300_000 }, async () => {
   const { key, projectId, name, chat, deliver } = await joinedGroup();
   const waiting = await chat();
