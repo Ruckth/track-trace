@@ -187,11 +187,20 @@ const cut = (text: string, length: number) => {
 
 export const textMessage = (text: string): LineMessage => ({ type: "text",
   text: text.length <= LINE_TEXT ? text : `${text.slice(0, LINE_TEXT - 1).replace(/[\uD800-\uDBFF]$/, "")}…` });
-/** The first line of anything about one issue. */
 const amount = /[0-9๐-๙]|ร้อย|พัน|หมื่น|แสน|ล้าน|\b(?:hundred|thousand|million)\b/i;
-const currency = /[฿$€£¥]|บาท|สตางค์|ดอลลาร์|ยูโร|เยน|หยวน|[0-9๐-๙]\s*(?:บ\.|\.-)|(?<![a-z])(?:baht|thb|usd|eur|gbp|jpy|cny|sgd|dollars?|euros?|pounds?|yen|yuan|satang)(?![a-z])/i;
-/** An amount with a currency. No price goes into a LINE message, so such a title stays in the app. */
-export const namesMoney = (words: string) => amount.test(words) && currency.test(words);
+// "The pound key" is a button.
+const coins = String.raw`(?<![a-z])(?:baht|thb|usd|eur|gbp|jpy|cny|sgd|dollars?|euros?|pounds?(?!\s*(?:key|sign|symbol|button))|yen|yuan|satang)(?![a-z])`;
+const thaiCoins = "บาท|สตางค์|ดอลลาร์|ยูโร|เยน|หยวน";
+const currency = new RegExp(String.raw`[฿$€£¥]|${thaiCoins}|[0-9๐-๙]\s*(?:บ\.|\.-)|${coins}`, "i");
+const tens = "ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety";
+const units = "one|two|three|four|five|six|seven|eight|nine", thaiUnits = "หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า";
+// A number written as a word counts only right beside the money: "one receipt" is no price.
+const spelled = new RegExp(String.raw`(?:\b(?:${units}|${tens})[\s-]*${coins}|(?:${thaiUnits}|เอ็ด|สิบ)\s*(?:${thaiCoins}))`, "i");
+// Beside a price word no currency is needed. One digit alone may be a button, as "Price 2" on a till.
+const priced = new RegExp(String.raw`(?:ราคา|ค่าบริการ|ค่าธรรมเนียม|ค่าใช้จ่าย|(?<![a-z])(?:price[sd]?|costs?|fees?))(?:\s*(?:คือ|อยู่ที่|เพียง|แค่|ละ|is|of|only|[:=])){0,2}\s*(?:[0-9๐-๙][0-9๐-๙,]|(?:${thaiUnits}|ยี่)?(?:สิบ|ร้อย|พัน|หมื่น|แสน|ล้าน)|(?:(?:${units})[\s-]*)?(?:${tens}|hundred|thousand|million)\b)`, "i");
+/** An amount with a currency, or beside a price word. No price goes into a LINE message, so such a title stays in the app. */
+export const namesMoney = (words: string) => amount.test(words) && currency.test(words) || spelled.test(words) || priced.test(words);
+/** The first line of anything about one issue. */
 export const heading = (issue: { reference: string; title: string }) =>
   namesMoney(issue.title) ? issue.reference : `${issue.reference} ${cut(issue.title, 80)}`;
 

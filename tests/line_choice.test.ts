@@ -131,6 +131,13 @@ test("a title with an amount and a currency stays out of the chat", () => {
   for (const title of ["Printer 2 offline", "Baht symbol missing on receipts", "Table 500 is not shown", "Thbx 3 error", "ราคาไม่ขึ้นที่โต๊ะ 4", "Poundcake button 2 stuck"]) {
     assert.equal(namesMoney(title), false, title);
   }
+  // Also beside a price word without a currency, or with the number written out.
+  for (const title of ["ราคา 120", "ราคาคือ ๔๕๐", "ค่าบริการห้าร้อย", "ห้าบาท", "five dollars", "Twenty-five pounds more", "The price is 450", "A fee of fifty"]) {
+    assert.equal(namesMoney(title), true, title);
+  }
+  for (const title of ["Press the pound key (#) 2 times", "Press Price 2", "Feed 20 lines", "The baht sign is missing on one till", "Check the price list, page 12"]) {
+    assert.equal(namesMoney(title), false, title);
+  }
   assert.equal(heading({ reference: "POS-0001", title: "Charge of 500 baht" }), "POS-0001");
   assert.equal(heading({ reference: "POS-0001", title: "Printer offline" }), "POS-0001 Printer offline");
 });

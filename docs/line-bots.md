@@ -234,25 +234,28 @@ The key file holds an OpenRouter key and nothing else. The script asks as the ap
 
 ## Ready answers
 
-A chat asks how to do something. The AI only finds which listed question fits, and **nothing goes to the chat until a person of the team taps**. The rules are in `convex/domain/line_ready.ts`, the functions in `convex/line_ready.ts`, the screens in `src/features/line/`. It works where the bot answers by itself and the chat has news on. With news off, a question goes to staff as a suggestion, like other messages.
+A chat asks how to do something. The AI only finds which listed question fits, and **nothing goes to the chat until a person of the team taps**. The rules are in `convex/domain/line_ready.ts`, the functions in `convex/line_ready.ts`, the screens in `src/features/line/`. It works where the bot answers by itself and the chat has news on. With news off, or with a photo or file, a question goes to staff as a suggestion, like other messages, and the suggestion keeps the files.
 
-**The list** is on the Project’s LINE page, one per Project. An answer has a question and an answer in Thai, English or both, up to 5 steps, and if wanted one page. **Add**, the pencil, the switch and the bin (with **Undo**) do the rest. Each row says how often it was sent and helped. At most 40 are on; one saved past that starts off. **Make an answer from this page**, under a guide, fills the question, answer, steps and page from the page’s own words, and staff check them before saving. A page can be linked when it is a shared template page of the Project without a price. No answer may name an amount of money.
+**The list** is on the Project’s LINE page, one per Project. An answer has a question and an answer in Thai, English or both, up to 5 steps, and if wanted one page. **Add**, the pencil, the switch and the bin (with **Undo**) do the rest. Each row says how often it was sent and helped. At most 40 are on; one saved past that starts off. **Make an answer from this page**, under a guide, fills the question, answer, steps and page from the page’s own words, and staff check them before saving. A page can be linked when it is a shared template page of the Project without a price. An answer keeps its page until staff choose another, also when it can no longer be linked; the form then says why, and it is left out when sent. No answer may name a price (`namesMoney` in `shared/line-messages.ts`): an amount with a currency, or a number of two digits or more beside a price word, in digits or words. A single digit is let through, as “Price 2” can be a button.
 
-**A question** gets “I’ve asked the team.” in the chat and nothing else. Whoever has the Ticket it is about, or else the intake team, gets one line in the inbox, **Asks how**. It shows the question as written and exactly what would go: the answer, its steps, the page button and the two buttons. **Send**, **Change** (your words, this once) or **Not now**. When nothing fits, or two looks of the AI disagree, the box is empty: write an answer, send it, and **Keep in list** if it will be asked again. The answer goes in the chat’s language.
+**A question** gets “I’ve asked the team.” in the chat and nothing else. Whoever has the Ticket it is about, or else the intake team, gets one line in the inbox, **Asks how**. It shows the question as written and exactly what would go: the answer, its steps, the page button and the two buttons. **Send**, **Change** (your words, this once) or **Not now**. The line follows the Ticket to whoever has it now. When nothing fits, or two looks of the AI disagree, the box is empty: write an answer, send it, and **Keep in list** if it will be asked again. The answer goes in the chat’s language.
 
 Everything is checked again at the tap, and the chat once more just before the message leaves:
 
 - A question is sent once, however many people tap.
 - Nothing goes when the chat left or was switched off, has another Ticket owner, or the issue is no longer its own. The screen says which.
-- An answer that was switched off or deleted is not sent, and one that was changed is shown again first.
+- An answer that was switched off or deleted is not sent, and one that was changed is shown again first, also before **Change** sends.
 - A page that was taken back, shows a price or is not open to this customer is left out. The screen says so before the tap.
-- An answer that does not reach the chat comes back to the team, marked as not sent.
+- An answer that does not reach the chat comes back to the team, marked as not sent, with another 24 hours.
 
-**That helped** counts once. **Still stuck** goes to the issue the question was about, as the customer’s message “Still stuck after: …”; a fixed one is opened again only after a yes. With no issue, a new one is opened the same way as any other from the chat, with the same limits and the same answer. When neither can be done, the words wait for staff as a suggestion, and where that cannot be either, the question comes back to the team.
+**That helped** counts once. **Still stuck** is saved under the name of whoever asked, whoever taps, and a very long question is cut to fit.
 
-Photos sent with a question are only counted on the question’s screen. **Send** copies none. When **Still stuck** puts the words on an issue, the photos go with them, and one that LINE no longer has is counted as left out.
+- On an open issue of the question it becomes the customer’s message “Still stuck after: …”.
+- On a fixed one the chat is asked whether to open it again, and the question comes back to the team too, in case nobody taps.
+- With no issue, a new one is opened the same way as any other from the chat, with the same limits and the same answer.
+- When none of these can be done, the words wait for staff as a suggestion, which names the issue they were about. Where that cannot be either, the question comes back to the team.
 
-A question waits 24 hours. Then its line goes, nothing is sent and its words are erased. The same person asking the same thing within 10 minutes makes no second one. Once an answer went, the words are kept 7 days for **Still stuck**. A withdrawn message erases them at once. The record, without words, is deleted after 30 days, or with its Ticket; a deleted answer is removed for good after 30 days.
+A question waits 24 hours. Then nothing is sent, its words are erased, and its line becomes one that counts the questions that ran out, without their words. The same person asking the same thing about the same issue within 10 minutes makes no second one. Once an answer went, the words are kept 7 days for **Still stuck**; after that the chat is asked to write it again. A withdrawn message erases them at once. The record, without words, is deleted after 30 days, or with its Ticket; a deleted answer is removed for good after 30 days.
 
 ## Local setup and replay
 
