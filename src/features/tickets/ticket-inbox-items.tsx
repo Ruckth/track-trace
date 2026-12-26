@@ -36,6 +36,7 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, onCl
   const searching = !tickets.length && status !== "Exhausted";
   useEffect(() => { if (searching && canLoadMore) loadMore(50); }, [searching, canLoadMore, loadMore]);
   const nudge = (item: Item) => item.kind === "line_waiting" ? item.line === "ended" ? nudgeCopy.lineEnded : nudgeCopy.lineWaiting
+    : item.kind === "line_question" ? nudgeCopy.lineQuestion
     : item.kind === "news_late" ? nudgeCopy.newsLate(bangkokClockTime(item.nextAt!)) : item.kind === "quiet" ? nudgeCopy.quiet : item.kind === "asked_when" ? nudgeCopy.askedWhen
     : item.kind === "due_today" ? nudgeCopy.dueToday : nudgeCopy.dueTomorrow(dayName(item.day!, language));
   const reason = (item: Item) => item.category === "nudge" ? nudge(item) : t(item.category === "intake" ? "inboxNew" : item.category === "assignment" ? "inboxAssigned"
@@ -44,7 +45,8 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, onCl
 
   function open({ newest, reasons }: InboxTicket<Item>) {
     onClose();
-    if (newest.noticeId || newest.line) openNotice(newest.noticeId);
+    if (newest.questionId) openNotice(`question:${newest.questionId}`);
+    else if (newest.noticeId || newest.line) openNotice(newest.noticeId);
     // A quiet Ticket is opened to write in it.
     else openTicket(newest.ticketId!, reasons.some(item => item.kind === "quiet") ? "reply" : undefined);
     // Reading the items is not worth waiting for: one that fails simply stays unread.
@@ -58,7 +60,7 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, onCl
       {searching ? <Loading rows={3} />
         : tickets.length ? <TicketList>{tickets.map(ticket => {
           const { newest, unread, reasons } = ticket;
-          const about = newest.ticketId ?? newest.noticeId ?? newest.line!;
+          const about = newest.questionId ?? newest.ticketId ?? newest.noticeId ?? newest.line!;
           const title = newest.line === "ended" ? nudgeCopy.lineEndedTitle(newest.ended!) : newest.line ? nudgeCopy.lineTitle : newest.title;
           const reference = newest.number === undefined ? "LINE" : formatTicketNumber(newest.number, projectKey);
           const why = [...new Set(reasons.map(reason))].join(" · ");

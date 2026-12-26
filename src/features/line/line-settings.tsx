@@ -22,6 +22,8 @@ import { useCaptureSettings, useLineActions, useLineAiSettings, useLineBots, use
 import { ChatCaptureSwitch, LineCapture } from "./line-capture";
 import { LineAiReviews, LineAiSetup, providerNames } from "./line-assistant";
 import { LineNotices } from "./line-notices";
+import { AnswerQuestion } from "./answer-question";
+import { ReadyAnswers } from "./ready-answers";
 import { useLineCopy } from "./line-copy";
 import { chatSettings, chatTarget, useTask } from "./line-task";
 import { NewChats, newChatId, NewsChoice, RemoveChat, useNewChats, WaitingChats, type AssistantState } from "./new-chats";
@@ -231,13 +233,15 @@ function BotDetail({ bot, back, assistant }: { bot: LineBot; back: () => void; a
 
 export function LineSettings({ project, selected, onSelect, owner, notice }: {
   project: ProjectSummary; selected?: string; onSelect: (bot?: LineBot["_id"]) => void; owner: boolean;
-  /** Opened for this notice: the page starts at the news to groups. */
+  /** Opened for this notice, where the page starts at the news to groups, or for a question, as `question:{id}`. */
   notice?: string;
 }) {
   const copy = useLineCopy();
   const bots = useLineBots(project._id);
   const ai = useLineAiSettings(project._id);
   const [adding, setAdding] = useState(false);
+  const question = notice?.startsWith("question:") ? notice.slice("question:".length) : undefined;
+  const [asked, setAsked] = useState(question);
   const bot = bots?.find(item => item._id === selected);
   const assistant: AssistantState = {
     offered: !!ai?.releaseEnabled, ready: !!ai?.releaseEnabled && !!ai.connection?.enabled,
@@ -255,7 +259,9 @@ export function LineSettings({ project, selected, onSelect, owner, notice }: {
         <span>{bot.name} <span className="text-sm text-muted-foreground">{bot.basicId}</span></span><Chip className="shrink-0 whitespace-nowrap">{copy.botStates[bot.state]}</Chip>
       </button>
     </li>)}</Rows>}
-    {!!bots?.length && <LineNotices project={project} show={notice} />}
+    {!!bots?.length && <ReadyAnswers project={project} ask={setAsked} />}
+    {!!bots?.length && <LineNotices project={project} show={question ? undefined : notice} />}
+    {asked && <AnswerQuestion key={asked} id={asked} close={() => setAsked(undefined)} />}
     <LineCapture project={project} owner={owner} />
     {ai?.releaseEnabled && <>
       {/* What waits for a decision comes before the settings. */}

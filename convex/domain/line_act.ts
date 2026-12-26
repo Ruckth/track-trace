@@ -16,6 +16,7 @@ import { issueOf, queueDelivery, statusEvent } from "./line_compose";
 import { linkToChat } from "./line_news";
 import { lineSession } from "./line_people";
 import { sentAbout } from "./line_sent";
+import { askedQuestions, askTeam } from "./line_ready";
 import { chatTickets } from "./line_story";
 import { saveSuggestion, TOLD_WAIT_MS } from "./line_suggestions";
 import { maskTags } from "./line_ai_intake";
@@ -26,6 +27,8 @@ import {
 import { createTicketRecord } from "./tickets";
 
 type Intake = Doc<"lineAiIntakes">;
+/** What of a message an answer and a new issue need. A tap on "Still stuck" has these too. */
+type Written = Pick<Intake, "text" | "senderDigest" | "replyToken" | "createdAt">;
 type Outcome = NonNullable<Intake["outcome"]>;
 type Result = { did: Outcome["did"]; personId?: Id<"linePeople"> };
 /** Why an answer the AI was sure of was not carried out. The words are staff copy. */
@@ -78,20 +81,22 @@ export async function choiceInput(ctx: MutationCtx, row: Intake, chat: Doc<"line
     // Named also when it is not listed, fixed too long ago: writing on another one is then unsure.
     replyTo = reference;
   }
-  return { text: maskTags(row.text, row.tags), replyTo, issues, answers: [], files: row.files.length };
+  return { text: maskTags(row.text, row.tags), replyTo, issues, answers: await askedQuestions(ctx, chat.projectId, row.text), files: row.files.length };
 }
 
-async function say(ctx: MutationCtx, talking: Talking, row: Intake, said: Said) {
+async function say(ctx: MutationCtx, talking: Talking, row: Written, said: Said) {
   await queueDelivery(ctx, talking, { ...said, answers: { replyToken: row.replyToken, receivedAt: row.createdAt }, spoken: true });
 }
 
 /** An operation run as the chat's Ticket owner, under the session of whoever wrote the message. */
-async function writer(ctx: MutationCtx, chat: Doc<"lineChats">, owner: Doc<"customers">, row: Intake) {
+async function writer(ctx: MutationCtx, chat: Doc<"lineChats">, owner: Doc<"customers">, row: Written) {
   const { person, session } = await lineSession(ctx, chat, owner, row.senderDigest);
   return { person, session, as: { ...ctx, actor: { role: "customer" as const, customerId: owner._id }, session } };
 }
 
-async function openIssue(ctx: MutationCtx, talking: Talking, row: Intake, title: string): Promise<Result | Blocked> {
+export async function openIssue(
+  ctx: MutationCtx, talking: Talking, row: Written, title: string,
+): Promise<Result | Blocked> {
   const { chat, bot, project } = talking, texts = lineTexts[bot.locale], now = Date.now();
   const owner = await chatOwner(ctx, chat);
   if (!owner) return "LINE_AI_ACT_NO_OWNER";
@@ -146,6 +151,7 @@ async function onIssue(
 async function carryOut(ctx: MutationCtx, talking: Talking, row: Intake, choice: LineChoice): Promise<Result | Blocked | undefined> {
   const { intent, ref, period } = choice, { chat } = talking;
   if (intent === "skip") return { did: "skipped" };
+  if (intent === "how") return await askTeam(ctx, talking, row, choice);
   if (intent === "report") return await openIssue(ctx, talking, row, choice.title!);
   if (intent === "add" || intent === "works") return await onIssue(ctx, talking, row, intent, ref!);
   if (intent !== "when" && intent !== "status" && intent !== "story") return undefined;

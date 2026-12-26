@@ -7,6 +7,7 @@ import { lineNewsTables } from "./line_news_schema";
 import { lineNoticeTables } from "./line_notice_schema";
 import { closingTables } from "./closing_schema";
 import { lineStoryTables } from "./line_story_schema";
+import { lineReadyTables } from "./line_ready_schema";
 
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
@@ -113,7 +114,7 @@ const ticketEventAction = v.union(
 );
 
 const replyEvent = v.union(v.literal("reply"), v.literal("answers"), v.literal("fixed"), v.literal("not_fixed"));
-export const nudgeKind = v.union(v.literal("due_tomorrow"), v.literal("due_today"), v.literal("quiet"), v.literal("asked_when"), v.literal("news_late"), v.literal("line_waiting"));
+export const nudgeKind = v.union(v.literal("due_tomorrow"), v.literal("due_today"), v.literal("quiet"), v.literal("asked_when"), v.literal("news_late"), v.literal("line_waiting"), v.literal("line_question"));
 
 const ticketStateValidator = v.object({
   title: v.string(),
@@ -173,6 +174,7 @@ export default defineSchema({
   ...lineNoticeTables,
   ...closingTables,
   ...lineStoryTables,
+  ...lineReadyTables,
   ...askTables,
 
   projectIntakeStaff: defineTable({
@@ -189,6 +191,8 @@ export default defineSchema({
     projectId: v.id("projects"), staffId: v.string(),
     // A reminder about something else than a Ticket names that instead: the notice whose news is late.
     ticketId: v.optional(v.id("tickets")), noticeId: v.optional(v.id("lineNotices")),
+    // A customer's question in LINE that waits for an answer.
+    questionId: v.optional(v.id("lineQuestions")),
     category: v.union(v.literal("intake"), v.literal("assignment"), v.literal("reply"), v.literal("nudge")),
     // Set on `reply` items only.
     event: v.optional(replyEvent),
@@ -204,7 +208,8 @@ export default defineSchema({
     projectVisibilityVersion: v.number(), visibilityVersion: v.number(),
     // Pilot epoch and preference generation at insertion; the epoch is absent outside a pilot.
     pilotEpoch: v.optional(v.string()), preferenceGeneration: v.number(),
-  }).index("by_recipient", ["projectId", "staffId"]).index("by_ticket", ["ticketId"])
+  }).index("by_recipient", ["projectId", "staffId"]).index("by_question", ["questionId"])
+    .index("by_ticket", ["ticketId"])
     .index("by_recipient_read", ["projectId", "staffId", "readAt"]).index("by_notice", ["noticeId"]),
   customerInbox: defineTable({
     customerId: v.id("customers"), memberId: v.id("projectMembers"),
@@ -636,6 +641,8 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_request", ["requestId"])
+    // For the pages a ready answer in LINE may link to.
+    .index("by_project", ["projectId", "state"])
     .index("by_share_key", ["shareKey"])
     .index("by_ticket", ["ticketId", "state", "createdAt"])
     .index("by_ticket_kind", ["ticketId", "state", "template", "audience", "createdAt"])

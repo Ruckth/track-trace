@@ -10,7 +10,7 @@ export function publicProject(project: Doc<"projects">) {
   return { _id: project._id, name: project.name, key: project.key };
 }
 
-export async function isMember(ctx: Ctx, projectId: Id<"projects">, actor: Actor<Id<"customers">>) {
+export async function isMember(ctx: Pick<Ctx, "db">, projectId: Id<"projects">, actor: Actor<Id<"customers">>) {
   if (actor.role !== "customer") return false;
   const row = await ctx.db
     .query("projectMembers")

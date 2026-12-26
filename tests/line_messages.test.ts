@@ -3,7 +3,7 @@ import test from "node:test";
 import { yesNoQuestions, type AskQuestion } from "../shared/customer-asks";
 import {
   askMessage, asksStory, asksWeek, asksWhatIsOpen, asksWhen, awakeAt, bangkokClock, fixedMessage, heading, lineStatus, lineTexts, morningAfter, nightNear, noticeMessage,
-  openIssues, plannedNews, readTap, reopenMessage, storyMessage, textMessage, weekMessage, whenAnswer, whenList, type LineMessage,
+  openIssues, plannedNews, readTap, readyMessage, reopenMessage, storyMessage, textMessage, weekMessage, whenAnswer, whenList, type LineMessage,
 } from "../shared/line-messages";
 
 const issue = { reference: "POS-0042", title: "Printer offline" };
@@ -191,4 +191,16 @@ test("a long week names ten under each heading, and a long story keeps the newes
 test("the question about a closed issue has two buttons that carry only its ID", () => {
   const message = reopenMessage(lineTexts.en, issue, id);
   assert.deepEqual(actions(message).map(action => readTap(action.data!)), [{ kind: "reopen", id, open: true }, { kind: "reopen", id, open: false }]);
+});
+
+test("a ready answer stays inside the limits, and its two buttons name the sending", () => {
+  for (const texts of Object.values(lineTexts)) {
+    const message = readyMessage(texts, { issue: { ...issue, title: long }, answer: long.slice(0, 600), steps: Array(5).fill(long.slice(0, 200)), link: "https://app.example/page", id, version: 1_795_656_000_000 });
+    assert.ok(message.type === "flex" && message.altText.length <= 400);
+    const found = actions(message);
+    assert.deepEqual(found.map(action => action.type), ["uri", "postback", "postback"]);
+    assert.ok(found.every(action => action.label.length <= 20 && (action.data ?? "").length <= 300 && (action.displayText ?? "").length <= 300));
+    assert.deepEqual(found.slice(1).map(action => readTap(action.data!)), [true, false].map(helped => ({ kind: "help", id, version: 1_795_656_000_000, helped })));
+  }
+  for (const data of [`1|help|${id}|x|yes`, `1|help|${id}|1|maybe`, `1|help|${id}|1`]) assert.ok(!readTap(data), data);
 });

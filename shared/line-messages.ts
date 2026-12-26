@@ -48,7 +48,14 @@ const enWords = {
   today: (day: string) => `Today, ${day}`, thisMonth: (days: string) => `This month, ${days}`,
   quietToday: "No news for today.", quietThisMonth: "No news for this month.",
 };
+/** Ready answers: what the chat reads when somebody asks how to do something. */
+const enAnswers = {
+  askedTeam: "I’ve asked the team.", fullGuide: "See the full guide", thatHelped: "That helped", stillStuck: "Still stuck",
+  glad: "Good to hear.", gladWorking: "Good. We’ll keep working on it.", stuckTold: "OK, I’ve told the team.",
+  stuckAfter: (question: string) => `Still stuck after: ${question}`,
+};
 const en = {
+  ...enAnswers,
   ...enPlanned,
   ...enStory,
   ...enWords,
@@ -88,7 +95,13 @@ const thWords: typeof enWords = {
   today: day => `วันนี้ ${day}`, thisMonth: days => `เดือนนี้ ${days}`,
   quietToday: "วันนี้ยังไม่มีความคืบหน้า", quietThisMonth: "เดือนนี้ยังไม่มีความคืบหน้า",
 };
+const thAnswers: typeof enAnswers = {
+  askedTeam: "ถามทีมให้แล้ว", fullGuide: "ดูคู่มือทั้งหมด", thatHelped: "ใช้ได้แล้ว", stillStuck: "ยังติดอยู่",
+  glad: "ดีเลย", gladWorking: "ดีเลย ทีมจะดูแลเรื่องนี้ต่อ", stuckTold: "รับทราบ แจ้งทีมแล้ว",
+  stuckAfter: question => `ลองแล้วยังติดอยู่: ${question}`,
+};
 const th: typeof en = {
+  ...thAnswers,
   ...thPlanned,
   ...thStory,
   ...thWords,
@@ -142,8 +155,11 @@ const bubble = (altText: string, contents: Part[]): LineMessage =>
 
 /** What a button sends back. The server checks that the chat may use it. */
 export type LineTap = { kind: "ask"; id: string; version: number; choice: string } | { kind: "fixed"; id: string; fixed: boolean }
-  | { kind: "reopen"; id: string; open: boolean };
+  | { kind: "reopen"; id: string; open: boolean }
+  /** Under a ready answer. `version` names the sending, so an old button cannot speak for a later one. */
+  | { kind: "help"; id: string; version: number; helped: boolean };
 const tapData = (tap: LineTap) => tap.kind === "ask" ? `1|ask|${tap.id}|${tap.version}|${tap.choice}`
+  : tap.kind === "help" ? `1|help|${tap.id}|${tap.version}|${tap.helped ? "yes" : "no"}`
   : `1|${tap.kind}|${tap.id}|${(tap.kind === "fixed" ? tap.fixed : tap.open) ? "yes" : "no"}`;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -151,6 +167,7 @@ export function readTap(data: string): LineTap | undefined {
   const [version, kind, id, ...rest] = data.split("|");
   if (version !== "1" || !ID.test(id ?? "")) return undefined;
   if (kind === "ask" && rest.length === 2 && /^\d{1,15}$/.test(rest[0]) && ID.test(rest[1])) return { kind, id, version: Number(rest[0]), choice: rest[1] };
+  if (kind === "help" && rest.length === 2 && /^\d{1,15}$/.test(rest[0]) && (rest[1] === "yes" || rest[1] === "no")) return { kind, id, version: Number(rest[0]), helped: rest[1] === "yes" };
   if ((kind === "fixed" || kind === "reopen") && rest.length === 1 && (rest[0] === "yes" || rest[0] === "no")) {
     return kind === "fixed" ? { kind, id, fixed: rest[0] === "yes" } : { kind, id, open: rest[0] === "yes" };
   }
@@ -338,4 +355,26 @@ export function reopenMessage(texts: LineTexts, issue: Issue, id: string): LineM
   const tap = (open: boolean) => { const label = open ? texts.openYes : texts.openNo; return button(label, tapAction(issue, label, { kind: "reopen", id, open }), undefined, true); };
   return bubble(`${issue.reference} · ${texts.openAgain}`, [small(heading(issue)), strong(texts.openAgain),
     { type: "box", layout: "horizontal", spacing: "sm", margin: "md", contents: [tap(true), tap(false)] }]);
+}
+
+/**
+ * A ready answer staff tapped Send on: its words, its steps, its page, and two buttons. `id` names the
+ * question it answers and `version` this sending of it.
+ */
+export function readyMessage(texts: LineTexts, ready: {
+  issue?: Issue; answer: string; steps: string[]; link?: string; id: string; version: number;
+}): LineMessage {
+  const { issue, answer, steps, link, id, version } = ready;
+  const tap = (helped: boolean) => {
+    const label = helped ? texts.thatHelped : texts.stillStuck;
+    const data = tapData({ kind: "help", id, version, helped });
+    return button(label, { type: "postback", label: cut(label, LABEL), data, displayText: cut(issue ? `${issue.reference} · ${label}` : label, DISPLAY) }, undefined, true);
+  };
+  return bubble(issue ? `${issue.reference} · ${answer}` : answer, [
+    ...(issue ? [small(heading(issue))] : []),
+    strong(answer),
+    ...steps.map((step, index): Part => ({ type: "text", text: `${index + 1}. ${step}`, size: "sm", color: INK, wrap: true, margin: "sm" })),
+    ...(link ? [{ type: "box" as const, layout: "vertical" as const, margin: "md" as const, contents: [button(texts.fullGuide, { type: "uri", label: cut(texts.fullGuide, LABEL), uri: link }, undefined, true)] }] : []),
+    { type: "box", layout: "horizontal", spacing: "sm", margin: "md", contents: [tap(true), tap(false)] },
+  ]);
 }

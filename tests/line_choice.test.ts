@@ -94,6 +94,10 @@ test("every sure choice is asked twice, and counts only when the second would do
   assert.deepEqual(agreedChoice(add, { ...add, sure: false }), { ...add, sure: false });
   assert.deepEqual(agreedChoice(add, { ...add, ref: "POS-0002" }), { ...add, sure: false, other: { intent: "add", ref: "POS-0002" } });
   assert.equal(agreedChoice(one({ intent: "story", period: "today" }), one({ intent: "story", period: "this_month" })).sure, false);
+  // Two looks that pick another ready answer pick none, and a person is asked either way.
+  const how = { ...one({ intent: "how" }), answerId: "a1" };
+  assert.deepEqual(agreedChoice(how, how), how);
+  assert.deepEqual(agreedChoice(how, { ...how, answerId: "a2" }), { ...how, answerId: null });
   // A title either answer gave to a new problem is kept.
   const report = one({ intent: "report", title: "Kitchen printer", summary: "Dead again." });
   for (const [first, second] of [[status, report], [report, status]]) {

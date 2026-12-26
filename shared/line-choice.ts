@@ -36,6 +36,8 @@ export function agreedChoice(first: LineChoice, second: LineChoice): LineChoice 
   const report = [first, second].find(choice => choice.intent === "report");
   return {
     ...first, sure: first.sure && second.sure && !differ,
+    // Two answers that pick another ready answer pick none: a person writes one, or finds it.
+    ...(first.answerId === second.answerId ? {} : { answerId: null }),
     ...(report ? { title: report.title, summary: report.summary } : {}),
     ...(differ ? { other: { intent: second.intent, ref: second.ref } } : {}),
   };

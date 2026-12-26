@@ -158,6 +158,22 @@ export async function notifyProjectNudge(ctx: MutationCtx, projectId: Id<"projec
   }
 }
 
+/** A question the chat waits to have answered: to whoever has its Ticket, else to intake. */
+export async function notifyQuestionNudge(ctx: MutationCtx, projectId: Id<"projects">, questionId: Id<"lineQuestions">, ticket?: Doc<"tickets">) {
+  // One line each for a question, however often it comes back.
+  for (const item of await ctx.db.query("staffInbox").withIndex("by_question", q => q.eq("questionId", questionId)).take(100)) await ctx.db.delete(item._id);
+  const open = await reminderProject(ctx, projectId);
+  if (!open) return;
+  for (const { staffId, intakeMembership } of ticket ? await ticketTeam(ctx, ticket) : await intakeTeam(ctx, projectId)) {
+    const preference = await staffPreferences(ctx, projectId, staffId);
+    if (!categoryEnabled(preference, "nudge")) continue;
+    await ctx.db.insert("staffInbox", {
+      projectVisibilityVersion: open.project.inboxVisibilityVersion ?? 0, projectId, category: "nudge", kind: "line_question", questionId, staffId,
+      ...(intakeMembership ? { intakeMembership } : {}), visibilityVersion: 0, preferenceGeneration: generation(preference, "nudge"), ...open.epoch,
+    });
+  }
+}
+
 /** A reminder to whoever has the Ticket, or to intake. Returns whether anybody gets it. */
 export async function notifyStaffNudge(ctx: MutationCtx, ticket: Doc<"tickets">, kind: NudgeKind, day?: number) {
   const open = await reminderProject(ctx, ticket.projectId);
@@ -288,6 +304,11 @@ export async function staffInboxReader(ctx: Reader, projectId: Id<"projects">, s
     }
     // How many ended unread stays to be read. That some wait is said only while one does.
     if (item.kind === "line_waiting") return item.ended !== undefined || await waits(projectId) ? { lineSuggestions: item.ended === undefined ? "waiting" as const : "ended" as const } : null;
+    if (item.kind === "line_question") {
+      // Gone as soon as somebody answered it, it was taken back or its day is over.
+      const question = await ctx.db.get(item.questionId!);
+      return question?.state === "waiting" && question.expiresAt > Date.now() ? { question } : null;
+    }
     if (!item.ticketId) return item.noticeId ? await openPromise(ctx, item.noticeId, projectId) : null;
     const ticket = await ticketOf(item.ticketId);
     if (!ticket || ticket.projectId !== item.projectId || ticket.lifecycle !== "active" ||

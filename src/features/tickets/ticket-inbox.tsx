@@ -10,7 +10,7 @@ import { useStaffQuestionCopy } from "@/features/questions/staff-question-copy";
 import { useStaffUnread } from "./adapters/inbox";
 
 export type InboxProps = { projectId: Id<"projects">; projectKey: string; openTicket: (id: Id<"tickets">, section?: "reply") => void; /** Without a notice: the LINE page, where the suggestions wait. */
-  openNotice: (id?: Id<"lineNotices">) => void };
+  openNotice: (id?: string) => void };
 
 const InboxItems = lazyWithPreload(() => import("./ticket-inbox-items").then(module => module.InboxItems));
 

@@ -7,7 +7,7 @@
  */
 import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { sealLineSecret } from "../line_crypto";
 import type { LinePeriod } from "../../shared/line-choice";
@@ -29,6 +29,7 @@ import { answersByItself } from "./line_mode";
 import { askNews, asksAboutPrice, issueOf, queueDelivery, statusEvent, talkingChat } from "./line_compose";
 import { chatLink, chatMaySee, lineTalkOn } from "./line_news";
 import { lineNameReader, lineSession } from "./line_people";
+import { readyTap, withdrawQuestion } from "./line_ready";
 import { sentAbout, sentIn, type SentAbout } from "./line_sent";
 import { chatTickets, dayOf, periodOfChat, storyOf } from "./line_story";
 import { askedWhen } from "./planned";
@@ -152,6 +153,7 @@ async function withdraw(ctx: MutationCtx, botId: Id<"lineBots">, event: TalkEven
   for (const row of await ctx.db.query("lineReopens").withIndex("by_message", q => q.eq("chatId", chat._id).eq("messageId", event.unsent!)).take(5)) {
     await ctx.db.patch(row._id, { words: undefined });
   }
+  await withdrawQuestion(ctx, chat._id, event.unsent!);
 }
 
 /** Returns the messages the bot takes only because they reply to it, so nothing else reads them. */
@@ -177,12 +179,13 @@ export const note = (ticket: Doc<"tickets">, text: string, personId?: Id<"linePe
   ({ messages: [textMessage(`${issueOf(ticket).reference} ${text}`)], ticketIds: [ticket._id], personId });
 
 /** The customer the chat answers for: active, and still in the Project. */
-export async function chatOwner(ctx: MutationCtx, chat: Doc<"lineChats">) {
+export async function chatOwner(ctx: Pick<QueryCtx, "db">, chat: Doc<"lineChats">) {
   const owner = chat.ownerCustomerId && await ctx.db.get(chat.ownerCustomerId);
   return owner && owner.status === "active" && await isMember(ctx, chat.projectId, { role: "customer", customerId: owner._id }) ? owner : undefined;
 }
 
 async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEvents">, tap: LineTap): Promise<Said | undefined> {
+  if (tap.kind === "help") return await readyTap(ctx, talking, event, tap);
   const { chat, bot } = talking, texts = lineTexts[bot.locale];
   const askId = tap.kind === "ask" ? ctx.db.normalizeId("customerAsks", tap.id) : null, ask = askId && await ctx.db.get(askId);
   const changeId = tap.kind === "fixed" ? ctx.db.normalizeId("ticketEvents", tap.id) : null, change = changeId && await ctx.db.get(changeId);
@@ -448,7 +451,8 @@ export async function actOnTalk(ctx: MutationCtx, event: Doc<"lineTalkEvents">) 
   if (!talking || event.timestamp < talking.chat.joinedAt) return undefined;
   if (event.tap !== undefined) {
     const tap = readTap(event.tap), said = tap && await tapped(ctx, talking, event, tap);
-    if (said) await queueDelivery(ctx, talking, { ...said, answers: event });
+    // "Still stuck" may have said what there is to say already, and only names who tapped.
+    if (said?.messages.length) await queueDelivery(ctx, talking, { ...said, answers: event });
     return said?.personId;
   }
   if (event.words !== undefined) return await addFromReply(ctx, talking, event);

@@ -112,6 +112,7 @@ export const lineTables = {
       did: v.union(v.literal("opened"), v.literal("added"), v.literal("confirmed"), v.literal("answered"), v.literal("skipped"),
         /* Step 3 took the reply: added to its issue, or asked whether to open it again. */ v.literal("kept"), v.literal("asked"),
         /* It waits in the LINE Ticket suggestions. */ v.literal("passed"),
+        /* The team was asked for a ready answer. */ v.literal("team"),
         /* Nothing was done or saved, and the words are gone. `why` says what stopped it. */ v.literal("dropped")),
       why: v.optional(v.union(v.literal("expired"), v.literal("chat"), v.literal("connection"), v.literal("off"))),
       // The chat was told that it was passed on.
