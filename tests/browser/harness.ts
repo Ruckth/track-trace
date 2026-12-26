@@ -32,6 +32,25 @@ export const convex = {
   mutation: <F extends FunctionReference<"mutation">>(ref: F, { token, ...args }: WithToken<F>) => client(token).mutation(ref, args as FunctionArgs<F>),
   action: <F extends FunctionReference<"action">>(ref: F, { token, ...args }: WithToken<F>) => client(token).action(ref, args as FunctionArgs<F>),
 };
+const people = [{ email: "owner@local.test" }, { username: "alice" }, { username: "bob" }] as const;
+const signIns = [0, 0, 0];
+/**
+ * The library keeps the 100 newest sessions of a person, and a full suite opens more pages than that.
+ * So each test file starts with sessions of its own in `seed`, replaced long before they are dropped.
+ */
+async function renew(at: number) {
+  const result = await convex.mutation(api.auth.signInLocalFixture, people[at]);
+  if (result.status !== "complete") throw new Error(`fixture sign-in failed: ${JSON.stringify(result)}`);
+  redact(result.tokens.accessToken);
+  seed.sessions[at] = result.tokens.accessToken;
+}
+for (const at of people.keys()) await renew(at);
+/** A new fixture session for one page. */
+async function signIn(who: { email: string } | { username: string }) {
+  const at = people.findIndex(person => JSON.stringify(person) === JSON.stringify(who));
+  if (at >= 0 && ++signIns[at] % 50 === 0) await renew(at);
+  return await convex.mutation(api.auth.signInLocalFixture, who);
+}
 /**
  * `page check` and `pnpm speed:customer` keep a sample Project on a backend where they ran.
  * These tests count Projects, so its customer leaves it; the next run invites them again.
@@ -121,10 +140,10 @@ export async function open(browser: Browser, role: "staff" | "customer", languag
   let uploads = 0;
   await context.route(isUpload, async route => { uploads++; await route.abort(); });
   const signedIn = role === "staff"
-    ? await convex.mutation(api.auth.signInLocalFixture, { email: staffEmail })
+    ? await signIn({ email: staffEmail })
     // Password-free fixture session: the pinned component allows five password
     // verifications per minute per account, which a whole suite would exceed.
-    : await convex.mutation(api.auth.signInLocalFixture, { username: "alice" });
+    : await signIn({ username: "alice" });
   if (signedIn.status !== "complete") throw new Error(`fixture sign-in failed: ${JSON.stringify(signedIn)}`);
   const credentials = { token: signedIn.tokens.accessToken, refreshToken: signedIn.tokens.refreshToken };
   redact(credentials.token);
