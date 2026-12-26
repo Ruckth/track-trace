@@ -10,7 +10,7 @@ import { api, internal } from "../../convex/_generated/api";
 import { loadPorts } from "../../scripts/worktree-ports.mjs";
 import { noticeCopy } from "../../src/features/line/notice-copy";
 import { expectAccessible } from "./a11y";
-import { baseURL, convex, localIdentityAdmin, open, seed, suiteBrowser, workflowTest as test } from "./harness";
+import { baseURL, convex, copy as words, localIdentityAdmin, open, seed, suiteBrowser, workflowTest as test } from "./harness";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -47,7 +47,7 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: path.join(directory, `${name}.png`) });
 }
 
-test("LINE news to groups: written once, taken back, sent, and ended with one tap", { timeout: 120_000 }, async () => {
+test("LINE news to groups: written once, taken back, sent, and ended with one tap", { timeout: 240_000 }, async () => {
   const copy = noticeCopy.en, { key, projectId } = await groups(["Baan Coffee", "Noodle House"]);
   const { page, context, errors } = await open(await browsers.get(), "staff", "en", undefined, { viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true });
   const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
@@ -100,7 +100,8 @@ test("LINE news to groups: written once, taken back, sent, and ended with one ta
 
   // A promise of more news that nobody kept is marked on the page, once its time has passed.
   const counted = await convex.action(api.line_notices.count, { token: token(), projectId });
-  const nextAt = Date.now() + 2 * 60_000;
+  // Soon enough to wait for its reminder, and after the ten seconds in which it can be taken back.
+  const nextAt = Date.now() + 40_000;
   await convex.action(api.line_notices.send, { token: token(), projectId, kind: "problem", textTh: "ระบบช้า กำลังตรวจสอบ", nextAt,
     chats: counted.chats.map(({ chatId, joinedAt }) => ({ chatId, joinedAt })), morning: false, requestId: crypto.randomUUID() });
   for (let tries = 0; !(await notices())[0].canEnd; tries++) {
@@ -130,4 +131,45 @@ test("LINE news to groups: written once, taken back, sent, and ended with one ta
     await expectAccessible(desktop.page, "LINE page with notices in Thai");
     assert.deepEqual(desktop.errors, []);
   } finally { await desktop.context.close(); }
+
+  // When the promised time passes, whoever sent the notice finds a reminder in the inbox.
+  const inbox = async () => (await convex.query(api.staff_inbox.page, { token: token(), projectId, paginationOpts: { numItems: 20, cursor: null } })).page;
+  for (let tries = 0; !(await inbox()).some(item => item.kind === "news_late"); tries++) {
+    assert.ok(tries < 200, "the reminder came");
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  // A Ticket row beside it, so that both kinds of row show.
+  const me = await convex.query(api.identity.viewer, { token: token() });
+  assert.ok(me?.kind === "staff");
+  const ticketId = await convex.mutation(api.tickets.createTicket, { token: token(), requestId: crypto.randomUUID(), projectId, title: "Printer offline", description: "", media: [] });
+  const ticket = await convex.query(api.tickets.getTicket, { token: token(), id: ticketId });
+  await convex.mutation(api.ticket_routing.assign, { token: token(), ticketId, assignee: me.staffId, held: false, expectedVersion: ticket!.version });
+  for (const [name, language, viewport] of [
+    ["inbox-computer", "en", { width: 1280, height: 800 }], ["inbox-phone-360-th", "th", { width: 360, height: 780 }], ["inbox-phone", "en", { width: 390, height: 844 }],
+  ] as const) {
+    const phone = viewport.width < 500;
+    const view = await open(await browsers.get(), "staff", language, undefined, { viewport, hasTouch: phone, isMobile: phone });
+    try {
+      await view.page.goto(`${baseURL}/staff?project=${key}`);
+      await view.page.getByRole("button", { name: new RegExp(`^${words(language, "ticketInbox")}`) }).click();
+      const dialog = view.page.getByRole("dialog", { name: words(language, "ticketInbox") });
+      const row = dialog.getByRole("button", { name: /^LINE · / });
+      await row.waitFor();
+      await shot(view.page, name);
+      await expectAccessible(view.page, `${name} with a late notice`);
+      // A tap opens the LINE page at Write to groups, with the notice in view, and reads the row.
+      if (name === "inbox-phone") {
+        await row.tap();
+        const write = view.page.getByRole("button", { name: noticeCopy.en.write, exact: true });
+        await write.and(view.page.locator(":focus")).waitFor();
+        await view.page.getByText("ระบบช้า กำลังตรวจสอบ", { exact: true }).waitFor();
+        await shot(view.page, "inbox-phone-opened");
+        for (let tries = 0; !(await inbox()).find(item => item.kind === "news_late")!.read; tries++) {
+          assert.ok(tries < 100, "the row was read");
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+      }
+      assert.deepEqual(view.errors, []);
+    } finally { await view.context.close(); }
+  }
 });

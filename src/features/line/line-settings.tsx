@@ -224,8 +224,10 @@ function BotDetail({ bot, back, assistant }: { bot: LineBot; back: () => void; a
   </div>;
 }
 
-export function LineSettings({ project, selected, onSelect, owner }: {
+export function LineSettings({ project, selected, onSelect, owner, notice }: {
   project: ProjectSummary; selected?: string; onSelect: (bot?: LineBot["_id"]) => void; owner: boolean;
+  /** Opened for this notice: the page starts at the news to groups. */
+  notice?: string;
 }) {
   const copy = useLineCopy();
   const bots = useLineBots(project._id);
@@ -246,7 +248,7 @@ export function LineSettings({ project, selected, onSelect, owner }: {
         <span>{bot.name} <span className="text-sm text-muted-foreground">{bot.basicId}</span></span><Chip className="shrink-0 whitespace-nowrap">{copy.botStates[bot.state]}</Chip>
       </button>
     </li>)}</Rows>}
-    {!!bots?.length && <LineNotices project={project} />}
+    {!!bots?.length && <LineNotices project={project} show={notice} />}
     <LineCapture project={project} owner={owner} />
     {ai?.releaseEnabled && <>
       {/* What waits for a decision comes before the settings. */}

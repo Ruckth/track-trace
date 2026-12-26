@@ -46,6 +46,7 @@ import type * as domain_line_media_staff from "../domain/line_media_staff.js";
 import type * as domain_line_media_staging from "../domain/line_media_staging.js";
 import type * as domain_line_media_writes from "../domain/line_media_writes.js";
 import type * as domain_line_news from "../domain/line_news.js";
+import type * as domain_line_notice_promise from "../domain/line_notice_promise.js";
 import type * as domain_line_notices from "../domain/line_notices.js";
 import type * as domain_line_people from "../domain/line_people.js";
 import type * as domain_line_talk from "../domain/line_talk.js";
@@ -196,6 +197,7 @@ declare const fullApi: ApiFromModules<{
   "domain/line_media_staging": typeof domain_line_media_staging;
   "domain/line_media_writes": typeof domain_line_media_writes;
   "domain/line_news": typeof domain_line_news;
+  "domain/line_notice_promise": typeof domain_line_notice_promise;
   "domain/line_notices": typeof domain_line_notices;
   "domain/line_people": typeof domain_line_people;
   "domain/line_talk": typeof domain_line_talk;

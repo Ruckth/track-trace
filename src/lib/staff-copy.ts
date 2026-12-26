@@ -125,6 +125,7 @@ const en = {
   nudgeDueToday: "Due today · finish it or move the day",
   nudgeQuiet: "Quiet for 3 workdays · send them an update",
   nudgeAskedWhen: "Asked “when?” in LINE · set a day",
+  nudgeNewsLate: (time: string) => `Next news was promised for ${time} · Write to groups`,
   reminderSetting: "Receive reminders about ready days and quiet Tickets",
 };
 
@@ -242,6 +243,7 @@ const th: typeof en = {
   nudgeDueToday: "ครบกำหนดวันนี้ · ทำให้เสร็จหรือเลื่อนวัน",
   nudgeQuiet: "เงียบมา 3 วันทำการ · ส่งข่าวให้ลูกค้า",
   nudgeAskedWhen: "มีคนถามใน LINE ว่าเสร็จเมื่อไร · กำหนดวัน",
+  nudgeNewsLate: time => `สัญญาจะแจ้งอีกครั้ง ${time} น. · เขียนถึงกลุ่ม`,
   reminderSetting: "รับการเตือนเรื่องวันกำหนดเสร็จและ Ticket ที่เงียบ",
 };
 

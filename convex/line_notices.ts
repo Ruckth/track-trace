@@ -9,8 +9,9 @@ import { lineProject } from "./domain/line";
 import { lineTalkEnabled } from "./domain/line_news";
 import {
   botsShort, heard, holdNotice, launchNotice, messagesLeft, newsIds, noticeChat, noticeChats, noticeWords, onTheWay, postponeNotice,
-  resendNotice, retryable, rowsOf, NOTICE_CHATS, type Checked,
+  remindLate, resendNotice, retryable, rowsOf, watchPromise, NOTICE_CHATS, type Checked,
 } from "./domain/line_notices";
+import { coveredBy } from "./domain/line_notice_promise";
 import { internalActorMutation, internalJobAction, internalJobMutation, internalJobQuery, lineStaffAction, staffMutation, staffQuery } from "./functions";
 import { openLineSecret } from "./line_crypto";
 import { kind as chatKind, locale } from "./line_schema";
@@ -204,13 +205,16 @@ export const create = internalActorMutation({
     const now = Date.now();
     const noticeId = await ctx.db.insert("lineNotices", {
       projectId, kind, textTh: th, textEn: en, staffId, createdAt: now, wordsAt: now, requestId,
-      nextAt: kind === "problem" ? nextAt : undefined,
+      nextAt: kind === "problem" ? nextAt : undefined, dueAt: kind === "problem" ? nextAt : undefined,
     });
     for (const { talking: { chat }, people } of list) {
       await ctx.db.insert("lineNoticeChats", { noticeId, chatId: chat._id, joinedAt: chat.joinedAt, people, state: "waiting" });
     }
     const sendAt = await holdNotice(ctx, noticeId, morning);
-    if (kind === "problem" && nextAt !== undefined && nextAt <= sendAt) throw new Error("LINE_NOTICE_NEXT_TOO_SOON");
+    if (kind === "problem" && nextAt !== undefined) {
+      if (nextAt <= sendAt) throw new Error("LINE_NOTICE_NEXT_TOO_SOON");
+      await watchPromise(ctx, noticeId, nextAt);
+    }
     return noticeId;
   },
 });
@@ -257,6 +261,12 @@ export const end = lineStaffAction({
     const found = await ctx.runMutation(internal.line_notices.targets, { projectId, noticeId: args.noticeId, chatIds: args.chats.map(chat => chat.chatId) });
     await ctx.runMutation(internal.line_notices.createEnd, { ...args, ...await askLine(found) });
   },
+});
+
+/** At the time of the next news. */
+export const late = internalJobMutation({
+  name: "line_notices:late", args: { noticeId: v.id("lineNotices"), dueAt: v.number() },
+  handler: async (ctx, { noticeId, dueAt }) => await remindLate(ctx, noticeId, dueAt),
 });
 
 /** Takes back what still waits. A notice that never went out leaves nothing behind. */
@@ -354,10 +364,10 @@ export const list = staffQuery({
         text: current.textTh ?? current.textEn, nextAt: current.nextAt, endedAt: current.endedAt,
         sendAt: current.sendAt, ending: current.ending === true, morning: current.morning === true,
         canEnd: current.kind === "problem" && current.endedAt === undefined && current.sendAt === undefined && rows.some(heard),
-        // A later notice about a problem to one of these groups is the news that was promised.
         followed: rows.some(row => newer.has(row.chatId)), chats,
       });
-      if (current.kind === "problem" && current.sendAt === undefined) for (const row of rows) if (heard(row)) newer.add(row.chatId);
+      // The same rule the inbox reminder follows.
+      for (const chatId of coveredBy(current, rows)) newer.add(chatId);
     }
     return { on, groups: reachable.length, notices: items };
   },

@@ -176,7 +176,7 @@ function NoticeRow({ project, notice, focus, writeEnd }: { project: ProjectSumma
   const overdue = notice.kind === "problem" && notice.nextAt !== undefined && notice.nextAt < now
     && !waiting && notice.endedAt === undefined && !notice.followed && notice.canEnd;
 
-  return <li className="space-y-1 py-2">
+  return <li data-notice={notice.noticeId} className="space-y-1 py-2">
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
         <p className="line-clamp-2 text-sm [overflow-wrap:anywhere]">{notice.text ?? copy.wordsGone}</p>
@@ -207,14 +207,26 @@ function NoticeRow({ project, notice, focus, writeEnd }: { project: ProjectSumma
 }
 
 /** News for many groups on the Project's LINE page, with the last notices under it. */
-export function LineNotices({ project }: { project: ProjectSummary }) {
+export function LineNotices({ project, show }: { project: ProjectSummary; show?: string }) {
   const copy = useNoticeCopy();
   const data = useLineNotices(project._id);
   const [sheet, setSheet] = useState<{ noticeId?: LineNotice["noticeId"] }>();
   const [justSent, setJustSent] = useState<string>();
+  const section = useRef<HTMLElement>(null);
+  const ready = !!data;
+  useEffect(() => {
+    if (!show || !ready) return;
+    // After the dialog has placed its own focus.
+    const timer = setTimeout(() => {
+      section.current?.scrollIntoView();
+      section.current?.querySelector(`[data-notice="${show}"]`)?.scrollIntoView({ block: "nearest" });
+      section.current?.querySelector("button")?.focus({ preventScroll: true });
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [show, ready]);
   if (!data || (!data.on && !data.notices.length)) return null;
   // The list of bots above ends in a line, so this part draws none of its own.
-  return <section className="space-y-2">
+  return <section ref={section} className="scroll-mt-16 space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">{copy.title}</h3>
       {data.on && <Button type="button" size="sm" disabled={!data.groups} onClick={() => setSheet({})}>{copy.write}</Button>}

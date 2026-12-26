@@ -15,11 +15,11 @@ import { useMinute } from "@/lib/use-minute";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { useStaffQuestionCopy } from "@/features/questions/staff-question-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
-import { dayName } from "../../../shared/planned-day";
+import { bangkokClockTime, dayName } from "../../../shared/planned-day";
 import { inboxTickets, type InboxTicket } from "./inbox-tickets";
 import { useStaffInbox, useStaffMarkTicketRead, useStaffUnread } from "./adapters/inbox";
 
-type Props = { projectId: Id<"projects">; projectKey: string; openTicket: (id: Id<"tickets">, section?: "reply") => void };
+type Props = { projectId: Id<"projects">; projectKey: string; openTicket: (id: Id<"tickets">, section?: "reply") => void; openNotice: (id: Id<"lineNotices">) => void };
 
 /** Opening a staff Ticket reads its customer replies. */
 export function StaffTicketRead({ id }: { id: Id<"tickets"> }) {
@@ -51,7 +51,7 @@ export function TicketInbox(props: Props) {
 
 type Item = ReturnType<typeof useStaffInbox>["items"]["results"][number];
 
-function InboxItems({ projectId, projectKey, openTicket, onClose }: Props & { onClose: () => void }) {
+function InboxItems({ projectId, projectKey, openTicket, openNotice, onClose }: Props & { onClose: () => void }) {
   const { items, settings, setPreference, markRead } = useStaffInbox(projectId);
   const { t, language } = useI18n();
   const copy = useStaffQuestionCopy();
@@ -65,7 +65,7 @@ function InboxItems({ projectId, projectKey, openTicket, onClose }: Props & { on
   // A page can hold only items this person may no longer see; what they can see comes after it.
   const searching = !tickets.length && status !== "Exhausted";
   useEffect(() => { if (searching && canLoadMore) loadMore(50); }, [searching, canLoadMore, loadMore]);
-  const nudge = (item: Item) => item.kind === "quiet" ? staffCopy.nudgeQuiet : item.kind === "asked_when" ? staffCopy.nudgeAskedWhen
+  const nudge = (item: Item) => item.kind === "news_late" ? staffCopy.nudgeNewsLate(bangkokClockTime(item.nextAt!)) : item.kind === "quiet" ? staffCopy.nudgeQuiet : item.kind === "asked_when" ? staffCopy.nudgeAskedWhen
     : item.kind === "due_today" ? staffCopy.nudgeDueToday : staffCopy.nudgeDueTomorrow(dayName(item.day!, language));
   const reason = (item: Item) => item.category === "nudge" ? nudge(item) : t(item.category === "intake" ? "inboxNew" : item.category === "assignment" ? "inboxAssigned"
     : item.event === "answers" ? "inboxAnswered" : item.event === "fixed" ? "inboxConfirmedFixed"
@@ -73,8 +73,9 @@ function InboxItems({ projectId, projectKey, openTicket, onClose }: Props & { on
 
   function open({ newest, reasons }: InboxTicket<Item>) {
     onClose();
+    if (newest.noticeId) openNotice(newest.noticeId);
     // A quiet Ticket is opened to write in it.
-    openTicket(newest.ticketId, reasons.some(item => item.kind === "quiet") ? "reply" : undefined);
+    else openTicket(newest.ticketId!, reasons.some(item => item.kind === "quiet") ? "reply" : undefined);
     // Reading the items is not worth waiting for: one that fails simply stays unread.
     Promise.all(reasons.map(item => markRead({ id: item.id }))).then(opened => {
       if (!opened.includes(true)) toast.info(t("inboxUnavailable"));
@@ -86,10 +87,11 @@ function InboxItems({ projectId, projectKey, openTicket, onClose }: Props & { on
       {searching ? <Loading rows={3} />
         : tickets.length ? <TicketList>{tickets.map(ticket => {
           const { newest, unread, reasons } = ticket;
-          const reference = formatTicketNumber(newest.number, projectKey);
+          const about = newest.ticketId ?? newest.noticeId!;
+          const reference = newest.number === undefined ? "LINE" : formatTicketNumber(newest.number, projectKey);
           const why = [...new Set(reasons.map(reason))].join(" · ");
-          return <li key={newest.ticketId}>
-            <TicketRow id={newest.ticketId} statusLabel={why} title={newest.title} emphasis={unread.length > 0} reference={reference}
+          return <li key={about}>
+            <TicketRow<string> id={about} statusLabel={why} title={newest.title} emphasis={unread.length > 0} reference={reference}
               label={[reference, newest.title, why, unread.length > 0 && t("inboxUnread")].filter(Boolean).join(" · ")}
               trailing={<span className="flex h-5 items-center gap-1.5 text-xs text-muted-foreground">
                 <time dateTime={new Date(newest.date).toISOString()} title={new Date(newest.date).toLocaleString(language)}>{formatRelativeTime(newest.date, now, language)}</time>

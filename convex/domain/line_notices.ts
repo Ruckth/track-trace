@@ -8,6 +8,11 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { morningAfter, noticeMessage, type LineLocale } from "../../shared/line-messages";
 import { DELIVERY_FRESH_MS, queueDelivery, talkingChat } from "./line_compose";
+import { lineTalkEnabled } from "./line_news";
+import { followed, heard, NOTICE_CHATS, rowsOf } from "./line_notice_promise";
+import { notifyProjectNudge } from "./staff_inbox";
+
+export { heard, NOTICE_CHATS, rowsOf };
 
 type Reader = Pick<QueryCtx, "db">;
 type Notice = Doc<"lineNotices">;
@@ -17,7 +22,6 @@ type Outcome = Row["state"];
 /** How long a press on Send can be taken back. */
 export const NOTICE_UNDO_MS = 10_000;
 export const NOTICE_LENGTH = 1_000;
-export const NOTICE_CHATS = 200;
 /** A group that missed it can be tried again this long. After that the news is old. */
 export const NOTICE_RETRY_MS = 24 * 60 * 60_000;
 /** The waits before LINE is asked again how many messages are left. */
@@ -39,12 +43,6 @@ export async function noticeChats(ctx: Reader, projectId: Id<"projects">) {
     .map(bot => ctx.db.query("lineChats").withIndex("by_bot_chat", q => q.eq("botId", bot._id)).take(500)))).flat();
   return (await Promise.all(chats.map(chat => noticeChat(ctx, chat)))).filter(talking => talking !== null);
 }
-
-export const rowsOf = (ctx: Reader, noticeId: Id<"lineNotices">) =>
-  ctx.db.query("lineNoticeChats").withIndex("by_notice", q => q.eq("noticeId", noticeId)).take(NOTICE_CHATS);
-
-/** This group got the news, or may have, or is about to. Only such a group hears the ending. */
-export const heard = (row: Row) => row.state === "sent" || row.state === "unknown" || (row.state === "waiting" && row.deliveryId !== undefined);
 
 /** A group's first news while it has not reached LINE, or not for certain. */
 export async function newsOnItsWay(ctx: Reader, row: Row) {
@@ -245,10 +243,38 @@ export async function noteNotice(ctx: MutationCtx, delivery: Doc<"lineDeliveries
   else if (row.deliveryId === delivery._id) await ctx.db.patch(row._id, { state: outcomes[state] });
 }
 
-/** Picks up a round that a restart left waiting. */
+/** Looks at the promise at `dueAt`. The job carries the time, so only one job settles it. */
+export async function watchPromise(ctx: MutationCtx, noticeId: Id<"lineNotices">, dueAt: number) {
+  await ctx.scheduler.runAfter(Math.max(0, dueAt - Date.now()), internal.line_notices.late, { noticeId, dueAt });
+}
+
+/**
+ * The time of the next news came. Whoever wrote the notice is reminded once, at
+ * any hour, if the promise still stands and reached at least one group.
+ */
+export async function remindLate(ctx: MutationCtx, noticeId: Id<"lineNotices">, dueAt: number) {
+  const notice = await ctx.db.get(noticeId), now = Date.now();
+  if (!notice || notice.dueAt !== dueAt || !await lineTalkEnabled(ctx)) return;
+  const rows = await rowsOf(ctx, noticeId);
+  if (notice.endedAt === undefined && !await followed(ctx, notice, rows)) {
+    const reached = rows.some(row => row.state === "sent"), waiting = notice.sendAt !== undefined;
+    // Something still waits to go: the news itself, or the ending. News that reached nobody may still do so.
+    if (waiting || (!reached && now - notice.nextAt! < NOTICE_RETRY_MS)) {
+      const later = now + LEFT_BEHIND_MS;
+      await ctx.db.patch(noticeId, { dueAt: later });
+      return await watchPromise(ctx, noticeId, later);
+    }
+    if (reached) await notifyProjectNudge(ctx, notice.projectId, { kind: "news_late", noticeId }, notice.staffId);
+  }
+  await ctx.db.patch(noticeId, { dueAt: undefined });
+}
+
+/** Picks up a round, or a promise, that a restart left waiting. */
 export async function recoverNotices(ctx: MutationCtx, now: number) {
   const late = await ctx.db.query("lineNotices").withIndex("by_send", q => q.gt("sendAt", 0).lte("sendAt", now - LEFT_BEHIND_MS)).take(20);
   for (const notice of late) await ctx.scheduler.runAfter(0, internal.line_notices.start, { noticeId: notice._id, sendAt: notice.sendAt! });
+  const due = await ctx.db.query("lineNotices").withIndex("by_due", q => q.gt("dueAt", 0).lte("dueAt", now - LEFT_BEHIND_MS)).take(20);
+  for (const notice of due) await watchPromise(ctx, notice._id, notice.dueAt!);
 }
 
 /** The words go 30 days after they were last sent, the counts after a year. */
@@ -259,6 +285,7 @@ export async function expireNotices(ctx: MutationCtx, now: number) {
   const old = await ctx.db.query("lineNotices").withIndex("by_created", q => q.lte("createdAt", now - 365 * day)).take(20);
   for (const notice of old) {
     for (const row of await rowsOf(ctx, notice._id)) await ctx.db.delete(row._id);
+    for (const item of await ctx.db.query("staffInbox").withIndex("by_notice", q => q.eq("noticeId", notice._id)).take(50)) await ctx.db.delete(item._id);
     await ctx.db.delete(notice._id);
   }
 }

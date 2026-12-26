@@ -112,7 +112,7 @@ const ticketEventAction = v.union(
 );
 
 const replyEvent = v.union(v.literal("reply"), v.literal("answers"), v.literal("fixed"), v.literal("not_fixed"));
-export const nudgeKind = v.union(v.literal("due_tomorrow"), v.literal("due_today"), v.literal("quiet"), v.literal("asked_when"));
+export const nudgeKind = v.union(v.literal("due_tomorrow"), v.literal("due_today"), v.literal("quiet"), v.literal("asked_when"), v.literal("news_late"));
 
 const ticketStateValidator = v.object({
   title: v.string(),
@@ -184,7 +184,9 @@ export default defineSchema({
     nudge: v.optional(v.boolean()), nudgeGeneration: v.optional(v.number()),
   }).index("by_project_staff", ["projectId", "staffId"]),
   staffInbox: defineTable({
-    projectId: v.id("projects"), staffId: v.string(), ticketId: v.id("tickets"),
+    projectId: v.id("projects"), staffId: v.string(),
+    // A reminder about something else than a Ticket names that instead: the notice whose news is late.
+    ticketId: v.optional(v.id("tickets")), noticeId: v.optional(v.id("lineNotices")),
     category: v.union(v.literal("intake"), v.literal("assignment"), v.literal("reply"), v.literal("nudge")),
     // Set on `reply` items only.
     event: v.optional(replyEvent),
@@ -199,7 +201,7 @@ export default defineSchema({
     // Pilot epoch and preference generation at insertion; the epoch is absent outside a pilot.
     pilotEpoch: v.optional(v.string()), preferenceGeneration: v.number(),
   }).index("by_recipient", ["projectId", "staffId"]).index("by_ticket", ["ticketId"])
-    .index("by_recipient_read", ["projectId", "staffId", "readAt"]),
+    .index("by_recipient_read", ["projectId", "staffId", "readAt"]).index("by_notice", ["noticeId"]),
   customerInbox: defineTable({
     customerId: v.id("customers"), memberId: v.id("projectMembers"),
     projectId: v.id("projects"), ticketId: v.id("tickets"),

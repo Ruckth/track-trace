@@ -3,7 +3,7 @@ import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { sealLineSecret } from "../../convex/line_crypto";
 import { lineTexts, type LineMessage } from "../../shared/line-messages";
-import { routingFixture, setupRoutingTestClock, TOKEN } from "./ticket-routing-fixture";
+import { routingFixture, setupRoutingTestClock, STAFF, TOKEN } from "./ticket-routing-fixture";
 
 const line = vi.hoisted(() => ({ pushMessages: vi.fn(), replyMessages: vi.fn(), count: vi.fn(), quota: vi.fn() }));
 vi.mock("../../convex/adapters/line", async original => ({
@@ -554,4 +554,154 @@ test("the words go after 30 days and the counts after a year", async () => {
   vi.setSystemTime(MORNING + 366 * DAY);
   await expire();
   expect(await f.t.run(async ({ db }) => [await db.query("lineNotices").collect(), await db.query("lineNoticeChats").collect()])).toEqual([[], []]);
+});
+
+/** The time of the next news in the tests of the reminder. */
+const NEXT = MORNING + HOUR;
+
+async function reminders() {
+  const f = await setup();
+  const inbox = async (token = TOKEN.owner, numItems = 50, cursor: string | null = null) =>
+    await f.t.query(api.staff_inbox.page, { token, projectId: f.projectId, paginationOpts: { numItems, cursor } });
+  const late = async (token = TOKEN.owner) => (await inbox(token)).page.filter(item => item.kind === "news_late");
+  const unread = (token = TOKEN.owner) => f.t.query(api.staff_inbox.unreadCount, { token, projectId: f.projectId });
+  /** Time passes until `when`, and what was due has run. */
+  const until = async (when: number) => {
+    await f.wait(Math.max(0, when - Date.now()) + 10);
+    await f.wait();
+  };
+  const promise = async (extra: Parameters<typeof f.send>[0] = {}) => {
+    const noticeId = await f.send({ nextAt: NEXT, ...extra });
+    await f.goes();
+    return noticeId;
+  };
+  return { ...f, inbox, late, unread, until, promise };
+}
+
+test("when the time of the next news passes, whoever sent the notice is reminded once", async () => {
+  const f = await reminders();
+  const noticeId = await f.promise();
+  await f.until(NEXT - MINUTE);
+  expect(await f.late()).toEqual([]);
+  await f.until(NEXT);
+  expect(await f.late()).toEqual([{
+    id: expect.any(String), noticeId, title: thai, nextAt: NEXT, category: "nudge", kind: "news_late", read: false, date: expect.any(Number),
+  }]);
+  expect([await f.unread(), await f.unread(TOKEN.primary), await f.late(TOKEN.primary)]).toEqual([1, 0, []]);
+  await f.until(NEXT + HOUR);
+  await f.t.mutation(internal.line_news.recover, {});
+  await f.until(NEXT + 2 * HOUR);
+  expect(await f.late()).toHaveLength(1);
+});
+
+test("at night too, and a restart that lost the job loses no reminder", async () => {
+  const f = await reminders();
+  // 22:00, promising 23:00.
+  vi.setSystemTime(MORNING + 12 * HOUR);
+  const night = MORNING + 13 * HOUR;
+  const noticeId = await f.promise({ nextAt: night });
+  await f.t.run(({ db }) => db.patch(noticeId, { dueAt: night + 1 }));
+  await f.until(night + MINUTE);
+  expect(await f.late()).toEqual([]);
+  await f.until(night + 6 * MINUTE);
+  await f.t.mutation(internal.line_news.recover, {});
+  await f.wait();
+  expect(await f.late()).toHaveLength(1);
+});
+
+test("no reminder when the notice ended, or a later problem notice went to one of its groups", async () => {
+  const f = await reminders();
+  const ended = await f.promise({ chats: [f.ticked[0]] });
+  await f.t.action(api.line_notices.end, {
+    token: TOKEN.owner, projectId: f.projectId, noticeId: ended, textTh: lineTexts.th.worksAgain, chats: [f.ticked[0]], morning: false,
+  });
+  await f.goes();
+  await f.promise({ chats: [f.ticked[1]] });
+  // Planned work is not the news that was promised.
+  await f.send({ kind: "planned", chats: [f.ticked[1]] });
+  await f.goes();
+  await f.until(NEXT);
+  expect(await f.late()).toHaveLength(1);
+  // It goes away by itself, by the rule the LINE page marks by.
+  await f.send({ chats: [f.ticked[1]] });
+  await f.goes();
+  expect([await f.late(), await f.unread()]).toEqual([[], 0]);
+  await f.promise({ nextAt: NEXT + HOUR });
+  await f.send();
+  await f.goes();
+  await f.until(NEXT + HOUR);
+  expect(await f.late()).toEqual([]);
+});
+
+test("no reminder while nothing went out; one once it does, or none after a day", async () => {
+  const f = await reminders();
+  line.pushMessages.mockResolvedValue("rejected");
+  const noticeId = await f.promise({ chats: [f.ticked[0]] });
+  await f.until(NEXT);
+  expect(await f.late()).toEqual([]);
+  line.pushMessages.mockResolvedValue("accepted");
+  await f.t.action(api.line_notices.retry, { token: TOKEN.owner, projectId: f.projectId, rowId: (await f.row("Cthai")).rowId });
+  await f.until(NEXT + 6 * MINUTE);
+  expect(await f.late()).toEqual([expect.objectContaining({ noticeId })]);
+
+  line.pushMessages.mockResolvedValue("rejected");
+  const second = Date.now() + HOUR;
+  const nobody = await f.promise({ chats: [f.ticked[1]], nextAt: second });
+  const look = async (when: number) => {
+    vi.setSystemTime(when);
+    await f.t.run(({ db }) => db.patch(nobody, { dueAt: when - 6 * MINUTE }));
+    await f.t.mutation(internal.line_news.recover, {});
+    await f.wait();
+    return (await f.t.run(({ db }) => db.get(nobody)))!.dueAt;
+  };
+  expect(await look(second + 23 * HOUR)).toBeDefined();
+  expect(await look(second + 25 * HOUR)).toBeUndefined();
+  expect((await f.late()).map(item => item.noticeId)).toEqual([noticeId]);
+});
+
+test("an ending that waits for 8:00 holds the reminder back", async () => {
+  const f = await reminders();
+  vi.setSystemTime(MORNING + 12 * HOUR);
+  const noticeId = await f.promise({ nextAt: MORNING + 13 * HOUR, chats: [f.ticked[0]] });
+  await f.t.action(api.line_notices.end, {
+    token: TOKEN.owner, projectId: f.projectId, noticeId, textTh: lineTexts.th.worksAgain, chats: [f.ticked[0]], morning: true,
+  });
+  await f.until(MORNING + 13 * HOUR);
+  expect(await f.late()).toEqual([]);
+  await f.until(MORNING + 22 * HOUR + MINUTE);
+  await f.wait(6 * MINUTE);
+  await f.wait();
+  expect(await f.late()).toEqual([]);
+  expect((await f.t.run(({ db }) => db.get(noticeId)))!.dueAt).toBeUndefined();
+});
+
+test("intake hears of it when the sender no longer works here, and the switch turns it off", async () => {
+  const f = await reminders();
+  await f.promise({ token: TOKEN.primary } as never);
+  await f.t.run(({ db }) => db.patch(STAFF.primary as Id<"staff">, { status: "disabled" }));
+  await f.until(NEXT);
+  expect((await f.late(TOKEN.backup)).length).toBe(1);
+  expect(await f.late()).toEqual([]);
+
+  await f.t.mutation(api.staff_inbox.setPreference, { token: TOKEN.owner, projectId: f.projectId, category: "nudge", enabled: false });
+  await f.promise({ nextAt: NEXT + HOUR });
+  await f.until(NEXT + HOUR);
+  expect((await f.t.run(({ db }) => db.query("staffInbox").collect())).filter(item => item.kind === "news_late")).toHaveLength(1);
+});
+
+test("the inbox counts, pages and reads both kinds of row, and only in a Project the reader may use", async () => {
+  const f = await reminders();
+  // The intake alert of a new Ticket, and a late notice, both for the same person.
+  await f.create("Printer offline", TOKEN.owner);
+  await f.promise({ token: TOKEN.primary } as never);
+  await f.until(NEXT);
+  expect(await f.unread(TOKEN.primary)).toBe(2);
+  const first = await f.inbox(TOKEN.primary, 1), second = await f.inbox(TOKEN.primary, 1, first.continueCursor);
+  expect([...first.page, ...second.page].map(item => [item.category, !!item.ticketId, !!item.noticeId])).toEqual([["nudge", false, true], ["intake", true, false]]);
+  expect(await f.t.mutation(api.staff_inbox.markRead, { token: TOKEN.owner, id: first.page[0].id })).toBe(false);
+  expect(await f.t.mutation(api.staff_inbox.markRead, { token: TOKEN.primary, id: first.page[0].id })).toBe(true);
+  expect(await f.unread(TOKEN.primary)).toBe(1);
+  await f.t.run(({ db }) => db.patch(f.projectId, { archivedAt: Date.now() }));
+  expect([(await f.inbox(TOKEN.primary)).page, await f.unread(TOKEN.primary)]).toEqual([[], 0]);
+  expect(await f.t.mutation(api.staff_inbox.markRead, { token: TOKEN.primary, id: second.page[0].id })).toBe(false);
 });

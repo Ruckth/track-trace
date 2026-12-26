@@ -17,11 +17,14 @@ export const lineNoticeTables = {
     sendAt: v.optional(v.number()), ending: v.optional(v.boolean()), morning: v.optional(v.boolean()), attempt: v.optional(v.number()),
     // When words were last sent. Present while the row holds words.
     wordsAt: v.optional(v.number()),
+    // When the promise of `nextAt` is looked at next. Absent once it is settled.
+    dueAt: v.optional(v.number()),
   }).index("by_project", ["projectId", "createdAt"])
     .index("by_request", ["projectId", "requestId"])
     .index("by_send", ["sendAt"])
     .index("by_words", ["wordsAt"])
-    .index("by_created", ["createdAt"]),
+    .index("by_created", ["createdAt"])
+    .index("by_due", ["dueAt"]),
   lineNoticeChats: defineTable({
     noticeId: v.id("lineNotices"), chatId: v.id("lineChats"), joinedAt: v.number(), people: v.number(),
     deliveryId: v.optional(v.id("lineDeliveries")), state: noticeOutcome,
