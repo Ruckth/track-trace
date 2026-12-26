@@ -85,7 +85,7 @@ test("a changed or moved pass opens nothing", async () => {
   assert.equal(await open(`${key}.${text}.${request[SIGNED_HEADERS.signature]}`), 404);
 });
 
-test("after the pass Convex is asked, once per minute", async () => {
+test("after the pass Convex is asked: for its files once per minute, for the page every time", async () => {
   await storePage();
   const key = newKey(), address = await pageAddress(key, drawn([APP]), undefined, -1);
   assert.equal(await status(address), 404, "Convex does not know it");
@@ -97,10 +97,20 @@ test("after the pass Convex is asked, once per minute", async () => {
   assert.equal(host.convex.asked, 1);
   assert.match((await fetch(late)).headers.get("content-security-policy")!, /frame-ancestors https:\/\/tickets\.example$/);
 
-  // Taken back: open for at most the remembered time, then closed.
+  assert.equal(host.convex.asked, 2, "the page itself asks again");
+
+  // Taken back: the page is gone at once, and its files with it.
   host.convex.views.delete(known);
-  await new Promise(resolve => setTimeout(resolve, 1_100));
   assert.equal(await status(late), 404);
+  assert.equal(await status(file(late, "0123456789abcdef.avif")), 404);
+
+  // Somebody who asks for a file only gets it for at most the remembered time.
+  const other = newKey(), picture = `${host.url}/p/${other}/0123456789abcdef.avif`;
+  host.convex.views.set(other, drawn());
+  assert.equal(await status(picture), 200);
+  host.convex.views.delete(other);
+  await new Promise(resolve => setTimeout(resolve, 1_100));
+  assert.equal(await status(picture), 404);
   assert.equal(host.convex.unsigned, 0);
 });
 

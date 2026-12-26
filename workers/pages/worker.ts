@@ -29,10 +29,13 @@ const MAX_REMEMBERED = 5_000;
 /** Answers from Convex, for this copy of the Worker only. */
 const remembered = new Map<string, { until: number; view: PageView | null }>();
 
-/** May this address open, and what does it show? Convex decides; the answer counts for a minute. */
-async function ask(env: PageWorkerEnv, key: string): Promise<PageView | null> {
+/**
+ * May this address open, and what does it show? Convex decides; for the files of a page the answer counts for a
+ * minute. The page itself asks every time, so a page that was taken back is gone at once.
+ */
+async function ask(env: PageWorkerEnv, key: string, every: boolean): Promise<PageView | null> {
   const now = Date.now(), known = remembered.get(key);
-  if (known && known.until > now) return known.view;
+  if (!every && known && known.until > now) return known.view;
   const path = pageViewPath(key);
   const response = await fetch(`${env.CONVEX_SITE_URL.replace(/\/+$/, "")}${path}`, {
     headers: await signRequest(env.PAGE_FILES_SECRET, { method: "GET", path }), redirect: "manual", signal: AbortSignal.timeout(5_000),
@@ -60,7 +63,7 @@ async function serve(request: Request, url: URL, env: PageWorkerEnv) {
   if (!address) return closed(locked, 404);
   let view: Omit<PageView, "entry"> & { entry?: string } | null;
   if (address.pass && address.pass.until * 1000 > Date.now() && !first) view = address.pass;
-  else try { view = await ask(env, address.key); } catch (error) {
+  else try { view = await ask(env, address.key, isPageHtml(path)); } catch (error) {
     console.error("page view check failed", error instanceof Error ? error.message : error);
     return closed(locked, 503);
   }

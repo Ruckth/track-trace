@@ -257,16 +257,18 @@ test("customer: a cancelled upload is never promised to be sent, not even withou
     await dialog.getByRole("button", { name: copy("en", "cancelUpload"), exact: true }).click();
     const canceling = copy("en", "uploadCanceling");
     await dialog.getByRole("status").getByText(canceling, { exact: true }).waitFor();
-    // After a while without an answer the form can be closed. The words stay true, there and beside the list.
-    const close = dialog.getByRole("button", { name: copy("en", "closeDialog"), exact: true });
-    await close.and(page.locator(":enabled")).waitFor({ timeout: 12_000 });
-    assert.equal(await dialog.getByText(canceling, { exact: true }).count(), 1);
-    await close.click();
+    // Nobody waits for a connection to come back: the cancel ends by itself, and the form says so.
+    const canceled = "Upload canceled. Your draft is ready to retry.";
+    await dialog.getByText(canceled, { exact: true }).waitFor({ timeout: 6_000 });
+    assert.equal(await dialog.getByText(canceling, { exact: true }).count(), 0);
+    await dialog.getByRole("button", { name: copy("en", "closeDialog"), exact: true }).click();
     await dialog.waitFor({ state: "hidden" });
     const strip = page.getByRole("status").filter({ hasText: name });
-    await strip.getByText(canceling, { exact: true }).waitFor();
+    await strip.getByText(copy("en", "draftSessionHint"), { exact: true }).waitFor();
     await context.setOffline(false);
     hold.release();
+    // The late answer changes nothing: the words stay, and nothing is sent.
+    await page.waitForTimeout(1_000);
     await strip.getByText(copy("en", "draftSessionHint"), { exact: true }).waitFor();
     assert.equal(await sentTimes(token, name), 0);
     assert.deepEqual(errors, []);

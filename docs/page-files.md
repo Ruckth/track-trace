@@ -19,8 +19,8 @@ about Tickets.
 | --- | --- |
 | Convex gives an address | `/p/{key}.{pass}.{signature}/index.html`. The pass names the folder, who may frame the page and whether the page is drawn by us, and ends after 60 s |
 | First minute | The Worker checks the signature by itself |
-| Later, or a link page `/p/{key}` | The Worker asks `GET /v1/page-views/{key}` and remembers the answer for 60 s |
-| A page is taken back | It stops within about a minute |
+| Later, or a link page `/p/{key}` | The Worker asks `GET /v1/page-views/{key}`: for the page itself every time, for its pictures, styles and scripts once in 60 s |
+| A page is taken back | A shared link stops at once, an address already open in the app within a minute. A single picture somebody kept the address of stops within a minute too |
 | Convex does not answer | The page stays closed (503) |
 | `/p/{key}` or `/p/{key}/` | Goes on to the first file of the page |
 | Publish, read, delete | Convex sends `PUT` or `GET /files/{folder}/{path}`, or `DELETE /files/{folder}` with the names, signed. R2 checks the SHA-256 of every file |
