@@ -50,7 +50,8 @@ export async function smoke({ port, slot, check, create = false }) {
         assert.equal(response?.headers()["x-track-trace-preview"], slot.name);
         await page.waitForURL(url => url.pathname === "/staff/login");
         await page.getByRole("button", { name: "owner@local.test", exact: true }).press("Enter");
-        await page.getByRole("dialog").getByRole("heading", { name: "Printer needs review", exact: true }).waitFor();
+        // A dialog on a computer, the whole screen on a phone.
+        await page.getByRole("heading", { name: "Printer needs review", exact: true }).first().waitFor();
         if (check) await check({ page, context, width, ...endpoints, checkWrites: create });
       });
       const language = width === 390 ? "th" : "en";
