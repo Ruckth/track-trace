@@ -10,6 +10,8 @@ import { chatDays, type Entry, type Side } from "./items";
 import type { Outgoing } from "./outbox";
 import { progressLines } from "./progress";
 
+const NONE_ON_THE_WAY: Outgoing[] = [];
+
 /** Its files, from this device or, once they are stored, under their keys. */
 function outgoingMedia({ upload, sent }: Outgoing): MediaItem[] {
   const files = pendingMediaForViewer(upload?.getSnapshot().items ?? []);
@@ -22,8 +24,40 @@ const hasArrived = ({ sent }: Outgoing, shown: TicketMessage[]) => {
   return key !== undefined && shown.some(message => message.media.some(file => file.key === key));
 };
 
+/**
+ * What the chat shows, in order. It stands outside the hook so that the compiler keeps the result
+ * while somebody types: built inside, every letter made new lists and drew every message again.
+ */
+function threadOf({ ticket, role, keyWord, results, complete, outgoing, progress, newFrom }: {
+  ticket: Ticket; role: Side; keyWord: string; results: TicketMessage[];
+  complete: boolean; outgoing: Outgoing[]; progress: ReturnType<typeof useTicketProgress>; newFrom?: number;
+}) {
+  // A question that still waits stands above the reply box, so the thread does not repeat it.
+  // The questions of a plan came with its page, which is shown only here.
+  const waiting = new Set(ticket.openAsks?.map(ask => ask.id));
+  const shown = results.filter(message => !message.ask || message.link || !waiting.has(message.ask.id));
+  const nameOf = (message: TicketMessage) => message.keyName ? `${keyWord} ${message.keyName}`
+    : message.lineName !== undefined ? ["LINE", message.lineName].filter(Boolean).join(" · ") : undefined;
+  const entryOf = (message: TicketMessage): Entry => ({
+    id: message._id, role: message.role, at: message._creationTime, message, name: nameOf(message), ...(isSending(message) ? { open: true, request: requestOf(message) } : {}),
+  });
+  const entries = [...shown].reverse().map(entryOf);
+  const known = new Set(entries.map(entry => entry.id));
+  for (const entry of outgoing) if (entry.state !== "sending" && !hasArrived(entry, shown)) for (const message of messagesOf(entry.args, entry.at, entry.quote, outgoingMedia(entry))) {
+    if (!known.has(message._id)) entries.push({ ...entryOf(message), ...(entry.state === "failed" ? { failed: entry } : { upload: entry.upload }) });
+  }
+  // The text the issue began with is its first message. Staff read it above the chat.
+  if (role === "customer" && complete) entries.unshift({ id: "opening", role: ticket.origin, at: ticket.createdAt });
+  const lines = progress && progressLines(progress, {
+    since: complete ? 0 : results.at(-1)?._creationTime, confirmed: ticket.status === "done" && ticket.customerCheck === "confirmed",
+  });
+  const days = chatDays(entries, lines ?? [], { mine: role, newFrom });
+  /** A waiting question is read aloud when it comes, as a message is. */
+  return { shown, asked: results.find(message => message.ask && !shown.includes(message)), entries, days };
+}
+
 /** Everything a conversation shows and needs to answer in it. Staff and customers lay it out in their own way. */
-export function useThread({ ticket, role, textarea, outgoing = [], newFrom, replyWanted, onReplyFocused }: {
+export function useThread({ ticket, role, textarea, outgoing = NONE_ON_THE_WAY, newFrom, replyWanted, onReplyFocused }: {
   ticket: Ticket; role: Side; textarea: RefObject<HTMLTextAreaElement | null>;
   /** Written here and not arrived yet. */
   outgoing?: Outgoing[];
@@ -48,12 +82,6 @@ export function useThread({ ticket, role, textarea, outgoing = [], newFrom, repl
   const writable = ticket.status !== "done";
   const quoteUnlocked = useSyncExternalStore(draft.subscribe, draft.canQuote);
   const canQuote = writable && quoteUnlocked;
-  // A question that still waits stands above the reply box, so the thread does not repeat it.
-  // The questions of a plan came with its page, which is shown only here.
-  const waitingAsks = new Set(ticket.openAsks?.map(ask => ask.id));
-  const shown = messages.results.filter(message => !message.ask || message.link || !waitingAsks.has(message.ask.id));
-  /** It is read aloud when it comes, as a message is. */
-  const asked = messages.results.find(message => message.ask && !shown.includes(message));
   const complete = messages.status === "Exhausted";
   // What is on its way answers the question already, so the next words are an ordinary message.
   // Photos take longer, and words that arrive before them are the answer.
@@ -66,22 +94,7 @@ export function useThread({ ticket, role, textarea, outgoing = [], newFrom, repl
     : undefined;
 
   const keyWord = ticketHistoryCopy[language].key;
-  const nameOf = (message: TicketMessage) => message.keyName ? `${keyWord} ${message.keyName}`
-    : message.lineName !== undefined ? ["LINE", message.lineName].filter(Boolean).join(" · ") : undefined;
-  const entryOf = (message: TicketMessage): Entry => ({
-    id: message._id, role: message.role, at: message._creationTime, message, name: nameOf(message), ...(isSending(message) ? { open: true, request: requestOf(message) } : {}),
-  });
-  const entries = [...shown].reverse().map(entryOf);
-  const known = new Set(entries.map(entry => entry.id));
-  for (const entry of outgoing) if (entry.state !== "sending" && !hasArrived(entry, shown)) for (const message of messagesOf(entry.args, entry.at, entry.quote, outgoingMedia(entry))) {
-    if (!known.has(message._id)) entries.push({ ...entryOf(message), ...(entry.state === "failed" ? { failed: entry } : { upload: entry.upload }) });
-  }
-  // The text the issue began with is its first message. Staff read it above the chat.
-  if (role === "customer" && complete) entries.unshift({ id: "opening", role: ticket.origin, at: ticket.createdAt });
-  const lines = progress && progressLines(progress, {
-    since: complete ? 0 : messages.results.at(-1)?._creationTime, confirmed: ticket.status === "done" && ticket.customerCheck === "confirmed",
-  });
-  const days = chatDays(entries, lines ?? [], { mine: role, newFrom });
+  const { shown, asked, entries, days } = threadOf({ ticket, role, keyWord, results: messages.results, complete, outgoing, progress, newFrom });
 
   const replyReady = Boolean(replyWanted) && !loading && (!hasQuestion || Boolean(question));
   const answerable = Boolean(currentAnswer);

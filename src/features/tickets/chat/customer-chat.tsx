@@ -74,7 +74,8 @@ export function CustomerChat({ ticket, covered, behind, reading, onSeen, finding
   const outbox = useOutbox(), outgoing = useOutgoing(outbox, ticket._id);
   const missed = useMissedFailure(outbox);
   const thread = useThread({ ticket, role: "customer", textarea, outgoing, newFrom: reading?.newFrom, replyWanted: focusReply && !covered, onReplyFocused });
-  const { messages, draft, state, complete, canQuote, writable, question } = thread;
+  // Taken out by name: a call on `thread` itself would tie the callbacks below to every letter typed, and draw every message again.
+  const { messages, draft, state, complete, canQuote, writable, question, arrived, send: sendNow } = thread;
   useTaken(outbox, messages.results);
   const loading = thread.loading || !reading;
   const pages = useChatPages(messages);
@@ -110,14 +111,14 @@ export function CustomerChat({ ticket, covered, behind, reading, onSeen, finding
     setBigger(false);
     setCamera(undefined);
     scroll.current?.toEnd();
-    await thread.send(args);
+    await sendNow(args);
   };
   /** After Send, or Try again: `arrival` tells whether the message arrived. */
   const follow = async (args: SendArgs, number: string, arrival: ReturnType<typeof outbox.arrival>) => {
     const sent = await arrival;
     if (sent === false) missed({ args, number });
     else if (sent) {
-      thread.arrived();
+      arrived();
       if (args.answeringRequest) setAnswered(true);
     }
     return sent === true;
