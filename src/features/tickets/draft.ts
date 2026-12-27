@@ -74,6 +74,8 @@ export class DisposableTicketDraft {
   hasContent = () => draftHasContent(this.state);
   isSubmitting = () => isDraftSubmitting(this.state);
   isStalled = () => Boolean(this.state.stalled);
+  /** It is on its way, or goes again exactly as it was. */
+  isLocked = () => isDraftSubmitting(this.state) || Boolean(this.state.retryLocked);
   setStep = (step: ComposerStep | null) => this.change({ step });
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private change(patch: Partial<DraftSnapshot>) {

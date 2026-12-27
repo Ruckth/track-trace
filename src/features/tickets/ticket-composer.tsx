@@ -13,9 +13,11 @@ import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/lib/i18n";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
+import { addPlace, keepFor, type DroppedFiles } from "@/lib/file-drop";
+import { roomBeside } from "@/lib/media-ux-copy";
 import { cn } from "@/lib/utils";
 import { SlidersHorizontal } from "lucide-react";
-import { useCallback, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import type { ComposerStep, DisposableTicketDraft } from "./draft";
 import { DiscardTicketDraft } from "./discard-ticket-draft";
@@ -97,6 +99,17 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
     owner.setStep(next);
     setFocusRequest(focus);
   }
+
+  // Only the step with the photos has a place for files. Dropped on another step, they open that one.
+  const form = useRef<HTMLFormElement>(null);
+  const elsewhere = active && guided && currentStep !== 2 && mediaEnabled === true && !editsDisabled, dropLabel = t("dropIntoNewTicket");
+  const showFiles = useEffectEvent((dropped: DroppedFiles) => {
+    keepFor("new", dropped);
+    goTo(2, mediaId);
+  });
+  useEffect(() => {
+    if (elsewhere) return addPlace(form.current!, { name: "new", label: dropLabel, room: () => roomBeside(owner.getSnapshot().items), take: dropped => showFiles(dropped) });
+  }, [elsewhere, dropLabel, owner]);
 
   function validateDraft() {
     setIssue(problem);
@@ -216,7 +229,7 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
   const pickerLoading = <Loading className="min-h-[calc(var(--button)+1.75rem)]" />;
   return <>
     {/* A customer's form is a screen of its own on a phone, with Send at the bottom. */}
-    <form className={cn("space-y-3 sm:space-y-4", customer && "max-sm:flex max-sm:flex-1 max-sm:flex-col")} onSubmit={submit} noValidate>
+    <form ref={form} className={cn("space-y-3 sm:space-y-4", customer && "max-sm:flex max-sm:flex-1 max-sm:flex-col")} onSubmit={submit} noValidate>
       {guided && <h3 id={stepHeadingId} tabIndex={-1} data-composer-step-heading className="text-lg font-semibold">
         {local(`Step ${stepNumber} of ${stepTotal}`, `ขั้นที่ ${stepNumber} จาก ${stepTotal}`)} · {t(currentStep === 1 ? "stepDetails" : currentStep === 2 ? "stepMedia" : "stepReview")}
       </h3>}
@@ -234,7 +247,7 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
       {mediaEnabled !== false && (!guided || currentStep === 2) && <div id={mediaId} role="group" aria-label={t("stepMedia")} tabIndex={-1} className="space-y-2">
         {mediaEnabled ? <MediaUploadField fallback={pickerLoading} items={items} onItemsChange={setItems} onFilesAdded={owner.addFiles}
           onPreviewItem={item => setOpenId(item.id)} onRemove={owner.remove} onCameraChange={cameraChanged}
-          annotationCounts={annotationCounts} dropLabel={t("dropIntoNewTicket")} disabled={!active || editsDisabled} /> : pickerLoading}
+          annotationCounts={annotationCounts} dropLabel={dropLabel} disabled={!active || editsDisabled} /> : pickerLoading}
         {/* Each file says how many notes it has, so the hint goes once somebody knows how. */}
         {items.length > 0 && !annotations.length && <p className="text-control text-muted-foreground">{t("pinHint")}</p>}
       </div>}

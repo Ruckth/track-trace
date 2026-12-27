@@ -167,6 +167,13 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
       if (location.state.workspaceSectionPushed) router.history.back();
       else update(search => ({ ...search, section: undefined }), { replace: true });
     },
+    /** Back from what lies over the chat, so that another Ticket takes the place of this one and Back then goes to the list. False when it stays open. */
+    leaveLayer: () => new Promise<boolean>(resolve => {
+      const { history } = router, { workspaceSectionPushed, workspaceAskFromTicket, __TSR_index: here } = history.location.state;
+      if (!workspaceSectionPushed && !workspaceAskFromTicket) { resolve(true); return; }
+      const stop = history.subscribe(() => { stop(); resolve(history.location.state.__TSR_index < here); });
+      history.back();
+    }),
     page: ticket ? search.page : undefined,
     /** The step of the page that a link named. */
     step: search.step,

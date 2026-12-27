@@ -100,19 +100,20 @@ export function CustomerPortal({ viewer, onLogout }: {
     scrollOrigin.current = window.scrollY;
     setReplyTo(undefined);
   }
-  const beside = useFormBeside(), formBeside = beside && composer.open;
+  // A page of an issue covers both, so there the form is a window of its own.
+  const beside = useFormBeside() && !navigation.page, formBeside = beside && composer.open;
   /** The list stays usable beside the form. What it opens takes the place of the form, which keeps its words. */
-  function afterForm(go: () => void) {
-    if (formBeside) void composer.leave().then(go);
-    else go();
-  }
+  const instead = async (go: () => void) => {
+    if (formBeside) await composer.leave();
+    if (await navigation.leaveLayer()) go();
+  };
   function openTicket(id: Id<"tickets">) {
     leaveList();
-    afterForm(() => navigation.openTicket(id));
+    void instead(() => navigation.openTicket(id));
   }
   function openAsk(ticketId: Id<"tickets">, askId: string) {
     leaveList();
-    afterForm(() => navigation.openAsk(ticketId, askId, { replace: Boolean(ticket) }));
+    void instead(() => navigation.openAsk(ticketId, askId, { replace: Boolean(ticket) }));
   }
   function openReply(id: Id<"tickets">) {
     openTicket(id);
@@ -120,7 +121,8 @@ export function CustomerPortal({ viewer, onLogout }: {
   }
   /** The files go into its reply box. Nothing is sent. */
   function openWithFiles(id: Id<"tickets">, dropped: DroppedFiles) {
-    if (id !== ticket || formBeside) openTicket(id);
+    // Its reply box may lie behind the form, the details or a question.
+    if (id !== ticket || formBeside || navigation.section || navigation.ask) openTicket(id);
     handOver(id, dropped);
   }
   const signOut = async () => {
@@ -134,16 +136,16 @@ export function CustomerPortal({ viewer, onLogout }: {
     : t(composer.hasDraft ? "resumeTicket" : "newTicket");
   // Files dropped on the top of the list begin a new issue, or go to the one that is not finished.
   const top = useRef<HTMLElement>(null);
-  const { show, owner: draftOwner } = composer;
+  const { show, owner: draftOwner, takesFiles } = composer;
   const newest = useRef({ show, draftOwner });
   useEffect(() => { newest.current = { show, draftOwner }; });
-  const canStart = Boolean(project || draftOwner), dropLabel = t("dropForNew");
+  const dropLabel = t("dropForNew");
   useEffect(() => {
-    if (canStart) return addPlace(top.current!, { look: "bar", label: dropLabel, take: dropped => { newest.current.show(); handOver("new", dropped); }, room: () => {
+    if (takesFiles) return addPlace(top.current!, { look: "bar", label: dropLabel, take: dropped => { newest.current.show(); handOver("new", dropped); }, room: () => {
       const items = newest.current.draftOwner?.getSnapshot().items ?? [], videos = items.filter(item => item.isVideo).length;
       return { photos: MEDIA_POLICY.image.maxCount - items.length + videos, videos: MEDIA_POLICY.video.maxCount - videos };
     } });
-  }, [canStart, dropLabel]);
+  }, [takesFiles, dropLabel]);
   const draftStrip = composer.hasDraft && !composer.open && !ticket;
   function discardDraft() {
     composer.discard();
@@ -227,8 +229,8 @@ export function CustomerPortal({ viewer, onLogout }: {
           <PageViewer key={navigation.page} ticket={selected} staff={false} pageId={navigation.page as Id<"ticketPages">} step={navigation.step} onNewIssue={composer.show} onOpenAsk={askId => navigation.openAsk(selected._id, askId)} onClose={navigation.closePage} />
         </Suspense>}
         onOpenAsk={askId => { if (selectedId) navigation.openAsk(selectedId, askId); }}
-        onOpenNext={(id, askId) => askId ? navigation.openAsk(id, askId, { replace: true }) : navigation.openTicket(id)}
-        behind={formBeside} focusReply={Boolean(selectedId) && replyTo === selectedId} onReplyFocused={() => setReplyTo(undefined)} />
+        onOpenNext={(id, askId) => void instead(() => askId ? navigation.openAsk(id, askId, { replace: true }) : navigation.openTicket(id))}
+        behind={composer.open || Boolean(navigation.page)} focusReply={Boolean(selectedId) && replyTo === selectedId} onReplyFocused={() => setReplyTo(undefined)} />
       </div>
       {beside && newIssue}
     </div>

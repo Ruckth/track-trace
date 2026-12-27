@@ -47,7 +47,7 @@ export function useComposer(project: ProjectSummary | null | undefined, logout: 
   const { history } = router;
   const open = useSyncExternalStore(history.subscribe, () => onForm(history)) && entry !== null;
   // Both answers add rows to the form. Asking before it opens keeps the window from growing under the pointer.
-  useTicketCapabilities();
+  const mediaEnabled = useTicketCapabilities()?.mediaEnabled;
   useRoutingVocabulary(project?._id);
   const lifetime = useRef({ generation: 0, entry });
   // The history outlives a reload and the draft does not, so an entry from before it no longer shows a form.
@@ -69,6 +69,7 @@ export function useComposer(project: ProjectSummary | null | undefined, logout: 
   const hasDraft = useSyncExternalStore(subscribe, entry?.owner.hasContent ?? getFalse);
   const busy = useSyncExternalStore(subscribe, entry?.owner.isSubmitting ?? getFalse);
   const stalled = useSyncExternalStore(subscribe, entry?.owner.isStalled ?? getFalse);
+  const locked = useSyncExternalStore(subscribe, entry?.owner.isLocked ?? getFalse);
   const guard = useDraftGuard(hasDraft, busy, stalled, async () => { await lifetime.current.entry?.owner.cancelAndSettle(); }, logout);
   const replace = useCallback((next: typeof lifetime.current.entry) => {
     lifetime.current.entry?.owner.dispose();
@@ -98,6 +99,8 @@ export function useComposer(project: ProjectSummary | null | undefined, logout: 
   return {
     owner: entry?.owner, project: entry?.project, open,
     busy, hasDraft,
+    /** Files can be added to the draft, or begin one. */
+    takesFiles: Boolean(project || entry) && mediaEnabled !== false && !locked,
     /** A form that waits for the connection may close: the draft is kept and still goes. */
     closable: !busy || stalled,
     signOut: guard.signOut,

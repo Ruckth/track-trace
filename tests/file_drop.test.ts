@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addPlace, carriesFiles, handOver, nothingFits, readFiles, whyNot, type DroppedFiles } from "../src/lib/file-drop";
+import { addPlace, carriesFiles, handOver, keepFor, nothingFits, readFiles, whyNot, type DroppedFiles } from "../src/lib/file-drop";
 
 const drag = (types: string[], defaultPrevented = false) => ({ defaultPrevented, dataTransfer: { types } as unknown as DataTransfer });
 const item = (type: string, kind = "file") => ({ kind, type });
@@ -59,4 +59,21 @@ test("Files dropped on an issue wait for its reply box, once, and go straight in
   const close = box("issue b");
   assert.equal(taken.length, 2, "nothing is given twice");
   close();
+});
+
+test("Files for a part that never opened are not given to it much later", context => {
+  context.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const files = (name: string): DroppedFiles => ({ files: [new File(["x"], name, { type: "image/jpeg" })], folders: [] });
+  const taken: string[] = [];
+  const open = () => addPlace({} as Element, { name: "new", label: "", room: () => ({ photos: 10, videos: 3 }), take: dropped => { taken.push(...dropped.files.map(file => file.name)); } });
+  keepFor("new", files("old.jpg"));
+  context.mock.timers.tick(60_000);
+  open()();
+  assert.deepEqual(taken, []);
+  // New files do not bring the old ones along.
+  keepFor("new", files("older.jpg"));
+  context.mock.timers.tick(60_000);
+  keepFor("new", files("now.jpg"));
+  open()();
+  assert.deepEqual(taken, ["now.jpg"]);
 });

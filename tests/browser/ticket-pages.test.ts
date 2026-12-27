@@ -376,7 +376,15 @@ test("a Guide opens in the app's language and colours, comes back to the same st
     assert.ok(Date.now() - start < 4500, "the app answered, so the page did not wait for its own limit");
 
     await viewer.getByRole("button", { name: copy("en", "newTicket", undefined, "customer"), exact: true }).tap();
-    await page.getByRole("dialog", { name: copy("en", "newTicket", undefined, "customer") }).waitFor();
+    const form = page.getByRole("dialog", { name: copy("en", "newTicket", undefined, "customer") });
+    await form.waitFor();
+    await page.goBack();
+    await form.waitFor({ state: "hidden" });
+    // On a computer the form stands beside the list, but a page covers both.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await viewer.getByRole("button", { name: copy("en", "newTicket", undefined, "customer"), exact: true }).click();
+    await form.waitFor();
+    assert.ok(await form.evaluate(element => { const { x, y, width } = element.getBoundingClientRect(); return element.contains(document.elementFromPoint(x + width / 2, y + 20)); }), "in front of the page");
     assert.deepEqual(real(errors).filter(message => !/ERR_FAILED/.test(message)), []);
   } finally { await context.close(); }
 });

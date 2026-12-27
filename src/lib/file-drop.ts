@@ -18,23 +18,29 @@ export type DroppedFiles = { files: File[]; /** Names of folders, which cannot b
 export const QUIET_MS = 700;
 
 const places = new Map<Element, DropPlace>();
-/** Files for a part that is not open yet. */
-const waiting = new Map<string, DroppedFiles>();
+/** Files for a part that is not open yet. One that never opens must not get them much later. */
+const waiting = new Map<string, DroppedFiles & { at: number }>();
+const WAIT_MS = 60_000;
 export function addPlace(element: Element, place: DropPlace) {
   places.set(element, place);
   const early = place.name === undefined ? undefined : waiting.get(place.name);
   if (early) {
     waiting.delete(place.name!);
-    place.take(early);
+    if (Date.now() - early.at < WAIT_MS) place.take({ files: early.files, folders: early.folders });
   }
   return () => { if (places.get(element) === place) places.delete(element); };
 }
 /** Gives files to the part with this name, now or as soon as it opens. */
 export function handOver(name: string, dropped: DroppedFiles) {
   const open = [...places.values()].find(place => place.name === name);
-  if (open) { open.take(dropped); return; }
+  if (open) open.take(dropped);
+  else keepFor(name, dropped);
+}
+/** The part with this name takes them as soon as it opens. */
+export function keepFor(name: string, dropped: DroppedFiles) {
   const before = waiting.get(name);
-  waiting.set(name, before ? { files: [...before.files, ...dropped.files], folders: [...before.folders, ...dropped.folders] } : dropped);
+  const at = Date.now(), recent = before && at - before.at < WAIT_MS;
+  waiting.set(name, { at, ...(recent ? { files: [...before.files, ...dropped.files], folders: [...before.folders, ...dropped.folders] } : dropped) });
 }
 export function placeAt(target: EventTarget | null) {
   for (let element = target instanceof Element ? target : null; element; element = element.parentElement) {

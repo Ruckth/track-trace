@@ -9,7 +9,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { chatCopy } from "../../src/features/tickets/chat/chat-copy";
 import { questionCopy } from "../../src/features/questions/question-copy";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
-import { baseURL, convex, copy, open as openWith, picture, projectSwitcher, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
+import { baseURL, convex, copy, open as openWith, openDetails, picture, projectSwitcher, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
 import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
@@ -318,6 +318,43 @@ test("customer list and chat stand side by side from 1024 pixels, and each scrol
   } finally { await context.close(); }
 });
 
+test("customer: another issue takes the place of this one and its details, so Back goes to the list", async () => {
+  const [first, second] = await makeIssues("With details open", "Chosen next");
+  const { page, context, errors } = await openAt();
+  try {
+    await rowOf(page, first).getByRole("button").first().click();
+    await chatOf(page).locator('[data-slot="bubble"]').first().waitFor();
+    await openDetails(page);
+    await rowOf(page, second).getByRole("button").first().click();
+    await page.waitForFunction(id => new URL(location.href).searchParams.get("ticket") === id, second);
+    await page.locator('[data-slot="chat-layer"]').waitFor({ state: "detached" });
+    await page.goBack();
+    await page.getByText(copy("en", "chooseIssue", {}, "customer"), { exact: true }).waitFor();
+    assert.equal(openIssue(page), null);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: on a phone Back returns to the same place in the list, with the focus on that issue", async () => {
+  await makeIssues(...Array.from({ length: 12 }, (_, index) => `Long list ${index + 1}`));
+  const { page, context, errors } = await openAt(undefined, 390, 844);
+  try {
+    const rows = page.locator("button[data-ticket-id]");
+    await rows.nth(9).waitFor();
+    const row = page.locator(`button[data-ticket-id="${await rows.nth(7).getAttribute("data-ticket-id")}"]`);
+    await row.evaluate(element => element.scrollIntoView({ block: "center" }));
+    // What loads above the row moves the page, and the row stays where it is.
+    const place = () => row.evaluate(element => Math.round(element.getBoundingClientRect().top)), before = await place();
+    assert.ok(await page.evaluate(() => scrollY) > 100, "the list is moved");
+    await row.click();
+    await chatOf(page).locator('[data-slot="bubble"]').first().waitFor();
+    await page.goBack();
+    await row.and(page.locator(":focus")).waitFor();
+    assert.ok(Math.abs(await place() - before) <= 1, `${await place()} and ${before}`);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test("customer: on paper an issue is whole and the list stays behind", async () => {
   const [id] = await makeIssues("On paper");
   for (let index = 0; index < 14; index++) await teamSays(id, `Printed message ${index + 1}\nwith a second line`);
@@ -512,6 +549,24 @@ test("customer: files dropped on an issue wait in its reply box, and on top of t
     assert.equal(await form.locator("[data-photo]").count(), 1);
     assert.equal(openIssue(page), first);
     assert.ok(await remove.count() >= 1);
+    // The last step of the guide has no place for files: it goes back to the one that has.
+    await form.getByRole("button", { name: "Step by step", exact: true }).click();
+    const next = form.getByRole("button", { name: copy("en", "next"), exact: true });
+    await next.click();
+    await next.click();
+    await form.getByRole("heading", { name: /^Step 3 of 3/ }).waitFor();
+    await drag(page.locator("#customer-list > header"), "dragEnter", "dragOver", "drop");
+    await form.getByRole("heading", { name: /^Step 2 of 3/ }).waitFor();
+    await form.locator("[data-photo]").nth(1).waitFor();
+    assert.equal(await form.locator("[data-photo]").count(), 2);
+    // On the open issue itself, what lies over its chat makes way.
+    await page.goBack();
+    await form.waitFor({ state: "detached" });
+    await openDetails(page);
+    await drag(rowOf(page, first), "dragEnter", "dragOver", "drop");
+    await page.locator('[data-slot="chat-layer"]').waitFor({ state: "detached" });
+    await chatOf(page).locator("[data-photo]").waitFor();
+    assert.equal(await box.inputValue(), "Words of the first one");
     assert.deepEqual(errors, []);
   } finally { rmSync(folder, { recursive: true, force: true }); await context.close(); }
 });
