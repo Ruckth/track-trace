@@ -150,6 +150,8 @@ export function checkArchitecture(root: string) {
 export const PUBLIC_REGISTRATIONS: Record<string, string> = {
   "line.ts:listBots": "staffQuery",
   "line.ts:listChats": "staffQuery",
+  "line.ts:listPeople": "staffQuery",
+  "line.ts:setTeam": "staffMutation",
   "line.ts:updateBot": "staffMutation",
   "line.ts:updateChat": "staffMutation",
   "line.ts:setChatState": "staffMutation",

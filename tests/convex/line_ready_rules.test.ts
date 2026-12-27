@@ -246,6 +246,21 @@ describe("the two buttons", () => {
     expect((await f.t.run(({ db }) => db.query("linePeople").collect())).map(person => person.name)).toEqual(["Som"]);
   });
 
+  test("what a person marked as Team asked is saved as the words of the customer who taps", async () => {
+    const f = await sent("POS-0001");
+    const [person] = await f.t.query(api.line.listPeople, { token: TOKEN.owner, chatId: f.chatId });
+    await f.t.mutation(api.line.setTeam, { token: TOKEN.owner, personId: person.personId, team: true });
+    await f.tap(f.message.taps[texts.stillStuck], "Usom");
+    expect(await f.messages()).toEqual([]);
+    expect(f.replied().at(-1)![0].words).toEqual([texts.forCustomer]);
+    line.member.mockResolvedValue({ displayName: "Boss" });
+    await f.tap(f.message.taps[texts.stillStuck], "Uboss");
+    const [row] = await f.t.run(({ db }) => db.query("ticketMessages").collect());
+    expect(row).toMatchObject({ role: "customer", body: texts.stuckAfter(QUESTION) });
+    const people = await f.t.query(api.line.listPeople, { token: TOKEN.owner, chatId: f.chatId });
+    expect(people.map(item => [item.name, item.team])).toEqual([["Boss", false], ["Som", true]]);
+  });
+
   test("a long question is cut to fit, never inside a character", async () => {
     const f = await sent("POS-0001");
     await f.patch({ text: `how ${"ก".repeat(1900)}${"👍".repeat(60)}` });

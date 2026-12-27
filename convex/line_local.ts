@@ -4,6 +4,8 @@ import { localLineFixtureToken } from "./adapters/line";
 import { recordAgreement } from "./domain/agreements";
 import { fromLine } from "./domain/line_chat_name";
 import { linkToChat } from "./domain/line_news";
+import { seePerson } from "./domain/line_people";
+import { addFromLine, chatOwner } from "./domain/line_talk";
 import { notifyStaffNudge } from "./domain/staff_inbox";
 import { internalJobAction, internalJobMutation } from "./functions";
 import { openLineSecret, sealLineSecret } from "./line_crypto";
@@ -123,5 +125,20 @@ export const agree = internalJobMutation({
     if (!ticket || !chat) throw new Error("LINE_FIXTURE_CHAT_UNAVAILABLE");
     const personId = await ctx.db.insert("linePeople", { chatId: chat._id, joinedAt: chat.joinedAt, digest: `fixture-${name}`, name, updatedAt: Date.now() });
     await recordAgreement(ctx, ticket, { chatId: chat._id, points, personId, askedAt: Date.now() });
+  },
+});
+
+/** Words somebody in the fixture group added to an issue, as a reply to the bot saves them. Needs `link` and a Ticket owner. */
+export const wrote = internalJobMutation({
+  name: "line_local:wrote", args: { ticketId: v.id("tickets"), name: v.string(), words: v.string() },
+  handler: async (ctx, { ticketId, name, words }) => {
+    requireLocalFixtures();
+    const linked = await ctx.db.query("lineAiTicketLinks").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).first();
+    const chat = linked && await ctx.db.get(linked.chatId), owner = chat && await chatOwner(ctx, chat);
+    if (!chat || !owner) throw new Error("LINE_FIXTURE_CHAT_UNAVAILABLE");
+    const digest = `fixture-${name}`;
+    await seePerson(ctx, chat, digest, `fixture-person-${name}`);
+    const { personId } = await addFromLine(ctx, ticketId, { chat, owner, digest, body: words, requestId: crypto.randomUUID() });
+    await ctx.db.patch(personId, { name });
   },
 });

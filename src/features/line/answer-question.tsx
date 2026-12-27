@@ -87,7 +87,7 @@ export function AnswerQuestion({ id, close }: { id: string; close: () => void })
       <div>
         <p lang={languageOf(open.text)} className="whitespace-pre-wrap text-base font-medium [overflow-wrap:anywhere]">{open.text}</p>
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-          {[open.asker, open.issue && `${open.issue.reference} ${open.issue.title}`].filter(Boolean).join(" · ")}
+          {[open.asker, open.askerTeam && copy.team, open.issue && `${open.issue.reference} ${open.issue.title}`].filter(Boolean).join(" · ")}
         </p>
       </div>
       {open.again && <Notice tone="warning" role={undefined}>{copy.again}</Notice>}

@@ -25,15 +25,15 @@ import { askQuestions, ticketAsks } from "./ask_hooks";
 import { answer, confirmFixed } from "./asks";
 import { lastClose } from "./closings";
 import { tagSpans } from "../line_schema";
-import { sendMessage } from "./conversation";
-import { acceptLineAiEvents, LINE_AI_MAX_TEXT_LENGTH, opaqueLineSenderDigest, triggerWords } from "./line_ai_intake";
+import { postLineTeamMessage, sendMessage } from "./conversation";
+import { acceptLineAiEvents, LINE_AI_MAX_TEXT_LENGTH, opaqueLineSenderDigest, opaqueLinePersonDigest, triggerWords } from "./line_ai_intake";
 import { readLineAiConnection } from "./line_ai_settings";
 import { answersByItself } from "./line_mode";
 import { askNews, asksAboutPrice, issueOf, queueDelivery, statusEvent, talkingChat } from "./line_compose";
-import { chatLink, chatMaySee, linkToChat, lineTalkOn } from "./line_news";
+import { chatHeard, chatLink, chatMaySee, linkToChat, lineTalkOn } from "./line_news";
 import { passToStaff } from "./line_suggestions";
 import { assistantEnrollment } from "./line_ai_review";
-import { lineNameReader, lineSession } from "./line_people";
+import { isTeam, lineSession, lineWriterReader, seePerson, teamSender } from "./line_people";
 import { readyTap, withdrawQuestion } from "./line_ready";
 import { sentAbout, sentIn, type SentAbout } from "./line_sent";
 import { chatTickets, dayOf, periodOfChat, storyOf } from "./line_story";
@@ -55,7 +55,7 @@ const ISSUES_A_DAY = 10;
 
 export const lineTalkEvent = v.object({
   webhookEventId: v.string(), lineChatId: v.string(), timestamp: v.number(), tap: v.optional(v.string()),
-  replyToken: v.optional(v.string()), senderDigest: v.optional(v.string()), senderCipher: v.optional(v.string()),
+  replyToken: v.optional(v.string()), senderDigest: v.optional(v.string()), personDigest: v.optional(v.string()), senderCipher: v.optional(v.string()),
   when: v.optional(v.string()),
   /** The message the bot takes, so nothing else should read it. */
   messageId: v.optional(v.string()),
@@ -96,12 +96,14 @@ export async function trimLineTalk(botId: string, rawEvents: unknown[]): Promise
     const from = source as Record<string, unknown>, lineChatId = from.type === "group" ? from.groupId : from.type === "room" ? from.roomId : from.userId;
     if (!short(lineChatId)) continue;
     const common = { webhookEventId, lineChatId, timestamp: timestamp as number, ...(short(replyToken) ? { replyToken } : {}) };
+    const sender = async () => short(from.userId) ? {
+      senderDigest: await opaqueLineSenderDigest(botId, lineChatId, from.userId),
+      personDigest: await opaqueLinePersonDigest(botId, from.userId), senderCipher: await sealLineSecret(from.userId),
+    } : {};
     if (type === "postback") {
       const tap = (postback as { data?: unknown } | undefined)?.data;
       if (!short(tap, 300) || !readTap(tap)) continue;
-      found.push({ ...common, tap, ...(short(from.userId) ? {
-        senderDigest: await opaqueLineSenderDigest(botId, lineChatId, from.userId), senderCipher: await sealLineSecret(from.userId),
-      } : {}) });
+      found.push({ ...common, tap, ...await sender() });
     } else if (type === "unsend") {
       const unsent = (unsend as { messageId?: unknown } | undefined)?.messageId;
       if (short(unsent)) found.push({ ...common, unsent });
@@ -118,12 +120,11 @@ export async function trimLineTalk(botId: string, rawEvents: unknown[]): Promise
         // "What happened" alone names no issue: only the message it replies to can.
         const needsQuoted = !addressed || request.story === "";
         if (needsQuoted && !quoted) continue;
-        found.push({ ...common, messageId: id, ...request, ...(quoted ? { quoted } : {}), ...(needsQuoted ? { ifOurs: true } : {}) });
+        found.push({ ...common, messageId: id, ...request, ...(quoted ? { quoted } : {}), ...(needsQuoted ? { ifOurs: true } : {}), ...await sender() });
       } else if (quoted && words) {
         const cut = words.length === LINE_AI_MAX_TEXT_LENGTH && text.length > words.length;
         found.push({ ...common, messageId: id, quoted, ifOurs: true, words: cut ? `${words.slice(0, -1).replace(/[\uD800-\uDBFF]$/, "")}…` : words,
-          ...(tags ? { tags } : {}),
-          ...(short(from.userId) ? { senderDigest: await opaqueLineSenderDigest(botId, lineChatId, from.userId), senderCipher: await sealLineSecret(from.userId) } : {}) });
+          ...(tags ? { tags } : {}), ...await sender() });
       }
     }
   }
@@ -337,7 +338,8 @@ async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEv
     // An old button cannot speak for a later fix.
     const later = done && (await statusEvent(ctx, ticket._id))?._id !== held!.closeEventId;
     // Already open, and the team has asked something since: these words were not written as its answer.
-    if (later || (!done && expectsPlainAnswer(ticket))) {
+    // The team's own words answer nothing, so they still go on.
+    if (later || (!done && expectsPlainAnswer(ticket) && !await teamSender(ctx, chat, held!.digest))) {
       // Somebody said it is back, so staff get the words.
       if (!held!.again) return say(later ? texts.closed : now);
       const passed = await handOver(ctx, held!.intakeId, words, { choice: readAs("again", issueOf(ticket).reference, null) });
@@ -346,10 +348,8 @@ async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEv
     const tapper = done ? await act() : undefined;
     if (tapper) await confirmFixed.handler(tapper.as, { ticketId: ticket._id, fixed: false, expectedVersion: ticket.version });
     // Under the name of who wrote the words, which need not be who tapped.
-    const { session } = await lineSession(ctx, chat, owner, held!.digest);
-    await addWords({ ...ctx, actor: { role: "customer", customerId: owner._id }, session }, ticket._id, words, `line:${event._id}`);
-    const sent = sentWith(held!);
-    const left = await planFiles(ctx, talking, ticket._id, sent, { sessionId: session._id, customerId: owner._id }) ? ` ${texts.fileLeftOut}` : "";
+    const { by } = await addFromLine(ctx, ticket._id, { chat, owner, digest: held!.digest, body: words, requestId: `line:${event._id}` });
+    const left = await planFiles(ctx, talking, ticket._id, sentWith(held!), by) ? ` ${texts.fileLeftOut}` : "";
     if (!tapper) return say(texts.added + left);
     const lines = held!.again && (await lastClose(ctx, ticket._id))?.lines;
     return say((lines ? texts.openWithLast : texts.keepGoing) + left, tapper.person._id);
@@ -368,10 +368,26 @@ async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEv
   const given = await ctx.db.query("questionAnswers").withIndex("by_ask", q => q.eq("askId", ask!._id)).unique();
   if (given?.answers[0]?.choices?.[0] === tap.choice) return undefined;
   // The group can change its own answer. One the owner gave in the app stands.
-  if (given && await lineNameReader(ctx)(given.sessionId) === undefined) return say(texts.answeredElsewhere);
+  if (given && await lineWriterReader(ctx)(given.sessionId) === undefined) return say(texts.answeredElsewhere);
   const { person, as } = await act();
   await answer.handler(as, { id: ask!._id, answers: [{ questionId: question.id, choices: [tap.choice] }], requestId: `line:${event._id}` });
   return say(texts.saved(tap.choice === ASK_UNSURE ? texts.unsure : label), person._id);
+}
+
+type From = { chat: Doc<"lineChats">; owner: Doc<"customers">; digest: string; body: string; requestId: string };
+/**
+ * Words written to the bot go on the issue: as the chat's Ticket owner's, or as the team's when a person
+ * staff marked as Team wrote them. `by` is who their photos go under.
+ */
+export async function addFromLine(ctx: MutationCtx, ticketId: Id<"tickets">, { chat, owner, digest, body, requestId }: From) {
+  const { person, session } = await lineSession(ctx, chat, owner, digest);
+  let teamMessageId: Id<"ticketMessages"> | undefined;
+  if (await teamSender(ctx, chat, digest)) {
+    teamMessageId = await postLineTeamMessage(ctx, ticketId, { body, requestId, authorSessionId: session._id });
+    // The team has spoken in the chat, so the quiet clock starts again.
+    await chatHeard(ctx, chat._id, [ticketId]);
+  } else await addWords({ ...ctx, actor: { role: "customer", customerId: owner._id }, session }, ticketId, body, requestId);
+  return { personId: person._id, by: { sessionId: session._id, customerId: owner._id, ...(teamMessageId ? { teamMessageId } : {}) } };
 }
 
 /** A customer's message on the issue, as the app would send it. */
@@ -471,13 +487,14 @@ export async function whatHappened(ctx: MutationCtx, talking: Talking, reference
 }
 
 /** "When?" is answered from the saved day. Without one the team hears that somebody asked. */
-export async function whenIsItReady(ctx: MutationCtx, talking: Talking, reference: string): Promise<Said | undefined> {
+export async function whenIsItReady(ctx: MutationCtx, talking: Talking, reference: string, team: boolean): Promise<Said | undefined> {
   const { chat, bot } = talking, texts = lineTexts[bot.locale];
   if (reference) {
     const named = await issueNamed(ctx, talking, reference);
     if (!named) return undefined;
     const { ticket, link } = named, done = ticket.status === "done", { day, passed } = dayOf(ticket, bot.locale);
-    const told = !done && (!day || passed) && await askedWhen(ctx, ticket);
+    // Our own team asking is nothing to remind the team of.
+    const told = !team && !done && (!day || passed) && await askedWhen(ctx, ticket);
     if (!done) await knowsDay(ctx, link, ticket);
     return { messages: [textMessage(`${heading(issueOf(ticket))}\n${whenAnswer(texts, { done, day, passed, told })}`)], ticketIds: [ticket._id] };
   }
@@ -485,7 +502,7 @@ export async function whenIsItReady(ctx: MutationCtx, talking: Talking, referenc
   let told = false;
   for (const { ticket, link } of shown) {
     const issue = { ...issueOf(ticket), ...dayOf(ticket, bot.locale) };
-    if ((!issue.day || issue.passed) && await askedWhen(ctx, ticket)) told = true;
+    if (!team && (!issue.day || issue.passed) && await askedWhen(ctx, ticket)) told = true;
     await knowsDay(ctx, link, ticket);
     issues.push(issue);
   }
@@ -499,9 +516,9 @@ export async function saidEnough(ctx: MutationCtx, chat: Doc<"lineChats">) {
 }
 
 /** When a reply asks "when?" without a number, it means the issue of the message it replies to. */
-async function whenAsked(ctx: MutationCtx, talking: Talking, reference: string, about?: SentAbout) {
-  if (reference || !about?.rows.length || about.rows.length > 1) return await whenIsItReady(ctx, talking, reference);
-  return about.seen[0] && await whenIsItReady(ctx, talking, issueOf(about.seen[0]).reference);
+async function whenAsked(ctx: MutationCtx, talking: Talking, reference: string, team: boolean, about?: SentAbout) {
+  if (reference || !about?.rows.length || about.rows.length > 1) return await whenIsItReady(ctx, talking, reference, team);
+  return about.seen[0] && await whenIsItReady(ctx, talking, issueOf(about.seen[0]).reference, team);
 }
 
 type Reply = {
@@ -528,14 +545,17 @@ export async function keepReply(ctx: MutationCtx, talking: Talking, ticket: Doc<
   const { chat, bot } = talking, texts = lineTexts[bot.locale], limited = await saidEnough(ctx, chat);
   const answers = async (said: Said) => { await queueDelivery(ctx, talking, { ...said, answers: reply.answers, spoken: true }); };
   const digest = reply.senderDigest ?? "unknown";
-  const { person, session } = await lineSession(ctx, chat, owner, digest);
-  let saved: "added" | "asked" | undefined;
+  const { person } = await lineSession(ctx, chat, owner, digest);
+  let saved: "added" | "asked" | "told" | undefined;
   if (ticket.status !== "done") {
-    await addWords({ ...ctx, actor: { role: "customer", customerId: owner._id }, session }, ticket._id, reply.words, reply.requestId);
+    const { by } = await addFromLine(ctx, ticket._id, { chat, owner, digest, body: reply.words, requestId: reply.requestId });
     saved = "added";
-    const sent = sentWith(reply);
-    const left = await planFiles(ctx, talking, ticket._id, sent, { sessionId: session._id, customerId: owner._id });
+    const left = await planFiles(ctx, talking, ticket._id, sentWith(reply), by);
     if (!limited) await answers(note(ticket, left ? `${texts.added} ${texts.fileLeftOut}` : texts.added));
+  } else if (await teamSender(ctx, chat, digest)) {
+    // Only the customer says that a fixed issue is not fixed.
+    saved = "told";
+    if (!limited) await answers(note(ticket, texts[lineStatus(ticket.status)]));
   } else if (!limited) {
     const heldId = await hold(ctx, chat, {
       ticketId: ticket._id, closeEventId: (await statusEvent(ctx, ticket._id))?._id, messageId: reply.messageId, words: reply.words, digest,
@@ -588,23 +608,37 @@ export async function actOnTalk(ctx: MutationCtx, event: Doc<"lineTalkEvents">) 
   const talking = await talkingChat(ctx, await chatOf(ctx, event.botId, event.lineChatId));
   // Something from before the bot joined this time is not this chat's to use.
   if (!talking || event.timestamp < talking.chat.joinedAt) return undefined;
+  const { chat, bot } = talking;
   if (event.tap !== undefined) {
     const tap = readTap(event.tap);
+    // Every button is the customer's to press. It stays for them.
+    if (tap && await isTeam(ctx, bot._id, event.personDigest)) {
+      const personId = await seePerson(ctx, chat, event.senderDigest, event.personDigest), person = personId && await ctx.db.get(personId);
+      // Once in a while is enough: a colleague who keeps tapping must not use up the chat's answers.
+      if (person && !((person.toldAt ?? 0) > Date.now() - ANSWER_WINDOW_MS) && !await saidEnough(ctx, chat)) {
+        await ctx.db.patch(person._id, { toldAt: Date.now() });
+        await queueDelivery(ctx, talking, { ...plainly(lineTexts[bot.locale].forCustomer), answers: event, spoken: true });
+      }
+      return personId;
+    }
     const said = tap && (tap.kind === "work" ? await workTapped(ctx, talking, event.senderDigest, tap) : await tapped(ctx, talking, event, tap));
     // "Still stuck" may have said what there is to say already, and only names who tapped.
     if (said?.messages.length) await queueDelivery(ctx, talking, { ...said, answers: event });
+    await seePerson(ctx, chat, event.senderDigest, event.personDigest, true);
     return said?.personId;
   }
-  if (event.words !== undefined) return await addFromReply(ctx, talking, event);
+  const seen = await seePerson(ctx, chat, event.senderDigest, event.personDigest);
+  const team = await teamSender(ctx, chat, event.senderDigest);
+  if (event.words !== undefined) return await addFromReply(ctx, talking, event) ?? seen;
   // Checked first: a request that gets no answer changes nothing.
-  if (await saidEnough(ctx, talking.chat)) return undefined;
-  const about = event.quoted === undefined ? undefined : await sentAbout(ctx, talking.chat, event.quoted);
+  if (await saidEnough(ctx, chat)) return seen;
+  const about = event.quoted === undefined ? undefined : await sentAbout(ctx, chat, event.quoted);
   // A reply to what was said about an issue the chat may not hear of now gets no answer, whatever it asks.
-  if (about?.rows.length && !about.seen.length) return undefined;
+  if (about?.rows.length && !about.seen.length) return seen;
   const said = event.week !== undefined ? await catchUp(ctx, talking, event.week === "last" ? "last_week" : "this_week")
     : event.story !== undefined ? await whatHappened(ctx, talking, event.story, about)
-    : event.when !== undefined ? await whenAsked(ctx, talking, event.when, about)
+    : event.when !== undefined ? await whenAsked(ctx, talking, event.when, team, about)
     : await whatIsOpen(ctx, talking);
   if (said) await queueDelivery(ctx, talking, { ...said, answers: event, spoken: true });
-  return undefined;
+  return seen;
 }

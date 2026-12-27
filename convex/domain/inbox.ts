@@ -34,7 +34,8 @@ export async function recordCustomerUpdate(ctx: MutationCtx, ticket: Doc<"ticket
   });
 }
 
-type CustomerAlert = { kind: "ask" | "reminder"; askId: Id<"customerAsks"> } | { kind: "reply"; messageId: Id<"ticketMessages"> };
+type CustomerAlert = { kind: "ask" | "reminder"; askId: Id<"customerAsks"> } /** `inChat`: the LINE chat has read these words. */
+  | { kind: "reply"; messageId: Id<"ticketMessages">; inChat?: boolean };
 
 /**
  * A new question, staff message or reminder. The status preference does not
@@ -43,7 +44,7 @@ type CustomerAlert = { kind: "ask" | "reminder"; askId: Id<"customerAsks"> } | {
  */
 export async function recordCustomerAlert(ctx: MutationCtx, ticket: Doc<"tickets">, alert: CustomerAlert) {
   if (!ticket.ownerCustomerId) return;
-  if (alert.kind === "reply") await queueLineNews(ctx, ticket, alert);
+  if (alert.kind === "reply") { if (!alert.inChat) await queueLineNews(ctx, ticket, alert); }
   else await queueLineNews(ctx, ticket, { kind: alert.kind, ask: (await ctx.db.get(alert.askId))! });
   const [owner, member] = await Promise.all([
     ctx.db.get(ticket.ownerCustomerId), inboxMembership(ctx, ticket.projectId, ticket.ownerCustomerId),

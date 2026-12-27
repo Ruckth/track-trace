@@ -11,6 +11,7 @@ import type { Ticket } from "@/lib/types";
 import { useTicketActivity, useTicketTags } from "./adapter";
 import { useAgreements } from "./adapters/agreements";
 import { agreementCopy } from "./agreement-copy";
+import { firstOfEach, lineAuthor, OurTeam } from "./line-writer";
 import { AgreedPoints } from "./ticket-agreement";
 
 export function TicketHistory({ id, staff, agreed, origin, createdAt }: { id: Id<"tickets">; staff: boolean; agreed?: boolean; origin: Ticket["origin"]; createdAt: number }) {
@@ -45,6 +46,8 @@ export function TicketHistory({ id, staff, agreed, origin, createdAt }: { id: Id
     ...(agreements?.rows ?? []).map(row => ({ kind: "agreement" as const, event: { ...row, createdAt: row.at } })),
   ].sort((a, b) => b.event.createdAt - a.event.createdAt || b.event._creationTime - a.event._creationTime || a.event._id.localeCompare(b.event._id));
 
+  const offersTeam = firstOfEach(events.map(entry => entry.event));
+
   const customerWords: Partial<Record<string, string>> = staff ? {} : { created: origin === "customer" ? copy.sentByYou : copy.openedByTeam, edited: copy.textChanged, planned_undone: "" };
 
   return <div className="space-y-2">
@@ -54,7 +57,7 @@ export function TicketHistory({ id, staff, agreed, origin, createdAt }: { id: Id
       {events.map((entry, index) => {
         const timestamp = entry.event.createdAt;
         const date = day.format(timestamp);
-        return <li key={entry.event._id} className="break-words py-1.5 text-sm">
+        return <li key={entry.event._id} tabIndex={-1} className="break-words py-1.5 text-sm focus-visible:rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
           {(index === 0 || day.format(events[index - 1].event.createdAt) !== date) &&
             <h3 className="mb-1 font-semibold">{date}</h3>}
           <time dateTime={new Date(timestamp).toISOString()} title={full.format(timestamp)} className="float-end ms-3 text-xs leading-5 tabular-nums text-muted-foreground">
@@ -62,13 +65,17 @@ export function TicketHistory({ id, staff, agreed, origin, createdAt }: { id: Id
             <span aria-hidden="true">{time.format(timestamp)}</span>
           </time>
           {entry.kind === "agreement" ? <>
-            <span className="mr-2 text-xs text-muted-foreground">{[copy.customer, "LINE", entry.event.by].filter(Boolean).join(" · ")}</span>
+            <span className="mr-2 text-xs text-muted-foreground">{lineAuthor(copy.team, copy.customer, { lineName: entry.event.by, lineTeam: entry.event.lineTeam })}</span>
+            {offersTeam.has(entry.event._id) && <OurTeam person={entry.event.linePerson!} name={entry.event.by} />}
             <span>{words.written}{entry.event.replaced ? ` · ${words.replaced}` : ""}{entry.event.takenBackAt ? ` · ${words.gone}` : ""}</span>
             <AgreedPoints points={entry.event.points} />
           </> : <>
-          {staff && <span className="mr-2 text-xs text-muted-foreground">{copy[entry.event.actorRole ?? "unknown"]}
-            {entry.kind === "ticket" && entry.event.keyName ? ` · ${copy.key} ${entry.event.keyName}` : ""}
-            {entry.kind === "ticket" && entry.event.lineName !== undefined ? [" · LINE", entry.event.lineName].filter(Boolean).join(" · ") : ""}</span>}
+          {staff && <span className="mr-2 text-xs text-muted-foreground">
+            {entry.kind === "ticket" && entry.event.lineName !== undefined
+              ? lineAuthor(copy.team, copy[entry.event.actorRole ?? "unknown"], { lineName: entry.event.lineName, lineTeam: entry.event.lineTeam })
+              : copy[entry.event.actorRole ?? "unknown"]}
+            {entry.kind === "ticket" && entry.event.keyName ? ` · ${copy.key} ${entry.event.keyName}` : ""}</span>}
+          {entry.kind === "ticket" && offersTeam.has(entry.event._id) && <OurTeam person={entry.event.linePerson!} name={entry.event.lineName ?? ""} />}
           {entry.kind === "ticket"
             ? <TicketActivityEntry event={entry.event} label={customerWords[entry.event.action]} tags={tags} tagsLoading={includeTags && tags === undefined} />
             : <AnnotationActivityEntry event={entry.event} />}

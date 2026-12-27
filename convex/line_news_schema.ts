@@ -66,14 +66,25 @@ export const lineNewsTables = {
     // Somebody asked when it is ready: a Ticket reference, or "" for every open one.
     when: v.optional(v.string()),
     replyToken: v.optional(v.string()), senderDigest: v.optional(v.string()),
+    // The same person in any chat of this bot.
+    personDigest: v.optional(v.string()),
     // The LINE user ID, sealed. Erased once the name behind it is known.
     senderCipher: v.optional(v.string()),
     receivedAt: v.number(), doneAt: v.optional(v.number()),
   }).index("by_bot_event", ["botId", "webhookEventId"])
     .index("by_bot_unsent", ["botId", "lineChatId", "unsent"])
     .index("by_received", ["receivedAt"]),
-  // Who tapped. Ticket history names their session, as it does for a Ticket key.
+  // Who wrote or tapped. Ticket history names their session, as it does for a Ticket key.
   linePeople: defineTable({
     ...enrollment, digest: v.string(), name: v.optional(v.string()), sessionId: v.optional(v.id("sessionAdmissions")), updatedAt: v.number(),
-  }).index("by_chat_person", ["chatId", "joinedAt", "digest"]),
+    // The same person in any chat of this bot, and when they last wrote here. Rows from before have neither.
+    botDigest: v.optional(v.string()), wroteAt: v.optional(v.number()),
+    // One of our team who tapped a button was told that it is the customer's.
+    toldAt: v.optional(v.number()),
+  }).index("by_chat_person", ["chatId", "joinedAt", "digest"])
+    .index("by_chat_wrote", ["chatId", "joinedAt", "wroteAt"]),
+  // Who of a bot's people is our own team, set by staff. Kept when taken back, with who did that and when.
+  lineTeam: defineTable({
+    botId: v.id("lineBots"), digest: v.string(), team: v.boolean(), changedBy: v.id("staff"), changedAt: v.number(),
+  }).index("by_bot_person", ["botId", "digest"]),
 };

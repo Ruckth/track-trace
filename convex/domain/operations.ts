@@ -1,7 +1,7 @@
 import { ARCHIVE_RETENTION_MS, patchMediaJob } from "./media_jobs";
 import { fullAddress } from "./media_files";
 import { keyNameReader } from "./key_audit";
-import { lineNameReader } from "./line_people";
+import { lineWriterReader, type LineWriter } from "./line_people";
 import { queryOperation, mutationOperation, type MutationAccess } from "./operation";
 import { closingValidator } from "../closing_schema";
 import { currentClosing } from "./closings";
@@ -127,11 +127,14 @@ function publicTicketEvent(event: Doc<"ticketEvents">, mediaEnabled: boolean, ro
 
 /** Staff also see which Ticket key a change came through. */
 async function publicTicketEvents(ctx: QueryCtx, events: Doc<"ticketEvents">[], mediaEnabled: boolean, role: Actor<Id<"customers">>["role"]) {
-  const keyName = keyNameReader(ctx), lineName = lineNameReader(ctx);
-  return await Promise.all(events.map(async event => ({
-    ...publicTicketEvent(event, mediaEnabled, role),
-    ...(role === "staff" ? { keyName: await keyName(event.sessionId), lineName: await lineName(event.sessionId) } : {}),
-  })));
+  const keyName = keyNameReader(ctx), lineWriter = lineWriterReader(ctx);
+  return await Promise.all(events.map(async event => {
+    const line: Partial<LineWriter> = (role === "staff" ? await lineWriter(event.sessionId) : undefined) ?? {};
+    return {
+      ...publicTicketEvent(event, mediaEnabled, role),
+      ...(role === "staff" ? { keyName: await keyName(event.sessionId), ...line } : {}),
+    };
+  }));
 }
 
 /** Loads an active ticket the actor is allowed to change. */

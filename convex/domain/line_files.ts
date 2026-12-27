@@ -33,7 +33,7 @@ export async function leaveOut(ctx: MutationCtx, ticketId: Id<"tickets">, count:
  */
 export async function planFiles(
   ctx: MutationCtx, { chat, bot, project }: { chat: Doc<"lineChats">; bot: Doc<"lineBots">; project: Doc<"projects"> },
-  ticketId: Id<"tickets">, { textMessageId, files: sent, turnedAway }: SentWith, by: { sessionId: Id<"sessionAdmissions">; customerId: Id<"customers"> },
+  ticketId: Id<"tickets">, { textMessageId, files: sent, turnedAway }: SentWith, by: { sessionId: Id<"sessionAdmissions">; customerId: Id<"customers">; teamMessageId?: Id<"ticketMessages"> },
 ): Promise<boolean> {
   // Words can wait a day for a tap. What was taken back meanwhile is neither copied nor counted.
   const files = [];

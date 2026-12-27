@@ -53,6 +53,7 @@ const en = {
   members: (count: number) => many(count, "member", "members"),
   added: (time: string) => `added ${time}`,
   approve: "Approve", edit: "Edit", mute: "Mute", unmute: "Unmute", remove: "Remove", save: "Save", undo: "Undo",
+  people: "Who wrote to the bot", team: "Team", teamNamed: (name: string) => `Team: ${name}`,
   editChat: "Edit chat", displayName: "Display name override", ticketOwner: "Ticket owner", ticketOwnerOptional: "Ticket owner (optional)", staffOnly: "Staff only",
   // New chats
   waitingForYou: (count: number) => `Waiting for you (${count})`, newChats: "New chats",
@@ -243,6 +244,7 @@ const th: typeof en = {
   members: count => `สมาชิก ${count} คน`,
   added: time => `เพิ่มเมื่อ ${time}`,
   approve: "อนุมัติ", edit: "แก้ไข", mute: "พักแชต", unmute: "ใช้ต่อ", remove: "นำออก", save: "บันทึก", undo: "เลิกทำ",
+  people: "คนที่เขียนถึงบอต", team: "ทีม", teamNamed: name => `ทีม: ${name}`,
   editChat: "แก้ไขแชต", displayName: "ชื่อที่ใช้แทน", ticketOwner: "เจ้าของ Ticket", ticketOwnerOptional: "เจ้าของ Ticket (ไม่บังคับ)", staffOnly: "เฉพาะเจ้าหน้าที่",
   waitingForYou: count => `รอคุณอนุมัติ (${count})`, newChats: "แชตใหม่",
   waitsAgain: chat => `เลิกทำ: ให้ ${chat} กลับไปรออนุมัติ`,

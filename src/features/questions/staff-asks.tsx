@@ -9,6 +9,7 @@ import { useUndoableChange } from "@/features/tickets/last-change-line";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { Ticket } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
 import { answersData, ASK_LIMITS, ASK_OTHER, ASK_UNSURE, optionLabel, type AskAnswer, type AskQuestion } from "../../../shared/customer-asks";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { useStaffAskActions, useStaffAskList, type StaffAsk } from "./adapters/staff-asks";
@@ -158,16 +159,16 @@ function OpenAsk({ ask, ticket, now, onWithdrawn }: { ask: StaffAsk; ticket: Tic
   </article>;
 }
 
-type AskContent = { questions: AskQuestion[]; answers?: AskAnswer[]; lineName?: string };
+type AskContent = { questions: AskQuestion[]; answers?: AskAnswer[]; lineName?: string; lineTeam?: boolean };
 
 function AnsweredAsk({ ask, collapsed }: { ask: StaffAsk; collapsed: boolean }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const copy = useStaffQuestionCopy();
   const actions = useStaffAskActions();
   const [loaded, setLoaded] = useState<AskContent & { changedAt?: number }>();
   const [busy, setBusy] = useState(false);
   // Only the newest answered sets arrive with the list; an older one is read when asked for.
-  const content: AskContent | undefined = ask.questions ? { questions: ask.questions, answers: ask.answers, lineName: ask.lineName }
+  const content: AskContent | undefined = ask.questions ? { questions: ask.questions, answers: ask.answers, lineName: ask.lineName, lineTeam: ask.lineTeam }
     : loaded && loaded.changedAt === ask.changedAt ? loaded : undefined;
   const unsure = content?.answers?.filter(answer => answer.choices?.includes(ASK_UNSURE)).length ?? 0;
 
@@ -179,7 +180,7 @@ function AnsweredAsk({ ask, collapsed }: { ask: StaffAsk; collapsed: boolean }) 
     setBusy(false);
   }
   function keep(full: Awaited<ReturnType<typeof actions.get>>) {
-    setLoaded({ questions: full.questions ?? [], answers: full.answers, lineName: full.lineName, changedAt: full.changedAt });
+    setLoaded({ questions: full.questions ?? [], answers: full.answers, lineName: full.lineName, lineTeam: full.lineTeam, changedAt: full.changedAt });
   }
   async function copyJson() {
     if (!content) return;
@@ -192,7 +193,7 @@ function AnsweredAsk({ ask, collapsed }: { ask: StaffAsk; collapsed: boolean }) 
   const name = <><span className="sr-only">{copy.answered}</span> {ask.title}</>;
   const line = content?.lineName;
   const chips = (ask.changedAt !== undefined || unsure > 0 || ask.locked || line !== undefined) && <span className="flex flex-wrap items-center gap-1">
-    {line !== undefined && <span className="text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">{["LINE", line].filter(Boolean).join(" · ")}</span>}
+    {line !== undefined && <span className="text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]">{["LINE", line, content?.lineTeam && ticketHistoryCopy[language].team].filter(Boolean).join(" · ")}</span>}
     {ask.changedAt !== undefined && <Chip tone="amber" icon={PenLine}>{copy.changed}</Chip>}
     {unsure > 0 && <Chip tone="amber">{copy.notSure}{unsure > 1 ? ` · ${unsure}` : ""}</Chip>}
     {ask.locked && <Chip icon={Lock}>{copy.locked}</Chip>}

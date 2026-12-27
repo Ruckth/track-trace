@@ -4,6 +4,7 @@ import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { localizeError, useCopy, useI18n } from "@/lib/i18n";
+import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
 import type { AgreedPoint } from "../../../shared/agreement";
 import { bangkokDay, shortDay } from "../../../shared/planned-day";
 import { useAgreementMoves, useAgreements } from "./adapters/agreements";
@@ -50,7 +51,7 @@ export function TicketAgreement({ ticketId, reference, staff, canChange, returnF
   return <section aria-label={title} data-agreement className="space-y-0.5 text-control">
     <div className="flex flex-wrap items-center justify-between gap-x-2">
       <h3 className="min-w-0 text-xs text-muted-foreground"><span className="font-medium text-foreground">{title}</span>
-        {" · "}{copy.confirmed(current.by, shortDay(bangkokDay(current.at), language))}</h3>
+        {" · "}{copy.confirmed([current.by, current.lineTeam && ticketHistoryCopy[language].team].filter(Boolean).join(" · "), shortDay(bangkokDay(current.at), language))}</h3>
       {staff && canChange && <Button type="button" size="sm" variant="text" busy={busy} onClick={() => takeBack(current._id)}>{copy.takeBack}</Button>}
     </div>
     <AgreedPoints points={current.points} />

@@ -11,6 +11,7 @@ import { fromLine } from "./domain/line_chat_name";
 import { captureChatOptIn } from "./domain/line_capture";
 import { lineAiReleaseEnabled, readLineAiConnection } from "./domain/line_ai_settings";
 import { tellChat } from "./domain/line_mode";
+import { isTeam, teamMark } from "./domain/line_people";
 import { chatOwner } from "./domain/line_talk";
 import { staffQuery, staffMutation, internalActorMutation, lineStaffAction } from "./functions";
 import { openLineSecret, sealLineSecret } from "./line_crypto";
@@ -164,6 +165,37 @@ export const setAssistantEnabled = staffMutation({
       assistantEnabledAt: enabled ? Date.now() : undefined, assistantOptIn, itselfAt: enabled && itself ? Date.now() : undefined,
     });
     if (enabled && itself) await tellChat(ctx, (await ctx.db.get(chatId))!);
+  },
+});
+
+/** The newest who wrote to the bot, shown in a chat's settings. */
+const PEOPLE = 30;
+
+export const listPeople = staffQuery({
+  name: "line:listPeople", args: chat,
+  handler: async (ctx, { chatId }) => {
+    const { _id, joinedAt, botId } = await lineChat(ctx, chatId);
+    const rows = await ctx.db.query("linePeople").withIndex("by_chat_wrote", q => q.eq("chatId", _id).eq("joinedAt", joinedAt).gt("wroteAt", 0))
+      .order("desc").take(PEOPLE);
+    return await Promise.all(rows.map(async row => ({ personId: row._id, name: row.name ?? "", team: await isTeam(ctx, botId, row.botDigest) })));
+  },
+});
+
+/** Marks a person as our own team, or takes the mark back: once for the bot, so it holds in every chat of it. Returns whether that changed anything. */
+export const setTeam = staffMutation({
+  name: "line:setTeam", args: { personId: v.id("linePeople"), team: v.boolean() },
+  handler: async (ctx, { personId, team }) => {
+    const person = await ctx.db.get(personId);
+    if (!person?.botDigest) throw new Error("LINE_PERSON_UNKNOWN");
+    const { botId } = await lineChat(ctx, person.chatId);
+    const changedBy = ctx.actor.staffId && ctx.db.normalizeId("staff", ctx.actor.staffId);
+    if (!changedBy) throw new Error("NAMED_STAFF_REQUIRED");
+    const mark = await teamMark(ctx, botId, person.botDigest);
+    if ((mark?.team === true) === team) return false;
+    const change = { team, changedBy, changedAt: Date.now() };
+    if (mark) await ctx.db.patch(mark._id, change);
+    else await ctx.db.insert("lineTeam", { botId, digest: person.botDigest, ...change });
+    return true;
   },
 });
 

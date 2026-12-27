@@ -6,6 +6,7 @@ import { answersByItself } from "./line_mode";
 import { currentLineLifecycle } from "./line_ai_review";
 import { readLineAiConnection } from "./line_ai_settings";
 import { kind, lineAiFileType, tagSpans } from "../line_schema";
+import { askName, seePerson } from "./line_people";
 import { retentionHeld } from "../../shared/pilot-settings";
 import { sealLineSecret } from "../line_crypto";
 
@@ -45,6 +46,8 @@ export const lineAiInboundEvent = v.union(
     tags: v.optional(tagSpans),
     // Kept only where the bot answers by itself. `quoted`: the message of the bot it replies to.
     replyToken: v.optional(v.string()), senderCipher: v.optional(v.string()), quoted: v.optional(v.string()),
+    // The same person in any chat of this bot.
+    personDigest: v.optional(v.string()),
   }),
   v.object({
     ...baseEventFields,
@@ -148,6 +151,12 @@ export async function opaqueLineSenderDigest(
   const key = await senderDigestKey();
   const scope = `line-ai-sender:v1:${botId}:${lineChatId}:${senderUserId}`;
   const mac = await crypto.subtle.sign("HMAC", key, encode.encode(scope));
+  return Array.from(new Uint8Array(mac), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** The same person in every chat of one bot, so that a mark of staff holds in all of them. Keyed as above. */
+export async function opaqueLinePersonDigest(botId: string, senderUserId: string): Promise<string> {
+  const mac = await crypto.subtle.sign("HMAC", await senderDigestKey(), encode.encode(`line-person:v1:${botId}:${senderUserId}`));
   return Array.from(new Uint8Array(mac), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
@@ -345,6 +354,7 @@ export async function trimLineAiEvents(botId: string, rawEvents: unknown[]): Pro
         text: extracted.text,
         ...(extracted.tags ? { tags: extracted.tags } : {}),
         senderCipher: await sealLineSecret(extracted.senderUserId),
+        personDigest: await opaqueLinePersonDigest(botId, extracted.senderUserId),
         ...(shortId(replyToken) ? { replyToken } : {}),
       });
     } else {
@@ -540,6 +550,9 @@ async function handleTextEvent(
     updatedAt: now,
   };
   const intakeId = await ctx.db.insert("lineAiIntakes", intake);
+  // Where the bot takes the message itself, the sender may be marked as Team. Staff need the name for that,
+  // also when nothing is done with the words.
+  if (itself || event.quoted) await askName(ctx, intakeId, await seePerson(ctx, chat, event.senderDigest, event.personDigest), event.senderCipher);
   await recordDedupEvent(ctx, bot._id, event.webhookEventId, event.messageId, "created", now);
   await reconcileRecentFiles(ctx, { ...intake, _id: intakeId }, now);
   if (onSchedule) await onSchedule(ctx, { intakeId, availableAt });

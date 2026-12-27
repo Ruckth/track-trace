@@ -14,7 +14,7 @@ import { currentAssistantOptIn } from "./line";
 import { maskTags } from "./line_ai_intake";
 import { issueOf, queueDelivery, talkingChat } from "./line_compose";
 import { chatLink, chatMaySee } from "./line_news";
-import { lineSession } from "./line_people";
+import { lineSession, teamSender } from "./line_people";
 import { answerPage } from "./line_ready_page";
 import { sentAbout } from "./line_sent";
 import {
@@ -220,8 +220,9 @@ export async function readyTap(
   await ctx.db.patch(question._id, { stuck: true });
   const owner = await chatOwner(ctx, chat), body = startOf(texts.stuckAfter(question.text), MAX_BODY);
   const theirs = owner && owner._id === question.ownerCustomerId ? owner : undefined;
-  // They are the words of whoever asked, whoever taps. A name is looked up only for the one who did both.
-  const digest = question.senderDigest;
+  // They are the words of whoever asked, whoever taps; asked by our own team, they are the tapping customer's.
+  // A name is looked up only for the one who did both.
+  const digest = await teamSender(ctx, chat, question.senderDigest) ? event.senderDigest ?? "unknown" : question.senderDigest;
   const tapper = (personId: Id<"linePeople">) => event.senderDigest === digest ? personId : undefined;
   let warning: CannotOpen | undefined;
   if (ticket && theirs && ticket.ownerCustomerId === theirs._id) {
