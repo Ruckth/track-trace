@@ -279,6 +279,68 @@ test("customer: what is read stays where it is while the keyboard opens, message
   } finally { await context.close(); }
 });
 
+test("customer: at the oldest message the words stay in place when the ones before it join it", async () => {
+  const id = await makeIssue("Joined");
+  for (let n = 1; n <= 45; n++) await say(staff(), id, `Message ${n}.`);
+  await read(id);
+  const { context, page, errors } = await openChat("customer", id, phone);
+  try {
+    const top = () => chat(page).evaluate(element => {
+      const row = [...element.querySelectorAll<HTMLElement>("[data-message-id]")].find(item => item.querySelector('[data-slot="bubble"]')!.getBoundingClientRect().top >= element.getBoundingClientRect().top)!;
+      return { text: row.innerText.match(/Message \d+\./)![0], top: row.querySelector('[data-slot="bubble"]')!.getBoundingClientRect().top, count: element.querySelectorAll("[data-message-id]").length };
+    });
+    await chat(page).evaluate(element => { element.scrollTop = -element.scrollHeight; });
+    await settled(page);
+    const before = await top();
+    await page.waitForFunction(count => document.querySelectorAll("[data-message-id]").length > count, before.count);
+    await settled(page);
+    near((await stands(page, before.text)).top, before.top, `${before.text} of ${before.count}`);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: words answer the question that was open when they were begun, and a new one is read aloud", async () => {
+  const id = await makeIssue("Begun"), version = async () => (await convex.query(api.tickets.getTicket, { token: staff(), id }))!.version;
+  const waits = async () => (await convex.query(api.tickets.getTicket, { token: staff(), id }))!.latestReply;
+  const { context, page, errors } = await open(await browsers.get(), "customer", "en");
+  try {
+    await page.goto(`${baseURL}/customer?project=POS&ticket=${id}`);
+    await box(page).fill("Hello");
+    await page.keyboard.press("Enter");
+    await bubble(page, "Hello").waitFor();
+    // The cursor stayed in the empty box, so what is written after the question is its answer.
+    await askFor(id, "Which printer is it?");
+    await bubble(page, "Which printer is it?").waitFor();
+    await page.keyboard.type("Counter 2");
+    await page.keyboard.press("Enter");
+    await bubble(page, "Counter 2").waitFor();
+    for (let tries = 0; !(await waits())?.answeredCustomerRequest && tries < 50; tries++) await page.waitForTimeout(100);
+    assert.equal((await waits())?.answeredCustomerRequest, true);
+
+    // Words begun before a question wait until somebody says that they answer it.
+    await convex.mutation(api.tickets.updateTicketStatus, { token: staff(), id, status: "in_progress", expectedVersion: await version() });
+    await page.keyboard.type("By the way");
+    await askFor(id, "Is it on?");
+    const answers = press(page, copy("en", "threadAnswerQuestion"));
+    await answers.waitFor();
+    await page.keyboard.press("Enter");
+    assert.equal(await box(page).inputValue(), "By the way");
+    // An emptied box begins again.
+    await box(page).fill("");
+    await answers.waitFor({ state: "detached" });
+    await page.keyboard.type("Yes, it is");
+    await page.keyboard.press("Enter");
+    await bubble(page, "Yes, it is").waitFor();
+    for (let tries = 0; (await waits())?.awaitingCustomer !== false && tries < 50; tries++) await page.waitForTimeout(100);
+    assert.equal((await waits())?.awaitingCustomer, false);
+
+    // Two buttons stand above the box and not in the chat, so the question has to be said.
+    await convex.mutation(api.asks.sendYesNo, { token: staff(), ticketId: id, prompt: "Does it print now?", requestId: crypto.randomUUID() });
+    await page.locator("#customer-ticket-detail").getByRole("status").filter({ hasText: "Does it print now?" }).waitFor({ state: "attached" });
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test("customer: older messages still load after new ones came in while the chat was open", async () => {
   const id = await makeIssue("Growing");
   for (let n = 1; n <= 12; n++) await say(staff(), id, `Message ${n}.`);
@@ -613,6 +675,16 @@ test("customer: a word is found in the first of 60 messages, also inside a Thai 
       assert.equal(await focused(page), device === phone ? names.details : chatCopy.en.find);
       assert.equal(await marks.count(), 0);
       assert.equal(await box(page).isVisible(), true);
+      // The button for the newest message goes with a press, and the focus stays in the chat.
+      await press(page, names.newest).press("Enter");
+      await page.waitForFunction(() => document.activeElement?.matches('[data-slot="chat-scroll"]'));
+      await page.waitForFunction(() => document.querySelector('[data-slot="chat-scroll"]')!.scrollTop === 0);
+      // A new search begins at rest, not at what was found before.
+      if (device === phone) await press(page, names.details).tap();
+      await press(page, chatCopy.en.find).click();
+      await field.waitFor();
+      await settled(page);
+      near(await chat(page).evaluate(element => element.scrollTop), 0, "nothing was looked for yet");
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   }
@@ -774,6 +846,18 @@ test("customer: a note that is not saved holds the photo open, and a question ab
     await photo.waitFor();
     await page.goBack();
     await photo.waitFor({ state: "detached" });
+
+    // A message that is quoted already stays quoted, also while the team waits for an answer.
+    await askFor(id, "Which receipt is it?");
+    await bubble(page, "Which receipt is it?").waitFor();
+    await bubble(page, "This one is the receipt").tap();
+    await page.locator("[data-message-id]").filter({ hasText: "This one is the receipt" }).getByRole("button", { name: names.reply, exact: true }).tap();
+    const form = page.locator("#customer-ticket-detail form");
+    await form.getByText(/This one is the receipt/).waitFor();
+    await blocks(page).getByRole("button", { name: `${names.file(false, 1, 2)}, ${names.notes(1)}`, exact: true }).tap();
+    await photo.getByRole("button", { name: copy("en", "threadQuotePhoto"), exact: true }).tap();
+    await about.waitFor();
+    assert.equal(await form.getByText(/This one is the receipt/).count(), 1);
 
     // The details list the notes. One tap there opens its photo, and Back is then the chat.
     const details = await openDetails(page);

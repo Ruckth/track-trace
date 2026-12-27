@@ -1,3 +1,4 @@
+import { useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Loading } from "@/components/ui/loading";
@@ -36,10 +37,12 @@ const FindBar = lazyWithPreload(() => import("./find-bar").then(module => module
 export const preloadFind = FindBar.preload;
 
 /** The messages of an issue, and the box to answer in below them. */
-export function CustomerChat({ ticket, covered, reading, onSeen, finding, opening, notesOn, onOpenMedia, onOpenPage, onOpenEvidence, onOpenAsk, onOpenNext, onSeeChange, focusReply, onReplyFocused }: {
+export function CustomerChat({ ticket, covered, behind, reading, onSeen, finding, opening, notesOn, onOpenMedia, onOpenPage, onOpenEvidence, onOpenAsk, onOpenNext, onSeeChange, focusReply, onReplyFocused }: {
   ticket: Ticket;
   /** Something lies over the chat. */
   covered: boolean;
+  /** A page or a form of its own lies over the whole issue. */
+  behind: boolean;
   /** What was unread on opening. The chat waits for it, because it opens there. */
   reading: { newFrom?: number } | undefined;
   /** Whether the newest message is on the screen. */
@@ -64,8 +67,9 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
   const [typing, setTyping] = useState(false);
   const [camera, setCamera] = useState<"full" | "small">();
   const [atEnd, setAtEnd] = useState(false);
-  // Behind the full camera nobody reads the messages.
-  const seen = atEnd && camera !== "full";
+  const photoOpen = useRouterState({ select: state => state.location.state.workspaceLayer === "draftPhoto" });
+  // Behind the full camera or a photo nobody reads the messages.
+  const seen = atEnd && camera !== "full" && !photoOpen;
   useEffect(() => { onSeen(seen); }, [seen, onSeen]);
   const outbox = useOutbox(), outgoing = useOutgoing(outbox, ticket._id);
   const missed = useMissedFailure(outbox);
@@ -91,6 +95,8 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
   }, [ready]);
 
   const [found, setFound] = useState<Found>();
+  // A new search begins with nothing found.
+  if (!finding && found) setFound(undefined);
   const { word = "", id: foundId } = finding && found || {};
   // After the word is underlined, and a folded text is open.
   useEffect(() => { if (foundId) scroll.current?.showFound(foundId); }, [word, foundId]);
@@ -166,12 +172,12 @@ export function CustomerChat({ ticket, covered, reading, onSeen, finding, openin
   useBackStep("camera", camera === "full", () => closeCamera(state.items.length > itemsBefore.current));
 
   return <>
-    {camera && writable && <ChatCamera ticket={ticket} onTheWay={onTheWay} items={state.items} request={request} resting={typing || covered} textarea={textarea}
+    {camera && writable && <ChatCamera ticket={ticket} onTheWay={onTheWay} items={state.items} request={request} resting={typing || covered || behind || photoOpen} textarea={textarea}
       small={camera === "small"} onSmall={small => setCamera(small ? "small" : "full")}
       onAdd={files => { draft.owner.addFiles(files); draft.owner.setError(null); draft.update({ lostFiles: undefined }); }}
       onRemove={draft.owner.remove} onClose={closeCamera} fallback={null} />}
     <div hidden={large} className={large ? undefined : "flex min-h-0 flex-1 flex-col"}>
-      {loading ? <div className="flex-1 px-3 pt-3"><Loading rows={3} /></div> : <ChatScroll ref={scroll} ticketId={ticket._id} mine="customer" newFrom={reading.newFrom} shown={!large} onEnd={setAtEnd} entries={thread.entries} messages={messages} pages={pages}>
+      {loading ? <div className="flex-1 px-3 pt-3"><Loading rows={3} /></div> : <ChatScroll ref={scroll} ticketId={ticket._id} mine="customer" newFrom={reading.newFrom} shown={!large} onEnd={setAtEnd} entries={thread.entries} asked={thread.asked} messages={messages} pages={pages}>
         <FindWord value={word}><ChatList days={thread.days} mine="customer" justSent={thread.justSent} found={foundId}
           opening={opening} openingFiles={openingMedia} notesOn={notesOn}
           onRetry={waitsForQuestion ? undefined : retry} onDiscard={discard} onCancel={cancel}

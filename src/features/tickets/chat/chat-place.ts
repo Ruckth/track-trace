@@ -8,11 +8,14 @@ const ROWS = "[data-place]";
 /** The box counts from its lower edge, so 0 is the newest message and older ones are below zero. */
 export const isAway = (box: HTMLElement) => box.scrollTop <= -NEAR;
 
+/** Its words or pictures. The name above them goes when an older message of the same side joins it. */
+const partOf = (row: HTMLElement) => row.querySelector("[data-slot=bubble], [data-slot=pictures]") ?? row;
+
 export function readPlace(box: HTMLElement): Place {
   const edge = box.getBoundingClientRect(), rows = box.querySelectorAll<HTMLElement>(ROWS);
   for (let index = rows.length - 1; index >= 0; index--) {
     const { top } = rows[index].getBoundingClientRect();
-    if (top <= edge.top || index === 0) return { id: rows[index].dataset.place!, gap: edge.bottom - top };
+    if (top <= edge.top || index === 0) return { id: rows[index].dataset.place!, gap: edge.bottom - partOf(rows[index]).getBoundingClientRect().top };
   }
   return null;
 }
@@ -32,7 +35,7 @@ export function keepPlace(box: HTMLElement, place: Place) {
   }
   const row = placeRow(box, place.id);
   if (!row) return false;
-  const moved = box.getBoundingClientRect().bottom - row.getBoundingClientRect().top - place.gap;
+  const moved = box.getBoundingClientRect().bottom - partOf(row).getBoundingClientRect().top - place.gap;
   if (Math.abs(moved) >= 1) box.scrollTop -= moved;
   return true;
 }

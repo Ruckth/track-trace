@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import type { useConversation } from "../adapters/conversation";
+import type { TicketMessage, useConversation } from "../adapters/conversation";
 import { useChatCopy } from "./chat-copy";
 import { isAway, keepPlace, markStuckDays, placeRow, readPlace, rememberedPlace, rememberPlace, showAt, type Place } from "./chat-place";
 import type { Entry, Side } from "./items";
@@ -31,8 +31,10 @@ export type ChatScrollHandle = {
  * The conversation in a box of its own that counts from its lower edge. It opens at the first new message, or at the
  * newest, and neither the keyboard nor a new, older or unfolded message moves what the reader looks at.
  */
-export function ChatScroll({ ticketId, mine, newFrom, shown = true, onEnd, entries, messages, pages, ref, children }: {
+export function ChatScroll({ ticketId, mine, newFrom, shown = true, onEnd, entries, asked, messages, pages, ref, children }: {
   ticketId: string; mine: Side; entries: Entry[];
+  /** The newest question that stands above the reply box, not here. */
+  asked?: TicketMessage;
   /** When the first message was written that the reader has not seen. */
   newFrom?: number;
   /** False while the bigger reply box stands in its place. */
@@ -61,7 +63,8 @@ export function ChatScroll({ ticketId, mine, newFrom, shown = true, onEnd, entri
   const [seenAt, setSeenAt] = useState(news?.at ?? 0);
   if (!away && news && seenAt !== news.at) setSeenAt(news.at);
   const count = away ? others.filter(entry => entry.at > seenAt).length : 0;
-  const [openedAt] = useState(news?.at ?? 0);
+  const spoken = asked && asked._creationTime > (news?.at ?? 0) ? asked : news?.message;
+  const [openedAt] = useState(spoken?._creationTime ?? 0);
 
   /** After anything above or below changed. It runs before the browser paints. */
   const last = entries.at(-1)?.id, lastSeen = useRef(last);
@@ -186,7 +189,7 @@ export function ChatScroll({ ticketId, mine, newFrom, shown = true, onEnd, entri
     return () => onEnd?.(false);
   }, [there, onEnd]);
 
-  const says = news && news.at > openedAt && news.message ? `${t(news.role === "staff" ? "threadTeam" : "threadCustomer")}: ${news.message.ask?.title || news.message.body || t("feedAttachmentReply")}` : "";
+  const says = spoken && spoken._creationTime > openedAt ? `${t(spoken.role === "staff" ? "threadTeam" : "threadCustomer")}: ${spoken.ask?.title || spoken.body || t("feedAttachmentReply")}` : "";
 
   return <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
     <div ref={box} data-slot="chat-scroll" role="region" aria-label={t("ticketConversation")} tabIndex={0} onScroll={onScroll}
@@ -203,6 +206,8 @@ export function ChatScroll({ ticketId, mine, newFrom, shown = true, onEnd, entri
     {!placed && <div className="absolute inset-0 px-3 pt-3"><Loading rows={3} /></div>}
     {placed && (away || back) && <div className="print:hidden pointer-events-none absolute inset-x-0 bottom-2 z-10 flex justify-center px-3">
       <Button type="button" size="sm" variant="outline" className="pointer-events-auto bg-background" onClick={() => {
+        // The button goes, and the focus with it.
+        requestAnimationFrame(() => { if (document.activeElement === document.body) box.current?.focus({ preventScroll: true }); });
         if (!back) { toEnd(true); return; }
         setBack(undefined);
         void goTo(back.place);

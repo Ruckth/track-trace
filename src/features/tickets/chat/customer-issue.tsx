@@ -139,7 +139,7 @@ export function CustomerIssue({ ticket, covered, heading, section, finding, onFi
   const detailsButton = () => frame.current?.parentElement?.querySelector<HTMLElement>("[data-issue-details]") ?? null;
   return <>
     <div ref={frame} inert={covered} className="flex min-h-0 flex-1 flex-col">
-      {chat ? <CustomerChat ticket={ticket} covered={covered} reading={reading} onSeen={setAtEnd} finding={finding} opening={opening} notesOn={notesOn} onOpenMedia={openMedia} onOpenPage={openPage} onOpenEvidence={openEvidence} onOpenAsk={onOpenAsk} onOpenNext={onOpenNext}
+      {chat ? <CustomerChat ticket={ticket} covered={covered} behind={behind} reading={reading} onSeen={setAtEnd} finding={finding} opening={opening} notesOn={notesOn} onOpenMedia={openMedia} onOpenPage={openPage} onOpenEvidence={openEvidence} onOpenAsk={onOpenAsk} onOpenNext={onOpenNext}
         onSeeChange={newest?.template === "result" ? () => openPage?.(newest.pageId) : undefined}
         focusReply={focusReply || quoted} onReplyFocused={() => { setQuoted(false); onReplyFocused?.(); }} />
         : <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3 sm:px-4 lg:ps-6">
