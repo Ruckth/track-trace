@@ -120,7 +120,11 @@ test("a photo a person marked as Team sends with a reply is the team's", async (
     const [person] = await f.t.query(api.line.listPeople, { token: TOKEN.owner, chatId: f.chatId });
     await f.t.mutation(api.line.setTeam, { token: TOKEN.owner, personId: person.personId, team: true });
   });
-  expect((await f.ticket(ticketId)).media).toHaveLength(1);
+  const { media: [photo], replyMediaKeys } = await f.ticket(ticketId);
+  // The customer reads it with the team's words, not among the files they sent themselves.
+  expect(replyMediaKeys).toEqual([photo.key]);
+  const thread = await f.t.query(api.conversations.page, { token: TOKEN.customer, id: ticketId, paginationOpts: { numItems: 5, cursor: null } });
+  expect(thread.page[0]).toMatchObject({ role: "staff", body: "it looks like this", media: [{ key: photo.key }] });
   const events = await f.t.run(({ db }) => db.query("ticketEvents").collect());
   const attached = events.find(event => event.action === "media_attached")!;
   expect(attached.actorRole).toBe("staff");

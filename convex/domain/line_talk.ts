@@ -338,7 +338,8 @@ async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEv
     // An old button cannot speak for a later fix.
     const later = done && (await statusEvent(ctx, ticket._id))?._id !== held!.closeEventId;
     // Already open, and the team has asked something since: these words were not written as its answer.
-    if (later || (!done && expectsPlainAnswer(ticket))) {
+    // The team's own words answer nothing, so they still go on.
+    if (later || (!done && expectsPlainAnswer(ticket) && !await teamSender(ctx, chat, held!.digest))) {
       // Somebody said it is back, so staff get the words.
       if (!held!.again) return say(later ? texts.closed : now);
       const passed = await handOver(ctx, held!.intakeId, words, { choice: readAs("again", issueOf(ticket).reference, null) });
@@ -380,13 +381,13 @@ type From = { chat: Doc<"lineChats">; owner: Doc<"customers">; digest: string; b
  */
 export async function addFromLine(ctx: MutationCtx, ticketId: Id<"tickets">, { chat, owner, digest, body, requestId }: From) {
   const { person, session } = await lineSession(ctx, chat, owner, digest);
-  const team = await teamSender(ctx, chat, digest);
-  if (team) {
-    await postLineTeamMessage(ctx, ticketId, { body, requestId, authorSessionId: session._id });
+  let teamMessageId: Id<"ticketMessages"> | undefined;
+  if (await teamSender(ctx, chat, digest)) {
+    teamMessageId = await postLineTeamMessage(ctx, ticketId, { body, requestId, authorSessionId: session._id });
     // The team has spoken in the chat, so the quiet clock starts again.
     await chatHeard(ctx, chat._id, [ticketId]);
   } else await addWords({ ...ctx, actor: { role: "customer", customerId: owner._id }, session }, ticketId, body, requestId);
-  return { personId: person._id, by: { sessionId: session._id, customerId: owner._id, ...(team ? { team } : {}) } };
+  return { personId: person._id, by: { sessionId: session._id, customerId: owner._id, ...(teamMessageId ? { teamMessageId } : {}) } };
 }
 
 /** A customer's message on the issue, as the app would send it. */
@@ -612,8 +613,13 @@ export async function actOnTalk(ctx: MutationCtx, event: Doc<"lineTalkEvents">) 
     const tap = readTap(event.tap);
     // Every button is the customer's to press. It stays for them.
     if (tap && await isTeam(ctx, bot._id, event.personDigest)) {
-      if (!await saidEnough(ctx, chat)) await queueDelivery(ctx, talking, { ...plainly(lineTexts[bot.locale].forCustomer), answers: event, spoken: true });
-      return undefined;
+      const personId = await seePerson(ctx, chat, event.senderDigest, event.personDigest), person = personId && await ctx.db.get(personId);
+      // Once in a while is enough: a colleague who keeps tapping must not use up the chat's answers.
+      if (person && !((person.toldAt ?? 0) > Date.now() - ANSWER_WINDOW_MS) && !await saidEnough(ctx, chat)) {
+        await ctx.db.patch(person._id, { toldAt: Date.now() });
+        await queueDelivery(ctx, talking, { ...plainly(lineTexts[bot.locale].forCustomer), answers: event, spoken: true });
+      }
+      return personId;
     }
     const said = tap && (tap.kind === "work" ? await workTapped(ctx, talking, event.senderDigest, tap) : await tapped(ctx, talking, event, tap));
     // "Still stuck" may have said what there is to say already, and only names who tapped.

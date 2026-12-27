@@ -57,7 +57,7 @@ export function TicketHistory({ id, staff, agreed, origin, createdAt }: { id: Id
       {events.map((entry, index) => {
         const timestamp = entry.event.createdAt;
         const date = day.format(timestamp);
-        return <li key={entry.event._id} className="break-words py-1.5 text-sm">
+        return <li key={entry.event._id} tabIndex={-1} className="break-words py-1.5 text-sm focus-visible:rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
           {(index === 0 || day.format(events[index - 1].event.createdAt) !== date) &&
             <h3 className="mb-1 font-semibold">{date}</h3>}
           <time dateTime={new Date(timestamp).toISOString()} title={full.format(timestamp)} className="float-end ms-3 text-xs leading-5 tabular-nums text-muted-foreground">

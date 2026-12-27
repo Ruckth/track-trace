@@ -69,6 +69,8 @@ test("LINE Team: marked from a message with Undo, and taken back in the chat's s
       await mark.first().focus();
       await page.keyboard.press("Enter");
       await team.first().waitFor();
+      // The button is gone, and the keyboard is still at the entry it was on.
+      await detail.locator("li[tabindex]:focus", { hasText: "LINE · Boy · Team" }).waitFor();
       await expectAccessible(page, `Ticket with a Team name ${name}`);
 
       await page.goto(`${baseURL}/staff/settings/line?project=${issue.key}`);
@@ -82,8 +84,9 @@ test("LINE Team: marked from a message with Undo, and taken back in the chat's s
       await fits(page, name);
       await shot(page, `team-list-${name}`);
       await expectAccessible(page, `people of a chat ${name}`);
-      await toggle.click();
-      await dialog.locator('button[aria-pressed="false"]', { hasText: "Team" }).waitFor();
+      await toggle.focus();
+      await page.keyboard.press("Space");
+      await dialog.locator('button[aria-pressed="false"]:focus', { hasText: "Team" }).waitFor();
 
       await page.goto(`${baseURL}/staff?project=${issue.key}&view=queue&ticket=${issue.id}`);
       await plain.first().waitFor();

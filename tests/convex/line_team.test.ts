@@ -189,10 +189,46 @@ test("a team tap changes nothing, says the button is the customer's and leaves i
   await f.tap("Usom", fix.taps[texts.fixedYes]);
   expect((await f.ticket(f.id)).customerCheck).toBe("confirmed");
 
-  // No more of these lines than any other answer: ten in ten minutes.
-  const before = f.said().length;
+  // Each colleague is told once in ten minutes, so tapping on does not use up what the bot may answer.
+  const told = () => f.said().filter(text => text === texts.forCustomer).length;
+  const before = told();
   for (let n = 0; n < 15; n++) await f.tap(BOY, fix.taps[texts.fixedNo]);
-  expect(f.said().length - before).toBeLessThanOrEqual(10);
+  expect(told()).toBe(before);
+  const answered = f.said().length;
+  await f.tag("Usom", "status");
+  expect(f.said()).toHaveLength(answered + 1);
+  await f.wait(10 * MINUTE);
+  await f.tap(BOY, fix.taps[texts.fixedNo]);
+  expect(told()).toBe(before + 1);
+});
+
+test("everybody the bot reads has a name in the list, also when it does nothing with their words", async () => {
+  const f = await colleague({ ai: true });
+  f.says({ intent: "skip" });
+  await f.tag(BOY, "how is it going over there");
+  await f.tag("Usom", "thanks all");
+  expect(await f.people()).toMatchObject([{ name: "Som" }, { name: "Boy" }]);
+  expect(line.member).toHaveBeenCalledTimes(2);
+  // Known for a day.
+  await f.tag(BOY, "still here");
+  expect(line.member).toHaveBeenCalledTimes(2);
+  expect((await f.all()).intakes.every(row => row.senderCipher === undefined)).toBe(true);
+});
+
+test("a colleague who only taps is in the list of that chat, so the mark can be taken back there", async () => {
+  const f = await marked();
+  const askId = await f.yesNo(f.id, "Does it print now?");
+  await f.wait(21_000);
+  await f.wait();
+  const [question] = f.pushed().at(-1)!;
+  // Nobody has written since the bot joined again.
+  await f.t.run(async ({ db }) => { for (const row of await db.query("linePeople").collect()) await db.patch(row._id, { joinedAt: 1 }); });
+  expect(await f.people()).toEqual([]);
+  await f.tap(BOY, question.taps.Yes);
+  expect(await f.people()).toMatchObject([{ name: "Boy", team: true }]);
+  await f.mark("Boy", false);
+  await f.tap(BOY, question.taps.Yes);
+  expect(await f.t.query(api.asks.get, { token: TOKEN.owner, id: askId })).toMatchObject({ state: "answered" });
 });
 
 test("a team member's new problem opens a Ticket for the owner, who may answer what only they can", async () => {
@@ -249,6 +285,22 @@ test("open it again stays the customer's, and words they say yes to go by who wr
   expect((await f.rows()).at(-1)).toMatchObject({ role: "customer", body: words });
 });
 
+test("a colleague's words that waited for a yes go on, also when the team has asked something since", async () => {
+  const f = await colleague(), id = await f.create("Printer offline"), about = await f.news(id), words = "It needs a new roller";
+  await f.close(id);
+  await f.wait(3 * MINUTE);
+  await f.wait();
+  await f.reply(BOY, about, words);
+  const [question] = f.replied().at(-1)!;
+  await f.mark("Boy");
+  await f.status(id, "acknowledged");
+  await f.t.mutation(api.conversations.send, { token: TOKEN.owner, id, body: "Which printer is it?", requestReply: true, requestId: "which", expectedVersion: (await f.ticket(id)).version });
+  await f.tap("Usom", question.taps[texts.openYes]);
+  expect((await f.rows()).at(-1)).toMatchObject({ role: "staff", body: words });
+  // It answers nothing: the question still waits for the customer.
+  expect(await f.ticket(id)).toMatchObject({ status: "waiting", latestReply: { awaitingCustomer: true } });
+});
+
 test("marked once, the same person is Team in every group of the bot, and not for another bot", async () => {
   const f = await marked();
   const other = await f.t.run(async ({ db }) => (await db.query("lineChats").collect()).find(chat => chat.lineChatId === "Cother")!);
@@ -296,6 +348,9 @@ test("a restricted Ticket takes nothing, and without a Ticket owner nothing is s
 
 test("a mark is set only by staff, on somebody who has written since it could be", async () => {
   const f = await marked(), [person] = await f.people();
+  // Two of the staff at once: only the one who changed something may undo it.
+  const again = (team: boolean) => f.t.mutation(api.line.setTeam, { token: TOKEN.owner, personId: person.personId, team });
+  expect([await again(true), await again(false), await again(false), await again(true)]).toEqual([false, true, false, true]);
   await expect(f.t.mutation(api.line.setTeam, { token: TOKEN.customer, personId: person.personId, team: false })).rejects.toThrow();
   await expect(f.t.query(api.line.listPeople, { token: TOKEN.customer, chatId: f.chatId })).rejects.toThrow();
   // A row from before has no second digest and no time: it is not offered anywhere.

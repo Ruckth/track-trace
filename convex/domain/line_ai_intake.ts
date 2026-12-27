@@ -6,7 +6,7 @@ import { answersByItself } from "./line_mode";
 import { currentLineLifecycle } from "./line_ai_review";
 import { readLineAiConnection } from "./line_ai_settings";
 import { kind, lineAiFileType, tagSpans } from "../line_schema";
-import { seePerson } from "./line_people";
+import { askName, seePerson } from "./line_people";
 import { retentionHeld } from "../../shared/pilot-settings";
 import { sealLineSecret } from "../line_crypto";
 
@@ -550,8 +550,9 @@ async function handleTextEvent(
     updatedAt: now,
   };
   const intakeId = await ctx.db.insert("lineAiIntakes", intake);
-  // Where the bot takes the message itself, the sender may be marked as Team.
-  if (itself || event.quoted) await seePerson(ctx, chat, event.senderDigest, event.personDigest);
+  // Where the bot takes the message itself, the sender may be marked as Team. Staff need the name for that,
+  // also when nothing is done with the words.
+  if (itself || event.quoted) await askName(ctx, intakeId, await seePerson(ctx, chat, event.senderDigest, event.personDigest), event.senderCipher);
   await recordDedupEvent(ctx, bot._id, event.webhookEventId, event.messageId, "created", now);
   await reconcileRecentFiles(ctx, { ...intake, _id: intakeId }, now);
   if (onSchedule) await onSchedule(ctx, { intakeId, availableAt });

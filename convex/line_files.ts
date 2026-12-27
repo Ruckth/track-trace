@@ -75,8 +75,15 @@ export const attach = internalJobMutation({
       doc: ticket, expectedVersion: ticket.version, changes: { media }, action: "media_attached",
       // Sent by our own team, the photo is the team's in the history, with no staff account on it.
       author: { sessionId: copy.sessionId, createdVia: "line",
-        ...(copy.team ? { actorRole: "staff" as const } : { actorRole: "customer" as const, actorCustomerId: copy.customerId }) }, now: Date.now(),
+        ...(copy.teamMessageId ? { actorRole: "staff" as const } : { actorRole: "customer" as const, actorCustomerId: copy.customerId }) }, now: Date.now(),
     });
+    // The customer reads it with the team's words, and not among the files of the issue they wrote.
+    const words = copy.teamMessageId && await ctx.db.get(copy.teamMessageId);
+    if (words) {
+      const { key } = intent.files[0];
+      await ctx.db.patch(words._id, { mediaKeys: [...(words.mediaKeys ?? []), key] });
+      await ctx.db.patch(ticket._id, { replyMediaKeys: [...(ticket.replyMediaKeys ?? []), key] });
+    }
     await attachIntentAssets(ctx, intent, ticket._id);
     await doneWith(ctx, copy, messageId, false);
   },

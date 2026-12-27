@@ -181,7 +181,7 @@ export const listPeople = staffQuery({
   },
 });
 
-/** Marks a person as our own team, or takes the mark back: once for the bot, so it holds in every chat of it. */
+/** Marks a person as our own team, or takes the mark back: once for the bot, so it holds in every chat of it. Returns whether that changed anything. */
 export const setTeam = staffMutation({
   name: "line:setTeam", args: { personId: v.id("linePeople"), team: v.boolean() },
   handler: async (ctx, { personId, team }) => {
@@ -191,10 +191,11 @@ export const setTeam = staffMutation({
     const changedBy = ctx.actor.staffId && ctx.db.normalizeId("staff", ctx.actor.staffId);
     if (!changedBy) throw new Error("NAMED_STAFF_REQUIRED");
     const mark = await teamMark(ctx, botId, person.botDigest);
-    if ((mark?.team === true) === team) return;
+    if ((mark?.team === true) === team) return false;
     const change = { team, changedBy, changedAt: Date.now() };
     if (mark) await ctx.db.patch(mark._id, change);
     else await ctx.db.insert("lineTeam", { botId, digest: person.botDigest, ...change });
+    return true;
   },
 });
 
