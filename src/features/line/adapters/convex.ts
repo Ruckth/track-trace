@@ -15,6 +15,7 @@ export type LineChat = NonNullable<ReturnType<typeof useLineChats>>[number];
 /** Who wrote to the bot in this chat, newest first, and whether each is our own team. */
 export const useLinePeople = (chatId: LineChat["_id"]) => useQuery(api.line.listPeople, { chatId });
 export const useSetTeam = () => useMutation(api.line.setTeam);
+export const useReadLineNames = () => useAction(api.line.readNames);
 
 export function useLineActions() {
   return {

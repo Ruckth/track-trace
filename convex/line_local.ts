@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { localLineFixtureToken } from "./adapters/line";
 import { recordAgreement } from "./domain/agreements";
+import { fromLine } from "./domain/line_chat_name";
 import { linkToChat } from "./domain/line_news";
 import { seePerson } from "./domain/line_people";
 import { addFromLine, chatOwner } from "./domain/line_talk";
@@ -88,6 +89,17 @@ export const nudge = internalJobMutation({
   },
 });
 
+/** As if a day had passed since LINE named the fixture bot's chats. */
+export const forgetNames = internalJobMutation({
+  name: "line_local:forgetNames", args: { projectKey: v.string() },
+  handler: async (ctx, { projectKey }) => {
+    requireLocalFixtures();
+    const bot = await ctx.db.query("lineBots").withIndex("by_line_user", q => q.eq("lineUserId", `Ufixture-${projectKey}`)).unique();
+    const chats = bot ? await ctx.db.query("lineChats").withIndex("by_bot_chat", q => q.eq("botId", bot._id)).take(20) : [];
+    for (const chat of chats) await ctx.db.patch(chat._id, fromLine(undefined, undefined));
+  },
+});
+
 /** As if the Ticket had come from the fixture bot's group. */
 export const link = internalJobMutation({
   name: "line_local:link", args: { ticketId: v.id("tickets") },
@@ -98,7 +110,7 @@ export const link = internalJobMutation({
     const chat = bot && await ctx.db.query("lineChats").withIndex("by_bot_chat", q => q.eq("botId", bot._id)).first();
     if (!ticket || !chat) throw new Error("LINE_FIXTURE_CHAT_UNAVAILABLE");
     await linkToChat(ctx, ticket, chat);
-    return chat.name;
+    return chat.name ?? null;
   },
 });
 

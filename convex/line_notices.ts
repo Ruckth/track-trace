@@ -5,6 +5,7 @@ import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { createLine } from "./adapters/line";
 import { assertStaffActor } from "./authz";
+import { chatName } from "../shared/line-chat-name";
 import { lineProject } from "./domain/line";
 import { lineTalkEnabled } from "./domain/line_news";
 import {
@@ -39,7 +40,7 @@ const targetOf = async (ctx: Pick<QueryCtx, "db">, projectId: Id<"projects">, ch
   const { chat, bot } = talking;
   return {
     chatId, joinedAt: chat.joinedAt, botId: bot._id, botName: bot.name, tokenCipher: bot.tokenCipher,
-    name: chat.displayNameOverride ?? chat.name, kind: chat.kind, lineChatId: chat.lineChatId, locale: bot.locale,
+    name: chatName(chat), kind: chat.kind, lineChatId: chat.lineChatId, locale: bot.locale,
   };
 };
 
@@ -356,7 +357,7 @@ export const list = staffQuery({
       const rows = await rowsOf(ctx, current._id);
       const chats = await Promise.all(rows.map(async row => {
         const chat = await ctx.db.get(row.chatId);
-        return { rowId: row._id, name: chat?.displayNameOverride ?? chat?.name ?? "", state: row.state, endState: row.endState,
+        return { rowId: row._id, name: chat ? chatName(chat) : "", state: row.state, endState: row.endState,
           retry: retryable(current, row, now) !== undefined };
       }));
       items.push({

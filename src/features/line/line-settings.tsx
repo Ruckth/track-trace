@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { useProjectMembers } from "@/app/adapter";
 import { Button } from "@/components/ui/button";
@@ -16,9 +16,10 @@ import { Rows, Section } from "@/components/ui/section";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { focusIsFree } from "@/lib/focus";
 import { useI18n } from "@/lib/i18n";
+import { chatName, shownName } from "../../../shared/line-chat-name";
 import type { ProjectSummary } from "@/lib/types";
 import { BotMode } from "./bot-mode";
-import { useCaptureSettings, useLineActions, useLineAiSettings, useLineBots, useLineChats, useLinePeople, useSetTeam, type LineBot, type LineChat } from "./adapters/convex";
+import { useCaptureSettings, useLineActions, useLineAiSettings, useLineBots, useLineChats, useLinePeople, useReadLineNames, useSetTeam, type LineBot, type LineChat } from "./adapters/convex";
 import { ChatCaptureSwitch, LineCapture } from "./line-capture";
 import { LineAiReviews, LineAiSetup, providerNames } from "./line-assistant";
 import { LineNotices } from "./line-notices";
@@ -103,9 +104,9 @@ function ChatSettings({ chat, bot, close }: { chat: LineChat; bot: LineBot; clos
       close();
     });
   }
-  return <Dialog open onOpenChange={close} title={copy.editChat} description={chat.displayNameOverride ?? chat.name}>
+  return <Dialog open onOpenChange={close} title={copy.editChat} description={chatName(chat)}>
     <form onSubmit={submit} className="grid gap-3">
-      <Field label={copy.displayName}><Input name="name" defaultValue={chat.displayNameOverride} maxLength={120} placeholder={chat.name} /></Field>
+      <Field label={copy.displayName}><Input name="name" defaultValue={chat.displayNameOverride} maxLength={120} placeholder={chat.name ?? shownName({ kind: chat.kind })} /></Field>
       <Field label={copy.ticketOwner}><Select value={owner} onChange={event => setOwner(event.target.value)}>
         <option value="">{copy.staffOnly}</option>
         {members?.map(member => <option key={member.customerId} value={member.customerId}>{member.displayName ?? member.username}</option>)}
@@ -123,13 +124,14 @@ function LinePeople({ chatId }: { chatId: LineChat["_id"] }) {
   const people = useLinePeople(chatId);
   const setTeam = useSetTeam();
   const { busy, run } = useTask();
+  const [changing, setChanging] = useState<string>();
   if (!people?.length) return null;
   return <Section as="section" aria-label={copy.people}>
     <h3 className="text-sm font-medium">{copy.people}</h3>
     <Rows className="max-h-56 overflow-y-auto border-b-0">{people.map(({ personId, name, team }) => <li key={personId} className="flex items-center justify-between gap-3 py-1.5 text-sm">
       <span className="min-w-0 [overflow-wrap:anywhere]">{name || "LINE"}</span>
-      <Button type="button" size="sm" variant={team ? "default" : "outline"} aria-pressed={team} aria-label={copy.teamNamed(name || "LINE")} disabled={busy}
-        onClick={() => run(() => setTeam({ personId, team: !team }))}>{copy.team}</Button>
+      <Button type="button" size="sm" variant={team ? "default" : "outline"} aria-pressed={team} aria-label={copy.teamNamed(name || "LINE")} busy={busy && changing === personId}
+        onClick={() => { setChanging(personId); void run(() => setTeam({ personId, team: !team })); }}>{copy.team}</Button>
     </li>)}</Rows>
   </Section>;
 }
@@ -202,8 +204,9 @@ function BotDetail({ bot, back, assistant }: { bot: LineBot; back: () => void; a
           <TableBody>{chats.map(chat => {
             const assists = chat.state === "active" && !capture?.projectEnabled && ((assistant.ready && bot.state === "active") || chat.assistantEnabled);
             return <Fragment key={chat._id}><TableRow className={assists ? "border-0" : undefined}>
-            <TableCell><span className="font-medium">{chat.displayNameOverride ?? chat.name}</span>
-              <div className="text-xs text-muted-foreground">{copy.chatKinds[chat.kind]}{chat.memberCount !== undefined && ` · ${copy.members(chat.memberCount)}`}</div></TableCell>
+            <TableCell><span className="font-medium">{shownName(chat)}</span>
+              <div className="text-xs text-muted-foreground">{copy.chatKinds[chat.kind]}{chat.memberCount !== undefined && ` · ${copy.members(chat.memberCount)}`}
+                {!(chat.displayNameOverride ?? chat.name) && ` · ${copy.added(formatDate(chat.joinedAt))}`}</div></TableCell>
             <TableCell><Chip>{copy.chatStates[chat.state]}</Chip></TableCell>
             <TableCell><div className="flex flex-wrap gap-1">
               {chat.state === "rejected" && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(async () => {
@@ -261,6 +264,9 @@ export function LineSettings({ project, selected, onSelect, owner, notice }: {
   const [adding, setAdding] = useState(false);
   const question = notice?.startsWith("question:") ? notice.slice("question:".length) : undefined;
   const [asked, setAsked] = useState(question);
+  const readNames = useReadLineNames();
+  // Nothing waits for it: a name that comes back shows by itself, and without one the page reads as before.
+  useEffect(() => { void readNames({ projectId: project._id }).catch(() => {}); }, [readNames, project._id]);
   const bot = bots?.find(item => item._id === selected);
   const assistant: AssistantState = {
     offered: !!ai?.releaseEnabled, ready: !!ai?.releaseEnabled && !!ai.connection?.enabled,

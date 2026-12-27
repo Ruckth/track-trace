@@ -315,7 +315,8 @@ test("a LINE outage while fetching names and counts still enrolls the chat", asy
   await f.send([group()]);
   await f.processEvents();
   expect((await f.rows()).events[0]).toMatchObject({ state: "done", attempt: 1 });
-  expect((await f.rows()).chats[0]).toMatchObject({ state: "pending", name: "LINE group" });
+  expect((await f.rows()).chats[0]).toMatchObject({ state: "pending", lineReadAt: null });
+  expect((await f.rows()).chats[0].name).toBeUndefined();
   expect((await f.rows()).chats[0]).not.toHaveProperty("memberCount");
   expect(fake.reply).toHaveBeenCalledOnce();
 });

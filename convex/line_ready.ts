@@ -4,6 +4,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { answerWording, answerWords } from "./line_ready_schema";
+import { chatName } from "../shared/line-chat-name";
 import { issueOf } from "./domain/line_compose";
 import { lineProject } from "./domain/line";
 import { lineTalkEnabled } from "./domain/line_news";
@@ -43,7 +44,7 @@ async function pageOf(ctx: Reader, projectId: Id<"projects">, pageId: Id<"ticket
   return { id: pageId, ...(title === undefined ? {} : { title }), ...(why ? { why } : {}) };
 }
 
-const chatName = (chat: Doc<"lineChats"> | null) => chat?.displayNameOverride ?? chat?.name ?? "LINE";
+const nameOf = (chat: Doc<"lineChats"> | null) => chat ? chatName(chat) : "LINE";
 
 /** The list on the LINE page, and the questions that wait for somebody. */
 export const list = staffQuery({
@@ -59,7 +60,7 @@ export const list = staffQuery({
     const waiting = await ctx.db.query("lineQuestions")
       .withIndex("by_project_state", q => q.eq("projectId", projectId).eq("state", "waiting").gt("expiresAt", Date.now())).take(30);
     const questions = await Promise.all(waiting.map(async row => ({
-      id: row._id, text: (row.text ?? "").slice(0, 120), chat: chatName(await ctx.db.get(row.chatId)), at: row.createdAt,
+      id: row._id, text: (row.text ?? "").slice(0, 120), chat: nameOf(await ctx.db.get(row.chatId)), at: row.createdAt,
       ...(row.again ? { again: true } : {}), ...(row.failed ? { failed: true } : {}),
     })));
     return { answers, questions };
@@ -75,7 +76,7 @@ export const question = staffQuery({
     await lineProject(ctx, row.projectId);
     const state = row.state === "waiting" && row.expiresAt <= Date.now() ? "expired" as const : row.state;
     const chat = await ctx.db.get(row.chatId);
-    const base = { id: row._id, projectId: row.projectId, state, chat: chatName(chat), at: row.createdAt };
+    const base = { id: row._id, projectId: row.projectId, state, chat: nameOf(chat), at: row.createdAt };
     if (state !== "waiting" || !chat) return base;
     const [bot, person, held] = await Promise.all([ctx.db.get(chat.botId), row.personId ? ctx.db.get(row.personId) : null, heldBack(ctx, row)]);
     // An issue that was made restricted or left the chat is not named to it, but staff still see which it was.

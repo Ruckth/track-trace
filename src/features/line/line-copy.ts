@@ -47,7 +47,7 @@ const en = {
   newSecret: "New channel secret", newToken: "New access token", credentialsUpdated: "Credentials updated",
   // Chats
   chats: "Chats", loadingChats: "Loading chats…", noChats: "No chats yet.", noOtherChats: "No other chats yet.",
-  chat: "Chat", state: "State", actions: "Actions",
+  chat: "Chat", chatName: "Chat name", state: "State", actions: "Actions",
   chatKinds: { group: "Group", room: "Multi-person chat", user: "1:1 chat" } satisfies Record<ChatKind, string>,
   chatStates: { pending: "Waiting", active: "Active", muted: "Muted", left: "Left", rejected: "Rejected" },
   members: (count: number) => many(count, "member", "members"),
@@ -238,7 +238,7 @@ const th: typeof en = {
   credentialsTitle: "เปลี่ยนรหัสของ LINE", credentialsHint: "ใส่ Channel secret ใหม่ Access token ใหม่ หรือทั้งสองอย่าง",
   newSecret: "Channel secret ใหม่", newToken: "Access token ใหม่", credentialsUpdated: "เปลี่ยนรหัสแล้ว",
   chats: "แชต", loadingChats: "กำลังโหลดแชต…", noChats: "ยังไม่มีแชต", noOtherChats: "ยังไม่มีแชตอื่น",
-  chat: "แชต", state: "สถานะ", actions: "จัดการ",
+  chat: "แชต", chatName: "ชื่อแชต", state: "สถานะ", actions: "จัดการ",
   chatKinds: { group: "กลุ่ม", room: "แชตหลายคน", user: "แชตส่วนตัว" },
   chatStates: { pending: "รออนุมัติ", active: "ใช้งานอยู่", muted: "พักอยู่", left: "ออกแล้ว", rejected: "ไม่อนุมัติ" },
   members: count => `สมาชิก ${count} คน`,

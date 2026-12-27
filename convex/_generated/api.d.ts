@@ -49,6 +49,7 @@ import type * as domain_line_ai_intake from "../domain/line_ai_intake.js";
 import type * as domain_line_ai_review from "../domain/line_ai_review.js";
 import type * as domain_line_ai_settings from "../domain/line_ai_settings.js";
 import type * as domain_line_capture from "../domain/line_capture.js";
+import type * as domain_line_chat_name from "../domain/line_chat_name.js";
 import type * as domain_line_compose from "../domain/line_compose.js";
 import type * as domain_line_draft from "../domain/line_draft.js";
 import type * as domain_line_files from "../domain/line_files.js";
@@ -228,6 +229,7 @@ declare const fullApi: ApiFromModules<{
   "domain/line_ai_review": typeof domain_line_ai_review;
   "domain/line_ai_settings": typeof domain_line_ai_settings;
   "domain/line_capture": typeof domain_line_capture;
+  "domain/line_chat_name": typeof domain_line_chat_name;
   "domain/line_compose": typeof domain_line_compose;
   "domain/line_draft": typeof domain_line_draft;
   "domain/line_files": typeof domain_line_files;

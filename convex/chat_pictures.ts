@@ -10,6 +10,7 @@ import type { ActionCtx, QueryCtx } from "./_generated/server";
 import { internalActorMutation, internalJobMutation, internalJobQuery, lineStaffAction, staffMutation, staffQuery } from "./functions";
 import { assertStaffActor } from "./authz";
 import { legacyMediaEnabled, requireLegacyAccess } from "./pilot_access";
+import { chatName } from "../shared/line-chat-name";
 import { askQuestions, ticketAsks } from "./domain/ask_hooks";
 import { keepCopy, mayOpenChatPicture, pageChat, pageCopies, photoCopy, reserveCopy, takeBack, takeBackCopy, ticketMayShow, UNUSED_COPY_MS } from "./domain/chat_pictures";
 import { newsChat } from "./domain/line_news";
@@ -81,7 +82,7 @@ async function sharedPage(ctx: QueryCtx, ticket: Doc<"tickets">, pageId: string)
 async function pageNewsFor(ctx: QueryCtx, ticket: Doc<"tickets">, page: Doc<"ticketPages">) {
   const talking = await pageChat(ctx, ticket);
   if (!talking) return null;
-  const chat = { chat: talking.chat.displayNameOverride ?? talking.chat.name, ...(talking.chat.kind === "user" ? { person: true as const } : {}) };
+  const chat = { chat: chatName(talking.chat), ...(talking.chat.kind === "user" ? { person: true as const } : {}) };
   const ask = (await ticketAsks(ctx, ticket._id)).find(item => item.pageId === page._id);
   if (page.priced) {
     // "Price accepted" needs the question that says which answer is a yes.

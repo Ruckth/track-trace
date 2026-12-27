@@ -8,6 +8,17 @@ In LINE Developers Console, enable **Use webhook**, **Webhook redelivery** and *
 
 A Project can connect multiple bots, each of which can join multiple chats. LINE allows one Official Account in each group or room at a time. [LINE group chats](https://developers.line.biz/en/docs/messaging-api/group-chats/#add-bot-group-chat)
 
+## What a chat is called
+
+LINE's [user data policy](https://terms2.line.me/LINE_Developers_user_data_policy) (3.2.3) lets friend and group information be kept for at most 24 hours. So `lineChats` keeps two names:
+
+- **Ours** (`displayNameOverride`) stays. **Approve chat** has a **Chat name** field, filled with LINE’s name while it is known; what staff leave or write there is saved as ours. It can be changed under **Edit**, and goes when the approval is undone or the chat is rejected.
+- **LINE’s** `name` and `pictureUrl` carry the time they were read (`lineReadAt`), and the hourly `line_news:expire` erases them after 23 hours, also while retention is on hold. Rows from before the time was kept are erased on the first run, unless the bot joined that chat less than a day earlier. This goes for one-to-one chats too, where both are a person’s.
+
+Opening the Project’s **LINE** page asks LINE again (`line:readNames`) for chats that have no name of either kind, are not rooms, which LINE does not name, and have not been left: at most 50 at a time, and each at most once an hour. When LINE does not answer, the page shows what it has.
+
+Without any name a chat is “LINE group”, “LINE room” or “LINE user”. Outside the LINE page the day it was added and its number of people follow, as in “LINE group · 27 Dec · 👤 5”; the page shows the two on their own line. `memberCount` stays: it is a number that prices what is sent, and it is read again before sending. No other table or log holds a copy of the chat’s name. The names of people who write on a Ticket (`linePeople`) are not part of this; the privacy notice tells people about them.
+
 ## News in the chat
 
 With `LINE_TALK_ENABLED=true` the bot tells an approved chat what happens to the Tickets that came from it, and people there can answer. It uses no AI. The flag is off by default: until then nothing is queued, sent or answered. The code is in `convex/domain/line_news.ts` (what is queued), `line_compose.ts` (what is said), `line_talk.ts` (taps and requests) and `convex/line_news.ts` (sending); every word and button is in `shared/line-messages.ts`.
