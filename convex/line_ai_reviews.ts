@@ -4,6 +4,7 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { actorFields } from "./authz";
+import { chatName } from "../shared/line-chat-name";
 import { lineProject } from "./domain/line";
 import { chatLink, linkToChat } from "./domain/line_news";
 import {
@@ -66,7 +67,7 @@ export const list = staffQuery({
       const target = suggested.intent === "close" && await linkedTicket(ctx, chat, project, suggested.ticketNumber);
       return {
         _id: draft._id, state: "review" as const, warning: draft.warning, understood: draft.understood, createdAt: draft.createdAt,
-        chatName: chat.displayNameOverride ?? chat.name, kind: chat.kind, text: intake.text,
+        chatName: chatName(chat), kind: chat.kind, text: intake.text,
         suggestion: suggested, canCreate: chat.allowCreate,
         replies: reviewReplyDefaults(bot.locale, draft.warning === "LINE_AI_ATTACHMENT_UNAVAILABLE"),
         target: target ? {

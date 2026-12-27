@@ -12,6 +12,8 @@ export function useLineChats(botId: Id<"lineBots">) {
 }
 export type LineChat = NonNullable<ReturnType<typeof useLineChats>>[number];
 
+export const useReadLineNames = () => useAction(api.line.readNames);
+
 export function useLineActions() {
   return {
     add: useAction(api.line.addBot),

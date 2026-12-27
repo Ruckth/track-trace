@@ -8,6 +8,7 @@ import {
   draftMembers, draftReport, holdMonth, holdReport, newPress, releaseReport, remakeReport, reportChats,
   restricted, shownLines, tellReport, waitingOf, writeMonth,
 } from "./domain/customer_reports";
+import { chatName } from "../shared/line-chat-name";
 import { findUsableProject, requireUsableProject } from "./domain/projects";
 import { customerQuery, internalJobMutation, staffMutation, staffQuery } from "./functions";
 import { REPORT_LINE_LENGTH } from "../shared/customer-report";
@@ -72,7 +73,7 @@ export const list = staffQuery({
     return await Promise.all(rows.map(async ({ _id, _creationTime, projectId: _, customerId, sentBy, press, tellAt, fixedList, openList, ...row }) => {
       // Where the line about it goes, or waits to go.
       const chats = row.state === "skipped" || (row.state === "sent" && tellAt === undefined) ? []
-        : chatsOf(customerId).map(({ chat }) => chat.displayNameOverride ?? chat.name);
+        : chatsOf(customerId).map(({ chat }) => chatName(chat));
       return {
         ...row, id: _id, chats,
         fixedList: fixedList.map(({ ticketId: _, ...issue }) => issue), openList: openList.map(({ ticketId: _, ...issue }) => issue),
