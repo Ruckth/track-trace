@@ -60,19 +60,24 @@ export function DraftPhotos({ owner, openId, onClose, disabled = false, full = f
     if (viewer.current) viewer.current.requestClose(onClose);
     else onClose();
   }
+  // A form for a new one has a step of its own already.
+  const ownStep = ticketTitle === undefined;
   // Back goes one step: out of the drawing, or out of the photo. Each asks about what is not saved.
   useBlocker({
     disabled: !open,
     enableBeforeUnload: false,
     shouldBlockFn: ({ action }) => {
       if (action === "PUSH" || action === "REPLACE") return false;
-      if (editing) leaveEditor();
-      else leaveViewer();
-      return true;
+      if (editing) { leaveEditor(); return true; }
+      if (!ownStep) { leaveViewer(); return true; }
+      // The step in the history closes the photo. Held here and gone back once more, it would be two steps.
+      let clean = !viewer.current, asked = false;
+      viewer.current?.requestClose(() => { if (asked) onClose(); else clean = true; });
+      asked = true;
+      return !clean;
     },
   });
-  // A form for a new one has a step of its own already.
-  useBackStep("draftPhoto", open && ticketTitle === undefined, onClose);
+  useBackStep("draftPhoto", open && ownStep, onClose);
 
   const madeHere = !shown?.name && /^image-[a-f\d-]{36}\.(?:png|jpg)$/i.test(shown?.file.name ?? "");
   const title = !shown ? t("annotateMedia") : madeHere ? t(shown.isVideo ? "attachmentVideo" : "attachmentPhoto", { number: index + 1 }) : attachmentName(shown);
