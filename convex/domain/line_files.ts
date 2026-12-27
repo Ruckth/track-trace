@@ -1,5 +1,5 @@
 /**
- * Photos sent with a message go on the Ticket that message opened or added to, and on no other. The
+ * Photos and videos sent with a message go on the Ticket that message opened or added to, and on no other. The
  * Ticket is saved first and the photos follow, so a file that fails never holds it back. The message is
  * read again when each one arrives: withdrawn, nothing goes. See docs/line-bots.md.
  */
@@ -28,8 +28,8 @@ export async function leaveOut(ctx: MutationCtx, ticketId: Id<"tickets">, count:
 }
 
 /**
- * Run in the mutation that saves the words. Everything but a video is tried: a picture can also come as a
- * file, and its bytes say whether it is one. Returns whether any was left out right away.
+ * Run in the mutation that saves the words. Everything is tried: a picture can also come as a file, and its
+ * bytes say whether it is one. Returns whether any was left out right away.
  */
 export async function planFiles(
   ctx: MutationCtx, { chat, bot, project }: { chat: Doc<"lineChats">; bot: Doc<"lineBots">; project: Doc<"projects"> },
@@ -40,12 +40,12 @@ export async function planFiles(
   for (const file of sent) if (!await unsent(ctx, bot._id, chat.lineChatId, file.messageId)) files.push(file);
   let missed = 0;
   for (const messageId of turnedAway ?? []) if (!await unsent(ctx, bot._id, chat.lineChatId, messageId)) missed++;
-  const photos = legacyMediaEnabled() ? files.filter(file => file.type !== "video") : [];
-  missed += files.length - photos.length;
+  const wanted = legacyMediaEnabled() ? files : [];
+  missed += files.length - wanted.length;
   await leaveOut(ctx, ticketId, missed);
-  if (photos.length) {
+  if (wanted.length) {
     const copyId = await ctx.db.insert("lineFileCopies", {
-      chatId: chat._id, joinedAt: chat.joinedAt, botId: bot._id, projectId: project._id, ticketId, textMessageId, files: photos,
+      chatId: chat._id, joinedAt: chat.joinedAt, botId: bot._id, projectId: project._id, ticketId, textMessageId, files: wanted,
       ...by, told: missed > 0, createdAt: Date.now(),
     });
     await ctx.scheduler.runAfter(0, internal.line_file_actions.copy, { copyId });

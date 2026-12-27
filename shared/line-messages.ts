@@ -34,7 +34,7 @@ const enPlanned = {
 };
 /** Pictures, guides and prices. */
 const enPictures = { priceReady: "We have a price for you", priceAccepted: "Price accepted. We’ll start." };
-/** What goes with an issue the bot opened: its photos, and whether work can go on. */
+/** What goes with an issue the bot opened: its files, and whether work can go on. */
 const enNewIssue = {
   canWork: "Can you still work?", workYes: "Yes", workNo: "No",
   workNoted: "Noted, thank you.", workTold: "Thank you. We’ve told the team.",

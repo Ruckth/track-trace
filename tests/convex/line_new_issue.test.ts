@@ -1,23 +1,24 @@
 // What goes with an issue the bot opens or adds to: the photos sent with the message, and whether work
 // can go on. The AI and the app's file store are fakes behind the real requests.
-import { createHmac } from "node:crypto";
 import sharp from "sharp";
-import { afterEach, beforeEach, expect, test, vi, type Mock } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { lineAiModels } from "../../convex/adapters/line_ai_provider";
-import { sealLineAiKey } from "../../convex/domain/line_ai_settings";
 import type { LineChoice } from "../../shared/line-choice";
-import { lineTexts, type LineMessage } from "../../shared/line-messages";
+import { lineTexts } from "../../shared/line-messages";
 import { makeReceipt } from "../../shared/media-pass";
 import { HOUR, lineTalkSetup, MINUTE, MORNING } from "./line-talk-fixture";
+import { lineIssueSetup } from "./line-issue-fixture";
 import { MEDIA_ENV } from "./media-fixture";
 import { TOKEN } from "./ticket-routing-fixture";
 import { fixtures } from "./identity-harness";
 import { talkingChat } from "../../convex/domain/line_compose";
 import { planFiles } from "../../convex/domain/line_files";
 
-const line = vi.hoisted(() => ({ pushMessages: vi.fn(), replyMessages: vi.fn(), member: vi.fn(), quota: vi.fn(), getContent: vi.fn() }));
+const line = vi.hoisted(() => ({
+  pushMessages: vi.fn(), replyMessages: vi.fn(), member: vi.fn(), quota: vi.fn(), getContent: vi.fn(),
+  getVideo: vi.fn(), getPreview: vi.fn(), preparation: vi.fn(),
+}));
 vi.mock("../../convex/adapters/line", async original => ({
   ...await original<typeof import("../../convex/adapters/line")>(), createLine: () => line,
 }));
@@ -62,52 +63,12 @@ beforeEach(async () => {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 async function setup() {
-  const f = await base();
-  const { t, chatId, projectId, joinedAt } = f;
-  let bot = 0;
-  const name = async (_to: string, sent: LineMessage[]) => ({ ids: sent.map(() => `bot-${++bot}`) });
-  (line.pushMessages as Mock).mockImplementation(name);
-  (line.replyMessages as Mock).mockImplementation(name);
+  const f = await lineIssueSetup(base, line);
   line.getContent.mockImplementation(async () => photo);
-  const keyCipher = await sealLineAiKey(projectId, "openrouter", "synthetic-openrouter-key");
-  await t.run(({ db }) => db.insert("lineAiConnections", {
-    projectId, provider: "openrouter", model: lineAiModels.openrouter, keyCipher, keyHint: "-key", enabled: true,
-    revision: 1, authorizationRevision: 1, testedAt: MORNING - HOUR, updatedAt: MORNING - HOUR,
-  }));
-  await t.mutation(api.line.setAssistantEnabled, { chatId, token: TOKEN.owner, joinedAt, enabled: true, itself: true });
-  await f.wait();
-  await f.wait();
-  line.pushMessages.mockClear();
-
-  /** One event as LINE sends it, without waiting for what follows. */
-  const post = async (event: object, id: string, userId = "Usom") => {
-    const body = JSON.stringify({ destination: "Ubot", events: [{
-      timestamp: Date.now(), webhookEventId: id, replyToken: `token-${id}`, mode: "active", source: { type: "group", groupId: "Cgroup", userId }, ...event,
-    }] });
-    await t.fetch("/line/webhook/fixture", { method: "POST", body, headers: { "x-line-signature": createHmac("sha256", "synthetic-line-channel-secret").update(body).digest("base64") } });
-  };
-  const file = async (id: string, type = "image", userId = "Usom") => {
-    await post({ type: "message", message: { id, type, contentProvider: { type: "line" } } }, `event-${id}`, userId);
-    await f.wait();
-  };
-  const unsend = (messageId: string) => post({ type: "unsend", unsend: { messageId } }, `unsend-${messageId}`);
-  let said = 0;
-  const words = async (text: string, id = `words-${++said}`) => {
-    await post({ type: "message", message: { id, type: "text", text: `@POS Help ${text}`, mention: { mentionees: [{ type: "user", index: 0, length: 9, userId: "Ubot", isSelf: true }] } } }, `event-${id}`);
-    await f.wait();
-  };
-  /** Lets the bot read, act and copy: it waits a moment for a file first. */
-  const read = async () => { for (const ms of [16_000, 5, 5, 5]) await f.wait(ms); };
-  const tickets = () => t.run(({ db }) => db.query("tickets").collect());
-  const opened = async () => (await tickets()).at(-1)!;
-  const answers = () => f.replied().map(sent => sent[0]);
-  const everything = () => [...f.replied(), ...f.pushed()].flatMap(sent => sent.flatMap(message => message.words));
-  const events = async (ticketId: string) => (await t.run(({ db }) => db.query("ticketEvents").collect())).filter(event => event.ticketId === ticketId).map(event => event.action);
-  /** Who was reminded, once for each line in their inbox. */
-  const nudges = async () => (await t.run(({ db }) => db.query("staffInbox").collect())).filter(item => item.kind === "cannot_work").map(item => item.staffId);
-  /** LINE's id of the bot's last message. */
-  const latest = () => `bot-${bot}`;
-  return { ...f, latest, post, file, unsend, words, read, tickets, opened, answers, everything, events, nudges };
+  line.getVideo.mockImplementation(async () => ({ bytes: new TextEncoder().encode("\0\0\0\x18ftypisom, a video"), mimeType: "video/mp4" }));
+  line.getPreview.mockImplementation(async () => photo);
+  line.preparation.mockImplementation(async () => "succeeded");
+  return f;
 }
 
 test("photos sent with a new issue go on it, cut to size and with nothing about the phone or the place", async () => {
@@ -120,7 +81,7 @@ test("photos sent with a new issue go on it, cut to size and with nothing about 
   await f.read();
 
   const ticket = await f.opened();
-  expect(ticket.media.map(file => file.type.startsWith("image/"))).toEqual([true]);
+  expect(ticket.media.map(file => file.type.split("/")[0])).toEqual(["image", "video"]);
   // Two files a message are taken: the photo after and the film. The one before the words is not this message's.
   expect(line.getContent.mock.calls.map(([id]) => id)).not.toContain("other-person");
   const bytes = stored.get(ticket.media[0].key)!;
@@ -182,8 +143,9 @@ test("a photo sent with words for a closed issue waits for the yes that reopens 
   expect((await f.ticket(ticketId)).media).toHaveLength(1);
 });
 
-test("a video is left out, and both the Ticket and the bot say so", async () => {
+test("a video LINE no longer has is left out, and both the Ticket and the bot say so", async () => {
   const f = await setup();
+  line.getVideo.mockRejectedValue(new Error("LINE_CONTENT_EXPIRED"));
   await f.words("the printer stopped");
   await f.file("photo-1");
   await f.file("film-1", "video");
@@ -192,7 +154,7 @@ test("a video is left out, and both the Ticket and the bot say so", async () => 
   const ticket = await f.opened();
   expect(ticket.media).toHaveLength(1);
   expect(ticket.filesMissed).toBe(1);
-  expect(f.answers()[0].words).toContain(texts.fileLeftOut);
+  // Found out after the answer, so in a line of its own.
   expect(f.everything().filter(text => text.includes(texts.fileLeftOut))).toHaveLength(1);
   const detail = await f.t.query(api.tickets.getTicket, { token: TOKEN.customer, id: ticket._id });
   expect(detail).toMatchObject({ filesMissed: 1 });
@@ -432,11 +394,10 @@ test("Yes, the same puts the photos on the issue that is opened again, and does 
   await f.tapped(f.yes);
   const ticket = await f.ticket(f.ticketId);
   expect(ticket.status).not.toBe("done");
-  expect(ticket.media).toHaveLength(1);
-  expect(ticket.filesMissed).toBe(1);
+  expect(ticket.media.map(file => file.type.split("/")[0])).toEqual(["image", "video"]);
+  expect(ticket.filesMissed).toBeUndefined();
   expect(await f.asks()).toEqual([]);
-  expect(f.answers().at(-1)!.words.join("\n")).toContain(texts.fileLeftOut);
-  expect(f.said()).toHaveLength(1);
+  expect(f.said()).toEqual([]);
   expect(await f.tickets()).toHaveLength(1);
 });
 
@@ -578,9 +539,9 @@ test.each(["yes", "no"] as const)("a third photo of words that wait is counted w
   const f = await back(["photo-2", "photo-3"]);
   await f.tapped(f[which]);
   const ticket = which === "yes" ? await f.ticket(f.ticketId) : await f.opened();
-  expect(ticket.media).toHaveLength(1);
-  // `back` sends what it is given as videos: two are taken with the message, and the third is turned away.
-  expect(ticket.filesMissed).toBe(2);
+  // `back` sends what it is given as videos: one more is taken with the message, and the third is turned away.
+  expect(ticket.media).toHaveLength(2);
+  expect(ticket.filesMissed).toBe(1);
 });
 
 test.each([
