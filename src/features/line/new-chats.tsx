@@ -5,10 +5,12 @@ import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
 import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Section } from "@/components/ui/section";
 import { focusIsFree } from "@/lib/focus";
 import { useI18n } from "@/lib/i18n";
+import { shownName } from "../../../shared/line-chat-name";
 import { useCaptureSettings, useLineActions, useLineChats, type LineBot, type LineChat } from "./adapters/convex";
 import { ChatCaptureSwitch } from "./line-capture";
 import { useLineCopy } from "./line-copy";
@@ -28,7 +30,6 @@ export type AssistantState = {
   answers: boolean;
 };
 
-const chatName = (chat: LineChat) => chat.displayNameOverride ?? chat.name;
 /** A chat that leaves and joins again is a new decision. */
 const enrollment = (chat: LineChat) => `${chat._id}:${chat.joinedAt}`;
 const mark = (chat: LineChat, seen: LineChat["state"] | number) => `${enrollment(chat)}:${seen}`;
@@ -86,6 +87,10 @@ function NewChat({ chat, bot, assistant, decide, nextFocus }: {
   const [owner, setOwner] = useState<string>(chat.ownerCustomerId ?? "");
   const [news, setNews] = useState(chat.notify !== "off");
   const [removing, setRemoving] = useState(false);
+  // Untouched, the field follows the name we have: LINE's may be read while the card is open.
+  const [typed, setTyped] = useState<string>();
+  const name = typed ?? chat.displayNameOverride ?? chat.name ?? "";
+  const called = shownName(chat);
   const answer = useRef<HTMLParagraphElement>(null);
   const target = chatTarget(chat);
   // The buttons change with the answer, so focus goes to the words that say what happened.
@@ -96,7 +101,7 @@ function NewChat({ chat, bot, assistant, decide, nextFocus }: {
   });
   const approve = () => change(() => decide(chat, "active", () => updateChat({
     ...target, ...chatSettings(chat), approve: true, rejected: chat.state === "rejected", notify: news ? "own" : "off",
-    ownerCustomerId: members ? members.find(member => member.customerId === owner)?.customerId : chat.ownerCustomerId,
+    displayNameOverride: name, ownerCustomerId: members ? members.find(member => member.customerId === owner)?.customerId : chat.ownerCustomerId,
   })));
   const intake = capture?.projectEnabled && chat.kind === "group";
   const canAssist = !capture?.projectEnabled && assistant.ready && bot.state === "active";
@@ -107,12 +112,12 @@ function NewChat({ chat, bot, assistant, decide, nextFocus }: {
   return <Section as="article" className="space-y-3">
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
-        <p className="font-medium [overflow-wrap:anywhere]">{chatName(chat)}</p>
+        <p className="font-medium [overflow-wrap:anywhere]">{called}</p>
         <p className="text-xs text-muted-foreground">
           {copy.chatKinds[chat.kind]}{chat.memberCount !== undefined && ` · ${copy.members(chat.memberCount)}`} · {copy.added(formatDate(chat.joinedAt))}
         </p>
       </div>
-      {chat.state !== "pending" && <Button type="button" size="sm" variant="ghost" busy={busy} aria-label={copy.waitsAgain(chatName(chat))}
+      {chat.state !== "pending" && <Button type="button" size="sm" variant="ghost" busy={busy} aria-label={copy.waitsAgain(called)}
         onClick={() => change(() => setChatState({ ...target, state: "pending", undoing: chat.assistantRevision }))}><Undo2 aria-hidden />{copy.undo}</Button>}
     </div>
     <p ref={answer} id={newChatId(chat)} tabIndex={-1} className="text-sm outline-none">
@@ -131,6 +136,8 @@ function NewChat({ chat, bot, assistant, decide, nextFocus }: {
         <p className="text-xs text-muted-foreground">{copy.tellFirst(chat.kind, assistant.provider)}</p>
       </>}
     </> : <>
+      <Field label={copy.chatName}><Input value={name} maxLength={120} placeholder={shownName({ kind: chat.kind })} disabled={busy} autoComplete="off"
+        onChange={event => setTyped(event.target.value)} /></Field>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" busy={busy} onClick={approve}><Check aria-hidden />{copy.approveChat}</Button>
         {chat.state === "pending"
@@ -168,6 +175,6 @@ export function RemoveChat({ chat, close, finalFocus }: { chat: LineChat; close:
   const { remove } = useLineActions();
   const { busy, run } = useTask(code => { if (code === "LINE_CHAT_ENROLLMENT_CHANGED") close(); });
   return <AlertDialog open onOpenChange={close} keepOpen busy={busy} finalFocus={finalFocus} title={copy.removeTitle} confirmLabel={copy.removeChat}
-    description={(chat.kind === "user" ? copy.removeUser : copy.removeGroup)(chatName(chat))}
+    description={(chat.kind === "user" ? copy.removeUser : copy.removeGroup)(shownName(chat))}
     onConfirm={() => run(async () => { await remove(chatTarget(chat)); close(); })} />;
 }

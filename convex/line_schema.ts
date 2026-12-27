@@ -54,7 +54,10 @@ export const lineTables = {
   }).index("by_slug", ["webhookSlug"])
     .index("by_project", ["projectId"]).index("by_line_user", ["lineUserId"]),
   lineChats: defineTable({
-    botId: v.id("lineBots"), projectId: v.id("projects"), kind, lineChatId: v.string(), name: v.string(),
+    botId: v.id("lineBots"), projectId: v.id("projects"), kind, lineChatId: v.string(),
+    // LINE's name and picture, kept for a day at most. `lineReadAt`: when they were read, null when nothing
+    // is kept, absent on rows from before. `lineAskedAt`: when an opened LINE page last asked again.
+    name: v.optional(v.string()), lineReadAt: v.optional(v.union(v.number(), v.null())), lineAskedAt: v.optional(v.number()),
     displayNameOverride: v.optional(v.string()), pictureUrl: v.optional(v.string()), memberCount: v.optional(v.number()),
     state: v.union(v.literal("pending"), v.literal("active"), v.literal("muted"), v.literal("left"), v.literal("rejected")),
     ownerCustomerId: v.optional(v.id("customers")), notify, allowCreate: v.boolean(),
@@ -70,7 +73,7 @@ export const lineTables = {
     itselfAt: v.optional(v.number()), itselfTold: v.optional(v.number()), itselfDelivery: v.optional(v.id("lineDeliveries")),
     // New issues the bot opened on one Bangkok day.
     itselfOpened: v.optional(v.object({ day: v.number(), count: v.number() })),
-  }).index("by_bot_chat", ["botId", "lineChatId"]),
+  }).index("by_bot_chat", ["botId", "lineChatId"]).index("by_line_read", ["lineReadAt"]),
   lineInboundEvents: defineTable({
     botId: v.id("lineBots"), ...inbound,
     state: v.union(v.literal("pending"), v.literal("done"), v.literal("ignored"), v.literal("failed")),

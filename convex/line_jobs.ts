@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Doc } from "./_generated/dataModel";
 import { admittedLineProject } from "./domain/line";
+import { fromLine } from "./domain/line_chat_name";
 import { lineTalkOn } from "./domain/line_news";
 import { createLine } from "./adapters/line";
 import { internalJobAction, internalJobMutation } from "./functions";
@@ -91,14 +91,16 @@ export const finish = internalJobMutation({
           assistantRevision: (chat.assistantRevision ?? 0) + 1,
         });
         else await ctx.db.insert("lineChats", {
-          botId, projectId: bot.projectId, kind, lineChatId, name: fallbackName(kind),
+          botId, projectId: bot.projectId, kind, lineChatId, lineReadAt: null,
           state: "left", joinedAt: timestamp, leftAt: timestamp, lastEventAt: timestamp, notify: "own", allowCreate: true,
         });
       } else {
         const newJoin = !chat || timestamp > chat.joinedAt;
         const state = kind === "user" && bot.allowDirectChats ? "active" : "pending";
-        // A failed lookup keeps what is already known rather than clearing it.
-        const fields = { name: name ?? chat?.name ?? fallbackName(kind), ...known({ pictureUrl, memberCount }), lastEventAt: timestamp };
+        // A failed lookup leaves what is still kept, with the time it was read.
+        const read = name !== undefined ? fromLine(name, pictureUrl)
+          : typeof chat?.lineReadAt === "number" ? {} : fromLine(undefined, undefined);
+        const fields = { ...read, ...known({ memberCount }), lastEventAt: timestamp };
         if (!chat) await ctx.db.insert("lineChats", {
           ...fields, botId, projectId: bot.projectId, kind, lineChatId, state,
           joinedAt: timestamp, notify: "own", allowCreate: true,
@@ -124,10 +126,6 @@ export const finish = internalJobMutation({
 
 function known<T extends object>(values: T): Partial<T> {
   return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as Partial<T>;
-}
-
-function fallbackName(kind: Doc<"lineChats">["kind"]) {
-  return { group: "LINE group", room: "LINE room", user: "LINE user" }[kind];
 }
 
 export const process = internalJobAction({

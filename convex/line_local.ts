@@ -96,7 +96,7 @@ export const link = internalJobMutation({
     const chat = bot && await ctx.db.query("lineChats").withIndex("by_bot_chat", q => q.eq("botId", bot._id)).first();
     if (!ticket || !chat) throw new Error("LINE_FIXTURE_CHAT_UNAVAILABLE");
     await linkToChat(ctx, ticket, chat);
-    return chat.name;
+    return chat.name ?? null;
   },
 });
 

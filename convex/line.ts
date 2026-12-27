@@ -7,6 +7,7 @@ import { createLine } from "./adapters/line";
 import { lineChoiceModel } from "./adapters/line_ai_provider";
 import { currentAssistantOptIn, lineBot, lineChat, lineProject, publicBot, webhookUrl } from "./domain/line";
 import { currentLineLifecycle } from "./domain/line_ai_review";
+import { fromLine } from "./domain/line_chat_name";
 import { captureChatOptIn } from "./domain/line_capture";
 import { lineAiReleaseEnabled, readLineAiConnection } from "./domain/line_ai_settings";
 import { tellChat } from "./domain/line_mode";
@@ -394,5 +395,66 @@ export const removeChat = lineStaffAction({
     const { kind, lineChatId, lastEventAt } = prepared.current;
     if (kind !== "user") await createLine(await openLineSecret(prepared.tokenCipher)).leave(kind, lineChatId);
     await ctx.runMutation(internal.line.manageRemoval, { chatId, joinedAt, expectedEventAt: lastEventAt });
+  },
+});
+
+const ASK_AGAIN = 60 * 60_000;
+const ASKED_AT_ONCE = 50;
+
+/** The chats of a Project that have no name, ours or LINE's, and may be asked for one now. */
+export const claimNames = internalActorMutation({
+  name: "line:claimNames", args: project,
+  handler: async (ctx, { projectId }) => {
+    assertStaffActor(ctx.actor);
+    await lineProject(ctx, projectId);
+    const now = Date.now();
+    const bots = (await ctx.db.query("lineBots").withIndex("by_project", q => q.eq("projectId", projectId)).collect())
+      .filter(bot => bot.state === "active");
+    const found = (await Promise.all(bots.map(async bot =>
+      (await ctx.db.query("lineChats").withIndex("by_bot_chat", q => q.eq("botId", bot._id)).take(500))
+        // LINE has no name for a room, and tells nothing about a chat the bot has left.
+        .filter(chat => chat.kind !== "room" && chat.state !== "left" && chat.name === undefined
+          && chat.displayNameOverride === undefined && (chat.lineAskedAt ?? 0) <= now - ASK_AGAIN)
+        .map(chat => ({ chat, tokenCipher: bot.tokenCipher }))))).flat()
+      // Those that wait for a decision stand first on the page.
+      .sort((a, b) => Number(b.chat.state === "pending") - Number(a.chat.state === "pending"))
+      .slice(0, ASKED_AT_ONCE);
+    for (const { chat } of found) await ctx.db.patch(chat._id, { lineAskedAt: now });
+    return found.map(({ chat, tokenCipher }) =>
+      ({ chatId: chat._id, joinedAt: chat.joinedAt, kind: chat.kind, lineChatId: chat.lineChatId, tokenCipher }));
+  },
+});
+
+export const keepNames = internalActorMutation({
+  name: "line:keepNames",
+  args: { ...project, read: v.array(v.object({ ...chat, joinedAt: v.number(), name: v.string(), pictureUrl: v.optional(v.string()) })) },
+  handler: async (ctx, { projectId, read }) => {
+    assertStaffActor(ctx.actor);
+    await lineProject(ctx, projectId);
+    for (const { chatId, joinedAt, name, pictureUrl } of read) {
+      const current = await ctx.db.get(chatId);
+      if (current?.projectId === projectId && current.joinedAt === joinedAt && current.state !== "left") {
+        await ctx.db.patch(chatId, fromLine(name, pictureUrl));
+      }
+    }
+  },
+});
+
+/** Run when staff open the LINE page: LINE's names are erased after a day, so they are read again. */
+export const readNames = lineStaffAction({
+  name: "line:readNames", args: project,
+  handler: async (ctx, { projectId }): Promise<void> => {
+    const due = await ctx.runMutation(internal.line.claimNames, { projectId });
+    const read: { chatId: Id<"lineChats">; joinedAt: number; name: string; pictureUrl?: string }[] = [];
+    for (let at = 0; at < due.length; at += 10) await Promise.all(due.slice(at, at + 10).map(async item => {
+      try {
+        const line = createLine(await openLineSecret(item.tokenCipher));
+        const said = item.kind === "user"
+          ? await line.profile(item.lineChatId).then(user => ({ name: user.displayName, pictureUrl: user.pictureUrl }))
+          : await line.groupSummary(item.lineChatId).then(group => ({ name: group.groupName, pictureUrl: group.pictureUrl }));
+        if (said.name) read.push({ chatId: item.chatId, joinedAt: item.joinedAt, ...said });
+      } catch { /* LINE is down, or the bot is out of the chat. The page shows what it can without the name. */ }
+    }));
+    if (read.length) await ctx.runMutation(internal.line.keepNames, { projectId, read });
   },
 });

@@ -40,7 +40,7 @@ async function setup() {
     });
     const chat = async (botId: Id<"lineBots">, lineChatId: string, extra: { state?: "pending" | "muted" | "left"; notify?: "off"; project?: Id<"projects"> } = {}) =>
       await db.insert("lineChats", {
-        projectId: extra.project ?? projectId, botId, lineChatId, name: lineChatId, kind: "group", state: extra.state ?? "active",
+        projectId: extra.project ?? projectId, botId, lineChatId, displayNameOverride: lineChatId, kind: "group", state: extra.state ?? "active",
         notify: extra.notify ?? "own", allowCreate: true, joinedAt, lastEventAt: joinedAt,
       });
     const th = await bot("thai", "th"), en = await bot("english", "en");

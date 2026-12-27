@@ -1,5 +1,6 @@
 /** Sends news and answers to LINE chats. What they say is composed in domain/line_compose.ts. */
 import { v } from "convex/values";
+import { chatName, forgetLineNames } from "./domain/line_chat_name";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
@@ -149,8 +150,10 @@ export const recover = internalJobMutation({
 export const expire = internalJobMutation({
   name: "line_news:expire", args: {},
   handler: async ctx => {
-    if (retentionHeld(process.env)) return;
     const now = Date.now();
+    // LINE's policy, not ours: a retention hold does not keep these.
+    if (await forgetLineNames(ctx, now)) await ctx.scheduler.runAfter(0, internal.line_news.expire, {});
+    if (retentionHeld(process.env)) return;
     const old = await Promise.all([
       ctx.db.query("lineNews").withIndex("by_updated", q => q.lte("updatedAt", now - 30 * day)).take(100),
       ctx.db.query("lineDeliveries").withIndex("by_created", q => q.lte("createdAt", now - 30 * day)).take(100),
@@ -177,7 +180,7 @@ export const forTicket = staffQuery({
     const last = news.filter(row => row.deliveryId).sort((a, b) => b.updatedAt - a.updatedAt)[0];
     const state = last?.deliveryId && (await ctx.db.get(last.deliveryId))?.state;
     return {
-      chat: talking.chat.displayNameOverride ?? talking.chat.name,
+      chat: chatName(talking.chat),
       // One person reads there, not a group.
       ...(talking.chat.kind === "user" ? { person: true as const } : {}),
       // Replies and questions are for a customer. Without one only the status goes there.

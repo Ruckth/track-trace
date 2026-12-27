@@ -157,6 +157,7 @@ export const PUBLIC_REGISTRATIONS: Record<string, string> = {
   "line.ts:addBot": "lineStaffAction",
   "line.ts:updateCredentials": "lineStaffAction",
   "line.ts:removeChat": "lineStaffAction",
+  "line.ts:readNames": "lineStaffAction",
   "line_ai_settings.ts:get": "staffQuery",
   "line_ai_settings.ts:disable": "ownerMutation",
   "line_ai_settings.ts:setPaused": "ownerMutation",

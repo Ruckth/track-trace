@@ -3,6 +3,7 @@ import { v, type Infer } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { actorFields } from "./authz";
+import { chatName } from "./domain/line_chat_name";
 import { lineChat, lineProject } from "./domain/line";
 import { currentLineLifecycle, currentChatOwner } from "./domain/line_ai_review";
 import {
@@ -121,7 +122,7 @@ export const list = staffQuery({
       const visible = !!current && chat?.projectId === owner._id;
       return {
         _id: intake._id, state: failed ? "failed" as const : intake.state, revision: intake.revision, expiresAt: intake.expiresAt,
-        chatName: visible ? chat!.displayNameOverride ?? chat!.name : "",
+        chatName: visible ? chatName(chat!) : "",
         kind: intake.kind, text: visible ? intake.text : "", createdAt: intake.createdAt, updatedAt: intake.updatedAt,
         conflict: intake.conflict === true, unsent: intake.unsentAt !== undefined,
         ...(failed ? { warning: expired ? "LINE_CAPTURE_EXPIRED" : "LINE_CAPTURE_CHAT_UNAVAILABLE" }

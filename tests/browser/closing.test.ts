@@ -271,7 +271,7 @@ test("closing: the sheet says who reads, also with open steps and a question, in
       await english.page.goto(`${baseURL}/staff?project=${key}&view=queue&ticket=${ticket.id}`);
       await english.resolve(ticket.reference).click();
       const open = english.sheet(ticket.reference);
-      await open.getByText(english.words.closeToBoth(found.name) + english.words.closeToGroup, { exact: true }).waitFor();
+      await open.getByText(english.words.closeToBoth(found.name!) + english.words.closeToGroup, { exact: true }).waitFor();
       await open.getByText(english.words.unansweredTitle(1)).waitFor();
       await open.getByLabel(english.words.closingProblem).fill("The receipt printer stopped after midnight.");
       await open.getByLabel(english.words.closingChanged).fill("The till now uses Bangkok time.");
@@ -286,7 +286,7 @@ test("closing: the sheet says who reads, also with open steps and a question, in
     await f.page.goto(`${baseURL}/staff?project=${key}&view=queue&ticket=${ticket.id}`);
     await f.resolve(ticket.reference).tap();
     const open = f.sheet(ticket.reference);
-    await open.getByText(f.words.closeToBoth(found.name) + f.words.closeToGroup, { exact: true }).waitFor();
+    await open.getByText(f.words.closeToBoth(found.name!) + f.words.closeToGroup, { exact: true }).waitFor();
     await open.getByLabel(f.words.closingProblem).fill("เครื่องพิมพ์ไม่ทำงาน");
     await open.getByLabel(f.words.closingChanged).fill("เปลี่ยนสายใหม่แล้ว");
     await fits(f.page);

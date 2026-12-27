@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { lineTexts } from "../../../shared/line-messages";
 import { useLineActions, type LineBot, type LineChat } from "./adapters/convex";
+import { shownName } from "../../../shared/line-chat-name";
 import { useLineCopy } from "./line-copy";
 import { chatTarget, useTask } from "./line-task";
 import type { AssistantState } from "./new-chats";
@@ -19,7 +20,7 @@ export function BotMode({ chat, bot, assistant }: { chat: LineChat; bot: LineBot
   const { setAssistantEnabled } = useLineActions();
   const { busy, run } = useTask();
   const [asking, setAsking] = useState(false);
-  const name = chat.displayNameOverride ?? chat.name;
+  const name = shownName(chat);
   const mode: Mode = !chat.assistantEnabled ? "off" : chat.itselfAt === undefined ? "suggests" : "answers";
   const ready = assistant.ready && bot.state === "active";
   // A chat left on Answers while nothing reads: it says so, and that the messages are not read.

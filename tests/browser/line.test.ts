@@ -61,6 +61,15 @@ test("LINE: a new chat is approved in one tap, can be taken back, and is never a
     await button("Approve chat").scrollIntoViewIfNeeded();
     await shot(page, "line-phone-waiting");
     await expectAccessible(page, "LINE chat waiting for approval");
+    // The name is LINE's until staff write one, which is saved as ours with the same one tap.
+    const chatName = () => page.getByLabel("Chat name", { exact: true });
+    assert.equal(await chatName().inputValue(), "Fixture group");
+    const desk = await open(await browsers.get(), "staff", "en", undefined, { viewport: { width: 1280, height: 800 } });
+    try {
+      await desk.page.goto(`${baseURL}/staff/settings/line?project=${key}`);
+      await desk.page.getByLabel("Chat name", { exact: true }).waitFor();
+      await shot(desk.page, "line-desktop-waiting");
+    } finally { await desk.context.close(); }
 
     await button("Reject").tap();
     await says(/^Rejected\./).and(page.locator(":focus")).waitFor();
@@ -71,8 +80,11 @@ test("LINE: a new chat is approved in one tap, can be taken back, and is never a
     await page.getByRole("button", { name: /^Undo: / }).tap();
     await says(/^Approve it so this group’s requests/).waitFor();
     assert.equal((await chat()).state, "pending");
+    await chatName().fill("Front shop");
     await button("Approve chat").tap();
     await says(/connect or resume the Project AI connection first/).waitFor();
+    assert.equal((await chat()).displayNameOverride, "Front shop");
+    await page.getByText("Front shop", { exact: true }).waitFor();
 
     // Connecting the provider brings the next step to the same place.
     await page.getByLabel("API key", { exact: true }).fill("local-line-ai-fixture-key");
