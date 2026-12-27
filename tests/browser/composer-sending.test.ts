@@ -343,8 +343,9 @@ test("customer: a dropped photo is in the reply, a PDF is refused by name, and n
     const note = detail.locator('[data-slot="files-note"]');
     await note.getByText(mediaUxCopy("en").selectionSummary(1, 1), { exact: true }).waitFor();
     await note.getByText(`bill.pdf: ${copy("en", "imageVideoOnly")}`, { exact: true }).waitFor();
-    // The header takes nothing, and the browser does not open the file either.
-    await drop(600, 10, photo);
+    // Between the rows nothing takes it, and the browser does not open the file either.
+    const heading = (await page.locator("#customer-list h2").first().boundingBox())!;
+    await drop(heading.x + 4, heading.y + 4, photo);
     await page.waitForTimeout(300);
     assert.deepEqual([context.pages().length, page.url()], [1, url]);
     assert.equal(await detail.getByRole("button", { name: copy("en", "removeFile", { name: "receipt.png" }), exact: true }).count(), 1);
@@ -407,7 +408,7 @@ test("customer: a photo stands in the chat at once, words pass it, it goes on wh
     uploads!.go();
     for (let tries = 0; (await saidOn(ticket)).length < 2 && tries < 100; tries++) await page.waitForTimeout(100);
     assert.deepEqual(await saidOn(ticket), [["This is the till", 1], ["And the paper is new", 0]]);
-    await page.goBack();
+    await page.locator(`button[data-ticket-id="${ticket}"]`).first().click();
     await photo.locator("[data-slot=pictures] img").waitFor();
     assert.match((await photo.locator("[data-slot=pictures] img").getAttribute("src"))!, /^blob:/, "the picture of this phone is still used");
     assert.equal(await photo.locator('[data-slot="outgoing-reply"]').count(), 0);

@@ -294,8 +294,8 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     assert.equal(await replyBox.evaluate(input => input === document.activeElement), true);
     assert.equal(await customerSend.isEnabled(), true);
     await customer.page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true }).press("Enter");
-    // The question itself is the line under "Your turn".
-    await customer.page.locator(`[data-turn-row][data-ticket-row="${id}"]`).getByText(question).waitFor();
+    // It stays under "Your turn", and its line says that the note has not gone yet.
+    await customer.page.locator(`[data-turn-row][data-ticket-row="${id}"]`).getByText(`${copy(language, "notSentYet")} An ordinary note started before the question.`).waitFor();
     if (language === "en") {
       for (let index = 0; index < 12; index++) {
         await convex.mutation(api.conversations.send, {
@@ -342,7 +342,7 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
     await customer.page.getByRole("status").getByText(copy(language, "replySent"), { exact: true }).waitFor({ state: "attached" });
     await customer.page.getByRole("button", { name: copy(language, "detailBack", {}, "customer"), exact: true }).press("Enter");
     // Their own last message says it; no second mark.
-    await customerRow.getByText(copy(language, "feedLatestReply", { name: copy(language, "threadYou"), reply }), { exact: true }).waitFor();
+    await customerRow.getByText(copy(language, "feedLatestReply", { name: copy(language, "threadYou"), reply }, "customer"), { exact: true }).waitFor();
     assert.equal(await customerRow.getByText(copy(language, "customerQueueYouReplied"), { exact: true }).count(), 0);
     await customerRow.click();
     await staff.page.locator("[data-message-id]").filter({ hasText: reply }).waitFor();
@@ -685,7 +685,8 @@ test("a Waiting Ticket without a specific question explains how to send an updat
     await page.getByRole("button", { name: copy("en", "closeDialog"), exact: true }).click();
     await page.setViewportSize({ width: 390, height: 844 });
     const row = page.locator(`[data-ticket-row="${id}"]`);
-    await row.getByText(questionCopy.en.sendUpdate, { exact: true }).waitFor();
+    // Nobody wrote since, so the row shows the customer's own words.
+    await page.locator('[data-home-section="your-turn"]').locator(row).getByText("You: The checkout terminal keeps restarting.", { exact: true }).waitFor();
     await row.click();
     // The line opens the Ticket ready to write, and the empty box says what to write.
     const reply = page.getByLabel(copy("en", "replyLabel"), { exact: true });
@@ -697,7 +698,7 @@ test("a Waiting Ticket without a specific question explains how to send an updat
     await page.getByText(copy("en", "replySent"), { exact: true }).waitFor({ state: "attached" });
     assert.equal((await convex.query(api.tickets.getTicket, { token: staffToken, id }))?.latestReply?.answeredCustomerRequest, true);
     await page.getByRole("button", { name: copy("en", "detailBack", {}, "customer"), exact: true }).press("Enter");
-    await row.getByText(copy("en", "feedLatestReply", { name: copy("en", "threadYou"), reply: "The terminal still restarts after the update." }), { exact: true }).waitFor();
+    await row.getByText("You: The terminal still restarts after the update.", { exact: true }).waitFor();
   } finally { await customer.context.close(); }
 });
 
