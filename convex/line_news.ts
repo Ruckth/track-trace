@@ -1,6 +1,7 @@
 /** Sends news and answers to LINE chats. What they say is composed in domain/line_compose.ts. */
 import { v } from "convex/values";
-import { chatName, forgetLineNames } from "./domain/line_chat_name";
+import { chatName } from "../shared/line-chat-name";
+import { forgetLineNames } from "./domain/line_chat_name";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";

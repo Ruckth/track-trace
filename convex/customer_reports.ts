@@ -8,7 +8,7 @@ import {
   draftMembers, draftReport, holdMonth, holdReport, newPress, releaseReport, remakeReport, reportChats,
   restricted, shownLines, tellReport, waitingOf, writeMonth,
 } from "./domain/customer_reports";
-import { chatName } from "./domain/line_chat_name";
+import { chatName } from "../shared/line-chat-name";
 import { findUsableProject, requireUsableProject } from "./domain/projects";
 import { customerQuery, internalJobMutation, staffMutation, staffQuery } from "./functions";
 import { REPORT_LINE_LENGTH } from "../shared/customer-report";

@@ -3,7 +3,7 @@ import { v, type Infer } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { actorFields } from "./authz";
-import { chatName } from "./domain/line_chat_name";
+import { chatName } from "../shared/line-chat-name";
 import { lineChat, lineProject } from "./domain/line";
 import { currentLineLifecycle, currentChatOwner } from "./domain/line_ai_review";
 import {

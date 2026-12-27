@@ -4,7 +4,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { answerWording, answerWords } from "./line_ready_schema";
-import { chatName } from "./domain/line_chat_name";
+import { chatName } from "../shared/line-chat-name";
 import { issueOf } from "./domain/line_compose";
 import { lineProject } from "./domain/line";
 import { lineTalkEnabled } from "./domain/line_news";

@@ -10,7 +10,7 @@ import type { ActionCtx, QueryCtx } from "./_generated/server";
 import { internalActorMutation, internalJobMutation, internalJobQuery, lineStaffAction, staffMutation, staffQuery } from "./functions";
 import { assertStaffActor } from "./authz";
 import { legacyMediaEnabled, requireLegacyAccess } from "./pilot_access";
-import { chatName } from "./domain/line_chat_name";
+import { chatName } from "../shared/line-chat-name";
 import { askQuestions, ticketAsks } from "./domain/ask_hooks";
 import { keepCopy, mayOpenChatPicture, pageChat, pageCopies, photoCopy, reserveCopy, takeBack, takeBackCopy, ticketMayShow, UNUSED_COPY_MS } from "./domain/chat_pictures";
 import { newsChat } from "./domain/line_news";

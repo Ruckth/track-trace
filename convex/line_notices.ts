@@ -5,7 +5,7 @@ import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { createLine } from "./adapters/line";
 import { assertStaffActor } from "./authz";
-import { chatName } from "./domain/line_chat_name";
+import { chatName } from "../shared/line-chat-name";
 import { lineProject } from "./domain/line";
 import { lineTalkEnabled } from "./domain/line_news";
 import {

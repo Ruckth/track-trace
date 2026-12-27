@@ -114,6 +114,8 @@ export const setChatState = staffMutation({
     if (intake) await ctx.db.delete(intake._id);
     await ctx.db.patch(chatId, {
       state, ...(state === "pending" ? { approvedAt: undefined, approvedBy: undefined } : {}),
+      // The name was given with the approval, often LINE's own, which may not be kept without it.
+      ...(state === "pending" || state === "rejected" ? { displayNameOverride: undefined } : {}),
       assistantEnabled: false, assistantEnabledAt: undefined, assistantOptIn: undefined, itselfAt: undefined, assistantRevision: seen + 1,
     });
     return { revision: seen + 1 };

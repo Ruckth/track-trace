@@ -1,21 +1,10 @@
-import { shownName } from "../../shared/line-chat-name";
-import type { Doc } from "../_generated/dataModel";
+import { unnamedChat } from "../../shared/line-chat-name";
 import type { MutationCtx } from "../_generated/server";
 
 const hour = 60 * 60_000;
 // LINE's data policy: friend and group information is kept for at most 24 hours. The job runs hourly.
 const NAME_AGE = 23 * hour;
 const BATCH = 100;
-
-type Named = Pick<Doc<"lineChats">, "kind" | "name" | "displayNameOverride" | "joinedAt" | "memberCount">;
-const day = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Bangkok", day: "numeric", month: "short" });
-
-/**
- * What a chat is called: our name, else LINE's while it is kept. Without either, the day it was added and
- * its people tell one group from another, in a form that reads the same in both languages.
- */
-export const chatName = (chat: Named) => chat.displayNameOverride ?? chat.name
-  ?? [shownName(chat), day.format(chat.joinedAt), ...(chat.memberCount === undefined ? [] : [`👤 ${chat.memberCount}`])].join(" · ");
 
 /** What LINE just said about a chat. No name: there is none to keep. */
 export const fromLine = (name: string | undefined, pictureUrl: string | undefined) =>
@@ -31,7 +20,8 @@ export async function forgetLineNames(ctx: MutationCtx, now: number) {
   ]);
   for (const chat of before) {
     // LINE was asked when the bot joined, so a join of less than a day ago dates the name well enough.
-    await ctx.db.patch(chat._id, chat.name !== undefined && chat.joinedAt > now - NAME_AGE
+    // Where LINE had not answered, such a row says "LINE group", which is no name.
+    await ctx.db.patch(chat._id, chat.name !== undefined && chat.name !== unnamedChat[chat.kind] && chat.joinedAt > now - NAME_AGE
       ? { lineReadAt: chat.joinedAt } : fromLine(undefined, undefined));
   }
   for (const chat of old) await ctx.db.patch(chat._id, fromLine(undefined, undefined));

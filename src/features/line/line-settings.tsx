@@ -16,7 +16,7 @@ import { Rows, Section } from "@/components/ui/section";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { focusIsFree } from "@/lib/focus";
 import { useI18n } from "@/lib/i18n";
-import { shownName } from "../../../shared/line-chat-name";
+import { chatName, shownName } from "../../../shared/line-chat-name";
 import type { ProjectSummary } from "@/lib/types";
 import { BotMode } from "./bot-mode";
 import { useCaptureSettings, useLineActions, useLineAiSettings, useLineBots, useLineChats, useReadLineNames, type LineBot, type LineChat } from "./adapters/convex";
@@ -104,7 +104,7 @@ function ChatSettings({ chat, bot, close }: { chat: LineChat; bot: LineBot; clos
       close();
     });
   }
-  return <Dialog open onOpenChange={close} title={copy.editChat} description={shownName(chat)}>
+  return <Dialog open onOpenChange={close} title={copy.editChat} description={chatName(chat)}>
     <form onSubmit={submit} className="grid gap-3">
       <Field label={copy.displayName}><Input name="name" defaultValue={chat.displayNameOverride} maxLength={120} placeholder={chat.name ?? shownName({ kind: chat.kind })} /></Field>
       <Field label={copy.ticketOwner}><Select value={owner} onChange={event => setOwner(event.target.value)}>

@@ -100,13 +100,15 @@ test("rows from before are erased on the first run, unless the bot joined within
   await f.t.run(async ({ db }) => {
     for (let index = 0; index < 150; index++) await db.insert("lineChats", { ...row, lineChatId: `Cold${index}`, joinedAt: MORNING - 30 * HOUR, lastEventAt: MORNING });
     await db.insert("lineChats", { ...row, lineChatId: "Cfresh", joinedAt: MORNING - HOUR, lastEventAt: MORNING });
+    // What was saved when LINE did not answer. It is no name.
+    await db.insert("lineChats", { ...row, name: "LINE group", lineChatId: "Cunread", joinedAt: MORNING - HOUR, lastEventAt: MORNING });
   });
   await f.forget();
   await f.wait();
   const chats = await f.chats();
   expect(chats.filter(chat => chat.name !== undefined).map(chat => [chat.lineChatId, chat.lineReadAt])).toEqual([["Cfresh", MORNING - HOUR]]);
   expect(chats.every(chat => chat.displayNameOverride === "Ours")).toBe(true);
-  expect(chats.filter(chat => chat.lineReadAt === null)).toHaveLength(150);
+  expect(chats.filter(chat => chat.lineReadAt === null)).toHaveLength(151);
   await f.later(23 * HOUR);
   expect((await f.chats()).some(chat => chat.name !== undefined || chat.pictureUrl !== undefined)).toBe(false);
 });
@@ -170,4 +172,32 @@ test("a bot that joins again follows the same rule", async () => {
   vi.setSystemTime(Date.now() + MINUTE);
   await f.join();
   expect(await f.only()).toMatchObject({ name: "Back again", lineReadAt: expect.any(Number) });
+});
+
+test("many names of the same age all go, also while retention is on hold", async () => {
+  const f = await setup();
+  vi.stubEnv("TICKET_RETENTION_HOLD", "case-1");
+  await f.t.run(async ({ db }) => {
+    for (let index = 0; index < 230; index++) await db.insert("lineChats", {
+      projectId: f.projectId, botId: f.botId, kind: "group", state: "active", notify: "own", allowCreate: true, name: `Group ${index}`,
+      lineChatId: `C${index}`, lineReadAt: MORNING, joinedAt: MORNING, lastEventAt: MORNING,
+    });
+  });
+  await f.later(23 * HOUR);
+  await f.wait();
+  await f.wait();
+  expect((await f.chats()).filter(chat => chat.name !== undefined)).toEqual([]);
+});
+
+test("a name given with an approval goes when the approval is undone or the chat is rejected", async () => {
+  const f = await setup();
+  await f.join();
+  await f.approve("Till crew");
+  const { _id: chatId, joinedAt, assistantRevision } = await f.only();
+  await f.t.mutation(api.line.setChatState, { token: TOKEN.owner, chatId, joinedAt, state: "pending", undoing: assistantRevision });
+  expect(await f.only()).toMatchObject({ state: "pending", name: "Till crew" });
+  expect((await f.only()).displayNameOverride).toBeUndefined();
+  await f.t.mutation(api.line.setChatState, { token: TOKEN.owner, chatId, joinedAt, state: "rejected" });
+  await f.later(23 * HOUR);
+  expect(JSON.stringify(await f.only())).not.toContain("Till crew");
 });
