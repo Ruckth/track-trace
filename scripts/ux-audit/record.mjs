@@ -1,7 +1,7 @@
 // Records and checks the 10 audited user flows (docs/ux/flow-audit.md). Run: pnpm ux:audit
 // Start pnpm dev; seed this checkout first.
 // AUDIT_CASES=F1,F3 or F1-phone-th,F3-desktop-en selects cases. AUDIT_OUTPUT
-// can point at a new round directory. AUDIT_TIMEOUT_MS is how long a step may take.
+// can point at a new round directory. AUDIT_TIMEOUT_MS is how long a step may take. AUDIT_LOOK=dark is a dark phone.
 // This runner writes only loopback fixtures.
 import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -130,6 +130,7 @@ async function record(flow, device, language, run, attempt) {
   const viewport = phone ? { width: 390, height: 844 } : { width: 1440, height: 900 };
   const role = Number(flow.slice(1)) < 4 ? "customer" : "staff";
   const context = await browser.newContext({
+    colorScheme: process.env.AUDIT_LOOK === "dark" ? "dark" : "light",
     viewport, hasTouch: phone, isMobile: phone, deviceScaleFactor: 1,
     locale: language === "th" ? "th-TH" : "en-US",
     recordVideo: { dir: folder, size: viewport },

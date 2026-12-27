@@ -1,14 +1,17 @@
 import { PlayCircle } from "lucide-react";
-import { useState, type ComponentProps } from "react";
+import { useState, type ComponentProps, type SyntheticEvent } from "react";
 import { smallPictureUrl } from "@/lib/small-picture";
 import { cn } from "@/lib/utils";
 
+/** White behind a picture that has arrived, or black words on a clear background are gone on a dark page. */
+export const onPaper = (event: SyntheticEvent<HTMLImageElement>) => { event.currentTarget.style.backgroundColor = "#fff"; };
+
 /** A decorative small copy of a photo or a still from a video. Without one, the photo itself stands in, and a video shows nothing. */
-export function SmallPicture({ url, video, ...props }: Omit<ComponentProps<"img">, "src" | "alt" | "onError"> & { url: string; video?: boolean }) {
+export function SmallPicture({ url, video, ...props }: Omit<ComponentProps<"img">, "src" | "alt" | "onLoad" | "onError"> & { url: string; video?: boolean }) {
   const [without, setWithout] = useState<string>();
   const small = smallPictureUrl(url);
   if (video && (without === url || small === url)) return null;
-  return <img {...props} alt="" src={without === url ? url : small} onError={() => setWithout(url)} />;
+  return <img {...props} alt="" src={without === url ? url : small} onLoad={onPaper} onError={() => setWithout(url)} />;
 }
 
 /** A video in a list: a still from it under a play sign. `still` is one that is here already. */

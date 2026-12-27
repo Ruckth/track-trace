@@ -62,33 +62,36 @@
     }
   }
 
-  :root.dark {
-    color-scheme: dark;
-    --float-shadow: 0 8px 28px rgb(0 0 0 / .5);
-    --tone-slate: 213 27% 84%;
-    --tone-red: 0 94% 82%;
-    --tone-orange: 31 97% 72%;
-    --tone-amber: 46 97% 65%;
-    --tone-green: 142 77% 73%;
-    --tone-emerald: 156 72% 67%;
-    --tone-sky: 199 95% 74%;
-    --tone-blue: 212 96% 78%;
-    --tone-indigo: 230 94% 82%;
-    --tone-violet: 252 95% 85%;
-    --step-done: 166 81% 38%;
-    --step-in-progress: 40 95% 42%;
-    --step-check: 249 76% 72%;
-    --background: 220 16% 10%;
-    --foreground: 210 37% 96%;
-    --primary: 191 80% 69%;
-    --primary-foreground: 217 54% 11%;
-    --muted: 220 12% 17%;
-    --muted-foreground: 213 29% 83%;
-    --destructive: 353 88% 74%;
-    --destructive-foreground: 345 55% 12%;
-    --border: 218 12% 25%;
-    --input: 216 18% 60%;
-    --ring: 187 82% 71%;
+  /* On paper every page is light. */
+  @media screen {
+    :root.dark {
+      color-scheme: dark;
+      --float-shadow: 0 8px 28px rgb(0 0 0 / .5);
+      --tone-slate: 213 27% 84%;
+      --tone-red: 0 94% 82%;
+      --tone-orange: 31 97% 72%;
+      --tone-amber: 46 97% 65%;
+      --tone-green: 142 77% 73%;
+      --tone-emerald: 156 72% 67%;
+      --tone-sky: 199 95% 74%;
+      --tone-blue: 212 96% 78%;
+      --tone-indigo: 230 94% 82%;
+      --tone-violet: 252 95% 85%;
+      --step-done: 166 81% 38%;
+      --step-in-progress: 40 95% 42%;
+      --step-check: 249 76% 72%;
+      --background: 220 16% 10%;
+      --foreground: 210 37% 96%;
+      --primary: 191 80% 69%;
+      --primary-foreground: 217 54% 11%;
+      --muted: 220 12% 17%;
+      --muted-foreground: 213 29% 83%;
+      --destructive: 353 88% 74%;
+      --destructive-foreground: 345 55% 12%;
+      --border: 218 12% 25%;
+      --input: 216 18% 60%;
+      --ring: 187 82% 71%;
+    }
   }
 
   * {

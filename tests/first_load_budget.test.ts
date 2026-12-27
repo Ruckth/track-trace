@@ -12,18 +12,18 @@ import { emptyTable, languageFile } from "../scripts/text-files";
 // Node's gzip differs between machines: CI (x64) gets up to 270 B more than a Mac for the same code, so a pass here with less room than that can fail there.
 // Holds the answers a customer saw last (src/lib/last-seen.ts), so coming back does not wait for the server.
 // Icons of the camera count here (+0.3 KB), because this build puts every icon in one file. Vite loads them with the camera.
-const FIRST_SCRIPT_BYTES = 112_900;
+const FIRST_SCRIPT_BYTES = 113_300;
 // Signing out removes unsent answers and replies (src/lib/kept-words.ts), so that much loads with sign-in.
-const SIGN_IN_BYTES = 242_700;
+const SIGN_IN_BYTES = 243_400;
 // Its rows ask for what they open before the tap (adapters/open-early.ts) and fold fixed issues with Disclosure.
 // It also chooses between the list and a monthly report, which loads on its own.
 // Messages that were on their way before a reload go on from here, and signing out asks about unsent words (+0.3 KB).
 // The form for something new loads after the list, for customers and staff.
-const CUSTOMER_WORKSPACE_BYTES = 74_500;
-const STAFF_WORKSPACE_BYTES = 106_500;
+const CUSTOMER_WORKSPACE_BYTES = 74_000;
+const STAFF_WORKSPACE_BYTES = 106_000;
 // What a customer's first issue adds to the list: the chat and everything around it.
 // The two sides, days, folding, links, progress lines and sliding are part of the first thing it shows (+2.7 KB).
-const OPEN_ISSUE_BYTES = 67_500;
+const OPEN_ISSUE_BYTES = 59_000;
 
 const root = path.resolve(import.meta.dirname, "..");
 const files = new Map<string, Uint8Array>();

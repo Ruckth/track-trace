@@ -38,7 +38,8 @@ Every state of every shared component is on one page: run the web app and open
   photos use `media-mark` and `media-panel`, which do not change with the theme.
 - **Background.** One page color, one line color and one hover color
   (`--background`, `--border` and `--muted` in `src/index.css`). Customers see
-  them light, staff see them dark. No pictures, gradients, blur or tinted boxes.
+  them light or dark, as their phone is set (`src/app/look.ts`); staff always see them
+  dark, and paper is always light. No pictures, gradients, blur or tinted boxes.
 - **No cards.** `ui/section` has the two layout parts: `Section` starts a part of
   a page with a thin line, `Rows` is a list with thin lines between its rows. A
   box around something means a person can use it: a field, a button or a choice.

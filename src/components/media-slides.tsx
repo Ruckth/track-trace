@@ -342,6 +342,8 @@ export function ImageSlide({
                       "max-h-[calc(42vh-1rem)] max-w-full object-contain sm:max-h-[calc(48vh-1rem)]",
                       workspace && "room:max-h-[var(--photo-height)]",
                     ],
+                    // Without it, black words on a clear background are gone.
+                    shownUrl === item.url && "bg-white",
                     effectiveAnnotate && "cursor-crosshair",
                   )}
                   onClick={(event) => {

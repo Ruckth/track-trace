@@ -85,7 +85,7 @@ export function ImageMarkupPreview({ url, alt, width, height, labels, onLoad, on
           <img
             src={url}
             alt={alt}
-            className={known ? "mx-auto block max-w-none" : "mx-auto block h-auto max-h-[55dvh] max-w-full object-contain"}
+            className={known ? "mx-auto block max-w-none bg-white" : "mx-auto block h-auto max-h-[55dvh] max-w-full object-contain"}
             style={known ? zoom.display : undefined}
             onLoad={(event) => onLoad(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)}
             onError={onError}

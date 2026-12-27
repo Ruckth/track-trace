@@ -37,6 +37,7 @@ failure stops the case at once. The table finds mistakes; it does not score.
 Score from the videos and screenshots.
 
 - `AUDIT_CASES=F1,F3` or `AUDIT_CASES=F1-phone-th,F5-desktop-en` runs a subset.
+- `AUDIT_LOOK=dark` records with a phone or computer that is set to dark. Customers follow it.
 - `AUDIT_OUTPUT=<dir>` writes somewhere else.
 - `AUDIT_HOLD_MS=<ms>` changes the pause between steps (default 600).
 - `AUDIT_TIMEOUT_MS=<ms>` changes how long one step may take (default 10000).

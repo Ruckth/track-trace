@@ -44,7 +44,8 @@ visit is Chrome starting up. The picture server was already awake.
 ## What keeps it fast
 
 1. **The page draws its first screen itself.** `src/app/first-paint.ts` runs from
-   the HTML, before any file arrives. The stylesheet sits below it.
+   the HTML, before any file arrives. The stylesheet sits below it. It is dark on a dark
+   phone (`src/app/look.ts`), so nothing white shows first.
 2. **Coming back shows the last list at once** (`src/lib/last-seen.ts`). See
    [identity](../identity.md#how-a-session-becomes-access) for what is kept.
 3. **A link asks for its issue and its messages together**

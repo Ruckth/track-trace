@@ -2,6 +2,7 @@
 import { useState, type ComponentProps } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import type { TicketSummary } from "../../shared/ticket-contracts";
+import { clearPicture } from "./clear-picture";
 import { MediaUploadField } from "../../src/components/media-upload";
 import { StaffTicketRow } from "../../src/components/staff-ticket-row";
 import { TicketCard } from "../../src/components/ticket-card";
@@ -65,7 +66,7 @@ const rowOf = (id: string, title: string, more: object) => ({
 const long = "เครื่องพิมพ์ใบเสร็จหยุดหลังเที่ยงและไม่ยอมกลับมาทำงานอีกเลย";
 const said = (role: "staff" | "customer", excerpt: string, more = {}) => ({ latestReply: { role, at: Date.now() - 600_000, excerpt, awaitingCustomer: false, ...more } });
 const asked = (kind: "yesno" | "questions", more = {}) => ({ id: "ask", kind, title: long, questionCount: 3, sentAt: Date.now() - 7_200_000, neededBy: Date.now() + 86_400_000, remindedAt: Date.now(), ...more });
-const cover = (type = "image/png") => ({ cover: { url: pixel, type }, photoCount: type === "image/png" ? 4 : 0, mediaCount: type === "image/png" ? 4 : 1 });
+const cover = (type = "image/png", url = pixel) => ({ cover: { url, type }, photoCount: type === "image/png" ? 4 : 0, mediaCount: type === "image/png" ? 4 : 1 });
 
 /** Every kind of row a customer can have. */
 function CustomerRows({ onOpen }: { onOpen: (id: string) => void }) {
@@ -74,7 +75,7 @@ function CustomerRows({ onOpen }: { onOpen: (id: string) => void }) {
     ["fixed", { item: rowOf("fixed", long, { status: "done", ...cover("video/mp4") }), turn: { kind: "fixed", others: 0 }, buttons: <YesNoButtons fixed busy={false} onAnswer={() => undefined} /> }],
     ["questions", { item: rowOf("questions", long, { status: "waiting" }), turn: { kind: "questions", ask: asked("questions", { example: { kind: "code", text: "TOTAL  120.00\nCASH   200.00" } }) as never, others: 0 } }],
     ["reply", { item: rowOf("reply", long, { status: "waiting", ...said("staff", long) }), turn: { kind: "reply", others: 0 } }],
-    ["photos", { item: rowOf("photos", long, { ...said("customer", "", { photos: 3 }), ...cover() }) }],
+    ["photos", { item: rowOf("photos", long, { ...said("customer", "", { photos: 3 }), ...cover("image/png", clearPicture) }) }],
     ["unsent", { item: rowOf("unsent", long, said("staff", long)), unsent: { text: long, photos: 0, state: "typed" } }],
     ["unsent-photos", { item: rowOf("unsent-photos", long, said("staff", long)), unsent: { text: "", photos: 2, state: "waiting" } }],
     ["plain", { item: rowOf("plain", long, {}), selected: true }],

@@ -12,7 +12,7 @@ const LINE = 8;
 /** The shade behind an open dialog. */
 const SCRIM = "[data-slot=scrim]";
 /** Fields, switches, and what holds a photo, a drawing or a page of the reader. */
-const FREE = "input,select,textarea,[role=switch]", PICTURES = "img,svg,video,canvas,iframe";
+const FREE = "input,select,textarea,[role=switch],[data-photo-stage]", PICTURES = "img,svg,video,canvas,iframe";
 const ACTION = "button,a[href],summary,[role=button],[role^=menuitem]";
 /** A button that shows what is chosen, open or its state is not only an action. */
 const CHOSEN = "[aria-pressed=true],[aria-selected=true],[aria-checked=true],[aria-current]:not([aria-current=false]),[aria-expanded=true]:not([aria-haspopup]),[data-state]";
@@ -34,6 +34,8 @@ export async function filledBoxes(page: Page) {
       if (!(Math.min(width, height) > LINE && Math.max(width, height) > MARK)) return [];
       const clear = colour === paper || colour === "transparent" || /^rgba\(.*, 0\)$|\/ 0\)$/.test(colour);
       if (clear && style.backgroundImage === "none") return [];
+      // It holds the place of a photo, which now covers it.
+      if (!which && [...element.querySelectorAll(PICTURES)].some(picture => { const over = picture.getBoundingClientRect(); return over.width >= width - 2 && over.height >= height - 2; })) return [];
       const words = (element.getAttribute("aria-label") ?? (element as HTMLElement).innerText ?? "").trim().replace(/\s+/g, " ").slice(0, 40);
       const part = element.closest("[data-slot]")?.getAttribute("data-slot") ?? "page";
       const fill = [...element.classList].filter(name => /(^|:)!?bg-|^step-/.test(name) && !/hover|active:|focus/.test(name)).map(name => `.${name}`).join("");

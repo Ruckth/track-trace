@@ -8,7 +8,9 @@ import path from "node:path";
 import { after, test as nodeTest } from "node:test";
 import type { BrowserContextOptions } from "playwright";
 import { capture, EVIDENCE_DIR, newContext } from "../../scripts/browser-evidence";
+import sharp from "sharp";
 import { expectAccessible } from "./a11y";
+import { clearPicture } from "./clear-picture";
 import { mediaUxCopy } from "../../src/lib/media-ux-copy";
 import { answer, baseURL, copy, disclosure, draftFiles, suiteBrowser, type Language } from "./harness";
 import { touchBoxes } from "./touch";
@@ -65,6 +67,24 @@ for (const [device, options, min] of [["desktop", desktop, 24], ["phone", phone,
     });
   }
 }
+
+test("black words on a clear picture can be read in light and in dark, in a row and in the chat", async () => {
+  for (const theme of ["light", "dark"] as const) {
+    const { context, page, errors } = await gallery(`theme=${theme}`, phone);
+    try {
+      const clear = page.locator(`img[src="${clearPicture}"]`);
+      assert.equal(await clear.count(), 3, "one row, and the chat of both sides");
+      for (const image of await clear.all()) {
+        await image.scrollIntoViewIfNeeded();
+        await image.evaluate(element => (element as HTMLImageElement).decode());
+        const { data, info } = await sharp(await image.screenshot()).raw().toBuffer({ resolveWithObject: true });
+        const at = (x: number, y: number) => [...data.subarray((Math.floor(y * info.height) * info.width + Math.floor(x * info.width)) * info.channels).subarray(0, 3)];
+        assert.deepEqual([at(.5, .1), at(.5, .36)], [[255, 255, 255], [0, 0, 0]], `${theme}: white behind, black on it`);
+      }
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
+});
 
 test("what is chosen, notices and chips have a line and no filled background, and choosing moves nothing", async () => {
   for (const theme of ["light", "dark"] as const) for (const language of ["en", "th"] as const satisfies readonly Language[]) {

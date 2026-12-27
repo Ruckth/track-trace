@@ -180,7 +180,7 @@ export function CustomerPortal({ viewer, onLogout }: {
               : <p className="truncate px-2 text-sm font-medium">{viewer.displayName}</p>}
           </div>
           {(project || composer.owner) && <Button wrap className="shrink gap-1 px-3 font-semibold max-[359px]:[&_svg]:hidden" type="button" id="customer-new-ticket"
-            aria-describedby={draftStrip ? "customer-draft-project" : undefined} aria-expanded={composer.open} onClick={() => formBeside ? document.getElementById("customer-ticket-description")?.focus() : composer.show()}>
+            aria-describedby={draftStrip ? "customer-draft-project" : undefined} aria-haspopup="dialog" aria-expanded={composer.open} onClick={() => formBeside ? document.getElementById("customer-ticket-description")?.focus() : composer.show()}>
             {composer.hasDraft ? <PenLine aria-hidden="true" /> : <Plus aria-hidden="true" />}{composerLabel}
           </Button>}
           <DropdownMenu {...toolsMenuRoot}>

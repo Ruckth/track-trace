@@ -7,11 +7,12 @@ import { MessageText } from "../../src/features/tickets/chat/message-text";
 import { progressLines, type ProgressChange } from "../../src/features/tickets/chat/progress";
 import type { TicketMessage } from "../../src/features/tickets/adapters/conversation";
 import { AudienceProvider } from "../../src/lib/i18n";
+import { clearPicture } from "./clear-picture";
 
 const picture = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="#c9b38a"/><rect x="180" y="150" width="280" height="190" rx="16" fill="#3f4a56"/><rect x="230" y="90" width="180" height="90" fill="#f7f5ef"/></svg>');
 const noon = new Date().setHours(12, 0, 0, 0), minute = 60_000, day = 86_400_000;
 const messageId = (name: string) => `chat-${name}` as Id<"ticketMessages">;
-const file = (name: string, type = "image/png") => ({ key: name, name, type, size: 1, url: type.startsWith("video/") ? "" : picture });
+const file = (name: string, type = "image/png") => ({ key: name, name, type, size: 1, url: type.startsWith("video/") ? "" : name === "two.png" ? clearPicture : picture });
 
 function said(role: "customer" | "staff", at: number, name: string, message: Partial<TicketMessage>): Entry {
   const id = messageId(name);
