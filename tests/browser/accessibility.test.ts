@@ -139,7 +139,7 @@ for (const [role, language] of [["staff", "en"], ["customer", "th"]] as const) {
       await send();
       await composer.waitFor({ state: "hidden" });
       await page.waitForFunction(() => new URL(location.href).searchParams.has("ticket"));
-      // The new Ticket opens at once and takes the focus; a notice says that it was sent.
+      // The new Ticket opens at once and takes the focus. Staff see a notice; a customer hears it, and reads it under the words.
       await page.getByText(copy(language, "ticketSubmitted", {}, role), { exact: true }).waitFor();
       await page.getByRole("heading", { name, exact: true }).waitFor();
       await page.waitForFunction(() => document.activeElement?.closest("#customer-ticket-detail, #staff-ticket-detail, [role=dialog]"));

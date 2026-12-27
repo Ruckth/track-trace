@@ -10,7 +10,7 @@ const en = {
   newest: "Newest", newMessages: (n: number) => n === 1 ? "1 new message" : `${n} new messages`, backThere: "Back to where you were",
   file: (video: boolean, n: number, all: number) => `${video ? "Video" : "Photo"}${all > 1 ? ` ${n} of ${all}` : ""}`,
   notes: (n: number) => n === 1 ? "1 note" : `${n} notes`, more: (n: number) => `${n} more`,
-  details: "Details of this issue", photos: "Photos and notes", close: "Close", sentHere: "Sent. We reply here.",
+  details: "Details of this issue", photos: "Photos and notes", close: "Close", sentHere: "Sent. We'll reply here.",
   writeAnswer: "Write an answer…", howIsItNow: "How is it now?", bigger: "Write bigger", smaller: "Write smaller",
   charactersLeft: (n: number) => n === 1 ? "1 character left" : `${n} characters left`,
   goesAs: (n: number) => `Goes as ${n} messages`,

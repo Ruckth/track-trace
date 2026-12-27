@@ -1,5 +1,6 @@
 import { useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Check } from "lucide-react";
 import { toast } from "sonner";
 import { Loading } from "@/components/ui/loading";
 import { useAnswersGiven } from "@/features/questions/fix-check";
@@ -184,7 +185,7 @@ export function CustomerChat({ ticket, covered, behind, reading, onSeen, finding
           onRetry={waitsForQuestion ? undefined : retry} onDiscard={discard} onCancel={cancel}
           onReply={canQuote ? thread.quote : undefined} onJump={messageId => void scroll.current?.jumpTo(messageId)}
           onOpenAsk={onOpenAsk} onOpenMedia={onOpenMedia} onOpenPage={onOpenPage} onOpenEvidence={onOpenEvidence} urlOf={key => ticket.media.find(file => file.key === key)?.url} /></FindWord>
-        {quiet && ticket.status === "new" && ticket.origin === "customer" && <p className="pt-3 text-center text-xs text-muted-foreground">{copy.sentHere}</p>}
+        {quiet && ticket.status === "new" && ticket.origin === "customer" && <p className="flex items-center justify-center gap-1.5 pt-3 text-sm"><Check aria-hidden className="size-4 text-tone-emerald" />{copy.sentHere}</p>}
         {ticket.status === "done" && <div className="[&:not(:empty)]:pt-3"><ClosingLines ticketId={ticket._id} /></div>}
       </ChatScroll>}
     </div>

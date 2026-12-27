@@ -155,8 +155,11 @@ export function CustomerPortal({ viewer, onLogout }: {
   // A form can close and open again while it sends, and the Project can change meanwhile, so the end asks where the customer is now.
   // The form tells its own Project, which the draft no longer has by then.
   const submitted = useRef<(id?: Id<"tickets">, createdProject?: typeof composer.project) => void>(() => {});
+  /** Said to a screen reader. The issue that opens shows it. */
+  const [sent, setSent] = useState<Id<"tickets">>();
   submitted.current = (id, createdProject) => {
     composer.complete();
+    setSent(id);
     if (id) navigation.openTicket(id, undefined, createdProject && createdProject._id !== project?._id ? { key: createdProject.key } : undefined);
   };
 
@@ -243,6 +246,7 @@ export function CustomerPortal({ viewer, onLogout }: {
     </Dialog>
     {!beside && newIssue}
     {composer.prompt}{prompt}
+    <p role="status" className="sr-only">{sent && <span key={sent}>{t("ticketSubmitted")}</span>}</p>
   </main>;
 }
 
@@ -273,9 +277,9 @@ function Keys() {
 function RecoveryReminder({ onOpen }: { onOpen: () => void }) {
   const { t } = useI18n();
   return <div role="status">
-    <Button type="button" variant="ghost" className="justify-start px-1" onClick={onOpen} aria-describedby="customer-recovery-hint">
+    <Button type="button" variant="ghost" wrap className="justify-start px-1" onClick={onOpen} aria-describedby="customer-recovery-hint">
       <KeyRound aria-hidden className="text-tone-amber" />{t("recoveryCodeCreate")}
-      <span id="customer-recovery-hint" className="min-w-0 truncate font-normal text-muted-foreground max-sm:sr-only">{t("recoveryCodeNeeded")}</span>
+      <span id="customer-recovery-hint" className="min-w-0 font-normal text-muted-foreground max-sm:sr-only">{t("recoveryCodeNeeded")}</span>
       <ChevronRight aria-hidden className="text-muted-foreground" />
     </Button>
   </div>;

@@ -12,6 +12,7 @@ import { Notice } from "@/components/ui/notice";
 import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/lib/i18n";
+import { mediaUxCopy } from "@/lib/media-ux-copy";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { addPlace, keepFor, type DroppedFiles } from "@/lib/file-drop";
 import { roomBeside } from "@/lib/media-ux-copy";
@@ -128,7 +129,8 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
     if (!validateDraft() || mediaEnabled === undefined) return;
     const sent = await submitDraft(topic);
     if (!sent) return;
-    toast.success(t("ticketSubmitted"));
+    // A customer's new issue opens and says so itself, right under the words that were sent.
+    if (!customer || !sent.shown) toast.success(t("ticketSubmitted"));
     if (sent.shown) onSubmitted(owner.lastSubmittedId);
   }
 
@@ -217,10 +219,10 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
     {titleCounter && <p id={`${titleId}-length`} className="text-xs text-muted-foreground">{local(`${title.length} of ${TITLE_MAX_LENGTH} characters`, `${title.length} จาก ${TITLE_MAX_LENGTH} ตัวอักษร`)}</p>}
   </Field>;
   /** A customer sees the topic their words make, and may write another one. */
-  const madeTopic = customer && (topicShown ? topicField : topic && <p data-made-topic className="flex flex-wrap items-center gap-x-1.5 border-t pt-2 text-sm">
-    <span className="text-muted-foreground">{t("topic")}:</span>
+  const madeTopic = customer && (topicShown ? topicField : topic && <p data-made-topic className="flex items-baseline gap-x-1.5 border-t pt-2 text-sm">
+    <span className="shrink-0 text-muted-foreground">{t("topic")}:</span>
     <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{topic}</span>
-    <Button type="button" size="sm" variant="text" disabled={editsDisabled} onClick={() => { changeTopic(); setFocusRequest(titleId); }}>{local("Change", "แก้ไข")}</Button>
+    <Button type="button" size="sm" variant="text" className="shrink-0" disabled={editsDisabled} onClick={() => { changeTopic(); setFocusRequest(titleId); }}>{local("Change", "แก้ไข")}</Button>
   </p>);
 
   const discard = onDiscard && hasContent && <DiscardTicketDraft quiet busy={busy} owner={owner} onDiscard={onDiscard} />;
@@ -249,7 +251,9 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
           onPreviewItem={item => setOpenId(item.id)} onRemove={owner.remove} onCameraChange={cameraChanged}
           annotationCounts={annotationCounts} dropLabel={dropLabel} disabled={!active || editsDisabled} /> : pickerLoading}
         {/* Each file says how many notes it has, so the hint goes once somebody knows how. */}
-        {items.length > 0 && !annotations.length && <p className="text-control text-muted-foreground">{t("pinHint")}</p>}
+        {items.length > 0 && (!annotations.length || items.length > 1) && <p className="text-control text-muted-foreground">
+          {!annotations.length && t("pinHint")} {items.length > 1 && mediaUxCopy(language).orderHint}
+        </p>}
       </div>}
       {!guided && madeTopic}
       {guided && currentStep === 3 && review}
