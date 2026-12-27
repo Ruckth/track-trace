@@ -262,7 +262,7 @@ export function MediaUploadField({
         }}
       />
 
-      {items.length > 0 && <PhotoTray wrap items={items} notes={annotationCounts} disabled={disabled} onOpen={onPreviewItem} onRemove={onRemove} onReorder={onItemsChange} />}
+      {items.length > 0 && <PhotoTray wrap firstCounts items={items} notes={annotationCounts} disabled={disabled} onOpen={onPreviewItem} onRemove={onRemove} onReorder={onItemsChange} />}
     </div>
   );
 }

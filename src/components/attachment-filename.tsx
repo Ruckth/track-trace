@@ -46,14 +46,9 @@ export function AttachmentFilename({ item, ticketTitle, position, onRename, disa
 
   return (
     <Popover open={draft !== null && !disabled} onOpenChange={setOpen}>
-      {/* The name is the rename button, so a long name keeps the width a separate icon would take. */}
-      <PopoverTrigger
-        render={<Button type="button" variant="ghost" size="sm" wrap aria-label={renameLabel} hint={renameLabel}
-          className="justify-start px-1.5 py-1" />}
-        disabled={disabled}
-      >
-        <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{name}</span>
-        <Pencil aria-hidden="true" className="!size-3.5 text-muted-foreground" />
+      {/* The title of the window is the name already. */}
+      <PopoverTrigger render={<Button type="button" variant="ghost" size="icon" aria-label={renameLabel} hint={renameLabel} />} disabled={disabled}>
+        <Pencil aria-hidden="true" />
       </PopoverTrigger>
       <PopoverContent align="start" aria-label={renameLabel} initialFocus={inputRef} className="w-80 gap-2">
         <Field label={t("attachmentName")} error={invalid && <span role="alert">{t("invalidAttachmentName")}</span>}>

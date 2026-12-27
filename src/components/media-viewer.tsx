@@ -83,6 +83,8 @@ export const MediaViewer = forwardRef<
     allowDeleteRecovery?: boolean;
     onMediaChange?: (index: number) => void;
     renderImageAction?: (index: number) => ReactNode;
+    /** Beside the small pictures, for what changes their order. */
+    renderStripAction?: (index: number) => ReactNode;
     onQuoteMedia?: (index: number) => void;
     onQuoteAnnotation?: (annotation: Annotation) => void;
     onCreateAnnotation: (input: AnnotationDraftInput) => Promise<void>;
@@ -101,6 +103,7 @@ export const MediaViewer = forwardRef<
     allowDeleteRecovery = full || !workspace,
     onMediaChange,
     renderImageAction,
+    renderStripAction,
     onQuoteMedia,
     onQuoteAnnotation,
     onCreateAnnotation,
@@ -592,7 +595,7 @@ export const MediaViewer = forwardRef<
   const toolbar = (
     <div className={cn("flex shrink-0 flex-wrap items-center gap-1.5", !full && "justify-end")}>
       {full ? status && <p className="basis-full text-sm leading-5 text-muted-foreground">{status}</p> : (
-        <p className="mr-auto text-sm leading-5 text-muted-foreground">
+        <p className={cn("mr-auto text-sm leading-5 text-muted-foreground", status && "flex-1 basis-40")}>
           {status ?? (
             <span className={workspace ? "max-sm:sr-only" : undefined}>
               {selectedIndex + 1} / {media.length}
@@ -720,15 +723,18 @@ export const MediaViewer = forwardRef<
 
   const below = (
     <>
-      <MediaViewerThumbnails
-        media={media}
-        selectedIndex={selectedIndex}
-        locked={mediaLocked}
-        workspace={workspace}
-        full={full}
-        setApi={setThumbApi}
-        onSelect={showMedia}
-      />
+      {media.length > 1 && <div className={cn("flex shrink-0 items-center gap-2", mediaLocked && "hidden")}>
+        <MediaViewerThumbnails
+          media={media}
+          selectedIndex={selectedIndex}
+          locked={mediaLocked}
+          workspace={workspace}
+          full={full}
+          setApi={setThumbApi}
+          onSelect={showMedia}
+        />
+        {!readOnly && renderStripAction?.(selectedIndex)}
+      </div>}
 
       {noteUnavailableWhileEditing && (
         <div

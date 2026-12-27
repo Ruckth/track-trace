@@ -26,10 +26,9 @@ export function MediaViewerThumbnails({
   onSelect: (index: number) => void;
 }) {
   const { t } = useI18n();
-  if (media.length <= 1) return null;
   return (
     <Carousel
-      className={cn("shrink-0", locked && "hidden")}
+      className="min-w-0 flex-1"
       setApi={setApi}
       inertOffscreenSlides
       opts={OPTIONS}

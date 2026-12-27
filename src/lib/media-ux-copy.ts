@@ -17,6 +17,8 @@ export type MediaCopy = {
   /** Said after a photo moved. */
   placeOf: (place: number, all: number) => string;
   orderHint: string;
+  /** On the first of several photos. */
+  first: string;
   pasteFromClipboard: string;
   pasteNoMedia: string;
   pasteUnavailable: string;
@@ -65,7 +67,7 @@ const copyByLanguage: Record<Language, MediaCopy> = {
     videoSlots: (used, limit, remaining) => `Videos ${used}/${limit} · ${remaining} left`,
     makeFirst: "Make first",
     placeOf: (place, all) => `Place ${place} of ${all}`,
-    orderHint: "Drag to change the order",
+    orderHint: "Hold and drag to change the order.", first: "First",
     pasteFromClipboard: "Paste file",
     pasteNoMedia: "No photo or video found on the clipboard.",
     pasteUnavailable: "Unable to read from the clipboard.",
@@ -114,7 +116,7 @@ const copyByLanguage: Record<Language, MediaCopy> = {
     videoSlots: (used, limit, remaining) => `วิดีโอ ${used}/${limit} · เหลือ ${remaining}`,
     makeFirst: "ย้ายไปแรกสุด",
     placeOf: (place, all) => `ลำดับที่ ${place} จาก ${all}`,
-    orderHint: "ลากเพื่อเปลี่ยนลำดับ",
+    orderHint: "กดค้างแล้วลากเพื่อเปลี่ยนลำดับ", first: "แรก",
     pasteFromClipboard: "วางไฟล์",
     pasteNoMedia: "ไม่พบรูปหรือวิดีโอในคลิปบอร์ด",
     pasteUnavailable: "ไม่สามารถอ่านข้อมูลจากคลิปบอร์ดได้",

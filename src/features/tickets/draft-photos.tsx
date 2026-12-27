@@ -83,6 +83,7 @@ export function DraftPhotos({ owner, openId, onClose, disabled = false, full = f
   const title = !shown ? t("annotateMedia") : madeHere ? t(shown.isVideo ? "attachmentVideo" : "attachmentPhoto", { number: index + 1 }) : attachmentName(shown);
 
   return <Dialog open={open} onOpenChange={next => { if (!next) leaveViewer(); }} title={title} mobileWorkspace returnFocus={returnFocus}
+    actions={ticketTitle !== undefined && shown && !disabled && <AttachmentFilename key={shown.id} item={shown} ticketTitle={ticketTitle} position={index + 1} onRename={owner.renameAttachment} disabled={disabled} />}
     {...full ? { placement: "fullscreen" as const, fill: true, initialFocus: () => document.querySelector<HTMLElement>("[data-photo-stage]") } : { description: t("annotateDescription"), mobileFullScreen: true }}>
     {open && <div {...full ? { "data-room": "", className: "flex min-h-0 flex-1 flex-col" } : { className: "contents" }}>
       <MediaViewer ref={viewer} key={openId} media={media} annotations={notes} initialIndex={start} disabled={disabled} full={full} workspace allowDeleteRecovery={false} onMediaChange={setIndex}
@@ -90,12 +91,14 @@ export function DraftPhotos({ owner, openId, onClose, disabled = false, full = f
           const item = items[at];
           return item && !disabled && <>
             {canMarkupImage(item.file) && <Button type="button" variant="outline" onClick={() => setEditing(item)}><Brush aria-hidden />{t("editDraftImage")}</Button>}
-            {at > 0 && <Button type="button" variant="outline" onClick={() => {
-              flushSync(() => owner.reorder([item, ...items.filter(other => other !== item)]));
-              viewer.current?.focusMedia(0);
-            }}>{copy.makeFirst}</Button>}
-            {ticketTitle !== undefined && <AttachmentFilename item={item} ticketTitle={ticketTitle} position={at + 1} onRename={owner.renameAttachment} disabled={disabled} />}
           </>;
+        }}
+        renderStripAction={at => {
+          const item = items[at];
+          return item && !disabled && at > 0 && <Button type="button" variant="outline" onClick={() => {
+            flushSync(() => owner.reorder([item, ...items.filter(other => other !== item)]));
+            viewer.current?.focusMedia(0);
+          }}>{copy.makeFirst}</Button>;
         }}
         // The viewer says itself that a note is saved. A draft that is being sent keeps the words open with an error.
         onCreateAnnotation={async input => { if (!await owner.addAnnotation(input)) throw new Error("DRAFT_LOCKED"); }}

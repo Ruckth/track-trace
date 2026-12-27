@@ -11,12 +11,14 @@ import type { PendingMedia } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** Photos and videos that are not sent yet, in their order. Drag one, or press Alt with an arrow key, to move it. */
-export function PhotoTray({ items, notes = {}, wrap = false, disabled = false, onOpen, onRemove, onReorder }: {
+export function PhotoTray({ items, notes = {}, wrap = false, firstCounts = false, disabled = false, onOpen, onRemove, onReorder }: {
   items: PendingMedia[];
   /** How many notes are on a file, by its id. */
   notes?: Record<string, number>;
   /** More lines instead of one that scrolls sideways. */
   wrap?: boolean;
+  /** The first photo stands for the issue in the list, so it says that it is the first. */
+  firstCounts?: boolean;
   disabled?: boolean;
   onOpen: (item: PendingMedia) => void; onRemove: (item: PendingMedia) => void; onReorder: (items: PendingMedia[]) => void;
 }) {
@@ -69,11 +71,15 @@ export function PhotoTray({ items, notes = {}, wrap = false, disabled = false, o
             className={cn("block touch-manipulation select-none rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 [-webkit-touch-callout:none]", items.length > 1 && "computer:cursor-grab")}>
             <PendingPicture item={item} className="size-[4.5rem]" />
           </SortableItemHandle>
+          {firstCounts && index === 0 && items.length > 1 && <span className="pointer-events-none absolute start-[3px] top-[3px] inline-flex min-h-5 items-center rounded-full bg-background px-1.5 text-xs font-semibold">{copy.first}</span>}
           {count > 0 && <span className="pointer-events-none absolute bottom-[3px] end-[3px] inline-flex min-h-5 items-center gap-1 rounded-full bg-background px-1.5 text-xs font-semibold tabular-nums">
             <MapPin aria-hidden className="size-3" /><span aria-hidden>{count}</span><span className="sr-only">{copy.noteCount(count)}</span>
           </span>}
-          <Button type="button" variant="outline" size="icon-sm" disabled={disabled} aria-label={t("removeFile", { name })} className="absolute -end-2 -top-2 bg-background"
-            onMouseDown={event => event.preventDefault()} onClick={() => count > 0 ? setAsked(item) : remove(item)}><X aria-hidden /></Button>
+          {/* Drawn small on the corner, so the photo stays in sight. The button around it is for the finger. */}
+          <Button type="button" variant="ghost" size="icon-sm" disabled={disabled} aria-label={t("removeFile", { name })} className="group/remove absolute end-1 top-1 -translate-y-1/2 translate-x-1/2 hover:bg-transparent active:bg-transparent"
+            onMouseDown={event => event.preventDefault()} onClick={() => count > 0 ? setAsked(item) : remove(item)}>
+            <span aria-hidden className="grid size-[1.375rem] place-items-center rounded-full bg-background group-hover/remove:bg-muted"><X className="!size-3.5" /></span>
+          </Button>
         </SortableItem>;
       })}
     </Sortable>

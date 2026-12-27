@@ -2443,7 +2443,7 @@ test("staff: the real sample page publishes, renders every screenshot and opens 
 });
 
 for (const role of ["staff", "customer"] as const) {
-  test(`${role}: the filename button renames the attachment`, async () => {
+  test(`${role}: the pencil renames the attachment, whose name is the title`, async () => {
     const device = role === "customer" ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : {};
     const { context, page, title, errors, uploads } = await openWith(await browsers.get(), role, "en", undefined, device);
     const button = (name: string) => page.getByRole("button", { name, exact: true });
@@ -2452,8 +2452,8 @@ for (const role of ["staff", "customer"] as const) {
       await files(page, "checkout.png");
       await button(copy("en", "openMedia", { name: "checkout.png" })).click();
       const rename = button("Rename checkout.png");
-      assert.equal(await rename.textContent(), "checkout.png");
-      assert.equal(await rename.locator("svg.lucide-pencil").count(), 1);
+      const titled = (name: string) => page.getByRole("dialog").getByRole("heading", { name, exact: true }).waitFor();
+      await titled("checkout.png");
       assert.equal(await button("Use suggestion").count(), 0);
       await rename.click();
       const field = page.getByRole("textbox", { name: "File name", exact: true });
@@ -2461,7 +2461,7 @@ for (const role of ["staff", "customer"] as const) {
       await page.waitForFunction(input => (input as HTMLInputElement).value === "Payment screen freezes - Photo 1", await field.elementHandle());
       await field.fill("Checkout error.png");
       await field.press("Enter");
-      await button("Rename Checkout error.png").waitFor();
+      await titled("Checkout error.png");
       await button("Rename Checkout error.png").click();
       await button("Restore original").click();
       await rename.waitFor();
