@@ -201,6 +201,32 @@ test("an answer of 202 to the video itself is waited out too", async () => {
   expect(line.getVideo).toHaveBeenCalledTimes(2);
 });
 
+test("a video LINE does not hand out this time is asked for again", async () => {
+  const f = await setup();
+  line.getVideo.mockRejectedValueOnce(new Error("LINE_CONTENT_UNAVAILABLE"));
+  await opened(f);
+  await f.wait(MINUTE);
+  await f.wait();
+  expect(await f.kinds()).toEqual(["video/mp4"]);
+  expect((await f.opened()).filesMissed).toBeUndefined();
+  expect(f.short()).toEqual([]);
+  expect(line.getVideo).toHaveBeenCalledTimes(2);
+});
+
+test("a video LINE never hands out is given up after ten minutes, and said once", async () => {
+  const f = await setup();
+  line.getVideo.mockRejectedValue(new Error("LINE_CONTENT_UNAVAILABLE"));
+  await opened(f);
+  await f.long();
+  expect(await f.opened()).toMatchObject({ media: [], filesMissed: 1 });
+  expect(f.short()).toHaveLength(1);
+  expect(await f.copies()).toEqual([]);
+  const asked = line.getVideo.mock.calls.length;
+  expect(asked).toBeLessThan(25);
+  await f.long();
+  expect(line.getVideo).toHaveBeenCalledTimes(asked);
+});
+
 test("a video that is never ready is given up after ten minutes, and said once", async () => {
   const f = await setup();
   line.preparation.mockImplementation(async () => "processing");

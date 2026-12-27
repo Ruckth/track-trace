@@ -56,8 +56,8 @@ async function carry(ctx: ActionCtx, line: Line, copyId: Id<"lineFileCopies">, m
 
 /**
  * Takes photos and videos from LINE and puts them on their Ticket. One that fails is left out by itself.
- * One file is held at a time. A video that LINE is still preparing is asked for again later, so it holds
- * back nothing; `giveUp` ends the asking.
+ * One file is held at a time. A video that LINE is still preparing, or did not hand out this time, is asked
+ * for again later, so it holds back nothing; `giveUp` ends the asking.
  */
 export const copy = internalJobAction({
   name: "line_file_actions:copy", args: { copyId: v.id("lineFileCopies") },
@@ -77,10 +77,12 @@ export const copy = internalJobAction({
         if (!await ctx.runMutation(internal.line_files.still, { copyId, messageId })) continue;
         const state = await line.preparation(messageId);
         if (state === "processing") preparing = true;
-        else if (state === "failed") throw new Error("LINE_CONTENT_UNAVAILABLE");
+        else if (state === "failed") throw new Error("LINE_CONTENT_EXPIRED");
         else await carry(ctx, line, copyId, messageId, await video(line, messageId, index + 1));
       } catch (error) {
-        if (error instanceof Error && error.message === "LINE_CONTENT_PREPARING") preparing = true;
+        const code = error instanceof Error ? error.message : "";
+        // A long download breaks off more easily than a photo, and there is time to ask again.
+        if (code === "LINE_CONTENT_PREPARING" || (type === "video" && code === "LINE_CONTENT_UNAVAILABLE")) preparing = true;
         else await ctx.runMutation(internal.line_files.miss, { copyId, messageId });
       }
     }
