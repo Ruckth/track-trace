@@ -18,7 +18,7 @@ import { focusIsFree } from "@/lib/focus";
 import { useI18n } from "@/lib/i18n";
 import type { ProjectSummary } from "@/lib/types";
 import { BotMode } from "./bot-mode";
-import { useCaptureSettings, useLineActions, useLineAiSettings, useLineBots, useLineChats, type LineBot, type LineChat } from "./adapters/convex";
+import { useCaptureSettings, useLineActions, useLineAiSettings, useLineBots, useLineChats, useLinePeople, useSetTeam, type LineBot, type LineChat } from "./adapters/convex";
 import { ChatCaptureSwitch, LineCapture } from "./line-capture";
 import { LineAiReviews, LineAiSetup, providerNames } from "./line-assistant";
 import { LineNotices } from "./line-notices";
@@ -111,9 +111,27 @@ function ChatSettings({ chat, bot, close }: { chat: LineChat; bot: LineBot; clos
         {members?.map(member => <option key={member.customerId} value={member.customerId}>{member.displayName ?? member.username}</option>)}
       </Select></Field>
       {bot.talks && <NewsChoice kind={chat.kind} owned={!!owner} checked={news} onChange={setNews} />}
+      <LinePeople chatId={chat._id} />
       <DialogFooter onCancel={close} busy={busy}><Button type="submit" busy={busy} disabled={!members}>{copy.save}</Button></DialogFooter>
     </form>
   </Dialog>;
+}
+
+/** A colleague writes in many customers' chats. Marked once, they are Team in all of this bot's, at once. */
+function LinePeople({ chatId }: { chatId: LineChat["_id"] }) {
+  const copy = useLineCopy();
+  const people = useLinePeople(chatId);
+  const setTeam = useSetTeam();
+  const { busy, run } = useTask();
+  if (!people?.length) return null;
+  return <Section as="section" aria-label={copy.people}>
+    <h3 className="text-sm font-medium">{copy.people}</h3>
+    <Rows className="max-h-56 overflow-y-auto border-b-0">{people.map(({ personId, name, team }) => <li key={personId} className="flex items-center justify-between gap-3 py-1.5 text-sm">
+      <span className="min-w-0 [overflow-wrap:anywhere]">{name || "LINE"}</span>
+      <Button type="button" size="sm" variant={team ? "default" : "outline"} aria-pressed={team} aria-label={copy.teamNamed(name || "LINE")} disabled={busy}
+        onClick={() => run(() => setTeam({ personId, team: !team }))}>{copy.team}</Button>
+    </li>)}</Rows>
+  </Section>;
 }
 
 const month = new Intl.DateTimeFormat("en", { timeZone: "Asia/Bangkok", year: "numeric", month: "numeric" });

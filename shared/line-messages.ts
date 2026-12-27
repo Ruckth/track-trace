@@ -80,7 +80,10 @@ const enReport = {
   reportReady: (month: string) => `Your ${month} report is ready`,
   reportNumbers: (fixed: number, open: number, usual: string) => `Fixed: ${fixed}\nOpen at month end: ${open}\nUsual fix time: ${usual}`,
 };
+/** What a person marked as Team reads when they tap. */
+const enTeam = { forCustomer: "This one is for the customer." };
 const en = {
+  ...enTeam,
   ...enAnswers,
   ...enPlanned,
   ...enStory,
@@ -150,7 +153,9 @@ const thReport: typeof enReport = {
   reportReady: month => `สรุปประจำเดือน${month}พร้อมแล้ว`,
   reportNumbers: (fixed, open, usual) => `แก้ไขแล้ว: ${fixed} เรื่อง\nค้างเมื่อสิ้นเดือน: ${open} เรื่อง\nเวลาแก้โดยทั่วไป: ${usual}`,
 };
+const thTeam: typeof enTeam = { forCustomer: "ปุ่มนี้ให้ลูกค้าเป็นคนกด" };
 const th: typeof en = {
+  ...thTeam,
   ...thAnswers,
   ...thPlanned,
   ...thStory,

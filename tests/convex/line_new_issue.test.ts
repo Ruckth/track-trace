@@ -151,6 +151,21 @@ test("a photo sent with a reply the bot saves goes on that issue", async () => {
   expect((await f.ticket(ticketId)).media).toHaveLength(1);
 });
 
+test("a photo a person marked as Team sends with a reply is the team's", async () => {
+  const f = await setup();
+  const ticketId = await f.create("Printer stopped");
+  await photoReply(f, ticketId, async () => {
+    await f.words("status");
+    const [person] = await f.t.query(api.line.listPeople, { token: TOKEN.owner, chatId: f.chatId });
+    await f.t.mutation(api.line.setTeam, { token: TOKEN.owner, personId: person.personId, team: true });
+  });
+  expect((await f.ticket(ticketId)).media).toHaveLength(1);
+  const events = await f.t.run(({ db }) => db.query("ticketEvents").collect());
+  const attached = events.find(event => event.action === "media_attached")!;
+  expect(attached.actorRole).toBe("staff");
+  expect(attached.actorStaffId).toBeUndefined();
+});
+
 test("a photo sent with words for a closed issue waits for the yes that reopens it", async () => {
   const f = await setup();
   const ticketId = await f.create("Printer stopped");

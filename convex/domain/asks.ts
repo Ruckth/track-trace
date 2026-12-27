@@ -19,7 +19,7 @@ import { askQuestions, openAskSummaries, ticketAsks } from "./ask_hooks";
 import { priceAccepted } from "../../shared/page-questions";
 import { dropUnreadAskAlerts, dropUnreadUpdate, recordCustomerAlert, unreadAskAlerts } from "./inbox";
 import { queueLineNews } from "./line_news";
-import { lineNameReader } from "./line_people";
+import { lineWriterReader } from "./line_people";
 import { notifyStaffReply, undoStaffReply } from "./staff_inbox";
 import { readableTicket } from "./operations";
 import { findUsableProject } from "./projects";
@@ -592,12 +592,15 @@ function publicAsk(ask: Ask, role: Caller["role"]) {
   };
 }
 
-type AskContent = { questions?: AskQuestion[]; answers?: AskAnswer[]; lineName?: string };
+type AskContent = { questions?: AskQuestion[]; answers?: AskAnswer[]; lineName?: string; lineTeam?: true };
 /** Staff see who answered in the LINE chat. */
 async function askContent(ctx: QueryCtx, ask: Ask, role: Actor<Id<"customers">>["role"]): Promise<AskContent> {
   const row = ask.state === "answered" ? await answersRow(ctx, ask._id) : null;
-  const lineName = row && role === "staff" ? await lineNameReader(ctx)(row.sessionId) : undefined;
-  return { questions: await askQuestions(ctx, ask._id), ...(row ? { answers: row.answers } : {}), ...(lineName === undefined ? {} : { lineName }) };
+  const line = row && role === "staff" ? await lineWriterReader(ctx)(row.sessionId) : undefined;
+  return {
+    questions: await askQuestions(ctx, ask._id), ...(row ? { answers: row.answers } : {}),
+    ...(line ? { lineName: line.lineName, ...(line.lineTeam ? { lineTeam: line.lineTeam } : {}) } : {}),
+  };
 }
 
 export const forTicket = queryOperation({

@@ -10,6 +10,7 @@ import { lineTalkEnabled } from "./domain/line_news";
 import { readPageFile } from "./domain/page_files";
 import { checkWords, heldBack, sendAnswer } from "./domain/line_ready";
 import { answerPage } from "./domain/line_ready_page";
+import { isTeam } from "./domain/line_people";
 import { notifyProjectNudge } from "./domain/staff_inbox";
 import { internalJobMutation, lineStaffAction, staffMutation, staffQuery } from "./functions";
 import { ANSWER_LIMITS, answerFromPage, wordingIn, type AnswerLanguages, type AnswerWording } from "../shared/line-answers";
@@ -90,6 +91,7 @@ export const question = staffQuery({
         };
     return {
       ...base, text: row.text ?? "", locale, ...(person?.name ? { asker: person.name } : {}),
+      ...(await isTeam(ctx, chat.botId, person?.botDigest) ? { askerTeam: true as const } : {}),
       ...(chat.kind === "user" ? { person: true as const } : {}),
       ...(ticket ? { issue: { ticketId: ticket._id, ...issueOf(ticket) } } : {}),
       ...(ready ? { answer: ready } : {}), ...(held.why ? { held: held.why } : {}),

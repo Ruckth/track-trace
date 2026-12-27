@@ -4,6 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { agreementsOf, agreementView, currentAgreement } from "./domain/agreements";
 import { lineTalkEnabled, queueLineNews } from "./domain/line_news";
+import { lineWriterReader } from "./domain/line_people";
 import { readableTicket } from "./domain/operations";
 import { actorQuery, staffMutation } from "./functions";
 
@@ -18,7 +19,15 @@ export const forTicket = actorQuery({
     // The customer reads what holds now; staff also what came before.
     const current = await currentAgreement(ctx, ticketId);
     const rows = ctx.actor.role === "staff" ? await agreementsOf(ctx, ticketId).take(SHOWN) : current ? [current] : [];
-    return { current: current?._id ?? null, rows: await Promise.all(rows.map(row => agreementView(ctx, row))) };
+    // Staff also see whether who confirmed is our own team by now, or can be marked so.
+    const writer = ctx.actor.role === "staff" ? lineWriterReader(ctx) : undefined;
+    return {
+      current: current?._id ?? null,
+      rows: await Promise.all(rows.map(async row => {
+        const who = await writer?.person(row.personId);
+        return { ...await agreementView(ctx, row), lineTeam: who?.lineTeam, linePerson: who?.linePerson };
+      })),
+    };
   },
 });
 

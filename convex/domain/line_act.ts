@@ -8,7 +8,7 @@ import type { MutationCtx } from "../_generated/server";
 import type { LineChoice, LineChoiceInput, LineChoiceIssue } from "../../shared/line-choice";
 import { lineChoiceLimits } from "../../shared/line-choice";
 import { agreedPoints } from "../../shared/agreement";
-import { againMessage, agreedMessage, agreeMessage, heading, lineTexts, textMessage } from "../../shared/line-messages";
+import { againMessage, agreedMessage, agreeMessage, heading, lineStatus, lineTexts, textMessage } from "../../shared/line-messages";
 import { addDays, bangkokDay, shortDay } from "../../shared/planned-day";
 import { customerTicketState } from "../../shared/ticket-state";
 import { agreementView, currentAgreement } from "./agreements";
@@ -16,14 +16,14 @@ import { confirmFixed } from "./asks";
 import { lastClose } from "./closings";
 import { issueOf, queueDelivery, statusEvent } from "./line_compose";
 import { planFiles, sentWith } from "./line_files";
-import { lineSession } from "./line_people";
+import { lineSession, teamSender } from "./line_people";
 import { askedQuestions, askTeam } from "./line_ready";
 import { sentAbout } from "./line_sent";
 import { chatTickets } from "./line_story";
 import { passToStaff, understood, type Passed } from "./line_suggestions";
 import { maskTags } from "./line_ai_intake";
 import {
-  addWords, catchUp, chatOwner, hold, issueNamed, keepReply, note, openChatIssue, openInChat, repliedIssue, saidEnough, whatHappened,
+  addFromLine, catchUp, chatOwner, hold, issueNamed, keepReply, note, openChatIssue, openInChat, repliedIssue, saidEnough, whatHappened,
   whatIsOpen, whenIsItReady, type CannotOpen, type Said, type Talking,
 } from "./line_talk";
 import { openedMessage } from "./line_work";
@@ -111,29 +111,38 @@ async function onIssue(
 ): Promise<Result | Blocked | undefined> {
   const { chat, bot } = talking, texts = lineTexts[bot.locale];
   const ticket = (await issueNamed(ctx, talking, reference))?.ticket;
+  const team = await teamSender(ctx, chat, row.senderDigest);
   // It changed since the AI was asked.
-  if (!ticket || (intent === "add" && ticket.status === "done")) return undefined;
+  if (!ticket || (!team && intent === "add" && ticket.status === "done")) return undefined;
   const owner = await chatOwner(ctx, chat);
   if (!owner) return "LINE_AI_ACT_NO_OWNER";
   if (ticket.ownerCustomerId !== owner._id) return "LINE_AI_ACT_PERSON";
+  const limited = await saidEnough(ctx, chat);
+  if (team) {
+    // The team's words never close, confirm or ask anything: they are added, or the status is said.
+    if (ticket.status === "done") {
+      if (!limited) await say(ctx, talking, row, note(ticket, texts[lineStatus(ticket.status)]));
+      return { did: "answered" };
+    }
+  }
   // "It works" was said of the Ticket as it was when the AI was asked, as with a tap on an old button.
-  if (intent === "works" && ((await statusEvent(ctx, ticket._id))?._creationTime ?? 0) >= row.askedAt!) return "LINE_AI_ACT_PERSON";
+  if (!team && intent === "works" && ((await statusEvent(ctx, ticket._id))?._creationTime ?? 0) >= row.askedAt!) return "LINE_AI_ACT_PERSON";
   // Closed without asking: there is no fix to confirm.
   if (ticket.status === "done" && ticket.customerCheck === undefined) return "LINE_AI_ACT_PERSON";
-  const limited = await saidEnough(ctx, chat);
-  const { person, as } = await writer(ctx, chat, owner, row);
-  let did: Result["did"] = "added", text = texts.added;
+  let did: Result["did"] = "added", text = texts.added, personId: Id<"linePeople">;
   if (ticket.status !== "done") {
-    await addWords(as, ticket._id, row.text, `line-ai:${row._id}`);
-    const sent = sentWith(row);
-    if (await planFiles(ctx, talking, ticket._id, sent, { sessionId: as.session._id, customerId: owner._id })) text = `${text} ${texts.fileLeftOut}`;
+    const added = await addFromLine(ctx, ticket._id, { chat, owner, digest: row.senderDigest, body: row.text, requestId: `line-ai:${row._id}` });
+    personId = added.personId;
+    if (await planFiles(ctx, talking, ticket._id, sentWith(row), added.by)) text = `${text} ${texts.fileLeftOut}`;
   } else {
+    const { person, as } = await writer(ctx, chat, owner, row);
+    personId = person._id;
     did = "confirmed";
     text = texts.thanks;
     if (ticket.customerCheck === "asked") await confirmFixed.handler(as, { ticketId: ticket._id, fixed: true, expectedVersion: ticket.version });
   }
   if (!limited) await say(ctx, talking, row, note(ticket, text));
-  return { did, personId: person._id };
+  return { did, personId };
 }
 
 /**
@@ -151,6 +160,8 @@ async function askSame(ctx: MutationCtx, talking: Talking, row: Intake, choice: 
   const owner = await chatOwner(ctx, chat);
   if (!owner) return "LINE_AI_ACT_NO_OWNER";
   if (ticket.ownerCustomerId !== owner._id) return "LINE_AI_ACT_PERSON";
+  // Whether it is the same is the customer's to say, so the team's words go to a person.
+  if (await teamSender(ctx, chat, row.senderDigest)) return "LINE_AI_ACT_PERSON";
   // What cannot be asked goes to a person.
   if (await saidEnough(ctx, chat)) return undefined;
   const { person } = await writer(ctx, chat, owner, row);
@@ -214,7 +225,7 @@ async function carryOut(ctx: MutationCtx, talking: Talking, row: Intake, choice:
   if (intent !== "when" && intent !== "status" && intent !== "story") return undefined;
   // Past the answer limit a question goes to a person, so its words are not lost.
   if (await saidEnough(ctx, chat)) return undefined;
-  const said = intent === "when" ? await whenIsItReady(ctx, talking, ref ?? "")
+  const said = intent === "when" ? await whenIsItReady(ctx, talking, ref ?? "", await teamSender(ctx, chat, row.senderDigest))
     : intent === "status" ? await whatIsOpen(ctx, talking)
     : ref ? await whatHappened(ctx, talking, ref)
     : await catchUp(ctx, talking, period!);
@@ -233,12 +244,12 @@ export async function asReply(ctx: MutationCtx, talking: Talking, row: Intake): 
   const ticket = repliedIssue(about, row.text), owner = ticket && await chatOwner(ctx, talking.chat);
   if (!ticket || !owner || ticket.ownerCustomerId !== owner._id) return undefined;
   // A closed one is opened only on a yes, which is not asked for past the answer limit.
-  if (ticket.status === "done" && await saidEnough(ctx, talking.chat)) return undefined;
+  if (ticket.status === "done" && !await teamSender(ctx, talking.chat, row.senderDigest) && await saidEnough(ctx, talking.chat)) return undefined;
   const { personId, saved } = await keepReply(ctx, talking, ticket, owner, {
     words: row.text, messageId: row.messageId, senderDigest: row.senderDigest, requestId: `line-ai:${row._id}`, files: row.files, turnedAway: row.turnedAway,
     answers: { replyToken: row.replyToken, receivedAt: row.createdAt },
   });
-  return saved && { did: saved === "asked" ? "asked" : "kept", personId };
+  return saved && { did: saved === "asked" ? "asked" : saved === "told" ? "answered" : "kept", personId };
 }
 
 /** The message is dealt with: its words and files are erased, and what was done stays, without them. */

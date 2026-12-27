@@ -16,6 +16,7 @@ import { ticketStatus } from "../schema";
 import { closingValidator } from "../closing_schema";
 import { CLOSING_RULE, cleanClosing, sameClosing } from "../../shared/ticket-closing";
 import { agreementView, currentAgreement } from "./agreements";
+import { lineWriterReader } from "./line_people";
 import { currentClosing, lastClose } from "./closings";
 import { groupLanguage } from "./line_news";
 import { messageSentBy, recentMessages, sendMessage } from "./conversation";
@@ -298,6 +299,7 @@ export const read = queryOperation({
       const lastTime = doc.cameBack && doc.status !== "done" ? (await lastClose(ctx, doc._id))?.lines : undefined;
       const agreed = doc.agreed ? await currentAgreement(ctx, doc._id) : null;
       const agreement = agreed ? await agreementView(ctx, agreed) : undefined;
+      const confirmedByTeam = agreed ? (await lineWriterReader(ctx).person(agreed.personId)).lineTeam : undefined;
       const [row, thread, pages, events, closing, language] = await Promise.all([
         toRow(doc), recentMessages(ctx, doc, messageLimit), listTicketPages.handler(ctx, { id: doc._id }),
         historyLimit ? ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", doc._id)).order("desc").take(historyLimit) : [],
@@ -313,7 +315,7 @@ export const read = queryOperation({
         ...(closing ? { closing } : {}),
         ...(doc.cameBack ? { again: doc.cameBack } : {}),
         ...(lastTime ? { lastTime } : {}),
-        ...(agreement ? { agreement: { by: agreement.by, at: agreement.at, points: agreement.points } } : {}),
+        ...(agreement ? { agreement: { by: agreement.by, at: agreement.at, points: agreement.points, ...(confirmedByTeam ? { byTeam: confirmedByTeam } : {}) } } : {}),
         /** What the Ticket's LINE group reads in, for whoever writes to it. */
         ...(language ? { groupLanguage: language } : {}),
         files: media.map(({ name, type, size, url }) => ({ name, type, size, url: fullAddress(url) })),

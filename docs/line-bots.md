@@ -74,6 +74,24 @@ From 1 February 2027, reply tokens in Thailand need a registration through a LIN
 
 To try it locally, set `LINE_TALK_ENABLED` to `true` with `pnpm convex:local env set`, approve the fixture chat, and connect a Ticket with `pnpm convex:local run line_local:link '{"ticketId":"..."}'`. The fixture bot takes every message without sending it. `tests/convex/line_talk.test.ts` plays whole conversations.
 
+## Our team in a group
+
+Everybody in a group is taken for the customer until staff mark them. On a Ticket, **Our team** sits by the newest line of **LINE · name** from each person (with Undo); the chat's settings on the LINE page list up to 30 people who wrote to the bot there, newest first, with a **Team** button to switch on and off. Only staff who may approve chats in the Project set it (`line.setTeam`), and `lineTeam` keeps who did and when.
+
+The mark is for the person and the bot, so it holds in every chat of that bot and none of another. It is found by a digest of bot and person, computed in the webhook; the LINE user ID is not stored in the clear. Somebody who last wrote before this existed is listed once they write again.
+
+| Somebody who is Team | What happens |
+| --- | --- |
+| Replies to the bot about an open issue | A message **from the team**: the customer reads it in the app and gets the usual alert. It is not sent to the group again, does not set **Waiting for customer**, answers no question and confirms no fix. The quiet reminder counts it as the team writing |
+| The same on a closed issue | Nothing is saved or asked. The bot says the status |
+| Taps a customer's button | Nothing changes and the button stays. The bot says it is for the customer, within the answer limit |
+| Tags the bot with a new problem | A Ticket as for anybody; **History** shows **LINE · name · Team** |
+| Asks status, when, the week, what happened | As for anybody. “When” reminds nobody |
+| Writes what was agreed | Asked as for anybody; only a tap by somebody who is not Team counts |
+| Sends photos with words | They go where the words go |
+
+The mark as it stands when the work is done counts. Setting or taking it back moves no saved message to the other side; only the label changes. A problem that came back, written by Team without replying to that issue, goes to staff as a suggestion. To try it without LINE: `pnpm convex:local run line_local:wrote '{"ticketId":"...","name":"Boy","words":"..."}'`. `tests/convex/line_team.test.ts` plays whole conversations.
+
 ## Days and reminders
 
 Staff set the day under the Ticket’s title (**Set a day**) or with `./ticket update POS-7 --ready 2027-01-14`. It is a day in Bangkok, from today to a year ahead, kept in `tickets.plannedFor` with its history and Undo. The customer sees it on the issue. Everything here except the chat messages works without LINE.

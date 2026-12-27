@@ -64,7 +64,7 @@ function detail(ticket: Ticket, descriptionChars: number) {
   if (ticket.closing) lines.push("Resolved with (the customer reads this):", ...fix(ticket.closing));
   if (ticket.lastTime) lines.push("Resolved with last time:", ...fix(ticket.lastTime));
   const { agreement } = ticket;
-  if (agreement) lines.push(`Agreed in LINE, confirmed ${stamp(agreement.at)}${agreement.by ? ` by ${oneLine(agreement.by)}` : ""}:`,
+  if (agreement) lines.push(`Agreed in LINE, confirmed ${stamp(agreement.at)}${agreement.by ? ` by ${oneLine(agreement.by)}${agreement.byTeam ? " · Team" : ""}` : ""}:`,
     ...agreement.points.map(point => `  - ${oneLine(point.text)}${point.wish ? " (customer's wish)" : ""}`));
   if (ticket.groupLanguage) lines.push(`Their LINE group reads ${ticket.groupLanguage === "th" ? "Thai (th)" : "English (en)"}: write what goes to the customer in that language.`);
   if (ticket.files.length) lines.push(`Files (${ticket.files.length}):`, ...ticket.files.map(file => `  ${oneLine(file.name)}, ${file.type}, ${size(file.size)}, ${file.url}`));
@@ -73,7 +73,9 @@ function detail(ticket: Ticket, descriptionChars: number) {
   if (ticket.messages.length) {
     lines.push(`Messages (latest ${ticket.messages.length}${ticket.moreMessages ? "; --messages 30 for more" : ""}, oldest first):`);
     for (const message of ticket.messages) {
-      const extra = [message.asked ? "asked for a reply" : "", message.files ? `${message.files} files` : "", message.link ?? ""].filter(Boolean).join(", ");
+      // Who wrote it in the LINE group; a colleague marked as Team is the team there too.
+      const line = message.lineName === undefined ? "" : ["LINE", oneLine(message.lineName), message.lineTeam ? "Team" : ""].filter(Boolean).join(" · ");
+      const extra = [line, message.asked ? "asked for a reply" : "", message.files ? `${message.files} files` : "", message.link ?? ""].filter(Boolean).join(", ");
       lines.push(`  [${stamp(message.at)} ${message.role}${extra ? `, ${extra}` : ""}]`, ...(message.body ? [indented(indented(message.body))] : []));
     }
   } else if (!ticket.canReply && !ticket.archived) lines.push("No customer is linked, so this Ticket takes no replies.");

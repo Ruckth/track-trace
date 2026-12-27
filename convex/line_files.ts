@@ -60,7 +60,9 @@ export const attach = internalJobMutation({
     validateFiles(media);
     await applyTicketChange(ctx, {
       doc: ticket, expectedVersion: ticket.version, changes: { media }, action: "media_attached",
-      author: { sessionId: copy.sessionId, actorRole: "customer", actorCustomerId: copy.customerId, createdVia: "line" }, now: Date.now(),
+      // Sent by our own team, the photo is the team's in the history, with no staff account on it.
+      author: { sessionId: copy.sessionId, createdVia: "line",
+        ...(copy.team ? { actorRole: "staff" as const } : { actorRole: "customer" as const, actorCustomerId: copy.customerId }) }, now: Date.now(),
     });
     await attachIntentAssets(ctx, intent, ticket._id);
     await doneWith(ctx, copy, messageId, false);

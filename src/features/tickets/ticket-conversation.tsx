@@ -7,6 +7,7 @@ import { ShortTime } from "@/components/short-time";
 import { SmallPicture, VideoStill } from "@/components/small-picture";
 import { useI18n } from "@/lib/i18n";
 import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
+import { firstOfEach, lineAuthor, OurTeam } from "./line-writer";
 import type { Id } from "@convex/_generated/dataModel";
 import { formatClock, type MediaItem, type Ticket } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -64,6 +65,8 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenPage, o
   const waitingAsks = new Set(ticket.openAsks?.map(ask => ask.id));
   const shown = messages.results.filter(message => !message.ask || message.link || !waitingAsks.has(message.ask.id));
   const visibleIds = new Set(shown.map(message => message._id));
+  // Newest first, so the mark is offered on what each person wrote last.
+  const offersTeam = firstOfEach(shown);
   const needsReply = role === "customer" && expectsPlainAnswer(ticket);
   const hasQuestion = needsReply && ticket.latestReply?.awaitingCustomer === true;
   const question = useOpenReplyRequest(ticket._id, hasQuestion);
@@ -116,7 +119,7 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenPage, o
           onClick={() => messages.loadMore(10)}>{t("loadOlderMessages")}</Button>}
       {shown.length > 0 && <ol ref={list} className={cn("divide-y ", role === "customer" && "border-t ")}>
         {[...shown].reverse().map(message => <ThreadMessage key={message._id}
-          message={message} viewerRole={role} onOpenAsk={onOpenAsk} onReply={canQuote && !isSending(message) ? () => focusReply(message) : undefined}
+          message={message} viewerRole={role} offerTeam={offersTeam.has(message._id)} onOpenAsk={onOpenAsk} onReply={canQuote && !isSending(message) ? () => focusReply(message) : undefined}
           onJump={message.inReplyTo && visibleIds.has(message.inReplyTo) ? () => focusMessage(message.inReplyTo!) : undefined}
           onOpenMedia={onOpenMedia} onOpenPage={onOpenPage} onOpenEvidence={onOpenEvidence} />)}
       </ol>}
@@ -132,7 +135,7 @@ function ConversationThread({ ticket, role, children, onOpenMedia, onOpenPage, o
 }
 
 /** Avatar, author line and content share one grid, so text lines up under the name. */
-function Post({ label, role, at, action, children }: { label: string; role: Message["role"]; at: number; action?: ReactNode; children: ReactNode }) {
+function Post({ label, role, at, after, action, children }: { label: string; role: Message["role"]; at: number; after?: ReactNode; action?: ReactNode; children: ReactNode }) {
   return <div className="grid min-w-0 grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2 gap-y-1">
     <span aria-hidden className={cn("grid size-6 place-items-center rounded-full text-xs font-semibold",
       role === "staff" ? "bg-primary/10 text-primary" : "bg-muted text-foreground")}>{[...label][0]}</span>
@@ -140,6 +143,7 @@ function Post({ label, role, at, action, children }: { label: string; role: Mess
       <div className="flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
         <span className="text-control font-semibold text-foreground">{label}</span>
         <ShortTime at={at} clock />
+        {after && <span className="flex h-6 items-center">{after}</span>}
       </div>
       {/* A 44 px button overlaps the space around this 24 px line instead of stretching it. */}
       {action && <div className="flex h-6 shrink-0 items-center">{action}</div>}
@@ -152,8 +156,8 @@ function Post({ label, role, at, action, children }: { label: string; role: Mess
 const quoteStyle = "block w-full rounded-r-md border-l-2 border-primary/50 px-2 py-1 text-start text-xs text-muted-foreground";
 const quoteButton = "transition-colors hover:bg-primary/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-control";
 
-function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOpenPage, onOpenEvidence, onOpenAsk }: {
-  message: Message; viewerRole: Message["role"]; onReply?: () => void; onOpenAsk?: (askId: string) => void;
+function ThreadMessage({ message, viewerRole, offerTeam, onReply, onJump, onOpenMedia, onOpenPage, onOpenEvidence, onOpenAsk }: {
+  message: Message; viewerRole: Message["role"]; offerTeam?: boolean; onReply?: () => void; onOpenAsk?: (askId: string) => void;
   onJump?: () => void; onOpenPage?: Props["onOpenPage"]; onOpenMedia: (key: string) => void; onOpenEvidence: (evidence: AvailableMessageEvidence) => void;
 }) {
   const { t, formatDate, language } = useI18n();
@@ -168,7 +172,9 @@ function ThreadMessage({ message, viewerRole, onReply, onJump, onOpenMedia, onOp
   return <li data-message-id={message._id} tabIndex={-1}
     className="min-w-0 py-2 focus-visible:rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
     <Post label={message.keyName ? `${author(message.role)} · ${ticketHistoryCopy[language].key} ${message.keyName}`
-      : message.lineName !== undefined ? [author(message.role), "LINE", message.lineName].filter(Boolean).join(" · ") : author(message.role)} role={message.role} at={message._creationTime}
+      : message.lineName !== undefined ? lineAuthor(ticketHistoryCopy[language].team, author(message.role), { lineName: message.lineName, lineTeam: message.lineTeam })
+      : author(message.role)} role={message.role} at={message._creationTime}
+      after={offerTeam && message.linePerson && <OurTeam person={message.linePerson} name={message.lineName ?? ""} />}
       action={onReply && <IconButton size="sm" className="text-muted-foreground" hint={t("threadReply")} onClick={onReply}
         label={t("threadReplyTo", { name: author(message.role), date: formatDate(message._creationTime) })}>
         <Reply aria-hidden />

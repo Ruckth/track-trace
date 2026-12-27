@@ -12,6 +12,8 @@ export const lineNewIssueTables = {
     // The message they were sent with. Withdrawn, none of them goes.
     textMessageId: v.string(), files: v.array(lineAiFileRef),
     sessionId: v.id("sessionAdmissions"), customerId: v.id("customers"),
+    // Sent by a person marked as Team.
+    team: v.optional(v.boolean()),
     // The chat has been told that a file was left out.
     told: v.boolean(), createdAt: v.number(),
   }).index("by_ticket", ["ticketId"]),
