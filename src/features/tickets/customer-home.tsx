@@ -206,7 +206,7 @@ function AnsweredTurn({ answer, row, current, selected, quick, onOpen }: {
   const issue = current ?? { _id: row._id, version: answer.version, status: answer.status };
   const locked = answerState(answer, current) === "locked";
   return <div data-answered>
-    <CustomerTicketRow item={row} turn={{ kind: ask ? "yesno" : "fixed", ask, others: 0 }} selected={selected} onOpen={onOpen}
+    <CustomerTicketRow item={row} turn={{ kind: ask ? "yesno" : "fixed", ask, others: 0 }} answered selected={selected} onOpen={onOpen}
       buttons={<GivenAnswer answer={answer} locked={locked} busy={quick.busy(answer.key)}
         onAnswer={yes => ask ? quick.yesNo(issue, ask, yes, answer.row) : quick.fixed(issue, yes, answer.row)} />} />
     {!ask && !answer.yes && !locked && <NotFixedNote answer={answer} />}

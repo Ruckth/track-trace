@@ -31,7 +31,7 @@ const pictureEdge = "rounded-[.625rem] border";
  * One issue in the customer's list, whatever it waits for: a bold line, who
  * spoke last, when, and its first photo. Two buttons answer without opening it.
  */
-export function CustomerTicketRow({ item, turn, found = false, unread, unsent, note, buttons, selected = false, onOpen, onFiles }: {
+export function CustomerTicketRow({ item, turn, found = false, unread, unsent, note, buttons, answered = false, selected = false, onOpen, onFiles }: {
   item: TicketSummary;
   /** What it asks of the customer. */
   turn?: Turn;
@@ -43,6 +43,8 @@ export function CustomerTicketRow({ item, turn, found = false, unread, unsent, n
   /** Under the second line. */
   note?: ReactNode;
   buttons?: ReactNode;
+  /** Its question has an answer, so the row only opens the issue. */
+  answered?: boolean;
   selected?: boolean;
   onOpen: () => void;
   /** Files dropped on it. A finished issue takes none. */
@@ -81,7 +83,7 @@ export function CustomerTicketRow({ item, turn, found = false, unread, unsent, n
       selected && "shadow-[inset_3px_0_0_hsl(var(--primary))] forced-colors:outline forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight]")}>
     <div className="min-w-0 flex-1">
       <button type="button" data-ticket-id={item._id} aria-current={selected ? "true" : undefined} aria-describedby={`${id}-line ${id}-facts`}
-        aria-label={ask ? fill(copy.answerNamed, { x: title }) : [t("viewTicket", { ticket: reference }), item.title, status].join(", ")}
+        aria-label={ask && !answered ? fill(copy.answerNamed, { x: title }) : [t("viewTicket", { ticket: reference }), item.title, status].join(", ")}
         className={cn("-my-0.5 block min-h-6 w-full", stretchedTarget)} onClick={onOpen}>
         <span className="line-clamp-2 text-sm font-semibold leading-5">{title}</span>
       </button>

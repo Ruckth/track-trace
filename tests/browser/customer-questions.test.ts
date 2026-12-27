@@ -272,6 +272,7 @@ test("customer questions: yes or no is answered in the list and can be changed t
     // The line keeps its place and says what was answered.
     await turn(page, first).getByText(answered(words.yes), { exact: true }).waitFor();
     assert.equal((await readAsk(firstAsk)).state, "answered");
+    assert.doesNotMatch((await turn(page, first).locator("[data-ticket-id]").getAttribute("aria-label"))!, /^Answer/, "it only opens the issue now");
     assert.equal(await page.locator("[data-sonner-toast]").count(), 0);
     await shot(page, "en-390-answered");
     await button(turn(page, first), words.change).tap();

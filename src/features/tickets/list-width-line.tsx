@@ -58,8 +58,9 @@ export function ListWidthLine({ controls }: { controls: string }) {
     else return;
     event.preventDefault();
   }
+  // A line that can be moved must always say where it is. The real width follows as soon as the page is measured.
   // The part a mouse can hit lies on the side of the chat, clear of the list's scroll bar.
-  return <div ref={line} role="separator" tabIndex={0} aria-orientation="vertical" aria-label={t("listWidth")} aria-controls={controls} aria-valuemin={LEAST}
+  return <div ref={line} role="separator" tabIndex={0} aria-orientation="vertical" aria-label={t("listWidth")} aria-controls={controls} aria-valuemin={LEAST} aria-valuenow={LEAST}
     className={cn("relative z-30 w-px cursor-col-resize touch-none select-none bg-border outline-none after:absolute after:inset-y-0 after:start-0 after:w-6 max-lg:hidden finger:pointer-events-none print:hidden",
       "before:absolute before:inset-y-0 before:-start-px before:w-[3px] before:rounded before:bg-primary before:opacity-0 hover:before:opacity-100 focus-visible:before:opacity-100 data-[moving]:before:opacity-100")}
     onKeyDown={press}
