@@ -17,6 +17,8 @@ export async function preloadNewIssue(open: boolean) {
   if (window.matchMedia(BESIDE).matches) await ChatLayer.preload();
 }
 
+const newIssueButton = () => document.getElementById("customer-new-ticket");
+
 /** Something new to tell the team: a screen of its own on a phone, and over the chat on a computer. */
 export function CustomerNewIssue({ composer, beside, severalProjects, onSubmitted }: {
   composer: ReturnType<typeof useComposer>; beside: boolean;
@@ -28,12 +30,12 @@ export function CustomerNewIssue({ composer, beside, severalProjects, onSubmitte
   const { project, owner, open } = composer;
   const form = project && owner && <TicketComposer key={project._id} role="customer" beside={beside} draftOwner={owner} active={open}
     onDiscard={composer.discard} onSubmitted={id => onSubmitted(id, project)} />;
-  if (beside) return open && <ChatLayer onClose={() => void composer.leave()} returnFocus={() => document.getElementById("customer-new-ticket")}
+  if (beside) return open && <ChatLayer onClose={() => void composer.leave()} returnFocus={newIssueButton}
     title={t("newTicket")} detail={severalProjects && project ? `${project.name} (${project.key})` : undefined} closeLabel={t("closeDialog")}
     fallback={<div className="absolute inset-0 z-20 bg-background" />}>
     <div className="max-w-[40rem]">{form}</div>
   </ChatLayer>;
-  return <Dialog open={open} mobileWorkspace dismissible={composer.closable} onOpenChange={composer.setOpen}
+  return <Dialog open={open} mobileWorkspace dismissible={composer.closable} onOpenChange={composer.setOpen} returnFocus={newIssueButton}
     initialFocus={() => document.querySelector<HTMLElement>("[data-composer-step-heading]") ?? document.getElementById("customer-ticket-description")}
     title={t("newTicket")} actions={severalProjects && project && <span className="max-w-[45vw] truncate text-xs text-muted-foreground sm:hidden" aria-hidden>{project.name}</span>}
     description={project ? `${project.name} (${project.key})` : t("customerPortalSubtitle")}>

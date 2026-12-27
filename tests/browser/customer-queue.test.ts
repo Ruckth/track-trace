@@ -355,6 +355,20 @@ test("customer: on a phone Back returns to the same place in the list, with the 
   } finally { await context.close(); }
 });
 
+test("customer: where a tapped button gets no focus, as in Safari, closing the form goes back to its button and shows no hidden link", async () => {
+  const { page, context, errors } = await openAt(undefined, 390, 844);
+  try {
+    await page.evaluate(() => document.addEventListener("click", () => (document.activeElement as HTMLElement | null)?.blur(), true));
+    const button = page.locator("#customer-new-ticket"), form = page.getByRole("dialog");
+    await button.click();
+    await form.locator("#customer-ticket-description").waitFor();
+    await form.getByRole("button", { name: copy("en", "closeDialog"), exact: true }).click();
+    await form.waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.activeElement?.id === "customer-new-ticket");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test("customer: on paper an issue is whole and the list stays behind", async () => {
   const [id] = await makeIssues("On paper");
   for (let index = 0; index < 14; index++) await teamSays(id, `Printed message ${index + 1}\nwith a second line`);

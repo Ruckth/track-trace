@@ -48,7 +48,8 @@ function useReturnFocus(open: boolean, fallback?: () => HTMLElement | null) {
   const opener = React.useRef<HTMLElement | null>(null);
   const wasOpen = React.useRef(false);
   // Read before Base UI moves focus into the popup on this open transition.
-  if (open && !wasOpen.current && typeof document !== "undefined" && document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
+  // Safari gives a tapped button no focus. The page itself is no opener: its focus would go to the first link.
+  if (open && !wasOpen.current && typeof document !== "undefined") opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   wasOpen.current = open;
   return React.useCallback(() => {
     const element = opener.current;
