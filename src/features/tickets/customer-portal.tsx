@@ -1,5 +1,4 @@
 import { errorCode } from "../../../shared/errors";
-import { DraftStrip } from "./draft-strip";
 import { LanguageMenuGroup } from "@/components/language-menu";
 import { ProjectSwitcher, useCurrentProject } from "@/components/project-controls";
 import { Button, IconButton } from "@/components/ui/button";
@@ -7,8 +6,8 @@ import { useConfirm } from "@/components/ui/confirm";
 import { Dialog } from "@/components/ui/dialog";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
-import { CustomerTicketWizard } from "./customer-ticket-wizard";
-import { preloadComposer, preloadComposerFiles } from "./ticket-composer-lazy";
+import { CustomerNewIssue, preloadNewIssue, useFormBeside } from "./customer-new-issue";
+import { DraftStrip } from "./ticket-composer-lazy";
 import { useI18n } from "@/lib/i18n";
 import { addPlace, handOver, type DroppedFiles } from "@/lib/file-drop";
 import { cn } from "@/lib/utils";
@@ -64,8 +63,8 @@ export function CustomerPortal({ viewer, onLogout }: {
   useEffect(() => {
     if (!listed) return;
     // Someone who already opened New issue waits for it, so that comes first.
-    if (composer.open) void preloadComposerFiles().then(preloadCustomerTicket);
-    else void preloadCustomerTicket().then(preloadComposer);
+    if (composer.open) void preloadNewIssue(true).then(preloadCustomerTicket);
+    else void preloadCustomerTicket().then(() => preloadNewIssue(false));
   }, [listed, composer.open]);
   const frame = useRef<HTMLElement>(null);
   useLayoutEffect(() => showSavedWidth(frame.current!), []);
@@ -101,13 +100,19 @@ export function CustomerPortal({ viewer, onLogout }: {
     scrollOrigin.current = window.scrollY;
     setReplyTo(undefined);
   }
+  const beside = useFormBeside(), formBeside = beside && composer.open;
+  /** The list stays usable beside the form. What it opens takes the place of the form, which keeps its words. */
+  function afterForm(go: () => void) {
+    if (formBeside) void composer.leave().then(go);
+    else go();
+  }
   function openTicket(id: Id<"tickets">) {
     leaveList();
-    navigation.openTicket(id);
+    afterForm(() => navigation.openTicket(id));
   }
   function openAsk(ticketId: Id<"tickets">, askId: string) {
     leaveList();
-    navigation.openAsk(ticketId, askId, { replace: Boolean(ticket) });
+    afterForm(() => navigation.openAsk(ticketId, askId, { replace: Boolean(ticket) }));
   }
   function openReply(id: Id<"tickets">) {
     openTicket(id);
@@ -115,7 +120,7 @@ export function CustomerPortal({ viewer, onLogout }: {
   }
   /** The files go into its reply box. Nothing is sent. */
   function openWithFiles(id: Id<"tickets">, dropped: DroppedFiles) {
-    if (id !== ticket) openTicket(id);
+    if (id !== ticket || formBeside) openTicket(id);
     handOver(id, dropped);
   }
   const signOut = async () => {
@@ -153,6 +158,8 @@ export function CustomerPortal({ viewer, onLogout }: {
     if (id) navigation.openTicket(id, undefined, createdProject && createdProject._id !== project?._id ? { key: createdProject.key } : undefined);
   };
 
+  const newIssue = <CustomerNewIssue composer={composer} beside={beside} severalProjects={(projects?.length ?? 0) > 1 || Boolean(foreignDraft)} onSubmitted={(id, createdProject) => submitted.current(id, createdProject)} />;
+
   // On a computer list and chat stand side by side and each scrolls on its own; the page never does.
   // Below that the list is the page, so the browser's address bar can fold away, and an open issue covers it.
   return <main ref={frame} data-frame={ticket ? "issue" : "list"} className={cn("max-lg:min-h-screen lg:fixed lg:inset-x-0 lg:top-[var(--visible-top,0px)] lg:grid lg:h-[var(--visible-height,100dvh)] lg:overflow-hidden",
@@ -173,7 +180,7 @@ export function CustomerPortal({ viewer, onLogout }: {
               : <p className="truncate px-2 text-sm font-medium">{viewer.displayName}</p>}
           </div>
           {(project || composer.owner) && <Button wrap className="shrink gap-1 px-3 font-semibold max-[359px]:[&_svg]:hidden" type="button" id="customer-new-ticket"
-            aria-describedby={draftStrip ? "customer-draft-project" : undefined} aria-expanded={composer.open} onClick={composer.show}>
+            aria-describedby={draftStrip ? "customer-draft-project" : undefined} aria-expanded={composer.open} onClick={() => formBeside ? document.getElementById("customer-ticket-description")?.focus() : composer.show()}>
             {composer.hasDraft ? <PenLine aria-hidden="true" /> : <Plus aria-hidden="true" />}{composerLabel}
           </Button>}
           <DropdownMenu {...toolsMenuRoot}>
@@ -209,7 +216,8 @@ export function CustomerPortal({ viewer, onLogout }: {
     </div>
     <Suspense fallback={<div className="bg-border max-lg:hidden" />}><ListWidthLine controls="customer-list" /></Suspense>
     <div className={cn("relative min-w-0", !ticket && "max-lg:hidden")}>
-      {!ticket && <p className="grid h-full place-content-center p-6 text-center text-sm text-muted-foreground">{t("chooseIssue")}</p>}
+      <div inert={formBeside} className="lg:h-full">
+      {!ticket && <p className="grid h-full place-content-center p-6 text-center text-sm text-muted-foreground print:hidden">{t("chooseIssue")}</p>}
       <CustomerTicketDialog ticket={selected} ticketId={ticket} onClose={navigation.closeTicket}
         inResults={selectedId && visible.projectId === projectId ? visible.ids?.includes(selectedId) : undefined}
         section={navigation.section === "reply" ? undefined : navigation.section} onOpenSection={navigation.openSection} onCloseSection={navigation.closeSection}
@@ -220,7 +228,9 @@ export function CustomerPortal({ viewer, onLogout }: {
         </Suspense>}
         onOpenAsk={askId => { if (selectedId) navigation.openAsk(selectedId, askId); }}
         onOpenNext={(id, askId) => askId ? navigation.openAsk(id, askId, { replace: true }) : navigation.openTicket(id)}
-        focusReply={Boolean(selectedId) && replyTo === selectedId} onReplyFocused={() => setReplyTo(undefined)} />
+        behind={formBeside} focusReply={Boolean(selectedId) && replyTo === selectedId} onReplyFocused={() => setReplyTo(undefined)} />
+      </div>
+      {beside && newIssue}
     </div>
     <Dialog open={accountOpen} onOpenChange={setAccountOpen} title={t("accountTitle")} description={t("accountSignedInAs", { username: viewer.username })}>
       <Suspense fallback={<Loading />}>
@@ -229,12 +239,7 @@ export function CustomerPortal({ viewer, onLogout }: {
         </CustomerAccount>
       </Suspense>
     </Dialog>
-    <Dialog open={composer.open} mobileFullScreen dismissible={composer.closable} initialFocus={() => document.querySelector<HTMLElement>("[data-composer-step-heading]") ?? document.getElementById("customer-ticket-title")} onOpenChange={composer.setOpen}
-      title={t("newTicket")} description={composer.project ? `${composer.project.name} (${composer.project.key})` : t("customerPortalSubtitle")}>
-
-      {composer.project ? <CustomerTicketWizard key={composer.project._id} draftOwner={composer.owner!}
-        active={composer.open} onDiscard={composer.discard} onSubmitted={id => submitted.current(id, composer.project)} /> : null}
-    </Dialog>
+    {!beside && newIssue}
     {composer.prompt}{prompt}
   </main>;
 }

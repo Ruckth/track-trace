@@ -239,10 +239,12 @@ async function measure(build, results) {
     await page.goto(address, { waitUntil: "commit" });
     await until(page, list);
     await settle(page);
-    note("New issue: form", await until(page, () => document.querySelector("#customer-ticket-title"), () => tap(page, "#customer-new-ticket")));
+    note("New issue: form", await until(page, () => document.querySelector("#customer-ticket-title, #customer-ticket-description"), () => tap(page, "#customer-new-ticket")));
     const title = `New problem ${randomBytes(4).toString("hex")}`;
-    await page.locator("#customer-ticket-title").fill(title);
-    await page.locator("#customer-ticket-description").fill("It started this morning.");
+    // An older build has a topic field above the words.
+    const topic = page.locator("#customer-ticket-title");
+    if (await topic.count()) await topic.fill(title);
+    await page.locator("#customer-ticket-description").fill(`${title}\nIt started this morning.`);
     await page.waitForTimeout(500);
     await page.evaluate(text => { window.__text = text; }, title);
     note("New issue: sent and open", await until(page, () => document.querySelector("#customer-ticket-detail h2")?.textContent.includes(window.__text), () => tap(page, ".composer-footer button:not([type=button])")));

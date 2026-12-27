@@ -205,8 +205,7 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
   const replyBox = customer.page.getByLabel(copy(language, "replyLabel"), { exact: true });
   const customerSend = customer.page.getByRole("button", { name: copy(language, "sendReply"), exact: true });
   try {
-    await customer.title.fill(name);
-    await customer.page.locator("#customer-ticket-description").fill(description);
+    await customer.title.fill(`${name}\n${description}`);
     await customer.page.getByRole("button", { name: copy(language, "submitTicket", {}, "customer"), exact: true }).click();
     await customer.page.getByRole("dialog").waitFor({ state: "hidden" });
     await customer.page.getByRole("heading", { name, exact: true }).waitFor();
@@ -312,7 +311,7 @@ for (const language of ["en", "th"] as const) test(`${language}: customer Ticket
       await customer.page.getByText(copy(language, "threadQuoting", { quote: "details.html" }), { exact: true }).waitFor();
       await customer.page.locator("[data-message-id]").getByText(question, { exact: true }).scrollIntoViewIfNeeded();
     }
-    const descriptionBox = await customer.page.locator("#customer-ticket-detail").getByText(description, { exact: true }).boundingBox();
+    const descriptionBox = await customer.page.locator("#customer-ticket-detail").getByText(description).boundingBox();
     const questionBox = await customer.page.locator("[data-message-id]").getByText(question, { exact: true }).boundingBox();
     const composerBox = await replyBox.boundingBox();
     assert.ok(questionBox && composerBox && descriptionBox && descriptionBox.y < questionBox.y && questionBox.y < composerBox.y);

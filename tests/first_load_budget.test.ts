@@ -19,8 +19,8 @@ const SIGN_IN_BYTES = 242_700;
 // It also chooses between the list and a monthly report, which loads on its own.
 // Messages that were on their way before a reload go on from here, and signing out asks about unsent words (+0.3 KB).
 // The form for something new loads after the list, for customers and staff.
-const CUSTOMER_WORKSPACE_BYTES = 75_000;
-const STAFF_WORKSPACE_BYTES = 107_500;
+const CUSTOMER_WORKSPACE_BYTES = 74_500;
+const STAFF_WORKSPACE_BYTES = 106_500;
 // What a customer's first issue adds to the list: the chat and everything around it.
 // The two sides, days, folding, links, progress lines and sliding are part of the first thing it shows (+2.7 KB).
 const OPEN_ISSUE_BYTES = 67_500;

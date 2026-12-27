@@ -99,7 +99,7 @@ dark, English and Thai), **C** `tests/browser/components.test.ts` (mounted harne
 | Ticket table & row action | `ticket-table`, `ticket-row-action` | Live. One action per place: Restore, the lane marks, or the next step with its menu | X table, V table |
 | Ticket explorer | `ticket-explorer` | Live | X explorer |
 | Ticket detail & metadata | `ticket-detail-panel` | Live | W detail, S detail |
-| Composer & draft recovery | `use-composer`, staff composer | Live | W Project switch keeps draft, E draft exploration |
+| Composer & draft recovery | `use-composer`, staff composer, `customer-new-issue` | Live. A customer answers one question; `composer-validation` makes the topic from the first line. From 1024 px it lies over the chat (`chat-layer`), below that it is a screen of its own | W New issue, W Project switch keeps draft, E draft exploration |
 | Conversation & reply | `ticket-conversation` | Live | W customer reply / staff question |
 | Status history & activity | `ticket-history`, `ticket-activity` | Live | W history |
 | Inbox & unread item | `ticket-inbox` | Live | W inbox |

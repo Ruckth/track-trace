@@ -1,14 +1,18 @@
 import { X } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { IconButton } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { useChatCopy } from "./chat-copy";
 
 /**
  * Something that lies over the chat and leaves the list beside it usable. The caller makes what is below it `inert`.
  * Closing returns the focus to what opened it.
  */
-export function ChatLayer({ title, onClose, returnFocus, children }: {
+export function ChatLayer({ title, detail, closeLabel, onClose, returnFocus, children }: {
   title: ReactNode;
+  /** Small words after the title, not part of its name. */
+  detail?: string;
+  closeLabel?: string;
   onClose: () => void; returnFocus?: () => HTMLElement | null; children: ReactNode;
 }) {
   const copy = useChatCopy();
@@ -34,9 +38,10 @@ export function ChatLayer({ title, onClose, returnFocus, children }: {
       event.stopPropagation();
       onClose();
     }}>
-    <div className="flex min-h-[calc(var(--control)+.5rem)] shrink-0 items-center gap-1 border-b px-1 pt-[env(safe-area-inset-top)] sm:px-2">
-      <IconButton ref={close} label={copy.close} onClick={onClose}><X aria-hidden /></IconButton>
-      <h3 id={id} className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h3>
+    <div className="flex min-h-[max(3rem,calc(var(--control)+.5rem))] shrink-0 items-center gap-1 border-b px-1 pt-[env(safe-area-inset-top)] sm:px-2">
+      <IconButton ref={close} label={closeLabel ?? copy.close} onClick={onClose}><X aria-hidden /></IconButton>
+      <h3 id={id} className={cn("truncate text-sm font-semibold", detail ? "shrink-0" : "min-w-0 flex-1")}>{title}</h3>
+      {detail && <p className="min-w-0 truncate ps-1 text-xs text-muted-foreground">{detail}</p>}
     </div>
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-2 sm:px-4 lg:ps-6">{children}</div>
   </div>;

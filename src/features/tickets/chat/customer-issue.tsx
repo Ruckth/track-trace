@@ -66,7 +66,7 @@ function IssueState({ ticket }: { ticket: Ticket }) {
 }
 
 /** An issue as its customer reads it: the chat, and over it the details or a photo. */
-export function CustomerIssue({ ticket, covered, heading, section, finding, onFind, onOpenSection, onCloseSection, onOpenAsk, onOpenNext, onOpenPage, focusReply, onReplyFocused, onViewerChange, onArchive }: Omit<CustomerIssueProps, "ticket" | "ticketId" | "onClose" | "inResults" | "overlay"> & {
+export function CustomerIssue({ ticket, covered, heading, section, finding, onFind, onOpenSection, onCloseSection, onOpenAsk, onOpenNext, onOpenPage, focusReply, onReplyFocused, behind = false, onViewerChange, onArchive }: Omit<CustomerIssueProps, "ticket" | "ticketId" | "onClose" | "inResults" | "overlay"> & {
   ticket: Ticket; covered: boolean; heading: string;
   finding?: { slot: Element; onClose: () => void }; onFind?: () => void;
   onViewerChange: (handle: MediaViewerHandle | null) => void;
@@ -76,7 +76,7 @@ export function CustomerIssue({ ticket, covered, heading, section, finding, onFi
   const archived = ticket.lifecycle === "archived";
   const chat = !archived && ticket.hasCustomerOwner;
   const [atEnd, setAtEnd] = useState(false);
-  const reading = useReading(ticket, !covered && (atEnd || !chat));
+  const reading = useReading(ticket, !covered && !behind && (atEnd || !chat));
   const annotations = (ticket.annotations ?? []).filter(isActiveAnnotation);
   // An archived issue opens no pages.
   const openPage = archived ? undefined : onOpenPage;

@@ -45,7 +45,7 @@ Score from the videos and screenshots.
 
 | ID | Role | Flow | Success means |
 |---|---|---|---|
-| F1 | Customer | Send a text-only Ticket: New Ticket → title + description → submit → the new Ticket opens with its number | ≤3 activations, Project visible, clear confirmation |
+| F1 | Customer | Send a text-only Ticket: New issue → one question → submit → the new Ticket opens with its number | ≤3 activations, Project visible, clear confirmation |
 | F2 | Customer | Send a Ticket with images: choose/paste/drag, reorder, remove, add notes on an image, submit | Limits shown up front, notes understandable without help, phone editor usable |
 | F3 | Customer | Find and follow my Tickets: filters, open detail, read status, media, notes, history | Status and next action obvious at a glance; detail reads summary-first |
 | F4 | Customer | Answer a staff request: notice it, read the question, reply; staff see the reply | Customer can tell what staff need and how to respond |

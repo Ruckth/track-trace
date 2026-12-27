@@ -112,24 +112,31 @@ for (const [role, language] of [["staff", "en"], ["customer", "th"]] as const) {
       await page.waitForFunction(element => element === document.activeElement, await trigger.elementHandle());
       await page.keyboard.press("Enter");
       await composer.waitFor();
-      await page.waitForFunction(() => document.activeElement?.tagName === "INPUT");
-      assert.equal(await isFocused(title), true, "Opening the composer focuses the title");
-      // Tab and Shift+Tab stay inside the modal.
-      await focusStaysInside(page, composer, "Tab");
-      await focusStaysInside(page, composer, "Shift+Tab");
+      await page.waitForFunction(() => document.activeElement?.matches("#title, #customer-ticket-description"));
+      assert.equal(await isFocused(title), true, "Opening the composer focuses its first field");
+      // Enter sends from the staff's topic. A customer writes in a box of several lines, so they go to Send.
+      const send = async () => {
+        if (role === "customer") await composer.getByRole("button", { name: copy(language, "submitTicket", {}, role), exact: true }).focus();
+        await page.keyboard.press("Enter");
+      };
+      if (role === "staff") {
+        // Tab and Shift+Tab stay inside the modal. A customer's list stays usable beside the form.
+        await focusStaysInside(page, composer, "Tab");
+        await focusStaysInside(page, composer, "Shift+Tab");
+      }
       await title.focus();
-      // Implicit submission with an empty title reports the error on the field.
-      await page.keyboard.press("Enter");
+      // Sending with nothing written reports the error on the field.
+      await send();
       await page.waitForFunction(element => element?.getAttribute("aria-invalid") === "true", await title.elementHandle());
       assert.equal(await isFocused(title), true, "Validation keeps focus on the invalid title");
       const describedBy = await title.getAttribute("aria-describedby");
       assert.ok(describedBy, "The invalid title references its error");
-      assert.equal(await page.locator(`[id="${describedBy}"]`).innerText(), copy(language, "requiredTitle"));
+      assert.equal(await page.locator(`[id="${describedBy}"]`).innerText(), role === "staff" ? copy(language, "requiredTitle") : "เขียนสั้นๆ หรือเพิ่มรูปก่อน");
       await expectAccessible(page, `${role} ${language} composer validation`);
       const name = `Keyboard ${role} ${language} ${crypto.randomUUID()}`;
       await page.keyboard.type(name);
       assert.equal(await title.getAttribute("aria-invalid"), null, "Typing clears the invalid state");
-      await page.keyboard.press("Enter");
+      await send();
       await composer.waitFor({ state: "hidden" });
       await page.waitForFunction(() => new URL(location.href).searchParams.has("ticket"));
       // The new Ticket opens at once and takes the focus; a notice says that it was sent.

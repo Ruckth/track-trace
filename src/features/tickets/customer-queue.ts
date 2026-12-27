@@ -59,8 +59,10 @@ export function secondLine(row: TicketSummary, turn?: Turn["kind"]): SecondLine 
   if (turn === "fixed") return { kind: "fixed" };
   const reply = row.latestReply;
   if (reply) return { kind: "said", by: reply.role === "staff" ? "team" : "you", text: reply.excerpt, fromAnswers: reply.fromAnswers, hasLink: reply.hasLink, photos: reply.photos ?? 0 };
-  const text = (row.excerpt ?? "").trim();
-  if (text === row.title.trim() || (!text && !row.mediaCount)) return undefined;
+  // The topic is often made of the first words, so the line goes on after them.
+  const said = (row.excerpt ?? "").trim(), topic = row.title.trim().replace(/…$/, "");
+  const text = topic && said.startsWith(topic) ? said.slice(topic.length).trim() : said;
+  if (!text && (said || !row.mediaCount)) return undefined;
   return { kind: "said", by: row.openedByStaff ? "team" : "you", text, photos: row.photoCount ?? 0 };
 }
 

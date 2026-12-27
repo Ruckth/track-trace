@@ -13,6 +13,7 @@ import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/lib/i18n";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
+import { cn } from "@/lib/utils";
 import { SlidersHorizontal } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -21,20 +22,23 @@ import { DiscardTicketDraft } from "./discard-ticket-draft";
 import { SendingNote } from "./stalled-note";
 import { useTicketDraft } from "./use-composer";
 import type { Id } from "@convex/_generated/dataModel";
-import { DESCRIPTION_MAX_LENGTH, ticketDraftIssue, TITLE_MAX_LENGTH } from "./composer-validation";
+import { DESCRIPTION_MAX_LENGTH, ticketDraftIssue, TITLE_MAX_LENGTH, topicOf } from "./composer-validation";
 
 const DraftPhotos = lazyWithPreload(() => import("./draft-photos").then(module => module.DraftPhotos));
 const MediaUploadField = lazyWithPreload(() => import("@/components/media-upload").then(module => module.MediaUploadField));
 export const preloadDraftFiles = MediaUploadField.preload;
 
-/** Presentation never owns files: closing, previewing, and remounting keep the
+/** Customers write what is wrong in one box, and its first line becomes the topic. Staff write both.
+ * Presentation never owns files: closing, previewing, and remounting keep the
  * Project-bound draft and its retry identity in the existing draft controller. */
-export function TicketComposer({ draftOwner, active, role, late = false, onSubmitted, onDiscard }: {
+export function TicketComposer({ draftOwner, active, role, late = false, beside = false, onSubmitted, onDiscard }: {
   draftOwner: DisposableTicketDraft;
   active: boolean;
   role: "staff" | "customer";
   /** It arrives after its window opened, so it takes the focus itself. */
   late?: boolean;
+  /** It stands beside the list, not in a window of its own. */
+  beside?: boolean;
   /** Not called when the form closed while it was sending: whoever closed it stays where they are. */
   onSubmitted: (id?: Id<"tickets">) => void;
   /** Offers to throw the draft away, above Send. */
@@ -48,19 +52,27 @@ export function TicketComposer({ draftOwner, active, role, late = false, onSubmi
   /** The photo that is open, large. */
   const [openId, setOpenId] = useState<string | null>(null);
   const [issue, setIssue] = useState<ReturnType<typeof ticketDraftIssue>>(null);
+  const customer = role === "customer";
+  /** The customer writes the topic themselves. */
+  const [ownTopic, setOwnTopic] = useState(false);
+  const topicShown = !customer || ownTopic || title !== "";
+  const topic = customer ? topicOf({ title, description, items }, language) : title.trim();
   const errorSummary = useRef<HTMLDivElement>(null);
-  const guided = role === "customer" && step !== null;
+  const guided = customer && step !== null;
   const failed = !busy && (Boolean(error) || canceled);
-  const titleInvalid = issue === "REQUIRED_TITLE" || issue === "TITLE_TOO_LONG";
+  const titleInvalid = issue === "TITLE_TOO_LONG" || (!customer && issue === "REQUIRED_TITLE");
   const descriptionInvalid = issue === "DESCRIPTION_TOO_LONG";
   const editsDisabled = busy || Boolean(retryLocked);
-  const titleId = role === "customer" ? "customer-ticket-title" : "title";
-  const descriptionId = role === "customer" ? "customer-ticket-description" : "description";
+  const titleId = customer ? "customer-ticket-title" : "title";
+  const descriptionId = customer ? "customer-ticket-description" : "description";
+  const firstId = customer ? descriptionId : titleId;
 
   const stepHeadingId = `${titleId}-step`;
-  const [focusRequest, setFocusRequest] = useState(late ? guided ? stepHeadingId : titleId : null);
+  const [focusRequest, setFocusRequest] = useState(late ? guided ? stepHeadingId : firstId : null);
   const mediaId = `${titleId}-media`;
-  const detailRequired = ticketDraftIssue({ title, description }) !== null;
+  const problem = ticketDraftIssue({ title: topic, description });
+  // Photos are on the next step, so an empty box is no reason to stay here.
+  const detailRequired = problem !== null && !(customer && mediaEnabled !== false && problem === "REQUIRED_TITLE");
   const currentStep = guided && step !== 1 && detailRequired ? 1 : step === 2 && mediaEnabled === false ? 3 : step;
   const stepTotal = mediaEnabled === false ? 2 : 3;
   const stepNumber = currentStep === 3 && stepTotal === 2 ? 2 : currentStep;
@@ -74,16 +86,22 @@ export function TicketComposer({ draftOwner, active, role, late = false, onSubmi
   useLayoutEffect(() => {
     if (active && failed) errorSummary.current?.focus();
   }, [active, failed]);
-  function goTo(next: ComposerStep | null, focus = next ? stepHeadingId : titleId) {
+  /** Starts from the topic it would get. */
+  function changeTopic() {
+    if (!customer) return;
+    if (!title) setTitle(topic);
+    setOwnTopic(true);
+  }
+  function goTo(next: ComposerStep | null, focus = next ? stepHeadingId : firstId) {
+    if (focus === titleId) changeTopic();
     owner.setStep(next);
     setFocusRequest(focus);
   }
 
   function validateDraft() {
-    const nextIssue = ticketDraftIssue({ title, description });
-    setIssue(nextIssue);
-    if (!nextIssue) return true;
-    setFocusRequest(nextIssue === "DESCRIPTION_TOO_LONG" ? descriptionId : titleId);
+    setIssue(problem);
+    if (!problem) return true;
+    setFocusRequest(problem === "TITLE_TOO_LONG" ? titleId : problem === "DESCRIPTION_TOO_LONG" ? descriptionId : firstId);
     if (guided) owner.setStep(1);
     return false;
   }
@@ -95,14 +113,14 @@ export function TicketComposer({ draftOwner, active, role, late = false, onSubmi
       return;
     }
     if (!validateDraft() || mediaEnabled === undefined) return;
-    const sent = await submitDraft();
+    const sent = await submitDraft(topic);
     if (!sent) return;
     toast.success(t("ticketSubmitted"));
     if (sent.shown) onSubmitted(owner.lastSubmittedId);
   }
 
   function advanceGuide() {
-    if (currentStep === 1 && validateDraft()) goTo(mediaEnabled ? 2 : 3);
+    if (currentStep === 1 && (!detailRequired || validateDraft())) goTo(mediaEnabled ? 2 : 3);
     else if (currentStep === 2) goTo(3);
   }
 
@@ -125,11 +143,11 @@ export function TicketComposer({ draftOwner, active, role, late = false, onSubmi
 
   const chosen = [routingClassification?.product, routingClassification?.symptom, routingClassification?.restricted].filter(Boolean).length;
   const options = { id: "options", title: routing.options + (chosen ? ` (${chosen})` : ""), icon: <SlidersHorizontal aria-hidden />, content: <div className="px-2">
-    <TicketRoutingFields projectId={owner.projectId} value={routingClassification} onChange={owner.setRoutingClassification} disabled={editsDisabled} customer={role === "customer"} />
+    <TicketRoutingFields projectId={owner.projectId} value={routingClassification} onChange={owner.setRoutingClassification} disabled={editsDisabled} customer={customer} />
   </div> };
   // A customer sees only what their Project lists.
   const vocabulary = useRoutingVocabulary(owner.projectId);
-  const hasOptions = role === "staff" || chosen > 0 || Boolean(vocabulary?.products.length || vocabulary?.symptoms.length);
+  const hasOptions = !customer || chosen > 0 || Boolean(vocabulary?.products.length || vocabulary?.symptoms.length);
   const review = <section aria-label={t("reviewTicket")} className="space-y-3">
     <div>
       <div className="flex flex-wrap items-center gap-2">
@@ -137,7 +155,7 @@ export function TicketComposer({ draftOwner, active, role, late = false, onSubmi
         <Button type="button" variant="ghost" size="sm" disabled={editsDisabled}
           onClick={() => goTo(1, titleId)}>{local("Edit Topic", "แก้ไขหัวข้อ")}</Button>
       </div>
-      <p className="break-words">{title.trim() || t("composerUntitled")}</p>
+      <p className="break-words">{topic || t("composerUntitled")}</p>
     </div>
     <div>
       <div className="flex flex-wrap items-center gap-2">
@@ -173,34 +191,45 @@ export function TicketComposer({ draftOwner, active, role, late = false, onSubmi
     </>}
   </section>;
 
+  const stepByStep = !guided && !busy && <Button type="button" size="sm" variant="text" onClick={() => goTo(1)}>
+    {local("Step by step", "ทีละขั้น")}
+  </Button>;
+  const topicField = <Field id={titleId} label={t("topic")} error={titleError}>
+    <Input disabled={editsDisabled} value={title} required={!customer} aria-invalid={titleInvalid || undefined}
+      aria-describedby={titleCounter ? `${titleId}-length` : undefined} maxLength={TITLE_MAX_LENGTH}
+      placeholder={customer ? topic : t("topicPlaceholder")} onChange={event => {
+        setTitle(event.target.value);
+        if (titleInvalid) setIssue(null);
+      }} />
+    {titleCounter && <p id={`${titleId}-length`} className="text-xs text-muted-foreground">{local(`${title.length} of ${TITLE_MAX_LENGTH} characters`, `${title.length} จาก ${TITLE_MAX_LENGTH} ตัวอักษร`)}</p>}
+  </Field>;
+  /** A customer sees the topic their words make, and may write another one. */
+  const madeTopic = customer && (topicShown ? topicField : topic && <p data-made-topic className="flex flex-wrap items-center gap-x-1.5 border-t pt-2 text-sm">
+    <span className="text-muted-foreground">{t("topic")}:</span>
+    <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{topic}</span>
+    <Button type="button" size="sm" variant="text" disabled={editsDisabled} onClick={() => { changeTopic(); setFocusRequest(titleId); }}>{local("Change", "แก้ไข")}</Button>
+  </p>);
+
   const discard = onDiscard && hasContent && <DiscardTicketDraft quiet busy={busy} owner={owner} onDiscard={onDiscard} />;
 
   // Holds the empty picker's height while the upload setting and the picker load, so the dialog and its close button stay still.
   const pickerLoading = <Loading className="min-h-[calc(var(--button)+1.75rem)]" />;
   return <>
-    <form className="space-y-3 sm:space-y-4" onSubmit={submit} noValidate>
+    {/* A customer's form is a screen of its own on a phone, with Send at the bottom. */}
+    <form className={cn("space-y-3 sm:space-y-4", customer && "max-sm:flex max-sm:flex-1 max-sm:flex-col")} onSubmit={submit} noValidate>
       {guided && <h3 id={stepHeadingId} tabIndex={-1} data-composer-step-heading className="text-lg font-semibold">
         {local(`Step ${stepNumber} of ${stepTotal}`, `ขั้นที่ ${stepNumber} จาก ${stepTotal}`)} · {t(currentStep === 1 ? "stepDetails" : currentStep === 2 ? "stepMedia" : "stepReview")}
       </h3>}
       {(!guided || currentStep === 1) && <div className="space-y-3 sm:space-y-4">
-        <Field id={titleId} label={t("topic")} error={titleError}
-          action={role === "customer" && !guided && !busy && <Button type="button" size="sm" variant="text" onClick={() => goTo(1)}>
-            {local("Step by step", "ทีละขั้น")}
-          </Button>}>
-          <Input disabled={editsDisabled} value={title} required aria-invalid={titleInvalid || undefined}
-            aria-describedby={titleCounter ? `${titleId}-length` : undefined} maxLength={TITLE_MAX_LENGTH}
-            placeholder={t("topicPlaceholder")} onChange={event => {
-              setTitle(event.target.value);
-              if (titleInvalid) setIssue(null);
-            }} />
-          {titleCounter && <p id={`${titleId}-length`} className="text-xs text-muted-foreground">{local(`${title.length} of ${TITLE_MAX_LENGTH} characters`, `${title.length} จาก ${TITLE_MAX_LENGTH} ตัวอักษร`)}</p>}
-        </Field>
-        <Field id={descriptionId} label={t("description")} error={descriptionInvalid && t("descriptionTooLong")}>
-          <Textarea placeholder={t("descriptionPlaceholder")} disabled={editsDisabled} rows={3} maxLength={DESCRIPTION_MAX_LENGTH} value={description}
+        {!customer && topicField}
+        <Field id={descriptionId} label={customer ? local("What's wrong?", "ติดปัญหาอะไร") : t("description")} action={customer && stepByStep}
+          error={descriptionInvalid ? t("descriptionTooLong") : customer && issue === "REQUIRED_TITLE" && !topic && local("Write a few words or add a photo.", "เขียนสั้นๆ หรือเพิ่มรูปก่อน")}>
+          <Textarea placeholder={customer ? local("Example: the receipt printer stops after lunch", "เช่น เครื่องพิมพ์ใบเสร็จหยุดหลังเที่ยง") : t("descriptionPlaceholder")} disabled={editsDisabled} rows={3} maxLength={DESCRIPTION_MAX_LENGTH} value={description}
             aria-describedby={descriptionCounter ? `${descriptionId}-length` : undefined}
             onChange={event => { setDescription(event.target.value); if (descriptionInvalid) setIssue(null); }} />
           {descriptionCounter && <p id={`${descriptionId}-length`} className="text-xs text-muted-foreground">{local(`${description.length} of ${DESCRIPTION_MAX_LENGTH} characters`, `${description.length} จาก ${DESCRIPTION_MAX_LENGTH} ตัวอักษร`)}</p>}
         </Field>
+        {guided && madeTopic}
       </div>}
       {mediaEnabled !== false && (!guided || currentStep === 2) && <div id={mediaId} role="group" aria-label={t("stepMedia")} tabIndex={-1} className="space-y-2">
         {mediaEnabled ? <MediaUploadField fallback={pickerLoading} items={items} onItemsChange={setItems} onFilesAdded={owner.addFiles}
@@ -209,6 +238,7 @@ export function TicketComposer({ draftOwner, active, role, late = false, onSubmi
         {/* Each file says how many notes it has, so the hint goes once somebody knows how. */}
         {items.length > 0 && !annotations.length && <p className="text-control text-muted-foreground">{t("pinHint")}</p>}
       </div>}
+      {!guided && madeTopic}
       {guided && currentStep === 3 && review}
       {hasOptions && (!guided || currentStep === 1) ? <DisclosureRow className="-mx-2" parts={[options]}>{discard}</DisclosureRow> : discard && <div className="flex">{discard}</div>}
       {/* Focus scrolls it into view, clear of the buttons that stay at the bottom on phones. */}
@@ -221,7 +251,7 @@ export function TicketComposer({ draftOwner, active, role, late = false, onSubmi
             : local("Your draft is still here. You can try again.", "ฉบับร่างยังอยู่ คุณลองอีกครั้งได้")}</p>}
         </div>
       </Notice>}
-      <div className="composer-footer bg-background sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t px-4 py-1.5 sm:static sm:mx-0 sm:mb-0 sm:border-t-0 sm:px-0 sm:pb-0">
+      <div className={cn("composer-footer bg-background sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t px-4 py-1.5 sm:static sm:mx-0 sm:mb-0 sm:border-t-0 sm:px-0 sm:pb-0", customer && "max-sm:!mt-auto")}>
         {busy && <p role="status" className="basis-full text-sm font-medium">
           <SendingNote stage={stage} stalled={stalled}>{stage === "upload" ? local("Uploading attachments…", "กำลังอัปโหลดไฟล์แนบ…") : t("savingTicket")}</SendingNote>
         </p>}
@@ -230,12 +260,12 @@ export function TicketComposer({ draftOwner, active, role, late = false, onSubmi
           onClick={() => goTo(currentStep === 1 ? null : currentStep === 2 || !mediaEnabled ? 1 : 2)}>
           {t("back")}
         </Button>}
-        <Button busy={busy} className="ms-auto" disabled={mediaEnabled === undefined}>
+        <Button busy={busy} className={beside ? undefined : "ms-auto"} disabled={mediaEnabled === undefined}>
           {busy ? t("submitting") : guided && currentStep !== 3 ? t("next") : failed ? t("sendAgain") : t("submitTicket")}
         </Button>
         {stage === "upload" && <Button type="button" variant="outline" onClick={owner.cancel}>{t("cancelUpload")}</Button>}
       </div>
     </form>
-    {mediaEnabled && <DraftPhotos owner={owner} openId={active ? openId : null} onClose={() => setOpenId(null)} disabled={editsDisabled} ticketTitle={title} fallback={null} />}
+    {mediaEnabled && <DraftPhotos owner={owner} openId={active ? openId : null} onClose={() => setOpenId(null)} disabled={editsDisabled} ticketTitle={topic} fallback={null} />}
   </>;
 }

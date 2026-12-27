@@ -13,7 +13,7 @@ import { api } from "../../convex/_generated/api";
 import { EVIDENCE_DIR } from "../../scripts/browser-evidence";
 import type { Id } from "../../convex/_generated/dataModel";
 import { chatCopy } from "../../src/features/tickets/chat/chat-copy";
-import { answer, chooseProject, convex, copy, draftFiles, editPicture, files, isUpload, openDetails, openPart, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language } from "./harness";
+import { answer, chooseProject, convex, copy, draftFiles, editPicture, files, holdAnswer, isUpload, openDetails, openPart, projectSwitcher, suiteBrowser, workflowTest as test, open as openWith, seed, stats, type Language } from "./harness";
 import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
@@ -979,7 +979,8 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       const id = new URL(page.url()).searchParams.get("ticket") as Id<"tickets">;
       const created = await convex.query(api.tickets.getTicket, { token, id });
       assert.equal(created?.title, name);
-      assert.equal(created?.description, "");
+      // A customer's words stay whole, and their first line is the topic, too.
+      assert.equal(created?.description, role === "staff" ? "" : name);
       assert.deepEqual(created?.media, []);
       assert.equal(uploads(), 0);
       assert.deepEqual(errors, []);
@@ -1178,9 +1179,11 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
     });
     try {
       const name = `Cancel ${role} ${language} ${crypto.randomUUID()}`;
-      await title.fill(name);
+      // A customer has one box, and its first line is the topic.
+      const words = role === "staff" ? "Keep this description" : `${name}\nKeep this description`;
       const description = page.locator(role === "staff" ? "#description" : "#customer-ticket-description");
-      await description.fill("Keep this description");
+      if (role === "staff") await title.fill(name);
+      await description.fill(words);
       await files(page);
       await page.getByRole("button", { name: copy(language, "openMedia", { name: "draft.png" }), exact: true }).click();
       await page.getByRole("button", { name: copy(language, "addPin"), exact: true }).click();
@@ -1214,7 +1217,8 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
         assert.equal(await page.getByRole("button", { name: copy(language, "openMedia", { name: attachmentName }), exact: true }).isDisabled(), true);
       }
       assert.equal(await page.getByRole("button", { name: copy(language, "cancelUpload"), exact: true }).count(), 0);
-      assert.equal(await page.getByRole("button", { name: copy(language, "closeDialog"), exact: true }).isDisabled(), true);
+      // A customer's form beside the list can close at any time. It goes on sending.
+      assert.equal(await page.getByRole("button", { name: copy(language, "closeDialog"), exact: true }).isDisabled(), role === "staff");
       await page.getByRole("status").filter({ hasText: copy(language, "savingTicket", {}, role) }).waitFor();
       assert.equal((await stats(page)).revoked.length, releasedBeforeSubmit);
       release();
@@ -1222,8 +1226,8 @@ for (const role of ["staff", "customer"] as const) for (const language of ["en",
       await retry.waitFor();
       loseResponses = false;
       await page.locator("[data-attachment-row]").getByText(mediaUxCopy(language).noteCount(1), { exact: true }).waitFor();
-      assert.equal(await title.inputValue(), name);
-      assert.equal(await description.inputValue(), "Keep this description");
+      if (role === "staff") assert.equal(await title.inputValue(), name);
+      assert.equal(await description.inputValue(), words);
       await retry.click();
       await page.getByRole("dialog", { name: copy(language, "newTicket", {}, role), exact: true }).waitFor({ state: "hidden" });
       if (role === "staff") await page.getByRole("dialog").getByRole("button", { name: copy(language, "closeDialog"), exact: true }).click();
@@ -1296,34 +1300,170 @@ test("losing captured Project access leaves the customer draft discardable", asy
   }
 });
 
-test("optional customer guide focuses steps, resumes Review and edits the description directly", async () => {
-  const { context, page, title } = await open("customer", "en");
+test("optional customer guide focuses steps, resumes Review and edits the words directly", async () => {
+  const { context, page, title: box } = await open("customer", "en");
   try {
+    const focused = (target: Locator) => target.evaluate(element => element === document.activeElement);
+    const next = page.getByRole("button", { name: "Next", exact: true });
+    const media = page.getByRole("heading", { name: "Step 2 of 3 · Photos & videos" }), review = page.getByRole("heading", { name: "Step 3 of 3 · Review and submit" });
     await page.getByRole("button", { name: "Step by step", exact: true }).click();
-    await page.getByRole("button", { name: "Next", exact: true }).click();
-    assert.equal(await title.evaluate(el => el === document.activeElement), true);
-    const validation = await title.getAttribute("aria-describedby");
-    assert.equal(await page.locator(`#${validation}`).innerText(), "A topic is required.");
-    await title.fill("Guided ticket");
-    const description = page.locator("#customer-ticket-description");
-    await description.fill("The description stays in this draft");
-    assert.equal(await description.getAttribute("placeholder"), copy("en", "descriptionPlaceholder"));
-    await page.getByRole("button", { name: "Next", exact: true }).press("Enter");
-    const media = page.getByRole("heading", { name: "Step 2 of 3 · Photos & videos" });
-    assert.equal(await media.evaluate(el => el === document.activeElement), true);
+    // A photo alone is enough, so the first step may stay empty. With neither, Send comes back to it and says why.
+    await next.click();
+    assert.equal(await focused(media), true);
+    await next.click();
+    assert.equal(await focused(review), true);
+    await page.getByRole("button", { name: copy("en", "submitTicket", {}, "customer"), exact: true }).click();
+    await box.waitFor();
+    assert.equal(await focused(box), true);
+    assert.equal(await page.locator(`#${await box.getAttribute("aria-describedby")}`).innerText(), "Write a few words or add a photo.");
+    await box.fill("Guided issue\nThese words stay in this draft");
+    assert.equal(await box.getAttribute("aria-invalid"), null);
+    assert.match(await page.locator("[data-made-topic]").innerText(), /Topic:\s*Guided issue\s*Change/);
+    await next.press("Enter");
+    assert.equal(await focused(media), true);
     await files(page);
-    await page.getByRole("button", { name: "Next", exact: true }).click();
-    const review = page.getByRole("heading", { name: "Step 3 of 3 · Review and submit" });
-    assert.equal(await review.evaluate(el => el === document.activeElement), true);
+    await next.click();
+    assert.equal(await focused(review), true);
     await page.getByRole("button", { name: /draft.png.*Photo 1/ }).waitFor();
     await page.getByRole("button", { name: "Close dialog", exact: true }).click();
     await page.getByRole("button", { name: copy("en", "resumeTicket", {}, "customer"), exact: true }).first().click();
     await review.waitFor();
     await page.waitForFunction(() => document.activeElement?.matches("[data-composer-step-heading]"));
     await page.getByRole("button", { name: "Edit description", exact: true }).click();
-    assert.equal(await description.evaluate(el => el === document.activeElement), true);
-    assert.equal(await description.inputValue(), "The description stays in this draft");
+    assert.equal(await focused(box), true);
+    assert.equal(await box.inputValue(), "Guided issue\nThese words stay in this draft");
+    // The topic can be changed from the last step, too.
+    await next.click();
+    await next.click();
+    await page.getByRole("button", { name: "Edit Topic", exact: true }).click();
+    assert.equal(await focused(page.locator("#customer-ticket-title")), true);
+    assert.equal(await page.locator("#customer-ticket-title").inputValue(), "Guided issue");
   } finally { await context.close(); }
+});
+
+const posId = () => seed.projects.find(project => project.key === "POS")!.id;
+const madeIssues: Id<"tickets">[] = [];
+after(async () => {
+  // The suites after this one read Alice's list, where these would push the older issues off the first page.
+  for (const id of madeIssues) {
+    const ticket = await convex.query(api.tickets.getTicket, { token: seed.sessions[0], id });
+    if (ticket && ticket.archivedAt === undefined) await convex.mutation(api.tickets.archiveTicket, { token: seed.sessions[0], id, expectedVersion: ticket.version });
+  }
+});
+const issueOnPage = async (page: Page) => {
+  await page.waitForURL(url => url.searchParams.has("ticket"));
+  const id = new URL(page.url()).searchParams.get("ticket") as Id<"tickets">;
+  madeIssues.push(id);
+  return id;
+};
+
+for (const [language, words, topic, own] of [
+  ["en", "No. 4 printer stops after lunch. It was fine this morning.\nWe turned it off and on.", "No. 4 printer stops after lunch", "Printer at counter 2"],
+  ["th", "เครื่องพิมพ์ใบเสร็จหยุดหลังเที่ยง\nปิดเปิดใหม่แล้วยังไม่หาย", "เครื่องพิมพ์ใบเสร็จหยุดหลังเที่ยง", "เครื่องพิมพ์ที่เคาน์เตอร์ 2"],
+] as const) test(`customer ${language}: one question makes the topic, and the customer may change it`, async () => {
+  const phone = language === "th" ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : {};
+  const { context, page, title: box, token, errors } = await openWith(await browsers.get(), "customer", language, undefined, phone);
+  try {
+    const send = page.getByRole("button", { name: copy(language, "submitTicket", {}, "customer"), exact: true });
+    const made = page.locator("[data-made-topic]"), field = page.locator("#customer-ticket-title");
+    assert.equal(await field.count(), 0);
+    assert.equal(await made.count(), 0);
+    await send.click();
+    await page.getByText(language === "en" ? "Write a few words or add a photo." : "เขียนสั้นๆ หรือเพิ่มรูปก่อน", { exact: true }).waitFor();
+    await page.waitForFunction(() => document.activeElement?.id === "customer-ticket-description");
+    await box.fill(words);
+    assert.ok((await made.innerText()).includes(topic));
+    // It follows the words until the customer writes one.
+    await box.fill(`${language === "en" ? "Now: " : "ตอนนี้ "}${words}`);
+    assert.ok((await made.innerText()).includes(language === "en" ? "Now: No. 4" : "ตอนนี้ เครื่อง"));
+    await made.getByRole("button").click();
+    await page.waitForFunction(() => document.activeElement?.id === "customer-ticket-title");
+    await field.fill(own);
+    await box.fill(words);
+    assert.equal(await field.inputValue(), own);
+    await send.click();
+    const id = await issueOnPage(page);
+    await page.getByRole("heading", { name: own, exact: true }).waitFor();
+    const saved = await convex.query(api.tickets.getTicket, { token, id });
+    assert.equal(saved?.title, own);
+    assert.equal(saved?.description, words);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: a photo is enough for a new issue, and staff still get a topic", async () => {
+  const { context, page, token, errors } = await open("customer", "en", async context => { await context.route(isUpload, route => route.continue()); });
+  try {
+    await files(page);
+    await page.locator("[data-made-topic]").getByText("Photo from the shop", { exact: true }).waitFor();
+    await page.getByRole("button", { name: copy("en", "submitTicket", {}, "customer"), exact: true }).click();
+    const saved = await convex.query(api.tickets.getTicket, { token, id: await issueOnPage(page) });
+    assert.equal(saved?.title, "Photo from the shop");
+    assert.equal(saved?.description, "");
+    assert.equal(saved?.media.length, 1);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: New issue lies over the chat only. Back, X and another issue leave the chat in its place, and sending goes on", async () => {
+  const hold = holdAnswer("tickets:createTicket");
+  const make = async (title: string) => {
+    const id = await convex.mutation(api.tickets.createTicket, { token: seed.sessions[1], projectId: posId(), requestId: crypto.randomUUID(), title: `${title} ${crypto.randomUUID().slice(0, 8)}`, description: "The printer stops.", media: [], annotations: [] }) as Id<"tickets">;
+    madeIssues.push(id);
+    return id;
+  };
+  const long = await make("Long chat"), other = await make("Other chat");
+  for (let index = 1; index <= 24; index++) await convex.mutation(api.conversations.send, { token: seed.sessions[1], id: long, body: `Line ${index}\nand one more`, requestId: crypto.randomUUID() });
+  const { context, page, title: box, token, errors } = await openWith(await browsers.get(), "customer", "en", hold.configure);
+  try {
+    const form = page.getByRole("dialog", { name: copy("en", "newTicket", {}, "customer"), exact: true });
+    const row = (id: string) => page.locator(`#customer-list button[data-ticket-id="${id}"]`);
+    const create = page.locator("#customer-new-ticket"), chat = page.locator("#customer-ticket-detail");
+    const scroller = chat.locator('[data-slot="chat-scroll"]');
+    const top = () => scroller.evaluate(element => element.scrollTop);
+    await form.getByRole("button", { name: copy("en", "closeDialog"), exact: true }).click();
+    await form.waitFor({ state: "detached" });
+    await row(long).click();
+    await chat.getByText("Line 24").waitFor();
+    await page.waitForTimeout(300);
+    // The newest message is at 0, older ones above it.
+    await scroller.evaluate(element => { element.scrollTop = Math.round((element.clientHeight - element.scrollHeight) / 2); });
+    await page.waitForTimeout(300);
+    const before = await top();
+    assert.ok(before < -50, `${before}`);
+    // The form covers the chat, not the list.
+    await create.click();
+    await box.waitFor();
+    const [layer, list] = [(await form.boundingBox())!, (await page.locator("#customer-list").boundingBox())!];
+    assert.ok(layer.x >= list.x + list.width && layer.height > 800, JSON.stringify([layer, list]));
+    assert.equal(await chat.evaluate(element => element.closest("[inert]") !== null), true);
+    await box.fill(`Beside the list ${crypto.randomUUID().slice(0, 8)}`);
+    const name = await box.inputValue();
+    await page.goBack();
+    await form.waitFor({ state: "detached" });
+    assert.equal(new URL(page.url()).searchParams.get("ticket"), long);
+    assert.ok(Math.abs(await top() - before) <= 2, `${await top()} ${before}`);
+    await create.click();
+    assert.equal(await box.inputValue(), name);
+    await page.keyboard.press("Escape");
+    await form.waitFor({ state: "detached" });
+    assert.ok(Math.abs(await top() - before) <= 2, `${await top()} ${before}`);
+    // Another issue may be opened while this one is on its way. It arrives, and nothing jumps.
+    await create.click();
+    await form.getByRole("button", { name: copy("en", "submitTicket", {}, "customer"), exact: true }).click();
+    while (!hold.requests.length) await page.waitForTimeout(50);
+    await row(other).click();
+    await form.waitFor({ state: "detached" });
+    await page.waitForURL(url => url.searchParams.get("ticket") === other);
+    hold.release();
+    await page.getByText(copy("en", "ticketSubmitted", {}, "customer"), { exact: true }).waitFor();
+    await page.locator("#customer-list").getByText(name, { exact: true }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("ticket"), other);
+    const found = await convex.query(api.tickets.searchTickets, { token, projectId: posId(), search: name, lifecycle: "active" });
+    assert.equal(found.matches.filter(item => item.title === name).length, 1);
+    madeIssues.push(...found.matches.filter(item => item.title === name).map(item => item._id));
+    assert.deepEqual(errors, []);
+  } finally { hold.release(); await context.close(); }
 });
 
 test("staff attachment preview fills a 375 px phone viewport and keeps Close visible", async () => {

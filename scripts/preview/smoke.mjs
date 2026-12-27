@@ -71,8 +71,7 @@ export async function smoke({ port, slot, check, create = false }) {
         const title = `Preview portal receipt ${randomUUID().slice(0, 8)}`;
         await page.goto(`${stable}/customer?project=POS`);
         await button(text.newTicket).click();
-        await page.locator("#customer-ticket-title").fill(title);
-        await page.locator("#customer-ticket-description").fill("Synthetic portal submission from the shared preview.");
+        await page.locator("#customer-ticket-description").fill(`${title}\nSynthetic portal submission from the shared preview.`);
         await button(text.submit).click();
         try {
           await page.getByRole("region", { name: title, exact: true }).waitFor();

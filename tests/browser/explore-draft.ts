@@ -54,7 +54,7 @@ async function apply(page: Page, model: Model, action: Action) {
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   switch (action.kind) {
     case "title":
-      await page.locator("#customer-ticket-title").fill("Exploration draft");
+      await page.locator("#customer-ticket-description").fill("Exploration draft");
       model.titled = true; return;
     case "add":
       await files(page, action.name);

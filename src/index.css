@@ -111,13 +111,13 @@
 
 /* On paper an open issue is one long page: the list and everything to press stay behind. */
 @media print {
-  [data-frame], [data-frame] #customer-ticket-detail, [data-frame] [data-slot="chat-scroll"], [data-frame] :has(> #customer-ticket-detail), [data-frame] :has([data-slot="chat-scroll"]) {
+  [data-frame], [data-frame] #customer-ticket-detail, [data-frame] [data-slot="chat-scroll"], [data-frame] :has(#customer-ticket-detail), [data-frame] :has([data-slot="chat-scroll"]) {
     display: block !important;
     position: static !important;
     height: auto !important;
     overflow: visible !important;
   }
-  [data-frame="issue"] #customer-list, [data-frame="list"] :has(> #customer-ticket-detail), [data-slot="reply-dock"], [data-frame] nav button { display: none !important; }
+  [data-frame="issue"] #customer-list, [data-slot="reply-dock"], [data-frame] nav button { display: none !important; }
   [data-slot="chat-day"] { position: static !important; }
 }
 

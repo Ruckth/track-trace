@@ -302,12 +302,11 @@ const flows = {
   async F1({ page, language, t, b, hit, field, shot, dialog, obs, finish, inspectFocus, key }) {
     const title = language === "th" ? (key.includes("-phone-") ? "เครื่องพิมพ์ใบเสร็จหน้าเคาน์เตอร์ไม่ทำงาน " : "เครื่องพิมพ์ใบเสร็จในร้านไม่ทำงาน ") + short : "Receipt printer unavailable " + key + " " + short;
     await hit(b("newTicket"));
-    await shot("details-open", "The composer opens with Project and the Topic field focused.");
-    await field(page.locator("#customer-ticket-title"), title);
-    await field(page.locator("#customer-ticket-description"), language === "th"
+    await shot("details-open", "The form opens with one question, ready to type.");
+    await field(page.locator("#customer-ticket-description"), `${title}\n${language === "th"
       ? "ใบเสร็จไม่พิมพ์หลังจากปิดเครื่องและเปิดใหม่ในช่วงเช้า"
-      : "No receipt prints after restarting the counter this morning.");
-    await shot("details-entered", "Topic and description entered. Record the continuation controls.");
+      : "No receipt prints after restarting the counter this morning."}`);
+    await shot("details-entered", "The first line becomes the topic. Record the continuation controls.");
     await hit(b("submitTicket"));
     await dialog().waitFor({ state: "hidden" });
     await page.getByRole("heading", { name: title, exact: true }).waitFor();
@@ -325,7 +324,7 @@ const flows = {
     const title = "Terminal photo evidence " + key + " " + short;
     await hit(b("newTicket"));
     await shot("details-open");
-    await field(page.locator("#customer-ticket-title"), title);
+    await field(page.locator("#customer-ticket-description"), title);
     await b("chooseFiles").waitFor();
     await b("chooseFiles").scrollIntoViewIfNeeded();
     await shot("limits-before-selection", "Limits and choose, paste and drop instructions appear on the media step.");

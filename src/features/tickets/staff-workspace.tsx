@@ -35,7 +35,7 @@ import { useStaffTickets, useTicketCapabilities, useTicketTags, useWorkspaceTick
 import { SubmitTicket } from "./staff-composer";
 import { StaffTicketDialog } from "./staff-ticket-dialog";
 import { preloadTicketDetail } from "./ticket-detail-panel";
-import { preloadComposer, preloadComposerFiles } from "./ticket-composer-lazy";
+import { DraftStrip, preloadComposer, preloadComposerFiles } from "./ticket-composer-lazy";
 import { useComposer } from "./use-composer";
 import { useTicketOperations } from "./use-ticket-operations";
 import { currentNotices } from "./operation-notices";
@@ -51,7 +51,6 @@ import { useTicketStatusMoves } from "./use-ticket-status-moves";
 import { clearClosingDrafts, preloadCloseSheet, useCloseSheet } from "./use-close-sheet";
 import { useReadLineChat } from "./adapters/closing";
 import type { Closing } from "../../../shared/ticket-closing";
-import { DraftStrip } from "./draft-strip";
 import { SavedSearchMenu } from "./saved-search-menu";
 import { clearSavedSearches } from "./saved-searches";
 import { cn } from "@/lib/utils";

@@ -31,6 +31,8 @@ export type CustomerIssueProps = {
   onOpenNext?: (ticketId: Id<"tickets">, askId?: string) => void;
   /** Opened to write the reply the team asked for. */
   focusReply?: boolean; onReplyFocused?: () => void;
+  /** Something else lies over all of it, so nobody reads the messages now. */
+  behind?: boolean;
   /** Opens a template page over this issue. */
   onOpenPage?: (pageId: Id<"ticketPages">) => void;
   /** An open page. Inside, so closing it never closes the issue too. */

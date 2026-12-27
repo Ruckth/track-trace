@@ -19,6 +19,8 @@ export type DraftSnapshot = TicketDraft & {
 };
 type DraftSubmitDeps = Omit<SubmitTicketDeps, "signal" | "onSaving" | "onProgress" | "onRequestConflict" | "onUploadLost" | "createTicket" | "reconciling"> & {
   createTicket: (args: Parameters<SubmitTicketDeps["createTicket"]>[0] & { projectId: Id<"projects"> }) => ReturnType<SubmitTicketDeps["createTicket"]>;
+  /** What it is called when nobody wrote a topic. */
+  topic?: string;
 };
 type ImageCrop = { x: number; y: number; width: number; height: number };
 type Resources = {
@@ -275,7 +277,7 @@ export class DisposableTicketDraft {
         prepared = {
           mediaEnabled: deps.mediaEnabled,
           draft: {
-            title: draft.title,
+            title: draft.title.trim() ? draft.title : deps.topic ?? "",
             description: draft.description,
             routingClassification: draft.routingClassification && { ...draft.routingClassification },
             idempotencyKey: draft.idempotencyKey,

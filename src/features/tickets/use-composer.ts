@@ -120,6 +120,8 @@ export function useComposer(project: ProjectSummary | null | undefined, logout: 
       else if (next) enterForm();
       else if (!busy || stalled) void leaveForm(history);
     },
+    /** Closes the form whatever it does: the draft stays, and sending goes on. */
+    leave: () => leaveForm(history),
     discard() { if (!busy) complete(); },
     complete,
   };
@@ -138,8 +140,8 @@ export function useTicketDraft(owner: DisposableTicketDraft) {
     error: state.error ? localizeError(state.error, t) : "", errorKey: state.error ? errorMessageKey(state.error) : undefined,
     setTitle: owner.setTitle, setDescription: owner.setDescription, setItems: owner.reorder,
     /** Once sent, the form's history entry goes first, so that what opens next takes its place. */
-    submit: async () => {
-      const sent = await owner.submit({ ...adapter, mediaEnabled: mediaEnabled === true, onCleanupError: error => toast.error(localizeError(error, t)) });
+    submit: async (topic: string) => {
+      const sent = await owner.submit({ ...adapter, topic, mediaEnabled: mediaEnabled === true, onCleanupError: error => toast.error(localizeError(error, t)) });
       return sent && { shown: await leaveForm(history) };
     },
   };

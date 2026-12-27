@@ -69,6 +69,9 @@ test("the second line says who spoke last, what a question is about, and never t
   assert.deepEqual(secondLine(row("for you", "new", 1, { openedByStaff: true })), { kind: "said", by: "team", text: "Printer context", photos: 0 });
   assert.equal(secondLine(row("Printer context ", "new", 1)), undefined);
   assert.equal(secondLine(row("empty", "new", 1, { excerpt: " " })), undefined);
+  // A topic made of the first words is not said twice.
+  assert.equal((secondLine(row("The printer stops.", "new", 1, { excerpt: "The printer stops. Both tills, since noon." })) as { text: string }).text, "Both tills, since noon.");
+  assert.equal((secondLine(row("The receipt printer in the kitchen stops…", "new", 1, { excerpt: "The receipt printer in the kitchen stops after lunch" })) as { text: string }).text, "after lunch");
 });
 
 test("an issue opens its most pressing ask and Next moves on to another one", () => {

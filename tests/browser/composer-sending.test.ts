@@ -126,7 +126,8 @@ test("customer: a send without an answer says why, lets the form close and arriv
     await title.fill(name);
     await dialog.getByRole("button", { name: copy("en", "submitTicket", {}, "customer"), exact: true }).click();
     await dialog.getByRole("status").getByText(copy("en", "savingTicket", {}, "customer"), { exact: true }).waitFor();
-    assert.equal(await close.isDisabled(), true);
+    // Beside the list on a computer the form can close at any time. It goes on sending.
+    assert.equal(await close.isDisabled(), false);
     await dialog.getByRole("status").getByText(copy("en", "sendSlow"), { exact: true }).waitFor({ timeout: 12_000 });
     await context.setOffline(true);
     await dialog.getByRole("status").getByText(copy("en", "sendOffline"), { exact: true }).waitFor();
@@ -472,7 +473,7 @@ test("customer: paste works with nothing selected, in the form in front, and cel
     // A new issue over the chat is the one to paste into.
     await page.getByRole("button", { name: copy("en", "newTicket", {}, "customer"), exact: true }).first().click();
     const form = page.getByRole("dialog", { name: copy("en", "newTicket", {}, "customer"), exact: true });
-    await form.locator("#customer-ticket-title").waitFor();
+    await form.locator("#customer-ticket-description").waitFor();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     assert.equal(await paste("for-the-new-one.png"), true);
     await form.getByRole("button", { name: copy("en", "openMedia", { name: "for-the-new-one.png" }), exact: true }).waitFor();

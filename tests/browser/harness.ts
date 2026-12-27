@@ -228,10 +228,11 @@ export async function open(browser: Browser, role: "staff" | "customer", languag
     console.error("App startup failure", page.url(), (await page.locator("body").innerText()).slice(-3000), errors);
     await context.close(); throw error;
   }
-  const title = page.locator(role === "staff" ? "#title" : "#customer-ticket-title");
+  // The first field: the topic for staff, "What's wrong?" for a customer, whose first words become the topic.
+  const title = page.locator(role === "staff" ? "#title" : "#customer-ticket-description");
   await title.waitFor({ state: "visible" });
   try {
-    await page.waitForFunction(id => document.activeElement?.id === id, role === "staff" ? "title" : "customer-ticket-title", { timeout: 5000 });
+    await page.waitForFunction(id => document.activeElement?.id === id, role === "staff" ? "title" : "customer-ticket-description", { timeout: 5000 });
   } catch (error) {
     console.error("Focus failure", (await page.locator("body").innerText()).slice(-3000), await page.evaluate(() => document.activeElement?.outerHTML), errors);
     await context.close(); throw error;
