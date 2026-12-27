@@ -339,8 +339,12 @@ test("a Guide opens in the app's language and colours, comes back to the same st
       for (const end = Date.now() + 10_000; !(await step.innerText().catch(() => "")).startsWith(words);) { assert.ok(Date.now() < end, `${await step.innerText()} instead of ${words}`); await page.waitForTimeout(50); }
     };
     await at("1/5");
-    const root = shown.locator("html");
-    assert.deepEqual(await root.evaluate((html: HTMLElement) => [html.lang, html.dataset.theme, getComputedStyle(document.body).backgroundColor]), ["en", "light", "rgb(255, 255, 255)"], "the app is light, also on a dark phone");
+    const root = shown.locator("html"), look = () => root.evaluate((html: HTMLElement) => [html.lang, html.dataset.theme, getComputedStyle(document.body).backgroundColor]);
+    assert.deepEqual(await look(), ["en", "dark", "rgb(15, 21, 36)"], "the app follows the phone, and the page follows the app");
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.reload();
+    await at("1/5");
+    assert.deepEqual(await look(), ["en", "light", "rgb(255, 255, 255)"]);
 
     // The shortcut jumps to its section, and the app remembers the place.
     await shown.getByRole("link", { name: "Pay" }).tap();
