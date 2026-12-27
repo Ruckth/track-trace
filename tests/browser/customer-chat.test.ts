@@ -530,7 +530,12 @@ test("customer: on a phone the keyboard opens only for writing", async () => {
     // A look at the newest message does not close the keyboard.
     for (let n = 1; n <= 20; n++) await say(staff(), id, `Message ${n}.`);
     await bubble(page, "Message 20.").waitFor();
-    await chat(page).evaluate(element => { element.scrollTop = -400; });
+    // The last message can still be sliding in, which ends at the end again.
+    await page.waitForFunction(name => {
+      if ([...document.querySelectorAll("button")].some(button => button.textContent === name || button.ariaLabel === name)) return true;
+      document.querySelector('[data-slot="chat-scroll"]')!.scrollTop = -400;
+      return false;
+    }, chatCopy.en.newest, { polling: 200 });
     await press(page, chatCopy.en.newest).tap();
     await page.waitForFunction(() => document.querySelector('[data-slot="chat-scroll"]')!.scrollTop > -1);
     assert.equal(await focused(page), "box", "after going to the newest");
