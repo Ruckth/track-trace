@@ -307,6 +307,36 @@ test("a draft file moves by dragging or from the keyboard, and keeps the focus",
   } finally { await context.close(); }
 });
 
+test("on a phone a draft file moves after a short hold, and a quick swipe only moves the row of files", async () => {
+  const { context, page, errors } = await gallery("only=attachments", phone);
+  try {
+    const names = () => draftFiles(page), before = await names();
+    const picture = (name: string) => page.getByRole("button", { name: copy("en", "openMedia", { name }), exact: true });
+    const from = (await picture("till.jpg").boundingBox())!, to = (await picture("counter.png").boundingBox())!;
+    const y = from.y + from.height / 2, start = from.x + from.width / 2, end = to.x + (to.x > start ? to.width - 4 : 4);
+    const session = await context.newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", x?: number) => session.send("Input.dispatchTouchEvent", { type, touchPoints: x === undefined ? [] : [{ x, y }] });
+    const slide = async () => { for (let step = 1; step <= 10; step++) { await touch("touchMove", start + (end - start) * step / 10); await page.waitForTimeout(20); } };
+    await touch("touchStart", start);
+    await slide();
+    await touch("touchEnd");
+    await page.waitForTimeout(300);
+    assert.deepEqual(await names(), before, "a swipe moves no file");
+    await page.locator("[data-slot=photo-tray]").evaluate(tray => { tray.scrollLeft = 0; });
+    await touch("touchStart", start);
+    await page.locator("[data-slot=photo-tray][data-dragging=true]").waitFor();
+    await slide();
+    await page.waitForTimeout(200);
+    await touch("touchEnd");
+    await page.waitForFunction(first => document.querySelector("[data-photo]")?.getAttribute("aria-label") !== first, await picture(before[0]).getAttribute("aria-label"));
+    // The picture under the finger goes once it lies in its new place.
+    await page.waitForFunction(count => document.querySelectorAll("[data-photo]").length === count, before.length);
+    assert.notDeepEqual(await names(), before, "a held file moves");
+    assert.deepEqual([...await names()].sort(), [...before].sort());
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test("a dialog and its question return focus, and Escape answers only the question", async () => {
   const { context, page, errors } = await gallery("only=overlays", desktop);
   try {

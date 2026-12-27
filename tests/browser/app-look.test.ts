@@ -8,6 +8,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { parsePlanFile } from "../../shared/ticket-steps";
 import { newContext } from "../../scripts/browser-evidence";
+import { chatCopy } from "../../src/features/tickets/chat/chat-copy";
 import { expectAccessible } from "./a11y";
 import { baseURL, closeDetails, closePhotos, convex, copy, files, open, openDetails, photoDialog, picture, seed, stored, suiteBrowser, workflowTest as test } from "./harness";
 import { filledBoxes, formatBoxes } from "./plain-app";
@@ -211,6 +212,32 @@ for (const [device, options, language] of [["phone", phone, "th"], ["computer", 
     await photoDialog(page).waitFor();
     await check("photo");
     await closePhotos(page);
+
+    const words = chatCopy[language], detail = page.locator("#customer-ticket-detail"), { version } = (await convex.query(api.tickets.getTicket, { token: owner, id }))!;
+    await convex.mutation(api.conversations.send, { token: owner, id, body: "Which printer is it?", requestId: crypto.randomUUID(), requestReply: true, expectedVersion: version });
+    await send(owner, "The one at the counter, or the one in the kitchen?");
+    await detail.locator('[data-slot="dock-question"]').waitFor();
+    await check("a question above the box");
+    if (device === "phone") await page.getByRole("button", { name: words.details, exact: true }).tap();
+    await page.getByRole("button", { name: words.find, exact: true }).click();
+    await page.getByRole("textbox", { name: words.find }).fill("printer");
+    await detail.locator("mark").first().waitFor();
+    await check("find");
+    await page.keyboard.press("Escape");
+    if (device === "phone") {
+      await page.evaluate(() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("no", "NotAllowedError"); }; });
+      await page.locator("[data-camera-button]").tap();
+      await page.locator('[data-slot="camera"]').getByRole("alert").waitFor();
+      await check("camera blocked");
+      await page.locator('[data-slot="camera"]').getByRole("button", { name: copy(language, "closeDialog"), exact: true }).tap();
+    }
+    await context.setOffline(true);
+    await detail.locator("form textarea").fill("The one in the kitchen");
+    await detail.getByRole("button", { name: copy(language, "sendReply", {}, "customer"), exact: true }).click();
+    await detail.getByText(words.waitingForConnection, { exact: true }).waitFor();
+    await check("words that wait");
+    await context.setOffline(false);
+    await detail.getByText(words.waitingForConnection, { exact: true }).waitFor({ state: "detached" });
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
