@@ -41,7 +41,7 @@ export function AskMessage({ ask, onOpen }: { ask: MessageAsk; onOpen?: (askId: 
     <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">
       {canOpen ? <button type="button" className={cn("font-medium", stretchedTarget)} aria-label={`${ask.state === "answered" ? copy.view : copy.open}: ${ask.title}`}
         onClick={() => onOpen(ask.id)}>{ask.title}</button> : <span className="font-medium">{ask.title}</span>}
-      <span className="text-xs text-muted-foreground"> · {stateText(ask, copy)}</span>
+      <span className="text-xs text-muted-foreground"> · <span className="inline-block">{stateText(ask, copy)}</span></span>
       {reply && <span className="font-semibold"> · {reply}</span>}
     </p>
     {canOpen && <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />}

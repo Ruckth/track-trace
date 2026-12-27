@@ -73,7 +73,10 @@ function AnswerLoader(props: Props) {
   return <AnswerForm key={ask.id} {...props} ask={ask} />;
 }
 
-/** One line of controls, a scrolling body that starts with what this is about, and a bottom bar that stays in reach. */
+/**
+ * One line of controls, a scrolling body that starts with what this is about, and a bottom bar that stays in reach:
+ * at the bottom of a phone, right under the answers on a computer. Short questions keep it in one place.
+ */
 function Shell({ title, sub, onBack, onConversation, progress, footer, bodyRef, pane, children }: {
   title: string; sub?: ReactNode; onBack: () => void; progress?: ReactNode; footer?: ReactNode;
   /** The messages behind the questions. */
@@ -99,7 +102,7 @@ function Shell({ title, sub, onBack, onConversation, progress, footer, bodyRef, 
       {onConversation && <IconButton data-conversation label={copy.conversation} onClick={onConversation}><MessageCircle aria-hidden /></IconButton>}
     </header>
     {pane && <Suspense fallback={null}>{pane}</Suspense>}
-    <div ref={bodyRef} className="col-start-2 min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-3 pb-3 pt-1 sm:px-4 sm:pb-4 lg:ps-6">
+    <div ref={bodyRef} className={cn("col-start-2 min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-3 pb-3 pt-1 sm:px-4 sm:pb-4 lg:ps-6", !pane && "lg:min-h-80 lg:flex-initial")}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
         <h2 data-answer-title tabIndex={-1} className="line-clamp-1 min-w-0 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">{title}</h2>
         {sub}
