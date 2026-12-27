@@ -1,5 +1,6 @@
 import { requireLocalFixtures } from "../local_fixtures";
 import type { LineMessage } from "../../shared/line-messages";
+import { MEDIA_POLICY } from "../../shared/ticket-contracts";
 
 type Profile = { displayName: string; pictureUrl?: string };
 type BotInfo = Profile & { userId: string; basicId: string };
@@ -7,7 +8,10 @@ type WebhookTest = { success: boolean; statusCode?: number; reason?: string };
 type PushResult = "accepted" | "unknown" | "rejected" | "limited";
 /** What became of a send. When LINE took the messages and named each, their IDs stand for "accepted". */
 export type LineSent = PushResult | { ids: string[] };
+/** What is held of a photo, a preview or a file the AI reads. */
 const maxContentBytes = 8 * 1024 * 1024;
+/** Time to receive a whole video, which is far larger than anything else here. */
+const videoMs = 120_000;
 
 export const localLineFixtureToken = "local-line-fixture-token";
 
@@ -33,7 +37,7 @@ export function createLine(token: string, transport: typeof fetch = fetch) {
   } else if (process.env.TICKET_LOCAL_PREVIEW === "true") {
     throw new Error("LINE_PREVIEW_REQUIRES_FIXTURE");
   }
-  function send(host: "api.line.me" | "api-data.line.me", path: string, method: string, body?: object, retryKey?: string) {
+  function send(host: "api.line.me" | "api-data.line.me", path: string, method: string, body?: object, retryKey?: string, ms = 10_000) {
     return transport(`https://${host}/v2/bot/${path}`, {
       method, redirect: "error",
       headers: {
@@ -42,7 +46,7 @@ export function createLine(token: string, transport: typeof fetch = fetch) {
         ...(retryKey ? { "X-Line-Retry-Key": retryKey } : {}),
       },
       body: body && JSON.stringify(body),
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(ms),
     });
   }
 
@@ -84,6 +88,48 @@ export function createLine(token: string, transport: typeof fetch = fetch) {
   }
   const pushMessages = (to: string, messages: LineMessage[], retryKey: string) => deliver("message/push", { to, messages }, retryKey);
 
+  async function content(messageId: string, path: "content" | "content/preview", maxBytes: number, ms?: number) {
+    let response: Response;
+    try {
+      response = await send("api-data.line.me", `message/${encodeURIComponent(messageId)}/${path}`, "GET", undefined, undefined, ms);
+    } catch {
+      throw new Error("LINE_CONTENT_UNAVAILABLE");
+    }
+    if (response.status === 404 || response.status === 410) throw new Error("LINE_CONTENT_EXPIRED");
+    // LINE is still preparing a video or a recording.
+    if (response.status === 202) throw new Error("LINE_CONTENT_PREPARING");
+    if (response.status !== 200 || !response.body) throw new Error("LINE_CONTENT_UNAVAILABLE");
+    if (Number(response.headers.get("content-length")) > maxBytes) {
+      await response.body.cancel().catch(() => {});
+      throw new Error("LINE_CONTENT_TOO_LARGE");
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > maxBytes) throw new Error("LINE_CONTENT_TOO_LARGE");
+        chunks.push(value);
+      }
+    } catch (error) {
+      await reader.cancel().catch(() => {});
+      if (error instanceof Error && error.message === "LINE_CONTENT_TOO_LARGE") throw error;
+      throw new Error("LINE_CONTENT_UNAVAILABLE");
+    } finally {
+      reader.releaseLock();
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return { bytes, mimeType: response.headers.get("content-type") ?? undefined };
+  }
+
   const chatPath = (kind: "group" | "room", id: string) => `${kind}/${encodeURIComponent(id)}`;
   return {
     info: () => request<BotInfo>("info"),
@@ -101,44 +147,22 @@ export function createLine(token: string, transport: typeof fetch = fetch) {
     reply: (replyToken: string, text: string) => request("message/reply", "POST", {
       replyToken, messages: [{ type: "text", text }],
     }),
-    async getContent(messageId: string) {
-      let response: Response;
+    getContent: (messageId: string) => content(messageId, "content", maxContentBytes),
+    /** A whole video, up to what a Ticket takes. */
+    getVideo: (messageId: string) => content(messageId, "content", MEDIA_POLICY.video.maxBytes, videoMs),
+    /** LINE's small picture of a photo or video. */
+    getPreview: (messageId: string) => content(messageId, "content/preview", maxContentBytes),
+    /** Whether LINE has a video ready to hand out. No clear answer counts as not yet: ask again later. */
+    async preparation(messageId: string): Promise<"processing" | "succeeded" | "failed"> {
       try {
-        response = await send("api-data.line.me", `message/${encodeURIComponent(messageId)}/content`, "GET");
+        const response = await send("api-data.line.me", `message/${encodeURIComponent(messageId)}/content/transcoding`, "GET");
+        // Not found, withdrawn or no video: asking again changes nothing.
+        if ([400, 404, 410].includes(response.status)) return "failed";
+        const { status } = await response.json() as { status?: unknown };
+        return response.ok && (status === "succeeded" || status === "failed") ? status : "processing";
       } catch {
-        throw new Error("LINE_CONTENT_UNAVAILABLE");
+        return "processing";
       }
-      if (response.status === 404 || response.status === 410) throw new Error("LINE_CONTENT_EXPIRED");
-      if (response.status !== 200 || !response.body) throw new Error("LINE_CONTENT_UNAVAILABLE");
-      if (Number(response.headers.get("content-length")) > maxContentBytes) {
-        await response.body.cancel().catch(() => {});
-        throw new Error("LINE_CONTENT_TOO_LARGE");
-      }
-      const reader = response.body.getReader();
-      const chunks: Uint8Array[] = [];
-      let size = 0;
-      try {
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          size += value.byteLength;
-          if (size > maxContentBytes) throw new Error("LINE_CONTENT_TOO_LARGE");
-          chunks.push(value);
-        }
-      } catch (error) {
-        await reader.cancel().catch(() => {});
-        if (error instanceof Error && error.message === "LINE_CONTENT_TOO_LARGE") throw error;
-        throw new Error("LINE_CONTENT_UNAVAILABLE");
-      } finally {
-        reader.releaseLock();
-      }
-      const bytes = new Uint8Array(size);
-      let offset = 0;
-      for (const chunk of chunks) {
-        bytes.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      return { bytes, mimeType: response.headers.get("content-type") ?? undefined };
     },
     push: (to: string, text: string, retryKey: string) => pushMessages(to, [{ type: "text", text }], retryKey),
     pushMessages,

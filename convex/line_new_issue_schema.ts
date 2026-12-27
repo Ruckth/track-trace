@@ -6,7 +6,7 @@ const enrollment = { chatId: v.id("lineChats"), joinedAt: v.number() };
 
 /** What goes with an issue the bot opened or added to. See docs/line-bots.md. */
 export const lineNewIssueTables = {
-  // Photos on their way from LINE to the Ticket. A row goes once every file is on it or given up.
+  // Photos and videos on their way from LINE to the Ticket. A row goes once every file is on it or given up.
   lineFileCopies: defineTable({
     ...enrollment, projectId: v.id("projects"), botId: v.id("lineBots"), ticketId: v.id("tickets"),
     // The message they were sent with. Withdrawn, none of them goes.
