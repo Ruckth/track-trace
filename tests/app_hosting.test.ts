@@ -20,6 +20,17 @@ test("a file that is gone reaches the Worker, which answers 404", () => {
   assert.deepEqual(settings("app").assets, { directory: "../../dist", binding: "ASSETS" });
 });
 
+test("the app serves the privacy notice in Thai and English, with the same parts", () => {
+  const notices = [["th", "en"], ["en", "th"]].map(([language, other]) => {
+    const page = read(`public/privacy/${language}.html`);
+    assert.match(page, new RegExp(`<html lang="${language}">`));
+    assert.match(page, new RegExp(`href="/privacy/${other}"`));
+    assert.doesNotMatch(page, /<script|<mark|https?:/);
+    return page.match(/<(h1|h2|p|li)>/g);
+  });
+  assert.deepEqual(notices[0], notices[1]);
+});
+
 test("both Workers name only our own buckets, and production has its own", () => {
   for (const name of ["app", "pages"]) {
     const { env: { production }, ...development } = settings(name);

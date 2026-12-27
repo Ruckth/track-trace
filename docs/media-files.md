@@ -113,7 +113,8 @@ The account also holds buckets of other live projects. Touch only names that sta
 nothing.
 
 ```bash
-VITE_CONVEX_URL=https://<deployment>.convex.cloud pnpm deploy:app --var CONVEX_SITE_URL:https://<deployment>.convex.site
+VITE_PILOT_PRIVACY_NOTICE_TH=https://<app address>/privacy/th VITE_PILOT_PRIVACY_NOTICE_EN=https://<app address>/privacy/en \
+  VITE_CONVEX_URL=https://<deployment>.convex.cloud pnpm deploy:app --var CONVEX_SITE_URL:https://<deployment>.convex.site
 pnpm exec wrangler secret put MEDIA_FILES_SECRET --config workers/app/wrangler.jsonc
 pnpm exec wrangler r2 bucket lifecycle add track-trace-media-dev unfinished-pieces --abort-multipart-days 1
 ```
