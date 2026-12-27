@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { keepKeyboard } from "@/lib/visible-area";
 import type { TicketMessage, useConversation } from "../adapters/conversation";
 import { useChatCopy } from "./chat-copy";
 import { isAway, keepPlace, markStuckDays, placeRow, readPlace, rememberedPlace, rememberPlace, showAt, type Place } from "./chat-place";
@@ -205,7 +206,7 @@ export function ChatScroll({ ticketId, mine, newFrom, shown = true, onEnd, entri
     </div>
     {!placed && <div className="absolute inset-0 px-3 pt-3"><Loading rows={3} /></div>}
     {placed && (away || back) && <div className="print:hidden pointer-events-none absolute inset-x-0 bottom-2 z-10 flex justify-center px-3">
-      <Button type="button" size="sm" variant="outline" className="pointer-events-auto bg-background" onClick={() => {
+      <Button type="button" size="sm" variant="outline" className="pointer-events-auto bg-background" {...keepKeyboard} onClick={() => {
         // The button goes, and the focus with it.
         requestAnimationFrame(() => { if (document.activeElement === document.body) box.current?.focus({ preventScroll: true }); });
         if (!back) { toEnd(true); return; }

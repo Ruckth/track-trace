@@ -19,3 +19,6 @@ export function followKeyboard(element: HTMLElement) {
     viewport.removeEventListener("scroll", fit);
   };
 }
+
+/** For a button beside the words: a press on it leaves the focus in them, so the keyboard of a phone stays open. */
+export const keepKeyboard = { onMouseDown: (event: { preventDefault: () => void }) => event.preventDefault() };

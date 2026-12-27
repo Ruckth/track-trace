@@ -89,13 +89,13 @@ export function useThread({ ticket, role, textarea, outgoing = [], newFrom, repl
     if (!replyReady) return;
     // A reply being sent or retried keeps exactly what it was sent with.
     if (answerable && draft.canQuote()) draft.update({ answer: { version: ticket.version, request: question?._id ?? null }, ...(question && !draft.getSelection().replyTo ? { replyTo: question } : {}) });
-    textarea.current?.focus();
+    textarea.current?.focus({ preventScroll: true });
     onReplyFocused?.();
   }, [replyReady, answerable, ticket.version, question, draft, onReplyFocused, textarea]);
 
   function quote(message: QuotedTicketMessage) {
     draft.update({ replyTo: message });
-    textarea.current?.focus();
+    textarea.current?.focus({ preventScroll: true });
   }
 
   return {

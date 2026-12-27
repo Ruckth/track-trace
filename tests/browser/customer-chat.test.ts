@@ -525,6 +525,13 @@ test("customer: on a phone the keyboard opens only for writing", async () => {
     await press(page, copy("en", "sendReply")).tap();
     await bubble(page, "Yes, it is").waitFor();
     assert.equal(await focused(page), "box", "after sending the next words can follow");
+    // A look at the newest message does not close the keyboard.
+    for (let n = 1; n <= 20; n++) await say(staff(), id, `Message ${n}.`);
+    await bubble(page, "Message 20.").waitFor();
+    await chat(page).evaluate(element => { element.scrollTop = -400; });
+    await press(page, chatCopy.en.newest).tap();
+    await page.waitForFunction(() => document.querySelector('[data-slot="chat-scroll"]')!.scrollTop > -1);
+    assert.equal(await focused(page), "box", "after going to the newest");
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

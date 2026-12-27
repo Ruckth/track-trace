@@ -1,5 +1,5 @@
 import { Camera, Check, FileCode2, Images, Link2, MapPin, Maximize2, MessageCircleQuestion, Minimize2, PenLine, Paperclip, PlayCircle, Plus, Send, X } from "lucide-react";
-import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { toast } from "sonner";
 import { customerReplied } from "@/components/ticket-customer-reply";
 import { LostPhoto, useCameraButton, usePhoneCamera } from "@/components/phone-camera";
@@ -28,6 +28,7 @@ import { splitReply } from "@/lib/cut-text";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { notesPerFile } from "@/lib/pending-annotations";
 import { COMPUTER, useMediaQuery } from "@/lib/use-media-query";
+import { keepKeyboard } from "@/lib/visible-area";
 import { addPlace, type DroppedFiles } from "@/lib/file-drop";
 import { usePaste } from "@/lib/use-paste";
 import { partitionMediaFiles, roomBeside } from "@/lib/media-ux-copy";
@@ -65,8 +66,6 @@ const iconAction = "size-control min-w-control p-0 text-muted-foreground";
 /** From this many lines on, a customer can have more room to write. */
 const MANY_LINES = 3;
 const noCamera = { preload: async () => {}, isReady: () => false };
-/** A press on a button beside the words leaves the focus in them, so the keyboard of a phone stays open. */
-const keepKeyboard = { onMouseDown: (event: MouseEvent) => event.preventDefault() };
 
 export function TicketReplyForm({ draft, state, ticket, role, writable, divided, textarea, send, post, onTheWay = [], needsAnswer, currentAnswer, question, bigger = false, onBigger, typing = false, camera, onCamera, notFixed = false, onAnswer }: {
   /** A line above, when something stands over the form. */
@@ -326,7 +325,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     setPickingPage(false);
     setPickingEvidence(false);
     owner.setError(null);
-    textarea.current?.focus();
+    textarea.current?.focus({ preventScroll: true });
   }} className={cn("min-w-0 space-y-1.5 pt-2", divided && "border-t", bigger && "flex min-h-0 flex-1 flex-col",
     // Staff read the Ticket around it, so it only stays in view.
     !customer && "sticky bottom-0 z-10 bg-background pb-1.5")}>
@@ -335,7 +334,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     {needsAnswer && answer === null && <div className="relative flex min-h-control min-w-0 items-center gap-2 border-l-2 border-primary px-2.5 text-control">
       <MessageCircleQuestion aria-hidden className="size-4 shrink-0 text-primary" />
       <button type="button" className={cn("shrink-0 font-semibold text-primary disabled:opacity-60", stretchedTarget)} disabled={locked || !currentAnswer}
-        onClick={() => { onAnswer(); textarea.current?.focus(); }}>{t(question ? "threadAnswerQuestion" : "threadWriteUpdate")}</button>
+        onClick={() => { onAnswer(); textarea.current?.focus({ preventScroll: true }); }}>{t(question ? "threadAnswerQuestion" : "threadWriteUpdate")}</button>
       {question?.body && <span className="min-w-0 truncate text-muted-foreground">{question.body}</span>}
     </div>}
     {quoteLabel && <div className="flex min-w-0 items-center gap-2 border-l-2 border-primary/50 px-2.5">
@@ -391,7 +390,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
             setPickingEvidence(false);
             owner.setError(null);
             setSent(undefined);
-            requestAnimationFrame(() => textarea.current?.focus());
+            requestAnimationFrame(() => textarea.current?.focus({ preventScroll: true }));
           }}>
           <option value="">{t("threadSelectEvidence")}</option>
           {activeAnnotations.length > 0 && <optgroup label={t("threadEvidenceNotesGroup")}>
@@ -409,7 +408,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
           </optgroup>}
         </Select>
       </Field>
-      <Button type="button" variant="ghost" onClick={() => { setPickingEvidence(false); textarea.current?.focus(); }}>{t("cancel")}</Button>
+      <Button type="button" variant="ghost" onClick={() => { setPickingEvidence(false); textarea.current?.focus({ preventScroll: true }); }}>{t("cancel")}</Button>
     </div>}
     {role === "staff" && publishingPage && <Dialog open title={t("publishPage")} onOpenChange={open => {
       if (!open && !pageUploadBusy) setPublishingPage(false);
@@ -446,7 +445,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
         onChange={value => {
           if (!canEdit || (value === "yesno" && extras)) return;
           draft.update({ yesNo: value === "yesno" });
-          textarea.current?.focus();
+          textarea.current?.focus({ preventScroll: true });
         }}
         options={[
           { value: "written", label: staffCopy.writtenReply, icon: <PenLine aria-hidden /> },
@@ -457,7 +456,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
       </p>}
     </div>}
     <div className={cn("flex flex-wrap items-center gap-1", sendAt === undefined ? "max-sm:col-span-2" : cn("max-sm:pe-28", heldRow))}>
-      {sendAt !== undefined ? <HeldReply until={sendAt} onStop={() => { draft.dontSend(); textarea.current?.focus(); }} /> : <>
+      {sendAt !== undefined ? <HeldReply until={sendAt} onStop={() => { draft.dontSend(); textarea.current?.focus({ preventScroll: true }); }} /> : <>
       {attach}{cite}{addAddress}
       {choosing && mediaEnabled && <Button type="button" size="sm" variant="ghost" className={replyAction} disabled={!canEdit} hint={t("threadAttachPage")} onClick={() => setPickingPage(true)}>
         <FileCode2 aria-hidden /><span className="max-sm:sr-only">{t("threadAttachPage")}</span>

@@ -1,16 +1,15 @@
 import { ArrowLeft, ChevronDown, ChevronUp } from "lucide-react";
-import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button, IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { keepKeyboard } from "@/lib/visible-area";
 import type { useConversation } from "../adapters/conversation";
 import { useChatCopy } from "./chat-copy";
 import { hasWord } from "./find-word";
 
 /** Older messages load by themselves until this many are here. After that a tap looks further back. */
 const LOOK_BACK = 300;
-/** A press beside the word leaves the focus in it, so the keyboard of a phone stays open. */
-const keepKeyboard = { onMouseDown: (event: MouseEvent) => event.preventDefault() };
 
 export type Found = { word: string; id?: string };
 
