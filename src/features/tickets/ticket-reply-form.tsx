@@ -52,6 +52,12 @@ import type { Delivery, QuotedTicketMessage, ReplyLink, TicketAnswer, TicketRepl
 /** Their code comes with the first photo. */
 const PhotoTray = lazyWithPreload(() => import("@/components/photo-tray").then(module => module.PhotoTray));
 const DraftPhotos = lazyWithPreload(() => import("./draft-photos").then(module => module.DraftPhotos));
+/** When the finger goes down on the button for photos: the phone's picker stays open long enough for their code to arrive. */
+const fetchPhotoCode = () => {
+  void PhotoTray.preload();
+  void DraftPhotos.preload();
+  void import("@/lib/send-media").catch(() => undefined);
+};
 const TicketPages = lazy(() => import("./ticket-pages").then(module => ({ default: module.TicketPages })));
 
 const yesNoNoReceiptErrors = new Set([
@@ -274,7 +280,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     {onCamera && phone.input}
     {folded ? <IconButton className="text-muted-foreground" label={copy.addPhoto} disabled={!canEdit} onClick={() => setShowAdd(true)} {...keepKeyboard}><Plus aria-hidden /></IconButton> : <>
       {onCamera && <IconButton className="text-muted-foreground" data-camera-button label={t("camera")} disabled={!canEdit} {...cameraButton}><Camera aria-hidden /></IconButton>}
-      <Button type="button" size="sm" variant="ghost" className={toolStyle} disabled={!canEdit} hint={t("threadAddMedia")} onClick={() => fileInput.current?.click()} {...customer && keepKeyboard}>
+      <Button type="button" size="sm" variant="ghost" className={toolStyle} disabled={!canEdit} hint={t("threadAddMedia")} onPointerDown={fetchPhotoCode} onClick={() => { fetchPhotoCode(); fileInput.current?.click(); }} {...customer && keepKeyboard}>
         {customer ? <Images aria-hidden /> : <Paperclip aria-hidden />}<span className={customer ? "sr-only" : "max-sm:sr-only"}>{t("threadAddMedia")}</span>
       </Button>
     </>}</>;
