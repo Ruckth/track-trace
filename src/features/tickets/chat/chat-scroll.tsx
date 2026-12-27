@@ -155,7 +155,7 @@ export function ChatScroll({ ticketId, mine, newFrom, shown = true, onEnd, entri
   }
   useImperativeHandle(ref, () => ({ toEnd: () => toEnd(), jumpTo, showFound }));
 
-  const open = useEffectEvent(async () => {
+  const open = useEffectEvent(async (still: () => boolean) => {
     if (newFrom === undefined) {
       // Opened again: at the same place, unless something was said since.
       const saved = rememberedPlace(ticketId, newest);
@@ -163,6 +163,8 @@ export function ChatScroll({ ticketId, mine, newFrom, shown = true, onEnd, entri
       return;
     }
     await until(results => results.length >= MOST_FOR_NEWS || results.some(message => message._creationTime < newFrom));
+    // Closed meanwhile, or opened a second time: the later one finds the place.
+    if (!still()) return;
     const element = box.current, line = element?.querySelector("[data-slot=chat-new]");
     if (element && line) {
       showAt(element, line);
@@ -172,7 +174,11 @@ export function ChatScroll({ ticketId, mine, newFrom, shown = true, onEnd, entri
     }
     setPlaced(true);
   });
-  useLayoutEffect(() => { void open(); }, []);
+  useLayoutEffect(() => {
+    let mounted = true;
+    void open(() => mounted);
+    return () => { mounted = false; };
+  }, []);
 
   const there = placed && shown && !away;
   useEffect(() => {
