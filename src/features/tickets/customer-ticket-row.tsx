@@ -13,7 +13,7 @@ import { MEDIA_POLICY, type TicketSummary } from "../../../shared/ticket-contrac
 import { localizeAnswerSummary } from "../../../shared/customer-asks";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { customerTicketState, expectsPlainAnswer } from "../../../shared/ticket-state";
-import { secondLine, type Turn, type UnreadReason } from "./customer-queue";
+import { firstLine, secondLine, type Turn, type UnreadReason } from "./customer-queue";
 import type { Unsent } from "./saved-replies";
 
 /** The mark that goes with each state in words, so colour and text never disagree. */
@@ -28,8 +28,8 @@ export const customerStateKeys = {
 const pictureEdge = "rounded-[.625rem] border";
 
 /**
- * One issue in the customer's list, whatever it waits for: a bold line, who
- * spoke last, when, and its first photo. Two buttons answer without opening it.
+ * One issue in the customer's list: its topic and who spoke last, or what the
+ * team asked and what that is about. Two buttons answer without opening it.
  */
 export function CustomerTicketRow({ item, turn, found = false, unread, unsent, note, buttons, answered = false, selected = false, onOpen, onFiles }: {
   item: TicketSummary;
@@ -57,8 +57,8 @@ export function CustomerTicketRow({ item, turn, found = false, unread, unsent, n
   const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
   const state = customerTicketState(item), status = t(customerStateKeys[state]);
   const { ask, others = 0, kind } = turn ?? {};
-  const title = kind === "yesno" && ask ? ask.title : item.title;
-  const line = secondLine(item, kind);
+  const title = firstLine(item, turn), asked = title !== item.title;
+  const line = secondLine(item, turn);
   const said = line?.kind === "said" ? t("feedLatestReply", {
     name: t(line.by === "team" ? "threadTeam" : "threadYou"),
     reply: (line.fromAnswers ? localizeAnswerSummary(line.text, answerWords(copy)) : line.text) || (line.photos ? photos(line.photos) : t(line.hasLink ? "feedLinkReply" : "feedAttachmentReply")),
@@ -83,14 +83,16 @@ export function CustomerTicketRow({ item, turn, found = false, unread, unsent, n
       selected && "shadow-[inset_3px_0_0_hsl(var(--primary))] forced-colors:outline forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight]")}>
     <div className="min-w-0 flex-1">
       <button type="button" data-ticket-id={item._id} aria-current={selected ? "true" : undefined} aria-describedby={`${id}-line ${id}-facts`}
-        aria-label={ask && !answered ? fill(copy.answerNamed, { x: title }) : [t("viewTicket", { ticket: reference }), item.title, status].join(", ")}
+        aria-label={asked && !answered ? [fill(copy.answerNamed, { x: title }), ...ask ? [] : [reference]].join(", ") : [t("viewTicket", { ticket: reference }), item.title, status].join(", ")}
         className={cn("-my-0.5 block min-h-6 w-full", stretchedTarget)} onClick={onOpen}>
         <span className="line-clamp-2 text-sm font-semibold leading-5">{title}</span>
       </button>
       {(unsent || line) && <p id={`${id}-line`} data-ticket-excerpt className="line-clamp-1 text-control leading-5 text-muted-foreground">
         {unsent ? <><b className="font-semibold text-tone-amber">{t("notSentYet")}</b> {unsent.text || photos(unsent.photos)}</>
           : line?.kind === "fixed" ? <b className="font-semibold text-tone-emerald">{copy.isItFixed}</b>
-          : said ?? item.title}
+          : line?.kind === "update" ? <b className="font-semibold text-primary">{copy.sendUpdate}</b>
+          // Yes and No say what to do themselves.
+          : said ?? <>{kind !== "yesno" && <b className="font-semibold text-primary">{copy.open} </b>}{item.title}</>}
       </p>}
       {note}
       <p id={`${id}-facts`} className="flex min-w-0 flex-wrap items-center gap-x-2.5 text-xs leading-5 text-muted-foreground">
@@ -101,8 +103,8 @@ export function CustomerTicketRow({ item, turn, found = false, unread, unsent, n
         {found && <><span className="font-mono">{reference}</span><TicketStatusMark className="text-xs" status={customerStateMark(state, item.status)} label={status} /></>}
         {unread && <span data-unread className="inline-flex items-center gap-1 font-semibold text-primary">
           <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" />
-          {/* In Your turn the lines above say it already. */}
-          <span className={cn(turn && unread !== "newReply" && "sr-only")}>{copy[unread]}</span>
+          {/* In Your turn the lines above say it already, unless a question stands in front of the reply. */}
+          <span className={cn(turn && !(ask && unread === "newReply") && "sr-only")}>{copy[unread]}</span>
         </span>}
         {youReplied && <span className="inline-flex items-center gap-1 font-semibold text-tone-emerald"><Check aria-hidden className="size-3.5" />{t("customerQueueYouReplied")}</span>}
         {kind === "questions" && ask?.questionCount !== undefined && <span className="font-semibold text-foreground">{ask.questionCount === 1 ? copy.oneQuestion : fill(copy.manyQuestions, { n: ask.questionCount })}</span>}

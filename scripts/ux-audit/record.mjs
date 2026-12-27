@@ -166,7 +166,7 @@ async function record(flow, device, language, run, attempt) {
   const b = (name, opts = {}) => page.getByRole("button", { name: t(name, opts), exact: true }).first();
   const byRef = reference => page.locator("button[data-ticket-id]").filter({
     has: page.getByText(reference, { exact: true }),
-  }).or(page.getByRole("button", { name: new RegExp(t("viewTicket", { ticket: reference }) + "[,: ·]", "i") })).first();
+  }).or(page.getByRole("button", { name: new RegExp(t("viewTicket", { ticket: reference }) + "[,: ·]|, " + reference + "$", "i") })).first();
   const projectPicker = () => page.getByRole("button", { name: new RegExp("^" + t("chooseProject") + ":") });
   const detailBack = () => b(flow === "F5" && page === entryPage ? "closeDialog" : "detailBack");
   /** On a computer a customer's list stays beside the chat, so there is nothing to go back from. */

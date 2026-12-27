@@ -51,13 +51,20 @@ export function turnOf(row: TicketSummary): Turn {
   return { kind: ask?.kind ?? (row.status === "done" ? "fixed" : "reply"), ask, others: others.length };
 }
 
+/** The bold line. In Your turn it is what the team asked, so the row says what to do. */
+export function firstLine(row: TicketSummary, turn?: Pick<Turn, "kind" | "ask">) {
+  if (turn?.ask) return turn.ask.title;
+  return (turn?.kind === "reply" && row.latestReply?.role === "staff" && row.latestReply.excerpt) || row.title;
+}
+
 /** The line under the bold one: who spoke last and what they said, or what a question is about. Never the bold words again. */
-export type SecondLine = { kind: "topic" } | { kind: "fixed" }
+export type SecondLine = { kind: "topic" } | { kind: "fixed" } | { kind: "update" }
   | { kind: "said"; by: "you" | "team"; text: string; fromAnswers?: true; hasLink?: boolean; photos: number };
-export function secondLine(row: TicketSummary, turn?: Turn["kind"]): SecondLine | undefined {
-  if (turn === "yesno") return { kind: "topic" };
-  if (turn === "fixed") return { kind: "fixed" };
+export function secondLine(row: TicketSummary, turn?: Pick<Turn, "kind" | "ask">): SecondLine | undefined {
+  if (turn?.kind === "fixed") return { kind: "fixed" };
+  if (turn && firstLine(row, turn) !== row.title) return { kind: "topic" };
   const reply = row.latestReply;
+  if (turn?.kind === "reply" && reply?.role !== "staff") return { kind: "update" };
   if (reply) return { kind: "said", by: reply.role === "staff" ? "team" : "you", text: reply.excerpt, fromAnswers: reply.fromAnswers, hasLink: reply.hasLink, photos: reply.photos ?? 0 };
   // The topic is often made of the first words, so the line goes on after them.
   const said = (row.excerpt ?? "").trim(), topic = row.title.trim().replace(/…$/, "");

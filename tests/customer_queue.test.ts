@@ -5,7 +5,7 @@ import test from "node:test";
 import type { Id } from "../convex/_generated/dataModel";
 import type { TicketSummary } from "../shared/ticket-contracts";
 import {
-  addMatches, homeSections, loadedMatches, nextAsk, openAsksInOrder, reasonFor, secondLine, showSearch, turnOf, unreadReasons, withAnswers,
+  addMatches, firstLine, homeSections, loadedMatches, nextAsk, openAsksInOrder, reasonFor, secondLine, showSearch, turnOf, unreadReasons, withAnswers,
 } from "../src/features/tickets/customer-queue";
 import { customerQueuePageArgs } from "../src/features/tickets/list-reads";
 import { nextTurn } from "../src/features/tickets/next-turn";
@@ -57,10 +57,20 @@ test("a row in Your turn asks for its most pressing question, a reply, or whethe
 test("the second line says who spoke last, what a question is about, and never the topic again", () => {
   const reply = { role: "staff" as const, at: 2, excerpt: "We added it", awaitingCustomer: false, answeredCustomerRequest: false };
   const said = { kind: "said", hasLink: undefined, fromAnswers: undefined };
-  // A yes or no question is the bold line, so the topic stands under it. A fixed one asks there.
-  assert.deepEqual(secondLine(row("yesno", "waiting", 1, { latestReply: reply }), "yesno"), { kind: "topic" });
-  assert.deepEqual(secondLine(row("fixed", "done", 1, { latestReply: reply }), "fixed"), { kind: "fixed" });
-  assert.deepEqual(secondLine(row("team", "waiting", 1, { latestReply: reply }), "reply"), { ...said, by: "team", text: "We added it", photos: 0 });
+  // What the team asked is the bold line, so the topic stands under it. A fixed one asks there.
+  const lines = (item: Parameters<typeof turnOf>[0]) => [firstLine(item, turnOf(item)), secondLine(item, turnOf(item))];
+  const yesNo = { ...ask("Is it printing?", 1), kind: "yesno" as const, title: "Is it printing?" };
+  assert.deepEqual(lines(row("yesno", "waiting", 1, { latestReply: reply, openAsks: [yesNo] })), ["Is it printing?", { kind: "topic" }]);
+  assert.deepEqual(lines(row("set", "waiting", 1, { latestReply: reply, openAsks: [{ ...ask("set", 1), title: "Your receipts" }] })), ["Your receipts", { kind: "topic" }]);
+  assert.deepEqual(lines(row("fixed", "done", 1, { latestReply: reply, customerCheck: "asked" })), ["fixed", { kind: "fixed" }]);
+  assert.deepEqual(lines(row("words", "waiting", 1, { latestReply: { ...reply, excerpt: "Which till is it?", awaitingCustomer: true } })), ["Which till is it?", { kind: "topic" }]);
+  // Without a question in words, it still says what the team waits for.
+  assert.deepEqual(lines(row("no words", "waiting", 1)), ["no words", { kind: "update" }]);
+  assert.deepEqual(lines(row("own words", "waiting", 1, { latestReply: { ...reply, role: "customer" } })), ["own words", { kind: "update" }]);
+  assert.deepEqual(lines(row("picture", "waiting", 1, { latestReply: { ...reply, excerpt: "", photos: 1 } })), ["picture", { ...said, by: "team", text: "", photos: 1 }]);
+  // A question named like the issue is not written twice.
+  assert.deepEqual(lines(row("same", "waiting", 1, { latestReply: reply, openAsks: [{ ...ask("same", 1), title: "same" }] })), ["same", { ...said, by: "team", text: "We added it", photos: 0 }]);
+  assert.deepEqual(secondLine(row("team", "in_progress", 1, { latestReply: reply })), { ...said, by: "team", text: "We added it", photos: 0 });
   assert.deepEqual(secondLine(row("you", "in_progress", 1, { latestReply: { ...reply, role: "customer", excerpt: "", photos: 2 } })), { ...said, by: "you", text: "", photos: 2 });
   assert.deepEqual(secondLine(row("link", "in_progress", 1, { latestReply: { ...reply, excerpt: "", hasLink: true } })), { ...said, by: "team", text: "", hasLink: true, photos: 0 });
   // Nobody has answered yet: the words it was sent with, or its photos.
