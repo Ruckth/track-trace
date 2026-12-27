@@ -63,8 +63,9 @@ test("customer: three photos take three taps, and the chat can be read and answe
     const sameVideo = () => page.evaluate(() => document.querySelector("video") === (window as unknown as { firstVideo: Element }).firstVideo && (document.querySelector("video") as HTMLVideoElement).readyState > 2);
 
     // Small: the messages have the room below, and the picture never stopped.
-    await camera.getByRole("button", { name: words.readChat, exact: true }).tap();
+    await camera.getByRole("button", { name: words.readChat, exact: true }).press("Enter");
     await camera.and(page.getByRole("group")).waitFor();
+    await page.waitForFunction(() => document.activeElement?.hasAttribute("data-camera-close"));
     const small = (await camera.boundingBox())!;
     assert.ok(small.height >= 190 && small.height <= 300, `small camera ${small.height}`);
     assert.equal(await box.evaluate(element => Boolean(element.closest("[inert]"))), false);
@@ -75,6 +76,26 @@ test("customer: three photos take three taps, and the chat can be read and answe
     await camera.getByRole("button", { name: words.readChat, exact: true }).tap();
     assert.deepEqual([await sameVideo(), (await stats(page)).streams.length], [true, 1], "the camera was asked for once");
 
+    // A photo of the reply opens over everything: the camera rests, and nobody reads what comes in behind it.
+    const unread = async () => (await convex.query(api.inbox.unread, { token: alice, projectId })).some(item => item.ticketId === id);
+    for (let tries = 0; await unread() && tries < 50; tries++) await page.waitForTimeout(100);
+    await draft.first().getByRole("button").first().tap();
+    const large = page.getByRole("dialog");
+    await large.waitFor();
+    for (let tries = 0; await running(page) && tries < 50; tries++) await page.waitForTimeout(100);
+    assert.equal(await running(page), 0);
+    await convex.mutation(api.conversations.send, { token: staff, id, body: "Said behind the photo", requestId: crypto.randomUUID(), requestReply: false });
+    await page.locator("[data-message-id]").filter({ hasText: "Said behind the photo" }).waitFor({ state: "attached" });
+    await page.waitForTimeout(1_500);
+    assert.equal(await unread(), true);
+    await page.goBack();
+    await large.waitFor({ state: "detached" });
+    await ready(page);
+    for (let tries = 0; await unread() && tries < 50; tries++) await page.waitForTimeout(100);
+    assert.equal(await unread(), false);
+    await page.evaluate(() => Object.assign(window, { firstVideo: document.querySelector("video") }));
+    const asked = (await stats(page)).streams.length;
+
     // Writing gives its room to the keyboard. The camera is off, one line says so, and it starts again after the words.
     await box.tap();
     await camera.getByText(`${words.paused} · ${words.photos(3)}`, { exact: true }).waitFor();
@@ -82,7 +103,7 @@ test("customer: three photos take three taps, and the chat can be read and answe
     await box.fill("It looks like this");
     await box.evaluate(element => (element as HTMLElement).blur());
     await ready(page);
-    assert.equal((await stats(page)).streams.length, 2);
+    assert.equal((await stats(page)).streams.length, asked + 1);
     // Open does the same with one tap.
     await box.tap();
     await camera.getByRole("button", { name: words.open, exact: true }).tap();

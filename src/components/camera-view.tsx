@@ -73,7 +73,7 @@ export function CameraView({ ref, photos, free, request, small = false, resting 
   const { stage, stream, run, side, light, canTurn } = useSyncExternalStore(session.subscribe, session.getState);
   const video = useRef<HTMLVideoElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   const keep = useRef<HTMLButtonElement>(null), close = useRef<HTMLButtonElement>(null), files = useRef<HTMLInputElement>(null);
-  const taking = useRef(false), mounted = useRef(false);
+  const taking = useRef(false), mounted = useRef(false), thrown = useRef(false);
   const [leaving, setLeaving] = useState(false);
   const [said, setSaid] = useState("");
   const problem = stage === "starting" || stage === "live" || stage === "paused" ? null : stage;
@@ -111,10 +111,11 @@ export function CameraView({ ref, photos, free, request, small = false, resting 
     if (!canvas.current) canvas.current = document.createElement("canvas");
     void takePicture(video.current, canvas.current).catch(() => null).then(photo => {
       taking.current = false;
+      // Somebody may be quicker than the picture: it is kept all the same.
+      if (photo && !thrown.current) onFiles([photo]);
       if (!mounted.current) return;
       setSaid(photo ? copy.taken(taken + 1) : copy.notTaken);
       if (!photo) return;
-      onFiles([photo]);
       navigator.vibrate?.(12);
       if (!matchMedia("(prefers-reduced-motion: reduce)").matches) video.current?.animate([{ opacity: 0.1 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
     });
@@ -126,6 +127,7 @@ export function CameraView({ ref, photos, free, request, small = false, resting 
   }
   useImperativeHandle(ref, () => ({ requestClose }));
   function throwAway() {
+    thrown.current = true;
     for (const photo of photos) onRemove(photo);
     onClose();
   }

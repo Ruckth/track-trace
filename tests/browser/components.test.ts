@@ -472,6 +472,25 @@ test("Use keeps the photos and closes the camera, and without photos it closes a
   }
 });
 
+test("a photo that is not ready yet when the camera closes is kept", async () => {
+  const { context, page, camera, stats, errors, words, shutter, files } = await cameraPage();
+  try {
+    await readyShutter(camera);
+    await page.evaluate(() => {
+      const { toBlob } = HTMLCanvasElement.prototype;
+      HTMLCanvasElement.prototype.toBlob = function (done, ...rest) { toBlob.call(this, blob => setTimeout(() => done(blob), 600), ...rest); };
+    });
+    await shutter.click();
+    await camera.getByRole("button", { name: words.use(1), exact: true }).waitFor();
+    await shutter.click();
+    await camera.getByRole("button", { name: words.use(1), exact: true }).click();
+    await camera.waitFor({ state: "detached" });
+    await files.getByText("image/jpeg:true image/jpeg:true").waitFor();
+    assert.equal((await stats()).running, 0);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test("the camera fits small phones in both languages, and passes the accessibility scan", async () => {
   for (const language of ["en", "th"] as const) for (const width of [320, 390]) {
     const { context, page, camera, shutter, words } = await cameraPage({ width, height: 700 }, language);

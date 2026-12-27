@@ -42,8 +42,8 @@ export function ChatCamera({ ticket, onTheWay, items, request, resting, textarea
   const all = [...ticket.media.map(file => ({ isVideo: file.type.startsWith("video/") })), ...onTheWay, ...items];
 
   useLayoutEffect(() => { if (!small) return coverRest(box.current!); }, [small]);
-  // Close has the focus in the full view. The keyboard of a phone must not open or close by it.
-  useEffect(() => { if (!small) box.current?.querySelector<HTMLElement>("[data-camera-close]")?.focus({ preventScroll: true }); }, [small]);
+  // Close has the focus in the full view, and in the small one when the button that made it small is gone. The keyboard of a phone must not open or close by it.
+  useEffect(() => { if (!small || document.activeElement === document.body) box.current?.querySelector<HTMLElement>("[data-camera-close]")?.focus({ preventScroll: true }); }, [small]);
 
   function add(files: File[]) {
     const { accepted, rejected } = partitionMediaFiles(files, all);
