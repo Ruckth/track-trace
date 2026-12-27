@@ -33,7 +33,7 @@ export function OurTeam({ person, name }: { person: Id<"linePeople">; name: stri
       if (focusIsFree(button)) entry?.focus();
     }, failed).finally(() => setBusy(false));
   }
-  return <Button type="button" size="sm" variant="text" busy={busy} aria-label={copy.ourTeamNamed(name || "LINE")} onClick={mark}>{copy.ourTeam}</Button>;
+  return <Button type="button" size="sm" variant="text" busy={busy} aria-label={copy.markTeamNamed(name || "LINE")} onClick={mark}>{copy.markTeam}</Button>;
 }
 
 /** The entries that offer the mark: the first of each person in `rows`, so a long thread asks once for each. */

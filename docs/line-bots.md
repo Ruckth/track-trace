@@ -87,7 +87,7 @@ To try it locally, set `LINE_TALK_ENABLED` to `true` with `pnpm convex:local env
 
 ## Our team in a group
 
-Everybody in a group is taken for the customer until staff mark them. On a Ticket, **Our team** sits by the newest line of **LINE · name** from each person (with Undo); the chat's settings on the LINE page list up to 30 people who wrote to the bot there, newest first, with a **Team** button to switch on and off. Only staff who may approve chats in the Project set it (`line.setTeam`), and `lineTeam` keeps who did and when.
+Everybody in a group is taken for the customer until staff mark them. On a Ticket, **Mark as Team** sits by the newest line of **LINE · name** from each person (with Undo); the chat's settings on the LINE page list up to 30 people who wrote to the bot there, newest first, with a **Team** button to switch on and off. Only staff who may approve chats in the Project set it (`line.setTeam`), and `lineTeam` keeps who did and when.
 
 The mark is for the person and the bot, so it holds in every chat of that bot and none of another. It is found by a digest of bot and person, computed in the webhook; the LINE user ID is not stored in the clear. Somebody who last wrote before this existed is listed once they write again. A tap on a button also lists the person in that chat.
 

@@ -51,7 +51,7 @@ test("LINE Team: marked from a message with Undo, and taken back in the chat's s
       await page.goto(`${baseURL}/staff?project=${issue.key}&view=queue&ticket=${issue.id}`);
       const detail = page.locator("#staff-ticket-detail");
       const plain = detail.getByText("Customer · LINE · Boy", { exact: true }), team = detail.getByText("LINE · Boy · Team", { exact: true });
-      const mark = detail.getByRole("button", { name: "Our team: Boy", exact: true });
+      const mark = detail.getByRole("button", { name: "Mark as Team: Boy", exact: true });
       await plain.first().waitFor();
       await mark.first().scrollIntoViewIfNeeded();
       await fits(page, name);
