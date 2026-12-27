@@ -1,10 +1,11 @@
-/** The steps of one copy of LINE photos onto a Ticket. `line_file_actions.copy` runs them. */
+/** The steps of one copy of LINE photos and videos onto a Ticket. `line_file_actions.copy` runs them. */
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { internalJobMutation, internalJobQuery } from "./functions";
 import { pendingFileValidator } from "./schema";
 import { validateFiles } from "../shared/media-policy";
+import { MEDIA_POLICY } from "../shared/ticket-contracts";
 import { copyTarget, doneWith, leaveOut, withdrawn } from "./domain/line_files";
 import { acceptMedia, attachIntentAssets } from "./domain/media";
 import { fullAddress, grantFor, newMediaKey } from "./domain/media_files";
@@ -18,7 +19,7 @@ export const plan = internalJobQuery({
   name: "line_files:plan", args: { copyId },
   handler: async (ctx, { copyId }) => {
     const copy = await ctx.db.get(copyId), bot = copy && await ctx.db.get(copy.botId);
-    return copy && bot ? { tokenCipher: bot.tokenCipher, files: copy.files } : null;
+    return copy && bot ? { tokenCipher: bot.tokenCipher, files: copy.files, createdAt: copy.createdAt } : null;
   },
 });
 
@@ -31,6 +32,18 @@ async function allowed(ctx: MutationCtx, id: Id<"lineFileCopies">, messageId: st
   await doneWith(ctx, copy, messageId, !gone);
   return null;
 }
+
+/** Asked before a video is fetched: it is large, so not for nothing, and not for a Ticket that is full. */
+export const still = internalJobMutation({
+  name: "line_files:still", args: file,
+  handler: async (ctx, { copyId, messageId }) => {
+    const found = await allowed(ctx, copyId, messageId);
+    if (!found) return false;
+    const full = found.ticket.media.filter(item => item.type.startsWith("video/")).length >= MEDIA_POLICY.video.maxCount;
+    if (full) await doneWith(ctx, found.copy, messageId, true);
+    return !full;
+  },
+});
 
 /** An upload of one file, as the app would start it, so it can be cleaned up like any other. */
 export const reserve = internalJobMutation({

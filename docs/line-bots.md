@@ -64,8 +64,8 @@ The bot reads only messages that tag it or reply to it (and, for the assistant, 
 - A reply to a person’s or another bot’s message is not the bot’s: it goes on to whoever reads messages next, as does a reply to a bot message from before the bot joined this time, or to one about no issue. What the bot does take, the assistant and manual intake never read.
 - About several issues (the status list, a week), a reply names one of their numbers. Otherwise the bot says so once for that message and saves nothing. “help”, “open” and “list” in an untagged reply are words for the issue.
 - A reply about a restricted or archived Ticket gets no answer and saves nothing, and nothing else reads it. Without a Ticket owner, or on a Ticket that is not the owner’s, the words are not taken: they go on like a reply to a person. Switching news off for a chat does not stop replies, as it does not stop taps.
-- Only words are saved, except where the bot [answers by itself](#photos): there, photos sent with a reply go on the issue too.
-- **Unsend:** a message withdrawn before it is saved, or while it waits for a tap, is not used, and neither are its photos. One already on the issue stays there: the app has no way to delete a message.
+- Only words are saved, except where the bot [answers by itself](#photos-and-videos): there, photos and videos sent with a reply go on the issue too.
+- **Unsend:** a message withdrawn before it is saved, or while it waits for a tap, is not used, and neither are its photos and videos. One already on the issue stays there: the app has no way to delete a message.
 - At most 10 spoken requests are answered in one chat in 10 minutes (status, when, the week, the story, confirmations and the two questions above). Past that the bot says nothing and a request changes nothing; words replied to an open issue are still saved. Taps are never limited. This also bounds what repeated “status” requests can cost.
 - These answers are not news: the quiet reminder keeps counting from what the team last said.
 - Where the bot [answers by itself](#the-bot-answers-by-itself), the AI reads a reply first. The words go the way above when it cannot sort them.
@@ -177,13 +177,17 @@ The bot never chooses who works on a Ticket, its urgency, a day, a price or any 
 
 The same AI now and then answers the same message in two ways, and whatever the bot does erases the words it did it for. So whenever the AI is sure, the bot asks a second time (`chooseForLine`). When the answers differ, it goes to staff, and a title either gave to a new problem is kept. A reply to a message about one Ticket never writes on another one.
 
-### Photos
+### Photos and videos
 
-Photos sent with a message that opens a Ticket or adds words to one are copied onto it as the customer’s files: the same sender, within the same waiting time, and at most two, as the AI reads them; further ones are counted as left out. The Ticket is saved first and the photos follow. Each is made ready as the app does it (size cut down, place and phone data removed) and stored through the [media path](media-files.md). A photo only goes to the Ticket of its own message, and one unsent before the copy is done leaves nothing.
+Photos and videos sent with a message that opens a Ticket or adds words to one are copied onto it as the customer’s files: the same sender, within the same waiting time, and at most two, as the AI reads them; further ones are counted as left out. The Ticket is saved first and the files follow, photos before videos, one file in memory at a time. A file only goes to the Ticket of its own message, and one unsent before the copy is done leaves nothing.
 
-A picture sent as a file is copied too. A video is not, and neither is a file that turns out to be no picture, such as a PDF, which customers cannot attach in the app either. A file that could not be taken never holds the Ticket back. The Ticket says how many were left out, and the bot says so in one line. A copy that has not finished in 10 minutes counts as left out. Nothing is copied once the chat has been left or the assistant switched off for it. A message with a file the AI cannot read is never thrown away as chatter: where it would be, it goes to staff. The code is in `convex/domain/line_files.ts`, `convex/line_files.ts` and `convex/line_file_actions.ts`.
+A photo is made ready as the app does it (size cut down, place and phone data removed) and stored through the [media path](media-files.md). A video is stored byte for byte as LINE hands it out, as the app stores a video sent from a phone: nothing inside it is changed or removed, so whatever LINE left in it stays, which can be the place, the time and the phone. LINE says content may be transformed on its way, but promises nothing about this. A Ticket takes what it takes from the app (`MEDIA_POLICY`: 64 MB a video, three videos, MP4, QuickTime, M4V, 3GP or WebM). LINE’s preview image becomes the video’s small picture, cut down like any picture; without one the video goes on all the same.
 
-Words that wait for a tap keep their photos with them for that day. **Yes, the same** and **Open it again?** put them on the issue that is opened again, and **No, something new** puts them on the new one. LINE may no longer hand a photo out by then; it counts as left out. Words that go to staff instead carry no photo to a Ticket.
+LINE may still be preparing a long video. The bot asks for its [preparation status](https://developers.line.biz/en/reference/messaging-api/#verify-video-or-audio-preparation-status) after 5 seconds and then less often, up to once a minute.
+
+A picture sent as a file is copied too. A video sent as a file is not, and neither is a file that turns out to be no picture, such as a PDF, which customers cannot attach in the app either. A voice message is not copied. A file that could not be taken never holds the Ticket or another file back. The Ticket says how many were left out, and the bot says so in one line. A copy that has not finished in 10 minutes counts as left out. Nothing is copied once the chat has been left or the assistant switched off for it. A message with a file the AI cannot read, which every video is, is never thrown away as chatter: where it would be, it goes to staff. The code is in `convex/domain/line_files.ts`, `convex/line_files.ts` and `convex/line_file_actions.ts`.
+
+Words that wait for a tap keep their photos and videos with them for that day. **Yes, the same** and **Open it again?** put them on the issue that is opened again, and **No, something new** puts them on the new one. LINE may no longer hand a file out by then; it counts as left out. Words that go to staff instead carry no file to a Ticket.
 
 ### Can you still work?
 
@@ -220,7 +224,7 @@ The request goes to OpenRouter and the one company that runs the model (OpenAI f
 
 It never holds Restricted or archived Tickets, another chat’s Tickets, anybody’s name or LINE ID, a staff note or a message of the Ticket. Titles go as they are written.
 
-The message is held until it is dealt with and then erased; where the bot acted, the words are on the Ticket. A suggestion keeps them until it is reviewed, at most 24 hours, or 7 days where the chat was told. The sender’s LINE ID is sealed and kept only until their name is known. What the AI picked and what was done (no words) stays with that record as long. Photos are read for the answer and [copied to the Ticket](#photos) from LINE.
+The message is held until it is dealt with and then erased; where the bot acted, the words are on the Ticket. A suggestion keeps them until it is reviewed, at most 24 hours, or 7 days where the chat was told. The sender’s LINE ID is sealed and kept only until their name is known. What the AI picked and what was done (no words) stays with that record as long. Photos are read for the answer and [copied to the Ticket](#photos-and-videos) from LINE; videos are only copied.
 
 ### Trying a model
 
