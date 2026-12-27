@@ -126,7 +126,8 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
     open.current = true;
     return () => { open.current = false; };
   }, []);
-  const canEdit = writable && !locked && (!needsAnswer || Boolean(answer ?? currentAnswer));
+  // Also while a new question is still loading: nobody's typing may stop because the team asks something. Sending waits for it.
+  const canEdit = writable && !locked;
   const canSubmit = state.retryLocked || (writable && (!needsAnswer || (answer !== null && Boolean(answer ?? currentAnswer))));
   const canTakeFiles = canEdit && mediaEnabled && !(role === "staff" && requestReply && wantsYesNo === true);
   const hasReply = Boolean(state.description.trim() || link || state.items.length);
@@ -141,7 +142,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   const allMedia = [...ticket.media.map(file => ({ isVideo: file.type.startsWith("video/") })), ...onTheWay, ...state.items];
   /** What begins now is for the question that is open now. One that comes later does not take these words as its answer. */
   function begin() {
-    if (role === "customer" && !hasReply) draft.update({ answer: currentAnswer ?? null });
+    if (role === "customer" && !hasReply) draft.update({ answer: currentAnswer ?? (needsAnswer ? undefined : null) });
   }
   function addFiles({ files, folders }: DroppedFiles) {
     if (!canTakeFiles || !(files.length || folders.length)) return;

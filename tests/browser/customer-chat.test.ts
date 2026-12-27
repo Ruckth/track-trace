@@ -311,7 +311,10 @@ test("customer: words answer the question that was open when they were begun, an
     // The cursor stayed in the empty box, so what is written after the question is its answer.
     await askFor(id, "Which printer is it?");
     await bubble(page, "Which printer is it?").waitFor();
+    // Not one letter is lost while the question itself is still on its way.
     await page.keyboard.type("Counter 2");
+    assert.equal(await box(page).inputValue(), "Counter 2");
+    await page.locator("#customer-ticket-detail form button[type=submit]:enabled").waitFor();
     await page.keyboard.press("Enter");
     await bubble(page, "Counter 2").waitFor();
     for (let tries = 0; !(await waits())?.answeredCustomerRequest && tries < 50; tries++) await page.waitForTimeout(100);
@@ -792,9 +795,24 @@ test("customer: a note on a photo that is not sent yet arrives on that photo, al
     await photo.getByRole("button", { name: copy("en", "placementDone"), exact: true }).tap();
     await photo.getByRole("button", { name: mediaUxCopy("en").makeFirst, exact: true }).tap();
     await expectAccessible(page, "a photo before it is sent");
-    // Back closes the photo, and the words stay.
+    // Back asks about words that are not saved.
+    await photo.getByRole("button", { name: copy("en", "addPin"), exact: true }).tap();
+    await photo.locator("img[data-pin-surface]").tap({ position: { x: 120, y: 120 } });
+    await photo.getByRole("textbox").fill("Not this");
     await page.goBack();
+    await answer(page, copy("en", "discardChanges"), "confirm");
     await photo.waitFor({ state: "detached" });
+    // Else it closes the photo at once. Either way it is one step, and the issue stays.
+    for (const again of [1, 2]) {
+      await tray.getByRole("button", { name: copy("en", "openMedia", { name: "paper.png" }), exact: true }).tap();
+      await photo.waitFor();
+      assert.equal(await page.evaluate(() => history.state.workspaceLayer), "draftPhoto", `time ${again}`);
+      await page.goBack();
+      await photo.waitFor({ state: "detached" });
+      await page.waitForTimeout(300);
+      assert.deepEqual(await page.evaluate(() => [history.state.workspaceLayer ?? null, history.state.__TSR_index]), [null, 0], `time ${again}`);
+    }
+    assert.match(page.url(), new RegExp(`ticket=${id}$`));
     assert.deepEqual(await draftFiles(page), ["paper.png", "till.png"]);
     await tray.getByText(mediaUxCopy("en").noteCount(1), { exact: true }).waitFor();
     await expectAccessible(page, "photos in the reply box");
@@ -850,13 +868,13 @@ test("customer: a note that is not saved holds the photo open, and a question ab
     // A message that is quoted already stays quoted, also while the team waits for an answer.
     await askFor(id, "Which receipt is it?");
     await bubble(page, "Which receipt is it?").waitFor();
-    await bubble(page, "This one is the receipt").tap();
-    await page.locator("[data-message-id]").filter({ hasText: "This one is the receipt" }).getByRole("button", { name: names.reply, exact: true }).tap();
+    await bubble(page, "This one is the receipt").getByText("This one is the receipt").tap();
+    await page.locator("[data-message-id]").filter({ hasText: "This one is the receipt" }).getByRole("button", { name: /^Reply to/ }).tap();
     const form = page.locator("#customer-ticket-detail form");
     await form.getByText(/This one is the receipt/).waitFor();
     await blocks(page).getByRole("button", { name: `${names.file(false, 1, 2)}, ${names.notes(1)}`, exact: true }).tap();
     await photo.getByRole("button", { name: copy("en", "threadQuotePhoto"), exact: true }).tap();
-    await about.waitFor();
+    await form.getByText(copy("en", "threadAboutPhoto"), { exact: true }).waitFor();
     assert.equal(await form.getByText(/This one is the receipt/).count(), 1);
 
     // The details list the notes. One tap there opens its photo, and Back is then the chat.
