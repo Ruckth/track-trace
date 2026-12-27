@@ -281,17 +281,17 @@ test("customer: what is read stays where it is while the keyboard opens, message
 
 test("customer: at the oldest message the words stay in place when the ones before it join it", async () => {
   const id = await makeIssue("Joined");
-  for (let n = 1; n <= 45; n++) await say(staff(), id, `Message ${n}.`);
+  await talk(id, 1, 45);
   await read(id);
   const { context, page, errors } = await openChat("customer", id, phone);
   try {
-    const top = () => chat(page).evaluate(element => {
+    // Thirty fill more than two screens, so the last ones are asked for only at the top. They may be here soon after the scroll.
+    await page.waitForFunction(() => document.querySelectorAll("[data-message-id]").length === 30);
+    const before = await chat(page).evaluate(element => {
+      element.scrollTop = -element.scrollHeight;
       const row = [...element.querySelectorAll<HTMLElement>("[data-message-id]")].find(item => item.querySelector('[data-slot="bubble"]')!.getBoundingClientRect().top >= element.getBoundingClientRect().top)!;
       return { text: row.innerText.match(/Message \d+\./)![0], top: row.querySelector('[data-slot="bubble"]')!.getBoundingClientRect().top, count: element.querySelectorAll("[data-message-id]").length };
     });
-    await chat(page).evaluate(element => { element.scrollTop = -element.scrollHeight; });
-    await settled(page);
-    const before = await top();
     await page.waitForFunction(count => document.querySelectorAll("[data-message-id]").length > count, before.count);
     await settled(page);
     near((await stands(page, before.text)).top, before.top, `${before.text} of ${before.count}`);

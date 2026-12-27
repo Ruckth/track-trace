@@ -1290,8 +1290,10 @@ test("losing captured Project access leaves the customer draft discardable", asy
     await page.getByRole("alertdialog").getByRole("button", { name: "Discard draft", exact: true }).click();
     await page.getByRole("dialog").waitFor({ state: "hidden" });
     await page.getByRole("button", { name: copy("en", "newTicket", {}, "customer"), exact: true }).first().click();
-    await page.getByRole("dialog").getByText("Customer App (APP)", { exact: true }).waitFor();
+    await title.waitFor();
     assert.equal(await title.inputValue(), "");
+    // With one Project left there is nothing to mix up, so the form does not name it.
+    assert.equal(await page.getByRole("dialog").getByText(/\((APP|POS)\)/).count(), 0);
   } finally {
     // Access returns through the Owner's invitation and the customer's own join.
     const invitation = await convex.mutation(api.identity.createCustomerInvitation, { eligibilityConfirmed: true, token: seed.sessions[0], projectId });

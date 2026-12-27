@@ -336,12 +336,12 @@ test("customer: another issue takes the place of this one and its details, so Ba
 });
 
 test("customer: on a phone Back returns to the same place in the list, with the focus on that issue", async () => {
-  await makeIssues(...Array.from({ length: 12 }, (_, index) => `Long list ${index + 1}`));
+  const ids = await makeIssues(...Array.from({ length: 12 }, (_, index) => `Long list ${index + 1}`));
   const { page, context, errors } = await openAt(undefined, 390, 844);
   try {
-    const rows = page.locator("button[data-ticket-id]");
-    await rows.nth(9).waitFor();
-    const row = page.locator(`button[data-ticket-id="${await rows.nth(7).getAttribute("data-ticket-id")}"]`);
+    // Each group of the list comes by itself. One that comes while the issue is open would move the row.
+    await page.waitForFunction(() => Object.keys(sessionStorage).filter(key => key.startsWith("track-ease.last.tickets.")).length === 3);
+    const row = page.locator(`button[data-ticket-id="${ids[4]}"]`);
     await row.evaluate(element => element.scrollIntoView({ block: "center" }));
     // What loads above the row moves the page, and the row stays where it is.
     const place = () => row.evaluate(element => Math.round(element.getBoundingClientRect().top)), before = await place();
