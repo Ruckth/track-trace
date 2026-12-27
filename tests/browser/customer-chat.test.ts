@@ -373,6 +373,8 @@ test("customer: after an answer one button goes to the next issue that waits, an
     const box = page.getByLabel(copy("en", "replyLabel"), { exact: true }), next = page.locator('[data-slot="next-issue"] button');
     await box.fill("The one at the counter");
     assert.equal(await next.count(), 0);
+    // The question stands right above the box, so it is not said again there.
+    assert.equal(await page.getByText("Replying to").count(), 0);
     await page.getByRole("button", { name: copy("en", "sendReply"), exact: true }).tap();
     // It needs room, so it waits until the keyboard is closed.
     await box.blur();

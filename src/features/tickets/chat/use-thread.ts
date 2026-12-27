@@ -85,13 +85,15 @@ export function useThread({ ticket, role, textarea, outgoing = [], newFrom, repl
 
   const replyReady = Boolean(replyWanted) && !loading && (!hasQuestion || Boolean(question));
   const answerable = Boolean(currentAnswer);
+  // A question right above the box needs no quote; one further up does.
+  const farQuestion = question && shown.at(0)?._id !== question._id ? question : undefined;
   useEffect(() => {
     if (!replyReady) return;
     // A reply being sent or retried keeps exactly what it was sent with.
-    if (answerable && draft.canQuote()) draft.update({ answer: { version: ticket.version, request: question?._id ?? null }, ...(question && !draft.getSelection().replyTo ? { replyTo: question } : {}) });
+    if (answerable && draft.canQuote()) draft.update({ answer: { version: ticket.version, request: question?._id ?? null }, ...(farQuestion && !draft.getSelection().replyTo ? { replyTo: farQuestion } : {}) });
     textarea.current?.focus({ preventScroll: true });
     onReplyFocused?.();
-  }, [replyReady, answerable, ticket.version, question, draft, onReplyFocused, textarea]);
+  }, [replyReady, answerable, ticket.version, question, farQuestion, draft, onReplyFocused, textarea]);
 
   function quote(message: QuotedTicketMessage) {
     draft.update({ replyTo: message });
