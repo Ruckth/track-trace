@@ -52,6 +52,8 @@ export function useThread({ ticket, role, textarea, outgoing = [], newFrom, repl
   // The questions of a plan came with its page, which is shown only here.
   const waitingAsks = new Set(ticket.openAsks?.map(ask => ask.id));
   const shown = messages.results.filter(message => !message.ask || message.link || !waitingAsks.has(message.ask.id));
+  /** It is read aloud when it comes, as a message is. */
+  const asked = messages.results.find(message => message.ask && !shown.includes(message));
   const complete = messages.status === "Exhausted";
   // What is on its way answers the question already, so the next words are an ordinary message.
   // Photos take longer, and words that arrive before them are the answer.
@@ -86,7 +88,7 @@ export function useThread({ ticket, role, textarea, outgoing = [], newFrom, repl
   useEffect(() => {
     if (!replyReady) return;
     // A reply being sent or retried keeps exactly what it was sent with.
-    if (answerable && draft.canQuote()) draft.update({ answer: { version: ticket.version, request: question?._id ?? null }, ...(question ? { replyTo: question } : {}) });
+    if (answerable && draft.canQuote()) draft.update({ answer: { version: ticket.version, request: question?._id ?? null }, ...(question && !draft.getSelection().replyTo ? { replyTo: question } : {}) });
     textarea.current?.focus();
     onReplyFocused?.();
   }, [replyReady, answerable, ticket.version, question, draft, onReplyFocused, textarea]);
@@ -97,7 +99,7 @@ export function useThread({ ticket, role, textarea, outgoing = [], newFrom, repl
   }
 
   return {
-    messages, send, draft, state, loading, complete, writable, canQuote, shown, entries, days, justSent, arrived, needsAnswer, currentAnswer, question, quote,
+    messages, send, draft, state, loading, complete, writable, canQuote, shown, asked, entries, days, justSent, arrived, needsAnswer, currentAnswer, question, quote,
     /** Binds what is written to the question that is open now. */
     answer: () => {
       draft.update({ answer: currentAnswer });

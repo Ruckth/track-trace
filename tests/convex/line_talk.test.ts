@@ -99,6 +99,17 @@ test("without a customer the group hears only the status, and more news than fit
   expect(new Set(f.pushed().flat().map(message => message.words[0].split(" ")[0])).size).toBe(6);
 });
 
+test("the parts of a long text reach the group in order, also when they need two requests", async () => {
+  const f = await setup(), id = await f.create("Printer offline");
+  vi.setSystemTime(MORNING);
+  const parts = ["a".repeat(2_000), "b".repeat(2_000), "c".repeat(2_000), "The end"];
+  for (const part of parts) { await f.reply(id, part); await f.wait(5); }
+  await f.wait(21_000);
+  for (const ms of [5, 1_100, 5, 5]) await f.wait(ms);
+  const said = f.pushed().map(messages => messages.map(({ words }) => words.join("\n").replace(/a{9,}/, "A").replace(/b{9,}/, "B").replace(/c{9,}/, "C")));
+  expect(said).toEqual([["POS-0001 Printer offline\nA\n\nB"], ["POS-0001 Printer offline\nC\n\nThe end"]]);
+});
+
 test("a tap in the group answers a question, once, under the name of who tapped", async () => {
   const f = await setup(), id = await f.create("Printer offline");
   vi.setSystemTime(MORNING);

@@ -280,6 +280,16 @@ test("a customer's photos arrive although the Ticket changed while they were upl
   const late = { ...await upload(alice, "late-answer"), expectedVersion: 0 };
   await expect(t.mutation(api.conversations.send, { ...late, answeringRequest: true, answerRequest: again })).rejects.toThrow("VERSION_CONFLICT");
   await t.mutation(api.conversations.send, late);
+
+  // A question that came during the upload stays open: the photos are no answer to it, and the next words still are.
+  const early = { ...await upload(alice, "before-question"), expectedVersion: 0 };
+  const newest = await t.mutation(api.conversations.send, { ...question, requestId: "ask-meanwhile", expectedVersion: await version() });
+  await t.mutation(api.conversations.send, early);
+  expect((await t.run(ctx => ctx.db.get(id)))!.latestReply).toMatchObject({ role: "customer", awaitingCustomer: true, photos: 1 });
+  expect((await t.run(ctx => ctx.db.get(id)))!.latestReply).not.toHaveProperty("answeredCustomerRequest");
+  await expect(t.mutation(api.conversations.send, { token: alice, id, body: "Just words", requestId: "words-meanwhile" })).rejects.toThrow("VERSION_CONFLICT");
+  await t.mutation(api.conversations.send, { token: alice, id, body: "Counter 2", requestId: "the-answer", answeringRequest: true, answerRequest: newest, expectedVersion: await version() });
+  expect((await t.run(ctx => ctx.db.get(id)))!.latestReply).toMatchObject({ awaitingCustomer: false, answeredCustomerRequest: true });
 });
 
 test("message access respects ownership, Project membership and archive status even on retries", async () => {

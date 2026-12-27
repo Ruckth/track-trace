@@ -139,12 +139,17 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
 
   /** The limit is for the whole Ticket. */
   const allMedia = [...ticket.media.map(file => ({ isVideo: file.type.startsWith("video/") })), ...onTheWay, ...state.items];
+  /** What begins now is for the question that is open now. One that comes later does not take these words as its answer. */
+  function begin() {
+    if (role === "customer" && !hasReply) draft.update({ answer: currentAnswer ?? null });
+  }
   function addFiles({ files, folders }: DroppedFiles) {
     if (!canTakeFiles || !(files.length || folders.length)) return;
     // The draft makes every photo smaller and checks again then.
     const { accepted, rejected } = partitionMediaFiles(files, allMedia);
     setTaken(before => ({ added: accepted.length, rejected, folders, nonce: (before?.nonce ?? 0) + 1 }));
     if (!accepted.length) return;
+    begin();
     owner.addFiles(accepted);
     owner.setError(null);
     draft.update({ lostFiles: undefined });
@@ -293,9 +298,10 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
   const placeholder = yesNo ? staffCopy.yesNoPlaceholder : notFixed ? copy.howIsItNow : needsAnswer && question ? copy.writeAnswer : t(needsAnswer ? "threadWriteUpdate" : "threadWriteReply");
   const message = <Textarea grow={!bigger} id={messageId} ref={textarea} className={cn("min-w-0", !customer && "sm:col-span-2", customer && "rounded-[1.375rem] px-3.5", manyLines && onBigger && "pe-11", bigger && "h-full resize-none rounded-xl")} placeholder={placeholder} readOnly={!canEdit} onKeyDown={onKeyDown}
     value={state.description} onChange={event => {
+      begin();
       owner.setDescription(event.target.value);
       // An emptied box is a new start.
-      if (!event.target.value && lostFiles) draft.update({ lostFiles: undefined });
+      if (!event.target.value) draft.update({ lostFiles: undefined, ...(customer && !state.items.length ? { answer: undefined } : {}) });
       setSent(undefined);
     }} />;
   const heldRow = `max-sm:col-[1/-1] ${requestReply ? "max-sm:row-start-3" : "max-sm:row-start-2"}`;
@@ -311,11 +317,7 @@ export function TicketReplyForm({ draft, state, ticket, role, writable, divided,
 
   // The customer's own page already says "Fixed" at the top.
   if (!writable && !hasReply && !state.retryLocked) return role === "staff" ? <p className="py-2 text-sm text-muted-foreground">{t("threadResolved")}</p> : null;
-  return <><form ref={form} onSubmit={submit} onFocusCapture={() => {
-    if (role === "customer" && !locked && draft.getSelection().answer === undefined && (!needsAnswer || currentAnswer)) {
-      draft.update({ answer: currentAnswer ?? null });
-    }
-  }} onKeyDown={event => {
+  return <><form ref={form} onSubmit={submit} onKeyDown={event => {
     if (event.key !== "Escape" || publishingPage || (linkField === undefined && !pickingPage && !pickingEvidence)) return;
     event.preventDefault();
     event.stopPropagation();

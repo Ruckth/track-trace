@@ -6,7 +6,7 @@ import { HeldAction } from "@/lib/held-action";
 import { DisposableTicketDraft } from "./draft";
 import { ReplyDrafts } from "./reply-drafts";
 import { AskToStay } from "@/lib/ask-to-stay";
-import { loadReply, saveReply, type SavedReply } from "./saved-replies";
+import { loadReply, returnUnsent, saveReply, type SavedReply } from "./saved-replies";
 
 export type ReplyLink = { kind: "external"; url: string } | { kind: "page"; pageId: Id<"ticketPages"> };
 export type QuotedTicketMessage = Pick<TicketMessage, "_id" | "body" | "link">;
@@ -129,6 +129,8 @@ export function useTicketReplyDraft(id: Id<"tickets">, projectId: Id<"projects">
     const { person, drafts } = replies;
     const existing = drafts.get(id);
     if (existing) return existing;
+    // After a reload the words of a photo that did not go come back here, also when the messages on their way load later than this box.
+    if (!replies.outbox) returnUnsent(person);
     const created = new TicketReplyDraft(projectId, loadReply(person, id), reply => saveReply(person, id, reply));
     drafts.set(id, created);
     return created;

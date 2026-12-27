@@ -154,11 +154,13 @@ export async function flushNews(ctx: MutationCtx, chatId: Id<"lineChats">) {
   if (!rows.some(row => row.dueAt <= now)) return;
   const talking = await talkingChat(ctx, await ctx.db.get(chatId));
   const chat = talking?.chat.notify === "off" ? undefined : talking?.chat;
-  const blocks: Block[] = [], sent: Id<"lineNews">[] = [], shown = new Set<string>();
+  const blocks: Block[] = [], sent: Id<"lineNews">[] = [], shown = new Set<string>(), later = new Set<Id<"tickets">>();
   let left = rows.length === limit;
   // "We're on it" reads before the day, whichever was set first.
   rows.sort((a, b) => Number(a.kind === "planned") - Number(b.kind === "planned") || a.dueAt - b.dueAt);
   for (const row of rows) {
+    // The parts of a long text stay in order: after one that does not fit, the rest of its Ticket waits, too.
+    if (later.has(row.ticketId)) continue;
     const link = await chatLink(ctx, row.ticketId), ticket = await ctx.db.get(row.ticketId);
     const piece = chat && talking && link && row.joinedAt === chat.joinedAt && chatMaySee(chat, link, ticket)
       ? await pieceOf(ctx, row, ticket, link, talking.bot.locale) : undefined;
@@ -166,7 +168,7 @@ export async function flushNews(ctx: MutationCtx, chatId: Id<"lineChats">) {
     const key = piece?.message && !piece.line ? JSON.stringify(piece.message) : undefined;
     if (!piece || (key && shown.has(key))) await ctx.db.patch(row._id, { state: "dropped", updatedAt: now });
     else if (place(blocks, ticket!, piece)) { sent.push(row._id); if (key) shown.add(key); }
-    else { left = true; continue; }
+    else { left = true; later.add(row.ticketId); continue; }
     if (row.kind === "status" && chat && link && ticket) await ctx.db.patch(link._id, { told: lineStatus(ticket.status) });
     if (row.kind === "planned" && piece && link && ticket) await ctx.db.patch(link._id, { planned: ticket.plannedFor });
   }

@@ -293,8 +293,10 @@ export const sendMessage = mutationOperation({
     // The Ticket may change while a customer's photos upload. Refusing them then would mean uploading them again.
     const lateFiles = actor.role === "customer" && hasMedia;
     const expectsAnswer = actor.role === "customer" && expectsPlainAnswer(ticket);
-    if (Boolean(args.answeringRequest) !== expectsAnswer) throw new Error("VERSION_CONFLICT");
-    if (expectsAnswer) {
+    // Late files may also find a new question. They are no answer to it, so it stays open.
+    const answers = Boolean(args.answeringRequest);
+    if (answers !== expectsAnswer && (answers || !lateFiles)) throw new Error("VERSION_CONFLICT");
+    if (answers) {
       // The answer names the question it is for, apart from any message it quotes.
       if (!lateFiles) requireCurrentVersion(ticket, args.expectedVersion!);
       const request = ticket.latestReply?.awaitingCustomer ? await latestStaffRequest(ctx, args.id) : null;
@@ -346,7 +348,7 @@ export const sendMessage = mutationOperation({
     }
     const answeredCustomerRequest = ticket.status === "waiting" && !requestReply
       && (ticket.latestReply?.answeredCustomerRequest === true
-        || expectsAnswer);
+        || answers);
     // Thread activity has its own timestamp and leaves the Ticket version alone.
     const photos = more.length ? 0 : allMedia?.slice(ticket.media.length).filter(file => file.type.startsWith("image/")).length;
     const latestReply = {
@@ -356,7 +358,7 @@ export const sendMessage = mutationOperation({
       ...(photos ? { photos } : {}),
       ...(link && !more.length ? { hasLink: true } : {}),
       ...(answeredCustomerRequest ? { answeredCustomerRequest: true } : {}),
-      awaitingCustomer: actor.role === "staff" && (requestReply === true || (ticket.status === "waiting" && ticket.latestReply?.awaitingCustomer === true)),
+      awaitingCustomer: requestReply === true || (ticket.status === "waiting" && ticket.latestReply?.awaitingCustomer === true && !answers),
     };
     await ctx.db.patch(ticket._id, {
       ...(intent ? { replyMediaKeys: [...(ticket.replyMediaKeys ?? []), ...mediaKeys] } : {}),

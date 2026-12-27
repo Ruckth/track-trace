@@ -418,6 +418,32 @@ test("customer: a photo stands in the chat at once, words pass it, it goes on wh
   } finally { await context.close(); }
 });
 
+test("customer: a reload while a photo uploads puts its words back into the box and says that the photo is missing", async () => {
+  let uploads: Awaited<ReturnType<typeof heldUploads>>;
+  const { context, page, errors } = await openWith(await browsers.get(), "customer", "en", async context => {
+    uploads = await heldUploads(context);
+    // The code for messages on their way comes late, as on a slow line.
+    await context.route(/send-kept|chat\/outbox/, async route => { await new Promise(resolve => setTimeout(resolve, 1_500)); await route.continue().catch(() => undefined); });
+  });
+  try {
+    const { ticket, box, detail, send } = await openIssue(page, "Reload while uploading");
+    await files(page, "till.png", detail.locator('[data-slot="ticket-reply-files"]'));
+    await box.fill("This is the till");
+    await send.click();
+    await detail.locator('[data-slot="outgoing-reply"]').waitFor();
+    page.on("dialog", dialog => void dialog.accept());
+    await page.reload();
+    await detail.getByText(chatCopy.en.photosLost(1), { exact: true }).waitFor();
+    assert.equal(await box.inputValue(), "This is the till");
+    assert.deepEqual(await saidOn(ticket), []);
+    uploads!.go();
+    await send.click();
+    await detail.locator("[data-message-id]").filter({ hasText: "This is the till" }).getByRole("img", { name: chatCopy.en.sent, exact: true }).waitFor();
+    assert.deepEqual(await saidOn(ticket), [["This is the till", 0]]);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test("customer: Cancel puts a photo and its words back, and one that did not go can be tried again", async () => {
   let uploads: Awaited<ReturnType<typeof heldUploads>>;
   const { context, page, errors } = await openWith(await browsers.get(), "customer", "en", async context => { uploads = await heldUploads(context); }, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
