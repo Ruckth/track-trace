@@ -4,6 +4,8 @@ import plugin from "tailwindcss/plugin";
 
 export default {
   darkMode: ["class"],
+  // A finger does not hover: without this a tapped button stays grey until the next tap.
+  future: { hoverOnlyWhenSupported: true },
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
