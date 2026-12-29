@@ -5,7 +5,7 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import type { Actor } from "./authz";
+import type { LiveActor } from "./authz";
 import { answerPage } from "./domain/line_ready_page";
 import { readableTicket } from "./domain/operations";
 import { openPage as openTicketPage, openSharedPage, pageVisible } from "./domain/pages";
@@ -18,7 +18,7 @@ import { bangkokDay } from "../shared/planned-day";
 import { sha256Hex } from "../shared/ticket-pages";
 
 type Reader = QueryCtx | MutationCtx;
-type Customer = Actor<Id<"customers">>;
+type Customer = LiveActor;
 type Answer = Doc<"lineAnswers">;
 
 /** What is typed past this says nothing more about which answer fits. */

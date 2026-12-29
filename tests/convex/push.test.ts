@@ -378,3 +378,16 @@ test("no reminder once the status changed, after the person's reminders are off,
   await f.remind(at(TUESDAY, 12));
   expect(await rows()).toHaveLength(1);
 });
+
+test("being named in a team note is one push, with none of the note's words", async () => {
+  const f = await setup(), phone = await f.phone();
+  const id = await f.create();
+  await f.settle();
+  sent = [];
+  const { id: noteId } = await f.t.mutation(api.ticket_notes.add, { token: f.owner, ticketId: id, body: "@Fah the door code is Zebrawood", requestId: "push-note" });
+  await f.settle();
+  const [push, ...more] = f.got(phone);
+  expect(more).toEqual([]);
+  expect(push).toMatchObject({ body: "You were named in a team note", title: `${await reference(f, id)} · Printer stops at Baan Suan Clinic`, url: `/staff?project=POS&ticket=${id}&note=${noteId}` });
+  expect(JSON.stringify(push)).not.toContain("Zebrawood");
+});

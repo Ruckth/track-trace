@@ -26,6 +26,8 @@ build, so the app has to be published for phones to use them.
 - It goes 10 seconds after the change is saved. Everything is checked again just
   before sending: an undo, a reassignment, a row already read, an archived Ticket
   or a removed device sends nothing.
+- Being named with `@` in a team note is a kind of its own, with its own switch. Its
+  push opens the note and holds none of the note's words.
 - Text: reference and title, then the kind, in the language that browser shows the
   app in. A Restricted Ticket shows its reference only. Never a customer's words.
 - From 21:00 to 8:00 in Bangkok nothing is pushed. At 8:00 what came in the night,

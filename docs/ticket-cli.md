@@ -96,7 +96,7 @@ Removing either setting closes both addresses. Rules and storage are in
 ## How it stays fast
 
 - One command is one round trip. `convex/agent.ts` has four functions: `overview`,
-  `find`, `read` and `change`. Filtering and totals happen in the database.
+  `find`, `read` and `change` (and `note`). Filtering and totals happen in the database.
 - A saved access token is reused until shortly before it expires, so a burst of
   commands rotates the session once. Image, page, step and JSON commands send
   several calls with one token, so they start with one that lasts 45 seconds more.
@@ -125,6 +125,7 @@ Removing either setting closes both addresses. Rules and storage are in
 | `create` | `--title`, `--description`, `--project`, [`--customer`, `--via phone\|visit\|chat`](#whom-a-ticket-is-for), `--image`, `--dry-run`, `--request-id`. |
 | `update <TICKET...>` | `--status`, `--assignee`, [`--customer <name>\|none`](#whom-a-ticket-is-for), `--urgency 1-100\|none`, `--ready 2027-01-14\|none` (the day it will be ready; the customer sees it), `--why` (with `--ready` when a day moves; the customer reads it), `--tag`, `--untag` (one name each; repeat for more), `--archive`, `--restore`, `--title`, `--description`, `--expected-version`, [`--kind problem\|request`, `--price`](#problem-or-request), and with `--status resolved` the [lines about the fix](#lines-about-the-fix): `--problem`, `--changed`, `--todo`. |
 | `reply <TICKET> <text>` | Message to the customer. `--ask` waits for their answer, `--status` applies in the same transaction, `--link`, `--request-id`, `--problem`, `--changed`, `--todo`. A retry with the same id changes nothing that was already done, the status included. |
+| `note <TICKET> <text>` | A [team note](#team-notes): only staff read it. `--request-id`. |
 | `attach`, `page publish`, `page get`, `page share`, `page list`, `page revoke` | Images and [hosted pages](#hosted-pages). |
 | `page new`, `page names`, `page grab`, `page check` | [Template pages](page-templates.md): one content file becomes a page, with pictures taken from the app on this computer. |
 | `steps`, `ask`, `answers` | [Steps](#steps-of-a-big-ticket) and [customer questions](#customer-questions). They print compact JSON. |
@@ -179,6 +180,23 @@ several people have that name. New customers are added in the app.
 Owner's OK or the customer's yes, also not with an Owner's sign-in: people do that
 in the app. Starting a Request without both answers `PRICE_NOT_AGREED`. A changed
 price needs both again. See [Requests](requests.md).
+
+## Team notes
+
+```bash
+./ticket note POS-0007 "The spare key is at the front desk. @Fah can you go?"
+```
+
+A note stands in the Ticket's chat for staff only. No customer, LINE chat, shared
+page, monthly report or AI prompt reads it, and search does not look in it.
+`@Name` with a staff member's full name alerts that person once. `get` prints the
+latest 20 under `Team notes (team note, never quote to the customer)`. A Ticket
+key that may only read cannot write one. MCP has the same tool, `ticket_note`.
+
+The words live in the `ticketNotes` table, and only `convex/domain/ticket_notes.ts`
+reads them; `tests/ticket_notes_boundary.test.ts` fails when a module a customer can
+reach imports it. A deleted note can be brought back for 10 minutes, then its
+words are erased.
 
 ## Lines about the fix
 

@@ -27,7 +27,7 @@ declare module "@tanstack/react-router" {
   }
 }
 
-const closedTicket = { ticket: undefined, section: undefined, ask: undefined, page: undefined, step: undefined };
+const closedTicket = { ticket: undefined, section: undefined, ask: undefined, page: undefined, step: undefined, note: undefined };
 
 function workspaceSearch(role: "staff" | "customer", search: Record<string, unknown>): WorkspaceSearch {
   return role === "staff" ? staffWorkspaceSearch(search) : customerWorkspaceSearch(search);
@@ -158,11 +158,11 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
     setLane: (next: NonNullable<WorkspaceSearch["lane"]>) => update(search => ({ ...search, lane: next }), { replace: true }),
     enterFocus: () => update(search => ({ ...search, view: "focus" }), { replace: true, focusOrigin: listView }),
     leaveFocus: () => update(search => ({ ...search, view: listView }), { replace: true }),
-    openTicket: (id: Id<"tickets">, section?: WorkspaceSearch["section"], newProject?: { key: string; view?: ListView }) =>
+    openTicket: (id: Id<"tickets">, section?: WorkspaceSearch["section"], newProject?: { key: string; view?: ListView }, note?: string) =>
       update(search => ({
-        ...(newProject ? projectWorkspaceSearch(search, newProject.key, newProject.view) : search), ticket: id, section, ask: undefined, page: undefined, step: undefined,
+        ...(newProject ? projectWorkspaceSearch(search, newProject.key, newProject.view) : search), ticket: id, section, ask: undefined, page: undefined, step: undefined, note,
       }), { replace: Boolean(ticket && !newProject), openedFromList: !ticket && !newProject }),
-    changeTicket: (id: Id<"tickets">) => update(search => ({ ...search, ticket: id, section: undefined, ask: undefined, page: undefined, step: undefined }), { replace: true }),
+    changeTicket: (id: Id<"tickets">) => update(search => ({ ...search, ticket: id, section: undefined, ask: undefined, page: undefined, step: undefined, note: undefined }), { replace: true }),
     /** Opens the details or a photo over the chat, so Back closes it first. From the details to a photo is no second step. */
     openSection: (section: DetailSection) => update(search => search.section === section ? search : { ...search, section }, { sectionPushed: !search.section || location.state.workspaceSectionPushed, replace: Boolean(search.section) }),
     closeSection: () => {
@@ -185,6 +185,7 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
       if (location.state.workspacePagePushed) router.history.back();
       else update(search => ({ ...search, page: undefined, step: undefined }), { replace: true });
     },
+    note: ticket ? search.note : undefined,
     ask: ticket ? search.ask : undefined,
     /** Opens one question set; `replace` moves on to the next one without a new history entry. */
     openAsk: (id: Id<"tickets">, ask: string, options?: { replace?: boolean }) =>

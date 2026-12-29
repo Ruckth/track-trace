@@ -307,11 +307,11 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     if (selectedId && !snapshot.current.includes(selectedId) && order.includes(selectedId)) snapshot.current = order;
   }, [selectedId, order]);
   const { previous, next } = queueNeighbors(selectedId, order, snapshot.current);
-  const onSelect = (id: TicketId, section?: "media" | "reply") => {
+  const onSelect = (id: TicketId, section?: "media" | "reply", note?: string) => {
     focusSource.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (project) returnPoint.current = { project: project.key, id, scroll: window.scrollY };
     snapshot.current = currentOrder.current;
-    withSearch(() => { void nav.openTicket(id, section); });
+    withSearch(() => { void nav.openTicket(id, section, undefined, note); });
   };
   const focusFirst = (id: TicketId) => {
     snapshot.current = currentOrder.current;
@@ -399,7 +399,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     onToggleFocus={nav.view === "focus" ? nav.leaveFocus : nav.enterFocus}
     statusRecovery={selectedId ? moves.recoveryFor(selectedId) : null} statusBusy={Boolean(selected && busy.has(selected._id))}
     onPrevious={previous ? () => nav.changeTicket(previous) : undefined} onNext={next ? () => nav.changeTicket(next) : undefined}
-    initialSection={nav.section} onMove={(_id, status) => { if (selected) void moveItem(selected, status); }} onArchive={archiveItem} onRestore={restoreItem}
+    initialSection={nav.section} note={nav.note} onMove={(_id, status) => { if (selected) void moveItem(selected, status); }} onArchive={archiveItem} onRestore={restoreItem}
     onOpenPage={nav.openPage} overlay={selected && nav.page && <Suspense fallback={null}>
       <PageViewer key={nav.page} ticket={selected} staff pageId={nav.page as Id<"ticketPages">} step={nav.step} back={staffCopy.backToTicket} onClose={nav.closePage} />
     </Suspense>} />;

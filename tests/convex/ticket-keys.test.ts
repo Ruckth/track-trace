@@ -414,3 +414,19 @@ test("a key writes a Request's price and can never give the Owner's OK, not even
   expect((await f.call(bearer, "quotes:ok", { id: written._id, expectedVersion: written.version })).status).not.toBe(200);
   expect((await f.call(bearer, "read", { refs: ["POS-0002"] })).value[0].request).toMatchObject({ owner: "waiting", price });
 });
+
+test("a key that only reads cannot write a team note, and a key of another Project cannot read or write one", async () => {
+  const f = await fixture();
+  const note = { ref: "POS-0001", body: "For the team", requestId: "key-note" };
+  const reading = (await f.issue("read")).bearer;
+  expect(await f.call(reading, "note", note)).toMatchObject({ status: 403, code: "KEY_READ_ONLY" });
+  expect(await f.t.run(({ db }) => db.query("ticketNotes").collect())).toEqual([]);
+  expect((await f.call((await f.issue()).bearer, "note", note)).status).toBe(200);
+
+  const other = (await f.issue("change", f.staff, f.ops)).bearer;
+  const read = await f.call(other, "read", { refs: ["POS-0001"] });
+  expect(JSON.stringify(read)).not.toContain("For the team");
+  expect(read.value?.[0]?.missing ?? read.status >= 400).toBe(true);
+  expect((await f.call(other, "note", { ...note, requestId: "key-note-2" })).status).toBeGreaterThanOrEqual(400);
+  expect(await f.t.run(({ db }) => db.query("ticketNotes").collect())).toHaveLength(1);
+});

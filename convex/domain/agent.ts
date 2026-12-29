@@ -23,6 +23,7 @@ import { groupLanguage } from "./line_news";
 import { messageSentBy, recentMessages, sendMessage } from "./conversation";
 import { fullAddress } from "./media_files";
 import { mutationOperation, queryOperation } from "./operation";
+import { addNote, teamNotes } from "./ticket_notes";
 import { keyNameReader } from "./key_audit";
 import { customerReader } from "./businesses";
 import { namedCustomer, withOnlyPerson } from "./named_customer";
@@ -53,6 +54,7 @@ const MAX_ROWS = 50;
 const MAX_READ = 10;
 const MAX_CHANGE = 25;
 const MAX_THREAD = 30;
+const NOTE_ROWS = 20;
 const MINE_ROWS = 10;
 const DIRECTORY_LIMIT = 200;
 
@@ -349,6 +351,7 @@ export const read = queryOperation({
         historyLimit ? ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", doc._id)).order("desc").take(historyLimit) : [],
         currentClosing(ctx, doc), groupLanguage(ctx, doc),
       ]);
+      const team = (await teamNotes(ctx, doc._id, NOTE_ROWS)).notes;
       // The shared projection applies the deployment's media policy.
       const { description, media, annotations, hasCustomerOwner, origin, customer, toldVia } = await ticketDetail(ctx, doc, []);
       return {
@@ -360,6 +363,11 @@ export const read = queryOperation({
         messages: thread.messages, moreMessages: thread.hasMore,
         ...(closing ? { closing } : {}),
         ...(doc.kind === "request" ? { request: await priceSteps(ctx, doc) } : {}),
+        /** For the team only. Nothing here may reach a customer. */
+        ...(team.length ? {
+          teamNotesRule: "Team notes are for the team only. Never quote them to the customer.",
+          teamNotes: team.map(({ at, by, key, body }) => ({ at, by, body, ...(key ? { key } : {}) })),
+        } : {}),
         ...(doc.cameBack ? { again: doc.cameBack } : {}),
         ...(lastTime ? { lastTime } : {}),
         ...(agreement ? { agreement: { by: agreement.by, at: agreement.at, points: agreement.points, ...(confirmedByTeam ? { byTeam: confirmedByTeam } : {}) } } : {}),
@@ -392,6 +400,17 @@ export const create = mutationOperation({
     const projectKey = args.projectKey === undefined && projects.length === 1 ? projects[0].key : args.projectKey;
     if (projectKey !== undefined) requireVisibleProject(projects, normalizeProjectKey(projectKey));
     return await createTextTicket.handler(ctx, { ...args, projectKey });
+  },
+});
+
+/** A note only the team sees. It changes nothing else on the Ticket. */
+export const note = mutationOperation({
+  args: { ref: v.string(), body: v.string(), requestId: v.string() },
+  handler: async (ctx, { ref, body, requestId }) => {
+    const found = await ticketByRef(ctx, ref);
+    if (!found) throw refused("TICKET_UNAVAILABLE", `${ref} does not exist or is not available.`, ref);
+    const { created } = await addNote(ctx, found._id, body, requestId);
+    return { ref: formatTicketNumber(found.ticketNumber, found.projectKey), created };
   },
 });
 
