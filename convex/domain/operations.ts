@@ -5,6 +5,7 @@ import { lineWriterReader, type LineWriter } from "./line_people";
 import { queryOperation, mutationOperation, type MutationAccess } from "./operation";
 import { closingValidator } from "../closing_schema";
 import { currentClosing } from "./closings";
+import { fixedIn, requireVersion } from "./versions";
 import { cleanClosing, sameClosing, type ClosingAuthor } from "../../shared/ticket-closing";
 import { ticketDetail, resolveTicketTags } from "./reads";
 import { v, type ObjectType } from "convex/values";
@@ -458,6 +459,8 @@ const statusArgs = {
   seenAsks: v.optional(v.array(v.id("customerAsks"))),
   /** The lines the customer reads; only with status done. */
   closing: v.optional(closingValidator),
+  /** The version that fixed it, by name; only with status done. */
+  fixedIn: v.optional(v.string()),
 };
 
 /** `by` is who wrote the closing lines, which no client says for itself. */
@@ -466,17 +469,20 @@ export async function changeStatus(ctx: MutationAccess, args: ObjectType<typeof 
   const doc = await ctx.db.get(args.id);
   if (!doc || doc.lifecycle !== "active" || !await projectInDeployment(ctx, doc.projectId)) throw new Error("TICKET_UNAVAILABLE");
   const currentVersion = requireCurrentVersion(doc, args.expectedVersion);
-  if (args.closing && args.status !== "done") throw new Error("INVALID_INPUT");
+  if ((args.closing || args.fixedIn !== undefined) && args.status !== "done") throw new Error("INVALID_INPUT");
   if (doc.status === args.status) {
     // The lines go with the change that resolves. Dropping them here would look like they were sent.
     const saved = args.closing && await currentClosing(ctx, doc);
     if (args.closing && !(saved && sameClosing(saved, cleanClosing(args.closing)))) throw new Error("TICKET_RESOLVED");
+    if (args.fixedIn !== undefined && await fixedIn(ctx, doc) !== args.fixedIn.trim()) throw new Error("TICKET_RESOLVED");
     return { eventId: null, version: currentVersion };
   }
   if (args.status === "done" && args.seenAsks && doc.openAsks?.some(ask => !args.seenAsks!.includes(ask.id))) throw new Error("VERSION_CONFLICT");
 
+  const versionId = args.fixedIn === undefined ? undefined : (await requireVersion(ctx, doc.projectId, args.fixedIn))._id;
   const { eventId, version } = await applyTicketChange(ctx, {
     doc,
+    versionId,
     expectedVersion: args.expectedVersion,
     changes: { status: args.status },
     action: "status_changed",

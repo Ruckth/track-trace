@@ -5,11 +5,12 @@ import { Dialog, DialogFooter } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
-import { useCopy } from "@/lib/i18n";
+import { useCopy, useI18n } from "@/lib/i18n";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { useStepCopy } from "@/lib/step-copy";
 import { useDraftClosing, useDraftOffered, useTicketLineChat } from "./adapters/line";
 import { closeDraftCopy } from "./close-draft-copy";
+import { VersionPick } from "@/features/news/version-pick";
 import { ClosePhotos } from "./close-photos";
 import { CLOSING_LIMIT, type Closing } from "../../../shared/ticket-closing";
 import type { ClosingDraft, CloseRequest } from "./use-close-sheet";
@@ -73,12 +74,13 @@ function Draft({ ticketId, full, onLines }: { ticketId: CloseRequest["ticketId"]
 export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel }: {
   open: boolean; request: CloseRequest; initial: ClosingDraft;
   onDraft: (draft: ClosingDraft) => void;
-  /** `lines` left out: resolve and send nothing extra. */
-  onAnswer: (lines?: Closing) => void;
+  /** `lines` left out: resolve and send nothing extra. A picked version goes either way. */
+  onAnswer: (lines?: Closing, fixedIn?: string) => void;
   onCancel: () => void;
 }) {
   const copy = useStaffCopy(), stepCopy = useStepCopy();
-  const { ticketId, reference, unanswered, left, hasCustomer, many } = request;
+  const { t } = useI18n();
+  const { ticketId, reference, unanswered, left, hasCustomer, many, versionOnly } = request;
   const [draft, setDraft] = useState(initial);
   // What is in the fields when an answer arrives, which can be later than the last render.
   const latest = useRef(initial), shown = useRef(false);
@@ -117,16 +119,29 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
     <Input ref={ref} value={draft[key]} maxLength={CLOSING_LIMIT} autoComplete="off" enterKeyHint={next ? "next" : "send"} className="max-sm:scroll-mb-16"
       onChange={event => type(key, event.target.value)} onKeyDown={event => enter(event, next)} />;
 
+  const warnings = (unanswered > 0 || left > 0) && <Notice tone="warning">
+    {unanswered > 0 && <><p className="font-semibold">{copy.unansweredTitle(unanswered)}</p><p>{copy.unansweredBody(reference)}</p></>}
+    {left > 0 && <p className="font-semibold">{stepCopy.leftTitle(left)}</p>}
+  </Notice>;
+  const version = <Quiet><VersionPick ticketId={ticketId} picked={draft.fixedIn} onPick={fixedIn => change({ fixedIn })} /></Quiet>;
+
+  // Nothing is written for anybody: which version, if any, and Enter resolves.
+  if (versionOnly) return <Dialog open={open} onOpenChange={next => { if (!next) onCancel(); }} title={copy.closeTitle(reference)} size="sm"
+    initialFocus={() => only.current}>
+    <div className="space-y-2.5">
+      {warnings}
+      {version}
+      <DialogFooter><Button ref={only} type="button" onClick={() => onAnswer(undefined, draft.fixedIn)}>{warnings ? stepCopy.leftConfirm : t("queueResolve")}</Button></DialogFooter>
+    </div>
+  </Dialog>;
+
   return <Dialog open={open} onOpenChange={next => { if (!next) onCancel(); }} title={copy.closeTitle(reference)} size="sm" mobileWorkspace
     initialFocus={() => (touch ? only : problem).current}>
     <form className="space-y-2.5" onSubmit={event => {
       event.preventDefault();
-      if (ready) onAnswer({ problem: draft.problem, changed: draft.changed, ...(draft.todo.trim() ? { todo: draft.todo } : {}), ...(draft.pictures?.length ? { pictures: draft.pictures } : {}) });
+      if (ready) onAnswer({ problem: draft.problem, changed: draft.changed, ...(draft.todo.trim() ? { todo: draft.todo } : {}), ...(draft.pictures?.length ? { pictures: draft.pictures } : {}) }, draft.fixedIn);
     }}>
-      {(unanswered > 0 || left > 0) && <Notice tone="warning">
-        {unanswered > 0 && <><p className="font-semibold">{copy.unansweredTitle(unanswered)}</p><p>{copy.unansweredBody(reference)}</p></>}
-        {left > 0 && <p className="font-semibold">{stepCopy.leftTitle(left)}</p>}
-      </Notice>}
+      {warnings}
       {/* Above the fields: who reads decides what to write. */}
       {many ? <p className="text-sm text-muted-foreground">{many.readers}</p> : <OrSay words={copy.closeUnknown}><Readers ticketId={ticketId} hasCustomer={hasCustomer} /></OrSay>}
       {!many && <Quiet><Draft ticketId={ticketId} full={LINES.every(key => draft[key].trim())} onLines={fill} /></Quiet>}
@@ -134,9 +149,10 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
       <Field label={copy.closingChanged}>{field("changed", changed, todo)}</Field>
       <Field label={copy.closingTodo} hint={copy.closingOptional}>{field("todo", todo)}</Field>
       {!many && <Quiet><ClosePhotos ticketId={ticketId} picked={draft.pictures ?? []} onPick={pictures => change({ pictures })} /></Quiet>}
+      {version}
       {/* On a phone the keyboard takes half the screen, and both ways out stay above it. */}
       <DialogFooter className="max-sm:sticky max-sm:-bottom-2 max-sm:border-t max-sm:bg-background max-sm:pb-3.5 max-sm:pt-2">
-        <Button ref={only} type="button" variant="outline" onClick={() => onAnswer()}>{copy.closeOnly}</Button>
+        <Button ref={only} type="button" variant="outline" onClick={() => onAnswer(undefined, draft.fixedIn)}>{copy.closeOnly}</Button>
         <Button type="submit" disabled={!ready}><Send aria-hidden />{copy.closeSend}</Button>
       </DialogFooter>
     </form>

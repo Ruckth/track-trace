@@ -6,7 +6,7 @@ import { closingValidator } from "./closing_schema";
 export const sameWhat = v.union(
   v.object({ kind: v.literal("reply"), body: v.string() }),
   v.object({ kind: v.literal("day"), day: v.number(), reason: v.optional(v.string()) }),
-  v.object({ kind: v.literal("fixed"), closing: v.optional(closingValidator) }),
+  v.object({ kind: v.literal("fixed"), fixedIn: v.optional(v.string()), closing: v.optional(closingValidator) }),
 );
 
 export const sameItem = v.object({

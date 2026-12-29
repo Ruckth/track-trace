@@ -81,9 +81,11 @@ export function SameCompose({ view, kind, onClose }: { view: SharedView; kind: F
         ticketId: picked[0].id, reference: copy.tickets(picked.length), hasCustomer: true,
         unanswered: picked.reduce((sum, ticket) => sum + (ticket.questions ?? 0), 0), left: 0,
         many: { key: view.id, readers: [counted, messages].filter(Boolean).join(" · ") },
+        // Nobody outside reads any of them: only the version is asked.
+        versionOnly: !picked.some(ticket => ticket.hasCustomer || ticket.line),
       });
       if (!answer) return;
-      what = { kind, ...(answer.closing ? { closing: answer.closing } : {}) };
+      what = { kind, ...(answer.closing ? { closing: answer.closing } : {}), ...(answer.fixedIn ? { fixedIn: answer.fixedIn } : {}) };
     }
     setBusy(true);
     try {

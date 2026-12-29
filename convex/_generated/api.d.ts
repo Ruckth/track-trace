@@ -79,6 +79,7 @@ import type * as domain_media from "../domain/media.js";
 import type * as domain_media_files from "../domain/media_files.js";
 import type * as domain_media_jobs from "../domain/media_jobs.js";
 import type * as domain_named_customer from "../domain/named_customer.js";
+import type * as domain_news from "../domain/news.js";
 import type * as domain_operation from "../domain/operation.js";
 import type * as domain_operations from "../domain/operations.js";
 import type * as domain_page_files from "../domain/page_files.js";
@@ -111,6 +112,7 @@ import type * as domain_ticket_notes from "../domain/ticket_notes.js";
 import type * as domain_ticket_search from "../domain/ticket_search.js";
 import type * as domain_tickets from "../domain/tickets.js";
 import type * as domain_turn from "../domain/turn.js";
+import type * as domain_versions from "../domain/versions.js";
 import type * as domain_worker_host from "../domain/worker_host.js";
 import type * as functions from "../functions.js";
 import type * as guides from "../guides.js";
@@ -162,6 +164,7 @@ import type * as login_guard from "../login_guard.js";
 import type * as mcp_protocol from "../mcp_protocol.js";
 import type * as media_job_actions from "../media_job_actions.js";
 import type * as media_views from "../media_views.js";
+import type * as news from "../news.js";
 import type * as note_schema from "../note_schema.js";
 import type * as page_drawing from "../page_drawing.js";
 import type * as page_files from "../page_files.js";
@@ -203,6 +206,8 @@ import type * as ticket_routing from "../ticket_routing.js";
 import type * as ticket_search from "../ticket_search.js";
 import type * as tickets from "../tickets.js";
 import type * as uploads from "../uploads.js";
+import type * as version_schema from "../version_schema.js";
+import type * as versions from "../versions.js";
 
 import type {
   ApiFromModules,
@@ -282,6 +287,7 @@ declare const fullApi: ApiFromModules<{
   "domain/media_files": typeof domain_media_files;
   "domain/media_jobs": typeof domain_media_jobs;
   "domain/named_customer": typeof domain_named_customer;
+  "domain/news": typeof domain_news;
   "domain/operation": typeof domain_operation;
   "domain/operations": typeof domain_operations;
   "domain/page_files": typeof domain_page_files;
@@ -314,6 +320,7 @@ declare const fullApi: ApiFromModules<{
   "domain/ticket_search": typeof domain_ticket_search;
   "domain/tickets": typeof domain_tickets;
   "domain/turn": typeof domain_turn;
+  "domain/versions": typeof domain_versions;
   "domain/worker_host": typeof domain_worker_host;
   functions: typeof functions;
   guides: typeof guides;
@@ -365,6 +372,7 @@ declare const fullApi: ApiFromModules<{
   mcp_protocol: typeof mcp_protocol;
   media_job_actions: typeof media_job_actions;
   media_views: typeof media_views;
+  news: typeof news;
   note_schema: typeof note_schema;
   page_drawing: typeof page_drawing;
   page_files: typeof page_files;
@@ -406,6 +414,8 @@ declare const fullApi: ApiFromModules<{
   ticket_search: typeof ticket_search;
   tickets: typeof tickets;
   uploads: typeof uploads;
+  version_schema: typeof version_schema;
+  versions: typeof versions;
 }>;
 
 /**

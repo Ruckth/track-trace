@@ -270,10 +270,12 @@ function cleanWhat(what: What): What {
     if (reason && reason.length > PLANNED_REASON_LENGTH) throw new Error("PLANNED_REASON_TOO_LONG");
     return { kind: "day", day: what.day, ...(reason ? { reason } : {}) };
   }
-  if (!what.closing) return { kind: "fixed" };
+  const version = what.fixedIn?.trim();
+  const fixed = { kind: "fixed" as const, ...(version ? { fixedIn: version } : {}) };
+  if (!what.closing) return fixed;
   // Photos belong to one Ticket, so none go with words for all.
   const { pictures: _pictures, ...closing } = cleanClosing(what.closing);
-  return { kind: "fixed", closing };
+  return { ...fixed, closing };
 }
 
 /** Writes down what goes to whom. Nothing leaves for ten seconds. */
@@ -363,6 +365,6 @@ export async function applyItem(ctx: MutationAccess, current: Send, item: Item) 
     if (ticket.status === "done") throw new Error("TICKET_RESOLVED");
     // A Request whose price nobody agreed cannot be said to be fixed for them.
     if (ticket.status !== "in_progress" && startNeeds(ticket)) throw new Error("PRICE_NOT_AGREED");
-    await changeStatus(ctx, { id: ticket._id, status: "done", expectedVersion: ticket.version, seenAsks: item.asks, ...(what.closing ? { closing: what.closing } : {}) }, "staff");
+    await changeStatus(ctx, { id: ticket._id, status: "done", expectedVersion: ticket.version, seenAsks: item.asks, ...(what.closing ? { closing: what.closing } : {}), ...(what.fixedIn ? { fixedIn: what.fixedIn } : {}) }, "staff");
   }
 }

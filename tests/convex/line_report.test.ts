@@ -656,3 +656,15 @@ test("staff see on the row that LINE refused the line", async () => {
   await f.goes();
   expect((await f.list())[0]).toMatchObject({ state: "sent", refused: true });
 });
+
+test("the report says in which version a fix came", async () => {
+  const f = await reports();
+  vi.setSystemTime(Date.UTC(2026, 11, 10, 3));
+  await f.t.mutation(api.versions.add, { token: TOKEN.owner, projectId: f.projectId, name: "26.12.03", day: Date.now() });
+  const id = await f.create("Printer offline", TOKEN.customer);
+  await f.t.mutation(api.tickets.updateTicketStatus, { token: TOKEN.owner, id, status: "done", expectedVersion: (await f.ticket(id)).version,
+    fixedIn: "26.12.03", closing: { problem: "It stopped.", changed: "New cable." } });
+  await f.job(Date.UTC(2027, 0, 4, 3));
+  const [report] = await f.rows();
+  expect(report.fixedList).toMatchObject([{ line: "New cable.", version: "26.12.03" }]);
+});

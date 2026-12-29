@@ -49,6 +49,7 @@ import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { useWorkspaceNavigation, type ListView } from "./use-workspace-navigation";
 import { StaffViewSwitcher, StaffWorkspaceNavigation, type ProjectTool } from "./staff-workspace-navigation";
 import { useTicketStatusMoves } from "./use-ticket-status-moves";
+import { useHasVersions } from "@/features/news/adapters/convex";
 import { clearClosingDrafts, preloadCloseSheet, useCloseSheet } from "./use-close-sheet";
 import { useReadLineChat } from "./adapters/closing";
 import type { Closing } from "../../../shared/ticket-closing";
@@ -58,6 +59,7 @@ import { cn } from "@/lib/utils";
 import { setKindFilter, useKindFilter } from "@/features/quotes/kind-filter";
 
 const StaffReports = lazy(() => import("@/features/reports/staff-reports").then(module => ({ default: module.StaffReports })));
+const NewsPage = lazy(() => import("@/features/news/news-page").then(module => ({ default: module.NewsPage })));
 const ReadyAnswersDialog = lazy(() => import("@/features/line/ready-answers-dialog").then(module => ({ default: module.ReadyAnswersDialog })));
 const LineSettings = lazy(() => import("@/features/line/line-settings").then(module => ({ default: module.LineSettings })));
 const ConnectT3Code = lazy(() => import("@/features/t3/connect-t3-code").then(module => ({ default: module.ConnectT3Code })));
@@ -136,6 +138,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const { ask, prompt: resolvePrompt } = useConfirm();
   const closeSheet = useCloseSheet();
   const readLineChat = useReadLineChat();
+  const hasVersions = useHasVersions(project?._id);
   /** Sends a reply that has to go first, then returns the Ticket as that left it. Throws when either did not work. */
   async function afterHeldReply<Shown extends Pick<TicketSummary, "_id" | "projectId" | "version">>(shown: Shown, closing: boolean) {
     const version = await heldReplies.sendBefore(shown._id, shown.version, closing);
@@ -171,17 +174,19 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     // has to be asked about, so no other resolve waits. When the question fails, ask the person.
     const seenOutside = status === "done" && (item.hasCustomerOwner === true
       || item.lineLinked === true && lineEnabled && Boolean(await readLineChat(item._id).catch(() => true)));
-    let closing: Closing | undefined;
+    let closing: Closing | undefined, fixedIn: string | undefined;
     // Another Project is open by now, and these questions are not about it.
-    if (seenOutside) {
-      const answer = live() ? await closeSheet.ask({ ticketId: item._id, reference, unanswered, left, hasCustomer: item.hasCustomerOwner === true }) : null;
+    // With nobody outside, a Project that names versions still asks which one.
+    const versionOnly = status === "done" && !seenOutside && hasVersions;
+    if (seenOutside || versionOnly) {
+      const answer = live() ? await closeSheet.ask({ ticketId: item._id, reference, unanswered, left, hasCustomer: item.hasCustomerOwner === true, versionOnly }) : null;
       if (!answer || !live()) return null;
-      closing = answer.closing;
+      ({ closing, fixedIn } = answer);
     } else if (status === "done" && (left > 0 || unanswered > 0) && (!live() || !await ask({
       title: unanswered ? staffCopy.unansweredTitle(unanswered) : stepCopy.leftTitle(left),
       description: unanswered ? [staffCopy.unansweredBody(reference), left > 0 && stepCopy.leftTitle(left)].filter(Boolean).join(" ") : stepCopy.leftHint(reference),
       confirmLabel: stepCopy.leftConfirm, confirmVariant: "default" }))) return null;
-    const version = await moves.moveItem(item, status, live, closing);
+    const version = await moves.moveItem(item, status, live, closing, fixedIn);
     if (version !== null && status === "done") closeSheet.resolved(item._id);
     return version;
   }
@@ -544,6 +549,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     {owner && legacyToolsEnabled && <NewProjectDialog open={tool === "project"} onOpenChange={() => setTool(null)} onCreated={chooseProject} />}
     {tool === "answers" && project && <Suspense><ReadyAnswersDialog project={project} close={() => setTool(null)} /></Suspense>}
     {tool === "reports" && project && <Suspense><StaffReports project={project} close={() => setTool(null)} /></Suspense>}
+    {tool === "news" && project && <Suspense><NewsPage project={project} close={() => setTool(null)} /></Suspense>}
     {tool === "members" && project && <Suspense><Customers project={project} owner={owner} first={shownCustomer} close={() => setTool(null)}
       showTickets={id => { setTool(null); chooseCustomer(id); }} openTicket={id => { setTool(null); onSelect(id); }} /></Suspense>}
     {owner && tool === "team" && <Dialog open onOpenChange={() => setTool(null)} title={t("teamTitle")} description={t("teamDescription")}>

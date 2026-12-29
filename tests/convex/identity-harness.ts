@@ -20,8 +20,10 @@ import { modules } from "./modules";
 type Modules = Record<string, () => Promise<unknown>>;
 type WithToken<F extends FunctionReference<"query" | "mutation" | "action">> = FunctionArgs<F> & { token?: string };
 
-export function identityTest(testModules: Modules = modules) {
-  const t = convexTest(schema, { ...testModules, "../../convex/identityFixture.ts": () => import("./fixtures/identity") });
+/** `limits`: a function that reads or writes too much fails, as on a real backend. */
+export function identityTest(testModules: Modules = modules, { limits = false } = {}) {
+  const all = { ...testModules, "../../convex/identityFixture.ts": () => import("./fixtures/identity") };
+  const t = limits ? convexTest({ schema, modules: all, transactionLimits: true }) : convexTest(schema, all);
   authCore.registerCore(t);
   passwordComponent.registerPassword(t);
   usernameComponent.registerUsername(t);

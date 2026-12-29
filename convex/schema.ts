@@ -5,6 +5,7 @@ import { lineCaptureMediaTables } from "./line_capture_media_schema";
 import { lineCaptureTables } from "./line_capture_schema";
 import { lineNewsTables } from "./line_news_schema";
 import { lineNoticeTables } from "./line_notice_schema";
+import { versionTables } from "./version_schema";
 import { closingTables } from "./closing_schema";
 import { sameTables } from "./same_schema";
 import { chatPictureTables } from "./chat_picture_schema";
@@ -200,6 +201,7 @@ export default defineSchema({
   ...lineCaptureMediaTables,
   ...lineNewsTables,
   ...lineNoticeTables,
+  ...versionTables,
   ...closingTables,
   ...sameTables,
   ...chatPictureTables,

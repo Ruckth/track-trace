@@ -143,14 +143,30 @@ export const OPERATIONS: readonly Operation[] = [
       description: { type: "string", description: "Replace the description; needs expected-version." },
       "expected-version": { type: "integer", description: "Refuse at any other version." },
       ...CLOSING_FIELDS,
+      "fixed-in": { type: "string", description: "With status resolved: the version that fixed it." },
     },
-    run: async (tickets, { tickets: refs, archive, restore, urgency, ready, customer, "expected-version": expectedVersion, problem, changed, todo, price, ...input }) => {
+    run: async (tickets, { tickets: refs, archive, restore, urgency, ready, customer, "expected-version": expectedVersion, problem, changed, todo, price, "fixed-in": fixedIn, ...input }) => {
+      if (fixedIn !== undefined && input.status !== "resolved") throw inputError("INVALID_INPUT", "--fixed-in goes with --status resolved.");
       if (archive && restore) throw inputError("INVALID_INPUT", "Use archive or restore, not both.");
       const closing = closingLines({ problem, changed, todo }, input.status);
       if (closing && (refs as string[]).length > 1) throw inputError("INVALID_INPUT", "Problem, changed and todo belong to one Ticket. Resolve Tickets that need them one at a time.");
       const asked = price === undefined ? undefined : priceLine(price as string);
       const score = urgency === undefined ? undefined : urgencyScore(urgency as string);
-      return changedText(await tickets.update(refs as string[], { ...input, price: asked, customer: customer === "none" ? null : customer, closing, urgency: score, ready: ready === "none" ? null : ready, expectedVersion, archived: archive ? true : restore ? false : undefined } as UpdateInput));
+      return changedText(await tickets.update(refs as string[], { ...input, price: asked, customer: customer === "none" ? null : customer, closing, fixedIn, urgency: score, ready: ready === "none" ? null : ready, expectedVersion, archived: archive ? true : restore ? false : undefined } as UpdateInput));
+    },
+  }),
+  operation({
+    name: "version", writes: true, summary: "Add a version.",
+    fields: {
+      project: { type: "string", required: true, positional: true, description: "Project key." },
+      name: { type: "string", required: true, positional: true, description: "Like 26.12.03." },
+      day: { type: "string", description: "Like 2026-12-30; today by default." },
+      note: { type: "string", description: "One short line." },
+      change: { type: "boolean", description: "Change one." },
+    },
+    run: async (tickets, { project, name, day, note, change }) => {
+      const saved = await tickets.version(project as string, name as string, { day: day as string | undefined, note: note as string | undefined, change: change as boolean | undefined });
+      return `${saved.created ? "added" : "changed"} version ${saved.name} of ${saved.project}, ${saved.day}${saved.note ? `: ${saved.note}` : ""}`;
     },
   }),
   operation({

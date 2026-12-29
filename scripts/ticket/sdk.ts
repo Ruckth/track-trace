@@ -35,6 +35,7 @@ const AGENT_FUNCTIONS = {
   find: (http: ConvexHttpClient, args: AgentArgs<"find">) => http.query(api.agent.find, args),
   read: (http: ConvexHttpClient, args: AgentArgs<"read">) => http.query(api.agent.read, args),
   change: (http: ConvexHttpClient, args: AgentArgs<"change">) => http.mutation(api.agent.change, args),
+  version: (http: ConvexHttpClient, args: AgentArgs<"version">) => http.mutation(api.agent.version, args),
   note: (http: ConvexHttpClient, args: AgentArgs<"note">) => http.mutation(api.agent.note, args),
   same: (http: ConvexHttpClient, args: AgentArgs<"same">) => http.mutation(api.agent.same, args),
 };

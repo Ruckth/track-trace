@@ -11,6 +11,7 @@ import { Loading } from "@/components/ui/loading";
 import { Rows, Section } from "@/components/ui/section";
 import { Textarea } from "@/components/ui/textarea";
 import { useSecondsLeft } from "@/lib/held-action";
+import { closingCopy } from "@/features/tickets/closing-copy";
 import { useI18n } from "@/lib/i18n";
 import type { ProjectSummary } from "@/lib/types";
 import { monthYear, REPORT_LINE_LENGTH, usualTime, type ReportLocale } from "../../../shared/customer-report";
@@ -81,7 +82,8 @@ function Saved({ report }: { report: StaffReport }) {
   const { language } = useI18n();
   return <Disclosure title={<span className="text-xs">{copy.list(report.fixed + report.open)}</span>} className="[&>summary]:min-h-control-sm" bodyClassName="space-y-1 pb-1">
     <p className="text-xs font-medium">{copy.fixed} ({report.fixed})</p>
-    <ul>{report.fixedList.map(issue => <Entry key={issue.reference} reference={issue.reference} title={issue.title} note={issue.line} />)}</ul>
+    <ul>{report.fixedList.map(issue => <Entry key={issue.reference} reference={issue.reference} title={issue.title}
+      note={[issue.line, issue.version && closingCopy[language].closingVersion(issue.version)].filter(Boolean).join(" · ") || undefined} />)}</ul>
     <p className="text-xs font-medium">{copy.open} ({report.open})</p>
     {report.open ? <ul>{report.openList.map(issue => <Entry key={issue.reference} reference={issue.reference} title={issue.title}
       note={issue.plannedFor === undefined ? undefined : copy.planned(shortDay(issue.plannedFor, language))} />)}</ul>
