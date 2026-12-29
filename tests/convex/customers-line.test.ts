@@ -2,6 +2,7 @@
 import { expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { backfillStep } from "../../convex/domain/business_backfill";
 import { monthStart } from "../../shared/customer-report";
 import { lineTexts } from "../../shared/line-messages";
 import { fixtures } from "./identity-harness";
@@ -138,8 +139,8 @@ test("an issue written in the chat is its customer's, and all its people read it
   const made = (await f.all()).tickets.find(ticket => ticket.title === "Kitchen printer")!;
   expect(made).toMatchObject({ businessId: clinic, ownerCustomerId: nok.id, origin: "customer", createdVia: "line" });
   const read = (who: { token: string }) => t.query(api.tickets.getTicket, { token: who.token, id: made._id });
-  // Nobody knows who of the group wrote it, so a colleague reads no name on it.
-  expect(await read(som)).not.toHaveProperty("sentBy");
+  // Nobody knows who of the group wrote it, so a colleague reads that it was somebody else, and no name.
+  expect([(await read(som))!.sentBy, (await read(nok))!.sentBy]).toEqual(["", undefined]);
   expect([await read(nok), await read(som), await read(ploy)].map(Boolean)).toEqual([true, true, false]);
   await f.reply(made._id, "On it");
   const alerts = async (who: { token: string }) => (await t.query(api.inbox.page, { token: who.token, projectId, paginationOpts: { numItems: 20, cursor: null } })).page.length;
@@ -203,9 +204,10 @@ test("a question from the chat is answered only while the chat has the same cust
 const at = (year: number, month: number, day: number, hour = 10) => Date.UTC(year, month - 1, day, hour - 7);
 const DECEMBER = monthStart(at(2026, 12, 20));
 
-async function reports() {
+/** `old`: the group stands under a person from before there were customers, as it was linked then. */
+async function reports(old = false) {
   const f = await fixture(), { t, projectId, clinic, nok } = f, token = TOKEN.owner;
-  await f.give({ businessId: clinic, personId: nok.id });
+  if (!old) await f.give({ businessId: clinic, personId: nok.id });
   const settle = async () => { for (let round = 0; round < 6; round++) await f.wait(); };
   const job = async (when: number) => { vi.setSystemTime(when); await t.mutation(internal.customer_reports.monthly, {}); await settle(); };
   const fixed = async (title: string, by: string, day: number) => {
@@ -296,4 +298,91 @@ test("a deleted Ticket takes its line out of the reports of everybody who had it
   const { forgetInReports } = await import("../../convex/domain/customer_reports");
   await t.run(async ctx => { await forgetInReports(ctx, (await ctx.db.get(id))!); });
   expect((await f.rows()).find(row => row.businessId === clinic)!.fixedList).toEqual([]);
+});
+
+test("a group that was linked to a person before there were customers keeps their report, wherever the backfill stands", async () => {
+  // 0: it has not started. 1: this person's Tickets have their customer, and the person and the group have not.
+  for (const steps of [0, 1, 99]) {
+    const f = await reports(true), { t } = f, person = { id: f.customerId, token: TOKEN.customer };
+    await f.fixed("Printer offline", person.token, 3);
+    const model = (await t.run(({ db }) => db.query("tickets").first()))!;
+    await t.run(async ({ db }) => {
+      const { _id: _, _creationTime: __, ...row } = model;
+      for (let index = 0; index < 60; index++) await db.insert("tickets", { ...row, ticketNumber: 1_000 + index, status: "new", doneAt: undefined });
+    });
+    expect(await f.chat()).not.toHaveProperty("businessId");
+    // Without the job around it, which would do the next step by itself.
+    for (let step = 0; step < steps && await t.run(ctx => backfillStep(ctx)); step++);
+    const filled = await t.run(async ({ db }) => (await db.query("tickets").collect()).filter(row => row.businessId !== undefined).length);
+    expect(filled, String(steps)).toBe([0, 40][steps] ?? 61);
+    const whole = (await t.run(({ db }) => db.get(person.id)))!.businessId !== undefined;
+    expect(whole, String(steps)).toBe(steps === 99);
+    expect((await f.chat()).businessId !== undefined, String(steps)).toBe(whole);
+    line.pushMessages.mockClear();
+    await f.job(at(2027, 1, 1, 9));
+    const [report] = await f.list();
+    expect(report.chats, String(steps)).toEqual(["Shop group"]);
+    await f.send(report.id);
+    expect(f.told(), String(steps)).toHaveLength(1);
+    expect(await f.mine(person), String(steps)).toEqual([report.id]);
+    vi.setSystemTime(Date.UTC(2026, 10, 20, 3));
+    line.pushMessages.mockClear();
+  }
+});
+
+test("a question that names an amount reaches the group without its words and without a tap that answers it", async () => {
+  const f = await fixture(), { clinic, nok } = f;
+  await f.give({ businessId: clinic, personId: nok.id });
+  const id = await f.create("Card reader", nok.token);
+  await f.news();
+  const askId = await f.yesNo(id, "The reader costs 4,500 baht. OK?");
+  await f.wait(MINUTE); await f.wait();
+  const [message] = f.pushed().at(-1)!;
+  expect(message.words.join(" ")).toContain(texts.askedSomething);
+  expect(message.words.join(" ")).not.toMatch(/4,500|baht|costs/);
+  expect(message.taps).toEqual({});
+  expect(message.links).toEqual([expect.stringContaining(`ask=${askId}`)]);
+  // A tap on Yes of another question, turned to this one, does not answer it either.
+  line.pushMessages.mockClear();
+  const plain = await f.yesNo(id, "Does it print now?");
+  await f.wait(MINUTE); await f.wait();
+  const yes = f.pushed().at(-1)![0].taps.Yes;
+  await f.tap(yes.split(plain).join(askId));
+  expect(await f.t.run(({ db }) => db.query("questionAnswers").collect())).toEqual([]);
+  // The own person's yes in the app says no price in the group either.
+  await f.t.mutation(api.asks.answer, { token: nok.token, id: askId, answers: [{ questionId: "q1", choices: ["yes"] }], requestId: "yes" });
+  expect((await f.news()).join()).not.toMatch(/4,500|baht|costs/);
+});
+
+test("pictures a group was shown close with a change of customer, unless the Ticket is that group's customer's now", async () => {
+  const f = await fixture(), { t, clinic, dental } = f;
+  await f.give({ businessId: clinic });
+  /** A Ticket of the group with an open picture, as from before anybody said who it is for. */
+  const withPicture = async (name: string) => {
+    const id = await f.create(name, TOKEN.owner);
+    await t.run(({ db }) => db.insert("chatPictures", { name, ticketId: id, order: 0, state: "ready", width: 10, height: 10, createdAt: Date.now() }));
+    return { id, state: () => t.run(async ({ db }) => (await db.query("chatPictures").withIndex("by_name", q => q.eq("name", name)).unique())!.state) };
+  };
+  const theirs = await withPicture("theirs"), others = await withPicture("others");
+  expect(await f.ticket(theirs.id)).not.toHaveProperty("businessId");
+  await f.setCustomer(theirs.id, { businessId: clinic }); await f.setCustomer(others.id, { businessId: dental });
+  expect([await theirs.state(), await others.state()]).toEqual(["ready", "gone"]);
+  await f.setCustomer(theirs.id, { businessId: dental });
+  expect(await theirs.state()).toBe("gone");
+});
+
+test("a chat whose person moved says so, and saving its form as it stands keeps the customer without them", async () => {
+  const f = await fixture(), { t, projectId, clinic, dental, som, nok } = f, token = TOKEN.owner;
+  await f.give({ businessId: clinic, personId: som.id });
+  const listed = async () => (await t.query(api.line.listChats, { token, botId: f.botId })).find(chat => chat._id === f.chatId)!;
+  const stays = () => t.query(api.businesses.moveStays, { token, projectId, personId: som.id });
+  expect([await listed(), await stays()]).toMatchObject([{ customerName: "Baan Suan Clinic", personName: "som" }, { count: 0, chats: true }]);
+  expect(await listed()).not.toHaveProperty("personMoved");
+  await f.move(som.id, dental);
+  expect(await listed()).toMatchObject({ customerName: "Baan Suan Clinic", personMoved: true });
+  // The form leaves them out, as chatCustomer does (tests/customers_screen.test.ts).
+  await f.give({ businessId: clinic });
+  expect(await listed()).not.toHaveProperty("personMoved");
+  await f.give({ businessId: clinic, personId: nok.id });
+  expect(await f.chat()).toMatchObject({ businessId: clinic, ownerCustomerId: nok.id });
 });

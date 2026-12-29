@@ -286,6 +286,11 @@ export function priceMessage(texts: LineTexts, issue: Issue, link?: string): Lin
   return bubble(`${issue.reference} · ${texts.priceReady}`, [small(heading(issue)), strong(texts.priceReady), ...opener(texts.open, link)]);
 }
 
+/** A question that names an amount. The chat hears that there is one, and it is read and answered in the app. */
+export function askedMessage(texts: LineTexts, issue: Issue, link?: string): LineMessage {
+  return bubble(`${issue.reference} · ${texts.askedSomething}`, [small(heading(issue)), strong(texts.askedSomething), ...opener(texts.answer, link)]);
+}
+
 export function askMessage(texts: LineTexts, issue: Issue, ask: { id: string; sentAt: number; title: string; questions: AskQuestion[] }, link?: string): LineMessage {
   const question = tappable(ask.questions), head = small(heading(issue)), count = texts.questions(ask.questions.length);
   if (!question) return bubble(`${issue.reference} · ${ask.title}`, [head, strong(ask.title), small(count), ...opener(texts.answer, link)]);

@@ -60,22 +60,23 @@ async function byId(ctx: Reader, projects: Project[], words: string): Promise<Na
   return null;
 }
 
-/** The one customer with exactly this name, without reading the others: a script pages through a list with it. */
-async function byWholeName(ctx: Reader, projects: Project[], words: string): Promise<NamedCustomer | null> {
+/** Every customer with exactly this name, also one past the number that is read for the near names. */
+async function byWholeName(ctx: Reader, projects: Project[], words: string) {
   const named = await ctx.db.query("businesses").withIndex("by_name_key", q => q.eq("nameKey", businessNameKey(words))).take(20);
   const here = await Promise.all(named.map(async ({ _id }) => (await Promise.all(projects.map(project => inProject(ctx, project._id, _id)))).some(Boolean)));
-  const [business, second] = named.filter((_, index) => here[index]);
-  return business && !second ? { businessId: business._id, name: business.name } : null;
+  return named.filter((_, index) => here[index]);
 }
 
 /** Of these Projects only: what another Project's customers are called is not said here. */
 export async function namedCustomer(ctx: Reader, projects: Project[], input: string): Promise<NamedCustomer> {
-  const words = line(input), chosen = await byId(ctx, projects, words) ?? await byWholeName(ctx, projects, words);
+  const words = line(input), chosen = await byId(ctx, projects, words);
   if (chosen) return chosen;
-  const all = await everybody(ctx, projects), key = same(words);
+  const [all, named] = await Promise.all([everybody(ctx, projects), byWholeName(ctx, projects, words)]), key = same(words);
+  for (const { _id: businessId, name } of named) if (!all.some(row => row.businessId === businessId && !row.personId)) all.push({ businessId, name, shown: `"${name}" (${businessId})` });
   const called = all.filter(row => same(row.name) === key);
-  // A customer that is called like one of its people is the customer.
-  const businesses = called.filter(row => !row.personId), exact = businesses.length ? businesses : called;
+  // A customer that is called like one of its own people is the customer. One that is called like somebody else's person is not clear.
+  const businesses = called.filter(row => !row.personId), oneCustomer = new Set(called.map(row => row.businessId)).size === 1;
+  const exact = oneCustomer && businesses.length ? businesses : called;
   if (exact.length === 1) {
     const [{ businessId, personId, name }] = exact;
     return { businessId, name: personId ? all.find(row => row.businessId === businessId && !row.personId)!.name : name, ...(personId ? { personId } : {}) };
