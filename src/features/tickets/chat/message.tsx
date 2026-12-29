@@ -37,6 +37,8 @@ export type MessageActions = {
   onRetry?: (requestId: string) => void; onDiscard?: (requestId: string) => void;
   /** For photos on their way: back into the box. */
   onCancel?: (requestId: string) => void;
+  /** What staff can do with a name, beside it. */
+  besideName?: (message: TicketMessage) => ReactNode;
 };
 
 /** One bubble with who, when and what can be done with it. Customers and staff use the same one. */
@@ -58,7 +60,7 @@ export function Message({ item, mine, actions, chosen, onChoose, justSent, found
   const { entry, first, last } = item;
   const { message } = entry;
   const own = entry.role === mine;
-  const author = [t(own && mine === "customer" ? "threadYou" : entry.role === "staff" ? "threadTeam" : "threadCustomer"), entry.name].filter(Boolean).join(" · ");
+  const author = [!message?.lineTeam && t(own && mine === "customer" ? "threadYou" : entry.role === "staff" ? "threadTeam" : "threadCustomer"), entry.name].filter(Boolean).join(" · ");
   const reply = message && !entry.open && actions.onReply ? () => actions.onReply!(message) : undefined;
   const slide = useSlide(reply);
   const text = message && !message.ask ? message.body : "";
@@ -76,7 +78,10 @@ export function Message({ item, mine, actions, chosen, onChoose, justSent, found
 
   return <li {...(message ? { "data-message-id": entry.id } : { "data-opening": "" })} data-place={entry.id} tabIndex={-1} data-side={own ? "own" : "other"}
     className={cn("group/message flex min-w-0 flex-col rounded-md outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring", first ? "pt-2.5" : "pt-1", own ? "items-end" : "items-start")}>
-    <span className={own || !first ? "sr-only" : "px-0.5 text-xs font-semibold leading-5"}>{author}</span>
+    {/* Their own side needs no name, unless a key or somebody in LINE wrote for the team. */}
+    {first && (!own || entry.name) ? <div className="flex max-w-full flex-wrap items-center gap-x-1.5 px-0.5 text-xs leading-5">
+      <span className="font-semibold [overflow-wrap:anywhere]">{author}</span>{message && actions.besideName?.(message)}
+    </div> : <span className="sr-only">{author}</span>}
     {bubble && pictures && <div className={cn("flex w-full pb-1", own && "flex-row-reverse")}>{bubble}</div>}
     <div className={cn("flex w-full flex-wrap items-end gap-x-1.5 computer:flex-nowrap", own && "flex-row-reverse")}>
       {pictures || bubble}

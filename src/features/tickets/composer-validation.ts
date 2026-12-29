@@ -28,8 +28,8 @@ export function topicFromText(text: string, language: Language) {
 }
 
 const fileTopic = {
-  en: { photo: "Photo from the shop", video: "Video from the shop" },
-  th: { photo: "รูปจากร้าน", video: "วิดีโอจากร้าน" },
+  en: { photo: "Photo of the problem", video: "Video of the problem" },
+  th: { photo: "รูปของปัญหา", video: "วิดีโอของปัญหา" },
 };
 /** What an issue is called: the customer's own topic, else their first words, else what they added. Empty while there is nothing. */
 export function topicOf({ title, description, items }: { title: string; description: string; items: readonly { isVideo: boolean }[] }, language: Language) {

@@ -102,7 +102,8 @@ test("a video goes on a new issue byte for byte, with LINE's small picture", asy
   expect(ticket.media).toMatchObject([{ name: "LINE video 1.mp4", type: "video/mp4", size: film.bytes.length }]);
   expect(Buffer.from((await stored(ticket.media[0].key))!).equals(Buffer.from(film.bytes))).toBe(true);
   const small = await sharp(Buffer.from((await stored(ticket.media[0].key, "small"))!)).metadata();
-  expect(Math.min(small.width, small.height)).toBeLessThanOrEqual(160);
+  expect(Math.min(small.width, small.height)).toBeLessThanOrEqual(320);
+  expect(Math.max(small.width, small.height)).toBeLessThanOrEqual(640);
   expect(await f.copies()).toEqual([]);
   expect(f.short()).toEqual([]);
   expect(await f.events(ticket._id)).toContain("media_attached");

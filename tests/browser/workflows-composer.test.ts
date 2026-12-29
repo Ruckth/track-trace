@@ -1397,10 +1397,10 @@ test("customer: a photo is enough for a new issue, and staff still get a topic",
   const { context, page, token, errors } = await open("customer", "en", async context => { await context.route(isUpload, route => route.continue()); });
   try {
     await files(page);
-    await page.locator("[data-made-topic]").getByText("Photo from the shop", { exact: true }).waitFor();
+    await page.locator("[data-made-topic]").getByText("Photo of the problem", { exact: true }).waitFor();
     await page.getByRole("button", { name: copy("en", "submitTicket", {}, "customer"), exact: true }).click();
     const saved = await convex.query(api.tickets.getTicket, { token, id: await issueOnPage(page) });
-    assert.equal(saved?.title, "Photo from the shop");
+    assert.equal(saved?.title, "Photo of the problem");
     assert.equal(saved?.description, "");
     assert.equal(saved?.media.length, 1);
     assert.deepEqual(errors, []);
