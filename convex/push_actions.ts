@@ -4,7 +4,8 @@ import { generateRequestDetails } from "web-push";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalJobAction } from "./functions";
-import { pushConfig } from "./domain/push";
+import { pushConfig, quiet } from "./domain/push";
+import { morningAfter } from "../shared/working-hours";
 
 /** Waits before the next try of a push service that is busy or out of reach. */
 const RETRY_AFTER_MS = [30_000, 5 * 60_000];
@@ -17,6 +18,12 @@ const RETRY_AFTER_MS = [30_000, 5 * 60_000];
 export const send = internalJobAction({
   name: "push_actions:send", args: { itemId: v.id("staffInbox"), deviceId: v.id("pushDevices"), attempt: v.number() },
   handler: async (ctx, { itemId, deviceId, attempt }): Promise<void> => {
+    // A send or a retry that meets the night waits for 8:00 and is checked again then. The morning run leaves
+    // these alone: it takes only rows that were made at night.
+    if (quiet(Date.now())) {
+      await ctx.scheduler.runAt(morningAfter(Date.now()), internal.push_actions.send, { itemId, deviceId, attempt: 0 });
+      return;
+    }
     const config = pushConfig();
     const made = config && await ctx.runQuery(internal.push.prepare, { itemId, deviceId });
     if (!config || !made) return;

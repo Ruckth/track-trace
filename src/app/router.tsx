@@ -21,7 +21,7 @@ import {
   currentInvitation, guardSession, userIsSigningOut, syncInvitation, takeReturnTarget, useAuthState, useLeave, type AuthState,
 } from "./auth-store";
 import { useMediaQuery } from "@/lib/use-media-query";
-import { useSessionActions } from "./adapter";
+import { useBackendClient, useSessionActions } from "./adapter";
 import { applyLook, DARK_PHONE } from "./look";
 import { PendingScreen } from "./pending-screen";
 import { guardRedirect } from "./route-guards";
@@ -143,8 +143,10 @@ function CustomerJoin() {
   const navigate = customerJoinRoute.useNavigate();
   const { auth } = customerJoinRoute.useRouteContext();
   const { signOut } = useSessionActions();
+  const client = useBackendClient();
+  const staff = auth.status === "signed-in" && auth.viewer.kind === "staff";
   return <CustomerJoinPage initialUsername={username} invitation={currentInvitation()} signedInAs={auth.status === "signed-in" ? auth.viewer.kind : null}
-    onSignOut={() => { clearAnswerDrafts(); forgetReplies(); return signOut(); }}
+    onSignOut={async () => { clearAnswerDrafts(); forgetReplies(); if (staff) await loadStaffEntry().then(entry => entry.forgetAlerts(client)).catch(() => undefined); return signOut(); }}
     onExistingAccount={value => void navigate({ to: APP_PATHS.customerLogin, state: { customerUsername: value } })}
     onDone={projectKey => navigate({ to: APP_PATHS.customerHome, search: { project: projectKey } })} />;
 }

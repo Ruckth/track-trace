@@ -10,6 +10,3 @@ export function usePushDevices(endpoint: string | null | undefined) {
     removeThis: useMutation(api.push.removeThis),
   };
 }
-
-/** Tells the server that this browser's sign-in is the one to send to. */
-export const usePushRenew = () => useMutation(api.push.renew);

@@ -60,3 +60,18 @@ export async function keepDevice(renew: (endpoint: string) => Promise<unknown>) 
   const subscription = await currentSubscription();
   if (subscription && Notification.permission === "granted") await renew(subscription.endpoint);
 }
+
+const within = (ms: number, work: Promise<unknown>) => Promise.race([work, new Promise(resolve => setTimeout(resolve, ms))]);
+
+/**
+ * Signing out ends notifications in this browser, whichever sign-in turned them on: sign-ins are per tab, and
+ * an earlier one may still be alive. The browser drops its address whatever the server call does, which alone
+ * stops the pushes. Neither is allowed to hold the sign-out for long.
+ */
+export async function forgetDevice(remove: (endpoint: string) => Promise<unknown>) {
+  const subscription = await currentSubscription();
+  if (!subscription) return;
+  // Asked first, while the sign-in still stands.
+  const removed = (async () => await remove(subscription.endpoint))().catch(() => undefined);
+  await within(1000, Promise.all([removed, subscription.unsubscribe().catch(() => false)]));
+}

@@ -51,23 +51,33 @@ export const register = staffMutation({
     const before = await deviceAt(ctx, args.endpoint);
     if (before) await ctx.db.delete(before._id);
     const mine = await devicesOf(ctx, staffId);
-    for (const old of mine.slice(0, mine.length - MAX_DEVICES + 1)) await ctx.db.delete(old._id);
+    for (const old of mine.slice(0, Math.max(0, mine.length - MAX_DEVICES + 1))) await ctx.db.delete(old._id);
     await ctx.db.insert("pushDevices", { ...args, label: args.label.slice(0, 60), staffId, admissionId: ctx.session._id });
   },
 });
 
 /**
- * A browser this person turned on, seen again. A sign-in that ran out is carried on by the next one; one that
- * was ended, by signing out or by disabling, stays ended and the person turns it on again.
+ * The browser that asks, after it loaded the staff workspace. Its address is a secret that only the browser
+ * and this table hold (no query gives one out), so whoever sends it is at that browser.
+ *
+ * Another person's device there is removed: their Ticket titles must not show while this one works. The
+ * person's own, turned on under a sign-in that ran out, is carried on by this one. One whose sign-in was
+ * ended, by the app or by disabling, stays ended and the person turns it on again.
  */
 export const renew = staffMutation({
   name: "push:renew", args: { endpoint: v.string(), language },
   handler: async (ctx, args) => {
-    const device = await deviceAt(ctx, args.endpoint);
-    if (!device || device.staffId !== await me(ctx)) return false;
+    const staffId = await me(ctx), device = await deviceAt(ctx, args.endpoint);
+    if (!staffId || !device) return false;
+    if (device.staffId !== staffId) {
+      await ctx.db.delete(device._id);
+      return false;
+    }
     if (device.admissionId !== ctx.session._id) {
       const before = await ctx.db.get(device.admissionId);
-      if (!before || !ranOut(before) && !await deviceIsLive(ctx, device)) {
+      // Ended first, then age: an ended sign-in does not become one that ran out by getting old.
+      const ended = !before || before.revokedAt !== undefined || before.generation !== ctx.session.generation;
+      if (ended || !ranOut(before) && !await deviceIsLive(ctx, device)) {
         await ctx.db.delete(device._id);
         return false;
       }
@@ -111,7 +121,8 @@ export const due = internalJobMutation({
   name: "push:due", args: { itemId: v.id("staffInbox") },
   handler: async (ctx, { itemId }) => {
     const item = await ctx.db.get(itemId);
-    if (item && !forTheMorning(item) && !quiet(Date.now()) && await stillMatters(ctx, item)) await toDevices(ctx, item);
+    // One that runs late, into the night, is held by the send itself until the morning.
+    if (item && !forTheMorning(item) && await stillMatters(ctx, item)) await toDevices(ctx, item);
   },
 });
 

@@ -14,7 +14,7 @@ import type { Language } from "../../src/lib/language";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { pushPhone } from "../fixtures/push-phone";
 import { expectAccessible } from "./a11y";
-import { baseURL, convex, copy, open, seed, suiteBrowser, workflowTest as test } from "./harness";
+import { baseURL, convex, copy, open, openHeaderMenu, seed, suiteBrowser, workflowTest as test } from "./harness";
 
 const browsers = suiteBrowser();
 // The small headless shell refuses notifications altogether, so the first test takes the full browser.
@@ -149,6 +149,36 @@ test("a staff phone is turned on, gets a push for what is new, and a tap opens t
     await forgetAll();
     await context.close();
     await service.close();
+  }
+});
+
+test("signing out ends notifications in this browser, also those an earlier sign-in turned on", async () => {
+  const phone = pushPhone(`https://fcm.googleapis.com/fcm/send/${crypto.randomUUID()}`);
+  // Turned on under another sign-in of the same person, as after the app was closed and opened again.
+  const earlier = seed.sessions[0];
+  await convex.mutation(api.push.register, { token: earlier, ...phone.subscription, label: "Android · Chrome", language: "en" });
+  const state = async () => (await convex.query(api.push.state, { token: earlier, endpoint: phone.subscription.endpoint }))!;
+  assert.equal((await state()).devices.find(device => device.current)?.live, true);
+  const staff = await open(await (full ??= chromium.launch({ channel: "chromium", headless: true })), "staff", "en", async context => {
+    await subscribing(phone.subscription)(context);
+    await context.addInitScript(() => { if (!sessionStorage.getItem("test-push-set")) { localStorage.setItem("test-push", "1"); sessionStorage.setItem("test-push-set", "1"); } });
+  }, { serviceWorkers: "allow" });
+  try {
+    const { page } = staff;
+    await page.evaluate(() => navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready).then(() => undefined));
+    // Loading the workspace is enough for the server to hear who is at this browser; the inbox stays closed.
+    let renewed = false;
+    page.on("websocket", socket => socket.on("framesent", frame => { if (String(frame.payload).includes("push:renew")) renewed = true; }));
+    await page.goto(`${baseURL}/staff?project=POS&view=queue`);
+    await until("the server hearing who is at this browser", () => renewed);
+    await openHeaderMenu(page, copy("en", "queueMore"));
+    await page.getByRole("menuitem", { name: copy("en", "signOut") }).click();
+    await page.waitForURL(url => url.pathname === "/staff/login");
+    assert.equal(await page.evaluate(() => localStorage.getItem("test-push")), null);
+    assert.deepEqual((await state()).devices, []);
+  } finally {
+    for (const device of (await state()).devices) await convex.mutation(api.push.remove, { token: seed.sessions[0], id: device.id });
+    await staff.context.close();
   }
 });
 

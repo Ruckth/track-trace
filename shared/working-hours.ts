@@ -22,5 +22,10 @@ export function isNight(time: number) {
   const hour = (time - bangkokDay(time)) / HOUR;
   return hour >= NIGHT.from || hour < NIGHT.to;
 }
+/** When the night that `time` falls in ends. */
+export const morningAfter = (time: number) => {
+  const today = bangkokDay(time) + NIGHT.to * HOUR;
+  return time < today ? today : addDays(today, 1);
+};
 /** When the night that ends on the morning of `time` began. */
 export const nightBefore = (time: number) => addDays(bangkokDay(time), -1) + NIGHT.from * HOUR;

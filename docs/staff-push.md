@@ -29,12 +29,24 @@ build, so the app has to be published for phones to use them.
 - Text: reference and title, then the kind, in the language that browser shows the
   app in. A Restricted Ticket shows its reference only. Never a customer's words.
 - From 21:00 to 8:00 in Bangkok nothing is pushed. At 8:00 what came in the night,
-  is unread and still matters goes as one push for each Ticket.
-- Signing out, being disabled or removing the device ends it at once. A sign-in
-  that ran out (30 days) also stops it; after signing in again in the same browser,
-  opening the Ticket inbox once carries it on.
+  is unread and still matters goes as one push for each Ticket. A push or a retry
+  from the day that meets the night also waits for 8:00.
 - A push service that is busy or out of reach is tried again after 30 seconds and
   5 minutes. An address it calls gone (404 or 410) is deleted.
+
+## When they stop
+
+- **Sign out** ends them in that browser, also when an earlier sign-in turned them
+  on: the device is removed and the browser drops its address. Turn them on again
+  after the next sign-in.
+- Somebody else who signs in as staff in that browser ends them when the workspace
+  loads. A customer who signs in there does not.
+- Being disabled, an ended sign-in or removing the device stops them at once.
+- **A phone or browser that was only closed, not signed out, keeps getting them for
+  up to 30 days**, until that sign-in runs out. To end that from another device:
+  sign in, open **Ticket inbox → Notification settings → Your devices** and remove
+  it. Disabling the person ends all of theirs.
+- After a sign-in ran out, signing in again in the same browser carries them on.
 
 The service worker only shows the notification and opens its Ticket on a tap, in an
 open tab when there is one. It caches nothing and has no fetch handler.
@@ -76,4 +88,5 @@ to make news.
 5. Make a Ticket Restricted and reply on it as its customer: only the reference shows.
 6. Switch the app to Thai: the next push is in Thai.
 7. Between 21:00 and 8:00, make news and leave it unread: nothing until 8:00.
-8. Sign out, make news: nothing arrives.
+8. Turn it on, close the app without signing out, open it, sign in, press Sign
+   out, make news: nothing arrives.

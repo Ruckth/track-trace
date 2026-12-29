@@ -19,8 +19,6 @@ import { inboxTickets, type InboxTicket } from "./inbox-tickets";
 import type { InboxProps } from "./ticket-inbox";
 import { useStaffInbox } from "./adapters/inbox";
 import { PushSettings } from "./push-settings";
-import { keepDevice } from "./push-device";
-import { usePushRenew } from "./adapters/push";
 
 type Item = ReturnType<typeof useStaffInbox>["items"]["results"][number];
 
@@ -32,9 +30,6 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, open
   const nudgeCopy = useInboxCopy();
   const now = useMinute();
   const [saving, setSaving] = useState(false);
-  // Carries notifications on after a sign-in ran out, and in the language in use now.
-  const renew = usePushRenew();
-  useEffect(() => { void keepDevice(endpoint => renew({ endpoint, language })).catch(() => undefined); }, [renew, language]);
   const tickets = inboxTickets(items.results);
   const { status, loadMore } = items;
   const canLoadMore = status === "CanLoadMore";

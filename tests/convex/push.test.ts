@@ -154,7 +154,7 @@ test("two devices get one each; a removed one gets nothing from that moment", as
   expect((await f.state())!.devices).toHaveLength(1);
 });
 
-test("signing out or being disabled ends it at once, and signing in again does not bring it back by itself", async () => {
+test("an ended sign-in or being disabled ends it at once, and signing in again does not bring it back by itself", async () => {
   const f = await setup(), phone = await f.phone();
   const id = await f.create();
   const admissionId = (await whoami(f.t, f.fah.session)).admissionId;
@@ -180,11 +180,79 @@ test("a sign-in that ran out sends nothing until the same person signs in again 
   await f.settle();
   expect(sent).toEqual([]);
   const again = await f.t.mutation(fixtures.session, { staffId: f.fah.staffId });
-  expect(await f.t.mutation(api.push.renew, { token: f.owner, endpoint: phone.subscription.endpoint, language: "en" }).catch(() => false)).toBe(false);
   expect(await f.t.mutation(api.push.renew, { token: again, endpoint: phone.subscription.endpoint, language: "en" })).toBe(true);
   await f.say(id, "Back again");
   await f.settle();
   expect(f.got(phone).map(item => item.body)).toEqual(["New reply"]);
+});
+
+test("the next person on the same browser ends the first person's notifications, and only they can", async () => {
+  const f = await setup(), phone = await f.phone();
+  const renew = (token: string, endpoint: string) => f.t.mutation(api.push.renew, { token, endpoint, language: "en" });
+  // A guess at an address removes nothing, and a customer cannot ask at all.
+  expect(await renew(f.owner, `${phone.subscription.endpoint}x`)).toBe(false);
+  await expect(renew(f.alice, phone.subscription.endpoint)).rejects.toThrow();
+  expect((await f.state())!.devices).toHaveLength(1);
+  // Somebody else loads the workspace in this browser.
+  expect(await renew(f.owner, phone.subscription.endpoint)).toBe(false);
+  expect((await f.state())!.devices).toEqual([]);
+  await f.create();
+  await f.settle();
+  expect(f.got(phone)).toEqual([]);
+});
+
+test("a sign-in that was ended does not come back once it is also old", async () => {
+  const f = await setup(), ended = await f.phone();
+  const { admissionId } = await whoami(f.t, f.fah.session);
+  await f.t.run(({ db }) => db.patch(admissionId, { revokedAt: Date.now() }));
+  vi.setSystemTime(at(FRIDAY + 31 * 24 * HOUR, 10));
+  const again = await f.t.mutation(fixtures.session, { staffId: f.fah.staffId });
+  expect(await f.t.mutation(api.push.renew, { token: again, endpoint: ended.subscription.endpoint, language: "en" })).toBe(false);
+  expect((await f.state(again))!.devices).toEqual([]);
+  // The same when the person was disabled and let in again since.
+  const before = await f.phone(again);
+  await f.t.run(async ({ db }) => db.patch(f.fah.staffId, { generation: ((await db.get(f.fah.staffId))!.generation ?? 0) + 1 }));
+  vi.setSystemTime(at(FRIDAY + 62 * 24 * HOUR, 10));
+  const later = await f.t.mutation(fixtures.session, { staffId: f.fah.staffId });
+  expect(await f.t.mutation(api.push.renew, { token: later, endpoint: before.subscription.endpoint, language: "en" })).toBe(false);
+});
+
+test("a person has ten devices; the eleventh takes the place of the oldest", async () => {
+  const f = await setup();
+  const phones = [];
+  for (let n = 0; n < 11; n++) {
+    vi.setSystemTime(at(FRIDAY, 10, n));
+    phones.push(await f.phone());
+    expect((await f.state())!.devices).toHaveLength(Math.min(n + 1, 10));
+  }
+  expect((await f.state(f.fah.session, phones[0].subscription.endpoint))!.devices.some(item => item.current)).toBe(false);
+  expect((await f.state(f.fah.session, phones[1].subscription.endpoint))!.devices.some(item => item.current)).toBe(true);
+});
+
+test("a push that fails just before the night goes at 8:00, once", async () => {
+  const f = await setup(), phone = await f.phone();
+  answers = ["down"];
+  vi.setSystemTime(at(FRIDAY, 20, 59) + 40_000);
+  await f.create();
+  await f.settle();
+  expect(f.got(phone)).toHaveLength(1);
+  // The retry waited for the morning, and the morning run does not add a second one.
+  expect(Date.now()).toBeGreaterThanOrEqual(at(FRIDAY + 24 * HOUR, 8));
+  await f.morning(at(FRIDAY + 24 * HOUR, 8, 5));
+  expect(f.got(phone)).toHaveLength(1);
+});
+
+test("a push that runs late, into the night, goes at 8:00 too", async () => {
+  const f = await setup(), phone = await f.phone();
+  const id = await f.create();
+  await f.settle();
+  sent = [];
+  // The row is made by day; the job that would push it gets its turn at night.
+  await f.assign(id, f.fah.staffId);
+  vi.setSystemTime(at(FRIDAY, 22));
+  await f.settle();
+  expect(f.got(phone).map(item => item.body)).toEqual(["Assigned to you"]);
+  expect(Date.now()).toBeGreaterThanOrEqual(at(FRIDAY + 24 * HOUR, 8));
 });
 
 test("a Restricted Ticket shows its reference and nothing else; an archived one nothing at all", async () => {
