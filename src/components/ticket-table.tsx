@@ -16,12 +16,11 @@ import { TicketPurgeEligibility } from "./ticket-purge-eligibility";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 import { TicketTagList } from "@/components/ticket-tags";
-import { useCopy, useI18n } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useCustomersCopy } from "@/features/customers/customers-copy";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { Tick, Tickable, type Ticks } from "@/components/ticket-tick";
-import { ticketTickCopy } from "@/components/ticket-tick-copy";
 import { paginateTickets, type ExplorerSort, type ExplorerTicket, type SortField } from "@/lib/ticket-explorer";
 
 /** The likelier order of each pair first. */
@@ -50,7 +49,6 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
 }) {
   const { formatDate } = useI18n(); const c = useExplorerCopy(), customers = useCustomersCopy();
   const desktop = useMediaQuery("(min-width: 768px)");
-  const tickCopy = useCopy(ticketTickCopy);
   const result = paginateTickets(items, page, pageSize);
   const columns: { field?: SortField; label: string; className?: string }[] = [
     { field: "ticketNumber", label: c.ticketNumber },
@@ -81,12 +79,12 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
       </label>
     </div>
     {desktop ? <Table aria-label={c.table}>
-        <TableHeader><TableRow className="hover:bg-transparent">{ticks && <TableHead scope="col" className="h-9 w-8"><span className="sr-only">{tickCopy.column}</span></TableHead>}{columns.map(({field: named,label,className}) => { const field = sortable(named); return !field ? <TableHead key={label} scope="col" className={cn("h-9 text-xs", className)}>{label}</TableHead> : <TableHead key={field} scope="col" className={cn("h-9", className)} aria-sort={sort.field === field ? sort.direction === "asc" ? "ascending" : "descending" : undefined}>
+        <TableHeader><TableRow className="hover:bg-transparent">{columns.map(({field: named,label,className}) => { const field = sortable(named); return !field ? <TableHead key={label} scope="col" className={cn("h-9 text-xs", className)}>{label}</TableHead> : <TableHead key={field} scope="col" className={cn("h-9", className)} aria-sort={sort.field === field ? sort.direction === "asc" ? "ascending" : "descending" : undefined}>
           <Button size="sm" variant="ghost" className="-ms-2.5 text-xs text-muted-foreground" onClick={() => onSort({field,direction: sort.field === field && sort.direction === "asc" ? "desc" : "asc"})}>{label}{sort.field === field ? sort.direction === "asc" ? <ArrowUp aria-hidden /> : <ArrowDown aria-hidden /> : <ArrowUpDown aria-hidden />}</Button>
         </TableHead>; })}<TableHead scope="col" className="h-9 ps-4 text-xs">{c.action}</TableHead></TableRow></TableHeader>
         <TableBody className="text-control [&_td]:h-10 [&_td]:py-0.5">{result.rows.map((item) => <TableRow key={item._id}>
-          {ticks && <TableCell><Tick ticks={ticks} item={item} /></TableCell>}
-          <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">{formatTicketNumber(item.ticketNumber, item.projectKey)}</TableCell>
+          {/* The box stands above the number until the screen is wide: a column of its own cuts long names. */}
+          <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground"><div className={cn(ticks && "flex flex-col items-start lg:flex-row lg:items-center lg:gap-1")}>{ticks && <Tick ticks={ticks} item={item} />}{formatTicketNumber(item.ticketNumber, item.projectKey)}</div></TableCell>
           <TableCell><button type="button" data-ticket-id={item._id} className="min-h-control-sm min-w-28 break-words rounded text-left text-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => onSelect(item._id)} aria-label={`${c.open} ${formatTicketNumber(item.ticketNumber, item.projectKey)}: ${item.title}`}>{item.title}</button>{item.archivedAt !== undefined && <Chip className="ml-2">{c.archived}</Chip>}
             {item.lifecycle === "archived" && <div><TicketPurgeEligibility archivedAt={item.archivedAt} blocked={"purgeBlocked" in item && item.purgeBlocked === true} /></div>}</TableCell>
           <TableCell><div data-ticket-customer className="line-clamp-3 min-w-28 [overflow-wrap:anywhere] xl:line-clamp-2" title={item.customer?.name}>{item.customer?.name}</div></TableCell>
@@ -96,7 +94,7 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
           <TableCell className="hidden whitespace-nowrap text-muted-foreground lg:table-cell">{formatDate(item.createdAt)}</TableCell>
           <TableCell className="hidden whitespace-nowrap text-muted-foreground 2xl:table-cell">{formatDate(item.updatedAt)}</TableCell>
           <TableCell className="[&_button]:whitespace-nowrap"><TicketRowAction item={item} busy={busy?.has(item._id)} onMove={onMove} onRestore={onRestore} /></TableCell>
-        </TableRow>)}{!result.rows.length && <TableRow><TableCell colSpan={columns.length + (ticks ? 2 : 1)} className="h-32 text-center text-muted-foreground">{emptyText}</TableCell></TableRow>}</TableBody>
+        </TableRow>)}{!result.rows.length && <TableRow><TableCell colSpan={columns.length + 1} className="h-32 text-center text-muted-foreground">{emptyText}</TableCell></TableRow>}</TableBody>
       </Table> : result.rows.length ? <TicketList>
       {result.rows.map(item => <li key={item._id}><Tickable ticks={ticks} item={item}><StaffTicketRow item={item} onSelect={onSelect} onMove={onMove} onRestore={onRestore} busy={busy?.has(item._id)} /></Tickable></li>)}
     </TicketList> : <EmptyState title={emptyText} />}
