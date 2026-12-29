@@ -108,10 +108,12 @@ export function CustomerPicker({ projectId, customers, value, onChange, onTyping
     onChange(item.businessId ? { businessId: item.businessId, name: item.name, person: withPerson ? personFor(item, typed) : undefined } : { name: item.name });
     setTyped("");
   }
+  /** Whether it is known who else is called so. */
+  const known = customers !== undefined && (!mayAdd || elsewhere !== undefined && search === typed.trim());
   /** Takes the only one of exactly this name, once it is known that nobody else has it. */
   function chooseTyped() {
     const row = onlyCalled(customers ?? [], typed);
-    if (!row || row.businessId === except || mayAdd && (search !== typed.trim() || !elsewhere || elsewhere.some(named))) return false;
+    if (!known || !row || row.businessId === except || mayAdd && elsewhere?.some(named)) return false;
     choose({ id: row.businessId, businessId: row.businessId, name: row.name, people: row.people, kind: "here" });
     return true;
   }
@@ -129,6 +131,9 @@ export function CustomerPicker({ projectId, customers, value, onChange, onTyping
     form?.addEventListener("submit", holdForm, true);
     return () => form?.removeEventListener("submit", holdForm, true);
   }, []);
+  // A press right after typing comes before that is known. The name is taken once it is.
+  const takeHeld = useEffectEvent(() => { if (held === "choose" && chooseTyped()) setHeld("chosen"); });
+  useEffect(() => { if (known) takeHeld(); }, [known]);
   const chosen: Item | null = value && { id: value.businessId ?? "new", businessId: value.businessId, name: value.name, people: [], kind: value.businessId ? "here" : "new" };
   const people = withPerson && value?.businessId ? customers?.find(row => row.businessId === value.businessId)?.people ?? [] : [];
   // Somebody who left the Project still stands on the Ticket until another one is chosen.
