@@ -144,13 +144,14 @@ Messages carry pictures only when `MEDIA_FILES_URL` starts with `https://`. On t
 
 One piece of news for many chats of a Project, such as “Card payments are slow in all shops” or planned work. It needs `LINE_TALK_ENABLED=true` and uses no AI. The rules are in `convex/domain/line_notices.ts`, the staff functions in `convex/line_notices.ts`.
 
+- The same form writes [news in the customer’s app](news-and-versions.md), with a title, a start day and one picture. A group reads title, “From Monday 4 January”, the text and then the picture, as one push.
 - On the Project’s **LINE** page, **Write to groups** lists the chats it can reach: approved, not left, on an active bot, with **Send news to this group** on. All are ticked at first. The text is asked for in the languages that the ticked bots use; a missing one stops the send.
 - LINE counts a push once for every person in a chat. The group sizes and each bot’s quota are read from LINE before the count is shown, again when **Send** is pressed, and again when sending starts. Messages that wait to be pushed and notices that wait to go count as used. When one bot’s month cannot take everybody, nothing starts. When LINE does not say what is left for one of the bots at that moment, it is asked twice more, then nothing goes.
 - A notice waits 10 seconds with **Undo**. From shortly before 21:00 to 8:00 in Bangkok staff choose between now and 8:00, and can take it back until it goes.
 - **Next news at** (problems only, Thailand time) adds “Next news at 14:30.” under the text. When that time passes and the notice has neither ended nor been followed by a later notice about a problem to one of the same groups, the page marks it, and whoever sent it gets one reminder in the staff inbox, at any hour. If they no longer work here, the intake team gets it. It waits until the notice has reached at least one group (for up to a day) and while its ending waits to go. The reminder goes away by the same rule as the mark, opens the LINE page at **Write to groups**, and is off with the person’s reminders under **Ticket inbox** settings.
-- **It works again** sends the ending, in words staff can change, to the chats that had the notice. News that has not arrived when the ending goes is cancelled, so it does not come after its end. An ending that does not go cancels nothing. News that waits for another try while its ending waits for 8:00 may still arrive before 8:00.
+- **It works again** sends the ending, in words staff can change, to the chats that had the notice. The form counts those whose news still waits to go. News that has not arrived when the ending goes is cancelled, so it does not come after its end. An ending that does not go cancels nothing. News that waits for another try while its ending waits for 8:00 may still arrive before 8:00.
 - One push per chat through `lineDeliveries`, each with its own retry key. A chat that failed does not stop the others. **Try again** is offered for 24 hours, and only where LINE surely posted nothing. A push that got no answer shows as **May not have arrived**.
-- The words are erased 30 days after they were last sent. The row with each chat’s outcome is deleted after a year.
+- The words are erased 30 days after they were last sent, or when the app stops showing them. The row with each chat’s outcome is deleted after a year.
 
 ## Monthly report
 

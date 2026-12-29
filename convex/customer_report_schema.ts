@@ -7,7 +7,7 @@ export const reportLines = v.object({ th: v.array(v.string()), en: v.array(v.str
 export const reportFacts = {
   // Saved when the draft is made. They do not change afterwards.
   fixed: v.number(), open: v.number(), usualFixMs: v.optional(v.number()),
-  fixedList: v.array(v.object({ ...issue, at: v.number(), line: v.optional(v.string()) })),
+  fixedList: v.array(v.object({ ...issue, at: v.number(), line: v.optional(v.string()), version: v.optional(v.string()) })),
   openList: v.array(v.object({ ...issue, plannedFor: v.optional(v.number()) })),
 };
 

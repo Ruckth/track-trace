@@ -15,6 +15,7 @@ import { awakeAt, lineTexts, reportMessage } from "../../shared/line-messages";
 import { addDays, bangkokDay, bangkokHour } from "../../shared/planned-day";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { closingLines } from "./closings";
+import { versionOfClose } from "./versions";
 import { queueDelivery } from "./line_compose";
 import { noticeChats } from "./line_notices";
 import { pageFrames } from "./page_files";
@@ -85,8 +86,8 @@ export async function factsOf(ctx: Reader, projectId: Id<"projects">, customerId
       const planned = ticket.status !== "done" && ticket.plannedFor !== undefined && ticket.plannedFor >= today;
       openList.push({ ...issue, ...(planned ? { plannedFor: ticket.plannedFor } : {}) });
     } else if (stood.createdAt >= month) {
-      const lines = await closingLines(ctx, ticket._id, stood._id);
-      fixedList.push({ ...issue, at: stood.createdAt, ...(lines ? { line: lines.changed } : {}) });
+      const lines = await closingLines(ctx, ticket._id, stood._id), version = await versionOfClose(ctx, ticket._id, stood._id);
+      fixedList.push({ ...issue, at: stood.createdAt, ...(lines ? { line: lines.changed } : {}), ...(version ? { version } : {}) });
       took.push(stood.createdAt - ticket.createdAt);
     }
   }

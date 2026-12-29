@@ -30,6 +30,7 @@ import { useUnsentReplies } from "./unsent-replies";
 
 // Under the list, or only while it is empty, so neither holds up the first screen.
 const UnderList = lazy(() => import("@/features/reports/under-list").then(module => ({ default: module.UnderList })));
+const NewsLine = lazy(() => import("@/features/news/customer-news").then(module => ({ default: module.NewsLine })));
 const HowItWorks = lazy(() => import("./how-it-works").then(module => ({ default: module.HowItWorks })));
 
 export type HomeActions = {
@@ -106,6 +107,7 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, query, o
 
   return <section className="min-w-0 space-y-4" aria-label={t("yourTickets")}
     onPointerOver={event => openEarly((event.target as Element).closest<HTMLElement>("[data-ticket-row]")?.dataset.ticketRow)}>
+    {!searching && loaded && <Suspense><NewsLine projectId={project?._id} /></Suspense>}
     {showSearch(total, query) && <TicketSearchInput className="min-w-0 space-y-1 text-sm font-medium text-foreground"
       value={query} onChange={onQuery} onClear={() => onQuery("")} label={t("customerQueueSearch")} />}
     {!searching && loaded && total > 0 && !sections.yourTurn.length && reminder}
