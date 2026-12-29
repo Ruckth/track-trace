@@ -1,7 +1,6 @@
 import { Archive, ArrowRight, CalendarDays, ChevronDown, Ellipsis, FileCode2, Flag, History, ListPlus, MessageCircleQuestion, Paperclip, Pencil, RotateCcw, StickyNote, Users } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AgainMark } from "@/components/again-mark";
-import { SameButton, TicketSame } from "@/features/same/ticket-same";
 import { AnnotationList, DescriptionWithTags } from "@/components/annotation-notes";
 import { MediaThumbs } from "@/components/media-thumbs";
 import type { MediaViewerHandle } from "@/components/media-viewer";
@@ -60,6 +59,9 @@ import { StaffTicketRead } from "./staff-ticket-read";
 import { urgencyBand } from "@/lib/urgency-score";
 
 const MediaViewer = lazyWithPreload(() => import("@/components/media-viewer").then(module => module.MediaViewer));
+// Staff only: neither these nor their words travel with a customer's screens.
+const TicketSame = lazy(() => import("@/features/same/ticket-same").then(module => ({ default: module.TicketSame })));
+const SameButton = lazy(() => import("@/features/same/ticket-same").then(module => ({ default: module.SameButton })));
 const TicketSteps = lazy(() => import("@/features/steps/ticket-steps").then(module => ({ default: module.TicketSteps })));
 const TicketCustomerDialog = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.TicketCustomerDialog })));
 const TicketPages = lazy(() => import("./ticket-pages").then(module => ({ default: module.TicketPages })));
@@ -270,7 +272,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
       </div>}
     </header>
     <TicketOpened ticket={ticket} />
-    <TicketSame key={ticket._id} ticket={ticket} onOpenTicket={props.onOpenTicket} />
+    <Suspense fallback={null}><TicketSame key={ticket._id} ticket={ticket} onOpenTicket={props.onOpenTicket} /></Suspense>
     {!archived && edit === "content" && <DetailEdit item={ticket} staff operations={operations} onClose={finishEdit} />}
     {!archived && <StaffTicketRead key={ticket._id} id={ticket._id} />}
     <StaffAsks ticket={ticket} facts={facts} lastChange={!archived && <LastChange ticket={ticket} returnFocus={() => document.getElementById(props.heading)} />}>
@@ -332,7 +334,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
       ]}>
         {!archived && !ticket.steps && !planning && ticket.status !== "done" && <Button type="button" variant="ghost" size="sm" className="text-muted-foreground"
           hint={stepCopy.addSteps} onClick={() => setPlanning(true)}><ListPlus aria-hidden />{stepCopy.steps}</Button>}
-        {!archived && !ticket.same && <SameButton key={ticket._id} ticket={ticket} />}
+        {!archived && !ticket.same && <Suspense fallback={null}><SameButton key={ticket._id} ticket={ticket} /></Suspense>}
       </DisclosureRow>
     </div>
     {choosing && <Suspense fallback={null}><TicketCustomerDialog ticket={ticket} onClose={() => setChoosing(false)} onShowCustomer={props.onShowCustomer} /></Suspense>}

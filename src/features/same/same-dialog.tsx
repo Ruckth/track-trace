@@ -3,7 +3,6 @@ import { useState } from "react";
 import { Pencil, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
-import { TicketStatusDot } from "@/components/ticket-status-mark";
 import { statusMeta } from "@/components/ticket-status";
 import { Button, IconButton } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -67,7 +66,6 @@ function Page({ view, onOpenTicket }: { view: SharedView; onOpenTicket?: (id: Id
     <Rows>
       {view.tickets.map(ticket => <li key={ticket.id} className="flex min-w-0 items-center gap-1">
         <Button type="button" variant="ghost" wrap disabled={!onOpenTicket} className="min-w-0 flex-1 justify-start gap-2 px-1 py-1.5 text-start disabled:opacity-100" onClick={() => onOpenTicket?.(ticket.id)}>
-          <TicketStatusDot status={ticket.status} />
           <span className="min-w-0 flex-1">
             <span className="flex flex-wrap items-center gap-x-1.5 text-xs font-normal text-muted-foreground">
               <span className="tabular-nums">{ticket.ref}</span><span>{t(statusMeta(ticket.status).labelKey)}</span>
