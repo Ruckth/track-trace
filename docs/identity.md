@@ -85,7 +85,8 @@ read every Ticket. For everybody else one rule decides, in `convex/authz.ts`
   stays with the customer they left, and they stop reading it, Restricted or not.
 - **What colleagues may do.** Reply, answer questions, say "fixed" or "not yet", change
   the text, archive, and bring back what any of them archived. **Accepting a price stays
-  with the Ticket's own person**; with none, staff choose one first.
+  with the Ticket's own person**; with none, staff choose one first. That holds for a
+  priced page and for the price of a [Request](requests.md).
 - **Alerts** go to its own person and to everybody of the customer who wrote on it
   (`tickets.writers`). With no own person, to all people of the customer in that Project.
 - **Names.** People of one customer see each other's names on messages, answers and Tickets.

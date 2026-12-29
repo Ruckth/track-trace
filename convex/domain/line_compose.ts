@@ -41,8 +41,8 @@ export function customerLink(ticket: Ticket, extra: { ask?: string; page?: strin
   return app && outsideLine(`${app}/customer?${new URLSearchParams({ project: ticket.projectKey, ticket: ticket._id, ...extra })}`);
 }
 
-/** It belongs to a page with a price, which only the Ticket's customer may see. */
-export const asksAboutPrice = async (ctx: Reader, ask: Doc<"customerAsks">) => !!ask.pageId && (await ctx.db.get(ask.pageId))?.priced === true;
+/** A Request's price question, or one of a page with a price: only the Ticket's customer may see the amount. */
+export const asksAboutPrice = async (ctx: Reader, ask: Doc<"customerAsks">) => !!ask.price || !!ask.pageId && (await ctx.db.get(ask.pageId))?.priced === true;
 
 /** All a chat hears about a page with a price: that there is one, and where its owner sees it. */
 const priceNews = (ticket: Ticket, texts: LineTexts, extra: { ask?: string; page?: string }) => priceMessage(texts, issueOf(ticket), customerLink(ticket, extra));

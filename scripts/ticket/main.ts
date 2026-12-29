@@ -32,7 +32,7 @@ const OTHER_COMMANDS = [
   ["page share <TICKET> --page <id> --with customer|link|staff", "Choose who can open a template page. The customer gets a message at once; staff takes the page back."],
   ["page list <TICKET>  |  page revoke <TICKET> --page <id>", "List or withdraw published pages."],
   ["run <file.mjs|->", "Run JavaScript with `tt`, the SDK client, for loops and joins in one call."],
-  ["login | whoami | logout", "Staff session in the macOS Keychain. Login opens the browser and waits up to 5 minutes for a person."],
+  ["login | whoami | logout", "Staff session in the macOS Keychain. Login opens the browser and waits 5 minutes for a person."],
 ] as const;
 /** Earlier spellings that still work. */
 const ALIASES: Record<string, { name: string; add?: string[] }> = {

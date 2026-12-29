@@ -5,6 +5,7 @@
  */
 import type { AgentTickets, Closing, CreateInput, FindInput, UpdateInput } from "./ticket-agent";
 import { TOLD_VIA } from "./customers";
+import { cleanPrice, PRICE_LIMITS, TICKET_KINDS, type Price } from "./request";
 import { CLOSING_RULE, cleanClosing } from "./ticket-closing";
 import { inputError } from "./ticket-errors";
 import { MAX_URGENCY_SCORE, MIN_URGENCY_SCORE } from "./ticket-state";
@@ -47,11 +48,18 @@ function urgencyScore(value: string) {
   throw inputError("INVALID_URGENCY", `urgency is a whole number from ${MIN_URGENCY_SCORE} to ${MAX_URGENCY_SCORE}, or none.`);
 }
 
+/** `12000 5 A list of sales by day`: baht, working days, and what the customer gets. */
+function priceLine(value: string): Price {
+  const [, baht, days, gets] = /^\s*(\d+)\s+(\d+)\s+(\S.*)$/.exec(value) ?? [];
+  try { if (gets) return cleanPrice({ baht: Number(baht), days: Number(days), gets }); } catch { /* Said below. */ }
+  throw inputError("INVALID_PRICE", `Write "<baht> <working days> <what they get>": whole baht (0 is free), ${PRICE_LIMITS.days} days at most, one line.`);
+}
+
 /** The three lines the customer reads about a fix. \`get\` says which language their LINE group reads. */
 const CLOSING_FIELDS = {
   problem: { type: "string", description: "With status resolved, one Ticket: what was wrong, in one short line the customer reads." },
-  changed: { type: "string", description: "With problem: what was changed, in one short line." },
-  todo: { type: "string", description: "Optional: what the customer has to do now." },
+  changed: { type: "string", description: "With problem: what changed, in one line." },
+  todo: { type: "string", description: "What the customer has to do now." },
 } as const;
 
 function closingLines({ problem, changed, todo }: Input, status: Input[string]): Closing | undefined {
@@ -71,7 +79,7 @@ export const OPERATIONS: readonly Operation[] = [
     run: async tickets => overviewText(await tickets.overview(), tickets.deployment),
   }),
   operation({
-    name: "find", writes: false, summary: "Filter or search Tickets across Projects, newest first. Filters combine; repeatable ones match any value. A search with one or two matches also prints them in full.",
+    name: "find", writes: false, summary: "Filter or search Tickets across Projects, newest first. Filters combine; repeatable ones match any value. One or two search matches print in full.",
     fields: {
       text: { type: "string", positional: true, description: "Words to search for; best matches first." },
       status: { type: "strings", values: ["open", ...STATUSES], description: "open means every status except resolved." },
@@ -120,10 +128,12 @@ export const OPERATIONS: readonly Operation[] = [
     fields: {
       tickets: TICKETS,
       status: { type: "string", values: STATUSES, description: "New status." },
+      kind: { type: "string", values: TICKET_KINDS, description: "request: something new." },
+      price: { type: "string", description: "Request: '<baht> <days> <what they get>'. People approve it." },
       assignee: { type: "string", description: "me, none, or a staff name." },
-      customer: { type: "string", description: "Who it is for: whole name or id of a customer, or of one of its people, or none. From then on they can read it, and the customer before can not." },
+      customer: { type: "string", description: "Customer or person it is for, by whole name or id, or none. It decides who can read it." },
       urgency: { type: "string", description: "Score 1-100, or none to clear." },
-      ready: { type: "string", description: "Day it will be ready, like 2027-01-14, or none to remove it. The customer sees it." },
+      ready: { type: "string", description: "Day it will be ready, like 2027-01-14, or none. The customer sees it." },
       why: { type: "string", description: "With ready, when a day moves: why. The customer reads it." },
       tag: { type: "strings", description: "Tag to add." },
       untag: { type: "strings", description: "Tag to remove." },
@@ -131,15 +141,16 @@ export const OPERATIONS: readonly Operation[] = [
       restore: { type: "boolean", description: "Restore from the archive." },
       title: { type: "string", description: "Replace the title; needs expected-version." },
       description: { type: "string", description: "Replace the description; needs expected-version." },
-      "expected-version": { type: "integer", description: "Refuse if the Ticket is no longer at this version." },
+      "expected-version": { type: "integer", description: "Refuse at any other version." },
       ...CLOSING_FIELDS,
     },
-    run: async (tickets, { tickets: refs, archive, restore, urgency, ready, customer, "expected-version": expectedVersion, problem, changed, todo, ...input }) => {
+    run: async (tickets, { tickets: refs, archive, restore, urgency, ready, customer, "expected-version": expectedVersion, problem, changed, todo, price, ...input }) => {
       if (archive && restore) throw inputError("INVALID_INPUT", "Use archive or restore, not both.");
       const closing = closingLines({ problem, changed, todo }, input.status);
       if (closing && (refs as string[]).length > 1) throw inputError("INVALID_INPUT", "Problem, changed and todo belong to one Ticket. Resolve Tickets that need them one at a time.");
+      const asked = price === undefined ? undefined : priceLine(price as string);
       const score = urgency === undefined ? undefined : urgencyScore(urgency as string);
-      return changedText(await tickets.update(refs as string[], { ...input, customer: customer === "none" ? null : customer, closing, urgency: score, ready: ready === "none" ? null : ready, expectedVersion, archived: archive ? true : restore ? false : undefined } as UpdateInput));
+      return changedText(await tickets.update(refs as string[], { ...input, price: asked, customer: customer === "none" ? null : customer, closing, urgency: score, ready: ready === "none" ? null : ready, expectedVersion, archived: archive ? true : restore ? false : undefined } as UpdateInput));
     },
   }),
   operation({

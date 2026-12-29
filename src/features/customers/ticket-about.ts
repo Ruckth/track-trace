@@ -7,12 +7,14 @@ export type Picked = { businessId: Id<"businesses">; name: string; person?: Pers
 export const customerArg = (picked: Picked) => picked.businessId
   ? { businessId: picked.businessId, ...(picked.person ? { personId: picked.person.personId } : {}) } : { name: picked.name };
 
-export type TicketAbout = { customer: Picked | null; toldVia?: Doc<"tickets">["toldVia"] };
+export type TicketAbout = { customer: Picked | null; toldVia?: Doc<"tickets">["toldVia"];
+  /** Only customers choose it when they write; theirs starts as "Something is wrong". */
+  kind?: Doc<"tickets">["kind"] };
 const nothing: TicketAbout = { customer: null };
 
 /**
- * Who a new Ticket is for and how they told us. It lives as long as its draft, and beside it: only staff fill it
- * in, so the draft that customers download as well does not know it.
+ * Who a new Ticket is for and how they told us, and a customer's problem-or-request choice. It lives as long as
+ * its draft, and beside it: the draft itself does not know it.
  */
 const chosen = new WeakMap<object, TicketAbout>();
 const listeners = new Set<() => void>();
@@ -28,8 +30,8 @@ export function changeAbout(draft: object, part: Partial<TicketAbout>) {
 
 /** What says who the Ticket is for goes with everything the draft sends itself. */
 export function withAbout<Send extends { createTicket: (args: never) => unknown }>(send: Send, draft: object): Send {
-  const { customer, toldVia } = aboutOf(draft);
-  const more: Pick<TicketRequestInput, "customer" | "toldVia"> = { ...(customer ? { customer: customerArg(customer) } : {}), ...(toldVia ? { toldVia } : {}) };
+  const { customer, toldVia, kind } = aboutOf(draft);
+  const more: Pick<TicketRequestInput, "customer" | "toldVia" | "kind"> = { ...(customer ? { customer: customerArg(customer) } : {}), ...(toldVia ? { toldVia } : {}), ...(kind ? { kind } : {}) };
   const createTicket = send.createTicket as (args: object) => unknown;
   return { ...send, createTicket: (args: object) => createTicket({ ...args, ...more }) };
 }

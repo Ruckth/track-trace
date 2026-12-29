@@ -396,3 +396,21 @@ test("MCP tool mistakes come back as text the model can act on", async () => {
     expect(result.content[0].text).toContain(text);
   }
 });
+
+test("a key writes a Request's price and can never give the Owner's OK, not even an Owner's", async () => {
+  const f = await fixture();
+  const { bearer } = await f.issue("change", f.owner);
+  const price = { baht: 12_000, days: 3, gets: "A list of sales by day" };
+  expect(await f.call(bearer, "change", { refs: ["POS-0002"], kind: "request", price })).toMatchObject({ status: 200 });
+  const written = (await f.stored()).tickets.find(row => row.title === "Printer offline")!;
+  expect(written).toMatchObject({ kind: "request", quote: { price } });
+  expect(written.quote).not.toHaveProperty("ok");
+  for (const input of [{ refs: ["POS-0002"], price: { ...price, ok: true } }, { refs: ["POS-0002"], ok: true }, { refs: ["POS-0002"], price, ok: true }]) {
+    expect((await f.call(bearer, "change", input)).status).not.toBe(200);
+  }
+  expect(await f.call(bearer, "change", { refs: ["POS-0002"], status: "in_progress" })).toMatchObject({ code: "PRICE_NOT_AGREED" });
+  // Nothing of the refused calls stayed, and the key opens no other door to the OK.
+  expect((await f.stored()).tickets.find(row => row.title === "Printer offline")).toEqual(written);
+  expect((await f.call(bearer, "quotes:ok", { id: written._id, expectedVersion: written.version })).status).not.toBe(200);
+  expect((await f.call(bearer, "read", { refs: ["POS-0002"] })).value[0].request).toMatchObject({ owner: "waiting", price });
+});

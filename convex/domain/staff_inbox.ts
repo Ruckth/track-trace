@@ -124,6 +124,7 @@ async function alertStaff(ctx: MutationCtx, ticket: Doc<"tickets">, event: Reply
 
 type NudgeKind = NonNullable<Doc<"staffInbox">["kind"]>;
 /** The day's two reminders are about one thing, so the later one takes the place of the earlier. */
+const forOwners = (kind: NudgeKind | undefined) => kind === "untaken_owner" || kind === "price_ok";
 const nudgeAbout = (kind: NudgeKind) => kind === "due_tomorrow" || kind === "due_today" ? "due" : kind === "untaken_owner" ? "untaken" : kind;
 
 /** Where a reminder may go now, or nowhere. */
@@ -197,10 +198,12 @@ export async function passOnQuestions(ctx: MutationCtx, ticketId: Id<"tickets">)
 export async function notifyStaffNudge(ctx: MutationCtx, ticket: Doc<"tickets">, kind: NudgeKind, day?: number) {
   const open = await reminderProject(ctx, ticket.projectId);
   if (!open) return false;
-  // After a working day without anybody, the Owners hear of it, on the intake team or not.
-  const recipients: Recipient[] = kind === "untaken_owner"
+  // After a working day without anybody, the Owners hear of it, on the intake team or not. A written price is theirs too,
+  // and what an Owner wants changed goes to whoever wrote it.
+  const writer = kind === "price_change" ? ticket.quote?.price?.by : undefined;
+  const recipients: Recipient[] = forOwners(kind)
     ? (await routingStaffDirectory(ctx, ROUTING_LIMITS.staff)).filter(person => person.role === "owner")
-    : await ticketTeam(ctx, ticket);
+    : writer && (await routingStaffById(ctx, writer))?.active ? [{ staffId: writer }] : await ticketTeam(ctx, ticket);
   if (!recipients.length) return false;
   const unread = (await ctx.db.query("staffInbox").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").take(100))
     .filter(item => item.category === "nudge" && item.readAt === undefined && nudgeAbout(item.kind!) === nudgeAbout(kind));
@@ -222,6 +225,9 @@ export async function notifyStaffNudge(ctx: MutationCtx, ticket: Doc<"tickets">,
 /** A reminder that what happened since has answered, or a closed Ticket, is no longer shown. */
 async function staleNudge(ctx: Reader, item: Doc<"staffInbox">, ticket: Doc<"tickets">) {
   if (item.kind === "untaken" || item.kind === "untaken_owner") return ticket.status !== "new" || ticket.assigneeStaffId !== undefined;
+  // A price waits whatever the status says.
+  if (item.kind === "price_ok") return ticket.okWaits === undefined;
+  if (item.kind === "price_change") return !ticket.quote?.change;
   if (ticket.status === "done") return true;
   // While the customer has the next step, only their question still waits for the team.
   // Neither is answered by what the chat writes next: somebody there cannot work.
@@ -349,10 +355,12 @@ export async function staffInboxReader(ctx: Reader, projectId: Id<"projects">, s
     if (!ticket || ticket.projectId !== item.projectId || ticket.lifecycle !== "active" ||
       (ticket.inboxVisibilityVersion ?? 0) !== item.visibilityVersion) return null;
     if (item.category === "nudge" && await staleNudge(ctx, item, ticket)) return null;
-    if ((item.category === "reply" || item.category === "nudge") && ticket.assigneeStaffId !== staffId) {
+    if (forOwners(item.kind) && (await routingStaffById(ctx, staffId))?.role !== "owner") return null;
+    if ((item.category === "reply" || item.category === "nudge") && ticket.assigneeStaffId !== staffId && item.kind !== "price_ok"
+      && !(item.kind === "price_change" && ticket.quote?.price?.by === staffId)) {
       // With an active assignee only they see it; otherwise the current intake team does.
       if (ticket.assigneeStaffId && (await routingStaffById(ctx, ticket.assigneeStaffId))?.active) return null;
-      const member = item.kind === "untaken_owner" ? (await routingStaffById(ctx, staffId))?.role === "owner" : await ctx.db.query("projectIntakeStaff").withIndex("by_project_staff",
+      const member = item.kind === "untaken_owner" || await ctx.db.query("projectIntakeStaff").withIndex("by_project_staff",
         q => q.eq("projectId", projectId).eq("staffId", staffId)).first();
       if (!member) return null;
     }

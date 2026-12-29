@@ -10,6 +10,7 @@ import { takeBackTicket } from "./chat_pictures";
 import { audit } from "./identity";
 import { mutationOperation } from "./operation";
 import { requireWritableTicket } from "./operations";
+import { takeBackPrice } from "./asks";
 import { applyTicketChange } from "./tickets";
 
 type Ticket = Doc<"tickets">;
@@ -40,9 +41,12 @@ async function mayHaveNobody(ctx: QueryCtx, ticket: Ticket) {
 type Change = Pick<Parameters<typeof applyTicketChange>[1], "expectedVersion" | "action" | "author" | "sourceEventId">;
 async function putCustomer(ctx: MutationCtx, doc: Ticket, next: Who, change: Change) {
   if (hasCustomer(doc) && !hasCustomer(next) && !await mayHaveNobody(ctx, doc)) throw new Error("TICKET_NEEDS_CUSTOMER");
+  // Another customer's yes or no says nothing for this one.
+  const moved = doc.businessId !== next.businessId && doc.ownerCustomerId !== next.ownerCustomerId && !!(doc.quote?.askId || doc.quote?.yes || doc.quote?.no);
+  const { askId, yes: _yes, no: _no, ...quote } = doc.quote ?? {};
   const result = await applyTicketChange(ctx, {
     doc, ...change, now: Date.now(),
-    changes: { businessId: next.businessId, ownerCustomerId: next.ownerCustomerId, writers: await writersAfter(ctx, doc, next) },
+    changes: { businessId: next.businessId, ownerCustomerId: next.ownerCustomerId, writers: await writersAfter(ctx, doc, next), ...(moved ? { quote } : {}) },
   });
   // The pictures anybody with the address can open were for the group of the customer it had.
   if (doc.businessId !== undefined && doc.businessId !== next.businessId) await takeBackTicket(ctx, doc._id, 100);
@@ -59,9 +63,14 @@ export const setTicketCustomer = mutationOperation({
     const next = args.customer ? await chosenCustomer(ctx, doc.projectId, args.customer) : {};
     if (sameWho(doc, next)) return { eventId: null, version };
     if (next.businessId) await linkBusiness(ctx, doc.projectId, next.businessId);
-    return await putCustomer(ctx, doc, next, {
+    const changed = await putCustomer(ctx, doc, next, {
       expectedVersion: args.expectedVersion, action: "customer_changed", author: { sessionId: session._id, ...actorFields(actor) },
     });
+    const asked = doc.quote?.askId;
+    if (!asked || (await ctx.db.get(doc._id))!.quote?.askId) return changed;
+    // The question was for somebody else.
+    await takeBackPrice(ctx, doc._id, asked);
+    return { ...changed, version: (await ctx.db.get(doc._id))!.version };
   },
 });
 

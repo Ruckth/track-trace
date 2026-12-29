@@ -7,6 +7,7 @@ import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "../convex/_generated/api";
 import type { TOLD_VIA } from "./customers";
 import type { Closing } from "./ticket-closing";
+import type { Price, TicketKind } from "./request";
 import { inputError, TicketCliError, TicketError } from "./ticket-errors";
 import { formatTicketNumber } from "./ticket-numbers";
 import { isTicketStatus, toPublicTicketStatus, toStoredTicketStatus, type TicketStatus } from "./ticket-status-words";
@@ -56,6 +57,9 @@ export type CreateInput = { title: string; description?: string; project?: strin
 export type ReplyInput = { body: string; ask?: boolean; link?: string; requestId?: string };
 export type UpdateInput = {
   status?: TicketStatus; assignee?: string;
+  kind?: TicketKind;
+  /** A Request's price. It waits for an Owner's OK, which no agent gives. */
+  price?: Price;
   /** Whom the Ticket is for from now on; null for nobody. The customer it had can not read it any more. */
   customer?: string | null;
   urgency?: number | null; tag?: string[]; untag?: string[]; archived?: boolean;

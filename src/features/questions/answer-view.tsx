@@ -3,14 +3,19 @@ import { Component, lazy, Suspense, useEffect, useRef, useState, type KeyboardEv
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button, IconButton } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
+import { Textarea } from "@/components/ui/textarea";
+import { priceCopy } from "@/features/quotes/price-copy";
+import { PriceFacts } from "@/features/quotes/price-facts";
 import { useCustomerTickets } from "@/features/tickets/adapter";
 import { nextAsk } from "@/features/tickets/customer-queue";
-import { localizeError, useI18n } from "@/lib/i18n";
+import { localizeError, useCopy, useI18n } from "@/lib/i18n";
 import type { Ticket } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { answerText, type AskAnswer, type AskAnswerProblem, type AskQuestion } from "../../../shared/customer-asks";
+import { PAGE_START, PAGE_START_YES } from "../../../shared/page-questions";
+import { answerText, ASK_LIMITS, type AskAnswer, type AskAnswerProblem, type AskQuestion } from "../../../shared/customer-asks";
 import { errorCode } from "../../../shared/errors";
 import { useAsk, useCustomerAskActions } from "./adapters/customer-asks";
 import { clearAnswerDraft, loadAnswerDraft, saveAnswerDraft, type AnswerDraft } from "./answer-drafts";
@@ -19,6 +24,7 @@ import {
 } from "./answer-logic";
 import { forgetAnswer } from "./answers-given";
 import { useColleagueCopy } from "./colleague-copy";
+import { YesNoButtons } from "./yes-no-buttons";
 import { NeededBy } from "./needed-by-chip";
 import { answerWords, fill, useQuestionCopy, type QuestionCopy } from "./question-copy";
 import { ExamplePreview, previewText, QuestionView } from "./question-view";
@@ -125,7 +131,7 @@ function focusOnMount(node: HTMLElement | null) { node?.focus({ preventScroll: t
 
 function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConversation, onNext }: Props & { ask: Ask }) {
   const { t, language } = useI18n();
-  const copy = useQuestionCopy(), colleagues = useColleagueCopy();
+  const copy = useQuestionCopy(), colleagues = useColleagueCopy(), priceWords = useCopy(priceCopy);
   const actions = useCustomerAskActions();
   const waiting = useCustomerTickets(projectId, "waiting");
   const questions = ask.questions ?? [];
@@ -205,7 +211,10 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
       goTo(problem.index);
       return;
     }
-    const list = collectAnswers(questions, answers);
+    await deliver(collectAnswers(questions, answers));
+  }
+
+  async function deliver(list: AskAnswer[]) {
     const content = JSON.stringify(list);
     // A retry of the same answers replays instead of counting as a change.
     if (request.current?.content !== content) request.current = { content, id: crypto.randomUUID() };
@@ -245,6 +254,35 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
   if (ask.state === "withdrawn") return <Shell title={ticket.title} onBack={onBack} onConversation={onConversation} footer={onward}>
     <Notice tone="info" focus>{copy.withdrawnLine}</Notice>
   </Shell>;
+
+  // A price is one decision: what for how much, then yes or no.
+  if (ask.price) {
+    const said = answersById(ask.answers)[PAGE_START];
+    const note = answers[PAGE_START]?.note ?? "";
+    return <Shell title={ticket.title} onBack={onBack} onConversation={onConversation} footer={<>
+      {failure && <Notice className="w-full">{failure}</Notice>}
+      {form ? <YesNoButtons busy={busy} onAnswer={yes => {
+        const why = yes ? "" : note.trim();
+        void deliver([{ questionId: PAGE_START, choices: [yes ? PAGE_START_YES : "no"], ...(why ? { note: why } : {}) }]);
+      }} /> : <>
+        {!ask.locked && <Button type="button" variant="ghost" onClick={startChange}><Undo2 aria-hidden />{copy.change}</Button>}
+        {onward}
+      </>}
+    </>}>
+      <PriceFacts price={ask.price} />
+      {ask.priceBy !== undefined && <p className="text-sm text-muted-foreground">{colleagues.price(ask.priceBy)}</p>}
+      {form ? <>
+        <p className="text-base font-semibold">{questions[0]?.prompt}</p>
+        <Field label={priceWords.reason}>
+          <Textarea rows={2} value={note} maxLength={ASK_LIMITS.note} onChange={event => change({ questionId: PAGE_START, ...(event.target.value ? { note: event.target.value } : {}) })} />
+        </Field>
+      </> : <div role="status" className="space-y-1">
+        {ask.locked && <Notice tone="info">{copy.lockedLine}</Notice>}
+        <p className="font-semibold">{ask.by ? colleagues.answeredBy(ask.by) : said?.choices?.[0] === PAGE_START_YES ? priceWords.saidYes : priceWords.saidNo}</p>
+        {said?.note && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{said.note}</p>}
+      </div>}
+    </Shell>;
+  }
 
   if (!form) {
     return <Shell title={title} pane={pane} onBack={onBack} onConversation={onConversation} footer={<>

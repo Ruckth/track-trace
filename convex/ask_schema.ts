@@ -1,5 +1,6 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
+import { askPriceValidator } from "./quote_schema";
 
 /** Customer questions. See docs/customer-questions.md. */
 
@@ -53,6 +54,8 @@ export const askTables = {
     fromStep: v.optional(v.literal(true)),
     // The questions of a plan page. They go out when staff share the page, and never without it.
     pageId: v.optional(v.id("ticketPages")),
+    // The price of a Request. The screens show it beside the question; no message text holds it.
+    price: v.optional(askPriceValidator),
     // The step is done with the answer. It cannot change any more and is no longer news.
     usedAt: v.optional(v.number()),
     // Digest of the input that created the row, so a retry survives later edits.

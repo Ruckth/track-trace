@@ -55,6 +55,7 @@ import type { Closing } from "../../../shared/ticket-closing";
 import { SavedSearchMenu } from "./saved-search-menu";
 import { clearSavedSearches } from "./saved-searches";
 import { cn } from "@/lib/utils";
+import { setKindFilter, useKindFilter } from "@/features/quotes/kind-filter";
 
 const StaffReports = lazy(() => import("@/features/reports/staff-reports").then(module => ({ default: module.StaffReports })));
 const LineSettings = lazy(() => import("@/features/line/line-settings").then(module => ({ default: module.LineSettings })));
@@ -63,6 +64,8 @@ const RoutingWorkspace = lazy(() => import("@/features/routing/routing-workspace
 const StaffHealth = lazy(() => import("@/features/operations/staff-health").then(module => ({ default: module.StaffHealth })));
 const FileDrop = lazy(() => import("./file-drop").then(module => ({ default: module.FileDrop })));
 const PageViewer = lazy(() => import("@/features/pages/page-viewer").then(module => ({ default: module.PageViewer })));
+const WaitingPrices = lazy(() => import("@/features/quotes/waiting-prices").then(module => ({ default: module.WaitingPrices })));
+const KindFilterField = lazy(() => import("@/features/quotes/staff-list").then(module => ({ default: module.KindFilterField })));
 const Customers = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.CustomersDialog })));
 const CustomerFilter = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.CustomerFilter })));
 const CustomerInList = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.CustomerInList })));
@@ -142,7 +145,14 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     return { ...shown, ...fresh, version };
   }
   /** Every way to resolve a Ticket passes here, so work that is left is never closed by accident. */
-  async function moveItem(shown: Parameters<typeof moves.moveItem>[0] & Pick<TicketSummary, "status" | "steps"> & { hasCustomerOwner?: boolean; lineLinked?: boolean }, status: TicketStatus) {
+  async function moveItem(shown: Parameters<typeof moves.moveItem>[0] & Pick<TicketSummary, "status" | "steps" | "needs"> & { hasCustomerOwner?: boolean; lineLinked?: boolean }, status: TicketStatus) {
+    const { needs } = shown;
+    if (status === "in_progress" && needs && shown.status !== "done" && shown.status !== "in_progress") {
+      const reference = formatTicketNumber(shown.ticketNumber, shown.projectKey);
+      void import("@/features/quotes/staff-list").then(module => module.startBlocked(reference, needs, language,
+        nav.ticket === shown._id ? undefined : () => onSelect(shown._id)));
+      return null;
+    }
     let item: typeof shown;
     const live = currentNotices();
     // The reply may ask something, and a resolved Ticket takes none.
@@ -253,6 +263,9 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const assignmentFilter = !showArchived && project ? nav.assignment : undefined;
   const { customer } = nav;
   const chooseCustomer = (id?: string) => withSearch(() => { void nav.setCustomer(id); });
+  const kind = useKindFilter();
+  // Another account in this tab starts with every kind.
+  useEffect(() => () => setKindFilter(undefined), []);
   const data = useStaffTickets(exactProject ? project._id : undefined, listView, filter, query, assignmentFilter, customer);
   const listed = Boolean(project) && !data.loading;
   useEffect(() => {
@@ -268,9 +281,10 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const tags = useMemo(() => Array.from(new Map(data.items.flatMap(item => item.tags.map(tag => [tag._id, tag] as const))).values()), [data.items]);
   const rules = useTicketFilterRules(project?._id ?? "");
   // Archive has no status or assignment scope; its customer, loaded rules and shortcut still apply.
-  const filterCount = rules.count + Number(customer !== undefined) + (showArchived ? 0 : Number(filter !== nav.defaultFilter) + Number(nav.assignment !== undefined));
+  const filterCount = rules.count + Number(customer !== undefined) + Number(kind !== undefined) + (showArchived ? 0 : Number(filter !== nav.defaultFilter) + Number(nav.assignment !== undefined));
   const clearFilters = () => {
     rules.reset();
+    setKindFilter(undefined);
     withSearch(() => { void nav.resetFilters(); });
   };
   // The button of an empty list goes with the empty list, so focus moves to the heading above it.
@@ -433,6 +447,10 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
               </div>
               {customer && <Suspense><CustomerInList projectId={project._id} value={customer} onOpen={() => showCustomer(customer)} onClear={() => chooseCustomer()} /></Suspense>}
               <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1 lg:gap-1.5">
+                {owner && <Suspense><WaitingPrices onOpen={(id, key) => {
+                  if (key === project.key) onSelect(id);
+                  else void nav.openTicket(id, undefined, { key, view: projectViews.current.get(key) ?? defaultView });
+                }} /></Suspense>}
                 {/* Phones reach Archive from More › Show; the h1 names the open list and "Back" returns to it. */}
                 {showArchived ? <Button type="button" variant="outline" className="gap-1.5 px-2.5" onClick={() => showList(undefined)}>
                   <ArrowLeft aria-hidden />{t("detailBack")}
@@ -444,6 +462,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
                 {!single && (!split || desktop) && <TicketFilterPopover key={project._id} activeCount={filterCount} onClear={clearFilters}>
                   <StaffFilterFields rules={rules} tags={tags}>
                     <Suspense fallback={<div className="h-14" />}><CustomerFilter projectId={project._id} value={customer} onChange={chooseCustomer} /></Suspense>
+                    <Suspense fallback={<div className="h-14" />}><KindFilterField /></Suspense>
                     {!showArchived && <>
                       {listView === "board" && <Field className="sm:hidden" label={staffCopy.sort}>{laneSortSelect}</Field>}
                       <Field label={t("ticketStatus")}>
@@ -478,7 +497,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
               totals={data.totals ?? {}} pages={data.lanes} loading={data.loading}
               searchHasMore={data.searchHasMore} archiveSearchHasMore={data.searchHasMore}
               onSelect={selectFromList} onMove={moveFromList} onRestore={restoreFromList}
-              workspace={{ view: nav.view === "focus" && inlineDetail ? "focus" : listView, lane: nav.lane, laneSort, onLaneChange: lane => withSearch(() => { void nav.setLane(lane); }), ticketOpen: Boolean(ticket), visibleStatuses: data.visibleStatuses, selectedId: selectedId, orderKey: `${project.key}/${filter}/${assignmentFilter ?? ""}/${customer ?? ""}`, onOrder: orderChanged,
+              workspace={{ view: nav.view === "focus" && inlineDetail ? "focus" : listView, lane: nav.lane, laneSort, onLaneChange: lane => withSearch(() => { void nav.setLane(lane); }), ticketOpen: Boolean(ticket), visibleStatuses: data.visibleStatuses, selectedId: selectedId, orderKey: `${project.key}/${filter}/${assignmentFilter ?? ""}/${customer ?? ""}/${kind ?? ""}`, onOrder: orderChanged,
                 onFocusFirst: focusFirst, hasMore: data.hasMore, loadingMore: data.loadingMore, loadMore: data.loadMore, busy,
                 filterCount, onClearFilters: leaveEmpty(clearFilters), onClearSearch: leaveEmpty(clearSearch), noTickets: data.noTickets,
                 firstSteps: <div className="flex flex-wrap justify-center gap-2">

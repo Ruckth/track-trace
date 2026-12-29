@@ -100,7 +100,8 @@ export async function factsOf(ctx: Reader, projectId: Id<"projects">, { business
       // A day that has passed is no plan.
       const planned = ticket.status !== "done" && ticket.plannedFor !== undefined && ticket.plannedFor >= today;
       openList.push({ ...issue, ...(planned ? { plannedFor: ticket.plannedFor } : {}) });
-    } else if (stood.createdAt >= month) {
+    // A Request the customer said no to was not fixed.
+    } else if (stood.createdAt >= month && !(ticket.kind === "request" && ticket.quote?.no)) {
       const lines = await closingLines(ctx, ticket._id, stood._id);
       fixedList.push({ ...issue, at: stood.createdAt, ...(lines ? { line: lines.changed } : {}) });
       took.push(stood.createdAt - ticket.createdAt);
