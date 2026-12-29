@@ -18,7 +18,7 @@ import { addPlace, keepFor, type DroppedFiles } from "@/lib/file-drop";
 import { roomBeside } from "@/lib/media-ux-copy";
 import { cn } from "@/lib/utils";
 import { SlidersHorizontal } from "lucide-react";
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { ComposerStep, DisposableTicketDraft } from "./draft";
 import { DiscardTicketDraft } from "./discard-ticket-draft";
@@ -32,16 +32,16 @@ import { DESCRIPTION_MAX_LENGTH, ticketDraftIssue, TITLE_MAX_LENGTH, topicOf } f
 const DraftPhotos = lazyWithPreload(() => import("./draft-photos").then(module => module.DraftPhotos));
 const MediaUploadField = lazyWithPreload(() => import("@/components/media-upload").then(module => module.MediaUploadField));
 export const preloadDraftFiles = MediaUploadField.preload;
-// Only staff say who a Ticket is for, so customers never download it.
-const CustomerFields = lazyWithPreload(() => import("@/features/customers/screens").then(module => module.CustomerFields));
 
 /** Customers write what is wrong in one box, and its first line becomes the topic. Staff write both.
  * Presentation never owns files: closing, previewing, and remounting keep the
  * Project-bound draft and its retry identity in the existing draft controller. */
-export function TicketComposer({ draftOwner, active, role, late = false, beside = false, onSubmitted, onDiscard }: {
+export function TicketComposer({ draftOwner, active, role, about, late = false, beside = false, onSubmitted, onDiscard }: {
   draftOwner: DisposableTicketDraft;
   active: boolean;
   role: "staff" | "customer";
+  /** Who it is for. Only staff say that, so only their screens bring these fields. */
+  about?: (form: { draft: DisposableTicketDraft; projectId: Id<"projects">; disabled: boolean; restricted: boolean }) => ReactNode;
   /** It arrives after its window opened, so it takes the focus itself. */
   late?: boolean;
   /** It stands beside the list, not in a window of its own. */
@@ -250,8 +250,7 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
           {descriptionCounter && <p id={`${descriptionId}-length`} className="text-xs text-muted-foreground">{local(`${description.length} of ${DESCRIPTION_MAX_LENGTH} characters`, `${description.length} จาก ${DESCRIPTION_MAX_LENGTH} ตัวอักษร`)}</p>}
         </Field>
         {guided && madeTopic}
-        {!customer && <CustomerFields draft={owner} projectId={owner.projectId} disabled={editsDisabled} restricted={routingClassification?.restricted === true}
-          fallback={<Loading className="min-h-[calc(var(--control)+1.5rem)]" />} />}
+        {about?.({ draft: owner, projectId: owner.projectId, disabled: editsDisabled, restricted: routingClassification?.restricted === true })}
       </div>}
       {mediaEnabled !== false && (!guided || currentStep === 2) && <div id={mediaId} role="group" aria-label={t("stepMedia")} tabIndex={-1} className="space-y-2">
         {mediaEnabled ? <MediaUploadField fallback={pickerLoading} items={items} onItemsChange={setItems} onFilesAdded={owner.addFiles}

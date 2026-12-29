@@ -15,13 +15,16 @@ export function useCustomerTask(failed?: (message: string) => void) {
     running.current = true;
     setBusy(true);
     setError("");
-    try { await work(); return true; }
-    catch (failure) {
-      const message = copy.errors[errorCode(failure) ?? ""] ?? localizeError(failure, t);
-      if (failed) failed(message);
-      else setError(message);
-      return false;
-    } finally { running.current = false; setBusy(false); }
+    let failure: { cause: unknown } | null = null;
+    try { await work(); }
+    catch (cause) { failure = { cause }; }
+    running.current = false;
+    setBusy(false);
+    if (!failure) return true;
+    const message = copy.errors[errorCode(failure.cause) ?? ""] ?? localizeError(failure.cause, t);
+    if (failed) failed(message);
+    else setError(message);
+    return false;
   }
   return { busy, error, run, clear: () => setError("") };
 }
