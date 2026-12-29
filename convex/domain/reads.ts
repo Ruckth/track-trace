@@ -285,12 +285,20 @@ export const searchTickets = queryOperation({
     const scan = { cut: false };
     const lanes = args.activeOnly ? ctx.actor.role === "customer" ? CUSTOMER_ACTIVE_STATUSES : OPEN_STATUSES : [args.status];
     // A candidate shares pieces with the query; a match holds every word.
+    const weaker: { row: Doc<"tickets">; contained: number }[] = [];
     const searchLane = async function* (status?: Doc<"tickets">["status"]) {
       for await (const row of scanRanked(rankedLane(status), scan, SEARCH_SCAN_BYTES / lanes.length)) {
-        if (parsed.count(row.searchText) === parsed.words) yield row;
+        const contained = parsed.count(row.searchText);
+        if (contained === parsed.words) yield row;
+        else if (contained) weaker.push({ row, contained });
       }
     };
-    const rows = await mergeRankedLanes(lanes.map(searchLane));
+    let rows = await mergeRankedLanes(lanes.map(searchLane));
+    // When no Ticket holds every word, the ones that hold the most are better than an empty list, as in `./ticket find`.
+    if (!rows.length) {
+      const most = Math.max(0, ...weaker.map(match => match.contained));
+      rows = weaker.filter(match => match.contained === most).map(match => match.row);
+    }
     const resolveTags = ticketTagResolver(ctx);
     const matches = await Promise.all(rows.slice(0, SEARCH_LIMIT).map(async row => summaryOf(ctx, row, await resolveTags(row))));
     return { matches, hasMore: rows.length > SEARCH_LIMIT || scan.cut };

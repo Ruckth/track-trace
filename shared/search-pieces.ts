@@ -18,6 +18,8 @@ const isThai = (word: string) => /^[\u0E00-\u0E7F]/.test(word);
 function clean(text: string) {
   return text.normalize("NFC").toLowerCase()
     .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    // Invisible marks inside an emoji such as a warning sign, which would stick to the word beside it.
+    .replace(/[\p{Variation_Selector}\u20E3]/gu, "")
     // Marks above a letter that are often left out: tone marks, maitaikhu, thanthakhat.
     .replace(/[\u0E3A\u0E47-\u0E4C\u0E4E]/g, "")
     // Sara am typed as its two halves.

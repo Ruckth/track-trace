@@ -41,6 +41,14 @@ test("Thai and English may be mixed, with or without a space", () => {
   assert.equal(holds("หน้าจอ POS ค้าง", "จอค้าง"), false);
 });
 
+test("an emoji beside a word does not hide the word", () => {
+  assert.deepEqual(searchWords("\u26A0\uFE0FPrinter down \u2714\uFE0F"), ["printer", "down"]);
+  assert.deepEqual(searchWords("\u2764\uFE0F\u200D\u{1F525}ใบเสร็จ\u26A0\uFE0F 1\uFE0F\u20E3"), ["ใบเสรจ", "1"]);
+  assert.equal(holds("\u2714\uFE0FPOS-7 fixed", "pos"), true);
+  assert.equal(holds("Printer down", "printer \u26A0\uFE0F"), true);
+  assert.equal(parseSearch("\u26A0\uFE0F"), null);
+});
+
 test("a query without a letter or digit asks for nothing", () => {
   assert.equal(parseSearch("!! ่"), null);
   assert.equal(parseSearch(""), null);

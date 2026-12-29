@@ -31,6 +31,20 @@ test("app search finds Thai words inside sentences and only for those who may re
   expect(await titles("ใบเสร็จ", alice)).toEqual([]);
 });
 
+test("when no Ticket holds every word, the app shows the ones that hold the most, and only to those who may read them", async () => {
+  const { t, staff, scope, create, titles, alice, bob } = await fixture();
+  await create("Barcode scanner is broken", "", alice);
+  await create("Scanner beeps twice", "", alice);
+  await create("Drawer stuck", "", alice);
+  expect(await titles("barcode scanner")).toEqual(["Barcode scanner is broken"]);
+  expect(await titles("barcod scanner")).toEqual(["Barcode scanner is broken", "Scanner beeps twice"]);
+  expect(await titles("barcode scanner zzz", alice)).toEqual(["Barcode scanner is broken"]);
+  expect(await titles("barcode scanner zzz", bob)).toEqual([]);
+  expect(await titles("zzz")).toEqual([]);
+  const open = await t.query(api.tickets.searchTickets, { token: staff, ...scope, search: "barcode zzz", activeOnly: true });
+  expect(open.matches.map(row => row.title)).toEqual(["Barcode scanner is broken"]);
+});
+
 test("closing lines are searched while they stand, through undo, reopen and edit", async () => {
   const { t, staff, scope, create, titles, version } = await fixture();
   const { _id: id } = await create("Till freezes");
