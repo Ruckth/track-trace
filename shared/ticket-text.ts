@@ -56,7 +56,7 @@ function detail(ticket: Ticket, descriptionChars: number) {
     ticket.ref, ticket.status, `version ${ticket.version}`, ...(ticket.archived ? ["ARCHIVED"] : []), ...(ticket.restricted ? ["RESTRICTED"] : []),
     ...(ticket.again ? [`came back ${ticket.again}x`] : []),
     ...(ticket.urgency === undefined ? [] : [`urgency ${ticket.urgency}`]), ...(ticket.ready ? [`ready ${ticket.ready}`] : []), `assignee ${ticket.assignee ?? "none"}`,
-    ...(ticket.tags ? [`tags ${ticket.tags.join(";")}`] : []), `from ${ticket.origin}`, `created ${stamp(ticket.createdAt)}`, `updated ${stamp(ticket.updatedAt)}`,
+    ...(ticket.tags ? [`tags ${ticket.tags.join(";")}`] : []), ...(ticket.kind ? [ticket.kind] : []), `from ${ticket.origin}`, `created ${stamp(ticket.createdAt)}`, `updated ${stamp(ticket.updatedAt)}`,
   ];
   const lines = [facts.join(", "), `Title: ${oneLine(ticket.title)}`];
   if (ticket.customer) lines.push(`Customer: ${oneLine(ticket.customer)}${ticket.person && ticket.person !== ticket.customer ? `, ${oneLine(ticket.person)}` : ""}${ticket.toldVia ? ` (told us by ${ticket.toldVia})` : ""}`);
@@ -68,6 +68,15 @@ function detail(ticket: Ticket, descriptionChars: number) {
   if (ticket.closing) lines.push("Resolved with (the customer reads this):", ...fix(ticket.closing));
   if (ticket.fixedIn) lines.push(`Fixed in version ${ticket.fixedIn}`);
   if (ticket.lastTime) lines.push("Resolved with last time:", ...fix(ticket.lastTime));
+  const { request } = ticket;
+  if (request) {
+    const { price } = request;
+    lines.push(price ? `Request price: ${price.baht ? `${price.baht} THB` : "free"}, ${price.days} working days. They get: ${oneLine(price.gets)}` : "Request: no price yet (update --price '<baht> <days> <what they get>').",
+      ...(request.goingOnWithout ? [`  Going on without the OK and the yes: ${oneLine(request.goingOnWithout)}`]
+        : price ? [`  Owner's OK: ${request.owner === "ok" ? "yes" : request.owner === "change" ? `change asked: ${oneLine(request.changeAsked!)}` : "waiting"}`,
+          `  Customer: ${request.customer}${request.customerReason ? `: ${oneLine(request.customerReason)}` : ""}`] : []),
+      ...(request.beforeStart ? [`  Before work starts: ${request.beforeStart.join(", ")}`] : []));
+  }
   const { agreement } = ticket;
   if (agreement) lines.push(`Agreed in LINE, confirmed ${stamp(agreement.at)}${agreement.by ? ` by ${oneLine(agreement.by)}${agreement.byTeam ? " · Team" : ""}` : ""}:`,
     ...agreement.points.map(point => `  - ${oneLine(point.text)}${point.wish ? " (customer's wish)" : ""}`));

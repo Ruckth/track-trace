@@ -24,7 +24,9 @@ export async function saidSince(ctx: Reader, ticket: Doc<"tickets">, event: Doc<
       .filter(q => q.gt(q.field("publishedAt"), event.createdAt)).first(),
     ticketAsks(ctx, ticketId),
   ]);
-  return change?._id !== event._id
+  // Taking a price question back can move the Ticket out of waiting, in the same transaction as the change itself.
+  const own = change?.action === "status_changed" && change.createdAt === event.createdAt && change.actorStaffId === event.actorStaffId;
+  return (change?._id !== event._id && !own)
     || [message, steps, agreement].some(row => row !== null && row._creationTime > event._creationTime)
     || (agreement?.takenBackAt ?? 0) > event.createdAt || page !== null
     // Drafts, answers and changed answers all move this.

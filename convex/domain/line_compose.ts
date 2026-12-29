@@ -1,4 +1,5 @@
 /** Turns waiting news into the messages one LINE request carries. */
+import { declinedClose } from "../../shared/request";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
@@ -44,13 +45,13 @@ export function customerLink(ticket: Ticket, extra: { ask?: string; page?: strin
 }
 
 /** It is about money, so none of its words are for a chat, and it is not answered there: nobody can tell who taps. */
-export const asksAboutPrice = async (ctx: Reader, ask: Doc<"customerAsks">) => await onPricedPage(ctx, ask) || namesAmount(ask.title, await askQuestions(ctx, ask._id));
+export const asksAboutPrice = async (ctx: Reader, ask: Doc<"customerAsks">) => !!ask.price || await onPricedPage(ctx, ask) || namesAmount(ask.title, await askQuestions(ctx, ask._id));
 
 /** All a chat hears about a page with a price: that there is one, and where its owner sees it. */
 const priceNews = (ticket: Ticket, texts: LineTexts, extra: { ask?: string; page?: string }) => priceMessage(texts, issueOf(ticket), customerLink(ticket, extra));
 
 export async function askNews(ctx: Reader, ticket: Ticket, ask: Doc<"customerAsks">, texts: LineTexts) {
-  if (await onPricedPage(ctx, ask)) return priceNews(ticket, texts, { ask: ask._id });
+  if (ask.price || await onPricedPage(ctx, ask)) return priceNews(ticket, texts, { ask: ask._id });
   const questions = await askQuestions(ctx, ask._id), link = customerLink(ticket, { ask: ask._id });
   return namesAmount(ask.title, questions) ? askedMessage(texts, issueOf(ticket), link)
     : askMessage(texts, issueOf(ticket), { id: ask._id, sentAt: ask.sentAt!, title: ask.title, questions }, link);
@@ -104,7 +105,7 @@ async function pieceOf(ctx: Reader, row: Doc<"lineNews">, ticket: Ticket, link: 
     if (link.told === status) return undefined;
     if (status === "working") return { line: texts.working };
     // What the team waits for is a question or a message of its own.
-    if (status !== "done") return undefined;
+    if (status !== "done" || declinedClose(ticket)) return undefined;
     const fixed = ticket.customerCheck === "asked" ? await statusEvent(ctx, ticket._id) : undefined;
     const closing = await currentClosing(ctx, ticket), version = await fixedIn(ctx, ticket);
     if (!fixed && !closing) return { line: version ? `${texts.done}\n${texts.fixedIn(version)}` : texts.done };

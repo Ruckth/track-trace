@@ -148,6 +148,15 @@ export function checkArchitecture(root: string) {
  * the deployment JWKS) are mounted by Convex from convex.config.ts, not here.
  */
 export const PUBLIC_REGISTRATIONS: Record<string, string> = {
+  "quotes.ts:forTicket": "staffQuery",
+  "quotes.ts:waiting": "staffQuery",
+  "quotes.ts:setKind": "staffMutation",
+  "quotes.ts:write": "staffMutation",
+  "quotes.ts:send": "staffMutation",
+  "quotes.ts:undo": "staffMutation",
+  "quotes.ts:ok": "ownerMutation",
+  "quotes.ts:change": "ownerMutation",
+  "quotes.ts:goOn": "ownerMutation",
   "businesses.ts:list": "staffQuery",
   "businesses.ts:elsewhere": "staffQuery",
   "businesses.ts:get": "staffQuery",

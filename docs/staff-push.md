@@ -66,6 +66,12 @@ hour later. They count from when the Ticket came in, cover Tickets of the last 1
 days, stop when somebody takes it or changes its status, and follow the person's
 reminders setting. Restricted and held Tickets are included, archived ones not.
 
+## Prices of a Request
+
+A written price with no Owner's OK alerts the Owners. **Change** alerts whoever
+wrote the price. Neither names the amount. Both follow the person's reminders
+setting, and go away once answered. See [Requests](requests.md).
+
 ## On this computer
 
 `pnpm convex:local env set` the three names, then turn it on in the app. Night is

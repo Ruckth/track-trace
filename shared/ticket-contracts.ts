@@ -32,7 +32,7 @@ export const MEDIA_POLICY = {
 } as const;
 
 type CreateArgs = FunctionArgs<typeof api.tickets.createTicket>;
-export type TicketRequestInput = Pick<CreateArgs, "title" | "description" | "annotations" | "projectId" | "routingClassification" | "toldVia"> & {
+export type TicketRequestInput = Pick<CreateArgs, "title" | "description" | "annotations" | "projectId" | "routingClassification" | "toldVia" | "kind"> & {
   /** As text it is what somebody typed on the command line. */
   customer?: CreateArgs["customer"] | string;
   actor: { role: "staff" } | { role: "customer"; customerId: Id<"customers"> };
@@ -73,6 +73,7 @@ export function normalizeTicketRequest(input: TicketRequestInput) {
     ...(input.customer === undefined ? {} : { customer: typeof input.customer === "string" ? input.customer.trim() : "name" in input.customer
       ? { name: input.customer.name.trim() } : { businessId: input.customer.businessId, personId: input.customer.personId } }),
     ...(input.toldVia === undefined ? {} : { toldVia: input.toldVia }),
+    ...(input.kind === undefined ? {} : { kind: input.kind }),
   };
 }
 

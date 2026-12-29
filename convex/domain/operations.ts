@@ -28,6 +28,7 @@ import {
   updateAnnotationRecord,
 } from "../annotation_state";
 import { classificationInput } from "../routing_schema";
+import { ticketKind } from "../quote_schema";
 import { validateTicketClassification } from "./routing_policy";
 import { requireCurrentVersion, validateTicketText, validateUrgencyScore } from "../../shared/ticket-state";
 import { hashTicketRequest, normalizeRequestId } from "../ticket_requests";
@@ -111,7 +112,7 @@ function publicTicketEvent(event: Doc<"ticketEvents">, mediaEnabled: boolean, ro
     const { description, ...rest } = value;
     // Only a text change shows the description, which can be long.
     const shown = textChanged ? value : rest;
-    const { urgencyScore: _internalUrgency, businessId: _business, ownerCustomerId: _person, ...customerSafe } = shown;
+    const { urgencyScore: _internalUrgency, businessId: _business, ownerCustomerId: _person, kind: _kind, quote: _quote, ...customerSafe } = shown;
     const base = role === "staff" ? shown : customerSafe;
     return mediaEnabled ? base : { ...base, mediaCount: 0, annotationCount: 0 };
   };
@@ -130,7 +131,7 @@ function publicTicketEvent(event: Doc<"ticketEvents">, mediaEnabled: boolean, ro
 }
 
 /** Changes only staff read about. Which customers a Ticket had is nobody else's business. */
-const STAFF_ONLY = ["urgency_changed", "urgency_undone", "customer_changed", "customer_undone"] as const;
+const STAFF_ONLY = ["urgency_changed", "urgency_undone", "customer_changed", "customer_undone", "kind_changed", "kind_undone", "quote_changed", "quote_undone"] as const;
 
 /** Staff also see which Ticket key a change came through, and the names of the customers it had. */
 async function publicTicketEvents(ctx: QueryCtx, events: Doc<"ticketEvents">[], mediaEnabled: boolean, role: LiveActor["role"]) {
@@ -303,6 +304,8 @@ export const createTicket = mutationOperation({
     routingClassification: v.optional(classificationInput),
     /** Who it is for and how they told us. Only staff say so; a customer's own issue is theirs. */
     ...forCustomer,
+    /** "Something is wrong" or "I'd like something new". */
+    kind: v.optional(ticketKind),
     requestId: v.string(),
     uploadIntentId: v.optional(v.id("uploadIntents")),
     uploadIntentSecret: v.optional(v.string()),
@@ -344,6 +347,7 @@ export const createTicket = mutationOperation({
       media,
       annotations,
       routingClassification,
+      kind: args.kind,
       // Ownership is derived from the session. Only staff can say who else it is for.
       ownership: await ownershipOf(ctx, project, args),
       toldVia: args.toldVia,

@@ -142,7 +142,7 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, query, o
         busy={active.status === "LoadingMore"} onClick={() => active.loadMore(20)}>{t("loadOlder")}</Button>}
       {!open.length && <EmptyState icon={CircleCheck} heading={2} headingId="customer-results-heading" title={t("customerNothingOpen")} />}
       {sections.fixed.length > 0 && <div data-home-section="fixed">
-        <Disclosure icon={<CircleCheck aria-hidden />} title={`${t("customerStateFixed")} (${sections.fixed.length}${moreFixed ? "+" : ""})`}
+        <Disclosure icon={<CircleCheck aria-hidden />} title={`${t(sections.fixed.some(row => row.declined) ? "customerStateClosed" : "customerStateFixed")} (${sections.fixed.length}${moreFixed ? "+" : ""})`}
           open={fixedOpen} onOpenChange={setFixedOpen} className="border-t px-1 pt-1">
           {fixedOpen && <>
             {rows(sections.fixed)}

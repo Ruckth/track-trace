@@ -25,7 +25,9 @@ import { DiscardTicketDraft } from "./discard-ticket-draft";
 import { SendingNote } from "./stalled-note";
 import { useTicketDraft } from "./use-composer";
 import { useDraftAdapter } from "./adapter";
-import { withAbout } from "@/features/customers/ticket-about";
+import { aboutOf, changeAbout, withAbout } from "@/features/customers/ticket-about";
+import { KindChoice, useDraftKind } from "@/features/quotes/kind-choice";
+import { kindCopy } from "@/features/quotes/kind-copy";
 import type { Id } from "@convex/_generated/dataModel";
 import { DESCRIPTION_MAX_LENGTH, ticketDraftIssue, TITLE_MAX_LENGTH, topicOf } from "./composer-validation";
 
@@ -64,6 +66,8 @@ export function TicketComposer({ draftOwner, active, role, about, late = false, 
   const [openId, setOpenId] = useState<string | null>(null);
   const [issue, setIssue] = useState<ReturnType<typeof ticketDraftIssue>>(null);
   const customer = role === "customer";
+  const kind = useDraftKind(draftOwner), words = kindCopy[language];
+  const asking = customer && kind === "request";
   /** The customer writes the topic themselves. */
   const [ownTopic, setOwnTopic] = useState(false);
   const topicShown = !customer || ownTopic || title !== "";
@@ -135,8 +139,11 @@ export function TicketComposer({ draftOwner, active, role, about, late = false, 
       return;
     }
     if (!validateDraft() || mediaEnabled === undefined) return;
-    const sent = await submitDraft(topic, customer ? adapter : withAbout(adapter, owner));
+    // A retry sends the same choice, so it stays on the draft until the issue is in.
+    if (customer) changeAbout(owner, { kind: aboutOf(owner).kind ?? "problem" });
+    const sent = await submitDraft(topic, withAbout(adapter, owner));
     if (!sent) return;
+    if (customer) changeAbout(owner, { kind: undefined });
     // A customer's new issue opens and says so itself, right under the words that were sent.
     if (!customer || !sent.shown) toast.success(t("ticketSubmitted"));
     if (sent.shown) onSubmitted(owner.lastSubmittedId);
@@ -245,9 +252,10 @@ export function TicketComposer({ draftOwner, active, role, about, late = false, 
       </h3>}
       {(!guided || currentStep === 1) && <div className="space-y-3 sm:space-y-4">
         {!customer && topicField}
-        <Field id={descriptionId} label={customer ? local("What's wrong?", "ติดปัญหาอะไร") : t("description")} action={customer && stepByStep}
+        {customer && <KindChoice draft={owner} disabled={editsDisabled} />}
+        <Field id={descriptionId} label={customer ? asking ? words.asks : local("What's wrong?", "ติดปัญหาอะไร") : t("description")} action={customer && stepByStep}
           error={descriptionInvalid ? t("descriptionTooLong") : customer && issue === "REQUIRED_TITLE" && !topic && local("Write a few words or add a photo.", "เขียนสั้นๆ หรือเพิ่มรูปก่อน")}>
-          <Textarea placeholder={customer ? local("Example: the receipt printer stops after lunch", "เช่น เครื่องพิมพ์ใบเสร็จหยุดหลังเที่ยง") : t("descriptionPlaceholder")} disabled={editsDisabled} rows={3} maxLength={DESCRIPTION_MAX_LENGTH} value={description}
+          <Textarea placeholder={customer ? asking ? words.example : local("Example: the receipt printer stops after lunch", "เช่น เครื่องพิมพ์ใบเสร็จหยุดหลังเที่ยง") : t("descriptionPlaceholder")} disabled={editsDisabled} rows={3} maxLength={DESCRIPTION_MAX_LENGTH} value={description}
             aria-describedby={descriptionCounter ? `${descriptionId}-length` : undefined}
             onChange={event => { setDescription(event.target.value); if (descriptionInvalid) setIssue(null); }} />
           {descriptionCounter && <p id={`${descriptionId}-length`} className="text-xs text-muted-foreground">{local(`${description.length} of ${DESCRIPTION_MAX_LENGTH} characters`, `${description.length} จาก ${DESCRIPTION_MAX_LENGTH} ตัวอักษร`)}</p>}

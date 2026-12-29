@@ -90,7 +90,8 @@ read every Ticket. For everybody else one rule decides, in `convex/authz.ts`
 - **Money stays with the Ticket's own person** (`priceRule` in `convex/domain/ask_price.ts`,
   `PRICE_OWN_PERSON`). Any answer to a question that names an amount in its title, its words
   or a choice, whoever sent it, also from a step. On a page with a price, the yes to `start`,
-  and any answer when the page has no `start`, because nobody can tell which one agrees. With
+  and any answer when the page has no `start`, because nobody can tell which one agrees. Every
+  answer to the price question of a [Request](requests.md). With
   no own person, or one who can no longer open the Ticket, staff choose one first.
 - **Alerts** go to its own person and to everybody of the customer who wrote on it
   (`tickets.writers`). With no own person, to all people of the customer in that Project.

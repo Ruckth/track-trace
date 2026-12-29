@@ -20,6 +20,7 @@ const en = {
   takeBody: (from: string) => `${from} can no longer read it.`,
   save: "Save", showCustomer: "Open the customer",
   undoSaid: (from: string) => `Not undone. Something was written or changed since${from ? `, and ${from} would read it` : ""}.`,
+  priceAgain: "The price has to be asked again.",
   // A new Ticket
   forWhom: "For", told: "How they told us",
   via: { phone: "Phone", visit: "Visit", chat: "Chat" } satisfies Record<Told, string>,
@@ -74,6 +75,7 @@ const th: typeof en = {
   takeBody: from => `${from} จะอ่านไม่ได้แล้ว`,
   save: "บันทึก", showCustomer: "เปิดหน้าลูกค้า",
   undoSaid: from => `ไม่ได้เลิกทำ เพราะมีการเขียนหรือแก้ไขหลังจากนั้น${from ? ` และ ${from} จะอ่านได้` : ""}`,
+  priceAgain: "ต้องถามเรื่องราคาอีกครั้ง",
   forWhom: "ให้ลูกค้า", told: "ลูกค้าแจ้งทาง",
   via: { phone: "โทรศัพท์", visit: "พบกัน", chat: "แชต" },
   addCustomer: "เพิ่มลูกค้า", name: "ชื่อ", rename: "เปลี่ยนชื่อ", nameHint: "คนของลูกค้าเห็นชื่อนี้ในรายงานประจำเดือน",

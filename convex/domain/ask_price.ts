@@ -26,7 +26,9 @@ export const namesAmount = (title: string, questions: readonly AskQuestion[]) =>
  * yes back. "all": any answer, because the question names an amount, or because such a page does not ask to start, and
  * then nobody can tell which of its answers agrees to the price.
  */
-export async function priceRule(ctx: Pick<QueryCtx, "db">, ask: Pick<Ask, "pageId" | "title">, questions: readonly AskQuestion[]): Promise<"start" | "all" | undefined> {
+export async function priceRule(ctx: Pick<QueryCtx, "db">, ask: Pick<Ask, "pageId" | "title" | "price">, questions: readonly AskQuestion[]): Promise<"start" | "all" | undefined> {
+  // A Request's price question: the amount stands beside its words, and a no is a decision as much as a yes.
+  if (ask.price) return "all";
   if (await onPricedPage(ctx, ask)) return asksToStart(questions) ? "start" : "all";
   return namesAmount(ask.title, questions) ? "all" : undefined;
 }

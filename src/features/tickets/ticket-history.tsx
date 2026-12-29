@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { lazy, Suspense, useMemo } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import { AnnotationActivityEntry } from "@/components/annotation-activity";
 import { TicketActivityEntry } from "@/components/ticket-activity";
@@ -14,6 +14,9 @@ import { useAgreements } from "./adapters/agreements";
 import { agreementCopy } from "./agreement-copy";
 import { firstOfEach, lineAuthor, OurTeam } from "./line-writer";
 import { AgreedPoints } from "./ticket-agreement";
+
+/** Problem or Request and the price steps: staff only, and their words load when there is such a line. */
+const QuoteActivity = lazy(() => import("@/features/quotes/quote-activity").then(module => ({ default: module.QuoteActivity })));
 
 export function TicketHistory({ id, staff, agreed, origin, sentBy, createdAt }: { id: Id<"tickets">; staff: boolean; agreed?: boolean; origin: Ticket["origin"]; sentBy?: string; createdAt: number }) {
   const { t, language, formatDate } = useI18n();
@@ -78,7 +81,8 @@ export function TicketHistory({ id, staff, agreed, origin, sentBy, createdAt }: 
             {entry.kind === "ticket" && entry.event.keyName ? ` · ${copy.key} ${entry.event.keyName}` : ""}</span>}
           {entry.kind === "ticket" && offersTeam.has(entry.event._id) && <OurTeam person={entry.event.linePerson!} name={entry.event.lineName ?? ""} />}
           {entry.kind === "ticket"
-            ? <TicketActivityEntry event={entry.event} label={customerWords[entry.event.action]} tags={tags} tagsLoading={includeTags && tags === undefined} />
+            ? /^(kind|quote)_/.test(entry.event.action) ? <Suspense><QuoteActivity event={entry.event} /></Suspense>
+            : <TicketActivityEntry event={entry.event} label={customerWords[entry.event.action]} tags={tags} tagsLoading={includeTags && tags === undefined} />
             : <AnnotationActivityEntry event={entry.event} />}
           </>}
         </li>;

@@ -31,8 +31,10 @@ const STAFF_WORKSPACE_BYTES = 107_150;
 // The two sides, days, folding, links, progress lines and sliding are part of the first thing it shows (+2.7 KB).
 // The photo button fetches the code for photos when it is pressed (+0.2 KB).
 // A name from LINE has a row of its own above the message, which says Team for our own people (+0.3 KB).
-// Words of a colleague or of somebody who left read "somebody else", never "you" (+0.1 KB, and 0.2 KB of room).
-const OPEN_ISSUE_BYTES = 59_950;
+// Words of a colleague or of somebody who left read "somebody else", never "you" (+0.1 KB).
+// A price question with its yes and no, an answer that says who decides, and the word for a closed issue
+// (+0.2 KB on GitHub, which measures 59.8 KB).
+const OPEN_ISSUE_BYTES = 60_100;
 
 const root = path.resolve(import.meta.dirname, "..");
 const files = new Map<string, Uint8Array>();

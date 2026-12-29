@@ -33,6 +33,9 @@ import { setTicketCustomer } from "./ticket_customer";
 import { archiveTicket, changeStatus, createTextTicket, editTicket, restoreTicket, updateUrgencyScore } from "./operations";
 import { listTicketPages } from "./pages";
 import { updatePlannedFor } from "./planned";
+import { setKind, write as writePrice } from "./quotes";
+import { askPriceValidator, ticketKind } from "../quote_schema";
+import { PRICE_LIMITS, startNeeds, priceHolds } from "../../shared/request";
 import { activeProjects } from "./projects";
 import { readOnce } from "./read_once";
 import { bangkokDay, isoDay, readIsoDay } from "../../shared/planned-day";
@@ -77,6 +80,7 @@ function rowReader(ctx: Reader & { actor: LiveActor }) {
       ...(customer ? { customer: customer.name } : {}),
       ...(row.urgencyScore === undefined ? {} : { urgency: row.urgencyScore }),
       ...(row.plannedFor === undefined ? {} : { ready: isoDay(row.plannedFor) }),
+      ...(row.kind ? { kind: row.kind } : {}),
       ...(tags.length ? { tags: tags.map(tag => tag.name) } : {}),
       ...(row.media.length ? { fileCount: row.media.length } : {}),
       ...(row.latestReply ? { lastReply: { role: row.latestReply.role, at: row.latestReply.at } } : {}),
@@ -306,6 +310,21 @@ export const find = queryOperation({
   },
 });
 
+/** A Request's price steps as an agent reads them. It can write a price and never answer one. */
+async function priceSteps(ctx: Reader, doc: Ticket) {
+  const { price, ok, change, yes, no, without, askId } = doc.quote ?? {};
+  const asked = askId ? await ctx.db.get(askId) : null, needs = startNeeds(doc);
+  return {
+    ...(price ? { price: { baht: price.baht, days: price.days, gets: price.gets } } : {}),
+    owner: ok ? "ok" as const : change ? "change" as const : "waiting" as const,
+    ...(change ? { changeAsked: change.line } : {}),
+    customer: yes ? "yes" as const : no ? "no" as const : asked?.state === "open" ? "asked" as const : "not asked" as const,
+    ...(no?.reason ? { customerReason: no.reason } : {}),
+    ...(without ? { goingOnWithout: without.reason } : {}),
+    ...(needs ? { beforeStart: needs } : {}),
+  };
+}
+
 function threadLimit(value: number | undefined, fallback: number) {
   const limit = value ?? fallback;
   if (!Number.isInteger(limit) || limit < 0 || limit > MAX_THREAD) throw refused("INVALID_LIMIT", `messages and history must be 0-${MAX_THREAD}.`);
@@ -346,6 +365,7 @@ export const read = queryOperation({
         ...(customer?.person ? { person: customer.person } : {}), ...(toldVia ? { toldVia } : {}),
         messages: thread.messages, moreMessages: thread.hasMore,
         ...(closing ? { closing } : {}),
+        ...(doc.kind === "request" ? { request: await priceSteps(ctx, doc) } : {}),
         ...(version ? { fixedIn: version } : {}),
         /** For the team only. Nothing here may reach a customer. */
         ...(team.length ? {
@@ -427,6 +447,9 @@ const changeArgs = {
   title: v.optional(v.string()),
   description: v.optional(v.string()),
   status: v.optional(ticketStatus),
+  kind: v.optional(ticketKind),
+  /** The price of a Request: baht, working days and what the customer gets. Never the Owner's OK. */
+  price: v.optional(askPriceValidator),
   urgency: v.optional(v.union(v.number(), v.null())),
   /** The day it will be ready, `2027-01-14`; null removes it. */
   ready: v.optional(v.union(v.string(), v.null())),
@@ -471,7 +494,7 @@ export const change = mutationOperation({
       throw refused("INVALID_INPUT", `Change 1-${MAX_CHANGE} different Tickets at a time.`);
     }
     const replacesText = args.title !== undefined || args.description !== undefined;
-    if (refs.length > 1 && (replacesText || reply || args.expectedVersion !== undefined)) {
+    if (refs.length > 1 && (replacesText || reply || args.expectedVersion !== undefined || args.price)) {
       throw refused("INVALID_INPUT", "Text, replies and versions apply to one Ticket at a time.");
     }
     if (replacesText && args.expectedVersion === undefined) throw refused("EXPECTED_VERSION_REQUIRED", "Read the Ticket, then pass its version to replace text.");
@@ -544,12 +567,26 @@ export const change = mutationOperation({
         await setTicketCustomer.handler(ctx, { id, customer: who && who.chosen, expectedVersion: doc.version });
       };
       const setStatus = async () => {
-        if (args.status !== undefined) await changeStatus(ctx, { id, status: args.status, expectedVersion: (await current()).version, closing, fixedIn: args.fixedIn }, "agent");
+        if (args.status === undefined) return;
+        const doc = await current(), needs = args.status === "in_progress" && startNeeds(doc);
+        if (needs && doc.status !== "done") throw refused("PRICE_NOT_AGREED", `This Request still misses: ${needs.join(", ")}. A person gives the Owner's OK and the customer's yes.`, ref);
+        await changeStatus(ctx, { id, status: args.status, expectedVersion: doc.version, closing, fixedIn: args.fixedIn }, "agent");
       };
       if (args.archived === false && found.lifecycle === "archived") await restoreTicket.handler(ctx, { id, expectedVersion: found.version });
       // Before anything that is told to the customer: it goes to the new one.
       if (args.customer !== undefined) await setCustomer();
       // A resolved Ticket accepts no replies, so reopening comes first and resolving last.
+      // As with the OK: not from the command line or a key, also not an Owner's.
+      if (args.kind === "problem" && priceHolds(await current())) throw refused("OWNER_ONLY", "A price waits on this Request. An Owner makes it a Problem in the app.", ref);
+      if (args.kind !== undefined) await setKind.handler(ctx, { id, kind: args.kind, expectedVersion: (await current()).version });
+      if (args.price) {
+        if ((await current()).kind !== "request") throw refused("NOT_A_REQUEST", "Only a Request has a price. Pass kind request with it.", ref);
+        try { await writePrice.handler(ctx, { id, ...args.price, expectedVersion: (await current()).version }); }
+        catch (error) {
+          if (errorCode(error) !== "PRICE_INVALID") throw error;
+          throw refused("PRICE_INVALID", `Baht is a whole number from 0, days 1-${PRICE_LIMITS.days}, and what they get one line of up to ${PRICE_LIMITS.line} characters.`, ref);
+        }
+      }
       const reopening = found.status === "done" && args.status !== undefined && args.status !== "done";
       if (reopening) await setStatus();
       if (reply) await sendReply(reply);

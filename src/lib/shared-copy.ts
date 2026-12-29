@@ -576,6 +576,8 @@ const en = {
   customerStateWorking: "We're on it",
   customerStateYourTurn: "Your turn",
   customerStateFixed: "Fixed",
+  customerStateNotGoing: "Not going ahead",
+  customerStateClosed: "Closed",
   customerNothingOpen: "Nothing open",
 } as const;
 
@@ -1152,6 +1154,8 @@ const th: Record<keyof typeof en, string> = {
   customerStateWorking: "ทีมกำลังดูแล",
   customerStateYourTurn: "รอคุณตอบ",
   customerStateFixed: "แก้ไขแล้ว",
+  customerStateNotGoing: "ไม่ได้ทำต่อ",
+  customerStateClosed: "ปิดแล้ว",
   customerNothingOpen: "ไม่มีเรื่องค้างอยู่",
 };
 

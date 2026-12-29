@@ -1,4 +1,5 @@
 /** Customers of a Project, their people, and who a Ticket is for. The rule is in docs/identity.md. */
+import { declinedClose } from "../shared/request";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
@@ -82,19 +83,21 @@ export const get = staffQuery({
     const link = await ctx.db.query("businessProjects").withIndex("by_project", q => q.eq("projectId", projectId).eq("businessId", businessId)).unique();
     const business = link && await ctx.db.get(businessId);
     if (!business) return null;
-    const [people, chats, fixed] = await Promise.all([
+    const [people, chats, closed] = await Promise.all([
       ctx.db.query("customers").withIndex("by_business", q => q.eq("businessId", businessId)).take(CUSTOMERS_LIMIT.people),
       ctx.db.query("lineChats").withIndex("by_business", q => q.eq("businessId", businessId)).take(50),
       ctx.db.query("tickets").withIndex("by_business_done", q => q.eq("businessId", businessId).eq("projectId", projectId)
         .eq("lifecycle", "active").eq("status", "done").gte("doneAt", monthStart(Date.now()))).take(FIXED),
     ]);
+    // A Request closed after the customer's no was not fixed.
+    const fixed = closed.filter(ticket => !declinedClose(ticket));
     const members = await Promise.all(people.map(person => ctx.db.query("projectMembers").withIndex("by_project",
       q => q.eq("projectId", projectId).eq("customerId", person._id)).unique()));
     const groups = chats.filter(chat => chat.projectId === projectId && (chat.state === "active" || chat.state === "muted"));
     // Whichever was last: what they said in the app or to a colleague, or a word in one of their LINE chats.
     const contact = groups.reduce<Doc<"businessProjects">["contact"]>((last, chat) => chat.lastEventAt > (last?.at ?? 0) ? { at: chat.lastEventAt, via: "line" } : last, link.contact);
     return {
-      businessId, name: business.name, open: link.open, fixed: fixed.length, fixedMore: fixed.length === FIXED, ...(contact ? { contact } : {}),
+      businessId, name: business.name, open: link.open, fixed: fixed.length, fixedMore: closed.length === FIXED, ...(contact ? { contact } : {}),
       people: byName(people.map((person, index) => ({
         personId: person._id, name: person.displayName, username: person.username, status: person.status, inProject: members[index] !== null,
       }))),

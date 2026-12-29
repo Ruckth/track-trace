@@ -1,7 +1,7 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "@convex/_generated/api";
 
-export type ProgressWord = "started" | "fixed" | "notFixed" | "saidFixed";
+export type ProgressWord = "started" | "fixed" | "closed" | "notFixed" | "saidFixed";
 export type ProgressLine = { id: string; word: ProgressWord; /** Missing when nothing wrote down the moment. */ at?: number };
 export type ProgressChange = FunctionReturnType<typeof api.conversations.progress>[number];
 
@@ -9,7 +9,9 @@ export type ProgressChange = FunctionReturnType<typeof api.conversations.progres
  * The few changes a reader of the chat wants to know, oldest first: the team started, the team fixed it, and
  * whether the customer agreed. `since` leaves out what happened before the oldest message on the page.
  */
-export function progressLines(changes: ProgressChange[], { since = 0, confirmed = false }: { since?: number; confirmed?: boolean }): ProgressLine[] {
+export function progressLines(changes: ProgressChange[], { since = 0, confirmed = false, declined = false }: {
+  since?: number; confirmed?: boolean; /** Closed after the customer's no: its last close fixed nothing. */ declined?: boolean;
+}): ProgressLine[] {
   const lines: ProgressLine[] = [];
   let started = false, fixed = false;
   for (const { id, at, status, by } of [...changes].reverse()) {
@@ -26,6 +28,8 @@ export function progressLines(changes: ProgressChange[], { since = 0, confirmed 
     }
     fixed = false;
   }
+  const last = lines.at(-1);
+  if (declined && last?.word === "fixed") last.word = "closed";
   const shown = lines.filter(line => line.at! >= since);
   return confirmed ? [...shown, { id: "confirmed", word: "saidFixed" }] : shown;
 }

@@ -16,6 +16,10 @@ import { customerTicketState, expectsPlainAnswer } from "../../../shared/ticket-
 import { firstLine, secondLine, type Turn, type UnreadReason } from "./customer-queue";
 import type { Unsent } from "./saved-replies";
 
+/** A Request closed after the customer's no was not fixed. */
+export const customerStateKey = (state: ReturnType<typeof customerTicketState>, declined?: boolean) =>
+  state === "fixed" && declined ? "customerStateNotGoing" as const : customerStateKeys[state];
+
 /** The mark that goes with each state in words, so colour and text never disagree. */
 export function customerStateMark(state: ReturnType<typeof customerTicketState>, status: TicketSummary["status"]) {
   return state === "your_turn" ? "waiting" as const : state === "fixed" ? "done" as const
@@ -55,7 +59,7 @@ export function CustomerTicketRow({ item, turn, found = false, unread, unsent, n
   const id = useId();
   const photos = (count: number) => count === 1 ? t("onePhoto") : t("manyPhotos", { count });
   const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
-  const state = customerTicketState(item), status = t(customerStateKeys[state]);
+  const state = customerTicketState(item), status = t(customerStateKey(state, item.declined));
   const { ask, others = 0, kind } = turn ?? {};
   const title = firstLine(item, turn), asked = title !== item.title;
   const line = secondLine(item, turn);

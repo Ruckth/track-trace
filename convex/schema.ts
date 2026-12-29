@@ -24,6 +24,7 @@ import { shopTables } from "./shop_schema";
 import { businessTables, toldVia } from "./business_schema";
 import { askTables, customerCheckValidator, latestReplyValidator, openAskValidator } from "./ask_schema";
 import { stepTables } from "./steps_schema";
+import { quoteValidator, ticketKind } from "./quote_schema";
 
 export const tagColor = v.union(v.literal("slate"), v.literal("red"), v.literal("orange"), v.literal("green"), v.literal("blue"), v.literal("violet"));
 
@@ -119,6 +120,11 @@ const ticketEventAction = v.union(
   v.literal("restored"),
   v.literal("annotation_changed"),
   v.literal("purge_claimed"),
+  // Problem or Request, and a Request's price steps. Only staff read these.
+  v.literal("kind_changed"),
+  v.literal("kind_undone"),
+  v.literal("quote_changed"),
+  v.literal("quote_undone"),
   // The answer in a LINE chat to "Can you still work?". It changes nothing by itself.
   v.literal("can_work"),
   v.literal("cannot_work"),
@@ -129,7 +135,8 @@ const ticketEventAction = v.union(
 
 const replyEvent = v.union(v.literal("reply"), v.literal("answers"), v.literal("fixed"), v.literal("not_fixed"));
 export const nudgeKind = v.union(v.literal("due_tomorrow"), v.literal("due_today"), v.literal("quiet"), v.literal("asked_when"), v.literal("news_late"), v.literal("line_waiting"), v.literal("cannot_work"), v.literal("reports_ready"), v.literal("line_question"),
-  v.literal("untaken"), v.literal("untaken_owner"));
+  v.literal("untaken"), v.literal("untaken_owner"),
+  v.literal("price_ok"), v.literal("price_change"));
 
 const ticketStateValidator = v.object({
   title: v.string(),
@@ -147,6 +154,9 @@ const ticketStateValidator = v.object({
   // Kept only where the customer changed, for staff.
   businessId: v.optional(v.id("businesses")),
   ownerCustomerId: v.optional(v.id("customers")),
+  // Kept only where the kind or the price steps changed, for staff.
+  kind: v.optional(ticketKind),
+  quote: v.optional(quoteValidator),
   // Set on `before` only, so undoing a reopen puts the customer's check back.
   customerCheck: v.optional(customerCheckValidator),
 });
@@ -302,6 +312,11 @@ export default defineSchema({
     searchPieces: v.optional(v.string()),
     status: ticketStatus,
     customerQueueGroup,
+    // Absent: nobody chose, and it behaves like a problem.
+    kind: v.optional(ticketKind),
+    quote: v.optional(quoteValidator),
+    // Set while a written price waits for an Owner: when it was written.
+    okWaits: v.optional(v.number()),
     urgencyScore: v.optional(v.number()),
     // The day it will be ready: the start of one day in Bangkok (shared/planned-day.ts).
     plannedFor: v.optional(v.number()),
@@ -358,6 +373,7 @@ export default defineSchema({
   })
     .index("by_lifecycle_archive", ["lifecycle", "purgeBlocked", "archivedAt"])
     .index("by_planned", ["lifecycle", "plannedFor"])
+    .index("by_ok_waits", ["lifecycle", "okWaits"])
     .index("by_untaken", ["lifecycle", "status", "assigneeStaffId", "createdAt"])
     .index("by_project_assignee_lane", ["projectId", "lifecycle", "assigneeStaffId", "status", "ticketNumber"])
     .index("by_project_assignee", ["projectId", "lifecycle", "assigneeStaffId", "ticketNumber"])
