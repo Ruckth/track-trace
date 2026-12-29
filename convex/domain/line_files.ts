@@ -12,7 +12,7 @@ import type { lineAiFileRef } from "../line_schema";
 import { lineTexts } from "../../shared/line-messages";
 import { queueDelivery, talkingChat } from "./line_compose";
 import { chatLink, chatMaySee } from "./line_news";
-import { note, saidEnough } from "./line_talk";
+import { mayAct, note, saidEnough } from "./line_talk";
 
 export type SentWith = { textMessageId: string; files: Infer<typeof lineAiFileRef>[]; turnedAway?: string[] };
 /** The files of a message as it is kept: read by the AI, or waiting for a tap. */
@@ -71,7 +71,7 @@ export async function copyTarget(ctx: MutationCtx, copy: Doc<"lineFileCopies">) 
   const chat = await ctx.db.get(copy.chatId), ticket = await ctx.db.get(copy.ticketId);
   return legacyMediaEnabled() && chat && chat.joinedAt === copy.joinedAt && chat.assistantEnabled && await talkingChat(ctx, chat)
     && ticket && chatMaySee(chat, await chatLink(ctx, ticket._id), ticket)
-    && ticket.ownerCustomerId === copy.customerId ? ticket : undefined;
+    && mayAct(await ctx.db.get(copy.customerId) ?? undefined, ticket) ? ticket : undefined;
 }
 
 /** The chat hears once, in one line, that something was left out. */

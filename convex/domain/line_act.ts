@@ -11,6 +11,7 @@ import { agreedPoints } from "../../shared/agreement";
 import { againMessage, agreedMessage, agreeMessage, heading, lineStatus, lineTexts, textMessage } from "../../shared/line-messages";
 import { addDays, bangkokDay, shortDay } from "../../shared/planned-day";
 import { customerTicketState } from "../../shared/ticket-state";
+import { customerActor } from "../authz";
 import { agreementView, currentAgreement } from "./agreements";
 import { confirmFixed } from "./asks";
 import { lastClose } from "./closings";
@@ -23,7 +24,7 @@ import { chatTickets } from "./line_story";
 import { passToStaff, understood, type Passed } from "./line_suggestions";
 import { maskTags } from "./line_ai_intake";
 import {
-  addFromLine, catchUp, chatOwner, hold, issueNamed, keepReply, note, openChatIssue, openInChat, repliedIssue, saidEnough, whatHappened,
+  addFromLine, catchUp, chatOwner, hold, issueNamed, keepReply, mayAct, note, openChatIssue, openInChat, repliedIssue, saidEnough, whatHappened,
   whatIsOpen, whenIsItReady, type CannotOpen, type Said, type Talking,
 } from "./line_talk";
 import { openedMessage } from "./line_work";
@@ -89,7 +90,7 @@ async function say(ctx: MutationCtx, talking: Talking, row: Intake, said: Said) 
 /** An operation run as the chat's Ticket owner, under the session of whoever wrote the message. */
 async function writer(ctx: MutationCtx, chat: Doc<"lineChats">, owner: Doc<"customers">, row: Intake) {
   const { person, session } = await lineSession(ctx, chat, owner, row.senderDigest);
-  return { person, session, as: { ...ctx, actor: { role: "customer" as const, customerId: owner._id }, session } };
+  return { person, session, as: { ...ctx, actor: customerActor(owner), session } };
 }
 
 async function openIssue(ctx: MutationCtx, talking: Talking, row: Intake, title: string): Promise<Result | Blocked> {
@@ -116,7 +117,7 @@ async function onIssue(
   if (!ticket || (!team && intent === "add" && ticket.status === "done")) return undefined;
   const owner = await chatOwner(ctx, chat);
   if (!owner) return "LINE_AI_ACT_NO_OWNER";
-  if (ticket.ownerCustomerId !== owner._id) return "LINE_AI_ACT_PERSON";
+  if (!mayAct(owner, ticket)) return "LINE_AI_ACT_PERSON";
   const limited = await saidEnough(ctx, chat);
   if (team) {
     // The team's words never close, confirm or ask anything: they are added, or the status is said.
@@ -159,7 +160,7 @@ async function askSame(ctx: MutationCtx, talking: Talking, row: Intake, choice: 
   if (row.quoted !== undefined && repliedIssue(await sentAbout(ctx, chat, row.quoted), row.text)?._id === ticket._id) return undefined;
   const owner = await chatOwner(ctx, chat);
   if (!owner) return "LINE_AI_ACT_NO_OWNER";
-  if (ticket.ownerCustomerId !== owner._id) return "LINE_AI_ACT_PERSON";
+  if (!mayAct(owner, ticket)) return "LINE_AI_ACT_PERSON";
   // Whether it is the same is the customer's to say, so the team's words go to a person.
   if (await teamSender(ctx, chat, row.senderDigest)) return "LINE_AI_ACT_PERSON";
   // What cannot be asked goes to a person.
@@ -190,7 +191,7 @@ async function agreementIssue(ctx: MutationCtx, talking: Talking, row: Intake, r
 async function askAgreed(ctx: MutationCtx, talking: Talking, row: Intake, ticket: Doc<"tickets">, listed: string[]): Promise<Result | Blocked | undefined> {
   const { chat, bot } = talking, owner = await chatOwner(ctx, chat);
   if (!owner) return "LINE_AI_ACT_NO_OWNER";
-  if (ticket.ownerCustomerId !== owner._id) return "LINE_AI_ACT_PERSON";
+  if (!mayAct(owner, ticket)) return "LINE_AI_ACT_PERSON";
   if (await saidEnough(ctx, chat)) return undefined;
   const points = listed.map(point => point.replace(/[\s\p{Cc}]+/gu, " ").trim()).filter(Boolean);
   const { person } = await writer(ctx, chat, owner, row);
@@ -242,7 +243,7 @@ export async function asReply(ctx: MutationCtx, talking: Talking, row: Intake): 
   const about = await sentAbout(ctx, talking.chat, row.quoted!);
   if (!about.seen.length) return undefined;
   const ticket = repliedIssue(about, row.text), owner = ticket && await chatOwner(ctx, talking.chat);
-  if (!ticket || !owner || ticket.ownerCustomerId !== owner._id) return undefined;
+  if (!ticket || !mayAct(owner, ticket)) return undefined;
   // A closed one is opened only on a yes, which is not asked for past the answer limit.
   if (ticket.status === "done" && !await teamSender(ctx, talking.chat, row.senderDigest) && await saidEnough(ctx, talking.chat)) return undefined;
   const { personId, saved } = await keepReply(ctx, talking, ticket, owner, {

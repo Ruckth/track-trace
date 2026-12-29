@@ -36,6 +36,7 @@ export function TicketCard({ item, onSelect, onMove, handle, busy = false, direc
     </div>
     {/* The title comes first; everything else shares a line with the moves. */}
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+      {item.customer && <span data-ticket-customer className="max-w-full truncate text-foreground">{item.customer.name}</span>}
       <span className="font-mono">{reference}</span>
       <TicketUpdated item={item} />
       {item.urgencyScore !== undefined && <TicketUrgency score={item.urgencyScore} />}

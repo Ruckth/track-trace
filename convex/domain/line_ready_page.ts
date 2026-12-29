@@ -2,7 +2,9 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { outsideLine } from "../../shared/ticket-pages";
+import { hasCustomer } from "../authz";
 import { customerLink } from "./line_compose";
+import { chatBelongs } from "./line_news";
 import { chatOwner } from "./line_talk";
 import { pageLink } from "./pages";
 
@@ -22,8 +24,9 @@ export async function answerPage(ctx: Pick<QueryCtx, "db">, projectId: Id<"proje
   // Taken back to the team.
   if (page.audience === "staff") return { why: "gone", title };
   if (page.audience === "customer") {
-    if (!ticket.ownerCustomerId) return { why: "closed", title };
-    if (chat && (ticket.ownerCustomerId !== chat.ownerCustomerId || !await chatOwner(ctx, chat))) return { why: "closed", title };
+    if (!hasCustomer(ticket)) return { why: "closed", title };
+    // Everybody of the customer can open it. Until the chat has one, only its person can.
+    if (chat && !(chatBelongs(chat, ticket) && (chat.businessId !== undefined || await chatOwner(ctx, chat)))) return { why: "closed", title };
     const link = customerLink(ticket, { page: page._id });
     return link ? { url: outsideLine(link), title } : { why: "gone", title };
   }

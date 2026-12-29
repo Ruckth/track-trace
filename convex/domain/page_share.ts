@@ -6,6 +6,7 @@
  */
 import { v } from "convex/values";
 import { internal } from "../_generated/api";
+import { hasCustomer } from "../authz";
 import { requireLegacyAccess } from "../pilot_access";
 import { normalizeRequestId } from "../ticket_requests";
 import { askToSend, endPageAsk, resumePageAsk, sendForPage } from "./asks";
@@ -38,9 +39,9 @@ export const sharePage = mutationOperation({
     const page = await ctx.db.get(args.pageId), body = args.message?.trim() ?? "", requestId = normalizeRequestId(args.requestId);
     if (page?.ticketId !== ticket._id || !page.template || page.state !== "published") throw new Error("PAGE_UNAVAILABLE");
     if (body.length > MAX_MESSAGE || body && (args.audience === "staff" || args.silent)) throw new Error("INVALID_INPUT");
-    if (args.audience === "customer" && !ticket.ownerCustomerId) throw new Error("PAGE_NO_CUSTOMER");
+    if (args.audience === "customer" && !hasCustomer(ticket)) throw new Error("PAGE_NO_CUSTOMER");
 
-    const ask = args.audience === "staff" || args.silent || !ticket.ownerCustomerId ? undefined : await askToSend(ctx, page);
+    const ask = args.audience === "staff" || args.silent || !hasCustomer(ticket) ? undefined : await askToSend(ctx, page);
     const sent = await messageSentBy(ctx, ticket._id, requestId);
     if (sent) {
       const asked = sent.askId && await ctx.db.get(sent.askId);
@@ -60,7 +61,7 @@ export const sharePage = mutationOperation({
     else await ctx.scheduler.runAfter(0, internal.chat_picture_actions.copyPage, { pageId: page._id });
     if (args.silent && args.withdrawnAt !== undefined) await resumePageAsk(ctx, ticket, page, args.withdrawnAt);
     // Shared by link while the Ticket had no customer: they hear of it, and are asked, once they can.
-    const told = !args.silent && ticket.ownerCustomerId !== undefined && audience !== "staff" && (page.audience === "staff" || ask?.state === "draft");
+    const told = !args.silent && hasCustomer(ticket) && audience !== "staff" && (page.audience === "staff" || ask?.state === "draft");
     if (told && ask) await sendForPage(ctx, ticket, ask, { body: body || ask.title, requestId });
     else if (told) await postTeamMessage(ctx, ticket, { body, link: { kind: "page", pageId: page._id }, requestId });
     return { page: publishedPage(ticket, { ...page, ...change }), changed: true, told, ...(told && ask ? { askId: ask._id } : {}), ...(withdrawnAt === undefined ? {} : { withdrawnAt }) };

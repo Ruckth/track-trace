@@ -9,7 +9,7 @@ export type Entry = {
   id: string; role: Side; at: number;
   /** Missing for the text the issue began with. */
   message?: TicketMessage;
-  /** Another key or LINE name on the same side has its own group. */
+  /** Who wrote it, where the side alone does not say it. Another name on the same side has its own group. */
   name?: string;
   /** On its way or not sent. It stands last, and only the rest of the same text joins it. */
   open?: boolean;
@@ -72,7 +72,7 @@ export function chatDays(entries: Entry[], progress: ChatLine[], { mine, newFrom
     group = item;
   }
   linesUntil(Infinity);
-  // What has no time of its own, such as "You said it is fixed", is the end of the story.
+  // What has no time of its own, such as "Confirmed as fixed", is the end of the story.
   for (const line of progress.slice(lines)) add(days.at(-1)?.start ?? Date.now(), { kind: "progress", id: line.id, line });
   return days;
 }

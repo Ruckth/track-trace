@@ -20,6 +20,7 @@ import {
 } from "../../shared/line-messages";
 import { parseTicketReference } from "../../shared/ticket-numbers";
 import { expectsPlainAnswer, MAX_TITLE_LENGTH, validateTicketText } from "../../shared/ticket-state";
+import { canReadTicket, customerActor, hasCustomer } from "../authz";
 import { agreementsOf, recordAgreement } from "./agreements";
 import { askQuestions, ticketAsks } from "./ask_hooks";
 import { answer, confirmFixed } from "./asks";
@@ -148,7 +149,7 @@ async function repliesToBot(ctx: MutationCtx, botId: Id<"lineBots">, event: Talk
   // Where the bot answers by itself, every reply to it is read, whoever owns the issue.
   if (await readsByItself(ctx, talking, event.timestamp)) return true;
   const owner = await chatOwner(ctx, talking.chat);
-  return !!owner && seen.some(ticket => ticket.ownerCustomerId === owner._id);
+  return !!owner && seen.some(ticket => mayAct(owner, ticket));
 }
 
 async function readsByItself(ctx: MutationCtx, talking: Talking, at: number) {
@@ -189,11 +190,15 @@ export type Said = { messages: LineMessage[]; ticketIds: Id<"tickets">[]; about?
 export const note = (ticket: Doc<"tickets">, text: string, personId?: Id<"linePeople">): Said =>
   ({ messages: [textMessage(`${issueOf(ticket).reference} ${text}`)], ticketIds: [ticket._id], personId });
 
-/** The customer the chat answers for: active, and still in the Project. */
+/** The person who stands for everybody who writes in the chat: active, still in the Project, and still of the chat's customer. */
 export async function chatOwner(ctx: Pick<QueryCtx, "db">, chat: Doc<"lineChats">) {
   const owner = chat.ownerCustomerId && await ctx.db.get(chat.ownerCustomerId);
-  return owner && owner.status === "active" && await isMember(ctx, chat.projectId, { role: "customer", customerId: owner._id }) ? owner : undefined;
+  return owner && owner.status === "active" && (chat.businessId === undefined || owner.businessId === chat.businessId) && await isMember(ctx, chat.projectId, { role: "customer", customerId: owner._id }) ? owner : undefined;
 }
+
+/** What is written or tapped in the chat goes on this Ticket: whoever stands for the chat could do it in the app. */
+export const mayAct = (owner: Doc<"customers"> | undefined, ticket: Doc<"tickets">): owner is Doc<"customers"> =>
+  !!owner && hasCustomer(ticket) && canReadTicket(customerActor(owner), ticket);
 
 type Held = Doc<"lineReopens">;
 /** Keeps words or points on the server until a tap, at most a day. The button carries only the ID. */
@@ -310,10 +315,10 @@ async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEv
   if (!ticket || !chatMaySee(chat, await chatLink(ctx, ticket._id), ticket)) return heldId ? plainly(texts.closed) : undefined;
   const say = (text: string, personId?: Id<"linePeople">) => note(ticket, text, personId);
   const owner = await chatOwner(ctx, chat);
-  if (!owner || ticket.ownerCustomerId !== owner._id) return say(texts.closed);
+  if (!mayAct(owner, ticket)) return say(texts.closed);
   const act = async () => {
     const { person, session } = await lineSession(ctx, chat, owner, event.senderDigest ?? "unknown");
-    return { person, as: { ...ctx, actor: { role: "customer" as const, customerId: owner._id }, session } };
+    return { person, as: { ...ctx, actor: customerActor(owner), session } };
   };
 
   if (tap.kind === "agree") {
@@ -386,7 +391,7 @@ export async function addFromLine(ctx: MutationCtx, ticketId: Id<"tickets">, { c
     teamMessageId = await postLineTeamMessage(ctx, ticketId, { body, requestId, authorSessionId: session._id });
     // The team has spoken in the chat, so the quiet clock starts again.
     await chatHeard(ctx, chat._id, [ticketId]);
-  } else await addWords({ ...ctx, actor: { role: "customer", customerId: owner._id }, session }, ticketId, body, requestId);
+  } else await addWords({ ...ctx, actor: customerActor(owner), session }, ticketId, body, requestId);
   return { personId: person._id, by: { sessionId: session._id, customerId: owner._id, ...(teamMessageId ? { teamMessageId } : {}) } };
 }
 
@@ -597,7 +602,7 @@ async function addFromReply(ctx: MutationCtx, talking: Talking, event: Doc<"line
     return undefined;
   }
   const owner = await chatOwner(ctx, chat);
-  if (!ticket || !owner || ticket.ownerCustomerId !== owner._id) return undefined;
+  if (!ticket || !mayAct(owner, ticket)) return undefined;
   return (await keepReply(ctx, talking, ticket, owner, {
     words, messageId: event.messageId!, senderDigest: event.senderDigest, requestId: `line:${event._id}`, answers: event,
   })).personId;

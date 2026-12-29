@@ -3,7 +3,7 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
-import type { Actor } from "./authz";
+import type { LiveActor } from "./authz";
 import { staffMutation, staffQuery } from "./functions";
 import { readableTicket } from "./domain/operations";
 import { requireUsableProject } from "./domain/projects";
@@ -60,7 +60,7 @@ export const fixes = staffQuery({
 const written = { ...project, name: v.string(), day: v.number(), note: v.optional(v.string()) };
 type Written = { projectId: Id<"projects">; name: string; day: number; note?: string };
 
-async function write(ctx: MutationCtx & { actor: Actor<Id<"customers">, Id<"staff">> }, { projectId, ...input }: Written, change: boolean) {
+async function write(ctx: MutationCtx & { actor: LiveActor }, { projectId, ...input }: Written, change: boolean) {
   await requireUsableProject(ctx, ctx.actor, projectId);
   const staffId = ctx.actor.role === "staff" && ctx.actor.staffId ? ctx.db.normalizeId("staff", ctx.actor.staffId) : null;
   return await saveVersion(ctx, { projectId, ...input, change, ...(staffId ? { staffId } : {}) });

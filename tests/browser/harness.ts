@@ -61,7 +61,7 @@ export async function fresh<T extends string | undefined>(token: T) {
 }
 for (const at of people.keys()) await renew(at);
 /** A new fixture session for one page. */
-const signIn = (who: { email: string } | { username: string }) => client().mutation(api.auth.signInLocalFixture, who);
+export const signIn = (who: { email: string } | { username: string }) => client().mutation(api.auth.signInLocalFixture, who);
 /**
  * `page check` and `pnpm speed:customer` keep a sample Project on a backend where they ran.
  * These tests count Projects, so its customer leaves it; the next run invites them again.
@@ -171,15 +171,15 @@ export async function answer(page: Page, question: string | RegExp, choice: "con
 }
 /** Customer pages pass their audience, so they are matched by the words customers read. */
 export function copy(language: Language, key: keyof typeof translations.en, values?: Record<string, string | number>, audience?: Audience) { return translate(language, key, values, audience); }
-export async function open(browser: Browser, role: "staff" | "customer", language: Language = "en", configure?: (context: BrowserContext) => Promise<void>, device: Pick<BrowserContextOptions, "hasTouch" | "isMobile" | "viewport" | "serviceWorkers" | "userAgent"> = {}, staffEmail = "owner@local.test") {
+export async function open(browser: Browser, role: "staff" | "customer", language: Language = "en", configure?: (context: BrowserContext) => Promise<void>, device: Pick<BrowserContextOptions, "hasTouch" | "isMobile" | "viewport" | "serviceWorkers" | "userAgent"> = {}, who = role === "staff" ? "owner@local.test" : "alice", project = "POS") {
   const context = await newContext(browser, { permissions: ["camera"], viewport: { width: 1280, height: 900 }, ...device });
   let uploads = 0;
   await context.route(isUpload, async route => { uploads++; await route.abort(); });
   const signedIn = role === "staff"
-    ? await signIn({ email: staffEmail })
+    ? await signIn({ email: who })
     // Password-free fixture session: the pinned component allows five password
     // verifications per minute per account, which a whole suite would exceed.
-    : await signIn({ username: "alice" });
+    : await signIn({ username: who });
   if (signedIn.status !== "complete") throw new Error(`fixture sign-in failed: ${JSON.stringify(signedIn)}`);
   const credentials = { token: signedIn.tokens.accessToken, refreshToken: signedIn.tokens.refreshToken };
   redact(credentials.token);
@@ -221,7 +221,7 @@ export async function open(browser: Browser, role: "staff" | "customer", languag
   page.setDefaultTimeout(10_000);
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
-  await page.goto(`${baseURL}/${role}?project=POS`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+  await page.goto(`${baseURL}/${role}?project=${project}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
   try {
     await page.getByRole("button", { name: copy(language, "newTicket", {}, role), exact: true }).first().click({ timeout: 30_000 });
   } catch (error) {

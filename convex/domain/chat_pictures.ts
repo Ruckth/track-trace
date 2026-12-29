@@ -9,6 +9,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { CHAT_PICTURES, chatFile, chatPicturePath } from "../../shared/chat-picture";
 import type { ChatImage } from "../../shared/line-messages";
 import { admittedLineProject } from "./line";
+import { hasCustomer } from "../authz";
 import { lineTalkEnabled, newsChat } from "./line_news";
 import { mediaFilesHost, newMediaKey } from "./media_files";
 import { createMediaJob } from "./media_jobs";
@@ -26,7 +27,7 @@ export const ticketMayShow = (ticket: Doc<"tickets">) => ticket.lifecycle === "a
 
 /** The chat that hears of this Ticket's pages. Without a customer it hears the status only. */
 export const pageChat = async (ctx: Reader, ticket: Doc<"tickets">) =>
-  ticket.ownerCustomerId !== undefined && ticketMayShow(ticket) ? await newsChat(ctx, ticket) : null;
+  hasCustomer(ticket) && ticketMayShow(ticket) ? await newsChat(ctx, ticket) : null;
 
 /** The close lines of a Ticket that carry this photo. */
 export async function closingHas(ctx: Reader, ticketId: Id<"tickets">, mediaKey: string) {

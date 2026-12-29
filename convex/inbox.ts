@@ -1,7 +1,7 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { assertCustomerActor } from "./authz";
+import { assertCustomerActor, canReadTicket } from "./authz";
 import { customerQuery, customerMutation } from "./functions";
 import { customerInboxReader, inboxMembership, setStatusInboxPreference } from "./domain/inbox";
 
@@ -56,13 +56,15 @@ export const markTicketRead = customerMutation({
   handler: async (ctx, args) => {
     const customerId = assertCustomerActor(ctx.actor);
     const ticket = await ctx.db.get(args.ticketId);
-    if (!ticket || ticket.ownerCustomerId !== customerId) return false;
+    if (!ticket || !canReadTicket(ctx.actor, ticket)) return false;
     const member = await inboxMembership(ctx, ticket.projectId, customerId);
     if (!member) return false;
-    const rows = await ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").take(200);
+    // Of this person only: a Ticket has an item for each colleague who was told.
+    const rows = await ctx.db.query("customerInbox").withIndex("by_member_ticket", q =>
+      q.eq("memberId", member._id).eq("ticketId", ticket._id).eq("readAt", undefined)).order("desc").take(200);
     let changed = false;
     for (const item of rows) {
-      if (item.memberId !== member._id || item.readAt !== undefined || args.upTo !== undefined && item._creationTime > args.upTo) continue;
+      if (args.upTo !== undefined && item._creationTime > args.upTo) continue;
       await ctx.db.patch(item._id, { readAt: Date.now() });
       changed = true;
     }

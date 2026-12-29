@@ -72,6 +72,7 @@ const INPUT_ERRORS: Record<string, { code: string; message: string }> = {
   INVALID_MEDIA_REFERENCE: { code: "INVALID_IMAGE_SOURCE", message: "An image upload did not produce a valid HTTPS reference." },
   INVALID_PROJECT_KEY: { code: "INVALID_PROJECT", message: "--project must be 2-10 letters or digits, starting with a letter." },
   PROJECT_NOT_FOUND: { code: "PROJECT_NOT_FOUND", message: "No active Project has that key." },
+  TICKET_NEEDS_CUSTOMER: { code: "TICKET_NEEDS_CUSTOMER", message: "Something was already said between the customer and staff here, so the Ticket keeps a customer. Name another one instead of none." },
   PROJECT_REQUIRED: { code: "PROJECT_REQUIRED", message: "More than one Project exists; pass --project with its key." },
   ASK_INVALID: { code: "ASK_INVALID", message: "The questions are not valid." },
   ASK_TOO_LARGE: { code: "ASK_TOO_LARGE", message: "The questions exceed the supported limits." },

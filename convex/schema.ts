@@ -21,6 +21,7 @@ import { v } from "convex/values";
 import { T3_DOCTOR_AUDIENCE, T3_TICKET_AUDIENCE } from "../shared/t3-doctor";
 import { assignment, classification, routingTables } from "./routing_schema";
 import { shopTables } from "./shop_schema";
+import { businessTables, toldVia } from "./business_schema";
 import { askTables, customerCheckValidator, latestReplyValidator, openAskValidator } from "./ask_schema";
 import { stepTables } from "./steps_schema";
 
@@ -121,6 +122,9 @@ const ticketEventAction = v.union(
   // The answer in a LINE chat to "Can you still work?". It changes nothing by itself.
   v.literal("can_work"),
   v.literal("cannot_work"),
+  // Which customer it is for. Only staff change it, and only staff read these two.
+  v.literal("customer_changed"),
+  v.literal("customer_undone"),
 );
 
 const replyEvent = v.union(v.literal("reply"), v.literal("answers"), v.literal("fixed"), v.literal("not_fixed"));
@@ -140,6 +144,9 @@ const ticketStateValidator = v.object({
   lifecycle: ticketLifecycle,
   archivedAt: v.optional(v.number()),
   tagIds: v.optional(v.array(v.id("ticketTags"))),
+  // Kept only where the customer changed, for staff.
+  businessId: v.optional(v.id("businesses")),
+  ownerCustomerId: v.optional(v.id("customers")),
   // Set on `before` only, so undoing a reopen puts the customer's check back.
   customerCheck: v.optional(customerCheckValidator),
 });
@@ -192,6 +199,7 @@ export default defineSchema({
   ...customerReportTables,
   ...lineReadyTables,
   ...askTables,
+  ...businessTables,
   ...pushTables,
   ...noteTables,
 
@@ -247,7 +255,8 @@ export default defineSchema({
     newFrom: v.optional(v.number()),
     pilotEpoch: v.optional(v.string()), preferenceGeneration: v.optional(v.number()),
   }).index("by_member", ["memberId"]).index("by_ticket", ["ticketId"])
-    .index("by_member_read", ["memberId", "readAt"]),
+    .index("by_member_read", ["memberId", "readAt"])
+    .index("by_member_ticket", ["memberId", "ticketId", "readAt"]),
   // Personal staff keys. The audience decides what a key opens.
   t3DoctorKeys: defineTable(v.union(
     v.object({ ...staffKeyFields, audience: v.literal(T3_DOCTOR_AUDIENCE), hostId: v.string(), releaseId: v.string(), combinationId: v.string() }),
@@ -329,9 +338,21 @@ export default defineSchema({
     agreed: v.optional(v.boolean()),
     // The customer's latest messages, answers and verdicts, also when nobody was alerted, for an assignment that is undone.
     customerNews: v.optional(v.array(v.object({ event: replyEvent, at: v.number() }))),
+    // The customer it belongs to: the people of that business read it (docs/identity.md).
+    // Absent: none, or not brought over yet, and then only its own person does.
+    businessId: v.optional(v.id("businesses")),
+    // Its own person: who it came from or is for. A Ticket can have a business and no person.
     ownerCustomerId: v.optional(v.id("customers")),
+    // People who wrote on it, so they hear what comes next. Absent: at most its own person did.
+    writers: v.optional(v.array(v.id("customers"))),
+    // Who sent it, once its own person is or was somebody else. Its first words are theirs.
+    senderId: v.optional(v.id("customers")),
     origin: actorRole,
     createdVia: v.optional(ticketCreatedVia),
+    // How they told us, when a colleague wrote it down for them.
+    toldVia: v.optional(toldVia),
+    // When it was last resolved. A Ticket opened again keeps it, so it counts only while the status is done.
+    doneAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -345,9 +366,16 @@ export default defineSchema({
     .index("by_owner_project_group", ["ownerCustomerId", "projectId", "lifecycle", "customerQueueGroup", "ticketNumber"])
     .index("by_owner_project", ["ownerCustomerId", "projectId", "lifecycle", "ticketNumber"])
     .index("by_owner_archived", ["ownerCustomerId", "projectId", "lifecycle", "archivedAt"])
+    .index("by_business_project_group", ["businessId", "projectId", "lifecycle", "customerQueueGroup", "ticketNumber"])
+    .index("by_business_project_lane", ["businessId", "projectId", "lifecycle", "status", "ticketNumber"])
+    .index("by_business_project", ["businessId", "projectId", "lifecycle", "ticketNumber"])
+    .index("by_business_done", ["businessId", "projectId", "lifecycle", "status", "doneAt"])
+    .index("by_business_archived", ["businessId", "projectId", "lifecycle", "archivedAt"])
+    // Finds what the backfill still has to bring over (convex/businesses.ts).
+    .index("by_owner_business", ["ownerCustomerId", "businessId"])
     .index("by_project_ticket", ["projectKey", "ticketNumber"])
     .index("by_project_lifecycle", ["projectId", "lifecycle", "ticketNumber"])
-    .searchIndex("search_pieces", { searchField: "searchPieces", filterFields: ["projectId", "ownerCustomerId", "lifecycle", "status", "assigneeStaffId"] }),
+    .searchIndex("search_pieces", { searchField: "searchPieces", filterFields: ["projectId", "ownerCustomerId", "businessId", "lifecycle", "status", "assigneeStaffId"] }),
   // The Convex Auth user (the core's opaque userId). Exactly one principal kind:
   // a pending Google identity has no workspace access until it is bound.
   users: defineTable({
@@ -383,6 +411,10 @@ export default defineSchema({
     // Normalized lowercase ASCII; the username component stores the same value.
     username: v.string(),
     displayName: v.string(),
+    // The customer this person belongs to. Absent only until the backfill reached them.
+    businessId: v.optional(v.id("businesses")),
+    // While their Tickets follow them to another customer: when that last came further.
+    movingSince: v.optional(v.number()),
     status: principalStatus,
     generation: v.number(),
     validAfter: v.number(),
@@ -397,7 +429,8 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_user", ["userId"])
-    .index("by_username", ["username"]),
+    .index("by_username", ["username"])
+    .index("by_business", ["businessId", "status"]),
   pilotRelease: defineTable({
     ticketDisposalDeadline: v.optional(v.number()),
     retention: v.optional(v.object({
@@ -465,6 +498,8 @@ export default defineSchema({
     eligibilityConfirmed: v.optional(v.literal(true)),
     // Who the Owner made the link for. Only the Owner's list shows it.
     label: v.optional(v.string()),
+    // Whose people the link adds to. Without one, whoever uses it becomes a customer of their own.
+    businessId: v.optional(v.id("businesses")),
     projectId: v.id("projects"),
     secretDigest: v.string(),
     status: invitationStatus,

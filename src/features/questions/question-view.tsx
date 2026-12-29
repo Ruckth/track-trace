@@ -28,7 +28,7 @@ function Steps({ parts }: { parts: string[] }) {
 }
 
 /** The whole example: steps or words, and code in a box that scrolls. */
-function Example({ example }: { example: AskExample }) {
+export function Example({ example }: { example: AskExample }) {
   if (example.kind === "text") {
     const parts = steps(example.text);
     return parts.length > 1 ? <Steps parts={parts} />

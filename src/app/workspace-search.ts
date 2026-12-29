@@ -14,6 +14,8 @@ export type WorkspaceSearch = {
   view?: WorkspaceView;
   filter?: typeof staffFilters[number];
   assignment?: "mine" | "unassigned";
+  /** Staff only: the customer whose Tickets a list shows. */
+  customer?: string;
   archived?: true;
   lane?: typeof workspaceStatuses[number];
   panel?: "health";
@@ -51,6 +53,7 @@ const staffSearch = {
   view: oneOf(...listViews, "focus"),
   filter: oneOf(...staffFilters),
   assignment: oneOf("mine", "unassigned"),
+  customer: id,
   archived: value => value === "true" || value === true ? true : undefined,
   lane: oneOf(...workspaceStatuses),
   panel: oneOf("health"),
@@ -90,15 +93,16 @@ export function projectWorkspaceSearch(search: WorkspaceSearch, project: string,
 }
 
 /**
- * Clear filters: the view's default status and every assignment, in one history entry.
+ * Clear filters: the view's default status, every assignment and every customer, in one history entry.
  * Search, view and lane stay; Archive is a page rather than a filter, so it stays too.
  * A status change closes the open Ticket, as choosing a status does.
  */
 export function resetWorkspaceFilters(search: WorkspaceSearch, defaultFilter: "active" | "all"): WorkspaceSearch {
   const current = search.filter ?? (search.archived ? "archive" : defaultFilter);
-  if (current === "archive" || (!search.filter && !search.assignment)) return search;
+  if (current === "archive") return search.customer ? { ...search, customer: undefined } : search;
+  if (!search.filter && !search.assignment && !search.customer) return search;
   const ticket = current === defaultFilter ? {} : { ticket: undefined, section: undefined, page: undefined, step: undefined };
-  return { ...search, ...ticket, archived: undefined, filter: undefined, assignment: undefined };
+  return { ...search, ...ticket, archived: undefined, filter: undefined, assignment: undefined, customer: undefined };
 }
 
 // Search parameters are scalars. Keep text such as "null", "007" and quoted

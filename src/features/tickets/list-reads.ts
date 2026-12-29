@@ -5,7 +5,7 @@ import { pickProject } from "@/lib/projects";
 import type { TicketAssignmentFilter } from "../../../shared/ticket-routing";
 
 /** What a staff list asks the server for. */
-export function staffListReads(view: string, filter: string, query: string, assignmentFilter?: TicketAssignmentFilter) {
+export function staffListReads(view: string, filter: string, query: string, assignmentFilter?: TicketAssignmentFilter, customer?: string) {
   const archived = filter === "archive";
   const status = workspaceStatuses.find(value => value === filter);
   // Active work spans four workflow states. Separate indexed lanes avoid
@@ -15,7 +15,7 @@ export function staffListReads(view: string, filter: string, query: string, assi
   return {
     status, useLanes, visibleStatuses, enabledLanes: useLanes ? visibleStatuses : [],
     lifecycle: archived ? "archived" as const : "active" as const,
-    showTotals: view === "board" && !query && !archived && !assignmentFilter,
+    showTotals: view === "board" && !query && !archived && !assignmentFilter && !customer,
   };
 }
 
@@ -50,8 +50,8 @@ export function firstReads(pathname: string, search: string, phone: boolean, pro
     return { projectId, ticket, ask: ticket ? address.ask : undefined, showTotals: false, lists: CUSTOMER_GROUPS.map(group => customerQueuePageArgs(projectId, group)).filter(args => args !== "skip") };
   }
   const { listView, filter } = workspaceList("staff", address, defaultStaffView(phone));
-  const { lifecycle, status, useLanes, enabledLanes, showTotals } = staffListReads(listView, filter, address.q ?? "", address.assignment);
+  const { lifecycle, status, useLanes, enabledLanes, showTotals } = staffListReads(listView, filter, address.q ?? "", address.assignment, address.customer);
   const assignmentFilter = lifecycle === "archived" ? undefined : address.assignment;
   const statuses = address.q ? [] : useLanes ? enabledLanes : [status];
-  return { projectId, ticket, ask: undefined, showTotals, lists: statuses.map(status => ({ projectId, lifecycle, status, assignmentFilter })) };
+  return { projectId, ticket, ask: undefined, showTotals, lists: statuses.map(status => ({ projectId, lifecycle, status, assignmentFilter, customer: address.customer })) };
 }

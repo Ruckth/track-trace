@@ -2,6 +2,7 @@ import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { internalJobAction, internalJobMutation } from "./functions";
 import { components, internal } from "./_generated/api";
+import { linkBusiness } from "./domain/businesses";
 import { applyTicketChange, createTicketRecord } from "./domain/tickets";
 import { requireUsableProject } from "./domain/projects";
 import { ensureFixtureCustomer, ensureFixtureStaff, fixtureAccess, LOCAL_CUSTOMERS, LOCAL_STAFF, mintFixtureSession } from "./local_identity";
@@ -38,6 +39,7 @@ export const install = internalJobMutation({
       const membership = await ctx.db.query("projectMembers").withIndex("by_project", q =>
         q.eq("projectId", project._id).eq("customerId", customer._id)).unique();
       if (!membership) await ctx.db.insert("projectMembers", { projectId: project._id, customerId: customer._id, createdAt: now });
+      if (customer.businessId) await linkBusiness(ctx, project._id, customer.businessId);
     }
     const principals = [
       { name: "staff", principal: { principal: "staff" as const, staff: staffMembers[0] } },
@@ -111,6 +113,8 @@ export const run = internalJobAction({
         for (let start = 0; start < 150; start += 25) await ctx.runMutation(internal.seed.largeBatch, { projectId: project.id, sessions: seed.sessions, start });
       }
     }
+    // A backend that was seeded before there were customers has people without one.
+    while (!(await ctx.runMutation(internal.businesses.backfill, {})).done);
     return seed;
   },
 });
@@ -137,6 +141,21 @@ export const installBrowserStaffAccounts = internalJobMutation({
     await ctx.runMutation(components.authClerk.provider._internal_dangerous_createAccount, { providerAccountId: subject, userId });
     const { tokens } = await mintFixtureSession(ctx, { principal: "pending", userId });
     return { ownerEmail, memberEmail, memberId: member._id, candidate: { email, subject, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken } };
+  },
+});
+
+/** One more person of a customer, in a Project, for the browser flow where two of them read the same Ticket. */
+export const installBrowserCustomer = internalJobMutation({
+  name: "seed:installBrowserCustomer",
+  args: { projectId: v.id("projects"), businessId: v.id("businesses"), displayName: v.string() },
+  handler: async (ctx, { projectId, businessId, displayName }) => {
+    requireLocalFixtures();
+    const username = `browser-${crypto.randomUUID().slice(0, 13)}`;
+    const { _id } = await ensureFixtureCustomer(ctx, { username, displayName });
+    await ctx.db.patch(_id, { businessId });
+    await ctx.db.insert("projectMembers", { projectId, customerId: _id, createdAt: Date.now() });
+    await linkBusiness(ctx, projectId, businessId);
+    return { username, customerId: _id };
   },
 });
 

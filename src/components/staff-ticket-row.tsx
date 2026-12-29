@@ -32,7 +32,9 @@ export function StaffTicketRow({ item, onSelect, onMove, onRestore, selected, bu
   return <TicketRow as="article" id={item._id} status={item.status} statusLabel={archived ? t("archive") : t(statusMeta(item.status).labelKey)}
     // The heading of the Archive names it for every row, and "Customer replied" says more than "Waiting".
     statusHidden={archived || (item.status === "waiting" && customerReplied(item))}
-    title={item.title} label={`${t("viewTicket", { ticket: reference })} · ${item.title}`} reference={reference} excerpt={item.excerpt}
+    title={item.title} label={`${t("viewTicket", { ticket: reference })} · ${item.title}`} reference={reference}
+    // The customer comes first on a line that is cut off at its end, so a row is no higher for it.
+    excerpt={item.customer ? <><span data-ticket-customer className="text-foreground">{item.customer.name}</span>{item.excerpt && ` · ${item.excerpt}`}</> : item.excerpt}
     trailing={item.urgencyScore !== undefined && <TicketUrgency score={item.urgencyScore} />}
     facts={<>{archived && <TicketPurgeEligibility archivedAt={item.archivedAt} blocked={"purgeBlocked" in item && item.purgeBlocked === true} />}<TicketCounts item={item} /></>}
     chips={(due || item.cameBack || item.steps?.total || customerReplied(item) || item.tags?.length) ? <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">

@@ -12,16 +12,21 @@ const statuses = (search: string, phone = false) => read("/staff", search, phone
 
 test("a staff address asks for the lists its workspace opens with", () => {
   assert.deepEqual(statuses("?project=POS"), BOARD_COLUMNS);
-  assert.deepEqual(read("/staff", "?project=POS")?.lists[0], { projectId: pos, lifecycle: "active", status: "new", assignmentFilter: undefined });
+  assert.deepEqual(read("/staff", "?project=POS")?.lists[0], { projectId: pos, lifecycle: "active", status: "new", assignmentFilter: undefined, customer: undefined });
   assert.equal(read("/staff", "?project=POS")?.showTotals, true);
   // Phones open the queue of active work; a filter or an assignment narrows it.
   assert.deepEqual(statuses("?project=POS", true), ["new", "acknowledged", "in_progress", "waiting"]);
   assert.deepEqual(statuses("?project=POS&filter=done"), ["done"]);
   assert.equal(read("/staff", "?assignment=mine")?.showTotals, false);
   assert.ok(read("/staff", "?assignment=mine")?.lists.every(list => "assignmentFilter" in list && list.assignmentFilter === "mine"));
+  // One customer's Tickets, in the Archive too. The totals count everybody's, so they wait outside.
+  assert.equal(read("/staff", "?customer=k57cafe")?.showTotals, false);
+  for (const search of ["?customer=k57cafe", "?customer=k57cafe&filter=archive"]) {
+    assert.ok(read("/staff", search)?.lists.every(list => "customer" in list && list.customer === "k57cafe"));
+  }
   // Archive and a table of everything are one list; the archive has no assignment.
-  assert.deepEqual(read("/staff", "?filter=archive&assignment=mine")?.lists, [{ projectId: pos, lifecycle: "archived", status: undefined, assignmentFilter: undefined }]);
-  assert.deepEqual(read("/staff", "?view=table&filter=all")?.lists, [{ projectId: pos, lifecycle: "active", status: undefined, assignmentFilter: undefined }]);
+  assert.deepEqual(read("/staff", "?filter=archive&assignment=mine")?.lists, [{ projectId: pos, lifecycle: "archived", status: undefined, assignmentFilter: undefined, customer: undefined }]);
+  assert.deepEqual(read("/staff", "?view=table&filter=all")?.lists, [{ projectId: pos, lifecycle: "active", status: undefined, assignmentFilter: undefined, customer: undefined }]);
   // A search has its own query, asked once its text settles.
   assert.deepEqual(read("/staff", "?q=printer")?.lists, []);
 });

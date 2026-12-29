@@ -20,9 +20,11 @@ export const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
 export const indented = (value: string) => value.split(/\r?\n/).map(line => `  ${line}`).join("\n");
 const size = (bytes: number) => bytes < 1_048_576 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1_048_576).toFixed(1)} MB`;
 
-const COLUMNS = "ref,status,version,urgency,assignee,tags,ready,updated,title";
+const COLUMNS = "ref,status,version,urgency,assignee,customer,tags,ready,updated,title";
+/** Company names often have a comma ("Co., Ltd."), and here a comma starts the next column. */
+const inColumn = (value: string) => oneLine(value.replace(/,/g, " "));
 function rowLine(row: TicketRow, now: number) {
-  return [row.ref, row.status, row.version, row.urgency ?? "", row.assignee ?? "", row.tags?.join(";") ?? "", row.ready ?? "", age(row.updatedAt, now),
+  return [row.ref, row.status, row.version, row.urgency ?? "", row.assignee ?? "", inColumn(row.customer ?? ""), row.tags?.join(";") ?? "", row.ready ?? "", age(row.updatedAt, now),
     `${row.archived ? "[archived] " : ""}${oneLine(row.title)}`].join(",");
 }
 export const table = (rows: TicketRow[], now = Date.now()) => [COLUMNS, ...rows.map(row => rowLine(row, now))].join("\n");
@@ -40,9 +42,10 @@ export function overviewText(result: Overview, deployment: string, now = Date.no
   ].join("\n");
 }
 
-export function foundText({ tickets, hasMore, after, search }: FoundTickets, now = Date.now()) {
-  if (!tickets.length) return "0 Tickets match.";
-  const count = `${tickets.length} Ticket${tickets.length === 1 ? "" : "s"}`;
+export function foundText({ tickets, hasMore, after, search, customer }: FoundTickets, now = Date.now()) {
+  const whose = customer === undefined ? "" : ` for ${oneLine(customer)}`;
+  if (!tickets.length) return `0 Tickets${whose} match.`;
+  const count = `${tickets.length} Ticket${tickets.length === 1 ? "" : "s"}${whose}`;
   const words = !search ? "" : search.matchedWords === search.words ? " with every word" : ` with ${search.matchedWords} of ${search.words} words`;
   const rest = after ? `more: --after ${after}` : hasMore ? "more match, narrow the search" : search?.weakerHidden ? "weaker matches hidden, search fewer words to see them" : "no more";
   return `${count}${words}; ${rest}\n${table(tickets, now)}`;
@@ -56,6 +59,7 @@ function detail(ticket: Ticket, descriptionChars: number) {
     ...(ticket.tags ? [`tags ${ticket.tags.join(";")}`] : []), `from ${ticket.origin}`, `created ${stamp(ticket.createdAt)}`, `updated ${stamp(ticket.updatedAt)}`,
   ];
   const lines = [facts.join(", "), `Title: ${oneLine(ticket.title)}`];
+  if (ticket.customer) lines.push(`Customer: ${oneLine(ticket.customer)}${ticket.person && ticket.person !== ticket.customer ? `, ${oneLine(ticket.person)}` : ""}${ticket.toldVia ? ` (told us by ${ticket.toldVia})` : ""}`);
   const description = ticket.description.trim();
   if (description) lines.push("Description:", indented(description.slice(0, descriptionChars)));
   if (description.length > descriptionChars) lines.push(`(${description.length - descriptionChars} more characters: get ${ticket.ref})`);
@@ -78,7 +82,7 @@ function detail(ticket: Ticket, descriptionChars: number) {
     for (const message of ticket.messages) {
       // Who wrote it in the LINE group; a colleague marked as Team is the team there too.
       const line = message.lineName === undefined ? "" : ["LINE", oneLine(message.lineName), message.lineTeam ? "Team" : ""].filter(Boolean).join(" · ");
-      const extra = [line, message.asked ? "asked for a reply" : "", message.files ? `${message.files} files` : "", message.link ?? ""].filter(Boolean).join(", ");
+      const extra = [line, message.by ? oneLine(message.by) : "", message.asked ? "asked for a reply" : "", message.files ? `${message.files} files` : "", message.link ?? ""].filter(Boolean).join(", ");
       lines.push(`  [${stamp(message.at)} ${message.role}${extra ? `, ${extra}` : ""}]`, ...(message.body ? [indented(indented(message.body))] : []));
     }
   } else if (!ticket.canReply && !ticket.archived) lines.push("No customer is linked, so this Ticket takes no replies.");
@@ -136,7 +140,7 @@ export const commandText = {
   created: (value: CreatedTicket) =>
     value.created ? `created ${value.ticket}, ${value.status}, version ${value.version}` : `${value.ticket} already existed for request ${value.requestId}; nothing was created`,
   preview: ({ ticket }: TicketPreview) =>
-    [`valid, not created: project ${ticket.project ?? "(only one)"}, ${ticket.media.length} images`, `Title: ${oneLine(ticket.title)}`, ...(ticket.description ? ["Description:", indented(ticket.description)] : [])].join("\n"),
+    [`valid, not created: project ${ticket.project ?? "(only one)"}, ${ticket.media.length} images`, `Title: ${oneLine(ticket.title)}`, ...(ticket.customer ? [`Customer: ${oneLine(ticket.customer)}`] : []), ...(ticket.description ? ["Description:", indented(ticket.description)] : [])].join("\n"),
   attached: ({ ticket }: { ticket: { ticket: string; version: number; mediaCount: number } }) => `${ticket.ticket} now has ${ticket.mediaCount} files, version ${ticket.version}`,
   pageStarted: (page: { file: string; files: string[]; help: string }) =>
     `created ${page.file}${page.files.includes("design.html") ? " and design.html" : page.files.length > 1 ? ` and ${page.files.length - 1} sample pictures` : ""}\nhelp   ${page.help}\nnext   change the file, then ./ticket page check ${page.file}`,

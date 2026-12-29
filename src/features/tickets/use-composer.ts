@@ -143,8 +143,8 @@ export function useTicketDraft(owner: DisposableTicketDraft) {
     error: state.error ? localizeError(state.error, t) : "", errorKey: state.error ? errorMessageKey(state.error) : undefined,
     setTitle: owner.setTitle, setDescription: owner.setDescription, setItems: owner.reorder,
     /** Once sent, the form's history entry goes first, so that what opens next takes its place. */
-    submit: async (topic: string) => {
-      const sent = await owner.submit({ ...adapter, topic, mediaEnabled: mediaEnabled === true, onCleanupError: error => toast.error(localizeError(error, t)) });
+    submit: async (topic: string, send: typeof adapter = adapter) => {
+      const sent = await owner.submit({ ...send, topic, mediaEnabled: mediaEnabled === true, onCleanupError: error => toast.error(localizeError(error, t)) });
       return sent && { shown: await leaveForm(history) };
     },
   };

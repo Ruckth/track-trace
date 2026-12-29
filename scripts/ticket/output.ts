@@ -34,6 +34,8 @@ export function ticketSummary(ticket: TicketDocument) {
     createdAt: ticket.createdAt,
     updatedAt: ticket.updatedAt,
     ready: ticket.plannedFor === undefined ? null : isoDay(ticket.plannedFor),
+    customer: ticket.customer?.name ?? null,
+    customerPerson: ticket.customer?.person ?? null,
     origin: ticket.origin,
     createdVia: ticket.createdVia ?? null,
     mediaCount: ticket.media.length,
@@ -80,10 +82,10 @@ export function createOutput(
   };
 }
 
-/** The Ticket a create would write, without contacting the deployment. */
+/** The Ticket a create would write. Only a customer's name is looked up in the deployment. */
 export function dryRunOutput(
   deployment: Deployment,
-  request: TicketContent & { projectKey?: string },
+  request: TicketContent & { projectKey?: string; customer?: string; toldVia?: string },
   requestId: string,
   files: Array<Pick<File, "name" | "size" | "type">> = [],
 ) {
@@ -96,6 +98,8 @@ export function dryRunOutput(
       project: request.projectKey ?? null,
       title: request.title,
       description: request.description,
+      ...(request.customer === undefined ? {} : { customer: request.customer }),
+      ...(request.toldVia === undefined ? {} : { toldVia: request.toldVia }),
       status: "new" as const,
       media: files.map(({ name, size, type }) => ({ name, size, type })),
       origin: "staff" as const,

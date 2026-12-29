@@ -4,7 +4,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import { createLine } from "./adapters/line";
-import { assertStaffActor, type Actor } from "./authz";
+import { assertStaffActor, type LiveActor } from "./authz";
 import { chatName } from "../shared/line-chat-name";
 import { lineProject } from "./domain/line";
 import { hasLegacyAccess } from "./pilot_access";
@@ -52,7 +52,7 @@ const targetOf = async (ctx: Pick<QueryCtx, "db">, projectId: Id<"projects">, ch
 };
 
 /** News for the app alone needs no LINE, so it also works where the older tools are off. Groups ask `talkingProject`. */
-async function onNotice(ctx: QueryCtx & { actor: Actor<Id<"customers">, Id<"staff">> }, noticeId: Id<"lineNotices">) {
+async function onNotice(ctx: QueryCtx & { actor: LiveActor }, noticeId: Id<"lineNotices">) {
   const current = await ctx.db.get(noticeId);
   if (!current) throw new Error("LINE_NOTICE_GONE");
   await requireUsableProject(ctx, ctx.actor, current.projectId);

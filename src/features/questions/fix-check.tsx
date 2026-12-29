@@ -7,6 +7,7 @@ import { yesNoQuestions } from "../../../shared/customer-asks";
 import { errorCode } from "../../../shared/errors";
 import type { TicketSummary } from "../../../shared/ticket-contracts";
 import { useCustomerAskActions } from "./adapters/customer-asks";
+import { useColleagueCopy } from "./colleague-copy";
 import { answersGiven, changeAnswer, forgetAnswer, onAnswersGiven, rememberAnswer, type AnswerGiven } from "./answers-given";
 
 /** The one question behind a yes/no ask has a fixed id. */
@@ -32,6 +33,7 @@ function focusAnswer(key: string) {
  */
 export function useQuickAnswers() {
   const { t } = useI18n();
+  const colleagues = useColleagueCopy();
   const actions = useCustomerAskActions();
   // Each line is busy on its own: a second answer does not wait for the first.
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
@@ -46,7 +48,11 @@ export function useQuickAnswers() {
     } catch (error) {
       const code = errorCode(error);
       if (answersGiven().some(item => item.key === key) && (code === "ASK_LOCKED" || code === "STATUS_UNDO_UNAVAILABLE")) changeAnswer(key, { locked: true });
-      else if (live()) toast.error(localizeError(error, t));
+      else if (code === "ASK_ANSWERED") {
+        // What stands there now is somebody else's.
+        forgetAnswer(key);
+        if (live()) toast.info(colleagues.answeredFirst);
+      } else if (live()) toast.error(localizeError(error, t));
     }
     setBusy(keys => new Set([...keys].filter(item => item !== key)));
     focusAnswer(key);
@@ -55,8 +61,9 @@ export function useQuickAnswers() {
   return {
     busy: (key: string) => busy.has(key),
     yesNo: (issue: Issue, ask: NonNullable<AnswerGiven["ask"]>, yes: boolean, row?: TicketSummary) => run(ask.id, async () => {
-      await actions.answer({ id: ask.id as Id<"customerAsks">, answers: [{ questionId: YES_NO_ID, choices: [yes ? "yes" : "no"] }], requestId: crypto.randomUUID() });
-      return { key: ask.id, ticketId: issue._id, ask, yes, status: issue.status, version: issue.version, row };
+      const { answeredAt, changedAt } = await actions.answer({ id: ask.id as Id<"customerAsks">, answers: [{ questionId: YES_NO_ID, choices: [yes ? "yes" : "no"] }], requestId: crypto.randomUUID(),
+        replaces: answersGiven().find(item => item.key === ask.id)?.at ?? null });
+      return { key: ask.id, ticketId: issue._id, ask, yes, status: issue.status, version: issue.version, at: changedAt ?? answeredAt, row };
     }),
     fixed: (issue: Issue, yes: boolean, row?: TicketSummary) => run(issue._id, async () => {
       const ticketId = issue._id;

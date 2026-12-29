@@ -58,7 +58,7 @@ const en = {
   restoreUnresolved: (ticket: string) => `Couldn't confirm whether ${ticket} was restored. Check your connection, then review the archive before trying again.`,
   // Detail
   changedTo: (status: string) => `Changed to “${status}”`,
-  changed: { assignment: "Assignment changed", withdrawn: "Questions withdrawn" },
+  changed: { assignment: "Assignment changed", customer: "Customer changed", withdrawn: "Questions withdrawn" },
   sendingIn: (seconds: number) => `Sending in ${seconds} s`,
   replyHeld: "Reply goes in 5 seconds.",
   dontSend: "Don’t send",
@@ -179,7 +179,7 @@ const th: typeof en = {
   restoreStillArchived: ticket => `${ticket} ยังอยู่ในคลัง ตรวจสอบก่อนลองอีกครั้ง`,
   restoreUnresolved: ticket => `ยืนยันไม่ได้ว่ากู้คืน ${ticket} สำเร็จหรือไม่ ตรวจสอบการเชื่อมต่อ แล้วดูคลังก่อนลองอีกครั้ง`,
   changedTo: status => `เปลี่ยนเป็น “${status}” แล้ว`,
-  changed: { assignment: "เปลี่ยนการมอบหมายแล้ว", withdrawn: "ยกเลิกคำถามแล้ว" },
+  changed: { assignment: "เปลี่ยนการมอบหมายแล้ว", customer: "เปลี่ยนลูกค้าแล้ว", withdrawn: "ยกเลิกคำถามแล้ว" },
   sendingIn: seconds => `ส่งใน ${seconds} วินาที`,
   replyHeld: "จะส่งคำตอบใน 5 วินาที",
   dontSend: "เลิกส่ง",

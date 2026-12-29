@@ -6,6 +6,7 @@
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { components } from "./_generated/api";
+import { createBusiness } from "./domain/businesses";
 import { admitSession } from "./domain/identity";
 import { accessTokenSessionId, actorFromAdmission, PASSWORD_MIN_CODE_POINTS } from "./identity_rules";
 
@@ -14,9 +15,9 @@ export const LOCAL_STAFF = [
   { email: "owner@local.test", name: "Local Owner", role: "owner" as const, subject: "local-fixture-owner" },
   { email: "staff@local.test", name: "Local Staff", role: "staff" as const, subject: "local-fixture-staff" },
 ];
-export const LOCAL_CUSTOMERS = [
-  { username: "alice", displayName: "Alice" },
-  { username: "bob", displayName: "Bob" },
+export const LOCAL_CUSTOMERS: { username: string; displayName: string; business?: string }[] = [
+  { username: "alice", displayName: "Alice", business: "Baan Suan Clinic" },
+  { username: "bob", displayName: "Bob", business: "Rim Nam Dental" },
 ];
 
 const FIXTURE_TTL = { accessTokenTtlSeconds: 3600, refreshInactivityTimeoutSeconds: 86_400, sessionMaxLifetimeSeconds: 86_400 };
@@ -47,8 +48,10 @@ export async function ensureFixtureCustomer(ctx: MutationCtx, input: typeof LOCA
   if (existing) return existing;
   const now = Date.now();
   const userId = await ctx.db.insert("users", { kind: "customer", createdAt: now });
+  // Without one it is somebody from before there were customers, as the tests of the old rule need.
+  const businessId = input.business === undefined ? undefined : await createBusiness(ctx, { name: input.business });
   const customerId = await ctx.db.insert("customers", {
-    userId, username: input.username, displayName: input.displayName, status: "active", generation: 1, validAfter: now, createdAt: now, updatedAt: now,
+    userId, username: input.username, displayName: input.displayName, ...(businessId ? { businessId } : {}), status: "active", generation: 1, validAfter: now, createdAt: now, updatedAt: now,
   });
   await ctx.db.patch(userId, { customerId });
   const named = await ctx.runMutation(components.authUsername.public.setUsername, { userId, username: input.username });
@@ -80,7 +83,7 @@ export async function mintFixtureSession(ctx: MutationCtx, principal:
 export async function fixtureAccess(ctx: QueryCtx | MutationCtx, authSessionId: string) {
   const session = await ctx.runQuery(components.auth.public.getSession, { sessionId: authSessionId });
   const admission = await ctx.db.query("sessionAdmissions").withIndex("by_auth_session", (q) => q.eq("authSessionId", authSessionId)).unique();
-  const actor = actorFromAdmission<Id<"staff">, Id<"customers">>({
+  const actor = actorFromAdmission<Id<"staff">, Id<"customers">, Id<"businesses">>({
     sessionUserId: session?.userId ?? null, admission,
     staff: admission?.staffId ? await ctx.db.get(admission.staffId) : null,
     customer: admission?.customerId ? await ctx.db.get(admission.customerId) : null,

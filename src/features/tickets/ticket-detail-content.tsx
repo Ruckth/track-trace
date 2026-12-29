@@ -1,4 +1,4 @@
-import { Archive, ArrowRight, CalendarDays, ChevronDown, Ellipsis, FileCode2, Flag, History, ListPlus, MessageCircleQuestion, Paperclip, Pencil, RotateCcw, StickyNote } from "lucide-react";
+import { Archive, ArrowRight, CalendarDays, ChevronDown, Ellipsis, FileCode2, Flag, History, ListPlus, MessageCircleQuestion, Paperclip, Pencil, RotateCcw, StickyNote, Users } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AgainMark } from "@/components/again-mark";
 import { AnnotationList, DescriptionWithTags } from "@/components/annotation-notes";
@@ -45,6 +45,7 @@ import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStepCopy } from "@/lib/step-copy";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { useStaffCopy } from "@/lib/staff-copy";
+import { useCustomersCopy } from "@/features/customers/customers-copy";
 import { bangkokDay, shortDay } from "../../../shared/planned-day";
 import { TicketDayEdit, type DayEditHandle } from "./ticket-day-edit";
 import { useMinute } from "@/lib/use-minute";
@@ -57,6 +58,7 @@ import { urgencyBand } from "@/lib/urgency-score";
 
 const MediaViewer = lazyWithPreload(() => import("@/components/media-viewer").then(module => module.MediaViewer));
 const TicketSteps = lazy(() => import("@/features/steps/ticket-steps").then(module => ({ default: module.TicketSteps })));
+const TicketCustomerDialog = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.TicketCustomerDialog })));
 const TicketPages = lazy(() => import("./ticket-pages").then(module => ({ default: module.TicketPages })));
 
 export function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; onViewerChange: (handle: MediaViewerHandle | null) => void }) {
@@ -78,6 +80,8 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [assigning, setAssigning] = useState(false);
+  const customers = useCustomersCopy();
+  const [choosing, setChoosing] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(initialSection === "media");
   const [mediaIndex, setMediaIndex] = useState(0);
   const firstFile = ticket.media.at(0);
@@ -217,6 +221,11 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
     className={cn("px-1.5", passed ? "text-tone-red" : "text-muted-foreground")} onClick={() => void changeEdit(edit === "day" ? null : "day")}>
     <CalendarDays aria-hidden />{day === undefined ? staffCopy.setDay : (passed ? staffCopy.wasDue : staffCopy.readyOn)(shortDay(day, language))}
   </Button>;
+  const customerName = ticket.customer ? [ticket.customer.name, ticket.customer.person].filter(Boolean).join(" · ") : customers.noCustomer;
+  const customerControl = <Button type="button" data-customer-of={ticket._id} size="sm" variant="ghost" wrap className={cn("min-w-0 px-1.5", !ticket.customer && "text-muted-foreground")} hint={customers.changeCustomer}
+    aria-label={`${customers.customer} · ${customerName}`} aria-haspopup="dialog" onClick={() => setChoosing(true)}>
+    <Users aria-hidden className="text-muted-foreground" /><span className="min-w-0 [overflow-wrap:anywhere]">{customerName}</span>
+  </Button>;
   const moveOn = () => {
     if (props.statusBusy) return;
     statusPressed.current = true;
@@ -226,6 +235,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
     <span className="me-2 inline-flex min-h-control-sm items-center gap-1.5 text-control font-medium"><Archive aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       {t("archivedOn", { date: formatDate(ticket.archivedAt ?? ticket.updatedAt) })}</span>
     <TicketStatusMark status={ticket.status} />
+    <span className="inline-flex min-w-0 items-center gap-1.5 px-1.5 text-control"><Users aria-hidden className="size-4 shrink-0 text-muted-foreground" /><span className="min-w-0 [overflow-wrap:anywhere]">{customerName}</span></span>
   </> : <>
     {/* On phones the two status controls keep their own line. */}
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5 max-sm:w-full">
@@ -240,6 +250,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
           onClick={done ? props.onNext : moveOn}>{done ? t("detailNext") : t(primary.label)}<ArrowRight aria-hidden className="max-sm:hidden" /></Button>}
       </div>}
     </div>
+    {customerControl}
     {urgencyControl}
     {dayControl}
     <TicketAssignmentButton ticket={ticket} open={assigning} onToggle={() => setAssigning(!assigning)} />
@@ -317,6 +328,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
           hint={stepCopy.addSteps} onClick={() => setPlanning(true)}><ListPlus aria-hidden />{stepCopy.steps}</Button>}
       </DisclosureRow>
     </div>
+    {choosing && <Suspense fallback={null}><TicketCustomerDialog ticket={ticket} onClose={() => setChoosing(false)} onShowCustomer={props.onShowCustomer} /></Suspense>}
     {newest && <PageAhead key={newest.pageId} ticketId={ticket._id} pageId={newest.pageId} />}
     <AlertDialog open={confirming} onOpenChange={setConfirming} title={staffCopy.archiveTitle(number)}
       description={t("archiveConfirm")} confirmLabel={t("archiveAction")}
@@ -330,10 +342,10 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
 /** Who opened the Ticket and how long ago, and whether the customer had the last word. The exact dates are in its history. */
 function TicketOpened({ ticket }: { ticket: Ticket }) {
   const { language, formatDate } = useI18n();
-  const copy = useStaffCopy();
+  const copy = useStaffCopy(), customers = useCustomersCopy();
   const now = useMinute();
   return <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"><span>
-    {copy.origin[ticket.origin]}{ticket.createdVia ? ` ${copy.via[ticket.createdVia]}` : ""}
+    {copy.origin[ticket.origin]}{ticket.createdVia ? ` ${copy.via[ticket.createdVia]}` : ""}{ticket.toldVia ? `, ${customers.how[ticket.toldVia]}` : ""}
     {" · "}<time dateTime={new Date(ticket.createdAt).toISOString()} title={formatDate(ticket.createdAt)}>{formatRelativeTime(ticket.createdAt, now, language)}</time></span>
     {/* The status can still say "Waiting for customer" when the answer is here. */}
     <TicketCustomerReply item={ticket} />

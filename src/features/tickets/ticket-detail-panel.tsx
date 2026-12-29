@@ -44,6 +44,7 @@ export type StaffDetailActions = {
   onArchive: (id: Id<"tickets">) => Promise<void>;
   /** Resolves false when the restore outcome is unconfirmed; the Ticket then stays open. */
   onRestore?: (id: Id<"tickets">) => Promise<boolean | void>;
+  onShowCustomer?: (businessId: Id<"businesses">) => void;
 };
 export type PanelProps = DetailNavigation & StaffDetailActions & {
   ticket: Ticket | null | undefined; ticketId: string | null;

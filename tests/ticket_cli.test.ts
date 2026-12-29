@@ -136,6 +136,10 @@ class FakeRemote implements TicketRemote {
     this.record("create", url, token, input);
     return { ticket: this.rows[0], created: true, requestId: input.requestId };
   }
+  async customerNamed(url: string, token: string, input: { customer: string; projectKey?: string }) {
+    this.record("customerNamed", url, token, input);
+    return "Baan Suan Clinic";
+  }
   async createUploadIntent(url: string, token: string, input: { requestId: string; files: Array<{ name: string; size: number; type: string }> }): ReturnType<TicketRemote["createUploadIntent"]> {
     validateArgs(uploadHandlers.createUploadIntent, { idempotencyKey: input.requestId, files: input.files });
     this.record("createUploadIntent", url, token, input);
@@ -535,8 +539,12 @@ test("list and get return stable Ticket JSON shapes", async () => {
   assert.equal(listed.count, 1);
   assert.deepEqual(listed.tickets[0], {
     id: "ticket-id", ticket: "TKT-0007", ticketNumber: 7, project: "TKT", title: "Printer jams", description: "On long receipts",
-    status: "new", version: 0, archived: false, createdAt: 1_000, updatedAt: 1_000, ready: null, origin: "staff", createdVia: "codex", mediaCount: 0, annotationCount: 0,
+    status: "new", version: 0, archived: false, createdAt: 1_000, updatedAt: 1_000, ready: null, customer: null, customerPerson: null, origin: "staff", createdVia: "codex", mediaCount: 0, annotationCount: 0,
   });
+  const { deps: named, remote } = fixture();
+  remote.rows = [ticket({ customer: { name: "Baan Suan Clinic", person: "Nok" } })];
+  const theirs = JSON.parse((await runTicketCli(["get", "TKT-0007"], named)).stdout).ticket;
+  assert.deepEqual([theirs.customer, theirs.customerPerson], ["Baan Suan Clinic", "Nok"]);
   const found = JSON.parse((await runTicketCli(["get", "TKT-0007"], deps)).stdout);
   assert.deepEqual(found.ticket.media, []);
   assert.deepEqual(found.ticket.annotations, []);
@@ -563,6 +571,19 @@ test("authenticated create is direct, idempotency-shaped, and keeps production e
   assert.equal(remote.calls.find((call) => call.method === "create")?.args[1], "saved-prod-token");
   assert.deepEqual(JSON.parse(created.stdout), { ok: true, id: "ticket-id", ticket: "TKT-0007", ticketNumber: 7, project: "TKT", status: "new", version: 0, created: true, deployment: "prod", requestId: "req-1" });
   assert.equal(classifyRemoteError(new Error("REQUEST_ID_CONFLICT"), "dev").exitCode, EXIT.conflict);
+});
+
+test("create names the customer as it was typed, and a dry run asks only what the name means", async () => {
+  const { deps, remote } = fixture();
+  await runTicketCli(["create", "--title", "Printer jams", "--customer", "baan suan clinic", "--via", "phone", "--request-id", "req-1"], deps);
+  assert.deepEqual(remote.calls.find(call => call.method === "create")?.args[2], { title: "Printer jams", description: "", requestId: "req-1", customer: "baan suan clinic", toldVia: "phone" });
+  const json = await runTicketCli(["create", "--json", '{"title":"Printer jams","project":"tkt","customer":"baan","via":"visit"}', "--dry-run"], deps);
+  assert.deepEqual(JSON.parse(json.stdout).ticket, { project: "TKT", title: "Printer jams", description: "", customer: "Baan Suan Clinic", toldVia: "visit", status: "new",
+    media: [], origin: "staff", createdVia: "codex", requestId: JSON.parse(json.stdout).ticket.requestId });
+  assert.deepEqual(remote.calls.at(-1), { method: "customerNamed", args: ["https://dev.example.com", "saved-dev-token", { customer: "baan", projectKey: "TKT" }] });
+  const sent = remote.calls.length;
+  assert.equal(JSON.parse((await runTicketCli(["create", "--title", "x", "--via", "letter"], deps)).stderr).code, "INVALID_VIA");
+  assert.equal(remote.calls.length, sent);
 });
 
 test("attach uploads images through a verified intent and returns the updated Ticket", async () => {

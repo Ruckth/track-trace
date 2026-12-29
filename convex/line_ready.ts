@@ -5,7 +5,7 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { Actor } from "./authz";
+import type { LiveActor } from "./authz";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { answerWording, answerWords } from "./line_ready_schema";
 import { chatName } from "../shared/line-chat-name";
@@ -37,7 +37,7 @@ async function full(ctx: Reader, projectId: Id<"projects">) {
   return on.length >= ANSWER_LIMITS.on;
 }
 
-async function answerFor(ctx: QueryCtx & { actor: Actor<Id<"customers">> }, id: Id<"lineAnswers">) {
+async function answerFor(ctx: QueryCtx & { actor: LiveActor }, id: Id<"lineAnswers">) {
   const answer = await ctx.db.get(id);
   if (!answer) throw new Error("LINE_ANSWER_GONE");
   await requireUsableProject(ctx, ctx.actor, answer.projectId);

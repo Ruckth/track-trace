@@ -8,7 +8,7 @@ import { heading, lineStatus, lineTexts, textMessage, workMessage, type LineMess
 import { issueOf } from "./line_compose";
 import { chatLink, chatMaySee } from "./line_news";
 import { lineSession } from "./line_people";
-import { chatOwner, note, type Said, type Talking } from "./line_talk";
+import { chatOwner, mayAct, note, type Said, type Talking } from "./line_talk";
 import { notifyStaffNudge } from "./staff_inbox";
 import { applyTicketChange, recordTicketEvent } from "./tickets";
 
@@ -51,7 +51,7 @@ export async function workTapped(
   // "No" ends it, and a second "Yes" says nothing. "Yes" leaves room for somebody who cannot work after all.
   if (asked.answeredAt !== undefined || (tap.works && asked.yesAt !== undefined)) return undefined;
   const texts = lineTexts[bot.locale], owner = await chatOwner(ctx, chat), now = Date.now();
-  if (!owner || ticket.ownerCustomerId !== owner._id || now >= asked.askedAt + WORK_MS) return note(ticket, texts.closed);
+  if (!mayAct(owner, ticket) || now >= asked.askedAt + WORK_MS) return note(ticket, texts.closed);
   if (ticket.status === "done") return note(ticket, texts[lineStatus(ticket.status)]);
   await ctx.db.patch(asked._id, tap.works ? { yesAt: now } : { answeredAt: now });
   const { person, session } = await lineSession(ctx, chat, owner, senderDigest ?? "unknown");

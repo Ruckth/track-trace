@@ -6,6 +6,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
+import { belongsTo, hasCustomer } from "../authz";
 import { hasLegacyAccess } from "../pilot_access";
 import { awakeAt, lineStatus } from "../../shared/line-messages";
 
@@ -34,11 +35,15 @@ export async function linkToChat(ctx: MutationCtx, ticket: Doc<"tickets">, chat:
   });
 }
 
-/** This Ticket is this chat's business: it came from here, and nobody else owns it. */
+/** Whether something with a customer on it is of the chat's own customer. */
+export const chatBelongs = (chat: Pick<Doc<"lineChats">, "businessId" | "ownerCustomerId">, doc: Pick<Doc<"tickets">, "businessId" | "ownerCustomerId">) =>
+  belongsTo({ businessId: chat.businessId, customerId: chat.ownerCustomerId }, doc);
+
+/** The chat may hear of this Ticket: it came from here, and it is no other customer's and not Restricted. */
 export function chatMaySee(chat: Doc<"lineChats">, link: Doc<"lineAiTicketLinks"> | null, ticket: Doc<"tickets"> | null): ticket is Doc<"tickets"> {
   return !!ticket && !!link && link.ticketId === ticket._id && link.chatId === chat._id && link.joinedAt === chat.joinedAt
     && ticket.projectId === chat.projectId && ticket.lifecycle === "active" && ticket.routingClassification?.restricted !== true
-    && (ticket.ownerCustomerId === undefined || ticket.ownerCustomerId === chat.ownerCustomerId);
+    && (!hasCustomer(ticket) || chatBelongs(chat, ticket));
 }
 
 /** What the chat of this Ticket reads, so whoever writes for it can write in that language. */

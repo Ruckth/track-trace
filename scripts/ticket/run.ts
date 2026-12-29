@@ -48,7 +48,7 @@ import {
   whoamiOutput,
 } from "./output";
 import { commandDiscoveryOutput, humanHelp } from "./registry";
-import type { SessionTokens, StepLink, TicketRemote } from "./remote";
+import { customerCheck, type SessionTokens, type StepLink, type TicketRemote } from "./remote";
 import type { TicketImages } from "./images";
 import { mediaTargets } from "../../shared/send-media";
 import { callWithKey, keyUnsupported, ticketKey } from "./key";
@@ -393,7 +393,11 @@ export async function executeTicketCommand(command: LiveTicketCommand, deps: Tic
       const requestId = trace.requestId = command.request.requestId ?? deps.newRequestId();
       if (command.dryRun) {
         const files = command.images.length ? await deps.images.prepare(command.images) : [];
-        return dryRunOutput(target, command.request, requestId, files);
+        const { customer: words, projectKey } = command.request;
+        // The rest is checked here. What a name means only the deployment knows.
+        const customer = words === undefined ? undefined : key ? (await callWithKey(deps, target, key, "find", customerCheck({ customer: words, projectKey }))).customer
+          : await sessions.access(target).then(access => deps.remote.customerNamed(access.url, access.token, { customer: words, projectKey }));
+        return dryRunOutput(target, { ...command.request, customer }, requestId, files);
       }
       if (key) return createOutput(target, await callWithKey(deps, target, key, "create", { ...command.request, requestId }));
       const access = await sessions.access(target);

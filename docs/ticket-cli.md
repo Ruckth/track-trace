@@ -120,10 +120,10 @@ Removing either setting closes both addresses. Rules and storage are in
 | Command | What it does |
 | --- | --- |
 | `./ticket` | Who is signed in, Project totals, open Tickets assigned to you. |
-| `find [words]` | `--status` (`open` = not resolved), `--project`, `--assignee me\|none\|<name>`, `--archived`, `--limit` (20, at most 50), `--after`. `--status`, `--project` can repeat or take commas. |
+| `find [words]` | `--status` (`open` = not resolved), `--project`, `--assignee me\|none\|<name>`, `--customer`, `--archived`, `--limit` (20, at most 50), `--after`. `--status`, `--project` can repeat or take commas. |
 | `get <TICKET...>` | Up to 10 Tickets. `--messages` (5) and `--history` (0), at most 30 each. Also says how often it came back (`again`), what it was resolved with the time before (`lastTime`), and what was [agreed in LINE](line-bots.md#what-was-agreed) (`agreement`; a `wish` point is no promise). |
-| `create` | `--title`, `--description`, `--project`, `--image`, `--dry-run`, `--request-id`. |
-| `update <TICKET...>` | `--status`, `--assignee`, `--urgency 1-100\|none`, `--ready 2027-01-14\|none` (the day it will be ready; the customer sees it), `--why` (with `--ready` when a day moves; the customer reads it), `--tag`, `--untag` (one name each; repeat for more), `--archive`, `--restore`, `--title`, `--description`, `--expected-version`, and with `--status resolved` the [lines about the fix](#lines-about-the-fix): `--problem`, `--changed`, `--todo`, and `--fixed-in <version>` for the [version that fixed it](news-and-versions.md#versions). |
+| `create` | `--title`, `--description`, `--project`, [`--customer`, `--via phone\|visit\|chat`](#whom-a-ticket-is-for), `--image`, `--dry-run`, `--request-id`. |
+| `update <TICKET...>` | `--status`, `--assignee`, [`--customer <name>\|none`](#whom-a-ticket-is-for), `--urgency 1-100\|none`, `--ready 2027-01-14\|none` (the day it will be ready; the customer sees it), `--why` (with `--ready` when a day moves; the customer reads it), `--tag`, `--untag` (one name each; repeat for more), `--archive`, `--restore`, `--title`, `--description`, `--expected-version`, and with `--status resolved` the [lines about the fix](#lines-about-the-fix): `--problem`, `--changed`, `--todo`, and `--fixed-in <version>` for the [version that fixed it](news-and-versions.md#versions). |
 | `version <PROJECT> <name>` | `--day 2026-12-30`, `--note`: adds a version of the Project. A name that exists is refused and the next is named; `--change` changes that one’s day and line. |
 | `reply <TICKET> <text>` | Message to the customer. `--ask` waits for their answer, `--status` applies in the same transaction, `--link`, `--request-id`, `--problem`, `--changed`, `--todo`. A retry with the same id changes nothing that was already done, the status included. |
 | `note <TICKET> <text>` | A [team note](#team-notes): only staff read it. `--request-id`. |
@@ -139,6 +139,36 @@ reads standard input. `list`, `status`, `archive` and `restore` still work and m
 to `find` and `update`. A server that does not have these functions yet answers
 `DEPLOYMENT_OUTDATED`. Until it is deployed, `create` works as usual and `list`,
 `get`, `update` and `status` work with `--format json`.
+
+## Whom a Ticket is for
+
+```bash
+./ticket create --project POS --title "Printer jams" --customer "Baan Suan Clinic" --via phone
+./ticket find --customer "Baan Suan Clinic" --status open
+./ticket update POS-0007 POS-0009 --customer "Rim Nam Dental"     # or none
+```
+
+The customer decides who may read the Ticket ([the rule](identity.md)), so a name is
+never guessed. It is the whole name of a customer of that Project or of one of its
+people, in capitals or not, or an id. Anything else changes nothing and answers
+`CUSTOMER_NOT_FOUND` with the near names and their ids, or `CUSTOMER_UNCLEAR` with all of
+them when more than one customer or person has that name, such as a customer called like
+somebody of another one. New customers are added in the app.
+
+- With a customer's name, the Ticket is for all its people. When only one person
+  signs in for it in that Project, it is for that person, like in the app. With a
+  person's name it is for that person, and the colleagues read it too, unless it is
+  restricted.
+- `update` with another customer closes the Ticket for the one before at once. Naming
+  the customer it already has changes nothing. A reply in the same call goes to the new
+  one. `none` works until something was said to the customer (`TICKET_NEEDS_CUSTOMER`).
+- `find` with a person's name lists everything of their customer. The first line says
+  whose Tickets these are.
+- Rows have a `customer` column, without the commas of the name, and SDK rows a
+  `customer` field. `get` adds the own person and how the customer told us (`--via`).
+  In `--format json` a Ticket has `customer` and `customerPerson`, null when there is none.
+- `create --dry-run` looks the name up and writes nothing.
+- A Ticket key names only the customers of its Project.
 
 ## Team notes
 
@@ -343,7 +373,7 @@ URL:
 ./ticket create --title "Printer jams" --description "Receipt printer jams on long receipts" --format json
 ./ticket create --project POS --title "Printer jams" --format json
 ./ticket create --title "Calendar overlap" --image ./first.png --image https://example.com/second.jpg --format json
-./ticket create --json '{"title":"Printer jams","description":"Long receipts","requestId":"req-42","project":"POS"}' --format json
+./ticket create --json '{"title":"Printer jams","description":"Long receipts","requestId":"req-42","project":"POS","customer":"Baan Suan Clinic","via":"phone"}' --format json
 ./ticket create --title "Printer jams" --dry-run --format json
 ```
 
@@ -357,8 +387,8 @@ key fails with `PROJECT_NOT_FOUND`.
 
 `--request-id` is the idempotency key. If omitted, one is generated and returned:
 
-- same request id, same normalized original title and description: the original
-  Ticket is returned with `"created":false`, even after the Ticket is edited;
+- same request id, same normalized original title, description, customer as it was
+  typed and `--via`: the original Ticket is returned with `"created":false`, even after the Ticket is edited;
 - same request id, different content or a different Project: `REQUEST_ID_CONFLICT`,
   exit 5, and no write.
 
@@ -387,7 +417,8 @@ already recorded by the intent instead of uploading or attaching them twice.
 Files go straight to the app Worker of the deployment ([media-files.md](media-files.md)), with
 a grant that Convex signed for each file. The CLI needs no storage key.
 `create --dry-run` reads or downloads each image and prints its prepared name,
-size, and type, but does not upload it or contact the deployment.
+size, and type, but does not upload it. It contacts the deployment only to look up a
+`--customer`.
 Attachment receipts use their own operation scope and compare the target Ticket
 and ordered media keys. A replay returns the committed attachment's version and
 audit reference, even if the Ticket has since changed; the CLI reads the current

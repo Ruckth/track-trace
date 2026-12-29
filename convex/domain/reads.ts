@@ -7,6 +7,8 @@ import { customerQueueGroup, ticketStatus } from "../schema";
 import { parseTicketReference } from "../../shared/ticket-numbers";
 import { chatLink, lineTalkOn } from "./line_news";
 import { queryOperation } from "./operation";
+import { openAsksFor } from "./ask_price";
+import { customerReader, replyReader } from "./businesses";
 import { parseSearch } from "../../shared/search-pieces";
 import { scanRanked, SEARCH_SCAN_BYTES } from "./ticket_search";
 import { readOnce } from "./read_once";
@@ -14,6 +16,7 @@ import { requireRoutingStaff } from "./routing_identity";
 import { legacyMediaEnabled } from "../pilot_access";
 import { requireUsableProject } from "./projects";
 import { stepSummary, type StepSummary } from "./step_summary";
+import { canReadTicket, hasCustomer, type LiveActor } from "../authz";
 import { withAddresses } from "./media_files";
 
 type PublicTag = Pick<Doc<"ticketTags">, "_id" | "name" | "color">;
@@ -54,10 +57,10 @@ type ReadRole = "staff" | "customer";
  * ask who else reads; every other Ticket is resolved without waiting for an answer.
  */
 async function lineLinked(ctx: Pick<QueryCtx, "db">, row: Doc<"tickets">, role: ReadRole) {
-  return role === "staff" && !row.ownerCustomerId && row.status !== "done" && lineTalkOn() && !!await chatLink(ctx, row._id);
+  return role === "staff" && !hasCustomer(row) && row.status !== "done" && lineTalkOn() && !!await chatLink(ctx, row._id);
 }
 
-type Reader = { actor: { role: ReadRole }; session: { _id: Id<"sessionAdmissions"> } };
+type Reader = { actor: LiveActor; session: { _id: Id<"sessionAdmissions"> } };
 
 /** The first photo of a customer's own Ticket, or its first video when there is no photo. */
 async function ticketCover({ actor, session }: Reader, row: Doc<"tickets">): Promise<{ cover?: { url: string; type: string }; photoCount?: number }> {
@@ -67,14 +70,19 @@ async function ticketCover({ actor, session }: Reader, row: Doc<"tickets">): Pro
   return { cover: { url, type }, photoCount: photos.length };
 }
 
-/** What a list row needs besides the Ticket itself. */
-async function summaryOf(ctx: QueryCtx & Reader, row: Doc<"tickets">, tags: PublicTag[]) {
-  const { role } = ctx.actor;
-  const [steps, linked, cover] = await Promise.all([stepSummary(ctx, row, role), lineLinked(ctx, row, role), ticketCover(ctx, row)]);
-  return { ...ticketSummary(row, tags, role, steps, linked), ...cover };
+/** What a list row needs besides the Ticket itself. One reader for a whole list, so a name is read once. */
+function summaryReader(ctx: QueryCtx & Reader) {
+  const { role } = ctx.actor, tagsOf = ticketTagResolver(ctx), customerOf = customerReader(ctx, true), replyOf = replyReader(ctx);
+  return async (row: Doc<"tickets">) => {
+    const [tags, steps, linked, cover, customer, reply] = await Promise.all([
+      tagsOf(row), stepSummary(ctx, row, role), lineLinked(ctx, row, role), ticketCover(ctx, row), customerOf(row), replyOf(row),
+    ]);
+    return { ...ticketSummary({ ...row, openAsks: openAsksFor(ctx.actor, row), latestReply: undefined, ...reply }, tags, role, steps, linked), ...cover, ...customer };
+  };
 }
 
-export function ticketSummary(row: Doc<"tickets">, tags: PublicTag[], role: ReadRole, steps?: StepSummary, linked?: boolean) {
+type Reply = Awaited<ReturnType<ReturnType<typeof replyReader>>>;
+export function ticketSummary(row: Omit<Doc<"tickets">, "latestReply"> & Reply, tags: PublicTag[], role: ReadRole, steps?: StepSummary, linked?: boolean) {
   if (row.lifecycle === "purging") throw new Error("TICKET_UNAVAILABLE");
   const mediaEnabled = legacyMediaEnabled();
   return {
@@ -88,7 +96,7 @@ export function ticketSummary(row: Doc<"tickets">, tags: PublicTag[], role: Read
     ...(row.customerCheck ? { customerCheck: row.customerCheck } : {}),
     ...(row.origin === "staff" ? { openedByStaff: true } : {}),
     // Resolving asks what to tell the customer, also from a list.
-    ...(role === "staff" && row.ownerCustomerId ? { hasCustomerOwner: true } : {}),
+    ...(role === "staff" && hasCustomer(row) ? { hasCustomerOwner: true } : {}),
     ...(linked ? { lineLinked: true as const } : {}),
     ...(role === "staff" && row.cameBack ? { cameBack: row.cameBack } : {}),
     ...(role === "staff" ? { urgencyScore: row.urgencyScore } : {}),
@@ -105,18 +113,18 @@ export function ticketSummary(row: Doc<"tickets">, tags: PublicTag[], role: Read
 }
 
 /** Everything about one Ticket for the person who asks. Its files open only for them. */
-export async function ticketDetail(ctx: { db: QueryCtx["db"]; actor: { role: ReadRole }; session: { _id: Id<"sessionAdmissions"> } }, row: Doc<"tickets">, tags: PublicTag[], steps?: StepSummary) {
+export async function ticketDetail(ctx: Pick<QueryCtx, "db"> & Reader, row: Doc<"tickets">, tags: PublicTag[], steps?: StepSummary) {
   if (row.lifecycle === "purging") throw new Error("TICKET_UNAVAILABLE");
   const { role } = ctx.actor, mediaEnabled = legacyMediaEnabled();
   return {
     _id: row._id, _creationTime: row._creationTime, projectId: row.projectId, projectKey: row.projectKey,
     ticketNumber: row.ticketNumber, version: row.version, title: row.title, description: row.description,
-    status: row.status, lifecycle: row.lifecycle, origin: row.origin, hasCustomerOwner: !!row.ownerCustomerId,
+    status: row.status, lifecycle: row.lifecycle, origin: row.origin, hasCustomerOwner: hasCustomer(row), ...await customerReader(ctx)(row),
     ...(await lineLinked(ctx, row, role) ? { lineLinked: true as const } : {}),
     ...(role === "staff" && row.cameBack ? { cameBack: row.cameBack } : {}),
     ...(row.agreed ? { agreed: true as const } : {}),
-    ...(row.latestReply ? { latestReply: row.latestReply } : {}),
-    ...(row.openAsks ? { openAsks: row.openAsks } : {}),
+    ...await replyReader(ctx)(row),
+    ...(row.openAsks ? { openAsks: openAsksFor(ctx.actor, row) } : {}),
     ...(row.customerCheck ? { customerCheck: row.customerCheck } : {}),
     ...(row.filesMissed ? { filesMissed: row.filesMissed } : {}),
     ...(role === "staff" && row.urgencyScore !== undefined ? { urgencyScore: row.urgencyScore } : {}),
@@ -133,7 +141,8 @@ export async function ticketDetail(ctx: { db: QueryCtx["db"]; actor: { role: Rea
 }
 
 /** One bounded row query for lanes, customer lists and staff CLI pages.
- * Equality scopes precede pagination; no post-read authorization scan.
+ * Equality scopes precede pagination. A colleague's Restricted Ticket is left out of the page that would hold it
+ * (docs/identity.md), so a customer's page can be short while there is more.
  */
 const pageTicketRows = queryOperation({
   args: {
@@ -142,6 +151,8 @@ const pageTicketRows = queryOperation({
     status: v.optional(ticketStatus),
     customerGroup: v.optional(customerQueueGroup),
     assignmentFilter: v.optional(v.union(v.literal("mine"), v.literal("unassigned"))),
+    /** Only what is for this customer. Staff choose it, and it can come from an address somebody typed. */
+    customer: v.optional(v.string()),
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
@@ -156,18 +167,31 @@ const pageTicketRows = queryOperation({
     const named = args.assignmentFilter ? await requireRoutingStaff(ctx, ctx.session) : null;
     const assignee = args.assignmentFilter === "mine" ? named?.staffId : undefined;
     if (ctx.actor.role === "customer") {
-      if (args.status !== undefined) throw new Error("INVALID_INPUT");
-      const { customerId } = ctx.actor;
+      if (args.status !== undefined || args.customer !== undefined) throw new Error("INVALID_INPUT");
+      const { actor } = ctx, { businessId, customerId } = actor;
       const { customerGroup: group } = args;
-      if (!group) {
-        return await ctx.db.query("tickets").withIndex("by_owner_project", q => q.eq("ownerCustomerId", customerId)
-          .eq("projectId", project._id).eq("lifecycle", args.lifecycle)).order("desc").paginate(opts);
-      }
-      return await ctx.db.query("tickets").withIndex("by_owner_project_group", q => q.eq("ownerCustomerId", customerId)
-        .eq("projectId", project._id).eq("lifecycle", args.lifecycle).eq("customerQueueGroup", group))
-        .order("desc").paginate(opts);
+      const tickets = ctx.db.query("tickets");
+      // Somebody the backfill has not reached has only their own.
+      const own = businessId === undefined
+        ? group ? tickets.withIndex("by_owner_project_group", q => q.eq("ownerCustomerId", customerId)
+          .eq("projectId", project._id).eq("lifecycle", args.lifecycle).eq("customerQueueGroup", group))
+          : tickets.withIndex("by_owner_project", q => q.eq("ownerCustomerId", customerId).eq("projectId", project._id).eq("lifecycle", args.lifecycle))
+        : group ? tickets.withIndex("by_business_project_group", q => q.eq("businessId", businessId)
+          .eq("projectId", project._id).eq("lifecycle", args.lifecycle).eq("customerQueueGroup", group))
+          : tickets.withIndex("by_business_project", q => q.eq("businessId", businessId).eq("projectId", project._id).eq("lifecycle", args.lifecycle));
+      const result = await own.order("desc").paginate(opts);
+      return { ...result, page: result.page.filter(row => canReadTicket(actor, row)) };
     }
     if (args.customerGroup !== undefined) throw new Error("INVALID_INPUT");
+    if (args.customer !== undefined) {
+      const { status, lifecycle, assignmentFilter } = args, tickets = ctx.db.query("tickets"), customer = ctx.db.normalizeId("businesses", args.customer);
+      if (!customer) return { page: [], isDone: true, continueCursor: "" };
+      const theirs = status === undefined
+        ? tickets.withIndex("by_business_project", q => q.eq("businessId", customer).eq("projectId", project._id).eq("lifecycle", lifecycle))
+        : tickets.withIndex("by_business_project_lane", q => q.eq("businessId", customer).eq("projectId", project._id).eq("lifecycle", lifecycle).eq("status", status));
+      // One customer has few Tickets, so whose they are is read from them. A page can be short while there is more.
+      return await (assignmentFilter ? theirs.order("desc").filter(q => q.eq(q.field("assigneeStaffId"), assignee)) : theirs.order("desc")).paginate(opts);
+    }
     const query = args.assignmentFilter
         ? args.status === undefined
           ? ctx.db.query("tickets").withIndex("by_project_assignee", q => q.eq("projectId", project._id)
@@ -185,8 +209,7 @@ export const pageTickets = {
   ...pageTicketRows,
   handler: async (ctx: Parameters<typeof pageTicketRows.handler>[0], args: Parameters<typeof pageTicketRows.handler>[1]) => {
     const result = await pageTicketRows.handler(ctx, args);
-    const resolveTags = ticketTagResolver(ctx);
-    return { ...result, page: await Promise.all(result.page.map(async row => summaryOf(ctx, row, await resolveTags(row)))) };
+    return { ...result, page: await Promise.all(result.page.map(summaryReader(ctx))) };
   },
 };
 
@@ -254,10 +277,15 @@ export const searchTickets = queryOperation({
     lifecycle: v.union(v.literal("active"), v.literal("archived")),
     status: v.optional(ticketStatus), activeOnly: v.optional(v.boolean()), search: v.string(),
     assignmentFilter: v.optional(v.union(v.literal("mine"), v.literal("unassigned"))),
+    /** Only what is for this customer. Staff choose it, and it can come from an address somebody typed. */
+    customer: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const project = await requireUsableProject(ctx, ctx.actor, args.projectId);
-    if (ctx.actor.role === "customer" && args.lifecycle !== "active") return { matches: [], hasMore: false };
+    const project = await requireUsableProject(ctx, ctx.actor, args.projectId), { actor } = ctx;
+    if (actor.role === "customer" && args.customer !== undefined) throw new Error("INVALID_INPUT");
+    if (actor.role === "customer" && args.lifecycle !== "active") return { matches: [], hasMore: false };
+    const businessId = actor.role === "customer" ? actor.businessId : args.customer === undefined ? undefined : ctx.db.normalizeId("businesses", args.customer);
+    if (businessId === null) return { matches: [], hasMore: false };
     const named = args.assignmentFilter ? await requireRoutingStaff(ctx, ctx.session) : null;
     const assignee = args.assignmentFilter === "mine" ? named?.staffId : undefined;
     const search = args.search.trim();
@@ -273,22 +301,25 @@ export const searchTickets = queryOperation({
         && (!args.activeOnly || row.status !== "done" && (ctx.actor.role === "staff" || row.status !== "waiting"))
         && (args.status === undefined || row.status === args.status)
         && (!args.assignmentFilter || row.assigneeStaffId === assignee)
-        && (ctx.actor.role === "staff" || row.ownerCustomerId === ctx.actor.customerId);
-      if (visible) return { matches: [await summaryOf(ctx, row, await resolveTicketTags(ctx, row))], hasMore: false };
+        && (args.customer === undefined || row.businessId === businessId)
+        && canReadTicket(actor, row);
+      if (visible) return { matches: [await summaryReader(ctx)(row)], hasMore: false };
     }
     const rankedLane = (status?: Doc<"tickets">["status"]) => ctx.db.query("tickets").withSearchIndex("search_pieces", q => {
       const scoped = q.search("searchPieces", parsed.terms).eq("projectId", project._id).eq("lifecycle", args.lifecycle);
-      const owned = ctx.actor.role === "customer" ? scoped.eq("ownerCustomerId", ctx.actor.customerId) : scoped;
+      // Somebody the backfill has not reached has only their own.
+      const owned = businessId !== undefined ? scoped.eq("businessId", businessId) : actor.role === "customer" ? scoped.eq("ownerCustomerId", actor.customerId) : scoped;
       const assigned = args.assignmentFilter ? owned.eq("assigneeStaffId", assignee) : owned;
       return status === undefined ? assigned : assigned.eq("status", status);
     });
     const scan = { cut: false };
-    const lanes = args.activeOnly ? ctx.actor.role === "customer" ? CUSTOMER_ACTIVE_STATUSES : OPEN_STATUSES : [args.status];
+    const lanes = args.activeOnly ? actor.role === "customer" ? CUSTOMER_ACTIVE_STATUSES : OPEN_STATUSES : [args.status];
     // A candidate shares pieces with the query; a match holds every word.
     const weaker: { row: Doc<"tickets">; contained: number }[] = [];
     const searchLane = async function* (status?: Doc<"tickets">["status"]) {
       for await (const row of scanRanked(rankedLane(status), scan, SEARCH_SCAN_BYTES / lanes.length)) {
-        const contained = parsed.count(row.searchText);
+        // A colleague's Restricted Ticket is not even counted among the ones that match less.
+        const contained = canReadTicket(actor, row) ? parsed.count(row.searchText) : 0;
         if (contained === parsed.words) yield row;
         else if (contained) weaker.push({ row, contained });
       }
@@ -299,8 +330,7 @@ export const searchTickets = queryOperation({
       const most = Math.max(0, ...weaker.map(match => match.contained));
       rows = weaker.filter(match => match.contained === most).map(match => match.row);
     }
-    const resolveTags = ticketTagResolver(ctx);
-    const matches = await Promise.all(rows.slice(0, SEARCH_LIMIT).map(async row => summaryOf(ctx, row, await resolveTags(row))));
+    const matches = await Promise.all(rows.slice(0, SEARCH_LIMIT).map(summaryReader(ctx)));
     return { matches, hasMore: rows.length > SEARCH_LIMIT || scan.cut };
   },
 });

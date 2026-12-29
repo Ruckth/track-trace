@@ -6,7 +6,7 @@
 import { v } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { actorFields, type Actor } from "../authz";
+import { actorFields, type LiveActor } from "../authz";
 import { hashTicketRequest, normalizeRequestId } from "../ticket_requests";
 import { stepKind, stepLink, stepState } from "../steps_schema";
 import { validateStepCode } from "../../shared/step-code";
@@ -25,7 +25,7 @@ type Plan = Doc<"ticketStepPlans">;
 type Part = Doc<"ticketParts">;
 type Step = Part["steps"][number];
 type Event = Omit<Doc<"ticketStepEvents">, "_id" | "_creationTime" | "ticketId" | "actorStaffId" | "createdAt">;
-type AnyActor = Actor<Id<"customers">, Id<"staff">>;
+type AnyActor = LiveActor;
 
 const HISTORY = 20;
 

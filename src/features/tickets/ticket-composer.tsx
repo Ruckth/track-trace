@@ -24,6 +24,8 @@ import type { ComposerStep, DisposableTicketDraft } from "./draft";
 import { DiscardTicketDraft } from "./discard-ticket-draft";
 import { SendingNote } from "./stalled-note";
 import { useTicketDraft } from "./use-composer";
+import { useDraftAdapter } from "./adapter";
+import { withAbout } from "@/features/customers/ticket-about";
 import type { Id } from "@convex/_generated/dataModel";
 import { DESCRIPTION_MAX_LENGTH, ticketDraftIssue, TITLE_MAX_LENGTH, topicOf } from "./composer-validation";
 
@@ -37,10 +39,12 @@ export const preloadDraftFiles = MediaUploadField.preload;
 /** Customers write what is wrong in one box, and its first line becomes the topic. Staff write both.
  * Presentation never owns files: closing, previewing, and remounting keep the
  * Project-bound draft and its retry identity in the existing draft controller. */
-export function TicketComposer({ draftOwner, active, role, late = false, beside = false, onSubmitted, onDiscard }: {
+export function TicketComposer({ draftOwner, active, role, about, late = false, beside = false, onSubmitted, onDiscard }: {
   draftOwner: DisposableTicketDraft;
   active: boolean;
   role: "staff" | "customer";
+  /** Who it is for. Only staff say that, so only their screens bring these fields. */
+  about?: (form: { draft: DisposableTicketDraft; projectId: Id<"projects">; disabled: boolean; restricted: boolean }) => ReactNode;
   /** It arrives after its window opened, so it takes the focus itself. */
   late?: boolean;
   /** It stands beside the list, not in a window of its own. */
@@ -52,6 +56,7 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
 }) {
   const { t, language } = useI18n();
   const routing = useRoutingFieldCopy();
+  const adapter = useDraftAdapter();
   const local = (en: string, th: string) => language === "th" ? th : en;
   const { owner, busy, hasContent, mediaEnabled, title, description, items, annotations, error, errorKey, progress, stage, stalled, canceled, step, retryLocked, setTitle, setDescription,
     setItems, routingClassification, annotationCounts, submit: submitDraft } = useTicketDraft(draftOwner);
@@ -130,7 +135,7 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
       return;
     }
     if (!validateDraft() || mediaEnabled === undefined) return;
-    const sent = await submitDraft(topic);
+    const sent = await submitDraft(topic, customer ? adapter : withAbout(adapter, owner));
     if (!sent) return;
     // A customer's new issue opens and says so itself, right under the words that were sent.
     if (!customer || !sent.shown) toast.success(t("ticketSubmitted"));
@@ -248,6 +253,7 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
           {descriptionCounter && <p id={`${descriptionId}-length`} className="text-xs text-muted-foreground">{local(`${description.length} of ${DESCRIPTION_MAX_LENGTH} characters`, `${description.length} จาก ${DESCRIPTION_MAX_LENGTH} ตัวอักษร`)}</p>}
         </Field>
         {guided && madeTopic}
+        {about?.({ draft: owner, projectId: owner.projectId, disabled: editsDisabled, restricted: routingClassification?.restricted === true })}
       </div>}
       {mediaEnabled !== false && (!guided || currentStep === 2) && <div id={mediaId} role="group" aria-label={t("stepMedia")} tabIndex={-1} className="space-y-2">
         {mediaEnabled ? <MediaUploadField fallback={pickerLoading} items={items} onItemsChange={setItems} onFilesAdded={owner.addFiles}

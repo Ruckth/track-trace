@@ -16,6 +16,7 @@ import { isLockedOut, planFailure, type GuardConfig } from "../login_guard";
 import { activeDeploymentProject, epochStamp, namedIdentityEpoch, requireNamedEpoch } from "../pilot_access";
 import { readPilotSettings } from "../../shared/pilot-settings";
 import { customerCredentialIsCurrent, identityRecoveryAdmission } from "../identity_recovery_access";
+import { linkBusiness, linkMemberships, ownBusiness } from "./businesses";
 import { isMember } from "./projects";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -389,16 +390,20 @@ export async function projectInvitationBySecret(ctx: Ctx, secret: string) {
   return await ctx.db.query("projectInvitations").withIndex("by_secret", (q) => q.eq("secretDigest", digest)).unique();
 }
 
-export async function createProjectInvitation(ctx: MutationCtx, projectId: Id<"projects">, createdByStaffId: Id<"staff">, name?: string) {
+export async function createProjectInvitation(ctx: MutationCtx, projectId: Id<"projects">, createdByStaffId: Id<"staff">, name?: string, businessId?: Id<"businesses">) {
   const label = Array.from(name?.trim() ?? "").slice(0, INVITE_LABEL_LIMIT).join("");
   const epoch = await namedIdentityEpoch(ctx, "invitation");
   // The pilot allowlist bounds which Projects can enroll customers.
   const project = await activeDeploymentProject(ctx, projectId);
   if (!project) throw new Error("PROJECT_NOT_FOUND");
+  if (businessId) {
+    if (!await ctx.db.get(businessId)) throw new Error("CUSTOMER_NOT_FOUND");
+    await linkBusiness(ctx, projectId, businessId);
+  }
   const secret = newInvitationSecret();
   const now = Date.now();
   const invitationId = await ctx.db.insert("projectInvitations", {
-    eligibilityConfirmed: true, ...(label ? { label } : {}), projectId, secretDigest: await secretDigest("project-invite", secret), status: "pending",
+    eligibilityConfirmed: true, ...(label ? { label } : {}), ...(businessId ? { businessId } : {}), projectId, secretDigest: await secretDigest("project-invite", secret), status: "pending",
     expiresAt: now + PROJECT_INVITE_TTL_MS, createdByStaffId, createdAt: now, updatedAt: now, ...epochStamp(epoch),
   });
   await audit(ctx, "project_invitation.created", { actorStaffId: createdByStaffId, detail: project.key });
@@ -435,11 +440,36 @@ export async function joinProjectInvitation(ctx: MutationCtx, secret: string, cu
   throw new Error(problem);
 }
 
+/**
+ * Which customer somebody belongs to once they used the link. Somebody new becomes one of its people, or a customer
+ * of their own when it names none. Somebody who has a customer keeps it: a link never moves a person, because then
+ * whoever holds it would read another customer's issues. The Owner moves people.
+ */
+async function joinBusiness(ctx: MutationCtx, invite: Doc<"projectInvitations">, personId: Id<"customers">) {
+  const person = (await ctx.db.get(personId))!;
+  const invited = invite.businessId && await ctx.db.get(invite.businessId) ? invite.businessId : undefined;
+  if (person.businessId !== undefined) {
+    if (invited && invited !== person.businessId) throw new Error("INVITE_OTHER_CUSTOMER");
+    return person.businessId;
+  }
+  // Somebody from before there were customers: the backfill brings over their issues first, and only then their customer.
+  if (await ctx.db.query("projectMembers").withIndex("by_customer", q => q.eq("customerId", personId)).first()
+    || await ctx.db.query("tickets").withIndex("by_owner_business", q => q.eq("ownerCustomerId", personId)).first()) {
+    if (invited) throw new Error("INVITE_OTHER_CUSTOMER");
+    return undefined;
+  }
+  const businessId = invited ?? await ownBusiness(ctx, person);
+  await ctx.db.patch(personId, { businessId });
+  return businessId;
+}
+
 /** Adds the Project to the customer; existing membership does not use the invite. */
 export async function redeemProjectInvitation(ctx: MutationCtx, invite: Doc<"projectInvitations">, customerId: Id<"customers">) {
   if (await isMember(ctx, invite.projectId, { role: "customer", customerId })) {
     return { status: "already_member" as const, projectId: invite.projectId };
   }
+  const businessId = await joinBusiness(ctx, invite, customerId);
+  if (businessId) await linkBusiness(ctx, invite.projectId, businessId);
   await ctx.db.insert("projectMembers", { projectId: invite.projectId, customerId, createdAt: Date.now() });
   await ctx.db.patch(invite._id, { status: "redeemed", redeemedByCustomerId: customerId, updatedAt: Date.now() });
   await audit(ctx, "project_invitation.redeemed", { customerId });

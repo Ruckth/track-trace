@@ -113,16 +113,6 @@ export function useTeamAdministration(open: boolean) {
 
 export function useProjects() { return useLastSeen(onCustomerPage("projects"), useQuery(api.projects.listProjects, {})); }
 export function useCreateProject() { return useMutation(api.projects.createProject); }
-export function useProjectMembers(projectId: Id<"projects">, open: boolean, owner: boolean) {
-  return {
-    members: useQuery(api.projects.listProjectMembers, open ? { projectId } : "skip"),
-    invitations: useQuery(api.identity.listCustomerInvitations, open && owner ? { projectId } : "skip"),
-    createInvitation: useMutation(api.identity.createCustomerInvitation),
-    revokeInvitation: useMutation(api.identity.revokeCustomerInvitation),
-    removeMember: useMutation(api.projects.removeProjectMember),
-    setAccess: useMutation(api.identity.setCustomerAccess),
-  };
-}
 
 /** For a mutation that is sent from outside a component's own hooks, as the one at sign-out is. */
 export const useBackendClient = useConvex;
