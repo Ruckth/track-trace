@@ -6,7 +6,9 @@ export const chatPictureTables = {
   chatPictures: defineTable({
     // 128 random bits; R2 keeps the copy as `chat/{name}`.
     name: v.string(),
-    ticketId: v.id("tickets"),
+    // A Ticket's picture, or else the picture of one piece of news.
+    ticketId: v.optional(v.id("tickets")),
+    noticeId: v.optional(v.id("lineNotices")),
     // Where it was taken from: one of a page's pictures, or a photo on the Ticket.
     pageId: v.optional(v.id("ticketPages")), mediaKey: v.optional(v.string()),
     order: v.number(),

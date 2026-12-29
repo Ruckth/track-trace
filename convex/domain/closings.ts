@@ -48,7 +48,7 @@ export async function lastClose(ctx: Reader, ticketId: Id<"tickets">) {
   // A close that was taken back closed nothing.
   const undone = new Set(events.flatMap(event => event.action === "status_undone" && event.sourceEventId ? [event.sourceEventId] : []));
   const close = events.find(event => event.action === "status_changed" && event.before?.status !== "done" && event.after?.status === "done" && !undone.has(event._id));
-  return close && { at: close.createdAt, lines: await closingLines(ctx, ticketId, close._id) };
+  return close && { eventId: close._id, at: close.createdAt, lines: await closingLines(ctx, ticketId, close._id) };
 }
 
 /** The lines that went with this close, when it has some. */

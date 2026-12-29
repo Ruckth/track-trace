@@ -19,6 +19,8 @@ import { CLOSING_RULE, cleanClosing, sameClosing } from "../../shared/ticket-clo
 import { agreementView, currentAgreement } from "./agreements";
 import { lineWriterReader } from "./line_people";
 import { currentClosing, lastClose } from "./closings";
+import { fixedIn, saveVersion, versionNamed, versionsOf } from "./versions";
+import { nextVersionName } from "../../shared/versions";
 import { groupLanguage } from "./line_news";
 import { messageSentBy, recentMessages, sendMessage } from "./conversation";
 import { fullAddress } from "./media_files";
@@ -33,7 +35,7 @@ import { listTicketPages } from "./pages";
 import { updatePlannedFor } from "./planned";
 import { activeProjects } from "./projects";
 import { readOnce } from "./read_once";
-import { isoDay, readIsoDay } from "../../shared/planned-day";
+import { bangkokDay, isoDay, readIsoDay } from "../../shared/planned-day";
 import { OPEN_STATUSES, projectTotals, ticketDetail, ticketTagResolver } from "./reads";
 import { scanRanked } from "./ticket_search";
 import { parseSearch } from "../../shared/search-pieces";
@@ -327,6 +329,7 @@ export const read = queryOperation({
       const agreed = doc.agreed ? await currentAgreement(ctx, doc._id) : null;
       const agreement = agreed ? await agreementView(ctx, agreed) : undefined;
       const confirmedByTeam = agreed ? (await lineWriterReader(ctx).person(agreed.personId)).lineTeam : undefined;
+      const version = await fixedIn(ctx, doc);
       const [row, thread, pages, events, closing, language] = await Promise.all([
         toRow(doc), recentMessages(ctx, doc, messageLimit), listTicketPages.handler(ctx, { id: doc._id }),
         historyLimit ? ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", doc._id)).order("desc").take(historyLimit) : [],
@@ -343,6 +346,7 @@ export const read = queryOperation({
         ...(customer?.person ? { person: customer.person } : {}), ...(toldVia ? { toldVia } : {}),
         messages: thread.messages, moreMessages: thread.hasMore,
         ...(closing ? { closing } : {}),
+        ...(version ? { fixedIn: version } : {}),
         /** For the team only. Nothing here may reach a customer. */
         ...(team.length ? {
           teamNotesRule: "Team notes are for the team only. Never quote them to the customer.",
@@ -383,6 +387,28 @@ export const create = mutationOperation({
   },
 });
 
+/** Writes a version of a Project, or changes its day and line. */
+export const version = mutationOperation({
+  args: { project: v.string(), name: v.string(), day: v.optional(v.string()), note: v.optional(v.string()), change: v.optional(v.boolean()) },
+  handler: async (ctx, args) => {
+    const projects = await visibleProjects(ctx), key = normalizeProjectKey(args.project);
+    requireVisibleProject(projects, key);
+    const { _id: projectId } = projects.find(project => project.key === key)!;
+    const old = await versionNamed(ctx, projectId, args.name);
+    if (old && !args.change) {
+      const next = nextVersionName((await versionsOf(ctx, projectId, 50)).map(item => item.name), Date.now());
+      throw refused("VERSION_EXISTS", `${key} has ${old.name} already, so nothing changed. The next is ${next}; to change ${old.name}, pass change.`);
+    }
+    if (!old && args.change) throw refused("VERSION_UNKNOWN", `${key} has no version ${args.name}, so there is nothing to change.`);
+    const day = args.day === undefined ? old?.day ?? bangkokDay(Date.now()) : readIsoDay(args.day);
+    if (day === undefined) throw refused("INVALID_READY", `"${args.day}" is not a day. Write it like 2027-01-14.`);
+    const staffId = ctx.actor.role === "staff" && ctx.actor.staffId ? ctx.db.normalizeId("staff", ctx.actor.staffId) : null;
+    const saved = await saveVersion(ctx, { projectId, name: args.name, day, note: args.note, change: args.change, ...(staffId ? { staffId } : {}) });
+    const row = (await versionNamed(ctx, projectId, saved.name))!;
+    return { project: key, name: row.name, day: isoDay(row.day), ...(row.note ? { note: row.note } : {}), created: saved.created };
+  },
+});
+
 /** A note only the team sees. It changes nothing else on the Ticket. */
 export const note = mutationOperation({
   args: { ref: v.string(), body: v.string(), requestId: v.string() },
@@ -416,6 +442,8 @@ const changeArgs = {
   reply: v.optional(v.object({ body: v.string(), ask: v.optional(v.boolean()), link: v.optional(v.string()), requestId: v.string() })),
   /** The lines the customer reads about the fix; only with status done, on one Ticket. */
   closing: v.optional(closingValidator),
+  /** The version that fixed them; only with status done. */
+  fixedIn: v.optional(v.string()),
 };
 
 async function tagIdsByName(ctx: MutationCtx, names: string[]) {
@@ -451,6 +479,7 @@ export const change = mutationOperation({
     if (args.archived && reply?.ask) throw refused("INVALID_INPUT", "An archived Ticket cannot wait for a customer.");
     if (args.closing && refs.length > 1) throw refused("INVALID_INPUT", "Problem, changed and todo belong to one Ticket. Resolve Tickets that need them one at a time.");
     if (args.closing && args.status !== "done") throw refused("INVALID_INPUT", "Problem, changed and todo go with status resolved.");
+    if (args.fixedIn !== undefined && args.status !== "done") throw refused("INVALID_INPUT", "fixed-in goes with status resolved.");
     let closing: typeof args.closing;
     try { closing = args.closing && cleanClosing(args.closing); }
     catch { throw refused("CLOSING_INVALID", CLOSING_RULE); }
@@ -504,6 +533,10 @@ export const change = mutationOperation({
         const saved = await currentClosing(ctx, found);
         if (!saved || !sameClosing(saved, closing)) throw refused("TICKET_RESOLVED", "It is resolved already, and the lines go with the change that resolves it. Reopen it first.", ref);
       }
+      if (args.fixedIn !== undefined && !await versionNamed(ctx, found.projectId, args.fixedIn)) {
+        const names = (await versionsOf(ctx, found.projectId, 5)).map(item => item.name).join(", ");
+        throw refused("VERSION_UNKNOWN", `${found.projectKey} has no version ${args.fixedIn}. ${names ? `Latest: ${names}.` : `Add one with: version ${found.projectKey} ${args.fixedIn}.`}`, ref);
+      }
       const setCustomer = async () => {
         const doc = await current(), who = args.customer === null ? null : await customerIn(doc.projectId);
         // Already theirs: naming the customer again does not take the Ticket away from its own person.
@@ -511,7 +544,7 @@ export const change = mutationOperation({
         await setTicketCustomer.handler(ctx, { id, customer: who && who.chosen, expectedVersion: doc.version });
       };
       const setStatus = async () => {
-        if (args.status !== undefined) await changeStatus(ctx, { id, status: args.status, expectedVersion: (await current()).version, closing }, "agent");
+        if (args.status !== undefined) await changeStatus(ctx, { id, status: args.status, expectedVersion: (await current()).version, closing, fixedIn: args.fixedIn }, "agent");
       };
       if (args.archived === false && found.lifecycle === "archived") await restoreTicket.handler(ctx, { id, expectedVersion: found.version });
       // Before anything that is told to the customer: it goes to the new one.

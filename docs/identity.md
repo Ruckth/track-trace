@@ -142,6 +142,7 @@ Whoever adds a place where a customer reads or hears something of a Ticket asks 
 | Creating a Ticket | A customer cannot say who it is for (`STAFF_ONLY`). A person of another customer is refused |
 | Command line, SDK, MCP and Ticket keys | Staff only. A key finds only the customers of its own Project. A name of more than one customer, their own or a person's, is unclear |
 | [Team notes](ticket-cli.md#team-notes) | Staff only, also for a colleague: no customer function can reach them, and every answer is the same with and without one. They hang on the Ticket and stay with it when it or its person goes to another customer. A note is nothing that was said, so it ends no Undo and keeps no Ticket back |
+| [News in the app](news-and-versions.md) | Has nothing of a Ticket in it. `newsIsFor` decides who it is for. What a version fixed is a staff list; a customer reads a version only on their own Ticket or monthly report |
 | Notifications on staff phones | Staff only. A Restricted Ticket shows its reference and nothing else |
 
 ### Rows from before

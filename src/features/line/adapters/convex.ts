@@ -102,6 +102,7 @@ export function useLineNoticeActions() {
     end: useAction(api.line_notices.end),
     retry: useAction(api.line_notices.retry),
     undo: useMutation(api.line_notices.undo),
+    takeBack: useMutation(api.line_notices.takeBack),
   };
 }
 export type NoticeCount = Awaited<ReturnType<ReturnType<typeof useLineNoticeActions>["count"]>>;

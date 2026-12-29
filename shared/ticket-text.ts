@@ -66,6 +66,7 @@ function detail(ticket: Ticket, descriptionChars: number) {
   const fix = ({ problem, changed, todo }: NonNullable<Ticket["closing"]>) =>
     [`  Problem: ${oneLine(problem)}`, `  Changed: ${oneLine(changed)}`, ...(todo ? [`  To do: ${oneLine(todo)}`] : [])];
   if (ticket.closing) lines.push("Resolved with (the customer reads this):", ...fix(ticket.closing));
+  if (ticket.fixedIn) lines.push(`Fixed in version ${ticket.fixedIn}`);
   if (ticket.lastTime) lines.push("Resolved with last time:", ...fix(ticket.lastTime));
   const { agreement } = ticket;
   if (agreement) lines.push(`Agreed in LINE, confirmed ${stamp(agreement.at)}${agreement.by ? ` by ${oneLine(agreement.by)}${agreement.byTeam ? " · Team" : ""}` : ""}:`,
