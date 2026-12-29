@@ -8,3 +8,4 @@ export const read = staffQuery({ name: "agent:read", ...agent.read });
 export const change = staffMutation({ name: "agent:change", ...agent.change });
 export const version = staffMutation({ name: "agent:version", ...agent.version });
 export const note = staffMutation({ name: "agent:note", ...agent.note });
+export const same = staffMutation({ name: "agent:same", ...agent.same });

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { AgainMark } from "@/components/again-mark";
+import { SameMark } from "@/features/same/same-mark";
 import type { OpenTicket } from "@/components/staff-ticket-row";
 import { TicketCustomerReply } from "@/components/ticket-customer-reply";
 import { useTicketDue } from "@/components/ticket-due";
@@ -40,7 +41,7 @@ export function TicketCard({ item, onSelect, onMove, handle, busy = false, direc
       <span className="font-mono">{reference}</span>
       <TicketUpdated item={item} />
       {item.urgencyScore !== undefined && <TicketUrgency score={item.urgencyScore} />}
-      <AgainMark times={item.cameBack} />
+      <AgainMark times={item.cameBack} /><SameMark same={item.same} />
       {due}
       <TicketStepFacts item={item} />
       <TicketCustomerReply item={item} />

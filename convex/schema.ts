@@ -7,6 +7,7 @@ import { lineNewsTables } from "./line_news_schema";
 import { lineNoticeTables } from "./line_notice_schema";
 import { versionTables } from "./version_schema";
 import { closingTables } from "./closing_schema";
+import { sameTables } from "./same_schema";
 import { chatPictureTables } from "./chat_picture_schema";
 import { lineStoryTables } from "./line_story_schema";
 import { lineNewIssueTables } from "./line_new_issue_schema";
@@ -202,6 +203,7 @@ export default defineSchema({
   ...lineNoticeTables,
   ...versionTables,
   ...closingTables,
+  ...sameTables,
   ...chatPictureTables,
   ...lineStoryTables,
   ...lineNewIssueTables,
@@ -368,6 +370,8 @@ export default defineSchema({
     toldVia: v.optional(toldVia),
     // When it was last resolved. A Ticket opened again keeps it, so it counts only while the status is done.
     doneAt: v.optional(v.number()),
+    // The problem it shares with other Tickets of its Project. Staff only.
+    sharedId: v.optional(v.id("sharedProblems")),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -390,6 +394,7 @@ export default defineSchema({
     // Finds what the backfill still has to bring over (convex/businesses.ts).
     .index("by_owner_business", ["ownerCustomerId", "businessId"])
     .index("by_project_ticket", ["projectKey", "ticketNumber"])
+    .index("by_shared", ["sharedId"])
     .index("by_project_lifecycle", ["projectId", "lifecycle", "ticketNumber"])
     .searchIndex("search_pieces", { searchField: "searchPieces", filterFields: ["projectId", "ownerCustomerId", "businessId", "lifecycle", "status", "assigneeStaffId"] }),
   // The Convex Auth user (the core's opaque userId). Exactly one principal kind:

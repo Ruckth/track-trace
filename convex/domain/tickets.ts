@@ -11,6 +11,7 @@ import { countOpen, noteContact, ticketCustomer } from "./businesses";
 import { recordClosing, removeClosing } from "./closings";
 import { recordFix, recountFixes, removeFix } from "./versions";
 import { refreshSearch } from "./ticket_search";
+import { recountShared } from "./same_count";
 import { ticketSearchFields } from "../../shared/search-pieces";
 import type { Closing, ClosingAuthor } from "../../shared/ticket-closing";
 import { askStatusHooks } from "./ask_hooks";
@@ -250,6 +251,7 @@ export async function applyTicketChange(
     if (plan.after.lifecycle === "active") await changeTotal(ctx, input.doc.projectId, plan.after.status, 1);
   }
   await countOpen(ctx, input.doc, { ...input.doc, ...input.changes });
+  if (input.doc.sharedId && (plan.before.lifecycle !== plan.after.lifecycle || changesCustomer(input.changes))) await recountShared(ctx, input.doc.sharedId);
   const eventId = await recordTicketEvent(ctx, {
     ticketId: input.doc._id,
     action: input.action,

@@ -8,6 +8,7 @@ import type { MutationCtx } from "../_generated/server";
 import { monthStart } from "../../shared/customer-report";
 import { linkBusiness, linkMemberships, ownBusiness } from "./businesses";
 import { lastClose } from "./closings";
+import { recountShared } from "./same_count";
 
 const BATCH = 40;
 
@@ -22,6 +23,7 @@ export async function backfillStep(ctx: MutationCtx) {
     // Only this month's are counted anywhere, so older ones need no reading of their history.
     const doneAt = ticket.doneAt === undefined && ticket.status === "done" && ticket.updatedAt >= month ? (await lastClose(ctx, ticket._id))?.at : undefined;
     await ctx.db.patch(ticket._id, { businessId, ...(doneAt === undefined ? {} : { doneAt }) });
+    if (ticket.sharedId) await recountShared(ctx, ticket.sharedId);
     if (ticket.lifecycle === "active" && ticket.status !== "done") open.set(ticket.projectId, (open.get(ticket.projectId) ?? 0) + 1);
   }
   for (const [projectId, count] of open) {

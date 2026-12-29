@@ -180,6 +180,11 @@ export abstract class AgentTickets {
     }
   }
 
+  /** Puts Tickets of one Project under one shared problem, which only the team sees. Repeating it changes nothing. */
+  async same(refs: string[]): Promise<AgentResult<"same">> {
+    return await this.send("same", { refs: refs.map(canonical) });
+  }
+
   /** Writes to the customer. `ask` waits for their answer; `changes` apply in the same transaction. */
   async reply(ref: string, input: string | ReplyInput, changes: Pick<UpdateInput, "status" | "closing" | "fixedIn"> = {}): Promise<ChangedTicket & { requestId: string }> {
     const { body, ask, link, requestId: given } = typeof input === "string" ? { body: input } as ReplyInput : input;

@@ -127,6 +127,7 @@ Removing either setting closes both addresses. Rules and storage are in
 | `version <PROJECT> <name>` | `--day 2026-12-30`, `--note`: adds a version of the Project. A name that exists is refused and the next is named; `--change` changes that one’s day and line. |
 | `reply <TICKET> <text>` | Message to the customer. `--ask` waits for their answer, `--status` applies in the same transaction, `--link`, `--request-id`, `--problem`, `--changed`, `--todo`. A retry with the same id changes nothing that was already done, the status included. |
 | `note <TICKET> <text>` | A [team note](#team-notes): only staff read it. `--request-id`. |
+| `same <TICKET...>` | Puts Tickets of one Project under one [shared problem](shared-problems.md), for the team only. |
 | `attach`, `page publish`, `page get`, `page share`, `page list`, `page revoke` | Images and [hosted pages](#hosted-pages). |
 | `page new`, `page names`, `page grab`, `page check` | [Template pages](page-templates.md): one content file becomes a page, with pictures taken from the app on this computer. |
 | `steps`, `ask`, `answers` | [Steps](#steps-of-a-big-ticket) and [customer questions](#customer-questions). They print compact JSON. |

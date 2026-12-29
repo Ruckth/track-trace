@@ -19,6 +19,7 @@ import { legacyMediaEnabled } from "../pilot_access";
 import { requireUsableProject } from "./projects";
 import { stepSummary, type StepSummary } from "./step_summary";
 import { canReadTicket, hasCustomer, type LiveActor } from "../authz";
+import { sameMark } from "./same";
 import { withAddresses } from "./media_files";
 
 type PublicTag = Pick<Doc<"ticketTags">, "_id" | "name" | "color">;
@@ -84,11 +85,15 @@ const isKind = (row: Pick<Doc<"tickets">, "kind">, kind: TicketKind | undefined)
 /** What a list row needs besides the Ticket itself. One reader for a whole list, so a name is read once. */
 function summaryReader(ctx: QueryCtx & Reader) {
   const { role } = ctx.actor, tagsOf = ticketTagResolver(ctx), customerOf = customerReader(ctx, true), replyOf = replyReader(ctx);
+  const sameOf = readOnce((id: Id<"sharedProblems">) => sameMark(ctx, id));
   return async (row: Doc<"tickets">) => {
-    const [tags, steps, linked, cover, customer, reply] = await Promise.all([
+    const [tags, steps, linked, cover, customer, reply, same] = await Promise.all([
       tagsOf(row), stepSummary(ctx, row, role), lineLinked(ctx, row, role), ticketCover(ctx, row), customerOf(row), replyOf(row),
+      // Only staff ever learn that Tickets share a problem.
+      role === "staff" && row.sharedId ? sameOf(row.sharedId) : null,
     ]);
-    return { ...ticketSummary({ ...row, openAsks: openAsksFor(ctx.actor, row), latestReply: undefined, ...reply }, tags, role, steps, linked), ...cover, ...customer };
+    return { ...ticketSummary({ ...row, openAsks: openAsksFor(ctx.actor, row), latestReply: undefined, ...reply }, tags, role, steps, linked), ...cover, ...customer,
+      ...(same && same.tickets > 1 ? { same: { id: same.id, ...(same.customers ? { customers: same.customers } : {}), tickets: same.tickets } } : {}) };
   };
 }
 
@@ -135,6 +140,7 @@ export async function ticketDetail(ctx: Pick<QueryCtx, "db"> & Reader, row: Doc<
     ticketNumber: row.ticketNumber, version: row.version, title: row.title, description: row.description,
     status: row.status, lifecycle: row.lifecycle, origin: row.origin, hasCustomerOwner: hasCustomer(row), ...await customerReader(ctx)(row),
     ...(await lineLinked(ctx, row, role) ? { lineLinked: true as const } : {}),
+    ...(role === "staff" && row.sharedId ? { same: await sameMark(ctx, row.sharedId) ?? undefined } : {}),
     ...(role === "staff" && row.cameBack ? { cameBack: row.cameBack } : {}),
     ...(row.agreed ? { agreed: true as const } : {}),
     ...kindFields(row, role),

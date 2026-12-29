@@ -63,8 +63,14 @@ export function wordsToCount(text: string) {
   return [...found].map(([key, word]) => ({ key, word }));
 }
 
-/** How much of one question the typed words hold, from 0 (too little to show) up. */
-function cover(typed: { english: string[]; thai: string }, question: string) {
+type Typed = { english: string[]; thai: string };
+function typedOf(text: string): Typed {
+  const words = searchWords(text);
+  return { english: words.filter(word => !thai(word) && telling(word)), thai: words.filter(thai).join(" ") };
+}
+
+/** The characters of a question that say something, and how many of them the typed words hold. */
+function heldOf(typed: Typed, question: string) {
   let total = 0, held = 0;
   for (const part of new Set(tellingWords(question))) {
     if (!thai(part)) {
@@ -79,15 +85,25 @@ function cover(typed: { english: string[]; thai: string }, question: string) {
     }
     held += found.size;
   }
-  const share = held / total;
+  return { held, share: total ? held / total : 0, total };
+}
+
+/** How much of one question the typed words hold, from 0 (too little to show) up. */
+function cover(typed: Typed, question: string) {
+  const { held, share, total } = heldOf(typed, question);
   const fits = held >= ENOUGH && share >= 0.5 || held >= 10 && share >= 1 / 3 || held === total && total >= WORD;
   return fits ? held + share : 0;
 }
 
+/** How much two short texts say the same: how much of each the other holds. 0 to 1, the smaller of the two. */
+export function alike(one: string, other: string) {
+  const a = heldOf(typedOf(one), other), b = heldOf(typedOf(other), one);
+  return { held: Math.min(a.held, b.held), share: Math.min(a.share, b.share), either: Math.max(a.share, b.share) };
+}
+
 /** The answers that fit the text, the best first. Either language of an answer may be the one that fits. */
 export function fittingAnswers<A extends Answered>(text: string, answers: readonly A[]) {
-  const words = searchWords(text);
-  const typed = { english: words.filter(word => !thai(word) && telling(word)), thai: words.filter(thai).join(" ") };
+  const typed = typedOf(text);
   return answers.map(answer => ({ answer, score: Math.max(0, ...[answer.th, answer.en].map(wording => wording ? cover(typed, wording.question) : 0)) }))
     .filter(item => item.score > 0).sort((a, b) => b.score - a.score).map(item => item.answer);
 }

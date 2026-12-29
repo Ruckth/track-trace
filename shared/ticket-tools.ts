@@ -182,6 +182,14 @@ export const OPERATIONS: readonly Operation[] = [
     },
   }),
   operation({
+    name: "same", writes: true, summary: "Put Tickets with one problem together. Staff only.",
+    fields: { tickets: TICKETS },
+    run: async (tickets, { tickets: refs }) => {
+      const { title, tickets: count, customers, added } = await tickets.same(refs as string[]);
+      return `${added ? "together" : "already together"}: ${count} Tickets, ${customers ? `${customers} customers, ` : ""}"${title}"`;
+    },
+  }),
+  operation({
     name: "reply", writes: true, summary: "Send a message to the customer on a Ticket. Only when the user asked for it.",
     fields: {
       ticket: TICKET,

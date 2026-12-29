@@ -61,6 +61,17 @@ export async function newsChat(ctx: Reader, ticket: Doc<"tickets">) {
   return chat && chat.state === "active" && chat.notify !== "off" && chatMaySee(chat, link, ticket) ? { chat, link: link! } : null;
 }
 
+/**
+ * Whether the last news about this Ticket that went out since `since` got to LINE. Reads the newest `rows` news rows
+ * and one delivery.
+ */
+export async function lineMissed(ctx: Reader, ticketId: Id<"tickets">, rows: number, since = 0) {
+  const news = await ctx.db.query("lineNews").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(rows);
+  const last = news.filter(row => row.deliveryId && row.updatedAt >= since).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  const state = last?.deliveryId && (await ctx.db.get(last.deliveryId))?.state;
+  return state === "limited" ? "limit" as const : state === "rejected" || state === "unknown" ? "failed" as const : null;
+}
+
 type News =
   | { kind: "status" }
   | { kind: "planned" }

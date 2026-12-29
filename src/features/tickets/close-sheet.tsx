@@ -80,7 +80,7 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
 }) {
   const copy = useStaffCopy(), stepCopy = useStepCopy();
   const { t } = useI18n();
-  const { ticketId, reference, unanswered, left, hasCustomer, versionOnly } = request;
+  const { ticketId, reference, unanswered, left, hasCustomer, many, versionOnly } = request;
   const [draft, setDraft] = useState(initial);
   // What is in the fields when an answer arrives, which can be later than the last render.
   const latest = useRef(initial), shown = useRef(false);
@@ -143,12 +143,12 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
     }}>
       {warnings}
       {/* Above the fields: who reads decides what to write. */}
-      <OrSay words={copy.closeUnknown}><Readers ticketId={ticketId} hasCustomer={hasCustomer} /></OrSay>
-      <Quiet><Draft ticketId={ticketId} full={LINES.every(key => draft[key].trim())} onLines={fill} /></Quiet>
+      {many ? <p className="text-sm text-muted-foreground">{many.readers}</p> : <OrSay words={copy.closeUnknown}><Readers ticketId={ticketId} hasCustomer={hasCustomer} /></OrSay>}
+      {!many && <Quiet><Draft ticketId={ticketId} full={LINES.every(key => draft[key].trim())} onLines={fill} /></Quiet>}
       <Field label={copy.closingProblem}>{field("problem", problem, changed)}</Field>
       <Field label={copy.closingChanged}>{field("changed", changed, todo)}</Field>
       <Field label={copy.closingTodo} hint={copy.closingOptional}>{field("todo", todo)}</Field>
-      <Quiet><ClosePhotos ticketId={ticketId} picked={draft.pictures ?? []} onPick={pictures => change({ pictures })} /></Quiet>
+      {!many && <Quiet><ClosePhotos ticketId={ticketId} picked={draft.pictures ?? []} onPick={pictures => change({ pictures })} /></Quiet>}
       {version}
       {/* On a phone the keyboard takes half the screen, and both ways out stay above it. */}
       <DialogFooter className="max-sm:sticky max-sm:-bottom-2 max-sm:border-t max-sm:bg-background max-sm:pb-3.5 max-sm:pt-2">

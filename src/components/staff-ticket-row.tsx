@@ -1,5 +1,6 @@
 import type { Id } from "@convex/_generated/dataModel";
 import { AgainMark } from "@/components/again-mark";
+import { SameMark } from "@/features/same/same-mark";
 import { statusMeta } from "@/components/ticket-status";
 import { customerReplied, TicketCustomerReply } from "@/components/ticket-customer-reply";
 import { useTicketDue } from "@/components/ticket-due";
@@ -37,8 +38,8 @@ export function StaffTicketRow({ item, onSelect, onMove, onRestore, selected, bu
     excerpt={item.customer ? <><span data-ticket-customer className="text-foreground">{item.customer.name}</span>{item.excerpt && ` · ${item.excerpt}`}</> : item.excerpt}
     trailing={item.urgencyScore !== undefined && <TicketUrgency score={item.urgencyScore} />}
     facts={<>{archived && <TicketPurgeEligibility archivedAt={item.archivedAt} blocked={"purgeBlocked" in item && item.purgeBlocked === true} />}<TicketCounts item={item} /></>}
-    chips={(due || item.cameBack || item.steps?.total || customerReplied(item) || item.tags?.length) ? <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
-      <AgainMark times={item.cameBack} />{due}<TicketStepFacts item={item} /><TicketCustomerReply item={item} /><TicketTagList tags={item.tags ?? []} />
+    chips={(due || item.cameBack || item.same || item.steps?.total || customerReplied(item) || item.tags?.length) ? <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
+      <AgainMark times={item.cameBack} /><SameMark same={item.same} />{due}<TicketStepFacts item={item} /><TicketCustomerReply item={item} /><TicketTagList tags={item.tags ?? []} />
     </span> : undefined}
     // The date it is kept until says when it was archived.
     time={!archived && <TicketUpdated item={item} />}
