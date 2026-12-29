@@ -80,7 +80,7 @@ export function CustomerChat({ ticket, covered, behind, reading, onSeen, finding
   useTaken(outbox, messages.results);
   const loading = thread.loading || !reading;
   const pages = useChatPages(messages);
-  const { replyTo, answer } = useSyncExternalStore(draft.subscribe, draft.getSelection);
+  const { replyTo, answer, link } = useSyncExternalStore(draft.subscribe, draft.getSelection);
   const given = useAnswersGiven().filter(answer => answer.ticketId === ticket._id);
   const notFixed = given.some(answer => !answer.ask && !answer.yes && answer.status === ticket.status);
   /** They answered in words while this chat was open. */
@@ -169,6 +169,13 @@ export function CustomerChat({ ticket, covered, behind, reading, onSeen, finding
     textarea.current?.form?.querySelector<HTMLElement>(afterCamera.current)?.focus({ preventScroll: true });
     afterCamera.current = undefined;
   }, [camera]);
+  /** As with words and chosen files, a question that comes later does not take the first photo as its answer. */
+  const addPhotos = (files: File[]) => {
+    if (!state.description.trim() && !link && !state.items.length) draft.update({ answer: thread.currentAnswer ?? (thread.needsAnswer ? undefined : null) });
+    draft.owner.addFiles(files);
+    draft.owner.setError(null);
+    draft.update({ lostFiles: undefined });
+  };
   /** The files of the reply when the camera opened. */
   const itemsBefore = useRef(0);
   useBackStep("camera", camera === "full", () => closeCamera(state.items.length > itemsBefore.current));
@@ -176,7 +183,7 @@ export function CustomerChat({ ticket, covered, behind, reading, onSeen, finding
   return <>
     {camera && writable && <ChatCamera ticket={ticket} onTheWay={onTheWay} items={state.items} request={request} resting={typing || covered || behind || photoOpen} textarea={textarea}
       small={camera === "small"} onSmall={small => setCamera(small ? "small" : "full")}
-      onAdd={files => { draft.owner.addFiles(files); draft.owner.setError(null); draft.update({ lostFiles: undefined }); }}
+      onAdd={addPhotos}
       onRemove={draft.owner.remove} onClose={closeCamera} fallback={null} />}
     <div hidden={large} className={large ? undefined : "flex min-h-0 flex-1 flex-col"}>
       {loading ? <div className="flex-1 px-3 pt-3"><Loading rows={3} /></div> : <ChatScroll ref={scroll} ticketId={ticket._id} mine="customer" newFrom={reading.newFrom} shown={!large} onEnd={setAtEnd} entries={thread.entries} asked={thread.asked} messages={messages} pages={pages}>
