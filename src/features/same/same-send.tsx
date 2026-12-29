@@ -88,11 +88,12 @@ export function SameCompose({ view, kind, onClose }: { view: SharedView; kind: F
       what = { kind, ...(answer.closing ? { closing: answer.closing } : {}), ...(answer.fixedIn ? { fixedIn: answer.fixedIn } : {}) };
     }
     setBusy(true);
+    const args: Parameters<typeof send>[0] = {
+      sharedId: view.id, what, requestId: requestId.current, ...(view.send ? { after: view.send.id } : {}),
+      tickets: picked.map(ticket => ({ id: ticket.id, ...(ticket.restricted ? { restricted: true } : {}) })),
+    };
     try {
-      await send({
-        sharedId: view.id, what, requestId: requestId.current, ...(view.send ? { after: view.send.id } : {}),
-        tickets: picked.map(ticket => ({ id: ticket.id, ...(ticket.restricted ? { restricted: true } : {}) })),
-      });
+      await send(args);
       sheet.resolved(view.id);
       onClose();
     } catch (failure) { setError(copy.say(failure)); setBusy(false); }

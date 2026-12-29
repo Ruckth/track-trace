@@ -32,11 +32,12 @@ export function SamePicker({ ticketId, sharedId, onDone }: {
   async function choose(offer: SameOffer) {
     setBusy(true);
     setError("");
+    // Into a shared problem, what was chosen joins it; from a Ticket, the Ticket joins what was chosen.
+    const args: Parameters<typeof join>[0] = !sharedId
+      ? { ticketId, with: offer.kind === "shared" ? { sharedId: offer.sharedId } : { ticketId: offer.ticketId } }
+      : { ticketId: offer.kind === "ticket" ? offer.ticketId : ticketId, with: { sharedId } };
     try {
-      // Into a shared problem, what was chosen joins it; from a Ticket, the Ticket joins what was chosen.
-      const done = !sharedId
-        ? await join({ ticketId, with: offer.kind === "shared" ? { sharedId: offer.sharedId } : { ticketId: offer.ticketId } })
-        : await join({ ticketId: offer.kind === "ticket" ? offer.ticketId : ticketId, with: { sharedId } });
+      const done = await join(args);
       if (done.added.length) toast.success(copy.put, { action: { label: copy.undo, onClick: () => { void leave({ ticketIds: done.added }).catch(failure => toast.error(copy.say(failure))); } } });
       onDone(done.sharedId);
     } catch (failure) { setError(copy.say(failure)); }
