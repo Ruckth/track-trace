@@ -1,3 +1,4 @@
+import type { ConvexReactClient } from "convex/react";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
@@ -20,3 +21,7 @@ export function useStaffUnread(projectId: Id<"projects">) {
 export function useStaffMarkTicketRead() {
   return useMutation(api.staff_inbox.markTicketRead);
 }
+
+/** Tells the server which browser this sign-in is in. */
+export const usePushRenew = () => useMutation(api.push.renew);
+export const removePushDevice = (client: ConvexReactClient, endpoint: string) => client.mutation(api.push.removeThis, { endpoint });

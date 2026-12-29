@@ -14,6 +14,7 @@ import { customerReportTables } from "./customer_report_schema";
 import { lineReadyTables } from "./line_ready_schema";
 
 import { defineSchema, defineTable } from "convex/server";
+import { pushTables } from "./push_schema";
 import { v } from "convex/values";
 import { T3_DOCTOR_AUDIENCE, T3_TICKET_AUDIENCE } from "../shared/t3-doctor";
 import { assignment, classification, routingTables } from "./routing_schema";
@@ -121,7 +122,8 @@ const ticketEventAction = v.union(
 );
 
 const replyEvent = v.union(v.literal("reply"), v.literal("answers"), v.literal("fixed"), v.literal("not_fixed"));
-export const nudgeKind = v.union(v.literal("due_tomorrow"), v.literal("due_today"), v.literal("quiet"), v.literal("asked_when"), v.literal("news_late"), v.literal("line_waiting"), v.literal("cannot_work"), v.literal("reports_ready"), v.literal("line_question"));
+export const nudgeKind = v.union(v.literal("due_tomorrow"), v.literal("due_today"), v.literal("quiet"), v.literal("asked_when"), v.literal("news_late"), v.literal("line_waiting"), v.literal("cannot_work"), v.literal("reports_ready"), v.literal("line_question"),
+  v.literal("untaken"), v.literal("untaken_owner"));
 
 const ticketStateValidator = v.object({
   title: v.string(),
@@ -187,6 +189,7 @@ export default defineSchema({
   ...customerReportTables,
   ...lineReadyTables,
   ...askTables,
+  ...pushTables,
 
   projectIntakeStaff: defineTable({
     projectId: v.id("projects"), staffId: v.string(),
@@ -222,7 +225,9 @@ export default defineSchema({
     pilotEpoch: v.optional(v.string()), preferenceGeneration: v.number(),
   }).index("by_recipient", ["projectId", "staffId"]).index("by_ticket", ["ticketId"])
     .index("by_recipient_read", ["projectId", "staffId", "readAt"]).index("by_notice", ["noticeId"])
-    .index("by_report", ["projectId", "reportMonth"]).index("by_question", ["questionId"]),
+    .index("by_report", ["projectId", "reportMonth"]).index("by_question", ["questionId"])
+    // For the morning push of what came in the night.
+    .index("by_staff_read", ["staffId", "readAt"]),
   customerInbox: defineTable({
     customerId: v.id("customers"), memberId: v.id("projectMembers"),
     projectId: v.id("projects"), ticketId: v.id("tickets"),
@@ -285,7 +290,9 @@ export default defineSchema({
     // The day it will be ready: the start of one day in Bangkok (shared/planned-day.ts).
     plannedFor: v.optional(v.number()),
     // Reminders about that day already sent, so none is sent twice. Each holds the day it was sent for.
-    nudged: v.optional(v.object({ before: v.optional(v.number()), on: v.optional(v.number()), asked: v.optional(v.number()) })),
+    nudged: v.optional(v.object({ before: v.optional(v.number()), on: v.optional(v.number()), asked: v.optional(v.number()),
+      // When the team, and then the Owners, heard that nobody had taken it.
+      untaken: v.optional(v.number()), untakenOwners: v.optional(v.number()) })),
     assignment: v.optional(assignment),
     assigneeStaffId: v.optional(v.string()),
     // The assignment event that began the current assignee's interval.
@@ -323,6 +330,7 @@ export default defineSchema({
   })
     .index("by_lifecycle_archive", ["lifecycle", "purgeBlocked", "archivedAt"])
     .index("by_planned", ["lifecycle", "plannedFor"])
+    .index("by_untaken", ["lifecycle", "status", "assigneeStaffId", "createdAt"])
     .index("by_project_assignee_lane", ["projectId", "lifecycle", "assigneeStaffId", "status", "ticketNumber"])
     .index("by_project_assignee", ["projectId", "lifecycle", "assigneeStaffId", "ticketNumber"])
     .index("by_project_number", ["projectId", "ticketNumber"])
