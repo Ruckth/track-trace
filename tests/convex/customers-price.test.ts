@@ -2,6 +2,7 @@
 import { expect, test } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import type { AskExample } from "../../shared/customer-asks";
 import { planWithPrice, readersFixture, setupReaders } from "./customers-readers-fixture";
 
 setupReaders();
@@ -11,10 +12,10 @@ const YES = [{ questionId: "q1", choices: ["yes"] }], NO = [{ questionId: "q1", 
 async function fixture() {
   const f = await readersFixture(), { t, owner } = f;
   let sequence = 0;
-  const ask = async (ticketId: Id<"tickets">, prompt: string, options: string[], title = "") => {
+  const ask = async (ticketId: Id<"tickets">, prompt: string, options: string[], title = "", example?: AskExample) => {
     f.tick();
     const { id, revision } = await t.mutation(api.asks.saveDraft, { token: owner, ticketId, title, requestId: `money-${++sequence}`,
-      questions: [{ id: "q1", prompt, answer: "one", required: true, options: options.map((label, index) => ({ id: `o${index}`, label })) }] });
+      questions: [{ id: "q1", prompt, answer: "one", required: true, options: options.map((label, index) => ({ id: `o${index}`, label, ...(index === 1 && example ? { example } : {}) })) }] });
     await t.mutation(api.asks.send, { token: owner, id, expectedRevision: revision });
     return id;
   };
@@ -50,6 +51,19 @@ test("an amount in any question makes it the own person's, whatever they would a
   expect(await f.get(som, plain)).not.toHaveProperty("priceBy");
   expect((await f.listed(som, id))!.at(-1)).toBe("yesno");
   await f.answer(som.token, plain, YES);
+});
+
+test("an amount in the words of an example counts, also under a piece of code, and one in the code does not", async () => {
+  const f = await fixture(), { nok, som } = f, id = await f.create(nok.token), second = [{ questionId: "q1", choices: ["o1"] }];
+  for (const example of [{ kind: "text", text: "4,500 baht a month" }, { kind: "code", body: "PLAN B", text: "4,500 baht a month" }] as const) {
+    const askId = await f.ask(id, "Which plan?", ["Plan A", "Plan B"], "", example);
+    expect(await f.get(som, askId), example.kind).toMatchObject({ priceBy: "nok", ownOnly: true });
+    await expect(f.answer(som.token, askId, second), example.kind).rejects.toThrow("PRICE_OWN_PERSON");
+  }
+  // What a receipt looks like is no price to agree to.
+  const receipt = await f.ask(id, "Which receipt?", ["Short", "Long"], "", { kind: "code", body: "Rice    45 baht", text: "With every line" });
+  expect(await f.get(som, receipt)).not.toHaveProperty("priceBy");
+  await f.answer(som.token, receipt, second);
 });
 
 test("on a page with a price whose question has another name, every answer is the own person's", async () => {

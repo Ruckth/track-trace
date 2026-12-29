@@ -28,7 +28,7 @@ const hasArrived = ({ sent }: Outgoing, shown: TicketMessage[]) => {
  * What the chat shows, in order. It stands outside the hook so that the compiler keeps the result
  * while somebody types: built inside, every letter made new lists and drew every message again.
  */
-function threadOf({ ticket, role, words, other, results, complete, outgoing, progress, newFrom }: {
+export function threadOf({ ticket, role, words, other, results, complete, outgoing, progress, newFrom }: {
   ticket: Ticket; role: Side; words: { key: string; team: string };
   /** For somebody without a name. */
   other: string; results: TicketMessage[];

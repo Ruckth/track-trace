@@ -10,7 +10,7 @@ import { CHAT_PICTURES, chatFile, chatPicturePath } from "../../shared/chat-pict
 import type { ChatImage } from "../../shared/line-messages";
 import { admittedLineProject } from "./line";
 import { hasCustomer } from "../authz";
-import { lineTalkEnabled, newsChat } from "./line_news";
+import { chatLink, chatMaySee, lineTalkEnabled, newsChat } from "./line_news";
 import { mediaFilesHost, newMediaKey } from "./media_files";
 import { createMediaJob } from "./media_jobs";
 
@@ -39,6 +39,9 @@ export async function closingHas(ctx: Reader, ticketId: Id<"tickets">, mediaKey:
 async function stillChosen(ctx: QueryCtx | MutationCtx, copy: Copy) {
   const ticket = copy.ticketId && await ctx.db.get(copy.ticketId);
   if (!ticket || !ticketMayShow(ticket) || !await admittedLineProject(ctx, ticket.projectId)) return false;
+  // The group can get another customer while the Ticket stays where it is.
+  const link = await chatLink(ctx, ticket._id), chat = link && await ctx.db.get(link.chatId);
+  if (!chat || !chatMaySee(chat, link, ticket)) return false;
   if (copy.pageId) {
     const page = await ctx.db.get(copy.pageId);
     return !!page && page.ticketId === ticket._id && pageMayShow(page);

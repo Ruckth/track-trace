@@ -20,7 +20,7 @@ import { errorCode } from "../../../shared/errors";
 import { useAsk, useCustomerAskActions } from "./adapters/customer-asks";
 import { clearAnswerDraft, loadAnswerDraft, saveAnswerDraft, type AnswerDraft } from "./answer-drafts";
 import {
-  answersById, collectAnswers, fillRecommended, firstProblem, hasAnswer, recommendable, shouldAdvance, type Answers,
+  answersById, collectAnswers, fillRecommended, firstProblem, hasAnswer, ownWords, recommendable, sameAnswers, shouldAdvance, type Answers,
 } from "./answer-logic";
 import { forgetAnswer } from "./answers-given";
 import { useColleagueCopy } from "./colleague-copy";
@@ -270,9 +270,14 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
     {copy.next}<ArrowRight aria-hidden />
   </Button> : <Button type="button" className="ml-auto" onClick={onBack}><Check aria-hidden />{copy.done}</Button>;
 
-  if (ask.state === "withdrawn") return <Shell title={ticket.title} onBack={onBack} onConversation={onConversation} footer={onward}>
-    <Notice tone="info" focus>{copy.withdrawnLine}</Notice>
-  </Shell>;
+  if (ask.state === "withdrawn") {
+    // The questions are gone, and what somebody wrote for them is still theirs to read and copy.
+    const written = unsent ? ownWords(answers) : [];
+    return <Shell title={ticket.title} onBack={onBack} onConversation={onConversation} footer={onward}>
+      <Notice tone="info" focus>{copy.withdrawnLine}</Notice>
+      {written.length > 0 && <NotSent>{written.map((words, position) => <p key={position} className="whitespace-pre-wrap text-sm">{words}</p>)}</NotSent>}
+    </Shell>;
+  }
 
   // A LINE group answers without a name.
   const by = ask.by ?? ask.lineName;
@@ -306,7 +311,8 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
   }
 
   if (!form) {
-    const mine = unsent && by !== undefined && replaces !== given;
+    // Also when the answer that stands came from this person's own LINE group or their other phone.
+    const mine = unsent && !sameAnswers(questions, answers, answersById(ask.answers));
     return <Shell title={title} pane={pane} onBack={onBack} onConversation={onConversation} footer={<>
       {ask.state === "answered" && !ask.locked && !ask.ownOnly && <Button type="button" variant="ghost" onClick={() => startChange(answersById(ask.answers))}><Undo2 aria-hidden />{copy.change}</Button>}
       {onward}
@@ -315,11 +321,10 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
         {ask.locked && <Notice tone="info">{copy.lockedLine}</Notice>}
         {ask.ownOnly && <p tabIndex={-1} ref={ask.state === "open" ? focusOnMount : undefined} className="text-xs text-muted-foreground outline-none">{colleagues.price(ask.priceBy ?? "")}</p>}
         {ask.state === "open" ? <QuestionsToRead questions={questions} /> : <Summary questions={questions} answers={answersById(ask.answers)} by={by} />}
-        {mine && <section className="space-y-1 border-t pt-3">
-          <h3 className="text-sm font-semibold">{colleagues.notSent}</h3>
+        {mine && <NotSent>
           <AnswerList questions={questions} answers={answers} />
           {!ask.locked && !ask.ownOnly && <Button type="button" variant="outline" onClick={() => startChange(answers)}>{colleagues.useMine}</Button>}
-        </section>}
+        </NotSent>}
       </div>
     </Shell>;
   }
@@ -373,6 +378,14 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
       noteOpen={noteFor === question.id} headingRef={heading}
       error={error?.id === question.id ? problemText(error.problem, question, copy) : undefined} />
   </Shell>;
+}
+
+/** What was written here and never went. */
+function NotSent({ children }: { children: ReactNode }) {
+  return <section className="space-y-1 border-t pt-3">
+    <h3 className="text-sm font-semibold">{useColleagueCopy().notSent}</h3>
+    {children}
+  </section>;
 }
 
 /** Questions that somebody else answers: what is asked and what there is to choose from. */
