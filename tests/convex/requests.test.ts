@@ -74,6 +74,23 @@ test("a Request starts once an Owner has said OK and its own person yes, and onl
   expect((await f.ticket()).status).toBe("in_progress");
 });
 
+test("a waiting price stays in the Owner's Today when the customer writes about it", async () => {
+  const f = await setup();
+  const { t, owner, staff, staffId, nok, projectId, id } = f;
+  await t.mutation(api.ticket_routing.assign, { token: owner, ticketId: id, assignee: staffId, held: false, expectedVersion: (await f.ticket()).version });
+  await f.write();
+  await t.mutation(api.conversations.send, { token: nok.token, id, body: "How much will it be?", requestReply: false, requestId: "how-much", expectedVersion: (await f.ticket()).version });
+  const groups = async (token: string, team: boolean) => (await t.query(api.tickets.needsToday, { token, projectId, day: bangkokDay(Date.now()), team }))
+    .groups.map(group => [group.id, group.rows.map(row => row._id)]);
+  expect(await groups(owner, false)).toEqual([["price", [id]]]);
+  expect(await groups(owner, true)).toEqual([["price", [id]]]);
+  expect(await groups(staff, true)).toEqual([["wrote", [id]]]);
+  expect(await groups(staff, false)).toEqual([["wrote", [id]]]);
+  // With the OK given it is the holder's to answer, and an Owner reads it where everybody does.
+  await f.ok();
+  expect(await groups(owner, true)).toEqual([["wrote", [id]]]);
+});
+
 test("a changed price needs both again, and the old question is taken back", async () => {
   const f = await setup();
   const { t, owner, nok } = f;

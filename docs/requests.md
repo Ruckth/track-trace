@@ -39,8 +39,8 @@ Undo, and filter the list by it. A Ticket from LINE starts without a kind.
 - Once both have said yes, the planned day is offered from the working days.
 
 An Owner finds the waiting ones in **Today**, under **Price waits for your OK**
-(longest first, whoever has the Ticket), and gets an alert. A Ticket whose customer
-wrote last stands under **Customer wrote** until that is answered. The
+(longest first, whoever has the Ticket, also when the customer wrote after the price),
+and gets an alert. For everybody else such a Ticket stands where any Ticket would. The
 Owner who asks for a change sends one back to whoever wrote the price
 ([staff alerts](staff-push.md#prices-of-a-request)).
 

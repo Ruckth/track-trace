@@ -16,14 +16,11 @@ export function queueKey(ticket: { status: string; urgencyScore?: number; create
   return ((ticket.urgencyScore ?? 0) + 1) * URGENCY_STEP - ticket.createdAt - (ticket.status === "done" ? RESOLVED : 0);
 }
 
-/** The lanes Today reads by. A resolved Ticket is in none. */
-export type TodayLane =
-  /** The customer spoke last, and somebody has it. */ "wrote" |
-  /** The customer spoke last, and nobody has it. */ "wroteFree" |
-  /** A price waits for an Owner's OK, and somebody has it. */ "price" |
-  /** A price waits, and nobody has it. */ "priceFree" |
-  /** Somebody has it. */ "taken" |
-  /** Nobody has it. */ "free";
+/**
+ * The lanes Today reads by, which keep three facts apart: a price waits for an Owner's OK, the customer spoke
+ * last, and somebody has it or nobody. A resolved Ticket is in none.
+ */
+export type TodayLane = "wrote" | "wroteFree" | "taken" | "free" | "priceWrote" | "priceWroteFree" | "price" | "priceFree";
 
 type Turn = { status: string; assigneeStaffId?: string; updatedAt: number; okWaits?: number; latestReply?: { role: string; at: number } };
 
@@ -33,9 +30,10 @@ type Turn = { status: string; assigneeStaffId?: string; updatedAt: number; okWai
  */
 export function todayKeys({ status, assigneeStaffId, updatedAt, okWaits, latestReply }: Turn): { todayLane: TodayLane | undefined; quietSince: number } {
   const wrote = latestReply?.role === "customer", free = assigneeStaffId === undefined;
+  const lane = wrote ? free ? "wroteFree" : "wrote" : free ? "free" : "taken";
+  const priced = ({ wrote: "priceWrote", wroteFree: "priceWroteFree", taken: "price", free: "priceFree" } as const)[lane];
   return {
-    todayLane: status === "done" ? undefined : wrote ? free ? "wroteFree" : "wrote"
-      : okWaits !== undefined ? free ? "priceFree" : "price" : free ? "free" : "taken",
+    todayLane: status === "done" ? undefined : okWaits === undefined ? lane : priced,
     quietSince: Math.max(updatedAt, latestReply?.at ?? 0),
   };
 }

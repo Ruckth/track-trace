@@ -146,11 +146,11 @@ to `find` and `update`. A server that does not have these functions yet answers
 ## Today and the lists
 
 `./ticket today` prints the groups of the app's **Today** view. A Ticket is in the
-first group it fits: customer wrote, due today or late, for an Owner a price that
-waits for their OK ([requests](requests.md)), nobody has it, quiet for 3
+first group it fits: customer wrote, due today or late, nobody has it, quiet for 3
 workdays, waiting for their check over 3 workdays. A Ticket with a planned day that
 is still to come is not quiet; one that waits for the customer is, so that somebody
-asks again. A reply from a colleague marked as Team in the LINE group counts as the
+asks again. For an Owner, a Request whose price waits for their OK is only in **Price
+waits for your OK** ([requests](requests.md)), also when the customer wrote last. A reply from a colleague marked as Team in the LINE group counts as the
 team answering. What the team writes there without replying to the bot is not saved,
 so the app cannot know about it. Without `--team` it is yours, and for the intake
 team also what nobody has. With `--team` it is everybody's, with how many each

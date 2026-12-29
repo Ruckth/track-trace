@@ -327,7 +327,8 @@ export default defineSchema({
     // The place in the staff queue (shared/ticket-queue.ts). Absent only until the backfill reached the row.
     queueKey: v.optional(v.number()),
     // What Today reads by (`todayKeys` in shared/ticket-queue.ts). Rows from before get both from `ticket_queue:backfill`.
-    todayLane: v.optional(v.union(v.literal("wrote"), v.literal("wroteFree"), v.literal("price"), v.literal("priceFree"), v.literal("taken"), v.literal("free"))),
+    todayLane: v.optional(v.union(v.literal("wrote"), v.literal("wroteFree"), v.literal("taken"), v.literal("free"),
+      v.literal("priceWrote"), v.literal("priceWroteFree"), v.literal("price"), v.literal("priceFree"))),
     quietSince: v.optional(v.number()),
     // The day it will be ready: the start of one day in Bangkok (shared/planned-day.ts).
     plannedFor: v.optional(v.number()),
@@ -408,7 +409,7 @@ export default defineSchema({
     .index("by_business_queue", ["businessId", "projectId", "lifecycle", "queueKey"])
     .index("by_project_updated", ["projectId", "lifecycle", "updatedAt"])
     // The groups of Today (domain/today.ts).
-    .index("by_project_wrote", ["projectId", "lifecycle", "latestReply.role", "queueKey"])
+    .index("by_project_lane_queue", ["projectId", "lifecycle", "todayLane", "queueKey"])
     .index("by_project_today", ["projectId", "lifecycle", "todayLane", "plannedFor", "queueKey"])
     .index("by_project_quiet", ["projectId", "lifecycle", "todayLane", "plannedFor", "quietSince"])
     .index("by_project_assignee_check", ["projectId", "lifecycle", "assigneeStaffId", "customerCheck", "doneAt"])

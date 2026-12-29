@@ -40,9 +40,9 @@ export function groupOf(row: Ticket, { today, quietBefore, owner }: Clock): Toda
   if (row.status === "done") {
     return row.customerCheck === "asked" && row.doneAt !== undefined && row.doneAt >= addDays(today, -CHECK_DAYS) && row.doneAt < quietBefore ? "check" : undefined;
   }
-  if (row.latestReply?.role === "customer") return "wrote";
-  // Ahead of its day: nobody starts before the OK. Set only while a written price waits (domain/tickets.ts).
+  // Ahead of everything, also of what the customer wrote: everybody waits for this OK. Set only while a written price waits (domain/tickets.ts).
   if (owner && row.okWaits !== undefined) return "price";
+  if (row.latestReply?.role === "customer") return "wrote";
   if (row.plannedFor !== undefined && row.plannedFor <= today) return "due";
   if (row.assigneeStaffId === undefined) return "nobody";
   // A day that is still to come says when it is looked at again.
@@ -96,12 +96,13 @@ function sources(ctx: QueryCtx, projectId: Id<"projects">, group: TodayGroupId, 
   const free: TodayLane[] = owner ? ["free"] : ["free", "priceFree"];
   const taken: TodayLane[] = owner ? ["taken"] : ["taken", "price"];
   const lanes = untaken ? free : [...free, ...taken];
+  const wroteFree: TodayLane[] = owner ? ["wroteFree"] : ["wroteFree", "priceWroteFree"];
+  const wrote: TodayLane[] = untaken ? wroteFree : [...wroteFree, "wrote", ...(owner ? [] : ["priceWrote" as const])];
   switch (group) {
-    case "wrote": return [untaken
-      ? tickets().withIndex("by_project_today", q => q.eq("projectId", projectId).eq("lifecycle", "active").eq("todayLane", "wroteFree")).order("desc")
-      : tickets().withIndex("by_project_wrote", q => q.eq("projectId", projectId).eq("lifecycle", "active").eq("latestReply.role", "customer").gt("queueKey", 0)).order("desc")];
+    case "wrote": return [merged(wrote.map(name => tickets().withIndex("by_project_lane_queue", q =>
+      q.eq("projectId", projectId).eq("lifecycle", "active").eq("todayLane", name)).order("desc")), ORDER.wrote)];
     case "due": return [merged(lanes.map(name => lane(name, "due")), ORDER.due)];
-    case "price": return (["price", "priceFree"] as const).map(name =>
+    case "price": return (["price", "priceFree", "priceWrote", "priceWroteFree"] as const).map(name =>
       tickets().withIndex("by_project_today", q => q.eq("projectId", projectId).eq("lifecycle", "active").eq("todayLane", name)));
     case "nobody": return (["none", "later"] as const).map(planned => merged(free.map(name => lane(name, planned)), ORDER.nobody));
     case "quiet": return untaken ? [] : [merged(taken.map(name => tickets().withIndex("by_project_quiet", q =>
