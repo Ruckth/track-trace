@@ -27,7 +27,8 @@ const SIGN_IN_BYTES = 244_300;
 // Back returns to the rows that were on the screen (+0.1 KB), and Guides stand in its menu (+0.1 KB).
 // The line for news at the top of the list, which loads with the news itself (+40 B, and room for CI).
 // Small customer changes of several branches added up (+0.1 KB, and 0.3 KB of room).
-const CUSTOMER_WORKSPACE_BYTES = 75_250;
+// A row says whose answer a price waits for, in the reader's own language (+0.1 KB, and 0.3 KB of room).
+const CUSTOMER_WORKSPACE_BYTES = 75_550;
 // Signing out ends notifications in this browser, and a loaded workspace says who is at it (+0.25 KB, and 0.3 KB of room).
 // News and versions in the Project menu, and the version picked with a close (+0.3 KB; Ready answers beside it needed none).
 // The views now start with Today, the server sorts and filters the lists, and the customer fixes came in (+0.3 KB, and room for CI).
