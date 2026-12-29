@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import { AgainMark } from "@/components/again-mark";
 import { SameMark } from "@/features/same/same-mark";
@@ -18,13 +19,15 @@ import { formatTicketNumber } from "../../shared/ticket-numbers";
 export type OpenTicket = (id: Id<"tickets">, section?: "media") => void;
 
 /** A Ticket in the staff queue, the archive and the phone table, with its next step beside it. */
-export function StaffTicketRow({ item, onSelect, onMove, onRestore, selected, busy }: {
+export function StaffTicketRow({ item, onSelect, onMove, onRestore, selected, busy, step }: {
   item: TicketSummary;
   onSelect: OpenTicket;
   onMove: MoveTicket;
   onRestore: RestoreTicket;
   selected?: boolean;
   busy?: boolean;
+  /** What to do next, where that is not the next status. */
+  step?: ReactNode;
 }) {
   const { t } = useI18n();
   const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
@@ -43,6 +46,6 @@ export function StaffTicketRow({ item, onSelect, onMove, onRestore, selected, bu
     </span> : undefined}
     // The date it is kept until says when it was archived.
     time={!archived && <TicketUpdated item={item} />}
-    action={<TicketRowAction item={item} busy={busy} onMove={onMove} onRestore={onRestore} />}
+    action={step ?? <TicketRowAction item={item} busy={busy} onMove={onMove} onRestore={onRestore} />}
     selected={selected} onSelect={onSelect} />;
 }

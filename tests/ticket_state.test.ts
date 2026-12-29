@@ -19,6 +19,9 @@ test("the customer's state and queue group come from one rule", () => {
     [{ status: "acknowledged" }, "working", "active"],
     [{ status: "in_progress" }, "working", "active"],
     [{ status: "in_progress", openAsks: [1] }, "your_turn", "waiting"],
+    // A question only a colleague can answer is not this reader's turn.
+    [{ status: "waiting", openAsks: [{ theirs: "nok" }] }, "working", "active"],
+    [{ status: "waiting", openAsks: [{ theirs: "" }, {}] }, "your_turn", "waiting"],
     [{ status: "waiting" }, "your_turn", "waiting"],
     [{ status: "waiting", latestReply: reply(false, true) }, "working", "active"],
     [{ status: "done" }, "fixed", "done"],

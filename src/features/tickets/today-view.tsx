@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { RotateCw } from "lucide-react";
+import { ArrowRight, RotateCw } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
 import { StaffTicketRow, type OpenTicket } from "@/components/staff-ticket-row";
 import { TicketList } from "@/components/ticket-row";
@@ -13,6 +13,7 @@ import { useStaffCopy } from "@/lib/staff-copy";
 import { urgencyBand } from "@/lib/urgency-score";
 import { rememberOrder, stableQueue } from "@/lib/staff-ticket-queue";
 import { cn } from "@/lib/utils";
+import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { useArrivals, useToday } from "./adapters/staff";
 import { todayCopy } from "./today-copy";
 
@@ -87,7 +88,9 @@ export function TodayView({ projectId, busy, onSelect, onMove, onOrder, onPerson
       : shown.map(group => <section key={group.id} aria-labelledby={`today-${group.id}`} data-today-group={group.id} className="min-w-0 space-y-1">
         <h2 id={`today-${group.id}`} className="text-sm font-semibold">{copy.groups[group.id]} <span className="tabular-nums text-muted-foreground">{group.count}{group.more ? "+" : ""}</span></h2>
         <TicketList>{group.shown.map(item => <li key={item._id}>
-          <StaffTicketRow item={item} onSelect={onSelect} onMove={onMove} onRestore={nothing} busy={busy.has(item._id)} />
+          <StaffTicketRow item={item} onSelect={onSelect} onMove={onMove} onRestore={nothing} busy={busy.has(item._id)}
+            step={group.id === "price" ? <Button type="button" variant="text" size="sm" aria-label={`${copy.seePrice} · ${formatTicketNumber(item.ticketNumber, item.projectKey)}`} onClick={() => onSelect(item._id)}>
+              {copy.seePrice}<ArrowRight aria-hidden /></Button> : undefined} />
         </li>)}</TicketList>
         {group.rows.length > FIRST && <Button type="button" variant="text" size="sm" aria-expanded={all.has(group.id)} onClick={() => setAll(previous => {
           const next = new Set(previous);

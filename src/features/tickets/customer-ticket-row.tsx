@@ -12,7 +12,8 @@ import { cn } from "@/lib/utils";
 import { MEDIA_POLICY, type TicketSummary } from "../../../shared/ticket-contracts";
 import { localizeAnswerSummary } from "../../../shared/customer-asks";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
-import { customerTicketState, expectsPlainAnswer } from "../../../shared/ticket-state";
+import { inOneLanguage } from "../../../shared/price-ask";
+import { customerTicketState, expectsPlainAnswer, isMine } from "../../../shared/ticket-state";
 import { firstLine, secondLine, type Turn, type UnreadReason } from "./customer-queue";
 import type { Unsent } from "./saved-replies";
 
@@ -61,7 +62,9 @@ export function CustomerTicketRow({ item, turn, found = false, unread, unsent, n
   const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
   const state = customerTicketState(item), status = t(customerStateKey(state, item.declined));
   const { ask, others = 0, kind } = turn ?? {};
-  const title = firstLine(item, turn), asked = title !== item.title;
+  const first = firstLine(item, turn), asked = first !== item.title, title = inOneLanguage(first, language);
+  // Only somebody else of the same customer can answer what is open.
+  const waitsFor = turn ? undefined : item.openAsks?.find(open => !isMine(open))?.theirs;
   const line = secondLine(item, turn);
   // Somebody else wrote it. Without a name when it is none of their customer now, or it was in LINE.
   const colleague = item.latestReply ? item.latestReply.by : item.sentBy;
@@ -113,6 +116,7 @@ export function CustomerTicketRow({ item, turn, found = false, unread, unsent, n
           <span className={cn(turn && !(ask && unread === "newReply") && "sr-only")}>{copy[unread]}</span>
         </span>}
         {youReplied && <span className="inline-flex items-center gap-1 font-semibold text-tone-emerald"><Check aria-hidden className="size-3.5" />{t("customerQueueYouReplied")}</span>}
+        {waitsFor !== undefined && <span className="font-semibold text-foreground">{waitsFor ? fill(copy.waitsFor, { n: waitsFor }) : copy.waiting}</span>}
         {kind === "questions" && ask?.questionCount !== undefined && <span className="font-semibold text-foreground">{ask.questionCount === 1 ? copy.oneQuestion : fill(copy.manyQuestions, { n: ask.questionCount })}</span>}
         {ask?.neededBy !== undefined && <NeededBy at={ask.neededBy} />}
         {others > 0 && <span className="font-semibold">{fill(copy.more, { n: others })}</span>}

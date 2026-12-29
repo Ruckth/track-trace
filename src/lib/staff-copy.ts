@@ -30,7 +30,7 @@ const en = {
   nothingYet: "Nothing found yet",
   newTickets: (count: number): string => count === 1 ? "1 new Ticket" : `${count} new Tickets`,
   searchEmpty: (query: string, filtered: boolean) => `No Tickets match “${query}”${filtered ? " with these filters" : ""}.`,
-  noTickets: "No Tickets here", noTicketsHint: "New Tickets show up here.", inviteCustomer: "Invite a customer",
+  noTickets: "No Tickets here", noTicketsHint: "New Tickets show up here.", inviteCustomer: "Invite a person",
   // Board
   moveTo: "Move to", moveToLabel: (ticket: string) => `Move ${ticket} to another status`, current: "current",
   saving: "Saving…",
@@ -159,7 +159,7 @@ const th: typeof en = {
   nothingYet: "ยังไม่พบ",
   newTickets: count => `Ticket ใหม่ ${count} รายการ`,
   searchEmpty: (query, filtered) => `ไม่พบ Ticket ที่ตรงกับ “${query}”${filtered ? " และตัวกรองที่เลือก" : ""}`,
-  noTickets: "ไม่มี Ticket ในรายการนี้", noTicketsHint: "Ticket ใหม่จะแสดงที่นี่", inviteCustomer: "เชิญลูกค้า",
+  noTickets: "ไม่มี Ticket ในรายการนี้", noTicketsHint: "Ticket ใหม่จะแสดงที่นี่", inviteCustomer: "เชิญคนของลูกค้า",
   moveTo: "ย้ายไป", moveToLabel: ticket => `ย้าย ${ticket} ไปสถานะอื่น`, current: "ปัจจุบัน",
   saving: "กำลังบันทึก…",
   sort: "เรียงตาม", sortNewest: "ใหม่สุด", sortUrgency: "ความเร่งด่วน",

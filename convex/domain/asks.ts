@@ -17,9 +17,9 @@ import {
 import { requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
 import { hashTicketRequest, normalizeRequestId } from "../ticket_requests";
 import { askQuestions, openAskSummaries, ticketAsks } from "./ask_hooks";
-import { onPricedPage, priceRule } from "./ask_price";
+import { decidesAbout, onPricedPage, priceRule } from "./ask_price";
 import { PAGE_START, PAGE_START_YES, priceAccepted } from "../../shared/page-questions";
-import { PRICE_ASK } from "../../shared/request";
+import { PRICE_ASK } from "../../shared/price-ask";
 import { dropUnreadAskAlerts, dropUnreadUpdate, recordCustomerAlert, unreadAskAlerts } from "./inbox";
 import { customerWriterReader, isColleague } from "./businesses";
 import { queueLineNews } from "./line_news";
@@ -734,14 +734,6 @@ export const get = queryOperation({
     };
   },
 });
-
-/** The name of the person who decides about its price. Empty when nobody of the reader's customer can: staff then choose somebody. */
-async function decidesAbout(ctx: QueryCtx, reader: Caller, ticket: Ticket) {
-  const { ownerCustomerId, projectId } = ticket, person = ownerCustomerId && await ctx.db.get(ownerCustomerId);
-  // Somebody who has moved away, is disabled or has left the Project cannot open it any more.
-  return person?.status === "active" && isColleague(reader, person)
-    && await ctx.db.query("projectMembers").withIndex("by_project", q => q.eq("projectId", projectId).eq("customerId", person._id)).unique() ? person.displayName : "";
-}
 
 /** What a conversation post shows about its ask. */
 export async function messageAsk(ctx: QueryCtx, ticket: Ticket, askId: Id<"customerAsks">, role: Caller["role"]) {

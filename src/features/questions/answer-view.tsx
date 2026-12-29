@@ -28,6 +28,7 @@ import { YesNoButtons } from "./yes-no-buttons";
 import { NeededBy } from "./needed-by-chip";
 import { answerWords, fill, useQuestionCopy, type QuestionCopy } from "./question-copy";
 import { Example, ExamplePreview, previewText, QuestionView } from "./question-view";
+import { inOneLanguage } from "../../../shared/price-ask";
 
 const AnswerPage = lazy(() => import("@/features/pages/answer-page").then(module => ({ default: module.AnswerPage })));
 
@@ -298,7 +299,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
       <PriceFacts price={ask.price} />
       {ask.priceBy !== undefined && <p className="text-sm text-muted-foreground">{colleagues.price(ask.priceBy)}</p>}
       {form ? <>
-        <p className="text-base font-semibold">{questions[0]?.prompt}</p>
+        <p className="text-base font-semibold">{questions[0] && inOneLanguage(questions[0].prompt, language)}</p>
         <Field label={priceWords.reason}>
           <Textarea rows={2} value={note} maxLength={ASK_LIMITS.note} onChange={event => change({ questionId: PAGE_START, ...(event.target.value ? { note: event.target.value } : {}) })} />
         </Field>

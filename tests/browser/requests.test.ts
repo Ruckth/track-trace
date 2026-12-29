@@ -11,8 +11,11 @@ import { kindCopy } from "../../src/features/quotes/kind-copy";
 import { priceCopy } from "../../src/features/quotes/price-copy";
 import { quoteHistoryCopy } from "../../src/features/quotes/history-copy";
 import { quoteStaffCopy } from "../../src/features/quotes/staff-copy";
+import { tickCopy } from "../../src/features/tickets/tick-copy";
+import { todayCopy } from "../../src/features/tickets/today-copy";
 import { questionCopy } from "../../src/features/questions/question-copy";
 import type { Language } from "../../src/lib/language";
+import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { expectAccessible } from "./a11y";
 import { baseURL, convex, copy, open, suiteBrowser, workflowTest as test } from "./harness";
 
@@ -63,7 +66,7 @@ async function flow(size: "computer" | "phone", language: Language, look: "light
     await waiting.getByRole("button", { name: new RegExp(title) }).first().waitFor();
     await expectAccessible(page, "prices waiting for the Owner");
     await shot(page, `request-${size}-${language}-waiting`);
-    await waiting.getByRole("button", { name: new RegExp(title) }).first().click();
+    await waiting.getByRole("listitem").filter({ hasText: title }).getByRole("button", { name: new RegExp(`^${todayCopy[language].seePrice}`) }).click();
     const panel = page.getByRole("region", { name: staffWords.request, exact: true });
     await panel.waitFor();
     // Work cannot start yet, and the button says why.
@@ -135,3 +138,45 @@ async function flow(size: "computer" | "phone", language: Language, look: "light
 
 test("Requests: from the ask to the start of work, on a computer", { timeout: 180_000 }, () => flow("computer", "en"));
 test("Requests: from the ask to the start of work, on a phone in Thai", { timeout: 180_000 }, () => flow("phone", "th"));
+
+test("a problem becomes a Request from its menu, and several at once say which one may not start", { timeout: 120_000 }, async () => {
+  const { page, token, errors, context } = await open(await browsers.get(), "staff", "en");
+  const key = `K${crypto.randomUUID().slice(0, 7)}`.toUpperCase(), words = quoteStaffCopy.en;
+  await convex.mutation(api.projects.createProject, { token, key, name: `Kinds ${key}` });
+  const add = async (title: string) => (await convex.mutation(api.tickets.createTextTicket, { token, projectKey: key, title, description: "Fixture", requestId: crypto.randomUUID() })).ticket;
+  const read = async (id: Id<"tickets">) => (await convex.query(api.tickets.getTicket, { token, id }))!;
+  try {
+    const wish = await add("A list of sales"), plain = await add("Printer is slow");
+    await page.goto(`${baseURL}/staff?project=${key}&ticket=${wish._id}`);
+    const kind = (name: string) => page.getByRole("button", { name: `${words.kind} · ${name}`, exact: true });
+    const choose = async (from: string, to: string) => {
+      await kind(from).click();
+      await page.getByRole("menuitemradio", { name: to, exact: true }).click();
+      await page.locator("[data-sonner-toast]").filter({ hasText: words.kindSaved }).waitFor();
+      await kind(to).and(page.locator(":not([aria-busy])")).waitFor();
+    };
+    await kind(words.unset).click();
+    await page.getByRole("menuitemradio", { name: words.problem, exact: true }).waitFor();
+    await expectAccessible(page, "the menu of kinds");
+    await shot(page, "request-kinds");
+    await page.keyboard.press("Escape");
+    await choose(words.unset, words.problem);
+    await choose(words.problem, words.request);
+    assert.equal((await read(wish._id)).kind, "request");
+
+    await page.goto(`${baseURL}/staff?project=${key}&view=queue`);
+    for (const title of ["A list of sales", "Printer is slow"])
+      await page.getByRole("listitem").filter({ has: page.getByText(title, { exact: true }) }).getByRole("checkbox").check();
+    const bar = page.getByRole("group", { name: tickCopy.en.together, exact: true });
+    await bar.getByRole("button", { name: tickCopy.en.status, exact: true }).click();
+    await page.getByRole("menuitem", { name: copy("en", "inProgress"), exact: true }).click();
+    const notice = page.locator("[data-sonner-toast]").filter({ hasText: formatTicketNumber(wish.ticketNumber, key) });
+    await notice.getByText(tickCopy.en.noneChanged, { exact: true }).waitFor();
+    assert.match(await notice.innerText(), new RegExp(words.needs.price));
+    await shot(page, "request-several");
+    assert.deepEqual([(await read(wish._id)).status, (await read(plain._id)).status], ["new", "new"]);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});

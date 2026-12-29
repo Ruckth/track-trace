@@ -322,7 +322,7 @@ mailbox, enters it, then signs in again. Owners reissue or revoke pending
 invitations, and change role or access with an emailed code bound to that exact
 change. Team also supports [Clerk account replacement and revocation](identity-recovery.md#staff-google-binding-changes).
 
-**Customers.** Owner → Manage Project → Customers → Invite a customer
+**Customers.** Owner → Manage Project → Customers → Invite a person
 (`/customer/join#invite=…`, single use, 14 days, transferable until redeemed). A link
 made on a customer's page adds to that customer's people; one that names no customer makes a
 new one with the person's name.

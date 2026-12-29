@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { bangkokDay } from "../../shared/planned-day";
+import { customerTicketState } from "../../shared/ticket-state";
 import { customersFixture } from "./customers-fixture";
 
 beforeEach(() => {
@@ -58,9 +59,14 @@ test("a Request starts once an Owner has said OK and its own person yes, and onl
 
   await f.ok();
   expect((await f.ticket()).okWaits).toBeUndefined();
-  // Nobody has it and the Owner takes no new ones, so with the OK given nothing is left for the Owner.
-  expect(await groups(owner)).toEqual([]);
+  // With the OK given it is one that nobody has, which everybody sees while the Project has no intake team.
+  expect(await groups(owner)).toEqual([["nobody", [id]]]);
   const ask = await f.askId();
+  // It is his turn and not hers: her list says whom it waits for, in the row and in the issue.
+  const theirs = async (token: string) => [(await t.query(api.tickets.pageTickets, { token, projectId: f.projectId, lifecycle: "active", paginationOpts })).page.find(row => row._id === id)!, (await t.query(api.tickets.getTicket, { token, id }))!]
+    .map(row => [row.openAsks!.map(open => open.theirs), customerTicketState(row)]);
+  expect(await theirs(nok.token)).toEqual([[[undefined], "your_turn"], [[undefined], "your_turn"]]);
+  expect(await theirs(som.token)).toEqual([[["nok"], "working"], [["nok"], "working"]]);
   // Neither yes nor no is a colleague's to say: they read who decides.
   for (const yes of [true, false]) await expect(f.answer(som.token, yes)).rejects.toThrow("PRICE_OWN_PERSON");
   expect(await t.query(api.asks.get, { token: som.token, id: ask })).toMatchObject({ ownOnly: true });

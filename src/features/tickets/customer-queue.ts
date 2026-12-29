@@ -2,7 +2,7 @@ import type { Id } from "@convex/_generated/dataModel";
 import type { TicketSummary } from "../../../shared/ticket-contracts";
 import { answerState, type AnswerGiven } from "@/features/questions/answers-given";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
-import { customerTicketState } from "../../../shared/ticket-state";
+import { customerTicketState, isMine } from "../../../shared/ticket-state";
 
 type OpenAsk = NonNullable<TicketSummary["openAsks"]>[number];
 
@@ -11,8 +11,11 @@ export function openAsksInOrder<T extends { neededBy?: number; sentAt: number }>
   return [...asks ?? []].sort((a, b) => (a.neededBy ?? Infinity) - (b.neededBy ?? Infinity) || a.sentAt - b.sentAt);
 }
 
+/** Those this reader can answer. */
+export const myAsksInOrder = <T extends { neededBy?: number; sentAt: number }>(asks: T[] | undefined) => openAsksInOrder(asks?.filter(isMine));
+
 const activityAt = (row: TicketSummary) => Math.max(row.updatedAt, row.latestReply?.at ?? 0);
-const neededBy = (row: TicketSummary) => Math.min(...(row.openAsks ?? []).map(ask => ask.neededBy ?? Infinity), Infinity);
+const neededBy = (row: TicketSummary) => Math.min(...(row.openAsks ?? []).filter(isMine).map(ask => ask.neededBy ?? Infinity), Infinity);
 const newestFirst = (a: TicketSummary, b: TicketSummary) => activityAt(b) - activityAt(a) || String(a._id).localeCompare(String(b._id));
 
 /**
@@ -47,7 +50,7 @@ export function withAnswers(rows: TicketSummary[], given: readonly AnswerGiven[]
 /** What an issue in Your turn asks for. */
 export type Turn = { kind: "questions" | "yesno" | "reply" | "fixed"; ask?: OpenAsk; /** Questions behind this one. */ others: number };
 export function turnOf(row: TicketSummary): Turn {
-  const [ask, ...others] = openAsksInOrder(row.openAsks);
+  const [ask, ...others] = myAsksInOrder(row.openAsks);
   return { kind: ask?.kind ?? (row.status === "done" ? "fixed" : "reply"), ask, others: others.length };
 }
 
@@ -76,7 +79,7 @@ export function secondLine(row: TicketSummary, turn?: Pick<Turn, "kind" | "ask">
 /** The next open ask in the Project once one has been answered. */
 export function nextAsk(rows: TicketSummary[], currentAskId: string): { ticketId: Id<"tickets">; askId: OpenAsk["id"] } | undefined {
   for (const row of homeSections(rows).yourTurn) {
-    const ask = openAsksInOrder(row.openAsks).find(item => item.id !== currentAskId);
+    const ask = myAsksInOrder(row.openAsks).find(item => item.id !== currentAskId);
     if (ask) return { ticketId: row._id, askId: ask.id };
   }
   return undefined;

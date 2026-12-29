@@ -56,7 +56,8 @@ function Marks({ ticket, view }: { ticket: Ticket; view: QuoteView }) {
   // A form, or a button that did its work, leaves the panel. The keyboard stays with the next step.
   const steps = useRef<HTMLDivElement>(null), used = useRef(false);
   useEffect(() => {
-    if (!used.current || open || !focusIsFree(null)) return;
+    // An open sheet takes the focus itself when what had it goes away.
+    if (!used.current || open || !focusIsFree(steps.current?.closest("[role=dialog]") ?? null)) return;
     const next = steps.current?.querySelector("button");
     if (next) { used.current = false; next.focus({ preventScroll: true }); }
   }, [open, ticket.version, asked]);
