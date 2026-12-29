@@ -909,9 +909,8 @@ verifies search scope/order, prefix matching, complete page ordering, deduplicat
 and independent workflow totals, and prints actual summary page JSON byte sizes
 from POS. Existing disposable fixtures remain in place; the smoke prints actual
 active counts rather than assuming an empty backend.
-It also checks reference-shaped printer text and two Thai examples against the
-real tokenizer. Thai token boundaries do not always match words: `ชำระเงิน` does
-not match inside the fixture's `เมื่อกดปุ่มชำระเงิน`, while the longer phrase does.
+It also checks reference-shaped printer text and Thai words in the middle of two
+sentences against the real tokenizer.
 The backend smoke also creates a fresh Project without customer membership for
 its access-denial check; APP membership may already exist after the large seed.
 All three smokes can be repeated in any order on the same local data.
@@ -923,12 +922,17 @@ Browser lists use `tickets:pageTickets`; staff lane counts use `tickets:laneTota
 Customer filters/counts explicitly describe loaded summaries. Detail is selected
 by Ticket ID independently of loaded pages. `tickets:searchTickets` returns at most
 50 relevance-ordered matches plus `hasMore`. Exact formatted references use the
-Ticket-number index. Text search ignores case and punctuation; the final token
-matches prefixes and earlier tokens match whole words. It is not arbitrary
-substring or typo matching. When more matches exist, the UI asks users to refine
-the search and does not display an exact match total. Workflow totals stay separate.
+Ticket-number index. Text search ignores case and punctuation and wants every
+word: English words and numbers whole, the last one typed also as a beginning,
+Thai words anywhere in a sentence. It is not typo matching. `./ticket find`
+ranks by how many of the words a Ticket holds, shows those with the most, and
+takes a reference too. What is searched and the backfill for older Tickets:
+[ticket-explorer.md](ticket-explorer.md#what-search-looks-at-and-how-it-matches).
+When more matches exist, the UI asks users to refine the search and does not
+display an exact match total. Workflow totals stay separate.
 Convex 1.45 ignores row/byte pagination caps for search end-cursor ranges, so search
-uses a bounded `take(51)` rather than reactive search pagination. Ordinary pages
+reads ranked candidates up to the 51st match or the database's 1,024 instead of
+paging reactively. Ordinary pages
 cap reads at 50 rows and 1 MiB (with Convex page splitting); those budgets exclude
 session/Project/membership reads and may include a boundary document.
 

@@ -9,6 +9,8 @@ import { recordCustomerUpdate } from "./inbox";
 import { linePlannedChanged, lineStatusChanged, restQuiet } from "./line_news";
 import { countOpen, noteContact, ticketCustomer } from "./businesses";
 import { recordClosing, removeClosing } from "./closings";
+import { refreshSearch } from "./ticket_search";
+import { ticketSearchFields } from "../../shared/search-pieces";
 import type { Closing, ClosingAuthor } from "../../shared/ticket-closing";
 import { askStatusHooks } from "./ask_hooks";
 import { validateAnnotationBudget, type AnnotationRecord } from "../annotation_state";
@@ -194,10 +196,6 @@ export async function applyTicketChange(
   if (input.changes.annotations) validateAnnotationBudget(input.changes.annotations);
   const plan = planTicketChange(input);
   if (input.closing && (plan.before.status === "done" || plan.after.status !== "done")) throw new Error("INVALID_INPUT");
-  if (changesText(input.changes)) {
-    const { title, description } = { ...input.doc, ...input.changes };
-    Object.assign(plan.patch, { searchText: `${title} ${description}` });
-  }
   if (input.doc.routingClassification && (changesText(input.changes)
     || input.changes.media !== undefined || input.changes.annotations !== undefined)) {
     Object.assign(plan.patch, { routingClassification: {
@@ -246,6 +244,8 @@ export async function applyTicketChange(
   });
   // Undoing a close leaves its event behind, so the lines go by hand.
   if (input.action === "status_undone" && plan.before.status === "done") await removeClosing(ctx, input.doc._id, input.sourceEventId!);
+  // Resolving, reopening and their Undo change which closing lines stand.
+  if (changesText(input.changes) || (plan.before.status === "done") !== (plan.after.status === "done")) await refreshSearch(ctx, input.doc._id);
   await recordStatusEdge(ctx, { doc: input.doc, before: plan.before, after: plan.after, author: input.rewardAuthor ?? input.author, now: plan.updatedAt });
   if (!input.silentForCustomer && plan.after.lifecycle === "active" && (plan.before.status !== plan.after.status || input.action === "restored")) {
     await recordCustomerUpdate(ctx, input.doc, eventId, plan.after.status, visibilityVersion, input.action === "restored");
@@ -311,7 +311,7 @@ export async function createTicketRecord(ctx: MutationCtx, input: NewTicket) {
     projectId: input.project._id,
     projectKey: input.project.key,
     title: input.title,
-    searchText: `${input.title} ${input.description}`,
+    ...ticketSearchFields(input),
     lifecycle: "active",
     description: input.description,
     status: "new",

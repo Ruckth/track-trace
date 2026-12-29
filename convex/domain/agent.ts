@@ -34,6 +34,8 @@ import { activeProjects } from "./projects";
 import { readOnce } from "./read_once";
 import { isoDay, readIsoDay } from "../../shared/planned-day";
 import { OPEN_STATUSES, projectTotals, ticketDetail, ticketTagResolver } from "./reads";
+import { scanRanked } from "./ticket_search";
+import { parseSearch } from "../../shared/search-pieces";
 import { requireRoutingStaff, routingStaffDirectory, routingStaffReader } from "./routing_identity";
 import { setTicketTags } from "./tags";
 import { assign } from "./ticket_assignment";
@@ -47,8 +49,6 @@ type Scoped = { onlyProjectId?: Id<"projects"> };
 const MAX_ROWS = 50;
 const MAX_READ = 10;
 const MAX_CHANGE = 25;
-/** Ranked matches examined for filters the search index cannot combine. */
-const MAX_SEARCHED = 250;
 const MAX_THREAD = 30;
 const MINE_ROWS = 10;
 const DIRECTORY_LIMIT = 200;
@@ -189,40 +189,45 @@ type Scope = {
 /** Ranked text search: the Tickets that contain the most of the words. */
 async function searchTickets(ctx: ListCtx, text: string, { projects, lifecycle, statuses, assigned, businessId, limit }: Scope): Promise<Found> {
   if (!isTicketSearchWithinLimits(text)) throw refused("INVALID_SEARCH", "Search with at most 16 words and 200 characters.");
-  if (!/[\p{L}\p{N}]/u.test(text)) throw refused("INVALID_SEARCH", "Search needs at least one letter or digit.");
+  const parsed = parseSearch(text);
+  if (!parsed) throw refused("INVALID_SEARCH", "Search needs at least one letter or digit.");
+  const visible = new Set(projects.map(project => project._id));
+  const inScope = (row: Ticket) => visible.has(row.projectId) && (businessId === undefined || row.businessId === businessId) && (!statuses.length || statuses.includes(row.status));
+  // A reference names its Ticket, whose text need not repeat it.
+  if (parseTicketReference(text)) {
+    const row = await ticketByRef(ctx, text);
+    if (row && inScope(row) && row.lifecycle === lifecycle && (!assigned || row.assigneeStaffId === assigned.id)) {
+      return { tickets: [await rowReader(ctx)(row)], hasMore: false, search: { matchedWords: parsed.words, words: parsed.words, weakerHidden: false } };
+    }
+  }
   // One search per query: with several, a cached empty answer stays empty
   // after a matching Ticket is created. Single values filter on the index,
   // the rest on the ranked results.
-  const ranked = ctx.db.query("tickets").withSearchIndex("search_text", q => {
-    let scoped = q.search("searchText", text).eq("lifecycle", lifecycle);
+  const ranked = ctx.db.query("tickets").withSearchIndex("search_pieces", q => {
+    let scoped = q.search("searchPieces", parsed.terms).eq("lifecycle", lifecycle);
     if (projects.length === 1) scoped = scoped.eq("projectId", projects[0]._id);
     if (statuses.length === 1) scoped = scoped.eq("status", statuses[0]);
+    if (businessId !== undefined) scoped = scoped.eq("businessId", businessId);
     return assigned ? scoped.eq("assigneeStaffId", assigned.id) : scoped;
   });
-  const visible = new Set(projects.map(project => project._id));
-  // The index matches any word and may rank a Ticket with one of them above a
-  // Ticket with all, so read on until enough contain every word, then drop the
-  // tail that only shares a common one.
-  const words = [...new Set(text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu))];
+  // The index matches any piece and may rank a Ticket with some of them above a
+  // Ticket with all the words, so read on until enough contain every word, then
+  // drop the tail that only shares a common one.
   const matches: { row: Ticket; contained: number }[] = [];
   let complete = 0;
-  let scanned = 0;
-  for await (const row of ranked) {
-    scanned++;
-    if (visible.has(row.projectId) && (businessId === undefined || row.businessId === businessId) && (!statuses.length || statuses.includes(row.status))) {
-      const source = row.searchText.toLowerCase();
-      const contained = words.filter(word => source.includes(word)).length;
-      matches.push({ row, contained });
-      if (contained === words.length) complete++;
-    }
-    if (complete > limit || scanned >= MAX_SEARCHED) break;
+  const scan = { cut: false };
+  for await (const row of scanRanked(ranked, scan)) {
+    const contained = inScope(row) ? parsed.count(row.searchText) : 0;
+    if (!contained) continue;
+    matches.push({ row, contained });
+    if (contained === parsed.words && ++complete > limit) break;
   }
   const matchedWords = Math.max(0, ...matches.map(match => match.contained));
   const best = matches.filter(match => match.contained === matchedWords);
   return {
     tickets: await Promise.all(best.slice(0, limit).map(match => match.row).map(rowReader(ctx))),
-    hasMore: best.length > limit || scanned >= MAX_SEARCHED,
-    search: { matchedWords, words: words.length, weakerHidden: best.length < matches.length },
+    hasMore: best.length > limit || scan.cut,
+    search: { matchedWords, words: parsed.words, weakerHidden: best.length < matches.length },
   };
 }
 

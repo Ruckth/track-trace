@@ -8,6 +8,8 @@ import { parseTicketReference } from "../../shared/ticket-numbers";
 import { chatLink, lineTalkOn } from "./line_news";
 import { queryOperation } from "./operation";
 import { customerReader, replyReader } from "./businesses";
+import { parseSearch } from "../../shared/search-pieces";
+import { scanRanked, SEARCH_SCAN_BYTES } from "./ticket_search";
 import { readOnce } from "./read_once";
 import { requireRoutingStaff } from "./routing_identity";
 import { legacyMediaEnabled } from "../pilot_access";
@@ -274,16 +276,22 @@ export const searchTickets = queryOperation({
     lifecycle: v.union(v.literal("active"), v.literal("archived")),
     status: v.optional(ticketStatus), activeOnly: v.optional(v.boolean()), search: v.string(),
     assignmentFilter: v.optional(v.union(v.literal("mine"), v.literal("unassigned"))),
+    /** Only what is for this customer. Staff choose it, and it can come from an address somebody typed. */
+    customer: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const project = await requireUsableProject(ctx, ctx.actor, args.projectId);
-    if (ctx.actor.role === "customer" && args.lifecycle !== "active") return { matches: [], hasMore: false };
+    const project = await requireUsableProject(ctx, ctx.actor, args.projectId), { actor } = ctx;
+    if (actor.role === "customer" && args.customer !== undefined) throw new Error("INVALID_INPUT");
+    if (actor.role === "customer" && args.lifecycle !== "active") return { matches: [], hasMore: false };
+    const businessId = actor.role === "customer" ? actor.businessId : args.customer === undefined ? undefined : ctx.db.normalizeId("businesses", args.customer);
+    if (businessId === null) return { matches: [], hasMore: false };
     const named = args.assignmentFilter ? await requireRoutingStaff(ctx, ctx.session) : null;
     const assignee = args.assignmentFilter === "mine" ? named?.staffId : undefined;
     const search = args.search.trim();
     if (!isTicketSearchWithinLimits(search)) throw new Error("INVALID_INPUT");
     if (args.activeOnly && (args.lifecycle !== "active" || args.status !== undefined)) throw new Error("INVALID_INPUT");
-    if (!search.match(new RegExp("[\\p{L}\\p{N}]", "u"))) return { matches: [], hasMore: false };
+    const parsed = parseSearch(search);
+    if (!parsed) return { matches: [], hasMore: false };
     const reference = parseTicketReference(search);
     if (reference) {
       const row = await ctx.db.query("tickets").withIndex("by_project_ticket", q =>
@@ -292,19 +300,36 @@ export const searchTickets = queryOperation({
         && (!args.activeOnly || row.status !== "done" && (ctx.actor.role === "staff" || row.status !== "waiting"))
         && (args.status === undefined || row.status === args.status)
         && (!args.assignmentFilter || row.assigneeStaffId === assignee)
-        && canReadTicket(ctx.actor, row);
+        && (args.customer === undefined || row.businessId === businessId)
+        && canReadTicket(actor, row);
       if (visible) return { matches: [await summaryReader(ctx)(row)], hasMore: false };
     }
-    const searchLane = (status?: Doc<"tickets">["status"]) => ctx.db.query("tickets").withSearchIndex("search_text", q => {
-      const scoped = q.search("searchText", search).eq("projectId", project._id).eq("lifecycle", args.lifecycle);
-      const owned = ctx.actor.role === "customer" ? scoped.eq("ownerCustomerId", ctx.actor.customerId) : scoped;
+    const rankedLane = (status?: Doc<"tickets">["status"]) => ctx.db.query("tickets").withSearchIndex("search_pieces", q => {
+      const scoped = q.search("searchPieces", parsed.terms).eq("projectId", project._id).eq("lifecycle", args.lifecycle);
+      // Somebody the backfill has not reached has only their own.
+      const owned = businessId !== undefined ? scoped.eq("businessId", businessId) : actor.role === "customer" ? scoped.eq("ownerCustomerId", actor.customerId) : scoped;
       const assigned = args.assignmentFilter ? owned.eq("assigneeStaffId", assignee) : owned;
       return status === undefined ? assigned : assigned.eq("status", status);
     });
-    const rows = args.activeOnly
-      ? await mergeRankedLanes((ctx.actor.role === "customer" ? CUSTOMER_ACTIVE_STATUSES : OPEN_STATUSES).map(searchLane))
-      : await searchLane(args.status).take(SEARCH_LIMIT + 1);
-    const matches = await Promise.all(rows.slice(0, SEARCH_LIMIT).filter(row => canReadTicket(ctx.actor, row)).map(summaryReader(ctx)));
-    return { matches, hasMore: rows.length > SEARCH_LIMIT };
+    const scan = { cut: false };
+    const lanes = args.activeOnly ? actor.role === "customer" ? CUSTOMER_ACTIVE_STATUSES : OPEN_STATUSES : [args.status];
+    // A candidate shares pieces with the query; a match holds every word.
+    const weaker: { row: Doc<"tickets">; contained: number }[] = [];
+    const searchLane = async function* (status?: Doc<"tickets">["status"]) {
+      for await (const row of scanRanked(rankedLane(status), scan, SEARCH_SCAN_BYTES / lanes.length)) {
+        // A colleague's Restricted Ticket is not even counted among the ones that match less.
+        const contained = canReadTicket(actor, row) ? parsed.count(row.searchText) : 0;
+        if (contained === parsed.words) yield row;
+        else if (contained) weaker.push({ row, contained });
+      }
+    };
+    let rows = await mergeRankedLanes(lanes.map(searchLane));
+    // When no Ticket holds every word, the ones that hold the most are better than an empty list, as in `./ticket find`.
+    if (!rows.length) {
+      const most = Math.max(0, ...weaker.map(match => match.contained));
+      rows = weaker.filter(match => match.contained === most).map(match => match.row);
+    }
+    const matches = await Promise.all(rows.slice(0, SEARCH_LIMIT).map(summaryReader(ctx)));
+    return { matches, hasMore: rows.length > SEARCH_LIMIT || scan.cut };
   },
 });

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { ticketSearchFields } from "../../shared/search-pieces";
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { T3_DOCTOR_PATH, t3BearerPattern, t3ProofIntent, TICKET_KEY_PATH, TICKET_MCP_PATH } from "../../shared/t3-doctor";
@@ -262,7 +263,7 @@ test("a search never counts matches in other Projects, however the Project list 
   await f.t.run(async ctx => {
     const row = (await ctx.db.query("tickets").withIndex("by_project_ticket", q => q.eq("projectKey", "OPS")).first())!;
     const { _id, _creationTime, ...fields } = row;
-    for (let number = 100; number < 400; number++) await ctx.db.insert("tickets", { ...fields, ticketNumber: number, searchText: "elsewhere zqxword" });
+    for (let number = 100; number < 400; number++) await ctx.db.insert("tickets", { ...fields, ticketNumber: number, ...ticketSearchFields({ title: "elsewhere zqxword", description: "" }) });
   });
   for (const projectKeys of [undefined, [], ["POS"], ["POS", "pos"]]) {
     const { status, value } = await f.call(bearer, "find", { text: "zqxword", ...(projectKeys && { projectKeys }) });

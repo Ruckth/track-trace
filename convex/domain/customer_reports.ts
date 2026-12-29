@@ -3,6 +3,7 @@
  * and Project with something fixed in the month before. Staff send it, the
  * customer reads it in the app, and their LINE chats get one line about it.
  */
+import { getDocumentSize } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
@@ -29,6 +30,8 @@ type Report = Doc<"customerReports">;
 
 /** One customer's Tickets in one Project are read newest first, up to here. */
 const TICKETS = 1_000;
+/** Or up to here when they are very long: one transaction reads 16 MiB, and the changes need room too. */
+const TICKET_BYTES = 8 * 1024 * 1024;
 /** How far back a Ticket's changes are read, newest first, to tell how it stood. */
 const CHANGES = 1_000;
 const MEMBERS_PAGE = 100;
@@ -76,9 +79,15 @@ async function standingAt(ctx: Reader, ticketId: Id<"tickets">, time: number) {
  */
 export async function factsOf(ctx: Reader, projectId: Id<"projects">, { businessId, customerId }: Whose, month: number) {
   const end = nextMonth(month), today = bangkokDay(Date.now()), all = ctx.db.query("tickets");
-  const tickets = await (businessId !== undefined
+  const theirs = businessId !== undefined
     ? all.withIndex("by_business_project", q => q.eq("businessId", businessId).eq("projectId", projectId).eq("lifecycle", "active"))
-    : all.withIndex("by_owner_project", q => q.eq("ownerCustomerId", customerId).eq("projectId", projectId).eq("lifecycle", "active"))).order("desc").take(TICKETS);
+    : all.withIndex("by_owner_project", q => q.eq("ownerCustomerId", customerId).eq("projectId", projectId).eq("lifecycle", "active"));
+  const tickets: Ticket[] = [];
+  let bytes = 0;
+  for await (const ticket of theirs.order("desc")) {
+    bytes += getDocumentSize(ticket);
+    if (tickets.push(ticket) === TICKETS || bytes >= TICKET_BYTES) break;
+  }
   const fixedList: Report["fixedList"] = [], openList: Report["openList"] = [], took: number[] = [];
   for (const ticket of tickets.reverse()) {
     // What was closed before the month began, and has not changed since, is neither.
