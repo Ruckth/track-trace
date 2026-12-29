@@ -1,7 +1,7 @@
 import { Archive, ArrowRight, CalendarDays, ChevronDown, Ellipsis, FileCode2, Flag, History, ListPlus, MessageCircleQuestion, Paperclip, Pencil, RotateCcw, StickyNote, Users } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AgainMark } from "@/components/again-mark";
-import { TicketSame } from "@/features/same/ticket-same";
+import { SameButton, TicketSame } from "@/features/same/ticket-same";
 import { AnnotationList, DescriptionWithTags } from "@/components/annotation-notes";
 import { MediaThumbs } from "@/components/media-thumbs";
 import type { MediaViewerHandle } from "@/components/media-viewer";
@@ -332,6 +332,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
       ]}>
         {!archived && !ticket.steps && !planning && ticket.status !== "done" && <Button type="button" variant="ghost" size="sm" className="text-muted-foreground"
           hint={stepCopy.addSteps} onClick={() => setPlanning(true)}><ListPlus aria-hidden />{stepCopy.steps}</Button>}
+        {!archived && !ticket.same && <SameButton key={ticket._id} ticket={ticket} />}
       </DisclosureRow>
     </div>
     {choosing && <Suspense fallback={null}><TicketCustomerDialog ticket={ticket} onClose={() => setChoosing(false)} onShowCustomer={props.onShowCustomer} /></Suspense>}
