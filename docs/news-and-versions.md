@@ -4,6 +4,7 @@
 
 Staff tell customers before something changes. One form writes news to the customer’s app, to LINE groups, or both. It is on **News and versions** in the Project menu, which needs no LINE and starts on the app alone (groups’ messages are used only when staff tick LINE), and on the Project’s LINE page under **News to groups**. The rules for groups are in [line-bots.md](line-bots.md#news-for-many-groups); the rules for the app are in `convex/domain/news.ts`.
 
+- **Where the older tools are off** (no LINE, no file storage), news for the app alone and versions work as they do elsewhere, without pictures.
 - **What it holds:** a title, the text in Thai and English, one picture if wanted and a day it starts. News for the app needs a title and text in both languages, since each person picks their own. News for groups alone needs only the languages its bots use, and may go without a title.
 - **Who sees it:** all customers of the Project, or chosen ones. `newsIsFor` is the one function that decides this for a signed-in person.
 - **In the app:** one line stands at the top of the list until that person has opened or closed it. Opening shows title, day, picture and text, with older news under it. The news of the last 90 days is also listed under the list. Somebody who joins the Project later finds all news for everybody there, but is only interrupted by news whose start day has not passed.

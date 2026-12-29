@@ -4,9 +4,11 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import { createLine } from "./adapters/line";
-import { assertStaffActor } from "./authz";
+import { assertStaffActor, type Actor } from "./authz";
 import { chatName } from "../shared/line-chat-name";
 import { lineProject } from "./domain/line";
+import { hasLegacyAccess } from "./pilot_access";
+import { requireUsableProject } from "./domain/projects";
 import { lineTalkEnabled } from "./domain/line_news";
 import {
   botsShort, heard, holdNotice, launchNotice, messagesLeft, newsIds, noticeChat, noticeChats, noticeTitles, noticeWords, onTheWay, postponeNotice,
@@ -49,10 +51,11 @@ const targetOf = async (ctx: Pick<QueryCtx, "db">, projectId: Id<"projects">, ch
   };
 };
 
-async function onNotice(ctx: Pick<QueryCtx, "db">, noticeId: Id<"lineNotices">) {
+/** News for the app alone needs no LINE, so it also works where the older tools are off. Groups ask `talkingProject`. */
+async function onNotice(ctx: QueryCtx & { actor: Actor<Id<"customers">, Id<"staff">> }, noticeId: Id<"lineNotices">) {
   const current = await ctx.db.get(noticeId);
   if (!current) throw new Error("LINE_NOTICE_GONE");
-  await lineProject(ctx, current.projectId);
+  await requireUsableProject(ctx, ctx.actor, current.projectId);
   return current;
 }
 
@@ -223,7 +226,7 @@ export const create = internalActorMutation({
     assertStaffActor(ctx.actor);
     // The app needs no LINE.
     if (chats.length || !app) await talkingProject(ctx, projectId);
-    else await lineProject(ctx, projectId);
+    else await requireUsableProject(ctx, ctx.actor, projectId);
     const staffId = staffOf(ctx, ctx.actor);
     const earlier = await ctx.db.query("lineNotices").withIndex("by_request", q => q.eq("projectId", projectId).eq("requestId", requestId)).first();
     if (earlier) return earlier._id;
@@ -439,7 +442,7 @@ export const start = internalJobAction({
 export const list = staffQuery({
   name: "line_notices:list", args: project,
   handler: async (ctx, { projectId }) => {
-    await lineProject(ctx, projectId);
+    await requireUsableProject(ctx, ctx.actor, projectId);
     const [on, reachable, notices] = await Promise.all([
       lineTalkEnabled(ctx), noticeChats(ctx, projectId),
       ctx.db.query("lineNotices").withIndex("by_project", q => q.eq("projectId", projectId)).order("desc").take(8),
@@ -466,6 +469,6 @@ export const list = staffQuery({
       for (const chatId of coveredBy(current, rows)) newer.add(chatId);
     }
     // A picture can be added only where the file store is set up.
-    return { on, groups: reachable.length, pictures: !!mediaFilesHost(), notices: items };
+    return { on, groups: reachable.length, pictures: !!mediaFilesHost() && await hasLegacyAccess(ctx), notices: items };
   },
 });
