@@ -212,7 +212,6 @@ export const PUBLIC_REGISTRATIONS: Record<string, string> = {
   "line_notices.ts:end": "lineStaffAction",
   "line_notices.ts:retry": "lineStaffAction",
   "line_notices.ts:takeBack": "staffMutation",
-  "news.ts:customers": "staffQuery",
   "news.ts:mine": "customerQuery",
   "news.ts:seen": "customerMutation",
   "versions.ts:list": "staffQuery",
