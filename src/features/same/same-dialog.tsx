@@ -60,7 +60,7 @@ function Page({ view, onOpenTicket }: { view: SharedView; onOpenTicket?: (id: Id
         <Button type="submit" disabled={!title.trim()}>{copy.save}</Button>
         <Button type="button" variant="ghost" onClick={() => setTitle(undefined)}>{copy.cancel}</Button>
       </form>}
-      <p className="text-sm text-muted-foreground">{[copy.customers(view.customers), ...(view.unnamed ? [copy.noCustomer(view.unnamed)] : []),
+      <p className="text-sm text-muted-foreground">{[...(view.customers ? [copy.customers(view.customers)] : []), ...(view.unnamed ? [copy.noCustomer(view.unnamed)] : []),
         ...(cameBack ? [copy.cameBack(cameBack)] : [])].join(" · ")}</p>
     </header>
     {error && <Notice>{error}</Notice>}

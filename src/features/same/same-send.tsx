@@ -67,7 +67,7 @@ export function SameCompose({ view, kind, onClose }: { view: SharedView; kind: F
   const picked = view.tickets.filter(ticket => !barred(kind, ticket, copy) && (ticks[ticket.id] ?? !ticket.restricted));
   const count = reach(kind, picked);
   const ready = picked.length > 0 && (kind === "reply" ? body.trim() !== "" : kind === "fixed" || day !== undefined && plannable(day, now));
-  const counted = [copy.customers(count.customers), copy.tickets(picked.length), ...(count.unnamed ? [copy.noCustomer(count.unnamed)] : [])].join(" · ");
+  const counted = [...(count.customers ? [copy.customers(count.customers)] : []), copy.tickets(picked.length), ...(count.unnamed ? [copy.noCustomer(count.unnamed)] : [])].join(" · ");
   const messages = copy.messages(count.app, count.line);
 
   async function press() {
@@ -79,7 +79,7 @@ export function SameCompose({ view, kind, onClose }: { view: SharedView; kind: F
     else {
       const answer = await sheet.ask({
         ticketId: picked[0].id, reference: copy.tickets(picked.length), hasCustomer: true,
-        unanswered: picked.reduce((sum, ticket) => sum + (ticket.questions ?? 0), 0), left: 0,
+        unanswered: picked.reduce((sum, ticket) => sum + (ticket.questions ?? 0), 0), left: picked.reduce((sum, ticket) => sum + (ticket.stepsLeft ?? 0), 0),
         many: { key: view.id, readers: [counted, messages].filter(Boolean).join(" · ") },
         // Nobody outside reads any of them: only the version is asked.
         versionOnly: !picked.some(ticket => ticket.hasCustomer || ticket.line),
@@ -162,12 +162,12 @@ export function SameSent({ view }: { view: SharedView }) {
         : send.state === "undone" ? copy.undone : sending ? copy.sending : copy.sent(done, send.items.length)}
     </div>
     {send.state === "going" && <ul className="space-y-1 empty:hidden">
-      {send.items.filter(item => item.state === "refused" || item.stuck).map(item => {
+      {send.items.filter(item => item.state === "refused" || item.stuck || item.missed).map(item => {
         const ticket = view.tickets.find(row => row.id === item.ticketId);
         return <li key={item.ticketId} className="flex flex-wrap items-center gap-x-2 text-sm">
           <span className="tabular-nums">{ticket?.ref}</span>
-          <span className="text-destructive">{item.stuck ? copy.waits : copy.why_[item.why!] ?? copy.failed}</span>
-          {item.why !== "SAME_MOVED" && <Button type="button" size="sm" variant="outline" aria-label={`${copy.again} · ${ticket?.ref ?? ""}`}
+          <span className="text-destructive">{item.missed ? copy.lineMissed[item.missed] : item.stuck ? copy.waits : copy.why_[item.why!] ?? copy.failed}</span>
+          {!item.missed && item.why !== "SAME_MOVED" && <Button type="button" size="sm" variant="outline" aria-label={`${copy.again} · ${ticket?.ref ?? ""}`}
             onClick={() => run(() => retry({ sendId: send.id, ticketId: item.ticketId }))}>{copy.again}</Button>}
         </li>;
       })}

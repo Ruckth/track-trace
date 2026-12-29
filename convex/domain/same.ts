@@ -21,9 +21,10 @@ import { SAME_LIMIT, SAME_RECENT_MS, SAME_STUCK_MS, SAME_TITLE, SAME_UNDO_MS } f
 import { normalizeRequestId } from "../ticket_requests";
 import { sendMessage } from "./conversation";
 import { businessNames, personNames } from "./businesses";
-import { newsChat } from "./line_news";
+import { lineMissed, newsChat } from "./line_news";
 import { mutationOperation, queryOperation, type MutationAccess } from "./operation";
 import { changeStatus, readableTicket } from "./operations";
+import { stepSummary } from "./step_summary";
 import { updatePlannedFor } from "./planned";
 import { requireUsableProject } from "./projects";
 import { customerKey, membersOf, recountShared } from "./same_count";
@@ -58,10 +59,13 @@ async function sharedHere(ctx: Reader | (MutationCtx & { actor: LiveActor }), id
   return shared;
 }
 
+/** Tickets for no customer are no "0 customers". */
+const counted = (customers: number): { customers?: number } => customers ? { customers } : {};
+
 /** What rows and the open Ticket show of its shared problem. One of its own is nothing shared. */
 export async function sameMark(ctx: Pick<QueryCtx, "db">, sharedId: Id<"sharedProblems">) {
   const shared = await ctx.db.get(sharedId);
-  return shared && { id: shared._id, title: shared.title, tickets: shared.tickets, customers: shared.customers };
+  return shared && { id: shared._id, title: shared.title, tickets: shared.tickets, ...counted(shared.customers) };
 }
 
 export const join = mutationOperation({
@@ -107,7 +111,10 @@ export const leave = mutationOperation({
       await ctx.db.patch(row._id, { sharedId: undefined });
       left.add(row.sharedId);
     }
-    for (const sharedId of left) await recountShared(ctx, sharedId);
+    for (const sharedId of left) {
+      await recountShared(ctx, sharedId);
+      await ctx.db.patch(sharedId, { updatedAt: Date.now() });
+    }
     return { sharedIds: [...left] };
   },
 });
@@ -122,7 +129,7 @@ export const rename = mutationOperation({
 });
 
 type Offer =
-  | { kind: "shared"; sharedId: Id<"sharedProblems">; title: string; customers: number; tickets: number }
+  | { kind: "shared"; sharedId: Id<"sharedProblems">; title: string; customers?: number; tickets: number }
   | { kind: "ticket"; ticketId: Id<"tickets">; ref: string; title: string; status: Ticket["status"] };
 
 /** Tickets of the Project that are open, or were fixed lately, and hold some of these words. */
@@ -170,7 +177,7 @@ export const suggest = queryOperation({
     const found = new Map<string, { offer: Offer; score: number }>();
     const shared = (group: Shared, score: number) => {
       if (group._id === ticket.sharedId || !group.tickets || score <= (found.get(group._id)?.score ?? 0)) return;
-      found.set(group._id, { score, offer: { kind: "shared", sharedId: group._id, title: group.title, customers: group.customers, tickets: group.tickets } });
+      found.set(group._id, { score, offer: { kind: "shared", sharedId: group._id, title: group.title, ...counted(group.customers), tickets: group.tickets } });
     };
     for (const group of groups) if (!ref) shared(group, scoreOf(group.title));
     for (const row of rows) {
@@ -227,6 +234,8 @@ export const get = queryOperation({
       ]);
       const bot = talking && await ctx.db.get(talking.chat.botId);
       const questions = row.openAsks?.reduce((sum, asked) => sum + asked.questionCount, 0) ?? 0;
+      const steps = row.status === "done" ? undefined : await stepSummary(ctx, row, "staff");
+      const stepsLeft = steps ? steps.total - steps.done : 0;
       return {
         id: row._id, ref: reference(row), title: row.title, status: row.status, version: row.version,
         archived: row.lifecycle === "archived", restricted: row.routingClassification?.restricted === true,
@@ -235,6 +244,7 @@ export const get = queryOperation({
         needsPrice: row.status !== "done" && row.status !== "in_progress" && !!startNeeds(row),
         ...(row.plannedFor === undefined ? {} : { plannedFor: row.plannedFor }),
         ...(questions ? { questions } : {}),
+        ...(stepsLeft > 0 ? { stepsLeft } : {}),
         ...(talking ? { line: {
           chatId: talking.chat._id, people: talking.chat.kind === "user" ? 1 : talking.chat.memberCount,
           // What LINE last said of this month, when it did.
@@ -243,15 +253,23 @@ export const get = queryOperation({
       };
     }));
     const send = await latestSend(ctx, sharedId), now = Date.now();
+    const items = [];
+    for (const item of send?.items ?? []) {
+      // A Ticket that is deleted has nothing left to show.
+      if (!await ctx.db.get(item.ticketId)) continue;
+      // The words stand in the Ticket even when LINE did not take them, which a big "for all" can cause itself.
+      const missed = item.state === "sent" ? await lineMissed(ctx, item.ticketId, 10, send!.sendAt) : null;
+      items.push({ ticketId: item.ticketId, state: item.state, ...(item.why ? { why: item.why } : {}), ...(missed ? { missed } : {}), stuck: stuck(send!, item, now) });
+    }
     const by = send?.staffId ? (await ctx.db.get(send.staffId))?.name : undefined;
     return {
-      id: shared._id, projectId: shared.projectId, title: shared.title, customers: shared.customers,
+      id: shared._id, projectId: shared.projectId, title: shared.title, ...counted(shared.customers),
       /** Tickets for no customer, counted apart. */
       unnamed: rows.filter(row => row.lifecycle === "active" && !hasCustomer(row)).length,
       tickets,
       send: send && {
         id: send._id, what: send.what, state: send.state, sendAt: send.sendAt, ...(by ? { by } : {}),
-        items: send.items.map(item => ({ ticketId: item.ticketId, state: item.state, ...(item.why ? { why: item.why } : {}), stuck: stuck(send, item, now) })),
+        items,
       },
     };
   },
@@ -337,11 +355,12 @@ export const retry = mutationOperation({
     // Pressed twice, or by two: it is on its way once.
     if (!item || item.state === "sent" || current.state !== "going" || (item.state === "waiting" && !stuck(current, item, now))) return;
     const ticket = await ctx.db.get(ticketId);
-    const customer = ticket && customerKey(ticket);
+    if (!ticket) return;
+    const customer = customerKey(ticket);
     await ctx.db.patch(sendId, { items: current.items.map(row => row === item ? {
       ticketId, state: "waiting" as const, sessionId: ctx.session._id, againAt: now,
-      // They see the Ticket as it is now and press for it, a Restricted one too.
-      restricted: true, asks: ticket?.openAsks?.map(ask => ask.id) ?? [], ...(customer ? { customer } : {}),
+      // Restricted only if somebody ticked it, or was told that it now is. Otherwise it is refused once, with that reason.
+      restricted: item.restricted || item.why === "SAME_RESTRICTED", asks: ticket.openAsks?.map(ask => ask.id) ?? [], ...(customer ? { customer } : {}),
     } : row) });
     await ctx.scheduler.runAfter(0, internal.same.deliver, { sendId });
   },
@@ -351,6 +370,8 @@ export const retry = mutationOperation({
 export async function applyItem(ctx: MutationAccess, current: Send, item: Item) {
   const ticket = await ctx.db.get(item.ticketId);
   if (!ticket || ticket.lifecycle !== "active") throw new Error("TICKET_UNAVAILABLE");
+  // Asked again as it goes out, for all three alike: closing and a day do not ask this by themselves.
+  await ticketHere(ctx, ticket._id);
   if (ticket.sharedId !== current.sharedId) throw new Error("SAME_MOVED");
   if (ticket.routingClassification?.restricted && !item.restricted) throw new Error("SAME_RESTRICTED");
   if (customerKey(ticket) !== item.customer) throw new Error("SAME_CUSTOMER_CHANGED");

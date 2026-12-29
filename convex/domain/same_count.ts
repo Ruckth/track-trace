@@ -19,9 +19,17 @@ export async function recountShared(ctx: MutationCtx, sharedId: Id<"sharedProble
   if (shared.tickets !== rows.length || shared.customers !== customers) await ctx.db.patch(sharedId, { tickets: rows.length, customers });
 }
 
-/** A purged Ticket was the last one: nothing is left to share. */
+const SEND_BATCH = 20;
+
+/**
+ * Removes a shared problem without Tickets, with its sends and the words in them, a batch at a time.
+ * False: more is left, or it has Tickets after all.
+ */
 export async function dropEmptyShared(ctx: MutationCtx, sharedId: Id<"sharedProblems">) {
-  if ((await membersOf(ctx, sharedId)).length) return;
-  for (const send of await ctx.db.query("sharedSends").withIndex("by_shared", q => q.eq("sharedId", sharedId)).take(100)) await ctx.db.delete(send._id);
+  if ((await membersOf(ctx, sharedId)).length) return false;
+  const sends = await ctx.db.query("sharedSends").withIndex("by_shared", q => q.eq("sharedId", sharedId)).take(SEND_BATCH);
+  for (const send of sends) await ctx.db.delete(send._id);
+  if (sends.length === SEND_BATCH) return false;
   if (await ctx.db.get(sharedId)) await ctx.db.delete(sharedId);
+  return true;
 }

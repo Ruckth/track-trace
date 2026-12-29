@@ -29,7 +29,7 @@ export const sameTables = {
     projectId: v.id("projects"), title: v.string(), createdAt: v.number(), updatedAt: v.number(),
     // Kept by domain/same_count.ts, so a list row reads no other Ticket.
     tickets: v.number(), customers: v.number(),
-  }).index("by_project", ["projectId", "updatedAt"]),
+  }).index("by_project", ["projectId", "updatedAt"]).index("by_tickets", ["tickets", "updatedAt"]),
   // One "for all": the same words or day for the ticked Tickets, each through the operation staff use by hand.
   sharedSends: defineTable({
     sharedId: v.id("sharedProblems"), what: sameWhat, requestId: v.string(),

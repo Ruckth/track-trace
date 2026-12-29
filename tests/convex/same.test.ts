@@ -2,8 +2,10 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { bangkokDay, nextWorkday } from "../../shared/planned-day";
 import { customersFixture } from "./customers-fixture";
+import { parsePlanFile } from "../../shared/ticket-steps";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -255,4 +257,94 @@ test("the command line puts Tickets of one Project together, and says when it ca
   await t.run(async ({ db }) => { await db.patch(fourth, { sharedId: undefined, projectId: f.otherProjectId, projectKey: "APP" }); });
   await expect(same([first, fourth])).rejects.toThrow("SAME_OTHER_PROJECT");
   await expect(t.mutation(api.agent.same, { token: nok.token, refs: [await ref(first), await ref(third)] })).rejects.toThrow();
+});
+
+test("Try again does not tick a Restricted Ticket for anybody: it is refused once, with that reason", async () => {
+  const f = await setup();
+  const { t, staff, first } = f;
+  await f.press({ kind: "reply", body: WORDS }, [first]);
+  await f.setCustomer(first, { businessId: f.dental });
+  await f.goes();
+  expect(await f.items()).toEqual({ [first]: "SAME_CUSTOMER_CHANGED" });
+  const sendId = (await f.page()).send!.id;
+  await f.restrict(first);
+  await t.mutation(api.same.retry, { token: staff, sendId, ticketId: first });
+  await f.goes();
+  expect(await f.items()).toEqual({ [first]: "SAME_RESTRICTED" });
+  expect(await f.messages(first)).toEqual([]);
+  // Read, and pressed again.
+  await t.mutation(api.same.retry, { token: staff, sendId, ticketId: first });
+  await f.goes();
+  expect(await f.messages(first)).toEqual([WORDS]);
+});
+
+test("the shared problem says how many steps are left, so Fixed for all can warn", async () => {
+  const f = await setup();
+  const { t, staff, first } = f;
+  const row = await f.ticket(first);
+  await t.mutation(api.steps.savePlan, { token: staff, ticket: formatTicketNumber(row.ticketNumber, row.projectKey), ...parsePlanFile({ screens: { parts: ["Totals", "Receipt"] } }) });
+  const [one, two] = (await f.page()).tickets;
+  expect(one.stepsLeft).toBeGreaterThan(0);
+  expect(two.stepsLeft).toBeUndefined();
+});
+
+test("Tickets for no customer are never counted as 0 customers", async () => {
+  const f = await setup();
+  const { t, staff } = f;
+  const one = await f.create(staff, "Kitchen screen stays black"), two = await f.create(staff, "Kitchen screen stays black after restart");
+  const { sharedId } = await f.join(two, one);
+  const third = await f.create(staff, "Kitchen screen stays black again");
+  for (const mark of [
+    (await t.query(api.same.get, { token: staff, sharedId }))!,
+    (await t.query(api.tickets.getTicket, { token: staff, id: one }))!.same!,
+    (await t.query(api.same.hint, { token: staff, ticketId: third }))!,
+    (await t.query(api.same.suggest, { token: staff, ticketId: third })).find(offer => offer.kind === "shared")!,
+  ]) expect(mark).not.toHaveProperty("customers");
+});
+
+test("a shared problem everybody was taken out of goes away with its words, once Undo is over", async () => {
+  const f = await setup();
+  const { t, staff, first, second, sharedId } = f;
+  await f.press({ kind: "reply", body: WORDS });
+  await f.goes();
+  const rows = async () => await t.run(async ({ db }) => [(await db.query("sharedProblems").collect()).length, (await db.query("sharedSends").collect()).length]);
+  const expire = async () => { await t.raw.mutation(internal.same.expire, {}); await f.goes(); };
+  await t.mutation(api.same.leave, { token: staff, ticketIds: [first, second] });
+  await expire();
+  expect(await rows()).toEqual([1, 1]);
+  vi.advanceTimersByTime(61 * 60_000);
+  await t.run(({ db }) => db.patch(second, { sharedId, lifecycle: "archived" }));
+  await expire();
+  // An archived Ticket is in it still and can come back.
+  expect(await rows()).toEqual([1, 1]);
+  await t.run(({ db }) => db.patch(second, { sharedId: undefined }));
+  vi.advanceTimersByTime(61 * 60_000);
+  await expire();
+  expect(await rows()).toEqual([0, 0]);
+  expect(sharedId).toBeTruthy();
+});
+
+test("a deleted Ticket is left out of what was sent", async () => {
+  const f = await setup();
+  const { t, first, second } = f;
+  await f.press({ kind: "reply", body: WORDS });
+  await f.goes();
+  await t.run(({ db }) => db.delete(second));
+  expect((await f.page()).send!.items.map(item => item.ticketId)).toEqual([first]);
+});
+
+test("Fixed for all and a day ask again as they go out, like a reply", async () => {
+  const f = await setup();
+  const { t, projectId, first } = f;
+  const day = nextWorkday(bangkokDay(Date.now()));
+  for (const what of [{ kind: "fixed" as const }, { kind: "day" as const, day }]) {
+    await f.press(what);
+    await t.raw.mutation(internal.projects.setArchived, { projectId, archived: true });
+    await f.goes();
+    const sends = await t.run(({ db }) => db.query("sharedSends").collect());
+    expect(sends.at(-1)!.items.map(item => item.why)).toEqual(["PROJECT_NOT_FOUND", "PROJECT_NOT_FOUND"]);
+    await t.raw.mutation(internal.projects.setArchived, { projectId, archived: false });
+  }
+  expect(await f.ticket(first)).toMatchObject({ status: "new" });
+  expect((await f.ticket(first)).plannedFor).toBeUndefined();
 });

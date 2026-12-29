@@ -33,7 +33,10 @@ history, app news and LINE news are the same.
 - **Fixed for all** asks the closing lines once. Photos belong to one Ticket, so
   none go. "Not yet" from one customer reopens their own Ticket only, and the
   shared problem says that one came back.
-- A LINE message that fails is retried as any other; it is not listed here.
+- A LINE message is retried as any other. When LINE refuses it, or the month's messages are used up, the Ticket is
+  listed with "LINE did not get it". The words stand in the Ticket, so there is no Try again.
+- A shared problem that everybody was taken out of is removed, with its sends and their words, by an hourly job
+  once it has been empty for an hour.
 
 ## Code
 

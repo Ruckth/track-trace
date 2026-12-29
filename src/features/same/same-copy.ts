@@ -65,8 +65,10 @@ const en = {
     INVALID_PLANNED_DAY: "That day has passed",
     VERSION_CONFLICT: "A new question came meanwhile",
     SESSION_EXPIRED: "You were signed out",
+    PROJECT_NOT_FOUND: "The Project is archived",
   } as Record<string, string>,
   failed: "Could not be done",
+  lineMissed: { limit: "LINE did not get it: the month's messages are used up", failed: "LINE did not get it" },
   errors: {
     SAME_OTHER_PROJECT: "Both Tickets must be of one Project.",
     SAME_ALREADY: "They are in two different shared problems. Take one out first.",
@@ -139,8 +141,10 @@ const th: typeof en = {
     INVALID_PLANNED_DAY: "วันนั้นผ่านไปแล้ว",
     VERSION_CONFLICT: "มีคำถามใหม่เข้ามาระหว่างนั้น",
     SESSION_EXPIRED: "คุณออกจากระบบแล้ว",
+    PROJECT_NOT_FOUND: "โปรเจกต์ถูกเก็บถาวรแล้ว",
   },
   failed: "ทำไม่สำเร็จ",
+  lineMissed: { limit: "LINE ไม่ได้รับ: ข้อความของเดือนนี้หมดแล้ว", failed: "LINE ไม่ได้รับ" },
   errors: {
     SAME_OTHER_PROJECT: "Ticket ทั้งสองต้องอยู่โปรเจกต์เดียวกัน",
     SAME_ALREADY: "อยู่ในปัญหาร่วมคนละเรื่อง นำอันหนึ่งออกก่อน",

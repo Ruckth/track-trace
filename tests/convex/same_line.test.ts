@@ -39,3 +39,19 @@ test("a chat with two of the Tickets gets the words in one push, and nothing abo
   expect(said).not.toContain("SECRET-TITLE");
   expect(said).not.toContain(sharedId);
 });
+
+test("when LINE does not take the words, the shared problem says which Ticket's chat did not get them", async () => {
+  const f = await talking(), { t } = f, token = TOKEN.owner;
+  const first = await f.create("Receipt printer prints blank paper"), second = await f.create("Receipt printer prints blank paper again");
+  const { sharedId } = await t.mutation(api.same.join, { token, ticketId: second, with: { ticketId: first } });
+  await f.wait(3 * MINUTE); await f.wait();
+  const items = async () => (await t.query(api.same.get, { token, sharedId }))!.send!.items;
+  line.pushMessages.mockResolvedValue("rejected");
+  await t.mutation(api.same.send, { token, sharedId, requestId: "goes", what: { kind: "reply", body: WORDS }, tickets: [{ id: first }, { id: second }] });
+  await f.wait(10_000); await f.wait(); await f.wait(); await f.wait();
+  await f.wait(30_000); await f.wait(); await f.wait();
+  expect(line.pushMessages).toHaveBeenCalled();
+  // The words are in both Tickets, and neither chat has them.
+  expect(await items()).toMatchObject([{ state: "sent", missed: "failed" }, { state: "sent", missed: "failed" }]);
+  expect((await t.query(api.line_news.forTicket, { token, ticketId: first }))!.missed).toBe("failed");
+});

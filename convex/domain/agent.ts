@@ -471,7 +471,7 @@ export const same = mutationOperation({
       }
     }
     const mark = (await sameMark(ctx, sharedId!))!;
-    return { title: mark.title, tickets: mark.tickets, customers: mark.customers, added };
+    return { title: mark.title, tickets: mark.tickets, customers: mark.customers ?? 0, added };
   },
 });
 

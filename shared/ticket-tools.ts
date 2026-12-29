@@ -186,7 +186,7 @@ export const OPERATIONS: readonly Operation[] = [
     fields: { tickets: TICKETS },
     run: async (tickets, { tickets: refs }) => {
       const { title, tickets: count, customers, added } = await tickets.same(refs as string[]);
-      return `${added ? "together" : "already together"}: ${count} Tickets, ${customers} customers, "${title}"`;
+      return `${added ? "together" : "already together"}: ${count} Tickets, ${customers ? `${customers} customers, ` : ""}"${title}"`;
     },
   }),
   operation({

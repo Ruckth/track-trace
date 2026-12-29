@@ -92,7 +92,7 @@ function summaryReader(ctx: QueryCtx & Reader) {
       role === "staff" && row.sharedId ? sameOf(row.sharedId) : null,
     ]);
     return { ...ticketSummary({ ...row, latestReply: undefined, ...reply }, tags, role, steps, linked), ...cover, ...customer,
-      ...(same && same.tickets > 1 ? { same: { id: same.id, customers: same.customers, tickets: same.tickets } } : {}) };
+      ...(same && same.tickets > 1 ? { same: { id: same.id, ...(same.customers ? { customers: same.customers } : {}), tickets: same.tickets } } : {}) };
   };
 }
 

@@ -102,7 +102,6 @@ export async function factsOf(ctx: Reader, projectId: Id<"projects">, { business
       const planned = ticket.status !== "done" && ticket.plannedFor !== undefined && ticket.plannedFor >= today;
       openList.push({ ...issue, ...(planned ? { plannedFor: ticket.plannedFor } : {}) });
     // A Request the customer said no to was not fixed.
-    // A Request the customer said no to was not fixed.
     } else if (stood.createdAt >= month && !(ticket.kind === "request" && ticket.quote?.no)) {
       const lines = await closingLines(ctx, ticket._id, stood._id), version = await versionOfClose(ctx, ticket._id, stood._id);
       fixedList.push({ ...issue, at: stood.createdAt, ...(lines ? { line: lines.changed } : {}), ...(version ? { version } : {}) });

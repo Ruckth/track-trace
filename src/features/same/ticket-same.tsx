@@ -29,10 +29,10 @@ export function TicketSame({ ticket, onOpenTicket }: { ticket: Ticket; onOpenTic
   return <>
     <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-control text-muted-foreground empty:hidden">
       {shared ? <Button type="button" variant="ghost" size="sm" wrap className="min-w-0 px-1.5 text-start" aria-haspopup="dialog" onClick={() => setOpen(shared.id)}>
-        <Users aria-hidden className="text-muted-foreground" /><span className="min-w-0 [overflow-wrap:anywhere]">{copy.sameProblem}: {shared.title} · {copy.customers(shared.customers)}</span>
+        <Users aria-hidden className="text-muted-foreground" /><span className="min-w-0 [overflow-wrap:anywhere]">{copy.sameProblem}: {shared.title}{shared.customers && ` · ${copy.customers(shared.customers)}`}</span>
       </Button> : !archived && hint && <>
         <Button type="button" variant="ghost" size="sm" wrap className="min-w-0 px-1.5 text-start" aria-haspopup="dialog" onClick={() => setOpen(hint.id)}>
-          <Users aria-hidden /><span className="min-w-0 [overflow-wrap:anywhere]">{copy.hint(hint.title)} {copy.customers(hint.customers)}</span>
+          <Users aria-hidden /><span className="min-w-0 [overflow-wrap:anywhere]">{copy.hint(hint.title)} {hint.customers && copy.customers(hint.customers)}</span>
         </Button>
         <Button type="button" variant="outline" size="sm" onClick={() => void add(hint.id)}>{copy.add}</Button>
       </>}

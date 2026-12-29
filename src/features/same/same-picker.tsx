@@ -54,7 +54,7 @@ export function SamePicker({ ticketId, sharedId, onDone }: {
     {shown === undefined ? <Loading rows={2} /> : !shown.length ? <p className="text-sm text-muted-foreground">{copy.nothing}</p> : <Rows>
       {shown.map(offer => <li key={offer.kind === "shared" ? offer.sharedId : offer.ticketId}>
         <Button type="button" variant="ghost" wrap disabled={busy} className="w-full justify-start gap-2 px-1.5 py-1.5 text-start" onClick={() => void choose(offer)}>
-          {offer.kind === "shared" ? <><Chip tone="violet">{copy.customers(offer.customers)}</Chip><span className="min-w-0 [overflow-wrap:anywhere]">{offer.title}</span></>
+          {offer.kind === "shared" ? <><Chip tone="violet">{offer.customers ? copy.customers(offer.customers) : copy.sameProblem}</Chip><span className="min-w-0 [overflow-wrap:anywhere]">{offer.title}</span></>
             : <><TicketStatusDot status={offer.status} /><span className="shrink-0 text-xs tabular-nums text-muted-foreground">{offer.ref}</span><span className="min-w-0 [overflow-wrap:anywhere]">{offer.title}</span></>}
         </Button>
       </li>)}

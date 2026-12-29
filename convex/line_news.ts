@@ -10,7 +10,7 @@ import { createLine, type LineSent } from "./adapters/line";
 import { hasCustomer } from "./authz";
 import { noteReport, notTheirs } from "./domain/customer_reports";
 import { flushNews, talkingChat } from "./domain/line_compose";
-import { chatHeard, chatLink, chatMaySee, lineTalkEnabled } from "./domain/line_news";
+import { chatHeard, chatLink, chatMaySee, lineTalkEnabled, lineMissed } from "./domain/line_news";
 import { expireNotices, newsOver, noteNotice, recoverNotices } from "./domain/line_notices";
 import { heldBack, readyDelivered } from "./domain/line_ready";
 import { recordSent, sentIds, sentResult } from "./domain/line_sent";
@@ -181,16 +181,13 @@ export const forTicket = staffQuery({
     const ticket = await readableTicket(ctx, ctx.actor, ticketId), link = ticket && await chatLink(ctx, ticketId);
     const talking = link && await talkingChat(ctx, await ctx.db.get(link.chatId));
     if (!talking || !chatMaySee(talking.chat, link, ticket) || talking.chat.notify === "off") return null;
-    const news = await ctx.db.query("lineNews").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(50);
-    const last = news.filter(row => row.deliveryId).sort((a, b) => b.updatedAt - a.updatedAt)[0];
-    const state = last?.deliveryId && (await ctx.db.get(last.deliveryId))?.state;
     return {
       chat: chatName(talking.chat),
       // One person reads there, not a group.
       ...(talking.chat.kind === "user" ? { person: true as const } : {}),
       // Replies and questions are for a customer. Without one only the status goes there.
       statusOnly: !hasCustomer(ticket),
-      missed: state === "limited" ? "limit" as const : state === "rejected" || state === "unknown" ? "failed" as const : null,
+      missed: await lineMissed(ctx, ticketId, 50),
     };
   },
 });
