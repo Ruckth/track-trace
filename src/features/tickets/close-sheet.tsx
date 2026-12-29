@@ -5,7 +5,7 @@ import { Dialog, DialogFooter } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
-import { useCopy } from "@/lib/i18n";
+import { useCopy, useI18n } from "@/lib/i18n";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { useStepCopy } from "@/lib/step-copy";
 import { useDraftClosing, useDraftOffered, useTicketLineChat } from "./adapters/line";
@@ -79,6 +79,7 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
   onCancel: () => void;
 }) {
   const copy = useStaffCopy(), stepCopy = useStepCopy();
+  const { t } = useI18n();
   const { ticketId, reference, unanswered, left, hasCustomer, versionOnly } = request;
   const [draft, setDraft] = useState(initial);
   // What is in the fields when an answer arrives, which can be later than the last render.
@@ -130,7 +131,7 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
     <div className="space-y-2.5">
       {warnings}
       {version}
-      <DialogFooter><Button ref={only} type="button" onClick={() => onAnswer(undefined, draft.fixedIn)}>{stepCopy.leftConfirm}</Button></DialogFooter>
+      <DialogFooter><Button ref={only} type="button" onClick={() => onAnswer(undefined, draft.fixedIn)}>{warnings ? stepCopy.leftConfirm : t("queueResolve")}</Button></DialogFooter>
     </div>
   </Dialog>;
 

@@ -11,7 +11,6 @@ import { customerNewsCopy } from "../../src/features/news/customer-news-copy";
 import { versionCopy } from "../../src/features/news/version-copy";
 import { staffCopy } from "../../src/lib/staff-copy";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
-import { stepCopy } from "../../src/lib/step-copy";
 import { expectAccessible } from "./a11y";
 import { lineGroup, until } from "./line-group";
 import { baseURL, convex, copy, open, picture, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
@@ -143,7 +142,7 @@ test("news and versions: a close picks the version, news starts from it, and the
     assert.equal(await ask.getByRole("textbox").count(), 0);
     await shots(page, "resolve-with-version");
     await expectAccessible(page, "resolving a team Ticket with a version");
-    await ask.getByRole("button", { name: stepCopy.en.leftConfirm, exact: true }).click();
+    await ask.getByRole("button", { name: copy("en", "queueResolve"), exact: true }).click();
     await ask.waitFor({ state: "hidden" });
     await until(async () => {
       const lines = await convex.query(api.closings.forTicket, { token: staffToken, ticketId: own.id });
