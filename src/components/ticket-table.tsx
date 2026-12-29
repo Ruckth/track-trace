@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { useStaffCopy } from "@/lib/staff-copy";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, MoreHorizontal } from "lucide-react";
 import { AgainMark } from "@/components/again-mark";
 import { Button, IconButton } from "@/components/ui/button";
@@ -31,7 +33,7 @@ const sortOrders = (["createdAt", "updatedAt", "urgencyScore", "status", "title"
 const serverFields: readonly SortField[] = ["ticketNumber", "createdAt", "updatedAt", "urgencyScore"];
 
 /** Adapted from @reui/c-table-14 and @reui/c-pagination-15 for real Tickets. */
-export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPageSize, onSelect, onMove, onRestore, busy, emptyText, summary, serverSorted, more, onMore, ticks }: {
+export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPageSize, onSelect, onMove, onRestore, busy, emptyText, summary, serverSorted, more, need, stopped, onMore, busyMore, ticks }: {
   items: ExplorerTicket[]; sort: ExplorerSort; onSort: (sort: ExplorerSort) => void;
   page: number; onPage: (page: number) => void; pageSize: number; onPageSize: (size: number) => void;
   onSelect: OpenTicket;
@@ -44,10 +46,14 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
   /** `items` arrive in order from the server, a page at a time. */
   serverSorted?: boolean;
   more?: boolean;
+  /** Reads on until there are this many rows, a few pages at the most; `stopped` says that it gave up short. */
+  need?: (rows: number) => void;
+  stopped?: boolean;
   onMore?: () => void;
+  busyMore?: boolean;
   ticks?: Ticks;
 }) {
-  const { formatDate } = useI18n(); const c = useExplorerCopy(), customers = useCustomersCopy();
+  const { formatDate } = useI18n(); const c = useExplorerCopy(), customers = useCustomersCopy(), staffCopy = useStaffCopy();
   const desktop = useMediaQuery("(min-width: 768px)");
   const result = paginateTickets(items, page, pageSize);
   const columns: { field?: SortField; label: string; className?: string }[] = [
@@ -62,7 +68,20 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
   ];
   const sortable = (field?: SortField) => field && (!serverSorted || serverFields.includes(field)) ? field : undefined;
   const orders = serverSorted ? sortOrders.filter(([field]) => serverFields.includes(field)) : sortOrders;
-  const next = () => { if (result.page === result.pages) onMore?.(); onPage(result.page + 1); };
+  // The server sends fewer rows than a page shows, so the page that is up is filled, and the next one is filled before it opens.
+  const [pending, setPending] = useState<number>();
+  useEffect(() => { if (more) need?.(result.page * pageSize); });
+  useEffect(() => {
+    if (pending === undefined || more && items.length < pending * pageSize && !stopped) return;
+    if (items.length > (pending - 1) * pageSize) onPage(pending);
+    setPending(undefined);
+  }, [pending, more, items.length, pageSize, stopped, onPage]);
+  const next = () => {
+    const page = result.page + 1;
+    if (!more || items.length >= page * pageSize) { onPage(page); return; }
+    setPending(page);
+    need?.(page * pageSize);
+  };
   const visiblePages = [...new Set([1, result.page - 1, result.page, result.page + 1, result.pages])].filter((n) => n > 0 && n <= result.pages).sort((a,b) => a-b);
   return <section className="min-w-0 space-y-3" aria-label={c.table}>
     <div className={cn("flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1", !summary && "2xl:hidden")}>
@@ -104,9 +123,10 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
         <IconButton size="sm" disabled={result.page === 1} label={c.first} onClick={() => onPage(1)}><ChevronsLeft /></IconButton>
         <IconButton size="sm" disabled={result.page === 1} label={c.previous} onClick={() => onPage(result.page - 1)}><ChevronLeft /></IconButton>
         {visiblePages.map((n,index) => <span key={n} className="hidden items-center gap-1 sm:flex">{index > 0 && n - visiblePages[index - 1] > 1 && <MoreHorizontal className="size-4" aria-hidden />}<IconButton size="sm" className={cn(n === result.page && "chosen-line font-semibold text-primary")} label={`${c.page} ${n}`} aria-current={n === result.page ? "page" : undefined} onClick={() => onPage(n)}>{n}</IconButton></span>)}
-        <IconButton size="sm" disabled={result.page === result.pages && !more} label={c.next} onClick={next}><ChevronRight /></IconButton>
+        <IconButton size="sm" disabled={result.page === result.pages && !more || pending !== undefined} label={c.next} onClick={next}><ChevronRight /></IconButton>
         {!more && <IconButton size="sm" disabled={result.page === result.pages} label={c.last} onClick={() => onPage(result.pages)}><ChevronsRight /></IconButton>}
       </div>
+      {stopped && <Button type="button" variant="outline" size="sm" busy={busyMore} onClick={onMore}>{staffCopy.lookFurther}</Button>}
       <label className="flex items-center gap-2 text-sm text-muted-foreground">{c.perPage}<Select className="w-auto" value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))}>{[10,25,50].map((size) => <option key={size} value={size}>{size}</option>)}</Select></label>
     </nav>}
   </section>;

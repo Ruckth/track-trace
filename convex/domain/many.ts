@@ -3,8 +3,11 @@
  * `./ticket update` for many Tickets (domain/agent.ts): every one changes or none does, and each change is
  * made by the operation that changes one Ticket, so alerts, LINE news and audit events are those.
  */
-import { v } from "convex/values";
-import type { Id } from "../_generated/dataModel";
+import { ConvexError, v } from "convex/values";
+import type { Doc, Id } from "../_generated/dataModel";
+import { errorCode } from "../../shared/errors";
+import { formatTicketNumber } from "../../shared/ticket-numbers";
+import { requireCurrentVersion } from "../../shared/ticket-state";
 import { closingValidator } from "../closing_schema";
 import { hasCustomer } from "../authz";
 import { ticketStatus } from "../schema";
@@ -27,7 +30,11 @@ const undoValidator = v.union(
 
 export const changeMany = mutationOperation({
   args: {
-    ids: v.array(v.id("tickets")),
+    /**
+     * The Tickets, each as the person saw it: its version, and for a resolve the questions that were open on it.
+     * Whatever a colleague did since refuses the whole change, as it would for one Ticket.
+     */
+    tickets: v.array(v.object({ id: v.id("tickets"), version: v.number(), asks: v.optional(v.array(v.id("customerAsks"))) })),
     /** Null takes the Tickets from whoever has them. */
     assignee: v.optional(v.union(v.string(), v.null())),
     status: v.optional(ticketStatus),
@@ -38,33 +45,42 @@ export const changeMany = mutationOperation({
     addTag: v.optional(v.id("ticketTags")),
   },
   handler: async (ctx, args) => {
-    const { ids, status, assignee, addTag } = args;
+    const { tickets, status, assignee, addTag } = args;
     const fields = [assignee !== undefined, status !== undefined, addTag !== undefined].filter(Boolean).length;
-    if (fields !== 1 || ids.length < 1 || ids.length > MAX_TICKED || new Set(ids).size !== ids.length
+    if (fields !== 1 || tickets.length < 1 || tickets.length > MAX_TICKED || new Set(tickets.map(seen => seen.id)).size !== tickets.length
       || (args.closing || args.fixedIn !== undefined) && status !== "done") throw new Error("INVALID_INPUT");
     const closing = args.closing && cleanClosing(args.closing);
     const undo: (typeof undoValidator.type)[] = [];
-    for (const id of ids) {
-      const doc = await ctx.db.get(id);
-      if (!doc || doc.lifecycle !== "active") throw new Error("TICKET_UNAVAILABLE");
+    const changeOne = async ({ id, version: seen, asks }: (typeof tickets)[number], doc: Doc<"tickets">) => {
+      requireCurrentVersion(doc, seen);
       if (status !== undefined) {
         // The lines are for whoever reads them: a Ticket nobody outside sees is only resolved.
         const read = closing && doc.status !== status && (hasCustomer(doc) || lineTalkOn() && !!await chatLink(ctx, id));
-        const { eventId, version } = await changeStatus(ctx, { id, status, expectedVersion: doc.version, ...(read ? { closing } : {}),
+        const { eventId, version } = await changeStatus(ctx, { id, status, expectedVersion: seen, ...(asks ? { seenAsks: asks } : {}), ...(read ? { closing } : {}),
           ...(doc.status !== status && args.fixedIn !== undefined ? { fixedIn: args.fixedIn } : {}) }, "staff");
         if (eventId) undo.push({ kind: "status", eventId, version });
       } else if (assignee !== undefined) {
         const person = assignee ?? undefined;
-        if (doc.assigneeStaffId === person) continue;
+        if (doc.assigneeStaffId === person) return;
         const { eventId } = await assign.handler(ctx, {
-          ticketId: id, expectedVersion: doc.version, area: doc.assignment?.area, assignee: person, held: doc.assignment?.held ?? false,
+          ticketId: id, expectedVersion: seen, area: doc.assignment?.area, assignee: person, held: doc.assignment?.held ?? false,
         });
         undo.push({ kind: "person", eventId });
       } else {
         const tagIds = doc.tagIds ?? [];
-        if (tagIds.includes(addTag!)) continue;
-        const { version } = await setTicketTags.handler(ctx, { id, tagIds: [...tagIds, addTag!], expectedVersion: doc.version });
+        if (tagIds.includes(addTag!)) return;
+        const { version } = await setTicketTags.handler(ctx, { id, tagIds: [...tagIds, addTag!], expectedVersion: seen });
         undo.push({ kind: "tags", id, tagIds, version });
+      }
+    };
+    for (const picked of tickets) {
+      const doc = await ctx.db.get(picked.id);
+      if (!doc || doc.lifecycle !== "active") throw new Error("TICKET_UNAVAILABLE");
+      try { await changeOne(picked, doc); }
+      catch (error) {
+        // Which Ticket it was, so the person knows what to look at. Nothing has changed: the whole press is undone.
+        const code = errorCode(error);
+        throw code ? new ConvexError({ code, ref: formatTicketNumber(doc.ticketNumber, doc.projectKey) }) : error;
       }
     }
     return { undo };

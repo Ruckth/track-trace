@@ -325,8 +325,8 @@ export const today = queryOperation({
     if (wanted !== undefined) requireVisibleProject(active, wanted);
     const project = wanted === undefined ? (active.length === 1 ? active[0] : undefined) : active.find(item => item.key === wanted);
     if (!project) throw refused("PROJECT_REQUIRED", `Name one Project: ${active.map(item => item.key).join(", ")}.`);
-    const who = args.team ? null : new Set(await onIntake(ctx, project._id, staff.staffId) ? [staff.staffId, undefined] : [staff.staffId]);
-    const groups = await todayGroups(ctx, project._id, who, args.day);
+    const mine = args.team ? null : { staffId: staff.staffId, intake: await onIntake(ctx, project._id, staff.staffId) };
+    const groups = await todayGroups(ctx, project._id, mine, args.day);
     const toRow = rowReader(ctx);
     return {
       key: project.key,

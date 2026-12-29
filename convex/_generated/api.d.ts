@@ -103,6 +103,7 @@ import type * as domain_shop_store from "../domain/shop_store.js";
 import type * as domain_shop_tokens from "../domain/shop_tokens.js";
 import type * as domain_staff_inbox from "../domain/staff_inbox.js";
 import type * as domain_staff_list from "../domain/staff_list.js";
+import type * as domain_staff_load from "../domain/staff_load.js";
 import type * as domain_step_summary from "../domain/step_summary.js";
 import type * as domain_steps from "../domain/steps.js";
 import type * as domain_t3_keys from "../domain/t3_keys.js";
@@ -311,6 +312,7 @@ declare const fullApi: ApiFromModules<{
   "domain/shop_tokens": typeof domain_shop_tokens;
   "domain/staff_inbox": typeof domain_staff_inbox;
   "domain/staff_list": typeof domain_staff_list;
+  "domain/staff_load": typeof domain_staff_load;
   "domain/step_summary": typeof domain_step_summary;
   "domain/steps": typeof domain_steps;
   "domain/t3_keys": typeof domain_t3_keys;

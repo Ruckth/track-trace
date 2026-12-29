@@ -4,8 +4,9 @@ import type { Id } from "@convex/_generated/dataModel";
 import { useMutation, useQuery } from "convex/react";
 import { bangkokDay } from "../../../../shared/bangkok-day";
 
-export function useToday(projectId: Id<"projects">, person: string) {
-  return useQuery(api.tickets.needsToday, { projectId, person, day: bangkokDay(Date.now()) });
+export function useToday(projectId: Id<"projects">, team: boolean) {
+  // Your own view asks without `team`, as the question the first screen asks early does.
+  return useQuery(api.tickets.needsToday, { projectId, day: bangkokDay(Date.now()), ...(team ? { team } : {}) });
 }
 
 /** Everybody a Ticket can be given to. */

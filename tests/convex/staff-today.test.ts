@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
-import { queueKey } from "../../shared/ticket-queue";
+import { queueKey, todayKeys } from "../../shared/ticket-queue";
+import { recountLoad } from "../../convex/domain/staff_load";
 import { addDays, bangkokDay, workdaysBefore } from "../../shared/planned-day";
 import { identityTest } from "./identity-harness";
 import { modules } from "./modules";
@@ -33,12 +34,14 @@ async function fixture() {
         status: "new" as const, customerQueueGroup: "active" as const, media: [], annotations: [], version: 0, lifecycle: "active" as const,
         origin: "staff" as const, createdAt, updatedAt: createdAt, ...fields(index),
       };
-      ids.push(await ctx.db.insert("tickets", { ...row, queueKey: queueKey(row) }));
+      ids.push(await ctx.db.insert("tickets", { ...row, queueKey: queueKey(row), ...todayKeys(row) }));
     }
+    const people = new Set((await Promise.all(ids.map(id => ctx.db.get(id)))).map(row => row!.assigneeStaffId));
+    for (const person of people) await recountLoad(ctx, project.id, person);
     return ids;
   });
-  const needs = async (person = "team", token = staff) => {
-    const answer = await t.query(api.tickets.needsToday, { token, projectId: project.id, person, day: today });
+  const needs = async (who: "me" | "team" = "team", token = staff) => {
+    const answer = await t.query(api.tickets.needsToday, { token, projectId: project.id, day: today, team: who === "team" });
     return { ...answer, counts: Object.fromEntries(answer.groups.map(group => [group.id, group.count])),
       of: (id: string) => answer.groups.find(group => group.id === id)?.rows.map(row => row._id) ?? [] };
   };
@@ -59,7 +62,13 @@ async function fixture() {
     const { team } = await needs();
     return { mine: team!.find(row => row.staffId === me.staffId)!.open, nobody: team!.find(row => !row.staffId)!.open };
   };
-  return { t, seed, staff, project, me, insert, needs, list, loadOf };
+  /** Tickets as a screen holds them when somebody presses: with the version and the questions it shows. */
+  const seen = (ids: Id<"tickets">[]) => t.run(ctx => Promise.all(ids.map(async id => {
+    const row = (await ctx.db.get(id))!;
+    return { id, version: row.version, asks: row.openAsks?.map(ask => ask.id) ?? [] };
+  })));
+  const colleague = (await t.query(api.tickets.staffNames, { token: staff })).find(person => !person.me)!;
+  return { t, seed, staff, project, me, colleague, insert, needs, list, loadOf, seen };
 }
 
 test("a critical Ticket behind 500 newer ones stands first, and a filter finds a match behind 500 others", async () => {
@@ -120,7 +129,6 @@ test("each Ticket of Today is in the first group it fits", async () => {
   expect((await f.needs("me")).counts).toEqual({ due: 1, quiet: 1, check: 1 });
   await f.t.run(ctx => ctx.db.insert("projectIntakeStaff", { projectId: f.project.id, staffId: f.me.staffId }));
   expect((await f.needs("me")).counts).toEqual({ wrote: 1, due: 1, nobody: 1, quiet: 1, check: 1 });
-  expect((await f.needs("none")).counts).toEqual({ wrote: 1, nobody: 1 });
   expect((await f.needs("me")).team).toBeUndefined();
 });
 
@@ -129,11 +137,11 @@ test("the numbers stay right after assign, resolve, undo, archive and restore, a
   const ids = await f.insert(4);
   const ask = () => f.needs().then(found => found.counts.nobody ?? 0);
   const [start, load] = [await ask(), await f.loadOf()];
-  const given = await f.t.mutation(api.tickets.changeMany, { token: f.staff, ids: ids.slice(0, 2), assignee: f.me.staffId });
+  const given = await f.t.mutation(api.tickets.changeMany, { token: f.staff, tickets: await f.seen(ids.slice(0, 2)), assignee: f.me.staffId });
   expect([await ask(), await f.loadOf()]).toEqual([start - 2, { mine: load.mine + 2, nobody: load.nobody - 2 }]);
   await f.t.mutation(api.tickets.undoMany, { token: f.staff, undo: given.undo });
   expect([await ask(), await f.loadOf()]).toEqual([start, load]);
-  const resolved = await f.t.mutation(api.tickets.changeMany, { token: f.staff, ids: ids.slice(0, 2), status: "done" });
+  const resolved = await f.t.mutation(api.tickets.changeMany, { token: f.staff, tickets: await f.seen(ids.slice(0, 2)), status: "done" });
   expect(await ask()).toBe(start - 2);
   await f.t.mutation(api.tickets.undoMany, { token: f.staff, undo: resolved.undo });
   expect(await ask()).toBe(start);
@@ -142,9 +150,10 @@ test("the numbers stay right after assign, resolve, undo, archive and restore, a
   expect(await ask()).toBe(start - 1);
   await f.t.mutation(api.tickets.restoreTicket, { token: f.staff, id: ids[0], expectedVersion: await version(ids[0]) });
   expect(await ask()).toBe(start);
+  const [third, fourth] = [await f.seen([ids[2]]), await f.seen([ids[3]])];
   await Promise.all([
-    f.t.mutation(api.tickets.changeMany, { token: f.staff, ids: [ids[2]], status: "done" }),
-    f.t.mutation(api.tickets.changeMany, { token: f.staff, ids: [ids[3]], assignee: f.me.staffId }),
+    f.t.mutation(api.tickets.changeMany, { token: f.staff, tickets: third, status: "done" }),
+    f.t.mutation(api.tickets.changeMany, { token: f.staff, tickets: fourth, assignee: f.me.staffId }),
   ]);
   expect([await ask(), (await f.loadOf()).nobody]).toEqual([start - 2, load.nobody - 2]);
 });
@@ -153,7 +162,7 @@ test("several Tickets change together or not at all, and Undo takes back exactly
   const f = await fixture();
   const ids = await f.insert(3);
   const rows = () => f.t.run(ctx => Promise.all(ids.map(async id => (await ctx.db.get(id))!)));
-  const change = (args: Record<string, unknown>) => f.t.mutation(api.tickets.changeMany, { token: f.staff, ids, ...args });
+  const change = async (args: Record<string, unknown>) => f.t.mutation(api.tickets.changeMany, <never>{ token: f.staff, tickets: await f.seen(ids), ...args });
   await f.t.run(ctx => ctx.db.patch(ids[2], { lifecycle: "archived" }));
   await expect(change({ status: "done" })).rejects.toThrow("TICKET_UNAVAILABLE");
   expect((await rows()).map(row => row.status)).toEqual(["new", "new", "new"]);
@@ -179,10 +188,10 @@ test("customers reach none of it", async () => {
   const [alice] = f.seed.sessions.slice(1);
   const base = { token: alice, projectId: f.seed.projects[0].id };
   for (const call of [
-    () => f.t.query(api.tickets.needsToday, { ...base, person: "me", day: today }),
+    () => f.t.query(api.tickets.needsToday, { ...base, day: today }),
     () => f.t.query(api.tickets.pageStaffTickets, { ...base, lifecycle: "active", sort: "queue", paginationOpts: { numItems: 1, cursor: null } }),
     () => f.t.query(api.tickets.staffNames, { token: alice }),
-    () => f.t.mutation(api.tickets.changeMany, { token: alice, ids: [], status: "done" }),
+    () => f.t.mutation(api.tickets.changeMany, { token: alice, tickets: [], status: "done" }),
   ]) await expect(call()).rejects.toMatchObject({ data: { code: "STAFF_ONLY" } });
   await expect(f.t.query(api.tickets.searchTickets, { ...base, lifecycle: "active", search: "printer", person: "none" })).rejects.toThrow("INVALID_INPUT");
 });
@@ -194,8 +203,8 @@ test("Today and the queue stay right with 10,000 Tickets", { timeout: 180_000 },
   const found = await f.needs();
   expect(found.of("nobody")[0]).toBe(critical);
   // A number is honest about having stopped counting.
-  expect(found.groups.find(group => group.id === "nobody")).toMatchObject({ more: true });
-  expect(found.team!.find(row => !row.staffId)).toMatchObject({ open: 200, more: true });
+  expect(found.groups.find(group => group.id === "nobody")).toMatchObject({ count: 99, more: true });
+  expect(found.team!.find(row => !row.staffId)).toMatchObject({ open: 99, more: true });
   expect((await f.list({ open: true })).rows[0]._id).toBe(critical);
 });
 
@@ -218,4 +227,91 @@ test("search takes the list's filters in the functions as they are deployed", as
     expect(fields).toContain("person");
     expect(fields).toContain("rules");
   }
+});
+
+test("what one group reads never hides a Ticket from another", async () => {
+  const f = await fixture();
+  const theirs = { assigneeStaffId: f.colleague.staffId };
+  await f.insert(100, () => ({ ...theirs, plannedFor: addDays(today, -5) }));
+  const [mine] = await f.insert(1, () => ({ assigneeStaffId: f.me.staffId, plannedFor: today }));
+  expect((await f.needs("me")).groups.map(group => [group.id, group.count, group.more])).toEqual([["due", 1, false]]);
+  // The latest day comes first, so today's is not lost behind older ones for the team either.
+  expect((await f.needs()).of("due")[0]).toBe(mine);
+  // A hundred older Tickets that nobody has, and one that somebody has and nobody touched.
+  await f.insert(120, () => ({ createdAt: longAgo - 1000, updatedAt: longAgo - 1000 }));
+  const [quiet] = await f.insert(1, () => ({ ...theirs, createdAt: longAgo, updatedAt: longAgo }));
+  expect((await f.needs()).of("quiet")).toEqual([quiet]);
+});
+
+test("your own Today says when it did not read all of yours, and shows no empty group", async () => {
+  const f = await fixture();
+  await f.insert(320, () => ({ assigneeStaffId: f.me.staffId, plannedFor: today }));
+  const found = await f.needs("me");
+  expect(found.groups.map(group => [group.id, group.count, group.more])).toEqual([["due", 300, true]]);
+});
+
+test("a planned day that is still to come keeps a Ticket out of Quiet; waiting for the customer does not", async () => {
+  const f = await fixture();
+  const theirs = { assigneeStaffId: f.me.staffId, updatedAt: longAgo, createdAt: longAgo };
+  await f.insert(1, () => ({ ...theirs, plannedFor: addDays(today, 3) }));
+  const [waiting] = await f.insert(1, () => ({ ...theirs, status: "waiting" }));
+  expect((await f.needs("me")).groups.map(group => [group.id, group.rows.map(row => row._id)])).toEqual([["quiet", [waiting]]]);
+});
+
+test("the team's rows follow the Tickets, also for somebody who is no longer active", async () => {
+  const f = await fixture();
+  const ids = await f.insert(4, () => ({ assigneeStaffId: f.colleague.staffId }));
+  const row = async () => (await f.needs()).team!.find(person => person.staffId === f.colleague.staffId);
+  expect(await row()).toMatchObject({ name: f.colleague.name, open: 4, more: false });
+  // What a tap on the row opens holds the same four.
+  expect((await f.list({ open: true, person: f.colleague.staffId })).rows.map(item => item._id).sort()).toEqual([...ids].sort());
+  await f.t.run(ctx => ctx.db.patch(f.colleague.staffId as Id<"staff">, { status: "disabled" }));
+  expect(await row()).toMatchObject({ name: f.colleague.name, open: 4, inactive: true });
+  await f.t.mutation(api.tickets.changeMany, { token: f.staff, tickets: await f.seen(ids), assignee: null });
+  expect(await row()).toBeUndefined();
+});
+
+test("what Today reads by follows every change, as the backfill would write it", async () => {
+  const f = await fixture();
+  const [alice] = f.seed.sessions.slice(1), projectId = f.seed.projects[0].id;
+  const id = await f.t.mutation(api.tickets.createTicket, { token: alice, projectId, title: "Till", description: "", media: [], requestId: "keys-1" });
+  const check = async (lane: string | undefined) => {
+    const row = (await f.t.run(ctx => ctx.db.get(id)))!;
+    expect({ todayLane: row.todayLane, quietSince: row.quietSince }).toEqual(todayKeys(row));
+    expect(row.todayLane).toBe(lane);
+  };
+  await check("free");
+  await f.t.mutation(api.tickets.changeMany, { token: f.staff, tickets: await f.seen([id]), assignee: f.me.staffId });
+  await check("taken");
+  await f.t.mutation(api.conversations.send, { token: alice, id, body: "Still broken", requestId: "keys-2" });
+  await check("wrote");
+  await f.t.mutation(api.conversations.send, { token: f.staff, id, body: "Looking now", requestReply: false, requestId: "keys-3" });
+  await check("taken");
+  await f.t.mutation(api.asks.sendYesNo, { token: f.staff, ticketId: id, prompt: "Better?", requestId: "keys-4" });
+  await check("taken");
+  await f.t.mutation(api.tickets.changeMany, { token: f.staff, tickets: await f.seen([id]), status: "done" });
+  await check(undefined);
+});
+
+test("several at once refuses what a colleague did since, names the Ticket and changes nothing", async () => {
+  const f = await fixture();
+  const ids: Id<"tickets">[] = [];
+  const [alice] = f.seed.sessions.slice(1), projectId = f.seed.projects[0].id;
+  for (const title of ["Till", "Printer"]) ids.push(await f.t.mutation(api.tickets.createTicket, { token: alice, projectId, title, description: "", media: [], requestId: title }));
+  const rows = () => f.t.run(ctx => Promise.all(ids.map(async id => (await ctx.db.get(id))!)));
+  const reference = async (index: number) => { const row = (await rows())[index]; return `${row.projectKey}-${String(row.ticketNumber).padStart(4, "0")}`; };
+  // A question asked after the person looked: resolving would withdraw it.
+  const seen = await f.seen(ids);
+  await f.t.mutation(api.asks.sendYesNo, { token: f.staff, ticketId: ids[1], prompt: "Does it print?", requestId: "late-ask" });
+  const versions = (await rows()).map(row => row.version);
+  await expect(f.t.mutation(api.tickets.changeMany, { token: f.staff, tickets: seen.map((ticket, index) => ({ ...ticket, version: versions[index] })), status: "done" }))
+    .rejects.toMatchObject({ data: { code: "VERSION_CONFLICT", ref: await reference(1) } });
+  expect((await rows()).map(row => [row.status !== "done", row.openAsks?.length ?? 0])).toEqual([[true, 0], [true, 1]]);
+  // A colleague resolved one: "In progress" must not open it again.
+  const before = await f.seen(ids);
+  await f.t.mutation(api.tickets.updateTicketStatus, { token: f.staff, id: ids[0], status: "done", expectedVersion: before[0].version });
+  await expect(f.t.mutation(api.tickets.changeMany, { token: f.staff, tickets: [before[1], before[0]], status: "in_progress" }))
+    .rejects.toMatchObject({ data: { code: "VERSION_CONFLICT", ref: await reference(0) } });
+  expect((await rows())[0].status).toBe("done");
+  expect((await rows())[1].status).not.toBe("in_progress");
 });

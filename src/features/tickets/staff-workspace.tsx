@@ -89,8 +89,12 @@ function tableOrder({ field, direction }: ExplorerSort): ListSort {
 }
 
 /** Anybody of the staff, to list what they have. It asks for the names only while the filters are open. */
-function PersonOptions() {
-  return <>{useStaffNames()?.filter(person => !person.me).map(person => <option key={person.staffId} value={person.staffId}>{person.name}</option>)}</>;
+function PersonOptions({ chosen }: { chosen?: string }) {
+  const staffCopy = useStaffCopy(), people = useStaffNames();
+  // Somebody who is no longer active can still hold Tickets, and Today's team leads to them.
+  const gone = people && chosen && chosen !== "mine" && chosen !== "unassigned" && !people.some(person => !person.me && person.staffId === chosen);
+  return <>{people?.filter(person => !person.me).map(person => <option key={person.staffId} value={person.staffId}>{person.name}</option>)}
+    {gone && <option value={chosen}>{staffCopy.otherPerson}</option>}</>;
 }
 
 // Mount the full tag subscription with the open panel, including its portal lifetime.
@@ -296,7 +300,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const arrivals = useArrivals(exactProject ? project._id : undefined, arrivalsAfter);
   const listed = Boolean(project) && !data.loading;
   // Ticked Tickets belong to the list they were ticked in.
-  const tickScope = `${project?.key}/${listView}/${filter}/${assignmentFilter ?? ""}/${customer ?? ""}/${query}`;
+  const tickScope = `${project?.key}/${listView}/${filter}/${assignmentFilter ?? ""}/${customer ?? ""}/${query}/${JSON.stringify(rules.condition ?? null)}`;
   const [ticking, setTicking] = useState<{ scope: string; ticked: ReadonlyMap<string, TicketSummary> }>({ scope: tickScope, ticked: new Map() });
   if (ticking.scope !== tickScope) setTicking({ scope: tickScope, ticked: new Map() });
   const ticked = ticking.ticked;
@@ -520,7 +524,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
                         }}>
                           <option value="">{routingCopy.all}</option><option value="mine">{routingCopy.mine}</option>
                           <option value="unassigned">{routingCopy.unassigned}</option>
-                          <PersonOptions />
+                          <PersonOptions chosen={nav.assignment} />
                         </Select>
                       </Field>
                     </>}
@@ -532,14 +536,17 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
             <div id="staff-ticket-results" data-dialog-return-focus tabIndex={-1} className={split && !single ? "lg:grid lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-4 lg:[&>*+*]:border-s lg:[&>*+*]:ps-5" : undefined}>
               <div className={single ? "hidden" : split ? "hidden lg:block" : "min-w-0"}>
             {data.invalidSearch ? <Notice>{t("searchLimit")}</Notice> : onToday ? <TodayView fallback={toolLoading} key={project._id} projectId={project._id} busy={busy}
-              onSelect={selectFromList} onMove={moveFromList} onOrder={orderChanged} empty={data.noTickets && firstSteps} /> : <TicketExplorer
+              onSelect={selectFromList} onMove={moveFromList} onOrder={orderChanged} empty={data.noTickets && firstSteps} onPerson={assignment => {
+              rules.reset();
+              withSearch(() => { void nav.showPerson(assignment); });
+            }} /> : <TicketExplorer
               key={project._id} projectId={project._id} items={showArchived ? emptyTickets : data.items} archivedItems={showArchived ? data.items : emptyTickets}
               tags={tags} search={query} showArchived={showArchived} filters={rules}
               totals={data.totals ?? {}} pages={data.lanes} loading={data.loading}
               searchHasMore={data.searchHasMore} archiveSearchHasMore={data.searchHasMore}
               onSelect={selectFromList} onMove={moveFromList} onRestore={restoreFromList}
               workspace={{ view: nav.view === "focus" && inlineDetail ? "focus" : listView, lane: nav.lane, laneSort, onLaneChange: lane => withSearch(() => { void nav.setLane(lane); }), ticketOpen: Boolean(ticket), visibleStatuses: data.visibleStatuses, selectedId: selectedId, orderKey: `${project.key}/${filter}/${assignmentFilter ?? ""}/${customer ?? ""}`, onOrder: orderChanged,
-                onFocusFirst: focusFirst, hasMore: data.hasMore, loadingMore: data.loadingMore, loadMore: data.loadMore, busy,
+                onFocusFirst: focusFirst, hasMore: data.hasMore, loadingMore: data.loadingMore, loadMore: data.loadMore, stopped: data.stopped, need: data.need, busy,
                 filterCount, onClearFilters: leaveEmpty(clearFilters), onClearSearch: leaveEmpty(clearSearch), noTickets: data.noTickets,
                 arrivals, onArrivalsAfter: setArrivalsAfter, sort: tableSort, onSort: setTableSort, ticks,
                 firstSteps }} />}

@@ -1,7 +1,7 @@
 import { TODAY_GROUP_TITLES, type TodayGroupId } from "../../../shared/ticket-today";
 
 const en = {
-  whose: "Whose Tickets", mine: "Me", team: "Team", nobody: "Nobody",
+  whose: "Whose Tickets", mine: "Me", team: "Team", nobody: "Nobody", inactive: "no longer active",
   groups: TODAY_GROUP_TITLES as Record<TodayGroupId, string>,
   empty: "Nothing is waiting here today.",
   openCount: (count: string): string => `${count} open`,
@@ -12,7 +12,7 @@ const en = {
 };
 
 const th: typeof en = {
-  whose: "Ticket ของใคร", mine: "ของฉัน", team: "ทีม", nobody: "ไม่มีคนรับ",
+  whose: "Ticket ของใคร", mine: "ของฉัน", team: "ทีม", nobody: "ไม่มีคนรับ", inactive: "ไม่ได้ใช้งานแล้ว",
   groups: {
     wrote: "ลูกค้าส่งข้อความมา", due: "ถึงกำหนดวันนี้หรือเลยกำหนด", nobody: "ยังไม่มีคนรับ",
     quiet: "เงียบมา 3 วันทำการ", check: "รอลูกค้าตรวจเกิน 3 วันทำการ",

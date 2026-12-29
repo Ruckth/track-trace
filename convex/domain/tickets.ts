@@ -8,11 +8,12 @@ import { openForStaff, recordStatusEdge } from "./shop_rewards";
 import { recordCustomerUpdate } from "./inbox";
 import { linePlannedChanged, lineStatusChanged, restQuiet } from "./line_news";
 import { countOpen, noteContact, ticketCustomer } from "./businesses";
+import { countLoad } from "./staff_load";
 import { recordClosing, removeClosing } from "./closings";
 import { recordFix, recountFixes, removeFix } from "./versions";
 import { refreshSearch } from "./ticket_search";
 import { ticketSearchFields } from "../../shared/search-pieces";
-import { queueKey } from "../../shared/ticket-queue";
+import { queueKey, todayKeys } from "../../shared/ticket-queue";
 import type { Closing, ClosingAuthor } from "../../shared/ticket-closing";
 import { askStatusHooks } from "./ask_hooks";
 import { validateAnnotationBudget, type AnnotationRecord } from "../annotation_state";
@@ -226,6 +227,7 @@ export async function applyTicketChange(
   if (again) Object.assign(turnPatch, { cameBack: Math.max(0, (input.doc.cameBack ?? 0) + again) || undefined });
   await ctx.db.patch(input.doc._id, {
     ...plan.patch, inboxVisibilityVersion: visibilityVersion, ...turnPatch,
+    ...todayKeys({ ...input.doc, ...turnPatch, ...plan.patch }),
     customerQueueGroup: ticketCustomerQueueGroup({ ...input.doc, ...turnPatch, status: plan.after.status }),
     queueKey: queueKey({ ...input.doc, ...plan.patch }),
   });
@@ -234,6 +236,7 @@ export async function applyTicketChange(
     if (plan.after.lifecycle === "active") await changeTotal(ctx, input.doc.projectId, plan.after.status, 1);
   }
   await countOpen(ctx, input.doc, { ...input.doc, ...input.changes });
+  await countLoad(ctx, input.doc, { ...input.doc, ...plan.patch });
   const eventId = await recordTicketEvent(ctx, {
     ticketId: input.doc._id,
     action: input.action,
@@ -327,6 +330,7 @@ export async function createTicketRecord(ctx: MutationCtx, input: NewTicket) {
     status: "new",
     customerQueueGroup: "active",
     queueKey: queueKey({ status: "new", createdAt: input.now }),
+    ...todayKeys({ status: "new", updatedAt: input.now }),
     ticketNumber,
     media: input.media,
     annotations,
@@ -343,6 +347,7 @@ export async function createTicketRecord(ctx: MutationCtx, input: NewTicket) {
   const created = await ctx.db.get(ticketId);
   if (!created) throw new Error("CREATE_TICKET_FAILED");
   await countOpen(ctx, null, created);
+  await countLoad(ctx, null, created);
   const told = input.toldVia ?? (input.author.actorRole === "customer" && input.author.createdVia !== "line" ? "app" : undefined);
   if (told) await noteContact(ctx, created, told, input.now);
 

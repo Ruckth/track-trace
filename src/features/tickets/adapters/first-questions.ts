@@ -44,7 +44,7 @@ export function askFirstQuestions(client: ConvexReactClient, { pathname, search 
     }
     for (const args of reads.lists) askFirstPage(client, api.tickets.pageTickets, args, 20, KEEP_MS);
     for (const args of reads.staffLists) askFirstPage(client, api.tickets.pageStaffTickets, args, 20, KEEP_MS);
-    if (reads.today) client.prewarmQuery({ query: api.tickets.needsToday, args: { projectId: reads.projectId, person: "me", day: bangkokDay(Date.now()) }, ...keep });
+    if (reads.today) client.prewarmQuery({ query: api.tickets.needsToday, args: { projectId: reads.projectId, day: bangkokDay(Date.now()) }, ...keep });
     if (reads.showTotals) client.prewarmQuery({ query: api.tickets.laneTotals, args: { projectId: reads.projectId }, ...keep });
   };
   client.prewarmQuery({ query: api.projects.listProjects, args: {}, ...keep });

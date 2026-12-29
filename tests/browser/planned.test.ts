@@ -91,7 +91,8 @@ async function flow(size: "computer" | "phone" | "small-th", language: Language,
     await startsWith(words.tomorrow).click();
     await button(words.setDayTo(dayName(tomorrow, language))).click();
     await button(words.readyOn(shortDay(tomorrow, language))).waitFor();
-    if (size !== "computer") await page.goto(`${baseURL}/staff?project=POS&view=queue`);
+    // The Queue shows the longest waiting first, so a new Ticket is found by searching for it.
+    await page.goto(`${size === "computer" ? address : `${baseURL}/staff?project=POS&view=queue`}&q=${ticket.reference}`);
     await listed().getByText(words.readyOn(shortDay(tomorrow, language))).waitFor();
     await fits(page);
     await shot(page, `day-${size}-list`);

@@ -292,6 +292,10 @@ export default defineSchema({
   })
     .index("by_project", ["projectId", "customerId"])
     .index("by_customer", ["customerId"]),
+  // Open Tickets of each person, for the Team view of Today (domain/staff_load.ts). No `staffId`: nobody's.
+  staffLoad: defineTable({
+    projectId: v.id("projects"), staffId: v.optional(v.string()), open: v.number(), oldest: v.optional(v.number()),
+  }).index("by_project_staff", ["projectId", "staffId"]),
   tickets: defineTable({
     projectId: v.id("projects"),
     projectKey: v.string(),
@@ -305,6 +309,9 @@ export default defineSchema({
     urgencyScore: v.optional(v.number()),
     // The place in the staff queue (shared/ticket-queue.ts). Absent only until the backfill reached the row.
     queueKey: v.optional(v.number()),
+    // What Today reads by (`todayKeys` in shared/ticket-queue.ts). Rows from before get both from `ticket_queue:backfill`.
+    todayLane: v.optional(v.union(v.literal("wrote"), v.literal("wroteFree"), v.literal("taken"), v.literal("free"))),
+    quietSince: v.optional(v.number()),
     // The day it will be ready: the start of one day in Bangkok (shared/planned-day.ts).
     plannedFor: v.optional(v.number()),
     // Reminders about that day already sent, so none is sent twice. Each holds the day it was sent for.
@@ -383,8 +390,9 @@ export default defineSchema({
     .index("by_project_updated", ["projectId", "lifecycle", "updatedAt"])
     // The groups of Today (domain/today.ts).
     .index("by_project_wrote", ["projectId", "lifecycle", "latestReply.role", "queueKey"])
-    .index("by_project_status_planned", ["projectId", "lifecycle", "status", "plannedFor"])
-    .index("by_project_status_updated", ["projectId", "lifecycle", "status", "updatedAt"])
+    .index("by_project_today", ["projectId", "lifecycle", "todayLane", "plannedFor", "queueKey"])
+    .index("by_project_quiet", ["projectId", "lifecycle", "todayLane", "plannedFor", "quietSince"])
+    .index("by_project_assignee_check", ["projectId", "lifecycle", "assigneeStaffId", "customerCheck", "doneAt"])
     .index("by_project_check", ["projectId", "lifecycle", "customerCheck", "doneAt"])
     .index("by_project_ticket", ["projectKey", "ticketNumber"])
     .index("by_project_lifecycle", ["projectId", "lifecycle", "ticketNumber"])

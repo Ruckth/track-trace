@@ -96,6 +96,10 @@ type Workspace = {
   hasMore: boolean;
   loadingMore: boolean;
   loadMore: () => void;
+  /** The list read a few pages by itself and stopped short; more may be further down. */
+  stopped?: boolean;
+  /** Reads on until the list holds this many rows, a few pages at the most. */
+  need?: (rows: number) => void;
   busy: ReadonlySet<string>;
   /** Every filter in use, with the status and assignment the address holds. */
   filterCount: number;
@@ -196,6 +200,7 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
   const partial = capped || morePages;
   // An open staff archive names its own empty states; the section and heading stay visible.
   const emptyText = partial && !workspace ? c.loadedEmpty
+    : workspace?.stopped ? staffCopy.nothingYet
     : workspace && showArchived ? (search ? staffCopy.archiveSearchEmpty(search, filtering) : filtering ? staffCopy.archiveFilterEmpty : staffCopy.archiveEmpty)
     : search ? staffCopy.searchEmpty(search, narrowed) : narrowed ? c.noResults : fresh ? staffCopy.noTickets : c.emptyView;
   const clearSearch = workspace?.onClearSearch ?? (onSearch && (() => onSearch("")));
@@ -265,7 +270,7 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
       : showEmpty ? emptyList
       : view === "table" ? <TicketTable items={ordered} sort={sort} onSort={setSort} page={page} onPage={setPage} pageSize={pageSize} onPageSize={setPageSize} onSelect={onSelect}
           onMove={onMove} onRestore={onRestore} busy={workspace?.busy} emptyText={emptyText} summary={tableSummary} serverSorted={serverSorted}
-          more={serverSorted && morePages} onMore={loadMore} ticks={workspace?.ticks} />
+          more={serverSorted && morePages} need={workspace?.need} stopped={workspace?.stopped} onMore={loadMore} busyMore={loadingMore} ticks={workspace?.ticks} />
       : board ? <StaffBoard fallback={fallback} projectId={projectId} items={active} totals={totals} shownByLane={shownByLane} loadedByLane={!workspace && filtering && !search ? loadedByLane : undefined}
           visibleStatuses={workspace?.visibleStatuses ?? BOARD_COLUMNS} pages={search ? undefined : pages} constrained={Boolean(search || filtering)}
           chosenStatus={preferredLane} onChooseStatus={chooseLane} laneSort={workspace?.laneSort} busy={workspace?.busy}
@@ -276,6 +281,6 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
       </div>}
     </Suspense>
     {board && !workspace && showArchived && <section className="space-y-2"><h2>{t("archivedTicket")}</h2>{archived.length > 0 && list(archived)}</section>}
-    {!loading && (!board || showEmpty) && morePages && !(view === "table" && serverSorted && !showEmpty) && <Button variant="outline" busy={loadingMore} onClick={loadMore}>{t("loadOlder")}</Button>}
+    {!loading && (!board || showEmpty) && morePages && !(view === "table" && serverSorted && !showEmpty) && <Button variant="outline" busy={loadingMore} onClick={loadMore}>{workspace?.stopped ? staffCopy.lookFurther : t("loadOlder")}</Button>}
   </section>;
 }

@@ -143,6 +143,8 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
     section: ticket ? search.section ?? null : null,
     assignment: search.assignment, customer: search.customer, lane: search.lane, health: search.panel === "health",
     setHealth: (open: boolean) => update(search => ({ ...search, panel: open ? "health" : undefined }), { replace: !open }),
+    /** The Queue of what one person has open, with nothing else narrowing it. */
+    showPerson: (assignment: string) => update(search => ({ ...search, ...closedTicket, view: "queue" as const, assignment, filter: undefined, customer: undefined, archived: undefined, lane: undefined })),
     setView: (next: WorkspaceView) => update(search => ({ ...search, ...closedTicket, view: next, lane: undefined })),
     setFilter: (next: string | undefined, clearQuery = false) => update(search => workspaceSearch(role, {
       ...search, ...closedTicket, archived: undefined, filter: next,

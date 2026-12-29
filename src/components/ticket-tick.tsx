@@ -19,5 +19,5 @@ export function Tick({ ticks, item }: { ticks: Ticks; item: TicketSummary }) {
 /** A row with its box beside it. */
 export function Tickable({ ticks, item, children }: { ticks?: Ticks; item: TicketSummary; children: ReactNode }) {
   if (!ticks) return <>{children}</>;
-  return <div className="flex items-start gap-0.5 [&>:last-child]:min-w-0 [&>:last-child]:flex-1"><div className="pt-1"><Tick ticks={ticks} item={item} /></div>{children}</div>;
+  return <div className="flex items-start gap-0.5 transition-colors hover:bg-muted [&>:last-child]:min-w-0 [&>:last-child]:flex-1"><div className="pt-1"><Tick ticks={ticks} item={item} /></div>{children}</div>;
 }

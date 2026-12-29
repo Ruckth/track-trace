@@ -16,6 +16,27 @@ export function queueKey(ticket: { status: string; urgencyScore?: number; create
   return ((ticket.urgencyScore ?? 0) + 1) * URGENCY_STEP - ticket.createdAt - (ticket.status === "done" ? RESOLVED : 0);
 }
 
+/** The lanes Today reads by. A resolved Ticket is in none. */
+export type TodayLane =
+  /** The customer spoke last, and somebody has it. */ "wrote" |
+  /** The customer spoke last, and nobody has it. */ "wroteFree" |
+  /** Somebody has it. */ "taken" |
+  /** Nobody has it. */ "free";
+
+type Turn = { status: string; assigneeStaffId?: string; updatedAt: number; latestReply?: { role: string; at: number } };
+
+/**
+ * What Today's indexes read, written with every change that touches one of these facts. Quiet since:
+ * the last change or message, whichever is later.
+ */
+export function todayKeys({ status, assigneeStaffId, updatedAt, latestReply }: Turn): { todayLane: TodayLane | undefined; quietSince: number } {
+  const wrote = latestReply?.role === "customer", free = assigneeStaffId === undefined;
+  return {
+    todayLane: status === "done" ? undefined : wrote ? free ? "wroteFree" : "wrote" : free ? "free" : "taken",
+    quietSince: Math.max(updatedAt, latestReply?.at ?? 0),
+  };
+}
+
 /** A filter as the server reads it. Dates are already moments, so no side has to know the other's time zone. */
 export type TicketCondition =
   | { all: TicketCondition[] }

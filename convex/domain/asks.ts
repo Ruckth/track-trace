@@ -4,6 +4,7 @@
  * and anything a caller may not see is ASK_UNAVAILABLE.
  */
 
+import { todayKeys } from "../../shared/ticket-queue";
 import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -64,7 +65,7 @@ function answersRow(ctx: QueryCtx | MutationCtx, askId: Id<"customerAsks">) {
 }
 
 async function patchTurn(ctx: MutationCtx, ticket: Ticket, patch: Partial<Pick<Ticket, "openAsks" | "customerCheck" | "latestReply">>) {
-  await ctx.db.patch(ticket._id, { ...patch, customerQueueGroup: ticketCustomerQueueGroup({ ...ticket, ...patch }) });
+  await ctx.db.patch(ticket._id, { ...patch, customerQueueGroup: ticketCustomerQueueGroup({ ...ticket, ...patch }), ...todayKeys({ ...ticket, ...patch }) });
 }
 
 /** After a question or answer changes, the Ticket's copies of them follow. */

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { usePaginatedQuery } from "./adapters/early-pages";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
@@ -10,29 +10,46 @@ import type { TicketCondition } from "../../../shared/ticket-queue";
 
 const PAGE = 20;
 
+/** How many more pages a list reads by itself when one did not fill a screen: one list, and each column of the Board. */
+const AUTO = 3, LANE_AUTO = 1;
+
 /**
  * One list from the server. A filtered page may hold few rows, or none, while there are more further down,
- * so it reads on until a screen is filled or the list ends.
+ * so it reads on by itself for a few pages. Then it stops and offers to look further: each page stays a live
+ * read, and a filter that matches little must not open them one after another to the end.
  */
-function useList(args: ReturnType<ReturnType<typeof staffListReads>["lane"]> | ReturnType<typeof staffListReads>["list"] | undefined, projectId: Id<"projects"> | undefined) {
+function useList(args: ReturnType<ReturnType<typeof staffListReads>["lane"]> | ReturnType<typeof staffListReads>["list"] | undefined, projectId: Id<"projects"> | undefined, auto = AUTO) {
   const page = usePaginatedQuery(api.tickets.pageStaffTickets, projectId && args ? { projectId, ...args } : "skip", { initialNumItems: PAGE });
-  const { status, loadMore } = page;
-  const short = page.results.length < PAGE;
-  useEffect(() => { if (short && status === "CanLoadMore") loadMore(PAGE); }, [short, status, loadMore]);
+  const { status, loadMore, results } = page;
+  const key = JSON.stringify([projectId, args]);
+  // The rows asked for, and the pages that may still be read for them.
+  const [want, setWant] = useState({ key, rows: PAGE, left: auto });
+  if (want.key !== key) setWant({ key, rows: PAGE, left: auto });
+  const short = results.length < want.rows;
+  const reading = want.key === key && short && status === "CanLoadMore" && want.left > 0;
+  useEffect(() => {
+    if (!reading) return;
+    setWant(last => ({ ...last, left: last.left - 1 }));
+    loadMore(PAGE);
+  }, [reading, loadMore]);
+  /** A press asks for one page, and what follows it by itself. */
+  const need = (rows: number) => setWant(last => rows > last.rows ? { key, rows, left: auto + 1 } : last);
+  const more = () => setWant({ key, rows: results.length + PAGE, left: auto + 1 });
+  const stopped = short && status === "CanLoadMore" && want.left === 0;
   // Nothing to show yet, and not yet certain that there is nothing.
-  const looking = status === "LoadingFirstPage" || page.results.length === 0 && (status === "CanLoadMore" || status === "LoadingMore");
-  return { ...page, looking };
+  const looking = status === "LoadingFirstPage" || results.length === 0 && (status === "LoadingMore" || status === "CanLoadMore" && !stopped);
+  return { ...page, loadMore: more, need, stopped, looking };
 }
 
 /** Hooks stay in a fixed order. Only the lanes included in the current view subscribe. */
 function useStaffLanes(projectId: Id<"projects"> | undefined, reads: ReturnType<typeof staffListReads>) {
   const lane = (status: TicketStatus) => reads.enabledLanes.includes(status) ? reads.lane(status) : undefined;
   return {
-    new: useList(lane("new"), projectId),
-    acknowledged: useList(lane("acknowledged"), projectId),
-    in_progress: useList(lane("in_progress"), projectId),
-    waiting: useList(lane("waiting"), projectId),
-    done: useList(lane("done"), projectId),
+    new: useList(lane("new"), projectId, LANE_AUTO),
+    acknowledged: useList(lane("acknowledged"), projectId, LANE_AUTO),
+    in_progress: useList(lane("in_progress"), projectId, LANE_AUTO),
+    waiting: useList(lane("waiting"), projectId, LANE_AUTO),
+    done: useList(lane("done"), projectId, LANE_AUTO),
   };
 }
 
@@ -71,7 +88,10 @@ export function useStaffTickets(projectId: Id<"projects"> | undefined, view: str
     noTickets: (bare || !listed) && totals !== undefined && !Object.values(totals).some(count => count > 0),
     hasMore: pages.some(page => page.status === "CanLoadMore" || page.status === "LoadingMore"),
     loadingMore: pages.some(page => page.status === "LoadingMore"),
-    loadMore: () => pages.forEach(page => { if (page.status === "CanLoadMore") page.loadMore(PAGE); }),
+    /** Some list read its few pages and holds less than asked, though there is more. */
+    stopped: pages.some(page => page.stopped),
+    loadMore: () => pages.forEach(page => { if (page.status === "CanLoadMore") page.loadMore(); }),
+    need: page.need,
     searchHasMore: matches?.hasMore,
   };
 }

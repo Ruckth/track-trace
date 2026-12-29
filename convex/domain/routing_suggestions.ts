@@ -1,3 +1,4 @@
+import { todayKeys } from "../../shared/ticket-queue";
 import { v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import { ROUTING_LIMITS } from "../../shared/ticket-routing";
@@ -121,7 +122,7 @@ export const classify = mutationOperation({
     await validateTicketClassification(ctx, ticket.projectId, value);
     const routingClassification = { ...value, reviewed: true };
     const now = Date.now();
-    await ctx.db.patch(ticketId, { routingClassification, version, updatedAt: now });
+    await ctx.db.patch(ticketId, { routingClassification, version, updatedAt: now, ...todayKeys({ ...ticket, updatedAt: now }) });
     // A Ticket that became restricted leaves its version's list.
     await recountFixes(ctx, ticketId);
     const policy = await currentRoutingPolicy(ctx, ticket.projectId);

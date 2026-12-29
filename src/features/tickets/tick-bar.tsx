@@ -1,10 +1,11 @@
 import { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
 import { statuses } from "@/components/ticket-status";
 import { MAX_TICKED } from "@/components/ticket-tick";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/select";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, useMenuAction } from "@/components/ui/dropdown-menu";
 import { localizeError, useCopy, useI18n } from "@/lib/i18n";
 import type { TicketStatus } from "@/lib/types";
 import type { TicketSummary } from "../../../shared/ticket-contracts";
@@ -18,6 +19,19 @@ import { currentNotices } from "./operation-notices";
 import { useManyAdapter, useStaffNames } from "./adapters/staff";
 import type { useCloseSheet } from "./use-close-sheet";
 import { tickCopy } from "./tick-copy";
+
+/** A picker in the app's own menu: an arrow key moves in it and changes nothing until something is chosen. */
+function Picker({ label, disabled, options, onPick }: { label: string; disabled: boolean; options: { value: string; label: string }[]; onPick: (value: string) => void }) {
+  const { setTrigger, root, run } = useMenuAction();
+  return <DropdownMenu {...root}>
+    <DropdownMenuTrigger ref={setTrigger} disabled={disabled} render={<Button type="button" variant="outline" size="sm" className="justify-between" />}>
+      {label}<ChevronDown aria-hidden />
+    </DropdownMenuTrigger>
+    <DropdownMenuContent className="w-56">
+      {options.map(option => <DropdownMenuItem key={option.value} onClick={() => run(() => onPick(option.value))}>{option.label}</DropdownMenuItem>)}
+    </DropdownMenuContent>
+  </DropdownMenu>;
+}
 
 type ManyChange = { assignee: string | null } | { status: TicketStatus } | { addTag: Id<"ticketTags"> };
 
@@ -70,7 +84,10 @@ export function TickBar({ items: ticked, lineEnabled, hasVersions, closeSheet, a
         confirmLabel: stepCopy.leftConfirm, confirmVariant: "default" })) return;
     }
     if (!live()) return;
-    const { undo } = await many.change({ ids: items.map(item => item._id), ...change, ...(closing ? { closing } : {}), ...(fixedIn ? { fixedIn } : {}) });
+    // As the person saw them when they pressed: what a colleague did since refuses the change.
+    const tickets = items.map(item => ({ id: item._id, version: item.version,
+      ...(resolving ? { asks: item.openAsks?.map(asked => asked.id) ?? [] } : {}) }));
+    const { undo } = await many.change({ tickets, ...change, ...(closing ? { closing } : {}), ...(fixedIn ? { fixedIn } : {}) });
     if (draftKey) closeSheet.resolved(draftKey);
     onClear();
     if (!live()) return;
@@ -79,30 +96,22 @@ export function TickBar({ items: ticked, lineEnabled, hasVersions, closeSheet, a
       void many.undo({ undo }).then(() => { toast.success(copy.undone); }, error => { toast.error(localizeError(error, t)); });
     } } });
   }
-  const choose = (value: string, change: ManyChange) => {
-    if (!value) return;
+  const choose = (change: ManyChange) => {
     setBusy(true);
-    void apply(change).catch(error => toast.error(localizeError(error, t))).finally(() => setBusy(false));
+    void apply(change).catch(error => {
+      const ref = (error as { data?: { ref?: string } }).data?.ref;
+      toast.error(`${ref ? `${ref} · ` : ""}${localizeError(error, t)}`, { description: copy.noneChanged });
+    }).finally(() => setBusy(false));
   };
   return <div role="group" aria-label={copy.together} className="sticky bottom-0 z-20 flex flex-wrap items-center gap-2 border-t bg-background py-2 max-sm:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
     <p role="status" className="text-control font-semibold tabular-nums">{copy.ticked(count)}{count >= MAX_TICKED && <span className="font-normal text-muted-foreground"> · {copy.most}</span>}</p>
-    {/* On a phone the pickers get a row of their own, so their names are not cut off. */}
-    <div className="flex flex-wrap items-center gap-2 max-sm:order-last max-sm:grid max-sm:w-full max-sm:grid-cols-3">
-      <Select className="w-auto max-sm:w-full" aria-label={copy.person} disabled={busy} value=""
-        onChange={event => choose(event.target.value, { assignee: event.target.value === "none" ? null : event.target.value })}>
-        <option value="" disabled>{copy.person}</option><option value="none">{copy.nobody}</option>
-        {people?.map(person => <option key={person.staffId} value={person.staffId}>{person.name}</option>)}
-      </Select>
-      <Select className="w-auto max-sm:w-full" aria-label={copy.status} disabled={busy} value=""
-        onChange={event => choose(event.target.value, { status: event.target.value as TicketStatus })}>
-        <option value="" disabled>{copy.status}</option>
-        {statuses.map(status => <option key={status.value} value={status.value}>{t(status.labelKey)}</option>)}
-      </Select>
-      <Select className="w-auto max-sm:w-full" aria-label={copy.tag} disabled={busy || !tags?.length} value=""
-        onChange={event => choose(event.target.value, { addTag: event.target.value as Id<"ticketTags"> })}>
-        <option value="" disabled>{copy.tag}</option>
-        {tags?.map(tag => <option key={tag._id} value={tag._id}>{tag.name}</option>)}
-      </Select>
+    <div className="flex flex-wrap items-center gap-2">
+      <Picker label={copy.person} disabled={busy} onPick={value => choose({ assignee: value === "none" ? null : value })}
+        options={[{ value: "none", label: copy.nobody }, ...(people ?? []).map(person => ({ value: person.staffId, label: person.name }))]} />
+      <Picker label={copy.status} disabled={busy} onPick={value => choose({ status: value as TicketStatus })}
+        options={statuses.map(status => ({ value: status.value, label: t(status.labelKey) }))} />
+      <Picker label={copy.tag} disabled={busy || !tags?.length} onPick={value => choose({ addTag: value as Id<"ticketTags"> })}
+        options={(tags ?? []).map(tag => ({ value: tag._id, label: tag.name }))} />
     </div>
     <Button type="button" variant="ghost" size="sm" className="ms-auto" onClick={onClear}>{copy.clear}</Button>
   </div>;

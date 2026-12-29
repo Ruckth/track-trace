@@ -1,7 +1,8 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalJobMutation } from "./functions";
-import { queueKey } from "../shared/ticket-queue";
+import { queueKey, todayKeys } from "../shared/ticket-queue";
+import { recountLoad } from "./domain/staff_load";
 
 /**
  * Gives Tickets from before the staff queue their place in it, a page at a time, and calls itself until the
@@ -14,13 +15,17 @@ export const backfill = internalJobMutation({
   handler: async (ctx, args): Promise<{ filled: number; isDone: boolean }> => {
     const page = await ctx.db.query("tickets").paginate({ cursor: args.cursor ?? null, numItems: 100, maximumBytesRead: 2 * 1024 * 1024 });
     let filled = 0;
+    // Each person of the page is counted once, after their Tickets have their places.
+    const holders = new Map<string, Parameters<typeof recountLoad>>();
     for (const row of page.page) {
-      const key = queueKey(row);
+      if (row.lifecycle === "active" && row.status !== "done") holders.set(`${row.projectId}/${row.assigneeStaffId ?? ""}`, [ctx, row.projectId, row.assigneeStaffId]);
+      const key = queueKey(row), today = todayKeys(row);
       const doneAt = row.doneAt === undefined && row.status === "done" && row.customerCheck === "asked" ? row.updatedAt : undefined;
-      if (row.queueKey === key && doneAt === undefined) continue;
-      await ctx.db.patch(row._id, { queueKey: key, ...(doneAt === undefined ? {} : { doneAt }) });
+      if (row.queueKey === key && row.todayLane === today.todayLane && row.quietSince === today.quietSince && doneAt === undefined) continue;
+      await ctx.db.patch(row._id, { queueKey: key, ...today, ...(doneAt === undefined ? {} : { doneAt }) });
       filled++;
     }
+    for (const holder of holders.values()) await recountLoad(...holder);
     if (!page.isDone) await ctx.scheduler.runAfter(0, internal.ticket_queue.backfill, { cursor: page.continueCursor });
     return { filled, isDone: page.isDone };
   },

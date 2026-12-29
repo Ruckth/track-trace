@@ -51,7 +51,7 @@ export function todayText(projects: TodayProject[], now = Date.now()) {
       const hidden = group.count - group.tickets.length;
       return [`${TODAY_GROUP_TITLES[group.id]} (${group.count}${more}):`, table(group.tickets, now), ...(hidden > 0 ? [`and ${hidden} more`] : [])].join("\n");
     }),
-    ...(team ? ["person,open,oldest_open", ...team.map(row => [row.name ? inColumn(row.name) : "Nobody", `${row.open}${row.more ? "+" : ""}`,
+    ...(team ? ["person,open,oldest_open", ...team.map(row => [row.name ? inColumn(`${row.name}${row.inactive ? " (no longer active)" : ""}`) : "Nobody", `${row.open}${row.more ? "+" : ""}`,
       row.oldest === undefined ? "" : age(row.oldest, now)].join(","))] : []),
   ].join("\n")).join("\n\n") || "No active Project.";
 }
