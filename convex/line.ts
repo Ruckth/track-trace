@@ -12,6 +12,7 @@ import { captureChatOptIn } from "./domain/line_capture";
 import { lineAiReleaseEnabled, readLineAiConnection } from "./domain/line_ai_settings";
 import { tellChat } from "./domain/line_mode";
 import { isTeam, teamMark } from "./domain/line_people";
+import { chosenCustomer, customerChoice, linkBusiness, ticketCustomer } from "./domain/businesses";
 import { chatOwner } from "./domain/line_talk";
 import { staffQuery, staffMutation, internalActorMutation, lineStaffAction } from "./functions";
 import { openLineSecret, sealLineSecret } from "./line_crypto";
@@ -68,6 +69,9 @@ export const updateBot = staffMutation({
 });
 
 const chatSettings = {
+  /** Whose chat it is and, if wanted, which of their people stands for it. */
+  customer: v.optional(customerChoice),
+  /** Pages opened before chats had a customer name the person only. */
   ownerCustomerId: v.optional(v.id("customers")), displayNameOverride: v.optional(v.string()),
   notify, allowCreate: v.boolean(),
 };
@@ -77,22 +81,24 @@ export const updateChat = staffMutation({
   args: { ...chat, ...chatSettings, approve: v.boolean(), joinedAt: v.number(),
     /** Approving a chat somebody rejected is a choice of its own, so it has to be named. */
     rejected: v.optional(v.boolean()) },
-  handler: async (ctx, { chatId, approve, joinedAt, rejected, ownerCustomerId, displayNameOverride, ...settings }) => {
+  handler: async (ctx, { chatId, approve, joinedAt, rejected, customer, ownerCustomerId: personOnly, displayNameOverride, ...settings }) => {
     const current = await lineChat(ctx, chatId);
     if (current.joinedAt !== joinedAt) throw new Error("LINE_CHAT_ENROLLMENT_CHANGED");
     if (!(approve ? [rejected ? "rejected" : "pending"] : ["active", "muted"]).includes(current.state)) {
       throw new Error("LINE_CHAT_STATE_CHANGED");
     }
+    const { businessId, ownerCustomerId } = customer ? await chosenCustomer(ctx, current.projectId, customer) : await ticketCustomer(ctx, { ownerCustomerId: personOnly });
     if (ownerCustomerId && !await ctx.db.query("projectMembers").withIndex("by_project",
       q => q.eq("projectId", current.projectId).eq("customerId", ownerCustomerId)).unique()) {
       throw new Error("LINE_OWNER_NOT_PROJECT_MEMBER");
     }
     const approvedBy = ctx.actor.staffId && ctx.db.normalizeId("staff", ctx.actor.staffId);
     if (approve && !approvedBy) throw new Error("NAMED_STAFF_REQUIRED");
-    const same = !approve && current.ownerCustomerId === ownerCustomerId && current.allowCreate === settings.allowCreate;
+    const same = !approve && current.businessId === businessId && current.ownerCustomerId === ownerCustomerId && current.allowCreate === settings.allowCreate;
     const revision = (current.assistantRevision ?? 0) + (same ? 0 : 1);
+    if (businessId) await linkBusiness(ctx, current.projectId, businessId);
     await ctx.db.patch(chatId, {
-      ...settings, ownerCustomerId, displayNameOverride: displayNameOverride?.trim().slice(0, 120) || undefined, assistantRevision: revision,
+      ...settings, businessId, ownerCustomerId, displayNameOverride: displayNameOverride?.trim().slice(0, 120) || undefined, assistantRevision: revision,
       ...(approve ? { state: "active" as const, approvedAt: Date.now(), approvedBy: approvedBy || undefined } : {}),
     });
     return { revision };

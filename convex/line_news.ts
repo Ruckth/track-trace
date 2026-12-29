@@ -6,6 +6,7 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { createLine, type LineSent } from "./adapters/line";
+import { hasCustomer } from "./authz";
 import { noteReport, notTheirs } from "./domain/customer_reports";
 import { flushNews, talkingChat } from "./domain/line_compose";
 import { chatHeard, chatLink, chatMaySee, lineTalkEnabled } from "./domain/line_news";
@@ -185,7 +186,7 @@ export const forTicket = staffQuery({
       // One person reads there, not a group.
       ...(talking.chat.kind === "user" ? { person: true as const } : {}),
       // Replies and questions are for a customer. Without one only the status goes there.
-      statusOnly: ticket.ownerCustomerId === undefined,
+      statusOnly: !hasCustomer(ticket),
       missed: state === "limited" ? "limit" as const : state === "rejected" || state === "unknown" ? "failed" as const : null,
     };
   },

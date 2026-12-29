@@ -60,10 +60,10 @@ export async function createBusiness(ctx: MutationCtx, input: { name: string; st
 export async function addBusiness(ctx: MutationCtx, projectId: Id<"projects">, name: string, staffId: Id<"staff"> | undefined) {
   let businessId: BusinessId | undefined;
   for (const same of await namedLike(ctx, name).take(20)) {
-    // One that an Undo or a move left with nobody and nothing is free again.
+    // One that an Undo or a move left with nobody and nothing is free again. With old reports the name starts anew beside it.
     if (await ctx.db.query("businessProjects").withIndex("by_business", q => q.eq("businessId", same._id)).first()
       || await ctx.db.query("customers").withIndex("by_business", q => q.eq("businessId", same._id)).first()) throw new Error("CUSTOMER_NAME_TAKEN");
-    businessId = same._id;
+    if (!await ctx.db.query("customerReports").withIndex("by_business_month", q => q.eq("businessId", same._id)).first()) businessId = same._id;
   }
   businessId ??= await createBusiness(ctx, { name, staffId });
   await linkBusiness(ctx, projectId, businessId);

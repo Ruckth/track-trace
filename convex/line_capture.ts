@@ -5,11 +5,11 @@ import type { QueryCtx } from "./_generated/server";
 import { actorFields } from "./authz";
 import { chatName } from "../shared/line-chat-name";
 import { lineChat, lineProject } from "./domain/line";
-import { currentLineLifecycle, currentChatOwner } from "./domain/line_ai_review";
+import { currentLineLifecycle, chatTicketFor } from "./domain/line_ai_review";
 import {
   captureBot, captureChatOptIn, captureProject, cleanupLineCapture, currentCaptureIntake, lineCaptureEnabled, openLegacyAiWork,
 } from "./domain/line_capture";
-import { linkToChat } from "./domain/line_news";
+import { chatBelongs, linkToChat } from "./domain/line_news";
 import { createTicketRecord } from "./domain/tickets";
 import { internalJobMutation, ownerMutation, staffMutation, staffQuery } from "./functions";
 import { hashTicketRequest } from "./ticket_requests";
@@ -183,10 +183,9 @@ export const finish = staffMutation({
     if (input.type === "create") {
       if (!chat.allowCreate) throw new Error("LINE_AI_CREATE_DISABLED");
       const text = validateTicketText(input.title, input.description);
-      const ownerCustomerId = await currentChatOwner(ctx, chat);
       ticket = await createTicketRecord(ctx, {
         project: target, ...text, media: [],
-        ownership: { origin: "staff", ...(ownerCustomerId && { ownerCustomerId }) },
+        ownership: { origin: "staff", ...await chatTicketFor(ctx, chat) },
         author: { ...actorFields(ctx.actor), sessionId: ctx.session._id, createdVia: "line" as const }, now,
       });
       await linkToChat(ctx, ticket, chat);
@@ -196,7 +195,7 @@ export const finish = staffMutation({
       if (!ticket || ticket.projectId !== target._id || ticket.lifecycle !== "active") throw new Error("LINE_CAPTURE_TICKET_UNAVAILABLE");
       if (ticket.version !== input.expectedTicketVersion) throw new Error("LINE_CAPTURE_TICKET_CHANGED");
       // Somebody else's Ticket, or one without a customer, must not start talking to this group.
-      if (ticket.ownerCustomerId && ticket.ownerCustomerId === chat.ownerCustomerId) await linkToChat(ctx, ticket, chat);
+      if (chatBelongs(chat, ticket)) await linkToChat(ctx, ticket, chat);
     }
     const receiptId = await ctx.db.insert("lineCaptureReceipts", {
       intakeId, projectId: target._id, candidateKey, operation: input.type, digest, intakeRevision: intake.revision,

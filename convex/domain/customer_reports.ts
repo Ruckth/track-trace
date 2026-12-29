@@ -13,8 +13,11 @@ import {
 import { awakeAt, lineTexts, reportMessage } from "../../shared/line-messages";
 import { addDays, bangkokDay, bangkokHour } from "../../shared/planned-day";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
+import { belongsTo } from "../authz";
+import { peopleInProject } from "./businesses";
 import { closingLines } from "./closings";
 import { queueDelivery } from "./line_compose";
+import { chatBelongs } from "./line_news";
 import { noticeChats } from "./line_notices";
 import { pageFrames } from "./page_files";
 import { activeProjects } from "./projects";
@@ -32,12 +35,23 @@ const MEMBERS_PAGE = 100;
 /** Drafts that one transaction of Send all holds (each reads up to 300 Tickets), and rows that one Undo takes back. */
 const HOLD = 10, PRESS = 1_000;
 
-export const reportOf = (ctx: Reader, customerId: Id<"customers">, projectId: Id<"projects">, month: number) =>
-  ctx.db.query("customerReports").withIndex("by_customer_month",
-    q => q.eq("customerId", customerId).eq("projectId", projectId).eq("month", month)).unique();
+/** Whose report it is: a customer's, or until the backfill has reached somebody, one person's. */
+export type Whose = Pick<Report, "businessId" | "customerId">;
+const asOwned = ({ businessId, customerId }: Whose) => ({ businessId, ownerCustomerId: customerId });
 
-const member = (ctx: Reader, projectId: Id<"projects">, customerId: Id<"customers">) =>
-  ctx.db.query("projectMembers").withIndex("by_project", q => q.eq("projectId", projectId).eq("customerId", customerId)).unique();
+export function reportsOf(ctx: Reader, { businessId, customerId }: Whose, projectId: Id<"projects">, month?: number) {
+  const reports = ctx.db.query("customerReports");
+  return businessId !== undefined
+    ? reports.withIndex("by_business_month", q => { const own = q.eq("businessId", businessId).eq("projectId", projectId); return month === undefined ? own : own.eq("month", month); })
+    : reports.withIndex("by_customer_month", q => { const own = q.eq("customerId", customerId).eq("projectId", projectId); return month === undefined ? own : own.eq("month", month); });
+}
+
+/** Whether somebody could read it: an active person of the customer in the Project. */
+async function hasReaders(ctx: Reader, projectId: Id<"projects">, { businessId, customerId }: Whose) {
+  if (businessId !== undefined) return (await peopleInProject(ctx, projectId, businessId)).length > 0;
+  return !!customerId && (await ctx.db.get(customerId))?.status === "active"
+    && await ctx.db.query("projectMembers").withIndex("by_project", q => q.eq("projectId", projectId).eq("customerId", customerId)).unique() !== null;
+}
 
 /**
  * The change that gave the Ticket the status it had at `time`, however many other
@@ -60,10 +74,11 @@ async function standingAt(ctx: Reader, ticketId: Id<"tickets">, time: number) {
  * on any later day. Fixed: resolved then, by a close within the month. Open: not
  * resolved then. Restricted and archived Tickets are in neither.
  */
-export async function factsOf(ctx: Reader, projectId: Id<"projects">, customerId: Id<"customers">, month: number) {
-  const end = nextMonth(month), today = bangkokDay(Date.now());
-  const tickets = await ctx.db.query("tickets").withIndex("by_owner_project",
-    q => q.eq("ownerCustomerId", customerId).eq("projectId", projectId).eq("lifecycle", "active")).order("desc").take(TICKETS);
+export async function factsOf(ctx: Reader, projectId: Id<"projects">, { businessId, customerId }: Whose, month: number) {
+  const end = nextMonth(month), today = bangkokDay(Date.now()), all = ctx.db.query("tickets");
+  const tickets = await (businessId !== undefined
+    ? all.withIndex("by_business_project", q => q.eq("businessId", businessId).eq("projectId", projectId).eq("lifecycle", "active"))
+    : all.withIndex("by_owner_project", q => q.eq("ownerCustomerId", customerId).eq("projectId", projectId).eq("lifecycle", "active"))).order("desc").take(TICKETS);
   const fixedList: Report["fixedList"] = [], openList: Report["openList"] = [], took: number[] = [];
   for (const ticket of tickets.reverse()) {
     // What was closed before the month began, and has not changed since, is neither.
@@ -99,26 +114,31 @@ export async function shownLines<Issue extends { ticketId: Id<"tickets"> }>(ctx:
   return issues.filter((_, index) => tickets[index] && !hide(tickets[index]));
 }
 
-/** Whether a Ticket it lists was restricted or archived after the draft was made. */
-async function listsHidden(ctx: Reader, { fixedList, openList }: Report) {
-  const issues = [...fixedList, ...openList];
-  return (await shownLines(ctx, issues, hidden)).length < issues.length;
+/** A Ticket that went to another customer since is none of this one's. */
+export const elsewhere = ({ businessId, customerId }: Whose) => (ticket: Ticket) => !belongsTo({ businessId, customerId }, ticket);
+const mayNotShow = (report: Whose) => (ticket: Ticket) => hidden(ticket) || elsewhere(report)(ticket);
+
+/** Whether a Ticket it lists was restricted, archived or given to another customer after the draft was made. */
+async function listsHidden(ctx: Reader, report: Report) {
+  const issues = [...report.fixedList, ...report.openList];
+  return (await shownLines(ctx, issues, mayNotShow(report))).length < issues.length;
 }
 
 /** Writes the draft unless there is one, or nothing was fixed. The first one of a month puts a line in the staff inbox. */
-export async function draftReport(ctx: MutationCtx, projectId: Id<"projects">, customerId: Id<"customers">, month: number) {
-  if (await reportOf(ctx, customerId, projectId, month)) return;
-  if ((await ctx.db.get(customerId))?.status !== "active" || !await member(ctx, projectId, customerId)) return;
-  const facts = await factsOf(ctx, projectId, customerId, month);
+export async function draftReport(ctx: MutationCtx, projectId: Id<"projects">, asked: Whose, month: number) {
+  const businessId = asked.businessId ?? (asked.customerId && (await ctx.db.get(asked.customerId))?.businessId);
+  const whose: Whose = businessId === undefined ? { customerId: asked.customerId } : { businessId };
+  if (await reportsOf(ctx, whose, projectId, month).first() || !await hasReaders(ctx, projectId, whose)) return;
+  const facts = await factsOf(ctx, projectId, whose, month);
   if (!facts.fixed) return;
-  await ctx.db.insert("customerReports", { projectId, customerId, month, ...facts, lines: defaultLines(month, facts), state: "draft" });
+  await ctx.db.insert("customerReports", { projectId, ...whose, month, ...facts, lines: defaultLines(month, facts), state: "draft" });
   const told = await ctx.db.query("staffInbox").withIndex("by_report", q => q.eq("projectId", projectId).eq("reportMonth", month)).first();
   if (!told) await notifyProjectNudge(ctx, projectId, { kind: "reports_ready", reportMonth: month });
 }
 
 /** A draft that is not sent, made again from the Tickets as they are now. Returns whether it is still one. */
 export async function remakeReport(ctx: MutationCtx, report: Report) {
-  const facts = await factsOf(ctx, report.projectId, report.customerId, report.month);
+  const facts = await factsOf(ctx, report.projectId, report, report.month);
   if (!facts.fixed) {
     await ctx.db.delete(report._id);
     return false;
@@ -143,7 +163,11 @@ export async function writeMonth(ctx: MutationCtx, now: number) {
 /** Each customer is read in a mutation of their own, so one that fails holds nobody up. */
 export async function draftMembers(ctx: MutationCtx, projectId: Id<"projects">, month: number, cursor: string | null) {
   const page = await ctx.db.query("projectMembers").withIndex("by_project", q => q.eq("projectId", projectId)).paginate({ cursor, numItems: MEMBERS_PAGE });
-  for (const { customerId } of page.page) await ctx.scheduler.runAfter(0, internal.customer_reports.draft, { projectId, customerId, month });
+  const people = await Promise.all(page.page.map(({ customerId }) => ctx.db.get(customerId)));
+  // Colleagues share one. On two pages, whichever comes second finds the draft.
+  const businesses = new Set(people.flatMap(person => person?.businessId ?? []));
+  for (const businessId of businesses) await ctx.scheduler.runAfter(0, internal.customer_reports.draft, { projectId, businessId, month });
+  for (const person of people) if (person && person.businessId === undefined) await ctx.scheduler.runAfter(0, internal.customer_reports.draft, { projectId, customerId: person._id, month });
   if (!page.isDone) await ctx.scheduler.runAfter(0, internal.customer_reports.members, { projectId, month, cursor: page.continueCursor });
 }
 
@@ -195,7 +219,7 @@ export async function releaseReport(ctx: MutationCtx, reportId: Id<"customerRepo
 /** The customer's chats that news may reach now. */
 export async function reportChats(ctx: Reader, projectId: Id<"projects">) {
   const chats = await noticeChats(ctx, projectId);
-  return (customerId: Id<"customers">) => chats.filter(({ chat }) => chat.ownerCustomerId === customerId);
+  return (whose: Whose) => chats.filter(({ chat }) => chatBelongs(chat, asOwned(whose)));
 }
 
 /** One line in each of them: that it is ready, three numbers and a way to open it. */
@@ -203,14 +227,14 @@ export async function tellReport(ctx: MutationCtx, reportId: Id<"customerReports
   const report = await ctx.db.get(reportId);
   if (report?.tellAt !== tellAt) return;
   await ctx.db.patch(reportId, { tellAt: undefined });
-  const { projectId, customerId, month, fixedList, openList, usualFixMs } = report;
-  if (!await member(ctx, projectId, customerId) || (await ctx.db.get(customerId))?.status !== "active") return;
+  const { projectId, month, fixedList, openList, usualFixMs } = report;
+  if (!await hasReaders(ctx, projectId, report)) return;
   // A chat counts no restricted or archived Ticket, also one that became so while the line waited.
-  const fixed = report.fixed - fixedList.length + (await shownLines(ctx, fixedList, hidden)).length;
-  const open = report.open - openList.length + (await shownLines(ctx, openList, hidden)).length;
+  const fixed = report.fixed - fixedList.length + (await shownLines(ctx, fixedList, mayNotShow(report))).length;
+  const open = report.open - openList.length + (await shownLines(ctx, openList, mayNotShow(report))).length;
   if (!fixed) return;
   const [app] = pageFrames();
-  for (const talking of (await reportChats(ctx, projectId))(customerId)) {
+  for (const talking of (await reportChats(ctx, projectId))(report)) {
     const { locale } = talking.bot;
     // A page without a Ticket is a monthly report.
     const link = app && `${app}/customer?${new URLSearchParams({ project: talking.project.key, page: reportId })}`;
@@ -222,7 +246,9 @@ export async function tellReport(ctx: MutationCtx, reportId: Id<"customerReports
 
 /** Before a send or a retry: the chat may have been given to somebody else while the line waited. */
 export async function notTheirs(ctx: Reader, { reportId }: Doc<"lineDeliveries">, chat: Doc<"lineChats"> | undefined) {
-  return reportId !== undefined && (await ctx.db.get(reportId))?.customerId !== chat?.ownerCustomerId;
+  if (reportId === undefined) return false;
+  const report = await ctx.db.get(reportId);
+  return !report || !chat || !chatBelongs(chat, asOwned(report));
 }
 
 /** Staff see on the row that LINE refused the line about it for good. */
@@ -232,11 +258,16 @@ export async function noteReport(ctx: MutationCtx, { reportId }: Doc<"lineDelive
 
 /** A Ticket that is deleted takes its line with it. The numbers stay as they were. */
 export async function forgetInReports(ctx: MutationCtx, ticket: Ticket) {
-  const { _id, ownerCustomerId, projectId } = ticket;
-  if (!ownerCustomerId) return;
-  const reports = await ctx.db.query("customerReports").withIndex("by_customer_month",
-    q => q.eq("customerId", ownerCustomerId).eq("projectId", projectId)).take(240);
-  for (const report of reports) {
+  const { _id, projectId } = ticket;
+  // Reports of whoever had it before still hold its line, though nobody is shown it there.
+  const moves = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", _id))
+    .filter(q => q.or(q.eq(q.field("action"), "customer_changed"), q.eq(q.field("action"), "customer_undone"))).take(100);
+  const had = [ticket, ...moves.flatMap(event => event.before ?? [])];
+  const whose: Whose[] = [
+    ...[...new Set(had.flatMap(row => row.businessId ?? []))].map(businessId => ({ businessId })),
+    ...[...new Set(had.flatMap(row => row.ownerCustomerId ?? []))].map(customerId => ({ customerId })),
+  ];
+  for (const who of whose) for (const report of await reportsOf(ctx, who, projectId).take(240)) {
     const fixedList = report.fixedList.filter(issue => issue.ticketId !== _id), openList = report.openList.filter(issue => issue.ticketId !== _id);
     if (fixedList.length < report.fixedList.length || openList.length < report.openList.length) await ctx.db.patch(report._id, { fixedList, openList });
   }

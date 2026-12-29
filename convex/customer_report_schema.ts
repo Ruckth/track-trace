@@ -15,7 +15,8 @@ export const customerReportTables = {
   // The monthly report of one customer in one Project, which its people read. See docs/line-bots.md.
   customerReports: defineTable({
     projectId: v.id("projects"),
-    businessId: v.optional(v.id("businesses")), customerId: v.id("customers"),
+    // From before customers had several people: the one person it was written for.
+    businessId: v.optional(v.id("businesses")), customerId: v.optional(v.id("customers")),
     // The start of the month in Bangkok (shared/customer-report.ts).
     month: v.number(),
     ...reportFacts,

@@ -32,8 +32,8 @@ export const lineReadyTables = {
     intakeId: v.optional(v.id("lineAiIntakes")),
     // The same words asked again by the same person are the same question.
     same: v.string(), senderDigest: v.string(), personId: v.optional(v.id("linePeople")),
-    // The chat's Ticket owner when it was asked: under another one nothing goes.
-    ownerCustomerId: v.optional(v.id("customers")),
+    // The chat's customer, and who stood for the chat, when it was asked: under others nothing goes.
+    businessId: v.optional(v.id("businesses")), ownerCustomerId: v.optional(v.id("customers")),
     // The ready answer that fits, or the one that was sent.
     answerId: v.optional(v.id("lineAnswers")),
     state: v.union(v.literal("waiting"), v.literal("sending"), v.literal("sent"), v.literal("expired"), v.literal("withdrawn")),

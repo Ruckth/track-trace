@@ -99,15 +99,17 @@ export async function linkedTicket(
   return ticket;
 }
 
-export async function currentChatOwner(ctx: DbContext, chat: Doc<"lineChats">): Promise<Id<"customers"> | undefined> {
-  if (!chat.ownerCustomerId) return undefined;
+/** Who a Ticket is for that staff make from this chat. Somebody chosen for it who is no longer there has to be chosen anew. */
+export async function chatTicketFor(ctx: DbContext, chat: Doc<"lineChats">): Promise<Pick<Doc<"tickets">, "businessId" | "ownerCustomerId">> {
+  const business = chat.businessId === undefined ? {} : { businessId: chat.businessId };
+  if (!chat.ownerCustomerId) return business;
   const [customer, membership] = await Promise.all([
     ctx.db.get(chat.ownerCustomerId),
     ctx.db.query("projectMembers").withIndex("by_project",
       q => q.eq("projectId", chat.projectId).eq("customerId", chat.ownerCustomerId!)).unique(),
   ]);
-  if (customer?.status !== "active" || !membership) throw new Error("LINE_OWNER_NOT_PROJECT_MEMBER");
-  return customer._id;
+  if (customer?.status !== "active" || !membership || chat.businessId !== undefined && customer.businessId !== chat.businessId) throw new Error("LINE_OWNER_NOT_PROJECT_MEMBER");
+  return { ...business, ownerCustomerId: customer._id };
 }
 
 export function validatedLineReply(input: string, ticket?: Doc<"tickets">) {

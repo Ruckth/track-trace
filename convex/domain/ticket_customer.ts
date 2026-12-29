@@ -86,13 +86,12 @@ export const undoTicketCustomer = mutationOperation({
   },
 });
 
-/** A customer nobody and nothing is left of in a Project is no longer listed there. */
+/** A customer nobody and nothing is left of in a Project is no longer listed there. Its old reports stay as they are. */
 export async function dropIfEmpty(ctx: MutationCtx, projectId: Id<"projects">, businessId: Id<"businesses"> | undefined) {
   if (businessId === undefined) return;
   const link = await ctx.db.query("businessProjects").withIndex("by_project", q => q.eq("projectId", projectId).eq("businessId", businessId)).unique();
   if (!link || await ctx.db.query("tickets").withIndex("by_business_project", q => q.eq("businessId", businessId).eq("projectId", projectId)).first()
     || (await ctx.db.query("lineChats").withIndex("by_business", q => q.eq("businessId", businessId)).take(100)).some(chat => chat.projectId === projectId)
-    || await ctx.db.query("customerReports").withIndex("by_business_month", q => q.eq("businessId", businessId).eq("projectId", projectId)).first()
     || (await ctx.db.query("projectInvitations").withIndex("by_project", q => q.eq("projectId", projectId).eq("status", "pending")).order("desc").take(200)).some(invite => invite.businessId === businessId)) return;
   for await (const person of ctx.db.query("customers").withIndex("by_business", q => q.eq("businessId", businessId))) {
     if (await ctx.db.query("projectMembers").withIndex("by_project", q => q.eq("projectId", projectId).eq("customerId", person._id)).unique()) return;
@@ -130,7 +129,7 @@ async function leaveBehind(ctx: MutationCtx, { from }: MoveJob) {
   for (const link of await ctx.db.query("businessProjects").withIndex("by_business", q => q.eq("businessId", from)).take(100)) await dropIfEmpty(ctx, link.projectId, from);
 }
 
-/** A batch of what a moved person takes along. Each Ticket gets its own line in the history. */
+/** A batch of what a moved person takes along, and their LINE chats at the end. Each Ticket gets its own line in the history. */
 export async function bringAlong(ctx: MutationCtx, job: MoveJob) {
   // Moved once more since: the last word counts.
   if ((await ctx.db.get(job.personId))?.businessId !== job.to) return;
@@ -139,6 +138,12 @@ export async function bringAlong(ctx: MutationCtx, job: MoveJob) {
   for (const ticket of tickets) await putCustomer(ctx, ticket, { businessId: job.to, ownerCustomerId: job.personId }, {
     expectedVersion: ticket.version, action: "customer_changed", author: { sessionId: job.sessionId, actorRole: "staff", actorStaffId: job.staffId },
   });
-  if (tickets.length === MOVE_BATCH) await ctx.scheduler.runAfter(0, internal.businesses.bringAlong, job);
-  else await leaveBehind(ctx, job);
+  if (tickets.length === MOVE_BATCH) { await ctx.scheduler.runAfter(0, internal.businesses.bringAlong, job); return; }
+  for (const chat of await ctx.db.query("lineChats").withIndex("by_owner", q => q.eq("ownerCustomerId", job.personId)).take(200)) {
+    if (chat.businessId !== job.from) continue;
+    // Whose chat it is changed, so what was suggested from it before is out of date, as with a change in its settings.
+    await ctx.db.patch(chat._id, { businessId: job.to, assistantRevision: (chat.assistantRevision ?? 0) + 1 });
+    await linkBusiness(ctx, chat.projectId, job.to);
+  }
+  await leaveBehind(ctx, job);
 }
