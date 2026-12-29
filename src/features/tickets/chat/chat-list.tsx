@@ -47,7 +47,7 @@ export function ChatList({ days, mine, opening, openingFiles, justSent = false, 
         ? <Message key={item.id} item={item} mine={mine} actions={actions} opening={opening} openingFiles={openingFiles} justSent={item.id === newest} found={item.id === found}
           chosen={chosen === item.id} onChoose={() => setChosen(before => before === item.id ? undefined : item.id)} />
         : item.kind === "new" ? <li key="new" data-slot="chat-new" className="flex items-center gap-2.5 pt-3 text-xs font-semibold text-primary before:h-px before:flex-1 before:bg-primary/50 after:h-px after:flex-1 after:bg-primary/50">{copy.newLine}</li>
-        : <Progress key={item.id} line={item.line} mine={mine} />)}</ol>
+        : item.line.word ? <Progress key={item.id} line={item.line} mine={mine} /> : item.line.node)}</ol>
     </li>)}
   </ol>;
 }

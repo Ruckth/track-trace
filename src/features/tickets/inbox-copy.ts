@@ -2,6 +2,8 @@ import { useCopy } from "@/lib/i18n";
 
 /** The reminders in the Ticket inbox. Staff only. */
 const en = {
+  mention: "Named you in a team note",
+  mentionSetting: "Receive alerts when somebody names you in a team note",
   dueTomorrow: (day: string) => `Due ${day} · finish it or move the day`,
   dueToday: "Due today · finish it or move the day",
   quiet: "Quiet for 3 workdays · send them an update",
@@ -22,6 +24,8 @@ const en = {
 };
 
 const th: typeof en = {
+  mention: "แท็กคุณในโน้ตทีม",
+  mentionSetting: "รับการแจ้งเตือนเมื่อมีคนแท็กคุณในโน้ตทีม",
   dueTomorrow: day => `ครบกำหนด ${day} · ทำให้เสร็จหรือเลื่อนวัน`,
   dueToday: "ครบกำหนดวันนี้ · ทำให้เสร็จหรือเลื่อนวัน",
   quiet: "เงียบมา 3 วันทำการ · ส่งข่าวให้ลูกค้า",

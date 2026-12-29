@@ -126,7 +126,7 @@ Whoever adds a place where a customer reads or hears something of a Ticket asks 
 | The rule, `convex/authz.ts` | Same customer reads; Restricted, only its own person. While either side has no customer yet, only the person reads |
 | Lists | Read by customer. A colleague's Restricted Ticket is left out, so a page can be short and the app loads on |
 | Search | Filters by customer on the index, and asks the rule before a match counts |
-| One Ticket, its notes, steps and history | Ask the rule, and that the Project is active and the person is a member. Customers do not see changes of customer in the history |
+| One Ticket, the marks on its pictures, its steps and history | Ask the rule, and that the Project is active and the person is a member. Customers do not see changes of customer in the history |
 | Files | Ask the rule for the person signed in. The media Worker remembers a yes for one minute |
 | Pages | Ask the rule when opened and again for each request of the address, with the person as they are then. Sharing with the customer needs a customer |
 | A page opened from Guides (`pageFor` in `convex/guides.ts`) | A page of a Ticket asks the rule and opens through the same address as above. A page that anyone with the link may open is shown to everybody of the Project (`openSharedPage`), and its address ends when it is no longer shared that way. Nothing of a Restricted, archived or priced one, also not for its own person |
@@ -141,6 +141,7 @@ Whoever adds a place where a customer reads or hears something of a Ticket asks 
 | LINE: pictures anyone with the address can open | Closed by a change of customer, unless the Ticket is then of that group's customer |
 | Creating a Ticket | A customer cannot say who it is for (`STAFF_ONLY`). A person of another customer is refused |
 | Command line, SDK, MCP and Ticket keys | Staff only. A key finds only the customers of its own Project. A name of more than one customer, their own or a person's, is unclear |
+| [Team notes](ticket-cli.md#team-notes) | Staff only, also for a colleague: no customer function can reach them, and every answer is the same with and without one. They hang on the Ticket and stay with it when it or its person goes to another customer. A note is nothing that was said, so it ends no Undo and keeps no Ticket back |
 | Notifications on staff phones | Staff only. A Restricted Ticket shows its reference and nothing else |
 
 ### Rows from before
