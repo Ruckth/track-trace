@@ -44,7 +44,7 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, open
     : item.kind === "reports_ready" ? nudgeCopy.sendReports
     : item.kind === "news_late" ? nudgeCopy.newsLate(bangkokClockTime(item.nextAt!)) : item.kind === "quiet" ? nudgeCopy.quiet : item.kind === "asked_when" ? nudgeCopy.askedWhen
     : item.kind === "due_today" ? nudgeCopy.dueToday : nudgeCopy.dueTomorrow(dayName(item.day!, language));
-  const reason = (item: Item) => item.category === "nudge" ? nudge(item) : t(item.category === "intake" ? "inboxNew" : item.category === "assignment" ? "inboxAssigned"
+  const reason = (item: Item) => item.category === "nudge" ? nudge(item) : item.category === "mention" ? nudgeCopy.mention : t(item.category === "intake" ? "inboxNew" : item.category === "assignment" ? "inboxAssigned"
     : item.event === "answers" ? "inboxAnswered" : item.event === "fixed" ? "inboxConfirmedFixed"
     : item.event === "not_fixed" ? "inboxNotFixed" : "inboxNewReply");
 
@@ -54,7 +54,7 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, open
     else if (newest.noticeId || newest.line) openNotice(newest.noticeId);
     else if (newest.reportMonth !== undefined) openReports();
     // A quiet Ticket is opened to write in it.
-    else openTicket(newest.ticketId!, reasons.some(item => item.kind === "quiet") ? "reply" : undefined);
+    else openTicket(newest.ticketId!, reasons.some(item => item.kind === "quiet") ? "reply" : undefined, reasons.find(item => item.noteId)?.noteId);
     // Reading the items is not worth waiting for: one that fails simply stays unread.
     Promise.all(reasons.map(item => markRead({ id: item.id }))).then(opened => {
       if (!opened.includes(true)) toast.info(t("inboxUnavailable"));
@@ -90,13 +90,13 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, open
       </div>}
     </section>
     <Disclosure lazy className="border-t" icon={<Settings2 aria-hidden />} title={t("inboxSettings")}>
-      {(["intake", "assignment", "reply", "nudge"] as const).map(category => <Choice key={category} disabled={!settings || saving} checked={settings?.[category] ?? false}
+      {(["intake", "assignment", "reply", "mention", "nudge"] as const).map(category => <Choice key={category} disabled={!settings || saving} checked={settings?.[category] ?? false}
         onChange={async event => {
           setSaving(true);
           try { await setPreference({ projectId, category, enabled: event.target.checked }); }
           catch (error) { toast.error(localizeError(error, t)); }
           setSaving(false);
-        }}>{category === "nudge" ? nudgeCopy.setting : category === "reply" ? copy.replySetting : t(category === "intake" ? "inboxIntake" : "inboxAssignments")}</Choice>)}
+        }}>{category === "nudge" ? nudgeCopy.setting : category === "mention" ? nudgeCopy.mentionSetting : category === "reply" ? copy.replySetting : t(category === "intake" ? "inboxIntake" : "inboxAssignments")}</Choice>)}
       <PushSettings />
     </Disclosure>
   </div>;

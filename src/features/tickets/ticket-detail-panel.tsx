@@ -30,6 +30,8 @@ export type DetailNavigation = {
   onToggleFocus?: () => void;
   inResults?: boolean;
   initialSection?: "summary" | "media" | "reply" | "details" | null;
+  /** Staff: the team note an alert opened this Ticket at. */
+  note?: string;
   /** Opens a template page over this Ticket. */
   onOpenPage?: (pageId: Id<"ticketPages">) => void;
   /** What lies over this Ticket, such as an open page. Inside, so closing it never closes the Ticket too. */
