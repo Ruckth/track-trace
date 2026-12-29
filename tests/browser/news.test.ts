@@ -11,26 +11,35 @@ import { customerNewsCopy } from "../../src/features/news/customer-news-copy";
 import { versionCopy } from "../../src/features/news/version-copy";
 import { staffCopy } from "../../src/lib/staff-copy";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
+import { stepCopy } from "../../src/lib/step-copy";
 import { expectAccessible } from "./a11y";
-import { baseURL, convex, copy, localIdentityAdmin, open, picture, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
+import { lineGroup, until } from "./line-group";
+import { baseURL, convex, copy, open, picture, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
 const [staffToken, alice] = seed.sessions;
 const CHANGED = "The receipt prints the right day now.";
 
-/** A Project of its own with one customer, and an issue of theirs that somebody works on. */
+/** A Project of its own with a LINE group and one customer, and an issue of theirs that somebody works on. */
 async function project() {
-  const key = `V${crypto.randomUUID().replace(/-/g, "").slice(0, 7).toUpperCase()}`;
-  const made = await convex.mutation(api.projects.createProject, { token: staffToken, name: `Rim Nam ${key}`, key });
-  const projectId = made._id, admin = localIdentityAdmin();
-  after(async () => { await admin(internal.projects.setArchived, { projectId, archived: true }); });
+  const { key, projectId, chat } = await lineGroup("V");
+  await convex.mutation(api.line.updateChat, { token: staffToken, chatId: chat._id, joinedAt: chat.joinedAt, approve: true, notify: "own", allowCreate: true, displayNameOverride: "Baan Suan" });
   const invite = await convex.mutation(api.identity.createCustomerInvitation, { token: staffToken, projectId, eligibilityConfirmed: true });
   await convex.mutation(api.identity.joinWithInvitation, { token: alice, invitation: invite.secret });
   const id = await convex.mutation(api.tickets.createTicket, { token: alice, requestId: crypto.randomUUID(), projectId, title: "The receipt shows yesterday", description: "", media: [] });
   const { version, ticketNumber } = (await convex.query(api.tickets.getTicket, { token: staffToken, id }))!;
   await convex.mutation(api.tickets.updateTicketStatus, { token: staffToken, id, status: "in_progress", expectedVersion: version });
   return { key, projectId, id, reference: formatTicketNumber(ticketNumber, key) };
+}
+
+/** A Ticket nobody outside sees: staff opened it for themselves. */
+async function ownTicket(projectId: Awaited<ReturnType<typeof project>>["projectId"], key: string) {
+  const id = await convex.mutation(api.tickets.createTicket, { token: staffToken, requestId: crypto.randomUUID(), projectId, title: "Tidy the print queue", description: "", media: [] });
+  const { version, ticketNumber } = (await convex.query(api.tickets.getTicket, { token: staffToken, id }))!;
+  // Its row's quick action is Resolve once somebody works on it.
+  await convex.mutation(api.tickets.updateTicketStatus, { token: staffToken, id, status: "in_progress", expectedVersion: version });
+  return { id, reference: formatTicketNumber(ticketNumber, key) };
 }
 
 const looks = [{ width: 390, height: 780 }, { width: 1280, height: 900 }].flatMap(viewport =>
@@ -63,7 +72,7 @@ async function staff(language: Language, device = {}) {
 
 test("news and versions: a close picks the version, news starts from it, and the customer reads and closes it", { timeout: 300_000 }, async () => {
   const f = await project();
-  await convex.mutation(api.versions.save, { token: staffToken, projectId: f.projectId, name: "26.12.02", day: Date.now() - 86_400_000, note: "Printing" });
+  await convex.mutation(api.versions.add, { token: staffToken, projectId: f.projectId, name: "26.12.02", day: Date.now() - 86_400_000, note: "Printing" });
   const words = staffCopy.en;
   const desk = await staff("en");
   try {
@@ -94,10 +103,14 @@ test("news and versions: a close picks the version, news starts from it, and the
       const row = tool.locator('[data-version="26.12.02"]');
       await row.getByText(v.fixed(1)).click();
       await row.getByText(CHANGED).waitFor();
+      await row.getByRole("button", { name: `${v.change} 26.12.02`, exact: true }).waitFor();
       await shots(page, `news-page-${language}`);
       await expectAccessible(page, "News and versions");
       await row.getByRole("button", { name: v.writeNews, exact: true }).click();
       const sheet = page.getByRole("dialog", { name: t.writeNews, exact: true });
+      // The Project has a group, and news from here still goes to the app alone until LINE is ticked.
+      assert.equal(await sheet.getByRole("checkbox", { name: t.toApp, exact: true }).isChecked(), true);
+      assert.equal(await sheet.getByRole("checkbox", { name: t.toLine, exact: true }).isChecked(), false);
       assert.equal(await sheet.getByLabel(t.titleEn, { exact: true }).inputValue(), versionCopy.en.newsTitle("26.12.02"));
       assert.match(await sheet.getByLabel(t.textTh, { exact: true }).inputValue(), /The receipt prints the right day now\./);
       const file = sheet.locator('input[type="file"]');
@@ -106,7 +119,7 @@ test("news and versions: a close picks the version, news starts from it, and the
         await sheet.getByRole("button", { name: t.removePicture, exact: true }).waitFor();
       }
       await sheet.getByRole("button", { name: t.chosen, exact: true }).click();
-      await sheet.getByRole("checkbox").first().waitFor();
+      await sheet.getByRole("checkbox", { name: "Alice" }).waitFor();
       await shots(page, `news-form-${language}`);
       await expectAccessible(page, "news form");
       if (language === "en") {
@@ -118,6 +131,26 @@ test("news and versions: a close picks the version, news starts from it, and the
       assert.deepEqual(s.errors, []);
     } finally { await s.context.close(); }
   }
+
+  const own = await ownTicket(f.projectId, f.key);
+  const team = await staff("en");
+  try {
+    const { page } = team;
+    await page.goto(`${baseURL}/staff?project=${f.key}&view=queue&ticket=${own.id}`);
+    await page.getByRole("button", { name: `${copy("en", "queueResolve")} · ${own.reference}`, exact: true }).click();
+    const ask = page.getByRole("dialog", { name: words.closeTitle(own.reference), exact: true });
+    await ask.getByRole("button", { name: "26.12.02", exact: true }).click();
+    assert.equal(await ask.getByRole("textbox").count(), 0);
+    await shots(page, "resolve-with-version");
+    await expectAccessible(page, "resolving a team Ticket with a version");
+    await ask.getByRole("button", { name: stepCopy.en.leftConfirm, exact: true }).click();
+    await ask.waitFor({ state: "hidden" });
+    await until(async () => {
+      const lines = await convex.query(api.closings.forTicket, { token: staffToken, ticketId: own.id });
+      return !!lines && "version" in lines && lines.version === "26.12.02";
+    }, "the version");
+    assert.deepEqual(team.errors, []);
+  } finally { await team.context.close(); }
 
   const title = (language: Language) => versionCopy[language].newsTitle("26.12.02");
   const reader = async (language: Language, look: (page: Page) => Promise<void>) => {

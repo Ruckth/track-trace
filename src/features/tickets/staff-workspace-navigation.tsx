@@ -102,7 +102,7 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
             {current && <DropdownMenuItem onClick={() => selectTool("members")}><Users aria-hidden />{t("projectMembers")}</DropdownMenuItem>}
             {current && <DropdownMenuItem onClick={() => selectTool("routing")}><Route aria-hidden />{routingCopy.routing}</DropdownMenuItem>}
             {current && <DropdownMenuItem onClick={() => selectTool("reports")}><Tickets aria-hidden />{s.monthlyReports}</DropdownMenuItem>}
-            {current && legacyToolsEnabled && <DropdownMenuItem onClick={() => selectTool("news")}><Megaphone aria-hidden />{s.newsAndVersions}</DropdownMenuItem>}
+            {current && <DropdownMenuItem onClick={() => selectTool("news")}><Megaphone aria-hidden />{s.newsAndVersions}</DropdownMenuItem>}
             {current && lineEnabled && <DropdownMenuItem onClick={() => selectTool("line")}><Plug aria-hidden />LINE</DropdownMenuItem>}
             {owner && legacyToolsEnabled && <DropdownMenuItem onClick={() => selectTool("project")}><FolderPlus aria-hidden />{t("newProject")}</DropdownMenuItem>}
           </DropdownMenuGroup>;

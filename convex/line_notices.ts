@@ -1,7 +1,7 @@
 /** News for many groups, for staff. Rules live in domain/line_notices.ts. */
 import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import { createLine } from "./adapters/line";
 import { assertStaffActor } from "./authz";
@@ -175,18 +175,18 @@ const checked = { sizes: v.array(size), quotas: v.array(quota) };
 
 /** The ticked chats as they are now, each with its people. Anything that changed stops the send, so staff see it first. */
 async function going(ctx: MutationCtx, projectId: Id<"projects">, chats: Infer<typeof ticked>, sizes: Infer<typeof size>[], quotas: Infer<typeof quota>[],
-  checked?: Checked) {
+  checked?: Checked, anyway?: Doc<"lineNoticeChats">[]) {
   if (!chats.length) throw new Error("LINE_NOTICE_NO_GROUPS");
   if (chats.length > NOTICE_CHATS) throw new Error("LINE_NOTICE_TOO_MANY");
   const list = await Promise.all([...new Map(chats.map(chat => [chat.chatId, chat])).values()].map(async ({ chatId, joinedAt }) => {
     const chat = await ctx.db.get(chatId);
     const talking = chat?.projectId === projectId && chat.joinedAt === joinedAt ? await noticeChat(ctx, chat) : null;
-    const people = sizes.find(item => item.chatId === chatId)?.people;
+    const people = sizes.find(item => item.chatId === chatId)?.people ?? anyway?.find(row => row.chatId === chatId)?.people;
     if (!talking) throw new Error("LINE_CHAT_STATE_CHANGED");
     if (people === undefined) throw new Error("LINE_NOTICE_GROUP_UNREADABLE");
     return { talking, people };
   }));
-  if ((await botsShort(ctx, projectId, list, quotas, checked)).size) throw new Error("LINE_NOTICE_LIMIT");
+  if (!anyway && (await botsShort(ctx, projectId, list, quotas, checked)).size) throw new Error("LINE_NOTICE_LIMIT");
   return list;
 }
 
@@ -307,18 +307,18 @@ export const createEnd = internalActorMutation({
     if (chats.length || !current.app) await talkingProject(ctx, current.projectId);
     staffOf(ctx, ctx.actor);
     if (current.kind !== "problem" || current.endedAt !== undefined || current.sendAt !== undefined) throw new Error("LINE_NOTICE_ENDED");
-    // News that only the app has: the ending is there at once, with nothing to count or push.
-    if (current.app && !chats.length) {
-      const { th, en } = noticeWords({ th: textTh, en: textEn }, ["th", "en"]);
-      await ctx.db.patch(noticeId, { endTextTh: th, endTextEn: en, endedAt: Date.now() });
-      return;
-    }
     const rows = await rowsOf(ctx, noticeId);
+    // A group that had the news, or will, hears the end of it too, unless nothing can reach it any more.
+    if (current.app && !chats.length && await lineTalkEnabled(ctx)) for (const row of rows.filter(heard)) {
+      const chat = await ctx.db.get(row.chatId);
+      if (chat?.joinedAt === row.joinedAt && await noticeChat(ctx, chat)) throw new Error("LINE_NOTICE_GROUPS_FIRST");
+    }
     if (chats.some(chat => !rows.some(row => row.chatId === chat.chatId && row.joinedAt === chat.joinedAt && heard(row)))) {
       throw new Error("LINE_CHAT_STATE_CHANGED");
     }
     const cancels = await newsIds(ctx, rows.filter(row => chats.some(chat => chat.chatId === row.chatId)));
-    const list = await going(ctx, current.projectId, chats, sizes, quotas, { cancels });
+    // The app shows the ending whatever LINE can take, so for its news a month that is used up does not stop it.
+    const list = chats.length || !current.app ? await going(ctx, current.projectId, chats, sizes, quotas, { cancels }, current.app ? rows : undefined) : [];
     const locales = list.map(({ talking }) => talking.bot.locale);
     const { th, en } = noticeWords({ th: textTh, en: textEn }, current.app ? ["th", "en", ...locales] : locales);
     // `wordsAt` stays: an ending that is taken back must not restart the time for Try again.
@@ -327,7 +327,8 @@ export const createEnd = internalActorMutation({
       const item = list.find(({ talking }) => talking.chat._id === row.chatId);
       await ctx.db.patch(row._id, { endDeliveryId: undefined, endState: item ? "waiting" : undefined, ...(item ? { people: item.people } : {}) });
     }
-    await holdNotice(ctx, noticeId, morning);
+    // Only a group has a night to wait out. The app alone still gets the time to take it back.
+    await holdNotice(ctx, noticeId, morning && list.length > 0);
   },
 });
 
@@ -372,7 +373,8 @@ export const takeBack = staffMutation({
   handler: async (ctx, { noticeId }) => {
     const current = await onNotice(ctx, noticeId);
     if (current.appAt === undefined || current.takenBackAt !== undefined) return;
-    await ctx.db.patch(noticeId, { takenBackAt: Date.now() });
+    // Out of the app, its words go when a group's would.
+    await ctx.db.patch(noticeId, { takenBackAt: Date.now(), eraseAt: undefined });
     await dropPicture(ctx, current);
   },
 });

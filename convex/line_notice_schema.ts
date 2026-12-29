@@ -23,12 +23,16 @@ export const lineNoticeTables = {
     sendAt: v.optional(v.number()), ending: v.optional(v.boolean()), morning: v.optional(v.boolean()), attempt: v.optional(v.number()),
     // When words were last sent. Present while the row holds words.
     wordsAt: v.optional(v.number()),
+    // News the app shows keeps its words until then. Absent: they go by `wordsAt`.
+    eraseAt: v.optional(v.number()),
+    // "It works again" as the app shows it, from the time it was due, whatever LINE took.
+    appEnd: v.optional(v.object({ th: v.optional(v.string()), en: v.optional(v.string()), at: v.number() })),
     // When the promise of `nextAt` is looked at next. Absent once it is settled.
     dueAt: v.optional(v.number()),
   }).index("by_project", ["projectId", "createdAt"])
     .index("by_request", ["projectId", "requestId"])
     .index("by_send", ["sendAt"])
-    .index("by_words", ["wordsAt"])
+    .index("by_erase", ["eraseAt", "wordsAt"])
     .index("by_created", ["createdAt"])
     .index("by_app", ["projectId", "appAt"])
     .index("by_due", ["dueAt"]),

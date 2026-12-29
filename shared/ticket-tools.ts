@@ -140,15 +140,16 @@ export const OPERATIONS: readonly Operation[] = [
     },
   }),
   operation({
-    name: "version", writes: true, summary: "Add or change a version.",
+    name: "version", writes: true, summary: "Add a version.",
     fields: {
       project: { type: "string", required: true, positional: true, description: "Project key." },
       name: { type: "string", required: true, positional: true, description: "Like 26.12.03." },
       day: { type: "string", description: "Like 2026-12-30; today by default." },
       note: { type: "string", description: "One short line." },
+      change: { type: "boolean", description: "Change one." },
     },
-    run: async (tickets, { project, name, day, note }) => {
-      const saved = await tickets.version(project as string, name as string, { day: day as string | undefined, note: note as string | undefined });
+    run: async (tickets, { project, name, day, note, change }) => {
+      const saved = await tickets.version(project as string, name as string, { day: day as string | undefined, note: note as string | undefined, change: change as boolean | undefined });
       return `${saved.created ? "added" : "changed"} version ${saved.name} of ${saved.project}, ${saved.day}${saved.note ? `: ${saved.note}` : ""}`;
     },
   }),

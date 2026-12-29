@@ -198,6 +198,7 @@ test("a problem that only the app has can be ended there", async () => {
   const noticeId = await f.send({ kind: "problem" });
   await f.goes();
   await f.t.action(api.line_notices.end, { token: TOKEN.owner, projectId: f.projectId, noticeId, chats: [], morning: false, textTh: "ใช้ได้แล้ว", textEn: "It works again." });
+  await f.goes();
   expect((await f.mine())[0].ended).toEqual({ th: "ใช้ได้แล้ว", en: "It works again." });
 });
 
@@ -214,4 +215,95 @@ test("the app keeps news for 90 days, then its words and picture go", async () =
   await expire();
   expect(await f.t.run(async ({ db }) => (await db.query("lineNotices").collect())[0])).not.toHaveProperty("titleEn");
   expect(await f.t.run(async ({ db }) => (await db.query("chatPictures").collect()).map(copy => copy.state))).toEqual(["gone"]);
+});
+
+const worksAgain = { textTh: "ใช้ได้แล้ว", textEn: "It works again." };
+
+test("news the app keeps is no newer for it: no Try again comes back, and the page keeps its date", async () => {
+  const f = await setup();
+  line.pushMessages.mockResolvedValue("rejected");
+  const noticeId = await f.send({ chats: await f.group() });
+  await f.goes();
+  const row = async () => (await f.t.query(api.line_notices.list, { token: TOKEN.owner, projectId: f.projectId })).notices[0];
+  const sent = (await row()).sentAt;
+  expect((await row()).chats[0]).toMatchObject({ state: "failed", retry: true });
+  vi.setSystemTime(Date.now() + 31 * DAY);
+  await f.t.mutation(internal.line_news.expire, {});
+  expect(await row()).toMatchObject({ noticeId, sentAt: sent, title: words.titleTh, chats: [{ retry: false }] });
+  line.pushMessages.mockClear();
+  await expect(f.t.action(api.line_notices.retry, { token: TOKEN.owner, projectId: f.projectId, rowId: (await row()).chats[0].rowId }))
+    .rejects.toThrow("LINE_NOTICE_NO_RETRY");
+  expect(line.pushMessages).not.toHaveBeenCalled();
+});
+
+test("taken back, its words go when a group's would", async () => {
+  const f = await setup();
+  const noticeId = await f.send();
+  await f.goes();
+  await f.t.mutation(api.line_notices.takeBack, { token: TOKEN.owner, noticeId });
+  vi.setSystemTime(Date.now() + 31 * DAY);
+  await f.t.mutation(internal.line_news.expire, {});
+  expect(await f.t.run(({ db }) => db.get(noticeId))).not.toHaveProperty("titleEn");
+});
+
+test("the app alone cannot be told it works again while a group had the news or still gets it", async () => {
+  const f = await setup();
+  const chats = await f.group();
+  // LINE is slow: the group's news still waits to go.
+  line.pushMessages.mockResolvedValue("unknown");
+  const noticeId = await f.send({ kind: "problem", chats });
+  await f.goes();
+  const end = (to: typeof chats) => f.t.action(api.line_notices.end, { token: TOKEN.owner, projectId: f.projectId, noticeId, chats: to, morning: false, ...worksAgain });
+  await expect(end([])).rejects.toThrow("LINE_NOTICE_GROUPS_FIRST");
+  expect((await f.mine())[0]).not.toHaveProperty("ended");
+  await end(chats);
+  await f.goes();
+  expect((await f.mine())[0].ended).toBeDefined();
+});
+
+test("with the month used up, the app still shows that it works again", async () => {
+  const f = await setup();
+  const chats = await f.group();
+  const noticeId = await f.send({ kind: "problem", chats });
+  await f.goes();
+  line.quota.mockResolvedValue({ limit: 300, used: 300 });
+  line.pushMessages.mockClear();
+  await f.t.action(api.line_notices.end, { token: TOKEN.owner, projectId: f.projectId, noticeId, chats, morning: false, ...worksAgain });
+  await f.goes();
+  expect((await f.mine())[0].ended).toEqual({ th: worksAgain.textTh, en: worksAgain.textEn });
+  expect(line.pushMessages).not.toHaveBeenCalled();
+  // The group was told nothing, so staff can still tell it.
+  const [row] = (await f.t.query(api.line_notices.list, { token: TOKEN.owner, projectId: f.projectId })).notices;
+  expect(row).toMatchObject({ canEnd: true, chats: [{ endState: "limit", retry: true }] });
+});
+
+test("an ending for the app alone can be taken back for ten seconds", async () => {
+  const f = await setup();
+  const noticeId = await f.send({ kind: "problem" });
+  await f.goes();
+  const end = () => f.t.action(api.line_notices.end, { token: TOKEN.owner, projectId: f.projectId, noticeId, chats: [], morning: false, ...worksAgain });
+  await end();
+  await f.wait(5_000);
+  expect((await f.mine())[0]).not.toHaveProperty("ended");
+  await f.t.mutation(api.line_notices.undo, { token: TOKEN.owner, noticeId });
+  await f.goes();
+  expect((await f.mine())[0]).not.toHaveProperty("ended");
+  await end();
+  await f.goes();
+  expect((await f.mine())[0].ended).toBeDefined();
+  await expect(end()).rejects.toThrow("LINE_NOTICE_ENDED");
+});
+
+test("news for others and news taken back do not push a person's older news off the list", async () => {
+  const f = await setup();
+  const mineStill = await f.send();
+  await f.goes();
+  const other = await f.join("som-baan-suan");
+  await f.t.run(async ({ db }) => {
+    const { _id, _creationTime, ...row } = (await db.get(mineStill))!;
+    for (let index = 0; index < 60; index++) await db.insert("lineNotices", { ...row, requestId: `other-${index}`, appAt: row.appAt! + index + 1,
+      ...(index % 2 ? { audience: [other.customerId] } : { takenBackAt: row.appAt! + 100 }) });
+  });
+  vi.setSystemTime(Date.now() + HOUR);
+  expect((await f.mine()).map(item => item.noticeId)).toEqual([mineStill]);
 });

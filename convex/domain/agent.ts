@@ -358,16 +358,21 @@ export const create = mutationOperation({
 
 /** Writes a version of a Project, or changes its day and line. */
 export const version = mutationOperation({
-  args: { project: v.string(), name: v.string(), day: v.optional(v.string()), note: v.optional(v.string()) },
+  args: { project: v.string(), name: v.string(), day: v.optional(v.string()), note: v.optional(v.string()), change: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     const projects = await visibleProjects(ctx), key = normalizeProjectKey(args.project);
     requireVisibleProject(projects, key);
     const { _id: projectId } = projects.find(project => project.key === key)!;
     const old = await versionNamed(ctx, projectId, args.name);
+    if (old && !args.change) {
+      const next = nextVersionName((await versionsOf(ctx, projectId, 50)).map(item => item.name), Date.now());
+      throw refused("VERSION_EXISTS", `${key} has ${old.name} already, so nothing changed. The next is ${next}; to change ${old.name}, pass change.`);
+    }
+    if (!old && args.change) throw refused("VERSION_UNKNOWN", `${key} has no version ${args.name}, so there is nothing to change.`);
     const day = args.day === undefined ? old?.day ?? bangkokDay(Date.now()) : readIsoDay(args.day);
     if (day === undefined) throw refused("INVALID_READY", `"${args.day}" is not a day. Write it like 2027-01-14.`);
     const staffId = ctx.actor.role === "staff" && ctx.actor.staffId ? ctx.db.normalizeId("staff", ctx.actor.staffId) : null;
-    const saved = await saveVersion(ctx, { projectId, name: args.name, day, note: args.note, ...(staffId ? { staffId } : {}) });
+    const saved = await saveVersion(ctx, { projectId, name: args.name, day, note: args.note, change: args.change, ...(staffId ? { staffId } : {}) });
     const row = (await versionNamed(ctx, projectId, saved.name))!;
     return { project: key, name: row.name, day: isoDay(row.day), ...(row.note ? { note: row.note } : {}), created: saved.created };
   },

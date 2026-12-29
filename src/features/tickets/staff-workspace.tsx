@@ -48,6 +48,7 @@ import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { useWorkspaceNavigation, type ListView } from "./use-workspace-navigation";
 import { StaffViewSwitcher, StaffWorkspaceNavigation, type ProjectTool } from "./staff-workspace-navigation";
 import { useTicketStatusMoves } from "./use-ticket-status-moves";
+import { useHasVersions } from "@/features/news/adapters/convex";
 import { clearClosingDrafts, preloadCloseSheet, useCloseSheet } from "./use-close-sheet";
 import { useReadLineChat } from "./adapters/closing";
 import type { Closing } from "../../../shared/ticket-closing";
@@ -126,6 +127,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const { ask, prompt: resolvePrompt } = useConfirm();
   const closeSheet = useCloseSheet();
   const readLineChat = useReadLineChat();
+  const hasVersions = useHasVersions(project?._id);
   /** Sends a reply that has to go first, then returns the Ticket as that left it. Throws when either did not work. */
   async function afterHeldReply<Shown extends Pick<TicketSummary, "_id" | "projectId" | "version">>(shown: Shown, closing: boolean) {
     const version = await heldReplies.sendBefore(shown._id, shown.version, closing);
@@ -156,8 +158,10 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
       || item.lineLinked === true && lineEnabled && Boolean(await readLineChat(item._id).catch(() => true)));
     let closing: Closing | undefined, fixedIn: string | undefined;
     // Another Project is open by now, and these questions are not about it.
-    if (seenOutside) {
-      const answer = live() ? await closeSheet.ask({ ticketId: item._id, reference, unanswered, left, hasCustomer: item.hasCustomerOwner === true }) : null;
+    // With nobody outside, a Project that names versions still asks which one.
+    const versionOnly = status === "done" && !seenOutside && hasVersions;
+    if (seenOutside || versionOnly) {
+      const answer = live() ? await closeSheet.ask({ ticketId: item._id, reference, unanswered, left, hasCustomer: item.hasCustomerOwner === true, versionOnly }) : null;
       if (!answer || !live()) return null;
       ({ closing, fixedIn } = answer);
     } else if (status === "done" && (left > 0 || unanswered > 0) && (!live() || !await ask({

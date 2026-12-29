@@ -224,9 +224,11 @@ export async function launchNotice(ctx: MutationCtx, noticeId: Id<"lineNotices">
     }
   }
   // The app does not depend on what LINE can take: it shows the news when its time has come.
-  await ctx.db.patch(noticeId, { sendAt: undefined, ending: undefined, morning: undefined, attempt: undefined,
-    wordsAt: now, ...(!end && notice.app && notice.appAt === undefined ? { appAt: now } : {}),
-    ...(end && (queued || cancelled) ? { endedAt: now } : {}) });
+  await ctx.db.patch(noticeId, { sendAt: undefined, ending: undefined, morning: undefined, attempt: undefined, wordsAt: now,
+    ...(!end && notice.app && notice.appAt === undefined ? { appAt: now, eraseAt: now + NEWS_DAYS * day } : {}),
+    ...(end && notice.app ? { appEnd: { th: notice.endTextTh, en: notice.endTextEn, at: now } } : {}),
+    // For the groups it has ended when one hears so. News that no group has to hear of has ended in the app.
+    ...(end && (queued || cancelled || (notice.app && !lines.length)) ? { endedAt: now } : {}) });
 }
 
 /** LINE did not say how many messages are left. Asked twice more, then nothing goes. */
@@ -303,17 +305,21 @@ export async function recoverNotices(ctx: MutationCtx, now: number) {
 
 /** The words go 30 days after they were last sent, or once the app has shown them long enough. The counts go after a year. */
 export async function expireNotices(ctx: MutationCtx, now: number) {
-  const worded = await ctx.db.query("lineNotices").withIndex("by_words", q => q.gt("wordsAt", 0).lte("wordsAt", now - 30 * day)).take(100);
+  const stale = now - 30 * day, notices = ctx.db.query("lineNotices");
+  const worded = [
+    ...await notices.withIndex("by_erase", q => q.eq("eraseAt", undefined).gt("wordsAt", 0).lte("wordsAt", stale)).take(100),
+    ...await ctx.db.query("lineNotices").withIndex("by_erase", q => q.gt("eraseAt", 0).lte("eraseAt", now)).take(100),
+  ];
   for (const notice of worded) {
     if (notice.sendAt !== undefined) continue;
-    // Still in the app: looked at again when it leaves. Retry is long over, so moving `wordsAt` changes nothing else.
-    if (notice.appAt !== undefined && notice.takenBackAt === undefined && notice.appAt > now - NEWS_DAYS * day) {
-      await ctx.db.patch(notice._id, { wordsAt: notice.appAt + (NEWS_DAYS - 30) * day });
+    // Something went out for it lately, such as a late ending: those words get their own 30 days.
+    if (notice.eraseAt !== undefined && (notice.wordsAt ?? 0) > stale) {
+      await ctx.db.patch(notice._id, { eraseAt: notice.wordsAt! + 30 * day });
       continue;
     }
     await dropPicture(ctx, notice);
     await ctx.db.patch(notice._id, { textTh: undefined, textEn: undefined, endTextTh: undefined, endTextEn: undefined,
-      titleTh: undefined, titleEn: undefined, picture: undefined, wordsAt: undefined });
+      titleTh: undefined, titleEn: undefined, picture: undefined, appEnd: undefined, wordsAt: undefined, eraseAt: undefined });
   }
   const old = await ctx.db.query("lineNotices").withIndex("by_created", q => q.lte("createdAt", now - 365 * day)).take(20);
   for (const notice of old) {

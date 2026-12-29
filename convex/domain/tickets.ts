@@ -8,7 +8,7 @@ import { openForStaff, recordStatusEdge } from "./shop_rewards";
 import { recordCustomerUpdate } from "./inbox";
 import { linePlannedChanged, lineStatusChanged, restQuiet } from "./line_news";
 import { recordClosing, removeClosing } from "./closings";
-import { recordFix, removeFix } from "./versions";
+import { recordFix, recountFixes, removeFix } from "./versions";
 import { refreshSearch } from "./ticket_search";
 import { ticketSearchFields } from "../../shared/search-pieces";
 import type { Closing, ClosingAuthor } from "../../shared/ticket-closing";
@@ -242,6 +242,7 @@ export async function applyTicketChange(
     await removeClosing(ctx, input.doc._id, input.sourceEventId!);
     await removeFix(ctx, input.doc._id, input.sourceEventId!);
   }
+  if ((plan.before.status === "done") !== (plan.after.status === "done") || plan.before.lifecycle !== plan.after.lifecycle) await recountFixes(ctx, input.doc._id);
   // Resolving, reopening and their Undo change which closing lines stand.
   if (changesText(input.changes) || (plan.before.status === "done") !== (plan.after.status === "done")) await refreshSearch(ctx, input.doc._id);
   await recordStatusEdge(ctx, { doc: input.doc, before: plan.before, after: plan.after, author: input.rewardAuthor ?? input.author, now: plan.updatedAt });

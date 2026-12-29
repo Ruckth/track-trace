@@ -24,6 +24,7 @@ import type { ProjectSummary } from "@/lib/types";
 import { useMinute } from "@/lib/use-minute";
 import { useLineNoticeActions, useLineNotices, type LineNotice, type NoticeCount } from "./adapters/convex";
 import { useNoticeCopy, type NoticeCopy } from "./notice-copy";
+import { noticeReady, noticeWhere } from "./notice-where";
 
 const problemIn = (copy: NoticeCopy, error: unknown) => {
   const code = error instanceof ConvexError ? (error.data as { code?: string }).code : undefined;
@@ -34,8 +35,8 @@ const problemIn = (copy: NoticeCopy, error: unknown) => {
 export type NewsDraft = { title: Record<LineLocale, string>; text: Record<LineLocale, string>; day?: number };
 
 /** Write once, to the app, to the ticked groups or both, or tell them it works again. */
-function NoticeSheet({ project, ending: ended, reachable, pictures, appFirst, draft, close, sent }: {
-  project: ProjectSummary; ending?: LineNotice; reachable: boolean; pictures: boolean;
+function NoticeSheet({ project, ending: ended, on, reachable, pictures, appFirst, draft, close, sent }: {
+  project: ProjectSummary; ending?: LineNotice; on: boolean; reachable: boolean; pictures: boolean;
   /** Opened where news is at home, so the app is ticked. */
   appFirst: boolean;
   draft?: NewsDraft; close: () => void; sent: (noticeId: LineNotice["noticeId"]) => void;
@@ -45,10 +46,10 @@ function NoticeSheet({ project, ending: ended, reachable, pictures, appFirst, dr
   const { count, send, end } = useLineNoticeActions();
   const noticeId = ended?.noticeId;
   const ending = ended !== undefined;
-  // An ending goes where its news went. News that only the app has asks LINE nothing.
-  const canLine = ended ? ended.chats.some(chat => chat.state === "sent" || chat.state === "unknown") : reachable;
-  const [toApp, setToApp] = useState(ended ? ended.app : appFirst || !reachable);
-  const [toLine, setToLine] = useState(canLine);
+  // News that only the app has asks LINE nothing.
+  const [start] = useState(() => noticeWhere(ended, { on, reachable }, appFirst));
+  const [toApp, setToApp] = useState(start.toApp);
+  const [toLine, setToLine] = useState(start.toLine);
   const [chosen, setChosen] = useState(false);
   const [audience, setAudience] = useState<string[]>([]);
   const customers = useNewsCustomers(project._id, !ending && toApp && chosen);
@@ -123,13 +124,13 @@ function NoticeSheet({ project, ending: ended, reachable, pictures, appFirst, dr
       const { code, words } = problemIn(copy, error);
       setProblem(words);
       // What LINE or the chats say has changed, so it is read again.
-      if (code === "LINE_CHAT_STATE_CHANGED" || code === "LINE_NOTICE_GROUP_UNREADABLE" || code === "LINE_NOTICE_LIMIT") read();
+      if (code === "LINE_NOTICE_GROUPS_FIRST" || code === "LINE_CHAT_STATE_CHANGED" || code === "LINE_NOTICE_GROUP_UNREADABLE" || code === "LINE_NOTICE_LIMIT") read();
       sending.current = false;
       setBusy(false);
     });
   }
   // Groups that were ticked for must all be there, and the night is theirs alone.
-  const ready = (toLine ? !!ticked.length && !short : toApp);
+  const ready = noticeReady({ ending, toApp, toLine, ticked: ticked.length, short, noGroups: counted?.chats.length === 0 });
   const atNight = night && ticked.length > 0;
 
   // It stays open while it sends, so the words and what went wrong are not lost.
@@ -184,7 +185,7 @@ function NoticeSheet({ project, ending: ended, reachable, pictures, appFirst, dr
             </li>)}</Rows>
           </fieldset>}
       {problem && <Notice>{problem}</Notice>}
-      {short && <Notice tone="warning">{copy.notEnough}</Notice>}
+      {short && <Notice tone="warning">{copy.notEnough}{ending && toApp && ` ${copy.appStill}`}</Notice>}
       {atNight && <p className="text-sm">{copy.night}</p>}
       <DialogFooter>
         <div className="me-auto text-sm tabular-nums text-muted-foreground" role="status">
@@ -321,7 +322,7 @@ export function LineNotices({ project, show, page = false, draft, onDraftUsed }:
     {!page && data.on && !data.groups && <p className="text-xs text-muted-foreground">{copy.noGroups}</p>}
     {!!data.notices.length && <Rows className="border-b-0">{data.notices.map(notice => <NoticeRow key={notice.noticeId} project={project} notice={notice}
       focus={justSent === notice.noticeId} writeEnd={() => setSheet({ ending: notice })} />)}</Rows>}
-    {open && <NoticeSheet project={project} ending={open.ending} reachable={reachable} pictures={data.pictures} appFirst={page}
+    {open && <NoticeSheet project={project} ending={open.ending} on={data.on} reachable={reachable} pictures={data.pictures} appFirst={page}
       draft={open.ending ? undefined : draft} close={shut} sent={noticeId => { shut(); setJustSent(noticeId); }} />}
   </Section>;
 }

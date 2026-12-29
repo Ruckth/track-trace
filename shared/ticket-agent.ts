@@ -150,8 +150,8 @@ export abstract class AgentTickets {
     return Array.isArray(refs) ? rows : rows[0];
   }
 
-  /** Writes a version of a Project. `day` is `2027-01-14`; left out: today, or the day it has. */
-  async version(project: string, name: string, input: { day?: string; note?: string } = {}) {
+  /** Adds a version, or with `change` changes one. `day` is `2027-01-14`; left out: today, or the day it has. */
+  async version(project: string, name: string, input: { day?: string; note?: string; change?: boolean } = {}) {
     return await this.send("version", defined({ project, name, ...input }));
   }
 

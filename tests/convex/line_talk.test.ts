@@ -561,7 +561,7 @@ test("only a Ticket from a chat, without a customer, is marked to be asked about
 
 test("the group reads the version that fixed it, and an undone close says nothing of it", async () => {
   const f = await closingSetup();
-  await f.t.mutation(api.versions.save, { token: TOKEN.owner, projectId: f.projectId, name: "26.12.03", day: Date.now() });
+  await f.t.mutation(api.versions.add, { token: TOKEN.owner, projectId: f.projectId, name: "26.12.03", day: Date.now() });
   const id = await f.create("Receipt date is wrong");
   await f.t.mutation(api.tickets.updateTicketStatus, { token: TOKEN.owner, id, status: "done", expectedVersion: (await f.ticket(id)).version,
     closing: CLOSING, fixedIn: "26.12.03" });
