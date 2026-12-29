@@ -30,7 +30,7 @@ function Lines({ ticketId, labels, brief, last }: Props) {
   const lines = useTicketClosing(ticketId, !!last), own = useCopy(closingCopy);
   const words = labels ?? own;
   if (!lines) return null;
-  const version = "version" in lines && lines.version ? own.closingVersion(lines.version) : undefined;
+  const version = lines.version && own.closingVersion(lines.version);
   if (brief) return <span data-closing className="block min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere] sm:col-start-1">
     <span className="line-clamp-1">{lines.changed || version}</span>
     {lines.todo && <span className="line-clamp-2 text-foreground">{words.closingTodo}: {lines.todo}</span>}
