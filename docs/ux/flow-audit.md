@@ -76,6 +76,16 @@ score per flow weights its weakest viewport most.
 
 Write findings as `[blocker|major|minor|polish] description — file:line — suggested change`.
 
+## With customers, Today, prices and news (30 December 2026)
+
+All 30 cases were recorded with the nine steps of this release in. All ran through within
+their budgets, with no page errors, nothing wider than the screen, and at least 44 px to
+touch on a phone. The person who made the changes looked at the pictures; nobody scored the
+flows again, so the scores below stay the last ones.
+- Staff start in Today, which shows only what is most pressing. The recorder therefore opens the Board on a computer and the Table on a phone, and F5 the Board on both, so its numbers stay comparable.
+- F8 needs 18 activations instead of 16: a person now stands with their customer, and removing them is in the menu beside the name.
+- Found and changed: the box that ticks a Ticket was 32 px on a phone. A finger now has 44 px around it.
+
 ## With the customer chat (27 December 2026)
 
 The customer side became a list and a chat, side by side on a computer. All 30 cases were
