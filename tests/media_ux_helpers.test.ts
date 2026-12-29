@@ -11,9 +11,7 @@ import {
   partitionMediaFiles,
   pinAnchorPercent,
   shouldCarouselHandleKey,
-  stepDragCueState,
   summarizeAnnotationUpdate,
-  validateCapturedPhoto,
 } from "../src/lib/media-ux-copy";
 import { MEDIA_POLICY } from "../shared/ticket-contracts";
 import { IMAGE_SOURCE_BYTES } from "../shared/image-optimization";
@@ -72,14 +70,15 @@ test("UX-099: partitionMediaFiles summarizes exact accepted and rejected counts 
   assert.equal(mediaUxCopy("th").selectionSummary(3, 2), "เพิ่มแล้ว 3 ไฟล์ ข้าม 2 ไฟล์");
 });
 
-test("UX-105: validateCapturedPhoto checks photo slot and source size before approval", () => {
-  const fullPhotos = Array.from({ length: MEDIA_IMAGE_LIMIT }, () => ({ isVideo: false }));
-  assert.equal(validateCapturedPhoto({ type: "image/jpeg", size: 1024 }, fullPhotos), "imageLimit");
-  assert.equal(
-    validateCapturedPhoto({ type: "image/jpeg", size: IMAGE_SOURCE_BYTES + 1 }, []),
-    "sourceImageTooLarge",
-  );
-  assert.equal(validateCapturedPhoto({ type: "image/jpeg", size: 2048 }, []), null);
+test("A reply counts the photos already in the issue and names each one that does not fit", () => {
+  const inIssue = Array.from({ length: 8 }, () => ({ isVideo: false }));
+  const names = ["1.jpg", "2.jpg", "3.jpg", "4.jpg"];
+  const { accepted, rejected } = partitionMediaFiles(names.map(name => fakeFile(name, "image/jpeg")), inIssue);
+  assert.deepEqual(accepted.map(file => file.name), ["1.jpg", "2.jpg"]);
+  assert.deepEqual(rejected.map(({ file, code }) => [file.name, code]), [["3.jpg", "imageLimit"], ["4.jpg", "imageLimit"]]);
+  // An iPhone photo whose type the system does not know is still a photo.
+  assert.equal(partitionMediaFiles([fakeFile("IMG_1.HEIC", "")], []).accepted.length, 1);
+  assert.equal(partitionMediaFiles([fakeFile("notes", "")], []).rejected.length, 1);
 });
 
 test("UX-109, UX-110, UX-125: note limits, localized target captions, and draft delete copy", () => {
@@ -212,47 +211,12 @@ test("UX-135: carousel key handling honors configured axis and ignores interacti
 test("bilingual copy covers EN and TH cleanly with distinct strings", () => {
   const en = mediaUxCopy("en");
   const th = mediaUxCopy("th");
-  assert.notEqual(en.makeCover, th.makeCover);
-  assert.notEqual(en.retryCamera, th.retryCamera);
-  assert.notEqual(en.retakePhoto, th.retakePhoto);
-  assert.notEqual(en.usePhoto, th.usePhoto);
+  assert.notEqual(en.makeFirst, th.makeFirst);
+  assert.notEqual(en.phoneClosedPage, th.phoneClosedPage);
   assert.notEqual(en.retryFile, th.retryFile);
-  assert.notEqual(en.inspectImage, th.inspectImage);
-  assert.notEqual(en.zoomReset, th.zoomReset);
+  assert.notEqual(en.zoomIn, th.zoomIn);
+  assert.notEqual(en.zoomOut, th.zoomOut);
   assert.notEqual(en.showFullText, th.showFullText);
-});
-
-test("UX-101: stepDragCueState keeps nested depth synchronized across inside, outside, and null relatedTarget leaves", () => {
-  let state = { depth: 0, active: false };
-  // Enter container -> enter child -> leave container to child (inside) -> leave child to outside.
-  state = stepDragCueState(state, { type: "enter" });
-  assert.deepEqual(state, { depth: 1, active: true });
-  state = stepDragCueState(state, { type: "enter" });
-  assert.deepEqual(state, { depth: 2, active: true });
-  state = stepDragCueState(state, { type: "leave", targetPosition: "inside" });
-  assert.deepEqual(state, { depth: 1, active: true });
-  state = stepDragCueState(state, { type: "leave", targetPosition: "outside" });
-  assert.deepEqual(state, { depth: 0, active: false });
-
-  // Nested dragleave with relatedTarget=null keeps cue active until depth hits 0.
-  state = stepDragCueState(state, { type: "enter" });
-  state = stepDragCueState(state, { type: "enter" });
-  state = stepDragCueState(state, { type: "leave", targetPosition: "unknown" });
-  assert.deepEqual(state, { depth: 1, active: true });
-  state = stepDragCueState(state, { type: "leave", targetPosition: "unknown" });
-  assert.deepEqual(state, { depth: 0, active: false });
-
-  // External leave always resets even if an unmounted child left depth > 1.
-  state = stepDragCueState({ depth: 3, active: true }, { type: "leave", targetPosition: "outside" });
-  assert.deepEqual(state, { depth: 0, active: false });
-
-  // Reversed dragleave(inside) before dragenter never flashes off.
-  state = stepDragCueState({ depth: 1, active: true }, { type: "leave", targetPosition: "inside" });
-  assert.deepEqual(state, { depth: 0, active: true });
-  state = stepDragCueState(state, { type: "enter" });
-  assert.deepEqual(state, { depth: 1, active: true });
-  state = stepDragCueState(state, { type: "reset" });
-  assert.deepEqual(state, { depth: 0, active: false });
 });
 
 test("UX-123: pinAnchorPercent anchors corners flush and interior centered without clipping", () => {

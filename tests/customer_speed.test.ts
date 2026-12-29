@@ -1,5 +1,6 @@
 // What makes the customer's side quick: small addresses of photos, questions asked ahead, and what the tab saw last.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 import { runInNewContext } from "node:vm";
 import type { OptimisticLocalStore } from "convex/browser";
@@ -7,8 +8,9 @@ import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { withFirstPaint } from "../scripts/first-paint";
 import { mediaAddress } from "../shared/media-pass";
-import { isSending, showSending } from "../src/features/tickets/adapters/conversation";
+import { isSending, messagesOf, showSending } from "../src/features/tickets/adapters/conversation";
 import { opening } from "../src/features/tickets/adapters/open-early";
+import { DARK_PHONE } from "../src/app/look";
 import { startCopy } from "../src/app/start-copy";
 import { forgetLastSeen, lastSeen } from "../src/lib/last-seen";
 import { smallPictureUrl } from "../src/lib/small-picture";
@@ -65,10 +67,13 @@ test("a sent reply quoting an older-page or attachment-only message keeps its qu
   assert.deepEqual([first.inReplyTo, first.quote?.id, first.quote?.hasMedia], ["m0", "m0", true]);
 });
 
-test("a reply with files waits for its upload and is not shown before", () => {
+test("a reply with files stands in the chat from the outbox, so the thread does not add it again", () => {
   const { pages, store } = thread();
   showSending(store, { ...sent, media: [{ key: "k", receipt: "r" }] });
   assert.equal(pages[0].value.page.length, 2);
+  const media = [{ key: "photo", name: "a.png", size: 1, type: "image/png", url: "blob:a" }];
+  const [first, second] = messagesOf({ ...sent, more: ["The rest"] }, 1, undefined, media);
+  assert.deepEqual([first.media, second.media], [media, []], "the files stand with the first of its parts");
 });
 
 const savedWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -101,16 +106,16 @@ test("what the tab saw last is read only with its sign-in and by the same build,
 
 const html = `<html><head><link rel="stylesheet" crossorigin href="/assets/a.css"></head><body>\n    <div id="root"></div>\n  </body></html>`;
 /** Runs the page's own script the way a browser would, before any file has arrived. */
-function open(pathname: string, { language = "en", signedIn = false } = {}) {
+function open(pathname: string, { language = "en", signedIn = false, darkPhone = false } = {}) {
   const code = /<script>([\s\S]*)<\/script>/.exec(withFirstPaint(html))![1];
-  const root = { innerHTML: "" }, links: { rel: string; href: string }[] = [], classes = new Set<string>();
+  const root = { innerHTML: "" }, links: { rel: string; href: string }[] = [], classes = new Set<string>(), bar = { content: "#ffffff" };
   const page = { lang: "", classList: { toggle: (name: string, on: boolean) => { if (on) classes.add(name); } } };
   runInNewContext(code, {
-    window: { location: { pathname }, localStorage: { getItem: () => language }, sessionStorage: signedIn ? { __convexAuthJWT_x: "token" } : {} }, navigator: { languages: [] },
-    document: { documentElement: page, createElement: () => ({}), head: { append: (link: { rel: string; href: string }) => links.push(link) },
+    window: { location: { pathname }, matchMedia: (query: string) => ({ matches: darkPhone && query === DARK_PHONE }), localStorage: { getItem: () => language }, sessionStorage: signedIn ? { __convexAuthJWT_x: "token" } : {} }, navigator: { languages: [] },
+    document: { documentElement: page, querySelector: () => bar, createElement: () => ({}), head: { append: (link: { rel: string; href: string }) => links.push(link) },
       getElementById: (id: string) => id === "root" ? root : { textContent: '{"app":["/app.js"],"customer":["/customer.js"]}' } },
   });
-  return { text: root.innerHTML, lang: page.lang, dark: classes.has("dark"), files: links.map(link => link.href) };
+  return { text: root.innerHTML, lang: page.lang, dark: classes.has("dark"), bar: bar.content, files: links.map(link => link.href) };
 }
 
 test("the page draws its first screen itself, above the stylesheet that would hold it back", () => {
@@ -122,7 +127,13 @@ test("the page draws its first screen itself, above the stylesheet that would ho
     assert.ok(screen.text.includes(startCopy[language].checkingSession));
     assert.deepEqual([screen.lang, screen.dark], [language, false]);
   }
-  assert.equal(open("/staff").dark, true);
+  // A customer's first screen is as dark as their phone. Staff always start dark.
+  for (const [address, darkPhone, dark] of [["/customer", false, false], ["/customer/login", true, true], ["/customer", true, true], ["/staff", false, true], ["/staff", true, true]] as const) {
+    const screen = open(address, { darkPhone });
+    assert.deepEqual([screen.dark, screen.bar], [dark, dark ? "#15181e" : "#ffffff"], `${address} ${darkPhone}`);
+  }
+  // Before any style or script the browser itself paints the page, so it has to know that dark is fine.
+  assert.match(readFileSync("index.html", "utf8"), /<meta name="color-scheme" content="light dark" \/>[\s\S]*<meta name="theme-color" content="#ffffff" \/>/);
   assert.throws(() => withFirstPaint("<html></html>"), /no stylesheet/);
 });
 

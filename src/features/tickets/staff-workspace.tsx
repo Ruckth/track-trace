@@ -35,7 +35,7 @@ import { useStaffTickets, useTicketCapabilities, useTicketTags, useWorkspaceTick
 import { SubmitTicket } from "./staff-composer";
 import { StaffTicketDialog } from "./staff-ticket-dialog";
 import { preloadTicketDetail } from "./ticket-detail-panel";
-import { preloadDraftFiles } from "./ticket-composer";
+import { DraftStrip, preloadComposer, preloadComposerFiles } from "./ticket-composer-lazy";
 import { useComposer } from "./use-composer";
 import { useTicketOperations } from "./use-ticket-operations";
 import { currentNotices } from "./operation-notices";
@@ -51,7 +51,6 @@ import { useTicketStatusMoves } from "./use-ticket-status-moves";
 import { clearClosingDrafts, preloadCloseSheet, useCloseSheet } from "./use-close-sheet";
 import { useReadLineChat } from "./adapters/closing";
 import type { Closing } from "../../../shared/ticket-closing";
-import { DraftStrip } from "./draft-strip";
 import { SavedSearchMenu } from "./saved-search-menu";
 import { clearSavedSearches } from "./saved-searches";
 import { cn } from "@/lib/utils";
@@ -61,6 +60,7 @@ const LineSettings = lazy(() => import("@/features/line/line-settings").then(mod
 const ConnectT3Code = lazy(() => import("@/features/t3/connect-t3-code").then(module => ({ default: module.ConnectT3Code })));
 const RoutingWorkspace = lazy(() => import("@/features/routing/routing-workspace").then(module => ({ default: module.RoutingWorkspace })));
 const StaffHealth = lazy(() => import("@/features/operations/staff-health").then(module => ({ default: module.StaffHealth })));
+const FileDrop = lazy(() => import("./file-drop").then(module => ({ default: module.FileDrop })));
 const PageViewer = lazy(() => import("@/features/pages/page-viewer").then(module => ({ default: module.PageViewer })));
 const TeamAdministration = lazy(() => import("@/components/account-dialogs").then(module => ({ default: module.TeamAdministration })));
 
@@ -248,7 +248,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   useEffect(() => {
     // What is on screen comes first: on a slow line a Ticket's code must not compete with
     // the board's, or with the file section of a New Ticket window that is already open.
-    if (listed) void Promise.all([listView === "board" && preloadStaffBoard(), composer.open && preloadDraftFiles()]).then(preloadTicketDetail).then(preloadCloseSheet);
+    if (listed) void Promise.all([listView === "board" && preloadStaffBoard(), composer.open && preloadComposerFiles()]).then(preloadTicketDetail).then(preloadComposer).then(preloadCloseSheet);
   }, [listed, listView, composer.open]);
   const [laneSort, setLaneSort] = useState<LaneSort>("newest");
   const laneSortSelect = <Select value={laneSort} onChange={event => setLaneSort(event.target.value === "urgency" ? "urgency" : "newest")}>
@@ -380,6 +380,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     </Suspense>} />;
 
   return <main className="min-h-screen">
+    <Suspense><FileDrop /></Suspense>
     <a href={`#${skipTarget}`} className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-background focus:p-3 focus:ring-2" onClick={event => {
       event.preventDefault();
       const target = document.getElementById(skipTarget);

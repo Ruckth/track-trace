@@ -1,15 +1,20 @@
-import { TicketRow } from "@/components/ticket-row";
-import { Chip } from "@/components/ui/chip";
+import { useEffect, useId, useRef, type ReactNode } from "react";
+import { Check } from "lucide-react";
+import { SmallPicture, VideoStill } from "@/components/small-picture";
+import { stretchedTarget } from "@/components/ticket-row";
+import { TicketStatusMark } from "@/components/ticket-status-mark";
+import { NeededBy } from "@/features/questions/needed-by-chip";
+import { answerWords, fill, useQuestionCopy } from "@/features/questions/question-copy";
 import { activityLabel } from "@/lib/activity-time";
+import { addPlace, type DroppedFiles } from "@/lib/file-drop";
 import { useI18n } from "@/lib/i18n";
-import type { Id } from "@convex/_generated/dataModel";
-import { useId } from "react";
-import { Check, Images, MapPin } from "lucide-react";
-import type { TicketSummary } from "../../../shared/ticket-contracts";
-import { answerWords, useQuestionCopy } from "@/features/questions/question-copy";
+import { cn } from "@/lib/utils";
+import { MEDIA_POLICY, type TicketSummary } from "../../../shared/ticket-contracts";
 import { localizeAnswerSummary } from "../../../shared/customer-asks";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { customerTicketState, expectsPlainAnswer } from "../../../shared/ticket-state";
+import { firstLine, secondLine, type Turn, type UnreadReason } from "./customer-queue";
+import type { Unsent } from "./saved-replies";
 
 /** The mark that goes with each state in words, so colour and text never disagree. */
 export function customerStateMark(state: ReturnType<typeof customerTicketState>, status: TicketSummary["status"]) {
@@ -20,58 +25,100 @@ export const customerStateKeys = {
   sent: "customerStateSent", working: "customerStateWorking", your_turn: "customerStateYourTurn", fixed: "customerStateFixed",
 } as const;
 
+const pictureEdge = "rounded-[.625rem] border";
+
 /**
- * One customer Ticket in the private feed: title, one line of the latest
- * message, its state in words, then who owes the next step and when it last moved.
+ * One issue in the customer's list: its topic and who spoke last, or what the
+ * team asked and what that is about. Two buttons answer without opening it.
  */
-export function CustomerTicketRow({ item, selected, unread, stateShown = false, onSelect }: {
+export function CustomerTicketRow({ item, turn, found = false, unread, unsent, note, buttons, answered = false, selected = false, onOpen, onFiles }: {
   item: TicketSummary;
-  /** Why it is unread, in words. */
-  unread?: string;
-  /** The heading above already names the state. */
-  stateShown?: boolean;
-  selected: boolean;
-  onSelect: (id: Id<"tickets">) => void;
+  /** What it asks of the customer. */
+  turn?: Turn;
+  /** One of the search results, which come from every section: number and state are written. */
+  found?: boolean;
+  unread?: UnreadReason;
+  /** Words or photos that have not gone yet. */
+  unsent?: Unsent;
+  /** Under the second line. */
+  note?: ReactNode;
+  buttons?: ReactNode;
+  /** Its question has an answer, so the row only opens the issue. */
+  answered?: boolean;
+  selected?: boolean;
+  onOpen: () => void;
+  /** Files dropped on it. A finished issue takes none. */
+  onFiles?: (dropped: DroppedFiles) => void;
 }) {
   const { t, language, formatDate } = useI18n();
   const copy = useQuestionCopy();
-  const excerptId = useId();
-  const replyStateId = `${excerptId}-reply-state`;
-  const activityId = `${excerptId}-activity`;
-  const label = formatTicketNumber(item.ticketNumber, item.projectKey);
-  const state = customerTicketState(item);
-  const status = t(customerStateKeys[state]);
-  const waiting = item.status === "waiting";
+  const id = useId();
+  const photos = (count: number) => count === 1 ? t("onePhoto") : t("manyPhotos", { count });
+  const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
+  const state = customerTicketState(item), status = t(customerStateKeys[state]);
+  const { ask, others = 0, kind } = turn ?? {};
+  const title = firstLine(item, turn), asked = title !== item.title;
+  const line = secondLine(item, turn);
+  const said = line?.kind === "said" ? t("feedLatestReply", {
+    name: t(line.by === "team" ? "threadTeam" : "threadYou"),
+    reply: (line.fromAnswers ? localizeAnswerSummary(line.text, answerWords(copy)) : line.text) || (line.photos ? photos(line.photos) : t(line.hasLink ? "feedLinkReply" : "feedAttachmentReply")),
+  }) : undefined;
   const reply = item.latestReply;
-  const excerpt = reply ? t("feedLatestReply", {
-    name: t(reply.role === "staff" ? "threadTeam" : "threadYou"),
-    reply: (reply.fromAnswers ? localizeAnswerSummary(reply.excerpt, answerWords(copy)) : reply.excerpt) || t(reply.hasLink ? "feedLinkReply" : "feedAttachmentReply"),
-  }) : item.excerpt;
   const updatedAt = Math.max(item.updatedAt, reply?.at ?? 0);
-  const activity = t("updatedOn", { date: formatDate(updatedAt) });
   // The customer's own last message already starts with "You".
-  const youReplied = waiting && !expectsPlainAnswer(item) && !item.openAsks?.length && reply?.role !== "customer" && reply?.answeredCustomerRequest;
-  const unreadId = `${excerptId}-unread`;
-  const description = [unread ? unreadId : "", excerpt ? excerptId : "", youReplied ? replyStateId : "", activityId].filter(Boolean).join(" ");
-
-  return <TicketRow id={item._id} status={customerStateMark(state, item.status)} statusLabel={status} statusHidden={stateShown} title={item.title} reference={label}
-    label={[t("viewTicket", { ticket: label }), item.title, status].join(", ")} describedBy={description} excerpt={excerpt} excerptId={excerptId}
-    trailing={youReplied && <Chip id={replyStateId} tone="emerald" icon={Check} className="shrink-0">{t("customerQueueYouReplied")}</Chip>}
-    facts={<>
-      {unread && <span id={unreadId} data-unread className="inline-flex items-center gap-1 font-semibold text-primary">
-        <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" />{unread}
-      </span>}
-      {item.openedByStaff && <span>{t("threadTeam")}</span>}
-      {item.mediaCount > 0 && <span className="inline-flex items-center gap-1 tabular-nums">
-        <Images className="size-3.5 shrink-0" aria-hidden /><span aria-hidden>{item.mediaCount}</span><span className="sr-only">{t("detailMedia", { count: item.mediaCount })}</span>
-      </span>}
-      {item.annotationCount > 0 && <span className="inline-flex items-center gap-1 tabular-nums">
-        <MapPin className="size-3.5 shrink-0" aria-hidden /><span aria-hidden>{item.annotationCount}</span><span className="sr-only">{t("noteListCount", { count: item.annotationCount })}</span>
-      </span>}
-    </>}
-    time={<time data-ticket-activity className="whitespace-nowrap tabular-nums" dateTime={new Date(updatedAt).toISOString()}>
-        <span id={activityId} className="sr-only">{activity}</span>
-        <span aria-hidden>{activityLabel(language, updatedAt, t("customerQueueYesterday"))}</span>
-      </time>}
-    selected={selected} onSelect={onSelect} />;
+  const youReplied = !turn && item.status === "waiting" && !expectsPlainAnswer(item) && !item.openAsks?.length && reply?.role !== "customer" && reply?.answeredCustomerRequest;
+  const covered = item.photoCount || item.mediaCount;
+  const example = ask?.example?.kind === "code" ? ask.example.text : undefined;
+  const row = useRef<HTMLDivElement>(null);
+  const closed = state === "fixed", takesFiles = Boolean(onFiles) && item.status !== "done";
+  const drop = useRef({ onFiles, photos: 0, videos: 0 });
+  useEffect(() => { drop.current = { onFiles, photos: item.photoCount ?? 0, videos: item.mediaCount - (item.photoCount ?? 0) }; });
+  useEffect(() => {
+    if (takesFiles) return addPlace(row.current!, { look: "row", label: "", take: dropped => drop.current.onFiles?.(dropped),
+      room: () => ({ photos: MEDIA_POLICY.image.maxCount - drop.current.photos, videos: MEDIA_POLICY.video.maxCount - drop.current.videos }) });
+  }, [takesFiles]);
+  return <div ref={row} data-ticket-row={item._id} data-turn-row={turn && ""} data-closed={closed || undefined}
+    className={cn("relative flex min-w-0 items-start gap-3 px-1 py-2.5 transition-colors [overflow-wrap:anywhere] hover:bg-muted lg:pe-1.5 lg:ps-3",
+      !takesFiles && "[[data-files-over]_&]:opacity-45",
+      selected && "shadow-[inset_3px_0_0_hsl(var(--primary))] forced-colors:outline forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight]")}>
+    <div className="min-w-0 flex-1">
+      <button type="button" data-ticket-id={item._id} aria-current={selected ? "true" : undefined} aria-describedby={`${id}-line ${id}-facts`}
+        aria-label={asked && !answered ? [fill(copy.answerNamed, { x: title }), ...ask ? [] : [reference]].join(", ") : [t("viewTicket", { ticket: reference }), item.title, status].join(", ")}
+        className={cn("-my-0.5 block min-h-6 w-full", stretchedTarget)} onClick={onOpen}>
+        <span className="line-clamp-2 text-sm font-semibold leading-5">{title}</span>
+      </button>
+      {(unsent || line) && <p id={`${id}-line`} data-ticket-excerpt className="line-clamp-1 text-control leading-5 text-muted-foreground">
+        {unsent ? <><b className="font-semibold text-tone-amber">{t("notSentYet")}</b> {unsent.text || photos(unsent.photos)}</>
+          : line?.kind === "fixed" ? <b className="font-semibold text-tone-emerald">{copy.isItFixed}</b>
+          : line?.kind === "update" ? <b className="font-semibold text-primary">{copy.sendUpdate}</b>
+          // Yes and No say what to do themselves.
+          : said ?? <>{kind !== "yesno" && <b className="font-semibold text-primary">{copy.open} </b>}{item.title}</>}
+      </p>}
+      {note}
+      <p id={`${id}-facts`} className="flex min-w-0 flex-wrap items-center gap-x-2.5 text-xs leading-5 text-muted-foreground">
+        <time data-ticket-activity className="whitespace-nowrap tabular-nums" dateTime={new Date(updatedAt).toISOString()}>
+          <span className="sr-only">{t("updatedOn", { date: formatDate(updatedAt) })}</span>
+          <span aria-hidden>{activityLabel(language, updatedAt, t("customerQueueYesterday"))}</span>
+        </time>
+        {found && <><span className="font-mono">{reference}</span><TicketStatusMark className="text-xs" status={customerStateMark(state, item.status)} label={status} /></>}
+        {unread && <span data-unread className="inline-flex items-center gap-1 font-semibold text-primary">
+          <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" />
+          {/* In Your turn the lines above say it already, unless a question stands in front of the reply. */}
+          <span className={cn(turn && !(ask && unread === "newReply") && "sr-only")}>{copy[unread]}</span>
+        </span>}
+        {youReplied && <span className="inline-flex items-center gap-1 font-semibold text-tone-emerald"><Check aria-hidden className="size-3.5" />{t("customerQueueYouReplied")}</span>}
+        {kind === "questions" && ask?.questionCount !== undefined && <span className="font-semibold text-foreground">{ask.questionCount === 1 ? copy.oneQuestion : fill(copy.manyQuestions, { n: ask.questionCount })}</span>}
+        {ask?.neededBy !== undefined && <NeededBy at={ask.neededBy} />}
+        {others > 0 && <span className="font-semibold">{fill(copy.more, { n: others })}</span>}
+        {ask?.remindedAt !== undefined && unread !== "reminder" && <span className="font-semibold text-primary">{copy.reminder}</span>}
+        {covered > 0 && <span className="sr-only">{item.photoCount ? photos(item.photoCount) : t("detailMedia", { count: item.mediaCount })}</span>}
+      </p>
+      {buttons && <div role="group" aria-label={kind === "fixed" ? `${title}, ${copy.isItFixed}` : title} className="relative z-[1] mt-1.5 flex w-fit max-w-full flex-wrap items-center gap-2">{buttons}</div>}
+    </div>
+    {item.cover ? <span aria-hidden data-slot="cover" className="relative size-14 shrink-0">
+      {item.cover.type.startsWith("video/") ? <VideoStill url={item.cover.url} className="size-full rounded-[.625rem]" />
+        : <SmallPicture url={item.cover.url} loading="lazy" className={cn("size-full bg-muted object-cover", pictureEdge)} />}
+      {covered > 1 && <span className="absolute bottom-[3px] end-[3px] inline-flex min-h-5 items-center rounded-full bg-background px-1.5 text-xs font-semibold tabular-nums text-foreground">{covered}</span>}
+    </span> : example !== undefined && <span aria-hidden data-slot="example" className={cn("block size-14 shrink-0 overflow-hidden whitespace-pre p-1 font-mono text-xs leading-4", pictureEdge)}>{example}</span>}
+  </div>;
 }

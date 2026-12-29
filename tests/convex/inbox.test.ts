@@ -168,3 +168,40 @@ test("Project restore allows new updates and permanently suppresses prior inbox 
   await change(1, "done");
   expect(await page(alice)).toMatchObject([{ status: "done" }]);
 });
+
+test("three unread replies are one item with the time of the first, and only what was seen becomes read", async () => {
+  const { t, staff, alice, id, projectId, change } = await setup();
+  const unread = () => t.query(api.inbox.unread, { token: alice, projectId });
+  const say = async (body: string) => {
+    vi.advanceTimersByTime(1000);
+    await t.mutation(api.conversations.send, { token: staff, id, body, requestId: `news-${body}`, requestReply: false });
+    const { page } = await t.query(api.conversations.page, { token: alice, id, paginationOpts: { numItems: 1, cursor: null } });
+    return page[0]._creationTime;
+  };
+  const first = await say("one");
+  await say("two");
+  await say("three");
+  const [item] = await unread();
+  expect(await unread()).toMatchObject([{ ticketId: id, kind: "reply", newFrom: first }]);
+
+  // A status change is newer, and the messages before it are still unread.
+  const { version } = (await t.query(api.tickets.getTicket, { token: staff, id }))!;
+  vi.advanceTimersByTime(1000);
+  await change(version, "acknowledged");
+  expect(await unread()).toMatchObject([{ kind: "status", newFrom: first }]);
+
+  // What arrived after the last thing on the screen stays unread.
+  const late = await say("four");
+  expect(await t.mutation(api.inbox.markTicketRead, { token: alice, ticketId: id, upTo: item.date })).toBe(false);
+  expect(await unread()).toMatchObject([{ kind: "reply", newFrom: first }]);
+  const [seen] = await unread();
+  expect(await t.mutation(api.inbox.markTicketRead, { token: alice, ticketId: id, upTo: seen.date })).toBe(true);
+  expect(await unread()).toEqual([]);
+
+  // After reading, the next reply starts a new time. Without a time, everything is read, as before.
+  const next = await say("five");
+  expect(next).toBeGreaterThan(late);
+  expect(await unread()).toMatchObject([{ kind: "reply", newFrom: next }]);
+  expect(await t.mutation(api.inbox.markTicketRead, { token: alice, ticketId: id })).toBe(true);
+  expect(await unread()).toEqual([]);
+});

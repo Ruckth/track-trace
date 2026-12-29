@@ -1,3 +1,4 @@
+import type { DropProblem } from "@/lib/file-drop";
 import type { Language } from "@/lib/i18n";
 import type { Annotation } from "@/lib/types";
 import { IMAGE_SOURCE_BYTES } from "../../shared/image-limits";
@@ -12,21 +13,24 @@ export const MEDIA_ANNOTATION_MAX_LENGTH = MEDIA_POLICY.maxAnnotationTextLength;
 export type MediaCopy = {
   photoSlots: (used: number, limit: number, remaining: number) => string;
   videoSlots: (used: number, limit: number, remaining: number) => string;
-  makeCover: string;
-  makeCoverNamed: (name: string) => string;
+  makeFirst: string;
+  /** Said after a photo moved. */
+  placeOf: (place: number, all: number) => string;
+  orderHint: string;
+  /** On the first of several photos. */
+  first: string;
   pasteFromClipboard: string;
   pasteNoMedia: string;
   pasteUnavailable: string;
-  dropActive: string;
+  /** After a reload that Android caused. */
+  phoneClosedPage: string;
+  /** On the sign over a place where files go. */
+  dropHint: string; dropProblem: Record<DropProblem, string>;
+  folder: string;
   selectionSummary: (added: number, skipped: number) => string;
   showReasons: (count: number) => string;
   hideReasons: string;
   noteCount: (count: number) => string;
-  retryCamera: string;
-  capturingPhoto: string;
-  capturedPreview: string;
-  retakePhoto: string;
-  usePhoto: string;
   draftModeStatus: string;
   imageModeStatus: string;
   videoModeStatus: string;
@@ -43,13 +47,8 @@ export type MediaCopy = {
   activeMediaAnnouncement: (kind: "photo" | "video", number: number, total: number, name: string) => string;
   mediaLoadFailed: string;
   retryFile: string;
-  inspectImage: string;
-  inspectDialogTitle: (name: string) => string;
   zoomIn: string;
   zoomOut: string;
-  zoomActual: string;
-  zoomReset: string;
-  zoomLevel: (percent: number, mode: "fit" | "zoom") => string;
   groupedNotesButton: (count: number, time: string) => string;
   groupedNotesHeading: (count: number, time: string) => string;
   closeGroup: string;
@@ -66,22 +65,20 @@ const copyByLanguage: Record<Language, MediaCopy> = {
   en: {
     photoSlots: (used, limit, remaining) => `Photos ${used}/${limit} · ${remaining} left`,
     videoSlots: (used, limit, remaining) => `Videos ${used}/${limit} · ${remaining} left`,
-    makeCover: "Make cover",
-    makeCoverNamed: (name) => `Make ${name} cover`,
+    makeFirst: "Make first",
+    placeOf: (place, all) => `Place ${place} of ${all}`,
+    orderHint: "Hold and drag to change the order.", first: "First",
     pasteFromClipboard: "Paste file",
     pasteNoMedia: "No photo or video found on the clipboard.",
     pasteUnavailable: "Unable to read from the clipboard.",
-    dropActive: "Drop photos or videos to attach",
+    phoneClosedPage: "Your phone closed this page while the camera was open. Please take the photo again.",
+    dropHint: "Not sent until you press Send", dropProblem: { type: "Only photos and videos", photos: `${MEDIA_IMAGE_LIMIT} photos is the most`, videos: `${MEDIA_VIDEO_LIMIT} videos is the most` },
+    folder: "This is a folder. Open it and drag the photos.",
     selectionSummary: (added, skipped) =>
       skipped > 0 ? `${added} added, ${skipped} skipped` : `${added} added`,
     showReasons: (count) => `Show reasons (${count})`,
     hideReasons: "Hide reasons",
     noteCount: (count) => (count === 1 ? "1 note" : `${count} notes`),
-    retryCamera: "Retry camera",
-    capturingPhoto: "Capturing photo…",
-    capturedPreview: "Captured photo preview",
-    retakePhoto: "Retake",
-    usePhoto: "Use photo",
     draftModeStatus: "Editing note",
     imageModeStatus: "Click where the problem is, or use the arrow keys.",
     videoModeStatus: "Go to the right moment, then click where the problem is, or use the arrow keys.",
@@ -100,13 +97,8 @@ const copyByLanguage: Record<Language, MediaCopy> = {
       `${kind === "video" ? "Video" : "Photo"} ${number} of ${total}: ${name}`,
     mediaLoadFailed: "This file could not be loaded.",
     retryFile: "Retry file",
-    inspectImage: "Inspect image",
-    inspectDialogTitle: (name) => `Inspect ${name}`,
     zoomIn: "Zoom in",
     zoomOut: "Zoom out",
-    zoomActual: "100%",
-    zoomReset: "Reset",
-    zoomLevel: (percent, mode) => (mode === "fit" ? "Fit to view" : `${percent}%`),
     groupedNotesButton: (count, time) => `${count} notes at ${time}`,
     groupedNotesHeading: (count, time) => `${count} notes near ${time}`,
     closeGroup: "Close timestamp group",
@@ -122,22 +114,20 @@ const copyByLanguage: Record<Language, MediaCopy> = {
   th: {
     photoSlots: (used, limit, remaining) => `รูป ${used}/${limit} · เหลือ ${remaining}`,
     videoSlots: (used, limit, remaining) => `วิดีโอ ${used}/${limit} · เหลือ ${remaining}`,
-    makeCover: "ตั้งเป็นภาพปก",
-    makeCoverNamed: (name) => `ตั้ง ${name} เป็นภาพปก`,
+    makeFirst: "ย้ายไปแรกสุด",
+    placeOf: (place, all) => `ลำดับที่ ${place} จาก ${all}`,
+    orderHint: "กดค้างแล้วลากเพื่อเปลี่ยนลำดับ", first: "แรก",
     pasteFromClipboard: "วางไฟล์",
     pasteNoMedia: "ไม่พบรูปหรือวิดีโอในคลิปบอร์ด",
     pasteUnavailable: "ไม่สามารถอ่านข้อมูลจากคลิปบอร์ดได้",
-    dropActive: "วางรูปหรือวิดีโอเพื่อแนบไฟล์",
+    phoneClosedPage: "มือถือปิดหน้านี้ตอนเปิดกล้อง กรุณาถ่ายรูปอีกครั้ง",
+    dropHint: "ยังไม่ส่งจนกว่าคุณจะกดส่ง", dropProblem: { type: "ใส่ได้เฉพาะรูปและวิดีโอ", photos: `ใส่รูปได้มากที่สุด ${MEDIA_IMAGE_LIMIT} รูป`, videos: `ใส่วิดีโอได้มากที่สุด ${MEDIA_VIDEO_LIMIT} ไฟล์` },
+    folder: "นี่คือโฟลเดอร์ กรุณาเปิดแล้วลากรูปมาวาง",
     selectionSummary: (added, skipped) =>
       skipped > 0 ? `เพิ่มแล้ว ${added} ไฟล์ ข้าม ${skipped} ไฟล์` : `เพิ่มแล้ว ${added} ไฟล์`,
     showReasons: (count) => `ดูสาเหตุ (${count})`,
     hideReasons: "ซ่อนสาเหตุ",
     noteCount: (count) => `${count} หมายเหตุ`,
-    retryCamera: "ลองเปิดกล้องอีกครั้ง",
-    capturingPhoto: "กำลังถ่ายรูป…",
-    capturedPreview: "ตัวอย่างรูปที่ถ่าย",
-    retakePhoto: "ถ่ายใหม่",
-    usePhoto: "ใช้รูปนี้",
     draftModeStatus: "กำลังแก้ไขหมายเหตุ",
     imageModeStatus: "คลิกตรงจุดที่มีปัญหา หรือใช้ปุ่มลูกศร",
     videoModeStatus: "เลื่อนไปช่วงที่มีปัญหา แล้วคลิกตรงจุดนั้น หรือใช้ปุ่มลูกศร",
@@ -156,13 +146,8 @@ const copyByLanguage: Record<Language, MediaCopy> = {
       `${kind === "video" ? "วิดีโอ" : "รูป"}ที่ ${number} จาก ${total}: ${name}`,
     mediaLoadFailed: "ไม่สามารถโหลดไฟล์นี้ได้",
     retryFile: "ลองโหลดไฟล์อีกครั้ง",
-    inspectImage: "ขยายดูรูป",
-    inspectDialogTitle: (name) => `ขยายดู ${name}`,
     zoomIn: "ขยายเข้า",
     zoomOut: "ย่อออก",
-    zoomActual: "100%",
-    zoomReset: "รีเซ็ต",
-    zoomLevel: (percent, mode) => (mode === "fit" ? "พอดีหน้าจอ" : `${percent}%`),
     groupedNotesButton: (count, time) => `${count} หมายเหตุที่ ${time}`,
     groupedNotesHeading: (count, time) => `${count} หมายเหตุใกล้เวลา ${time}`,
     closeGroup: "ปิดรายการช่วงเวลานี้",
@@ -207,6 +192,12 @@ export function computeMediaCapacity(items: ReadonlyArray<{ isVideo: boolean }>)
   };
 }
 
+/** How many more files fit beside these. */
+export function roomBeside(items: ReadonlyArray<{ isVideo: boolean }>) {
+  const { imageRemaining: photos, videoRemaining: videos } = computeMediaCapacity(items);
+  return { photos, videos };
+}
+
 export type FileValidationCode =
   | "imageVideoOnly"
   | "sourceImageTooLarge"
@@ -230,7 +221,8 @@ export function partitionMediaFiles(
 
   for (const file of files) {
     const isVideo = file.type.startsWith("video/") && isMediaType(file.type);
-    const isImage = file.type.startsWith("image/");
+    // Some systems know no type for the photos of an iPhone.
+    const isImage = file.type.startsWith("image/") || (!file.type && /\.hei[cf]$/i.test(file.name));
     if (!isVideo && !isImage) {
       rejected.push({ file, code: "imageVideoOnly" });
       continue;
@@ -257,17 +249,6 @@ export function partitionMediaFiles(
   }
 
   return { accepted, rejected };
-}
-
-export function validateCapturedPhoto(
-  file: Pick<File, "size" | "type">,
-  existing: ReadonlyArray<{ isVideo: boolean }>,
-): FileValidationCode | null {
-  if (!file.type.startsWith("image/")) return "imageVideoOnly";
-  if (file.size > IMAGE_SOURCE_BYTES) return "sourceImageTooLarge";
-  const imageCount = existing.filter((item) => !item.isVideo).length;
-  if (imageCount >= MEDIA_IMAGE_LIMIT) return "imageLimit";
-  return null;
 }
 
 export type TimeMarkCluster = {
@@ -381,42 +362,6 @@ export function shouldCarouselHandleKey(options: {
   if (options.altKey || options.ctrlKey || options.metaKey) return false;
   if (options.inInteractiveControl) return false;
   return options.isCarouselRoot || options.isCarouselNav;
-}
-
-export type DragCueState = {
-  depth: number;
-  active: boolean;
-};
-
-export type DragCueEvent =
-  | { type: "enter" }
-  | { type: "over" }
-  | { type: "leave"; targetPosition: "inside" | "outside" | "unknown" }
-  | { type: "reset" };
-
-/**
- * Keep dragenter/dragleave nesting depth synchronized across nested children,
- * external exits, and browsers or synthetic events that emit relatedTarget=null.
- */
-export function stepDragCueState(state: DragCueState, event: DragCueEvent): DragCueState {
-  switch (event.type) {
-    case "enter":
-      return { depth: state.depth + 1, active: true };
-    case "over":
-      return { depth: Math.max(1, state.depth), active: true };
-    case "leave": {
-      const nextDepth = Math.max(0, state.depth - 1);
-      if (event.targetPosition === "inside") {
-        return { depth: nextDepth, active: state.active };
-      }
-      if (event.targetPosition === "outside") {
-        return { depth: 0, active: false };
-      }
-      return { depth: nextDepth, active: nextDepth > 0 };
-    }
-    case "reset":
-      return { depth: 0, active: false };
-  }
 }
 
 /**

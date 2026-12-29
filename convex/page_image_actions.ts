@@ -13,7 +13,7 @@ import { prepareTemplatePicture, smallPreview } from "../shared/node/template-pi
 import type { Box } from "../shared/page-templates/types";
 import { validatePreparedRaster } from "../shared/node/validate-raster";
 import { optimizeEmbeddedImages } from "../shared/html-images";
-import { inspectRaster } from "../shared/image-optimization";
+import { IMAGE_SIDE, inspectRaster } from "../shared/image-optimization";
 import { rasterTraits } from "../shared/raster-structure";
 
 /** Embedded images a client prepared are validated, never re-encoded. */
@@ -49,8 +49,8 @@ async function prepareBytes(
     const { type, width, height } = inspectRaster(source);
     const tiny =
       source.length <= 512 &&
-      width <= 1920 &&
-      height <= 1080 &&
+      width <= IMAGE_SIDE &&
+      height <= IMAGE_SIDE &&
       rasterTraits(source, type).clean;
     if (prepared || tiny)
       return { rasterType: await validatePreparedRaster(source) };

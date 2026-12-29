@@ -1,5 +1,5 @@
 import type { DisposableTicketDraft } from "./draft";
-import { TicketComposer } from "./ticket-composer";
+import { TicketComposer } from "./ticket-composer-lazy";
 import type { Id } from "@convex/_generated/dataModel";
 
 export function SubmitTicket({ onSubmissionComplete, ...props }: {

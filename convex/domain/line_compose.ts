@@ -5,6 +5,7 @@ import { internal } from "../_generated/api";
 import { LINE_MESSAGES, LINE_TEXT, askMessage, fixedMessage, heading, lineStatus, lineTexts, pageMessage, plannedNews, priceMessage, textMessage, type LineLocale, type LineMessage, type LineTexts } from "../../shared/line-messages";
 import { priceAccepted } from "../../shared/page-questions";
 import { bangkokDay, dayName, shortDay } from "../../shared/planned-day";
+import { partRequestId } from "../../shared/reply-text";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { outsideLine } from "../../shared/ticket-pages";
 import { agreementsOf } from "./agreements";
@@ -37,20 +38,14 @@ export const issueOf = (ticket: Ticket) => ({ reference: formatTicketNumber(tick
 /** The app opens on the issue, for its owner. Without the app's address there is no link. */
 export function customerLink(ticket: Ticket, extra: { ask?: string; page?: string } = {}) {
   const [app] = pageFrames();
-  return app && `${app}/customer?${new URLSearchParams({ project: ticket.projectKey, ticket: ticket._id, ...extra })}`;
+  return app && outsideLine(`${app}/customer?${new URLSearchParams({ project: ticket.projectKey, ticket: ticket._id, ...extra })}`);
 }
 
 /** It belongs to a page with a price, which only the Ticket's customer may see. */
 export const asksAboutPrice = async (ctx: Reader, ask: Doc<"customerAsks">) => !!ask.pageId && (await ctx.db.get(ask.pageId))?.priced === true;
 
-/** A link that leaves LINE's own browser, where its owner is already signed in. */
-const signedInLink = (ticket: Ticket, extra: { ask?: string; page?: string }) => {
-  const link = customerLink(ticket, extra);
-  return link && outsideLine(link);
-};
-
 /** All a chat hears about a page with a price: that there is one, and where its owner sees it. */
-const priceNews = (ticket: Ticket, texts: LineTexts, extra: { ask?: string; page?: string }) => priceMessage(texts, issueOf(ticket), signedInLink(ticket, extra));
+const priceNews = (ticket: Ticket, texts: LineTexts, extra: { ask?: string; page?: string }) => priceMessage(texts, issueOf(ticket), customerLink(ticket, extra));
 
 export async function askNews(ctx: Reader, ticket: Ticket, ask: Doc<"customerAsks">, texts: LineTexts) {
   if (await asksAboutPrice(ctx, ask)) return priceNews(ticket, texts, { ask: ask._id });
@@ -59,7 +54,7 @@ export async function askNews(ctx: Reader, ticket: Ticket, ask: Doc<"customerAsk
 
 /** What a shared page looks like in the chat. Its owner signs in, unless anyone with the link may open it. */
 async function pageNews(ctx: Reader, ticket: Ticket, page: Doc<"ticketPages">, locale: LineLocale) {
-  const open = pageLink(page), link = page.audience === undefined ? open && outsideLine(open) : signedInLink(ticket, { page: page._id });
+  const open = pageLink(page), link = page.audience === undefined ? open && outsideLine(open) : customerLink(ticket, { page: page._id });
   const title = typeof page.title === "string" ? page.title : page.title?.[locale];
   return link && title ? pageMessage(lineTexts[locale], issueOf(ticket), title, await pageImages(ctx, page._id), link) : undefined;
 }
@@ -78,6 +73,17 @@ async function movedBecause(ctx: Reader, ticket: Ticket) {
 
 /** Words for the issue's own message, a message that stands alone, or both. */
 type Piece = { line?: string; message?: LineMessage };
+
+/** Whether the way to answer stands under this message. A long text asks with its first part, and the way stands under its last. */
+async function asksUnder(ctx: Reader, message: Doc<"ticketMessages">) {
+  const sentAs = (requestId: string) => ctx.db.query("ticketMessages")
+    .withIndex("by_ticket_request", q => q.eq("ticketId", message.ticketId).eq("requestId", requestId)).unique();
+  const [, start, part] = /^(.+):(\d)$/.exec(message.requestId) ?? [];
+  const first = start ? await sentAs(start) : null;
+  if (await sentAs(first ? partRequestId(start, Number(part) - 1) : partRequestId(message.requestId, 0))) return false;
+  // With a link or files the first part leads to the app already.
+  return first ? first.requestReply !== false && !first.link && !first.mediaKeys?.length : message.requestReply !== false;
+}
 
 /** What one row still has to say, or nothing. */
 async function pieceOf(ctx: Reader, row: Doc<"lineNews">, ticket: Ticket, link: Doc<"lineAiTicketLinks">, locale: LineLocale): Promise<Piece | undefined> {
@@ -116,7 +122,7 @@ async function pieceOf(ctx: Reader, row: Doc<"lineNews">, ticket: Ticket, link: 
       ...(shared && !card && !taken ? [shared.kind === "external" ? shared.url : at(texts.page, customerLink(ticket, { page: shared.pageId }))] : []),
       ...(mediaKeys?.length ? [at(texts.files(mediaKeys.length), customerLink(ticket))] : []),
     ];
-    const asks = message.requestReply !== false && ticket.status === "waiting" && !extras.length && !card && customerLink(ticket);
+    const asks = ticket.status === "waiting" && !extras.length && !card && await asksUnder(ctx, message) && customerLink(ticket);
     const line = [body, ...extras, ...(asks ? [at(texts.answer, asks)] : [])].filter(Boolean).join("\n");
     return card ? { ...(line ? { line } : {}), message: card } : line ? { line } : undefined;
   }
@@ -160,11 +166,13 @@ export async function flushNews(ctx: MutationCtx, chatId: Id<"lineChats">) {
   if (!rows.some(row => row.dueAt <= now)) return;
   const talking = await talkingChat(ctx, await ctx.db.get(chatId));
   const chat = talking?.chat.notify === "off" ? undefined : talking?.chat;
-  const blocks: Block[] = [], sent: Id<"lineNews">[] = [], shown = new Set<string>();
+  const blocks: Block[] = [], sent: Id<"lineNews">[] = [], shown = new Set<string>(), later = new Set<Id<"tickets">>();
   let left = rows.length === limit;
   // "We're on it" reads before the day, whichever was set first.
   rows.sort((a, b) => Number(a.kind === "planned") - Number(b.kind === "planned") || a.dueAt - b.dueAt);
   for (const row of rows) {
+    // The parts of a long text stay in order: after one that does not fit, the rest of its Ticket waits, too.
+    if (later.has(row.ticketId)) continue;
     const link = await chatLink(ctx, row.ticketId), ticket = await ctx.db.get(row.ticketId);
     const piece = chat && talking && link && row.joinedAt === chat.joinedAt && chatMaySee(chat, link, ticket)
       ? await pieceOf(ctx, row, ticket, link, talking.bot.locale) : undefined;
@@ -172,7 +180,7 @@ export async function flushNews(ctx: MutationCtx, chatId: Id<"lineChats">) {
     const key = piece?.message && !piece.line ? JSON.stringify(piece.message) : undefined;
     if (!piece || (key && shown.has(key))) await ctx.db.patch(row._id, { state: "dropped", updatedAt: now });
     else if (place(blocks, ticket!, piece)) { sent.push(row._id); if (key) shown.add(key); }
-    else { left = true; continue; }
+    else { left = true; later.add(row.ticketId); continue; }
     if (row.kind === "status" && chat && link && ticket) await ctx.db.patch(link._id, { told: lineStatus(ticket.status) });
     if (row.kind === "planned" && piece && link && ticket) await ctx.db.patch(link._id, { planned: ticket.plannedFor });
   }

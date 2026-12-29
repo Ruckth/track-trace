@@ -27,5 +27,5 @@ export function lazyWithPreload<Props extends object>(load: () => Promise<Compon
   }
   /** Best effort, never rejects: a failed fetch is tried again when the component is shown. */
   const preload = () => fetchOnce().then(() => undefined, () => undefined);
-  return Object.assign(Preloadable, { preload });
+  return Object.assign(Preloadable, { preload, isReady: () => ready !== undefined });
 }

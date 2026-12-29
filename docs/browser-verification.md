@@ -90,7 +90,10 @@ in `tests/browser/accessibility.test.ts`.
 | Journey | Selectors | Invariant | Durable state checked | Scope |
 | --- | --- | --- | --- | --- |
 | Draft focus, pin, camera teardown (staff/customer × en/th) | `#title`, `openMedia`, `addPin`, camera dialog | focus moves to the title and back to the file; every preview URL and camera track is released on remove and session expiry | none (no write); `draftStats` | provider uploads aborted, asserted 0 |
-| Text-only creation (×4) | composer submit | one submit creates one Ticket without review steps | `getTicket` title, empty description and media | |
+| Camera in the chat (`chat-camera`) | camera button of the reply box, the shutter, small and full view, Back | photos stay in the draft, Back closes the camera only, the stream stops while somebody types and on close | none (no write) | Chromium's false camera |
+| Paste, drop and photos on their way (`composer-sending`) | the reply box and New issue, `outgoing-reply` | a photo stands in the chat at once and is saved once; words pass it; Cancel brings back words, photos and quote | `messages`, exactly one message per Send | uploads answered by the test, 0 to the provider |
+| Text-only creation (×4) | composer submit | one submit creates one Ticket without review steps | `getTicket` title and media; a customer's words are both topic and description | |
+| New issue (customer) | `#customer-ticket-description`, `data-made-topic`, `#customer-ticket-title` after Change, `chat-layer` | one question makes the topic, also in Thai; a photo alone is enough; nothing at all says what to add; from 1024 px the form lies over the chat only, and closing it or opening another issue keeps the place in the chat and the sending | `getTicket` topic, description and media | |
 | Project switch keeps captured draft (×2) | `Choose Project:` menu button → `menuitemradio`, resume | a draft keeps its Project after switching | `searchTickets` in POS; edit undo and conflict preserve server title | |
 | Cancel, retry, discard (×4) | `cancelUpload`, `discardDraft` | lost responses retry with identical intent; discard releases previews | exactly one Ticket per title | fake provider receipts recorded on the local backend only |
 | Lost Project access (two Projects → one) | Project menu, membership removal | both choices listed before revocation; then the single-Project label and `project=APP` URL replace the menu; the captured POS draft stays resumable and discardable and the next draft belongs to APP | membership restored in `finally` | |
@@ -102,12 +105,13 @@ in `tests/browser/accessibility.test.ts`.
 | Keyboard pin placement (en/th) | `markPoint` surface, arrow keys | keyboard-only placement and move | marker position | |
 | Phone layouts (×4) | 320/390 px | no page or surface overflow; three Tickets in three activations | URL `ticket` param | |
 | **Axe canary** | injected unnamed `<button>` | the configured scan reports `button-name` | — | proves scan sensitivity |
-| **Keyboard-only creation** (staff en, customer th) | Escape, Enter, Tab ×25, Shift+Tab ×25, implicit submit | Escape returns focus to New Ticket; Tab stays in the modal; empty submit keeps focus on the title with `aria-invalid` and `aria-describedby` → required message; typing clears it; Enter creates, and the new Ticket opens and takes the focus | `getTicket` title | axe on composer and validation state |
+| **Keyboard-only creation** (staff en, customer th) | Escape, Enter, Tab ×25, Shift+Tab ×25, implicit submit | Escape returns focus to New Ticket; Tab stays in the staff modal; empty submit keeps focus on the first field with `aria-invalid` and `aria-describedby` → what is missing; typing clears it; Enter creates (a customer presses Send), and the new Ticket opens and takes the focus | `getTicket` title | axe on composer and validation state |
 | **Media dialog** (staff en, customer th) | `openMedia`, Escape | Tab stays in the nested modal; Escape returns focus to the file | — | axe on media dialog |
 | **Archived details and Operations health** (staff en/th) | archive list, `restore`, `detailBack` | archived details have no Edit; Back returns focus to the row | backend-archived Ticket | axe on both |
+| **List beside the chat** (`tests/browser/customer-queue.test.ts`) | issues for Alice at 1280, 1024 and 1023 px | the page never scrolls from 1024 px, and list and chat keep their own places; on paper the issue is whole and the list is gone; the list width by mouse, keys and click, after a reload and in a smaller window; Alt with an arrow is one step back, and an issue that was only passed stays new; "/" and "ฝ" in the reply box stay text; "Not sent" on the row until it is sent; a photo dropped on another issue waits in its box, and on top of the list it begins a new issue | conversation page | failure screenshots |
 | **Component harness** (`tests/browser/components.test.ts`) | `tests/browser/components.html`: real `ProjectSwitcher`, `CustomerTicketRow`, `AppToaster` + `ticketOperations` | three→two Projects keeps exact choices, checked state and keyboard selection; Create Project is separate; menus stay 8 px inside the viewport at 320/375/390/768/1280 from both edges with a long Thai name; rows show one shaped status mark, the written status and one excerpt at every width (light/dark), forced colors and grayscale keep every mark; two status updates keep independently bound Undo actions | in-memory only | screenshots `components-*.png` |
 | **First screen** (`tests/browser/first-screen.test.ts`) | `/customer/login`, language choice, reload | only the reader's text file is asked for; the other follows and switching works offline; a missing text file shows the reload page; a failed switch keeps the language and says so; no saved session shows the form before the server answers | none | text files blocked per case |
-| **Image encoders** (`tests/browser/encoders.test.ts`) | `tests/browser/encoders.html`: the app's `optimizeBrowserImage` (worker) and `prepareRaster` (main thread) with Chromium's canvas encoders | a resized photographic JPEG becomes a lossy image under half its size with the same result in the worker and on the main thread; a wide screenshot with small coloured text keeps the strict pixel comparison; translucent pixels keep exact alpha; stored bytes carry no EXIF, XMP or colour profile; a single-frame GIF is a still; a small animated GIF keeps its three frames; an animation over Full HD reports `IMAGE_ANIMATION_UNSUPPORTED` | generated fixtures only | failure screenshots |
+| **Image encoders** (`tests/browser/encoders.test.ts`) | `tests/browser/encoders.html`: the app's `optimizeBrowserImage` (worker) and `prepareRaster` (main thread) with Chromium's canvas encoders | a resized photographic JPEG becomes a lossy image under half its size with the same result in the worker and on the main thread; a wide screenshot with small coloured text keeps the strict pixel comparison; translucent pixels keep exact alpha; stored bytes carry no EXIF, XMP or colour profile; a single-frame GIF is a still; a small animated GIF keeps its three frames; an animation over 1920 px reports `IMAGE_ANIMATION_UNSUPPORTED` | generated fixtures only | failure screenshots |
 | Before/after route evidence (`EVIDENCE_LABEL=<label> pnpm test:browser --grep evidence`) | `tests/browser/evidence.test.ts` | composer, queue, header menu, Project menu, detail and toast for customer/staff in en/th at 1280 and 390 px | synthetic seed only | screenshots `evidence-<label>-*.png` |
 | Ticket Explorer harness | `tests/browser/explorer.html` | table/board, filters, dates, urgency, pagination, archives, Thai, phone overflow | in-memory only | screenshots in `public/screenshots/explorer-*.png` |
 | Draft exploration | see below | model properties after every action | none written | seeds, budget, replay |
@@ -197,12 +201,13 @@ pull request, pushes to `main` and manual dispatch, on `ubuntu-24.04`, Node 24
 and the lockfile's pnpm and Playwright. It has read-only `contents` permission,
 no secrets, and `persist-credentials: false`.
 
-Two jobs each seed a disposable backend. The composer job covers the composer,
-accessibility, routing, components, encoders and Explorer. The workspace job
-covers the rest of the workflow checks and runs the advisory visual pilot.
-`browser-workflows` passes when both jobs pass. Each shard publishes its own
-sanitized failure evidence. To reproduce either shard, run
-`pnpm test:browser --suite composer` or `pnpm test:browser --suite workspace`.
+Three jobs each seed a disposable backend. The composer job covers the composer,
+accessibility, routing, components, encoders and Explorer. The chat job covers
+the customer chat and the component gallery. The workspace job covers the rest of
+the workflow checks and runs the advisory visual pilot.
+`browser-workflows` passes when all jobs pass. Each shard publishes its own
+sanitized failure evidence. To reproduce one, run
+`pnpm test:browser --suite composer`, `--suite chat` or `--suite workspace`.
 The aggregate check logs the matrix result and fails when either shard
 fails or is cancelled. Track runs superseded by a newer PR push separately
 when collecting rehearsal results.

@@ -272,6 +272,7 @@ test("customer questions: yes or no is answered in the list and can be changed t
     // The line keeps its place and says what was answered.
     await turn(page, first).getByText(answered(words.yes), { exact: true }).waitFor();
     assert.equal((await readAsk(firstAsk)).state, "answered");
+    assert.doesNotMatch((await turn(page, first).locator("[data-ticket-id]").getAttribute("aria-label"))!, /^Answer/, "it only opens the issue now");
     assert.equal(await page.locator("[data-sonner-toast]").count(), 0);
     await shot(page, "en-390-answered");
     await button(turn(page, first), words.change).tap();
@@ -292,6 +293,33 @@ test("customer questions: yes or no is answered in the list and can be changed t
     await page.reload();
     await turn(page, second).waitFor();
     assert.equal(await turn(page, first).count(), 0, "a new visit starts clean");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer questions: in the chat they come one after another above the box, and words alone do not answer them", async () => {
+  const project = await createProject();
+  const id = await createIssue(project, "Receipt colours");
+  const [first, second] = [await sendYesNo(id, "Is the paper blue?"), await sendYesNo(id, "Is the ink black?")];
+  const { page, context, errors } = await open(project);
+  try {
+    await page.goto(`${baseURL}/customer?project=${project.key}&ticket=${id}`);
+    const dock = page.locator('[data-slot="dock-question"]'), box = page.locator("#customer-ticket-detail form textarea");
+    await dock.getByText("Is the paper blue?").waitFor();
+    assert.equal(await dock.getByText("Is the ink black?").count(), 0, "one at a time");
+    // With words in the box the buttons make room. The words are a message of their own.
+    await box.tap();
+    await box.fill("I am looking for it");
+    await button(dock, words.yes).waitFor({ state: "hidden" });
+    await button(page, copy("en", "sendReply")).tap();
+    await page.locator("[data-message-id]").filter({ hasText: "I am looking for it" }).waitFor();
+    await button(dock, words.yes).waitFor();
+    assert.equal((await readAsk(first))?.state, "open");
+    await button(dock, words.yes).tap();
+    await dock.getByText(answered(words.yes)).waitFor();
+    await dock.getByText("Is the ink black?").waitFor();
+    assert.equal((await readAsk(first))?.state, "answered");
+    assert.equal((await readAsk(second))?.state, "open");
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
@@ -323,6 +351,7 @@ test("customer questions: two lines answer side by side, a reply stays unread, a
     await turn(page, third).locator(`[data-ticket-id="${third}"]`).tap();
     await button(view(page), words.conversation).tap();
     await page.locator("#customer-ticket-detail").getByText("We found the cause.").first().waitFor();
+    await page.waitForTimeout(1500); // Read after a second on it, not by passing.
     await page.goto(`${baseURL}/customer?project=${project.key}`);
     await turn(page, third).waitFor();
     await turn(page, third).locator("[data-unread]").waitFor({ state: "detached" });
@@ -498,7 +527,7 @@ test("customer questions: signing out leaves no answers on the device", async ()
     // On a phone the account menu is on the list, one step behind the issue.
     await button(view(page), words.back).tap();
     await button(page, copy("en", "detailBack", {}, "customer")).tap();
-    await button(page.locator("main > header"), copy("en", "customerQueueMore")).tap();
+    await button(page.locator("#customer-list > header"), copy("en", "customerQueueMore")).tap();
     await page.getByRole("menuitem", { name: copy("en", "signOut"), exact: true }).tap();
     await page.waitForURL(url => url.pathname.includes("login"), { timeout: 30_000 });
     assert.equal(await stored(), 0);
@@ -561,8 +590,8 @@ test("customer questions: Thai screens fit, read and pass accessibility checks",
     await page.locator(`[data-ticket-id="${working}"]`).click();
     await page.getByRole("heading", { name: "หน้าจอค้างตอนปิดยอด" }).waitFor();
     await shot(page, "th-1440-issue");
+    // Yes or no is answered in the chat, so the row opens it.
     await turn(page, drawer).locator(`[data-ticket-id="${drawer}"]`).click();
-    await button(view(page), thai.conversation).click();
     await page.locator("#customer-ticket-detail").getByRole("region", { name: thai.questions }).waitFor();
     await shot(page, "th-1440-issue-asked");
     await page.setViewportSize(phone.viewport);
@@ -570,7 +599,7 @@ test("customer questions: Thai screens fit, read and pass accessibility checks",
     await shot(page, "th-390-issue-asked");
     await page.goto(`${baseURL}/customer?project=${project.key}`);
     await turn(page, drawer).waitFor();
-    await button(page.locator("main > header"), copy("th", "customerQueueMore")).tap();
+    await button(page.locator("#customer-list > header"), copy("th", "customerQueueMore")).tap();
     await page.getByRole("menuitem", { name: copy("th", "accountTitle"), exact: true }).tap();
     const preference = page.getByRole("dialog").getByRole("checkbox", { name: copy("th", "statusInboxPreference"), exact: true });
     await preference.waitFor();

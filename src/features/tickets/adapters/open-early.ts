@@ -25,7 +25,7 @@ export function opening(row: Row): Opening {
 function reads({ projectId, ticket, ask, request }: Opening): { query: FunctionReference<"query">; args: Record<string, unknown> }[] {
   return [
     { query: api.tickets.getWorkspaceTicket, args: { ticket, projectId } },
-    ...ask ? [{ query: api.asks.get, args: { id: ask } }] : [earlyPage(api.conversations.page, { id: ticket }, FIRST_MESSAGES)],
+    ...ask ? [{ query: api.asks.get, args: { id: ask } }] : [earlyPage(api.conversations.page, { id: ticket }, FIRST_MESSAGES), { query: api.conversations.progress, args: { id: ticket } }],
     ...request ? [{ query: api.conversations.openRequest, args: { id: ticket } }] : [],
   ];
 }

@@ -78,3 +78,10 @@ export function withoutPendingAnnotationsForMedia(
 ) {
   return annotations.filter((annotation) => annotation.mediaId !== mediaId);
 }
+
+/** How many notes are on each file, by its id. */
+export function notesPerFile(annotations: readonly Pick<PendingAnnotation, "mediaId">[]) {
+  const counts: Record<string, number> = {};
+  for (const { mediaId } of annotations) counts[mediaId] = (counts[mediaId] ?? 0) + 1;
+  return counts;
+}

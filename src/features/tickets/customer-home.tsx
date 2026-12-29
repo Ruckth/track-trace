@@ -12,21 +12,21 @@ import { useUnread } from "@/features/questions/adapters/customer-asks";
 import { answerState, forgetConfirmed, type AnswerGiven } from "@/features/questions/answers-given";
 import { useAnswersGiven, useQuickAnswers } from "@/features/questions/fix-check";
 import { GivenAnswer, NotFixedNote } from "@/features/questions/given-answer";
-import { fill, useQuestionCopy } from "@/features/questions/question-copy";
-import { NeededBy } from "@/features/questions/needed-by-chip";
-import { TurnRow, YesNoButtons, type TurnKind } from "@/features/questions/turn-row";
+import { useQuestionCopy } from "@/features/questions/question-copy";
+import { YesNoButtons } from "@/features/questions/yes-no-buttons";
 import { useI18n } from "@/lib/i18n";
+import type { DroppedFiles } from "@/lib/file-drop";
 import type { ProjectSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { isTicketSearchWithinLimits, type TicketSummary } from "../../../shared/ticket-contracts";
-import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { customerTicketState } from "../../../shared/ticket-state";
 import { useCustomerTickets, useCustomerTicketSearch } from "./adapter";
 import { ClosingLines } from "./closing-lines-lazy";
 import { useOpenEarly } from "./adapters/open-early";
-import { addMatches, homeSections, loadedMatches, openAsksInOrder, reasonFor, showSearch, unreadReasons, withAnswers } from "./customer-queue";
+import { addMatches, homeSections, loadedMatches, reasonFor, showSearch, turnOf, unreadReasons, withAnswers } from "./customer-queue";
 import { CustomerTicketRow } from "./customer-ticket-row";
 import { TicketSearchInput } from "./ticket-search-input";
+import { useUnsentReplies } from "./unsent-replies";
 
 // Under the list, or only while it is empty, so neither holds up the first screen.
 const UnderList = lazy(() => import("@/features/reports/under-list").then(module => ({ default: module.UnderList })));
@@ -36,14 +36,16 @@ export type HomeActions = {
   onSelect: (id: Id<"tickets">) => void;
   onOpenAsk: (ticketId: Id<"tickets">, askId: string) => void;
   onReply: (id: Id<"tickets">) => void;
+  /** Files dropped on an issue. */
+  onFiles: (id: Id<"tickets">, dropped: DroppedFiles) => void;
 };
 
 /** What is still open: Your turn, Sent and We're on it. Fixed issues wait folded below. A query searches them all. */
-export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOpen, query, onQuery, onVisibleIds, reminder, ...actions }: HomeActions & {
+export function CustomerHome({ project, email, onNewTicket, selectedId, query, onQuery, onVisibleIds, reminder, ...actions }: HomeActions & {
   project: ProjectSummary | null | undefined; email?: string | null;
   /** Left out while a draft waits: its strip continues it. */
   onNewTicket?: () => void;
-  selectedId: Id<"tickets"> | null; ticketOpen: boolean;
+  selectedId: Id<"tickets"> | null;
   query: string; onQuery: (query: string) => void;
   onVisibleIds: (ids: Id<"tickets">[] | undefined) => void;
   /** Account upkeep. It never comes before what waits for the customer. */
@@ -65,6 +67,7 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOp
   useEffect(() => { if (selectedId) forgetConfirmed(selectedId); }, [selectedId]);
   const loaded = [waiting, active, done].every(page => page.status !== "LoadingFirstPage" && !page.scanning);
 
+  const unsent = useUnsentReplies();
   const text = query.trim();
   const searching = text.length > 0;
   const invalidSearch = !isTicketSearchWithinLimits(text);
@@ -91,21 +94,17 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOp
   if (project === null) return <div className="space-y-4">{reminder}<NoProjects
     account={email ? <p className="break-all text-sm">{t("accountSignedInAs", { username: email })}</p> : undefined} /></div>;
 
-  /** Under a heading that names the state, the rows need not repeat it. */
-  const rows = (items: TicketSummary[], heading?: "sent" | "working" | "fixed") => <TicketList>{items.map(row => {
-    const reason = reasonFor(row, unread);
-    return <li key={row._id}>
-      <CustomerTicketRow item={row} selected={row._id === selectedId} unread={reason && copy[reason]} stateShown={heading === customerTicketState(row)}
-        onSelect={actions.onSelect} />
-    </li>;
-  })}</TicketList>;
+  const rows = (items: TicketSummary[], found = false) => <TicketList>{items.map(row => <li key={row._id}>
+    <CustomerTicketRow item={row} found={found} selected={row._id === selectedId} unread={reasonFor(row, unread)} unsent={row._id === selectedId ? undefined : unsent.get(row._id)}
+      onOpen={() => actions.onSelect(row._id)} onFiles={dropped => actions.onFiles(row._id, dropped)} />
+  </li>)}</TicketList>;
   const total = open.length + sections.fixed.length;
   const headingClass = "flex scroll-mt-20 items-center gap-2 px-1 pb-1.5 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring";
   // The first section on screen is where the skip link lands.
   const first = sections.yourTurn.length ? "yourTurn" : sections.sent.length ? "sent" : "working";
   const headingId = (section: typeof first) => section === first && !searching ? "customer-results-heading" : `customer-${section}-heading`;
 
-  return <section className={cn("min-w-0 space-y-4", ticketOpen && "hidden lg:block")} aria-label={t("yourTickets")}
+  return <section className="min-w-0 space-y-4" aria-label={t("yourTickets")}
     onPointerOver={event => openEarly((event.target as Element).closest<HTMLElement>("[data-ticket-row]")?.dataset.ticketRow)}>
     {showSearch(total, query) && <TicketSearchInput className="min-w-0 space-y-1 text-sm font-medium text-foreground"
       value={query} onChange={onQuery} onClear={() => onQuery("")} label={t("customerQueueSearch")} />}
@@ -116,7 +115,7 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOp
         {pending ? t("syncingTickets") : t(search?.hasMore ? "searchLoaded" : "searchMatches", { count: found.length })}
       </p>}
       {invalidSearch ? <Notice>{t("searchLimit")}</Notice>
-        : found.length ? rows(found)
+        : found.length ? rows(found, true)
         : pending ? <Loading aria-hidden rows={3} />
         : <EmptyState icon={SearchX} title={t("customerQueueSearchEmpty")} />}
     </div>
@@ -131,10 +130,10 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOp
       {reminder}
     </div> : <>
       {sections.yourTurn.length > 0 && <YourTurn rows={sections.yourTurn} live={live} headingId={headingId("yourTurn")} headingClass={headingClass}
-        selectedId={selectedId} unread={unread} {...actions} />}
+        selectedId={selectedId} unread={unread} unsent={unsent} {...actions} />}
       {(["sent", "working"] as const).map(section => sections[section].length > 0 && <div key={section} data-home-section={section}>
         <h2 id={headingId(section)} tabIndex={-1} className={headingClass}>{t(section === "sent" ? "customerStateSent" : "customerStateWorking")}</h2>
-        {rows(sections[section], section)}
+        {rows(sections[section])}
       </div>)}
       {/* Older issues of both groups arrive together. */}
       {(active.status === "CanLoadMore" || active.status === "LoadingMore") && <Button variant="outline"
@@ -144,7 +143,7 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOp
         <Disclosure icon={<CircleCheck aria-hidden />} title={`${t("customerStateFixed")} (${sections.fixed.length}${moreFixed ? "+" : ""})`}
           open={fixedOpen} onOpenChange={setFixedOpen} className="border-t px-1 pt-1">
           {fixedOpen && <>
-            {rows(sections.fixed, "fixed")}
+            {rows(sections.fixed)}
             {moreFixed && <Button variant="outline" className="mt-2" busy={done.status === "LoadingMore"} onClick={() => done.loadMore(20)}>{t("loadOlder")}</Button>}
           </>}
         </Disclosure>
@@ -155,11 +154,11 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, ticketOp
   </section>;
 }
 
-function YourTurn({ rows, live, headingId, headingClass, selectedId, unread, onSelect, onOpenAsk, onReply }: HomeActions & {
+function YourTurn({ rows, live, headingId, headingClass, selectedId, unread, unsent, onSelect, onOpenAsk, onReply, onFiles }: HomeActions & {
   rows: TicketSummary[];
   /** The issues as they are now. A row that was just answered shows how it was. */
   live: TicketSummary[]; headingId: string; headingClass: string; selectedId: Id<"tickets"> | null;
-  unread: ReturnType<typeof unreadReasons>;
+  unread: ReturnType<typeof unreadReasons>; unsent: ReturnType<typeof useUnsentReplies>;
 }) {
   const { t } = useI18n();
   const copy = useQuestionCopy();
@@ -178,36 +177,18 @@ function YourTurn({ rows, live, headingId, headingClass, selectedId, unread, onS
       {turns.length > 0 && <span className="tabular-nums text-primary">{turns.length}</span>}
     </h2>
     <TicketList>{rows.map(row => {
-      const asks = openAsksInOrder(row.openAsks);
-      const ask = asks.at(0);
-      const others = asks.length - 1;
-      const kind: TurnKind = ask?.kind ?? (row.status === "done" ? "fixed" : "reply");
-      const reply = row.latestReply;
-      const reason = reasonFor(row, unread);
-      const title = kind === "yesno" && ask ? ask.title
-        : kind === "reply" ? (reply?.role === "staff" && reply.excerpt ? reply.excerpt : copy.sendUpdate) : row.title;
-      const open = () => ask ? onOpenAsk(row._id, ask.id) : kind === "reply" ? onReply(row._id) : onSelect(row._id);
-      const label = ask ? fill(copy.answerNamed, { x: title })
-        : [t("viewTicket", { ticket: formatTicketNumber(row.ticketNumber, row.projectKey) }), row.title, ...(title === row.title ? [] : [title]), t("customerStateYourTurn")].join(", ");
+      const turn = turnOf(row), { kind, ask } = turn;
+      const reason = reasonFor(row, unread), selected = row._id === selectedId;
+      // Questions have a page of their own. Yes or no is answered in the chat, where the words around it are.
+      const open = () => kind === "questions" && ask ? onOpenAsk(row._id, ask.id) : kind === "reply" ? onReply(row._id) : onSelect(row._id);
       const current = now.get(row._id);
       const answers = given.filter(answer => answer.ticketId === row._id && answer.row && answerState(answer, current) !== "over");
       return <li key={row._id} className={cn(answers.length > 0 && waits.has(row._id) && "divide-y ")}>
-        {answers.map(answer => <AnsweredTurn key={answer.key} answer={answer} row={row} current={current} selected={row._id === selectedId} quick={quick}
-          onOpen={() => answer.ask ? onOpenAsk(row._id, answer.ask.id) : onSelect(row._id)} />)}
-        {waits.has(row._id) && <TurnRow ticketId={row._id} kind={kind} example={ask?.example} questionCount={ask?.questionCount} title={title} label={label} selected={row._id === selectedId} onOpen={open}
+        {answers.map(answer => <AnsweredTurn key={answer.key} answer={answer} row={row} current={current} selected={selected} quick={quick} onOpen={() => onSelect(row._id)} />)}
+        {waits.has(row._id) && <CustomerTicketRow item={row} turn={turn} selected={selected} unsent={selected ? undefined : unsent.get(row._id)} onOpen={open} onFiles={dropped => onFiles(row._id, dropped)}
+          // A question hides the messages behind it, so a new one is named.
+          unread={!ask || reason === "newReply" ? reason : undefined}
           note={kind === "fixed" && <ClosingLines ticketId={row._id} brief />}
-          meta={<>
-            {kind === "fixed" ? <span className="font-semibold text-tone-emerald">{copy.isItFixed}</span>
-              // Leaves room for the unread dot, which would otherwise drop to a line of its own.
-              : kind !== "questions" && <span className="line-clamp-1 min-w-0 max-w-[calc(100%-1rem)]">{row.title}</span>}
-            {ask?.neededBy !== undefined && <NeededBy at={ask.neededBy} />}
-            {others > 0 && <span className="font-semibold">{fill(copy.more, { n: others })}</span>}
-            {/* A question hides the messages behind it, so a new one is named. The other rows say it themselves. */}
-            {reason && (!ask || reason === "newReply") && <span data-unread className="inline-flex items-center gap-1 font-semibold text-primary">
-              <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" /><span className={cn(!ask && "sr-only")}>{copy[reason]}</span>
-            </span>}
-            {ask?.remindedAt !== undefined && <span className="font-semibold text-primary">{copy.reminder}</span>}
-          </>}
           buttons={kind === "yesno" && ask ? <YesNoButtons busy={quick.busy(ask.id)} onAnswer={yes => void quick.yesNo(row, ask, yes, row)} />
             : kind === "fixed" && <YesNoButtons fixed busy={quick.busy(row._id)} onAnswer={yes => void quick.fixed(row, yes, row)} />} />}
       </li>;
@@ -221,15 +202,11 @@ function AnsweredTurn({ answer, row, current, selected, quick, onOpen }: {
   /** The issue as it is now, once the list has it. */
   current: TicketSummary | undefined; selected: boolean; quick: ReturnType<typeof useQuickAnswers>; onOpen: () => void;
 }) {
-  const { t } = useI18n();
-  const copy = useQuestionCopy();
   const { ask } = answer;
   const issue = current ?? { _id: row._id, version: answer.version, status: answer.status };
   const locked = answerState(answer, current) === "locked";
   return <div data-answered>
-    <TurnRow ticketId={row._id} kind={ask ? "yesno" : "fixed"} example={ask?.example} title={ask?.title ?? row.title} selected={selected}
-      label={ask?.title ?? [t("viewTicket", { ticket: formatTicketNumber(row.ticketNumber, row.projectKey) }), row.title].join(", ")} onOpen={onOpen}
-      meta={ask ? <span className="line-clamp-1 min-w-0">{row.title}</span> : <span className="font-semibold text-tone-emerald">{copy.isItFixed}</span>}
+    <CustomerTicketRow item={row} turn={{ kind: ask ? "yesno" : "fixed", ask, others: 0 }} answered selected={selected} onOpen={onOpen}
       buttons={<GivenAnswer answer={answer} locked={locked} busy={quick.busy(answer.key)}
         onAnswer={yes => ask ? quick.yesNo(issue, ask, yes, answer.row) : quick.fixed(issue, yes, answer.row)} />} />
     {!ask && !answer.yes && !locked && <NotFixedNote answer={answer} />}

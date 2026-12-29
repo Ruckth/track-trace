@@ -127,6 +127,31 @@ declare global { interface Window { draftStats: DraftStats } }
 export function disclosure(scope: Page | Locator, title: string, { open = false } = {}) {
   return scope.locator(open ? "details[open] > summary" : "summary").filter({ hasText: new RegExp(`^\\s*${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) });
 }
+/** The details over the chat of a customer's issue; opens them when they are closed. */
+export async function openDetails(page: Page) {
+  const details = page.locator('[data-slot="chat-layer"]');
+  if (!await details.count()) await page.locator("[data-issue-details]").click();
+  await details.waitFor();
+  return details;
+}
+/** Opens a part of those details by its title and returns it. */
+export async function openDetailsPart(page: Page, title: string) {
+  const details = await openDetails(page);
+  const summary = disclosure(details, title);
+  await summary.click();
+  return summary.locator("xpath=..");
+}
+export async function closeDetails(page: Page) {
+  const details = page.locator('[data-slot="chat-layer"]');
+  await details.locator("button").first().click();
+  await details.waitFor({ state: "detached" });
+}
+/** The window that shows the photos and videos of a customer's issue. */
+export const photoDialog = (page: Page) => page.getByRole("dialog").filter({ has: page.locator("[data-photo-stage]") });
+export async function closePhotos(page: Page) {
+  await photoDialog(page).getByRole("button", { name: translate("en", "closeDialog") }).or(photoDialog(page).getByRole("button", { name: translate("th", "closeDialog") })).click();
+  await photoDialog(page).waitFor({ state: "detached" });
+}
 /** Opens a part of a shared DisclosureRow by its title and returns what it shows. */
 export async function openPart(scope: Page | Locator, title: string) {
   const button = scope.getByRole("button", { name: title, exact: true });
@@ -203,10 +228,12 @@ export async function open(browser: Browser, role: "staff" | "customer", languag
     console.error("App startup failure", page.url(), (await page.locator("body").innerText()).slice(-3000), errors);
     await context.close(); throw error;
   }
-  const title = page.locator(role === "staff" ? "#title" : "#customer-ticket-title");
-  await title.waitFor({ state: "visible" });
+  // The first field: the topic for staff, "What's wrong?" for a customer, whose first words become the topic.
+  const title = page.locator(role === "staff" ? "#title" : "#customer-ticket-description");
+  // The form loads when it is first asked for, which takes a fresh server a while.
+  await title.waitFor({ state: "visible", timeout: 30_000 });
   try {
-    await page.waitForFunction(id => document.activeElement?.id === id, role === "staff" ? "title" : "customer-ticket-title", { timeout: 5000 });
+    await page.waitForFunction(id => document.activeElement?.id === id, role === "staff" ? "title" : "customer-ticket-description", { timeout: 5000 });
   } catch (error) {
     console.error("Focus failure", (await page.locator("body").innerText()).slice(-3000), await page.evaluate(() => document.activeElement?.outerHTML), errors);
     await context.close(); throw error;
@@ -230,6 +257,17 @@ export async function files(page: Page, name = "draft.png", input = page.locator
     return canvas.toDataURL("image/png").split(",")[1];
   });
   await input.setInputFiles({ name, mimeType: "image/png", buffer: Buffer.from(base64, "base64") });
+}
+/** The names of the files in the tray of a draft, in their order. */
+export async function draftFiles(page: Page, language: Language = "en") {
+  const [before, after] = copy(language, "openMedia", { name: "|" }).split("|");
+  const labels = await page.locator("[data-photo]").evaluateAll(pictures => pictures.map(picture => picture.getAttribute("aria-label") ?? ""));
+  return labels.map(label => label.slice(before.length, label.length - after.length));
+}
+/** Opens a picture of a draft, and then the tools to draw on it. */
+export async function editPicture(page: Page, name: string, language: Language = "en") {
+  await page.getByRole("button", { name: copy(language, "openMedia", { name }), exact: true }).click();
+  await page.getByRole("dialog", { name, exact: true }).getByRole("button", { name: copy(language, "editDraftImage"), exact: true }).click();
 }
 /** The multi-Project switcher trigger: a menu button named for the open Project. */
 export function projectSwitcher(page: Page, language: Language = "en") {

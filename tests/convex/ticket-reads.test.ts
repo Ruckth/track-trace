@@ -2,6 +2,8 @@ import { fixtures, identityTest, whoami } from "./identity-harness";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import schema from "../../convex/schema";
+import { mediaAddress } from "../../shared/media-pass";
+import { MEDIA_ENV } from "./media-fixture";
 import { modules } from "./modules";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 
@@ -61,6 +63,31 @@ test("page size is bounded and the summary projection excludes heavy and private
   expect(Object.keys(row).sort()).toEqual(["_id", "annotationCount", "createdAt", "excerpt", "lifecycle", "mediaCount", "openedByStaff", "projectId", "projectKey", "status", "tagIds", "tags", "ticketNumber", "title", "updatedAt", "version"].sort());
   expect(JSON.stringify(row).length).toBeLessThan(800);
   expect(JSON.stringify(result)).not.toMatch(/ownerCustomerId|actorCustomerId|sessionId|fake-private-key|\/m\/|annotations|searchText/);
+});
+
+test("a customer's row has the first photo, a video only without one, and an address of their own", async () => {
+  for (const [name, value] of Object.entries(MEDIA_ENV)) vi.stubEnv(name, value);
+  const { t, page, seed, alice, bob } = await fixture();
+  const file = (key: string, type: string) => ({ key, name: key, size: 1, type });
+  const give = (id: typeof seed.tickets[number], ...media: ReturnType<typeof file>[]) => t.run(ctx => ctx.db.patch(id, { media }));
+  const [, own, theirs] = seed.tickets;
+  const rowOf = async (token: string, search?: string) => (await page({ token, ...(search ? { search } : {}) })).page[0];
+  expect(await rowOf(alice)).not.toHaveProperty("cover");
+
+  await give(own, file("clip", "video/mp4"));
+  expect(await rowOf(alice)).toMatchObject({ cover: { type: "video/mp4" }, photoCount: 0, mediaCount: 1 });
+  await give(own, file("clip", "video/mp4"), file("first", "image/png"), file("second", "image/webp"));
+  await give(theirs, file("private", "image/png"));
+  const viewer = { session: (await whoami(t, alice)).admissionId, ticket: own };
+  const cover = { url: await mediaAddress(MEDIA_ENV.MEDIA_FILES_SECRET, viewer, "first"), type: "image/png" };
+  expect(await rowOf(alice)).toMatchObject({ cover, photoCount: 2, mediaCount: 3 });
+  // The same in a search, by words and by number.
+  await t.mutation(api.tickets.editTicket, { token: alice, id: own, expectedVersion: 0, title: "Zebra labels", description: "" });
+  for (const search of ["zebra", "POS-0002"]) expect(await rowOf(alice, search)).toMatchObject({ _id: own, cover });
+  expect(JSON.stringify([await page({ token: alice }), await page({ token: alice, search: "zebra" })])).not.toContain("private");
+  expect((await rowOf(bob)).cover?.url).not.toBe(cover.url);
+  // Staff rows stay as they were.
+  expect(JSON.stringify(await page())).not.toMatch(/cover|photoCount|\/m\//);
 });
 
 test("all five lanes paginate in descending Ticket order without duplicates and use independent totals", async () => {

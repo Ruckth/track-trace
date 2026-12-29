@@ -55,6 +55,14 @@ as above. Signing out, a session that ended, a closed tab and a new build all
 drop them. A customer whose access was just removed can therefore see the list
 this tab already showed them for that moment, and then the sign-in page.
 
+**Words not sent yet.** For customers and staff, the tab keeps the text of each
+unsent reply in `sessionStorage`, by person and Ticket
+(`src/features/tickets/saved-replies.ts`), with what it quotes and links to. A
+reload brings it back; files are not kept, only how many there were. Sending or
+emptying the box removes it, signing out removes all of it, and when another
+person signs in, the words of others are deleted first. A session that ends by
+itself keeps them for the same person.
+
 ## Interface for peers (assignment, inbox, routing, T3 doctor)
 
 Use these; do not add token arguments or read identity tables directly for

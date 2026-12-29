@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
-import { FixedCheck } from "@/features/questions/issue-asks";
+import { FixedCheck } from "@/features/questions/fixed-check";
 import { usePageAsk } from "@/features/questions/adapters/customer-asks";
 import { useConversationPages } from "@/features/tickets/adapters/pages";
 import { localizeError, useI18n } from "@/lib/i18n";

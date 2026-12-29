@@ -5,8 +5,10 @@ import test from "node:test";
 import type { Id } from "../convex/_generated/dataModel";
 import type { TicketSummary } from "../shared/ticket-contracts";
 import {
-  addMatches, customerQueuePageArgs, homeSections, loadedMatches, nextAsk, openAsksInOrder, reasonFor, showSearch, unreadReasons, withAnswers,
+  addMatches, firstLine, homeSections, loadedMatches, nextAsk, openAsksInOrder, reasonFor, secondLine, showSearch, turnOf, unreadReasons, withAnswers,
 } from "../src/features/tickets/customer-queue";
+import { customerQueuePageArgs } from "../src/features/tickets/list-reads";
+import { nextTurn } from "../src/features/tickets/next-turn";
 import { type AnswerGiven, answerState, answersGiven, forgetAnswers, forgetAnswersOf, forgetConfirmed, rememberAnswer } from "../src/features/questions/answers-given";
 
 function row(id: string, status: TicketSummary["status"], createdAt: number, extra: Partial<TicketSummary> = {}): TicketSummary {
@@ -44,6 +46,44 @@ test("Your turn sorts by needed-by day, then newest", () => {
   assert.deepEqual(ids(homeSections(rows).yourTurn), ["soon", "later", "no-day-new", "no-day-old"]);
 });
 
+test("a row in Your turn asks for its most pressing question, a reply, or whether it is fixed", () => {
+  const first = ask("dated", 9, 100), yesNo = { ...ask("Is it printing?", 1), kind: "yesno" as const };
+  assert.deepEqual(turnOf(row("set", "waiting", 1, { openAsks: [yesNo, first] })), { kind: "questions", ask: first, others: 1 });
+  assert.deepEqual(turnOf(row("yesno", "waiting", 1, { openAsks: [yesNo] })), { kind: "yesno", ask: yesNo, others: 0 });
+  assert.deepEqual(turnOf(row("reply", "waiting", 1)), { kind: "reply", ask: undefined, others: 0 });
+  assert.deepEqual(turnOf(row("fixed", "done", 1, { customerCheck: "asked" })), { kind: "fixed", ask: undefined, others: 0 });
+});
+
+test("the second line says who spoke last, what a question is about, and never the topic again", () => {
+  const reply = { role: "staff" as const, at: 2, excerpt: "We added it", awaitingCustomer: false, answeredCustomerRequest: false };
+  const said = { kind: "said", hasLink: undefined, fromAnswers: undefined };
+  // What the team asked is the bold line, so the topic stands under it. A fixed one asks there.
+  const lines = (item: Parameters<typeof turnOf>[0]) => [firstLine(item, turnOf(item)), secondLine(item, turnOf(item))];
+  const yesNo = { ...ask("Is it printing?", 1), kind: "yesno" as const, title: "Is it printing?" };
+  assert.deepEqual(lines(row("yesno", "waiting", 1, { latestReply: reply, openAsks: [yesNo] })), ["Is it printing?", { kind: "topic" }]);
+  assert.deepEqual(lines(row("set", "waiting", 1, { latestReply: reply, openAsks: [{ ...ask("set", 1), title: "Your receipts" }] })), ["Your receipts", { kind: "topic" }]);
+  assert.deepEqual(lines(row("fixed", "done", 1, { latestReply: reply, customerCheck: "asked" })), ["fixed", { kind: "fixed" }]);
+  assert.deepEqual(lines(row("words", "waiting", 1, { latestReply: { ...reply, excerpt: "Which till is it?", awaitingCustomer: true } })), ["Which till is it?", { kind: "topic" }]);
+  // Without a question in words, it still says what the team waits for.
+  assert.deepEqual(lines(row("no words", "waiting", 1)), ["no words", { kind: "update" }]);
+  assert.deepEqual(lines(row("own words", "waiting", 1, { latestReply: { ...reply, role: "customer" } })), ["own words", { kind: "update" }]);
+  assert.deepEqual(lines(row("picture", "waiting", 1, { latestReply: { ...reply, excerpt: "", photos: 1 } })), ["picture", { ...said, by: "team", text: "", photos: 1 }]);
+  // A question named like the issue is not written twice.
+  assert.deepEqual(lines(row("same", "waiting", 1, { latestReply: reply, openAsks: [{ ...ask("same", 1), title: "same" }] })), ["same", { ...said, by: "team", text: "We added it", photos: 0 }]);
+  assert.deepEqual(secondLine(row("team", "in_progress", 1, { latestReply: reply })), { ...said, by: "team", text: "We added it", photos: 0 });
+  assert.deepEqual(secondLine(row("you", "in_progress", 1, { latestReply: { ...reply, role: "customer", excerpt: "", photos: 2 } })), { ...said, by: "you", text: "", photos: 2 });
+  assert.deepEqual(secondLine(row("link", "in_progress", 1, { latestReply: { ...reply, excerpt: "", hasLink: true } })), { ...said, by: "team", text: "", hasLink: true, photos: 0 });
+  // Nobody has answered yet: the words it was sent with, or its photos.
+  assert.deepEqual(secondLine(row("sent", "new", 1)), { kind: "said", by: "you", text: "Printer context", photos: 0 });
+  assert.deepEqual(secondLine(row("photos", "new", 1, { excerpt: "", mediaCount: 3, photoCount: 3 })), { kind: "said", by: "you", text: "", photos: 3 });
+  assert.deepEqual(secondLine(row("for you", "new", 1, { openedByStaff: true })), { kind: "said", by: "team", text: "Printer context", photos: 0 });
+  assert.equal(secondLine(row("Printer context ", "new", 1)), undefined);
+  assert.equal(secondLine(row("empty", "new", 1, { excerpt: " " })), undefined);
+  // A topic made of the first words is not said twice.
+  assert.equal((secondLine(row("The printer stops.", "new", 1, { excerpt: "The printer stops. Both tills, since noon." })) as { text: string }).text, "Both tills, since noon.");
+  assert.equal((secondLine(row("The receipt printer in the kitchen stops…", "new", 1, { excerpt: "The receipt printer in the kitchen stops after lunch" })) as { text: string }).text, "after lunch");
+});
+
 test("an issue opens its most pressing ask and Next moves on to another one", () => {
   const asks = [ask("late-sent", 5), ask("early-sent", 1), ask("dated", 9, 100)];
   assert.deepEqual(openAsksInOrder(asks).map(item => item.id as string), ["dated", "early-sent", "late-sent"]);
@@ -51,6 +91,19 @@ test("an issue opens its most pressing ask and Next moves on to another one", ()
   assert.deepEqual(nextAsk(rows, "current"), { ticketId: "two", askId: "other" });
   assert.deepEqual(nextAsk(rows, "other"), { ticketId: "one", askId: "current" });
   assert.equal(nextAsk(rows.slice(0, 1), "current"), undefined);
+});
+
+test("After an answer the next issue is another one, the earliest day first, at its questions when it has a set", () => {
+  const yesNo = { ...ask("Is tax inside the price?", 1, 20), kind: "yesno" as const };
+  const rows = [
+    row("answered", "waiting", 9), row("set", "waiting", 1, { openAsks: [ask("questions", 1, 10)] }),
+    row("yes-no", "waiting", 2, { openAsks: [yesNo] }), row("fixed?", "done", 3, { customerCheck: "asked" }), row("working", "in_progress", 8),
+  ];
+  assert.deepEqual(nextTurn(rows, "answered" as Id<"tickets">), { ticketId: "set", askId: "questions", title: "set" });
+  assert.deepEqual(nextTurn(rows, "set" as Id<"tickets">), { ticketId: "yes-no", askId: undefined, title: "Is tax inside the price?" });
+  assert.deepEqual(nextTurn(rows.slice(3), "answered" as Id<"tickets">), { ticketId: "fixed?", askId: undefined, title: "fixed?" });
+  assert.equal(nextTurn(rows.slice(3), "fixed?" as Id<"tickets">), undefined);
+  assert.equal(nextTurn(rows.slice(4), "answered" as Id<"tickets">), undefined);
 });
 
 test("a search first shows the loaded issues that hold every word, in any case and language", () => {

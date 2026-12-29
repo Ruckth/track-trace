@@ -38,7 +38,8 @@ Every state of every shared component is on one page: run the web app and open
   photos use `media-mark` and `media-panel`, which do not change with the theme.
 - **Background.** One page color, one line color and one hover color
   (`--background`, `--border` and `--muted` in `src/index.css`). Customers see
-  them light, staff see them dark. No pictures, gradients, blur or tinted boxes.
+  them light or dark, as their phone is set (`src/app/look.ts`); staff always see them
+  dark, and paper is always light. No pictures, gradients, blur or tinted boxes.
 - **No cards.** `ui/section` has the two layout parts: `Section` starts a part of
   a page with a thin line, `Rows` is a list with thin lines between its rows. A
   box around something means a person can use it: a field, a button or a choice.
@@ -92,12 +93,14 @@ dark, English and Thai), **C** `tests/browser/components.test.ts` (mounted harne
 
 | Example | Owner | Disposition | Check |
 | --- | --- | --- | --- |
-| Ticket row | `ticket-row`, used by `staff-ticket-row`, `customer-ticket-row` and `ticket-inbox` | Live. Status mark and title, one line of context, then number, time, written status and facts at every width. The whole row opens the Ticket; its next step is a separate button | G, C 320/390/639/640 light+dark, accessible name, focus; S queue |
+| Issue row of a customer | `customer-ticket-row`, words from `customer-queue` (`turnOf`, `firstLine`, `secondLine`) | Live. One design for every section: a bold line, a second line, the time and facts. In Your turn the bold line is what the team asked and the second "Answer" with its topic; without a question the second line asks for an update. Elsewhere they are the topic and who spoke last. There are Yes and No when that is enough, and the first photo with the number of photos. Unsent words stand on it as "Not sent". Files dropped on it wait in its reply box. Number and state show only in search results | G all kinds, light+dark, 320 px, Thai; S queue |
+| List beside chat | `customer-portal`, `list-width-line`, `use-row-keys` | Live. From 1024 px list and chat scroll on their own and the page never does. The line between them moves by mouse and keys, and its place is kept. Alt with an arrow goes to the next issue; "/" looks for a word while the chat has the focus. Below 1024 px an issue covers the list. On paper only the issue is left | S customer-queue |
+| Ticket row | `ticket-row`, used by `staff-ticket-row` and `ticket-inbox` | Live. Status mark and title, one line of context, then number, time, written status and facts at every width. The whole row opens the Ticket; its next step is a separate button | G, C 320/390/639/640 light+dark, accessible name, focus; S queue |
 | Staff board & sortable lane | `staff-board`, `ticket-card`, `reui/kanban`, `reui/sortable` | Live. Cards leave out the description and created date. The title comes first; everything else shares one line with the moves, which are the lane marks on phones. The order of the lanes is chosen in the title line, and on phones in the filter panel. `LaneTicket` keeps a Ticket that did not change from being drawn again; lanes can be dragged between only from 1280 px | W board moves, V board |
 | Ticket table & row action | `ticket-table`, `ticket-row-action` | Live. One action per place: Restore, the lane marks, or the next step with its menu | X table, V table |
 | Ticket explorer | `ticket-explorer` | Live | X explorer |
 | Ticket detail & metadata | `ticket-detail-panel` | Live | W detail, S detail |
-| Composer & draft recovery | `use-composer`, staff composer | Live | W Project switch keeps draft, E draft exploration |
+| Composer & draft recovery | `use-composer`, staff composer, `customer-new-issue` | Live. A customer answers one question; `composer-validation` makes the topic from the first line. From 1024 px it lies over the chat (`chat-layer`), below that it is a screen of its own | W New issue, W Project switch keeps draft, E draft exploration |
 | Conversation & reply | `ticket-conversation` | Live | W customer reply / staff question |
 | Status history & activity | `ticket-history`, `ticket-activity` | Live | W history |
 | Inbox & unread item | `ticket-inbox` | Live | W inbox |
@@ -109,12 +112,15 @@ dark, English and Thai), **C** `tests/browser/components.test.ts` (mounted harne
 | --- | --- | --- | --- |
 | Upload field & file picker | `media-upload` | Live | W draft media, E |
 | Upload progress & completion | `ui/progress`, `ticket-composer`, `ticket-reply-form` | Live | W upload cancel/sign-out |
-| Camera capture | `camera-capture-dialog` | Live | W camera teardown and focus |
+| Camera | `camera-view`, in `chat-camera` (the chat, full or small) and `camera-capture-dialog` (New issue); `lib/camera-session` holds the stream | Live | `camera_session`, `chat-camera`, W camera teardown and focus |
 | Image viewer & carousel | `media-viewer`, `media-slides`, `ui/carousel` | Live | A media dialog |
 | Video viewer | `media-slides` `VideoSlide` | Live | W video pin |
 | Annotation marker & popover | `annotation-overlays` | Live | W pointer pin removal |
 | Annotation editor & activity | `annotation-notes`, `annotation-activity` | Live | W annotation edit |
-| Attachment list & removal | `media-upload`, `attachment-filename` | Live. One row per file: move, preview, rename, edit, remove | G drag and keyboard order, E remove with pins |
+| Photos that are not sent yet | `photo-tray`, `draft-photos` | Live, in the reply box and in New issue. Drag or Alt+Left/Right moves one; a tap opens it large, with notes, "Edit image", a pencil beside its name and, beside the small pictures, "Make first". In New issue the first of several says "First": it stands for the issue in the list | G move and remove, W, `customer-chat` |
+| Drop and paste | `lib/file-drop`, `features/tickets/file-drop`, `lib/use-paste` | Live. Every open place shows a sign and says what it takes | `file_drop`, `components`, `composer-sending` |
+| Photos on their way | `chat/outgoing-reply`, `chat/outbox`, `lib/local-copies` | Live, customer. They stand in the chat at once, with Cancel and Try again | `outbox`, `composer-sending` |
+| A photo that words are about | `chat/quoted-file` | Live, in a message and above the reply box | `customer-chat`, W evidence quotes |
 
 ## Dialogs, notifications & states
 

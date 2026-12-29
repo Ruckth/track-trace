@@ -6,8 +6,7 @@ import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { useConvex, useMutation, useQuery } from "convex/react";
 import { usePaginatedQuery } from "./adapters/early-pages";
-import { customerQueuePageArgs, type CustomerQueueGroup } from "./customer-queue";
-import { staffListReads } from "./list-reads";
+import { customerQueuePageArgs, staffListReads, type CustomerQueueGroup } from "./list-reads";
 import { useLastSeen } from "@/lib/last-seen";
 import { isTicketSearchWithinLimits } from "../../../shared/ticket-contracts";
 

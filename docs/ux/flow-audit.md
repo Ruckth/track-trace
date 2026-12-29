@@ -37,6 +37,7 @@ failure stops the case at once. The table finds mistakes; it does not score.
 Score from the videos and screenshots.
 
 - `AUDIT_CASES=F1,F3` or `AUDIT_CASES=F1-phone-th,F5-desktop-en` runs a subset.
+- `AUDIT_LOOK=dark` records with a phone or computer that is set to dark. Customers follow it.
 - `AUDIT_OUTPUT=<dir>` writes somewhere else.
 - `AUDIT_HOLD_MS=<ms>` changes the pause between steps (default 600).
 - `AUDIT_TIMEOUT_MS=<ms>` changes how long one step may take (default 10000).
@@ -45,7 +46,7 @@ Score from the videos and screenshots.
 
 | ID | Role | Flow | Success means |
 |---|---|---|---|
-| F1 | Customer | Send a text-only Ticket: New Ticket → title + description → submit → the new Ticket opens with its number | ≤3 activations, Project visible, clear confirmation |
+| F1 | Customer | Send a text-only Ticket: New issue → one question → submit → the new Ticket opens with its number | ≤3 activations, Project visible, clear confirmation |
 | F2 | Customer | Send a Ticket with images: choose/paste/drag, reorder, remove, add notes on an image, submit | Limits shown up front, notes understandable without help, phone editor usable |
 | F3 | Customer | Find and follow my Tickets: filters, open detail, read status, media, notes, history | Status and next action obvious at a glance; detail reads summary-first |
 | F4 | Customer | Answer a staff request: notice it, read the question, reply; staff see the reply | Customer can tell what staff need and how to respond |
@@ -74,6 +75,39 @@ remains. A blocking bug or a broken phone layout caps a flow at 6. The overall
 score per flow weights its weakest viewport most.
 
 Write findings as `[blocker|major|minor|polish] description — file:line — suggested change`.
+
+## With the customer chat (27 December 2026)
+
+The customer side became a list and a chat, side by side on a computer. All 30 cases were
+recorded on the version before and on the new one, and 16 of them on a dark screen. All
+stayed within their budgets, with no page errors, nothing wider than the screen, and at
+least 44 px to touch on a phone. F1 needs 2 activations instead of 3 and F2 11 instead of
+13; the others are the same.
+
+Someone who changed nothing scored both versions from pictures with neutral names. F1 to F4
+and F9 were improved after the first round and scored by another one who had not seen it.
+Compare these rows with each other and not with the numbers of earlier passes.
+
+| | F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | F9 | F10 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Round 1, before | 8.5 | 8.1 | 7.7 | 8.4 | 7.7 | 8.4 | 8.1 | 8.0 | 8.5 | 8.0 |
+| Round 1, new | 8.6 | 7.6 | 6.9 | 7.5 | 7.7 | 8.4 | 8.1 | 8.0 | 8.2 | 8.0 |
+| Round 2, before | 8.3 | 7.7 | 7.5 | 8.4 | | | | | 8.2 | |
+| Round 2, new | 8.6 | 8.0 | 8.3 | 8.2 | | | | | 8.2 | |
+
+F5 is a staff screen that this work does not change; both versions got 7.7 (see below).
+
+Changed after round 1:
+- F3, F4: a row in Your turn says what to do: the question in bold with "Answer", "Is it fixed?", or "Send us an update".
+- F2: the button that removes a small photo no longer covers it, the first photo says "First", and one line says how to move them. The large view has one row of buttons.
+- F1, F2: no notice covers the words just sent. "Sent. We'll reply here." stands under them.
+- F9: on a computer, Next, Send and Done stand right under the answers.
+
+Open:
+- F3: Details hold the history, so it is two presses further away than before.
+- F5: on a phone Board, the four status buttons of a row have no words, and the ring around one can be read as chosen.
+- F4, F9: after the customer answered, staff still read "Waiting for customer" first and "Customer replied" beside it. This is kept on purpose.
+- The Thai wording has not been read by a native speaker, and no real phone was used.
 
 ## With the LINE helper (27 December 2026)
 

@@ -27,7 +27,7 @@ export const page = customerQuery({
   },
 });
 
-/** The newest unread item of each Ticket, for row dots. Bounded to the latest 100 unread items. */
+/** The newest unread item of each Ticket, for row dots, and since when its messages are unread. Bounded to the latest 100 unread items. */
 export const unread = customerQuery({
   name: "inbox:unread", args: projectArgs,
   handler: async (ctx, args) => {
@@ -37,18 +37,22 @@ export const unread = customerQuery({
       q.eq("memberId", member._id).eq("readAt", undefined)).order("desc").take(100);
     const visible = await customerInboxReader(ctx, member);
     const newest = new Map<Id<"tickets">, { ticketId: Id<"tickets">; kind: NonNullable<Doc<"customerInbox">["kind"]>;
-      status?: Doc<"customerInbox">["status"]; date: number }>();
+      status?: Doc<"customerInbox">["status"]; date: number; newFrom?: number }>();
     for (const item of rows) {
-      if (newest.has(item.ticketId) || !await visible(item)) continue;
-      newest.set(item.ticketId, { ticketId: item.ticketId, kind: item.kind ?? "status",
-        ...(item.status ? { status: item.status } : {}), date: item._creationTime });
+      const known = newest.get(item.ticketId);
+      if (known && (item.newFrom === undefined || (known.newFrom ?? Infinity) <= item.newFrom) || !await visible(item)) continue;
+      if (known) known.newFrom = item.newFrom;
+      else newest.set(item.ticketId, { ticketId: item.ticketId, kind: item.kind ?? "status",
+        ...(item.status ? { status: item.status } : {}), date: item._creationTime, ...(item.newFrom === undefined ? {} : { newFrom: item.newFrom }) });
     }
     return Array.from(newest.values());
   },
 });
 
 export const markTicketRead = customerMutation({
-  name: "inbox:markTicketRead", args: { ticketId: v.id("tickets") },
+  name: "inbox:markTicketRead", args: { ticketId: v.id("tickets"),
+    /** The date of the newest item the customer has seen. Later ones stay unread. */
+    upTo: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const customerId = assertCustomerActor(ctx.actor);
     const ticket = await ctx.db.get(args.ticketId);
@@ -58,7 +62,7 @@ export const markTicketRead = customerMutation({
     const rows = await ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").take(200);
     let changed = false;
     for (const item of rows) {
-      if (item.memberId !== member._id || item.readAt !== undefined) continue;
+      if (item.memberId !== member._id || item.readAt !== undefined || args.upTo !== undefined && item._creationTime > args.upTo) continue;
       await ctx.db.patch(item._id, { readAt: Date.now() });
       changed = true;
     }

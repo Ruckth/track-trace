@@ -2,7 +2,7 @@ import type { ProjectSummary } from "@/lib/types";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter, type RouterHistory } from "@tanstack/react-router";
 import { errorMessageKey, localizeError, useI18n } from "@/lib/i18n";
-import { pendingAnnotationsForViewer, pendingMediaForViewer } from "@/lib/pending-annotations";
+import { notesPerFile } from "@/lib/pending-annotations";
 import { toast } from "sonner";
 import { useDraftAdapter, useTicketCapabilities } from "./adapter";
 import { useRoutingVocabulary } from "@/features/routing/adapters/convex";
@@ -47,7 +47,7 @@ export function useComposer(project: ProjectSummary | null | undefined, logout: 
   const { history } = router;
   const open = useSyncExternalStore(history.subscribe, () => onForm(history)) && entry !== null;
   // Both answers add rows to the form. Asking before it opens keeps the window from growing under the pointer.
-  useTicketCapabilities();
+  const mediaEnabled = useTicketCapabilities()?.mediaEnabled;
   useRoutingVocabulary(project?._id);
   const lifetime = useRef({ generation: 0, entry });
   // The history outlives a reload and the draft does not, so an entry from before it no longer shows a form.
@@ -69,6 +69,7 @@ export function useComposer(project: ProjectSummary | null | undefined, logout: 
   const hasDraft = useSyncExternalStore(subscribe, entry?.owner.hasContent ?? getFalse);
   const busy = useSyncExternalStore(subscribe, entry?.owner.isSubmitting ?? getFalse);
   const stalled = useSyncExternalStore(subscribe, entry?.owner.isStalled ?? getFalse);
+  const locked = useSyncExternalStore(subscribe, entry?.owner.isLocked ?? getFalse);
   const guard = useDraftGuard(hasDraft, busy, stalled, async () => { await lifetime.current.entry?.owner.cancelAndSettle(); }, logout);
   const replace = useCallback((next: typeof lifetime.current.entry) => {
     lifetime.current.entry?.owner.dispose();
@@ -98,6 +99,8 @@ export function useComposer(project: ProjectSummary | null | undefined, logout: 
   return {
     owner: entry?.owner, project: entry?.project, open,
     busy, hasDraft,
+    /** Files can be added to the draft, or begin one. */
+    takesFiles: Boolean(project || entry) && mediaEnabled !== false && !locked,
     /** A form that waits for the connection may close: the draft is kept and still goes. */
     closable: !busy || stalled,
     signOut: guard.signOut,
@@ -120,6 +123,8 @@ export function useComposer(project: ProjectSummary | null | undefined, logout: 
       else if (next) enterForm();
       else if (!busy || stalled) void leaveForm(history);
     },
+    /** Closes the form whatever it does: the draft stays, and sending goes on. */
+    leave: () => leaveForm(history),
     discard() { if (!busy) complete(); },
     complete,
   };
@@ -132,24 +137,14 @@ export function useTicketDraft(owner: DisposableTicketDraft) {
   const adapter = useDraftAdapter();
   const mediaEnabled = useTicketCapabilities()?.mediaEnabled;
   const state = useSyncExternalStore(owner.subscribe, owner.getSnapshot);
-  const { items, annotations } = state;
-  const viewerMedia = useMemo(() => pendingMediaForViewer(items), [items]);
-  const viewerAnnotations = useMemo(() => pendingAnnotationsForViewer(items, annotations), [items, annotations]);
-  const annotationCounts = useMemo(() => annotations.reduce<Record<string, number>>((counts, annotation) => {
-    counts[annotation.mediaId] = (counts[annotation.mediaId] ?? 0) + 1;
-    return counts;
-  }, {}), [annotations]);
-  return { ...state, owner, busy: isDraftSubmitting(state), hasContent: draftHasContent(state), mediaEnabled, viewerMedia, viewerAnnotations, annotationCounts,
+  const { annotations } = state;
+  const annotationCounts = useMemo(() => notesPerFile(annotations), [annotations]);
+  return { ...state, owner, busy: isDraftSubmitting(state), hasContent: draftHasContent(state), mediaEnabled, annotationCounts,
     error: state.error ? localizeError(state.error, t) : "", errorKey: state.error ? errorMessageKey(state.error) : undefined,
     setTitle: owner.setTitle, setDescription: owner.setDescription, setItems: owner.reorder,
-    // The viewer confirms a saved note inline; a locked draft keeps the note text open with an error.
-    createPendingAnnotation: async (input: Parameters<typeof owner.addAnnotation>[0]) => {
-      if (!(await owner.addAnnotation(input))) throw new Error("DRAFT_LOCKED");
-    },
-    updatePendingAnnotation: owner.updateAnnotation, deletePendingAnnotation: owner.deleteAnnotation,
     /** Once sent, the form's history entry goes first, so that what opens next takes its place. */
-    submit: async () => {
-      const sent = await owner.submit({ ...adapter, mediaEnabled: mediaEnabled === true, onCleanupError: error => toast.error(localizeError(error, t)) });
+    submit: async (topic: string) => {
+      const sent = await owner.submit({ ...adapter, topic, mediaEnabled: mediaEnabled === true, onCleanupError: error => toast.error(localizeError(error, t)) });
       return sent && { shown: await leaveForm(history) };
     },
   };

@@ -1,3 +1,4 @@
+import { forgetKept, type Store } from "@/lib/kept-words";
 import type { Answers } from "./answer-logic";
 
 /** Unsent answers, kept on this device for one customer and one ask. */
@@ -7,7 +8,6 @@ const PREFIX = "track-ease.answers.";
 /** Keeps answers while the page stays open, also where storage is blocked. */
 const memory = new Map<string, AnswerDraft>();
 
-type Store = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 function browserStore(): Store | undefined {
   try { return globalThis.localStorage; }
   catch { return undefined; }
@@ -45,9 +45,5 @@ export function clearAnswerDraft(customerId: string, askId: string, store = brow
 /** Sign-out leaves no answers behind, for any customer of this device. */
 export function clearAnswerDrafts(store = browserStore()) {
   memory.clear();
-  try {
-    if (!store) return;
-    const names = Array.from({ length: store.length }, (_, index) => store.key(index));
-    for (const name of names) if (name?.startsWith(PREFIX)) store.removeItem(name);
-  } catch { /* Nothing was stored. */ }
+  forgetKept(store, PREFIX);
 }

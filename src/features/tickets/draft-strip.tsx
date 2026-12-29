@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import type { ProjectSummary } from "@/lib/types";
+import { topicOf } from "./composer-validation";
 import { DiscardTicketDraft } from "./discard-ticket-draft";
 import type { DisposableTicketDraft } from "./draft";
 import { SendingNote } from "./stalled-note";
@@ -14,8 +15,8 @@ export function DraftStrip({ id, owner, project, foreign, busy, onContinue, onDi
   owner: DisposableTicketDraft; project: ProjectSummary; foreign: boolean; busy: boolean;
   onContinue: () => void; onDiscard: () => void; onStartCurrent: () => void;
 }) {
-  const { t } = useI18n();
-  const title = useSyncExternalStore(owner.subscribe, () => owner.getSnapshot().title).trim();
+  const { t, language } = useI18n();
+  const title = useSyncExternalStore(owner.subscribe, () => topicOf(owner.getSnapshot(), language));
   const stage = useSyncExternalStore(owner.subscribe, () => owner.getSnapshot().stage);
   const stalled = useSyncExternalStore(owner.subscribe, owner.isStalled);
   return <div role="status" className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-y py-1 text-sm">

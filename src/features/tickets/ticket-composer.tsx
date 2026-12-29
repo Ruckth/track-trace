@@ -3,9 +3,7 @@ import { useBlocker } from "@tanstack/react-router";
 import { useRoutingVocabulary } from "@/features/routing/adapters/convex";
 import { useRoutingFieldCopy } from "@/features/routing/routing-field-copy";
 import { TicketRoutingFields } from "@/features/routing/ticket-routing-fields";
-import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
 import { DisclosureRow } from "@/components/ui/disclosure";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -14,30 +12,36 @@ import { Notice } from "@/components/ui/notice";
 import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/lib/i18n";
+import { mediaUxCopy } from "@/lib/media-ux-copy";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
-import { canMarkupImage, type PendingMedia } from "@/lib/types";
-import { Brush, SlidersHorizontal } from "lucide-react";
-import { lazy, Suspense, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { addPlace, keepFor, type DroppedFiles } from "@/lib/file-drop";
+import { roomBeside } from "@/lib/media-ux-copy";
+import { cn } from "@/lib/utils";
+import { SlidersHorizontal } from "lucide-react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import type { MediaViewerHandle } from "@/components/media-viewer";
 import type { ComposerStep, DisposableTicketDraft } from "./draft";
 import { DiscardTicketDraft } from "./discard-ticket-draft";
 import { SendingNote } from "./stalled-note";
 import { useTicketDraft } from "./use-composer";
 import type { Id } from "@convex/_generated/dataModel";
-import { DESCRIPTION_MAX_LENGTH, ticketDraftIssue, TITLE_MAX_LENGTH } from "./composer-validation";
+import { DESCRIPTION_MAX_LENGTH, ticketDraftIssue, TITLE_MAX_LENGTH, topicOf } from "./composer-validation";
 
-const ImageMarkupEditor = lazy(() => import("@/components/image-markup-editor").then(module => ({ default: module.ImageMarkupEditor })));
-const MediaViewer = lazy(() => import("@/components/media-viewer").then(module => ({ default: module.MediaViewer })));
+const DraftPhotos = lazyWithPreload(() => import("./draft-photos").then(module => module.DraftPhotos));
 const MediaUploadField = lazyWithPreload(() => import("@/components/media-upload").then(module => module.MediaUploadField));
 export const preloadDraftFiles = MediaUploadField.preload;
 
-/** Presentation never owns files: closing, previewing, and remounting keep the
+/** Customers write what is wrong in one box, and its first line becomes the topic. Staff write both.
+ * Presentation never owns files: closing, previewing, and remounting keep the
  * Project-bound draft and its retry identity in the existing draft controller. */
-export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscard }: {
+export function TicketComposer({ draftOwner, active, role, late = false, beside = false, onSubmitted, onDiscard }: {
   draftOwner: DisposableTicketDraft;
   active: boolean;
   role: "staff" | "customer";
+  /** It arrives after its window opened, so it takes the focus itself. */
+  late?: boolean;
+  /** It stands beside the list, not in a window of its own. */
+  beside?: boolean;
   /** Not called when the form closed while it was sending: whoever closed it stays where they are. */
   onSubmitted: (id?: Id<"tickets">) => void;
   /** Offers to throw the draft away, above Send. */
@@ -47,40 +51,31 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
   const routing = useRoutingFieldCopy();
   const local = (en: string, th: string) => language === "th" ? th : en;
   const { owner, busy, hasContent, mediaEnabled, title, description, items, annotations, error, errorKey, progress, stage, stalled, canceled, step, retryLocked, setTitle, setDescription,
-    setItems, routingClassification, viewerMedia, viewerAnnotations, annotationCounts,
-    createPendingAnnotation, updatePendingAnnotation, deletePendingAnnotation, submit: submitDraft } = useTicketDraft(draftOwner);
-  const [editingItem, setEditingItem] = useState<PendingMedia | null>(null);
-  const [selectedMediaId, setSelectedMediaId] = useState<string | null>(null);
-  const [viewIndex, setViewIndex] = useState(0);
-  /** Known as soon as a mark shows: Back can follow a mark before the next render. */
-  const editingDirty = useRef(false);
-  const [discardingEdits, setDiscardingEdits] = useState(false);
-  const viewerRef = useRef<MediaViewerHandle>(null);
-  const [pendingRemoval, setPendingRemoval] = useState<PendingMedia | null>(null);
+    setItems, routingClassification, annotationCounts, submit: submitDraft } = useTicketDraft(draftOwner);
+  /** The photo that is open, large. */
+  const [openId, setOpenId] = useState<string | null>(null);
   const [issue, setIssue] = useState<ReturnType<typeof ticketDraftIssue>>(null);
-  const [focusRequest, setFocusRequest] = useState<string | null>(null);
+  const customer = role === "customer";
+  /** The customer writes the topic themselves. */
+  const [ownTopic, setOwnTopic] = useState(false);
+  const topicShown = !customer || ownTopic || title !== "";
+  const topic = customer ? topicOf({ title, description, items }, language) : title.trim();
   const errorSummary = useRef<HTMLDivElement>(null);
-  const guided = role === "customer" && step !== null;
+  const guided = customer && step !== null;
   const failed = !busy && (Boolean(error) || canceled);
-  const titleInvalid = issue === "REQUIRED_TITLE" || issue === "TITLE_TOO_LONG";
+  const titleInvalid = issue === "TITLE_TOO_LONG" || (!customer && issue === "REQUIRED_TITLE");
   const descriptionInvalid = issue === "DESCRIPTION_TOO_LONG";
   const editsDisabled = busy || Boolean(retryLocked);
-  const titleId = role === "customer" ? "customer-ticket-title" : "title";
-  const descriptionId = role === "customer" ? "customer-ticket-description" : "description";
-  const selectedMediaIndex = Math.max(0, items.findIndex(item => item.id === selectedMediaId));
+  const titleId = customer ? "customer-ticket-title" : "title";
+  const descriptionId = customer ? "customer-ticket-description" : "description";
+  const firstId = customer ? descriptionId : titleId;
 
-  function removePendingItem(item: PendingMedia) {
-    owner.remove(item);
-    setSelectedMediaId(current => current === item.id ? null : current);
-    setPendingRemoval(null);
-  }
-  function requestPendingItemRemoval(item: PendingMedia) {
-    if ((annotationCounts[item.id] ?? 0) === 0) removePendingItem(item);
-    else setPendingRemoval(item);
-  }
   const stepHeadingId = `${titleId}-step`;
+  const [focusRequest, setFocusRequest] = useState(late ? guided ? stepHeadingId : firstId : null);
   const mediaId = `${titleId}-media`;
-  const detailRequired = ticketDraftIssue({ title, description }) !== null;
+  const problem = ticketDraftIssue({ title: topic, description });
+  // Photos are on the next step, so an empty box is no reason to stay here.
+  const detailRequired = problem !== null && !(customer && mediaEnabled !== false && problem === "REQUIRED_TITLE");
   const currentStep = guided && step !== 1 && detailRequired ? 1 : step === 2 && mediaEnabled === false ? 3 : step;
   const stepTotal = mediaEnabled === false ? 2 : 3;
   const stepNumber = currentStep === 3 && stepTotal === 2 ? 2 : currentStep;
@@ -94,16 +89,33 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
   useLayoutEffect(() => {
     if (active && failed) errorSummary.current?.focus();
   }, [active, failed]);
-  function goTo(next: ComposerStep | null, focus = next ? stepHeadingId : titleId) {
+  /** Starts from the topic it would get. */
+  function changeTopic() {
+    if (!customer) return;
+    if (!title) setTitle(topic);
+    setOwnTopic(true);
+  }
+  function goTo(next: ComposerStep | null, focus = next ? stepHeadingId : firstId) {
+    if (focus === titleId) changeTopic();
     owner.setStep(next);
     setFocusRequest(focus);
   }
 
+  // Only the step with the photos has a place for files. Dropped on another step, they open that one.
+  const form = useRef<HTMLFormElement>(null);
+  const elsewhere = active && guided && currentStep !== 2 && mediaEnabled === true && !editsDisabled, dropLabel = t("dropIntoNewTicket");
+  const showFiles = useEffectEvent((dropped: DroppedFiles) => {
+    keepFor("new", dropped);
+    goTo(2, mediaId);
+  });
+  useEffect(() => {
+    if (elsewhere) return addPlace(form.current!, { name: "new", label: dropLabel, room: () => roomBeside(owner.getSnapshot().items), take: dropped => showFiles(dropped) });
+  }, [elsewhere, dropLabel, owner]);
+
   function validateDraft() {
-    const nextIssue = ticketDraftIssue({ title, description });
-    setIssue(nextIssue);
-    if (!nextIssue) return true;
-    setFocusRequest(nextIssue === "DESCRIPTION_TOO_LONG" ? descriptionId : titleId);
+    setIssue(problem);
+    if (!problem) return true;
+    setFocusRequest(problem === "TITLE_TOO_LONG" ? titleId : problem === "DESCRIPTION_TOO_LONG" ? descriptionId : firstId);
     if (guided) owner.setStep(1);
     return false;
   }
@@ -115,76 +127,30 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
       return;
     }
     if (!validateDraft() || mediaEnabled === undefined) return;
-    const sent = await submitDraft();
+    const sent = await submitDraft(topic);
     if (!sent) return;
-    toast.success(t("ticketSubmitted"));
+    // A customer's new issue opens and says so itself, right under the words that were sent.
+    if (!customer || !sent.shown) toast.success(t("ticketSubmitted"));
     if (sent.shown) onSubmitted(owner.lastSubmittedId);
   }
 
   function advanceGuide() {
-    if (currentStep === 1 && validateDraft()) goTo(mediaEnabled ? 2 : 3);
+    if (currentStep === 1 && (!detailRequired || validateDraft())) goTo(mediaEnabled ? 2 : 3);
     else if (currentStep === 2) goTo(3);
   }
 
-  function openMedia(item: PendingMedia) {
-    const index = items.findIndex(candidate => candidate.id === item.id);
-    if (index < 0) return;
-    setViewIndex(index);
-    setSelectedMediaId(item.id);
-  }
-
-  function closeEditor() {
-    setEditingItem(null);
-    editingDirty.current = false;
-  }
-
-  function requestCloseEditor() {
-    if (editingDirty.current) setDiscardingEdits(true);
-    else closeEditor();
-  }
-
-  function requestCloseViewer() {
-    if (viewerRef.current) viewerRef.current.requestClose(() => setSelectedMediaId(null));
-    else setSelectedMediaId(null);
-  }
-
-  // Back closes the photo that covers the form, with its own question, before it closes the form itself.
+  const [closeCamera, setCloseCamera] = useState<(() => void) | null>(null);
+  const cameraChanged = useCallback((close: (() => void) | null) => setCloseCamera(() => close), []);
+  // Back closes the camera that covers the form before it closes the form itself.
   useBlocker({
-    disabled: !active || (editingItem === null && selectedMediaId === null),
+    disabled: !active || closeCamera === null,
     enableBeforeUnload: false,
     shouldBlockFn: ({ action }) => {
       if (action === "PUSH" || action === "REPLACE") return false;
-      if (editingItem) requestCloseEditor();
-      else requestCloseViewer();
+      closeCamera?.();
       return true;
     },
   });
-
-  const markupDialog = <Dialog open={active && editingItem !== null} onOpenChange={open => { if (!open) requestCloseEditor(); }}
-      title={t("editDraftImage")} placement="fullscreen" mobileWorkspace workspace>
-      {active && editingItem && <Suspense fallback={<Loading />}>
-        <ImageMarkupEditor key={editingItem.previewUrl} item={editingItem}
-          pins={viewerAnnotations.filter(pin => items[pin.mediaIndex]?.id === editingItem.id)}
-          onCancel={requestCloseEditor}
-          onDirtyChange={dirty => { editingDirty.current = dirty; }}
-          onApply={(file, crop) => {
-            const applied = owner.applyImageEdit(editingItem, file, crop);
-            if (applied) {
-              if (selectedMediaId === null && window.matchMedia("(max-width: 639px)").matches) openMedia(editingItem);
-              closeEditor();
-            }
-            return applied;
-          }} />
-      </Suspense>}
-      <AlertDialog open={discardingEdits} onOpenChange={setDiscardingEdits}
-        title={t("discardImageTitle")} description={t("discardImageDescription")} confirmLabel={t("discardChanges")} cancelLabel={t("keepEditing")} onConfirm={closeEditor} />
-    </Dialog>;
-
-  const viewed = items[viewIndex];
-  const generatedName = !viewed?.name && /^image-[a-f\d-]{36}\.(?:png|jpg)$/i.test(viewed?.file.name ?? "");
-  const mediaTitle = generatedName
-    ? t(viewed?.isVideo ? "attachmentVideo" : "attachmentPhoto", { number: viewIndex + 1 })
-    : (viewed ? attachmentName(viewed) : t("annotateMedia"));
 
   const titleCounter = title.length >= TITLE_MAX_LENGTH * 0.8;
   const descriptionCounter = description.length >= DESCRIPTION_MAX_LENGTH * 0.8;
@@ -192,11 +158,11 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
 
   const chosen = [routingClassification?.product, routingClassification?.symptom, routingClassification?.restricted].filter(Boolean).length;
   const options = { id: "options", title: routing.options + (chosen ? ` (${chosen})` : ""), icon: <SlidersHorizontal aria-hidden />, content: <div className="px-2">
-    <TicketRoutingFields projectId={owner.projectId} value={routingClassification} onChange={owner.setRoutingClassification} disabled={editsDisabled} customer={role === "customer"} />
+    <TicketRoutingFields projectId={owner.projectId} value={routingClassification} onChange={owner.setRoutingClassification} disabled={editsDisabled} customer={customer} />
   </div> };
   // A customer sees only what their Project lists.
   const vocabulary = useRoutingVocabulary(owner.projectId);
-  const hasOptions = role === "staff" || chosen > 0 || Boolean(vocabulary?.products.length || vocabulary?.symptoms.length);
+  const hasOptions = !customer || chosen > 0 || Boolean(vocabulary?.products.length || vocabulary?.symptoms.length);
   const review = <section aria-label={t("reviewTicket")} className="space-y-3">
     <div>
       <div className="flex flex-wrap items-center gap-2">
@@ -204,7 +170,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
         <Button type="button" variant="ghost" size="sm" disabled={editsDisabled}
           onClick={() => goTo(1, titleId)}>{local("Edit Topic", "แก้ไขหัวข้อ")}</Button>
       </div>
-      <p className="break-words">{title.trim() || t("composerUntitled")}</p>
+      <p className="break-words">{topic || t("composerUntitled")}</p>
     </div>
     <div>
       <div className="flex flex-wrap items-center gap-2">
@@ -223,7 +189,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
       {items.length > 0 && <ul className="space-y-2">
         {items.map((item, index) => <li key={item.id}>
           <button type="button" disabled={busy} className="flex min-h-control w-full items-center gap-3 text-left text-sm"
-            onClick={() => openMedia(item)}>
+            onClick={() => setOpenId(item.id)}>
             {item.isVideo
               ? <video aria-hidden="true" src={item.previewUrl} className="size-12 shrink-0 rounded object-cover" preload="metadata" muted />
               : <img alt="" src={item.previewUrl} className="size-12 shrink-0 rounded object-cover" />}
@@ -240,42 +206,56 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
     </>}
   </section>;
 
+  const stepByStep = !guided && !busy && <Button type="button" size="sm" variant="text" onClick={() => goTo(1)}>
+    {local("Step by step", "ทีละขั้น")}
+  </Button>;
+  const topicField = <Field id={titleId} label={t("topic")} error={titleError}>
+    <Input disabled={editsDisabled} value={title} required={!customer} aria-invalid={titleInvalid || undefined}
+      aria-describedby={titleCounter ? `${titleId}-length` : undefined} maxLength={TITLE_MAX_LENGTH}
+      placeholder={customer ? topic : t("topicPlaceholder")} onChange={event => {
+        setTitle(event.target.value);
+        if (titleInvalid) setIssue(null);
+      }} />
+    {titleCounter && <p id={`${titleId}-length`} className="text-xs text-muted-foreground">{local(`${title.length} of ${TITLE_MAX_LENGTH} characters`, `${title.length} จาก ${TITLE_MAX_LENGTH} ตัวอักษร`)}</p>}
+  </Field>;
+  /** A customer sees the topic their words make, and may write another one. */
+  const madeTopic = customer && (topicShown ? topicField : topic && <p data-made-topic className="flex items-baseline gap-x-1.5 border-t pt-2 text-sm">
+    <span className="shrink-0 text-muted-foreground">{t("topic")}:</span>
+    <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{topic}</span>
+    <Button type="button" size="sm" variant="text" className="shrink-0" disabled={editsDisabled} onClick={() => { changeTopic(); setFocusRequest(titleId); }}>{local("Change", "แก้ไข")}</Button>
+  </p>);
+
   const discard = onDiscard && hasContent && <DiscardTicketDraft quiet busy={busy} owner={owner} onDiscard={onDiscard} />;
 
   // Holds the empty picker's height while the upload setting and the picker load, so the dialog and its close button stay still.
   const pickerLoading = <Loading className="min-h-[calc(var(--button)+1.75rem)]" />;
   return <>
-    <form className="space-y-3 sm:space-y-4" onSubmit={submit} noValidate>
+    {/* A customer's form is a screen of its own on a phone, with Send at the bottom. */}
+    <form ref={form} className={cn("space-y-3 sm:space-y-4", customer && "max-sm:flex max-sm:flex-1 max-sm:flex-col")} onSubmit={submit} noValidate>
       {guided && <h3 id={stepHeadingId} tabIndex={-1} data-composer-step-heading className="text-lg font-semibold">
         {local(`Step ${stepNumber} of ${stepTotal}`, `ขั้นที่ ${stepNumber} จาก ${stepTotal}`)} · {t(currentStep === 1 ? "stepDetails" : currentStep === 2 ? "stepMedia" : "stepReview")}
       </h3>}
       {(!guided || currentStep === 1) && <div className="space-y-3 sm:space-y-4">
-        <Field id={titleId} label={t("topic")} error={titleError}
-          action={role === "customer" && !guided && !busy && <Button type="button" size="sm" variant="text" onClick={() => goTo(1)}>
-            {local("Step by step", "ทีละขั้น")}
-          </Button>}>
-          <Input disabled={editsDisabled} value={title} required aria-invalid={titleInvalid || undefined}
-            aria-describedby={titleCounter ? `${titleId}-length` : undefined} maxLength={TITLE_MAX_LENGTH}
-            placeholder={t("topicPlaceholder")} onChange={event => {
-              setTitle(event.target.value);
-              if (titleInvalid) setIssue(null);
-            }} />
-          {titleCounter && <p id={`${titleId}-length`} className="text-xs text-muted-foreground">{local(`${title.length} of ${TITLE_MAX_LENGTH} characters`, `${title.length} จาก ${TITLE_MAX_LENGTH} ตัวอักษร`)}</p>}
-        </Field>
-        <Field id={descriptionId} label={t("description")} error={descriptionInvalid && t("descriptionTooLong")}>
-          <Textarea placeholder={t("descriptionPlaceholder")} disabled={editsDisabled} rows={3} maxLength={DESCRIPTION_MAX_LENGTH} value={description}
+        {!customer && topicField}
+        <Field id={descriptionId} label={customer ? local("What's wrong?", "ติดปัญหาอะไร") : t("description")} action={customer && stepByStep}
+          error={descriptionInvalid ? t("descriptionTooLong") : customer && issue === "REQUIRED_TITLE" && !topic && local("Write a few words or add a photo.", "เขียนสั้นๆ หรือเพิ่มรูปก่อน")}>
+          <Textarea placeholder={customer ? local("Example: the receipt printer stops after lunch", "เช่น เครื่องพิมพ์ใบเสร็จหยุดหลังเที่ยง") : t("descriptionPlaceholder")} disabled={editsDisabled} rows={3} maxLength={DESCRIPTION_MAX_LENGTH} value={description}
             aria-describedby={descriptionCounter ? `${descriptionId}-length` : undefined}
             onChange={event => { setDescription(event.target.value); if (descriptionInvalid) setIssue(null); }} />
           {descriptionCounter && <p id={`${descriptionId}-length`} className="text-xs text-muted-foreground">{local(`${description.length} of ${DESCRIPTION_MAX_LENGTH} characters`, `${description.length} จาก ${DESCRIPTION_MAX_LENGTH} ตัวอักษร`)}</p>}
         </Field>
+        {guided && madeTopic}
       </div>}
       {mediaEnabled !== false && (!guided || currentStep === 2) && <div id={mediaId} role="group" aria-label={t("stepMedia")} tabIndex={-1} className="space-y-2">
-        {mediaEnabled ? <MediaUploadField fallback={pickerLoading} items={items} ticketTitle={title} onRenameAttachment={owner.renameAttachment} onItemsChange={setItems} onFilesAdded={owner.addFiles}
-          onEditImage={setEditingItem} onPreviewItem={openMedia} onRequestRemove={requestPendingItemRemoval}
-          annotationCounts={annotationCounts} disabled={!active || editsDisabled} /> : pickerLoading}
+        {mediaEnabled ? <MediaUploadField fallback={pickerLoading} items={items} onItemsChange={setItems} onFilesAdded={owner.addFiles}
+          onPreviewItem={item => setOpenId(item.id)} onRemove={owner.remove} onCameraChange={cameraChanged}
+          annotationCounts={annotationCounts} dropLabel={dropLabel} disabled={!active || editsDisabled} /> : pickerLoading}
         {/* Each file says how many notes it has, so the hint goes once somebody knows how. */}
-        {items.length > 0 && !annotations.length && <p className="text-control text-muted-foreground">{t("pinHint")}</p>}
+        {items.length > 0 && (!annotations.length || items.length > 1) && <p className="text-control text-muted-foreground">
+          {!annotations.length && t("pinHint")} {items.length > 1 && mediaUxCopy(language).orderHint}
+        </p>}
       </div>}
+      {!guided && madeTopic}
       {guided && currentStep === 3 && review}
       {hasOptions && (!guided || currentStep === 1) ? <DisclosureRow className="-mx-2" parts={[options]}>{discard}</DisclosureRow> : discard && <div className="flex">{discard}</div>}
       {/* Focus scrolls it into view, clear of the buttons that stay at the bottom on phones. */}
@@ -288,7 +268,7 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
             : local("Your draft is still here. You can try again.", "ฉบับร่างยังอยู่ คุณลองอีกครั้งได้")}</p>}
         </div>
       </Notice>}
-      <div className="composer-footer bg-background sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t px-4 py-1.5 sm:static sm:mx-0 sm:mb-0 sm:border-t-0 sm:px-0 sm:pb-0">
+      <div className={cn("composer-footer bg-background sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t px-4 py-1.5 sm:static sm:mx-0 sm:mb-0 sm:border-t-0 sm:px-0 sm:pb-0", customer && "max-sm:!mt-auto")}>
         {busy && <p role="status" className="basis-full text-sm font-medium">
           <SendingNote stage={stage} stalled={stalled}>{stage === "upload" ? local("Uploading attachments…", "กำลังอัปโหลดไฟล์แนบ…") : t("savingTicket")}</SendingNote>
         </p>}
@@ -297,31 +277,12 @@ export function TicketComposer({ draftOwner, active, role, onSubmitted, onDiscar
           onClick={() => goTo(currentStep === 1 ? null : currentStep === 2 || !mediaEnabled ? 1 : 2)}>
           {t("back")}
         </Button>}
-        <Button busy={busy} className="ms-auto" disabled={mediaEnabled === undefined}>
+        <Button busy={busy} className={beside ? undefined : "ms-auto"} disabled={mediaEnabled === undefined}>
           {busy ? t("submitting") : guided && currentStep !== 3 ? t("next") : failed ? t("sendAgain") : t("submitTicket")}
         </Button>
         {stage === "upload" && <Button type="button" variant="outline" onClick={owner.cancel}>{t("cancelUpload")}</Button>}
       </div>
     </form>
-    {mediaEnabled && <><Dialog open={active && selectedMediaId !== null} onOpenChange={open => { if (!open) requestCloseViewer(); }}
-      title={mediaTitle} description={t("annotateDescription")} mobileFullScreen mobileWorkspace>
-      <Suspense fallback={<Loading />}><MediaViewer ref={viewerRef} key={selectedMediaId ?? "pending-media"} media={viewerMedia} annotations={viewerAnnotations}
-        initialIndex={selectedMediaIndex} disabled={editsDisabled} workspace onMediaChange={setViewIndex}
-        renderImageAction={index => {
-          const item = items[index];
-          return item && canMarkupImage(item.file)
-            ? <Button type="button" variant="outline" onClick={() => setEditingItem(item)}>
-                <Brush aria-hidden="true" />{t("editDraftImage")}
-              </Button>
-            : null;
-        }}
-        onCreateAnnotation={createPendingAnnotation}
-        onUpdateAnnotation={updatePendingAnnotation} onDeleteAnnotation={deletePendingAnnotation} /></Suspense>
-      {selectedMediaId !== null && markupDialog}
-    </Dialog>
-    {selectedMediaId === null && markupDialog}
-    <AlertDialog open={active && pendingRemoval !== null} onOpenChange={open => !open && setPendingRemoval(null)} title={t("removeMediaPins")}
-      description={t("removeMediaDescription", { name: pendingRemoval ? attachmentName(pendingRemoval) : t("media"), count: pendingRemoval ? annotationCounts[pendingRemoval.id] ?? 0 : 0 })}
-      confirmLabel={t("removeMedia")} onConfirm={() => { if (pendingRemoval) removePendingItem(pendingRemoval); }} /></>}
+    {mediaEnabled && <DraftPhotos owner={owner} openId={active ? openId : null} onClose={() => setOpenId(null)} disabled={editsDisabled} ticketTitle={topic} fallback={null} />}
   </>;
 }

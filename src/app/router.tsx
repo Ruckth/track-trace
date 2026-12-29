@@ -20,13 +20,16 @@ import type { SessionRole } from "@/lib/session";
 import {
   currentInvitation, guardSession, userIsSigningOut, syncInvitation, takeReturnTarget, useAuthState, useLeave, type AuthState,
 } from "./auth-store";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { useSessionActions } from "./adapter";
+import { applyLook, DARK_PHONE } from "./look";
 import { PendingScreen } from "./pending-screen";
 import { guardRedirect } from "./route-guards";
 import { isCustomerPath } from "./workspace-plan";
 import { loadCustomerEntry, loadStaffEntry, preloadAfterSignInForm } from "./workspace-preload";
 import { customerWorkspaceSearch, parseWorkspaceSearch, staffWorkspaceSearch, stringifyWorkspaceSearch } from "./workspace-search";
 import { clearAnswerDrafts } from "@/features/questions/answer-drafts";
+import { forgetReplies } from "@/lib/kept-words";
 
 export type RouterContext = { auth: AuthState };
 
@@ -141,7 +144,7 @@ function CustomerJoin() {
   const { auth } = customerJoinRoute.useRouteContext();
   const { signOut } = useSessionActions();
   return <CustomerJoinPage initialUsername={username} invitation={currentInvitation()} signedInAs={auth.status === "signed-in" ? auth.viewer.kind : null}
-    onSignOut={() => { clearAnswerDrafts(); return signOut(); }}
+    onSignOut={() => { clearAnswerDrafts(); forgetReplies(); return signOut(); }}
     onExistingAccount={value => void navigate({ to: APP_PATHS.customerLogin, state: { customerUsername: value } })}
     onDone={projectKey => navigate({ to: APP_PATHS.customerHome, search: { project: projectKey } })} />;
 }
@@ -207,7 +210,8 @@ const routeTree = rootRoute.addChildren([
 export const router = createRouter({
   routeTree,
   defaultErrorComponent: WorkspaceError,
-  scrollRestoration: true,
+  // An open customer issue scrolls in a box of its own, which keeps its own place.
+  scrollRestoration: ({ location }) => !(normalizePathname(location.pathname) === APP_PATHS.customerHome && "ticket" in location.search),
   context: { auth: { status: "signed-out" } },
   parseSearch: parseWorkspaceSearch,
   stringifySearch: stringifyWorkspaceSearch,
@@ -232,10 +236,9 @@ export function AppRouter() {
   const customerTheme = normalizePathname(pathname) === APP_PATHS.customerJoin
     || (viewer && viewer.kind !== "pending" ? viewer.kind === "customer" : customerRoute);
 
+  const phoneIsDark = useMediaQuery(DARK_PHONE);
   // Portalled dialogs, drag previews and native form controls share the workspace palette.
-  useLayoutEffect(() => {
-    document.documentElement.classList.toggle("dark", !customerTheme);
-  }, [customerTheme]);
+  useLayoutEffect(() => applyLook(customerTheme, phoneIsDark), [customerTheme, phoneIsDark]);
 
   useEffect(() => {
     if (auth === "loading") return;
@@ -253,7 +256,7 @@ export function AppRouter() {
       {expired && auth !== "loading" && auth.status === "signed-out" &&
         (pathname === APP_PATHS.staffLogin || pathname === APP_PATHS.customerLogin) &&
         <p role="status" className="relative z-10 border-b bg-background px-4 py-2 text-center text-sm">{t("sessionExpired")}</p>}
-      <AppToaster theme={customerTheme ? "light" : "dark"} />
+      <AppToaster theme={customerTheme && !phoneIsDark ? "light" : "dark"} />
       {auth === "loading" ? <Pending session /> : <RouterProvider router={router} context={{ auth }} />}
     </AudienceProvider>
   );

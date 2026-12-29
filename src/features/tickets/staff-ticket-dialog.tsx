@@ -5,5 +5,5 @@ export function StaffTicketDialog(props: DetailNavigation & StaffDetailActions &
   ticket: Ticket | null | undefined;
   ticketId: string | null;
 }) {
-  return <TicketDetailPanel {...props} role="staff" />;
+  return <TicketDetailPanel {...props} />;
 }

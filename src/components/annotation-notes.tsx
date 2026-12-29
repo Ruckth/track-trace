@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Clock3, MapPin, MessageCircle, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Button, IconButton } from "@/components/ui/button";
@@ -21,10 +21,13 @@ export function DescriptionWithTags({
   text,
   annotations,
   onFocus,
+  renderText,
 }: {
   text: string;
   annotations: Annotation[];
   onFocus: (annotation: Annotation) => void;
+  /** Draws the words between the numbers, for example with links. */
+  renderText?: (part: string) => ReactNode;
 }) {
   const { t } = useI18n();
   const parts = text.split(/\[(\d+)\]/g);
@@ -33,7 +36,7 @@ export function DescriptionWithTags({
     <p className="whitespace-pre-wrap text-sm leading-6 text-foreground">
       {parts.map((part, index) => {
         if (index % 2 === 0) {
-          return <Fragment key={index}>{part}</Fragment>;
+          return <Fragment key={index}>{renderText ? renderText(part) : part}</Fragment>;
         }
         const annotation = annotations.find((item) => item.label === Number(part));
         if (!annotation) {
@@ -62,6 +65,7 @@ export function AnnotationList({
   media,
   readOnly = false,
   allowDeleteRecovery = true,
+  untitled = false,
   onFocus,
   onQuote,
   onUpdate,
@@ -73,6 +77,8 @@ export function AnnotationList({
   media?: MediaItem[];
   readOnly?: boolean;
   allowDeleteRecovery?: boolean;
+  /** What it stands in names it already. */
+  untitled?: boolean;
   onFocus: (annotation: Annotation) => void;
   onQuote?: (annotation: Annotation) => void;
   onUpdate: (annotationId: string, text: string) => Promise<void>;
@@ -142,9 +148,9 @@ export function AnnotationList({
 
   return (
     <div className="space-y-1.5">
-      <p className="text-control font-medium text-muted-foreground">
+      {!untitled && <p className="text-control font-medium text-muted-foreground">
         {t("commentsOnMedia")}
-      </p>
+      </p>}
       {error ? (
         <Notice>{error}</Notice>
       ) : null}

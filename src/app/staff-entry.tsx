@@ -28,7 +28,7 @@ export function StaffEntry() {
   const onLogout = () => leave(loginPathForRole("staff"));
   return (
     <SessionBoundary key={viewer.staffId} onExpired={onExpired}>
-      <TicketReplyDraftProvider>
+      <TicketReplyDraftProvider person={viewer.staffId}>
         <StaffWorkspace viewer={viewer} onLogout={onLogout} t3Settings={t3Settings}
           lineSettings={lineSettings?.search}
           onLineSettings={(open, bot) => {

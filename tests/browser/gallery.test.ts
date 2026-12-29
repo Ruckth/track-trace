@@ -8,8 +8,11 @@ import path from "node:path";
 import { after, test as nodeTest } from "node:test";
 import type { BrowserContextOptions } from "playwright";
 import { capture, EVIDENCE_DIR, newContext } from "../../scripts/browser-evidence";
+import sharp from "sharp";
 import { expectAccessible } from "./a11y";
-import { answer, baseURL, copy, disclosure, suiteBrowser, type Language } from "./harness";
+import { clearPicture } from "./clear-picture";
+import { mediaUxCopy } from "../../src/lib/media-ux-copy";
+import { answer, baseURL, copy, disclosure, draftFiles, suiteBrowser, type Language } from "./harness";
 import { touchBoxes } from "./touch";
 
 const browsers = suiteBrowser();
@@ -65,6 +68,24 @@ for (const [device, options, min] of [["desktop", desktop, 24], ["phone", phone,
   }
 }
 
+test("black words on a clear picture can be read in light and in dark, in a row and in the chat", async () => {
+  for (const theme of ["light", "dark"] as const) {
+    const { context, page, errors } = await gallery(`theme=${theme}`, phone);
+    try {
+      const clear = page.locator(`img[src="${clearPicture}"]`);
+      assert.equal(await clear.count(), 3, "one row, and the chat of both sides");
+      for (const image of await clear.all()) {
+        await image.scrollIntoViewIfNeeded();
+        await image.evaluate(element => (element as HTMLImageElement).decode());
+        const { data, info } = await sharp(await image.screenshot()).raw().toBuffer({ resolveWithObject: true });
+        const at = (x: number, y: number) => [...data.subarray((Math.floor(y * info.height) * info.width + Math.floor(x * info.width)) * info.channels).subarray(0, 3)];
+        assert.deepEqual([at(.5, .1), at(.5, .36)], [[255, 255, 255], [0, 0, 0]], `${theme}: white behind, black on it`);
+      }
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
+});
+
 test("what is chosen, notices and chips have a line and no filled background, and choosing moves nothing", async () => {
   for (const theme of ["light", "dark"] as const) for (const language of ["en", "th"] as const satisfies readonly Language[]) {
     const { context, page, errors } = await gallery(`theme=${theme}&lang=${language}`, desktop);
@@ -74,7 +95,7 @@ test("what is chosen, notices and chips have a line and no filled background, an
         return `${style.backgroundColor} ${style.backgroundImage} ${style.borderTopWidth}`;
       }));
       // Tags and urgency, by themselves and in the rows and tickets staff read.
-      const chips = '[data-gallery="tickets"] span.min-h-5:not([data-example="customer-row"] *)';
+      const chips = '[data-gallery="tickets"] span.min-h-5:not([data-example="customer-row"] *, [data-slot="cover"] *)';
       assert.ok(await page.locator(chips).count() > 5);
       for (const kind of ["[data-slot=notice]", chips])
         assert.deepEqual([...new Set(await look(kind))], ["rgba(0, 0, 0, 0) none 1px"], kind);
@@ -249,33 +270,69 @@ test("a row or card opens its Ticket from anywhere except its own actions", asyn
   } finally { await context.close(); }
 });
 
-test("a draft file moves by dragging or from the keyboard, and its handle keeps focus", async () => {
+test("a draft file moves by dragging or from the keyboard, and keeps the focus", async () => {
   const { context, page, errors } = await gallery("only=attachments", desktop);
   try {
-    const names = () => page.locator("[data-attachment-row] img").evaluateAll(images => images.map(image => (image as HTMLImageElement).alt));
-    const from = (await page.locator("[data-attachment-row]").nth(2).locator("[data-order-handle]").boundingBox())!;
-    const to = (await page.locator("[data-attachment-row]").first().boundingBox())!;
+    const names = () => draftFiles(page);
+    const picture = (name: string) => page.getByRole("button", { name: copy("en", "openMedia", { name }), exact: true });
+    const from = (await picture("till.jpg").boundingBox())!, to = (await picture("counter.png").boundingBox())!;
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
     await page.mouse.down();
-    await page.mouse.move(from.x + from.width / 2, from.y - 20, { steps: 5 });
-    await page.locator("[data-slot=sortable][data-dragging=true]").waitFor();
-    await page.mouse.move(from.x + from.width / 2, to.y + 4, { steps: 10 });
-    // Drop only once the first row has made room, or a slow computer drops the file on itself.
-    await page.waitForFunction(() => /^translate3d\(0px, [1-9]/.test(document.querySelector<HTMLElement>("[data-attachment-row]")!.style.transform));
+    await page.mouse.move(from.x - 20, from.y + from.height / 2, { steps: 5 });
+    await page.locator("[data-slot=photo-tray][data-dragging=true]").waitFor();
+    await page.mouse.move(to.x + 4, from.y + from.height / 2, { steps: 10 });
+    // Drop only once the first one has made room, or a slow computer drops the file on itself.
+    await page.waitForFunction(() => /^translate3d\([1-9]/.test(document.querySelector<HTMLElement>("[data-attachment-row]")!.style.transform));
     await page.mouse.up();
-    await page.waitForFunction(() => document.querySelector<HTMLImageElement>("[data-attachment-row] img")?.alt === "till.jpg");
-    // The drag library swallows clicks for 50 ms after a drop.
+    await page.waitForFunction(() => document.querySelector("[data-photo]")?.getAttribute("aria-label")?.includes("till.jpg"));
+    // The picture under the pointer flies home, and the drag library swallows clicks for 50 ms after a drop.
+    await page.waitForFunction(() => document.querySelectorAll("[data-photo]").length === 3);
     await page.waitForTimeout(100);
-    const handle = page.getByRole("button", { name: copy("en", "reorderFile", { name: "counter.png" }), exact: true });
-    await handle.press("Enter");
-    const positions = page.getByRole("group", { name: copy("en", "filePosition", { name: "counter.png" }), exact: true });
-    await positions.getByRole("button", { name: "2", exact: true }).and(page.locator(":focus")).waitFor();
-    await page.keyboard.press("Escape");
-    await handle.and(page.locator(":focus")).waitFor();
-    await handle.press("Enter");
-    await positions.getByRole("button", { name: "1", exact: true }).click();
+    await picture("counter.png").press("Alt+ArrowLeft");
+    await picture("counter.png").and(page.locator(":focus")).waitFor();
     assert.equal((await names())[0], "counter.png");
-    await handle.and(page.locator(":focus")).waitFor();
+    await page.getByRole("status").getByText(mediaUxCopy("en").placeOf(1, 3), { exact: true }).waitFor({ state: "attached" });
+    // At the end there is nowhere to go.
+    await page.keyboard.press("Alt+ArrowLeft");
+    assert.deepEqual(await names(), ["counter.png", "till.jpg", "receipt-printer-front-panel-during-evening-close-2026-11-14.png"]);
+    // One with notes asks first, and then the next one has the focus.
+    const remove = (name: string) => page.getByRole("button", { name: copy("en", "removeFile", { name }), exact: true });
+    await remove("receipt-printer-front-panel-during-evening-close-2026-11-14.png").press("Enter");
+    await page.getByRole("alertdialog", { name: copy("en", "removeMediaPins") }).getByRole("button", { name: copy("en", "removeMedia"), exact: true }).click();
+    await remove("counter.png").focus();
+    await page.keyboard.press("Enter");
+    await picture("till.jpg").and(page.locator(":focus")).waitFor();
+    assert.deepEqual(await names(), ["till.jpg"]);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("on a phone a draft file moves after a short hold, and a quick swipe only moves the row of files", async () => {
+  const { context, page, errors } = await gallery("only=attachments", phone);
+  try {
+    const names = () => draftFiles(page), before = await names();
+    const picture = (name: string) => page.getByRole("button", { name: copy("en", "openMedia", { name }), exact: true });
+    const from = (await picture("till.jpg").boundingBox())!, to = (await picture("counter.png").boundingBox())!;
+    const y = from.y + from.height / 2, start = from.x + from.width / 2, end = to.x + (to.x > start ? to.width - 4 : 4);
+    const session = await context.newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", x?: number) => session.send("Input.dispatchTouchEvent", { type, touchPoints: x === undefined ? [] : [{ x, y }] });
+    const slide = async () => { for (let step = 1; step <= 10; step++) { await touch("touchMove", start + (end - start) * step / 10); await page.waitForTimeout(20); } };
+    await touch("touchStart", start);
+    await slide();
+    await touch("touchEnd");
+    await page.waitForTimeout(300);
+    assert.deepEqual(await names(), before, "a swipe moves no file");
+    await page.locator("[data-slot=photo-tray]").evaluate(tray => { tray.scrollLeft = 0; });
+    await touch("touchStart", start);
+    await page.locator("[data-slot=photo-tray][data-dragging=true]").waitFor();
+    await slide();
+    await page.waitForTimeout(200);
+    await touch("touchEnd");
+    await page.waitForFunction(first => document.querySelector("[data-photo]")?.getAttribute("aria-label") !== first, await picture(before[0]).getAttribute("aria-label"));
+    // The picture under the finger goes once it lies in its new place.
+    await page.waitForFunction(count => document.querySelectorAll("[data-photo]").length === count, before.length);
+    assert.notDeepEqual(await names(), before, "a held file moves");
+    assert.deepEqual([...await names()].sort(), [...before].sort());
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

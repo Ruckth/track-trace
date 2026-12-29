@@ -6,7 +6,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
-import { askFirstPage, usePaginatedQuery } from "../src/features/tickets/adapters/early-pages";
+import { askFirstPage, FIRST_MESSAGES, usePaginatedQuery } from "../src/features/tickets/adapters/early-pages";
+import { olderCount } from "../src/features/tickets/chat/use-chat-pages";
 
 /** A client that never connects: it answers from `answers` and notes what is asked. */
 function fakeClient(answers: Record<string, unknown>) {
@@ -55,4 +56,10 @@ test("a page nobody asked for early only uses the paginated hook", () => {
   const { client, asked } = fakeClient({});
   assert.deepEqual(show(client, "later" as Id<"tickets">), { results: [], status: "LoadingFirstPage" });
   assert.equal(asked.includes(question("later")), false);
+});
+
+test("older messages come in the largest pages the server takes", () => {
+  const most = 30; // `conversations:page` refuses more.
+  assert.equal(FIRST_MESSAGES + olderCount(FIRST_MESSAGES), most, "the early first page grows into a full one");
+  assert.equal(olderCount(most), most);
 });

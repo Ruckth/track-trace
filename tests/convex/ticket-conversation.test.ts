@@ -48,6 +48,58 @@ test("asking is atomic and replayable; the thread stays open to both sides witho
   expect((await t.query(api.tickets.getTicket, { token: staff, id }))?.status).toBe("waiting");
 });
 
+test("progress says which side changed the status, leaves out what was taken back, and tells nobody else", async () => {
+  const { t, staff, alice, bob, id } = await fixture();
+  const lines = async (token: string) => (await t.query(api.conversations.progress, { token, id })).map(({ status, by }) => [status, by]);
+  const version = async () => (await t.query(api.tickets.getTicket, { token: staff, id }))!.version;
+  const move = async (status: "acknowledged" | "in_progress" | "waiting" | "done") => t.mutation(api.tickets.updateTicketStatus, { token: staff, id, status, expectedVersion: await version() });
+  await move("in_progress");
+  const { eventId } = await move("done");
+  await t.mutation(api.tickets.undoTicketStatus, { token: staff, eventId: eventId!, expectedVersion: await version() });
+  expect(await lines(alice)).toEqual([["in_progress", "team"]]);
+  await move("waiting");
+  await move("in_progress");
+  await move("done");
+  await t.mutation(api.asks.confirmFixed, { token: alice, ticketId: id, expectedVersion: await version(), fixed: false });
+  expect((await lines(alice)).slice(0, 3)).toEqual([[expect.any(String), "customer"], ["done", "team"], ["in_progress", "team"]]);
+  expect((await lines(alice)).flat()).not.toContain("waiting");
+  expect(await lines(staff)).toEqual(await lines(alice));
+  expect(await lines(bob)).toEqual([]);
+  // It names no person, and sorts between the messages of the same moment.
+  const [newest] = await t.query(api.conversations.progress, { token: alice, id });
+  expect(Object.keys(newest).sort()).toEqual(["at", "by", "id", "status"]);
+});
+
+test("a long text goes in one call as up to five messages: all or none, in order, with one alert, once", async () => {
+  const { t, staff, alice, id, question, page } = await fixture();
+  const inbox = async () => (await t.run(ctx => ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", id)).collect())).filter(item => item.kind === "reply");
+  const asked = await t.mutation(api.conversations.send, question);
+  // Only the first message answers the question and carries the quote.
+  const long = { token: alice, id, expectedVersion: 1, body: "One", more: ["Two", " Three ", "Four", "Five"], requestId: "long", inReplyTo: asked, answeringRequest: true, answerRequest: asked };
+  const first = await t.mutation(api.conversations.send, long);
+  expect(await t.mutation(api.conversations.send, long)).toBe(first);
+  const rows = (await page(alice)).page;
+  expect(rows.map(row => row.body)).toEqual(["Five", "Four", "Three", "Two", "One", question.body]);
+  expect(rows.map(row => row.inReplyTo)).toEqual([undefined, undefined, undefined, undefined, asked, undefined]);
+  expect((await t.run(ctx => ctx.db.query("ticketMessages").withIndex("by_ticket", q => q.eq("ticketId", id)).collect())).map(row => row.answerRequest)).toEqual([undefined, asked, undefined, undefined, undefined, undefined]);
+  // The list reads the newest words, as it does after a take-back.
+  expect((await t.query(api.tickets.getTicket, { token: alice, id }))?.latestReply).toMatchObject({ role: "customer", excerpt: "Five", awaitingCustomer: false, answeredCustomerRequest: true });
+  for (const changed of [{ ...long, more: ["Two", "Three", "Four", "Other"] }, { ...long, more: ["Two", "Three", "Four"] }, { ...long, more: undefined }]) {
+    await expect(t.mutation(api.conversations.send, changed)).rejects.toThrow("REQUEST_ID_CONFLICT");
+  }
+  const plain = { token: alice, id, requestId: "refused" };
+  for (const more of [["2", "3", "4", "5", "6"], ["2", " "], ["x".repeat(2001)]]) {
+    await expect(t.mutation(api.conversations.send, { ...plain, body: "1", more })).rejects.toThrow("INVALID_INPUT");
+  }
+  await expect(t.mutation(api.conversations.send, { ...plain, body: " ", more: ["2"] })).rejects.toThrow("INVALID_INPUT");
+  expect((await page(alice)).page).toHaveLength(6);
+  // The customer gets one alert for the whole text, and one long request id is not too long for its parts.
+  await t.mutation(api.conversations.send, { token: staff, id, body: "First", more: ["Second"], requestReply: false, requestId: "r".repeat(200) });
+  await t.mutation(api.conversations.send, { token: staff, id, body: "First", more: ["Second"], requestReply: false, requestId: "r".repeat(200) });
+  expect(await inbox()).toHaveLength(1);
+  expect((await page(staff)).page.slice(0, 2)).toMatchObject([{ body: "Second", requestReply: false }, { body: "First", requestReply: false }]);
+});
+
 test("requestReply moves to Waiting atomically for staff only and resolved Tickets close the thread", async () => {
   const { t, staff, alice, id, question } = await fixture();
   const status = async () => (await t.query(api.tickets.getTicket, { token: staff, id }))!;
@@ -143,17 +195,105 @@ test("message media joins the Ticket ledger atomically, enforces intent ownershi
   await expect(t.mutation(api.conversations.send, { ...args, token: staff })).rejects.toThrow("UPLOAD_INTENT_NOT_FOUND");
   await expect(t.mutation(api.conversations.send, { ...args, token: bob })).rejects.toThrow("TICKET_UNAVAILABLE");
   await expect(t.mutation(api.conversations.send, { ...args, uploadIntentSecret: undefined })).rejects.toThrow("UPLOAD_INTENT_INVALID");
-  await expect(t.mutation(api.conversations.send, { ...args, expectedVersion: 5 })).rejects.toThrow("VERSION_CONFLICT");
   const messageId = await t.mutation(api.conversations.send, args);
   const ticket = (await t.query(api.tickets.getTicket, { token: staff, id }))!;
   expect(ticket).toMatchObject({ version: 1 });
   expect(await t.run(async ctx => (await ctx.db.get(id))!.media.map(item => item.key))).toContain(key);
+  // A list names the photos when the message has no words.
+  expect(ticket.latestReply).toMatchObject({ role: "customer", excerpt: "", photos: 1 });
   const asset = await t.run(ctx => ctx.db.query("mediaAssets").withIndex("by_key", q => q.eq("key", key)).unique());
   expect(asset).toMatchObject({ lifecycle: "attached", ticketId: id });
   expect(await t.mutation(api.conversations.send, args)).toBe(messageId);
   await expect(t.mutation(api.conversations.send, { ...args, media: [{ ...media[0], key: "fake-other" }] })).rejects.toThrow("REQUEST_ID_CONFLICT");
   await expect(t.mutation(api.conversations.send, { ...args, uploadIntentSecret: "wrong" })).rejects.toThrow("UPLOAD_INTENT_NOT_FOUND");
   expect((await page(staff)).page[0]).toMatchObject({ _id: messageId, media: [{ key, ...file, url: expect.stringMatching(new RegExp(`^/m/[^/]+/${key}/file$`)) as string }] });
+});
+
+const stored = (name: string) => ({ key: `seed-${name}`, name, size: 1, type: "image/png" });
+
+test("one photo too many: nothing of the message is saved", async () => {
+  const { t, alice, id } = await fixture();
+  const names = Array.from({ length: 10 }, (_, index) => `${index}.png`);
+  await t.run(ctx => ctx.db.patch(id, { media: names.map(stored) }));
+  const intent = await t.mutation(api.uploads.createUploadIntent, { token: alice, idempotencyKey: "eleventh-photo-request", files: [{ name: "11.png", size: 1, type: "image/png" }] });
+  const count = () => t.run(async ctx => (await ctx.db.query("ticketMessages").collect()).length);
+  const before = await count();
+  await expect(t.mutation(api.conversations.send, {
+    token: alice, id, body: "One more", requestId: "eleventh-photo", expectedVersion: 0, media: await sentMedia(intent), uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret,
+  })).rejects.toThrow("MEDIA_LIMIT_EXCEEDED");
+  expect(await count()).toBe(before);
+  expect((await t.run(ctx => ctx.db.get(id)))!.media.map(file => file.name)).toEqual(names);
+});
+
+test("notes come with their files: each on its own file, with the next numbers, once", async () => {
+  const { t, staff, alice, id } = await fixture();
+  await t.run(ctx => ctx.db.patch(id, { media: ["a.png", "b.png", "c.png"].map(stored) }));
+  const first = await t.mutation(api.annotations.addAnnotation, { token: staff, id, expectedVersion: 0, mediaIndex: 0, kind: "point", x: 0.1, y: 0.1, text: "Before" });
+  const upload = async (token: string, requestId: string) => {
+    const files = ["one.png", "two.png"].map(name => ({ name, size: 1, type: "image/png" }));
+    const intent = await t.mutation(api.uploads.createUploadIntent, { token, idempotencyKey: `${requestId}-upload-key`, files });
+    return { token, id, body: "", requestId, expectedVersion: first.version, media: await sentMedia(intent), uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret };
+  };
+  const note = (mediaIndex: number, text: string) => ({ mediaIndex, kind: "point" as const, x: 0.5, y: 0.25, text });
+  const send = await upload(alice, "notes-with-files");
+  const { media: _, uploadIntentId: _id, uploadIntentSecret: _secret, ...words } = send;
+  await expect(t.mutation(api.conversations.send, { ...words, body: "No file", annotations: [note(0, "Where?")] })).rejects.toThrow("INVALID_INPUT");
+  // A note counts within the sent files, so it cannot reach one that was there before.
+  for (const annotations of [[note(2, "Outside")], [note(-1, "Outside")]]) await expect(t.mutation(api.conversations.send, { ...send, annotations })).rejects.toThrow("INVALID_MEDIA_INDEX");
+  await expect(t.mutation(api.conversations.send, { ...send, annotations: [note(0, " ")] })).rejects.toThrow("COMMENT_TEXT_REQUIRED");
+  const ticketOf = async () => (await t.run(ctx => ctx.db.get(id)))!;
+  expect((await ticketOf()).media).toHaveLength(3);
+
+  const annotations = [note(1, "The total"), note(0, "The name")];
+  const messageId = await t.mutation(api.conversations.send, { ...send, annotations });
+  const saved = await ticketOf();
+  expect(saved.version).toBe(first.version + 1);
+  expect(saved.annotations.map(({ label, mediaIndex, text }) => [label, saved.media[mediaIndex].name, text])).toEqual([[1, "a.png", "Before"], [2, "two.png", "The total"], [3, "one.png", "The name"]]);
+  expect(await t.mutation(api.conversations.send, { ...send, annotations })).toBe(messageId);
+  expect((await ticketOf()).annotations).toHaveLength(3);
+  const events = await t.run(ctx => ctx.db.query("annotationEvents").collect());
+  expect(events.filter(event => event.ticketId === id && event.actorRole === "customer").map(event => event.after?.text)).toEqual(["The total", "The name"]);
+});
+
+test("a customer's photos arrive although the Ticket changed while they were uploading", async () => {
+  const { t, staff, alice, id, question } = await fixture();
+  const upload = async (token: string, requestId: string) => {
+    const intent = await t.mutation(api.uploads.createUploadIntent, { token, idempotencyKey: `${requestId}-upload-key`, files: [{ name: `${requestId}.png`, size: 1, type: "image/png" }] });
+    return { token, id, body: "", requestId, media: await sentMedia(intent), uploadIntentId: intent.intentId, uploadIntentSecret: intent.secret };
+  };
+  const ordinary = await upload(alice, "late-photo"), team = await upload(staff, "team-photo");
+  await t.mutation(api.tickets.updateTicketStatus, { token: staff, id, expectedVersion: 0, status: "in_progress" });
+  await t.mutation(api.conversations.send, { ...ordinary, expectedVersion: 0 });
+  await expect(t.mutation(api.conversations.send, { ...team, requestReply: false, expectedVersion: 0 })).rejects.toThrow("VERSION_CONFLICT");
+
+  // An answer is still tied to its question, but not to everything else that may change meanwhile.
+  const version = async () => (await t.run(ctx => ctx.db.get(id)))!.version;
+  const asked = await t.mutation(api.conversations.send, { ...question, requestId: "ask-photo", expectedVersion: await version() });
+  const answer = { ...await upload(alice, "answer-photo"), answeringRequest: true, answerRequest: asked, expectedVersion: await version() };
+  await t.mutation(api.conversations.send, { ...team, requestReply: false, expectedVersion: await version() });
+  const again = await t.mutation(api.conversations.send, { ...question, requestId: "ask-again", expectedVersion: await version() });
+  await expect(t.mutation(api.conversations.send, answer)).rejects.toThrow("VERSION_CONFLICT");
+  await t.mutation(api.conversations.send, { ...answer, answerRequest: again });
+  expect((await t.run(ctx => ctx.db.get(id)))!.media.map(file => file.name).slice(-3)).toEqual(["late-photo.png", "team-photo.png", "answer-photo.png"]);
+
+  // Words that came first are the answer. The photos that were on their way are then an ordinary message.
+  const late = { ...await upload(alice, "late-answer"), expectedVersion: 0 };
+  await expect(t.mutation(api.conversations.send, { ...late, answeringRequest: true, answerRequest: again })).rejects.toThrow("VERSION_CONFLICT");
+  await t.mutation(api.conversations.send, late);
+
+  // A question that came during the upload stays open: the photos are no answer to it, and the next words still are.
+  const early = { ...await upload(alice, "before-question"), expectedVersion: 0 };
+  const newest = await t.mutation(api.conversations.send, { ...question, requestId: "ask-meanwhile", expectedVersion: await version() });
+  await t.mutation(api.conversations.send, early);
+  expect((await t.run(ctx => ctx.db.get(id)))!.latestReply).toMatchObject({ role: "customer", awaitingCustomer: true, photos: 1 });
+  expect((await t.run(ctx => ctx.db.get(id)))!.latestReply).not.toHaveProperty("answeredCustomerRequest");
+  await expect(t.mutation(api.conversations.send, { token: alice, id, body: "Just words", requestId: "words-meanwhile" })).rejects.toThrow("VERSION_CONFLICT");
+  // Also after the turn was worked out anew, here because another question was taken back.
+  const other = await t.mutation(api.asks.sendYesNo, { token: staff, ticketId: id, prompt: "Are you open today?", requestId: "other" });
+  await t.mutation(api.asks.withdraw, { token: staff, id: other.id });
+  expect((await t.run(ctx => ctx.db.get(id)))!.latestReply).toMatchObject({ role: "customer", awaitingCustomer: true, photos: 1 });
+  await t.mutation(api.conversations.send, { token: alice, id, body: "Counter 2", requestId: "the-answer", answeringRequest: true, answerRequest: newest, expectedVersion: await version() });
+  expect((await t.run(ctx => ctx.db.get(id)))!.latestReply).toMatchObject({ awaitingCustomer: false, answeredCustomerRequest: true });
 });
 
 test("message access respects ownership, Project membership and archive status even on retries", async () => {

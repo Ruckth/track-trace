@@ -37,12 +37,12 @@ async function prepared(target: Page, bytes: Buffer, name: string, type: string)
 
 test("a resized phone photo becomes a much smaller lossy image whose brightness detail is intact", async () => {
   const target = await page();
-  const photo = await sharp(Buffer.from(photographicPixels(2000, 1400)), { raw: { width: 2000, height: 1400, channels: 3 } })
+  const photo = await sharp(Buffer.from(photographicPixels(3000, 2100)), { raw: { width: 3000, height: 2100, channels: 3 } })
     .jpeg({ quality: 95 }).withMetadata({ exif: { IFD0: { Make: "Fixture camera" } } }).toBuffer();
   const result = await prepared(target, photo, "counter.jpg", "image/jpeg");
   assert.ok(["image/webp", "image/jpeg"].includes(result.type), result.type);
   assert.ok(result.size < photo.length / 2, `${result.size} of ${photo.length} bytes`);
-  assert.deepEqual([result.width, result.height, result.photo, result.tolerant], [1543, 1080, true, true]);
+  assert.deepEqual([result.width, result.height, result.photo, result.tolerant], [1920, 1344, true, true]);
   // The worker (used for this file size) has the same encoders as the main thread.
   const main = await target.evaluate(([base64, name, type]) =>
     (window as unknown as { mainThreadForTest: (...args: string[]) => Promise<{ type: string; size: number }> }).mainThreadForTest(base64, name, type),

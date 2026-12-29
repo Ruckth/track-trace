@@ -43,7 +43,7 @@ async function turnFlags(ctx: Ctx, ticketId: Id<"tickets">, asks: Ask[], undoing
   const [start, request, customerMessage] = await Promise.all([
     waitingStart(ctx, ticketId, undoing), latestStaffRequest(ctx, ticketId),
     ctx.db.query("ticketMessages").withIndex("by_ticket_role_request_reply", q =>
-      q.eq("ticketId", ticketId).eq("role", "customer")).order("desc").first(),
+      q.eq("ticketId", ticketId).eq("role", "customer")).order("desc").filter(q => q.neq(q.field("late"), true)).first(),
   ]);
   // Rows written by one mutation share its clock, so messages compare with the event's own creation time.
   const since = start?._creationTime ?? 0;
@@ -68,8 +68,10 @@ async function preview(ctx: Ctx, ticketId: Id<"tickets">, asks: Ask[]): Promise<
   for await (const row of ctx.db.query("ticketMessages").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc")) {
     const ask = row.askId && byId.get(row.askId);
     if (ask?.state === "withdrawn") continue;
+    const photos = row.mediaKeys?.length ? (await ctx.db.get(ticketId))?.media.filter(file => row.mediaKeys!.includes(file.key) && file.type.startsWith("image/")).length : 0;
     message = {
       role: row.role, at: ask?.sentAt ?? Math.floor(row._creationTime), excerpt: ticketExcerpt(row.body),
+      ...(photos ? { photos } : {}),
       ...(row.link ? { hasLink: true } : {}),
     };
     break;

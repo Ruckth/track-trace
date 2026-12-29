@@ -505,7 +505,7 @@ const cleaners: Record<string, (bytes: Uint8Array) => number> = {
 export type PreparedRaster = { type: string; width: number; height: number; frames: number };
 
 /**
- * Accept only clean bytes within Full HD. Browser, CLI and server outputs pass
+ * Accept only clean bytes within IMAGE_SIDE on both sides. Browser, CLI and server outputs pass
  * through this before upload or storage, and the server repeats it on bytes it
  * did not produce. Throws `IMAGE_INVALID`.
  */

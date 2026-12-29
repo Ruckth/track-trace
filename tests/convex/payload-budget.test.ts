@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import { identityTest } from "./identity-harness";
+import { MEDIA_ENV } from "./media-fixture";
 import { modules } from "./modules";
 
 // First page of the active staff Ticket list.
@@ -19,6 +20,8 @@ const DONE_LANE_BYTES = 10_620;
 const LANE_TOTALS_BYTES = 79;
 // First page of the active customer Ticket list.
 const CUSTOMER_PAGE_BYTES = 10_350;
+// The same page when every Ticket has a photo.
+const CUSTOMER_PAGE_WITH_PHOTOS_BYTES = 13_900;
 // Workspace detail for the newest seeded Ticket on the staff list.
 const WORKSPACE_TICKET_BYTES = 640;
 // First activity page for the same Ticket.
@@ -60,6 +63,15 @@ test("Ticket workspace queries stay within their UTF-8 JSON payload budgets", as
   const totals = await t.query(api.tickets.laneTotals, { token: staff, projectId });
   const customerPage = await t.query(api.tickets.pageTickets, { ...args, token: customer });
   listPages.push({ query: "customer pageTickets", result: customerPage, ceiling: CUSTOMER_PAGE_BYTES });
+  for (const [name, value] of Object.entries(MEDIA_ENV)) vi.stubEnv(name, value);
+  const { page: withoutPhotos } = customerPage;
+  await t.run(async ctx => {
+    for (const { _id } of withoutPhotos) await ctx.db.patch(_id, { media: Array.from({ length: 10 }, (_, index) => ({ key: `${index}${"a".repeat(31)}`, name: "photo.webp", size: 1, type: "image/webp" })) });
+  });
+  listPages.push({ query: "customer pageTickets (photos)", result: await t.query(api.tickets.pageTickets, { ...args, token: customer }), ceiling: CUSTOMER_PAGE_WITH_PHOTOS_BYTES });
+  await t.run(async ctx => {
+    for (const { _id } of withoutPhotos) await ctx.db.patch(_id, { media: [] });
+  });
 
   for (const { query, result } of listPages) expect(result.page, query).toHaveLength(20);
   const id = staffPage.page[0]._id;
@@ -96,7 +108,7 @@ test("Ticket workspace queries stay within their UTF-8 JSON payload budgets", as
     { query: "staff pageTicketActivity (long description)", result: longActivity, ceiling: LONG_TICKET_ACTIVITY_BYTES },
   ].map(({ query, result, ceiling }) => ({ query, bytes: encoder.encode(JSON.stringify(result)).length, ceiling }));
   const sizeSummary = sizes.map(({ query, bytes, ceiling }) => `${query}: ${bytes} B observed / ${ceiling} B ceiling`).join("\n");
-  expect(sizes.every(({ bytes, ceiling }) => bytes <= ceiling), `Ticket query payloads\n${sizeSummary}`).toBe(true);
+    expect(sizes.every(({ bytes, ceiling }) => bytes <= ceiling), `Ticket query payloads\n${sizeSummary}`).toBe(true);
 
   for (const { query, result } of listPages) {
     for (const row of result.page) {

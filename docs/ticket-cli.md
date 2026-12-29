@@ -361,7 +361,7 @@ then provide a retry key when the operation may need to be repeated:
 ./ticket attach TKT-0007 --image ./screen.png --image https://example.com/detail.webp --expected-version 0 --request-id attach-images-0007 --format json
 ```
 
-Local files and downloaded HTTPS images are prepared before upload (up to 20 MiB and 40 megapixels per source). Still images fit inside 1920 × 1080 without upscaling. The CLI chooses a compact faithful encoding and preserves alpha. Animated GIF and WebP keep every frame and delay (larger ones become lossless animated WebP); APNG must already fit 1920 × 1080 and animated AVIF is refused (`IMAGE_ANIMATION_UNSUPPORTED`). Sharp's prebuilt binaries cannot decode HEIC/HEIF, so on macOS the CLI first converts such a photo with the system `sips` tool; elsewhere it fails with `IMAGE_FORMAT_UNSUPPORTED`. Before upload, every prepared file passes the same byte check as in the app Worker. The uploaded image must be at most 8 MiB, and the Ticket
+Local files and downloaded HTTPS images are prepared before upload (up to 20 MiB and 40 megapixels per source). Still images fit inside 1920 × 1920 without upscaling. The CLI chooses a compact faithful encoding and preserves alpha. Animated GIF and WebP keep every frame and delay (larger ones become lossless animated WebP); APNG must already fit 1920 × 1920 and animated AVIF is refused (`IMAGE_ANIMATION_UNSUPPORTED`). Sharp's prebuilt binaries cannot decode HEIC/HEIF, so on macOS the CLI first converts such a photo with the system `sips` tool; elsewhere it fails with `IMAGE_FORMAT_UNSUPPORTED`. Before upload, every prepared file passes the same byte check as in the app Worker. The uploaded image must be at most 8 MiB, and the Ticket
 may contain at most 10 images in total. The upload intent is bound to the durable
 actor and retry key; an interrupted retry, including after sign-in, reuses files
 already recorded by the intent instead of uploading or attaching them twice.
@@ -657,7 +657,7 @@ identity to every internal step, so the live session and admission are checked
 again at reserve and commit.
 
 Image policy. Without `X-Ticket-Image-Policy`, the server converts each raster
-file and each literal base64 `img src` once with Sharp (fit within 1920 × 1080,
+file and each literal base64 `img src` once with Sharp (fit within 1920 × 1920,
 then the smallest of a cleaned original, WebP, JPEG for opaque images and AVIF
 that passes the pixel comparison). The browser panel sends originals this way
 whenever they fit the 10 MiB page limit. A larger selection is prepared in the

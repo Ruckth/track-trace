@@ -13,7 +13,7 @@ import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { outsideLine, TEMPLATE_SANDBOX, templateFormData } from "../../shared/ticket-pages";
 import { checkContent } from "../check-sample";
 import { expectAccessible } from "./a11y";
-import { answer, baseURL, convex, copy, fresh, open, openPart, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
+import { answer, baseURL, convex, copy, fresh, open, openDetailsPart, openPart, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
 import { touchBox } from "./touch";
 
 const browsers = suiteBrowser();
@@ -178,7 +178,7 @@ test("a customer sees no trace of a Result that only staff can open", async () =
     await closed.getByText(copy("en", "pageUnavailable", undefined, "customer")).waitFor();
     assert.equal(await page.getByText(title).count(), 0);
     await closed.getByRole("button", { name: copy("en", "closeDialog", undefined, "customer") }).click();
-    await openPart(detail, copy("en", "pagesTitle", undefined, "customer"));
+    await openDetailsPart(page, copy("en", "pagesTitle", undefined, "customer"));
     await detail.getByText(copy("en", "customerPagesHint", undefined, "customer")).waitFor();
     assert.equal(await detail.getByText(title).count(), 0);
     assert.equal(await page.locator("iframe").count(), 0);
@@ -339,8 +339,12 @@ test("a Guide opens in the app's language and colours, comes back to the same st
       for (const end = Date.now() + 10_000; !(await step.innerText().catch(() => "")).startsWith(words);) { assert.ok(Date.now() < end, `${await step.innerText()} instead of ${words}`); await page.waitForTimeout(50); }
     };
     await at("1/5");
-    const root = shown.locator("html");
-    assert.deepEqual(await root.evaluate((html: HTMLElement) => [html.lang, html.dataset.theme, getComputedStyle(document.body).backgroundColor]), ["en", "light", "rgb(255, 255, 255)"], "the app is light, also on a dark phone");
+    const root = shown.locator("html"), look = () => root.evaluate((html: HTMLElement) => [html.lang, html.dataset.theme, getComputedStyle(document.body).backgroundColor]);
+    assert.deepEqual(await look(), ["en", "dark", "rgb(15, 21, 36)"], "the app follows the phone, and the page follows the app");
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.reload();
+    await at("1/5");
+    assert.deepEqual(await look(), ["en", "light", "rgb(255, 255, 255)"]);
 
     // The shortcut jumps to its section, and the app remembers the place.
     await shown.getByRole("link", { name: "Pay" }).tap();
@@ -376,7 +380,15 @@ test("a Guide opens in the app's language and colours, comes back to the same st
     assert.ok(Date.now() - start < 4500, "the app answered, so the page did not wait for its own limit");
 
     await viewer.getByRole("button", { name: copy("en", "newTicket", undefined, "customer"), exact: true }).tap();
-    await page.getByRole("dialog", { name: copy("en", "newTicket", undefined, "customer") }).waitFor();
+    const form = page.getByRole("dialog", { name: copy("en", "newTicket", undefined, "customer") });
+    await form.waitFor();
+    await page.goBack();
+    await form.waitFor({ state: "hidden" });
+    // On a computer the form stands beside the list, but a page covers both.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await viewer.getByRole("button", { name: copy("en", "newTicket", undefined, "customer"), exact: true }).click();
+    await form.waitFor();
+    assert.ok(await form.evaluate(element => { const { x, y, width } = element.getBoundingClientRect(); return element.contains(document.elementFromPoint(x + width / 2, y + 20)); }), "in front of the page");
     assert.deepEqual(real(errors).filter(message => !/ERR_FAILED/.test(message)), []);
   } finally { await context.close(); }
 });

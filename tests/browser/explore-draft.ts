@@ -54,7 +54,7 @@ async function apply(page: Page, model: Model, action: Action) {
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   switch (action.kind) {
     case "title":
-      await page.locator("#customer-ticket-title").fill("Exploration draft");
+      await page.locator("#customer-ticket-description").fill("Exploration draft");
       model.titled = true; return;
     case "add":
       await files(page, action.name);
@@ -69,8 +69,8 @@ async function apply(page: Page, model: Model, action: Action) {
     }
     case "reorder": {
       const name = model.files[action.index];
-      await button(copy(language, "reorderFile", { name })).press("Enter");
-      await page.getByRole("group", { name: copy(language, "filePosition", { name }), exact: true }).getByRole("button", { name: String(action.to + 1), exact: true }).press("Enter");
+      const picture = button(copy(language, "openMedia", { name }));
+      for (let at = action.index; at !== action.to; at += Math.sign(action.to - action.index)) await picture.press(action.to > action.index ? "Alt+ArrowRight" : "Alt+ArrowLeft");
       model.files.splice(action.index, 1); model.files.splice(action.to, 0, name); return;
     }
     case "pin": {

@@ -9,6 +9,7 @@ const en = {
   seeExample: "See example: {x}", chooseThis: "Choose this",
   pickOne: "Pick one, or “Not sure”.", pickSome: "Pick at least one, or “Not sure”.", writeAnswer: "Write an answer.",
   writeOther: "Write what you want.", tooLong: "Too long. Please shorten it.",
+  unsentTitle: "You have words that are not sent", unsentHint: "Signing out deletes them. Cancel to keep them.",
   back: "Back", questions: "Questions", questionNumber: "Question {n}", answeredMark: "answered", saved: "Saved",
   next: "Next", send: "Send", useRecommended: "Use recommended", filled: "{n} filled in",
   sent: "Sent", change: "Change", done: "Done",
@@ -27,6 +28,7 @@ export type QuestionCopy = Record<keyof typeof en, string>;
 
 const th: QuestionCopy = {
   yes: "ใช่", no: "ไม่ใช่", fixedYes: "ได้แล้ว", fixedNo: "ยังไม่ได้", isItFixed: "ใช้ได้แล้วไหม", happenedAgain: "เป็นอีกแล้ว",
+  unsentTitle: "มีข้อความที่ยังไม่ได้ส่ง", unsentHint: "ถ้าออกจากระบบ ข้อความจะถูกลบ กดยกเลิกเพื่อเก็บไว้",
   unsure: "ไม่แน่ใจ", other: "อื่น ๆ", noAnswer: "ไม่ได้ตอบ", recommended: "แนะนำ", pickAny: "เลือกได้หลายข้อ", optional: "ไม่บังคับ",
   yourAnswer: "คำตอบของคุณ", otherAnswer: "อยากได้แบบไหน", note: "หมายเหตุ", addNote: "เพิ่มหมายเหตุ",
   seeExample: "ดูตัวอย่าง: {x}", chooseThis: "เลือกข้อนี้",

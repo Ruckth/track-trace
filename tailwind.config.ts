@@ -1,8 +1,11 @@
 import type { Config } from "tailwindcss";
 import animate from "tailwindcss-animate";
+import plugin from "tailwindcss/plugin";
 
 export default {
   darkMode: ["class"],
+  // A finger does not hover: without this a tapped button stays grey until the next tap.
+  future: { hoverOnlyWhenSupported: true },
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
@@ -45,5 +48,13 @@ export default {
       },
     },
   },
-  plugins: [animate],
+  plugins: [animate,
+    // The same test as the compact sizes in src/index.css and COMPUTER in src/lib/use-media-query.ts: a wide window and a mouse.
+    // `finger:` is every other screen.
+    plugin(({ addVariant }) => {
+      addVariant("computer", "@media (min-width: 768px) and (pointer: fine)");
+      addVariant("finger", "@media not all and (min-width: 768px) and (pointer: fine)");
+      // A photo that fills its window: on a phone always, elsewhere inside `data-room`.
+      addVariant("room", ["@media not all and (min-width: 640px)", "[data-room] &"]);
+    })],
 } satisfies Config;

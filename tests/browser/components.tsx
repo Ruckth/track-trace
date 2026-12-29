@@ -8,13 +8,16 @@ import type { TicketAdapter } from "../../src/features/tickets/operations";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { mount } from "./mount";
 import { LanguageProvider, useI18n } from "../../src/lib/i18n";
+import { dropLocalCopy } from "../../src/lib/local-copies";
 import { AnnotationList } from "../../src/components/annotation-notes";
+import type { CameraViewHandle } from "@/components/camera-view";
 import { CameraCaptureDialog } from "../../src/components/camera-capture-dialog";
 import { MediaUploadField } from "../../src/components/media-upload";
 import { MediaViewer, type MediaViewerHandle } from "../../src/components/media-viewer";
 import { ProjectSwitcher } from "../../src/components/project-controls";
 import { TicketUpdated } from "../../src/components/ticket-facts";
 import { CustomerTicketRow } from "../../src/features/tickets/customer-ticket-row";
+import { FileDrop } from "../../src/features/tickets/file-drop";
 import { ticketOperations } from "../../src/features/tickets/operations";
 import { operationNotices } from "../../src/features/tickets/use-ticket-operations";
 import { Dialog } from "../../src/components/ui/dialog";
@@ -68,7 +71,7 @@ function Switcher() {
 function Rows() {
   const [selected, setSelected] = useState<string>("");
   return <ul aria-label="Ticket rows" className="grid gap-2">{rows.map(item => <li key={item._id}>
-    <CustomerTicketRow item={item} selected={item._id === selected} onSelect={setSelected} />
+    <CustomerTicketRow found item={item} selected={item._id === selected} onOpen={() => setSelected(item._id)} />
   </li>)}</ul>;
 }
 
@@ -132,8 +135,8 @@ function MediaUploadDragHarness() {
     <output id="upload-count">{items.length}</output>
     <MediaUploadField
       items={items}
-      ticketTitle="Drag harness"
-      onRenameAttachment={(id, name) => setItems(prev => prev.map(item => item.id === id ? { ...item, displayName: name } : item))}
+      dropLabel="Drop them for a new issue"
+      onPreviewItem={() => {}}
       onItemsChange={setItems}
       onFilesAdded={files => setItems(prev => [
         ...prev,
@@ -144,23 +147,27 @@ function MediaUploadDragHarness() {
           isVideo: file.type.startsWith("video/"),
         })),
       ])}
-      onRequestRemove={target => setItems(prev => prev.filter(item => item.id !== target.id))}
+      onRemove={target => setItems(prev => prev.filter(item => item.id !== target.id))}
     />
+    <FileDrop />
   </section>;
 }
 
 function CameraCaptureHarness() {
   const [open, setOpen] = useState(false);
-  const [captured, setCaptured] = useState<string[]>([]);
+  const [items, setItems] = useState<PendingMedia[]>([]);
+  const close = useRef<CameraViewHandle>(null);
   return <section aria-label="Camera capture harness" className="grid justify-items-start gap-2">
     <button type="button" onClick={() => setOpen(true)}>Open camera</button>
-    <output id="captured-files">{captured.join(",")}</output>
-    <CameraCaptureDialog
-      open={open}
-      onOpenChange={setOpen}
-      onCapture={file => setCaptured(prev => [...prev, `${file.name}:${file.type}:${file.size}`])}
-      onUseFilePicker={() => {}}
-    />
+    <output id="captured-files" className="break-all">{items.map(item => `${item.file.type}:${item.file.size > 0}`).join(",")}</output>
+    <CameraCaptureDialog open={open} onOpenChange={setOpen} items={items} place="harness" handle={close}
+      onFiles={files => setItems(before => [...before, ...files.map(file => ({ id: crypto.randomUUID(), file, previewUrl: URL.createObjectURL(file), isVideo: false }))])}
+      onRemove={photo => {
+        // As a draft does.
+        dropLocalCopy(photo.previewUrl);
+        URL.revokeObjectURL(photo.previewUrl);
+        setItems(before => before.filter(item => item.id !== photo.id));
+      }} />
   </section>;
 }
 

@@ -22,7 +22,7 @@ export function useTicketEditGuard(dirty: boolean, working: RefObject<boolean>) 
     shouldBlockFn: async ({ current, next }) => {
       const from = current.search as Record<string, unknown>;
       const to = next.search as Record<string, unknown>;
-      return (current.pathname !== next.pathname || from.ticket !== to.ticket || from.project !== to.project) && !await canLeave();
+      return (current.pathname !== next.pathname || from.ticket !== to.ticket || from.project !== to.project || from.section !== to.section) && !await canLeave();
     },
   });
 

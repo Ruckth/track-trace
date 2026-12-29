@@ -39,7 +39,7 @@ export function AnnotationDraftForm({
     <div
       className={cn(
         "shrink-0 space-y-2 border-t pt-2",
-        workspace && "max-sm:max-h-[calc(100%-4rem)] max-sm:overflow-y-auto",
+        workspace && "room:max-h-[calc(100%-4rem)] room:overflow-y-auto",
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">

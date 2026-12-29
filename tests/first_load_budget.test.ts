@@ -11,12 +11,22 @@ import { emptyTable, languageFile } from "../scripts/text-files";
 // Raise a budget only for code the first screen really needs; otherwise load it lazily.
 // Node's gzip differs between machines: CI (x64) gets up to 270 B more than a Mac for the same code, so a pass here with less room than that can fail there.
 // Holds the answers a customer saw last (src/lib/last-seen.ts), so coming back does not wait for the server.
-const FIRST_SCRIPT_BYTES = 114_000;
-const SIGN_IN_BYTES = 242_500;
+// Icons of the camera count here (+0.3 KB), because this build puts every icon in one file. Vite loads them with the camera.
+const FIRST_SCRIPT_BYTES = 113_400;
+// Signing out removes unsent answers and replies (src/lib/kept-words.ts), so that much loads with sign-in.
+const SIGN_IN_BYTES = 243_450;
 // Its rows ask for what they open before the tap (adapters/open-early.ts) and fold fixed issues with Disclosure.
 // It also chooses between the list and a monthly report, which loads on its own.
-const CUSTOMER_WORKSPACE_BYTES = 77_200;
-const STAFF_WORKSPACE_BYTES = 110_500;
+// Messages that were on their way before a reload go on from here, and signing out asks about unsent words (+0.3 KB).
+// The form for something new loads after the list, for customers and staff.
+// A row in "Your turn" says what the team asked, or that an update is needed (+0.2 KB).
+const CUSTOMER_WORKSPACE_BYTES = 74_600;
+const STAFF_WORKSPACE_BYTES = 106_250;
+// What a customer's first issue adds to the list: the chat and everything around it.
+// The two sides, days, folding, links, progress lines and sliding are part of the first thing it shows (+2.7 KB).
+// The photo button fetches the code for photos when it is pressed (+0.2 KB).
+// A name from LINE has a row of its own above the message, which says Team for our own people (+0.3 KB).
+const OPEN_ISSUE_BYTES = 59_650;
 
 const root = path.resolve(import.meta.dirname, "..");
 const files = new Map<string, Uint8Array>();
@@ -53,6 +63,8 @@ test("the first load of each screen stays within its budget", async () => {
   const main = firstLoad("src/app/app.tsx", new Set(first));
   const customer = firstLoad("src/app/customer-entry.tsx");
   const staff = firstLoad("src/app/staff-entry.tsx");
+  const issue = firstLoad("src/features/tickets/chat/customer-issue.tsx");
+  const ticket = firstLoad("src/features/tickets/ticket-detail-content.tsx");
   // Thai is the larger of the two.
   const thai = gzipSync(languageFile("th")).length;
   const added = (names: Set<string>) => gzipBytes([...names].filter(name => !main.has(name)));
@@ -61,19 +73,23 @@ test("the first load of each screen stays within its budget", async () => {
     ["sign-in", gzipBytes(main) + thai, SIGN_IN_BYTES],
     ["customer workspace", added(customer), CUSTOMER_WORKSPACE_BYTES],
     ["staff workspace", added(staff), STAFF_WORKSPACE_BYTES],
+    ["open issue", added(new Set([...issue].filter(name => !customer.has(name)))), OPEN_ISSUE_BYTES],
   ] as const) assert.ok(bytes <= budget, `${screen} downloads ${bytes} B gzip, over its ${budget} B budget`);
 
   // Named, because a small slip here hides inside the headroom above.
   const never = (names: Set<string>, screen: string, patterns: RegExp[]) => {
     for (const pattern of patterns) assert.deepEqual(sources(names).filter(source => pattern.test(source)), [], `${screen} loads ${pattern}`);
   };
-  const onOpen = [/ticket-detail-content/, /answer-view/, /ticket-conversation/, /ticket-reply-form/, /node_modules\/image-size\//];
+  const onOpen = [/ticket-detail-content/, /answer-view/, /ticket-conversation/, /ticket-reply-form/, /src\/features\/tickets\/chat\//, /node_modules\/image-size\//];
+  const later = [/ticket-composer\.tsx/];
   // Image sizes are read in the upload worker; opening a Ticket only needs the limit.
-  never(firstLoad("src/features/tickets/ticket-detail-content.tsx"), "Ticket detail", [/node_modules\/image-size\//]);
+  never(ticket, "Ticket detail", [/node_modules\/image-size\//]);
+  // The photos, history and notes of an issue wait until somebody opens its details.
+  never(issue, "open issue", [/node_modules\/image-size\//, /issue-details/, /ticket-detail-content/, /ticket-conversation/, /media-viewer/, /@dnd-kit/]);
   // It runs before everything else, so the words, the router and the shared controls wait for the app.
   never(first, "first script", [/src\/lib\/i18n/, /-copy\.ts$(?<!start-copy\.ts)/, /src\/components\/(?!ui\/spinner-class)/, /src\/features\/.*\.tsx$/, /@tanstack/, /@base-ui/, /tailwind-merge/, /node_modules\/sonner\//]);
   never(main, "sign-in", [/node_modules\/zod\//, /customer-portal/, /staff-workspace/]);
-  never(customer, "customer workspace", [...onOpen, /staff-workspace/, /staff-board/, /project-dialogs/, /staff-asks/, /ticket-assignment/, /@dnd-kit/,
+  never(customer, "customer workspace", [...onOpen, ...later, /list-width-line/, /staff-workspace/, /staff-board/, /project-dialogs/, /staff-asks/, /ticket-assignment/, /@dnd-kit/,
     /staff-copy/, /staff-question-copy/, /routing-copy/, /step-copy/, /explorer-copy/, /line-copy/, /shop-copy/, /shop-view/, /reward-copy/]);
-  never(staff, "staff workspace", [...onOpen, /customer-portal/, /staff-board/, /@dnd-kit/, /line-copy/, /shop-copy/, /store-view/, /shop-page/]);
+  never(staff, "staff workspace", [...onOpen, ...later, /customer-portal/, /staff-board/, /@dnd-kit/, /line-copy/, /shop-copy/, /store-view/, /shop-page/]);
 });

@@ -4,7 +4,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { actorFields, type Actor } from "../authz";
 import { hasLegacyAccess, requireLegacyMedia } from "../pilot_access";
-import { messageEvidenceValidator, messageLinkValidator, storedMediaValidator } from "../schema";
+import { createAnnotationRecord } from "../annotation_state";
+import { annotationCreateInputValidator, messageEvidenceValidator, messageLinkValidator, storedMediaValidator } from "../schema";
 import { expectsPlainAnswer, requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
 import { messageAsk } from "./asks";
 import { recordCustomerAlert } from "./inbox";
@@ -14,6 +15,7 @@ import { notifyStaffReply } from "./staff_inbox";
 import { validateFiles } from "../../shared/media-policy";
 import type { PageTitle } from "../../shared/ticket-pages";
 import { messageEvidenceKey, normalizeMessageEvidence } from "../../shared/ticket-evidence";
+import { MAX_REPLY_LENGTH, MAX_REPLY_PARTS, partRequestId } from "../../shared/reply-text";
 import { normalizeTicketReplyUrl } from "../../shared/ticket-reply-link";
 import { normalizeRequestId } from "../ticket_requests";
 import { acceptMedia, attachIntentAssets, requireAttachedMedia, requireOwnedUploadIntent } from "./media";
@@ -22,11 +24,10 @@ import { readableTicket } from "./operations";
 import { ticketExcerpt } from "./reads";
 import { pageLink, pageVisible } from "./pages";
 import { requireUsableProject } from "./projects";
-import { applyTicketChange } from "./tickets";
+import { applyTicketChange, recordAnnotationEvent } from "./tickets";
 import { latestStaffRequest } from "./turn";
 import { mutationOperation, queryOperation } from "./operation";
 
-export const MAX_BODY = 2000;
 const QUOTE_EXCERPT = 200;
 
 type Message = Doc<"ticketMessages">;
@@ -152,6 +153,29 @@ export const pageMessages = queryOperation({
   },
 });
 
+const PROGRESS_EVENTS = 60;
+const PROGRESS_LINES = 30;
+
+/**
+ * Status changes to show between the messages, newest first. A change that was taken back is not one, and in Waiting
+ * the question itself is the news. It says which side made a change, never who.
+ */
+export const ticketProgress = queryOperation({
+  args: { id: v.id("tickets") },
+  handler: async (ctx, { id }) => {
+    const ticket = await readableTicket(ctx, ctx.actor, id);
+    if (!ticket?.ownerCustomerId) return [];
+    const events = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", id)).order("desc").take(PROGRESS_EVENTS);
+    const undone = new Set(events.flatMap(event => event.action === "status_undone" && event.sourceEventId ? [event.sourceEventId] : []));
+    return events.flatMap(event => {
+      const { before, after, action } = event;
+      if (!before || !after || before.status === after.status || after.status === "waiting" || action === "status_undone" || undone.has(event._id)) return [];
+      // Messages sort by this time too, and rows of one call share it.
+      return [{ id: event._id, at: event._creationTime, status: after.status, by: event.actorRole === "customer" ? "customer" as const : "team" as const }];
+    }).slice(0, PROGRESS_LINES);
+  },
+});
+
 /** The newest thread messages, oldest first, for one-shot staff tool reads. */
 export async function recentMessages(ctx: QueryCtx, ticket: Doc<"tickets">, limit: number) {
   if (!ticket.ownerCustomerId || limit < 1) return { messages: [], hasMore: false };
@@ -190,14 +214,16 @@ export const openReplyRequest = queryOperation({
 });
 
 /** The message this request id already sent on the Ticket: a repeated call is a retry. */
-export async function messageSentBy(ctx: QueryCtx, ticketId: Id<"tickets">, requestId: string) {
-  return await ctx.db.query("ticketMessages").withIndex("by_ticket_request", q =>
-    q.eq("ticketId", ticketId).eq("requestId", normalizeRequestId(requestId))).unique();
-}
+export const messageSentBy = (ctx: QueryCtx, ticketId: Id<"tickets">, requestId: string) => sentAs(ctx, ticketId, normalizeRequestId(requestId));
+
+const sentAs = async (ctx: QueryCtx, ticketId: Id<"tickets">, requestId: string) => await ctx.db.query("ticketMessages")
+  .withIndex("by_ticket_request", q => q.eq("ticketId", ticketId).eq("requestId", requestId)).unique();
 
 export const sendMessage = mutationOperation({
   args: {
     id: v.id("tickets"), body: v.string(), requestId: v.string(),
+    /** The rest of a text too long for one message, in order. The first message keeps the quote, link, files and answer. */
+    more: v.optional(v.array(v.string())),
     expectedVersion: v.optional(v.number()), inReplyTo: v.optional(v.id("ticketMessages")),
     requestReply: v.optional(v.boolean()),
     answeringRequest: v.optional(v.boolean()),
@@ -205,6 +231,8 @@ export const sendMessage = mutationOperation({
     link: v.optional(messageLinkValidator),
     evidence: v.optional(messageEvidenceValidator),
     media: v.optional(v.array(storedMediaValidator)),
+    /** Notes on the sent files. `mediaIndex` counts within `media`. */
+    annotations: v.optional(v.array(annotationCreateInputValidator)),
     uploadIntentId: v.optional(v.id("uploadIntents")),
     uploadIntentSecret: v.optional(v.string()),
   },
@@ -225,11 +253,14 @@ export const sendMessage = mutationOperation({
     const requestReply = actor.role === "staff" ? args.requestReply ?? true : undefined;
     const link = normalizeLink(args.link);
     const evidence = normalizeMessageEvidence(args.evidence);
-    if (body.length > MAX_BODY || (!body && !link && !hasMedia)) throw new Error("INVALID_INPUT");
+    if (body.length > MAX_REPLY_LENGTH || (!body && !link && !hasMedia)) throw new Error("INVALID_INPUT");
+    const more = (args.more ?? []).map(text => text.trim());
+    if (more.length >= MAX_REPLY_PARTS || (more.length && !body) || more.some(text => !text || text.length > MAX_REPLY_LENGTH)) throw new Error("INVALID_INPUT");
     if (evidence) {
       requireLegacyMedia();
       if (!await hasLegacyAccess(ctx)) throw new Error("PILOT_MEDIA_DISABLED");
     }
+    if (args.annotations?.length && !hasMedia) throw new Error("INVALID_INPUT");
     if (hasMedia) {
       requireLegacyMedia();
       if (!media.length) throw new Error("UPLOAD_INCOMPLETE");
@@ -237,6 +268,7 @@ export const sendMessage = mutationOperation({
     }
     const mediaKeys = media.map(item => item.key);
     const requestId = normalizeRequestId(args.requestId);
+    const partId = (index: number) => partRequestId(requestId, index);
 
     const previous = await messageSentBy(ctx, args.id, requestId);
     if (previous) {
@@ -245,6 +277,9 @@ export const sendMessage = mutationOperation({
         || linkKey(previous.link) !== linkKey(link) || messageEvidenceKey(previous.evidence) !== messageEvidenceKey(evidence)
         || !sameKeys(previous.mediaKeys, mediaKeys)
         || previous.answerVersion !== answerVersion || previous.answerRequest !== args.answerRequest || previous.uploadIntentId !== args.uploadIntentId) throw new Error("REQUEST_ID_CONFLICT");
+      // All parts were saved together, so a retry has the same ones and no other.
+      const parts = await Promise.all(Array.from({ length: MAX_REPLY_PARTS - 1 }, (_, index) => sentAs(ctx, args.id, partId(index))));
+      if (parts.some((part, index) => part?.body !== more[index])) throw new Error("REQUEST_ID_CONFLICT");
       if (hasMedia) {
         requireOwnedUploadIntent(await ctx.db.get(args.uploadIntentId!), actor, args.uploadIntentSecret!);
         await requireAttachedMedia(ctx, args.uploadIntentId!, media, ticket._id);
@@ -255,19 +290,25 @@ export const sendMessage = mutationOperation({
     if (ticket.status === "done") throw new Error("TICKET_RESOLVED");
     const replyTarget = args.inReplyTo && await ctx.db.get(args.inReplyTo);
     if (args.inReplyTo && (!replyTarget || replyTarget.ticketId !== ticket._id)) throw new Error("INVALID_INPUT");
+    // The Ticket may change while a customer's photos upload. Refusing them then would mean uploading them again.
+    const lateFiles = actor.role === "customer" && hasMedia;
     const expectsAnswer = actor.role === "customer" && expectsPlainAnswer(ticket);
-    if (Boolean(args.answeringRequest) !== expectsAnswer) throw new Error("VERSION_CONFLICT");
-    if (expectsAnswer) {
+    // Late files may also find a new question. They are no answer to it, so it stays open.
+    const answers = Boolean(args.answeringRequest);
+    if (answers !== expectsAnswer && (answers || !lateFiles)) throw new Error("VERSION_CONFLICT");
+    if (answers) {
       // The answer names the question it is for, apart from any message it quotes.
-      requireCurrentVersion(ticket, args.expectedVersion!);
+      if (!lateFiles) requireCurrentVersion(ticket, args.expectedVersion!);
       const request = ticket.latestReply?.awaitingCustomer ? await latestStaffRequest(ctx, args.id) : null;
       if (args.answerRequest === undefined || args.answerRequest !== (request?._id ?? null)
         || (ticket.latestReply?.awaitingCustomer && !request)) throw new Error("VERSION_CONFLICT");
     }
+    let priced = false;
     if (link?.kind === "page") {
       if (!await hasLegacyAccess(ctx)) throw new Error("PAGE_UNAVAILABLE");
       const page = await ctx.db.get(link.pageId);
       if (!page || page.ticketId !== ticket._id || page.audience || page.state !== "published") throw new Error("PAGE_UNAVAILABLE");
+      priced = page.priced === true;
     }
     if (evidence?.kind === "media") {
       if (!ticket.media.some(item => item.key === evidence.mediaKey)) throw new Error("MEDIA_UNAVAILABLE");
@@ -276,7 +317,7 @@ export const sendMessage = mutationOperation({
       if (!note || !ticket.media[note.mediaIndex]) throw new Error("COMMENT_NOT_FOUND");
     }
     // Ticket state changes keep the optimistic version guard; plain thread posts do not.
-    if (requestReply || hasMedia) {
+    if (requestReply || (hasMedia && !lateFiles)) {
       if (args.expectedVersion === undefined) throw new Error("VERSION_CONFLICT");
       requireCurrentVersion(ticket, args.expectedVersion);
     }
@@ -293,22 +334,33 @@ export const sendMessage = mutationOperation({
       doc = (await ctx.db.get(doc._id))!;
     }
     if (intent && allMedia) {
-      await applyTicketChange(ctx, {
-        doc, expectedVersion: doc.version, changes: { media: allMedia }, action: "media_attached", author, now: Date.now(),
+      const now = Date.now(), before = doc.media.length;
+      const label = doc.annotations.reduce((most, note) => Math.max(most, note.label), 0);
+      const notes = (args.annotations ?? []).map((note, index) => {
+        const record = createAnnotationRecord(allMedia.slice(before), note, label + index + 1, crypto.randomUUID(), now);
+        return { ...record, mediaIndex: before + record.mediaIndex };
+      });
+      const { eventId } = await applyTicketChange(ctx, {
+        doc, expectedVersion: doc.version, changes: { media: allMedia, ...(notes.length ? { annotations: [...doc.annotations, ...notes] } : {}) }, action: "media_attached", author, now,
+      });
+      for (const note of notes) await recordAnnotationEvent(ctx, {
+        ticketEventId: eventId, ticketId: doc._id, annotationId: note.id, action: "created", after: note, createdAt: now, ...author,
       });
       await attachIntentAssets(ctx, intent, doc._id);
     }
     const answeredCustomerRequest = ticket.status === "waiting" && !requestReply
       && (ticket.latestReply?.answeredCustomerRequest === true
-        || expectsAnswer);
+        || answers);
     // Thread activity has its own timestamp and leaves the Ticket version alone.
+    const photos = more.length ? 0 : allMedia?.slice(ticket.media.length).filter(file => file.type.startsWith("image/")).length;
     const latestReply = {
       role: actor.role,
       at: Date.now(),
-      excerpt: ticketExcerpt(body),
-      ...(link ? { hasLink: true } : {}),
+      excerpt: ticketExcerpt(more.at(-1) ?? body),
+      ...(photos ? { photos } : {}),
+      ...(link && !more.length ? { hasLink: true } : {}),
       ...(answeredCustomerRequest ? { answeredCustomerRequest: true } : {}),
-      awaitingCustomer: actor.role === "staff" && (requestReply === true || (ticket.status === "waiting" && ticket.latestReply?.awaitingCustomer === true)),
+      awaitingCustomer: requestReply === true || (ticket.status === "waiting" && ticket.latestReply?.awaitingCustomer === true && !answers),
     };
     await ctx.db.patch(ticket._id, {
       ...(intent ? { replyMediaKeys: [...(ticket.replyMediaKeys ?? []), ...mediaKeys] } : {}),
@@ -321,11 +373,19 @@ export const sendMessage = mutationOperation({
       ...(requestReply === undefined ? {} : { requestReply }),
       ...(answerVersion === undefined ? {} : { answerVersion }),
       ...(args.answerRequest === undefined ? {} : { answerRequest: args.answerRequest }),
+      ...(expectsAnswer && !answers ? { late: true as const } : {}),
       ...(link ? { link } : {}),
       ...(evidence ? { evidence } : {}),
       ...(intent ? { mediaKeys, uploadIntentId: intent._id } : {}),
     });
-    if (actor.role === "staff") await recordCustomerAlert(ctx, doc, { kind: "reply", messageId });
+    const ids = [messageId];
+    for (const [index, text] of more.entries()) ids.push(await ctx.db.insert("ticketMessages", {
+      ticketId: args.id, role: actor.role, authorSessionId: ctx.session._id, customerId: actor.customerId, staffId: actor.staffId,
+      body: text, requestId: partId(index), ...(actor.role === "staff" ? { requestReply: false } : {}),
+    }));
+    // Each alert takes the place of the one before, so one stays. LINE needs every part, except of words that go with a
+    // price: the first says that there is one, and the rest is read in the app only.
+    if (actor.role === "staff") for (const id of priced ? ids.slice(0, 1) : ids) await recordCustomerAlert(ctx, doc, { kind: "reply", messageId: id });
     else await notifyStaffReply(ctx, doc, "reply");
     return messageId;
   },
@@ -364,7 +424,7 @@ export async function postLineTeamMessage(ctx: MutationCtx, ticketId: Id<"ticket
   { body, requestId, authorSessionId }: { body: string; requestId: string; authorSessionId: Id<"sessionAdmissions"> }) {
   const ticket = await ctx.db.get(ticketId), text = body.trim();
   if (!ticket?.ownerCustomerId || ticket.lifecycle !== "active") throw new Error("TICKET_UNAVAILABLE");
-  if (!text || text.length > MAX_BODY) throw new Error("INVALID_INPUT");
+  if (!text || text.length > MAX_REPLY_LENGTH) throw new Error("INVALID_INPUT");
   const previous = await messageSentBy(ctx, ticketId, requestId);
   if (previous) return previous._id;
   if (ticket.status === "done") throw new Error("TICKET_RESOLVED");

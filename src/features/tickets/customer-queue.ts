@@ -4,17 +4,6 @@ import { answerState, type AnswerGiven } from "@/features/questions/answers-give
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { customerTicketState } from "../../../shared/ticket-state";
 
-export type CustomerQueueGroup = "active" | "waiting" | "done";
-
-export function customerQueuePageArgs(
-  projectId: Id<"projects"> | undefined,
-  group: CustomerQueueGroup,
-  enabled = true,
-) {
-  if (!projectId || !enabled) return "skip" as const;
-  return { projectId, lifecycle: "active" as const, customerGroup: group };
-}
-
 type OpenAsk = NonNullable<TicketSummary["openAsks"]>[number];
 
 /** Nearest needed-by day first, then the one that has waited longest. */
@@ -53,6 +42,35 @@ export function withAnswers(rows: TicketSummary[], given: readonly AnswerGiven[]
       && answerState(answer, live) !== "over") shown.set(answer.ticketId, answer.row);
   }
   return [...shown.values()];
+}
+
+/** What an issue in Your turn asks for. */
+export type Turn = { kind: "questions" | "yesno" | "reply" | "fixed"; ask?: OpenAsk; /** Questions behind this one. */ others: number };
+export function turnOf(row: TicketSummary): Turn {
+  const [ask, ...others] = openAsksInOrder(row.openAsks);
+  return { kind: ask?.kind ?? (row.status === "done" ? "fixed" : "reply"), ask, others: others.length };
+}
+
+/** The bold line. In Your turn it is what the team asked, so the row says what to do. */
+export function firstLine(row: TicketSummary, turn?: Pick<Turn, "kind" | "ask">) {
+  if (turn?.ask) return turn.ask.title;
+  return (turn?.kind === "reply" && row.latestReply?.role === "staff" && row.latestReply.excerpt) || row.title;
+}
+
+/** The line under the bold one: who spoke last and what they said, or what a question is about. Never the bold words again. */
+export type SecondLine = { kind: "topic" } | { kind: "fixed" } | { kind: "update" }
+  | { kind: "said"; by: "you" | "team"; text: string; fromAnswers?: true; hasLink?: boolean; photos: number };
+export function secondLine(row: TicketSummary, turn?: Pick<Turn, "kind" | "ask">): SecondLine | undefined {
+  if (turn?.kind === "fixed") return { kind: "fixed" };
+  if (turn && firstLine(row, turn) !== row.title) return { kind: "topic" };
+  const reply = row.latestReply;
+  if (turn?.kind === "reply" && reply?.role !== "staff") return { kind: "update" };
+  if (reply) return { kind: "said", by: reply.role === "staff" ? "team" : "you", text: reply.excerpt, fromAnswers: reply.fromAnswers, hasLink: reply.hasLink, photos: reply.photos ?? 0 };
+  // The topic is often made of the first words, so the line goes on after them.
+  const said = (row.excerpt ?? "").trim(), topic = row.title.trim().replace(/…$/, "");
+  const text = topic && said.startsWith(topic) ? said.slice(topic.length).trim() : said;
+  if (!text && (said || !row.mediaCount)) return undefined;
+  return { kind: "said", by: row.openedByStaff ? "team" : "you", text, photos: row.photoCount ?? 0 };
 }
 
 /** The next open ask in the Project once one has been answered. */

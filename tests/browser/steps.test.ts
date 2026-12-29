@@ -276,7 +276,7 @@ test("one tap asks the customer, and their answer comes back to the step", async
 
     await customer.page.goto(`${baseURL}/customer?project=POS&ticket=${id}`);
     const answers = customer.page.locator("[data-answer-view]");
-    await customer.page.getByText("Is tax inside the price?").first().click();
+    await customer.page.locator("#customer-ticket-detail").getByText("Is tax inside the price?").first().click();
     await answers.locator("label[data-slot=choice]").filter({ hasText: "On top" }).click();
     await answers.getByRole("button", { name: questionCopy.en.send, exact: true }).click();
     await answers.getByText(questionCopy.en.sent, { exact: true }).waitFor();

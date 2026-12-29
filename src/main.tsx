@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useState, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { BackendProvider } from "./app/convex-provider";
 import { preloadFiles } from "./app/first-files";
+import { applyLook } from "./app/look";
 import { PendingScreen } from "./app/pending-screen";
 import { startCopy } from "./app/start-copy";
 import { isCustomerPath, isPhone, preloadPlan } from "./app/workspace-plan";
@@ -23,7 +24,7 @@ const app = Promise.all([import("./app/app"), fetchText(language)]).then(([modul
 
 const copy = startCopy[language];
 document.documentElement.lang = language;
-document.documentElement.classList.toggle("dark", !isCustomerPath(pathname));
+applyLook(isCustomerPath(pathname));
 
 /** The app reports its own errors. This one is for files that never arrive, for example during a deployment. */
 function StartFailure() {

@@ -1,7 +1,7 @@
 // Records and checks the 10 audited user flows (docs/ux/flow-audit.md). Run: pnpm ux:audit
 // Start pnpm dev; seed this checkout first.
 // AUDIT_CASES=F1,F3 or F1-phone-th,F3-desktop-en selects cases. AUDIT_OUTPUT
-// can point at a new round directory. AUDIT_TIMEOUT_MS is how long a step may take.
+// can point at a new round directory. AUDIT_TIMEOUT_MS is how long a step may take. AUDIT_LOOK=dark is a dark phone.
 // This runner writes only loopback fixtures.
 import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -130,6 +130,7 @@ async function record(flow, device, language, run, attempt) {
   const viewport = phone ? { width: 390, height: 844 } : { width: 1440, height: 900 };
   const role = Number(flow.slice(1)) < 4 ? "customer" : "staff";
   const context = await browser.newContext({
+    colorScheme: process.env.AUDIT_LOOK === "dark" ? "dark" : "light",
     viewport, hasTouch: phone, isMobile: phone, deviceScaleFactor: 1,
     locale: language === "th" ? "th-TH" : "en-US",
     recordVideo: { dir: folder, size: viewport },
@@ -165,9 +166,11 @@ async function record(flow, device, language, run, attempt) {
   const b = (name, opts = {}) => page.getByRole("button", { name: t(name, opts), exact: true }).first();
   const byRef = reference => page.locator("button[data-ticket-id]").filter({
     has: page.getByText(reference, { exact: true }),
-  }).or(page.getByRole("button", { name: new RegExp(t("viewTicket", { ticket: reference }) + "[,: ·]", "i") })).first();
+  }).or(page.getByRole("button", { name: new RegExp(t("viewTicket", { ticket: reference }) + "[,: ·]|, " + reference + "$", "i") })).first();
   const projectPicker = () => page.getByRole("button", { name: new RegExp("^" + t("chooseProject") + ":") });
   const detailBack = () => b(flow === "F5" && page === entryPage ? "closeDialog" : "detailBack");
+  /** On a computer a customer's list stays beside the chat, so there is nothing to go back from. */
+  const customerList = async () => { if (phone) await hit(detailBack()); };
   const dialog = () => page.getByRole("dialog").last();
   const obs = { flow, device, language, viewport, attempt, activations: 0, steps: [], notes: {}, errors: [] };
   usePage(entryPage);
@@ -246,7 +249,7 @@ async function record(flow, device, language, run, attempt) {
     started = performance.now();
     await shot("start", "Signed-in starting view. Account setup is outside the audited flows.");
     const finish = () => { obs.primary = { activations: obs.activations, milliseconds: elapsed() }; };
-    await run({ page, context, videos, usePage, phone, language, t, b, byRef, dialog, fixture, obs, shot, hit, field, keypress, drag, injectFile, scrollTo, inspectFocus, finish, key, projectPicker, detailBack });
+    await run({ page, context, videos, usePage, phone, language, t, b, byRef, dialog, fixture, obs, shot, hit, field, keypress, drag, injectFile, scrollTo, inspectFocus, finish, key, projectPicker, detailBack, customerList });
     if (!obs.primary) finish();
   } catch (error) {
     obs.failure = String(error.message).slice(0, 1700);
@@ -299,33 +302,33 @@ const stepWords = {
 };
 
 const flows = {
-  async F1({ page, language, t, b, hit, field, shot, dialog, obs, finish, inspectFocus, key }) {
+  async F1({ page, language, phone, t, b, hit, field, shot, dialog, obs, finish, key, customerList }) {
     const title = language === "th" ? (key.includes("-phone-") ? "เครื่องพิมพ์ใบเสร็จหน้าเคาน์เตอร์ไม่ทำงาน " : "เครื่องพิมพ์ใบเสร็จในร้านไม่ทำงาน ") + short : "Receipt printer unavailable " + key + " " + short;
     await hit(b("newTicket"));
-    await shot("details-open", "The composer opens with Project and the Topic field focused.");
-    await field(page.locator("#customer-ticket-title"), title);
-    await field(page.locator("#customer-ticket-description"), language === "th"
+    await shot("details-open", "The form opens with one question, ready to type.");
+    await field(page.locator("#customer-ticket-description"), `${title}\n${language === "th"
       ? "ใบเสร็จไม่พิมพ์หลังจากปิดเครื่องและเปิดใหม่ในช่วงเช้า"
-      : "No receipt prints after restarting the counter this morning.");
-    await shot("details-entered", "Topic and description entered. Record the continuation controls.");
+      : "No receipt prints after restarting the counter this morning."}`);
+    await shot("details-entered", "The first line becomes the topic. Record the continuation controls.");
     await hit(b("submitTicket"));
     await dialog().waitFor({ state: "hidden" });
     await page.getByRole("heading", { name: title, exact: true }).waitFor();
-    const reference = (await page.locator("#customer-ticket-detail nav").innerText()).match(/POS-\d+/)[0];
+    const reference = ref(await searchTitle(customer.token, title));
     finish();
-    await shot("confirmation", "The created Ticket opens at once, and a notice says that it was sent.");
+    await shot("confirmation", "The created Ticket opens at once as a chat, and one line says that it was sent.");
     obs.notes = { reference, decisionActivations: 2 };
-    await hit(b("detailBack"));
-    await page.locator("#customer-ticket-detail").waitFor({ state: "hidden" });
-    await shot("return-to-list", "Back to the list, with focus on the new line.");
-    obs.notes.focusAfterClose = (await scan(page)).focus;
+    await customerList();
+    if (phone) await page.locator("#customer-ticket-detail").waitFor({ state: "hidden" });
+    await page.locator("button[data-ticket-id]").filter({ hasText: title }).first().waitFor();
+    await shot("the-list", phone ? "Back to the list, with focus on the new line." : "The new line stands in the list beside its chat.");
+    if (phone) obs.notes.focusAfterClose = (await scan(page)).focus;
   },
 
   async F2({ page, t, b, hit, field, shot, dialog, obs, finish, drag, injectFile, key, inspectFocus, keypress }) {
     const title = "Terminal photo evidence " + key + " " + short;
     await hit(b("newTicket"));
     await shot("details-open");
-    await field(page.locator("#customer-ticket-title"), title);
+    await field(page.locator("#customer-ticket-description"), title);
     await b("chooseFiles").waitFor();
     await b("chooseFiles").scrollIntoViewIfNeeded();
     await shot("limits-before-selection", "Limits and choose, paste and drop instructions appear on the media step.");
@@ -338,18 +341,17 @@ const flows = {
     await shot("file-pasted", "A synthetic clipboard File event exercises the actual paste handler.");
     await injectFile("extra.png", "drop", dialog().locator('[data-slot="media-upload-dropzone"]'));
     await shot("file-dropped", "A synthetic file drop exercises the actual drop handler.");
-    const sortable = page.locator('[data-slot="sortable"] [data-slot="sortable-item"]');
+    const sortable = page.locator('[data-slot="photo-tray"] [data-attachment-row]');
     const order = () => sortable.getByRole("button", { name: /Open .* to add a note/ }).evaluateAll(items => items.map(item => item.getAttribute("aria-label")));
     await b("openMedia", { name: "extra.png" }).waitFor();
     const before = await order();
-    await hit(b("reorderFile", { name: "counter.png" }));
-    await hit(page.getByRole("button", { name: /Make cover/ }).last());
-    await shot("reordered", "The position chooser moves the second file to the cover position.");
+    await b("openMedia", { name: "counter.png" }).press("Alt+ArrowLeft");
+    await shot("reordered", "Alt with an arrow key moves the second file to the first place.");
     const after = await order();
     obs.notes.reordered = before[0] !== after[0];
     assert.ok(obs.notes.reordered);
     obs.notes.fileOrder = after;
-    const grip = sortable.first().locator('[data-slot="sortable-item-handle"]');
+    const grip = sortable.first().locator("[data-photo]");
     obs.notes.mediaGrip = await grip.evaluate(element => ({ tabIndex: element.tabIndex, role: element.getAttribute("role"), label: element.getAttribute("aria-label"), width: Math.round(element.getBoundingClientRect().width) }));
     await inspectFocus("reorder-keyboard-focus", grip);
     await hit(b("removeFile", { name: "extra.png" }));
@@ -388,7 +390,7 @@ const flows = {
     obs.notes.persistedNotes = persisted.annotations.map(item => item.text);
   },
 
-  async F3({ page, t, b, byRef, hit, field, shot, fixture, obs, finish, scrollTo, inspectFocus, detailBack }) {
+  async F3({ page, t, b, byRef, hit, field, shot, fixture, obs, finish, scrollTo, inspectFocus, customerList }) {
     // Every state is on the home list; an older one is one search away.
     const search = page.getByLabel(t("customerQueueSearch"), { exact: true });
     for (const [item, label] of [[fixture.active, "working"], [fixture.resolved, "fixed"]]) {
@@ -402,29 +404,34 @@ const flows = {
     await shot("your-turn");
     await hit(byRef(reference));
     await page.getByRole("heading", { name: fixture.waiting.title, exact: true }).waitFor();
-    await shot("detail-top");
-    const media = page.locator("summary").filter({ hasText: t("detailMedia", { count: 1 }) }).last();
-    if (!await media.evaluate(summary => summary.parentElement.open)) await hit(media);
-    const fileNote = page.getByText("This message appears after tapping Pay.", { exact: true }).last();
-    if (!(await fileNote.isVisible())) {
-      const notes = page.getByRole("button", { name: new RegExp("^" + t("commentsOnMedia")) }).last();
-      if (await notes.count() && await notes.getAttribute("aria-expanded") === "false") await hit(notes);
-    }
-    await scrollTo(fileNote);
+    await shot("chat");
+    // The photo stands in the chat and opens over it, with the note below.
+    const tile = page.locator('[data-slot="pictures"] button').first();
+    await scrollTo(tile);
+    await hit(tile);
+    await page.getByRole("dialog").getByText("This message appears after tapping Pay.", { exact: true }).waitFor();
     await shot("description-and-file-note");
-    const history = b("detailHistory");
-    await hit(history);
-    await scrollTo(page.locator(`[id="${await history.getAttribute("aria-controls")}"] li`).last());
-    await shot("expanded-history");
+    await hit(page.getByRole("dialog").getByRole("button", { name: t("closeDialog"), exact: true }));
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    // The chat itself says where the issue stands and what happened. The whole history is two presses further, in Details.
     finish();
-    await hit(detailBack());
+    await hit(page.locator("[data-issue-details]"));
+    await page.locator('[data-slot="chat-layer"]').waitFor();
+    await shot("details");
+    const history = page.locator('[data-slot="chat-layer"] summary').filter({ hasText: t("detailHistory") });
+    await hit(history);
+    await scrollTo(history.locator("xpath=..").locator("li").last());
+    await shot("expanded-history");
+    obs.notes.historyActivations = obs.activations;
+    await hit(page.locator('[data-slot="chat-layer"] button').first());
+    await customerList();
     await byRef(reference).waitFor();
     await shot("close-focus-return");
-    obs.notes = { reference, focusAfterClose: (await scan(page)).focus };
+    obs.notes = { ...obs.notes, reference, focusAfterClose: (await scan(page)).focus };
     await inspectFocus("keyboard-focus", byRef(reference));
   },
 
-  async F4({ page, context, videos, usePage, t, b, byRef, fixture, hit, field, shot, obs, finish, scrollTo, detailBack }) {
+  async F4({ page, context, videos, usePage, t, b, byRef, fixture, hit, field, shot, obs, finish, scrollTo, customerList }) {
     const reference = ref(fixture.ticket);
     const question = "What error code appears on the payment terminal after you tap Pay?";
     const reply = "The terminal shows E104 after I tap Pay. Restarting it did not help.";
@@ -472,9 +479,9 @@ const flows = {
     assert.ok(persisted.latestReply?.answeredCustomerRequest);
     obs.notes = { reference, staffActivations, customerActivations, finalStatus: persisted.status };
     usePage(customerPage);
-    await hit(detailBack());
+    await customerList();
     // Out of "Your turn", and the row begins with the customer's own words.
-    await customerPage.locator("[data-ticket-row]").filter({ hasText: reference }).getByText(t("feedLatestReply", { name: t("threadYou"), reply }), { exact: true }).waitFor();
+    await customerPage.locator(`[data-ticket-row="${fixture.ticket._id}"]`).getByText(t("feedLatestReply", { name: t("threadYou"), reply }), { exact: true }).waitFor();
     await shot("answered-ticket-status");
     const fallback = byRef(ref(fixture.noQuestion));
     await fallback.waitFor();
