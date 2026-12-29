@@ -745,6 +745,8 @@ test("customer: photos stand in blocks that keep their height while they load, a
     const tiles = await blocks(page).nth(3).getByRole("button").evaluateAll(all => all.map(button => button.getAttribute("aria-label")));
     assert.deepEqual(tiles, [names.file(true, 1, 5), names.file(false, 2, 5), names.file(false, 3, 5), `${names.file(false, 4, 5)}, ${names.more(1)}`]);
     assert.deepEqual(await blocks(page).first().getByRole("button").evaluateAll(all => all.map(button => button.getAttribute("aria-label"))), [names.file(false, 1, 1)]);
+    // A day name that fades out after scrolling is too pale to scan halfway.
+    await page.waitForFunction(() => !document.querySelector("[data-scrolling]") && [...document.querySelectorAll('[data-slot="chat-day"]')].every(day => ["0", "1"].includes(getComputedStyle(day).opacity)));
     await expectAccessible(page, "photos in the chat");
     assert.deepEqual(errors, []);
   } finally { release(); await context.close(); }
