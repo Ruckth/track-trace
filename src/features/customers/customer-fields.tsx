@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import { TOLD_VIA } from "../../../shared/customers";
 import { useCustomers } from "./adapters/customers";
 import { CustomerPicker } from "./customer-picker";
 import { useCustomersCopy } from "./customers-copy";
 import { aboutOf, changeAbout, onAbout, type TicketAbout } from "./ticket-about";
 
-const WAYS = ["phone", "visit", "chat"] as const;
 
 /** Who a new Ticket is for, and how they told us. Both can stay empty. */
 export function CustomerFields({ draft, projectId, disabled, restricted }: { draft: object; projectId: Id<"projects">; disabled: boolean; restricted: boolean }) {
@@ -20,7 +20,7 @@ export function CustomerFields({ draft, projectId, disabled, restricted }: { dra
       <div role="group" aria-label={copy.told} className="grid content-start gap-1">
         <span aria-hidden className="text-control font-medium">{copy.told}</span>
         <div className="flex min-h-control items-center gap-1.5">
-          {WAYS.map(way => <Button key={way} type="button" size="sm" variant={toldVia === way ? "default" : "outline"} aria-pressed={toldVia === way} disabled={disabled}
+          {TOLD_VIA.map(way => <Button key={way} type="button" size="sm" variant={toldVia === way ? "default" : "outline"} aria-pressed={toldVia === way} disabled={disabled}
             onClick={() => change({ toldVia: toldVia === way ? undefined : way })}>{copy.via[way]}</Button>)}
         </div>
       </div>

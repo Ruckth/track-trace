@@ -11,6 +11,7 @@ import { formatTicketNumber, normalizeProjectKey, parseTicketReference } from ".
 import { isTicketSearchWithinLimits } from "../../shared/ticket-contracts";
 import { normalizeTagName } from "../../shared/tag-rules";
 import { errorCode } from "../../shared/errors";
+import type { LiveActor } from "../authz";
 import { projectInDeployment } from "../pilot_access";
 import { ticketStatus } from "../schema";
 import { closingValidator } from "../closing_schema";
@@ -23,10 +24,14 @@ import { messageSentBy, recentMessages, sendMessage } from "./conversation";
 import { fullAddress } from "./media_files";
 import { mutationOperation, queryOperation } from "./operation";
 import { keyNameReader } from "./key_audit";
+import { customerReader } from "./businesses";
+import { namedCustomer, withOnlyPerson } from "./named_customer";
+import { setTicketCustomer } from "./ticket_customer";
 import { archiveTicket, changeStatus, createTextTicket, editTicket, restoreTicket, updateUrgencyScore } from "./operations";
 import { listTicketPages } from "./pages";
 import { updatePlannedFor } from "./planned";
 import { activeProjects } from "./projects";
+import { readOnce } from "./read_once";
 import { isoDay, readIsoDay } from "../../shared/planned-day";
 import { OPEN_STATUSES, projectTotals, ticketDetail, ticketTagResolver } from "./reads";
 import { requireRoutingStaff, routingStaffDirectory, routingStaffReader } from "./routing_identity";
@@ -35,6 +40,7 @@ import { assign } from "./ticket_assignment";
 
 type Ticket = Doc<"tickets">;
 type Reader = QueryCtx | MutationCtx;
+type ListCtx = QueryCtx & { actor: LiveActor };
 /** A Ticket key sees one Project; everything else answers as if it did not exist. */
 type Scoped = { onlyProjectId?: Id<"projects"> };
 
@@ -54,15 +60,17 @@ function refused(code: string, detail: string, ref?: string) {
 
 const byKey = (a: { key: string }, b: { key: string }) => a.key.localeCompare(b.key);
 
-function rowReader(ctx: Reader) {
+function rowReader(ctx: Reader & { actor: LiveActor }) {
   const tagsOf = ticketTagResolver(ctx);
   const staffById = routingStaffReader(ctx);
+  const customerOf = customerReader(ctx, true);
   return async (row: Ticket) => {
-    const [tags, assignee] = await Promise.all([tagsOf(row), row.assigneeStaffId ? staffById(row.assigneeStaffId) : undefined]);
+    const [tags, assignee, { customer }] = await Promise.all([tagsOf(row), row.assigneeStaffId ? staffById(row.assigneeStaffId) : undefined, customerOf(row)]);
     return {
       id: row._id, ref: formatTicketNumber(row.ticketNumber, row.projectKey), title: row.title, status: row.status, version: row.version,
       createdAt: row.createdAt, updatedAt: row.updatedAt,
       ...(assignee ? { assignee: assignee.name } : {}),
+      ...(customer ? { customer: customer.name } : {}),
       ...(row.urgencyScore === undefined ? {} : { urgency: row.urgencyScore }),
       ...(row.plannedFor === undefined ? {} : { ready: isoDay(row.plannedFor) }),
       ...(tags.length ? { tags: tags.map(tag => tag.name) } : {}),
@@ -130,6 +138,8 @@ type Found = {
   hasMore: boolean;
   /** Next page of a list; text search has none. */
   after?: string;
+  /** The name of the customer the list was asked for. */
+  customer?: string;
   /** Text search only: how well the returned Tickets match. */
   search?: { matchedWords: number; words: number; weakerHidden: boolean };
 };
@@ -172,11 +182,12 @@ type Scope = {
   statuses: Ticket["status"][];
   /** Null for anyone; an undefined id for nobody. */
   assigned: { id: string | undefined } | null;
+  businessId?: Id<"businesses">;
   limit: number;
 };
 
 /** Ranked text search: the Tickets that contain the most of the words. */
-async function searchTickets(ctx: QueryCtx, text: string, { projects, lifecycle, statuses, assigned, limit }: Scope): Promise<Found> {
+async function searchTickets(ctx: ListCtx, text: string, { projects, lifecycle, statuses, assigned, businessId, limit }: Scope): Promise<Found> {
   if (!isTicketSearchWithinLimits(text)) throw refused("INVALID_SEARCH", "Search with at most 16 words and 200 characters.");
   if (!/[\p{L}\p{N}]/u.test(text)) throw refused("INVALID_SEARCH", "Search needs at least one letter or digit.");
   // One search per query: with several, a cached empty answer stays empty
@@ -198,7 +209,7 @@ async function searchTickets(ctx: QueryCtx, text: string, { projects, lifecycle,
   let scanned = 0;
   for await (const row of ranked) {
     scanned++;
-    if (visible.has(row.projectId) && (!statuses.length || statuses.includes(row.status))) {
+    if (visible.has(row.projectId) && (businessId === undefined || row.businessId === businessId) && (!statuses.length || statuses.includes(row.status))) {
       const source = row.searchText.toLowerCase();
       const contained = words.filter(word => source.includes(word)).length;
       matches.push({ row, contained });
@@ -216,10 +227,16 @@ async function searchTickets(ctx: QueryCtx, text: string, { projects, lifecycle,
 }
 
 /** Newest first across Projects, one page at a time. */
-async function listTickets(ctx: QueryCtx, after: string | undefined, { projects, lifecycle, statuses, assigned, limit }: Scope): Promise<Found> {
+async function listTickets(ctx: ListCtx, after: string | undefined, { projects, lifecycle, statuses, assigned, businessId, limit }: Scope): Promise<Found> {
   const bounds = parseCursor(after);
   const lane = (projectId: Id<"projects">, status: Ticket["status"] | undefined, before: number) => {
     const tickets = ctx.db.query("tickets");
+    if (businessId !== undefined) {
+      const theirs = status ? tickets.withIndex("by_business_project_lane", q => q.eq("businessId", businessId).eq("projectId", projectId).eq("lifecycle", lifecycle)
+        .eq("status", status).lt("ticketNumber", before)) : tickets.withIndex("by_business_project", q => q.eq("businessId", businessId).eq("projectId", projectId)
+        .eq("lifecycle", lifecycle).lt("ticketNumber", before));
+      return (assigned ? theirs.filter(q => q.eq(q.field("assigneeStaffId"), assigned.id)) : theirs).order("desc");
+    }
     if (assigned && status) return tickets.withIndex("by_project_assignee_lane", q => q.eq("projectId", projectId).eq("lifecycle", lifecycle)
       .eq("assigneeStaffId", assigned.id).eq("status", status).lt("ticketNumber", before)).order("desc");
     if (assigned) return tickets.withIndex("by_project_assignee", q => q.eq("projectId", projectId).eq("lifecycle", lifecycle)
@@ -253,6 +270,8 @@ export const find = queryOperation({
     projectKeys: v.optional(v.array(v.string())),
     statuses: v.optional(v.array(ticketStatus)),
     assignee: v.optional(v.string()),
+    /** The whole name or the id of a customer, or of one of its people. */
+    customer: v.optional(v.string()),
     archived: v.optional(v.boolean()),
     limit: v.optional(v.number()),
     after: v.optional(v.string()),
@@ -266,14 +285,15 @@ export const find = queryOperation({
     wanted?.forEach(key => requireVisibleProject(active, key));
     const projects = wanted ? active.filter(project => wanted.includes(project.key)) : active;
     if (!projects.length) return { tickets: [], hasMore: false };
+    const customer = args.customer === undefined ? undefined : await namedCustomer(ctx, projects, args.customer);
     const scope: Scope = {
-      projects, limit, lifecycle: args.archived ? "archived" : "active", statuses: [...new Set(args.statuses)],
+      projects, limit, businessId: customer?.businessId, lifecycle: args.archived ? "archived" : "active", statuses: [...new Set(args.statuses)],
       assigned: args.assignee === undefined ? null : { id: await assigneeId(ctx, args.assignee) },
     };
-    const text = args.text?.trim();
-    if (!text) return await listTickets(ctx, args.after, scope);
+    const text = args.text?.trim(), named = customer ? { customer: customer.name } : {};
+    if (!text) return { ...await listTickets(ctx, args.after, scope), ...named };
     if (args.after !== undefined) throw refused("INVALID_CURSOR", "Text search is ranked and has no next page; narrow the search instead.");
-    return await searchTickets(ctx, text, scope);
+    return { ...await searchTickets(ctx, text, scope), ...named };
   },
 });
 
@@ -306,11 +326,13 @@ export const read = queryOperation({
         currentClosing(ctx, doc), groupLanguage(ctx, doc),
       ]);
       // The shared projection applies the deployment's media policy.
-      const { description, media, annotations, hasCustomerOwner, origin } = await ticketDetail(ctx, doc, []);
+      const { description, media, annotations, hasCustomerOwner, origin, customer, toldVia } = await ticketDetail(ctx, doc, []);
       return {
         ...row, missing: false as const, description, origin, canReply: hasCustomerOwner && doc.lifecycle === "active",
         // Always answered, never left out: a caller must be able to tell "no" from a server that cannot say.
         restricted: doc.routingClassification?.restricted === true,
+        // Its own person. Without one, everybody of the customer hears about it.
+        ...(customer?.person ? { person: customer.person } : {}), ...(toldVia ? { toldVia } : {}),
         messages: thread.messages, moreMessages: thread.hasMore,
         ...(closing ? { closing } : {}),
         ...(doc.cameBack ? { again: doc.cameBack } : {}),
@@ -363,6 +385,8 @@ const changeArgs = {
   addTags: v.optional(v.array(v.string())),
   removeTags: v.optional(v.array(v.string())),
   assignee: v.optional(v.string()),
+  /** The whole name or the id of a customer of the Ticket's Project, or of one of its people; null for none. It decides who may read the Ticket. */
+  customer: v.optional(v.union(v.string(), v.null())),
   archived: v.optional(v.boolean()),
   /** Sent to the customer. `ask` waits for their answer. */
   reply: v.optional(v.object({ body: v.string(), ask: v.optional(v.boolean()), link: v.optional(v.string()), requestId: v.string() })),
@@ -416,6 +440,10 @@ export const change = mutationOperation({
       args.assignee === undefined ? undefined : assigneeId(ctx, args.assignee),
     ]);
     const toRow = rowReader(ctx);
+    const customerIn = readOnce(async (projectId: Id<"projects">) => {
+      const project = (await ctx.db.get(projectId))!, named = await namedCustomer(ctx, [project], args.customer!);
+      return { named, chosen: await withOnlyPerson(ctx, projectId, named) };
+    });
     const changed = [];
     for (const ref of refs) {
       try {
@@ -452,10 +480,18 @@ export const change = mutationOperation({
         const saved = await currentClosing(ctx, found);
         if (!saved || !sameClosing(saved, closing)) throw refused("TICKET_RESOLVED", "It is resolved already, and the lines go with the change that resolves it. Reopen it first.", ref);
       }
+      const setCustomer = async () => {
+        const doc = await current(), who = args.customer === null ? null : await customerIn(doc.projectId);
+        // Already theirs: naming the customer again does not take the Ticket away from its own person.
+        if (who && !who.named.personId && doc.businessId === who.named.businessId) return;
+        await setTicketCustomer.handler(ctx, { id, customer: who && who.chosen, expectedVersion: doc.version });
+      };
       const setStatus = async () => {
         if (args.status !== undefined) await changeStatus(ctx, { id, status: args.status, expectedVersion: (await current()).version, closing }, "agent");
       };
       if (args.archived === false && found.lifecycle === "archived") await restoreTicket.handler(ctx, { id, expectedVersion: found.version });
+      // Before anything that is told to the customer: it goes to the new one.
+      if (args.customer !== undefined) await setCustomer();
       // A resolved Ticket accepts no replies, so reopening comes first and resolving last.
       const reopening = found.status === "done" && args.status !== undefined && args.status !== "done";
       if (reopening) await setStatus();

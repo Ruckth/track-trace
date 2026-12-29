@@ -108,6 +108,33 @@ test("the file addresses a key reads open only its own Project, and only while t
   expect(await mayRead()).toBe(false);
 });
 
+test("a key names only the customers of its own Project, and hears nothing of the others", async () => {
+  const f = await fixture();
+  const add = async (projectId: Id<"projects">, name: string) => (await f.t.mutation(api.businesses.create, { token: f.staff.session, projectId, name })).businessId;
+  const clinic = await add(f.pos, "Baan Suan Clinic"), cafe = await add(f.ops, "Café Nine");
+  const { bearer } = await f.issue();
+  const made = await f.call(bearer, "create", { title: "Till", description: "", requestId: "key-customer", customer: "baan suan clinic", toldVia: "visit" });
+  expect(made.status).toBe(200);
+  expect((await f.stored()).tickets.find(row => row.title === "Till")).toMatchObject({ businessId: clinic, toldVia: "visit" });
+  expect((await f.call(bearer, "find", { customer: "Baan Suan Clinic" })).value).toMatchObject({ customer: "Baan Suan Clinic", tickets: [{ title: "Till", customer: "Baan Suan Clinic" }] });
+
+  const before = await f.stored();
+  for (const customer of ["Café Nine", cafe]) {
+    for (const [op, input] of [["create", { title: "No", description: "", requestId: "key-other" }], ["find", {}], ["change", { refs: ["POS-0001"] }]] as const) {
+      const answer = await f.call(bearer, op, { ...input, customer });
+      expect(answer).toMatchObject({ status: 400, code: "CUSTOMER_NOT_FOUND" });
+      expect(answer.detail!.replace(`called "${customer}"`, "")).not.toMatch(/Café|OPS/);
+    }
+  }
+  // As a tool, a dry run asks what the name means and writes nothing.
+  const tool = async (args: object) => (await f.mcp(bearer, "tools/call", { name: "ticket_create", arguments: { title: "Till", dry_run: true, ...args } })).result;
+  expect((await tool({ customer: "BAAN SUAN CLINIC" })).content[0].text).toContain("Customer: Baan Suan Clinic");
+  expect(await tool({ customer: "Baan" })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('Near: "Baan Suan Clinic"') }] });
+  expect(await f.stored()).toEqual(before);
+  await f.mcp(bearer, "tools/call", { name: "ticket_create", arguments: { title: "By tool", customer: "Baan Suan Clinic", via: "phone" } });
+  expect((await f.stored()).tickets.find(row => row.title === "By tool")).toMatchObject({ businessId: clinic, toldVia: "phone" });
+});
+
 test("every unusable key is refused the same way on both routes, and nothing changes", async () => {
   const f = await fixture();
   const { bearer, keyId } = await f.issue();

@@ -118,7 +118,8 @@ class KeyTickets extends AgentTickets {
   async create(input: CreateInput) {
     const requestId = this.requestId(input.requestId);
     try {
-      const { ticket, created } = await this.run("create", { projectKey: input.project, title: input.title, description: input.description ?? "", requestId });
+      const { ticket, created } = await this.run("create", { projectKey: input.project, title: input.title, description: input.description ?? "", requestId,
+        customer: input.customer, toldVia: input.via });
       return { ticket: formatTicketNumber(ticket.ticketNumber, ticket.projectKey), created, status: toPublicTicketStatus(ticket.status), version: ticket.version, requestId };
     } catch (error) {
       throw error instanceof TicketCliError ? new TicketError(error, requestId) : error;
@@ -128,7 +129,9 @@ class KeyTickets extends AgentTickets {
   async preview(input: CreateInput) {
     try {
       const { title, description } = validateTicketText(input.title, input.description ?? "");
-      return { ticket: { project: input.project ?? null, title, description, media: [] } };
+      // Only the server knows whether a name is clear.
+      const customer = input.customer === undefined ? undefined : (await CALLS.find(this.ctx, { key: this.key, input: { projectKeys: input.project === undefined ? undefined : [input.project], customer: input.customer, limit: 1 } })).customer;
+      return { ticket: { project: input.project ?? null, title, description, ...(customer ? { customer } : {}), media: [] } };
     } catch (error) { throw toolError(error); }
   }
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Id } from "@convex/_generated/dataModel";
 import type { CustomerRow } from "../src/features/customers/adapters/customers";
+import { nearNames } from "../shared/customers";
 import { findCustomers, personFor } from "../src/features/customers/customer-picker";
 import { customersCopy } from "../src/features/customers/customers-copy";
 import { aboutOf, changeAbout, customerArg, onAbout, withAbout } from "../src/features/customers/ticket-about";
@@ -59,4 +60,13 @@ test("both languages say the same things about customers, and neither calls one 
   assert.deepEqual(Object.keys(customersCopy.th).sort(), Object.keys(customersCopy.en).sort());
   assert.deepEqual(Object.keys(customersCopy.th.errors).sort(), Object.keys(customersCopy.en.errors).sort());
   assert.doesNotMatch(JSON.stringify(customersCopy), /shop|ร้าน/i);
+});
+
+test("the near names come best first, in Thai too, and a name that is nothing like it is left out", () => {
+  const near = (typed: string, ...names: string[]) => nearNames(typed, names.map(name => ({ name }))).map(row => row.name);
+  assert.deepEqual(near("Ban Suan Clinik", "Rim Nam Dental", "Baan Suan Clinic", "Café Nine"), ["Baan Suan Clinic"]);
+  assert.deepEqual(near("dental", "Baan Suan Clinic", "Rim Nam Dental"), ["Rim Nam Dental"]);
+  assert.deepEqual(near("คลินิคบ้านสวน", "ริมน้ำทันตกรรม", "คลินิกบ้านสวน"), ["คลินิกบ้านสวน"]);
+  assert.deepEqual(near("", "Baan Suan Clinic"), []);
+  assert.equal(near("clinic", ...Array.from({ length: 20 }, (_, n) => `Clinic ${n}`)).length, 8);
 });

@@ -11,6 +11,7 @@
 import { validateTicketText } from "../../shared/ticket-state";
 import { normalizeRequestId, type TicketContent } from "../../convex/ticket_requests";
 import { normalizeProjectKey, parseTicketReference } from "../../shared/ticket-numbers";
+import { TOLD_VIA } from "../../shared/customers";
 import type { Deployment } from "./deployment";
 import { inputError, usageError, validated } from "./errors";
 import { LANGUAGES, PAGE_DEVICES, type PageDevice, type PageLanguage } from "../../shared/page-templates/types";
@@ -18,7 +19,8 @@ import { commandDefinition, type CommandOption, type TicketCommandDefinition } f
 import { isTicketStatus, type TicketStatus } from "../../shared/ticket-status-words";
 import { stepsCommand, type StepsCommand } from "./steps";
 
-type TicketRequest = TicketContent & { requestId?: string; projectKey?: string };
+type ToldVia = (typeof TOLD_VIA)[number];
+type TicketRequest = TicketContent & { requestId?: string; projectKey?: string; /** A name or an id, as it was typed. */ customer?: string; toldVia?: ToldVia };
 
 /** A parsed `POS-0012` reference. */
 export type TicketRef = { projectKey: string; ticketNumber: number };
@@ -58,7 +60,7 @@ type VersionedTicket = { deployment: Deployment; ref: TicketRef; expectedVersion
 
 type ScannedArguments = { values: Map<string, string[]>; flags: Set<string>; positionals: string[] };
 
-const JSON_KEYS = ["title", "description", "requestId", "project"] as const;
+const JSON_KEYS = ["title", "description", "requestId", "project", "customer", "via"] as const;
 type JsonRequest = Partial<Record<(typeof JSON_KEYS)[number], string>>;
 
 /**
@@ -234,10 +236,15 @@ function createRequest(input: CommandInput): TicketRequest {
   const description = input.text("--description") ?? json.description ?? "";
   const requestId = input.text("--request-id") ?? json.requestId;
   const projectKey = input.projectKey(json.project);
+  const customer = input.text("--customer") ?? json.customer, via = input.text("--via") ?? json.via;
+  const toldVia = TOLD_VIA.find(way => way === via);
+  if (via !== undefined && !toldVia) throw inputError("INVALID_VIA", `--via is one of: ${TOLD_VIA.join(", ")}.`);
   return validated(() => ({
     ...validateTicketText(title, description),
     ...(requestId === undefined ? {} : { requestId: normalizeRequestId(requestId) }),
     ...(projectKey === undefined ? {} : { projectKey }),
+    ...(customer === undefined ? {} : { customer }),
+    ...(toldVia ? { toldVia } : {}),
   }));
 }
 

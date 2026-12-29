@@ -35,6 +35,7 @@ import { commitTicketRequest, replayTicketRequest, type RequestScope } from "./r
 import { normalizeProjectKey } from "../../shared/ticket-numbers";
 import { findUsableProject, isMember, requireUsableProject, resolveStaffProject } from "./projects";
 import { businessNames, chosenCustomer, customerChoice, personNames } from "./businesses";
+import { namedCustomer, withOnlyPerson } from "./named_customer";
 import { toldVia } from "../business_schema";
 import { stepSummary } from "./step_summary";
 import { legacyMediaEnabled, projectInDeployment, requireLegacyMedia } from "../pilot_access";
@@ -280,12 +281,15 @@ export const pageAnnotationActivity = queryOperation({
 
 const forCustomer = { customer: v.optional(customerChoice), toldVia: v.optional(toldVia) };
 
-async function ownershipOf(ctx: MutationAccess, projectId: Id<"projects">, { customer, toldVia }: ObjectType<typeof forCustomer>) {
+/** `customer` is a name or an id when it was typed on the command line. */
+async function ownershipOf(ctx: MutationAccess, project: Doc<"projects">, { customer, toldVia }: { customer?: ObjectType<typeof forCustomer>["customer"] | string; toldVia?: ObjectType<typeof forCustomer>["toldVia"] }) {
   if (ctx.actor.role !== "staff") {
     if (customer !== undefined || toldVia !== undefined) throw new Error("STAFF_ONLY");
     return newTicketOwnership<Id<"customers">>(ctx.actor);
   }
-  return customer === undefined ? { origin: "staff" as const } : { origin: "staff" as const, ...await chosenCustomer(ctx, projectId, customer) };
+  if (customer === undefined) return { origin: "staff" as const };
+  const choice = typeof customer === "string" ? await withOnlyPerson(ctx, project._id, await namedCustomer(ctx, [project], customer)) : customer;
+  return { origin: "staff" as const, ...await chosenCustomer(ctx, project._id, choice) };
 }
 
 export const createTicket = mutationOperation({
@@ -340,7 +344,7 @@ export const createTicket = mutationOperation({
       annotations,
       routingClassification,
       // Ownership is derived from the session. Only staff can say who else it is for.
-      ownership: await ownershipOf(ctx, project._id, args),
+      ownership: await ownershipOf(ctx, project, args),
       toldVia: args.toldVia,
       author: { sessionId: session._id, ...actorFields(actor) },
       now,
@@ -362,7 +366,8 @@ export const createTextTicket = mutationOperation({
     projectKey: v.optional(v.string()),
     title: v.string(),
     description: v.string(),
-    ...forCustomer,
+    toldVia: forCustomer.toldVia,
+    customer: v.optional(v.union(customerChoice, v.string())),
     requestId: v.string(),
   },
   handler: async (ctx, args) => {
@@ -383,7 +388,7 @@ export const createTextTicket = mutationOperation({
       title,
       description,
       media: [],
-      ownership: await ownershipOf(ctx, project._id, args),
+      ownership: await ownershipOf(ctx, project, args),
       toldVia: args.toldVia,
       author: { sessionId: session._id, ...actorFields(actor), ...(actor.role === "staff" ? { createdVia: "codex" as const } : {}) },
       now: Date.now(),

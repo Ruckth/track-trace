@@ -121,7 +121,7 @@ export class TicketClient extends AgentTickets {
     return { kind: "create", deployment: this.deployment, images: input.image ?? [], dryRun, request: validated(() => defined({
       ...validateTicketText(input.title, input.description ?? ""),
       requestId: input.requestId === undefined ? undefined : normalizeRequestId(input.requestId),
-      projectKey: input.project?.trim().toUpperCase(),
+      projectKey: input.project?.trim().toUpperCase(), customer: input.customer, toldVia: input.via,
     })) };
   }
 

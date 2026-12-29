@@ -5,6 +5,7 @@
  */
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "../convex/_generated/api";
+import type { TOLD_VIA } from "./customers";
 import type { Closing } from "./ticket-closing";
 import { inputError, TicketCliError, TicketError } from "./ticket-errors";
 import { formatTicketNumber } from "./ticket-numbers";
@@ -33,7 +34,7 @@ export type Overview = Omit<AgentResult<"overview">, "mine" | "projects"> & {
   mine: TicketRow[];
 };
 export type CreatedTicket = { ticket: string; created: boolean; status: string; version: number; requestId: string };
-export type TicketPreview = { ticket: { project: string | null; title: string; description: string; media: unknown[] } };
+export type TicketPreview = { ticket: { project: string | null; title: string; description: string; customer?: string; media: unknown[] } };
 
 /** `open` stands for every status except resolved. */
 export type StatusFilter = TicketStatus | "open";
@@ -41,13 +42,23 @@ export type FindInput = {
   text?: string; status?: StatusFilter[]; project?: string[];
   /** `me`, `none` or a staff member's name. */
   assignee?: string;
+  /** The whole name or the id of a customer, or of one of its people. */
+  customer?: string;
   archived?: boolean; limit?: number; after?: string;
 };
 export type ReadOptions = { messages?: number; history?: number };
-export type CreateInput = { title: string; description?: string; project?: string; image?: string[]; requestId?: string };
+export type CreateInput = { title: string; description?: string; project?: string; image?: string[]; requestId?: string;
+  /** Who the Ticket is for: the whole name or the id of a customer, or of one of its people. They can read it. */
+  customer?: string;
+  /** How the customer told us. */
+  via?: (typeof TOLD_VIA)[number];
+};
 export type ReplyInput = { body: string; ask?: boolean; link?: string; requestId?: string };
 export type UpdateInput = {
-  status?: TicketStatus; assignee?: string; urgency?: number | null; tag?: string[]; untag?: string[]; archived?: boolean;
+  status?: TicketStatus; assignee?: string;
+  /** Whom the Ticket is for from now on; null for nobody. The customer it had can not read it any more. */
+  customer?: string | null;
+  urgency?: number | null; tag?: string[]; untag?: string[]; archived?: boolean;
   /** The day it will be ready, `2027-01-14`; null removes it. `why` says why it moved, and the customer reads it. */
   ready?: string | null; why?: string;
   /** Replacing text needs `expectedVersion` from a read. */
@@ -109,7 +120,7 @@ export abstract class AgentTickets {
     const statuses = input.status?.flatMap(status => status === "open" ? OPEN : [ticketStatus(status)]).map(toStoredTicketStatus);
     const result = await this.send("find", defined({
       text: input.text, projectKeys: input.project, statuses: statuses && [...new Set(statuses)],
-      assignee: input.assignee, archived: input.archived, limit: input.limit, after: input.after,
+      assignee: input.assignee, customer: input.customer, archived: input.archived, limit: input.limit, after: input.after,
     }));
     return { ...result, tickets: result.tickets.map(publicRow) };
   }

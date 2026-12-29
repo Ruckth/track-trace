@@ -78,6 +78,7 @@ import type * as domain_line_work from "../domain/line_work.js";
 import type * as domain_media from "../domain/media.js";
 import type * as domain_media_files from "../domain/media_files.js";
 import type * as domain_media_jobs from "../domain/media_jobs.js";
+import type * as domain_named_customer from "../domain/named_customer.js";
 import type * as domain_operation from "../domain/operation.js";
 import type * as domain_operations from "../domain/operations.js";
 import type * as domain_page_files from "../domain/page_files.js";
@@ -263,6 +264,7 @@ declare const fullApi: ApiFromModules<{
   "domain/media": typeof domain_media;
   "domain/media_files": typeof domain_media_files;
   "domain/media_jobs": typeof domain_media_jobs;
+  "domain/named_customer": typeof domain_named_customer;
   "domain/operation": typeof domain_operation;
   "domain/operations": typeof domain_operations;
   "domain/page_files": typeof domain_page_files;

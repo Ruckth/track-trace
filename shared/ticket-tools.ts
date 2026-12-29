@@ -4,6 +4,7 @@
  * this list, so they cannot drift apart.
  */
 import type { AgentTickets, Closing, CreateInput, FindInput, UpdateInput } from "./ticket-agent";
+import { TOLD_VIA } from "./customers";
 import { CLOSING_RULE, cleanClosing } from "./ticket-closing";
 import { inputError } from "./ticket-errors";
 import { MAX_URGENCY_SCORE, MIN_URGENCY_SCORE } from "./ticket-state";
@@ -76,6 +77,7 @@ export const OPERATIONS: readonly Operation[] = [
       status: { type: "strings", values: ["open", ...STATUSES], description: "open means every status except resolved." },
       project: { type: "strings", description: "Project key, for example POS." },
       assignee: { type: "string", description: "me, none, or a staff name." },
+      customer: { type: "string", description: "Whole name or id of a customer, or of one of its people. A name that is not clear lists the near ones." },
       archived: { type: "boolean", description: "Archived Tickets instead of active ones." },
       limit: { type: "integer", description: "Rows to return, 1-50; 20 by default." },
       after: { type: "string", description: "The value a previous page printed as `more`." },
@@ -103,6 +105,8 @@ export const OPERATIONS: readonly Operation[] = [
       title: { type: "string", required: true, description: "1-100 characters." },
       description: { type: "string", description: "Up to 10000 characters." },
       project: { type: "string", description: "Project key; needed when several Projects exist." },
+      customer: { type: "string", description: "Who it is for: whole name or id of a customer, or of one of its people. They can read the Ticket." },
+      via: { type: "string", values: TOLD_VIA, description: "How the customer told us." },
       image: { type: "strings", local: true, description: "Local path or HTTPS URL; up to 10." },
       "dry-run": { type: "boolean", description: "Validate and show the Ticket without creating it." },
       "request-id": REQUEST_ID,
@@ -117,6 +121,7 @@ export const OPERATIONS: readonly Operation[] = [
       tickets: TICKETS,
       status: { type: "string", values: STATUSES, description: "New status." },
       assignee: { type: "string", description: "me, none, or a staff name." },
+      customer: { type: "string", description: "Who it is for: whole name or id of a customer, or of one of its people, or none. From then on they can read it, and the customer before can not." },
       urgency: { type: "string", description: "Score 1-100, or none to clear." },
       ready: { type: "string", description: "Day it will be ready, like 2027-01-14, or none to remove it. The customer sees it." },
       why: { type: "string", description: "With ready, when a day moves: why. The customer reads it." },
@@ -129,12 +134,12 @@ export const OPERATIONS: readonly Operation[] = [
       "expected-version": { type: "integer", description: "Refuse if the Ticket is no longer at this version." },
       ...CLOSING_FIELDS,
     },
-    run: async (tickets, { tickets: refs, archive, restore, urgency, ready, "expected-version": expectedVersion, problem, changed, todo, ...input }) => {
+    run: async (tickets, { tickets: refs, archive, restore, urgency, ready, customer, "expected-version": expectedVersion, problem, changed, todo, ...input }) => {
       if (archive && restore) throw inputError("INVALID_INPUT", "Use archive or restore, not both.");
       const closing = closingLines({ problem, changed, todo }, input.status);
       if (closing && (refs as string[]).length > 1) throw inputError("INVALID_INPUT", "Problem, changed and todo belong to one Ticket. Resolve Tickets that need them one at a time.");
       const score = urgency === undefined ? undefined : urgencyScore(urgency as string);
-      return changedText(await tickets.update(refs as string[], { ...input, closing, urgency: score, ready: ready === "none" ? null : ready, expectedVersion, archived: archive ? true : restore ? false : undefined } as UpdateInput));
+      return changedText(await tickets.update(refs as string[], { ...input, customer: customer === "none" ? null : customer, closing, urgency: score, ready: ready === "none" ? null : ready, expectedVersion, archived: archive ? true : restore ? false : undefined } as UpdateInput));
     },
   }),
   operation({
