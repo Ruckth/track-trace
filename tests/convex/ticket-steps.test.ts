@@ -53,8 +53,8 @@ test("no step function answers a customer or a signed-out caller, and no Ticket 
     await expect(f.t.mutation(api.steps.undo, { ...call, eventId })).rejects.toThrow();
   }
   await f.t.run(async ctx => {
-    const owner = (await ctx.db.query("customers").first())!._id;
-    await ctx.db.patch(f.id, { ownerCustomerId: owner });
+    const owner = (await ctx.db.query("customers").first())!;
+    await ctx.db.patch(f.id, { ownerCustomerId: owner._id, businessId: owner.businessId });
   });
   const reads = [
     await f.t.query(api.tickets.getTicket, { token: f.customer, id: f.id }),
@@ -267,8 +267,8 @@ test("staff lists and the open Ticket carry step totals; customers and plain Tic
   expect(await summary()).toEqual({ done: 1, total: 13, needs: 2, approved: true });
 
   await f.t.run(async ctx => {
-    const owner = (await ctx.db.query("customers").first())!._id;
-    await ctx.db.patch(f.id, { ownerCustomerId: owner });
+    const owner = (await ctx.db.query("customers").first())!;
+    await ctx.db.patch(f.id, { ownerCustomerId: owner._id, businessId: owner.businessId });
   });
   const theirs = await f.t.query(api.tickets.pageTickets, { token: f.customer, ...page });
   expect(theirs.page.some(item => item._id === f.id)).toBe(true);
