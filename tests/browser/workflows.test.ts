@@ -684,8 +684,8 @@ test("a Waiting Ticket without a specific question explains how to send an updat
     await page.getByRole("button", { name: copy("en", "closeDialog"), exact: true }).click();
     await page.setViewportSize({ width: 390, height: 844 });
     const row = page.locator(`[data-ticket-row="${id}"]`);
-    // Nobody wrote since, so the row shows the customer's own words.
-    await page.locator('[data-home-section="your-turn"]').locator(row).getByText("You: The checkout terminal keeps restarting.", { exact: true }).waitFor();
+    // The team asked nothing in words, so the row says what it waits for.
+    await page.locator('[data-home-section="your-turn"]').locator(row).getByText(questionCopy.en.sendUpdate, { exact: true }).waitFor();
     await row.click();
     // The line opens the Ticket ready to write, and the empty box says what to write.
     const reply = page.getByLabel(copy("en", "replyLabel"), { exact: true });

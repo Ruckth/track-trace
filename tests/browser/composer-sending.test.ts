@@ -499,7 +499,8 @@ test("customer: paste works with nothing selected, in the form in front, and cel
     // A new issue over the chat is the one to paste into.
     await page.getByRole("button", { name: copy("en", "newTicket", {}, "customer"), exact: true }).first().click();
     const form = page.getByRole("dialog", { name: copy("en", "newTicket", {}, "customer"), exact: true });
-    await form.locator("#customer-ticket-description").waitFor();
+    // The part that takes photos loads after the words.
+    await form.locator('[data-slot="media-upload-dropzone"]').waitFor();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     assert.equal(await paste("for-the-new-one.png"), true);
     await form.getByRole("button", { name: copy("en", "openMedia", { name: "for-the-new-one.png" }), exact: true }).waitFor();
