@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalJobMutation } from "./functions";
 import { queueKey, todayKeys } from "../shared/ticket-queue";
+import { lastClose } from "./domain/closings";
 import { recountLoad } from "./domain/staff_load";
 
 /**
@@ -20,7 +21,8 @@ export const backfill = internalJobMutation({
     for (const row of page.page) {
       if (row.lifecycle === "active" && row.status !== "done") holders.set(`${row.projectId}/${row.assigneeStaffId ?? ""}`, [ctx, row.projectId, row.assigneeStaffId]);
       const key = queueKey(row), today = todayKeys(row);
-      const doneAt = row.doneAt === undefined && row.status === "done" && row.customerCheck === "asked" ? row.updatedAt : undefined;
+      // Read from its history, as `businesses:backfill` does, so it does not matter which of them gets there first.
+      const doneAt = row.doneAt === undefined && row.status === "done" && row.customerCheck === "asked" ? (await lastClose(ctx, row._id))?.at ?? row.updatedAt : undefined;
       if (row.queueKey === key && row.todayLane === today.todayLane && row.quietSince === today.quietSince && doneAt === undefined) continue;
       await ctx.db.patch(row._id, { queueKey: key, ...today, ...(doneAt === undefined ? {} : { doneAt }) });
       filled++;

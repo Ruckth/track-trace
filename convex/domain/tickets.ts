@@ -20,7 +20,7 @@ import { askStatusHooks } from "./ask_hooks";
 import { validateAnnotationBudget, type AnnotationRecord } from "../annotation_state";
 import { requireLegacyMedia } from "../pilot_access";
 import { requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
-import { startNeeds, waitsForOwner, declined } from "../../shared/request";
+import { startNeeds, waitsForOwner, declined, declinedClose } from "../../shared/request";
 
 export type MediaItem = Doc<"tickets">["media"][number];
 
@@ -276,7 +276,8 @@ export async function applyTicketChange(
     await removeClosing(ctx, input.doc._id, input.sourceEventId!);
     await removeFix(ctx, input.doc._id, input.sourceEventId!);
   }
-  if ((plan.before.status === "done") !== (plan.after.status === "done") || plan.before.lifecycle !== plan.after.lifecycle) await recountFixes(ctx, input.doc._id);
+  if ((plan.before.status === "done") !== (plan.after.status === "done") || plan.before.lifecycle !== plan.after.lifecycle
+    || declinedClose(input.doc) !== declinedClose(next)) await recountFixes(ctx, input.doc._id);
   // Resolving, reopening and their Undo change which closing lines stand.
   if (changesText(input.changes) || (plan.before.status === "done") !== (plan.after.status === "done")) await refreshSearch(ctx, input.doc._id);
   await recordStatusEdge(ctx, { doc: input.doc, before: plan.before, after: plan.after, author: input.rewardAuthor ?? input.author, now: plan.updatedAt });

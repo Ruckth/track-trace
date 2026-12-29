@@ -367,3 +367,51 @@ test("a Request closed after a no is in no version's fixes, and its line is only
   expect(read).toMatchObject({ declined: true, changed: "Too much for now" });
   expect(read).not.toHaveProperty("version");
 });
+
+test("an Undo of a price is refused once the Ticket went to another customer, so the old one's yes does not come back", async () => {
+  const f = await setup();
+  const { t, owner, staff, nok } = f;
+  await f.write({ ok: true }, owner);
+  await f.answer(nok.token, true);
+  vi.advanceTimersByTime(1_000);
+  const { eventId } = await f.write({ baht: 60_000 });
+  vi.advanceTimersByTime(1_000);
+  await f.setCustomer(f.id, { businessId: f.dental, personId: f.ploy.id });
+  vi.advanceTimersByTime(1_000);
+  await expect(t.mutation(api.quotes.undo, { token: staff, eventId: eventId!, expectedVersion: (await f.ticket()).version })).rejects.toThrow("PRICE_UNDO_UNAVAILABLE");
+  expect((await f.ticket()).quote?.yes).toBeUndefined();
+  await expect(f.start()).rejects.toThrow("PRICE_NOT_AGREED");
+});
+
+test("resolving several at once gives a Request the customer said no to neither the lines nor the version of the fix", async () => {
+  const f = await setup();
+  const { t, owner, staff, nok, projectId } = f;
+  const lines = { problem: "The list was missing", changed: "The list is there now" };
+  await t.mutation(api.versions.add, { token: staff, projectId, name: "26.11.01", day: bangkokDay(Date.now()) });
+  await f.write({ ok: true }, owner);
+  await f.answer(nok.token, false);
+  const other = await f.create(nok.token, "Printer stops");
+  const tickets = await Promise.all([f.id, other].map(async id => ({ id, version: (await f.ticket(id)).version })));
+  await t.mutation(api.tickets.changeMany, { token: staff, tickets, status: "done", closing: lines, fixedIn: "26.11.01" });
+  expect((await f.ticket()).status).toBe("done");
+  const read = async (ticketId: Id<"tickets">) => await t.query(api.closings.forTicket, { token: nok.token, ticketId });
+  expect((await read(f.id))?.changed).toBeUndefined();
+  expect(await read(other)).toMatchObject({ changed: lines.changed, version: "26.11.01" });
+  expect(await t.run(({ db }) => db.query("versionFixes").withIndex("by_ticket", q => q.eq("ticketId", f.id)).collect())).toEqual([]);
+});
+
+test("a version counts a resolved Ticket by what it is now, also after its kind was changed", async () => {
+  const f = await setup();
+  const { t, owner, staff, nok, projectId } = f;
+  await t.mutation(api.versions.add, { token: staff, projectId, name: "26.11.01", day: bangkokDay(Date.now()) });
+  const count = async () => (await t.query(api.versions.list, { token: staff, projectId })).versions[0]!.fixes ?? 0;
+  const setKind = async (kind: "problem" | "request") => await t.mutation(api.quotes.setKind, { token: owner, ...await f.version(), kind });
+  await f.write({ ok: true }, owner);
+  await f.answer(nok.token, false);
+  await t.mutation(api.tickets.updateTicketStatus, { token: staff, ...await f.version(), status: "done", fixedIn: "26.11.01" });
+  expect(await count()).toBe(0);
+  await setKind("problem");
+  expect(await count()).toBe(1);
+  await setKind("request");
+  expect(await count()).toBe(0);
+});

@@ -186,6 +186,10 @@ export const undo = mutationOperation({
     const { before, after } = event;
     // Anything done to these steps since stays, the customer's yes above all.
     if (doc.kind !== after.kind || JSON.stringify(doc.quote) !== JSON.stringify(after.quote) || doc.status === "done") throw new Error("PRICE_UNDO_UNAVAILABLE");
+    // Another customer's yes, no or open question must not come back with it.
+    const since = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", doc._id)).order("desc").take(50);
+    const at = since.findIndex(row => row._id === event._id);
+    if (at < 0 || since.slice(0, at).some(row => row.action === "customer_changed" || row.action === "customer_undone")) throw new Error("PRICE_UNDO_UNAVAILABLE");
     // What only an Owner can give, only an Owner takes back.
     if ((after.quote?.ok && !before.quote?.ok) || (after.quote?.change && !before.quote?.change) || (after.quote?.without && !before.quote?.without)) assertOwnerActor(ctx.actor);
     if (after.quote?.askId && after.quote.askId !== before.quote?.askId) await takeBackPrice(ctx, doc._id, after.quote.askId);

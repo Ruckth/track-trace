@@ -53,7 +53,7 @@ async function count(ctx: MutationCtx, versionId: Id<"projectVersions">, by: 1 |
   if (version) await ctx.db.patch(versionId, { fixes: Math.max(0, (version.fixes ?? 0) + by) });
 }
 
-/** Keeps each version's number right after a Ticket was resolved, reopened, archived, restored or restricted. */
+/** Keeps each version's number right after a Ticket was resolved, reopened, archived, restored or restricted, or a resolved one changed its kind. */
 export async function recountFixes(ctx: MutationCtx, ticketId: Id<"tickets">) {
   const rows = await ctx.db.query("versionFixes").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(50);
   if (!rows.length) return;

@@ -12,6 +12,7 @@ import { closingValidator } from "../closing_schema";
 import { hasCustomer } from "../authz";
 import { ticketStatus } from "../schema";
 import { cleanClosing } from "../../shared/ticket-closing";
+import { declined } from "../../shared/request";
 import { chatLink, lineTalkOn } from "./line_news";
 import { mutationOperation } from "./operation";
 import { changeStatus, undoTicketStatus } from "./operations";
@@ -54,10 +55,12 @@ export const changeMany = mutationOperation({
     const changeOne = async ({ id, version: seen, asks }: (typeof tickets)[number], doc: Doc<"tickets">) => {
       requireCurrentVersion(doc, seen);
       if (status !== undefined) {
+        // They say what was fixed. A Request its customer said no to is only closed: there the lines would be the reason.
+        const fixes = doc.status !== status && !declined(doc);
         // The lines are for whoever reads them: a Ticket nobody outside sees is only resolved.
-        const read = closing && doc.status !== status && (hasCustomer(doc) || lineTalkOn() && !!await chatLink(ctx, id));
+        const read = closing && fixes && (hasCustomer(doc) || lineTalkOn() && !!await chatLink(ctx, id));
         const { eventId, version } = await changeStatus(ctx, { id, status, expectedVersion: seen, ...(asks ? { seenAsks: asks } : {}), ...(read ? { closing } : {}),
-          ...(doc.status !== status && args.fixedIn !== undefined ? { fixedIn: args.fixedIn } : {}) }, "staff");
+          ...(fixes && args.fixedIn !== undefined ? { fixedIn: args.fixedIn } : {}) }, "staff");
         if (eventId) undo.push({ kind: "status", eventId, version });
       } else if (assignee !== undefined) {
         const person = assignee ?? undefined;

@@ -391,3 +391,16 @@ test("being named in a team note is one push, with none of the note's words", as
   expect(push).toMatchObject({ body: "You were named in a team note", title: `${await reference(f, id)} · Printer stops at Baan Suan Clinic`, url: `/staff?project=POS&ticket=${id}&note=${noteId}` });
   expect(JSON.stringify(push)).not.toContain("Zebrawood");
 });
+
+test("the reminder about Tickets nobody took reads every page from the same moment, or the server refuses the next one", async () => {
+  const f = await setup(), id = await f.create();
+  const { _id: _, _creationTime: __, ...row } = await f.ticket(id);
+  await f.t.run(async ({ db }) => { for (let index = 0; index < 100; index++) await db.insert("tickets", { ...row, ticketNumber: 1_000 + index }); });
+  const when = at(FRIDAY, 13);
+  vi.setSystemTime(when);
+  await f.t.mutation(internal.planned.remind, { step: "untaken" });
+  const next = (await f.t.run(({ db }) => db.system.query("_scheduled_functions").collect())).filter(job => job.name.includes("planned") && job.state.kind === "pending");
+  expect(next.map(job => job.args[0])).toMatchObject([{ step: "untaken", at: when, cursor: expect.any(String) }]);
+  await f.settle();
+  expect((await f.t.run(({ db }) => db.query("tickets").collect())).filter(item => item.status === "new" && !item.nudged?.untaken)).toEqual([]);
+});
