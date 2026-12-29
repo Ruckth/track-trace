@@ -7,7 +7,7 @@ const en = {
   openCount: (count: string): string => `${count} open`,
   oldest: (days: number): string => days < 1 ? "oldest from today" : `oldest ${days} ${days === 1 ? "day" : "days"}`,
   showAll: (count: number): string => `Show all ${count}`,
-  showFewer: "Show fewer",
+  showFewer: "Show fewer", seePrice: "See the price",
   notShown: (count: string): string => `${count} more not shown`,
 };
 
@@ -21,7 +21,7 @@ const th: typeof en = {
   openCount: count => `ค้าง ${count}`,
   oldest: days => days < 1 ? "เก่าสุดเปิดวันนี้" : `เก่าสุด ${days} วัน`,
   showAll: count => `ดูทั้งหมด ${count}`,
-  showFewer: "ย่อ",
+  showFewer: "ย่อ", seePrice: "ดูราคา",
   notShown: count => `อีก ${count} ไม่ได้แสดง`,
 };
 

@@ -17,7 +17,7 @@ export function KindFilterField({ value, onChange }: { value?: TicketKind; onCha
 }
 
 /** "Start work" on a Request that is not agreed yet says what is missing, and changes nothing. */
-export function startBlocked(reference: string, needs: readonly StartNeed[], language: Language, open?: () => void) {
+export function startBlocked(reference: string, needs: readonly StartNeed[], language: Language, { open, description }: { open?: () => void; description?: string } = {}) {
   const copy = quoteStaffCopy[language];
-  toast.info(`${reference} · ${copy.startBlocked(needs.map(need => copy.needs[need]).join(", "))}`, { id: `start-blocked-${reference}`, ...(open && { action: { label: copy.open, onClick: open } }) });
+  toast.info(`${reference} · ${copy.startBlocked(needs.map(need => copy.needs[need]).join(", "))}`, { id: `start-blocked-${reference}`, description, ...(open && { action: { label: copy.open, onClick: open } }) });
 }

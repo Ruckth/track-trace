@@ -6,7 +6,7 @@ import { statuses } from "@/components/ticket-status";
 import { MAX_TICKED } from "@/components/ticket-tick";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, useMenuAction } from "@/components/ui/dropdown-menu";
-import { localizeError, useCopy, useI18n } from "@/lib/i18n";
+import { localizeError, useCopy, useI18n, type Language } from "@/lib/i18n";
 import type { TicketStatus } from "@/lib/types";
 import type { TicketSummary } from "../../../shared/ticket-contracts";
 import type { Closing } from "../../../shared/ticket-closing";
@@ -19,6 +19,7 @@ import { currentNotices } from "./operation-notices";
 import { useManyAdapter, useStaffNames } from "./adapters/staff";
 import type { useCloseSheet } from "./use-close-sheet";
 import { tickCopy } from "./tick-copy";
+import { formatTicketNumber } from "../../../shared/ticket-numbers";
 
 /** A picker in the app's own menu: an arrow key moves in it and changes nothing until something is chosen. */
 function Picker({ label, disabled, options, onPick }: { label: string; disabled: boolean; options: { value: string; label: string }[]; onPick: (value: string) => void }) {
@@ -32,6 +33,10 @@ function Picker({ label, disabled, options, onPick }: { label: string; disabled:
     </DropdownMenuContent>
   </DropdownMenu>;
 }
+
+/** Says what one Ticket still waits for. The words come with it, so nobody loads them before. */
+const sayHeld = async (item: TicketSummary, language: Language, description: string) =>
+  (await import("@/features/quotes/staff-list")).startBlocked(formatTicketNumber(item.ticketNumber, item.projectKey), item.needs!, language, { description });
 
 type ManyChange = { assignee: string | null } | { status: TicketStatus } | { addTag: Id<"ticketTags"> };
 
@@ -50,7 +55,7 @@ export function TickBar({ items: ticked, lineEnabled, hasVersions, closeSheet, a
   prepare: (item: TicketSummary, closing: boolean) => Promise<TicketSummary>;
   onClear: () => void;
 }) {
-  const copy = useCopy(tickCopy), staffCopy = useStaffCopy(), stepCopy = useStepCopy(), { t } = useI18n();
+  const copy = useCopy(tickCopy), staffCopy = useStaffCopy(), stepCopy = useStepCopy(), { t, language } = useI18n();
   const people = useStaffNames(), tags = useTicketTags();
   const many = useManyAdapter(), readLineChat = useReadLineChat();
   const [busy, setBusy] = useState(false);
@@ -61,6 +66,9 @@ export function TickBar({ items: ticked, lineEnabled, hasVersions, closeSheet, a
     const live = currentNotices();
     const items: TicketSummary[] = [];
     for (const item of ticked) items.push(await prepare(item, resolving));
+    // One that may not start stops all of them, so it is named before anything is sent.
+    const held = "status" in change && change.status === "in_progress" ? items.find(item => item.needs && item.status !== "done" && item.status !== "in_progress") : undefined;
+    if (held) return void await sayHeld(held, language, copy.noneChanged);
     let closing: Closing | undefined, fixedIn: string | undefined, draftKey: string | undefined;
     const closed = resolving ? items.filter(item => item.status !== "done") : [];
     if (closed.length) {

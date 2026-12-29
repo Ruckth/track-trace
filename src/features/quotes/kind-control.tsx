@@ -22,11 +22,11 @@ export function KindControl({ ticket }: { ticket: Ticket }) {
       <DropdownMenuTrigger aria-label={`${copy.kind} · ${name}`}
         render={<Button type="button" size="sm" variant="ghost" busy={busy} className={cn("px-1.5", !ticket.kind && "text-muted-foreground")} />}>{name}</DropdownMenuTrigger>
       <DropdownMenuContent>
-        <DropdownMenuLabel>{copy.kind}</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={ticket.kind ?? ""} onValueChange={value => {
           void step(copy.kindSaved, () => setKind({ id: ticket._id, kind: value as TicketKind, expectedVersion: ticket.version }));
         }}>
-          {TICKET_KINDS.map(kind => <DropdownMenuRadioItem key={kind} value={kind} disabled={locked && kind === "problem"}>{copy[kind]}</DropdownMenuRadioItem>)}
+          <DropdownMenuLabel>{copy.kind}</DropdownMenuLabel>
+          {TICKET_KINDS.map(kind => <DropdownMenuRadioItem key={kind} value={kind} closeOnClick disabled={locked && kind === "problem"}>{copy[kind]}</DropdownMenuRadioItem>)}
         </DropdownMenuRadioGroup>
         {locked && <p className="max-w-56 px-2 py-1.5 text-xs text-muted-foreground">{copy.ownerKeeps}</p>}
       </DropdownMenuContent>

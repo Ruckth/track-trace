@@ -125,10 +125,14 @@ test("each Ticket of Today is in the first group it fits", async () => {
   expect(team.groups.map(group => [group.id, group.rows.map(row => row._id)])).toEqual([
     ["wrote", [wrote]], ["due", [due]], ["nobody", [nobody]], ["quiet", [quiet]], ["check", [check]],
   ]);
-  // Not on the intake team: only your own. On it: also what nobody has.
+  // On the intake team, or while there is no such team: also what nobody has. Otherwise only your own.
+  const intake = async (staffId: string) => await f.t.run(ctx => ctx.db.insert("projectIntakeStaff", { projectId: f.project.id, staffId }));
+  const everything = { wrote: 1, due: 1, nobody: 1, quiet: 1, check: 1 };
+  expect((await f.needs("me")).counts).toEqual(everything);
+  await intake("somebody-else");
   expect((await f.needs("me")).counts).toEqual({ due: 1, quiet: 1, check: 1 });
-  await f.t.run(ctx => ctx.db.insert("projectIntakeStaff", { projectId: f.project.id, staffId: f.me.staffId }));
-  expect((await f.needs("me")).counts).toEqual({ wrote: 1, due: 1, nobody: 1, quiet: 1, check: 1 });
+  await intake(f.me.staffId);
+  expect((await f.needs("me")).counts).toEqual(everything);
   expect((await f.needs("me")).team).toBeUndefined();
 });
 
@@ -243,6 +247,7 @@ test("./ticket today reads the same groups", async () => {
   const f = await fixture();
   const [given] = await f.insert(1);
   await f.insert(1, () => ({ assigneeStaffId: f.me.staffId, plannedFor: today }));
+  await f.t.run(ctx => ctx.db.insert("projectIntakeStaff", { projectId: f.project.id, staffId: "somebody-else" }));
   const [mine, team] = await Promise.all([false, true].map(all => f.t.query(api.agent.today, { token: f.staff, projectKey: "TST", team: all, day: today })));
   expect(mine.groups.map(group => [group.id, group.count])).toEqual([["due", 1]]);
   expect(team.groups.map(group => [group.id, group.tickets.map(row => row.id)])[1]).toEqual(["nobody", [given]]);

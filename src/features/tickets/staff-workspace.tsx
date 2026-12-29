@@ -175,7 +175,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     if (status === "in_progress" && needs && shown.status !== "done" && shown.status !== "in_progress") {
       const reference = formatTicketNumber(shown.ticketNumber, shown.projectKey);
       void import("@/features/quotes/staff-list").then(module => module.startBlocked(reference, needs, language,
-        nav.ticket === shown._id ? undefined : () => onSelect(shown._id)));
+        nav.ticket === shown._id ? {} : { open: () => onSelect(shown._id) }));
       return null;
     }
     let item: typeof shown;

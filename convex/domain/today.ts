@@ -173,10 +173,10 @@ export async function teamLoad(ctx: QueryCtx, projectId: Id<"projects">): Promis
   return [...people.map(({ staffId, name }) => ({ staffId, name, ...load(staffId) })), ...gone, load(undefined)];
 }
 
-/** Whether this person is on the intake team, who also take what nobody has. */
+/** Whether this person takes what nobody has: the intake team does, and everybody while a Project has no such team. */
 export async function onIntake(ctx: QueryCtx, projectId: Id<"projects">, staffId: string) {
   const intake = await ctx.db.query("projectIntakeStaff").withIndex("by_project_staff", q => q.eq("projectId", projectId)).take(ROUTING_LIMITS.staff);
-  return intake.some(member => member.staffId === staffId);
+  return !intake.length || intake.some(member => member.staffId === staffId);
 }
 
 export const today = queryOperation({

@@ -57,9 +57,3 @@ export const declinedClose = (ticket: { status: string; kind?: TicketKind; quote
 /** A written price that no Owner has answered. */
 export const waitsForOwner = ({ kind, quote }: { kind?: TicketKind; quote?: Marks }) =>
   kind === "request" && !!quote?.price && !quote.ok && !quote.change && !quote.without;
-
-/** The customer's question. The amount never stands in its words: they reach lists, alerts and history. */
-export const PRICE_ASK = {
-  title: "ราคาและจำนวนวันทำงาน · Price and working days",
-  prompt: "ให้เริ่มทำเลยไหม · Shall we start?",
-} as const;

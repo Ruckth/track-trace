@@ -316,12 +316,12 @@ test("Today shows what needs you and what the team has, and ticked Tickets chang
     // No view in the address: Today opens.
     await page.goto(`${baseURL}/staff?project=${key}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
     await page.getByRole("heading", { level: 1, name: staffCopy.en.today }).waitFor({ timeout: 30_000 });
-    // The owner is not on this Project's intake team, so what nobody has is the team's, not "Me".
-    await page.getByText(todayCopy.en.empty, { exact: true }).waitFor();
-    await expectAccessible(page, "Today with nothing for me");
-    await page.getByRole("button", { name: todayCopy.en.team, exact: true }).click();
+    // While the Project has no intake team, what nobody has is everybody's.
     const nobody = page.locator('[data-today-group="nobody"]');
     await nobody.waitFor();
+    await until(page, ["Till is on fire", "Printer is slow"]);
+    await page.getByRole("button", { name: todayCopy.en.team, exact: true }).click();
+    await page.getByRole("list", { name: todayCopy.en.team, exact: true }).waitFor();
     await until(page, ["Till is on fire", "Printer is slow"]);
     assert.equal((await nobody.getByRole("heading").innerText()).replace(/\s+/g, " "), `${todayCopy.en.groups.nobody} 2`);
     await expectAccessible(page, "Today for the team");

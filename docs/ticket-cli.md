@@ -153,7 +153,7 @@ asks again. For an Owner, a Request whose price waits for their OK is only in **
 waits for your OK** ([requests](requests.md)), also when the customer wrote last. A reply from a colleague marked as Team in the LINE group counts as the
 team answering. What the team writes there without replying to the bot is not saved,
 so the app cannot know about it. Without `--team` it is yours, and for the intake
-team also what nobody has. With `--team` it is everybody's, with how many each
+team also what nobody has. While a Project has no intake team, everybody sees that. With `--team` it is everybody's, with how many each
 person has open and since when. With several Projects, name one with `--project`.
 A number with `+` means that there are more than were read.
 

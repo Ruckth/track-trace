@@ -247,10 +247,11 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
       <StatusMenu status={ticket.status} busy={props.statusBusy} number={number} onSelect={status => props.onMove(ticket._id, status)} />
       {/* A plan that waits has its own "Approve and start", so the page never shows two ways to begin.
           While the customer has the next step or a form is open, moving on is possible but not the obvious thing to do.
+          A Request that is not agreed yet has its own next step below.
           After Resolve the filled button leads to the next Ticket, and Reopen is a button of its own: a second Enter never undoes the work. */}
       {!planWaits(ticket) && <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
         {done && <Button variant="outline" aria-disabled={props.statusBusy || undefined} className={busyControl} aria-label={t(primary.label) + " · " + number} onClick={moveOn}>{t(primary.label)}</Button>}
-        {(!done || props.onNext) && <Button key="next" variant={edit || ticket.status === "waiting" && !customerReplied(ticket) ? "outline" : "default"}
+        {(!done || props.onNext) && <Button key="next" variant={edit || !done && ticket.needs || ticket.status === "waiting" && !customerReplied(ticket) ? "outline" : "default"}
           aria-disabled={!done && props.statusBusy || undefined} className={busyControl} aria-label={done ? undefined : t(primary.label) + " · " + number}
           onClick={done ? props.onNext : moveOn}>{done ? t("detailNext") : t(primary.label)}<ArrowRight aria-hidden className="max-sm:hidden" /></Button>}
       </div>}
