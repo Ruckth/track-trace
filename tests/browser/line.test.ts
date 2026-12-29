@@ -151,8 +151,16 @@ test("LINE: staff see that the group reads along, and who answered there", async
   try {
     await page.goto(`${baseURL}/staff/settings/line?project=${key}`);
     await news.and(page.locator(":checked")).waitFor();
-    await page.getByText("Without a Ticket owner, only the status goes there.", { exact: true }).waitFor();
-    await page.getByLabel("Ticket owner (optional)", { exact: true }).selectOption(member.customerId);
+    await page.getByText("Without a customer, only the status goes there.", { exact: true }).waitFor();
+    // Their only person is chosen with the customer, so the bot has somebody to open Tickets for.
+    const customer = (await convex.query(api.businesses.list, { token: token(), projectId })).customers.find(row => row.people.some(person => person.personId === member.customerId))!;
+    await page.getByRole("combobox", { name: "Customer (optional)", exact: true }).fill(customer.name);
+    await page.getByRole("option", { name: new RegExp(`^${customer.name}`) }).tap();
+    const person = page.getByLabel("Person", { exact: true });
+    assert.equal(await person.inputValue(), member.customerId);
+    await person.selectOption("");
+    await page.getByText("The bot sends news here. Choose a person too if it should open Tickets.", { exact: true }).waitFor();
+    await person.selectOption(member.customerId);
     await page.getByText("Status, replies and questions about its Tickets.", { exact: true }).waitFor();
     await news.scrollIntoViewIfNeeded();
     await shot(page, "line-phone-news");
@@ -160,7 +168,7 @@ test("LINE: staff see that the group reads along, and who answered there", async
     await button("Approve chat").tap();
     await page.locator("[id^=line-chat-]").filter({ hasText: /^Approved\./ }).waitFor();
     const approved = await chat();
-    assert.deepEqual([approved.state, approved.notify, approved.ownerCustomerId], ["active", "own", member.customerId]);
+    assert.deepEqual([approved.state, approved.notify, approved.businessId, approved.ownerCustomerId], ["active", "own", customer.businessId, member.customerId]);
 
     const ticketId = await convex.mutation(api.tickets.createTicket, { token: seed.sessions[1], projectId, title: "Printer offline", description: "It stopped at noon.", media: [], requestId: crypto.randomUUID() });
     await localIdentityAdmin()(internal.line_local.link, { ticketId });

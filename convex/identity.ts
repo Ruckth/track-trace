@@ -440,7 +440,7 @@ export const listCustomerInvitations = ownerQuery({
   handler: async (ctx, args) => {
     if (!await activeDeploymentProject(ctx, args.projectId)) throw new Error("PROJECT_NOT_FOUND");
     const rows = await ctx.db.query("projectInvitations").withIndex("by_project", (q) => q.eq("projectId", args.projectId).eq("status", "pending")).order("desc").take(50);
-    return rows.map(({ _id, label, expiresAt, createdAt }) => ({ invitationId: _id, label, expiresAt, expired: expiresAt <= Date.now(), createdAt }));
+    return rows.map(({ _id, label, businessId, expiresAt, createdAt }) => ({ invitationId: _id, label, businessId, expiresAt, expired: expiresAt <= Date.now(), createdAt }));
   },
 });
 

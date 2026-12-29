@@ -18,6 +18,7 @@ import {
   answersById, collectAnswers, fillRecommended, firstProblem, hasAnswer, recommendable, shouldAdvance, type Answers,
 } from "./answer-logic";
 import { forgetAnswer } from "./answers-given";
+import { useColleagueCopy } from "./colleague-copy";
 import { NeededBy } from "./needed-by-chip";
 import { answerWords, fill, useQuestionCopy, type QuestionCopy } from "./question-copy";
 import { ExamplePreview, previewText, QuestionView } from "./question-view";
@@ -124,7 +125,7 @@ function focusOnMount(node: HTMLElement | null) { node?.focus({ preventScroll: t
 
 function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConversation, onNext }: Props & { ask: Ask }) {
   const { t, language } = useI18n();
-  const copy = useQuestionCopy();
+  const copy = useQuestionCopy(), colleagues = useColleagueCopy();
   const actions = useCustomerAskActions();
   const waiting = useCustomerTickets(projectId, "waiting");
   const questions = ask.questions ?? [];
@@ -221,7 +222,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
       // Withdrawn or locked: the live ask already shows it; say why nothing was sent.
       const code = errorCode(err);
       if (code === "ASK_WITHDRAWN" || code === "ASK_LOCKED") toast.info(localizeError(err, t));
-      else setFailure(localizeError(err, t));
+      else setFailure(code === "PRICE_OWN_PERSON" ? colleagues.price(ask.priceBy ?? "") : localizeError(err, t));
     }
     setBusy(false);
   }
@@ -252,7 +253,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
     </>}>
       <div className="space-y-3">
         {ask.locked && <Notice tone="info">{copy.lockedLine}</Notice>}
-        <Summary questions={questions} answers={answersById(ask.answers)} />
+        <Summary questions={questions} answers={answersById(ask.answers)} by={ask.by} />
       </div>
     </Shell>;
   }
@@ -301,6 +302,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
         ? <Button type="button" className="ml-auto" busy={busy} onClick={() => void send()}>{copy.send}<ArrowRight aria-hidden /></Button>
         : <Button type="button" className="ml-auto" onClick={() => { setError(undefined); goTo(index + 1); }}>{copy.next}<ArrowRight aria-hidden /></Button>}
     </>}>
+    {ask.priceBy !== undefined && <p className="text-xs text-muted-foreground">{colleagues.price(ask.priceBy)}</p>}
     <QuestionView key={question.id} question={question} answer={answers[question.id]} onChange={change} onPick={picked}
       noteOpen={noteFor === question.id} headingRef={heading}
       error={error?.id === question.id ? problemText(error.problem, question, copy) : undefined} />
@@ -308,12 +310,12 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
 }
 
 /** What was sent: the question, the answer and the picture of it when there was one. */
-function Summary({ questions, answers }: { questions: AskQuestion[]; answers: Answers }) {
-  const copy = useQuestionCopy();
+function Summary({ questions, answers, by }: { questions: AskQuestion[]; answers: Answers; /** Somebody else of the same customer. */ by?: string }) {
+  const copy = useQuestionCopy(), colleagues = useColleagueCopy();
   const words = answerWords(copy);
   return <div className="space-y-2">
     <p tabIndex={-1} ref={focusOnMount} className="flex items-center justify-center gap-2 text-lg font-semibold text-tone-emerald outline-none">
-      <Check aria-hidden className="size-6 rounded-full border-2 border-current p-0.5" />{copy.sent}
+      <Check aria-hidden className="size-6 rounded-full border-2 border-current p-0.5" />{by ? colleagues.answeredBy(by) : copy.sent}
     </p>
     <ul className="divide-y">{questions.map(question => {
       const answer = answers[question.id];

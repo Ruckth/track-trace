@@ -61,6 +61,11 @@ const answersExcerpt = (questions: AskQuestion[], answers: AskAnswer[]) => ticke
   return text ? [text] : [];
 }).join(" · ") || STORED_ANSWER_WORDS.none);
 
+/** In LINE the account is the chat's, not the writer's, so there it is nobody in particular. */
+async function writtenBy(ctx: Ctx, row: { customerId?: Id<"customers"> }, sessionId: Id<"sessionAdmissions">) {
+  return row.customerId && (await ctx.db.get(sessionId))?.method !== "line" ? { from: row.customerId } : {};
+}
+
 /** The newest message or answer that still counts. */
 async function preview(ctx: Ctx, ticketId: Id<"tickets">, asks: Ask[]): Promise<Omit<LatestReply, "awaitingCustomer"> | undefined> {
   const byId = new Map(asks.map(ask => [ask._id, ask]));
@@ -73,6 +78,7 @@ async function preview(ctx: Ctx, ticketId: Id<"tickets">, asks: Ask[]): Promise<
       role: row.role, at: ask?.sentAt ?? Math.floor(row._creationTime), excerpt: ticketExcerpt(row.body),
       ...(photos ? { photos } : {}),
       ...(row.link ? { hasLink: true } : {}),
+      ...await writtenBy(ctx, row, row.authorSessionId),
     };
     break;
   }
@@ -82,7 +88,7 @@ async function preview(ctx: Ctx, ticketId: Id<"tickets">, asks: Ask[]): Promise<
     ctx.db.query("questionSets").withIndex("by_ask", q => q.eq("askId", answered._id)).unique(),
     ctx.db.query("questionAnswers").withIndex("by_ask", q => q.eq("askId", answered._id)).unique(),
   ]);
-  return { role: "customer", at: saidAt(answered), excerpt: answersExcerpt(set?.questions ?? [], row?.answers ?? []), fromAnswers: true };
+  return { role: "customer", at: saidAt(answered), excerpt: answersExcerpt(set?.questions ?? [], row?.answers ?? []), fromAnswers: true, ...(row ? await writtenBy(ctx, row, row.sessionId) : {}) };
 }
 
 /** `latestReply` as it should read now. Only a waiting Ticket carries a turn. */

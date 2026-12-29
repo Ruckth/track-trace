@@ -4,6 +4,7 @@ import { AnnotationActivityEntry } from "@/components/annotation-activity";
 import { TicketActivityEntry } from "@/components/ticket-activity";
 import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
+import { useColleagueCopy } from "@/features/questions/colleague-copy";
 import { useCopy, useI18n } from "@/lib/i18n";
 import { clockOptions } from "@/lib/language";
 import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
@@ -14,9 +15,9 @@ import { agreementCopy } from "./agreement-copy";
 import { firstOfEach, lineAuthor, OurTeam } from "./line-writer";
 import { AgreedPoints } from "./ticket-agreement";
 
-export function TicketHistory({ id, staff, agreed, origin, createdAt }: { id: Id<"tickets">; staff: boolean; agreed?: boolean; origin: Ticket["origin"]; createdAt: number }) {
+export function TicketHistory({ id, staff, agreed, origin, sentBy, createdAt }: { id: Id<"tickets">; staff: boolean; agreed?: boolean; origin: Ticket["origin"]; sentBy?: string; createdAt: number }) {
   const { t, language, formatDate } = useI18n();
-  const copy = useCopy(ticketHistoryCopy), words = useCopy(agreementCopy);
+  const copy = useCopy(ticketHistoryCopy), words = useCopy(agreementCopy), colleagues = useColleagueCopy();
   // Older agreements stay here when a newer one replaces them.
   const agreements = useAgreements(id, staff && !!agreed);
   const { ticketActivity, annotationActivity, mediaEnabled } = useTicketActivity(id);
@@ -48,7 +49,7 @@ export function TicketHistory({ id, staff, agreed, origin, createdAt }: { id: Id
 
   const offersTeam = firstOfEach(events.map(entry => entry.event));
 
-  const customerWords: Partial<Record<string, string>> = staff ? {} : { created: origin === "customer" ? copy.sentByYou : copy.openedByTeam, edited: copy.textChanged, planned_undone: "" };
+  const customerWords: Partial<Record<string, string>> = staff ? {} : { created: origin === "customer" ? sentBy ? colleagues.sentBy(sentBy) : copy.sentByYou : copy.openedByTeam, edited: copy.textChanged, planned_undone: "" };
 
   return <div className="space-y-2">
     {/* Until the older events are loaded, nothing below says when the Ticket was made. */}

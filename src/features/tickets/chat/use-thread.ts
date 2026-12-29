@@ -36,7 +36,7 @@ function threadOf({ ticket, role, keyWord, results, complete, outgoing, progress
   // The questions of a plan came with its page, which is shown only here.
   const waiting = new Set(ticket.openAsks?.map(ask => ask.id));
   const shown = results.filter(message => !message.ask || message.link || !waiting.has(message.ask.id));
-  const nameOf = (message: TicketMessage) => message.keyName ? `${keyWord} ${message.keyName}`
+  const nameOf = (message: TicketMessage) => message.by ? message.by : message.keyName ? `${keyWord} ${message.keyName}`
     : message.lineName !== undefined ? ["LINE", message.lineName].filter(Boolean).join(" · ") : undefined;
   const entryOf = (message: TicketMessage): Entry => ({
     id: message._id, role: message.role, at: message._creationTime, message, name: nameOf(message), ...(isSending(message) ? { open: true, request: requestOf(message) } : {}),
@@ -47,7 +47,7 @@ function threadOf({ ticket, role, keyWord, results, complete, outgoing, progress
     if (!known.has(message._id)) entries.push({ ...entryOf(message), ...(entry.state === "failed" ? { failed: entry } : { upload: entry.upload }) });
   }
   // The text the issue began with is its first message. Staff read it above the chat.
-  if (role === "customer" && complete) entries.unshift({ id: "opening", role: ticket.origin, at: ticket.createdAt });
+  if (role === "customer" && complete) entries.unshift({ id: "opening", role: ticket.origin, at: ticket.createdAt, name: ticket.sentBy });
   const lines = progress && progressLines(progress, {
     since: complete ? 0 : results.at(-1)?._creationTime, confirmed: ticket.status === "done" && ticket.customerCheck === "confirmed",
   });

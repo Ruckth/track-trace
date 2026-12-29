@@ -40,7 +40,7 @@ export function TicketActivityEntry({ event, label, tags, tagsLoading }: { event
     before && after && before.urgencyScore !== after.urgencyScore && `${copy.urgency} ${before.urgencyScore ?? copy.unscored} → ${after.urgencyScore ?? copy.unscored}`,
     before && after && before.plannedFor !== after.plannedFor && `${copy.readyDay} ${day(before.plannedFor)} → ${day(after.plannedFor)}`,
     event.reason,
-    event.customers && `${copy.customer} ${event.customers.before ?? copy.noCustomer} → ${event.customers.after ?? copy.noCustomer}`,
+    event.customers && `${copy.customer} ${event.customers.before ?? copy.noDay} → ${event.customers.after ?? copy.noDay}`,
     event.action === "tags_changed" && (tagsLoading || tags) && `${copy.tags} ${tagsLoading ? t("syncing") : `${tagNames(before?.tagIds)} → ${tagNames(after?.tagIds)}`}`,
   ].filter(Boolean);
   // The old and the new value say by themselves what somebody did.

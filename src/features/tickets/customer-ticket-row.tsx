@@ -59,8 +59,10 @@ export function CustomerTicketRow({ item, turn, found = false, unread, unsent, n
   const { ask, others = 0, kind } = turn ?? {};
   const title = firstLine(item, turn), asked = title !== item.title;
   const line = secondLine(item, turn);
+  // Somebody else of the same customer wrote it.
+  const colleague = item.latestReply ? item.latestReply.by : item.sentBy;
   const said = line?.kind === "said" ? t("feedLatestReply", {
-    name: t(line.by === "team" ? "threadTeam" : "threadYou"),
+    name: line.by === "team" ? t("threadTeam") : colleague ?? t("threadYou"),
     reply: (line.fromAnswers ? localizeAnswerSummary(line.text, answerWords(copy)) : line.text) || (line.photos ? photos(line.photos) : t(line.hasLink ? "feedLinkReply" : "feedAttachmentReply")),
   }) : undefined;
   const reply = item.latestReply;

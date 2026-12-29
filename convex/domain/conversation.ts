@@ -133,6 +133,7 @@ export const pageMessages = queryOperation({
       const hidden = (value: typeof ask) => ctx.actor.role === "customer" && value?.state === "withdrawn";
       const quote = quoted && quoted.ticketId === ticket._id ? {
         id: quoted._id, role: quoted.role, body: hidden(quotedAsk) ? "" : ticketExcerpt(quoted.body, QUOTE_EXCERPT),
+        ...await customerWriter(quoted, quoted.authorSessionId),
         ...(quoted.link ? { link: await hydrateLink(ctx, ticket._id, quoted.link, legacyAccess, ctx.actor.role) } : {}),
         ...(quoted.mediaKeys?.some(key => mediaByKey.has(key)) ? { hasMedia: true } : {}),
       } : undefined;
@@ -360,6 +361,7 @@ export const sendMessage = mutationOperation({
       excerpt: ticketExcerpt(more.at(-1) ?? body),
       ...(photos ? { photos } : {}),
       ...(link && !more.length ? { hasLink: true } : {}),
+      ...(actor.customerId && ctx.session.method !== "line" ? { from: actor.customerId } : {}),
       ...(answeredCustomerRequest ? { answeredCustomerRequest: true } : {}),
       awaitingCustomer: requestReply === true || (ticket.status === "waiting" && ticket.latestReply?.awaitingCustomer === true && !answers),
     };

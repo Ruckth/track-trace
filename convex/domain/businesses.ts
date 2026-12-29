@@ -117,6 +117,16 @@ export function customerReader(ctx: Reader & { actor: LiveActor }, inList = fals
 }
 export type TicketCustomer = { name: string; person?: string };
 
+/** The latest reply without the id of its writer. The customer's people read a name when it was a colleague. */
+export function replyReader(ctx: Reader & { actor: LiveActor }) {
+  const person = readOnce((id: Id<"customers">) => ctx.db.get(id)), { actor } = ctx;
+  return async (reply: Doc<"tickets">["latestReply"]): Promise<{ latestReply?: Omit<NonNullable<typeof reply>, "from"> & { by?: string } }> => {
+    if (!reply) return {};
+    const { from, ...latestReply } = reply, writer = from && actor.role === "customer" ? await person(from) : undefined;
+    return { latestReply: { ...latestReply, ...(writer && isColleague(actor, writer) ? { by: writer.displayName } : {}) } };
+  };
+}
+
 /** Somebody else of the reader's own customer, as it is now. Of nobody else they learn a name. */
 export const isColleague = (reader: LiveActor, person: Doc<"customers">) =>
   reader.businessId !== undefined && person.businessId === reader.businessId && person._id !== reader.customerId;

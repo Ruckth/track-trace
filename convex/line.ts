@@ -12,7 +12,7 @@ import { captureChatOptIn } from "./domain/line_capture";
 import { lineAiReleaseEnabled, readLineAiConnection } from "./domain/line_ai_settings";
 import { tellChat } from "./domain/line_mode";
 import { isTeam, teamMark } from "./domain/line_people";
-import { chosenCustomer, customerChoice, linkBusiness, ticketCustomer } from "./domain/businesses";
+import { businessNames, chosenCustomer, customerChoice, linkBusiness, personNames, ticketCustomer } from "./domain/businesses";
 import { chatOwner } from "./domain/line_talk";
 import { staffQuery, staffMutation, internalActorMutation, lineStaffAction } from "./functions";
 import { openLineSecret, sealLineSecret } from "./line_crypto";
@@ -41,6 +41,7 @@ export const listChats = staffQuery({
     const current = await lineBot(ctx, botId);
     const project = await ctx.db.get(current.projectId);
     const chats = await ctx.db.query("lineChats").withIndex("by_bot_chat", q => q.eq("botId", botId)).collect();
+    const businessName = businessNames(ctx), personName = personNames(ctx);
     return await Promise.all(chats.map(async chat => {
       const assistantEnabled = currentAssistantOptIn(chat, current.assistantRevision ?? 0, project?.inboxVisibilityVersion ?? 0);
       // Where the bot is set to answer by itself: whether the chat has been told so. It does not answer before.
@@ -49,7 +50,8 @@ export const listChats = staffQuery({
       const told = !assistantEnabled || chat.itselfAt === undefined ? undefined
         : chat.itselfTold === chat.joinedAt ? "yes" as const
         : going?.state === "pending" && going.joinedAt === chat.joinedAt ? "sending" as const : "no" as const;
-      return { ...chat, assistantEnabled, told };
+      const [customerName, person] = await Promise.all([businessName(chat.businessId), personName(chat.ownerCustomerId)]);
+      return { ...chat, assistantEnabled, told, customerName: customerName ?? person, personName: person };
     }));
   },
 });

@@ -10,7 +10,7 @@ import { useRoutingCopy } from "@/features/routing/routing-copy";
 import { ShopChip, ShopDialog } from "@/features/shop/shop-entry";
 import { defaultStaffView, isPhone } from "@/app/workspace-plan";
 import { NoProjects, useCurrentProject } from "@/components/project-controls";
-import { NewProjectDialog, ProjectMembersDialog } from "@/components/project-dialogs";
+import { NewProjectDialog } from "@/components/project-dialogs";
 import { preloadStaffBoard, TicketExplorer, TicketFilterFields, useTicketFilterRules } from "@/components/ticket-explorer";
 import { TicketFilterPopover } from "@/components/ticket-filter-popover";
 import { statuses } from "@/components/ticket-status";
@@ -62,6 +62,9 @@ const RoutingWorkspace = lazy(() => import("@/features/routing/routing-workspace
 const StaffHealth = lazy(() => import("@/features/operations/staff-health").then(module => ({ default: module.StaffHealth })));
 const FileDrop = lazy(() => import("./file-drop").then(module => ({ default: module.FileDrop })));
 const PageViewer = lazy(() => import("@/features/pages/page-viewer").then(module => ({ default: module.PageViewer })));
+const Customers = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.CustomersDialog })));
+const CustomerFilter = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.CustomerFilter })));
+const CustomerInList = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.CustomerInList })));
 const TeamAdministration = lazy(() => import("@/components/account-dialogs").then(module => ({ default: module.TeamAdministration })));
 
 type TicketId = Id<"tickets">;
@@ -117,6 +120,9 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const requestT3Proof = useT3Proof();
   const t3Available = useConnectionsAvailable();
   const [tool, setTool] = useState<ProjectTool | null>(null);
+  // The customer whose page opens instead of their list.
+  const [shownCustomer, setShownCustomer] = useState<string>();
+  const showCustomer = (id?: string) => { setShownCustomer(id); setTool("members"); };
   const desktop = useMediaQuery("(min-width: 1024px)");
   const [restoring, setRestoring] = useState<Set<string>>(() => new Set());
   const inFlight = useRef(new Set<string>());
@@ -188,6 +194,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     if (next === "t3") onT3Settings?.(true);
     else if (next === "line") { setLateNotice(undefined); onLineSettings?.(true); }
     else if (next === "health") nav.setHealth(true);
+    else if (next === "members") showCustomer();
     else setTool(next);
   };
   const projectViews = useRef(new Map<string, ListView>());
@@ -243,7 +250,9 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const showArchived = filter === "archive";
   const listView = showArchived && nav.listView === "board" ? "table" : nav.listView;
   const assignmentFilter = !showArchived && project ? nav.assignment : undefined;
-  const data = useStaffTickets(exactProject ? project._id : undefined, listView, filter, query, assignmentFilter);
+  const { customer } = nav;
+  const chooseCustomer = (id?: string) => withSearch(() => { void nav.setCustomer(id); });
+  const data = useStaffTickets(exactProject ? project._id : undefined, listView, filter, query, assignmentFilter, customer);
   const listed = Boolean(project) && !data.loading;
   useEffect(() => {
     // What is on screen comes first: on a slow line a Ticket's code must not compete with
@@ -257,8 +266,8 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const totals = data.totals ? openAndDone(data.totals) : null;
   const tags = useMemo(() => Array.from(new Map(data.items.flatMap(item => item.tags.map(tag => [tag._id, tag] as const))).values()), [data.items]);
   const rules = useTicketFilterRules(project?._id ?? "");
-  // Archive has no status or assignment scope; its loaded rules and shortcut still apply.
-  const filterCount = rules.count + (showArchived ? 0 : Number(filter !== nav.defaultFilter) + Number(nav.assignment !== undefined));
+  // Archive has no status or assignment scope; its customer, loaded rules and shortcut still apply.
+  const filterCount = rules.count + Number(customer !== undefined) + (showArchived ? 0 : Number(filter !== nav.defaultFilter) + Number(nav.assignment !== undefined));
   const clearFilters = () => {
     rules.reset();
     withSearch(() => { void nav.resetFilters(); });
@@ -369,7 +378,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const single = nav.view === "focus" && split;
   const skipTarget = split && (!desktop || single) ? "staff-ticket-detail" : project ? "staff-results-heading" : "staff-ticket-results";
   const toolLoading = <Loading />;
-  const detail = <StaffTicketDialog ticket={selected} ticketId={ticket} onClose={nav.closeTicket} inline={inlineDetail} focusMode={nav.view === "focus"}
+  const detail = <StaffTicketDialog ticket={selected} onShowCustomer={showCustomer} ticketId={ticket} onClose={nav.closeTicket} inline={inlineDetail} focusMode={nav.view === "focus"}
     inResults={selectedId && !data.loading ? order.includes(selectedId) : undefined}
     onToggleFocus={nav.view === "focus" ? nav.leaveFocus : nav.enterFocus}
     statusRecovery={selectedId ? moves.recoveryFor(selectedId) : null} statusBusy={Boolean(selected && busy.has(selected._id))}
@@ -421,6 +430,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
                   <span className="sr-only">{copy.results}: </span>{staffCopy.totals(totals.open, totals.done)}
                 </p>}
               </div>
+              {customer && <Suspense><CustomerInList projectId={project._id} value={customer} onOpen={() => showCustomer(customer)} onClear={() => chooseCustomer()} /></Suspense>}
               <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1 lg:gap-1.5">
                 {/* Phones reach Archive from More › Show; the h1 names the open list and "Back" returns to it. */}
                 {showArchived ? <Button type="button" variant="outline" className="gap-1.5 px-2.5" onClick={() => showList(undefined)}>
@@ -432,6 +442,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
                 {listView === "board" && <label className="flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-muted-foreground max-sm:hidden">{staffCopy.sort}{laneSortSelect}</label>}
                 {!single && (!split || desktop) && <TicketFilterPopover key={project._id} activeCount={filterCount} onClear={clearFilters}>
                   <StaffFilterFields rules={rules} tags={tags}>
+                    <Suspense fallback={<div className="h-14" />}><CustomerFilter projectId={project._id} value={customer} onChange={chooseCustomer} /></Suspense>
                     {!showArchived && <>
                       {listView === "board" && <Field className="sm:hidden" label={staffCopy.sort}>{laneSortSelect}</Field>}
                       <Field label={t("ticketStatus")}>
@@ -466,12 +477,12 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
               totals={data.totals ?? {}} pages={data.lanes} loading={data.loading}
               searchHasMore={data.searchHasMore} archiveSearchHasMore={data.searchHasMore}
               onSelect={selectFromList} onMove={moveFromList} onRestore={restoreFromList}
-              workspace={{ view: nav.view === "focus" && inlineDetail ? "focus" : listView, lane: nav.lane, laneSort, onLaneChange: lane => withSearch(() => { void nav.setLane(lane); }), ticketOpen: Boolean(ticket), visibleStatuses: data.visibleStatuses, selectedId: selectedId, orderKey: `${project.key}/${filter}/${assignmentFilter ?? ""}`, onOrder: orderChanged,
+              workspace={{ view: nav.view === "focus" && inlineDetail ? "focus" : listView, lane: nav.lane, laneSort, onLaneChange: lane => withSearch(() => { void nav.setLane(lane); }), ticketOpen: Boolean(ticket), visibleStatuses: data.visibleStatuses, selectedId: selectedId, orderKey: `${project.key}/${filter}/${assignmentFilter ?? ""}/${customer ?? ""}`, onOrder: orderChanged,
                 onFocusFirst: focusFirst, hasMore: data.hasMore, loadingMore: data.loadingMore, loadMore: data.loadMore, busy,
                 filterCount, onClearFilters: leaveEmpty(clearFilters), onClearSearch: leaveEmpty(clearSearch), noTickets: data.noTickets,
                 firstSteps: <div className="flex flex-wrap justify-center gap-2">
                   {canCompose && <Button type="button" onClick={composer.show}>{composerLabel}</Button>}
-                  {owner && <Button type="button" variant="outline" onClick={() => setTool("members")}>{staffCopy.inviteCustomer}</Button>}
+                  {owner && <Button type="button" variant="outline" onClick={() => showCustomer()}>{staffCopy.inviteCustomer}</Button>}
                 </div> }} />}
               </div>
               {inlineDetail && <div className="min-w-0 space-y-2">
@@ -511,7 +522,8 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     </Dialog>}
     {owner && legacyToolsEnabled && <NewProjectDialog open={tool === "project"} onOpenChange={() => setTool(null)} onCreated={chooseProject} />}
     {tool === "reports" && project && <Suspense><StaffReports project={project} close={() => setTool(null)} /></Suspense>}
-    {tool === "members" && project && <ProjectMembersDialog project={project} owner={owner} open onOpenChange={() => setTool(null)} />}
+    {tool === "members" && project && <Suspense><Customers project={project} owner={owner} first={shownCustomer} close={() => setTool(null)}
+      showTickets={id => { setTool(null); chooseCustomer(id); }} openTicket={id => { setTool(null); onSelect(id); }} /></Suspense>}
     {owner && tool === "team" && <Dialog open onOpenChange={() => setTool(null)} title={t("teamTitle")} description={t("teamDescription")}>
       <Suspense fallback={toolLoading}><TeamAdministration ownerStaffId={viewer.staffId} /></Suspense>
     </Dialog>}

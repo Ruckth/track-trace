@@ -151,6 +151,7 @@ export const PUBLIC_REGISTRATIONS: Record<string, string> = {
   "businesses.ts:list": "staffQuery",
   "businesses.ts:elsewhere": "staffQuery",
   "businesses.ts:get": "staffQuery",
+  "businesses.ts:forTicket": "staffQuery",
   "businesses.ts:create": "staffMutation",
   "businesses.ts:rename": "staffMutation",
   "businesses.ts:movePerson": "ownerMutation",

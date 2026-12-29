@@ -298,6 +298,42 @@ test("people of one customer read each other's names, and nobody else's customer
   expect([await names(nok.token), await names(staff)]).toEqual([["", "", ""], ["", "som", ""]]);
 });
 
+test("the latest reply, a quote and an answer name the colleague who wrote them, and never carry an id", async () => {
+  const f = await readersFixture(), { t, projectId, owner, nok, som, ploy, clinic } = f;
+  const id = await f.create(nok.token);
+  const quoted = await f.say(som.token, id, "It stopped again");
+  await t.mutation(api.conversations.send, { token: nok.token, id, body: "On both tills", requestId: "quote-1", inReplyTo: quoted });
+  const last = (await f.thread(som.token, id))[0], own = (await f.thread(nok.token, id))[0];
+  expect([last.by, last.quote?.by, own.by, own.quote?.by]).toEqual(["nok", undefined, undefined, "som"]);
+  /** What each of them reads as the latest reply: in the list, in search and in the Ticket. */
+  const latest = async (token: string, args: object = {}) => {
+    const [row] = (await f.list(token, args)).filter(item => item._id === id), detail = await t.query(api.tickets.getTicket, { token, id });
+    expect(detail!.latestReply?.by).toBe(row.latestReply?.by);
+    for (const reply of [row.latestReply, detail!.latestReply]) expect(reply).not.toHaveProperty("from");
+    return row.latestReply;
+  };
+  expect([(await latest(nok.token))?.by, (await latest(som.token))?.by]).toEqual([undefined, "nok"]);
+  // Staff know the customer's side from the row itself; the name is in the Ticket.
+  expect(await latest(owner)).not.toHaveProperty("by");
+
+  const askId = await f.yesNo(id);
+  await f.answer(som.token, askId, [{ questionId: "q1", choices: ["yes"] }]);
+  const answeredBy = async (token: string) => (await t.query(api.asks.get, { token, id: askId })).by;
+  expect([await answeredBy(nok.token), await answeredBy(som.token), await answeredBy(owner)]).toEqual(["som", undefined, "som"]);
+  expect([(await latest(nok.token))?.by, (await latest(som.token))?.by]).toEqual(["som", undefined]);
+  // Without the answer and its question the newest message counts again, and it still says who wrote it.
+  await t.mutation(api.asks.retract, { token: som.token, id: askId });
+  await t.mutation(api.asks.withdraw, { token: owner, id: askId });
+  expect((await latest(som.token))?.by).toBe("nok");
+  await expect(answeredBy(ploy.token)).rejects.toThrow("UNAVAILABLE");
+
+  // Somebody who moved away is nobody's colleague here any more, so their name goes with them.
+  await t.mutation(api.businesses.movePerson, { token: owner, projectId, personId: nok.id, to: { name: "Café Nine" }, bring: false });
+  expect((await latest(som.token))?.by).toBeUndefined();
+  expect((await f.thread(som.token, id)).filter(row => row.by !== undefined || row.quote?.by !== undefined)).toEqual([]);
+  expect((await f.ticket(id)).businessId).toBe(clinic);
+});
+
 test("what one of them put in the archive any of them brings back, and what staff archived stays there", async () => {
   const f = await readersFixture(), { t, staff, nok, som, ploy, projectId } = f;
   const [own, byStaff, secret] = [await f.create(nok.token, "One"), await f.create(nok.token, "Two"), await f.create(nok.token, "Three")];

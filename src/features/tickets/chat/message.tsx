@@ -58,7 +58,9 @@ export function Message({ item, mine, actions, chosen, onChoose, justSent, found
   const { entry, first, last } = item;
   const { message } = entry;
   const own = entry.role === mine;
-  const author = [t(own && mine === "customer" ? "threadYou" : entry.role === "staff" ? "threadTeam" : "threadCustomer"), entry.name].filter(Boolean).join(" · ");
+  // On the customer's side only what somebody else of theirs wrote has a name, and it stands in sight.
+  const colleague = own && mine === "customer" && entry.name;
+  const author = colleague || [t(own && mine === "customer" ? "threadYou" : entry.role === "staff" ? "threadTeam" : "threadCustomer"), entry.name].filter(Boolean).join(" · ");
   const reply = message && !entry.open && actions.onReply ? () => actions.onReply!(message) : undefined;
   const slide = useSlide(reply);
   const text = message && !message.ask ? message.body : "";
@@ -76,7 +78,7 @@ export function Message({ item, mine, actions, chosen, onChoose, justSent, found
 
   return <li {...(message ? { "data-message-id": entry.id } : { "data-opening": "" })} data-place={entry.id} tabIndex={-1} data-side={own ? "own" : "other"}
     className={cn("group/message flex min-w-0 flex-col rounded-md outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring", first ? "pt-2.5" : "pt-1", own ? "items-end" : "items-start")}>
-    <span className={own || !first ? "sr-only" : "px-0.5 text-xs font-semibold leading-5"}>{author}</span>
+    <span className={own && !colleague || !first ? "sr-only" : "px-0.5 text-xs font-semibold leading-5"}>{author}</span>
     {bubble && pictures && <div className={cn("flex w-full pb-1", own && "flex-row-reverse")}>{bubble}</div>}
     <div className={cn("flex w-full flex-wrap items-end gap-x-1.5 computer:flex-nowrap", own && "flex-row-reverse")}>
       {pictures || bubble}
@@ -113,7 +115,7 @@ function Content({ message, mine, actions, onReply }: { message: TicketMessage; 
   const { t, language } = useI18n();
   const { quote, evidence, ask, link, inReplyTo } = message;
   const quoteText = quote && [
-    t(quote.role === mine && mine === "customer" ? "threadYou" : quote.role === "staff" ? "threadTeam" : "threadCustomer"),
+    quote.by ?? t(quote.role === mine && mine === "customer" ? "threadYou" : quote.role === "staff" ? "threadTeam" : "threadCustomer"),
     quote.link?.kind === "page" ? pageName(quote.link.title, language) : quote.body || quote.link?.url || (quote.hasMedia && t("feedAttachmentReply")),
   ].filter(Boolean).join(" · ");
   const planShown = ask !== undefined && link?.kind === "page" && link.template !== undefined;

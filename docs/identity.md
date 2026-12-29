@@ -88,7 +88,7 @@ read every Ticket. For everybody else one rule decides, in `convex/authz.ts`
   with the Ticket's own person**; with none, staff choose one first.
 - **Alerts** go to its own person and to everybody of the customer who wrote on it
   (`tickets.writers`). With no own person, to all people of the customer in that Project.
-- **Names.** People of one customer see each other's names on messages and Tickets.
+- **Names.** People of one customer see each other's names on messages, answers and Tickets.
   Nobody outside the team learns the name of another customer, or that a Ticket had one:
   the history leaves those changes out for them.
 - **A LINE chat** belongs to a customer too, and counts as one of its people when staff
@@ -145,8 +145,8 @@ authorization.
 
 ## People in LINE
 
-A tap in an approved LINE chat acts for the chat's Ticket owner. Each person there
-gets a `sessionAdmissions` row (`method: "line"`) for that chat and owner, so staff
+A tap in an approved LINE chat acts for the person of the customer that staff chose for
+the chat. Whoever taps gets a `sessionAdmissions` row (`method: "line"`) for that chat and person, so staff
 see who it was in the history. As with a Ticket key, Convex Auth has no such
 session, so it cannot sign in. See [LINE bots](line-bots.md#news-in-the-chat).
 
@@ -254,7 +254,7 @@ mailbox, enters it, then signs in again. Owners reissue or revoke pending
 invitations, and change role or access with an emailed code bound to that exact
 change. Team also supports [Clerk account replacement and revocation](identity-recovery.md#staff-google-binding-changes).
 
-**Customers.** Owner → Project members → Create invitation link
+**Customers.** Owner → Manage Project → Customers → Invite a customer
 (`/customer/join#invite=…`, single use, 14 days, transferable until redeemed). A link
 made on a customer's page adds to that customer's people; one that names no customer makes a
 new one with the person's name.

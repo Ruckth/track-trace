@@ -608,13 +608,13 @@ function publicAsk(ask: Ask, role: Caller["role"]) {
 }
 
 type AskContent = { questions?: AskQuestion[]; answers?: AskAnswer[]; by?: string; lineName?: string; lineTeam?: true };
-/** Staff see who answered, in the app or in the LINE chat. */
+/** Staff see who answered, in the app or in the LINE chat. The customer's people see which of them did in the app. */
 async function askContent(ctx: QueryCtx & { actor: Caller }, ticket: Ticket, ask: Ask): Promise<AskContent> {
   const row = ask.state === "answered" ? await answersRow(ctx, ask._id) : null, staff = ctx.actor.role === "staff";
   const line = row && staff ? await lineWriterReader(ctx)(row.sessionId) : undefined;
   return {
     questions: await askQuestions(ctx, ask._id), ...(row ? { answers: row.answers } : {}),
-    ...(row && staff ? await customerWriterReader(ctx, ticket)(row, row.sessionId) : {}),
+    ...(row ? await customerWriterReader(ctx, ticket)(row, row.sessionId) : {}),
     ...(line ? { lineName: line.lineName, ...(line.lineTeam ? { lineTeam: line.lineTeam } : {}) } : {}),
   };
 }

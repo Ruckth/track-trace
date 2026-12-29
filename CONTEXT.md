@@ -4,6 +4,17 @@ This context describes how customers and staff track a reported issue from submi
 
 ## Language
 
+**Customer**:
+Whoever the work is for, such as a clinic or a café. In code it is a row of `businesses`, and `customers` holds its people.
+_Avoid_: Shop, account, company
+
+**Person** (of a customer):
+Somebody who signs in for a customer. A Ticket can also have one person of its own: who it came from, or who it is for.
+_Avoid_: Ticket owner, member
+
+**Restricted**:
+A Ticket that its own person and staff read, and nobody else of the customer.
+
 **Ticket**:
 A customer-reported issue that staff tracks through a fixed workflow.
 _Avoid_: Feedback, report, card

@@ -105,13 +105,13 @@ export function useCustomerTicketSearch(projectId: Id<"projects"> | undefined, q
   return useQuery(api.tickets.searchTickets, projectId && query ? { projectId, lifecycle: "active", search: query } : "skip");
 }
 
-export function useStaffTickets(projectId: Id<"projects"> | undefined, view: string, filter: string, query: string, assignmentFilter?: TicketAssignmentFilter) {
+export function useStaffTickets(projectId: Id<"projects"> | undefined, view: string, filter: string, query: string, assignmentFilter?: TicketAssignmentFilter, customer?: string) {
   const invalidSearch = !isTicketSearchWithinLimits(query);
   const { status, lifecycle, useLanes, visibleStatuses, enabledLanes, showTotals } = useMemo(
-    () => staffListReads(view, filter, query, assignmentFilter), [view, filter, query, assignmentFilter]);
-  const lanes = useStaffLanes(projectId, enabledLanes, assignmentFilter);
+    () => staffListReads(view, filter, query, assignmentFilter, customer), [view, filter, query, assignmentFilter, customer]);
+  const lanes = useStaffLanes(projectId, enabledLanes, assignmentFilter, customer);
   const page = usePaginatedQuery(api.tickets.pageTickets, projectId && !query && !useLanes ? {
-    projectId, lifecycle, status, assignmentFilter,
+    projectId, lifecycle, status, assignmentFilter, customer,
   } : "skip", { initialNumItems: 20 });
   const matches = useQuery(api.tickets.searchTickets, projectId && query && !invalidSearch ? {
     projectId, lifecycle, search: query, status, assignmentFilter, activeOnly: filter === "active" || undefined,
@@ -128,7 +128,7 @@ export function useStaffTickets(projectId: Id<"projects"> | undefined, view: str
   const rows = query ? matches?.matches ?? laneRows : useLanes ? laneRows : page.results;
   const loading = query ? matches === undefined : pages.some(page => page.status === "LoadingFirstPage");
   // An empty list with nothing narrowing it is either a finished queue or a Project without any Ticket. Only the totals can tell.
-  const bare = !loading && !rows.length && !query && !assignmentFilter && (filter === "active" || filter === "all");
+  const bare = !loading && !rows.length && !query && !assignmentFilter && !customer && (filter === "active" || filter === "all");
   const totals = useQuery(api.tickets.laneTotals, projectId && (showTotals || bare) ? { projectId } : "skip");
   return {
     lanes, enabledLanes, visibleStatuses, totals: showTotals ? totals : undefined, invalidSearch, items: rows,

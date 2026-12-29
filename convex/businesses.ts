@@ -70,9 +70,11 @@ export const elsewhere = staffQuery({
 const FIXED = 100;
 export const get = staffQuery({
   name: "businesses:get",
-  args: { projectId: v.id("projects"), businessId: v.id("businesses") },
-  handler: async (ctx, { projectId, businessId }) => {
+  args: { projectId: v.id("projects"), businessId: v.string() },
+  handler: async (ctx, args) => {
+    const { projectId } = args, businessId = ctx.db.normalizeId("businesses", args.businessId);
     await requireProject(ctx, projectId);
+    if (!businessId) return null;
     const link = await ctx.db.query("businessProjects").withIndex("by_project", q => q.eq("projectId", projectId).eq("businessId", businessId)).unique();
     const business = link && await ctx.db.get(businessId);
     if (!business) return null;
@@ -136,6 +138,17 @@ export const movePerson = ownerMutation({
 });
 
 export const bringAlong = internalJobMutation({ name: "businesses:bringAlong", args: moveJob, handler: bring });
+
+/** Who a Ticket is for, for the form that changes it. The Ticket itself carries the names only. */
+export const forTicket = staffQuery({
+  name: "businesses:forTicket",
+  args: { ticketId: v.id("tickets") },
+  handler: async (ctx, { ticketId }) => {
+    const ticket = await ctx.db.get(ticketId);
+    if (!ticket || ticket.lifecycle === "purging" || !await activeDeploymentProject(ctx, ticket.projectId)) return null;
+    return { businessId: ticket.businessId ?? null, personId: ticket.ownerCustomerId ?? null, restricted: ticket.routingClassification?.restricted === true };
+  },
+});
 
 export const setTicketCustomer = staffMutation({ name: "businesses:setTicketCustomer", ...setCustomer });
 export const undoTicketCustomer = staffMutation({ name: "businesses:undoTicketCustomer", ...undoCustomer });

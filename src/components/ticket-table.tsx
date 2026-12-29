@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { TicketTagList } from "@/components/ticket-tags";
 import { useI18n } from "@/lib/i18n";
 import { useExplorerCopy } from "@/lib/explorer-copy";
+import { useCustomersCopy } from "@/features/customers/customers-copy";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { paginateTickets, type ExplorerSort, type ExplorerTicket, type SortField } from "@/lib/ticket-explorer";
 
@@ -37,12 +38,13 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
   /** What the Table covers. It shares a line with the sorting. */
   summary?: string;
 }) {
-  const { formatDate } = useI18n(); const c = useExplorerCopy();
+  const { formatDate } = useI18n(); const c = useExplorerCopy(), customers = useCustomersCopy();
   const desktop = useMediaQuery("(min-width: 768px)");
   const result = paginateTickets(items, page, pageSize);
-  const columns: { field: SortField; label: string; className?: string }[] = [
+  const columns: { field?: SortField; label: string; className?: string }[] = [
     { field: "ticketNumber", label: c.ticketNumber },
     { field: "title", label: c.title },
+    { label: customers.customer },
     { field: "tags", label: c.tags, className: "hidden xl:table-cell" },
     { field: "status", label: c.status },
     { field: "urgencyScore", label: c.urgency },
@@ -65,13 +67,14 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
       </label>
     </div>
     {desktop ? <Table aria-label={c.table}>
-        <TableHeader><TableRow className="hover:bg-transparent">{columns.map(({field,label,className}) => <TableHead key={field} scope="col" className={cn("h-9", className)} aria-sort={sort.field === field ? sort.direction === "asc" ? "ascending" : "descending" : undefined}>
+        <TableHeader><TableRow className="hover:bg-transparent">{columns.map(({field,label,className}) => !field ? <TableHead key={label} scope="col" className="h-9 text-xs">{label}</TableHead> : <TableHead key={field} scope="col" className={cn("h-9", className)} aria-sort={sort.field === field ? sort.direction === "asc" ? "ascending" : "descending" : undefined}>
           <Button size="sm" variant="ghost" className="-ms-2.5 text-xs text-muted-foreground" onClick={() => onSort({field,direction: sort.field === field && sort.direction === "asc" ? "desc" : "asc"})}>{label}{sort.field === field ? sort.direction === "asc" ? <ArrowUp aria-hidden /> : <ArrowDown aria-hidden /> : <ArrowUpDown aria-hidden />}</Button>
         </TableHead>)}<TableHead scope="col" className="h-9 ps-4 text-xs">{c.action}</TableHead></TableRow></TableHeader>
         <TableBody className="text-control [&_td]:h-10 [&_td]:py-0.5">{result.rows.map((item) => <TableRow key={item._id}>
           <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">{formatTicketNumber(item.ticketNumber, item.projectKey)}</TableCell>
           <TableCell><button type="button" data-ticket-id={item._id} className="min-h-control-sm min-w-28 break-words rounded text-left text-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => onSelect(item._id)} aria-label={`${c.open} ${formatTicketNumber(item.ticketNumber, item.projectKey)}: ${item.title}`}>{item.title}</button>{item.archivedAt !== undefined && <Chip className="ml-2">{c.archived}</Chip>}
             {item.lifecycle === "archived" && <div><TicketPurgeEligibility archivedAt={item.archivedAt} blocked={"purgeBlocked" in item && item.purgeBlocked === true} /></div>}</TableCell>
+          <TableCell><div data-ticket-customer className="max-w-36 truncate xl:max-w-48" title={item.customer?.name}>{item.customer?.name}</div></TableCell>
           <TableCell className="hidden xl:table-cell"><div className="min-w-24"><TicketTagList tags={item.tags ?? []} /></div></TableCell>
           <TableCell><div className="flex flex-wrap items-center gap-x-2 gap-y-0.5"><TicketStatusMark status={item.status} className="whitespace-nowrap" /><AgainMark times={item.cameBack} /><TicketStepFacts item={item} /><TicketCustomerReply item={item} /></div></TableCell>
           <TableCell><TicketUrgency score={item.urgencyScore} /></TableCell>

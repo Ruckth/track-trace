@@ -8,7 +8,7 @@ export type Entry = {
   id: string; role: Side; at: number;
   /** Missing for the text the issue began with. */
   message?: TicketMessage;
-  /** Another key or LINE name on the same side has its own group. */
+  /** Who wrote it, where the side alone does not say it. Another name on the same side has its own group. */
   name?: string;
   /** On its way or not sent. It stands last, and only the rest of the same text joins it. */
   open?: boolean;

@@ -13,6 +13,8 @@ export const latestReplyValidator = v.object({
   photos: v.optional(v.number()),
   // The excerpt sums up answers, so built-in words like "Yes" can follow the reader's language.
   fromAnswers: v.optional(v.literal(true)),
+  // Which of the customer's people wrote it in the app. Never sent as it is: their colleagues read a name.
+  from: v.optional(v.id("customers")),
 });
 
 const exampleValidator = v.union(

@@ -41,7 +41,7 @@ export function LastChange({ ticket, returnFocus }: { ticket: Ticket; returnFocu
 export function useUndoableChange(ticket: Pick<Ticket, "_id" | "ticketNumber" | "projectKey">) {
   const { t } = useI18n();
   const copy = useStaffCopy();
-  return async function change<Done extends { version: number }>(kind: "assignment" | "withdrawn", write: () => Promise<Done | null>, undo: (done: Done) => Promise<unknown>) {
+  return async function change<Done extends { version: number }>(kind: "assignment" | "customer" | "withdrawn", write: () => Promise<Done | null>, undo: (done: Done) => Promise<unknown>) {
     const live = currentNotices();
     const done = await write();
     if (!done || !live()) return;
