@@ -2,8 +2,9 @@
 import { expect, test } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { readersFixture, setupReaders } from "./customers-readers-fixture";
+import { planWithPrice, readersFixture, setupReaders } from "./customers-readers-fixture";
 import { fixtures } from "./identity-harness";
+import { askPageView } from "./page-worker-fixture";
 
 setupReaders();
 
@@ -84,6 +85,33 @@ test("a Ticket of a customer without a person is open to all its people in the P
   const before = await t.run(async ({ db }) => (await db.query("customerInbox").collect()).length);
   await f.say(f.owner, one.id, "Only for us");
   expect(await t.run(async ({ db }) => (await db.query("customerInbox").collect()).length)).toBe(before);
+});
+
+test("a page opened from Guides follows the same rule, also at an address that was given before", async () => {
+  const f = await readersFixture(), { t, staff, owner, projectId, nok, som, ploy, dental } = f, id = await f.create(nok.token);
+  // A page with a price is never an answer, so this one has none.
+  const { parts, ...plan } = JSON.parse(planWithPrice()) as { parts: { type: string }[] };
+  const pageId = await f.publish(id, JSON.stringify({ ...plan, parts: parts.filter(part => part.type !== "money") }));
+  const { id: answerId } = await t.mutation(api.line_ready.save, { token: staff, projectId, en: { question: "How is it fitted?", answer: "As the page shows.", steps: [] }, pageId });
+  await t.mutation(api.line_ready.setInApp, { token: staff, id: answerId, inApp: true });
+  /** The words of the answer, its page, and whether an address for that page is given out. */
+  const guide = async (who: { token: string }) => {
+    const answer = await t.query(api.guides.read, { token: who.token, id: answerId }), opened = await t.mutation(api.guides.openPage, { token: who.token, id: answerId });
+    return { words: answer !== null, page: answer?.page?.id, url: opened?.url };
+  };
+  const nothing = { words: true, page: undefined, url: undefined }, page = { words: true, page: pageId, url: expect.any(String) };
+  expect([await guide(nok), await guide(som), await guide(ploy)]).toEqual([page, page, nothing]);
+  const url = (await guide(som)).url!, opens = async () => (await askPageView(t, url)).status === 200;
+  expect(await opens()).toBe(true);
+  await f.restrict(id);
+  expect([await guide(som), await guide(ploy), await opens()]).toEqual([nothing, nothing, false]);
+  await t.run(({ db }) => db.patch(id, { routingClassification: undefined }));
+  expect([await guide(som), await opens()]).toEqual([page, true]);
+  // Given to another customer, it is theirs to open and no longer Som's.
+  await f.setCustomer(id, { businessId: dental, personId: ploy.id });
+  expect([await guide(nok), await guide(som), await guide(ploy), await opens()]).toEqual([nothing, nothing, page, false]);
+  await t.mutation(api.projects.removeProjectMember, { token: owner, projectId, customerId: ploy.id });
+  expect(await guide(ploy)).toEqual({ words: false, page: undefined, url: undefined });
 });
 
 test("before the backfill everybody has what they had, and afterwards nobody has less", async () => {
