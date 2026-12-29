@@ -276,7 +276,9 @@ export default defineSchema({
     projectKey: v.string(),
     title: v.string(),
     description: v.string(),
+    // For search: the title, description and last closing as cleaned words, and the pieces indexed from them.
     searchText: v.string(),
+    searchPieces: v.optional(v.string()),
     status: ticketStatus,
     customerQueueGroup,
     urgencyScore: v.optional(v.number()),
@@ -330,7 +332,7 @@ export default defineSchema({
     .index("by_owner_archived", ["ownerCustomerId", "projectId", "lifecycle", "archivedAt"])
     .index("by_project_ticket", ["projectKey", "ticketNumber"])
     .index("by_project_lifecycle", ["projectId", "lifecycle", "ticketNumber"])
-    .searchIndex("search_text", { searchField: "searchText", filterFields: ["projectId", "ownerCustomerId", "lifecycle", "status", "assigneeStaffId"] }),
+    .searchIndex("search_pieces", { searchField: "searchPieces", filterFields: ["projectId", "ownerCustomerId", "lifecycle", "status", "assigneeStaffId"] }),
   // The Convex Auth user (the core's opaque userId). Exactly one principal kind:
   // a pending Google identity has no workspace access until it is bound.
   users: defineTable({

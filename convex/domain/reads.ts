@@ -7,6 +7,8 @@ import { customerQueueGroup, ticketStatus } from "../schema";
 import { parseTicketReference } from "../../shared/ticket-numbers";
 import { chatLink, lineTalkOn } from "./line_news";
 import { queryOperation } from "./operation";
+import { parseSearch } from "../../shared/search-pieces";
+import { scanRanked, SEARCH_SCAN_BYTES } from "./ticket_search";
 import { readOnce } from "./read_once";
 import { requireRoutingStaff } from "./routing_identity";
 import { legacyMediaEnabled } from "../pilot_access";
@@ -261,7 +263,8 @@ export const searchTickets = queryOperation({
     const search = args.search.trim();
     if (!isTicketSearchWithinLimits(search)) throw new Error("INVALID_INPUT");
     if (args.activeOnly && (args.lifecycle !== "active" || args.status !== undefined)) throw new Error("INVALID_INPUT");
-    if (!search.match(new RegExp("[\\p{L}\\p{N}]", "u"))) return { matches: [], hasMore: false };
+    const parsed = parseSearch(search);
+    if (!parsed) return { matches: [], hasMore: false };
     const reference = parseTicketReference(search);
     if (reference) {
       const row = await ctx.db.query("tickets").withIndex("by_project_ticket", q =>
@@ -273,17 +276,23 @@ export const searchTickets = queryOperation({
         && (ctx.actor.role === "staff" || row.ownerCustomerId === ctx.actor.customerId);
       if (visible) return { matches: [await summaryOf(ctx, row, await resolveTicketTags(ctx, row))], hasMore: false };
     }
-    const searchLane = (status?: Doc<"tickets">["status"]) => ctx.db.query("tickets").withSearchIndex("search_text", q => {
-      const scoped = q.search("searchText", search).eq("projectId", project._id).eq("lifecycle", args.lifecycle);
+    const rankedLane = (status?: Doc<"tickets">["status"]) => ctx.db.query("tickets").withSearchIndex("search_pieces", q => {
+      const scoped = q.search("searchPieces", parsed.terms).eq("projectId", project._id).eq("lifecycle", args.lifecycle);
       const owned = ctx.actor.role === "customer" ? scoped.eq("ownerCustomerId", ctx.actor.customerId) : scoped;
       const assigned = args.assignmentFilter ? owned.eq("assigneeStaffId", assignee) : owned;
       return status === undefined ? assigned : assigned.eq("status", status);
     });
-    const rows = args.activeOnly
-      ? await mergeRankedLanes((ctx.actor.role === "customer" ? CUSTOMER_ACTIVE_STATUSES : OPEN_STATUSES).map(searchLane))
-      : await searchLane(args.status).take(SEARCH_LIMIT + 1);
+    const scan = { cut: false };
+    const lanes = args.activeOnly ? ctx.actor.role === "customer" ? CUSTOMER_ACTIVE_STATUSES : OPEN_STATUSES : [args.status];
+    // A candidate shares pieces with the query; a match holds every word.
+    const searchLane = async function* (status?: Doc<"tickets">["status"]) {
+      for await (const row of scanRanked(rankedLane(status), scan, SEARCH_SCAN_BYTES / lanes.length)) {
+        if (parsed.count(row.searchText) === parsed.words) yield row;
+      }
+    };
+    const rows = await mergeRankedLanes(lanes.map(searchLane));
     const resolveTags = ticketTagResolver(ctx);
     const matches = await Promise.all(rows.slice(0, SEARCH_LIMIT).map(async row => summaryOf(ctx, row, await resolveTags(row))));
-    return { matches, hasMore: rows.length > SEARCH_LIMIT };
+    return { matches, hasMore: rows.length > SEARCH_LIMIT || scan.cut };
   },
 });
