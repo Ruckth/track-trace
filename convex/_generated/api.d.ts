@@ -110,6 +110,7 @@ import type * as domain_tickets from "../domain/tickets.js";
 import type * as domain_turn from "../domain/turn.js";
 import type * as domain_worker_host from "../domain/worker_host.js";
 import type * as functions from "../functions.js";
+import type * as guides from "../guides.js";
 import type * as http from "../http.js";
 import type * as identity from "../identity.js";
 import type * as identity_recovery_access from "../identity_recovery_access.js";
@@ -305,6 +306,7 @@ declare const fullApi: ApiFromModules<{
   "domain/turn": typeof domain_turn;
   "domain/worker_host": typeof domain_worker_host;
   functions: typeof functions;
+  guides: typeof guides;
   http: typeof http;
   identity: typeof identity;
   identity_recovery_access: typeof identity_recovery_access;

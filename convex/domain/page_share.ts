@@ -14,7 +14,7 @@ import { takeBackPage } from "./chat_pictures";
 import { messageSentBy, postTeamMessage } from "./conversation";
 import { mutationOperation } from "./operation";
 import { requireWritableTicket } from "./operations";
-import { makeShareKey, publishedPage } from "./pages";
+import { endSharedViews, makeShareKey, publishedPage } from "./pages";
 import { requireUsableProject } from "./projects";
 
 const MAX_MESSAGE = 2000;
@@ -54,6 +54,7 @@ export const sharePage = mutationOperation({
     const change = { audience, shareKey: audience === undefined ? makeShareKey() : undefined, updatedAt: Date.now() };
     // Refused after an answer, before anything changes.
     const withdrawnAt = audience === "staff" ? await endPageAsk(ctx, page, false) : undefined;
+    if (page.audience === undefined) await endSharedViews(ctx, page._id);
     await ctx.db.patch(page._id, { ...change, ...(args.pictures === undefined ? {} : { noPictures: args.pictures ? undefined : true as const }) });
     // Taken back, or left out: no copy stays open. Otherwise make what is missing before the message goes.
     if (audience === "staff" || args.pictures === false) await takeBackPage(ctx, page._id);

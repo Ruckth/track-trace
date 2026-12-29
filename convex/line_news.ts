@@ -1,4 +1,5 @@
 /** Sends news and answers to LINE chats. What they say is composed in domain/line_compose.ts. */
+import { bangkokDay } from "../shared/planned-day";
 import { v } from "convex/values";
 import { chatName } from "../shared/line-chat-name";
 import { forgetLineNames } from "./domain/line_chat_name";
@@ -164,6 +165,8 @@ export const expire = internalJobMutation({
       ctx.db.query("lineReopens").withIndex("by_created", q => q.lte("createdAt", now - 30 * day)).take(100),
       ctx.db.query("lineQuestions").withIndex("by_created", q => q.lte("createdAt", now - 30 * day)).take(100),
       ctx.db.query("lineAnswers").withIndex("by_removed", q => q.gte("removedAt", 0).lte("removedAt", now - 30 * day)).take(100),
+      // Who opened an answer matters for that day only.
+      ctx.db.query("guideOpens").withIndex("by_day", q => q.lt("day", bangkokDay(now))).take(500),
     ]);
     for (const row of old.flat()) await ctx.db.delete(row._id);
     await expireNotices(ctx, now);
