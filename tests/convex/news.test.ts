@@ -3,6 +3,7 @@
 import sharp from "sharp";
 import { beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
 import { sealLineSecret } from "../../convex/line_crypto";
 import type { LineMessage } from "../../shared/line-messages";
 import { fixtures } from "./identity-harness";
@@ -104,28 +105,67 @@ test("news in the app is written in both languages with a title", async () => {
   await expect(f.send({ token: TOKEN.customer })).rejects.toThrow();
 });
 
-test("chosen customers see it and others do not, and somebody who joins later sees only what was for everybody", async () => {
+test("a chosen customer means its people as they are when they read", async () => {
   const f = await setup();
-  const som = await f.join("som-baan-suan");
-  const everybody = await f.send();
-  const chosen = await f.send({ audience: [som.customerId] });
+  const business = async (name: string, projectId = f.projectId) =>
+    (await f.t.mutation(api.businesses.create, { token: TOKEN.owner, projectId, name })).businessId;
+  const clinic = await business("Baan Suan Clinic"), dental = await business("Rim Nam Dental"), empty = await business("Café Nine");
+  const put = (customerId: Id<"customers">, businessId: Id<"businesses">) => f.t.run(({ db }) => db.patch(customerId, { businessId }));
+  const nok = await f.join("nok-baan-suan"), som = await f.join("som-rim-nam");
+  await put(nok.customerId, clinic);
+  await put(som.customerId, dental);
+  const chosen = await f.send({ audience: [clinic], image: await image() });
+  await f.send({ audience: [empty] });
   await f.goes();
-  expect((await f.mine(som.session)).map(item => item.noticeId).sort()).toEqual([everybody, chosen].sort());
-  expect((await f.mine()).map(item => item.noticeId)).toEqual([everybody]);
-  await f.t.mutation(api.news.seen, { token: TOKEN.customer, noticeId: chosen });
+
+  const [theirs] = await f.mine(nok.session);
+  expect([theirs.noticeId, theirs.fresh, !!theirs.picture]).toEqual([chosen, true, true]);
+  // Another customer gets nothing: no list, so no top line and no picture address, and the id does no more than an unknown one.
+  expect(await f.mine(som.session)).toEqual([]);
+  const gone = await f.t.run(async ({ db }) => {
+    const { _id, _creationTime, ...row } = (await db.get(chosen))!;
+    const copy = await db.insert("lineNotices", { ...row, requestId: "gone" });
+    await db.delete(copy);
+    return copy;
+  });
+  for (const noticeId of [chosen, gone]) expect(await f.t.mutation(api.news.seen, { token: som.session, noticeId })).toBeNull();
   expect(await f.t.run(({ db }) => db.query("newsSeen").collect())).toEqual([]);
 
+  // Somebody who joins the customer later reads it.
+  const ploy = await f.join("ploy-baan-suan");
+  await put(ploy.customerId, clinic);
+  expect((await f.mine(ploy.session)).map(item => item.noticeId)).toEqual([chosen]);
+  // Somebody who moves away no longer does, and reads what was for the new one.
+  const forDental = await f.send({ audience: [dental] });
+  await f.goes();
+  await put(nok.customerId, dental);
+  expect((await f.mine(nok.session)).map(item => item.noticeId)).toEqual([forDental]);
+
+  // A customer of another Project cannot be chosen.
+  const elsewhere = await business("Rim Nam Cafe", await f.t.run(({ db }) => db.insert("projects", { key: "APP", name: "APP", createdAt: MORNING, updatedAt: MORNING })));
+  await expect(f.send({ audience: [elsewhere] })).rejects.toThrow("LINE_NOTICE_CUSTOMERS_CHANGED");
+});
+
+test("news saved with chosen people stays theirs", async () => {
+  const f = await setup();
+  const som = await f.join("som-baan-suan");
+  const noticeId = await f.send();
+  await f.goes();
+  await f.t.run(({ db }) => db.patch(noticeId, { audience: [som.customerId] }));
+  expect((await f.mine(som.session)).map(item => item.noticeId)).toEqual([noticeId]);
+  expect(await f.mine()).toEqual([]);
+});
+
+test("somebody who joins later is only interrupted by news whose day is still to come", async () => {
+  const f = await setup();
+  const everybody = await f.send();
+  await f.goes();
   await f.wait(DAY);
   const ahead = await f.send({ startsOn: MONDAY + 7 * DAY });
   await f.goes();
   await f.wait(HOUR);
   const later = await f.join("nok-rim-nam");
-  // All three are listed for them except the chosen one. Only what is still to come interrupts.
   expect((await f.mine(later.session)).map(item => [item.noticeId, item.fresh])).toEqual([[ahead, true], [everybody, false]]);
-
-  // Somebody who is not of this Project cannot be chosen.
-  const stranger = await f.t.mutation(fixtures.customer, { username: "ploy-cafe-nine", projectIds: [] });
-  await expect(f.send({ audience: [stranger.customerId] })).rejects.toThrow("LINE_NOTICE_CUSTOMERS_CHANGED");
 });
 
 test("taken back, it leaves the app and its picture closes", async () => {
