@@ -137,6 +137,8 @@ test("customer: Back, another issue and a hidden page stop the camera, and no ph
     await page.goBack();
     await camera.waitFor({ state: "detached" });
     await page.waitForFunction(() => document.activeElement?.matches("form button[type=submit]"));
+    // The code that shows the photos of a reply is fetched with the first of them.
+    await draft.first().waitFor();
     assert.deepEqual([page.url(), await draft.count(), await running(page)], [address, 1, 0]);
 
     // Close asks about them, with the focus on Keep.
