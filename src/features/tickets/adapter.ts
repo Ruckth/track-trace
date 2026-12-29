@@ -114,7 +114,7 @@ export function useStaffTickets(projectId: Id<"projects"> | undefined, view: str
     projectId, lifecycle, status, assignmentFilter, customer,
   } : "skip", { initialNumItems: 20 });
   const matches = useQuery(api.tickets.searchTickets, projectId && query && !invalidSearch ? {
-    projectId, lifecycle, search: query, status, assignmentFilter, activeOnly: filter === "active" || undefined,
+    projectId, lifecycle, search: query, status, assignmentFilter, customer, activeOnly: filter === "active" || undefined,
   } : "skip");
   const pages = useLanes ? enabledLanes.map(lane => lanes[lane]) : query ? [] : [page];
   const { new: { results: newRows }, acknowledged: { results: acknowledged },

@@ -18,7 +18,7 @@ Ticket links use the opaque Ticket ID. The workspace reads the Ticket through `g
 
 The explorer consumes Project-scoped, bounded `api.tickets.pageTickets` summaries. Filters, sorting and table totals apply to loaded Tickets; the UI states this scope and offers controls to load older Tickets. Board lanes retain their independent server pages and totals. Tag labels are joined on bounded reads, and tag management APIs require staff access.
 
-Text search runs on the indexed server query before summaries reach the browser, so full descriptions remain searchable even when the displayed excerpt is truncated. Search returns at most 50 matches per lifecycle and indicates when more exist. Project access and customer ownership are enforced by domain operations.
+Text search runs on the indexed server query before summaries reach the browser, so full descriptions remain searchable even when the displayed excerpt is truncated. Search returns at most 50 matches per lifecycle and indicates when more exist. Project access and [who may read a Ticket](identity.md) are enforced by domain operations: a customer searches the Tickets of their own business through the index's `businessId`, and a colleague's Restricted Ticket is dropped before anything is counted. Staff can narrow a search to one customer, and the filter is part of the index too.
 
 ### What search looks at and how it matches
 

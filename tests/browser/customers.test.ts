@@ -116,6 +116,13 @@ test("customers: staff say who a new Ticket is for, filter by it, and take a cha
     await page.reload();
     await rows(page).filter({ hasText: theirs.title }).waitFor();
     assert.equal(await rows(page).count(), 1);
+    // Search stays inside the customer that is chosen.
+    await page.goto(`${baseURL}/staff?project=${f.key}&view=queue&q=twice&customer=${f.clinic.businessId}`);
+    await row.waitFor();
+    await page.goto(`${baseURL}/staff?project=${f.key}&view=queue&q=twice&customer=${f.dental.businessId}`);
+    await button(page, f.dental.name).waitFor();
+    await page.locator("#staff-ticket-results").getByText(staffCopy.en.searchEmpty("twice", true)).waitFor();
+    assert.equal(await rows(page).count(), 0);
     for (const view of ["board", "table"]) {
       await page.goto(`${baseURL}/staff?project=${f.key}&view=${view}&customer=${f.clinic.businessId}`);
       await page.locator("#staff-ticket-results").getByText("Till prints twice", { exact: true }).filter({ visible: true }).waitFor();

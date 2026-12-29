@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { customersFixture } from "./customers-fixture";
 
 beforeEach(() => {
@@ -37,6 +38,30 @@ test("staff read one customer's Tickets in every list, and nobody else may choos
   // The same customer in another Project is another list.
   expect((await t.query(api.tickets.pageTickets, { token: staff, projectId: otherProjectId, lifecycle: "active", customer: clinic, paginationOpts })).page).toEqual([]);
   for (const customer of [clinic, dental]) await expect(ids({ customer }, nok.token)).rejects.toThrow("INVALID_INPUT");
+});
+
+test("staff search in one customer's Tickets, with every other filter, by words and by number", async () => {
+  const f = await customersFixture(), { t, staff, projectId, nok, ploy, clinic, dental, create, setCustomer } = f;
+  const first = await create(nok.token, "Printer stops"), second = await create(staff, "Printer is slow"), theirs = await create(ploy.token, "Printer smokes");
+  await create(staff, "Printer of nobody");
+  await setCustomer(second, { businessId: clinic });
+  const find = async (extra: object = {}, search = "printer", token = staff) => (await t.query(api.tickets.searchTickets, { token, projectId, lifecycle: "active", search, ...extra })).matches.map(row => row._id).sort();
+  expect(await find()).toHaveLength(4);
+  for (const extra of [{}, { activeOnly: true }, { status: "new" }, { assignmentFilter: "unassigned" }]) {
+    expect(await find({ customer: clinic, ...extra })).toEqual([first, second].sort());
+    expect(await find({ customer: dental, ...extra })).toEqual([theirs]);
+  }
+  expect(await find({ customer: clinic, assignmentFilter: "mine" })).toEqual([]);
+  expect(await find({ customer: clinic, status: "done" })).toEqual([]);
+  // A number is a Ticket of that customer or nothing.
+  const number = formatTicketNumber((await f.ticket(theirs)).ticketNumber, "POS");
+  expect(await find({ customer: dental }, number)).toEqual([theirs]);
+  expect(await find({ customer: clinic }, number)).not.toContain(theirs);
+  // From the next search on it belongs to the other one.
+  await setCustomer(second, { businessId: dental });
+  expect(await find({ customer: clinic })).toEqual([first]);
+  for (const customer of ["nothing", projectId]) expect(await find({ customer })).toEqual([]);
+  for (const customer of [clinic, dental]) await expect(find({ customer }, "printer", nok.token)).rejects.toThrow("INVALID_INPUT");
 });
 
 test("the form that changes the customer reads who it is now, and only staff read it", async () => {

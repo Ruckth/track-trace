@@ -45,6 +45,7 @@ export function personFor(row: Pick<CustomerRow, "name" | "people">, typed: stri
 /** Finds a customer by its name or a person's name, or adds one under the name that was typed. */
 export function CustomerPicker({ projectId, customers, value, onChange, label, labelHidden, disabled, withPerson = false, mayAdd = true, autoFocus, except }: {
   projectId: Id<"projects">;
+  /** Undefined while it loads. The field takes words already, and nobody is offered as new before it is known who is there. */
   customers: CustomerRow[] | undefined;
   value: Picked | null;
   onChange: (value: Picked | null) => void;
@@ -70,7 +71,7 @@ export function CustomerPicker({ projectId, customers, value, onChange, label, l
   const items: Item[] = [
     ...here.map(row => ({ id: row.businessId, businessId: row.businessId, name: row.name, people: row.people, kind: "here" as const })),
     ...others.filter(row => row.businessId !== except).map(row => ({ id: row.businessId, businessId: row.businessId, name: row.name, people: [], kind: "elsewhere" as const })),
-    ...(mayAdd && key && !customers?.some(named) && !others.some(named) ? [{ id: "new", name: typed.trim(), people: [], kind: "new" as const }] : []),
+    ...(mayAdd && key && customers && !customers.some(named) && !others.some(named) ? [{ id: "new", name: typed.trim(), people: [], kind: "new" as const }] : []),
   ];
   const chosen: Item | null = value && { id: value.businessId ?? "new", businessId: value.businessId, name: value.name, people: [], kind: value.businessId ? "here" : "new" };
   const people = withPerson && value?.businessId ? customers?.find(row => row.businessId === value.businessId)?.people ?? [] : [];
@@ -79,7 +80,7 @@ export function CustomerPicker({ projectId, customers, value, onChange, label, l
   const asksPerson = withPerson && (people.length > 0 || former);
   return <div className={cn("grid min-w-0 gap-2", asksPerson && "sm:grid-cols-2")}>
     <Field label={label} labelHidden={labelHidden}>
-      <Combobox.Root items={items} filter={null} value={chosen} disabled={disabled || !customers} itemToStringLabel={(item: Item) => item.name} isItemEqualToValue={sameItem} autoHighlight
+      <Combobox.Root items={items} filter={null} value={chosen} disabled={disabled} itemToStringLabel={(item: Item) => item.name} isItemEqualToValue={sameItem} autoHighlight
         onInputValueChange={(text, { reason }) => setTyped(reason === "input-change" ? text : "")}
         onValueChange={(item: Item | null) => {
           onChange(!item ? null : item.businessId ? { businessId: item.businessId, name: item.name, person: withPerson ? personFor(item, typed) : undefined } : { name: item.name });
@@ -92,7 +93,7 @@ export function CustomerPicker({ projectId, customers, value, onChange, label, l
         <Combobox.Portal>
           <Combobox.Positioner sideOffset={4} collisionPadding={8} className="isolate z-50 outline-none">
             <Combobox.Popup className="floating max-h-[min(18rem,var(--available-height))] w-[var(--anchor-width)] max-w-[var(--available-width)] overflow-y-auto overscroll-contain rounded-xl p-1 outline-none">
-              <Combobox.Empty><p className="px-2 py-2 text-control text-muted-foreground empty:hidden">{copy.noMatch}</p></Combobox.Empty>
+              <Combobox.Empty><p className="px-2 py-2 text-control text-muted-foreground empty:hidden">{customers && copy.noMatch}</p></Combobox.Empty>
               <Combobox.List>{(item: Item) => <Combobox.Item key={item.id} value={item}
                 className="relative flex min-h-control cursor-default items-center gap-2 rounded-md px-2 py-1 text-control outline-none select-none data-[highlighted]:bg-muted forced-colors:data-[highlighted]:outline forced-colors:data-[highlighted]:outline-2">
                 <span className="min-w-0 flex-1">

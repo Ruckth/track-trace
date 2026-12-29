@@ -71,6 +71,7 @@ async function readersFixture() {
       const found: Record<string, boolean> = {
         list: await given(listed({})), group: await given(listed({ customerGroup: row.customerQueueGroup })),
         search: await given(t.query(api.tickets.searchTickets, { token, projectId, lifecycle: "active", search: reference }).then(result => result.matches)),
+        words: await given(t.query(api.tickets.searchTickets, { token, projectId, lifecycle: "active", search: row.title }).then(result => result.matches.filter(item => item._id === id))),
         ticket: await f.reads(token, id), history: await given(t.query(api.tickets.listTicketActivity, { token, id })),
         workspace: await given(t.query(api.tickets.getWorkspaceTicket, { token, projectId, ticket: id })),
         file: await t.query(internal.media_views.mayRead, { session: await session(who.id), ticket: id }),
@@ -211,6 +212,34 @@ test("lists leave a colleague's Restricted Ticket out without losing their place
   expect(await all(nok.token)).toEqual([...ids].reverse());
   expect(await all(som.token)).toEqual(ids.filter((_, index) => index % 2 === 0).reverse());
   expect(await all(som.token, "active")).toEqual(ids.filter((_, index) => index % 2 === 0).reverse());
+});
+
+test("search finds what a colleague sent in every way of asking, and a Restricted Ticket shows in no match, count or hint", async () => {
+  const f = await readersFixture(), { t, nok, som, ploy, projectId } = f;
+  const mine = await f.create(som.token, "เครื่องพิมพ์ใบเสร็จค้าง"), theirs = await f.create(nok.token, "เครื่องพิมพ์ใบเสร็จค้างตอนเช้า"), hidden = await f.create(nok.token, "ลิ้นชักเครื่องพิมพ์เงินเดือน");
+  await f.create(ploy.token, "เครื่องพิมพ์ใบเสร็จของคลินิกอื่น");
+  await f.restrict(hidden);
+  const find = async (who: { token: string }, search: string, extra: object = {}) => {
+    const { matches, hasMore } = await t.query(api.tickets.searchTickets, { token: who.token, projectId, lifecycle: "active", search, ...extra });
+    return { ids: matches.map(row => row._id).sort(), hasMore };
+  };
+  const both = { ids: [mine, theirs].sort(), hasMore: false };
+  // Printer: in the middle of all four sentences.
+  for (const extra of [{}, { activeOnly: true }, { status: "new" }]) expect(await find(som, "เครื่องพิมพ์", extra)).toEqual(both);
+  expect((await find(nok, "เครื่องพิมพ์")).ids).toEqual([mine, theirs, hidden].sort());
+  // Salary: only in the Restricted one. Nothing answers it, and no weaker match stands in for it.
+  expect(await find(som, "เงินเดือน")).toEqual({ ids: [], hasMore: false });
+  // Nothing holds all of these words. The ones with the most are shown, and the Restricted one, which has more, does not decide how many that is.
+  expect(await find(som, "ลิ้นชัก เงินเดือน เครื่องพิมพ์ nothing")).toEqual(both);
+  // Fifty of a colleague's Restricted Tickets do not use up the places of what can be read.
+  await t.run(async ({ db }) => {
+    const { _id: _, _creationTime: __, ...row } = (await db.get(hidden))!;
+    for (let index = 0; index < 60; index++) await db.insert("tickets", { ...row, ticketNumber: 1_000 + index });
+  });
+  expect(await find(som, "เครื่องพิมพ์")).toEqual(both);
+  // Whoever moves away finds nothing of it from the next search on.
+  await t.mutation(api.businesses.movePerson, { token: f.owner, projectId, personId: som.id, to: { businessId: f.dental }, bring: false });
+  expect((await find(som, "ค้าง")).ids).toEqual([]);
 });
 
 test("alerts go to the Ticket's person and to whoever of the customer wrote on it, once each", async () => {
