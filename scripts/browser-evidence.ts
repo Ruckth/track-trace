@@ -78,7 +78,8 @@ function recordBlockedHost(host: string) {
  * failing test's pages still exist when evidence is taken.
  */
 export async function newContext(browser: Browser, options?: BrowserContextOptions) {
-  const context = await browser.newContext({ ...options, serviceWorkers: "block" });
+  // Blocked unless a test is about the worker itself; this app's worker answers no page request.
+  const context = await browser.newContext({ serviceWorkers: "block", ...options });
   await context.route(url => !LOOPBACK.test(url.hostname) && !["data:", "blob:"].includes(url.protocol), async route => {
     recordBlockedHost(new URL(route.request().url()).hostname);
     await route.abort("blockedbyclient");

@@ -171,7 +171,7 @@ export async function answer(page: Page, question: string | RegExp, choice: "con
 }
 /** Customer pages pass their audience, so they are matched by the words customers read. */
 export function copy(language: Language, key: keyof typeof translations.en, values?: Record<string, string | number>, audience?: Audience) { return translate(language, key, values, audience); }
-export async function open(browser: Browser, role: "staff" | "customer", language: Language = "en", configure?: (context: BrowserContext) => Promise<void>, device: Pick<BrowserContextOptions, "hasTouch" | "isMobile" | "viewport"> = {}, staffEmail = "owner@local.test") {
+export async function open(browser: Browser, role: "staff" | "customer", language: Language = "en", configure?: (context: BrowserContext) => Promise<void>, device: Pick<BrowserContextOptions, "hasTouch" | "isMobile" | "viewport" | "serviceWorkers" | "userAgent"> = {}, staffEmail = "owner@local.test") {
   const context = await newContext(browser, { permissions: ["camera"], viewport: { width: 1280, height: 900 }, ...device });
   let uploads = 0;
   await context.route(isUpload, async route => { uploads++; await route.abort(); });

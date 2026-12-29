@@ -151,7 +151,7 @@ async function words(ctx: QueryCtx, item: Doc<"staffInbox">, ticket: Doc<"ticket
   }
   const reference = formatTicketNumber(ticket.ticketNumber, projectKey);
   const url = `/staff?project=${projectKey}&ticket=${ticket._id}`;
-  return ticket.routingClassification?.restricted === true ? { title: reference, body: "", url }
+  return ticket.routingClassification?.restricted === true || ticket.lifecycle !== "active" ? { title: reference, body: "", url }
     : { title: `${reference} · ${short(ticket.title)}`, body: kind, url };
 }
 
