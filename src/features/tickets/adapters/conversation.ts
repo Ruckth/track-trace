@@ -17,8 +17,10 @@ export const requestOf = (message: { _id: string }) => message._id.split(":")[1]
 export type SendArgs = FunctionArgs<typeof api.conversations.send>;
 type ServerMessage = FunctionReturnType<typeof api.conversations.page>["page"][number];
 export type MessageQuote = NonNullable<ServerMessage["quote"]>;
-export const quoteOf = ({ _id, role, body, link, media }: Pick<ServerMessage, "_id" | "role" | "body" | "link" | "media">): MessageQuote =>
-  ({ id: _id, role, body, ...(link ? { link } : {}), ...(media.length ? { hasMedia: true } : {}) });
+export type Quotable = Pick<ServerMessage, "_id" | "role" | "body" | "link" | "media" | "by" | "lineName">;
+/** With whose words they are, as the server says it once the message is there. */
+export const quoteOf = ({ _id, role, body, link, media, by, lineName }: Quotable): MessageQuote =>
+  ({ id: _id, role, body, ...(link ? { link } : {}), ...(media.length ? { hasMedia: true } : {}), ...(by === undefined ? {} : { by }), ...(lineName === undefined ? {} : { lineName }) });
 
 /** The messages one Send makes, oldest first, before the server has them. `media` are its files, which stand with the first one. */
 export function messagesOf(sent: SendArgs, at: number, quote?: MessageQuote, media: ServerMessage["media"] = []): ServerMessage[] {

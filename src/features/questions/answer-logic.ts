@@ -1,5 +1,5 @@
 import {
-  answerProblem, ASK_OTHER, normalizeAnswers,
+  answerProblem, ASK_OTHER, compactAnswer, normalizeAnswers,
   type AskAnswer, type AskAnswerProblem, type AskAnswerType, type AskQuestion,
 } from "../../../shared/customer-asks";
 
@@ -51,6 +51,15 @@ export function firstProblem(questions: AskQuestion[], answers: Answers): { inde
 export function collectAnswers(questions: AskQuestion[], answers: Answers) {
   return normalizeAnswers(questions, questions.flatMap(question => answers[question.id] ?? []));
 }
+
+/** Whether two answers to the same questions would be stored the same. */
+export const sameAnswers = (questions: AskQuestion[], one: Answers, other: Answers) => questions.every(question => {
+  const [a, b] = [one[question.id], other[question.id]].map(answer => JSON.stringify(answer && compactAnswer(question, answer)));
+  return a === b;
+});
+
+/** What somebody wrote themselves. The choices are the team's words. */
+export const ownWords = (answers: Answers) => Object.values(answers).flatMap(answer => [answer?.other, answer?.text, answer?.note].flatMap(words => words?.trim() || []));
 
 export const answersById = (answers: AskAnswer[] | undefined): Answers =>
   Object.fromEntries((answers ?? []).map(answer => [answer.questionId, answer]));
