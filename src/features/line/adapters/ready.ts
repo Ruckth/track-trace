@@ -20,6 +20,7 @@ export function useReadyActions() {
   return {
     save: useMutation(api.line_ready.save),
     setOn: useMutation(api.line_ready.setOn),
+    setInApp: useMutation(api.line_ready.setInApp),
     remove: useMutation(api.line_ready.remove),
     restore: useMutation(api.line_ready.restore),
     send: useMutation(api.line_ready.send),

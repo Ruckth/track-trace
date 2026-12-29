@@ -77,7 +77,9 @@ export const stepTables = {
     .index("by_ticket", ["ticketId", "part", "step"])
     .index("by_page", ["pageId"]),
   // Short-lived addresses, one person each, for pages opened inside the app.
-  ticketPageViews: defineTable({ ticketId, pageId: v.id("ticketPages"), staffId: v.optional(v.id("staff")), customerId: v.optional(v.id("customers")), key: v.string(), expiresAt: v.number() })
+  ticketPageViews: defineTable({ ticketId, pageId: v.id("ticketPages"), staffId: v.optional(v.id("staff")), customerId: v.optional(v.id("customers")), key: v.string(), expiresAt: v.number(),
+    // Opened from a ready answer on a page anyone with the link may open. It ends when the page is shared that way no more.
+    anyone: v.optional(v.literal(true)) })
     .index("by_key", ["key"])
     .index("by_viewer", ["pageId", "staffId", "expiresAt"])
     .index("by_customer", ["pageId", "customerId", "expiresAt"])

@@ -192,6 +192,19 @@ test("removed legacy auth, pre-pilot sessions, media RPC and file addresses cann
     token: owner, projectId: f.projectId, paginationOpts: { numItems: 20, cursor: null },
   })).toEqual({ page: [], isDone: true, continueCursor: "" });
 
+  // Ready answers in the app need no LINE rule: the list, and what the customer reads, work in a pilot Project.
+  const answers = { token: owner, projectId: f.projectId };
+  expect(await f.t.query(api.line_ready.list, answers)).toMatchObject({ line: false, answers: [] });
+  const { id: answerId } = await f.t.mutation(api.line_ready.save, { ...answers, en: { question: "How do I change the paper roll?", answer: "Open the lid.", steps: [] } });
+  await f.t.mutation(api.line_ready.setInApp, { token: owner, id: answerId, inApp: true });
+  expect(await f.t.query(api.line_ready.pages, answers)).toEqual([]);
+  expect(await f.t.query(api.guides.list, { token: alice, projectId: f.projectId })).toMatchObject([{ id: answerId }]);
+  await expect(f.t.query(api.line_ready.list, { token: owner, projectId: f.otherProjectId })).rejects.toThrow("PROJECT_NOT_FOUND");
+  // The LINE switch is LINE's.
+  await expect(f.t.mutation(api.line_ready.setOn, { token: owner, id: answerId, on: false })).rejects.toThrow("LEGACY_ACCESS_DISABLED");
+  await f.t.mutation(api.line_ready.remove, { token: owner, id: answerId });
+  await f.t.mutation(api.line_ready.restore, { token: owner, id: answerId });
+
   // Enrollment stays closed until both invitation and identity sender switches open.
   await expect(f.t.mutation(api.identity.createCustomerInvitation, { eligibilityConfirmed: true, token: owner, projectId: f.projectId }))
     .rejects.toThrow("PILOT_CAPABILITY_DISABLED");

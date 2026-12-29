@@ -245,3 +245,11 @@
   .app-toast-warning [data-icon] { color: hsl(var(--tone-amber)); }
   .app-toast-info [data-icon] { color: hsl(var(--primary)); }
 }
+
+/*
+ * A customer's new issue on a tablet starts at the top. Ready answers appear under its Send button, and a
+ * window that grows from its middle would move that button.
+ */
+@media (min-width: 40rem) {
+  .floating:has([data-new-issue]) { top: 2rem; --tw-translate-y: 0px; }
+}

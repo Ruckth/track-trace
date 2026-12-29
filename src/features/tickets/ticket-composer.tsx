@@ -18,7 +18,7 @@ import { addPlace, keepFor, type DroppedFiles } from "@/lib/file-drop";
 import { roomBeside } from "@/lib/media-ux-copy";
 import { cn } from "@/lib/utils";
 import { SlidersHorizontal } from "lucide-react";
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { ComposerStep, DisposableTicketDraft } from "./draft";
 import { DiscardTicketDraft } from "./discard-ticket-draft";
@@ -29,6 +29,9 @@ import { DESCRIPTION_MAX_LENGTH, ticketDraftIssue, TITLE_MAX_LENGTH, topicOf } f
 
 const DraftPhotos = lazyWithPreload(() => import("./draft-photos").then(module => module.DraftPhotos));
 const MediaUploadField = lazyWithPreload(() => import("@/components/media-upload").then(module => module.MediaUploadField));
+const ReadySuggestions = lazy(() => import("@/features/guides/ready-suggestions").then(module => ({ default: module.ReadySuggestions as (props: Parameters<typeof module.ReadySuggestions>[0]) => ReactNode }))
+  // Without it the form is whole.
+  .catch(() => ({ default: () => null })));
 export const preloadDraftFiles = MediaUploadField.preload;
 
 /** Customers write what is wrong in one box, and its first line becomes the topic. Staff write both.
@@ -231,7 +234,7 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
   const pickerLoading = <Loading className="min-h-[calc(var(--button)+1.75rem)]" />;
   return <>
     {/* A customer's form is a screen of its own on a phone, with Send at the bottom. */}
-    <form ref={form} className={cn("space-y-3 sm:space-y-4", customer && "max-sm:flex max-sm:flex-1 max-sm:flex-col")} onSubmit={submit} noValidate>
+    <form ref={form} data-new-issue={customer || undefined} className={cn("space-y-3 sm:space-y-4", customer && "max-sm:flex max-sm:flex-1 max-sm:flex-col")} onSubmit={submit} noValidate>
       {guided && <h3 id={stepHeadingId} tabIndex={-1} data-composer-step-heading className="text-lg font-semibold">
         {local(`Step ${stepNumber} of ${stepTotal}`, `ขั้นที่ ${stepNumber} จาก ${stepTotal}`)} · {t(currentStep === 1 ? "stepDetails" : currentStep === 2 ? "stepMedia" : "stepReview")}
       </h3>}
@@ -268,7 +271,7 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
             : local("Your draft is still here. You can try again.", "ฉบับร่างยังอยู่ คุณลองอีกครั้งได้")}</p>}
         </div>
       </Notice>}
-      <div className={cn("composer-footer bg-background sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t px-4 py-1.5 sm:static sm:mx-0 sm:mb-0 sm:border-t-0 sm:px-0 sm:pb-0", customer && "max-sm:!mt-auto")}>
+      <div className={cn("composer-footer bg-background sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t px-4 py-1.5 sm:static sm:mx-0 sm:mb-0 sm:border-t-0 sm:px-0 sm:pb-0", customer && "max-sm:order-2 max-sm:!mt-auto")}>
         {busy && <p role="status" className="basis-full text-sm font-medium">
           <SendingNote stage={stage} stalled={stalled}>{stage === "upload" ? local("Uploading attachments…", "กำลังอัปโหลดไฟล์แนบ…") : t("savingTicket")}</SendingNote>
         </p>}
@@ -282,6 +285,10 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
         </Button>
         {stage === "upload" && <Button type="button" variant="outline" onClick={owner.cancel}>{t("cancelUpload")}</Button>}
       </div>
+      {/* After Send, so that what appears never moves it. A phone, where Send stays at the bottom, shows it above. */}
+      {customer && (!guided || currentStep === 1) && <Suspense fallback={null}>
+        <ReadySuggestions projectId={owner.projectId} text={`${title}\n${description}`} onHelped={busy ? undefined : onDiscard} />
+      </Suspense>}
     </form>
     {mediaEnabled && <DraftPhotos owner={owner} openId={active ? openId : null} onClose={() => setOpenId(null)} disabled={editsDisabled} ticketTitle={topic} fallback={null} />}
   </>;

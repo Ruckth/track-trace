@@ -21,7 +21,8 @@ const SIGN_IN_BYTES = 243_850;
 // Messages that were on their way before a reload go on from here, and signing out asks about unsent words (+0.3 KB).
 // The form for something new loads after the list, for customers and staff.
 // A row in "Your turn" says what the team asked, or that an update is needed (+0.2 KB).
-const CUSTOMER_WORKSPACE_BYTES = 74_600;
+// Back returns to the rows that were on the screen (+0.1 KB), and Guides stand in its menu (+0.1 KB).
+const CUSTOMER_WORKSPACE_BYTES = 74_950;
 // Signing out ends notifications in this browser, and a loaded workspace says who is at it (+0.25 KB, and 0.3 KB of room).
 const STAFF_WORKSPACE_BYTES = 106_800;
 // What a customer's first issue adds to the list: the chat and everything around it.
