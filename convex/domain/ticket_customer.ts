@@ -157,6 +157,8 @@ export const moveJob = {
   personId: v.id("customers"), from: v.id("businesses"), to: v.id("businesses"), staffId: v.id("staff"), sessionId: v.id("sessionAdmissions"),
   /** Their Tickets made until then have been looked at. */
   after: v.optional(v.number()),
+  /** The mark this step left on the person. Another one, or none, means that this move is over. */
+  since: v.number(),
 };
 
 /**
@@ -175,12 +177,12 @@ export async function movePerson(ctx: MutationCtx, person: Doc<"customers">, to:
   await ctx.db.patch(person._id, { businessId: to, movingSince: options.bring ? now : undefined, updatedAt: now });
   await linkMemberships(ctx, person._id, to);
   await audit(ctx, "customer.moved", { actorStaffId: options.staffId, customerId: person._id, detail: `${from} ${to}` });
-  const job = { personId: person._id, from, to, staffId: options.staffId, sessionId: options.sessionId };
+  const job = { personId: person._id, from, to, staffId: options.staffId, sessionId: options.sessionId, since: now };
   if (options.bring) await bringAlong(ctx, job);
   else await leaveBehind(ctx, job);
 }
 
-type MoveJob = { personId: Id<"customers">; from: Id<"businesses">; to: Id<"businesses">; staffId: Id<"staff">; sessionId: Id<"sessionAdmissions">; after?: number };
+type MoveJob = { personId: Id<"customers">; from: Id<"businesses">; to: Id<"businesses">; staffId: Id<"staff">; sessionId: Id<"sessionAdmissions">; after?: number; since: number };
 
 /** What the person could take along to another customer, the oldest first. */
 const theirTickets = (ctx: QueryCtx, personId: Id<"customers">, businessId: Id<"businesses">, after = 0) => ctx.db.query("tickets")
@@ -220,16 +222,17 @@ async function bringChats(ctx: MutationCtx, job: MoveJob) {
  */
 export async function bringAlong(ctx: MutationCtx, job: MoveJob) {
   const person = await ctx.db.get(job.personId);
-  // Moved once more since, after this had stopped: the last word counts.
-  if (person?.businessId !== job.to) return;
+  // Moved once more since, after this had stopped, even to the same customer: the last word counts.
+  if (!person || person.movingSince !== job.since) return;
   if (job.after === undefined) await bringChats(ctx, job);
   const tickets = await theirTickets(ctx, job.personId, job.from, job.after).take(MOVE_BATCH);
   for (const ticket of tickets) if (!await othersSaid(ctx, ticket, job.personId)) await putCustomer(ctx, ticket, { businessId: job.to, ownerCustomerId: job.personId }, {
     expectedVersion: ticket.version, action: "customer_changed", author: { sessionId: job.sessionId, actorRole: "staff", actorStaffId: job.staffId },
   });
   if (tickets.length === MOVE_BATCH) {
-    await ctx.db.patch(person._id, { movingSince: Date.now() });
-    await ctx.scheduler.runAfter(0, internal.businesses.bringAlong, { ...job, after: tickets.at(-1)!._creationTime });
+    const since = Date.now();
+    await ctx.db.patch(person._id, { movingSince: since });
+    await ctx.scheduler.runAfter(0, internal.businesses.bringAlong, { ...job, after: tickets.at(-1)!._creationTime, since });
     return;
   }
   await ctx.db.patch(person._id, { movingSince: undefined });

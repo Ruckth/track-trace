@@ -371,6 +371,38 @@ test("pictures a group was shown close with a change of customer, unless the Tic
   expect(await theirs.state()).toBe("gone");
 });
 
+test("pictures a group was shown close when the group gets another customer and the Ticket stays", async () => {
+  const f = await fixture(), { t, projectId, clinic, dental, nok, som } = f;
+  /** A Ticket of Som's with a page and a photo of the finished work, both open to anybody with their address. */
+  const shown = async (title: string) => {
+    const id = await f.create(title, som.token), now = Date.now(), names = [`${title}-page`, `${title}-photo`], key = `tickets/${title}`;
+    await t.run(async ({ db }) => {
+      const sessionId = (await db.query("sessionAdmissions").first())!._id, copy = { ticketId: id, order: 0, state: "ready" as const, width: 10, height: 10, createdAt: now };
+      const pageId = await db.insert("ticketPages", { ticketId: id, projectId, requestId: title, actorRole: "staff", sessionId, audience: "customer", template: "guide", folder: "a".repeat(32),
+        inputDigest: "digest", entryPath: "index.html", manifest: [], files: [], totalBytes: 1, state: "published", expiresAt: now + 1e10, publishedAt: now, createdAt: now, updatedAt: now });
+      await db.insert("chatPictures", { ...copy, name: names[0], pageId });
+      await db.patch(id, { media: [{ key, name: "photo.png", size: 3, type: "image/png" }] });
+      const eventId = (await db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", id)).first())!._id;
+      await db.insert("ticketClosings", { ticketId: id, eventId, problem: "It stopped", changed: "New roller", pictures: [key], by: "staff", sessionId, createdAt: now });
+      await db.insert("chatPictures", { ...copy, name: names[1], mediaKey: key });
+    });
+    return { id, opens: () => Promise.all(names.map(name => t.query(internal.chat_pictures.mayOpen, { name }))) };
+  };
+  await f.give({ businessId: clinic, personId: som.id });
+  const mine = await shown("mine"), shared = await shown("shared");
+  await t.mutation(api.conversations.send, { token: nok.token, id: shared.id, body: "Mine too", requestId: "nok" });
+  expect([await mine.opens(), await shared.opens()]).toEqual([[true, true], [true, true]]);
+  // Staff give the group to another customer by hand, and back.
+  await f.give({ businessId: dental });
+  expect([await mine.opens(), await shared.opens()]).toEqual([[false, false], [false, false]]);
+  await f.give({ businessId: clinic, personId: som.id });
+  expect(await mine.opens()).toEqual([true, true]);
+  // The group goes with its person, and the Ticket on which Nok wrote does not.
+  await f.move(som.id, dental, true); await f.wait(); await f.wait();
+  expect([(await f.chat()).businessId, (await f.ticket(mine.id)).businessId, (await f.ticket(shared.id)).businessId]).toEqual([dental, dental, clinic]);
+  expect([await mine.opens(), await shared.opens()]).toEqual([[true, true], [false, false]]);
+});
+
 test("a chat whose person moved says so, and saving its form as it stands keeps the customer without them", async () => {
   const f = await fixture(), { t, projectId, clinic, dental, som, nok } = f, token = TOKEN.owner;
   await f.give({ businessId: clinic, personId: som.id });

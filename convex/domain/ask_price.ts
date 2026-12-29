@@ -15,7 +15,8 @@ type Ask = Doc<"customerAsks">;
 export const onPricedPage = async (ctx: Pick<QueryCtx, "db">, ask: Pick<Ask, "pageId">) =>
   ask.pageId !== undefined && (await ctx.db.get(ask.pageId))?.priced === true;
 
-const textOf = (example: AskExample | undefined) => example?.kind === "text" ? example.text : "";
+/** The words of an example, or those under a piece of code. The code itself is no price. */
+const textOf = (example: AskExample | undefined) => example?.text ?? "";
 /** Somebody wrote an amount in it: in its title, a question or a choice. The parts are read together, as "Which price?" and "4,500". */
 export const namesAmount = (title: string, questions: readonly AskQuestion[]) => questions.some(question => namesMoney([
   title, textOf(question.case), question.prompt, ...question.options.flatMap(option => [option.label, option.hint ?? "", textOf(option.example)]),
