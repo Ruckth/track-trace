@@ -144,7 +144,7 @@ test("Ready answers that fail leave a new issue as it is, and Send works", { tim
   const customer = await open(await browsers.get(), "customer", "en", async context => {
     await context.routeWebSocket(/\/sync$/, socket => {
       const server = socket.connectToServer();
-      socket.onMessage(message => server.send(String(message).replaceAll("guides:fitting", "guides:absent")));
+      socket.onMessage(message => server.send(String(message).split("guides:fitting").join("guides:absent")));
     });
   }, phone);
   try {
