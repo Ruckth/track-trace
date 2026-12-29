@@ -15,7 +15,7 @@ import { isTicketSearchWithinLimits } from "../../shared/ticket-contracts";
 import { formatTicketNumber, parseTicketReference } from "../../shared/ticket-numbers";
 import { cleanClosing } from "../../shared/ticket-closing";
 import { MAX_REPLY_LENGTH } from "../../shared/reply-text";
-import { startNeeds } from "../../shared/request";
+import { declined, startNeeds } from "../../shared/request";
 import { plannable, PLANNED_REASON_LENGTH } from "../../shared/planned-day";
 import { SAME_LIMIT, SAME_RECENT_MS, SAME_STUCK_MS, SAME_TITLE, SAME_UNDO_MS } from "../../shared/same";
 import { normalizeRequestId } from "../ticket_requests";
@@ -242,6 +242,7 @@ export const get = queryOperation({
         hasCustomer: hasCustomer(row), ...(name ? { customer: name } : {}), customerKey: customerKey(row),
         cameBack: row.status !== "done" && (row.cameBack ?? 0) > 0,
         needsPrice: row.status !== "done" && row.status !== "in_progress" && !!startNeeds(row),
+        declined: row.status !== "done" && declined(row),
         ...(row.plannedFor === undefined ? {} : { plannedFor: row.plannedFor }),
         ...(questions ? { questions } : {}),
         ...(stepsLeft > 0 ? { stepsLeft } : {}),
@@ -384,6 +385,8 @@ export async function applyItem(ctx: MutationAccess, current: Send, item: Item) 
     await updatePlannedFor.handler(ctx, { id: ticket._id, plannedFor: what.day, ...(what.reason ? { reason: what.reason } : {}), expectedVersion: ticket.version });
   } else {
     if (ticket.status === "done") throw new Error("TICKET_RESOLVED");
+    // The customer said no to this Request: closing it claims no fix, so it is never part of "Fixed for all".
+    if (declined(ticket)) throw new Error("SAME_DECLINED");
     // A Request whose price nobody agreed cannot be said to be fixed for them.
     if (ticket.status !== "in_progress" && startNeeds(ticket)) throw new Error("PRICE_NOT_AGREED");
     await changeStatus(ctx, { id: ticket._id, status: "done", expectedVersion: ticket.version, seenAsks: item.asks, ...(what.closing ? { closing: what.closing } : {}), ...(what.fixedIn ? { fixedIn: what.fixedIn } : {}) }, "staff");

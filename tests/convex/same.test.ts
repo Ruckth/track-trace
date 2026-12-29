@@ -348,3 +348,15 @@ test("Fixed for all and a day ask again as they go out, like a reply", async () 
   expect(await f.ticket(first)).toMatchObject({ status: "new" });
   expect((await f.ticket(first)).plannedFor).toBeUndefined();
 });
+
+test("a Request the customer said no to is never part of Fixed for all", async () => {
+  const f = await setup();
+  const { t, first, second } = f;
+  await t.run(({ db }) => db.patch(second, { kind: "request", status: "in_progress", quote: { no: { at: Date.now() } } }));
+  expect((await f.page()).tickets.find(row => row.id === second)).toMatchObject({ declined: true });
+  await f.press({ kind: "fixed", closing: { problem: "Blank paper.", changed: "Updated the driver." } });
+  await f.goes();
+  expect(await f.items()).toEqual({ [first]: "sent", [second]: "SAME_DECLINED" });
+  expect((await f.ticket(second)).status).toBe("in_progress");
+  expect(await f.messages(second)).toEqual([]);
+});

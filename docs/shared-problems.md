@@ -26,7 +26,7 @@ history, app news and LINE news are the same.
   "Customers" counts businesses (or the one person of a Ticket without one).
 - Nothing leaves for ten seconds; Undo takes it all back.
 - One refused Ticket (archived, taken out, resolved, no customer, a Request without
-  an agreed price, another customer by now, a new question) does not stop the
+  an agreed price, a Request the customer said no to, another customer by now, a new question) does not stop the
   others. It is listed with why, and Try again.
 - Pressing twice, two people at once, a retry or Undo never send twice.
 - A Restricted Ticket gets nothing unless somebody ticks it.

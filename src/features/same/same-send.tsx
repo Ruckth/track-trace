@@ -22,6 +22,7 @@ function barred(kind: ForAll, ticket: SharedTicket, copy: Copy) {
   if (ticket.archived) return copy.archived;
   if (ticket.status === "done") return copy.resolved;
   if (kind === "reply" && !ticket.hasCustomer) return copy.noOwn;
+  if (kind === "fixed" && ticket.declined) return copy.declined;
   if (kind === "fixed" && ticket.needsPrice) return copy.price;
 }
 
