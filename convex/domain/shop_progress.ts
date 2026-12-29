@@ -2,7 +2,7 @@
 
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import type { Actor } from "../authz";
+import type { LiveActor } from "../authz";
 import {
   CATALOGUE_VERSION, LEVEL_VERSION, LEVELS, RATE_VERSION, levelForExp, nextLevelAt, unlockedAreas,
 } from "../../shared/shop-rules";
@@ -12,7 +12,7 @@ import { readableTicket } from "./operations";
 import { readProfile, readWallet } from "./shop_rewards";
 
 type ShopDb = QueryCtx | MutationCtx;
-type ShopActor = Actor<Id<"customers">>;
+type ShopActor = LiveActor;
 
 function chipProgress(profile: Awaited<ReturnType<typeof readProfile>>, exp: number): ShopChipProgress {
   const level = levelForExp(exp);

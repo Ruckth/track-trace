@@ -41,7 +41,7 @@ async function activeActor(ctx: Ctx, live: Awaited<ReturnType<typeof liveAdmissi
   const admission = live?.admission ?? null;
   const staff = admission?.staffId ? await ctx.db.get(admission.staffId) : null;
   const customer = admission?.customerId ? await ctx.db.get(admission.customerId) : null;
-  const actor = actorFromAdmission<Id<"staff">, Id<"customers">>({
+  const actor = actorFromAdmission<Id<"staff">, Id<"customers">, Id<"businesses">>({
     sessionUserId: live?.sessionUserId ?? null, admission, staff, customer,
   });
   // A pilot admits only sessions issued under the current epoch, for a

@@ -2,6 +2,7 @@ import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { internalJobAction, internalJobMutation } from "./functions";
 import { components, internal } from "./_generated/api";
+import { linkBusiness } from "./domain/businesses";
 import { applyTicketChange, createTicketRecord } from "./domain/tickets";
 import { requireUsableProject } from "./domain/projects";
 import { ensureFixtureCustomer, ensureFixtureStaff, fixtureAccess, LOCAL_CUSTOMERS, LOCAL_STAFF, mintFixtureSession } from "./local_identity";
@@ -38,6 +39,7 @@ export const install = internalJobMutation({
       const membership = await ctx.db.query("projectMembers").withIndex("by_project", q =>
         q.eq("projectId", project._id).eq("customerId", customer._id)).unique();
       if (!membership) await ctx.db.insert("projectMembers", { projectId: project._id, customerId: customer._id, createdAt: now });
+      if (customer.businessId) await linkBusiness(ctx, project._id, customer.businessId);
     }
     const principals = [
       { name: "staff", principal: { principal: "staff" as const, staff: staffMembers[0] } },

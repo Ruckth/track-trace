@@ -1,6 +1,6 @@
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { canUseProject, type Actor } from "../authz";
+import { canUseProject, type LiveActor } from "../authz";
 import { hasLegacyAccess, projectInDeployment, requirePilotAdmission } from "../pilot_access";
 import { normalizeProjectKey } from "../../shared/ticket-numbers";
 
@@ -10,11 +10,12 @@ export function publicProject(project: Doc<"projects">) {
   return { _id: project._id, name: project.name, key: project.key };
 }
 
-export async function isMember(ctx: Pick<Ctx, "db">, projectId: Id<"projects">, actor: Actor<Id<"customers">>) {
-  if (actor.role !== "customer") return false;
+export async function isMember(ctx: Pick<Ctx, "db">, projectId: Id<"projects">, actor: Pick<LiveActor, "role" | "customerId">) {
+  const { customerId } = actor;
+  if (!customerId) return false;
   const row = await ctx.db
     .query("projectMembers")
-    .withIndex("by_project", (q) => q.eq("projectId", projectId).eq("customerId", actor.customerId))
+    .withIndex("by_project", (q) => q.eq("projectId", projectId).eq("customerId", customerId))
     .unique();
   return row !== null;
 }
@@ -23,12 +24,12 @@ export async function isMember(ctx: Pick<Ctx, "db">, projectId: Id<"projects">, 
  * Denied and missing Projects are indistinguishable.
  * Optional reactive reads can clear their data after access is withdrawn.
  */
-export async function findUsableProject(ctx: Ctx, actor: Actor<Id<"customers">>, projectId: Id<"projects">) {
+export async function findUsableProject(ctx: Ctx, actor: LiveActor, projectId: Id<"projects">) {
   const project = await ctx.db.get(projectId);
   return project && await projectInDeployment(ctx, projectId) && canUseProject(actor, project, await isMember(ctx, project._id, actor)) ? project : null;
 }
 
-export async function requireUsableProject(ctx: Ctx, actor: Actor<Id<"customers">>, projectId: Id<"projects">) {
+export async function requireUsableProject(ctx: Ctx, actor: LiveActor, projectId: Id<"projects">) {
   const project = await findUsableProject(ctx, actor, projectId);
   if (!project) throw new Error("PROJECT_NOT_FOUND");
   return project;

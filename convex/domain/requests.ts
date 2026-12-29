@@ -1,13 +1,13 @@
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { actorFields, canReadTicket, type Actor } from "../authz";
+import { actorFields, canReadTicket, type LiveActor } from "../authz";
 import { isMember } from "./projects";
 import { MAX_MEDIA_FILES } from "../../shared/media-policy";
 
 export type RequestScope = {
   operation: "ticket.create" | "ticket.attach_media";
   requestId: string;
-  actor: Actor<Id<"customers">, Id<"staff">>;
+  actor: LiveActor;
   projectId: Id<"projects">;
   digestVersion: number;
   inputDigest: string;

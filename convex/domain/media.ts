@@ -1,6 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
-import type { Actor } from "../authz";
+import type { LiveActor } from "../authz";
 import { createMediaJob } from "./media_jobs";
 import { receiptIsGood, type MediaFile } from "./media_files";
 
@@ -10,7 +10,7 @@ type StoredMedia = { key: string; receipt: string };
 /** A file that began to arrive just before its right ended may still land. Nothing is removed before this has passed. */
 const LAST_BYTES_MS = 60 * 60 * 1000;
 
-export function requireOwnedUploadIntent(intent: Doc<"uploadIntents"> | null, actor: Actor<Id<"customers">, Id<"staff">>, secret: string) {
+export function requireOwnedUploadIntent(intent: Doc<"uploadIntents"> | null, actor: LiveActor, secret: string) {
   if (!intent || intent.secret !== secret || intent.actorRole !== actor.role || intent.actorCustomerId !== actor.customerId
     || intent.actorStaffId !== actor.staffId) {
     throw new Error("UPLOAD_INTENT_NOT_FOUND");

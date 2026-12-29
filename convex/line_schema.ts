@@ -60,7 +60,8 @@ export const lineTables = {
     name: v.optional(v.string()), lineReadAt: v.optional(v.union(v.number(), v.null())), lineAskedAt: v.optional(v.number()),
     displayNameOverride: v.optional(v.string()), pictureUrl: v.optional(v.string()), memberCount: v.optional(v.number()),
     state: v.union(v.literal("pending"), v.literal("active"), v.literal("muted"), v.literal("left"), v.literal("rejected")),
-    ownerCustomerId: v.optional(v.id("customers")), notify, allowCreate: v.boolean(),
+    // The customer the chat is of, and the one of its people that what is written there counts as.
+    businessId: v.optional(v.id("businesses")), ownerCustomerId: v.optional(v.id("customers")), notify, allowCreate: v.boolean(),
     // Explicit per-chat opt-in for AI Ticket intake; absent/false disables intake.
     assistantEnabled: v.optional(v.boolean()),
     assistantEnabledAt: v.optional(v.number()), assistantRevision: v.optional(v.number()),
@@ -73,7 +74,8 @@ export const lineTables = {
     itselfAt: v.optional(v.number()), itselfTold: v.optional(v.number()), itselfDelivery: v.optional(v.id("lineDeliveries")),
     // New issues the bot opened on one Bangkok day.
     itselfOpened: v.optional(v.object({ day: v.number(), count: v.number() })),
-  }).index("by_bot_chat", ["botId", "lineChatId"]).index("by_line_read", ["lineReadAt"]),
+  }).index("by_bot_chat", ["botId", "lineChatId"]).index("by_line_read", ["lineReadAt"])
+    .index("by_business", ["businessId"]).index("by_owner", ["ownerCustomerId"]),
   lineInboundEvents: defineTable({
     botId: v.id("lineBots"), ...inbound,
     state: v.union(v.literal("pending"), v.literal("done"), v.literal("ignored"), v.literal("failed")),

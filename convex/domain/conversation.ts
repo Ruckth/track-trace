@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { actorFields, type Actor } from "../authz";
+import { actorFields, type LiveActor } from "../authz";
 import { hasLegacyAccess, requireLegacyMedia } from "../pilot_access";
 import { createAnnotationRecord } from "../annotation_state";
 import { annotationCreateInputValidator, messageEvidenceValidator, messageLinkValidator, storedMediaValidator } from "../schema";
@@ -404,7 +404,7 @@ async function fromTheTeam(ctx: MutationCtx, ticket: Doc<"tickets">,
  * A message the team posts together with something else it does, such as sharing a
  * page. A Ticket that is done may get one. The caller has checked the request id.
  */
-export async function postTeamMessage(ctx: MutationCtx & { actor: Actor<Id<"customers">, Id<"staff">>; session: Doc<"sessionAdmissions"> }, ticket: Doc<"tickets">,
+export async function postTeamMessage(ctx: MutationCtx & { actor: LiveActor; session: Doc<"sessionAdmissions"> }, ticket: Doc<"tickets">,
   { body, link, requestId }: { body: string; link: StoredLink; requestId: string }) {
   const messageId = await fromTheTeam(ctx, ticket, { authorSessionId: ctx.session._id, staffId: ctx.actor.staffId, body, requestId, link });
   await recordCustomerAlert(ctx, ticket, { kind: "reply", messageId });

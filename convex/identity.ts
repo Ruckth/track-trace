@@ -430,8 +430,8 @@ export const sendChallengeCode = identityAction("send-challenge")({
 
 export const createCustomerInvitation = ownerMutation({
   name: "identity:createCustomerInvitation",
-  args: { projectId: v.id("projects"), eligibilityConfirmed: v.literal(true), label: v.optional(v.string()) },
-  handler: async (ctx, args) => await createProjectInvitation(ctx, args.projectId, ctx.actor.staffId!, args.label),
+  args: { projectId: v.id("projects"), eligibilityConfirmed: v.literal(true), label: v.optional(v.string()), businessId: v.optional(v.id("businesses")) },
+  handler: async (ctx, args) => await createProjectInvitation(ctx, args.projectId, ctx.actor.staffId!, args.label, args.businessId),
 });
 
 export const listCustomerInvitations = ownerQuery({

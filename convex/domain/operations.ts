@@ -18,7 +18,7 @@ import {
   assertCustomerActor,
   canReadTicket,
   newTicketOwnership,
-  type Actor,
+  type LiveActor,
 } from "../authz";
 import {
   createAnnotationRecord,
@@ -34,6 +34,7 @@ import { ticketRequestFingerprintInput, ticketMediaRequestFingerprintInput } fro
 import { commitTicketRequest, replayTicketRequest, type RequestScope } from "./requests";
 import { normalizeProjectKey } from "../../shared/ticket-numbers";
 import { findUsableProject, isMember, requireUsableProject, resolveStaffProject } from "./projects";
+import { businessNames, personNames } from "./businesses";
 import { stepSummary } from "./step_summary";
 import { legacyMediaEnabled, projectInDeployment, requireLegacyMedia } from "../pilot_access";
 import { validateFiles } from "../../shared/media-policy";
@@ -51,7 +52,7 @@ import {
  */
 export async function readableTicket(
   ctx: QueryCtx | MutationCtx,
-  actor: Actor<Id<"customers">>,
+  actor: LiveActor,
   id: Id<"tickets">,
 ) {
   const doc = await ctx.db.get(id);
@@ -72,7 +73,7 @@ export async function readableTicket(
  */
 async function readableTicketInput(
   ctx: QueryCtx,
-  actor: Actor<Id<"customers">>,
+  actor: LiveActor,
   id: string,
 ) {
   const ticketId = ctx.db.normalizeId("tickets", id);
@@ -80,12 +81,12 @@ async function readableTicketInput(
   return readableTicket(ctx, actor, ticketId);
 }
 
-function historyRole(event: { actorRole?: string }, role: Actor<Id<"customers">>["role"]): { actorRole?: "staff" | "customer" } {
+function historyRole(event: { actorRole?: string }, role: LiveActor["role"]): { actorRole?: "staff" | "customer" } {
   return role === "staff" && (event.actorRole === "staff" || event.actorRole === "customer")
     ? { actorRole: event.actorRole } : {};
 }
 
-function publicAnnotationEvent(event: Doc<"annotationEvents">, role: Actor<Id<"customers">>["role"]) {
+function publicAnnotationEvent(event: Doc<"annotationEvents">, role: LiveActor["role"]) {
   return {
     _id: event._id,
     _creationTime: event._creationTime,
@@ -100,14 +101,14 @@ function publicAnnotationEvent(event: Doc<"annotationEvents">, role: Actor<Id<"c
   };
 }
 
-function publicTicketEvent(event: Doc<"ticketEvents">, mediaEnabled: boolean, role: Actor<Id<"customers">>["role"]) {
+function publicTicketEvent(event: Doc<"ticketEvents">, mediaEnabled: boolean, role: LiveActor["role"]) {
   const textChanged = event.action === "edited" || event.action === "edit_undone";
   const state = (value: Doc<"ticketEvents">["before"]) => {
     if (!value) return value;
     const { description, ...rest } = value;
     // Only a text change shows the description, which can be long.
     const shown = textChanged ? value : rest;
-    const { urgencyScore: _internalUrgency, ...customerSafe } = shown;
+    const { urgencyScore: _internalUrgency, businessId: _business, ownerCustomerId: _person, ...customerSafe } = shown;
     const base = role === "staff" ? shown : customerSafe;
     return mediaEnabled ? base : { ...base, mediaCount: 0, annotationCount: 0 };
   };
@@ -125,14 +126,21 @@ function publicTicketEvent(event: Doc<"ticketEvents">, mediaEnabled: boolean, ro
   };
 }
 
-/** Staff also see which Ticket key a change came through. */
-async function publicTicketEvents(ctx: QueryCtx, events: Doc<"ticketEvents">[], mediaEnabled: boolean, role: Actor<Id<"customers">>["role"]) {
-  const keyName = keyNameReader(ctx), lineWriter = lineWriterReader(ctx);
+/** Changes only staff read about. Which customers a Ticket had is nobody else's business. */
+const STAFF_ONLY = ["urgency_changed", "urgency_undone", "customer_changed", "customer_undone"] as const;
+
+/** Staff also see which Ticket key a change came through, and the names of the customers it had. */
+async function publicTicketEvents(ctx: QueryCtx, events: Doc<"ticketEvents">[], mediaEnabled: boolean, role: LiveActor["role"]) {
+  const keyName = keyNameReader(ctx), lineWriter = lineWriterReader(ctx), business = businessNames(ctx), person = personNames(ctx);
+  const customer = async (state: Doc<"ticketEvents">["before"]) =>
+    [await business(state?.businessId), await person(state?.ownerCustomerId)].filter(Boolean).join(" · ") || null;
   return await Promise.all(events.map(async event => {
     const line: Partial<LineWriter> = (role === "staff" ? await lineWriter(event.sessionId) : undefined) ?? {};
     return {
       ...publicTicketEvent(event, mediaEnabled, role),
       ...(role === "staff" ? { keyName: await keyName(event.sessionId), ...line } : {}),
+      ...(role === "staff" && (event.action === "customer_changed" || event.action === "customer_undone")
+        ? { customers: { before: await customer(event.before), after: await customer(event.after) } } : {}),
     };
   }));
 }
@@ -140,7 +148,7 @@ async function publicTicketEvents(ctx: QueryCtx, events: Doc<"ticketEvents">[], 
 /** Loads an active ticket the actor is allowed to change. */
 export async function requireWritableTicket(
   ctx: MutationCtx,
-  actor: Actor<Id<"customers">>,
+  actor: LiveActor,
   id: Id<"tickets">,
 ) {
   const doc = await readableTicket(ctx, actor, id);
@@ -227,7 +235,7 @@ export const listTicketActivity = queryOperation({
     const mediaEnabled = legacyMediaEnabled();
     return await publicTicketEvents(ctx, events
       .filter(event => (mediaEnabled || (event.action !== "media_attached" && event.action !== "annotation_changed"))
-        && (actor.role === "staff" || (event.action !== "urgency_changed" && event.action !== "urgency_undone")))
+        && (actor.role === "staff" || !(STAFF_ONLY as readonly string[]).includes(event.action)))
       .slice(0, visibleLimit), mediaEnabled, actor.role);
   },
 });
@@ -250,7 +258,7 @@ export const pageTicketActivity = queryOperation({
       .withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc")
       .filter(q => q.and(
         mediaEnabled ? true : q.and(q.neq(q.field("action"), "media_attached"), q.neq(q.field("action"), "annotation_changed")),
-        role === "staff" ? true : q.and(q.neq(q.field("action"), "urgency_changed"), q.neq(q.field("action"), "urgency_undone")),
+        role === "staff" ? true : q.and(...STAFF_ONLY.map(action => q.neq(q.field("action"), action))),
       ))
       .paginate(historyPageOptions(args.paginationOpts));
     return { ...result, page: await publicTicketEvents(ctx, result.page, mediaEnabled, role) };
@@ -633,7 +641,7 @@ export const archiveTicket = mutationOperation({
   },
 });
 
-type Writer = MutationCtx & { actor: Actor<Id<"customers">, Id<"staff">>; session: Doc<"sessionAdmissions"> };
+type Writer = MutationCtx & { actor: LiveActor; session: Doc<"sessionAdmissions"> };
 
 /** Callers settle who may restore this archived Ticket. */
 async function restore(ctx: Writer, doc: Doc<"tickets">, expectedVersion: number) {

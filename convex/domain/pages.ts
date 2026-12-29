@@ -7,7 +7,7 @@
 import { v } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { actorFields, assertCanWriteTicket, type Actor } from "../authz";
+import { actorFields, assertCanWriteTicket, customerActor, type LiveActor } from "../authz";
 import { normalizeRequestId } from "../ticket_requests";
 import { formatTicketNumber, parseTicketReference } from "../../shared/ticket-numbers";
 import type { PageView } from "../../shared/page-pass";
@@ -33,7 +33,7 @@ export const PAGE_SWEEP_LIMIT = 10;
 export const PAGE_WRITE_WINDOW_MS = 11 * 60 * 1000;
 
 type Ctx = QueryCtx | MutationCtx;
-type AnyActor = Actor<Id<"customers">>;
+type AnyActor = LiveActor;
 
 const manifestValidator = v.array(v.object({ path: v.string(), size: v.number(), sha256: v.string(), rasterType: v.optional(v.string()) }));
 const templateValidator = v.object({ name: v.string(), title: v.union(v.string(), v.object({ th: v.string(), en: v.string() })), preview: v.optional(v.string()), priced: v.optional(v.literal(true)), asks: v.optional(v.literal(true)), pictures: v.optional(v.array(v.string())) });
@@ -431,7 +431,8 @@ async function servedPage(ctx: QueryCtx, key: string) {
 
 /** The same rule as `readableTicket`, for a customer who is not signed in on this request. */
 async function ownsTicket(ctx: QueryCtx, customerId: Id<"customers">, ticketId: Id<"tickets">) {
-  return (await ctx.db.get(customerId))?.status === "active" && await readableTicket(ctx, { role: "customer", customerId }, ticketId) !== null;
+  const person = await ctx.db.get(customerId);
+  return person?.status === "active" && await readableTicket(ctx, customerActor(person), ticketId) !== null;
 }
 
 /** What an address shows. Only a personal address may be framed, by the app. */

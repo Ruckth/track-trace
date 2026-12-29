@@ -20,6 +20,7 @@ import {
 } from "../../shared/line-messages";
 import { parseTicketReference } from "../../shared/ticket-numbers";
 import { expectsPlainAnswer, MAX_TITLE_LENGTH, validateTicketText } from "../../shared/ticket-state";
+import { customerActor } from "../authz";
 import { agreementsOf, recordAgreement } from "./agreements";
 import { askQuestions, ticketAsks } from "./ask_hooks";
 import { answer, confirmFixed } from "./asks";
@@ -313,7 +314,7 @@ async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEv
   if (!owner || ticket.ownerCustomerId !== owner._id) return say(texts.closed);
   const act = async () => {
     const { person, session } = await lineSession(ctx, chat, owner, event.senderDigest ?? "unknown");
-    return { person, as: { ...ctx, actor: { role: "customer" as const, customerId: owner._id }, session } };
+    return { person, as: { ...ctx, actor: customerActor(owner), session } };
   };
 
   if (tap.kind === "agree") {
@@ -386,7 +387,7 @@ export async function addFromLine(ctx: MutationCtx, ticketId: Id<"tickets">, { c
     teamMessageId = await postLineTeamMessage(ctx, ticketId, { body, requestId, authorSessionId: session._id });
     // The team has spoken in the chat, so the quiet clock starts again.
     await chatHeard(ctx, chat._id, [ticketId]);
-  } else await addWords({ ...ctx, actor: { role: "customer", customerId: owner._id }, session }, ticketId, body, requestId);
+  } else await addWords({ ...ctx, actor: customerActor(owner), session }, ticketId, body, requestId);
   return { personId: person._id, by: { sessionId: session._id, customerId: owner._id, ...(teamMessageId ? { teamMessageId } : {}) } };
 }
 

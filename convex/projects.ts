@@ -1,4 +1,5 @@
 import { activeProjects, publicProject, projectByKey } from "./domain/projects";
+import { dropIfEmpty } from "./domain/ticket_customer";
 import { actorQuery, internalJobMutation, ownerMutation, staffQuery } from "./functions";
 /**
  * Projects group Tickets. Each Project has its own Ticket numbering, and
@@ -78,7 +79,9 @@ export const removeProjectMember = ownerMutation({
       .query("projectMembers")
       .withIndex("by_project", (q) => q.eq("projectId", args.projectId).eq("customerId", args.customerId))
       .unique();
-    if (row) await ctx.db.delete(row._id);
+    if (!row) return;
+    await ctx.db.delete(row._id);
+    await dropIfEmpty(ctx, args.projectId, (await ctx.db.get(args.customerId))?.businessId);
   },
 });
 

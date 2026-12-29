@@ -11,6 +11,7 @@ import { agreedPoints } from "../../shared/agreement";
 import { againMessage, agreedMessage, agreeMessage, heading, lineStatus, lineTexts, textMessage } from "../../shared/line-messages";
 import { addDays, bangkokDay, shortDay } from "../../shared/planned-day";
 import { customerTicketState } from "../../shared/ticket-state";
+import { customerActor } from "../authz";
 import { agreementView, currentAgreement } from "./agreements";
 import { confirmFixed } from "./asks";
 import { lastClose } from "./closings";
@@ -89,7 +90,7 @@ async function say(ctx: MutationCtx, talking: Talking, row: Intake, said: Said) 
 /** An operation run as the chat's Ticket owner, under the session of whoever wrote the message. */
 async function writer(ctx: MutationCtx, chat: Doc<"lineChats">, owner: Doc<"customers">, row: Intake) {
   const { person, session } = await lineSession(ctx, chat, owner, row.senderDigest);
-  return { person, session, as: { ...ctx, actor: { role: "customer" as const, customerId: owner._id }, session } };
+  return { person, session, as: { ...ctx, actor: customerActor(owner), session } };
 }
 
 async function openIssue(ctx: MutationCtx, talking: Talking, row: Intake, title: string): Promise<Result | Blocked> {

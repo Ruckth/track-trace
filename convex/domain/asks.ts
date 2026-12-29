@@ -7,7 +7,7 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { actorFields, assertCustomerActor, assertStaffActor, type Actor } from "../authz";
+import { actorFields, assertCustomerActor, assertStaffActor, type LiveActor } from "../authz";
 import { askAnswerValidator, askQuestionValidator } from "../ask_schema";
 import {
   answerText, ASK_LIMITS, ASK_UNSURE, normalizeAnswers, normalizeQuestions, questionProblems, STORED_ANSWER_WORDS, yesNoQuestions,
@@ -29,7 +29,7 @@ import { mutationOperation, queryOperation } from "./operation";
 
 type Ask = Doc<"customerAsks">;
 type Ticket = Doc<"tickets">;
-type Caller = Actor<Id<"customers">, Id<"staff">>;
+type Caller = LiveActor;
 
 const DAY = 86_400_000;
 const ANSWERED_WITH_SETS = 5;
@@ -594,7 +594,7 @@ function publicAsk(ask: Ask, role: Caller["role"]) {
 
 type AskContent = { questions?: AskQuestion[]; answers?: AskAnswer[]; lineName?: string; lineTeam?: true };
 /** Staff see who answered in the LINE chat. */
-async function askContent(ctx: QueryCtx, ask: Ask, role: Actor<Id<"customers">>["role"]): Promise<AskContent> {
+async function askContent(ctx: QueryCtx, ask: Ask, role: LiveActor["role"]): Promise<AskContent> {
   const row = ask.state === "answered" ? await answersRow(ctx, ask._id) : null;
   const line = row && role === "staff" ? await lineWriterReader(ctx)(row.sessionId) : undefined;
   return {

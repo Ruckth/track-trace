@@ -10,6 +10,7 @@ import type { LineChoice } from "../../shared/line-choice";
 import { lineTexts, namesMoney, readyMessage, textMessage, type LineTap } from "../../shared/line-messages";
 import { MAX_REPLY_LENGTH } from "../../shared/reply-text";
 import { sha256Hex } from "../../shared/ticket-pages";
+import { customerActor } from "../authz";
 import { currentAssistantOptIn } from "./line";
 import { maskTags } from "./line_ai_intake";
 import { issueOf, queueDelivery, talkingChat } from "./line_compose";
@@ -228,7 +229,7 @@ export async function readyTap(
   if (ticket && theirs && ticket.ownerCustomerId === theirs._id) {
     if (ticket.status !== "done") {
       const { person, session } = await lineSession(ctx, chat, theirs, digest);
-      await addWords({ ...ctx, actor: { role: "customer", customerId: theirs._id }, session }, ticket._id, body, `line:${event._id}`);
+      await addWords({ ...ctx, actor: customerActor(theirs), session }, ticket._id, body, `line:${event._id}`);
       return say(texts.stuckTold, tapper(person._id));
     }
     // A fixed issue is opened again only on a yes, which this asks for. Nobody may tap it, so the team has the question too.

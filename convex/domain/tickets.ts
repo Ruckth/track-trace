@@ -7,6 +7,7 @@ import { inboxEpoch } from "./inbox";
 import { openForStaff, recordStatusEdge } from "./shop_rewards";
 import { recordCustomerUpdate } from "./inbox";
 import { linePlannedChanged, lineStatusChanged, restQuiet } from "./line_news";
+import { countOpen, noteContact, ticketCustomer } from "./businesses";
 import { recordClosing, removeClosing } from "./closings";
 import type { Closing, ClosingAuthor } from "../../shared/ticket-closing";
 import { askStatusHooks } from "./ask_hooks";
@@ -36,8 +37,8 @@ async function allocateTicketNumber(ctx: MutationCtx, projectId: Id<"projects">)
   return counter.nextNumber;
 }
 
-/** The audit-trail snapshot of a Ticket. A description can be long, so only a change to the text keeps it. */
-export function ticketState(doc: Doc<"tickets">, textChanged = false) {
+/** The audit-trail snapshot of a Ticket. A description can be long, so only a change to the text keeps it, and only a change of customer says who it was. */
+export function ticketState(doc: Doc<"tickets">, textChanged = false, customerChanged = false) {
   return {
     title: doc.title,
     ...(textChanged ? { description: doc.description } : {}),
@@ -50,6 +51,8 @@ export function ticketState(doc: Doc<"tickets">, textChanged = false) {
     ...(doc.tagIds === undefined ? {} : { tagIds: doc.tagIds }),
     annotationCount: doc.annotations.length,
     ...(doc.archivedAt === undefined ? {} : { archivedAt: doc.archivedAt }),
+    ...(customerChanged && doc.businessId !== undefined ? { businessId: doc.businessId } : {}),
+    ...(customerChanged && doc.ownerCustomerId !== undefined ? { ownerCustomerId: doc.ownerCustomerId } : {}),
   };
 }
 
@@ -99,10 +102,12 @@ type TicketState = ReturnType<typeof ticketState>;
 
 /** Ticket fields that versioned state mutations may change. */
 type TicketChanges = Partial<
-  Pick<Doc<"tickets">, "title" | "description" | "status" | "urgencyScore" | "plannedFor" | "media" | "annotations" | "archivedAt" | "lifecycle" | "tagIds">
+  Pick<Doc<"tickets">, "title" | "description" | "status" | "urgencyScore" | "plannedFor" | "media" | "annotations" | "archivedAt" | "lifecycle" | "tagIds"
+    | "businessId" | "ownerCustomerId" | "writers">
 >;
 
 const changesText = (changes: TicketChanges) => changes.title !== undefined || changes.description !== undefined;
+const changesCustomer = (changes: TicketChanges) => "businessId" in changes || "ownerCustomerId" in changes;
 
 type TicketChangeAction =
   | "tags_changed"
@@ -118,6 +123,8 @@ type TicketChangeAction =
   | "archived"
   | "restored"
   | "annotation_changed"
+  | "customer_changed"
+  | "customer_undone"
   | "purge_claimed";
 
 type TicketChangePlan<Changes extends TicketChanges> = {
@@ -139,13 +146,13 @@ export function planTicketChange<Changes extends TicketChanges>(input: {
   now: number;
 }): TicketChangePlan<Changes> {
   const version = requireCurrentVersion(input.doc, input.expectedVersion) + 1;
-  const textChanged = changesText(input.changes);
+  const textChanged = changesText(input.changes), customerChanged = changesCustomer(input.changes);
   return {
     version,
     updatedAt: input.now,
     patch: { ...input.changes, version, updatedAt: input.now },
-    before: ticketState(input.doc, textChanged),
-    after: ticketState({ ...input.doc, ...input.changes, version, updatedAt: input.now }, textChanged),
+    before: ticketState(input.doc, textChanged, customerChanged),
+    after: ticketState({ ...input.doc, ...input.changes, version, updatedAt: input.now }, textChanged, customerChanged),
   };
 }
 
@@ -213,6 +220,7 @@ export async function applyTicketChange(
   // Opened again after it was resolved counts as coming back; taking that opening back does not.
   const again = plan.before.status === "done" && plan.after.status !== "done" && input.action === "status_changed" ? 1
     : plan.before.status !== "done" && plan.after.status === "done" && input.action === "status_undone" ? -1 : 0;
+  if (plan.after.status === "done" && plan.before.status !== "done" && input.action === "status_changed") Object.assign(turnPatch, { doneAt: plan.updatedAt });
   if (again) Object.assign(turnPatch, { cameBack: Math.max(0, (input.doc.cameBack ?? 0) + again) || undefined });
   await ctx.db.patch(input.doc._id, {
     ...plan.patch, inboxVisibilityVersion: visibilityVersion, ...turnPatch,
@@ -222,6 +230,7 @@ export async function applyTicketChange(
     if (plan.before.lifecycle === "active") await changeTotal(ctx, input.doc.projectId, plan.before.status, -1);
     if (plan.after.lifecycle === "active") await changeTotal(ctx, input.doc.projectId, plan.after.status, 1);
   }
+  await countOpen(ctx, input.doc, { ...input.doc, ...input.changes });
   const eventId = await recordTicketEvent(ctx, {
     ticketId: input.doc._id,
     action: input.action,
@@ -274,10 +283,15 @@ type NewTicket = {
   media: MediaItem[];
   annotations?: AnnotationRecord[];
   routingClassification?: Doc<"tickets">["routingClassification"];
-  /** Derived from the actor or a verified integration mapping. */
+  /**
+   * Derived from the actor, a verified integration mapping, or what staff chose. The customer of a person is
+   * read here, so nobody who makes a Ticket can forget it.
+   */
   ownership:
-    | { origin: "customer"; ownerCustomerId: Id<"customers"> }
-    | { origin: "staff"; ownerCustomerId?: Id<"customers"> };
+    | { origin: "customer"; ownerCustomerId: Id<"customers">; businessId?: Id<"businesses"> }
+    | { origin: "staff"; ownerCustomerId?: Id<"customers">; businessId?: Id<"businesses"> };
+  /** How they told a colleague, who writes it down for them. */
+  toldVia?: Doc<"tickets">["toldVia"];
   author: TicketAuthor;
   now: number;
 };
@@ -291,6 +305,7 @@ export async function createTicketRecord(ctx: MutationCtx, input: NewTicket) {
   const annotations = input.annotations ?? [];
   if (input.media.length || annotations.length) requireLegacyMedia();
   validateAnnotationBudget(annotations);
+  const customer = await ticketCustomer(ctx, input.ownership);
   const ticketNumber = await allocateTicketNumber(ctx, input.project._id);
   const ticketId = await ctx.db.insert("tickets", {
     projectId: input.project._id,
@@ -306,7 +321,9 @@ export async function createTicketRecord(ctx: MutationCtx, input: NewTicket) {
     annotations,
     version: 0,
     ...(input.routingClassification ? { routingClassification: input.routingClassification } : {}),
-    ...input.ownership,
+    origin: input.ownership.origin,
+    ...customer,
+    ...(input.toldVia === undefined ? {} : { toldVia: input.toldVia }),
     ...(input.author.createdVia === undefined ? {} : { createdVia: input.author.createdVia }),
     createdAt: input.now,
     updatedAt: input.now,
@@ -314,6 +331,9 @@ export async function createTicketRecord(ctx: MutationCtx, input: NewTicket) {
   await changeTotal(ctx, input.project._id, "new", 1);
   const created = await ctx.db.get(ticketId);
   if (!created) throw new Error("CREATE_TICKET_FAILED");
+  await countOpen(ctx, null, created);
+  const told = input.toldVia ?? (input.author.actorRole === "customer" && input.author.createdVia !== "line" ? "app" : undefined);
+  if (told) await noteContact(ctx, created, told, input.now);
 
   await recordTicketEvent(ctx, {
     ticketId,
