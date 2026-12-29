@@ -187,6 +187,50 @@ test("customer: Back, another issue and a hidden page stop the camera, and no ph
   } finally { await context.close(); }
 });
 
+test("customer: a question asked after the photo was taken does not take it as its answer", async () => {
+  const id = await issue("Asked later");
+  const { context, page, camera, button, draft, errors } = await chat(id);
+  try {
+    const send = page.getByRole("button", { name: copy("en", "sendReply"), exact: true });
+    await button.tap();
+    await ready(page);
+    // Nothing of the page behind the camera takes the focus, its first link included.
+    assert.equal(await page.locator("main > a").first().evaluate(link => (link as HTMLElement).inert), true);
+    await shoot(page, 1, 1);
+    const { version } = (await convex.query(api.tickets.getTicket, { token: staff, id }))!;
+    await convex.mutation(api.conversations.send, { token: staff, id, body: "Which printer is it?", requestId: crypto.randomUUID(), requestReply: true, expectedVersion: version });
+    await camera.getByText("Which printer is it?", { exact: true }).waitFor();
+    await camera.getByRole("button", { name: words.use(1), exact: true }).tap();
+    await camera.waitFor({ state: "detached" });
+    await draft.first().waitFor();
+    assert.equal(await page.locator("main > a").first().evaluate(link => (link as HTMLElement).inert), false);
+    // The customer says that it is the answer.
+    await page.getByRole("button", { name: copy("en", "threadAnswerQuestion"), exact: true }).waitFor();
+    assert.equal(await send.isDisabled(), true);
+    await page.getByRole("button", { name: copy("en", "threadAnswerQuestion"), exact: true }).tap();
+    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#customer-ticket-detail form button[type=submit]")!.disabled);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customer: on a tablet another issue takes the place of the camera, and Back is the list", async () => {
+  const [first, second] = [await issue("Beside one"), await issue("Beside two")];
+  const { context, page, camera, button, errors } = await chat(first, { viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true });
+  try {
+    await page.goto(`${baseURL}/customer?project=POS`);
+    await page.locator(`button[data-ticket-id="${first}"]`).tap();
+    await button.tap();
+    await ready(page);
+    await page.locator(`button[data-ticket-id="${second}"]`).tap();
+    await page.waitForURL(url => url.searchParams.get("ticket") === second);
+    await camera.waitFor({ state: "detached" });
+    assert.equal(await running(page), 0);
+    await page.goBack();
+    await page.waitForURL(url => !url.searchParams.has("ticket"));
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test("customer: with the camera blocked, the phone's own camera adds a photo; a full issue opens no camera; a computer has no camera button", async () => {
   const id = await issue("Camera blocked");
   const blocked = await chat(id, phone, async context => { await context.addInitScript(() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("no", "NotAllowedError"); }; }); });
