@@ -24,7 +24,6 @@ const SIGN_IN_BYTES = 243_850;
 // Back returns to the rows that were on the screen (+0.1 KB), and Guides stand in its menu (+0.1 KB).
 const CUSTOMER_WORKSPACE_BYTES = 74_950;
 // Signing out ends notifications in this browser, and a loaded workspace says who is at it (+0.25 KB, and 0.3 KB of room).
-// Ready answers stand in the Project menu and load when opened (+0.1 KB, and 0.3 KB for what CI adds).
 const STAFF_WORKSPACE_BYTES = 106_800;
 // What a customer's first issue adds to the list: the chat and everything around it.
 // The two sides, days, folding, links, progress lines and sliding are part of the first thing it shows (+2.7 KB).
