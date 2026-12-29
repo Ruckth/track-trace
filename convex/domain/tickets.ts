@@ -9,6 +9,7 @@ import { recordCustomerUpdate } from "./inbox";
 import { linePlannedChanged, lineStatusChanged, restQuiet } from "./line_news";
 import { countOpen, noteContact, ticketCustomer } from "./businesses";
 import { recordClosing, removeClosing } from "./closings";
+import { recordFix, recountFixes, removeFix } from "./versions";
 import { refreshSearch } from "./ticket_search";
 import { ticketSearchFields } from "../../shared/search-pieces";
 import { queueKey } from "../../shared/ticket-queue";
@@ -191,12 +192,14 @@ export async function applyTicketChange(
     rewardAuthor?: { actorStaffId?: Id<"staff"> };
     /** What the customer reads about this close. Only a change to done takes it. */
     closing?: { lines: Closing; by: ClosingAuthor };
+    /** The version that fixed it. Only a change to done takes it. */
+    versionId?: Id<"projectVersions">;
   },
 ) {
   if (input.changes.media !== undefined || input.changes.annotations !== undefined) requireLegacyMedia();
   if (input.changes.annotations) validateAnnotationBudget(input.changes.annotations);
   const plan = planTicketChange(input);
-  if (input.closing && (plan.before.status === "done" || plan.after.status !== "done")) throw new Error("INVALID_INPUT");
+  if ((input.closing || input.versionId) && (plan.before.status === "done" || plan.after.status !== "done")) throw new Error("INVALID_INPUT");
   if (input.doc.routingClassification && (changesText(input.changes)
     || input.changes.media !== undefined || input.changes.annotations !== undefined)) {
     Object.assign(plan.patch, { routingClassification: {
@@ -244,15 +247,20 @@ export async function applyTicketChange(
   if (input.closing) await recordClosing(ctx, {
     ticketId: input.doc._id, eventId, ...input.closing, sessionId: input.author.sessionId, staffId: input.author.actorStaffId, createdAt: plan.updatedAt,
   });
-  // Undoing a close leaves its event behind, so the lines go by hand.
-  if (input.action === "status_undone" && plan.before.status === "done") await removeClosing(ctx, input.doc._id, input.sourceEventId!);
+  if (input.versionId) await recordFix(ctx, { versionId: input.versionId, ticketId: input.doc._id, eventId });
+  // Undoing a close leaves its event behind, so the lines and the version go by hand.
+  if (input.action === "status_undone" && plan.before.status === "done") {
+    await removeClosing(ctx, input.doc._id, input.sourceEventId!);
+    await removeFix(ctx, input.doc._id, input.sourceEventId!);
+  }
+  if ((plan.before.status === "done") !== (plan.after.status === "done") || plan.before.lifecycle !== plan.after.lifecycle) await recountFixes(ctx, input.doc._id);
   // Resolving, reopening and their Undo change which closing lines stand.
   if (changesText(input.changes) || (plan.before.status === "done") !== (plan.after.status === "done")) await refreshSearch(ctx, input.doc._id);
   await recordStatusEdge(ctx, { doc: input.doc, before: plan.before, after: plan.after, author: input.rewardAuthor ?? input.author, now: plan.updatedAt });
   if (!input.silentForCustomer && plan.after.lifecycle === "active" && (plan.before.status !== plan.after.status || input.action === "restored")) {
     await recordCustomerUpdate(ctx, input.doc, eventId, plan.after.status, visibilityVersion, input.action === "restored");
   }
-  if (plan.after.lifecycle === "active" && plan.before.status !== plan.after.status) await lineStatusChanged(ctx, input.doc._id, { silent: input.silentForCustomer === true, closed: input.closing !== undefined });
+  if (plan.after.lifecycle === "active" && plan.before.status !== plan.after.status) await lineStatusChanged(ctx, input.doc._id, { silent: input.silentForCustomer === true, closed: input.closing !== undefined || input.versionId !== undefined });
   if (plan.before.status !== plan.after.status || plan.before.lifecycle !== plan.after.lifecycle) await restQuiet(ctx, input.doc._id);
   if (plan.before.plannedFor !== plan.after.plannedFor) await linePlannedChanged(ctx, input.doc._id);
   return { eventId, version: plan.version };

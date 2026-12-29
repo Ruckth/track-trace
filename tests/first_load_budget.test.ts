@@ -24,14 +24,18 @@ const SIGN_IN_BYTES = 244_200;
 // The form for something new loads after the list, for customers and staff.
 // A row in "Your turn" says what the team asked, or that an update is needed (+0.2 KB).
 // Back returns to the rows that were on the screen (+0.1 KB), and Guides stand in its menu (+0.1 KB).
+// The line for news at the top of the list, which loads with the news itself (+40 B, and room for CI).
 const CUSTOMER_WORKSPACE_BYTES = 74_950;
 // Signing out ends notifications in this browser, and a loaded workspace says who is at it (+0.25 KB, and 0.3 KB of room).
-const STAFF_WORKSPACE_BYTES = 106_800;
+// News and versions in the Project menu, and the version picked with a close (+0.3 KB; Ready answers beside it needed none).
+// The views now start with Today, and the server sorts and filters the lists (+0.1 KB, and room for CI).
+const STAFF_WORKSPACE_BYTES = 107_300;
 // What a customer's first issue adds to the list: the chat and everything around it.
 // The two sides, days, folding, links, progress lines and sliding are part of the first thing it shows (+2.7 KB).
 // The photo button fetches the code for photos when it is pressed (+0.2 KB).
 // A name from LINE has a row of its own above the message, which says Team for our own people (+0.3 KB).
-const OPEN_ISSUE_BYTES = 59_650;
+// Staff words for filters, ticked Tickets and counts travel with an open issue (+0.2 KB, and room for CI).
+const OPEN_ISSUE_BYTES = 59_900;
 
 const root = path.resolve(import.meta.dirname, "..");
 const files = new Map<string, Uint8Array>();

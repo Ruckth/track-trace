@@ -25,9 +25,11 @@ type ManyChange = { assignee: string | null } | { status: TicketStatus } | { add
  * What can be set on all ticked Tickets together. Choosing is the whole action; Undo is offered after it.
  * Resolving asks once what the customers are told, as for one.
  */
-export function TickBar({ items: ticked, lineEnabled, closeSheet, ask, prepare, onClear }: {
+export function TickBar({ items: ticked, lineEnabled, hasVersions, closeSheet, ask, prepare, onClear }: {
   items: TicketSummary[];
   lineEnabled: boolean;
+  /** The Project names versions, so a resolve asks which one, also when nobody outside reads it. */
+  hasVersions: boolean;
   closeSheet: ReturnType<typeof useCloseSheet>;
   ask: ReturnType<typeof useConfirm>["ask"];
   /** Sends a reply that has to go first and returns the Ticket as that left it. */
@@ -45,7 +47,7 @@ export function TickBar({ items: ticked, lineEnabled, closeSheet, ask, prepare, 
     const live = currentNotices();
     const items: TicketSummary[] = [];
     for (const item of ticked) items.push(await prepare(item, resolving));
-    let closing: Closing | undefined, draftKey: string | undefined;
+    let closing: Closing | undefined, fixedIn: string | undefined, draftKey: string | undefined;
     const closed = resolving ? items.filter(item => item.status !== "done") : [];
     if (closed.length) {
       const left = closed.reduce((total, item) => total + (item.steps ? item.steps.total - item.steps.done : 0), 0);
@@ -57,18 +59,18 @@ export function TickBar({ items: ticked, lineEnabled, closeSheet, ask, prepare, 
         seenOutside = item.lineLinked === true && lineEnabled && Boolean(await readLineChat(item._id).catch(() => true));
       }
       if (!live()) return;
-      if (seenOutside) {
+      if (seenOutside || hasVersions) {
         draftKey = closed.map(item => item._id).sort().join();
-        const answer = await closeSheet.ask({ ticketId: closed[0]._id, reference, unanswered, left, hasCustomer: true, many: draftKey });
+        const answer = await closeSheet.ask({ ticketId: closed[0]._id, reference, unanswered, left, hasCustomer: seenOutside, versionOnly: !seenOutside, many: draftKey });
         if (!answer) return;
-        closing = answer.closing;
+        ({ closing, fixedIn } = answer);
       } else if ((left > 0 || unanswered > 0) && !await ask({
         title: unanswered ? staffCopy.unansweredTitle(unanswered) : stepCopy.leftTitle(left),
         description: unanswered ? [staffCopy.unansweredBody(reference), left > 0 && stepCopy.leftTitle(left)].filter(Boolean).join(" ") : stepCopy.leftHint(reference),
         confirmLabel: stepCopy.leftConfirm, confirmVariant: "default" })) return;
     }
     if (!live()) return;
-    const { undo } = await many.change({ ids: items.map(item => item._id), ...change, ...(closing ? { closing } : {}) });
+    const { undo } = await many.change({ ids: items.map(item => item._id), ...change, ...(closing ? { closing } : {}), ...(fixedIn ? { fixedIn } : {}) });
     if (draftKey) closeSheet.resolved(draftKey);
     onClear();
     if (!live()) return;

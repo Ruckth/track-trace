@@ -33,13 +33,15 @@ export const changeMany = mutationOperation({
     status: v.optional(ticketStatus),
     /** The lines every customer of these Tickets reads; only with status done. */
     closing: v.optional(closingValidator),
+    /** The version that fixed them all, by name; only with status done. */
+    fixedIn: v.optional(v.string()),
     addTag: v.optional(v.id("ticketTags")),
   },
   handler: async (ctx, args) => {
     const { ids, status, assignee, addTag } = args;
     const fields = [assignee !== undefined, status !== undefined, addTag !== undefined].filter(Boolean).length;
     if (fields !== 1 || ids.length < 1 || ids.length > MAX_TICKED || new Set(ids).size !== ids.length
-      || args.closing && status !== "done") throw new Error("INVALID_INPUT");
+      || (args.closing || args.fixedIn !== undefined) && status !== "done") throw new Error("INVALID_INPUT");
     const closing = args.closing && cleanClosing(args.closing);
     const undo: (typeof undoValidator.type)[] = [];
     for (const id of ids) {
@@ -48,7 +50,8 @@ export const changeMany = mutationOperation({
       if (status !== undefined) {
         // The lines are for whoever reads them: a Ticket nobody outside sees is only resolved.
         const read = closing && doc.status !== status && (hasCustomer(doc) || lineTalkOn() && !!await chatLink(ctx, id));
-        const { eventId, version } = await changeStatus(ctx, { id, status, expectedVersion: doc.version, ...(read ? { closing } : {}) }, "staff");
+        const { eventId, version } = await changeStatus(ctx, { id, status, expectedVersion: doc.version, ...(read ? { closing } : {}),
+          ...(doc.status !== status && args.fixedIn !== undefined ? { fixedIn: args.fixedIn } : {}) }, "staff");
         if (eventId) undo.push({ kind: "status", eventId, version });
       } else if (assignee !== undefined) {
         const person = assignee ?? undefined;

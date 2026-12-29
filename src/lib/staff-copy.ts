@@ -90,6 +90,7 @@ const en = {
   // Project
   manageProject: "Manage Project",
   monthlyReports: "Monthly reports",
+  newsAndVersions: "News and versions",
   readyAnswers: "Ready answers",
   removeTitle: (name: string, project: string) => `Remove ${name} from ${project}?`,
   removeBody: "They lose access to this Project's Tickets. You can invite them again later.",
@@ -209,6 +210,7 @@ const th: typeof en = {
   urgencyInvalid: "กรอกจำนวนเต็ม 1 ถึง 100 หรือเว้นว่างเพื่อล้างค่า",
   manageProject: "จัดการโปรเจกต์",
   monthlyReports: "สรุปประจำเดือน",
+  newsAndVersions: "ข่าวและเวอร์ชัน",
   readyAnswers: "คำตอบสำเร็จรูป",
   removeTitle: (name, project) => `นำ ${name} ออกจาก ${project}?`,
   removeBody: "สมาชิกจะเข้าถึง Ticket ของโปรเจกต์นี้ไม่ได้อีก สามารถเชิญกลับมาได้ภายหลัง",

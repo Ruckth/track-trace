@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Loading } from "@/components/ui/loading";
 import { APP_PATHS } from "@/lib/app-routes";
+import { closingCopy } from "@/features/tickets/closing-copy";
 import { useI18n } from "@/lib/i18n";
 import { monthYear, REPORT_FIXED_LIST, REPORT_OPEN_LIST, usualTime } from "../../../shared/customer-report";
 import { bangkokDay, shortDay } from "../../../shared/planned-day";
@@ -66,7 +67,7 @@ function Page({ report }: { report: MyReport }) {
     </dl>
     <Issues title={copy.fixedIssues} count={report.fixed}>
       <ul className="divide-y">{report.fixedList.map(issue => <Issue key={issue.reference} title={issue.title} line={issue.line}
-        meta={`${issue.reference} · ${shortDay(bangkokDay(issue.at), language)}`} />)}</ul>
+        meta={[issue.reference, shortDay(bangkokDay(issue.at), language), issue.version && closingCopy[language].closingVersion(issue.version)].filter(Boolean).join(" · ")} />)}</ul>
       {report.fixed > REPORT_FIXED_LIST && <p className="text-sm">{copy.more(report.fixed - REPORT_FIXED_LIST)}</p>}
     </Issues>
     <Issues title={copy.open} count={report.open}>

@@ -17,6 +17,7 @@ import { currentLineLifecycle } from "./line_ai_review";
 import { chatLink, chatMaySee, lineTalkEnabled, STATUS_WAIT_MS } from "./line_news";
 import { pageFrames } from "./page_files";
 import { pageLink } from "./pages";
+import { fixedIn } from "./versions";
 
 type Reader = Pick<QueryCtx, "db">;
 type Ticket = Doc<"tickets">;
@@ -102,9 +103,9 @@ async function pieceOf(ctx: Reader, row: Doc<"lineNews">, ticket: Ticket, link: 
     // What the team waits for is a question or a message of its own.
     if (status !== "done") return undefined;
     const fixed = ticket.customerCheck === "asked" ? await statusEvent(ctx, ticket._id) : undefined;
-    const closing = await currentClosing(ctx, ticket);
-    if (!fixed && !closing) return { line: texts.done };
-    return { message: fixedMessage(texts, issueOf(ticket), fixed?._id, closing ?? undefined, await photoImages(ctx, ticket._id, closing?.pictures ?? [])) };
+    const closing = await currentClosing(ctx, ticket), version = await fixedIn(ctx, ticket);
+    if (!fixed && !closing) return { line: version ? `${texts.done}\n${texts.fixedIn(version)}` : texts.done };
+    return { message: fixedMessage(texts, issueOf(ticket), fixed?._id, closing ?? undefined, await photoImages(ctx, ticket._id, closing?.pictures ?? []), version) };
   }
   if (row.kind === "reply") {
     const message = await ctx.db.get(row.messageId!);
