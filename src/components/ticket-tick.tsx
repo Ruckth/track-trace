@@ -12,7 +12,8 @@ export type Ticks = { ticked: ReadonlyMap<string, TicketSummary>; toggle: (item:
 export function Tick({ ticks, item }: { ticks: Ticks; item: TicketSummary }) {
   const copy = useCopy(ticketTickCopy);
   const checked = ticks.ticked.has(item._id);
-  return <Choice className="touch-area relative z-[1] size-8 min-h-8 shrink-0 justify-center gap-0" aria-label={copy.tick(formatTicketNumber(item.ticketNumber, item.projectKey))}
+  // The box stays above the area a finger can hit around it.
+  return <Choice className="touch-area relative z-[1] size-8 min-h-8 shrink-0 justify-center gap-0 [&>input]:relative [&>input]:z-[1]" aria-label={copy.tick(formatTicketNumber(item.ticketNumber, item.projectKey))}
     checked={checked} disabled={!checked && ticks.ticked.size >= MAX_TICKED} onChange={() => ticks.toggle(item)} />;
 }
 
