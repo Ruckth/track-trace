@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ComponentProps, type RefObject } from "react";
 import { Combobox } from "@base-ui/react/combobox";
 import { Check, ChevronDown, Plus } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
@@ -29,9 +29,10 @@ function useSettled(value: string) {
 }
 
 /** The Combobox gives its input an id of its own, so it is given the one that the label of the Field names. */
-function NameInput(props: ComponentProps<typeof Input>) {
+function NameInput({ input, onLeave, ...props }: ComponentProps<typeof Input> & { input: RefObject<HTMLInputElement | null>; /** The field is left with the keyboard. */ onLeave: () => void }) {
   const { id } = useFieldControl<{ id?: string }>({});
-  return <Combobox.Input id={id} render={<Input {...props} />} onKeyDown={event => {
+  return <Combobox.Input ref={input} id={id} render={<Input {...props} />} onKeyDown={event => {
+    if (event.key === "Tab") onLeave();
     if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
     // The Combobox lets Enter send the form while no name is marked, so quick typing would save the Ticket without its customer.
     event.preventDefault();
@@ -39,10 +40,10 @@ function NameInput(props: ComponentProps<typeof Input>) {
   }} />;
 }
 
-/** Everybody who can be chosen for what was typed: by the customer's name, or by one of its people. */
+/** The customers for what was typed: by the customer's name, or by the name or username of one of its people. */
 export function findCustomers(customers: readonly CustomerRow[], typed: string) {
   const key = businessNameKey(typed), has = (name: string) => businessNameKey(name).includes(key);
-  return key ? customers.filter(row => has(row.name) || row.people.some(person => has(person.name))) : [...customers];
+  return key ? customers.filter(row => has(row.name) || row.people.some(person => has(person.name) || has(person.username ?? ""))) : [...customers];
 }
 /** Their only person stands for them, and so does the one whose name was typed. */
 export function personFor(row: Pick<CustomerRow, "name" | "people">, typed: string) {
@@ -51,13 +52,25 @@ export function personFor(row: Pick<CustomerRow, "name" | "people">, typed: stri
   return named.length === 1 ? named[0] : undefined;
 }
 
-/** Finds a customer by its name or a person's name, or adds one under the name that was typed. */
-export function CustomerPicker({ projectId, customers, value, onChange, label, labelHidden, disabled, withPerson = false, mayAdd = true, autoFocus, except }: {
+/** The customer with exactly this name, or with a person of that name. None while a second customer is called so as well, in one way or the other. */
+export function onlyCalled(customers: readonly CustomerRow[], typed: string) {
+  const key = businessNameKey(typed), called = ({ name }: { name: string }) => businessNameKey(name) === key;
+  const [row, second] = key ? customers.filter(item => called(item) || item.people.some(called)) : [];
+  return row && !second && (called(row) || row.people.filter(called).length === 1) ? row : undefined;
+}
+
+/**
+ * Finds a customer by its name or a person's name, or adds one under the name that was typed. Words that are nobody yet
+ * stay in the field, and the form around it is not sent until somebody is chosen for them or they are gone.
+ */
+export function CustomerPicker({ projectId, customers, value, onChange, onTyping, label, labelHidden, disabled, withPerson = false, mayAdd = true, autoFocus, except }: {
   projectId: Id<"projects">;
   /** Undefined while it loads. The field takes words already, and nobody is offered as new before it is known who is there. */
   customers: CustomerRow[] | undefined;
   value: Picked | null;
   onChange: (value: Picked | null) => void;
+  /** The field holds words that are not chosen, or no longer does. What was chosen before is gone with the first letter. */
+  onTyping?: (typing: boolean) => void;
   label: string;
   labelHidden?: boolean;
   disabled?: boolean;
@@ -72,7 +85,15 @@ export function CustomerPicker({ projectId, customers, value, onChange, label, l
   const { t } = useI18n();
   const copy = useCustomersCopy();
   // What was typed since the last choice. The words of the choice itself look for nothing.
-  const [typed, setTyped] = useState("");
+  const [typed, setTypedWords] = useState("");
+  // Why the form was not sent.
+  const [held, setHeld] = useState<"choose" | "chosen">();
+  const input = useRef<HTMLInputElement>(null);
+  function setTyped(words: string) {
+    setTypedWords(words);
+    setHeld(undefined);
+    onTyping?.(words !== "");
+  }
   const search = useSettled(typed.trim());
   const elsewhere = useCustomersElsewhere(projectId, mayAdd ? search : "");
   const here = findCustomers(customers ?? [], typed).filter(row => row.businessId !== except);
@@ -83,21 +104,52 @@ export function CustomerPicker({ projectId, customers, value, onChange, label, l
     ...others.filter(row => row.businessId !== except).map(row => ({ id: row.businessId, businessId: row.businessId, name: row.name, people: [], kind: "elsewhere" as const })),
     ...(mayAdd && key && !customers.some(named) && !others.some(named) ? [{ id: "new", name: typed.trim(), people: [], kind: "new" as const }] : []),
   ];
+  function choose(item: Item) {
+    onChange(item.businessId ? { businessId: item.businessId, name: item.name, person: withPerson ? personFor(item, typed) : undefined } : { name: item.name });
+    setTyped("");
+  }
+  /** Takes the only one of exactly this name, once it is known that nobody else has it. */
+  function chooseTyped() {
+    const row = onlyCalled(customers ?? [], typed);
+    if (!row || row.businessId === except || mayAdd && (search !== typed.trim() || !elsewhere || elsewhere.some(named))) return false;
+    choose({ id: row.businessId, businessId: row.businessId, name: row.name, people: row.people, kind: "here" });
+    return true;
+  }
+  // Every form that holds this field is stopped here, so none can save an earlier choice, or nobody, for words that are still in it.
+  const holdForm = useEffectEvent((event: Event) => {
+    if (!typed) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    // Even the one that fits is shown before it is saved.
+    setHeld(chooseTyped() ? "chosen" : "choose");
+    input.current?.focus();
+  });
+  useEffect(() => {
+    const form = input.current?.form;
+    form?.addEventListener("submit", holdForm, true);
+    return () => form?.removeEventListener("submit", holdForm, true);
+  }, []);
   const chosen: Item | null = value && { id: value.businessId ?? "new", businessId: value.businessId, name: value.name, people: [], kind: value.businessId ? "here" : "new" };
   const people = withPerson && value?.businessId ? customers?.find(row => row.businessId === value.businessId)?.people ?? [] : [];
   // Somebody who left the Project still stands on the Ticket until another one is chosen.
   const former = value?.person && !people.some(person => person.personId === value.person?.personId) ? value.person : undefined;
   const asksPerson = withPerson && (people.length > 0 || former);
   return <div className={cn("grid min-w-0 gap-2", asksPerson && "sm:grid-cols-2")}>
-    <Field label={label} labelHidden={labelHidden}>
+    <Field label={label} labelHidden={labelHidden} error={held === "choose" && copy.chooseOrClear} hint={held === "chosen" && value && copy.chosenNow(value.name)}>
       <Combobox.Root items={items} filter={null} value={chosen} disabled={disabled} itemToStringLabel={(item: Item) => item.name} isItemEqualToValue={sameItem} autoHighlight
-        onInputValueChange={(text, { reason }) => setTyped(reason === "input-change" ? text : "")}
+        // The list puts the name of the choice back when it closes. Words that somebody typed are theirs to keep or to clear.
+        inputValue={typed || (value?.name ?? "")} onInputValueChange={(text, { reason }) => {
+          if (reason === "escape-key") setTyped("");
+          if (reason !== "input-change") return;
+          setTyped(text.trim() ? text : "");
+          if (value) onChange(null);
+        }}
         onValueChange={(item: Item | null) => {
-          onChange(!item ? null : item.businessId ? { businessId: item.businessId, name: item.name, person: withPerson ? personFor(item, typed) : undefined } : { name: item.name });
-          setTyped("");
+          if (item) choose(item);
+          else if (value) onChange(null);
         }}>
         <div className="relative">
-          <NameInput className="pe-9" maxLength={CUSTOMERS_LIMIT.name} placeholder={copy.search} autoFocus={autoFocus} autoComplete="off" />
+          <NameInput input={input} onLeave={() => { if (typed) chooseTyped(); }} className="pe-9" maxLength={CUSTOMERS_LIMIT.name} placeholder={copy.search} autoFocus={autoFocus} autoComplete="off" />
           <Combobox.Trigger aria-label={copy.open} className="absolute inset-y-0 end-0 grid w-9 place-items-center rounded-e-lg text-muted-foreground"><ChevronDown aria-hidden className="size-4" /></Combobox.Trigger>
         </div>
         <Combobox.Portal>

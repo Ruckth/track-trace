@@ -15,6 +15,8 @@ export type AnswerGiven = {
   /** The issue as the answer left it. A different status means the team has moved on. */
   status: TicketSummary["status"];
   version: number;
+  /** When a yes or no was given, so that a change takes the place of this one only. */
+  at?: number;
   /** The server said it can no longer change. */
   locked?: true;
   /** What they added after "Not yet". */

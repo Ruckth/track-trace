@@ -7,6 +7,9 @@ import type { Id } from "@convex/_generated/dataModel";
 export const useCustomers = (projectId: Id<"projects"> | undefined) => useQuery(api.businesses.list, projectId ? { projectId } : "skip");
 export type CustomerRow = FunctionReturnType<typeof api.businesses.list>["customers"][number];
 
+/** The same with everybody who was disabled, and the names they sign in with. */
+export const useCustomersWithEverybody = (projectId: Id<"projects">) => useQuery(api.businesses.list, { projectId, everybody: true });
+
 /** Customers of other Projects whose name starts like this. */
 export const useCustomersElsewhere = (projectId: Id<"projects">, search: string) => useQuery(api.businesses.elsewhere, search ? { projectId, search } : "skip");
 
@@ -20,6 +23,9 @@ export const useCustomerLatest = (projectId: Id<"projects">, customer: Id<"busin
   useQuery(api.tickets.pageTickets, { projectId, customer, lifecycle: "active", paginationOpts: { numItems: 5, cursor: null } });
 
 export const useWhoTicketIsFor = (ticketId: Id<"tickets">) => useQuery(api.businesses.forTicket, { ticketId });
+
+/** What of a person stays with the customer they leave, whatever is chosen. */
+export const useWhatStays = (projectId: Id<"projects">, personId: Id<"customers">) => useQuery(api.businesses.moveStays, { projectId, personId });
 
 export function useCustomerActions() {
   return {

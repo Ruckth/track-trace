@@ -10,7 +10,7 @@ import { nextAsk } from "@/features/tickets/customer-queue";
 import { localizeError, useI18n } from "@/lib/i18n";
 import type { Ticket } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { answerText, type AskAnswer, type AskAnswerProblem, type AskQuestion } from "../../../shared/customer-asks";
+import { answerText, optionLabel, type AskAnswer, type AskAnswerProblem, type AskQuestion } from "../../../shared/customer-asks";
 import { errorCode } from "../../../shared/errors";
 import { useAsk, useCustomerAskActions } from "./adapters/customer-asks";
 import { clearAnswerDraft, loadAnswerDraft, saveAnswerDraft, type AnswerDraft } from "./answer-drafts";
@@ -21,7 +21,7 @@ import { forgetAnswer } from "./answers-given";
 import { useColleagueCopy } from "./colleague-copy";
 import { NeededBy } from "./needed-by-chip";
 import { answerWords, fill, useQuestionCopy, type QuestionCopy } from "./question-copy";
-import { ExamplePreview, previewText, QuestionView } from "./question-view";
+import { Example, ExamplePreview, previewText, QuestionView } from "./question-view";
 
 const AnswerPage = lazy(() => import("@/features/pages/answer-page").then(module => ({ default: module.AnswerPage })));
 
@@ -134,6 +134,10 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
   const [answers, setAnswers] = useState<Answers>(() => stored?.answers ?? answersById(ask.answers));
   const [at, setAt] = useState(() => stored?.index ?? 0);
   const [saved, setSaved] = useState(stored !== undefined);
+  // Of whose answer this form knows. Another one since is a colleague's, and stays until it was read.
+  const given = ask.changedAt ?? ask.answeredAt ?? null;
+  const [replaces, setReplaces] = useState(() => stored?.replaces !== undefined ? stored.replaces : stored && !stored.editing ? null : given);
+  const [unsent, setUnsent] = useState(stored !== undefined);
   const [noteFor, setNoteFor] = useState<string>();
   const [error, setError] = useState<{ id: string; problem: AskAnswerProblem }>();
   const [filled, setFilled] = useState<{ before: Answers; index: number; count: number }>();
@@ -150,23 +154,26 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
   const index = Math.min(at, Math.max(questions.length - 1, 0));
   const question = questions[index];
   const last = index === questions.length - 1;
-  const form = ask.state === "open" || (editing && !ask.locked && ask.state === "answered");
+  // About a price that is a colleague's to decide about, they read the questions and send nothing.
+  const form = !ask.ownOnly && (ask.state === "open" || (editing && !ask.locked && ask.state === "answered"));
   // A yes/no ask is titled by its question, which is already on screen: name the issue instead.
   // Without its own title a set is named after its first question, which stands right below.
   const title = questions[0]?.prompt.startsWith(ask.title) ? ticket.title : ask.title;
 
-  function keep(next: Answers, position: number, changing = editing) {
+  const draftOf = (next: Answers, position: number, changing: boolean, instead: number | null): AnswerDraft =>
+    ({ answers: next, index: position, replaces: instead, ...(changing ? { editing: true } : {}) });
+  function keep(next: Answers, position: number, changing = editing, instead = replaces) {
     latest.current = next;
     setAnswers(next);
-    const draft: AnswerDraft = { answers: next, index: position, ...(changing ? { editing: true } : {}) };
-    setSaved(saveAnswerDraft(customerId, askId, draft));
+    setUnsent(true);
+    setSaved(saveAnswerDraft(customerId, askId, draftOf(next, position, changing, instead)));
   }
 
   /** Moves to a question and puts focus on it. */
   function goTo(position: number) {
     window.clearTimeout(timer.current);
     setAt(position);
-    if (Object.keys(latest.current).length) saveAnswerDraft(customerId, askId, { answers: latest.current, index: position, ...(editing ? { editing: true } : {}) });
+    if (Object.keys(latest.current).length) saveAnswerDraft(customerId, askId, draftOf(latest.current, position, editing, replaces));
     requestAnimationFrame(() => {
       body.current?.scrollTo({ top: 0 });
       heading.current?.focus({ preventScroll: true });
@@ -212,7 +219,9 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
     setBusy(true);
     setFailure("");
     try {
-      await actions.answer({ id: ask.id, answers: list, requestId: request.current.id });
+      const done = await actions.answer({ id: ask.id, answers: list, requestId: request.current.id, replaces });
+      setReplaces(done.changedAt ?? done.answeredAt);
+      setUnsent(false);
       clearAnswerDraft(customerId, askId);
       forgetAnswer(ask.id);
       setSaved(false);
@@ -222,15 +231,22 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
       // Withdrawn or locked: the live ask already shows it; say why nothing was sent.
       const code = errorCode(err);
       if (code === "ASK_WITHDRAWN" || code === "ASK_LOCKED") toast.info(localizeError(err, t));
-      else setFailure(code === "PRICE_OWN_PERSON" ? colleagues.price(ask.priceBy ?? "") : localizeError(err, t));
+      // The colleague's answer comes up by itself, with these ones under it.
+      else if (code === "ASK_ANSWERED") {
+        setEditing(false);
+        setFailure(colleagues.answeredFirst);
+      } else setFailure(code === "PRICE_OWN_PERSON" ? colleagues.price(ask.priceBy ?? "") : localizeError(err, t));
     }
     setBusy(false);
   }
 
-  function startChange() {
+  /** Begins with the answer that stands, or with what this person wrote before somebody else answered. */
+  function startChange(from: Answers) {
     setEditing(true);
+    setFailure("");
+    setReplaces(given);
     setAt(0);
-    keep(answersById(ask.answers), 0, true);
+    keep(from, 0, true, given);
     requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
   }
 
@@ -246,14 +262,23 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
     <Notice tone="info" focus>{copy.withdrawnLine}</Notice>
   </Shell>;
 
+  // A LINE group answers without a name.
+  const by = ask.by ?? ask.lineName;
   if (!form) {
+    const mine = unsent && by !== undefined && replaces !== given;
     return <Shell title={title} pane={pane} onBack={onBack} onConversation={onConversation} footer={<>
-      {ask.state === "answered" && !ask.locked && <Button type="button" variant="ghost" onClick={startChange}><Undo2 aria-hidden />{copy.change}</Button>}
+      {ask.state === "answered" && !ask.locked && !ask.ownOnly && <Button type="button" variant="ghost" onClick={() => startChange(answersById(ask.answers))}><Undo2 aria-hidden />{copy.change}</Button>}
       {onward}
     </>}>
       <div className="space-y-3">
         {ask.locked && <Notice tone="info">{copy.lockedLine}</Notice>}
-        <Summary questions={questions} answers={answersById(ask.answers)} by={ask.by} />
+        {ask.ownOnly && <p tabIndex={-1} ref={ask.state === "open" ? focusOnMount : undefined} className="text-xs text-muted-foreground outline-none">{colleagues.price(ask.priceBy ?? "")}</p>}
+        {ask.state === "open" ? <QuestionsToRead questions={questions} /> : <Summary questions={questions} answers={answersById(ask.answers)} by={by} />}
+        {mine && <section className="space-y-1 border-t pt-3">
+          <h3 className="text-sm font-semibold">{colleagues.notSent}</h3>
+          <AnswerList questions={questions} answers={answers} />
+          {!ask.locked && !ask.ownOnly && <Button type="button" variant="outline" onClick={() => startChange(answers)}>{colleagues.useMine}</Button>}
+        </section>}
       </div>
     </Shell>;
   }
@@ -309,15 +334,33 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
   </Shell>;
 }
 
+/** Questions that somebody else answers: what is asked and what there is to choose from. */
+function QuestionsToRead({ questions }: { questions: AskQuestion[] }) {
+  const copy = useQuestionCopy();
+  return <ul className="divide-y">{questions.map(question => <li key={question.id} className="space-y-2 py-2.5 first:pt-0">
+    {question.case && <Example example={question.case} />}
+    <p className="text-base font-semibold leading-snug">{question.prompt}</p>
+    {question.options.length > 0 && <ul className="list-disc space-y-1 ps-5 text-sm">{question.options.map(option => <li key={option.id}>
+      {optionLabel(option, copy)}{option.hint && <span className="text-muted-foreground"> · {option.hint}</span>}
+      {option.example && <div className="pt-1"><Example example={option.example} /></div>}
+    </li>)}</ul>}
+  </li>)}</ul>;
+}
+
 /** What was sent: the question, the answer and the picture of it when there was one. */
 function Summary({ questions, answers, by }: { questions: AskQuestion[]; answers: Answers; /** Somebody else of the same customer. */ by?: string }) {
   const copy = useQuestionCopy(), colleagues = useColleagueCopy();
-  const words = answerWords(copy);
   return <div className="space-y-2">
     <p tabIndex={-1} ref={focusOnMount} className="flex items-center justify-center gap-2 text-lg font-semibold text-tone-emerald outline-none">
-      <Check aria-hidden className="size-6 rounded-full border-2 border-current p-0.5" />{by ? colleagues.answeredBy(by) : copy.sent}
+      <Check aria-hidden className="size-6 rounded-full border-2 border-current p-0.5" />{by !== undefined ? colleagues.answeredBy(by) : copy.sent}
     </p>
-    <ul className="divide-y">{questions.map(question => {
+    <AnswerList questions={questions} answers={answers} />
+  </div>;
+}
+
+function AnswerList({ questions, answers }: { questions: AskQuestion[]; answers: Answers }) {
+  const words = answerWords(useQuestionCopy());
+  return <ul className="divide-y">{questions.map(question => {
       const answer = answers[question.id];
       // Code is worth seeing again; a flow would only repeat the answer's own words.
       const example = question.options.find(option => answer?.choices?.includes(option.id) && option.example?.kind === "code")?.example;
@@ -329,6 +372,5 @@ function Summary({ questions, answers, by }: { questions: AskQuestion[]; answers
         </div>
         {example && <ExamplePreview thumbnail kind={example.kind} text={previewText(example)} className="h-14 w-32 shrink-0 rounded-lg p-1.5" />}
       </li>;
-    })}</ul>
-  </div>;
+    })}</ul>;
 }
