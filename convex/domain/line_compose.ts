@@ -5,6 +5,7 @@ import { internal } from "../_generated/api";
 import { LINE_MESSAGES, LINE_TEXT, askMessage, fixedMessage, heading, lineStatus, lineTexts, pageMessage, plannedNews, priceMessage, textMessage, type LineLocale, type LineMessage, type LineTexts } from "../../shared/line-messages";
 import { priceAccepted } from "../../shared/page-questions";
 import { bangkokDay, dayName, shortDay } from "../../shared/planned-day";
+import { partRequestId } from "../../shared/reply-text";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { outsideLine } from "../../shared/ticket-pages";
 import { agreementsOf } from "./agreements";
@@ -73,6 +74,17 @@ async function movedBecause(ctx: Reader, ticket: Ticket) {
 /** Words for the issue's own message, a message that stands alone, or both. */
 type Piece = { line?: string; message?: LineMessage };
 
+/** Whether the way to answer stands under this message. A long text asks with its first part, and the way stands under its last. */
+async function asksUnder(ctx: Reader, message: Doc<"ticketMessages">) {
+  const sentAs = (requestId: string) => ctx.db.query("ticketMessages")
+    .withIndex("by_ticket_request", q => q.eq("ticketId", message.ticketId).eq("requestId", requestId)).unique();
+  const [, start, part] = /^(.+):(\d)$/.exec(message.requestId) ?? [];
+  const first = start ? await sentAs(start) : null;
+  if (await sentAs(first ? partRequestId(start, Number(part) - 1) : partRequestId(message.requestId, 0))) return false;
+  // With a link or files the first part leads to the app already.
+  return first ? first.requestReply !== false && !first.link && !first.mediaKeys?.length : message.requestReply !== false;
+}
+
 /** What one row still has to say, or nothing. */
 async function pieceOf(ctx: Reader, row: Doc<"lineNews">, ticket: Ticket, link: Doc<"lineAiTicketLinks">, locale: LineLocale): Promise<Piece | undefined> {
   const texts = lineTexts[locale];
@@ -110,7 +122,7 @@ async function pieceOf(ctx: Reader, row: Doc<"lineNews">, ticket: Ticket, link: 
       ...(shared && !card && !taken ? [shared.kind === "external" ? shared.url : at(texts.page, customerLink(ticket, { page: shared.pageId }))] : []),
       ...(mediaKeys?.length ? [at(texts.files(mediaKeys.length), customerLink(ticket))] : []),
     ];
-    const asks = message.requestReply !== false && ticket.status === "waiting" && !extras.length && !card && customerLink(ticket);
+    const asks = ticket.status === "waiting" && !extras.length && !card && await asksUnder(ctx, message) && customerLink(ticket);
     const line = [body, ...extras, ...(asks ? [at(texts.answer, asks)] : [])].filter(Boolean).join("\n");
     return card ? { ...(line ? { line } : {}), message: card } : line ? { line } : undefined;
   }

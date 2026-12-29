@@ -580,6 +580,15 @@ const height = (page: Page, on: Locator) => on.evaluate(element => {
   const edge = element.closest('[data-slot="chat-scroll"]')!.getBoundingClientRect();
   return (element.getBoundingClientRect().top - edge.top) / edge.height;
 });
+/** Where a found word stands. The count is written one drawing before the chat moves there. */
+async function foundAt(page: Page, on: Locator) {
+  const until = Date.now() + 5_000;
+  for (;;) {
+    const at = await height(page, on);
+    if ((at > 0 && at < .9) || Date.now() > until) return at;
+    await settled(page);
+  }
+}
 
 test("customer: an issue opens at the first of its new messages, and they count as read once the last one was on the screen", async () => {
   const id = await makeIssue("News");
@@ -656,14 +665,14 @@ test("customer: a word is found in the first of 60 messages, also inside a Thai 
       await field.fill("เคาน์เตอร์");
       await status.getByText(chatCopy.en.foundOf(1, "1"), { exact: true }).waitFor();
       assert.deepEqual(await marks.allInnerTexts(), ["เคาน์เตอร์"]);
-      const at = await height(page, marks.first());
+      const at = await foundAt(page, marks.first());
       assert.ok(at > 0 && at < .9, `the word stands at ${at}`);
       assert.equal(await page.evaluate(() => { const { backgroundColor, textDecorationLine } = getComputedStyle(document.querySelector("mark")!); return `${backgroundColor} ${textDecorationLine}`; }), "rgba(0, 0, 0, 0) underline");
       // In the part of a long text that was folded.
       await field.fill("ตรงมุมซ้าย");
       await marks.filter({ hasText: "ตรงมุมซ้าย" }).waitFor();
       await settled(page);
-      const deep = await height(page, marks.first());
+      const deep = await foundAt(page, marks.first());
       assert.ok(deep > 0 && deep < .9, `the folded word stands at ${deep}`);
       await expectAccessible(page, "find");
       // Typed as it is, not as a pattern.
@@ -684,7 +693,7 @@ test("customer: a word is found in the first of 60 messages, also inside a Thai 
       await field.press("Shift+Enter");
       await field.press("Shift+Enter");
       await status.getByText(chatCopy.en.foundOf(10, "10"), { exact: true }).waitFor();
-      const oldest = await height(page, bubble(page, "Message 10."));
+      const oldest = await foundAt(page, bubble(page, "Message 10."));
       assert.ok(oldest > 0 && oldest < .9, `the oldest one stands at ${oldest}`);
       assert.equal(await focused(page), chatCopy.en.find);
       await field.press("Escape");

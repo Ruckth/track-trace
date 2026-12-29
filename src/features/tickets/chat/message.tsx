@@ -104,7 +104,7 @@ export function Message({ item, mine, actions, chosen, onChoose, justSent, found
         {text && <span role="status" className="sr-only">{copied && copy.copied}</span>}
       </div>}
     </div>
-    {last && entry.open && (entry.upload ? <OutgoingReply upload={entry.upload} onCancel={actions.onCancel && (() => actions.onCancel!(entry.request!))} />
+    {last && entry.open && (entry.upload ? <OutgoingReply upload={entry.upload} onCancel={entry.again ? undefined : actions.onCancel && (() => actions.onCancel!(entry.request!))} />
       : <MessageWay failed={entry.failed} onRetry={actions.onRetry} onDiscard={actions.onDiscard} />)}
   </li>;
 }

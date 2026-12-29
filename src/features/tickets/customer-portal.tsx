@@ -81,14 +81,20 @@ export function CustomerPortal({ viewer, onLogout }: {
   const previousSelection = useRef(ticket);
   const focusTicket = useRef<Id<"tickets"> | null>(null);
   if (selectedId) focusTicket.current = selectedId;
-  const scrollOrigin = useRef<number | null>(null);
+  /** The rows that were on the screen and where, the opened one last: it may move to another group. */
+  const place = useRef<{ id?: string; top: number }[]>([]);
   useEffect(() => {
     const previous = previousSelection.current;
     previousSelection.current = ticket;
     if (!previous || ticket) return;
     const frame = requestAnimationFrame(() => {
-      if (scrollOrigin.current !== null) window.scrollTo({ top: scrollOrigin.current, behavior: "instant" });
-      scrollOrigin.current = null;
+      // Rows may have come in above meanwhile, so one that was there goes back to its place.
+      for (const { id, top } of place.current.splice(0)) {
+        const row = document.querySelector(`[data-ticket-row="${id}"]`);
+        if (!row?.getClientRects().length) continue;
+        window.scrollBy({ top: row.getBoundingClientRect().top - top, behavior: "instant" });
+        break;
+      }
       // Filtering can close detail while focus remains in the search or filter controls.
       // Browser Back removes the focused panel; recover that lost focus only.
       if (document.activeElement && document.activeElement !== document.body && document.activeElement !== document.documentElement) return;
@@ -98,8 +104,12 @@ export function CustomerPortal({ viewer, onLogout }: {
     });
     return () => cancelAnimationFrame(frame);
   }, [ticket]);
-  function leaveList() {
-    scrollOrigin.current = window.scrollY;
+  function leaveList(opened: Id<"tickets">) {
+    const seen = [...document.querySelectorAll<HTMLElement>("[data-ticket-row]")]
+      .map(row => ({ id: row.dataset.ticketRow, ...row.getBoundingClientRect().toJSON() as DOMRect }))
+      .filter(row => row.bottom > 0 && row.top < innerHeight);
+    // From one issue to the next the list is hidden, and its place stays.
+    if (seen.length) place.current = seen.sort((a, b) => Number(a.id === opened) - Number(b.id === opened));
     setReplyTo(undefined);
   }
   // A page of an issue covers both, so there the form is a window of its own.
@@ -110,11 +120,11 @@ export function CustomerPortal({ viewer, onLogout }: {
     if (await navigation.leaveLayer()) go();
   };
   function openTicket(id: Id<"tickets">) {
-    leaveList();
+    leaveList(id);
     void instead(() => navigation.openTicket(id));
   }
   function openAsk(ticketId: Id<"tickets">, askId: string) {
-    leaveList();
+    leaveList(ticketId);
     void instead(() => navigation.openAsk(ticketId, askId, { replace: Boolean(ticket) }));
   }
   function openReply(id: Id<"tickets">) {
