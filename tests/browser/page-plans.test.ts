@@ -200,7 +200,8 @@ for (const engine of engines) test(`a choice changes the design, and the price c
   // The answer shows on the screen where one sees it best, without the step that is not needed any more.
   await choose("how", "qr");
   await at(page, "4/5");
-  assert.match(await design.locator("h1").innerText(), /Scan to pay/);
+  // The design sits in its own frame, which hears of the step a moment after the page.
+  await design.locator("h1", { hasText: "Scan to pay" }).waitFor();
   assert.equal(await page.locator(".sits button:visible", { hasText: "Wrong slip" }).count(), 0);
   // Not sure is the recommended way again.
   await choose("how", "unsure");

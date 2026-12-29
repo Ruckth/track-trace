@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ConvexError } from "convex/values";
 import type { Id } from "@convex/_generated/dataModel";
 import type { CustomerRow } from "../src/features/customers/adapters/customers";
 import { nearNames } from "../shared/customers";
 import { findCustomers, onlyCalled, personFor } from "../src/features/customers/customer-picker";
 import { customersCopy } from "../src/features/customers/customers-copy";
+import { afterMove } from "../src/features/customers/move-person";
+import { undoRefused } from "../src/features/customers/ticket-customer";
 import { aboutOf, changeAbout, customerArg, forgetAbout, onAbout, withAbout } from "../src/features/customers/ticket-about";
 import type { LineChat } from "../src/features/line/adapters/convex";
 import { chatCustomer } from "../src/features/line/line-task";
@@ -100,6 +103,33 @@ test("both languages say the same things about customers, and neither calls one 
   assert.deepEqual(Object.keys(customersCopy.th).sort(), Object.keys(customersCopy.en).sort());
   assert.deepEqual(Object.keys(customersCopy.th.errors).sort(), Object.keys(customersCopy.en.errors).sort());
   assert.doesNotMatch(JSON.stringify(customersCopy), /shop|ร้าน/i);
+});
+
+test("before a person moves, the Owner reads what goes along, what stays and who reads it", () => {
+  const says = (bring: boolean, stays?: { count: number; more: boolean; chats: boolean }, language: "en" | "th" = "en") =>
+    afterMove(customersCopy[language], { person: "Som", from: clinic.name, to: dental.name, bring, stays });
+  const start = "Som reads what Rim Nam Dental has, at once.", end = "Monthly reports that were sent stay with Baan Suan Clinic.";
+  const along = `${start} Everyone from Rim Nam Dental can read what goes along.`, left = `${start} What they sent stays with Baan Suan Clinic. They can no longer read it.`;
+  assert.equal(says(true, { count: 0, more: false, chats: true }), `${along} ${end}`);
+  assert.equal(says(true), `${along} ${end}`);
+  assert.equal(says(true, { count: 2, more: false, chats: false }), `${along} ${customersCopy.en.bringStays(2, false, clinic.name)} ${end}`);
+  assert.equal(says(true, { count: 0, more: true, chats: false }), `${along} A Ticket on which somebody else from Baan Suan Clinic wrote or answered stays there. ${end}`);
+  assert.equal(says(false, { count: 2, more: false, chats: false }), `${left} ${end}`);
+  assert.equal(says(false, { count: 0, more: false, chats: true }), `${left} Their LINE chat stays with Baan Suan Clinic too. Choose another person for it in the LINE settings, or the bot opens no Tickets there. ${end}`);
+  for (const bring of [true, false]) {
+    const thai = says(bring, { count: 2, more: false, chats: true }, "th");
+    for (const part of [/^Som จะอ่านงานของ Rim Nam Dental/, bring ? /2/ : /แชต LINE/, /รายงานประจำเดือน/]) assert.match(thai, part);
+  }
+});
+
+test("an Undo that is refused says why, and what else has to be done again", () => {
+  const cause = new ConvexError({ code: "CUSTOMER_UNDO_UNAVAILABLE_SAID" }), says = (from: string, priced: boolean) => undoRefused(customersCopy.en, cause, { from, priced });
+  assert.equal(says(clinic.name, false), "Not undone. Something was written or changed since, and Baan Suan Clinic would read it.");
+  assert.equal(says(clinic.name, true), "Not undone. Something was written or changed since, and Baan Suan Clinic would read it. The price has to be asked again.");
+  assert.equal(says("", false), "Not undone. Something was written or changed since.");
+  assert.match(undoRefused(customersCopy.th, cause, { from: clinic.name, priced: true })!, /^ไม่ได้เลิกทำ.*Baan Suan Clinic.*ราคา/);
+  // Any other refusal has the words that every change has.
+  assert.equal(undoRefused(customersCopy.en, new ConvexError({ code: "TICKET_CONFLICT" }), { from: clinic.name, priced: true }), undefined);
 });
 
 test("the near names come best first, in Thai too, and a name that is nothing like it is left out", () => {

@@ -15,8 +15,9 @@ export const lineNoticeTables = {
     staffId: v.id("staff"), createdAt: v.number(), requestId: v.string(),
     // News. A title, the day it starts and one picture (a `chatPictures` name). See domain/news.ts.
     titleTh: v.optional(v.string()), titleEn: v.optional(v.string()), startsOn: v.optional(v.number()), picture: v.optional(v.string()),
-    // It also goes to the customer's app; `audience` left out: all customers of the Project.
-    app: v.optional(v.boolean()), audience: v.optional(v.array(v.id("customers"))),
+    // It also goes to the customer's app; both lists left out: all customers of the Project.
+    // `audience` names single people, as news was saved before customers could be chosen. It is read and no longer written.
+    app: v.optional(v.boolean()), audience: v.optional(v.array(v.id("customers"))), audienceBusinesses: v.optional(v.array(v.id("businesses"))),
     // When the app began to show it, and when staff took it out again.
     appAt: v.optional(v.number()), takenBackAt: v.optional(v.number()),
     // Present while the notice, or with `ending` its ending, waits to go out and can be taken back.

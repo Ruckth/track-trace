@@ -88,11 +88,12 @@ read every Ticket. For everybody else one rule decides, in `convex/authz.ts`
   same questions at once, the second reads the first answer before theirs takes its place
   (`ASK_ANSWERED`).
 - **Money stays with the Ticket's own person** (`priceRule` in `convex/domain/ask_price.ts`,
-  `PRICE_OWN_PERSON`). Any answer to a question that names an amount in its title, its words
-  or a choice, whoever sent it, also from a step. On a page with a price, the yes to `start`,
-  and any answer when the page has no `start`, because nobody can tell which one agrees. Every
-  answer to the price question of a [Request](requests.md). With
-  no own person, or one who can no longer open the Ticket, staff choose one first.
+  `PRICE_OWN_PERSON`). Any answer to a question that names an amount in its title, its words,
+  a choice or the words of an example (not in the code of one), whoever sent it, also from a
+  step. On a page with a price, the yes to `start`, and any answer when the page has no `start`,
+  because nobody can tell which one agrees. Every answer to the price question of a
+  [Request](requests.md). With no own person, or one who can no longer open the Ticket, staff
+  choose one first.
 - **Alerts** go to its own person and to everybody of the customer who wrote on it
   (`tickets.writers`). With no own person, to all people of the customer in that Project.
 - **Names.** People of one customer see each other's names on messages, answers and Tickets.
@@ -139,11 +140,11 @@ Whoever adds a place where a customer reads or hears something of a Ticket asks 
 | LINE: news, answers to "status", files, closing by a tap | Only Tickets that are linked to that chat, active, not Restricted, and of the chat's customer (`chatMaySee`). Asked when the message goes out and at each tap |
 | LINE: suggestions for staff, and replies that wait or are tried again | Ask `chatMaySee` when staff approve and when the reply is sent, not only when it was written (`linkedTicket`, `currentReplyDestination`) |
 | LINE: what the bot does by itself | Needs the chat's person to be active, of the chat's customer and in the Project |
-| LINE: pictures anyone with the address can open | Closed by a change of customer, unless the Ticket is then of that group's customer |
+| LINE: pictures anyone with the address can open | Ask `chatMaySee` at every look, so they also close when the group itself gets another customer. A change of the Ticket's customer removes the files, unless it is then of that group's customer |
 | Creating a Ticket | A customer cannot say who it is for (`STAFF_ONLY`). A person of another customer is refused |
 | Command line, SDK, MCP and Ticket keys | Staff only. A key finds only the customers of its own Project. A name of more than one customer, their own or a person's, is unclear |
 | [Team notes](ticket-cli.md#team-notes) | Staff only, also for a colleague: no customer function can reach them, and every answer is the same with and without one. They hang on the Ticket and stay with it when it or its person goes to another customer. A note is nothing that was said, so it ends no Undo and keeps no Ticket back |
-| [News in the app](news-and-versions.md) | Has nothing of a Ticket in it. `newsIsFor` decides who it is for. What a version fixed is a staff list; a customer reads a version only on their own Ticket or monthly report |
+| [News in the app](news-and-versions.md) | Has nothing of a Ticket in it. `newsIsFor` decides who it is for: everybody of the Project, or the people of chosen customers, asked by the reader's customer as it is now. What a version fixed is a staff list; a customer reads a version only on their own Ticket or monthly report |
 | [Shared problems](shared-problems.md) | Staff only: no customer function reads them, so no customer learns that another has the same problem. A "for all" is one send per Ticket through the operation staff use by hand: as each goes out it asks again who the Ticket is for, whether it is Restricted and whether its Project is open, and its LINE news asks `chatMaySee` |
 | Notifications on staff phones | Staff only. A Restricted Ticket shows its reference and nothing else |
 
@@ -176,7 +177,8 @@ Owner says that it goes along. The window says before that what stays all the sa
 
 Bringing Tickets along goes in small steps. Until it is done, a second move of the same person
 is refused (`CUSTOMER_MOVE_RUNNING`), so that no Tickets end up with two customers. One that made
-no progress for ten minutes no longer counts.
+no progress for ten minutes no longer counts, and a step of it that runs after all does nothing:
+each step carries the mark that it left on the person (`movingSince`).
 
 An invitation link never moves anybody: used by a person who has another customer, it fails.
 

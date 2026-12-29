@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 import { bangkokClock, lineTexts, nightNear, type LineLocale } from "../../../shared/line-messages";
@@ -18,13 +18,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { useSecondsLeft } from "@/lib/held-action";
 import { useI18n } from "@/lib/i18n";
 import { useConfirm } from "@/components/ui/confirm";
-import { useNewsCustomers } from "@/features/news/adapters/convex";
+import { useCustomers } from "@/features/customers/adapters/customers";
 import { chatCopy } from "@/features/tickets/chat-copy";
 import type { ProjectSummary } from "@/lib/types";
 import { useMinute } from "@/lib/use-minute";
 import { useLineNoticeActions, useLineNotices, type LineNotice, type NoticeCount } from "./adapters/convex";
 import { useNoticeCopy, type NoticeCopy } from "./notice-copy";
 import { noticeReady, noticeWhere } from "./notice-where";
+
+const CustomerPicker = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.CustomerPicker })));
 
 const problemIn = (copy: NoticeCopy, error: unknown) => {
   const code = error instanceof ConvexError ? (error.data as { code?: string }).code : undefined;
@@ -51,8 +53,8 @@ function NoticeSheet({ project, ending: ended, on, reachable, pictures, appFirst
   const [toApp, setToApp] = useState(start.toApp);
   const [toLine, setToLine] = useState(start.toLine);
   const [chosen, setChosen] = useState(false);
-  const [audience, setAudience] = useState<string[]>([]);
-  const customers = useNewsCustomers(project._id, !ending && toApp && chosen);
+  const [audience, setAudience] = useState<{ businessId: Id<"businesses">; name: string }[]>([]);
+  const customers = useCustomers(!ending && toApp && chosen ? project._id : undefined)?.customers;
   const [title, setTitle] = useState<Record<LineLocale, string>>(draft?.title ?? { th: "", en: "" });
   const [day, setDay] = useState(draft?.day === undefined ? "" : isoDay(draft.day));
   const [picture, setPicture] = useState<{ bytes: ArrayBuffer; url: string }>();
@@ -116,7 +118,7 @@ function NoticeSheet({ project, ending: ended, on, reachable, pictures, appFirst
     const nextAt = kind === "problem" && next && chats.length ? bangkokClock(next, Date.now()) : undefined;
     const news = {
       titleTh: title.th.trim() || undefined, titleEn: title.en.trim() || undefined, startsOn: day ? readIsoDay(day) : undefined, image: picture?.bytes,
-      ...(toApp ? { app: true, audience: chosen ? audience as Id<"customers">[] : undefined } : {}),
+      ...(toApp ? { app: true, audience: chosen ? audience.map(item => item.businessId) : undefined } : {}),
     };
     const going = noticeId ? end({ projectId: project._id, noticeId, chats, morning, ...words }).then(() => noticeId)
       : send({ projectId: project._id, kind, chats, morning, requestId, nextAt, ...words, ...news });
@@ -146,11 +148,18 @@ function NoticeSheet({ project, ending: ended, on, reachable, pictures, appFirst
         <p aria-hidden className="text-control font-medium">{copy.who}</p>
         <Segmented label={copy.who} value={chosen ? "chosen" : "all"} onChange={value => setChosen(value === "chosen")}
           options={[{ value: "all", label: copy.everybody }, { value: "chosen", label: copy.chosen }]} />
-        {chosen && (!customers ? <Loading label={copy.reading} /> : !customers.length ? <p className="text-sm text-muted-foreground">{copy.noCustomers}</p>
-          : <Rows>{customers.map(customer => <li key={customer.customerId} className="py-0.5">
-            <Choice checked={audience.includes(customer.customerId)}
-              onChange={event => setAudience(old => event.target.checked ? [...old, customer.customerId] : old.filter(id => id !== customer.customerId))}>{customer.name}</Choice>
-          </li>)}</Rows>)}
+        {chosen && (!customers ? <Loading label={copy.reading} /> : !customers.length ? <p className="text-sm text-muted-foreground">{copy.noCustomers}</p> : <>
+          <Suspense fallback={<div className="h-control" />}>
+            <CustomerPicker projectId={project._id} customers={customers.filter(row => !audience.some(item => item.businessId === row.businessId))} value={null} mayAdd={false} label={copy.who} labelHidden
+              onChange={picked => { const businessId = picked?.businessId; if (businessId) setAudience(old => [...old, { businessId, name: picked.name }]); }} />
+          </Suspense>
+          {!!audience.length && <Rows className="border-b-0">{audience.map(item => <li key={item.businessId} className="flex items-center gap-2 py-0.5">
+            <p className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{item.name}
+              {customers.some(row => row.businessId === item.businessId && !row.people.length) && <span className="block text-xs text-muted-foreground">{copy.nobodyReads}</span>}</p>
+            <Button type="button" size="sm" variant="text" aria-label={copy.removeCustomer(item.name)} onClick={() => setAudience(old => old.filter(other => other !== item))}>{copy.remove}</Button>
+          </li>)}</Rows>}
+          <p role="status" className="text-xs tabular-nums text-muted-foreground">{!!audience.length && copy.chosenCount(audience.length)}</p>
+        </>)}
         {tried && nobody && <Notice>{copy.needsChosen}</Notice>}
       </div>}
       {!ending && <Segmented label={copy.kind} value={kind} onChange={setKind}

@@ -14,10 +14,13 @@ export const NEWS_TITLE = 100;
 /** A choice of customers this long is no choice. */
 export const NEWS_AUDIENCE = 200;
 
-/** Whether this signed-in person is one the news is meant for. The one place that decides it. */
-export const newsIsFor = (news: Pick<Notice, "audience">, customerId: Id<"customers">) => !news.audience || news.audience.includes(customerId);
-
-/** Published, not taken back, not too old. */
+/**
+ * Whether this signed-in person is one the news is meant for. The one place that decides it. Chosen customers are asked
+ * for the reader's customer as it is now. News saved before that names the people themselves, and stays theirs.
+ */
+export const newsIsFor = (news: Pick<Notice, "audience" | "audienceBusinesses">, reader: { customerId: Id<"customers">; businessId: Id<"businesses"> | undefined }) =>
+  news.audienceBusinesses ? reader.businessId !== undefined && news.audienceBusinesses.includes(reader.businessId)
+    : !news.audience || news.audience.includes(reader.customerId);
 export const inApp = (notice: Notice, now: number) => notice.appAt !== undefined && notice.takenBackAt === undefined
   && notice.appAt > now - NEWS_DAYS * 24 * 60 * 60_000;
 

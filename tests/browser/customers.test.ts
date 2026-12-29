@@ -153,9 +153,12 @@ test("customers: staff say who a new Ticket is for, filter by it, and take a cha
     // Another customer is asked about first, and Undo gives it back.
     await page.goto(`${baseURL}/staff?project=${f.key}&view=queue&ticket=${theirs.id}`);
     const change = detail(page).getByRole("button", { name: `${c.customer} · ${f.dental.name} · Ploy`, exact: true });
-    await change.click();
     const dialog = page.getByRole("dialog", { name: c.customer, exact: true });
-    await choose(dialog, page, c.customer, "baan suan", new RegExp(`^${f.clinic.name}`));
+    const chooseClinic = async () => {
+      await change.click();
+      await choose(dialog, page, c.customer, "baan suan", new RegExp(`^${f.clinic.name}`));
+    };
+    await chooseClinic();
     await dialog.getByText(c.allRead(f.clinic.name), { exact: true }).waitFor();
     await shot(page, "customers-en-change");
     await expectAccessible(page, "the customer of a Ticket");
@@ -166,9 +169,28 @@ test("customers: staff say who a new Ticket is for, filter by it, and take a cha
     await button(ask, c.changeCustomer).click();
     await detail(page).getByRole("button", { name: `${c.customer} · ${f.clinic.name}`, exact: true }).waitFor();
     assert.equal(await convex.query(api.tickets.getTicket, { token: await f.tokenOf(f.ploy.username), id: theirs.id }), null);
-    await button(page.locator("[data-sonner-toast]").filter({ hasText: staffCopy.en.changed.customer }), copy("en", "undo")).click();
+    const notice = page.locator("[data-sonner-toast]");
+    await button(notice.filter({ hasText: staffCopy.en.changed.customer }), copy("en", "undo")).click();
     await change.waitFor();
     assert.equal((await convex.query(api.tickets.getTicket, { token: await f.tokenOf(f.ploy.username), id: theirs.id }))?.title, theirs.title);
+
+    // Once somebody of the new customer wrote on it, Undo says why it does not, and the way to do it anyway is beside that.
+    const nok = await f.tokenOf(f.nok.username);
+    await chooseClinic();
+    await button(dialog, c.save).click();
+    await button(ask, c.changeCustomer).click();
+    const undo = button(notice.filter({ hasText: staffCopy.en.changed.customer }), copy("en", "undo"));
+    await undo.waitFor();
+    await convex.mutation(api.conversations.send, { token: nok, id: theirs.id, body: "Only we may read this", requestId: crypto.randomUUID() });
+    await undo.click();
+    const refused = notice.filter({ hasText: `${theirs.reference} · ${c.undoSaid(f.dental.name)}` });
+    await refused.waitFor();
+    await shot(page, "customers-en-undo-refused");
+    assert.equal((await f.read(theirs.id)).customer?.name, f.clinic.name);
+    await button(refused, c.changeCustomer).click();
+    await dialog.waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
 
     // A new name becomes a customer with the Ticket it is given to.
     const { ticket: walkIn } = await convex.mutation(api.tickets.createTextTicket, { token: seed.sessions[0], projectKey: f.key, title: "Walk-in", description: "Fixture", requestId: crypto.randomUUID() });
@@ -230,7 +252,7 @@ test("customers: on a phone in Thai staff open a customer, and the Owner moves a
   } finally { await context.close(); }
 });
 
-test("customers: people of one customer read each other's names, and only its person decides a price", { timeout: 120_000 }, async () => {
+test("customers: people of one customer read each other's names, and only its person decides a price", { timeout: 180_000 }, async () => {
   const f = await project();
   const till = await f.issue(f.som.username, "Till is slow", "Every sale takes a minute.");
   await convex.mutation(api.conversations.send, { token: await f.tokenOf(f.som.username), id: till.id, body: "It got worse at noon", requestId: crypto.randomUUID() });
@@ -250,6 +272,23 @@ test("customers: people of one customer read each other's names, and only its pe
       await expectAccessible(page, `an issue of a colleague ${language}`);
       await fits(page);
       assert.equal(await page.getByText(f.clinic.name).count(), 0, "nobody is told what their customer is called here");
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
+  // Som is with the other customer now, and what they wrote stays: it is somebody else's, never Nok's own.
+  const said = (await convex.query(api.conversations.page, { token: seed.sessions[0], id: till.id, paginationOpts: { numItems: 10, cursor: null } })).page[0]._id;
+  await convex.mutation(api.conversations.send, { token: seed.sessions[0], id: till.id, body: "We look at it today", inReplyTo: said, requestReply: false, requestId: crypto.randomUUID() });
+  await convex.mutation(api.businesses.movePerson, { token: seed.sessions[0], projectId: f.projectId, personId: f.som.customerId, to: { businessId: f.dental.businessId }, bring: false });
+  for (const language of ["en", "th"] as const) {
+    const { page, context, errors } = await open(await browsers.get(), "customer", language, undefined, language === "th" ? phone : {}, f.nok.username, f.key);
+    try {
+      await page.goto(`${baseURL}/customer?project=${f.key}&ticket=${till.id}`);
+      const chat = page.locator("#customer-ticket-detail"), somebody = copy(language, "threadOther", {}, "customer");
+      await chat.locator("[data-opening]").getByText(somebody, { exact: true }).waitFor();
+      await chat.getByText(`${somebody} · It got worse at noon`, { exact: true }).waitFor();
+      assert.equal(await chat.getByText("Som", { exact: true }).count(), 0);
+      await shot(page, `customers-${language}-somebody-else`);
+      await fits(page);
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   }
