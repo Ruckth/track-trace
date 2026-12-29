@@ -420,7 +420,7 @@ export async function postLineTeamMessage(ctx: MutationCtx, ticketId: Id<"ticket
   { body, requestId, authorSessionId }: { body: string; requestId: string; authorSessionId: Id<"sessionAdmissions"> }) {
   const ticket = await ctx.db.get(ticketId), text = body.trim();
   if (!ticket?.ownerCustomerId || ticket.lifecycle !== "active") throw new Error("TICKET_UNAVAILABLE");
-  if (!text || text.length > MAX_BODY) throw new Error("INVALID_INPUT");
+  if (!text || text.length > MAX_REPLY_LENGTH) throw new Error("INVALID_INPUT");
   const previous = await messageSentBy(ctx, ticketId, requestId);
   if (previous) return previous._id;
   if (ticket.status === "done") throw new Error("TICKET_RESOLVED");
