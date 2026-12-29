@@ -139,8 +139,8 @@ export function questionProblems(questions: AskQuestion[]): AskProblem[] {
   return problems;
 }
 
-/** An answer with empty fields removed; undefined when nothing was said. */
-function compactAnswer(question: AskQuestion, answer: AskAnswer): AskAnswer | undefined {
+/** An answer as it is stored, with empty fields removed; undefined when nothing was said. */
+export function compactAnswer(question: AskQuestion, answer: AskAnswer): AskAnswer | undefined {
   const choices = question.answer === "text" ? [] : [...new Set(answer.choices ?? [])];
   const other = choices.includes(ASK_OTHER) ? answer.other?.trim() : undefined;
   const text = question.answer === "text" ? answer.text?.trim() : undefined;

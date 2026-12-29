@@ -1,6 +1,6 @@
 /** What was said for one customer stays with it: the Undo of a change, a person who moves, and whose words a reader sees. */
 import { expect, test, vi } from "vitest";
-import { api } from "../../convex/_generated/api";
+import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { readersFixture, setupReaders } from "./customers-readers-fixture";
 
@@ -110,6 +110,34 @@ test("a second move waits for the first one, so no Ticket is left halfway", asyn
   await f.countsAgree();
 });
 
+test("a move that had stopped and wakes up late takes nothing along and disturbs no later one", async () => {
+  const f = await fixture(), { t, som, clinic, dental } = f, ids: Id<"tickets">[] = [];
+  for (let index = 0; index < 25; index++) ids.push(await f.create(som.token, `Issue ${index}`));
+  const at = async (businessId: Id<"businesses">) => (await Promise.all(ids.map(id => f.ticket(id)))).filter(row => row.businessId === businessId).length;
+  const mark = async () => (await t.run(({ db }) => db.get(som.id)))!.movingSince;
+  await f.move(som.id, dental, true);
+  // Its next step does not come in time, and the Owner goes on without it.
+  const [late] = await t.run(async ({ db }) => (await db.system.query("_scheduled_functions").collect()).filter(job => job.name.includes("bringAlong")).map(job => job.args[0]));
+  expect([await at(dental), late.after]).toEqual([10, expect.any(Number)]);
+  vi.setSystemTime(Date.now() + 11 * 60_000);
+  await f.move(som.id, clinic);
+  // To the same customer as the first time, and now without the Tickets.
+  await f.move(som.id, dental, false);
+  await t.mutation(internal.businesses.bringAlong, late);
+  expect([await at(dental), await at(clinic), await mark()]).toEqual([10, 15, undefined]);
+
+  // There once more, and this time with them. The late step does not end that move, which still holds up another one.
+  await f.move(som.id, clinic); await f.move(som.id, dental, true);
+  const running = await mark();
+  expect([await at(dental), running]).toEqual([20, expect.any(Number)]);
+  await t.mutation(internal.businesses.bringAlong, { ...late, after: Date.now() });
+  expect(await mark()).toBe(running);
+  await expect(f.move(som.id, clinic)).rejects.toThrow("CUSTOMER_MOVE_RUNNING");
+  await f.settle();
+  expect([await at(dental), await mark()]).toEqual([25, undefined]);
+  await f.countsAgree();
+});
+
 /** Who a reader is told wrote each message, the oldest first: `undefined` is they themselves, "" somebody else. */
 const writers = async (f: Fixture, token: string, id: Id<"tickets">) => (await f.thread(token, id)).filter(row => row.role === "customer").map(row => row.by).reverse();
 
@@ -157,8 +185,8 @@ test("news of a Ticket without a person reaches the people who are there, past a
   await t.run(async ({ db }) => {
     const { _id, _creationTime: _, ...row } = (await db.get(f.nok.id))!;
     const { _id: __, _creationTime: ___, ...member } = (await db.query("projectMembers").withIndex("by_project", q => q.eq("projectId", projectId).eq("customerId", _id)).unique())!;
-    for (let index = 0; index < 120; index++) {
-      // Half of them are disabled, and half have left the Project.
+    // More than the most that are alerted, in each half: some are disabled, and the others have left the Project.
+    for (let index = 0; index < 240; index++) {
       const customerId = await db.insert("customers", { ...row, username: `former${index}`, displayName: `Former ${index}`, status: index % 2 ? "disabled" : "active", businessId: big });
       if (index % 2) await db.insert("projectMembers", { ...member, customerId });
     }
@@ -168,6 +196,27 @@ test("news of a Ticket without a person reaches the people who are there, past a
   expect(await f.alerts(last.token, id)).toEqual(["reply"]);
 });
 
+/** What a function asks the database for in one table: the fields each of its index ranges names. */
+async function ranges(table: string, run: () => Promise<unknown>) {
+  type Syscalls = { syscall: (op: string, args: string) => string; asyncSyscall: unknown; jsSyscall: unknown };
+  const real = (globalThis as unknown as { Convex: Syscalls }).Convex, seen: string[][] = [];
+  vi.stubGlobal("Convex", {
+    get syscall() {
+      const { syscall } = real;
+      return (op: string, args: string) => {
+        const source = op === "1.0/queryStream" ? JSON.parse(args).query.source : undefined;
+        if (String(source?.indexName ?? source?.tableName).split(".")[0] === table) seen.push((source.range ?? []).map((part: { fieldPath: string }) => part.fieldPath));
+        return syscall(op, args);
+      };
+    },
+    get asyncSyscall() { return real.asyncSyscall; },
+    get jsSyscall() { return real.jsSyscall; },
+  } satisfies Syscalls);
+  try { await run(); }
+  finally { vi.stubGlobal("Convex", real); }
+  return seen;
+}
+
 test("one Ticket is marked read without looking through all the others", async () => {
   const f = await fixture(), { t, projectId, nok } = f, id = await f.create(nok.token, "The oldest");
   await f.say(f.owner, id, "Hello");
@@ -176,7 +225,9 @@ test("one Ticket is marked read without looking through all the others", async (
     const { _id: ___, _creationTime: ____, ...row } = (await db.get(id))!;
     for (let index = 0; index < 250; index++) await db.insert("customerInbox", { ...item, ticketId: await db.insert("tickets", { ...row, ticketNumber: 1_000 + index }) });
   });
-  expect(await t.mutation(api.inbox.markTicketRead, { token: nok.token, ticketId: id })).toBe(true);
+  // Their items of other Tickets, and other people's of this one, are not even read.
+  expect(await ranges("customerInbox", async () => expect(await t.mutation(api.inbox.markTicketRead, { token: nok.token, ticketId: id })).toBe(true)))
+    .toEqual([["memberId", "ticketId", "readAt"]]);
   const unread = await t.run(({ db }) => db.query("customerInbox").filter(q => q.eq(q.field("readAt"), undefined)).collect());
   expect([unread.length, unread.some(item => item.ticketId === id)]).toEqual([250, false]);
   expect((await t.query(api.inbox.page, { token: nok.token, projectId, paginationOpts })).page.length).toBeGreaterThan(0);

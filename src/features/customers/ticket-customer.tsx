@@ -12,14 +12,17 @@ import { errorCode } from "../../../shared/errors";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { useCustomerActions, useCustomers, useWhoTicketIsFor } from "./adapters/customers";
 import { CustomerPicker } from "./customer-picker";
-import { useCustomersCopy } from "./customers-copy";
+import { useCustomersCopy, type customersCopy } from "./customers-copy";
 import { customerArg, type Picked } from "./ticket-about";
 import { useCustomerTask } from "./use-customer-task";
 
-/** Says who a Ticket is for. It decides who can read it, so another customer is asked about first. */
 /** A Request whose price was written and approved, so its customer was asked. */
 const wasAsked = ({ kind, needs = [] }: Pick<Ticket, "kind" | "needs">) => kind === "request" && !needs.includes("price") && !needs.includes("owner");
+/** Why an Undo was refused, when something was said since. `priced`: the change took the price question or the yes, and it stays taken. */
+export const undoRefused = (copy: typeof customersCopy.en, cause: unknown, { from, priced }: { from: string; priced: boolean }) =>
+  errorCode(cause) !== "CUSTOMER_UNDO_UNAVAILABLE_SAID" ? undefined : [copy.undoSaid(from), priced && copy.priceAgain].filter(Boolean).join(" ");
 
+/** Says who a Ticket is for. It decides who can read it, so another customer is asked about first. */
 export function TicketCustomerDialog({ ticket, onClose, onShowCustomer }: {
   ticket: Pick<Ticket, "_id" | "projectId" | "projectKey" | "ticketNumber" | "version" | "customer" | "kind" | "needs">;
   onClose: () => void;
@@ -48,12 +51,11 @@ export function TicketCustomerDialog({ ticket, onClose, onShowCustomer }: {
 
   /** Something was said since, so giving it back asks first, as any other change does. */
   function refusedUndo(cause: unknown) {
-    if (errorCode(cause) !== "CUSTOMER_UNDO_UNAVAILABLE_SAID") return undefined;
+    const text = undoRefused(copy, cause, { from: name, priced: wasAsked(ticket) && picked?.businessId !== now?.businessId });
+    if (!text) return undefined;
     // Only while the Ticket is still on the screen.
     const opener = () => document.querySelector<HTMLElement>(`[data-customer-of="${ticket._id}"]`);
-    // The change to another customer took the price question or the yes, and it stays taken.
-    const priced = wasAsked(ticket) && picked?.businessId !== now?.businessId;
-    return { text: priced ? `${copy.undoSaid(name)} ${copy.priceAgain}` : copy.undoSaid(name), ...(opener() ? { action: { label: copy.changeCustomer, onClick: () => opener()?.click() } } : {}) };
+    return { text, ...(opener() ? { action: { label: copy.changeCustomer, onClick: () => opener()?.click() } } : {}) };
   }
 
   async function save(event: FormEvent) {

@@ -120,7 +120,8 @@ function Content({ message, mine, actions, onReply }: { message: TicketMessage; 
   const { t, language } = useI18n();
   const { quote, evidence, ask, link, inReplyTo } = message;
   const quoteText = quote && [
-    quote.by || t(quote.by === "" ? "threadOther" : quote.role === mine && mine === "customer" ? "threadYou" : quote.role === "staff" ? "threadTeam" : "threadCustomer"),
+    // Words from the LINE group have no name for the customer's people, and are not their own either.
+    quote.by || t(quote.by === "" || quote.lineName === "" ? "threadOther" : quote.role === mine && mine === "customer" ? "threadYou" : quote.role === "staff" ? "threadTeam" : "threadCustomer"),
     quote.link?.kind === "page" ? pageName(quote.link.title, language) : quote.body || quote.link?.url || (quote.hasMedia && t("feedAttachmentReply")),
   ].filter(Boolean).join(" · ");
   const planShown = ask !== undefined && link?.kind === "page" && link.template !== undefined;

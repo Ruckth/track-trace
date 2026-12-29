@@ -272,6 +272,7 @@ const errorKeys: Record<string, TranslationKey> = {
   ASK_REMINDED: "askReminded",
   ASK_WITHDRAWN: "askWithdrawn",
   ASK_LOCKED: "askLocked",
+  PRICE_OWN_PERSON: "askPrice",
 };
 
 export function errorMessageKey(error: unknown): TranslationKey {
