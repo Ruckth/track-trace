@@ -107,7 +107,7 @@ test("monthly report: a line changed, all sent, taken back, sent, and read and p
   async function drafts(name: string, language: "en" | "th", viewport: { width: number; height: number }) {
     const small = viewport.width < 500;
     const view = await open(await browsers.get(), "staff", language, undefined, { viewport, hasTouch: small, isMobile: small });
-    await view.page.goto(`${baseURL}/staff?project=${key}`);
+    await view.page.goto(`${baseURL}/staff?project=${key}&view=board`);
     await view.page.getByRole("button", { name: new RegExp(`^${words(language, "ticketInbox")}`) }).click();
     const row = view.page.getByRole("button", { name: new RegExp(inboxName(language)) });
     await row.waitFor();

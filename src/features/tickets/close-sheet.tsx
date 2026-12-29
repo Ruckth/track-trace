@@ -77,8 +77,8 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
   onAnswer: (lines?: Closing) => void;
   onCancel: () => void;
 }) {
-  const copy = useStaffCopy(), stepCopy = useStepCopy();
-  const { ticketId, reference, unanswered, left, hasCustomer } = request;
+  const copy = useStaffCopy(), stepCopy = useStepCopy(), draftCopy = useCopy(closeDraftCopy);
+  const { ticketId, reference, unanswered, left, hasCustomer, many } = request;
   const [draft, setDraft] = useState(initial);
   // What is in the fields when an answer arrives, which can be later than the last render.
   const latest = useRef(initial), shown = useRef(false);
@@ -128,12 +128,15 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
         {left > 0 && <p className="font-semibold">{stepCopy.leftTitle(left)}</p>}
       </Notice>}
       {/* Above the fields: who reads decides what to write. */}
-      <OrSay words={copy.closeUnknown}><Readers ticketId={ticketId} hasCustomer={hasCustomer} /></OrSay>
-      <Quiet><Draft ticketId={ticketId} full={LINES.every(key => draft[key].trim())} onLines={fill} /></Quiet>
+      {many ? <Who>{draftCopy.toMany}</Who> : <>
+        <OrSay words={copy.closeUnknown}><Readers ticketId={ticketId} hasCustomer={hasCustomer} /></OrSay>
+        <Quiet><Draft ticketId={ticketId} full={LINES.every(key => draft[key].trim())} onLines={fill} /></Quiet>
+      </>}
       <Field label={copy.closingProblem}>{field("problem", problem, changed)}</Field>
       <Field label={copy.closingChanged}>{field("changed", changed, todo)}</Field>
       <Field label={copy.closingTodo} hint={copy.closingOptional}>{field("todo", todo)}</Field>
-      <Quiet><ClosePhotos ticketId={ticketId} picked={draft.pictures ?? []} onPick={pictures => change({ pictures })} /></Quiet>
+      {/* A picture and a drafted line belong to one Ticket. */}
+      {!many && <Quiet><ClosePhotos ticketId={ticketId} picked={draft.pictures ?? []} onPick={pictures => change({ pictures })} /></Quiet>}
       {/* On a phone the keyboard takes half the screen, and both ways out stay above it. */}
       <DialogFooter className="max-sm:sticky max-sm:-bottom-2 max-sm:border-t max-sm:bg-background max-sm:pb-3.5 max-sm:pt-2">
         <Button ref={only} type="button" variant="outline" onClick={() => onAnswer()}>{copy.closeOnly}</Button>

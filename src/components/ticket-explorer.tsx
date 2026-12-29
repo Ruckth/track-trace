@@ -8,20 +8,21 @@ import { Loading } from "@/components/ui/loading";
 import { Segmented } from "@/components/ui/segmented";
 import { TicketFilterPopover } from "@/components/ticket-filter-popover";
 import { StaffTicketRow, type OpenTicket } from "@/components/staff-ticket-row";
+import { Tickable, type Ticks } from "@/components/ticket-tick";
 import { TicketList } from "@/components/ticket-row";
 import type { RestoreTicket } from "@/components/ticket-row-action";
 import { TicketUrgency } from "@/components/ticket-urgency";
 import { createFilterQuery, createFilterRule } from "@/components/reui/filters/filters-query";
 import type { FilterQuery } from "@/components/reui/filters/filters-types";
-import { countCommittedRules, filterTickets, sortTickets, type ExplorerSort, type ExplorerTag } from "@/lib/ticket-explorer";
+import { countCommittedRules, filterCondition, filterTickets, sortTickets, type ExplorerSort, type ExplorerTag } from "@/lib/ticket-explorer";
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
 import { useI18n } from "@/lib/i18n";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { cn } from "@/lib/utils";
-import { BOARD_COLUMNS, highestTicketNumber, type LaneSort } from "@/lib/kanban-board";
+import { BOARD_COLUMNS, type LaneSort } from "@/lib/kanban-board";
 import { DEFAULT_STAFF_LANE } from "@/app/workspace-search";
-import { queueArrivals, rememberOrder, stableQueue } from "@/lib/staff-ticket-queue";
+import { rememberOrder, stableQueue } from "@/lib/staff-ticket-queue";
 import type { TicketSummary } from "../../shared/ticket-contracts";
 import type { TicketStatus } from "@/lib/types";
 import { urgencyBand } from "@/lib/urgency-score";
@@ -34,6 +35,8 @@ export const preloadStaffBoard = StaffBoard.preload;
 const noRules: FilterQuery = createFilterQuery();
 const priorityRule = createFilterRule({ id: "high-or-critical", path: ["urgencyScore"], operator: "between", value: [51, 100] });
 
+const effectiveRules = (query: FilterQuery, highUrgency: boolean) => highUrgency ? createFilterQuery([query, priorityRule]) : query;
+
 function laneCounts(rows: TicketSummary[]) {
   const counts = { new: 0, acknowledged: 0, in_progress: 0, waiting: 0, done: 0 };
   for (const row of rows) counts[row.status]++;
@@ -41,7 +44,7 @@ function laneCounts(rows: TicketSummary[]) {
 }
 
 /**
- * The loaded-Ticket rules and the High or critical shortcut. Scoped to a Project,
+ * The filter rules and the High or critical shortcut. Scoped to a Project,
  * so a different Project starts with no rules rather than another Project's tags.
  */
 export function useTicketFilterRules(scope: string) {
@@ -51,6 +54,8 @@ export function useTicketFilterRules(scope: string) {
     query: state.query,
     highUrgency: state.highUrgency,
     count: useMemo(() => countCommittedRules(state.query), [state.query]) + Number(state.highUrgency),
+    /** What the server is asked to apply. */
+    condition: useMemo(() => filterCondition(effectiveRules(state.query, state.highUrgency)), [state.query, state.highUrgency]),
     setQuery: useCallback((query: FilterQuery) => setState(previous => ({ ...previous, query })), []),
     toggleHighUrgency: useCallback(() => setState(previous => ({ ...previous, highUrgency: !previous.highUrgency })), []),
     reset: () => setState({ scope, query: noRules, highUrgency: false }),
@@ -59,7 +64,9 @@ export function useTicketFilterRules(scope: string) {
 export type TicketFilterRules = ReturnType<typeof useTicketFilterRules>;
 
 /** The panel body shared by the staff toolbar and the standalone Explorer. */
-export function TicketFilterFields({ rules, tags, children }: { rules: TicketFilterRules; tags: ExplorerTag[]; children?: ReactNode }) {
+export function TicketFilterFields({ rules, tags, children, loadedOnly }: { rules: TicketFilterRules; tags: ExplorerTag[]; children?: ReactNode;
+  /** The standalone Explorer filters what it was given; a workspace asks the server, which looks at every Ticket. */
+  loadedOnly?: boolean }) {
   const c = useExplorerCopy();
   return <div className="flex min-w-0 flex-col gap-2.5">
     {children && <div className="grid gap-2.5 sm:grid-cols-2">{children}</div>}
@@ -68,7 +75,7 @@ export function TicketFilterFields({ rules, tags, children }: { rules: TicketFil
     <Suspense fallback={<Loading />}>
       <TicketExplorerFilters query={rules.query} onChange={rules.setQuery} tags={tags} />
     </Suspense>
-    <p className="text-xs text-muted-foreground">{c.loadedScope}</p>
+    {loadedOnly && <p className="text-xs text-muted-foreground">{c.loadedScope}</p>}
   </div>;
 }
 
@@ -94,6 +101,14 @@ type Workspace = {
   filterCount: number;
   onClearFilters: () => void;
   onClearSearch: () => void;
+  /** New Tickets made after the one with this number, also the ones further down than the list reaches. */
+  arrivals?: { newest: number; count: number; urgency?: number };
+  onArrivalsAfter: (number: number) => void;
+  /** The order of the Table, which the server applies. */
+  sort: ExplorerSort;
+  onSort: (sort: ExplorerSort) => void;
+  /** Ticking Tickets to change several at once; left out where that is not offered. */
+  ticks?: Ticks;
   /** The Project has no Ticket at all; `firstSteps` offers how to get one. */
   noTickets: boolean;
   firstSteps: ReactNode;
@@ -123,30 +138,33 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
   const { query: filterQuery, highUrgency } = rules;
   const [searchLane, setSearchLane] = useState<{ query: string; lane: TicketStatus } | null>(null);
   const [boardLane, setBoardLane] = useState<TicketStatus>(DEFAULT_STAFF_LANE);
-  const effectiveQuery = useMemo(() => highUrgency
-    ? createFilterQuery([filterQuery, priorityRule])
-    : filterQuery, [filterQuery, highUrgency]);
-  const [sort, setSort] = useState<ExplorerSort>({ field: "createdAt", direction: "desc" });
+  const effectiveQuery = useMemo(() => effectiveRules(filterQuery, highUrgency), [filterQuery, highUrgency]);
+  const [ownSort, setOwnSort] = useState<ExplorerSort>({ field: "createdAt", direction: "desc" });
+  const sort = workspace?.sort ?? ownSort, setSort = workspace?.onSort ?? setOwnSort;
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [revision, setRevision] = useState(0);
   const root = useRef<HTMLElement>(null);
-  const [priorOrder, setPriorOrder] = useState<{ key: string; ids: readonly string[]; highest: number }>({ key: "", ids: [], highest: 0 });
-  const orderKey = JSON.stringify([workspace?.orderKey, search, revision]);
-  const active = useMemo(() => filterTickets(items, "", effectiveQuery), [items, effectiveQuery]);
-  const archived = useMemo(() => filterTickets(archivedItems, "", effectiveQuery), [archivedItems, effectiveQuery]);
+  const [priorOrder, setPriorOrder] = useState<{ key: string; ids: readonly string[]; highest?: number }>({ key: "", ids: [] });
+  const orderKey = JSON.stringify([workspace?.orderKey, search, revision, rules.condition]);
+  // A workspace's Tickets come filtered and sorted from the server.
+  const active = useMemo(() => workspace ? items : filterTickets(items, "", effectiveQuery), [workspace, items, effectiveQuery]);
+  const archived = useMemo(() => workspace ? archivedItems : filterTickets(archivedItems, "", effectiveQuery), [workspace, archivedItems, effectiveQuery]);
   const combined = useMemo(() => showArchived ? [...active, ...archived] : active, [active, archived, showArchived]);
   const ordered = useMemo(() => {
-    if (view === "table") return sortTickets(combined, sort, tags, language);
+    if (view === "table") return workspace && !search ? combined : sortTickets(combined, sort, tags, language);
     if (search || showArchived || view === "board") return combined;
     return stableQueue(combined, priorOrder.key === orderKey ? priorOrder.ids : []);
-  }, [view, combined, search, showArchived, priorOrder, orderKey, sort, tags, language]);
+  }, [view, workspace, combined, search, showArchived, priorOrder, orderKey, sort, tags, language]);
+  const newest = workspace?.arrivals?.newest;
   if (!loading && !search && !showArchived && (view === "queue" || view === "focus")) {
     const same = priorOrder.key === orderKey;
     const ids = rememberOrder(same ? priorOrder.ids : [], ordered.map(item => item._id));
-    if (!same) setPriorOrder({ key: orderKey, ids, highest: highestTicketNumber(items) });
-    else if (ids !== priorOrder.ids) setPriorOrder({ ...priorOrder, ids });
+    if (!same) setPriorOrder({ key: orderKey, ids, highest: newest });
+    else if (ids !== priorOrder.ids || priorOrder.highest === undefined && newest !== undefined) setPriorOrder({ ...priorOrder, ids, highest: priorOrder.highest ?? newest });
   }
+  const onArrivalsAfter = workspace?.onArrivalsAfter;
+  useEffect(() => { if (priorOrder.highest !== undefined) onArrivalsAfter?.(priorOrder.highest); }, [priorOrder.highest, onArrivalsAfter]);
   const onOrder = workspace?.onOrder;
   useLayoutEffect(() => {
     if (loading) return;
@@ -169,6 +187,7 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
   const loadedByLane = useMemo(() => board ? laneCounts(items) : undefined, [board, items]);
   const shownByLane = useMemo(() => board && (filtering || search) ? laneCounts(active) : undefined, [board, filtering, search, active]);
   const loaded = items.length + (showArchived ? archivedItems.length : 0);
+  const serverSorted = Boolean(workspace) && !search;
   const capped = Boolean(search && (searchHasMore || (showArchived && archiveSearchHasMore)));
   const legacyPages = [...Object.values(pages), ...(showArchived && archive ? [archive] : [])];
   const morePages = workspace?.hasMore ?? (!search && legacyPages.some(page => page.status === "CanLoadMore"));
@@ -176,7 +195,7 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
   const loadMore = workspace?.loadMore ?? (() => legacyPages.forEach(page => { if (page.status === "CanLoadMore") page.loadMore(20); }));
   const partial = capped || morePages;
   // An open staff archive names its own empty states; the section and heading stay visible.
-  const emptyText = partial ? c.loadedEmpty
+  const emptyText = partial && !workspace ? c.loadedEmpty
     : workspace && showArchived ? (search ? staffCopy.archiveSearchEmpty(search, filtering) : filtering ? staffCopy.archiveFilterEmpty : staffCopy.archiveEmpty)
     : search ? staffCopy.searchEmpty(search, narrowed) : narrowed ? c.noResults : fresh ? staffCopy.noTickets : c.emptyView;
   const clearSearch = workspace?.onClearSearch ?? (onSearch && (() => onSearch("")));
@@ -187,10 +206,10 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
       {narrowed && <Button type="button" variant="outline" onClick={clearFilters}>{t("ticketFiltersClear")}</Button>}
     </div>} />;
   const resultSummary = capped ? c.cappedMatches(combined.length, loaded)
-    : filtering ? c.matching(combined.length, loaded)
+    : filtering ? workspace ? c.found(combined.length, morePages) : c.matching(combined.length, loaded)
     : search ? t("searchMatches", { count: combined.length })
     : undefined;
-  const tableSummary = !resultSummary && morePages ? t("loadedTickets", { count: loaded }) : undefined;
+  const tableSummary = !workspace && !resultSummary && morePages ? t("loadedTickets", { count: loaded }) : undefined;
   const preferredLane = workspace
     ? workspace.lane ?? (search ? active[0]?.status : undefined) ?? DEFAULT_STAFF_LANE
     : search && searchLane?.query === search ? searchLane.lane : search ? active[0]?.status ?? boardLane : boardLane;
@@ -200,13 +219,14 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
     else setBoardLane(lane);
   };
   const fallback = <Loading rows={4} />;
-  const list = (rows: TicketSummary[]) => <TicketList>{rows.map(item => <li key={item._id}>
+  const list = (rows: TicketSummary[]) => <TicketList>{rows.map(item => <li key={item._id}><Tickable ticks={workspace?.ticks} item={item}>
     <StaffTicketRow item={item} onSelect={onSelect} selected={item._id === selectedId} busy={workspace?.busy.has(item._id)}
       onMove={onMove} onRestore={onRestore} />
-  </li>)}</TicketList>;
+  </Tickable></li>)}</TicketList>;
 
   const showQueueRefresh = workspace && view === "queue" && !search && !showArchived && !empty;
-  const arrivals = showQueueRefresh && !loading && priorOrder.key === orderKey ? queueArrivals(ordered, priorOrder.highest) : null;
+  // Narrowed lists say nothing about arrivals: most of them would not show up in them.
+  const arrivals = showQueueRefresh && !loading && !narrowed && priorOrder.key === orderKey && priorOrder.highest !== undefined ? workspace.arrivals : null;
   const arrived = Boolean(arrivals?.count);
   // The order can be refreshed when that would change it.
   const outOfOrder = showQueueRefresh && !loading && stableQueue(combined, []).some((item, index) => item._id !== ordered[index]?._id);
@@ -220,14 +240,12 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
   return <section ref={root} className="min-w-0 space-y-2 sm:space-y-3">
     {/* News about the order follows a person who has scrolled down the list. */}
     <div className={cn("flex flex-wrap items-center gap-1.5", workspace && "empty:hidden", arrived && "floating sticky top-1 z-10 rounded-lg py-0.5 pe-0.5 ps-3")}>
-      {!filters && <TicketFilterPopover activeCount={rules.count} onClear={rules.reset}><TicketFilterFields rules={rules} tags={tags} /></TicketFilterPopover>}
+      {!filters && <TicketFilterPopover activeCount={rules.count} onClear={rules.reset}><TicketFilterFields rules={rules} tags={tags} loadedOnly /></TicketFilterPopover>}
       {!workspace && search && onSearch && <Button variant="ghost" size="sm" onClick={() => onSearch("")}>{t("clearSearch")}</Button>}
       {!workspace && <Segmented label={c.view} value={view === "board" ? "board" : "table"} onChange={setLocalView}
         options={[{ value: "board", label: c.board, icon: <Columns3 aria-hidden /> }, { value: "table", label: c.table, icon: <Table2 aria-hidden /> }]} />}
       {showQueueRefresh && <>
-        {!loading && !filtering && ordered.length > 0 && <p className="min-w-0 flex-1 text-xs text-muted-foreground max-sm:sr-only">
-          {t("loadedTickets", { count: ordered.length })} · {t("queuePriority")}
-        </p>}
+        {!loading && !filtering && ordered.length > 0 && <p className="min-w-0 flex-1 text-xs text-muted-foreground max-sm:sr-only">{staffCopy.queueOrder}</p>}
         {/* The order never moves under somebody's hands, so a new Ticket waits at the end and is announced here. */}
         <p role="status" className={cn("flex flex-wrap items-center gap-1.5 text-xs font-semibold", arrived && "max-sm:flex-1")}>
           {arrivals && arrived && <>{staffCopy.newTickets(arrivals.count)}{["high", "critical"].includes(urgencyBand(arrivals.urgency)) && <TicketUrgency score={arrivals.urgency} />}</>}
@@ -246,17 +264,18 @@ export function TicketExplorer({ projectId, items, archivedItems, tags, search, 
     {loading ? <Loading rows={4} />
       : showEmpty ? emptyList
       : view === "table" ? <TicketTable items={ordered} sort={sort} onSort={setSort} page={page} onPage={setPage} pageSize={pageSize} onPageSize={setPageSize} onSelect={onSelect}
-          onMove={onMove} onRestore={onRestore} busy={workspace?.busy} emptyText={emptyText} summary={tableSummary} />
-      : board ? <StaffBoard fallback={fallback} projectId={projectId} items={active} totals={totals} shownByLane={shownByLane} loadedByLane={filtering && !search ? loadedByLane : undefined}
+          onMove={onMove} onRestore={onRestore} busy={workspace?.busy} emptyText={emptyText} summary={tableSummary} serverSorted={serverSorted}
+          more={serverSorted && morePages} onMore={loadMore} ticks={workspace?.ticks} />
+      : board ? <StaffBoard fallback={fallback} projectId={projectId} items={active} totals={totals} shownByLane={shownByLane} loadedByLane={!workspace && filtering && !search ? loadedByLane : undefined}
           visibleStatuses={workspace?.visibleStatuses ?? BOARD_COLUMNS} pages={search ? undefined : pages} constrained={Boolean(search || filtering)}
           chosenStatus={preferredLane} onChooseStatus={chooseLane} laneSort={workspace?.laneSort} busy={workspace?.busy}
           onSelect={onSelect} onMoveCard={onMove} />
       : <div className={cn("space-y-2", arrived && "[&_button]:scroll-mt-14")}>
-        {!showQueueRefresh && !search && !filtering && <p className="text-xs text-muted-foreground">{t("loadedTickets", { count: ordered.length })}{!showArchived ? ` · ${t("queuePriority")}` : ""}</p>}
+        {!workspace && !search && !filtering && <p className="text-xs text-muted-foreground">{t("loadedTickets", { count: ordered.length })}{!showArchived ? ` · ${t("queuePriority")}` : ""}</p>}
         {list(ordered)}
       </div>}
     </Suspense>
     {board && !workspace && showArchived && <section className="space-y-2"><h2>{t("archivedTicket")}</h2>{archived.length > 0 && list(archived)}</section>}
-    {!loading && (!board || showEmpty) && morePages && <Button variant="outline" busy={loadingMore} onClick={loadMore}>{t("loadOlder")}</Button>}
+    {!loading && (!board || showEmpty) && morePages && !(view === "table" && serverSorted && !showEmpty) && <Button variant="outline" busy={loadingMore} onClick={loadMore}>{t("loadOlder")}</Button>}
   </section>;
 }

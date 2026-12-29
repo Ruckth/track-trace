@@ -295,6 +295,8 @@ export default defineSchema({
     status: ticketStatus,
     customerQueueGroup,
     urgencyScore: v.optional(v.number()),
+    // The place in the staff queue (shared/ticket-queue.ts). Absent only until the backfill reached the row.
+    queueKey: v.optional(v.number()),
     // The day it will be ready: the start of one day in Bangkok (shared/planned-day.ts).
     plannedFor: v.optional(v.number()),
     // Reminders about that day already sent, so none is sent twice. Each holds the day it was sent for.
@@ -363,6 +365,17 @@ export default defineSchema({
     .index("by_business_archived", ["businessId", "projectId", "lifecycle", "archivedAt"])
     // Finds what the backfill still has to bring over (convex/businesses.ts).
     .index("by_owner_business", ["ownerCustomerId", "businessId"])
+    // The staff queue, highest queueKey first, and its filters (domain/staff_list.ts).
+    .index("by_project_queue", ["projectId", "lifecycle", "queueKey"])
+    .index("by_project_status_queue", ["projectId", "lifecycle", "status", "queueKey"])
+    .index("by_project_assignee_queue", ["projectId", "lifecycle", "assigneeStaffId", "queueKey"])
+    .index("by_business_queue", ["businessId", "projectId", "lifecycle", "queueKey"])
+    .index("by_project_updated", ["projectId", "lifecycle", "updatedAt"])
+    // The groups of Today (domain/today.ts).
+    .index("by_project_wrote", ["projectId", "lifecycle", "latestReply.role", "queueKey"])
+    .index("by_project_status_planned", ["projectId", "lifecycle", "status", "plannedFor"])
+    .index("by_project_status_updated", ["projectId", "lifecycle", "status", "updatedAt"])
+    .index("by_project_check", ["projectId", "lifecycle", "customerCheck", "doneAt"])
     .index("by_project_ticket", ["projectKey", "ticketNumber"])
     .index("by_project_lifecycle", ["projectId", "lifecycle", "ticketNumber"])
     .searchIndex("search_pieces", { searchField: "searchPieces", filterFields: ["projectId", "ownerCustomerId", "businessId", "lifecycle", "status", "assigneeStaffId"] }),

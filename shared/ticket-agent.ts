@@ -5,6 +5,7 @@
  */
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "../convex/_generated/api";
+import { bangkokDay } from "./planned-day";
 import type { TOLD_VIA } from "./customers";
 import type { Closing } from "./ticket-closing";
 import { inputError, TicketCliError, TicketError } from "./ticket-errors";
@@ -24,6 +25,8 @@ type ChangeResult = AgentResult<"change">[number];
 export type { TicketStatus } from "./ticket-status-words";
 export type { Closing } from "./ticket-closing";
 export type TicketRow = Public<AgentResult<"find">["tickets"][number]>;
+type TodayResult = AgentResult<"today">;
+export type TodayProject = Omit<TodayResult, "groups"> & { groups: Array<Omit<TodayResult["groups"][number], "tickets"> & { tickets: TicketRow[] }> };
 export type FoundTickets = Omit<AgentResult<"find">, "tickets"> & { tickets: TicketRow[] };
 export type Ticket = Omit<Public<ReadResult>, "missing" | "history"> & {
   history: Array<Omit<ReadResult["history"][number], "from" | "to"> & { from?: TicketStatus; to?: TicketStatus }>;
@@ -123,6 +126,18 @@ export abstract class AgentTickets {
       assignee: input.assignee, customer: input.customer, archived: input.archived, limit: input.limit, after: input.after,
     }));
     return { ...result, tickets: result.tickets.map(publicRow) };
+  }
+
+  /** What needs you today, or with `team` everybody, grouped as the app's Today. One call for each Project. */
+  async today(input: { project?: string; team?: boolean } = {}): Promise<TodayProject[]> {
+    const keys = input.project ? [input.project] : (await this.send("overview", {})).projects.map(project => project.key);
+    const day = bangkokDay(Date.now());
+    const projects: TodayProject[] = [];
+    for (const projectKey of keys) {
+      const found = await this.send("today", defined({ projectKey, team: input.team, day }));
+      projects.push({ ...found, groups: found.groups.map(group => ({ ...group, tickets: group.tickets.map(publicRow) })) });
+    }
+    return projects;
   }
 
   /** Every match, page by page. Search is ranked and has one page, so filter words in the loop. */

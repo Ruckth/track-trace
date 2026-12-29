@@ -13,21 +13,15 @@ export const staffTicketActions = {
 export const planWaits = ({ steps, status }: Pick<TicketSummary, "steps" | "status">) =>
   Boolean(steps?.total && !steps.approved) && status !== "done";
 
-type QueueEntry = { _id: string; urgencyScore?: number; updatedAt: number };
+type QueueEntry = { _id: string };
 
-/** Existing rows keep their positions while staff works. On refresh, or when a
- * bounded page introduces new rows, urgency orders the newly ranked group. */
+/** Rows on the screen keep their positions while staff works, and new ones join at the end in the order the
+ * server sent them, which is urgency and then waiting longest (shared/ticket-queue.ts). */
 export function stableQueue<T extends QueueEntry>(rows: readonly T[], previous: readonly string[]): T[] {
   const positions = new Map(previous.map((id, index) => [id, index]));
   return [...rows].sort((a, b) => {
-    const aPosition = positions.get(a._id);
-    const bPosition = positions.get(b._id);
-    if (aPosition !== undefined || bPosition !== undefined) {
-      return (aPosition ?? Infinity) - (bPosition ?? Infinity);
-    }
-    return (b.urgencyScore ?? -1) - (a.urgencyScore ?? -1)
-      || b.updatedAt - a.updatedAt
-      || a._id.localeCompare(b._id);
+    const aPosition = positions.get(a._id) ?? Infinity, bPosition = positions.get(b._id) ?? Infinity;
+    return aPosition === bPosition ? 0 : aPosition - bPosition;
   });
 }
 
@@ -36,13 +30,6 @@ export function rememberOrder(previous: readonly string[], shown: readonly strin
   const known = new Set(previous);
   const added = shown.filter(id => !known.has(id));
   return added.length ? [...previous, ...added] : previous;
-}
-
-/** Tickets made after the queue was last sorted that nobody has taken up. They wait at the end until the order is
- * refreshed. An older page or a reopened Ticket is not an arrival: its number is lower, or it is no longer new. */
-export function queueArrivals<T extends Pick<TicketSummary, "ticketNumber" | "status" | "urgencyScore">>(rows: readonly T[], highest: number) {
-  const arrived = rows.filter(row => row.ticketNumber > highest && row.status === "new");
-  return { count: arrived.length, urgency: arrived.reduce((most, row) => Math.max(most, row.urgencyScore ?? 0), 0) || undefined };
 }
 
 /** A move can take a Ticket out of a filtered view. Keep walking the original

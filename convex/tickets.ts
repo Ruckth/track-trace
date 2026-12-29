@@ -1,5 +1,8 @@
 import { actorMutation, actorQuery, customerMutation, customerQuery, staffMutation, staffQuery } from "./functions";
 import * as operations from "./domain/operations";
+import * as many from "./domain/many";
+import * as staffList from "./domain/staff_list";
+import * as today from "./domain/today";
 
 import * as planned from "./domain/planned";
 import * as reads from "./domain/reads";
@@ -34,3 +37,10 @@ export const archiveTicket = actorMutation({ name: "tickets:archiveTicket", ...o
 export const restoreTicket = staffMutation({ name: "tickets:restoreTicket", ...operations.restoreTicket });
 export const restoreOwnTicket = customerMutation({ name: "tickets:restoreOwnTicket", ...operations.restoreOwnTicket });
 export const ownArchivedTickets = customerQuery({ name: "tickets:ownArchivedTickets", ...operations.ownArchivedTickets });
+
+export const pageStaffTickets = staffQuery({ name: "tickets:pageStaffTickets", ...staffList.pageStaffTickets });
+export const arrivals = staffQuery({ name: "tickets:arrivals", ...staffList.arrivals });
+export const staffNames = staffQuery({ name: "tickets:staffNames", ...staffList.staffNames });
+export const needsToday = staffQuery({ name: "tickets:needsToday", ...today.today });
+export const changeMany = staffMutation({ name: "tickets:changeMany", ...many.changeMany });
+export const undoMany = staffMutation({ name: "tickets:undoMany", ...many.undoMany });

@@ -1,0 +1,27 @@
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import { internalJobMutation } from "./functions";
+import { queueKey } from "../shared/ticket-queue";
+
+/**
+ * Gives Tickets from before the staff queue their place in it, a page at a time, and calls itself until the
+ * last one. A resolved Ticket that still waits for the customer's check also gets the day it was resolved,
+ * for Today. Safe to run again.
+ */
+export const backfill = internalJobMutation({
+  name: "ticket_queue:backfill",
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, args): Promise<{ filled: number; isDone: boolean }> => {
+    const page = await ctx.db.query("tickets").paginate({ cursor: args.cursor ?? null, numItems: 100, maximumBytesRead: 2 * 1024 * 1024 });
+    let filled = 0;
+    for (const row of page.page) {
+      const key = queueKey(row);
+      const doneAt = row.doneAt === undefined && row.status === "done" && row.customerCheck === "asked" ? row.updatedAt : undefined;
+      if (row.queueKey === key && doneAt === undefined) continue;
+      await ctx.db.patch(row._id, { queueKey: key, ...(doneAt === undefined ? {} : { doneAt }) });
+      filled++;
+    }
+    if (!page.isDone) await ctx.scheduler.runAfter(0, internal.ticket_queue.backfill, { cursor: page.continueCursor });
+    return { filled, isDone: page.isDone };
+  },
+});

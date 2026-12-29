@@ -154,7 +154,8 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
     // Assignment narrows the list while allowing staff to keep working on the open Ticket.
     setAssignment: (next: WorkspaceSearch["assignment"]) => update(search => ({ ...search, assignment: next })),
     /** Another customer is another list, so an open Ticket closes. */
-    setCustomer: (next: string | undefined) => update(search => ({ ...search, ...closedTicket, customer: next, lane: undefined })),
+    // Today is about who has to act, not about one customer, so choosing one leaves it.
+    setCustomer: (next: string | undefined) => update(search => ({ ...search, ...closedTicket, customer: next, lane: undefined, view: next && search.view === "today" ? undefined : search.view })),
     setLane: (next: NonNullable<WorkspaceSearch["lane"]>) => update(search => ({ ...search, lane: next }), { replace: true }),
     enterFocus: () => update(search => ({ ...search, view: "focus" }), { replace: true, focusOrigin: listView }),
     leaveFocus: () => update(search => ({ ...search, view: listView }), { replace: true }),

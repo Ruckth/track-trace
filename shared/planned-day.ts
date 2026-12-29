@@ -3,6 +3,9 @@
  * Thailand has no summer time, so a day is always 24 hours. Pure: the server,
  * the browser and the CLI share it.
  */
+import { bangkokDay } from "./bangkok-day";
+
+export { bangkokDay };
 export type DayLocale = "th" | "en";
 
 const DAY = 86_400_000, HOUR = 3_600_000, BANGKOK = 7 * HOUR;
@@ -10,7 +13,6 @@ const DAY = 86_400_000, HOUR = 3_600_000, BANGKOK = 7 * HOUR;
 export const PLANNED_DAYS_AHEAD = 366;
 export const PLANNED_REASON_LENGTH = 200;
 
-export const bangkokDay = (time: number) => Math.floor((time + BANGKOK) / DAY) * DAY - BANGKOK;
 export const bangkokHour = (time: number) => Math.floor((time - bangkokDay(time)) / HOUR);
 export const addDays = (day: number, count: number) => day + count * DAY;
 /** 0 is Sunday. */

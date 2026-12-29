@@ -6,6 +6,8 @@ import type { BrowserContextOptions, Page } from "playwright";
 import { api } from "../../convex/_generated/api";
 import type { TicketStatus } from "../../src/lib/types";
 import { staffCopy } from "../../src/lib/staff-copy";
+import { tickCopy } from "../../src/features/tickets/tick-copy";
+import { todayCopy } from "../../src/features/tickets/today-copy";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { expectAccessible } from "./a11y";
 import { answer, baseURL, convex, copy, open, seed, suiteBrowser, workflowTest as test } from "./harness";
@@ -301,6 +303,56 @@ test("empty lists name what was asked and offer the way out, and a new Project o
     await results.getByRole("button", { name: copy("en", "clearSearch"), exact: true }).tap();
     await until(page, ["Printer offline"]);
     assert.equal(await page.evaluate(() => document.activeElement?.id), "staff-results-heading");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("Today shows what needs you and what the team has, and ticked Tickets change together with one Undo", async () => {
+  const { page, context, add, read, go, key, errors } = await workspace();
+  try {
+    await add("Printer is slow", 40);
+    await add("Till is on fire", 99);
+    // No view in the address: Today opens.
+    await page.goto(`${baseURL}/staff?project=${key}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await page.getByRole("heading", { level: 1, name: staffCopy.en.today }).waitFor({ timeout: 30_000 });
+    // The owner is not on this Project's intake team, so what nobody has is the team's, not "Me".
+    await page.getByText(todayCopy.en.empty, { exact: true }).waitFor();
+    await expectAccessible(page, "Today with nothing for me");
+    await page.getByRole("button", { name: todayCopy.en.team, exact: true }).click();
+    const nobody = page.locator('[data-today-group="nobody"]');
+    await nobody.waitFor();
+    await until(page, ["Till is on fire", "Printer is slow"]);
+    assert.equal((await nobody.getByRole("heading").innerText()).replace(/\s+/g, " "), `${todayCopy.en.groups.nobody} 2`);
+    await expectAccessible(page, "Today for the team");
+    const people = page.getByRole("list", { name: todayCopy.en.team, exact: true });
+    const unowned = people.getByRole("button", { name: new RegExp(`^${todayCopy.en.nobody}`) });
+    await unowned.click();
+    await unowned.and(page.locator("[aria-pressed=true]")).waitFor();
+    await until(page, ["Till is on fire", "Printer is slow"]);
+
+    await go("view=queue");
+    const first = await add("Scanner beeps", 30);
+    const tick = (title: string) => page.getByRole("listitem").filter({ has: page.getByText(title, { exact: true }) }).getByRole("checkbox");
+    await tick("Scanner beeps").check();
+    await tick("Till is on fire").check();
+    const bar = page.getByRole("group", { name: tickCopy.en.together, exact: true });
+    await bar.getByText(tickCopy.en.ticked(2), { exact: true }).waitFor();
+    await bar.getByRole("combobox", { name: tickCopy.en.status, exact: true }).waitFor();
+    await expectAccessible(page, "queue with ticked Tickets");
+    await bar.getByRole("combobox", { name: tickCopy.en.status, exact: true }).selectOption("in_progress");
+    const toast = page.locator('[data-sonner-toast]:not([data-removed="true"])').filter({ hasText: tickCopy.en.changed(2) });
+    await toast.waitFor();
+    assert.equal((await read(first.id)).status, "in_progress");
+    assert.equal(await bar.count(), 0, "the ticks are cleared");
+    await toast.getByRole("button", { name: tickCopy.en.undo, exact: true }).click();
+    await page.getByText(tickCopy.en.undone, { exact: true }).waitFor();
+    assert.equal((await read(first.id)).status, "new");
+
+    // The Table ticks the same way.
+    await go("view=table");
+    await tick("Scanner beeps").or(page.getByRole("row").filter({ hasText: "Scanner beeps" }).getByRole("checkbox")).first().check();
+    await bar.getByRole("button", { name: tickCopy.en.clear, exact: true }).click();
+    assert.equal(await bar.count(), 0);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

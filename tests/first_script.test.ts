@@ -47,7 +47,9 @@ test("a renamed part fails the build instead of silently losing its head start",
 
 test("the board downloads early only when nothing opens over it", () => {
   const early = (search: string) => headStartParts(preloadPlan("/staff", search, false)!);
-  assert.deepEqual(early("?project=POS"), ["staff", "board"]);
+  // Staff who have chosen no view open on Today, which needs no Board.
+  assert.deepEqual(early("?project=POS"), ["staff"]);
+  assert.deepEqual(early("?project=POS&view=board"), ["staff", "board"]);
   assert.deepEqual(early("?project=POS&ticket=POS-0001"), ["staff", "ticket"]);
   assert.deepEqual(early("?view=table&ticket=POS-0001"), ["staff", "ticket"]);
   assert.deepEqual(headStartParts(preloadPlan("/customer", "?ticket=POS-0001&ask=k57", false)!), ["customer", "answer"]);

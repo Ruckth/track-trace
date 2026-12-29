@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Archive, Columns3, FolderPlus, HeartPulse, List, LogOut, MoreHorizontal, Plug, Route, Search, Settings2, Table2, Tickets, Users, UserCog, X } from "lucide-react";
+import { Archive, Columns3, FolderPlus, HeartPulse, List, LogOut, MoreHorizontal, Plug, Route, Search, Settings2, Sun, Table2, Tickets, Users, UserCog, X } from "lucide-react";
 import { LanguageMenuGroup } from "@/components/language-menu";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
@@ -22,7 +22,9 @@ export type ProjectTool = "project" | "members" | "health" | "team" | "t3" | "ro
 export function StaffViewSwitcher({ view, archived, onSelect }: { view: ListView; archived: boolean; onSelect: (view: ListView) => void }) {
   const { t } = useI18n();
   const copy = useExplorerCopy();
+  const staffCopy = useStaffCopy();
   const options = [
+    ...(archived ? [] : [{ value: "today" as const, label: staffCopy.today, icon: <Sun aria-hidden /> }]),
     { value: "queue", label: t("queueLabel"), icon: <List aria-hidden /> },
     { value: "board", label: copy.board, icon: <Columns3 aria-hidden /> },
     { value: "table", label: copy.table, icon: <Table2 aria-hidden /> },

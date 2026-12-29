@@ -1,0 +1,82 @@
+/**
+ * Several ticked Tickets at once: one person, status or tag for all, with one Undo. It is the rule of
+ * `./ticket update` for many Tickets (domain/agent.ts): every one changes or none does, and each change is
+ * made by the operation that changes one Ticket, so alerts, LINE news and audit events are those.
+ */
+import { v } from "convex/values";
+import type { Id } from "../_generated/dataModel";
+import { closingValidator } from "../closing_schema";
+import { hasCustomer } from "../authz";
+import { ticketStatus } from "../schema";
+import { cleanClosing } from "../../shared/ticket-closing";
+import { chatLink, lineTalkOn } from "./line_news";
+import { mutationOperation } from "./operation";
+import { changeStatus, undoTicketStatus } from "./operations";
+import { setTicketTags } from "./tags";
+import { assign, undoAssign } from "./ticket_assignment";
+
+/** The most Tickets changed in one press. */
+export const MAX_TICKED = 25;
+
+/** How to take back the change of one Ticket. It holds while the Ticket is as the change left it. */
+const undoValidator = v.union(
+  v.object({ kind: v.literal("status"), eventId: v.id("ticketEvents"), version: v.number() }),
+  v.object({ kind: v.literal("person"), eventId: v.id("ticketAssignmentEvents") }),
+  v.object({ kind: v.literal("tags"), id: v.id("tickets"), tagIds: v.array(v.id("ticketTags")), version: v.number() }),
+);
+
+export const changeMany = mutationOperation({
+  args: {
+    ids: v.array(v.id("tickets")),
+    /** Null takes the Tickets from whoever has them. */
+    assignee: v.optional(v.union(v.string(), v.null())),
+    status: v.optional(ticketStatus),
+    /** The lines every customer of these Tickets reads; only with status done. */
+    closing: v.optional(closingValidator),
+    addTag: v.optional(v.id("ticketTags")),
+  },
+  handler: async (ctx, args) => {
+    const { ids, status, assignee, addTag } = args;
+    const fields = [assignee !== undefined, status !== undefined, addTag !== undefined].filter(Boolean).length;
+    if (fields !== 1 || ids.length < 1 || ids.length > MAX_TICKED || new Set(ids).size !== ids.length
+      || args.closing && status !== "done") throw new Error("INVALID_INPUT");
+    const closing = args.closing && cleanClosing(args.closing);
+    const undo: (typeof undoValidator.type)[] = [];
+    for (const id of ids) {
+      const doc = await ctx.db.get(id);
+      if (!doc || doc.lifecycle !== "active") throw new Error("TICKET_UNAVAILABLE");
+      if (status !== undefined) {
+        // The lines are for whoever reads them: a Ticket nobody outside sees is only resolved.
+        const read = closing && doc.status !== status && (hasCustomer(doc) || lineTalkOn() && !!await chatLink(ctx, id));
+        const { eventId, version } = await changeStatus(ctx, { id, status, expectedVersion: doc.version, ...(read ? { closing } : {}) }, "staff");
+        if (eventId) undo.push({ kind: "status", eventId, version });
+      } else if (assignee !== undefined) {
+        const person = assignee ?? undefined;
+        if (doc.assigneeStaffId === person) continue;
+        const { eventId } = await assign.handler(ctx, {
+          ticketId: id, expectedVersion: doc.version, area: doc.assignment?.area, assignee: person, held: doc.assignment?.held ?? false,
+        });
+        undo.push({ kind: "person", eventId });
+      } else {
+        const tagIds = doc.tagIds ?? [];
+        if (tagIds.includes(addTag!)) continue;
+        const { version } = await setTicketTags.handler(ctx, { id, tagIds: [...tagIds, addTag!], expectedVersion: doc.version });
+        undo.push({ kind: "tags", id, tagIds, version });
+      }
+    }
+    return { undo };
+  },
+});
+
+export const undoMany = mutationOperation({
+  args: { undo: v.array(undoValidator) },
+  handler: async (ctx, { undo }) => {
+    if (undo.length > MAX_TICKED) throw new Error("INVALID_INPUT");
+    for (const step of undo) {
+      if (step.kind === "status") await undoTicketStatus.handler(ctx, { eventId: step.eventId, expectedVersion: step.version });
+      else if (step.kind === "person") await undoAssign.handler(ctx, { eventId: step.eventId });
+      else await setTicketTags.handler(ctx, { id: step.id as Id<"tickets">, tagIds: step.tagIds, expectedVersion: step.version });
+    }
+    return null;
+  },
+});

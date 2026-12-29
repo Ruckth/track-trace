@@ -11,6 +11,7 @@ import { countOpen, noteContact, ticketCustomer } from "./businesses";
 import { recordClosing, removeClosing } from "./closings";
 import { refreshSearch } from "./ticket_search";
 import { ticketSearchFields } from "../../shared/search-pieces";
+import { queueKey } from "../../shared/ticket-queue";
 import type { Closing, ClosingAuthor } from "../../shared/ticket-closing";
 import { askStatusHooks } from "./ask_hooks";
 import { validateAnnotationBudget, type AnnotationRecord } from "../annotation_state";
@@ -223,6 +224,7 @@ export async function applyTicketChange(
   await ctx.db.patch(input.doc._id, {
     ...plan.patch, inboxVisibilityVersion: visibilityVersion, ...turnPatch,
     customerQueueGroup: ticketCustomerQueueGroup({ ...input.doc, ...turnPatch, status: plan.after.status }),
+    queueKey: queueKey({ ...input.doc, ...plan.patch }),
   });
   if (plan.before.status !== plan.after.status || plan.before.lifecycle !== plan.after.lifecycle) {
     if (plan.before.lifecycle === "active") await changeTotal(ctx, input.doc.projectId, plan.before.status, -1);
@@ -316,6 +318,7 @@ export async function createTicketRecord(ctx: MutationCtx, input: NewTicket) {
     description: input.description,
     status: "new",
     customerQueueGroup: "active",
+    queueKey: queueKey({ status: "new", createdAt: input.now }),
     ticketNumber,
     media: input.media,
     annotations,

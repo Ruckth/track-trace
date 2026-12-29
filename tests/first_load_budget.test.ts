@@ -12,7 +12,8 @@ import { emptyTable, languageFile } from "../scripts/text-files";
 // Node's gzip differs between machines: CI (x64) gets up to 270 B more than a Mac for the same code, so a pass here with less room than that can fail there.
 // Holds the answers a customer saw last (src/lib/last-seen.ts), so coming back does not wait for the server.
 // Icons of the camera count here (+0.3 KB), because this build puts every icon in one file. Vite loads them with the camera.
-const FIRST_SCRIPT_BYTES = 113_400;
+// Staff open on Today, so the first script asks for it and for the server's sorted lists (+0.5 KB, and 0.3 KB of room).
+const FIRST_SCRIPT_BYTES = 113_900;
 // Signing out removes unsent answers and replies (src/lib/kept-words.ts), so that much loads with sign-in.
 // A member of staff who switches account on a customer invitation also ends notifications in this browser (+0.1 KB, and 0.3 KB of room).
 const SIGN_IN_BYTES = 243_850;

@@ -76,7 +76,7 @@ test("a key reads its Project as its holder, over JSON and as MCP tools, and onl
   const found = await f.call(bearer, "find", { text: "printer" });
   expect(found.value.tickets.map((row: { ref: string }) => row.ref).sort()).toEqual(["POS-0001", "POS-0002"]);
   const tools = await f.mcp(bearer, "tools/list");
-  expect(tools.result.tools.map((tool: { name: string }) => tool.name)).toEqual(["ticket_home", "ticket_find", "ticket_get"]);
+  expect(tools.result.tools.map((tool: { name: string }) => tool.name)).toEqual(["ticket_home", "ticket_today", "ticket_find", "ticket_get"]);
   const read = await f.mcp(bearer, "tools/call", { name: "ticket_get", arguments: { tickets: ["pos-1"] } });
   expect(read.result).toMatchObject({ isError: false });
   expect(read.result.content[0].text).toContain("Title: Printer jam");

@@ -221,7 +221,9 @@ export async function open(browser: Browser, role: "staff" | "customer", languag
   page.setDefaultTimeout(10_000);
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
-  await page.goto(`${baseURL}/${role}?project=${project}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+  // Staff open on Today, so a test of the lists asks for the one its screen size had before.
+  const view = role === "staff" ? `&view=${(device.viewport?.width ?? 1280) < 640 ? "queue" : "board"}` : "";
+  await page.goto(`${baseURL}/${role}?project=${project}${view}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
   try {
     await page.getByRole("button", { name: copy(language, "newTicket", {}, role), exact: true }).first().click({ timeout: 30_000 });
   } catch (error) {

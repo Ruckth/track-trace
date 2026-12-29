@@ -1,4 +1,5 @@
 import type { FilterNode, FilterQuery, FilterRule } from "@/components/reui/filters/filters-types";
+import { matchesCondition, type TicketCondition } from "../../shared/ticket-queue";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { BOARD_COLUMNS } from "./kanban-board";
 import type { TicketTag } from "./types";
@@ -18,47 +19,45 @@ export function dateBoundary(value: unknown, after = false): number | null {
   return date.getTime();
 }
 
-type TicketPredicate = (ticket: ExplorerTicket) => boolean;
-
-function rulePredicate(rule: FilterRule): TicketPredicate | undefined {
+/** One rule as the server reads it, or nothing while it is not finished. */
+function ruleCondition(rule: FilterRule): TicketCondition | undefined {
   const field = rule.path[0];
-  if (field === "urgencyScore" && rule.operator === "unset") return ticket => ticket.urgencyScore === undefined;
+  if (field === "urgencyScore" && rule.operator === "unset") return { urgency: null };
   if (!Array.isArray(rule.value)) return;
   const values = rule.value;
   if ((field === "tags" || field === "status") && rule.operator === "in") {
-    const selected = values.filter(value => typeof value === "string" && value.length > 0);
+    const selected = values.filter(value => typeof value === "string" && value.length > 0) as string[];
     if (selected.length === 0) return;
-    return field === "status" ? ticket => selected.includes(ticket.status)
-      : ticket => ticket.tagIds?.some(id => selected.includes(id)) ?? false;
+    return field === "status" ? { status: selected } : { tags: selected };
   }
   if (rule.operator !== "between" || values.length !== 2) return;
   if (field === "urgencyScore") {
-    const [from, to] = values;
+    const [from, to] = values as number[];
     if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to > 100 || from > to) return;
-    return ticket => ticket.urgencyScore !== undefined && ticket.urgencyScore >= from && ticket.urgencyScore <= to;
+    return { urgency: [from, to] };
   }
   if (field === "createdAt" || field === "updatedAt") {
     const start = dateBoundary(values[0]);
     const end = dateBoundary(values[1], true);
     if (start === null || end === null || end <= start) return;
-    return ticket => ticket[field] >= start && ticket[field] < end;
+    return field === "createdAt" ? { createdAt: [start, end] } : { updatedAt: [start, end] };
   }
 }
 
 /** Compile only committed conditions. A draft inside an OR group must not admit every Ticket. */
-function compileFilters(node: FilterNode): { count: number; matches: TicketPredicate } {
+function compileFilters(node: FilterNode): { count: number; condition?: TicketCondition } {
   if (node.type === "rule") {
-    const predicate = rulePredicate(node);
-    if (!predicate) return { count: 0, matches: () => true };
-    return { count: 1, matches: node.negated ? ticket => !predicate(ticket) : predicate };
+    const condition = ruleCondition(node);
+    return condition ? { count: 1, condition: node.negated ? { not: condition } : condition } : { count: 0 };
   }
   const children = node.rules.map(compileFilters).filter(child => child.count > 0);
   const count = children.reduce((total, child) => total + child.count, 0);
-  const matches: TicketPredicate = count === 0 ? () => true : node.combinator === "and"
-    ? ticket => children.every(child => child.matches(ticket))
-    : ticket => children.some(child => child.matches(ticket));
-  return { count, matches };
+  const conditions = children.map(child => child.condition!);
+  return count ? { count, condition: node.combinator === "and" ? { all: conditions } : { any: conditions } } : { count };
 }
+
+/** The committed filters as the server applies them; undefined when there are none. */
+export const filterCondition = (node: FilterNode) => compileFilters(node).condition;
 
 export function countCommittedRules(node: FilterNode): number {
   return compileFilters(node).count;
@@ -66,9 +65,10 @@ export function countCommittedRules(node: FilterNode): number {
 
 export function filterTickets<T extends ExplorerTicket>(items: T[], search: string, query: FilterQuery): T[] {
   const text = search.trim().toLocaleLowerCase();
-  const filters = compileFilters(query);
-  if (!text && !filters.count) return items;
-  return items.filter(item => (!text || `${formatTicketNumber(item.ticketNumber, item.projectKey)} ${item.title} ${item.description ?? item.excerpt ?? ""}`.toLocaleLowerCase().includes(text)) && filters.matches(item));
+  const { condition } = compileFilters(query);
+  if (!text && !condition) return items;
+  return items.filter(item => (!text || `${formatTicketNumber(item.ticketNumber, item.projectKey)} ${item.title} ${item.description ?? item.excerpt ?? ""}`.toLocaleLowerCase().includes(text))
+    && (!condition || matchesCondition(item, condition)));
 }
 
 export function sortTickets<T extends ExplorerTicket>(items: T[], sort: ExplorerSort, tags: ExplorerTag[], language: string): T[] {
