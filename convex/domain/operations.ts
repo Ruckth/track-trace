@@ -34,7 +34,8 @@ import { ticketRequestFingerprintInput, ticketMediaRequestFingerprintInput } fro
 import { commitTicketRequest, replayTicketRequest, type RequestScope } from "./requests";
 import { normalizeProjectKey } from "../../shared/ticket-numbers";
 import { findUsableProject, isMember, requireUsableProject, resolveStaffProject } from "./projects";
-import { businessNames, personNames } from "./businesses";
+import { businessNames, chosenCustomer, customerChoice, personNames } from "./businesses";
+import { toldVia } from "../business_schema";
 import { stepSummary } from "./step_summary";
 import { legacyMediaEnabled, projectInDeployment, requireLegacyMedia } from "../pilot_access";
 import { validateFiles } from "../../shared/media-policy";
@@ -277,6 +278,16 @@ export const pageAnnotationActivity = queryOperation({
   },
 });
 
+const forCustomer = { customer: v.optional(customerChoice), toldVia: v.optional(toldVia) };
+
+async function ownershipOf(ctx: MutationAccess, projectId: Id<"projects">, { customer, toldVia }: ObjectType<typeof forCustomer>) {
+  if (ctx.actor.role !== "staff") {
+    if (customer !== undefined || toldVia !== undefined) throw new Error("STAFF_ONLY");
+    return newTicketOwnership<Id<"customers">>(ctx.actor);
+  }
+  return customer === undefined ? { origin: "staff" as const } : { origin: "staff" as const, ...await chosenCustomer(ctx, projectId, customer) };
+}
+
 export const createTicket = mutationOperation({
   args: {
     projectId: v.id("projects"),
@@ -285,6 +296,8 @@ export const createTicket = mutationOperation({
     media: v.array(storedMediaValidator),
     annotations: v.optional(v.array(annotationCreateInputValidator)),
     routingClassification: v.optional(classificationInput),
+    /** Who it is for and how they told us. Only staff say so; a customer's own issue is theirs. */
+    ...forCustomer,
     requestId: v.string(),
     uploadIntentId: v.optional(v.id("uploadIntents")),
     uploadIntentSecret: v.optional(v.string()),
@@ -326,8 +339,9 @@ export const createTicket = mutationOperation({
       media,
       annotations,
       routingClassification,
-      // Ownership is derived from the session; clients cannot pass it in.
-      ownership: newTicketOwnership(actor),
+      // Ownership is derived from the session. Only staff can say who else it is for.
+      ownership: await ownershipOf(ctx, project._id, args),
+      toldVia: args.toldVia,
       author: { sessionId: session._id, ...actorFields(actor) },
       now,
     });
@@ -348,6 +362,7 @@ export const createTextTicket = mutationOperation({
     projectKey: v.optional(v.string()),
     title: v.string(),
     description: v.string(),
+    ...forCustomer,
     requestId: v.string(),
   },
   handler: async (ctx, args) => {
@@ -368,7 +383,8 @@ export const createTextTicket = mutationOperation({
       title,
       description,
       media: [],
-      ownership: newTicketOwnership(actor),
+      ownership: await ownershipOf(ctx, project._id, args),
+      toldVia: args.toldVia,
       author: { sessionId: session._id, ...actorFields(actor), ...(actor.role === "staff" ? { createdVia: "codex" as const } : {}) },
       now: Date.now(),
     });
@@ -677,20 +693,20 @@ export const restoreTicket = mutationOperation({
   },
 });
 
-/** Whether this customer put the Ticket in the archive. What staff archived stays theirs to restore. */
-async function archivedByCustomer(ctx: QueryCtx | MutationCtx, ticketId: Id<"tickets">, customerId: Id<"customers">) {
+/** Whether the customer's side put the Ticket in the archive. What staff archived stays theirs to restore. */
+async function archivedByCustomer(ctx: QueryCtx | MutationCtx, ticketId: Id<"tickets">) {
   const event = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc")
     .filter(q => q.eq(q.field("action"), "archived")).first();
-  return event?.actorCustomerId === customerId;
+  return event?.actorCustomerId !== undefined;
 }
 
 export const restoreOwnTicket = mutationOperation({
   args: { id: v.id("tickets"), expectedVersion: v.number() },
   handler: async (ctx, args) => {
-    const customerId = assertCustomerActor(ctx.actor);
+    assertCustomerActor(ctx.actor);
     const doc = await ctx.db.get(args.id);
     if (!doc || doc.lifecycle !== "archived" || !canReadTicket(ctx.actor, doc)
-      || !await findUsableProject(ctx, ctx.actor, doc.projectId) || !await archivedByCustomer(ctx, doc._id, customerId)) {
+      || !await findUsableProject(ctx, ctx.actor, doc.projectId) || !await archivedByCustomer(ctx, doc._id)) {
       throw new Error("TICKET_UNAVAILABLE");
     }
     return await restore(ctx, doc, args.expectedVersion);
@@ -701,18 +717,19 @@ const OWN_ARCHIVE_LIMIT = 20;
 /** How far back it looks past the issues staff archived. */
 const OWN_ARCHIVE_SCAN = 200;
 
-/** The issues a customer archived themselves and can still bring back, newest first. */
+/** The issues somebody of the customer archived and any of them can still bring back, newest first. */
 export const ownArchivedTickets = queryOperation({
   args: { projectId: v.id("projects") },
   handler: async (ctx, args) => {
-    const customerId = assertCustomerActor(ctx.actor);
-    if (!await findUsableProject(ctx, ctx.actor, args.projectId)) return [];
-    const archived = ctx.db.query("tickets").withIndex("by_owner_archived", q => q.eq("ownerCustomerId", customerId)
-      .eq("projectId", args.projectId).eq("lifecycle", "archived")).order("desc");
+    const { actor } = ctx, customerId = assertCustomerActor(actor), { businessId } = actor;
+    if (!await findUsableProject(ctx, actor, args.projectId)) return [];
+    const archived = (businessId === undefined
+      ? ctx.db.query("tickets").withIndex("by_owner_archived", q => q.eq("ownerCustomerId", customerId).eq("projectId", args.projectId).eq("lifecycle", "archived"))
+      : ctx.db.query("tickets").withIndex("by_business_archived", q => q.eq("businessId", businessId).eq("projectId", args.projectId).eq("lifecycle", "archived"))).order("desc");
     const own: Doc<"tickets">[] = [];
     let scanned = 0;
     for await (const row of archived) {
-      if (await archivedByCustomer(ctx, row._id, customerId)) own.push(row);
+      if (canReadTicket(actor, row) && await archivedByCustomer(ctx, row._id)) own.push(row);
       if (own.length === OWN_ARCHIVE_LIMIT || ++scanned === OWN_ARCHIVE_SCAN) break;
     }
     return own.map(row => ({

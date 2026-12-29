@@ -6,6 +6,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { ASK_LIMITS, type AskExample } from "../../shared/customer-asks";
+import { hasCustomer } from "../authz";
 import { dropUnreadAskAlerts } from "./inbox";
 import { currentReply } from "./turn";
 
@@ -88,7 +89,7 @@ export async function askStatusHooks(ctx: MutationCtx, input: {
   return {
     ...(moved ? { openAsks: await openAskSummaries(ctx, doc._id) } : {}),
     // An undo puts the check back as it was; any other way into Resolved asks again.
-    ...(after === "done" ? { customerCheck: source ? source.before?.customerCheck : doc.ownerCustomerId ? "asked" as const : undefined }
+    ...(after === "done" ? { customerCheck: source ? source.before?.customerCheck : hasCustomer(doc) ? "asked" as const : undefined }
       : before === "done" ? { customerCheck: undefined } : {}),
     // Undo gives back whose turn it was, and a withdrawn question's wording leaves the preview.
     ...(source || withdrawn.length ? { latestReply: await currentReply(ctx, { _id: doc._id, status: after }, asks, source?._id) } : {}),

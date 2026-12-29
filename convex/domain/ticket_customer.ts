@@ -1,11 +1,11 @@
 /** Which customer a Ticket is for, when staff say so, and what a person takes along when the Owner moves them. */
-import { v, type Infer } from "convex/values";
+import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { actorFields, hasCustomer } from "../authz";
 import { requireCurrentVersion } from "../../shared/ticket-state";
-import { addBusiness, inProject, linkBusiness, linkMemberships, ticketCustomer } from "./businesses";
+import { chosenCustomer, customerChoice, linkBusiness, linkMemberships, ticketCustomer } from "./businesses";
 import { takeBackTicket } from "./chat_pictures";
 import { audit } from "./identity";
 import { mutationOperation } from "./operation";
@@ -15,18 +15,6 @@ import { applyTicketChange } from "./tickets";
 type Ticket = Doc<"tickets">;
 type Who = Pick<Ticket, "businessId" | "ownerCustomerId">;
 
-/** One of the customers and, if wanted, one of its people; a new customer by name; or nobody. */
-export const customerChoice = v.union(
-  v.object({ businessId: v.id("businesses"), personId: v.optional(v.id("customers")) }),
-  v.object({ name: v.string() }),
-);
-
-/** The customer staff chose, made first when it is a new name. */
-export async function chosenCustomer(ctx: MutationCtx, projectId: Id<"projects">, choice: Infer<typeof customerChoice>, staffId: Id<"staff"> | undefined): Promise<Who> {
-  if ("name" in choice) return { businessId: await addBusiness(ctx, projectId, choice.name, staffId) };
-  return await ticketCustomer(ctx, { businessId: choice.businessId, ownerCustomerId: choice.personId });
-}
-
 const sameWho = (a: Who, b: Who) => a.businessId === b.businessId && a.ownerCustomerId === b.ownerCustomerId;
 
 /** Somebody who sent it or wrote on it keeps hearing about it when it gets another person of the same customer. */
@@ -34,8 +22,11 @@ async function writersAfter(ctx: QueryCtx, ticket: Ticket, next: Who) {
   const former = ticket.ownerCustomerId, writers = ticket.writers ?? [];
   if (!former || former === next.ownerCustomerId || writers.includes(former)) return ticket.writers;
   const created = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).first();
-  const wrote = created?.actorCustomerId === former || (await ctx.db.query("ticketMessages").withIndex("by_ticket_role_request_reply",
-    q => q.eq("ticketId", ticket._id).eq("role", "customer")).take(50)).some(message => message.customerId === former);
+  const wrote = created?.actorCustomerId === former
+    || await ctx.db.query("ticketMessages").withIndex("by_ticket_role_request_reply", q => q.eq("ticketId", ticket._id).eq("role", "customer"))
+      .filter(q => q.eq(q.field("customerId"), former)).first() !== null
+    || await ctx.db.query("questionAnswers").withIndex("by_ticket", q => q.eq("ticketId", ticket._id))
+      .filter(q => q.eq(q.field("customerId"), former)).first() !== null;
   return wrote ? [...writers, former] : ticket.writers;
 }
 
@@ -65,9 +56,7 @@ export const setTicketCustomer = mutationOperation({
     const { session, actor } = ctx;
     const doc = await requireWritableTicket(ctx, actor, args.id);
     const version = requireCurrentVersion(doc, args.expectedVersion);
-    // A key for one Project names only that Project's customers.
-    if (ctx.onlyProjectId && args.customer && !("businessId" in args.customer && await inProject(ctx, doc.projectId, args.customer.businessId))) throw new Error("CUSTOMER_NOT_FOUND");
-    const next = args.customer ? await chosenCustomer(ctx, doc.projectId, args.customer, actor.staffId) : {};
+    const next = args.customer ? await chosenCustomer(ctx, doc.projectId, args.customer) : {};
     if (sameWho(doc, next)) return { eventId: null, version };
     if (next.businessId) await linkBusiness(ctx, doc.projectId, next.businessId);
     return await putCustomer(ctx, doc, next, {

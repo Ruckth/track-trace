@@ -2,9 +2,12 @@
  * Customers: whoever the work is for, and the people who sign in for them (`customers`). Who may read a Ticket
  * is decided in ../authz.ts and written down in docs/identity.md. Nothing here opens anything by itself.
  */
+import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { businessName, businessNameKey, CUSTOMERS_LIMIT } from "../../shared/customers";
+import { hasCustomer, type LiveActor } from "../authz";
+import type { MutationAccess } from "./operation";
 import { readOnce } from "./read_once";
 
 type Reader = Pick<QueryCtx, "db">;
@@ -91,6 +94,61 @@ export function personNames(ctx: Reader) {
   return async (id: Id<"customers"> | undefined) => id && (await read(id))?.displayName;
 }
 
+type Row = Pick<Doc<"tickets">, "businessId" | "ownerCustomerId" | "origin" | "createdVia" | "toldVia">;
+/**
+ * Who a Ticket is for, for one reader. Staff read the names of the customer and its own person, and in a list the
+ * customer's only: a Ticket is read far more often than its customer is changed, so the ids come with that. The people of the customer read which of them sent it, when it was not they themselves.
+ */
+export function customerReader(ctx: Reader & { actor: LiveActor }, inList = false) {
+  const business = businessNames(ctx), person = readOnce((id: Id<"customers">) => ctx.db.get(id)), { actor } = ctx;
+  return async (row: Row): Promise<{ customer?: TicketCustomer; toldVia?: Doc<"tickets">["toldVia"]; sentBy?: string }> => {
+    if (actor.role === "staff") {
+      const name = await business(row.businessId), owner = row.ownerCustomerId && !(inList && name !== undefined) ? await person(row.ownerCustomerId) : undefined;
+      return {
+        // Until the backfill has given somebody a customer, their own name stands for it.
+        ...(hasCustomer(row) ? { customer: { name: name ?? owner?.displayName ?? "", ...(name !== undefined && owner ? { person: owner.displayName } : {}) } } : {}),
+        ...(row.toldVia && !inList ? { toldVia: row.toldVia } : {}),
+      };
+    }
+    // In a LINE group anybody can have written it, so there it says no name.
+    const owner = row.ownerCustomerId && row.origin === "customer" && row.createdVia !== "line" ? await person(row.ownerCustomerId) : undefined;
+    return owner && isColleague(actor, owner) ? { sentBy: owner.displayName } : {};
+  };
+}
+export type TicketCustomer = { name: string; person?: string };
+
+/** Somebody else of the reader's own customer, as it is now. Of nobody else they learn a name. */
+export const isColleague = (reader: LiveActor, person: Doc<"customers">) =>
+  reader.businessId !== undefined && person.businessId === reader.businessId && person._id !== reader.customerId;
+
+/**
+ * Which of the customer's people wrote something. Staff read it when it was not the Ticket's own person, whom the
+ * Ticket names already; the customer's people read it when it was a colleague. What was written in LINE carries the
+ * account of the chat, not its writer, so there it says no name.
+ */
+export function customerWriterReader(ctx: Reader & { actor: LiveActor }, ticket: Pick<Doc<"tickets">, "ownerCustomerId">) {
+  const person = readOnce((id: Id<"customers">) => ctx.db.get(id)), session = readOnce((id: Id<"sessionAdmissions">) => ctx.db.get(id)), { actor } = ctx;
+  return async (row: { customerId?: Id<"customers"> }, sessionId: Id<"sessionAdmissions">): Promise<{ by?: string; lineName?: string }> => {
+    if (!row.customerId || row.customerId === (actor.role === "staff" ? ticket.ownerCustomerId : actor.customerId)) return {};
+    if ((await session(sessionId))?.method === "line") return actor.role === "staff" ? {} : { lineName: "" };
+    const writer = await person(row.customerId);
+    return writer && (actor.role === "staff" || isColleague(actor, writer)) ? { by: writer.displayName } : {};
+  };
+}
+
+const WRITERS = 100;
+/** Somebody of the customer wrote on it: they hear what comes next, and staff see when the customer last told us something. */
+export async function customerWrote(ctx: MutationCtx & { actor: LiveActor; session: Doc<"sessionAdmissions"> }, ticketId: Id<"tickets">) {
+  const { customerId } = ctx.actor, ticket = await ctx.db.get(ticketId);
+  if (!customerId || !ticket) return;
+  // In a LINE group the words are the group's: they are answered there, and no colleague gets alerts in the app for them.
+  const line = ctx.session.method === "line";
+  if (!line && ticket.ownerCustomerId !== customerId && !ticket.writers?.includes(customerId)) {
+    await ctx.db.patch(ticketId, { writers: [...ticket.writers ?? [], customerId].slice(-WRITERS) });
+  }
+  await noteContact(ctx, ticket, line ? "line" : "app");
+}
+
 /**
  * Who a Ticket is for, as somebody chose it, ready to be written. The person must belong to the customer: a Ticket
  * never names somebody who could not read it. While somebody has no customer yet, nobody can be chosen beside them.
@@ -102,6 +160,20 @@ export async function ticketCustomer(ctx: Reader, input: { businessId?: Business
   if (person && person.businessId !== businessId) throw new Error("PERSON_OF_ANOTHER_CUSTOMER");
   if (businessId !== undefined && !await ctx.db.get(businessId)) throw new Error("CUSTOMER_NOT_FOUND");
   return { ...(businessId === undefined ? {} : { businessId }), ...(person ? { ownerCustomerId: person._id } : {}) };
+}
+
+/** One of the customers and, if wanted, one of its people; or a new customer by name. */
+export const customerChoice = v.union(
+  v.object({ businessId: v.id("businesses"), personId: v.optional(v.id("customers")) }),
+  v.object({ name: v.string() }),
+);
+
+/** The customer staff chose, made first when it is a new name. */
+export async function chosenCustomer(ctx: MutationAccess, projectId: Id<"projects">, choice: Infer<typeof customerChoice>): Promise<Pick<Doc<"tickets">, "businessId" | "ownerCustomerId">> {
+  // A key for one Project names only that Project's customers.
+  if (ctx.onlyProjectId && !("businessId" in choice && await inProject(ctx, projectId, choice.businessId))) throw new Error("CUSTOMER_NOT_FOUND");
+  if ("name" in choice) return { businessId: await addBusiness(ctx, projectId, choice.name, ctx.actor.staffId) };
+  return await ticketCustomer(ctx, { businessId: choice.businessId, ownerCustomerId: choice.personId });
 }
 
 /** The people of a customer who are in this Project and may sign in. Bounded: past it, nobody is alerted twice as well. */

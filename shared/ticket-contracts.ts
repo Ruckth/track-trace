@@ -32,7 +32,7 @@ export const MEDIA_POLICY = {
 } as const;
 
 type CreateArgs = FunctionArgs<typeof api.tickets.createTicket>;
-export type TicketRequestInput = Pick<CreateArgs, "title" | "description" | "annotations" | "projectId" | "routingClassification"> & {
+export type TicketRequestInput = Pick<CreateArgs, "title" | "description" | "annotations" | "projectId" | "routingClassification" | "customer" | "toldVia"> & {
   actor: { role: "staff" } | { role: "customer"; customerId: Id<"customers"> };
   // Trusted immutable key references, in display order (annotations use indexes).
   mediaKeys?: readonly string[];
@@ -68,6 +68,9 @@ export function normalizeTicketRequest(input: TicketRequestInput) {
       product: input.routingClassification.product, symptom: input.routingClassification.symptom,
       restricted: input.routingClassification.restricted,
     } }),
+    ...(input.customer === undefined ? {} : { customer: "name" in input.customer
+      ? { name: input.customer.name.trim() } : { businessId: input.customer.businessId, personId: input.customer.personId } }),
+    ...(input.toldVia === undefined ? {} : { toldVia: input.toldVia }),
   };
 }
 

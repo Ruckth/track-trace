@@ -1,5 +1,6 @@
 import { activeDeploymentProject, epochStamp } from "../pilot_access";
 import { ROUTING_LIMITS } from "../../shared/ticket-routing";
+import { customerWrote } from "./businesses";
 import { inboxEpoch, inboxRetentionMs } from "./inbox";
 import { readOnce } from "./read_once";
 import { openPromise } from "./line_notice_promise";
@@ -62,8 +63,9 @@ async function unreadReplies(ctx: Reader, ticketId: Id<"tickets">) {
 
 const replyNews = (item: Doc<"staffInbox">): ReplyEvent[] => [...(item.replaced ?? []), item.event ?? "reply"];
 
-/** A customer message, answer or verdict: kept on the Ticket, and an alert for whoever has it. */
-export async function notifyStaffReply(ctx: MutationCtx, ticket: Doc<"tickets">, event: ReplyEvent) {
+/** A customer message, answer or verdict: kept on the Ticket, and an alert for whoever has it. Whoever wrote it hears what comes next. */
+export async function notifyStaffReply(ctx: Parameters<typeof customerWrote>[0], ticket: Doc<"tickets">, event: ReplyEvent) {
+  await customerWrote(ctx, ticket._id);
   const news = (await ctx.db.get(ticket._id))?.customerNews ?? [];
   await ctx.db.patch(ticket._id, { customerNews: [...news, { event, at: Date.now() }].slice(-REPLACED_LIMIT) });
   await alertStaff(ctx, ticket, event);

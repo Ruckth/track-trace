@@ -2,12 +2,13 @@ import { v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { actorFields, type LiveActor } from "../authz";
+import { actorFields, hasCustomer, type LiveActor } from "../authz";
 import { hasLegacyAccess, requireLegacyMedia } from "../pilot_access";
 import { createAnnotationRecord } from "../annotation_state";
 import { annotationCreateInputValidator, messageEvidenceValidator, messageLinkValidator, storedMediaValidator } from "../schema";
 import { expectsPlainAnswer, requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
 import { messageAsk } from "./asks";
+import { customerWriterReader } from "./businesses";
 import { recordCustomerAlert } from "./inbox";
 import { keyNameReader } from "./key_audit";
 import { lineWriterReader, type LineWriter } from "./line_people";
@@ -109,7 +110,7 @@ export const pageMessages = queryOperation({
   handler: async (ctx, args) => {
     const ticket = await readableTicket(ctx, ctx.actor, args.id);
     const project = ticket && await ctx.db.get(ticket.projectId);
-    if (!ticket?.ownerCustomerId || !project || project.archivedAt !== undefined) {
+    if (!ticket || !hasCustomer(ticket) || !project || project.archivedAt !== undefined) {
       return { page: [], isDone: true, continueCursor: "" };
     }
     const { numItems } = args.paginationOpts;
@@ -122,6 +123,7 @@ export const pageMessages = queryOperation({
     const keyName = ctx.actor.role === "staff" ? keyNameReader(ctx) : undefined;
     // And which replies somebody wrote in the LINE chat.
     const lineWriter = ctx.actor.role === "staff" ? lineWriterReader(ctx) : undefined;
+    const customerWriter = customerWriterReader(ctx, ticket);
     const page = await Promise.all(result.page.map(async row => {
       const key = await keyName?.(row.authorSessionId);
       const line: Partial<LineWriter> = await lineWriter?.(row.authorSessionId) ?? {};
@@ -139,6 +141,7 @@ export const pageMessages = queryOperation({
       return {
         _id: row._id, _creationTime: row._creationTime, role: row.role, body: hidden(ask) ? "" : row.body,
         ...(key ? { keyName: key } : {}),
+        ...await customerWriter(row, row.authorSessionId),
         ...line,
         ...(ask ? { ask } : {}),
         ...(row.inReplyTo ? { inReplyTo: row.inReplyTo } : {}),
@@ -164,7 +167,7 @@ export const ticketProgress = queryOperation({
   args: { id: v.id("tickets") },
   handler: async (ctx, { id }) => {
     const ticket = await readableTicket(ctx, ctx.actor, id);
-    if (!ticket?.ownerCustomerId) return [];
+    if (!ticket || !hasCustomer(ticket)) return [];
     const events = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", id)).order("desc").take(PROGRESS_EVENTS);
     const undone = new Set(events.flatMap(event => event.action === "status_undone" && event.sourceEventId ? [event.sourceEventId] : []));
     return events.flatMap(event => {
@@ -177,19 +180,19 @@ export const ticketProgress = queryOperation({
 });
 
 /** The newest thread messages, oldest first, for one-shot staff tool reads. */
-export async function recentMessages(ctx: QueryCtx, ticket: Doc<"tickets">, limit: number) {
-  if (!ticket.ownerCustomerId || limit < 1) return { messages: [], hasMore: false };
+export async function recentMessages(ctx: QueryCtx & { actor: LiveActor }, ticket: Doc<"tickets">, limit: number) {
+  if (!hasCustomer(ticket) || limit < 1) return { messages: [], hasMore: false };
   const rows = await ctx.db.query("ticketMessages").withIndex("by_ticket", q => q.eq("ticketId", ticket._id))
     .order("desc").take(limit + 1);
   const legacyAccess = await hasLegacyAccess(ctx);
   const mediaByKey = new Map(legacyAccess ? ticket.media.map(item => [item.key, item.name]) : []);
-  const lineWriter = lineWriterReader(ctx);
+  const lineWriter = lineWriterReader(ctx), customerWriter = customerWriterReader(ctx, ticket);
   const messages = await Promise.all(rows.slice(0, limit).reverse().map(async row => {
     const line = await lineWriter(row.authorSessionId);
     const link = await hydrateLink(ctx, ticket._id, row.link, legacyAccess, "staff");
     const files = (row.mediaKeys ?? []).flatMap(key => mediaByKey.get(key) ?? []);
     return {
-      role: row.role, body: row.body, at: row._creationTime,
+      role: row.role, body: row.body, at: row._creationTime, ...await customerWriter(row, row.authorSessionId),
       ...(line ? { lineName: line.lineName, ...(line.lineTeam ? { lineTeam: line.lineTeam } : {}) } : {}),
       ...(link?.url ? { link: link.url } : {}),
       ...(files.length ? { files } : {}),
@@ -203,7 +206,7 @@ export const openReplyRequest = queryOperation({
   args: { id: v.id("tickets") },
   handler: async (ctx, { id }) => {
     const ticket = await readableTicket(ctx, ctx.actor, id);
-    if (!ticket?.ownerCustomerId || ticket.lifecycle !== "active" || ticket.status !== "waiting" || !ticket.latestReply?.awaitingCustomer) return null;
+    if (!ticket || !hasCustomer(ticket) || ticket.lifecycle !== "active" || ticket.status !== "waiting" || !ticket.latestReply?.awaitingCustomer) return null;
     const project = await ctx.db.get(ticket.projectId);
     if (!project || project.archivedAt !== undefined) return null;
     const row = await latestStaffRequest(ctx, id);
@@ -239,7 +242,7 @@ export const sendMessage = mutationOperation({
   handler: async (ctx, args) => {
     const { actor } = ctx;
     const ticket = await readableTicket(ctx, actor, args.id);
-    if (!ticket?.ownerCustomerId || ticket.lifecycle !== "active") throw new Error("TICKET_UNAVAILABLE");
+    if (!ticket || !hasCustomer(ticket) || ticket.lifecycle !== "active") throw new Error("TICKET_UNAVAILABLE");
     await requireUsableProject(ctx, actor, ticket.projectId);
 
     // Validate shape and role before touching pages, intents or storage receipts.
@@ -419,7 +422,7 @@ export async function postTeamMessage(ctx: MutationCtx & { actor: LiveActor; ses
 export async function postLineTeamMessage(ctx: MutationCtx, ticketId: Id<"tickets">,
   { body, requestId, authorSessionId }: { body: string; requestId: string; authorSessionId: Id<"sessionAdmissions"> }) {
   const ticket = await ctx.db.get(ticketId), text = body.trim();
-  if (!ticket?.ownerCustomerId || ticket.lifecycle !== "active") throw new Error("TICKET_UNAVAILABLE");
+  if (!ticket || !hasCustomer(ticket) || ticket.lifecycle !== "active") throw new Error("TICKET_UNAVAILABLE");
   if (!text || text.length > MAX_REPLY_LENGTH) throw new Error("INVALID_INPUT");
   const previous = await messageSentBy(ctx, ticketId, requestId);
   if (previous) return previous._id;
