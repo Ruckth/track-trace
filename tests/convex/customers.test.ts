@@ -169,3 +169,21 @@ test("a row before the backfill behaves as today, and the backfill may stop and 
   expect(await t.run(({ db }) => db.query("businesses").collect())).toEqual(before);
   expect([await reads(old.session, ids[0]), await reads(other.session, ids[0]), await reads(nok.token, ids[0])]).toEqual([true, false, false]);
 });
+
+test.each([["customers first", false], ["the queue first", true]])("an older resolved Ticket keeps the day it was resolved, whichever backfill runs first: %s", async (_name, queueFirst) => {
+  vi.setSystemTime(Date.UTC(2026, 9, 20, 3));
+  const f = await customersFixture(), { t, staff, projectId } = f;
+  const made = await t.mutation(fixtures.customer, { username: "ann", projectIds: [projectId] });
+  const id = await f.create(made.session, "Old printer");
+  await t.mutation(api.tickets.updateTicketStatus, { token: staff, id, status: "done", expectedVersion: 0 });
+  const resolved = (await f.ticket(id)).doneAt;
+  // As a row from before: no day of resolving. Touched once more in November.
+  vi.setSystemTime(Date.UTC(2026, 10, 10, 3));
+  await t.run(({ db }) => db.patch(id, { doneAt: undefined, queueKey: undefined, todayLane: undefined, quietSince: undefined, updatedAt: Date.now() }));
+  const queue = async () => { await t.mutation(internal.ticket_queue.backfill, {}); };
+  const customers = async () => { while (!(await t.mutation(internal.businesses.backfill, {})).done); };
+  for (const run of queueFirst ? [queue, customers] : [customers, queue]) await run();
+  const { doneAt, businessId } = await f.ticket(id);
+  expect(doneAt).toBe(resolved);
+  expect((await t.query(api.businesses.get, { token: staff, projectId, businessId: businessId! }))!.fixed).toBe(0);
+});

@@ -11,6 +11,8 @@ import { openAsksFor } from "./ask_price";
 import { customerReader, replyReader } from "./businesses";
 import { parseSearch } from "../../shared/search-pieces";
 import { scanRanked, SEARCH_SCAN_BYTES } from "./ticket_search";
+import { readCondition } from "../../shared/ticket-queue";
+import { listFilterArgs, personFilter, rowFilter } from "./list_filter";
 import { readOnce } from "./read_once";
 import { requireRoutingStaff } from "./routing_identity";
 import { type StartNeed, startNeeds, type TicketKind, declinedClose } from "../../shared/request";
@@ -80,10 +82,9 @@ const kindFields = (row: Pick<Doc<"tickets">, "kind" | "quote">, role: ReadRole)
   return { kind: row.kind, ...(needs ? { needs } : {}) };
 };
 /** A Ticket nobody chose a kind for counts as a problem. */
-const isKind = (row: Pick<Doc<"tickets">, "kind">, kind: TicketKind | undefined) => kind === undefined || (row.kind ?? "problem") === kind;
 
 /** What a list row needs besides the Ticket itself. One reader for a whole list, so a name is read once. */
-function summaryReader(ctx: QueryCtx & Reader) {
+export function summaryReader(ctx: QueryCtx & Reader) {
   const { role } = ctx.actor, tagsOf = ticketTagResolver(ctx), customerOf = customerReader(ctx, true), replyOf = replyReader(ctx);
   const sameOf = readOnce((id: Id<"sharedProblems">) => sameMark(ctx, id));
   return async (row: Doc<"tickets">) => {
@@ -176,8 +177,6 @@ const pageTicketRows = queryOperation({
     assignmentFilter: v.optional(v.union(v.literal("mine"), v.literal("unassigned"))),
     /** Only what is for this customer. Staff choose it, and it can come from an address somebody typed. */
     customer: v.optional(v.string()),
-    /** Problems or Requests only; staff. */
-    kind: v.optional(ticketKind),
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
@@ -192,7 +191,7 @@ const pageTicketRows = queryOperation({
     const named = args.assignmentFilter ? await requireRoutingStaff(ctx, ctx.session) : null;
     const assignee = args.assignmentFilter === "mine" ? named?.staffId : undefined;
     if (ctx.actor.role === "customer") {
-      if (args.status !== undefined || args.customer !== undefined || args.kind !== undefined) throw new Error("INVALID_INPUT");
+      if (args.status !== undefined || args.customer !== undefined) throw new Error("INVALID_INPUT");
       const { actor } = ctx, { businessId, customerId } = actor;
       const { customerGroup: group } = args;
       const tickets = ctx.db.query("tickets");
@@ -216,7 +215,7 @@ const pageTicketRows = queryOperation({
         : tickets.withIndex("by_business_project_lane", q => q.eq("businessId", customer).eq("projectId", project._id).eq("lifecycle", lifecycle).eq("status", status));
       // One customer has few Tickets, so whose they are is read from them. A page can be short while there is more.
       const found = await (assignmentFilter ? theirs.order("desc").filter(q => q.eq(q.field("assigneeStaffId"), assignee)) : theirs.order("desc")).paginate(opts);
-      return { ...found, page: found.page.filter(row => isKind(row, args.kind)) };
+      return found;
     }
     const query = args.assignmentFilter
         ? args.status === undefined
@@ -228,8 +227,7 @@ const pageTicketRows = queryOperation({
         ? ctx.db.query("tickets").withIndex("by_project_lane", q => q.eq("projectId", project._id).eq("lifecycle", args.lifecycle).eq("status", args.status!))
         : ctx.db.query("tickets").withIndex("by_project_lifecycle", q => q.eq("projectId", project._id).eq("lifecycle", args.lifecycle));
     const found = await query.order("desc").paginate(opts);
-    // Left out of the page that would hold it, so a page can be short while there is more.
-    return args.kind === undefined ? found : { ...found, page: found.page.filter(row => isKind(row, args.kind)) };
+    return found;
   },
 });
 
@@ -307,11 +305,12 @@ export const searchTickets = queryOperation({
     assignmentFilter: v.optional(v.union(v.literal("mine"), v.literal("unassigned"))),
     /** Only what is for this customer. Staff choose it, and it can come from an address somebody typed. */
     customer: v.optional(v.string()),
-    kind: v.optional(ticketKind),
+    ...listFilterArgs,
   },
   handler: async (ctx, args) => {
     const project = await requireUsableProject(ctx, ctx.actor, args.projectId), { actor } = ctx;
-    if (actor.role === "customer" && (args.customer !== undefined || args.kind !== undefined)) throw new Error("INVALID_INPUT");
+    if (actor.role === "customer" && (args.customer !== undefined || args.person !== undefined || args.rules !== undefined)) throw new Error("INVALID_INPUT");
+    const also = rowFilter(await personFilter(ctx, args.person), args.rules === undefined ? undefined : readCondition(args.rules));
     if (actor.role === "customer" && args.lifecycle !== "active") return { matches: [], hasMore: false };
     const businessId = actor.role === "customer" ? actor.businessId : args.customer === undefined ? undefined : ctx.db.normalizeId("businesses", args.customer);
     if (businessId === null) return { matches: [], hasMore: false };
@@ -331,7 +330,7 @@ export const searchTickets = queryOperation({
         && (args.status === undefined || row.status === args.status)
         && (!args.assignmentFilter || row.assigneeStaffId === assignee)
         && (args.customer === undefined || row.businessId === businessId)
-        && isKind(row, args.kind) && canReadTicket(actor, row);
+        && also(row) && canReadTicket(actor, row);
       if (visible) return { matches: [await summaryReader(ctx)(row)], hasMore: false };
     }
     const rankedLane = (status?: Doc<"tickets">["status"]) => ctx.db.query("tickets").withSearchIndex("search_pieces", q => {
@@ -348,7 +347,7 @@ export const searchTickets = queryOperation({
     const searchLane = async function* (status?: Doc<"tickets">["status"]) {
       for await (const row of scanRanked(rankedLane(status), scan, SEARCH_SCAN_BYTES / lanes.length)) {
         // A colleague's Restricted Ticket is not even counted among the ones that match less.
-        const contained = canReadTicket(actor, row) && isKind(row, args.kind) ? parsed.count(row.searchText) : 0;
+        const contained = also(row) && canReadTicket(actor, row) ? parsed.count(row.searchText) : 0;
         if (contained === parsed.words) yield row;
         else if (contained) weaker.push({ row, contained });
       }

@@ -78,9 +78,9 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
   onAnswer: (lines?: Closing, fixedIn?: string) => void;
   onCancel: () => void;
 }) {
-  const copy = useStaffCopy(), stepCopy = useStepCopy();
+  const copy = useStaffCopy(), stepCopy = useStepCopy(), draftCopy = useCopy(closeDraftCopy);
   const { t } = useI18n();
-  const { ticketId, reference, unanswered, left, hasCustomer, many, versionOnly } = request;
+  const { ticketId, reference, unanswered, left, hasCustomer, versionOnly, many } = request;
   const [draft, setDraft] = useState(initial);
   // What is in the fields when an answer arrives, which can be later than the last render.
   const latest = useRef(initial), shown = useRef(false);
@@ -143,11 +143,14 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
     }}>
       {warnings}
       {/* Above the fields: who reads decides what to write. */}
-      {many ? <p className="text-sm text-muted-foreground">{many.readers}</p> : <OrSay words={copy.closeUnknown}><Readers ticketId={ticketId} hasCustomer={hasCustomer} /></OrSay>}
-      {!many && <Quiet><Draft ticketId={ticketId} full={LINES.every(key => draft[key].trim())} onLines={fill} /></Quiet>}
+      {many ? <Who>{many.readers ?? draftCopy.toMany}</Who> : <>
+        <OrSay words={copy.closeUnknown}><Readers ticketId={ticketId} hasCustomer={hasCustomer} /></OrSay>
+        <Quiet><Draft ticketId={ticketId} full={LINES.every(key => draft[key].trim())} onLines={fill} /></Quiet>
+      </>}
       <Field label={copy.closingProblem}>{field("problem", problem, changed)}</Field>
       <Field label={copy.closingChanged}>{field("changed", changed, todo)}</Field>
       <Field label={copy.closingTodo} hint={copy.closingOptional}>{field("todo", todo)}</Field>
+      {/* A picture and a drafted line belong to one Ticket. */}
       {!many && <Quiet><ClosePhotos ticketId={ticketId} picked={draft.pictures ?? []} onPick={pictures => change({ pictures })} /></Quiet>}
       {version}
       {/* On a phone the keyboard takes half the screen, and both ways out stay above it. */}

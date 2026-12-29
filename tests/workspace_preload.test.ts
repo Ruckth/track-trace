@@ -5,11 +5,14 @@ import { APP_PATHS } from "../src/lib/app-routes";
 
 test("a workspace address fetches its own workspace at once, with only the parts it opens", () => {
   const now = (workspace: string, ...parts: string[]) => ({ workspace, parts, when: "now" });
-  assert.deepEqual(preloadPlan("/staff", "?project=POS", false), now("staff", "board"));
+  // Today is the first view, so the Board is fetched only for who asks for it or narrows the list on a wide screen.
+  assert.deepEqual(preloadPlan("/staff", "?project=POS", false), now("staff"));
+  assert.deepEqual(preloadPlan("/staff", "?view=board", false), now("staff", "board"));
+  assert.deepEqual(preloadPlan("/staff", "?assignment=mine", false), now("staff", "board"));
   assert.deepEqual(preloadPlan("/staff/", "?view=table", false), now("staff"));
   assert.deepEqual(preloadPlan("/staff", "?archived=true", false), now("staff"));
   assert.deepEqual(preloadPlan("/staff", "?filter=archive", false), now("staff"));
-  assert.deepEqual(preloadPlan("/staff/shop", "", false), now("staff", "board"));
+  assert.deepEqual(preloadPlan("/staff/shop", "", false), now("staff"));
   // Phones open the queue unless the link asks for the board.
   assert.deepEqual(preloadPlan("/staff", "", true), now("staff"));
   assert.deepEqual(preloadPlan("/staff", "?view=board&ticket=POS-0001", true), now("staff", "board", "ticket"));
@@ -17,7 +20,7 @@ test("a workspace address fetches its own workspace at once, with only the parts
   assert.deepEqual(preloadPlan("/customer", "?ticket=POS-0001", false), now("customer", "ticket"));
   assert.deepEqual(preloadPlan("/customer", "?ticket=POS-0001&ask=k57", true), now("customer", "answer"));
   // An unusable value falls back like it does in the workspace.
-  assert.deepEqual(preloadPlan("/staff", "?view=unknown&ticket=not%20an%20id", false), now("staff", "board"));
+  assert.deepEqual(preloadPlan("/staff", "?view=unknown&ticket=not%20an%20id", false), now("staff"));
 });
 
 test("sign-in pages wait until they are idle and ask for no signed-in data", () => {

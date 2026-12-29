@@ -4,7 +4,6 @@ import type { Id } from "@convex/_generated/dataModel";
 
 export const useQuote = (ticketId: Id<"tickets">, today: number) => useQuery(api.quotes.forTicket, { ticketId, today });
 export type QuoteView = NonNullable<ReturnType<typeof useQuote>>;
-export const useWaitingPrices = (on: boolean) => useQuery(api.quotes.waiting, on ? {} : "skip");
 export const useIsOwner = () => useQuery(api.identity.viewer, {})?.role === "owner";
 
 export function useQuoteActions() {

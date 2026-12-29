@@ -7,6 +7,7 @@ scheme and no second Ticket workflow.
 
 ```bash
 ./ticket                                          # totals per Project, your open Tickets
+./ticket today                                    # what needs you today, as in the app
 ./ticket find [words] --status open --project POS # filter or search
 ./ticket get POS-0007 APP-0012                    # full text, files, notes, latest messages
 ./ticket update POS-0007 POS-0009 --status in_progress --assignee me --tag printer
@@ -120,6 +121,7 @@ Removing either setting closes both addresses. Rules and storage are in
 | Command | What it does |
 | --- | --- |
 | `./ticket` | Who is signed in, Project totals, open Tickets assigned to you. |
+| `today` | [What needs you today](#today-and-the-lists), one Project per call: `--project`, `--team`. |
 | `find [words]` | `--status` (`open` = not resolved), `--project`, `--assignee me\|none\|<name>`, `--customer`, `--archived`, `--limit` (20, at most 50), `--after`. `--status`, `--project` can repeat or take commas. |
 | `get <TICKET...>` | Up to 10 Tickets. `--messages` (5) and `--history` (0), at most 30 each. Also says how often it came back (`again`), what it was resolved with the time before (`lastTime`), and what was [agreed in LINE](line-bots.md#what-was-agreed) (`agreement`; a `wish` point is no promise). |
 | `create` | `--title`, `--description`, `--project`, [`--customer`, `--via phone\|visit\|chat`](#whom-a-ticket-is-for), `--image`, `--dry-run`, `--request-id`. |
@@ -140,6 +142,31 @@ reads standard input. `list`, `status`, `archive` and `restore` still work and m
 to `find` and `update`. A server that does not have these functions yet answers
 `DEPLOYMENT_OUTDATED`. Until it is deployed, `create` works as usual and `list`,
 `get`, `update` and `status` work with `--format json`.
+
+## Today and the lists
+
+`./ticket today` prints the groups of the app's **Today** view. A Ticket is in the
+first group it fits: customer wrote, due today or late, nobody has it, quiet for 3
+workdays, waiting for their check over 3 workdays. A Ticket with a planned day that
+is still to come is not quiet; one that waits for the customer is, so that somebody
+asks again. For an Owner, a Request whose price waits for their OK is only in **Price
+waits for your OK** ([requests](requests.md)), also when the customer wrote last. A reply from a colleague marked as Team in the LINE group counts as the
+team answering. What the team writes there without replying to the bot is not saved,
+so the app cannot know about it. Without `--team` it is yours, and for the intake
+team also what nobody has. With `--team` it is everybody's, with how many each
+person has open and since when. With several Projects, name one with `--project`.
+A number with `+` means that there are more than were read.
+
+The app's lists are sorted and filtered by the server over all Tickets of the Project:
+most urgent first, then longest waiting.
+
+**Rows from before.** Run `ticket_queue:backfill '{}'` once with the deployment's
+operator (locally: `pnpm convex:local run ticket_queue:backfill '{}'`), **straight
+after the server is updated and before the app goes out**, with the other two:
+[`businesses:backfill`](identity.md#rows-from-before) and
+[`ticket_search:backfill`](ticket-explorer.md). Until it has run, an older Ticket is
+missing from the Queue, the urgency order and Today, and Team counts nobody's. It
+goes on by itself in small steps and can be run again.
 
 ## Whom a Ticket is for
 
@@ -953,7 +980,8 @@ Unexpected errors include their original message in server logs only when
 and all error responses retain sanitized codes without the original message.
 
 Browser lists use `tickets:pageTickets`; staff lane counts use `tickets:laneTotals`.
-Customer filters/counts explicitly describe loaded summaries. Detail is selected
+The staff lists use `tickets:pageStaffTickets`, which sorts and filters on the server
+([Today and the lists](#today-and-the-lists)). Detail is selected
 by Ticket ID independently of loaded pages. `tickets:searchTickets` returns at most
 50 relevance-ordered matches plus `hasMore`. Exact formatted references use the
 Ticket-number index. Text search ignores case and punctuation and wants every

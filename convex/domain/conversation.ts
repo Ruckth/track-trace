@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { todayKeys } from "../../shared/ticket-queue";
 import { paginationOptsValidator } from "convex/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -371,6 +372,7 @@ export const sendMessage = mutationOperation({
       ...(intent ? { replyMediaKeys: [...(ticket.replyMediaKeys ?? []), ...mediaKeys] } : {}),
       latestReply,
       customerQueueGroup: ticketCustomerQueueGroup({ ...doc, latestReply }),
+      ...todayKeys({ ...doc, latestReply }),
     });
     const messageId = await ctx.db.insert("ticketMessages", {
       ticketId: args.id, role: actor.role, authorSessionId: ctx.session._id, customerId: actor.customerId, staffId: actor.staffId,
@@ -405,7 +407,7 @@ async function fromTheTeam(ctx: MutationCtx, ticket: Doc<"tickets">,
     ...(waiting?.answeredCustomerRequest ? { answeredCustomerRequest: true } : {}),
     awaitingCustomer: waiting?.awaitingCustomer === true,
   };
-  await ctx.db.patch(ticket._id, { latestReply, customerQueueGroup: ticketCustomerQueueGroup({ ...ticket, latestReply }) });
+  await ctx.db.patch(ticket._id, { latestReply, customerQueueGroup: ticketCustomerQueueGroup({ ...ticket, latestReply }), ...todayKeys({ ...ticket, latestReply }) });
   return await ctx.db.insert("ticketMessages", { ticketId: ticket._id, role: "staff", requestReply: false, ...row });
 }
 

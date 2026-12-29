@@ -5,6 +5,7 @@ import type { Id } from "@convex/_generated/dataModel";
 import { isCustomerPath, isPhone, isWorkspacePath } from "@/app/workspace-plan";
 import { lastSeen } from "@/lib/last-seen";
 import { firstReads } from "../list-reads";
+import { bangkokDay } from "../../../../shared/bangkok-day";
 import { askFirstPage, FIRST_MESSAGES } from "./early-pages";
 
 /** Keeps early answers until the code that shows them has arrived, on a slow line too. */
@@ -42,6 +43,8 @@ export function askFirstQuestions(client: ConvexReactClient, { pathname, search 
       return;
     }
     for (const args of reads.lists) askFirstPage(client, api.tickets.pageTickets, args, 20, KEEP_MS);
+    for (const args of reads.staffLists) askFirstPage(client, api.tickets.pageStaffTickets, args, 20, KEEP_MS);
+    if (reads.today) client.prewarmQuery({ query: api.tickets.needsToday, args: { projectId: reads.projectId, day: bangkokDay(Date.now()) }, ...keep });
     if (reads.showTotals) client.prewarmQuery({ query: api.tickets.laneTotals, args: { projectId: reads.projectId }, ...keep });
   };
   client.prewarmQuery({ query: api.projects.listProjects, args: {}, ...keep });

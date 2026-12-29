@@ -228,6 +228,19 @@ test("customer: what is read stays where it is while the keyboard opens, message
     await settled(page);
     near(await chat(page).evaluate(element => element.scrollTop), 0, "the new one is in view");
 
+    // A browser may tell of a scroll a little late. What is drawn in between must not put the reader back to the end.
+    const held = await page.evaluateHandle(() => {
+      const hold = (event: Event) => event.stopImmediatePropagation();
+      window.addEventListener("scroll", hold, { capture: true });
+      return hold;
+    });
+    await chat(page).evaluate(element => { element.scrollTop = -200; });
+    await say(alice(), id, "Said meanwhile");
+    await bubble(page, "Said meanwhile").waitFor();
+    await settled(page);
+    near(await chat(page).evaluate(element => element.scrollTop), -200, "scrolled, and not told yet");
+    await held.evaluate(hold => window.removeEventListener("scroll", hold, { capture: true }));
+
     await bubble(page, "Message 41.").evaluate(element => element.scrollIntoView({ block: "center" }));
     await settled(page);
     await press(page, names.newest).waitFor();

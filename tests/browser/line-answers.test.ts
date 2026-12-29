@@ -151,7 +151,7 @@ test("LINE ready answers: kept in a list, and sent to the group only by a tap", 
     await fits(page, "the phone");
 
     // From the inbox: the question, what would go, and three ways on.
-    await page.goto(`${baseURL}/staff?project=${key}`);
+    await page.goto(`${baseURL}/staff?project=${key}&view=board`);
     await page.getByRole("button", { name: new RegExp(`^${words("th", "ticketInbox")}`) }).tap();
     const row = page.getByRole("dialog", { name: words("th", "ticketInbox") }).getByRole("button", { name: new RegExp(`^LINE · ${paper}`) });
     await row.waitFor();
@@ -209,7 +209,7 @@ test("LINE ready answers: kept in a list, and sent to the group only by a tap", 
 
     // A guide gives an answer its words and its page.
     const { ticketId, pageId } = await guide(projectId);
-    await page.goto(`${baseURL}/staff?project=${key}&ticket=${ticketId}&page=${pageId}`);
+    await page.goto(`${baseURL}/staff?project=${key}&view=board&ticket=${ticketId}&page=${pageId}`);
     await page.getByRole("button", { name: english.fromPage, exact: true }).click();
     const fromPage = page.getByRole("dialog", { name: english.addTitle, exact: true });
     assert.equal(await fromPage.getByLabel(english.question, { exact: true }).inputValue(), "Change the paper roll");

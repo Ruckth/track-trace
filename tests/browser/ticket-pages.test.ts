@@ -101,8 +101,8 @@ for (const [language, viewport] of [["en", { width: 1280, height: 800 }], ["th",
       await page.getByRole("dialog", { name: title }).waitFor();
       await page.getByRole("dialog", { name: title }).getByRole("button", { name: copy(language, "closeDialog") }).click();
       await page.getByRole("dialog", { name: title }).waitFor({ state: "hidden" });
-      // On a computer that address opens the Board, where the Ticket is a dialog of its own. It stays.
-      await (language === "en" ? page.getByRole("dialog", { name: published.reference }) : detail).waitFor();
+      // That address opens Today, where the Ticket is a dialog of its own. It stays.
+      await page.getByRole("dialog", { name: published.reference }).waitFor();
       await page.goto(`${baseURL}/staff?project=${published.project}&view=queue&ticket=${id}`);
 
       // Taken away: the open page's address ends, and a new one is refused.
@@ -123,7 +123,7 @@ test("staff open a Check, see what is left and go back with one press", async ()
   const { page, context, token, errors } = await open(await browsers.get(), "staff", "en", undefined, { viewport: { width: 390, height: 844 } });
   try {
     const id = seed.tickets[1], published = await publish(token, id, undefined, () => checkContent()), { title } = published;
-    await page.goto(`${baseURL}/staff?project=${published.project}&ticket=${id}&page=${published.pageId}`);
+    await page.goto(`${baseURL}/staff?project=${published.project}&view=queue&ticket=${id}&page=${published.pageId}`);
     const viewer = page.getByRole("dialog", { name: title }), shown = viewer.frameLocator("iframe");
     await shown.getByText("22 problems found").waitFor();
     await shown.getByRole("button", { name: "After fixes" }).click();

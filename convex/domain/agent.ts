@@ -45,6 +45,7 @@ import { scanRanked } from "./ticket_search";
 import { parseSearch } from "../../shared/search-pieces";
 import { requireRoutingStaff, routingStaffDirectory, routingStaffReader } from "./routing_identity";
 import { setTicketTags } from "./tags";
+import { onIntake, teamLoad, todayGroups } from "./today";
 import { assign } from "./ticket_assignment";
 
 type Ticket = Doc<"tickets">;
@@ -308,6 +309,35 @@ export const find = queryOperation({
     if (!text) return { ...await listTickets(ctx, args.after, scope), ...named };
     if (args.after !== undefined) throw refused("INVALID_CURSOR", "Text search is ranked and has no next page; narrow the search instead.");
     return { ...await searchTickets(ctx, text, scope), ...named };
+  },
+});
+
+/** The groups of Today (domain/today.ts) of one Project: yours, unless the whole team's is asked. One Project is as much as one query reads. */
+export const today = queryOperation({
+  args: {
+    /** Optional while there is only one Project. */
+    projectKey: v.optional(v.string()),
+    /** Everybody's, with how many each person has open. */
+    team: v.optional(v.boolean()),
+    /** Today in Bangkok (shared/planned-day.ts). */
+    day: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const staff = await requireRoutingStaff(ctx, ctx.session);
+    if (args.day !== bangkokDay(args.day)) throw refused("INVALID_INPUT", "day is the start of a day in Bangkok.");
+    const active = await visibleProjects(ctx);
+    const wanted = args.projectKey === undefined ? undefined : normalizeProjectKey(args.projectKey);
+    if (wanted !== undefined) requireVisibleProject(active, wanted);
+    const project = wanted === undefined ? (active.length === 1 ? active[0] : undefined) : active.find(item => item.key === wanted);
+    if (!project) throw refused("PROJECT_REQUIRED", `Name one Project: ${active.map(item => item.key).join(", ")}.`);
+    const mine = args.team ? null : { staffId: staff.staffId, intake: await onIntake(ctx, project._id, staff.staffId) };
+    const groups = await todayGroups(ctx, project._id, mine, args.day, staff.role === "owner");
+    const toRow = rowReader(ctx);
+    return {
+      key: project.key,
+      groups: await Promise.all(groups.map(async ({ rows, ...group }) => ({ ...group, tickets: await Promise.all(rows.map(toRow)) }))),
+      ...(args.team ? { team: (await teamLoad(ctx, project._id)).map(({ staffId: _, ...load }) => load) } : {}),
+    };
   },
 });
 

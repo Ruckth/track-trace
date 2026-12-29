@@ -1,7 +1,7 @@
 export const MAX_WORKSPACE_QUERY_LENGTH = 200;
 export const DEFAULT_STAFF_LANE = "new";
 export const workspaceStatuses = ["new", "acknowledged", "in_progress", "waiting", "done"] as const;
-const listViews = ["queue", "board", "table"] as const;
+const listViews = ["today", "queue", "board", "table"] as const;
 const staffFilters = ["active", "all", ...workspaceStatuses, "archive"] as const;
 export type ListView = typeof listViews[number];
 export type WorkspaceView = ListView | "focus";
@@ -13,7 +13,8 @@ export type WorkspaceSearch = {
   section?: "media" | "reply" | "details";
   view?: WorkspaceView;
   filter?: typeof staffFilters[number];
-  assignment?: "mine" | "unassigned";
+  /** "mine", "unassigned" or a member of staff. */
+  assignment?: string;
   /** Staff only: the customer whose Tickets a list shows. */
   customer?: string;
   archived?: true;
@@ -52,7 +53,7 @@ const staffSearch = {
   ...commonSearch,
   view: oneOf(...listViews, "focus"),
   filter: oneOf(...staffFilters),
-  assignment: oneOf("mine", "unassigned"),
+  assignment: id,
   customer: id,
   archived: value => value === "true" || value === true ? true : undefined,
   lane: oneOf(...workspaceStatuses),
@@ -77,7 +78,9 @@ export function customerWorkspaceSearch(search: Record<string, unknown>): Worksp
 
 /** The list an address opens, with the defaults for the parts it leaves out. */
 export function workspaceList(role: "staff" | "customer", search: WorkspaceSearch, defaultView: ListView, focusOrigin: ListView = "queue") {
-  const view = search.view ?? defaultView;
+  // Staff who have not chosen a view start at Today. An address that narrows a list opens the list it means.
+  const narrowed = search.q || search.filter || search.archived || search.assignment || search.customer || search.lane;
+  const view = search.view ?? (role === "staff" && !narrowed ? "today" : defaultView);
   const listView = view === "focus" ? focusOrigin : view;
   const defaultFilter = role === "staff" && listView === "board" ? "all" as const : "active" as const;
   return { view, listView, defaultFilter, filter: search.filter ?? (search.archived ? "archive" as const : defaultFilter) };

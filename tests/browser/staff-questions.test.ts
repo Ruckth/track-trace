@@ -348,6 +348,9 @@ test("staff questions: remind works once a day, and a withdrawal can be taken ba
 
 test("staff reply: it waits a moment, can be stopped, and goes when another Ticket opens or this one is resolved", async () => {
   const [id, other] = [await customerTicket(`Held ${crypto.randomUUID().slice(0, 8)}`), await customerTicket(`Other ${crypto.randomUUID().slice(0, 8)}`)];
+  // The Queue shows the longest waiting first; urgency puts the one that is opened from it on its first page.
+  const { version } = (await convex.query(api.tickets.getTicket, { token: staffToken(), id: other }))!;
+  await convex.mutation(api.tickets.updateUrgencyScore, { token: staffToken(), id: other, urgencyScore: 100, expectedVersion: version });
   const f = await staffAt(id);
   const { page } = f;
   const bodies = async (ticket: Id<"tickets">) => (await convex.query(api.conversations.page, { token: staffToken(), id: ticket, paginationOpts: { numItems: 10, cursor: null } })).page.map(message => message.body);

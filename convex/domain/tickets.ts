@@ -8,17 +8,19 @@ import { openForStaff, recordStatusEdge } from "./shop_rewards";
 import { recordCustomerUpdate } from "./inbox";
 import { linePlannedChanged, lineStatusChanged, restQuiet } from "./line_news";
 import { countOpen, noteContact, ticketCustomer } from "./businesses";
+import { countLoad } from "./staff_load";
 import { recordClosing, removeClosing } from "./closings";
 import { recordFix, recountFixes, removeFix } from "./versions";
 import { refreshSearch } from "./ticket_search";
 import { recountShared } from "./same_count";
 import { ticketSearchFields } from "../../shared/search-pieces";
+import { queueKey, todayKeys } from "../../shared/ticket-queue";
 import type { Closing, ClosingAuthor } from "../../shared/ticket-closing";
 import { askStatusHooks } from "./ask_hooks";
 import { validateAnnotationBudget, type AnnotationRecord } from "../annotation_state";
 import { requireLegacyMedia } from "../pilot_access";
 import { requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
-import { startNeeds, waitsForOwner, declined } from "../../shared/request";
+import { startNeeds, waitsForOwner, declined, declinedClose } from "../../shared/request";
 
 export type MediaItem = Doc<"tickets">["media"][number];
 
@@ -244,13 +246,16 @@ export async function applyTicketChange(
   if (waits || input.doc.okWaits !== undefined) Object.assign(turnPatch, { okWaits: waits ? next.quote!.price!.at : undefined });
   await ctx.db.patch(input.doc._id, {
     ...plan.patch, inboxVisibilityVersion: visibilityVersion, ...turnPatch,
+    ...todayKeys({ ...input.doc, ...turnPatch, ...plan.patch }),
     customerQueueGroup: ticketCustomerQueueGroup({ ...input.doc, ...turnPatch, status: plan.after.status }),
+    queueKey: queueKey({ ...input.doc, ...plan.patch }),
   });
   if (plan.before.status !== plan.after.status || plan.before.lifecycle !== plan.after.lifecycle) {
     if (plan.before.lifecycle === "active") await changeTotal(ctx, input.doc.projectId, plan.before.status, -1);
     if (plan.after.lifecycle === "active") await changeTotal(ctx, input.doc.projectId, plan.after.status, 1);
   }
   await countOpen(ctx, input.doc, { ...input.doc, ...input.changes });
+  await countLoad(ctx, input.doc, { ...input.doc, ...plan.patch });
   if (input.doc.sharedId && (plan.before.lifecycle !== plan.after.lifecycle || changesCustomer(input.changes))) await recountShared(ctx, input.doc.sharedId);
   const eventId = await recordTicketEvent(ctx, {
     ticketId: input.doc._id,
@@ -271,7 +276,8 @@ export async function applyTicketChange(
     await removeClosing(ctx, input.doc._id, input.sourceEventId!);
     await removeFix(ctx, input.doc._id, input.sourceEventId!);
   }
-  if ((plan.before.status === "done") !== (plan.after.status === "done") || plan.before.lifecycle !== plan.after.lifecycle) await recountFixes(ctx, input.doc._id);
+  if ((plan.before.status === "done") !== (plan.after.status === "done") || plan.before.lifecycle !== plan.after.lifecycle
+    || declinedClose(input.doc) !== declinedClose(next)) await recountFixes(ctx, input.doc._id);
   // Resolving, reopening and their Undo change which closing lines stand.
   if (changesText(input.changes) || (plan.before.status === "done") !== (plan.after.status === "done")) await refreshSearch(ctx, input.doc._id);
   await recordStatusEdge(ctx, { doc: input.doc, before: plan.before, after: plan.after, author: input.rewardAuthor ?? input.author, now: plan.updatedAt });
@@ -345,6 +351,8 @@ export async function createTicketRecord(ctx: MutationCtx, input: NewTicket) {
     description: input.description,
     status: "new",
     customerQueueGroup: "active",
+    queueKey: queueKey({ status: "new", createdAt: input.now }),
+    ...todayKeys({ status: "new", updatedAt: input.now }),
     ticketNumber,
     media: input.media,
     annotations,
@@ -362,6 +370,7 @@ export async function createTicketRecord(ctx: MutationCtx, input: NewTicket) {
   const created = await ctx.db.get(ticketId);
   if (!created) throw new Error("CREATE_TICKET_FAILED");
   await countOpen(ctx, null, created);
+  await countLoad(ctx, null, created);
   const told = input.toldVia ?? (input.author.actorRole === "customer" && input.author.createdVia !== "line" ? "app" : undefined);
   if (told) await noteContact(ctx, created, told, input.now);
 

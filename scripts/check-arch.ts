@@ -149,7 +149,6 @@ export function checkArchitecture(root: string) {
  */
 export const PUBLIC_REGISTRATIONS: Record<string, string> = {
   "quotes.ts:forTicket": "staffQuery",
-  "quotes.ts:waiting": "staffQuery",
   "quotes.ts:setKind": "staffMutation",
   "quotes.ts:write": "staffMutation",
   "quotes.ts:send": "staffMutation",
@@ -254,6 +253,7 @@ export const PUBLIC_REGISTRATIONS: Record<string, string> = {
   "agent.ts:change": "staffMutation",
   "agent.ts:version": "staffMutation",
   "agent.ts:find": "staffQuery",
+  "agent.ts:today": "staffQuery",
   "agent.ts:overview": "staffQuery",
   "agent.ts:read": "staffQuery",
   "annotations.ts:addAnnotation": "actorMutation",
@@ -377,6 +377,7 @@ export const PUBLIC_REGISTRATIONS: Record<string, string> = {
   "ticket_keys.ts:create": "ticketKeyMutation",
   "ticket_keys.ts:version": "ticketKeyMutation",
   "ticket_keys.ts:find": "ticketKeyQuery",
+  "ticket_keys.ts:today": "ticketKeyQuery",
   "ticket_keys.ts:note": "ticketKeyMutation",
   "ticket_keys.ts:same": "ticketKeyMutation",
   "ticket_keys.ts:overview": "ticketKeyQuery",
@@ -433,6 +434,12 @@ export const PUBLIC_REGISTRATIONS: Record<string, string> = {
   "tickets.ts:undoPlannedFor": "staffMutation",
   "tickets.ts:updateTicketStatus": "staffMutation",
   "tickets.ts:updateUrgencyScore": "staffMutation",
+  "tickets.ts:changeMany": "staffMutation",
+  "tickets.ts:undoMany": "staffMutation",
+  "tickets.ts:needsToday": "staffQuery",
+  "tickets.ts:arrivals": "staffQuery",
+  "tickets.ts:pageStaffTickets": "staffQuery",
+  "tickets.ts:staffNames": "staffQuery",
   "uploads.ts:cancelUploadIntent": "actorMutation",
   "uploads.ts:createUploadIntent": "actorMutation",
 };

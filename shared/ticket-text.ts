@@ -3,9 +3,10 @@
  * per Ticket with the title last, so nothing needs quoting. Customer text is
  * always indented: it can never look like the tool's own output.
  */
+import { TODAY_GROUP_TITLES } from "./ticket-today";
 import { baht } from "./page-templates/match";
 import { pageName, type PageAudience, type PageTitle } from "./ticket-pages";
-import type { ChangedTicket, CreatedTicket, FoundTickets, Overview, Ticket, TicketPreview, TicketRow } from "./ticket-agent";
+import type { ChangedTicket, CreatedTicket, FoundTickets, Overview, Ticket, TicketPreview, TicketRow, TodayProject } from "./ticket-agent";
 
 const DAY = 86_400_000;
 
@@ -40,6 +41,19 @@ export function overviewText(result: Overview, deployment: string, now = Date.no
       [key, totals.new, totals.acknowledged, totals.in_progress, totals.waiting_for_customer, totals.resolved, oneLine(name)].join(",")),
     ...mine,
   ].join("\n");
+}
+
+export function todayText(projects: TodayProject[], now = Date.now()) {
+  return projects.map(({ key, groups, team }) => [
+    `${key}${groups.length ? "" : ": nothing needs you today."}`,
+    ...groups.map(group => {
+      const more = group.more ? "+" : "";
+      const hidden = group.count - group.tickets.length;
+      return [`${TODAY_GROUP_TITLES[group.id]} (${group.count}${more}):`, table(group.tickets, now), ...(hidden > 0 ? [`and ${hidden} more`] : [])].join("\n");
+    }),
+    ...(team ? ["person,open,oldest_open", ...team.map(row => [row.name ? inColumn(`${row.name}${row.inactive ? " (no longer active)" : ""}`) : "Nobody", `${row.open}${row.more ? "+" : ""}`,
+      row.oldest === undefined ? "" : age(row.oldest, now)].join(","))] : []),
+  ].join("\n")).join("\n\n") || "No active Project.";
 }
 
 export function foundText({ tickets, hasMore, after, search, customer }: FoundTickets, now = Date.now()) {

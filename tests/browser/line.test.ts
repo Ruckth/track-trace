@@ -172,7 +172,7 @@ test("LINE: staff see that the group reads along, and who answered there", async
 
     const ticketId = await convex.mutation(api.tickets.createTicket, { token: seed.sessions[1], projectId, title: "Printer offline", description: "It stopped at noon.", media: [], requestId: crypto.randomUUID() });
     await localIdentityAdmin()(internal.line_local.link, { ticketId });
-    await page.goto(`${baseURL}/staff?project=${key}&ticket=${ticketId}`);
+    await page.goto(`${baseURL}/staff?project=${key}&view=board&ticket=${ticketId}`);
     await page.getByText("Also goes to LINE · Fixture group", { exact: true }).waitFor();
     const { id } = await convex.mutation(api.asks.sendYesNo, { token: token(), ticketId, prompt: "Does it print now?", requestId: crypto.randomUUID() });
     const { sentAt } = await convex.query(api.asks.get, { token: token(), id });
@@ -242,7 +242,7 @@ test("LINE: the bot answers by itself once staff have seen what the group is tol
   const desktop = await open(await browsers.get(), "staff", "en");
   try {
     const { page } = desktop, english = lineCopy.en;
-    await page.goto(`${baseURL}/staff?project=${key}&ticket=${ticket._id}`);
+    await page.goto(`${baseURL}/staff?project=${key}&view=board&ticket=${ticket._id}`);
     await page.getByText(/^Opened by customer via LINE/).waitFor();
     await page.getByRole("button", { name: "History", exact: true }).click();
     await page.getByText(/LINE · Fixture user/).first().waitFor();
@@ -302,7 +302,7 @@ test("LINE: the bot answers by itself once staff have seen what the group is tol
     }
   };
   await each(async (page, where, language) => {
-    await page.goto(`${baseURL}/staff?project=${key}`);
+    await page.goto(`${baseURL}/staff?project=${key}&view=board`);
     await page.getByRole("button", { name: new RegExp(`^${words(language, "ticketInbox")}`) }).click();
     const row = page.getByRole("dialog", { name: words(language, "ticketInbox") }).getByRole("button", { name: /^LINE · / });
     await row.waitFor();

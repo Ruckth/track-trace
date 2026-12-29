@@ -115,6 +115,7 @@ export const run = internalJobAction({
     }
     // A backend that was seeded before there were customers has people without one.
     while (!(await ctx.runMutation(internal.businesses.backfill, {})).done);
+    await ctx.runMutation(internal.ticket_queue.backfill, {});
     return seed;
   },
 });

@@ -32,6 +32,7 @@ export { TicketError } from "../../shared/ticket-errors";
 
 const AGENT_FUNCTIONS = {
   overview: (http: ConvexHttpClient, args: AgentArgs<"overview">) => http.query(api.agent.overview, args),
+  today: (http: ConvexHttpClient, args: AgentArgs<"today">) => http.query(api.agent.today, args),
   find: (http: ConvexHttpClient, args: AgentArgs<"find">) => http.query(api.agent.find, args),
   read: (http: ConvexHttpClient, args: AgentArgs<"read">) => http.query(api.agent.read, args),
   change: (http: ConvexHttpClient, args: AgentArgs<"change">) => http.mutation(api.agent.change, args),

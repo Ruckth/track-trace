@@ -64,7 +64,7 @@ function useStuck(active: boolean) {
 }
 
 type LaneCounts = Partial<Record<TicketStatus, number>>;
-type LanePage = { status: string; loadMore: (count: number) => void };
+type LanePage = { status: string; loadMore: (count: number) => void; /** It read on by itself for a while and found too little. */ stopped?: boolean };
 const compactStatusLabels: Partial<Record<TicketStatus, Partial<Record<"en" | "th", string>>>> = {
   acknowledged: { en: "Ack.", th: "รับเรื่อง" },
   in_progress: { th: "กำลังทำ" },
@@ -369,7 +369,7 @@ function BoardColumn({
   const tickets = (rows: TicketSummary[]) => rows.map(item => <LaneTicket key={item._id} item={item} arrived={arrivals.includes(item._id)} draggable={draggable} directMoves={directMoves}
     busy={Boolean(busy?.has(item._id) || saving(item._id))} onSelect={onSelect} onMove={onMoveCard} />);
   const older = page && (page.status === "CanLoadMore" || loadingMore) ? <div className="flex flex-wrap items-center gap-2">
-    <Button type="button" variant="outline" busy={loadingMore} onClick={() => page.loadMore(20)}>{loadingMore ? s.loadingOlder : t("loadOlder")}</Button>
+    <Button type="button" variant="outline" busy={loadingMore} onClick={() => page.loadMore(20)}>{loadingMore ? s.loadingOlder : page.stopped ? s.lookFurther : t("loadOlder")}</Button>
     {total !== undefined && <span className="text-xs tabular-nums text-muted-foreground">{s.laneLoaded(items.length + finished.length, total)}</span>}
   </div> : null;
 

@@ -186,6 +186,10 @@ export const undo = mutationOperation({
     const { before, after } = event;
     // Anything done to these steps since stays, the customer's yes above all.
     if (doc.kind !== after.kind || JSON.stringify(doc.quote) !== JSON.stringify(after.quote) || doc.status === "done") throw new Error("PRICE_UNDO_UNAVAILABLE");
+    // Another customer's yes, no or open question must not come back with it.
+    const since = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", doc._id)).order("desc").take(50);
+    const at = since.findIndex(row => row._id === event._id);
+    if (at < 0 || since.slice(0, at).some(row => row.action === "customer_changed" || row.action === "customer_undone")) throw new Error("PRICE_UNDO_UNAVAILABLE");
     // What only an Owner can give, only an Owner takes back.
     if ((after.quote?.ok && !before.quote?.ok) || (after.quote?.change && !before.quote?.change) || (after.quote?.without && !before.quote?.without)) assertOwnerActor(ctx.actor);
     if (after.quote?.askId && after.quote.askId !== before.quote?.askId) await takeBackPrice(ctx, doc._id, after.quote.askId);
@@ -224,23 +228,5 @@ export const forTicket = queryOperation({
       // Withdrawn under Questions, or with the Ticket resolved: it can be sent again.
       asked: ask?.state === "open" ? "open" as const : ask?.state === "answered" ? "answered" as const : undefined,
     };
-  },
-});
-
-const WAITING = 100;
-
-/** The Requests whose price waits for an Owner, the longest first. */
-export const waiting = queryOperation({
-  args: {},
-  handler: async ctx => {
-    const rows = await ctx.db.query("tickets").withIndex("by_ok_waits", q => q.eq("lifecycle", "active").gt("okWaits", 0)).take(WAITING);
-    const staff = routingStaffReader(ctx);
-    const found = await Promise.all(rows.map(async row => {
-      const project = await ctx.db.get(row.projectId);
-      if (!project || project.archivedAt !== undefined || !await projectInDeployment(ctx, row.projectId)) return null;
-      const { baht, days, gets, by } = row.quote!.price!;
-      return { id: row._id, projectKey: row.projectKey, ref: formatTicketNumber(row.ticketNumber, row.projectKey), title: row.title, baht, days, gets, writer: (await staff(by))?.name };
-    }));
-    return found.filter(row => row !== null);
   },
 });

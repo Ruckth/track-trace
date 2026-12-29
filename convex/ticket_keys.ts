@@ -2,6 +2,7 @@
 import { ticketKeyMutation, ticketKeyQuery } from "./functions";
 import * as agent from "./domain/agent";
 
+export const today = ticketKeyQuery({ name: "ticket_keys:today", ...agent.today });
 export const overview = ticketKeyQuery({ name: "ticket_keys:overview", ...agent.overview });
 export const find = ticketKeyQuery({ name: "ticket_keys:find", ...agent.find });
 export const read = ticketKeyQuery({ name: "ticket_keys:read", ...agent.read });

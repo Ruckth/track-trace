@@ -34,7 +34,8 @@ test("staff approve an agent's plan, change a step, take it back and resolve wit
   try {
     const ticket = await bigTicket(token, "Split bills in the browser");
     await convex.mutation(api.steps.savePlan, { token, ticket: ticket.reference, ...plan });
-    await page.goto(`${baseURL}/staff?project=POS&view=queue`);
+    // The Queue shows the longest waiting first, so a new Ticket is found by searching for it.
+    await page.goto(`${baseURL}/staff?project=POS&view=queue&q=${ticket.reference}`);
     const row = page.locator(`[data-ticket-row="${ticket.id}"]`);
     await row.getByText("Plan to approve").waitFor();
     assert.equal(await row.getByRole("button", { name: new RegExp(`^${copy("en", "queueAcknowledge")} ·`) }).count(), 0, "the row does not offer to begin either");

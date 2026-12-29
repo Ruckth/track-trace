@@ -7,8 +7,8 @@ export type ClosingDraft = { problem: string; changed: string; todo: string; pic
 /** `versionOnly`: nobody outside reads it, so only the version is asked. */
 export type CloseRequest = {
   ticketId: Id<"tickets">; reference: string; unanswered: number; left: number; hasCustomer: boolean; versionOnly?: boolean;
-  /** One sheet for several Tickets of one problem: its own draft, and who reads instead of one Ticket's reader. */
-  many?: { key: string; readers: string };
+  /** One sheet for several Tickets: where what was typed for them is kept, and who reads when the usual words do not fit. */
+  many?: { key: string; readers?: string };
 };
 type Answer = { closing?: Closing; fixedIn?: string };
 

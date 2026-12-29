@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { bangkokDay } from "../../shared/planned-day";
 import { customersFixture } from "./customers-fixture";
 
 beforeEach(() => {
@@ -43,7 +44,11 @@ test("a Request starts once an Owner has said OK and its own person yes, and onl
   await expect(f.start()).rejects.toThrow("PRICE_NOT_AGREED");
   await f.write();
   expect((await f.ticket()).okWaits).toBeDefined();
-  expect((await t.query(api.quotes.waiting, { token: owner })).map(row => row.id)).toEqual([id]);
+  // It stands in the Owner's Today, not yet started by anybody; a colleague sees it as any Ticket nobody has.
+  const groups = async (token: string) => (await t.query(api.tickets.needsToday, { token, projectId: f.projectId, day: bangkokDay(Date.now()) }))
+    .groups.map(group => [group.id, group.rows.map(row => row._id)]);
+  expect(await groups(owner)).toEqual([["price", [id]]]);
+  expect((await t.query(api.tickets.needsToday, { token: staff, projectId: f.projectId, day: bangkokDay(Date.now()), team: true })).groups.map(group => group.id)).toEqual(["nobody"]);
   // Staff cannot give the OK, by either way in; a customer cannot reach the price at all.
   await expect(f.ok(staff)).rejects.toThrow("OWNER_ONLY");
   await expect(f.write({ ok: true })).rejects.toThrow("OWNER_ONLY");
@@ -53,6 +58,8 @@ test("a Request starts once an Owner has said OK and its own person yes, and onl
 
   await f.ok();
   expect((await f.ticket()).okWaits).toBeUndefined();
+  // Nobody has it and the Owner takes no new ones, so with the OK given nothing is left for the Owner.
+  expect(await groups(owner)).toEqual([]);
   const ask = await f.askId();
   // Neither yes nor no is a colleague's to say: they read who decides.
   for (const yes of [true, false]) await expect(f.answer(som.token, yes)).rejects.toThrow("PRICE_OWN_PERSON");
@@ -65,6 +72,22 @@ test("a Request starts once an Owner has said OK and its own person yes, and onl
   expect((await f.ticket()).quote!.yes).toMatchObject({ by: nok.id });
   await f.start();
   expect((await f.ticket()).status).toBe("in_progress");
+});
+
+test("a waiting price stays in the Owner's Today when the customer writes about it", async () => {
+  const f = await setup();
+  const { t, owner, staff, staffId, nok, projectId, id } = f;
+  await t.mutation(api.ticket_routing.assign, { token: owner, ticketId: id, assignee: staffId, held: false, expectedVersion: (await f.ticket()).version });
+  await f.write();
+  await t.mutation(api.conversations.send, { token: nok.token, id, body: "How much will it be?", requestReply: false, requestId: "how-much", expectedVersion: (await f.ticket()).version });
+  const groups = async (token: string, team: boolean) => (await t.query(api.tickets.needsToday, { token, projectId, day: bangkokDay(Date.now()), team }))
+    .groups.map(group => [group.id, group.rows.map(row => row._id)]);
+  expect(await groups(owner, false)).toEqual([["price", [id]]]);
+  expect(await groups(owner, true)).toEqual([["price", [id]]]);
+  expect(await groups(staff, true)).toEqual([["wrote", [id]]]);
+  // With the OK given the customer is asked: nothing waits for the Owner, and the team has the last word.
+  await f.ok();
+  expect(await groups(owner, true)).toEqual([]);
 });
 
 test("a changed price needs both again, and the old question is taken back", async () => {
@@ -180,10 +203,10 @@ test("staff filter the list by kind, and nobody's unchosen Ticket drops out of p
   const f = await setup();
   const { t, staff, nok, projectId, id } = f;
   const unchosen = await f.create(nok.token, "Printer stops");
-  const list = async (kind: "problem" | "request") => (await t.query(api.tickets.pageTickets, { token: staff, projectId, lifecycle: "active", kind, paginationOpts })).page.map(row => row._id);
+  const list = async (kind: "problem" | "request") => (await t.query(api.tickets.pageStaffTickets, { token: staff, projectId, lifecycle: "active", rules: { kind: [kind] }, sort: "number", paginationOpts })).page.map(row => row._id);
   expect(await list("request")).toEqual([id]);
   expect(await list("problem")).toEqual([unchosen]);
-  await expect(t.query(api.tickets.pageTickets, { token: nok.token, projectId, lifecycle: "active", kind: "request", paginationOpts })).rejects.toThrow("INVALID_INPUT");
+  await expect(t.query(api.tickets.searchTickets, { token: nok.token, projectId, lifecycle: "active", search: "Sales", rules: { kind: ["request"] } })).rejects.toThrow("INVALID_INPUT");
 });
 
 test("Undo gives back the price question that was open, whatever step took it away", async () => {
@@ -343,4 +366,52 @@ test("a Request closed after a no is in no version's fixes, and its line is only
   const read = await t.query(api.closings.forTicket, { token: nok.token, ticketId: id });
   expect(read).toMatchObject({ declined: true, changed: "Too much for now" });
   expect(read).not.toHaveProperty("version");
+});
+
+test("an Undo of a price is refused once the Ticket went to another customer, so the old one's yes does not come back", async () => {
+  const f = await setup();
+  const { t, owner, staff, nok } = f;
+  await f.write({ ok: true }, owner);
+  await f.answer(nok.token, true);
+  vi.advanceTimersByTime(1_000);
+  const { eventId } = await f.write({ baht: 60_000 });
+  vi.advanceTimersByTime(1_000);
+  await f.setCustomer(f.id, { businessId: f.dental, personId: f.ploy.id });
+  vi.advanceTimersByTime(1_000);
+  await expect(t.mutation(api.quotes.undo, { token: staff, eventId: eventId!, expectedVersion: (await f.ticket()).version })).rejects.toThrow("PRICE_UNDO_UNAVAILABLE");
+  expect((await f.ticket()).quote?.yes).toBeUndefined();
+  await expect(f.start()).rejects.toThrow("PRICE_NOT_AGREED");
+});
+
+test("resolving several at once gives a Request the customer said no to neither the lines nor the version of the fix", async () => {
+  const f = await setup();
+  const { t, owner, staff, nok, projectId } = f;
+  const lines = { problem: "The list was missing", changed: "The list is there now" };
+  await t.mutation(api.versions.add, { token: staff, projectId, name: "26.11.01", day: bangkokDay(Date.now()) });
+  await f.write({ ok: true }, owner);
+  await f.answer(nok.token, false);
+  const other = await f.create(nok.token, "Printer stops");
+  const tickets = await Promise.all([f.id, other].map(async id => ({ id, version: (await f.ticket(id)).version })));
+  await t.mutation(api.tickets.changeMany, { token: staff, tickets, status: "done", closing: lines, fixedIn: "26.11.01" });
+  expect((await f.ticket()).status).toBe("done");
+  const read = async (ticketId: Id<"tickets">) => await t.query(api.closings.forTicket, { token: nok.token, ticketId });
+  expect((await read(f.id))?.changed).toBeUndefined();
+  expect(await read(other)).toMatchObject({ changed: lines.changed, version: "26.11.01" });
+  expect(await t.run(({ db }) => db.query("versionFixes").withIndex("by_ticket", q => q.eq("ticketId", f.id)).collect())).toEqual([]);
+});
+
+test("a version counts a resolved Ticket by what it is now, also after its kind was changed", async () => {
+  const f = await setup();
+  const { t, owner, staff, nok, projectId } = f;
+  await t.mutation(api.versions.add, { token: staff, projectId, name: "26.11.01", day: bangkokDay(Date.now()) });
+  const count = async () => (await t.query(api.versions.list, { token: staff, projectId })).versions[0]!.fixes ?? 0;
+  const setKind = async (kind: "problem" | "request") => await t.mutation(api.quotes.setKind, { token: owner, ...await f.version(), kind });
+  await f.write({ ok: true }, owner);
+  await f.answer(nok.token, false);
+  await t.mutation(api.tickets.updateTicketStatus, { token: staff, ...await f.version(), status: "done", fixedIn: "26.11.01" });
+  expect(await count()).toBe(0);
+  await setKind("problem");
+  expect(await count()).toBe(1);
+  await setKind("request");
+  expect(await count()).toBe(0);
 });

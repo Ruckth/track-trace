@@ -38,7 +38,9 @@ Undo, and filter the list by it. A Ticket from LINE starts without a kind.
   Otherwise it is refused, and says that the price has to be asked again.
 - Once both have said yes, the planned day is offered from the working days.
 
-Owners see **Price OK** above the list while a price waits, and get an alert. The
+An Owner finds the waiting ones in **Today**, under **Price waits for your OK**
+(longest first, whoever has the Ticket, also when the customer wrote after the price),
+and gets an alert. For everybody else such a Ticket stands where any Ticket would. The
 Owner who asks for a change sends one back to whoever wrote the price
 ([staff alerts](staff-push.md#prices-of-a-request)).
 

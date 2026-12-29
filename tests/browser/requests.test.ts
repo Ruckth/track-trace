@@ -58,13 +58,12 @@ async function flow(size: "computer" | "phone", language: Language, look: "light
     await convex.mutation(api.tickets.updateTicketStatus, { token: owner, id, status: "acknowledged", expectedVersion: (await read()).version });
     const { page } = staff;
     const button = (name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
-    await page.goto(`${baseURL}/staff?project=POS&view=queue`);
-    await button(staffWords.waitingList(1)).click();
-    const list = page.getByRole("dialog", { name: staffWords.waitingTitle });
-    await list.getByRole("button", { name: new RegExp(title) }).waitFor();
+    await page.goto(`${baseURL}/staff?project=POS&view=today`);
+    const waiting = page.locator('[data-today-group="price"]');
+    await waiting.getByRole("button", { name: new RegExp(title) }).first().waitFor();
     await expectAccessible(page, "prices waiting for the Owner");
     await shot(page, `request-${size}-${language}-waiting`);
-    await list.getByRole("button", { name: new RegExp(title) }).click();
+    await waiting.getByRole("button", { name: new RegExp(title) }).first().click();
     const panel = page.getByRole("region", { name: staffWords.request, exact: true });
     await panel.waitFor();
     // Work cannot start yet, and the button says why.

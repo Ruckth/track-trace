@@ -9,7 +9,7 @@ import { cleanPrice, PRICE_LIMITS, TICKET_KINDS, type Price } from "./request";
 import { CLOSING_RULE, cleanClosing } from "./ticket-closing";
 import { inputError } from "./ticket-errors";
 import { MAX_URGENCY_SCORE, MIN_URGENCY_SCORE } from "./ticket-state";
-import { changedText, commandText, foundText, overviewText, table, ticketsText } from "./ticket-text";
+import { changedText, commandText, foundText, overviewText, table, ticketsText, todayText } from "./ticket-text";
 
 type Field = {
   type: "string" | "strings" | "integer" | "boolean";
@@ -77,6 +77,14 @@ export const OPERATIONS: readonly Operation[] = [
   operation({
     name: "home", writes: false, summary: "Who is signed in, Project totals, and open Tickets assigned to you.", fields: {},
     run: async tickets => overviewText(await tickets.overview(), tickets.deployment),
+  }),
+  operation({
+    name: "today", writes: false, summary: "What needs you today, in groups, as in the app.",
+    fields: {
+      project: { type: "string", description: "Project key." },
+      team: { type: "boolean", description: "Everybody's, and open per person." },
+    },
+    run: async (tickets, input) => todayText(await tickets.today({ project: input.project as string | undefined, team: input.team === true })),
   }),
   operation({
     name: "find", writes: false, summary: "Filter or search Tickets, newest first. Filters combine; repeatable ones match any value. A search with one or two matches prints them in full.",

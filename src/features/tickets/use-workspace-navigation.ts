@@ -27,7 +27,7 @@ declare module "@tanstack/react-router" {
   }
 }
 
-const closedTicket = { ticket: undefined, section: undefined, ask: undefined, page: undefined, step: undefined, note: undefined };
+export const closedTicket = { ticket: undefined, section: undefined, ask: undefined, page: undefined, step: undefined, note: undefined };
 
 function workspaceSearch(role: "staff" | "customer", search: Record<string, unknown>): WorkspaceSearch {
   return role === "staff" ? staffWorkspaceSearch(search) : customerWorkspaceSearch(search);
@@ -143,6 +143,8 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
     section: ticket ? search.section ?? null : null,
     assignment: search.assignment, customer: search.customer, lane: search.lane, health: search.panel === "health",
     setHealth: (open: boolean) => update(search => ({ ...search, panel: open ? "health" : undefined }), { replace: !open }),
+    /** For a move only one side makes, which it writes itself so that the other side does not download it. */
+    change: update,
     setView: (next: WorkspaceView) => update(search => ({ ...search, ...closedTicket, view: next, lane: undefined })),
     setFilter: (next: string | undefined, clearQuery = false) => update(search => workspaceSearch(role, {
       ...search, ...closedTicket, archived: undefined, filter: next,
@@ -153,8 +155,6 @@ export function useWorkspaceNavigation(role: "staff" | "customer", defaultView: 
     resetFilters: () => update(search => resetWorkspaceFilters(search, defaultFilter)),
     // Assignment narrows the list while allowing staff to keep working on the open Ticket.
     setAssignment: (next: WorkspaceSearch["assignment"]) => update(search => ({ ...search, assignment: next })),
-    /** Another customer is another list, so an open Ticket closes. */
-    setCustomer: (next: string | undefined) => update(search => ({ ...search, ...closedTicket, customer: next, lane: undefined })),
     setLane: (next: NonNullable<WorkspaceSearch["lane"]>) => update(search => ({ ...search, lane: next }), { replace: true }),
     enterFocus: () => update(search => ({ ...search, view: "focus" }), { replace: true, focusOrigin: listView }),
     leaveFocus: () => update(search => ({ ...search, view: listView }), { replace: true }),
