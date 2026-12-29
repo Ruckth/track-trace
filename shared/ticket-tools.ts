@@ -36,9 +36,9 @@ const FEW = 2;
 const LOOKUP_CHARS = 2_000;
 
 const STATUSES = ["new", "acknowledged", "in_progress", "waiting_for_customer", "resolved"] as const;
-const TICKET: Field = { type: "string", required: true, positional: true, description: "Ticket reference, for example POS-0007." };
-const TICKETS: Field = { type: "strings", required: true, positional: true, description: "Ticket references, for example POS-0007 APP-0012." };
-const REQUEST_ID: Field = { type: "string", description: "Only when retrying a failed call: the id from its error." };
+const TICKET: Field = { type: "string", required: true, positional: true, description: "Like POS-0007." };
+const TICKETS: Field = { type: "strings", required: true, positional: true, description: "Like POS-0007 APP-0012." };
+const REQUEST_ID: Field = { type: "string", description: "To retry: the id from the error." };
 
 /** Checked before sending: JSON turns a number that did not parse into null, which would clear the score. */
 function urgencyScore(value: string) {
@@ -57,9 +57,9 @@ function priceLine(value: string): Price {
 
 /** The three lines the customer reads about a fix. \`get\` says which language their LINE group reads. */
 const CLOSING_FIELDS = {
-  problem: { type: "string", description: "With status resolved, one Ticket: what was wrong, in one short line the customer reads." },
-  changed: { type: "string", description: "With problem: what changed, in one line." },
-  todo: { type: "string", description: "What the customer has to do now." },
+  problem: { type: "string", description: "With resolved, one Ticket: what was wrong, one line the customer reads." },
+  changed: { type: "string", description: "With problem: what changed." },
+  todo: { type: "string", description: "What the customer must do." },
 } as const;
 
 function closingLines({ problem, changed, todo }: Input, status: Input[string]): Closing | undefined {
@@ -81,14 +81,14 @@ export const OPERATIONS: readonly Operation[] = [
   operation({
     name: "find", writes: false, summary: "Filter or search Tickets across Projects, newest first. Filters combine; repeatable ones match any value. One or two search matches print in full.",
     fields: {
-      text: { type: "string", positional: true, description: "Words to search for; best matches first." },
+      text: { type: "string", positional: true, description: "Search words." },
       status: { type: "strings", values: ["open", ...STATUSES], description: "open means every status except resolved." },
-      project: { type: "strings", description: "Project key, for example POS." },
+      project: { type: "strings", description: "Like POS." },
       assignee: { type: "string", description: "me, none, or a staff name." },
-      customer: { type: "string", description: "Whole name or id of a customer, or of one of its people. A name that is not clear lists the near ones." },
-      archived: { type: "boolean", description: "Archived Tickets instead of active ones." },
-      limit: { type: "integer", description: "Rows to return, 1-50; 20 by default." },
-      after: { type: "string", description: "The value a previous page printed as `more`." },
+      customer: { type: "string", description: "Whole name or id of a customer or person; an unclear one lists near ones." },
+      archived: { type: "boolean", description: "Archived ones instead." },
+      limit: { type: "integer", description: "1-50; default 20." },
+      after: { type: "string", description: "`more` from the last page." },
     },
     run: async (tickets, input) => {
       const found = await tickets.find(input as FindInput);
@@ -102,8 +102,8 @@ export const OPERATIONS: readonly Operation[] = [
     name: "get", writes: false, summary: "Full text, files, notes, pages and latest messages of up to 10 Tickets in one call.",
     fields: {
       tickets: TICKETS,
-      messages: { type: "integer", description: "Latest messages per Ticket, 0-30; 5 by default." },
-      history: { type: "integer", description: "Latest audit events per Ticket, 0-30; none by default." },
+      messages: { type: "integer", description: "Per Ticket, 0-30; default 5." },
+      history: { type: "integer", description: "Audit events, 0-30; default none." },
     },
     run: async (tickets, { tickets: refs, messages, history }) => ticketsText(await tickets.get(refs as string[], { messages, history } as { messages?: number; history?: number })),
   }),
@@ -112,11 +112,11 @@ export const OPERATIONS: readonly Operation[] = [
     fields: {
       title: { type: "string", required: true, description: "1-100 characters." },
       description: { type: "string", description: "Up to 10000 characters." },
-      project: { type: "string", description: "Project key; needed when several Projects exist." },
+      project: { type: "string", description: "Needed with several Projects." },
       customer: { type: "string", description: "Who it is for: whole name or id of a customer, or of one of its people. They can read the Ticket." },
       via: { type: "string", values: TOLD_VIA, description: "How the customer told us." },
       image: { type: "strings", local: true, description: "Local path or HTTPS URL; up to 10." },
-      "dry-run": { type: "boolean", description: "Validate and show the Ticket without creating it." },
+      "dry-run": { type: "boolean", description: "Validate only." },
       "request-id": REQUEST_ID,
     },
     run: async (tickets, { "dry-run": dryRun, "request-id": requestId, ...input }) => dryRun
