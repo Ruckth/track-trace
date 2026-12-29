@@ -3,6 +3,7 @@ import type { QueryCtx } from "../_generated/server";
 import { formatTicketNumber, parseTicketReference } from "../../shared/ticket-numbers";
 import { admittedLineProject, currentAssistantOptIn } from "./line";
 import { lineAiReleaseEnabled, matchesLineAiAuthorization, readLineAiConnection } from "./line_ai_settings";
+import { chatLink, chatMaySee } from "./line_news";
 
 type DbContext = Pick<QueryCtx, "db">;
 type Enrollment = Pick<Doc<"lineAiReplies">, "botId" | "chatId" | "projectId" | "joinedAt">
@@ -79,13 +80,15 @@ export async function currentReplyDestination(ctx: DbContext, row: Doc<"lineAiRe
   const author = await ctx.db.get(row.authorStaffId);
   if (author?.status !== "active") return null;
   if (row.ticketId) {
+    // A reply can wait for hours. By now the Ticket may be another customer's, or Restricted.
     const ticket = await ctx.db.get(row.ticketId);
-    if (!ticket || ticket.projectId !== enrollment.project._id || ticket.lifecycle !== "active"
+    if (!chatMaySee(enrollment.chat, await chatLink(ctx, row.ticketId), ticket)
       || (ticket.inboxVisibilityVersion ?? 0) !== row.ticketVisibilityVersion) return null;
   }
   return { to: enrollment.chat.lineChatId, tokenCipher: enrollment.bot.tokenCipher };
 }
 
+/** The open Ticket of this number, while the chat may still hear of it. A suggestion can be older than its last change of customer. */
 export async function linkedTicket(
   ctx: DbContext, chat: Doc<"lineChats">, project: Doc<"projects">, reference: string | null,
 ) {
@@ -93,10 +96,8 @@ export async function linkedTicket(
   if (!parsed || parsed.projectKey !== project.key) return null;
   const link = await ctx.db.query("lineAiTicketLinks").withIndex("by_chat_ticket",
     q => q.eq("chatId", chat._id).eq("joinedAt", chat.joinedAt).eq("ticketNumber", parsed.ticketNumber)).unique();
-  if (!link || link.projectId !== project._id) return null;
-  const ticket = await ctx.db.get(link.ticketId);
-  if (!ticket || ticket.projectId !== project._id || ticket.lifecycle !== "active" || ticket.status === "done") return null;
-  return ticket;
+  const ticket = link && await ctx.db.get(link.ticketId);
+  return chatMaySee(chat, link, ticket) && ticket.status !== "done" ? ticket : null;
 }
 
 /** Who a Ticket is for that staff make from this chat. Somebody chosen for it who is no longer there has to be chosen anew. */

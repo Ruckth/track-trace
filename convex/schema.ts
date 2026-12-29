@@ -255,7 +255,8 @@ export default defineSchema({
     newFrom: v.optional(v.number()),
     pilotEpoch: v.optional(v.string()), preferenceGeneration: v.optional(v.number()),
   }).index("by_member", ["memberId"]).index("by_ticket", ["ticketId"])
-    .index("by_member_read", ["memberId", "readAt"]),
+    .index("by_member_read", ["memberId", "readAt"])
+    .index("by_member_ticket", ["memberId", "ticketId", "readAt"]),
   // Personal staff keys. The audience decides what a key opens.
   t3DoctorKeys: defineTable(v.union(
     v.object({ ...staffKeyFields, audience: v.literal(T3_DOCTOR_AUDIENCE), hostId: v.string(), releaseId: v.string(), combinationId: v.string() }),
@@ -346,6 +347,8 @@ export default defineSchema({
     ownerCustomerId: v.optional(v.id("customers")),
     // People who wrote on it, so they hear what comes next. Absent: at most its own person did.
     writers: v.optional(v.array(v.id("customers"))),
+    // Who sent it, once its own person is or was somebody else. Its first words are theirs.
+    senderId: v.optional(v.id("customers")),
     origin: actorRole,
     createdVia: v.optional(ticketCreatedVia),
     // How they told us, when a colleague wrote it down for them.
@@ -423,6 +426,8 @@ export default defineSchema({
     displayName: v.string(),
     // The customer this person belongs to. Absent only until the backfill reached them.
     businessId: v.optional(v.id("businesses")),
+    // While their Tickets follow them to another customer: when that last came further.
+    movingSince: v.optional(v.number()),
     status: principalStatus,
     generation: v.number(),
     validAfter: v.number(),
@@ -438,7 +443,7 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_user", ["userId"])
     .index("by_username", ["username"])
-    .index("by_business", ["businessId"]),
+    .index("by_business", ["businessId", "status"]),
   pilotRelease: defineTable({
     ticketDisposalDeadline: v.optional(v.number()),
     retention: v.optional(v.object({

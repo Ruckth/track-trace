@@ -7,6 +7,7 @@ import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { useUndoableChange } from "@/features/tickets/last-change-line";
 import type { Ticket } from "@/lib/types";
+import { errorCode } from "../../../shared/errors";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { useCustomerActions, useCustomers, useWhoTicketIsFor } from "./adapters/customers";
 import { CustomerPicker } from "./customer-picker";
@@ -27,6 +28,7 @@ export function TicketCustomerDialog({ ticket, onClose, onShowCustomer }: {
   const { ask, prompt } = useConfirm();
   const { busy, error, run, clear } = useCustomerTask();
   const [mine, setMine] = useState<Picked | null>();
+  const [typing, setTyping] = useState(false);
   const name = ticket.customer?.name ?? "";
   const now: Picked | null = who?.businessId ? {
     businessId: who.businessId, name,
@@ -40,6 +42,14 @@ export function TicketCustomerDialog({ ticket, onClose, onShowCustomer }: {
     : !who?.restricted ? copy.allRead(picked.name) : picked.person ? copy.oneReads(picked.person.name) : copy.noneRead;
   const reference = formatTicketNumber(ticket.ticketNumber, ticket.projectKey);
 
+  /** Something was said since, so giving it back asks first, as any other change does. */
+  function refusedUndo(cause: unknown) {
+    if (errorCode(cause) !== "CUSTOMER_UNDO_UNAVAILABLE_SAID") return undefined;
+    // Only while the Ticket is still on the screen.
+    const opener = () => document.querySelector<HTMLElement>(`[data-customer-of="${ticket._id}"]`);
+    return { text: copy.undoSaid(name), ...(opener() ? { action: { label: copy.changeCustomer, onClick: () => opener()?.click() } } : {}) };
+  }
+
   async function save(event: FormEvent) {
     event.preventDefault();
     // Its first customer opens it to people as well, and the line above the buttons says to whom.
@@ -50,19 +60,19 @@ export function TicketCustomerDialog({ ticket, onClose, onShowCustomer }: {
     if (await run(() => change("customer", async () => {
       const done = await choose({ id: ticket._id, customer: picked && customerArg(picked), expectedVersion: ticket.version });
       return done.eventId ? { eventId: done.eventId, version: done.version } : null;
-    }, ({ eventId, version }) => undoChoice({ eventId, expectedVersion: version })))) onClose();
+    }, ({ eventId, version }) => undoChoice({ eventId, expectedVersion: version }), refusedUndo))) onClose();
   }
 
   return <Dialog open onOpenChange={() => { if (!busy) onClose(); }} size="sm" title={copy.customer} description={reference}>
     {!who || !customers ? <Loading rows={2} /> : <form className="grid gap-3" onSubmit={event => void save(event)}>
-      <CustomerPicker projectId={ticket.projectId} customers={customers} value={picked} label={copy.customer} withPerson disabled={busy} autoFocus
+      <CustomerPicker projectId={ticket.projectId} customers={customers} value={picked} label={copy.customer} withPerson disabled={busy} autoFocus onTyping={setTyping}
         onChange={next => { clear(); setMine(next); }} />
-      <p role="status" className="text-xs text-muted-foreground">{reads}</p>
+      <p role="status" className="text-xs text-muted-foreground">{!typing && reads}</p>
       {error && <Notice>{error}</Notice>}
       <DialogFooter>
         {now?.businessId && onShowCustomer && <Button type="button" variant="text" className="me-auto" disabled={busy} onClick={() => { onClose(); onShowCustomer(now.businessId!); }}>{copy.showCustomer}</Button>}
         {(picked || alone && mine === undefined) && <Button type="button" variant="outline" disabled={busy} onClick={() => { clear(); setMine(null); }}>{copy.noCustomer}</Button>}
-        <Button busy={busy} disabled={same}>{copy.save}</Button>
+        <Button busy={busy} disabled={same && !typing}>{copy.save}</Button>
       </DialogFooter>
     </form>}
     {prompt}

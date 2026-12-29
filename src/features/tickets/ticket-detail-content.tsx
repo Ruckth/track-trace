@@ -222,7 +222,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
     <CalendarDays aria-hidden />{day === undefined ? staffCopy.setDay : (passed ? staffCopy.wasDue : staffCopy.readyOn)(shortDay(day, language))}
   </Button>;
   const customerName = ticket.customer ? [ticket.customer.name, ticket.customer.person].filter(Boolean).join(" · ") : customers.noCustomer;
-  const customerControl = <Button type="button" size="sm" variant="ghost" wrap className={cn("min-w-0 px-1.5", !ticket.customer && "text-muted-foreground")} hint={customers.changeCustomer}
+  const customerControl = <Button type="button" data-customer-of={ticket._id} size="sm" variant="ghost" wrap className={cn("min-w-0 px-1.5", !ticket.customer && "text-muted-foreground")} hint={customers.changeCustomer}
     aria-label={`${customers.customer} · ${customerName}`} aria-haspopup="dialog" onClick={() => setChoosing(true)}>
     <Users aria-hidden className="text-muted-foreground" /><span className="min-w-0 [overflow-wrap:anywhere]">{customerName}</span>
   </Button>;

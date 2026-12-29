@@ -171,8 +171,9 @@ urgency order and Today.
 The customer decides who may read the Ticket ([the rule](identity.md)), so a name is
 never guessed. It is the whole name of a customer of that Project or of one of its
 people, in capitals or not, or an id. Anything else changes nothing and answers
-`CUSTOMER_NOT_FOUND` with the near names and their ids, or `CUSTOMER_UNCLEAR` when
-several people have that name. New customers are added in the app.
+`CUSTOMER_NOT_FOUND` with the near names and their ids, or `CUSTOMER_UNCLEAR` with all of
+them when more than one customer or person has that name, such as a customer called like
+somebody of another one. New customers are added in the app.
 
 - With a customer's name, the Ticket is for all its people. When only one person
   signs in for it in that Project, it is for that person, like in the app. With a
@@ -188,6 +189,7 @@ several people have that name. New customers are added in the app.
   In `--format json` a Ticket has `customer` and `customerPerson`, null when there is none.
 - `create --dry-run` looks the name up and writes nothing.
 - A Ticket key names only the customers of its Project.
+
 ## Team notes
 
 ```bash

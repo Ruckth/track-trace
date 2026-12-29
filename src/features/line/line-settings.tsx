@@ -106,7 +106,7 @@ function ChatSettings({ chat, bot, close }: { chat: LineChat; bot: LineBot; clos
   return <Dialog open onOpenChange={close} title={copy.editChat} description={chatName(chat)}>
     <form onSubmit={submit} className="grid gap-3">
       <Field label={copy.displayName}><Input name="name" defaultValue={chat.displayNameOverride} maxLength={120} placeholder={chat.name ?? shownName({ kind: chat.kind })} /></Field>
-      <ChatCustomer projectId={bot.projectId} value={customer.picked} onChange={customer.pick} label={copy.customer} disabled={busy} />
+      <ChatCustomer projectId={bot.projectId} value={customer.picked} moved={customer.moved} onChange={customer.pick} label={copy.customer} disabled={busy} />
       {bot.talks && <NewsChoice kind={chat.kind} owned={!!customer.picked} checked={news} onChange={setNews} />}
       <LinePeople chatId={chat._id} />
       <DialogFooter onCancel={close} busy={busy}><Button type="submit" busy={busy}>{copy.save}</Button></DialogFooter>

@@ -49,7 +49,7 @@ export function TicketHistory({ id, staff, agreed, origin, sentBy, createdAt }: 
 
   const offersTeam = firstOfEach(events.map(entry => entry.event));
 
-  const customerWords: Partial<Record<string, string>> = staff ? {} : { created: origin === "customer" ? sentBy ? colleagues.sentBy(sentBy) : copy.sentByYou : copy.openedByTeam, edited: copy.textChanged, planned_undone: "" };
+  const customerWords: Partial<Record<string, string>> = staff ? {} : { created: origin === "customer" ? sentBy !== undefined ? colleagues.sentBy(sentBy) : copy.sentByYou : copy.openedByTeam, edited: copy.textChanged, planned_undone: "" };
 
   return <div className="space-y-2">
     {/* Until the older events are loaded, nothing below says when the Ticket was made. */}

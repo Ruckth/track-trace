@@ -61,9 +61,9 @@ const answersExcerpt = (questions: AskQuestion[], answers: AskAnswer[]) => ticke
   return text ? [text] : [];
 }).join(" · ") || STORED_ANSWER_WORDS.none);
 
-/** In LINE the account is the chat's, not the writer's, so there it is nobody in particular. */
+/** In LINE the account is the chat's, not the writer's. */
 async function writtenBy(ctx: Ctx, row: { customerId?: Id<"customers"> }, sessionId: Id<"sessionAdmissions">) {
-  return row.customerId && (await ctx.db.get(sessionId))?.method !== "line" ? { from: row.customerId } : {};
+  return !row.customerId ? {} : (await ctx.db.get(sessionId))?.method === "line" ? { from: row.customerId, inLine: true as const } : { from: row.customerId };
 }
 
 /** The newest message or answer that still counts. */

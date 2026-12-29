@@ -142,7 +142,7 @@ function NewChat({ chat, bot, assistant, decide, nextFocus }: {
           : <Button type="button" variant="ghost" className="text-muted-foreground" disabled={busy} onClick={() => setRemoving(true)}>{copy.remove}</Button>}
       </div>
       <p className="text-xs text-muted-foreground">{bot.talks && news ? copy.nothingSentNow : copy.nothingSent(chat.kind)}</p>
-      <ChatCustomer projectId={bot.projectId} value={customer.picked} onChange={customer.pick} label={copy.customerOptional} disabled={busy} />
+      <ChatCustomer projectId={bot.projectId} value={customer.picked} moved={customer.moved} onChange={customer.pick} label={copy.customerOptional} disabled={busy} />
       {bot.talks && <NewsChoice kind={chat.kind} owned={!!customer.picked} checked={news} disabled={busy} onChange={setNews} />}
     </form>}
     {removing && <RemoveChat chat={chat} close={() => setRemoving(false)} finalFocus={nextFocus} />}

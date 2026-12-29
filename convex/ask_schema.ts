@@ -13,8 +13,10 @@ export const latestReplyValidator = v.object({
   photos: v.optional(v.number()),
   // The excerpt sums up answers, so built-in words like "Yes" can follow the reader's language.
   fromAnswers: v.optional(v.literal(true)),
-  // Which of the customer's people wrote it in the app. Never sent as it is: their colleagues read a name.
+  // Which of the customer's people wrote it. Never sent as it is: their colleagues read a name.
   from: v.optional(v.id("customers")),
+  // Written in LINE, where the account is the chat's: its writer can be somebody else, so it names nobody.
+  inLine: v.optional(v.literal(true)),
 });
 
 const exampleValidator = v.union(
@@ -41,6 +43,8 @@ export const openAskValidator = v.object({
   id: v.id("customerAsks"), kind: askKind, title: v.string(), questionCount: v.number(),
   neededBy: v.optional(v.number()), sentAt: v.number(), remindedAt: v.optional(v.number()),
   example: v.optional(v.object({ kind: v.union(v.literal("text"), v.literal("code")), text: v.string() })),
+  // It names an amount, so only the Ticket's own person answers it.
+  amount: v.optional(v.literal(true)),
 });
 
 export const customerCheckValidator = v.union(v.literal("asked"), v.literal("confirmed"));

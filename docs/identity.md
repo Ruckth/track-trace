@@ -84,13 +84,25 @@ read every Ticket. For everybody else one rule decides, in `convex/authz.ts`
   belongs to the Ticket's customer when it is set. If they are moved later, the Ticket
   stays with the customer they left, and they stop reading it, Restricted or not.
 - **What colleagues may do.** Reply, answer questions, say "fixed" or "not yet", change
-  the text, archive, and bring back what any of them archived. **Accepting a price stays
-  with the Ticket's own person**; with none, staff choose one first.
+  the text, archive, and bring back what any of them archived. When two of them answer the
+  same questions at once, the second reads the first answer before theirs takes its place
+  (`ASK_ANSWERED`).
+- **Money stays with the Ticket's own person** (`priceRule` in `convex/domain/ask_price.ts`,
+  `PRICE_OWN_PERSON`). Any answer to a question that names an amount in its title, its words
+  or a choice, whoever sent it, also from a step. On a page with a price, the yes to `start`,
+  and any answer when the page has no `start`, because nobody can tell which one agrees. With
+  no own person, or one who can no longer open the Ticket, staff choose one first.
 - **Alerts** go to its own person and to everybody of the customer who wrote on it
   (`tickets.writers`). With no own person, to all people of the customer in that Project.
 - **Names.** People of one customer see each other's names on messages, answers and Tickets.
-  Nobody outside the team learns the name of another customer, or that a Ticket had one:
-  the history leaves those changes out for them.
+  Of anybody else they learn only that it was somebody else: a person who has moved away, one
+  of the customer the Ticket had before, or whoever wrote in a LINE group. The server sends an
+  empty name for them (`NOBODY_NAMED`) and the screens show "Someone else", never "You". Nobody
+  outside the team learns the name of another customer, or that a Ticket had one: the history
+  leaves those changes out for them. `tickets.senderId` keeps who sent the first words.
+- **Undo of a customer change** gives the Ticket back without asking, so only while nobody wrote,
+  answered, added or changed anything on it since (`saidSince`). After that it is refused
+  (`CUSTOMER_UNDO_UNAVAILABLE_SAID`) and staff change the customer as usual, which asks first.
 - **A LINE chat** belongs to a customer too, and counts as one of its people when staff
   choose one. It hears about Tickets that are linked to it, belong to its customer and
   are not Restricted. See [LINE bots](line-bots.md).
@@ -104,17 +116,67 @@ read every Ticket. For everybody else one rule decides, in `convex/authz.ts`
 `customerActor` is the only way to build a customer for these checks; the type refuses
 one without its `businessId`.
 
-**Rows from before.** After the deploy, run
-`businesses:backfill '{}'` once with the deployment's operator (locally:
-`pnpm convex:local run businesses:backfill '{}'`). It makes one customer for each person,
-named after them, and sets it on their Tickets, LINE chats and reports. It goes on by
-itself in small steps and can be run again. The person gets their customer in the same
-transaction that finds nothing of theirs left, so nothing opens or closes on the way.
+### Every place that asks
 
-**Moving people.** The Owner moves a person on the customer's page. What they sent stays
-with the customer they leave, unless the Owner says that it goes along. Use that after
-the backfill to bring several people of one customer together. An invitation link never
-moves anybody: used by a person who has another customer, it fails.
+Whoever adds a place where a customer reads or hears something of a Ticket asks `readableTicket`
+(or `chatMaySee` for a LINE chat) there, at the moment it is shown or sent, and adds a row here.
+
+| Place | What it does |
+| --- | --- |
+| The rule, `convex/authz.ts` | Same customer reads; Restricted, only its own person. While either side has no customer yet, only the person reads |
+| Lists | Read by customer. A colleague's Restricted Ticket is left out, so a page can be short and the app loads on |
+| Search | Filters by customer on the index, and asks the rule before a match counts |
+| One Ticket, the marks on its pictures, its steps and history | Ask the rule, and that the Project is active and the person is a member. Customers do not see changes of customer in the history |
+| Files | Ask the rule for the person signed in. The media Worker remembers a yes for one minute |
+| Pages | Ask the rule when opened and again for each request of the address, with the person as they are then. Sharing with the customer needs a customer |
+| A page opened from Guides (`pageFor` in `convex/guides.ts`) | A page of a Ticket asks the rule and opens through the same address as above. A page that anyone with the link may open is shown to everybody of the Project (`openSharedPage`), and its address ends when it is no longer shared that way. Nothing of a Restricted, archived or priced one, also not for its own person |
+| Questions | Anybody of the customer reads and answers. Money: only the own person, see above |
+| Chat | Asks the rule to read and to send |
+| Alerts in the app | Go to the own person and to those who wrote, if they may still read; with no own person, to all active people of the customer in that Project. Asked again when the alerts are listed and opened |
+| The customer's archive | By customer, and only what the customer's side archived |
+| Monthly report | One for each customer, Project and month. A line whose Ticket is Restricted, archived or another customer's now is hidden; the numbers stay |
+| LINE: news, answers to "status", files, closing by a tap | Only Tickets that are linked to that chat, active, not Restricted, and of the chat's customer (`chatMaySee`). Asked when the message goes out and at each tap |
+| LINE: suggestions for staff, and replies that wait or are tried again | Ask `chatMaySee` when staff approve and when the reply is sent, not only when it was written (`linkedTicket`, `currentReplyDestination`) |
+| LINE: what the bot does by itself | Needs the chat's person to be active, of the chat's customer and in the Project |
+| LINE: pictures anyone with the address can open | Closed by a change of customer, unless the Ticket is then of that group's customer |
+| Creating a Ticket | A customer cannot say who it is for (`STAFF_ONLY`). A person of another customer is refused |
+| Command line, SDK, MCP and Ticket keys | Staff only. A key finds only the customers of its own Project. A name of more than one customer, their own or a person's, is unclear |
+| [Team notes](ticket-cli.md#team-notes) | Staff only, also for a colleague: no customer function can reach them, and every answer is the same with and without one. They hang on the Ticket and stay with it when it or its person goes to another customer. A note is nothing that was said, so it ends no Undo and keeps no Ticket back |
+| [News in the app](news-and-versions.md) | Has nothing of a Ticket in it. `newsIsFor` decides who it is for. What a version fixed is a staff list; a customer reads a version only on their own Ticket or monthly report |
+| Notifications on staff phones | Staff only. A Restricted Ticket shows its reference and nothing else |
+
+### Rows from before
+
+Run `businesses:backfill '{}'` once with the deployment's operator (locally:
+`pnpm convex:local run businesses:backfill '{}'`), **straight after the server is updated and
+before the app goes out**. Until it has run, the Customers window is empty, and with it the
+place where the Owner disables somebody or turns them on again. Everything customers do works
+the same before, during and after it.
+
+It makes one customer for each person, named after them, and sets it on their Tickets, LINE
+chats and reports. It goes on by itself in small steps and can be run again. The person gets
+their customer in the same transaction that finds nothing of theirs left, so nothing opens or
+closes on the way.
+
+### Moving people
+
+The Owner moves a person on the customer's page. Use that after the backfill to bring several
+people of one customer together. What they sent stays with the customer they leave, unless the
+Owner says that it goes along. The window says before that what stays all the same:
+
+- **Tickets on which somebody else of the old customer wrote, answered or changed something**
+  (`othersSaid`), with their number. Those words were not for the new customer. Staff can still
+  give one Ticket to it by hand.
+- **Monthly reports that were sent.** They were written about the old customer. When its only
+  person is moved, nobody on the customer's side opens them any more, and staff still do.
+- **The LINE chat**, when their Tickets stay. It then has nobody who acts for it until staff
+  choose somebody in the LINE settings, which say so.
+
+Bringing Tickets along goes in small steps. Until it is done, a second move of the same person
+is refused (`CUSTOMER_MOVE_RUNNING`), so that no Tickets end up with two customers. One that made
+no progress for ten minutes no longer counts.
+
+An invitation link never moves anybody: used by a person who has another customer, it fails.
 
 ## Interface for peers (assignment, inbox, routing, T3 doctor)
 

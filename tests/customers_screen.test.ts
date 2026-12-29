@@ -3,9 +3,11 @@ import test from "node:test";
 import type { Id } from "@convex/_generated/dataModel";
 import type { CustomerRow } from "../src/features/customers/adapters/customers";
 import { nearNames } from "../shared/customers";
-import { findCustomers, personFor } from "../src/features/customers/customer-picker";
+import { findCustomers, onlyCalled, personFor } from "../src/features/customers/customer-picker";
 import { customersCopy } from "../src/features/customers/customers-copy";
-import { aboutOf, changeAbout, customerArg, onAbout, withAbout } from "../src/features/customers/ticket-about";
+import { aboutOf, changeAbout, customerArg, forgetAbout, onAbout, withAbout } from "../src/features/customers/ticket-about";
+import type { LineChat } from "../src/features/line/adapters/convex";
+import { chatCustomer } from "../src/features/line/line-task";
 
 const person = (name: string) => ({ personId: name as Id<"customers">, name });
 const customer = (name: string, ...people: string[]): CustomerRow => ({ businessId: name as Id<"businesses">, name, open: 0, people: people.map(person) });
@@ -28,6 +30,33 @@ test("the only person of a customer stands for it, and so does the one whose nam
   // Two of them have the letter, so staff choose.
   assert.equal(personFor(clinic, "o"), undefined);
   assert.equal(personFor(cafe, "café"), undefined);
+});
+
+test("a whole name chooses by itself only while it is the only customer and the only person of that name", () => {
+  assert.equal(onlyCalled(all, "  baan  suan CLINIC "), clinic);
+  assert.equal(onlyCalled(all, "ploy"), dental);
+  for (const part of ["", "Baan Suan", "Baan Suan Clinic 2", "o"]) assert.equal(onlyCalled(all, part), undefined);
+  // A customer called like a person of another one, two people of that name, and two of them at one customer.
+  const nok = customer("Nok"), other = customer("Tooth Lab", "Nok"), twins = customer("Two Lab", "Fern", "Fern");
+  assert.equal(onlyCalled([...all, nok], "Nok"), undefined);
+  assert.equal(onlyCalled([...all, other], "Nok"), undefined);
+  assert.equal(onlyCalled([...all, twins], "Fern"), undefined);
+  // Called like its own person it is that customer.
+  const alone = customer("cafe", "cafe");
+  assert.equal(onlyCalled([...all, alone], "Cafe"), alone);
+});
+
+test("the Owner's search finds people by the name they sign in with, too", () => {
+  const front = { ...cafe, people: [{ ...person("Front desk"), username: "nine01" }, { ...person("May"), username: "may", disabled: true as const }] };
+  assert.deepEqual(findCustomers([clinic, front], "nine0"), [front]);
+  assert.deepEqual(findCustomers([clinic, front], "may"), [front]);
+});
+
+test("a chat is saved without a person who is with another customer now", () => {
+  const chat = { businessId: clinic.businessId, ownerCustomerId: clinic.people[0].personId } as LineChat;
+  assert.deepEqual(chatCustomer(chat), { customer: { businessId: clinic.businessId, personId: "Nok" } });
+  assert.deepEqual(chatCustomer({ ...chat, personMoved: true }), { customer: { businessId: clinic.businessId } });
+  assert.deepEqual(chatCustomer({ ...chat, businessId: undefined }), { ownerCustomerId: "Nok" });
 });
 
 test("who a new Ticket is for goes with its draft and with nothing else", () => {
@@ -54,6 +83,17 @@ test("who a new Ticket is for goes with its draft and with nothing else", () => 
   assert.equal(told, 2);
   assert.deepEqual(aboutOf(other), { customer: null });
   assert.deepEqual(customerArg({ businessId: dental.businessId, name: dental.name }), { businessId: dental.businessId });
+});
+
+test("a customer chosen for a draft that was closed empty is not chosen for the next one", () => {
+  const draft = {}, other = {};
+  let told = 0;
+  changeAbout(draft, { customer: { name: "Café Nine" }, toldVia: "phone" });
+  changeAbout(other, { customer: { name: "Rim Nam Dental" } });
+  const stop = onAbout(() => { told += 1; });
+  forgetAbout(draft); forgetAbout(draft);
+  stop();
+  assert.deepEqual([aboutOf(draft), aboutOf(other).customer?.name, told], [{ customer: null }, "Rim Nam Dental", 1]);
 });
 
 test("both languages say the same things about customers, and neither calls one a shop", () => {

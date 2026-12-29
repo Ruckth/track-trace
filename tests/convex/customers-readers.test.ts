@@ -1,94 +1,14 @@
 /** Every way a customer's people reach a Ticket, asked again after each change of who may read it. */
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { formatTicketNumber } from "../../shared/ticket-numbers";
-import { templateFormData } from "../../shared/ticket-pages";
-import { customersFixture } from "./customers-fixture";
+import { planWithPrice, readersFixture, setupReaders } from "./customers-readers-fixture";
 import { fixtures } from "./identity-harness";
-import { MEDIA_ENV } from "./media-fixture";
-import { askPageView, installPageWorker } from "./page-worker-fixture";
+import { askPageView } from "./page-worker-fixture";
 
-beforeEach(() => {
-  vi.useFakeTimers();
-  vi.setSystemTime(Date.UTC(2026, 10, 20, 3));
-  for (const [name, value] of Object.entries({ ...MEDIA_ENV, MEDIA_CLEANUP_ENABLED: "false", LOCAL_FIXTURES_ENABLED: "true", CONVEX_CLOUD_URL: "http://127.0.0.1:3212",
-    CONVEX_SITE_URL: "http://127.0.0.1:3213", TICKET_APP_ORIGINS: "http://127.0.0.1:5173" })) vi.stubEnv(name, value);
-  installPageWorker();
-});
-afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+setupReaders();
 
 const paginationOpts = { numItems: 30, cursor: null };
-/** A plan with a price that asks to go ahead. */
-const PLAN = JSON.stringify({ template: "plan", version: 1, title: "Card reader", summary: "What the reader costs", date: "2026-11-20", parts: [
-  { type: "flow", heading: "How it goes", lanes: ["Desk"], nodes: [{ id: "a", lane: 0, icon: "calendar", label: "Order", note: "We order it" }, { id: "b", lane: 0, icon: "circle-check", label: "Fit", note: "We fit it" }],
-    routes: [{ label: "As planned", path: ["a", "b"] }] },
-  { type: "decisions", heading: "Choose", questions: [{ id: "start", prompt: "Start the work?", options: [{ id: "yes", label: "Yes" }, { id: "no", label: "Not yet" }] }] },
-  { type: "money", heading: "Price", items: [{ id: "reader", icon: "credit-card", label: "Reader", price: 8000, fixed: true }], pay: [{ share: 100, label: "When done" }] },
-] });
-
-async function readersFixture() {
-  const f = await customersFixture(), { t, owner, projectId } = f;
-  let sequence = 0;
-  const tick = () => vi.advanceTimersByTime(1_000);
-  const publish = async (id: Id<"tickets">) => {
-    const row = await f.ticket(id);
-    const response = await t.raw.withIdentity({ subject: owner }).fetch(`/v1/tickets/${formatTicketNumber(row.ticketNumber, row.projectKey)}/pages`, { method: "POST",
-      body: templateFormData(PLAN, []), headers: { Authorization: `Bearer ${owner}`, "Idempotency-Key": `page-${++sequence}` } });
-    const { pageId, problems } = await response.json() as { pageId: Id<"ticketPages">; problems?: string[] };
-    expect(problems).toBeUndefined();
-    await t.mutation(api.pages.sharePage, { token: owner, id, pageId, audience: "customer", requestId: `share-${++sequence}` });
-    return pageId;
-  };
-  const yesNo = async (id: Id<"tickets">, prompt = "Did it print today?") => { tick(); return (await t.mutation(api.asks.sendYesNo, { token: owner, ticketId: id, prompt, requestId: `ask-${++sequence}` })).id; };
-  const say = async (token: string, id: Id<"tickets">, body: string) => { tick(); return await t.mutation(api.conversations.send, { token, id, body, requestId: `say-${++sequence}`, requestReply: token === owner ? false : undefined }); };
-  const answer = async (token: string, id: Id<"customerAsks">, answers: { questionId: string; choices: string[] }[]) => {
-    tick();
-    return await t.mutation(api.asks.answer, { token, id, answers, requestId: `answer-${++sequence}` });
-  };
-  const thread = async (token: string, id: Id<"tickets">) => (await t.query(api.conversations.page, { token, id, paginationOpts })).page;
-  const alerts = async (token: string, id?: Id<"tickets">) => (await t.query(api.inbox.page, { token, projectId, paginationOpts })).page
-    .filter(item => !id || item.ticketId === id).map(item => item.kind).reverse();
-  const list = async (token: string, extra: object = {}) => (await t.query(api.tickets.pageTickets, { token, projectId, lifecycle: "active", paginationOpts, ...extra })).page;
-  const session = (id: Id<"customers">) => t.run(async ({ db }) => (await db.query("sessionAdmissions").filter(q => q.eq(q.field("customerId"), id)).first())!._id);
-
-  /** One Ticket with a file, a page, a question, a message and an alert, and every way to reach it. */
-  const full = async (create: () => Promise<Id<"tickets">>) => {
-    const id = await create();
-    await t.run(({ db }) => db.patch(id, { media: [{ key: "tickets/photo", name: "photo.png", size: 3, type: "image/png" }] }));
-    const pageId = await publish(id), askId = await yesNo(id);
-    await say(owner, id, "We are looking");
-    /** What each of them gets, as "all", "nothing" or the list of what was given. */
-    const reach = async (who: { token: string; id: Id<"customers"> }) => {
-      const { token } = who, row = await f.ticket(id), reference = formatTicketNumber(row.ticketNumber, row.projectKey);
-      /** Nothing to read, or refused as something that is not there. Any other failure is a mistake of this test. */
-      const given = async (read: Promise<unknown>) => {
-        try { const value = await read; return Array.isArray(value) ? value.length > 0 : value !== null && value !== false; }
-        catch (error) { if (/UNAVAILABLE|PROJECT_NOT_FOUND/.test(String(error))) return false; throw error; }
-      };
-      const listed = async (args: object) => (await list(token, args)).filter(item => item._id === id);
-      const opened = await t.mutation(api.pages.openPage, { token, id, pageId });
-      const found: Record<string, boolean> = {
-        list: await given(listed({})), group: await given(listed({ customerGroup: row.customerQueueGroup })),
-        search: await given(t.query(api.tickets.searchTickets, { token, projectId, lifecycle: "active", search: reference }).then(result => result.matches)),
-        words: await given(t.query(api.tickets.searchTickets, { token, projectId, lifecycle: "active", search: row.title }).then(result => result.matches.filter(item => item._id === id))),
-        ticket: await f.reads(token, id), history: await given(t.query(api.tickets.listTicketActivity, { token, id })),
-        workspace: await given(t.query(api.tickets.getWorkspaceTicket, { token, projectId, ticket: id })),
-        file: await t.query(internal.media_views.mayRead, { session: await session(who.id), ticket: id }),
-        pages: await given(t.query(api.pages.listTicketPages, { token, id })), page: opened !== null,
-        questions: await given(t.query(api.asks.forTicket, { token, ticketId: id })), question: await given(t.query(api.asks.get, { token, id: askId })),
-        chat: await given(thread(token, id)),
-      };
-      const got = Object.entries(found).filter(([, yes]) => yes).map(([name]) => name);
-      return { reach: got.length === Object.keys(found).length ? "all" : got.length ? got : "nothing", url: opened?.url };
-    };
-    const sees = async (who: { token: string; id: Id<"customers"> }) => (await reach(who)).reach;
-    /** The page Worker's question about an address somebody was given before. */
-    const stillOpens = async (url: string) => (await askPageView(t, url)).status === 200;
-    return { id, pageId, askId, sees, address: async (who: { token: string; id: Id<"customers"> }) => (await reach(who)).url!, stillOpens };
-  };
-  return { ...f, tick, publish, yesNo, say, answer, thread, alerts, list, full };
-}
 
 test("a colleague reaches everything of a Ticket, another customer nothing, and Restricted closes it for all but its person", async () => {
   const f = await readersFixture(), { nok, som, ploy } = f;
@@ -165,6 +85,33 @@ test("a Ticket of a customer without a person is open to all its people in the P
   const before = await t.run(async ({ db }) => (await db.query("customerInbox").collect()).length);
   await f.say(f.owner, one.id, "Only for us");
   expect(await t.run(async ({ db }) => (await db.query("customerInbox").collect()).length)).toBe(before);
+});
+
+test("a page opened from Guides follows the same rule, also at an address that was given before", async () => {
+  const f = await readersFixture(), { t, staff, owner, projectId, nok, som, ploy, dental } = f, id = await f.create(nok.token);
+  // A page with a price is never an answer, so this one has none.
+  const { parts, ...plan } = JSON.parse(planWithPrice()) as { parts: { type: string }[] };
+  const pageId = await f.publish(id, JSON.stringify({ ...plan, parts: parts.filter(part => part.type !== "money") }));
+  const { id: answerId } = await t.mutation(api.line_ready.save, { token: staff, projectId, en: { question: "How is it fitted?", answer: "As the page shows.", steps: [] }, pageId });
+  await t.mutation(api.line_ready.setInApp, { token: staff, id: answerId, inApp: true });
+  /** The words of the answer, its page, and whether an address for that page is given out. */
+  const guide = async (who: { token: string }) => {
+    const answer = await t.query(api.guides.read, { token: who.token, id: answerId }), opened = await t.mutation(api.guides.openPage, { token: who.token, id: answerId });
+    return { words: answer !== null, page: answer?.page?.id, url: opened?.url };
+  };
+  const nothing = { words: true, page: undefined, url: undefined }, page = { words: true, page: pageId, url: expect.any(String) };
+  expect([await guide(nok), await guide(som), await guide(ploy)]).toEqual([page, page, nothing]);
+  const url = (await guide(som)).url!, opens = async () => (await askPageView(t, url)).status === 200;
+  expect(await opens()).toBe(true);
+  await f.restrict(id);
+  expect([await guide(som), await guide(ploy), await opens()]).toEqual([nothing, nothing, false]);
+  await t.run(({ db }) => db.patch(id, { routingClassification: undefined }));
+  expect([await guide(som), await opens()]).toEqual([page, true]);
+  // Given to another customer, it is theirs to open and no longer Som's.
+  await f.setCustomer(id, { businessId: dental, personId: ploy.id });
+  expect([await guide(nok), await guide(som), await guide(ploy), await opens()]).toEqual([nothing, nothing, page, false]);
+  await t.mutation(api.projects.removeProjectMember, { token: owner, projectId, customerId: ploy.id });
+  expect(await guide(ploy)).toEqual({ words: false, page: undefined, url: undefined });
 });
 
 test("before the backfill everybody has what they had, and afterwards nobody has less", async () => {
@@ -322,9 +269,11 @@ test("people of one customer read each other's names, and nobody else's customer
   expect(page[0]).toMatchObject({ customer: { name: "Baan Suan Clinic" }, hasCustomerOwner: true });
   expect((await t.query(api.tickets.getTicket, { token: staff, id }))!.customer).toEqual({ name: "Baan Suan Clinic", person: "nok" });
 
-  // Som moves away: what they wrote stays, without a name for the others. Staff still see it.
+  // Som moves away: what they wrote stays, marked as somebody else's without a name. Staff still read the name.
   await t.mutation(api.businesses.movePerson, { token: owner, projectId, personId: som.id, to: { businessId: f.dental }, bring: false });
   expect([await names(nok.token), await names(staff)]).toEqual([["", "", ""], ["", "som", ""]]);
+  const marked = async (token: string) => (await f.thread(token, id)).filter(message => message.by === "").map(message => message.body);
+  expect([await marked(nok.token), await marked(staff)]).toEqual([["Me too"], []]);
 });
 
 test("the latest reply, a quote and an answer name the colleague who wrote them, and never carry an id", async () => {
@@ -358,8 +307,10 @@ test("the latest reply, a quote and an answer name the colleague who wrote them,
 
   // Somebody who moved away is nobody's colleague here any more, so their name goes with them.
   await t.mutation(api.businesses.movePerson, { token: owner, projectId, personId: nok.id, to: { name: "Café Nine" }, bring: false });
-  expect((await latest(som.token))?.by).toBeUndefined();
-  expect((await f.thread(som.token, id)).filter(row => row.by !== undefined || row.quote?.by !== undefined)).toEqual([]);
+  expect((await latest(som.token))?.by).toBe("");
+  const rows = await f.thread(som.token, id);
+  expect(rows.map(row => row.by).reverse()).toEqual([undefined, "", undefined]);
+  expect(rows.some(row => row.quote?.by)).toBe(false);
   expect((await f.ticket(id)).businessId).toBe(clinic);
 });
 

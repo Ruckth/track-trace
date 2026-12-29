@@ -14,6 +14,8 @@ export const PAGE_EXTRAS = "extras", PAGE_NO_EXTRA = "none";
 /** A priced page's question that asks to go ahead, and its yes. Only that answer tells the LINE group "Price accepted". */
 export const PAGE_START = "start", PAGE_START_YES = "yes";
 export const priceAccepted = (answers: readonly AskAnswer[]) => answers.some(answer => answer.questionId === PAGE_START && answer.choices?.length === 1 && answer.choices[0] === PAGE_START_YES);
+/** The page asks whether to go ahead, so its other answers only choose. */
+export const asksToStart = (questions: readonly AskQuestion[]) => questions.some(question => question.id === PAGE_START && question.options.some(option => option.id === PAGE_START_YES));
 export const isExtra = (item: MoneyPart["items"][number]) => !item.fixed && !item.when;
 
 /**

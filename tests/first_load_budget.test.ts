@@ -28,8 +28,8 @@ const SIGN_IN_BYTES = 244_200;
 const CUSTOMER_WORKSPACE_BYTES = 74_950;
 // Signing out ends notifications in this browser, and a loaded workspace says who is at it (+0.25 KB, and 0.3 KB of room).
 // News and versions in the Project menu, and the version picked with a close (+0.3 KB; Ready answers beside it needed none).
-// The views now start with Today, and the server sorts and filters the lists (+0.1 KB, and room for CI).
-const STAFF_WORKSPACE_BYTES = 107_300;
+// The views now start with Today, the server sorts and filters the lists, and the customer fixes came in (+0.3 KB, and room for CI).
+const STAFF_WORKSPACE_BYTES = 107_700;
 // What a customer's first issue adds to the list: the chat and everything around it.
 // The two sides, days, folding, links, progress lines and sliding are part of the first thing it shows (+2.7 KB).
 // The photo button fetches the code for photos when it is pressed (+0.2 KB).
